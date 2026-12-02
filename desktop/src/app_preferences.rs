@@ -604,6 +604,9 @@ impl FennecWindow {
                 .child(div().flex_1().text_size(px(13.0)).child(label))
                 .child(control)
         };
+        let shortcut_row = |label: String, keys: String| {
+            row(label, div().text_size(px(12.0)).text_color(c("f_muted")).child(keys).into_any_element())
+        };
         let stepper = |key: &'static str, value: u16, min: u16, max: u16| {
             h_flex()
                 .h(px(28.0))
@@ -703,8 +706,11 @@ impl FennecWindow {
             .child(
                 div()
                     .id("desktop-settings-scroll")
+                    .debug_selector(|| "desktop-settings-scroll".into())
                     .flex_1()
                     .min_h_0()
+                    // FEN-677: Page Down, ↓ and Space scroll it (keyboard.rs).
+                    .track_scroll(&self.settings_scroll)
                     .overflow_y_scroll()
                     .child(
                         v_flex()
@@ -827,37 +833,45 @@ impl FennecWindow {
                                     .font_weight(FontWeight::MEDIUM)
                                     .child(t("app_shortcuts")),
                             )
+                            // FEN-675: what works anywhere first (⌘N, ⌘K,
+                            // ⌘[ / ⌘] were missing). FEN-677: switching
+                            // projects, Tab and ⌘W; a session's tabs in
+                            // their own group.
+                            .child(card(
+                                [
+                                    ("new_request", crate::keys::shortcut("request.new")),
+                                    ("search", crate::keys::shortcut("mod.open:picker")),
+                                    ("go_back", crate::keys::shortcut("history.back")),
+                                    ("go_forward", crate::keys::shortcut("history.forward")),
+                                    ("shortcut_project_number", crate::keys::shortcut_range("project.select:1", "project.select:9")),
+                                    ("shortcut_project_step", crate::keys::shortcut_pair("project.prev", "project.next")),
+                                    ("shortcut_focus", crate::keys::shortcut_pair("focus.next", "focus.prev")),
+                                    ("shortcut_close", crate::keys::shortcut("tab.close")),
+                                    ("knowledge", crate::keys::shortcut("app.knowledge")),
+                                    ("settings", crate::keys::shortcut("app.settings")),
+                                ]
+                                .into_iter()
+                                .map(|(label, keys)| shortcut_row(t(label), keys))
+                                .collect(),
+                            ))
                             .child(
-                                card(
-                                    // FEN-675: what works anywhere first
-                                    // (⌘N, ⌘K, ⌘[ / ⌘] were missing), then a
-                                    // session's tabs.
-                                    [
-                                        ("request.new", "new_request"),
-                                        ("mod.open:picker", "search"),
-                                        ("history.back", "go_back"),
-                                        ("history.forward", "go_forward"),
-                                        ("app.knowledge", "knowledge"),
-                                        ("app.settings", "settings"),
-                                        ("tab.new", "new_tab"),
-                                        ("tab.close", "close_tab"),
-                                        ("tab.prev", "app_prev_tab"),
-                                        ("tab.next", "app_next_tab"),
-                                    ]
-                                    .into_iter()
-                                    .map(|(action, label)| {
-                                        row(
-                                            t(label),
-                                            div()
-                                                .text_size(px(12.0))
-                                                .text_color(c("f_muted"))
-                                                .child(crate::keys::shortcut(action))
-                                                .into_any_element(),
-                                        )
-                                    })
-                                    .collect(),
-                                ),
+                                div()
+                                    .mt(px(8.0))
+                                    .text_size(px(13.0))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .child(t("shortcuts_session")),
                             )
+                            .child(card(
+                                [
+                                    ("new_tab", "tab.new"),
+                                    ("close_tab", "tab.close"),
+                                    ("app_prev_tab", "tab.prev"),
+                                    ("app_next_tab", "tab.next"),
+                                ]
+                                .into_iter()
+                                .map(|(label, action)| shortcut_row(t(label), crate::keys::shortcut(action)))
+                                .collect(),
+                            ))
                             .child(
                                 div()
                                     .mt(px(8.0))

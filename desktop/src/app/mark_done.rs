@@ -60,8 +60,8 @@ impl FennecWindow {
         number: u64,
         cx: &Context<Self>,
     ) -> AnyElement {
-        Self::mark_done_face()
-            .id(SharedString::from(format!("mark-done-{number}")))
+        // FEN-677: a Tab stop after its card; Enter or Space marks it done.
+        ui::key_stop(Self::mark_done_face().id(SharedString::from(format!("mark-done-{number}"))), ui::tab_tier::PANE, false)
             .debug_selector(move || format!("mark-done-{number}"))
             .cursor_pointer()
             .hover(|s| s.bg(ui::secondary_fill(1.0)))
@@ -121,8 +121,9 @@ impl FennecWindow {
             let project = project.to_owned();
             let id = SharedString::from(format!("reply-mark-done-{message}-{number}"));
             let forget = id.clone();
+            // FEN-677: a Tab stop from the message box.
             return Some(
-                message_button(id, Some("check"), t("resolve"), window)
+                ui::key_stop(message_button(id, Some("check"), t("resolve"), window), ui::tab_tier::CHANNEL, false)
                     .debug_selector(move || format!("reply-mark-done-{message}-{number}"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();

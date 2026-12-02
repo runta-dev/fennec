@@ -789,6 +789,42 @@ pub fn secondary_press() -> Hsla {
     c("f_card").blend(c("f_text").opacity(0.12))
 }
 
+/// FEN-677: where a keyboard stop sits in the window's Tab order. Text
+/// fields keep gpui's default 0, so from the message box Tab goes to the
+/// channel's buttons, the project pane (its tabs, then the Sessions cards),
+/// the sidebar's projects, its top row (search, New project), then
+/// Settings, and around again. A dialog's stops are cycled on their own
+/// (`keyboard::trap`).
+pub mod tab_tier {
+    pub const CHANNEL: isize = 1;
+    pub const PANE: isize = 2;
+    pub const RAIL: isize = 3;
+    pub const RAIL_TOP: isize = 4;
+    pub const RAIL_FOOT: isize = 5;
+    pub const OVERLAY: isize = 6;
+}
+
+/// FEN-677: the keyboard focus ring: a quiet 1 px edge in the text color,
+/// following the element's own rounding (a circle on round buttons), no
+/// shadow. Drawn only while the keyboard moves focus (`focus_visible`),
+/// never after a click.
+pub fn focus_ring() -> Hsla {
+    c("f_text").opacity(0.55)
+}
+
+/// FEN-677: makes a clickable a Tab stop at `tier`: Enter or Space clicks
+/// it, and it shows `focus_ring` on its edge while focused from the
+/// keyboard. Elements without an edge of their own get a clear 1 px one
+/// (`edge`), so the ring doesn't move what's inside. A click still leaves
+/// the focus where it was (the message box keeps the cursor).
+pub fn key_stop(element: Stateful<Div>, tier: isize, edge: bool) -> Stateful<Div> {
+    let element = if edge { element.border_1().border_color(transparent_black()) } else { element };
+    element
+        .tab_index(tier)
+        .focus_visible(|s| s.border_color(focus_ring()))
+        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+}
+
 /// The menu bar's .ios-app-close/#settings metrics, reused for chrome actions.
 pub fn icon_button(id: impl Into<ElementId>, name: &str) -> Stateful<Div> {
     icon_button_sized(id, name, 17.0)

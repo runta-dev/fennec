@@ -82,13 +82,14 @@ impl FennecWindow {
             let i = side_index(which);
             let on = self.side_tab == which;
             let lit = segment_slide::emphasis(slide, i);
-            div()
-                .id(id)
+            // FEN-677: a Tab stop; its clear 1 px edge comes out of the
+            // padding, so the tab keeps its size.
+            ui::key_stop(div().id(id), ui::tab_tier::PANE, true)
                 .debug_selector(move || id.into())
                 .relative()
                 .flex_none()
                 .h(px(SIDE_TAB_HEIGHT))
-                .px(px(SIDE_TAB_PX))
+                .px(px(SIDE_TAB_PX - 1.0))
                 .flex()
                 .items_center()
                 .rounded(px(13.0))

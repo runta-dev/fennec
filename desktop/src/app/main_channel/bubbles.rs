@@ -320,7 +320,9 @@ mod typing_dot_tests {
 /// agent's wrapped prose but showed "line one line two" for two typed
 /// lines. Outside code fences, a break between two non-empty lines becomes
 /// a hard one (two trailing spaces).
-pub(super) fn keep_typed_lines(body: &str) -> String {
+/// FEN-677: the thread detail keeps them too (the person's request and
+/// their later messages in it).
+pub(in crate::app) fn keep_typed_lines(body: &str) -> String {
     let mut out = String::with_capacity(body.len() + 16);
     let mut fenced = false;
     let mut lines = body.split('\n').peekable();

@@ -9,32 +9,57 @@ static ACTIVE: OnceLock<BTreeMap<String, String>> = OnceLock::new();
 /// Keys the window handles itself rather than through the keymap: ⌘K goes
 /// to search from its key-down handler (app.rs), after a terminal had its
 /// chance at it, so it is not rebindable and stays out of `DEFAULTS`.
-const FIXED: &[(&str, &str)] = &[("cmd-k", "mod.open:picker")];
+/// FEN-677: Tab and ⇧Tab move focus (bound in `install`, not rebindable).
+const FIXED: &[(&str, &str)] = &[("cmd-k", "mod.open:picker"), ("tab", "focus.next"), ("shift-tab", "focus.prev")];
+
+/// FEN-677: actions whose keys a focused terminal keeps (shells and agents
+/// read ⌥↑ / ⌥↓ themselves), bound only outside one.
+const OUTSIDE_TERMINAL: &[&str] = &["project.next", "project.prev", "focus.next", "focus.prev"];
+
+/// How Settings › Keyboard shortcuts writes a key ("cmd-shift-[" → "⌘⇧[").
+fn glyphs(key: &str) -> String {
+    key.split('-')
+        .map(|part| match part {
+            "cmd" => "⌘".to_owned(),
+            "ctrl" => "⌃".to_owned(),
+            "alt" => "⌥".to_owned(),
+            "shift" => "⇧".to_owned(),
+            "tab" => "⇥".to_owned(),
+            "up" => "↑".to_owned(),
+            "down" => "↓".to_owned(),
+            "left" => "←".to_owned(),
+            "right" => "→".to_owned(),
+            other => other.to_uppercase(),
+        })
+        .collect()
+}
+
+/// The keys bound to `action`, shipped defaults merged with the user's.
+fn keys_for(action: &str) -> Vec<String> {
+    let active = ACTIVE.get().into_iter().flat_map(|keys| keys.iter()).map(|(k, v)| (k.as_str(), v.as_str()));
+    FIXED.iter().copied().chain(active).filter(|(_, v)| *v == action).map(|(k, _)| glyphs(k)).collect()
+}
 
 /// How Settings › Keyboard shortcuts writes the keys for `action`.
 pub fn shortcut(action: &str) -> String {
-    let active = ACTIVE.get().into_iter().flat_map(|keys| keys.iter()).map(|(k, v)| (k.as_str(), v.as_str()));
-    FIXED
-        .iter()
-        .copied()
-        .chain(active)
-        .filter(|(_, v)| *v == action)
-        .map(|(k, _)| {
-            k.replace("cmd-", "⌘")
-                .replace("ctrl-", "⌃")
-                .replace("alt-", "⌥")
-                .replace("shift-", "⇧")
-                .replace("tab", "⇥")
-                .to_uppercase()
-        })
-        .collect::<Vec<_>>()
-        .join(" / ")
+    keys_for(action).join(" / ")
+}
+
+/// Two actions on one row ("⌥↑ / ⌥↓"), each with its first key.
+pub fn shortcut_pair(first: &str, second: &str) -> String {
+    [first, second].iter().filter_map(|a| keys_for(a).into_iter().next()).collect::<Vec<_>>().join(" / ")
+}
+
+/// A run of actions on one row ("⌘1 … ⌘9").
+pub fn shortcut_range(first: &str, last: &str) -> String {
+    [first, last].iter().filter_map(|a| keys_for(a).into_iter().next()).collect::<Vec<_>>().join(" … ")
 }
 
 fn supported(action: &str) -> bool {
     action.starts_with("send:")
         || action.starts_with("tab.select:")
         || action.starts_with("space.select:")
+        || action.starts_with("project.select:")
         || matches!(
             action,
             "app.settings"
@@ -45,6 +70,8 @@ fn supported(action: &str) -> bool {
                 | "tab.prev"
                 | "space.next"
                 | "space.prev"
+                | "project.next"
+                | "project.prev"
                 | "agent.next"
                 | "agent.prev"
                 | "request.new"
@@ -69,7 +96,11 @@ pub const DEFAULTS: &str = r#"{
         "ctrl-tab": "tab.next", "ctrl-shift-tab": "tab.prev",
         "cmd-shift-]": "tab.next", "cmd-shift-[": "tab.prev", "cmd-p": "mod.open:picker",
         "cmd-[": "history.back", "cmd-]": "history.forward",
-        "cmd-shift-k": "app.knowledge"
+        "cmd-shift-k": "app.knowledge",
+        "cmd-1": "project.select:1", "cmd-2": "project.select:2", "cmd-3": "project.select:3",
+        "cmd-4": "project.select:4", "cmd-5": "project.select:5", "cmd-6": "project.select:6",
+        "cmd-7": "project.select:7", "cmd-8": "project.select:8", "cmd-9": "project.select:9",
+        "alt-up": "project.prev", "alt-down": "project.next"
     },
     "terminal": {
         "cmd-c": "terminal.copy", "cmd-v": "terminal.paste",
@@ -119,8 +150,12 @@ pub fn install(bindings: Bindings, cx: &mut App) {
         gpui_base::input::Copy,
         Some("FennecWindow"),
     )]);
-    cx.bind_keys(global.into_iter().map(|(key, action)| {
-        KeyBinding::new(&key, ShellAction::new(action), Some("FennecWindow"))
+    // FEN-677: Tab and ⇧Tab move focus; a text field's own Tab (indent) is
+    // turned into the same step in app.rs.
+    let fixed = FIXED.iter().filter(|(key, _)| key.contains("tab")).map(|(k, a)| ((*k).to_owned(), (*a).to_owned()));
+    cx.bind_keys(global.into_iter().chain(fixed).map(|(key, action)| {
+        let context = if OUTSIDE_TERMINAL.contains(&action.as_str()) { "FennecWindow && !Terminal" } else { "FennecWindow" };
+        KeyBinding::new(&key, ShellAction::new(action), Some(context))
     }));
     cx.bind_keys(
         terminal
@@ -136,5 +171,19 @@ mod tests {
     #[test]
     fn search_lists_the_key_its_field_shows() {
         assert!(super::shortcut("mod.open:picker").starts_with("⌘K"));
+    }
+
+    /// FEN-677: Settings writes arrows as arrows, and the project keys as
+    /// one row each.
+    #[test]
+    fn shortcuts_write_arrows_and_ranges() {
+        assert_eq!(super::glyphs("alt-up"), "⌥↑");
+        assert_eq!(super::glyphs("cmd-shift-["), "⌘⇧[");
+        assert_eq!(super::glyphs("ctrl-shift-tab"), "⌃⇧⇥");
+        let parsed = super::parse(super::DEFAULTS).unwrap();
+        assert_eq!(parsed.global.get("cmd-1").map(String::as_str), Some("project.select:1"));
+        assert_eq!(parsed.global.get("cmd-9").map(String::as_str), Some("project.select:9"));
+        assert_eq!(parsed.global.get("alt-down").map(String::as_str), Some("project.next"));
+        assert!(parsed.global.values().all(|a| super::supported(a)), "every shipped key is honoured");
     }
 }

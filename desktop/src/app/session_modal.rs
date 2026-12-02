@@ -330,12 +330,12 @@ impl FennecWindow {
     fn modal_tabs(&self, tab: ModalTab, cx: &mut Context<Self>) -> impl IntoElement {
         let item = |id: &'static str, label: String, which: ModalTab| {
             let on = tab == which;
-            div()
-                .id(id)
+            // FEN-677: Tab stops in the open thread.
+            ui::key_stop(div().id(id), ui::tab_tier::OVERLAY, true)
                 .debug_selector(move || id.into())
                 .flex_none()
                 .h(px(24.0))
-                .px(px(10.0))
+                .px(px(9.0))
                 .flex()
                 .items_center()
                 .rounded(px(12.0))
@@ -438,7 +438,8 @@ impl FennecWindow {
         if let Some(o) = origin {
             rows.push(Row {
                 key: "origin".into(),
-                body: o.body.clone().into(),
+                // FEN-677: the lines the person typed stay lines (FEN-675).
+                body: bubbles::keep_typed_lines(&o.body).into(),
                 images: (!o.attachments.is_empty()).then(|| self.chat_images(&o.attachments, n << 20, false, window, cx)),
                 caption: Some(caption(&board::person_name(&o.author, account), false, &o.at)),
                 ..Default::default()
@@ -455,7 +456,8 @@ impl FennecWindow {
                 Some(p) if msg.body.trim().is_empty() => {
                     format!("{} `{}`", if p.allow { "✓" } else { "✗" }, p.command)
                 }
-                _ => msg.body.clone(),
+                _ if is_agent => msg.body.clone(),
+                _ => bubbles::keep_typed_lines(&msg.body),
             };
             if body.trim().is_empty() && msg.attachments.is_empty() {
                 continue;
@@ -801,7 +803,7 @@ impl FennecWindow {
             .children(done_pending)
             .when_some(done_target, |d, (project, n)| {
                 d.child(
-                    secondary_button("session-modal-done", t("resolve"), true)
+                    ui::key_stop(secondary_button("session-modal-done", t("resolve"), true), ui::tab_tier::OVERLAY, false)
                         .debug_selector(|| "session-modal-done".into())
                         .on_click(cx.listener(move |this, _, window, cx| {
                             this.mark_done(project.clone(), n, window, cx)
@@ -809,12 +811,14 @@ impl FennecWindow {
                 )
             })
             .child(
-                ui::icon_button("session-modal-close", "close").on_click(
+                ui::key_stop(ui::icon_button("session-modal-close", "close"), ui::tab_tier::OVERLAY, true).on_click(
                     cx.listener(|this, _, window, cx| this.close_session_modal(window, cx)),
                 ),
             );
         let panel = v_flex()
             .id("session-modal")
+            // FEN-677: Tab cycles inside the open thread (`keyboard::trap`).
+            .track_focus(&self.overlay_focus)
             .w(relative(0.88))
             .max_w(px(1360.0))
             .h(relative(0.86))

@@ -41,8 +41,11 @@ mod request_list;
 mod ingestions;
 mod main_composer;
 mod nav_history;
+mod keyboard;
 mod queue_resize;
 mod rail_resize;
+#[cfg(test)]
+mod keyboard_tests;
 #[cfg(test)]
 mod copy_tests;
 #[cfg(test)]
@@ -199,6 +202,16 @@ pub struct FennecWindow {
     /// FEN-318: the sidebar shows its search field (focused or holding a
     /// query), as of the last frame.
     search_shown: std::cell::Cell<bool>,
+    /// FEN-677: the search result ↑/↓ picked (Enter opens it), as an
+    /// index into `search_hits`; back to the first when the query changes.
+    search_pick: usize,
+    /// FEN-677: Settings' scroll, for Page Down, ↓ and Space.
+    pub(crate) settings_scroll: ScrollHandle,
+    /// FEN-677: the open thread detail or New project dialog; Tab cycles
+    /// inside it (`keyboard::trap`).
+    overlay_focus: FocusHandle,
+    /// FEN-677: the sidebar's project rows as Tab stops, by project id.
+    rail_stops: std::cell::RefCell<HashMap<String, FocusHandle>>,
     /// FEN-318: the Sessions card under the pointer and the full-summary
     /// panel shown for it, left of the right column (summary_panel.rs).
     summary: summary_panel::SummaryHover,
@@ -294,8 +307,12 @@ impl FennecWindow {
         let mut subs = vec![
             Self::main_subscription(&main.input, window, cx),
             cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, window, cx| match ev {
-                InputEvent::Change => cx.notify(),
-                // FEN-675: Enter opens the first project the search keeps.
+                InputEvent::Change => {
+                    this.search_pick = 0;
+                    cx.notify()
+                }
+                // FEN-675: Enter opens the first project the search keeps;
+                // FEN-677: or the one ↑/↓ picked.
                 InputEvent::PressEnter { .. } => this.open_search_hit(window, cx),
                 _ => {}
             }),
@@ -394,6 +411,10 @@ impl FennecWindow {
             ingestions_opened: None,
             side_hidden: false,
             search_shown: Default::default(),
+            search_pick: 0,
+            settings_scroll: ScrollHandle::new(),
+            overlay_focus: cx.focus_handle(),
+            rail_stops: Default::default(),
             summary: Default::default(),
             just_done: None,
             done_generation: 0,
@@ -628,6 +649,18 @@ impl FennecWindow {
                     crate::interaction::begin("send", &project, self.main.loaded);
                     self.send_main(window, cx);
                 }
+            }
+            // FEN-677: key presses (and releases) through the window's own
+            // dispatch, as from the keyboard: `keys:tab tab enter`.
+            (Some("keys"), Some(keys), _) if crate::preview::active() || crate::shot::background() => {
+                let keys: Vec<Keystroke> = keys.split(' ').filter_map(|k| Keystroke::parse(k).ok()).collect();
+                window.defer(cx, move |window, cx| {
+                    for keystroke in keys {
+                        // Down (a letter types into the focused field), then up.
+                        window.dispatch_keystroke(keystroke.clone(), cx);
+                        window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+                    }
+                });
             }
             (Some("app-settings"), _, _) => self.open_app_settings(window, cx),
             (Some("project"), Some(id), _) => self.go(Route::Project(id.into()), window, cx),
@@ -2086,7 +2119,18 @@ impl FennecWindow {
             "tab.close" => {
                 if let Some(Route::Session(id)) = &self.route {
                     self.close_tab_key(self.shown_tab(id), window, cx);
+                } else if !self.close_top(window, cx) {
+                    // FEN-677: nothing open over the project; ⌘W isn't ours.
+                    cx.propagate();
                 }
+                return;
+            }
+            "focus.next" | "focus.prev" => {
+                self.step_focus(a.id() == "focus.next", window, cx);
+                return;
+            }
+            "project.next" | "project.prev" => {
+                self.step_project(if a.id() == "project.next" { 1 } else { -1 }, window, cx);
                 return;
             }
             "space.next" | "agent.next" => {
@@ -2138,6 +2182,14 @@ impl FennecWindow {
             .and_then(|n| n.parse::<usize>().ok())
         {
             self.pick_tab(index.saturating_sub(1), cx);
+            return;
+        }
+        if let Some(index) = a
+            .id()
+            .strip_prefix("project.select:")
+            .and_then(|n| n.parse::<usize>().ok())
+        {
+            self.pick_project(index.saturating_sub(1), window, cx);
             return;
         }
         if let Some(index) = a
@@ -2309,6 +2361,8 @@ impl FennecWindow {
         let creating = np.creating;
         let card = v_flex()
             .id("new-project")
+            // FEN-677: Tab cycles between the name and Cancel.
+            .track_focus(&self.overlay_focus)
             .w(px(WIDTH))
             .pt(px(18.0))
             .px(px(18.0))
@@ -2343,10 +2397,11 @@ impl FennecWindow {
                 h_flex()
                     .justify_end()
                     .gap(px(8.0))
-                    .child(secondary_button("np-cancel", t("cancel"), false).on_click(
+                    .child(ui::key_stop(secondary_button("np-cancel", t("cancel"), false), ui::tab_tier::OVERLAY, false).on_click(
                         cx.listener(|this, _, _, cx| this.close_new_project(cx)),
                     ))
                     .child(
+                        // Enter in the name creates it; no stop here.
                         primary_button("np-create", if creating { t("creating_project") } else { t("create") })
                             .when(empty || creating, |b| b.opacity(0.4))
                             .on_click(cx.listener(|this, _, window, cx| {
@@ -2804,8 +2859,9 @@ impl FennecWindow {
             return body.into_any_element();
         }
         let open_project = p.id.clone();
-        let card = body
-            .id(SharedString::from(format!("req-{n}")))
+        // FEN-677: a Tab stop; Enter or Space opens the thread. Its edge
+        // (clear at rest) is the ring.
+        let card = ui::key_stop(body.id(SharedString::from(format!("req-{n}"))), ui::tab_tier::PANE, false)
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| this.card_hover(n, *hovered, cx)))
             .child(self.summary.tracker(n))
             .hover(|s| s.bg(c("f_line")))
@@ -3247,6 +3303,27 @@ impl Render for FennecWindow {
                     cx.stop_propagation();
                 }
             }))
+            // FEN-677: Tab in a text field moves focus on, as from a
+            // button; Fennec's fields have nothing to indent.
+            .capture_action(cx.listener(|this, _: &gpui_base::input::IndentInline, window, cx| {
+                this.step_focus(true, window, cx);
+                cx.stop_propagation();
+            }))
+            .capture_action(cx.listener(|this, _: &gpui_base::input::OutdentInline, window, cx| {
+                this.step_focus(false, window, cx);
+                cx.stop_propagation();
+            }))
+            // FEN-677: ↑ / ↓ in search pick among its results.
+            .capture_action(cx.listener(|this, _: &gpui_base::input::MoveUp, window, cx| {
+                if this.search.read(cx).focus_handle(cx).is_focused(window) && this.move_search_pick(-1, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &gpui_base::input::MoveDown, window, cx| {
+                if this.search.read(cx).focus_handle(cx).is_focused(window) && this.move_search_pick(1, cx) {
+                    cx.stop_propagation();
+                }
+            }))
             .capture_action(cx.listener(|this,_:&gpui_base::input::Paste,window,cx|{
                 if this.paste_request_image(window,cx){cx.stop_propagation();}
             }))
@@ -3323,7 +3400,12 @@ impl Render for FennecWindow {
                 // FEN-675: Esc on Settings, a project's settings or its
                 // knowledge does what their back arrow does, unless a text
                 // field there has the cursor.
-                if k.key == "escape" && this.escape_page(window, cx) {
+                if k.key == "escape" && (this.escape_page(window, cx) || this.escape_stop(window, cx)) {
+                    cx.stop_propagation();
+                    return;
+                }
+                // FEN-677: Page Down, ↓ and Space scroll Settings.
+                if this.scroll_settings_key(k, window, cx) {
                     cx.stop_propagation();
                     return;
                 }

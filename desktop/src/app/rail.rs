@@ -106,6 +106,15 @@ impl RailHover {
     }
 }
 
+/// FEN-677: a project row as a Tab stop: its focus, whether the keyboard
+/// focused it (the ring shows), and whether it is the search result ↑ / ↓
+/// picked (lit like a hovered row).
+pub(super) struct RowStop {
+    focus: FocusHandle,
+    ring: bool,
+    picked: bool,
+}
+
 /// FEN-287: a sidebar row, as in a chat app's conversation list: the icon,
 /// then the name with an optional second line (a project's description)
 /// beside it. Long text ends in an ellipsis. It replaces FEN-119's hover
@@ -118,9 +127,13 @@ fn rail_row(
     bright: bool,
 ) -> Div {
     let detail = detail.filter(|d| !d.trim().is_empty());
+    // FEN-677: a clear 1 px edge (inside the old 6 px inset) that turns
+    // into the keyboard focus ring.
     h_flex()
         .h(px(height))
-        .px(px(6.0))
+        .px(px(5.0))
+        .border_1()
+        .border_color(transparent_black())
         .gap(px(10.0))
         .rounded(px(8.0))
         .child(div().size(px(RAIL_ITEM)).flex_none().flex().items_center().justify_center().child(icon))
@@ -228,13 +241,13 @@ impl FennecWindow {
             .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
             .child(div().flex_1())
             .child(
-                ui::icon_button("rail-search", "search")
+                ui::key_stop(ui::icon_button("rail-search", "search"), ui::tab_tier::RAIL_TOP, true)
                     .debug_selector(|| "rail-search".into())
                     .when(self.search_shown_flag(), |d| d.bg(c("f_line")))
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_search(window, cx))),
             )
             .child(
-                ui::icon_button("rail-new-project", "plus")
+                ui::key_stop(ui::icon_button("rail-new-project", "plus"), ui::tab_tier::RAIL_TOP, true)
                     .debug_selector(|| "rail-new-project".into())
                     .on_click(cx.listener(|this, _, window, cx| this.open_new_project(window, cx))),
             )
@@ -289,13 +302,14 @@ impl FennecWindow {
 
     /// FEN-675: Enter in search opens the first project it keeps, so ⌘K, a
     /// few letters and Enter reach a project without the mouse. The search
-    /// closes and the cursor goes to that project's message box.
+    /// closes and the cursor goes to that project's message box. FEN-677:
+    /// with several kept, ↑ / ↓ pick which one Enter opens.
     pub(super) fn open_search_hit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let query = self.query(cx);
         if query.is_empty() {
             return;
         }
-        let Some(id) = self.search_hits(&query).first().map(|p| p.id.clone()) else {
+        let Some(id) = self.search_picked(&query) else {
             return;
         };
         self.search.update(cx, |s, cx| s.set_value("", window, cx));
@@ -428,6 +442,7 @@ impl FennecWindow {
                             Some(detail),
                             selected,
                             icon,
+                            None,
                             cx,
                         ),
                         context_menu::Target::Project(p.id.clone()),
@@ -530,7 +545,7 @@ impl FennecWindow {
                     .child(name),
             )
             .child(
-                ui::icon_button("rail-settings", "gear")
+                ui::key_stop(ui::icon_button("rail-settings", "gear"), ui::tab_tier::RAIL_FOOT, true)
                     .debug_selector(|| "rail-settings".into())
                     .when(settings_shown, |d| d.bg(c("f_line")))
                     .on_click(cx.listener(|this, _, window, cx| this.open_app_settings(window, cx))),
@@ -547,9 +562,12 @@ impl FennecWindow {
         detail: Option<SharedString>,
         selected: bool,
         content: AnyElement,
+        stop: Option<RowStop>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let hovered = self.rail_hover.is_hovered(&id);
+        let ring = stop.as_ref().is_some_and(|s| s.ring);
+        let picked = stop.as_ref().is_some_and(|s| s.picked);
         div()
             .id(id.clone())
             .debug_selector({
@@ -569,11 +587,13 @@ impl FennecWindow {
                     cx.notify();
                 }
             }))
+            .when_some(stop.map(|s| s.focus), |d, focus| d.track_focus(&focus))
             .child(
-                rail_row(ROW_HEIGHT, content, name, detail, selected || hovered)
+                rail_row(ROW_HEIGHT, content, name, detail, selected || hovered || picked)
                     .id(SharedString::from(format!("{id}-row")))
                     .when(selected, |d| d.bg(c("f_field")))
-                    .when(!selected && hovered, |d| d.bg(c("f_line").opacity(0.5)))
+                    .when(!selected && (hovered || picked), |d| d.bg(c("f_line").opacity(0.5)))
+                    .when(ring, |d| d.border_color(ui::focus_ring()))
                     // FEN-370: pressed, one step past hover (or past selected).
                     .group_active(id.clone(), move |s| {
                         s.bg(if selected { c("f_text").opacity(0.16) } else { c("f_line") })
@@ -677,9 +697,22 @@ impl FennecWindow {
             let order = moved(projects.iter().map(|p| p.id.clone()).collect(), id, *slot);
             projects.sort_by_key(|p| order.iter().position(|o| o == &p.id).unwrap_or(usize::MAX));
         }
+        let picked = (!query.is_empty()).then(|| self.search_picked(&query)).flatten();
+        let keyboard = window.last_input_was_keyboard();
         let queues: Vec<AnyElement> = projects
             .into_iter()
             .map(|p| {
+                let focus = self
+                    .rail_stops
+                    .borrow_mut()
+                    .entry(p.id.clone())
+                    .or_insert_with(|| cx.focus_handle().tab_index(ui::tab_tier::RAIL).tab_stop(true))
+                    .clone();
+                let stop = RowStop {
+                    ring: keyboard && focus.is_focused(window),
+                    picked: picked.as_deref() == Some(p.id.as_str()),
+                    focus,
+                };
                 let ghost = dragging.as_ref().is_some_and(|(id, _)| id == &p.id);
                 let detail = detail(p);
                 let drag = ProjectDrag { id: p.id.clone(), project: p.clone(), detail: detail.clone(), width };
@@ -743,6 +776,7 @@ impl FennecWindow {
                         Some(detail),
                         selected,
                         icon,
+                        Some(stop),
                         cx,
                     ),
                     context_menu::Target::Project(p.id.clone()),

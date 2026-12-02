@@ -83,10 +83,8 @@ impl FennecWindow {
     /// cursor (Esc belongs to it); the channel's box counts as none, since
     /// those pages don't show it.
     pub(super) fn escape_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
-        let focused = window.focused(cx);
-        let typing = focused.as_ref().is_some_and(|f| {
-            f != &self.focus && f != &self.main.input.read(cx).focus_handle(cx)
-        });
+        // FEN-677: a button focused with Tab doesn't count as typing.
+        let typing = self.key_taken("escape", window, cx);
         // A dialog over the page (backup, close tabs) keeps Esc to itself.
         if typing || self.archive.is_some() || self.close_others.is_some() {
             return false;

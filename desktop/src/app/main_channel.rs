@@ -2310,8 +2310,8 @@ impl FennecWindow {
         let project = project.to_owned();
         let number = e.number;
         let reference = if key.is_empty() { format!("#{number}") } else { format!("{key}-{number}") };
-        h_flex()
-            .id(SharedString::from(format!("main-event-{}", m.id)))
+        // FEN-677: a Tab stop from the message box; Enter opens the thread.
+        ui::key_stop(h_flex().id(SharedString::from(format!("main-event-{}", m.id))), ui::tab_tier::CHANNEL, true)
             .debug_selector({
                 let id = m.id;
                 move || format!("main-event-{id}")
@@ -2319,8 +2319,8 @@ impl FennecWindow {
             .max_w_full()
             .min_w_0()
             .gap(px(8.0))
-            .px(px(10.0))
-            .py(px(4.0))
+            .px(px(9.0))
+            .py(px(3.0))
             .rounded(px(10.0))
             .cursor_pointer()
             .hover(|s| s.bg(c("f_line")))
