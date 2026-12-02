@@ -672,7 +672,7 @@ func (s Store) ProposeWatcherLogic(project, watcher string, logic json.RawMessag
 	if json.Unmarshal(current, &a) == nil && json.Unmarshal(norm, &b) == nil && a.Describe() == b.Describe() {
 		return MainMessage{}, fmt.Errorf("%w: that is the logic already in force (v%d)", ErrInvalid, from)
 	}
-	title := map[string]string{"board-patrol": "Board patrol"}[watcher]
+	title := map[string]string{"board-patrol": "Task recovery"}[watcher]
 	p := &WatcherProposal{Action: ProposeLogic, Watcher: Watcher{Name: watcher, Title: title}, State: ProposalPending,
 		Logic: &LogicChange{From: from, Logic: norm}}
 	m, err := s.postProposal(project, body, p, seen)

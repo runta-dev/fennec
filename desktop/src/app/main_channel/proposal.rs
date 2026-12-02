@@ -26,7 +26,7 @@ impl FennecWindow {
     /// (one short line each; the whole text is in the thread it names).
     pub(super) fn proposal_text(&self, key: &str, m: &board::MainMessage, p: &board::WatcherProposal) -> String {
         let demand = p.demand.as_ref().filter(|_| p.action == "request");
-        let title = demand.map_or(p.watcher.title.as_str(), |d| d.title.as_str()).trim();
+        let title = proposal_title_in(p, crate::i18n::language());
         let mut text = if title.is_empty() { String::new() } else { format!("**{title}**\n\n") };
         text.push_str(m.body.trim());
         if let Some(d) = demand {
@@ -323,6 +323,23 @@ impl FennecWindow {
     }
 }
 
+/// Localized heading for a proposal card: built-in routines map by stable id
+/// to the app language (never showing raw id or English fallback), while
+/// custom routines, roadmap cards, and thread proposals keep their own title.
+fn proposal_title_in(p: &board::WatcherProposal, language: &str) -> String {
+    if p.action == "request" {
+        if let Some(d) = p.demand.as_ref() {
+            return d.title.trim().to_owned();
+        }
+    }
+    if matches!(p.action.as_str(), "create" | "update" | "retire" | "logic") {
+        if let Some(title) = crate::app::ingestions::builtin_title_in(&p.watcher.name, language) {
+            return title;
+        }
+    }
+    p.watcher.title.trim().to_owned()
+}
+
 /// FEN-451: the thread an approved thread proposal filed, for its label.
 fn demand_ref(p: &board::WatcherProposal, key: &str) -> Option<String> {
     p.demand.as_ref().map(|d| d.thread).filter(|n| *n > 0).map(|n| reference(&n.to_string(), key))
@@ -354,7 +371,70 @@ fn reference(r: &str, key: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{reference, short};
+    use super::{proposal_title_in, reference, short};
+
+    /// FEN-595: built-in routine proposal cards map by stable id to the app
+    /// language (never showing raw id or legacy English title), while custom
+    /// routines, roadmap cards, and thread proposals keep their own title.
+    #[test]
+    fn builtin_routine_proposal_titles_localize_in_both_languages() {
+        let han = |s: &str| s.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
+        let builtins = [
+            ("board-patrol", "board_patrol", "Board patrol"),
+            ("watcher-review", "watcher_review", "Routine review"),
+            ("demand-review", "demand_review", "Demand review"),
+            ("agenda", "agenda", "Agenda"),
+            ("agenda-align", "agenda_align", "Agenda alignment"),
+        ];
+        for action in ["logic", "update", "create", "retire"] {
+            for (name, key, legacy_title) in builtins {
+                for stored_title in [legacy_title, ""] {
+                    let p = crate::board::WatcherProposal {
+                        action: action.into(),
+                        state: "approved".into(),
+                        watcher: crate::board::Watcher { name: name.into(), title: stored_title.into(), ..Default::default() },
+                        ..Default::default()
+                    };
+                    let en = proposal_title_in(&p, "en-US");
+                    let zh = proposal_title_in(&p, "zh-CN");
+                    assert_eq!(en, crate::i18n::text_in(&format!("ingestion_title_{key}"), "en-US"), "{action}/{name}");
+                    assert_eq!(zh, crate::i18n::text_in(&format!("ingestion_title_{key}"), "zh-CN"), "{action}/{name}");
+                    assert!(!han(&en) && en != name && en != "Board patrol", "{action}/{name}: {en}");
+                    assert!(han(&zh) && zh != name && zh != "Board patrol", "{action}/{name}: {zh}");
+                }
+            }
+        }
+
+        // Custom user/project routines keep their original title in both languages.
+        let custom = crate::board::WatcherProposal {
+            action: "update".into(),
+            state: "pending".into(),
+            watcher: crate::board::Watcher { name: "ci-main-standing-fix".into(), title: "Keep CI green".into(), ..Default::default() },
+            ..Default::default()
+        };
+        assert_eq!(proposal_title_in(&custom, "en-US"), "Keep CI green");
+        assert_eq!(proposal_title_in(&custom, "zh-CN"), "Keep CI green");
+
+        // Roadmap alignment cards and demand request cards keep their own titles.
+        let agenda_card = crate::board::WatcherProposal {
+            action: "agenda".into(),
+            state: "pending".into(),
+            watcher: crate::board::Watcher { name: "agenda".into(), title: "Next: fast startup".into(), ..Default::default() },
+            ..Default::default()
+        };
+        assert_eq!(proposal_title_in(&agenda_card, "en-US"), "Next: fast startup");
+        assert_eq!(proposal_title_in(&agenda_card, "zh-CN"), "Next: fast startup");
+
+        let demand_card = crate::board::WatcherProposal {
+            action: "request".into(),
+            state: "pending".into(),
+            watcher: crate::board::Watcher { name: "demand-review".into(), title: "Add dark mode".into(), ..Default::default() },
+            demand: Some(crate::board::DemandIdea { title: "Add dark mode".into(), ..Default::default() }),
+            ..Default::default()
+        };
+        assert_eq!(proposal_title_in(&demand_card, "en-US"), "Add dark mode");
+        assert_eq!(proposal_title_in(&demand_card, "zh-CN"), "Add dark mode");
+    }
 
     /// FEN-477 (#713): every word a card draws itself comes from the app's
     /// catalog, in both languages, so an English app shows "Approved" under

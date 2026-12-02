@@ -14,6 +14,47 @@ final class RoutineTests: XCTestCase {
         XCTAssertNotEqual(rows[0].schedule(nil), L10n.text("desktop.routine_every", values: ["every": RoutineTime.span(600)]))
     }
 
+    func testBuiltinRoutineProposalAndStatusTitlesLocalizeInBothLanguages() throws {
+        let builtins: [(name: String, key: String, legacyTitle: String)] = [
+            ("board-patrol", "board_patrol", "Board patrol"),
+            ("watcher-review", "watcher_review", "Routine review"),
+            ("demand-review", "demand_review", "Demand review"),
+            ("agenda", "agenda", "Agenda"),
+            ("agenda-align", "agenda_align", "Agenda alignment"),
+        ]
+        for item in builtins {
+            let expectedEN = L10n.text("desktop.ingestion_title_\(item.key)", language: "en-US")
+            let expectedZH = L10n.text("desktop.ingestion_title_\(item.key)", language: "zh-CN")
+            XCTAssertNotEqual(expectedEN, expectedZH)
+            XCTAssertNotEqual(expectedEN, item.name)
+            XCTAssertNotEqual(expectedZH, item.name)
+            XCTAssertNotEqual(expectedZH, "Board patrol")
+
+            let ref = RoutineReference(name: item.name, title: item.legacyTitle)
+            XCTAssertEqual(ref.displayTitle(language: "en-US"), expectedEN)
+            XCTAssertEqual(ref.displayTitle(language: "zh-CN"), expectedZH)
+
+            let emptyRef = RoutineReference(name: item.name, title: "")
+            XCTAssertEqual(emptyRef.displayTitle(language: "en-US"), expectedEN)
+            XCTAssertEqual(emptyRef.displayTitle(language: "zh-CN"), expectedZH)
+
+            let status = RoutineStatus(name: item.name, builtin: true, title: item.legacyTitle, cadence: 300_000_000_000)
+            XCTAssertEqual(status.displayTitle(language: "en-US"), expectedEN)
+            XCTAssertEqual(status.displayTitle(language: "zh-CN"), expectedZH)
+            XCTAssertEqual(status.summary(nil, language: "en-US"), L10n.text("desktop.ingestion_line_\(item.key)", language: "en-US"))
+            XCTAssertEqual(status.summary(nil, language: "zh-CN"), L10n.text("desktop.ingestion_line_\(item.key)", language: "zh-CN"))
+            XCTAssertNotEqual(status.purpose(nil, language: "en-US"), status.purpose(nil, language: "zh-CN"))
+        }
+
+        let customRef = RoutineReference(name: "ci-main-standing-fix", title: "Keep CI green")
+        XCTAssertEqual(customRef.displayTitle(language: "en-US"), "Keep CI green")
+        XCTAssertEqual(customRef.displayTitle(language: "zh-CN"), "Keep CI green")
+
+        let customStatus = RoutineStatus(name: "ci-main-standing-fix", builtin: false, title: "Keep CI green")
+        XCTAssertEqual(customStatus.displayTitle(language: "en-US"), "Keep CI green")
+        XCTAssertEqual(customStatus.displayTitle(language: "zh-CN"), "Keep CI green")
+    }
+
     func testChannelDropsAgendaEventsAndKeepsOtherMessages() throws {
         let data = Data(#"{"messages":[{"id":1,"author":"agenda","system":true,"body":"Agenda updated"},{"id":2,"author":"system","system":true,"body":"Agenda updated","event":{"number":0,"state":"agenda_updated"}},{"id":3,"author":"person","body":"Agenda updated"},{"id":4,"author":"system","system":true,"body":"Thread ended","event":{"number":494,"status":"done"}},{"id":5,"author":"system","system":true,"body":"Other event","event":{"number":0}}],"older":true,"working":true}"#.utf8)
         let channel = try JSONDecoder().decode(RoutineChannel.self, from: data)

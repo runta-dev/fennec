@@ -43,23 +43,40 @@ struct RoutineStatus: Decodable, Identifiable {
     var runs: [RoutineRun]?
     var id: String { name }
 
-    var displayTitle: String {
-        let keys = ["board-patrol": "board_patrol", "watcher-review": "watcher_review", "demand-review": "demand_review", "agenda": "agenda", "agenda-align": "agenda_align"]
-        if let key = keys[name] { return L10n.text("desktop.ingestion_title_\(key)") }
+    private static let builtinKeys = [
+        "board-patrol": "board_patrol",
+        "watcher-review": "watcher_review",
+        "demand-review": "demand_review",
+        "agenda": "agenda",
+        "agenda-align": "agenda_align",
+    ]
+
+    static func builtinTitle(for name: String?, language: String? = nil) -> String? {
+        guard let name, let key = builtinKeys[name] else { return nil }
+        return L10n.text("desktop.ingestion_title_\(key)", language: language)
+    }
+
+    var displayTitle: String { displayTitle(language: nil) }
+
+    func displayTitle(language: String?) -> String {
+        if let localized = Self.builtinTitle(for: name, language: language) { return localized }
         return title?.isEmpty == false ? title! : name
     }
 
-    func purpose(_ face: RoutineFace?) -> String {
+    func purpose(_ face: RoutineFace?, language: String? = nil) -> String {
+        if let key = Self.builtinKeys[name] {
+            return L10n.text("desktop.ingestion_about_\(key)", language: language, values: ["every": RoutineTime.span((cadence ?? 0) / 1_000_000_000)])
+        }
         if let what = face?.what, !what.isEmpty { return what }
-        let keys = ["board-patrol": "board_patrol", "watcher-review": "watcher_review", "demand-review": "demand_review", "agenda": "agenda", "agenda-align": "agenda_align"]
-        if let key = keys[name] { return L10n.text("desktop.ingestion_about_\(key)", values: ["every": RoutineTime.span((cadence ?? 0) / 1_000_000_000)]) }
-        return displayTitle
+        return displayTitle(language: language)
     }
 
-    func summary(_ face: RoutineFace?) -> String {
+    func summary(_ face: RoutineFace?, language: String? = nil) -> String {
+        if let key = Self.builtinKeys[name] {
+            return L10n.text("desktop.ingestion_line_\(key)", language: language)
+        }
         if let what = face?.what, !what.isEmpty { return what }
-        let keys = ["board-patrol": "board_patrol", "watcher-review": "watcher_review", "demand-review": "demand_review", "agenda": "agenda", "agenda-align": "agenda_align"]
-        return keys[name].map { L10n.text("desktop.ingestion_line_\($0)") } ?? displayTitle
+        return displayTitle(language: language)
     }
 
     func icon(_ face: RoutineFace?) -> String? {
@@ -229,7 +246,11 @@ struct RoutineDecision: Decodable {
 struct RoutineReference: Decodable {
     var name: String?
     var title: String?
-    var displayTitle: String { title?.isEmpty == false ? title! : (name ?? "") }
+    var displayTitle: String { displayTitle(language: nil) }
+    func displayTitle(language: String?) -> String {
+        if let localized = RoutineStatus.builtinTitle(for: name, language: language) { return localized }
+        return title?.isEmpty == false ? title! : (name ?? "")
+    }
 }
 
 enum RoutineTime {

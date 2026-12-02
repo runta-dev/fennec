@@ -677,7 +677,10 @@ impl FennecWindow {
         );
         // FEN-388: the header names it; how it is doing is the Overview's
         // first line, in words.
-        let title = st.as_ref().map(title_of).unwrap_or_else(|| m.name.clone());
+        let title = st
+            .as_ref()
+            .map(title_of)
+            .unwrap_or_else(|| builtin_title(&m.name).unwrap_or_else(|| m.name.clone()));
         let header = h_flex()
             .h(px(44.0))
             .flex_none()
@@ -1149,16 +1152,27 @@ fn health_word(health: &str) -> String {
     }
 }
 
+pub(in crate::app) fn builtin_title_in(name: &str, language: &str) -> Option<String> {
+    let key = match name {
+        "board-patrol" => "ingestion_title_board_patrol",
+        watcher_ledger::REVIEW => "ingestion_title_watcher_review",
+        watcher_ledger::DEMAND => "ingestion_title_demand_review",
+        "agenda" => "ingestion_title_agenda",
+        "agenda-align" => "ingestion_title_agenda_align",
+        _ => return None,
+    };
+    Some(crate::i18n::text_in(key, language))
+}
+
+pub(in crate::app) fn builtin_title(name: &str) -> Option<String> {
+    builtin_title_in(name, crate::i18n::language())
+}
+
 fn title_of(st: &IngestionStatus) -> String {
-    match st.name.as_str() {
-        "board-patrol" => t("ingestion_title_board_patrol"),
-        watcher_ledger::REVIEW => t("ingestion_title_watcher_review"),
-        watcher_ledger::DEMAND => t("ingestion_title_demand_review"),
-        "agenda" => t("ingestion_title_agenda"),
-        "agenda-align" => t("ingestion_title_agenda_align"),
-        _ if !st.title.is_empty() => st.title.clone(),
-        _ => st.name.clone(),
+    if let Some(title) = builtin_title(&st.name) {
+        return title;
     }
+    if !st.title.is_empty() { st.title.clone() } else { st.name.clone() }
 }
 
 fn about_of(st: &IngestionStatus) -> String {
@@ -1727,15 +1741,21 @@ fn health_tone(health: &str) -> &'static str {
 mod tests {
     #[test]
     fn builtin_copy_and_schedules_follow_the_catalog() {
-        let names = ["agenda", "agenda-align", "board-patrol", "watcher-review"];
-        let keys = ["agenda", "agenda_align", "board_patrol", "watcher_review"];
+        let han = |s: &str| s.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
+        let names = ["agenda", "agenda-align", "board-patrol", "watcher-review", "demand-review"];
+        let keys = ["agenda", "agenda_align", "board_patrol", "watcher_review", "demand_review"];
         for (name, key) in names.into_iter().zip(keys) {
             let status = crate::board::IngestionStatus { name: name.into(), cadence: 600_000_000_000, ..Default::default() };
             assert_eq!(super::title_of(&status), crate::i18n::t(&format!("ingestion_title_{key}")));
-            if name != "board-patrol" {
+            let en = super::builtin_title_in(name, "en-US").unwrap();
+            let zh = super::builtin_title_in(name, "zh-CN").unwrap();
+            assert!(!han(&en) && en != name && en != "Board patrol", "{name}: {en}");
+            assert!(han(&zh) && zh != name && zh != "Board patrol", "{name}: {zh}");
+            if !matches!(name, "board-patrol" | "demand-review") {
                 assert_eq!(super::routine_schedule(&status, None, 0), crate::i18n::t(&format!("routine_schedule_{key}")));
             }
         }
+        assert_eq!(super::builtin_title_in("ci-main-standing-fix", "zh-CN"), None);
     }
 
     // Explicit imports: `use super::*` brings gpui's `test` attribute in
