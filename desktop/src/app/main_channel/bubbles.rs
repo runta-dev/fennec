@@ -104,6 +104,7 @@ pub(in crate::app) fn bubbles_built(rows: Vec<Row>, lit: Option<(&str, f32)>) ->
             items.push(spacer(h));
             continue;
         }
+        let measurement_key = row.key.clone();
         let item = match row.note {
             Some(note) => h_flex()
                 .w_full()
@@ -113,6 +114,7 @@ pub(in crate::app) fn bubbles_built(rows: Vec<Row>, lit: Option<(&str, f32)>) ->
                 .into_any_element(),
             None => bubble(row, follows),
         };
+        let item = crate::interaction::row(&measurement_key, item);
         items.push(match light {
             Some(light) => lit_row(item, light, pad),
             None => item,

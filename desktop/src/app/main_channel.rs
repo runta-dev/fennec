@@ -831,6 +831,7 @@ impl FennecWindow {
         // FEN-366: a quote reply carries the message it answers.
         let quote = self.main.replying.take();
         let p = PendingMain { token, body: text, images, floor, sent: None, failed: None, quote };
+        crate::interaction::sent(p.row_key());
         // FEN-344: the bubble rises into place while the list jumps to it.
         if !ui::reduce_motion() {
             self.main.entering.get_mut().start(p.row_key(), std::time::Instant::now());
@@ -963,6 +964,10 @@ impl FennecWindow {
     /// The channel: its message list (a cached pane, FEN-368) over the
     /// composer.
     pub(super) fn main_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        crate::interaction::view(self.main.project.as_deref().unwrap_or_default(),
+            self.main.loaded
+                && super::screen_motion::project_opacity(std::time::Instant::now()) > 0.1
+                && self.main.reveal.is_none_or(|(at, ..)| at.elapsed() >= Duration::from_millis(50)));
         let has_text = !self.main.input.read(cx).value().trim().is_empty()
             || self.request_images.has_images(&self.main.key);
         let key = self.main.key.clone();

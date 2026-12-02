@@ -68,6 +68,7 @@ pub(crate) fn load() -> BTreeMap<String, Saved> {
 
 /// Write through a temporary file so a crash mid-write keeps the old state.
 fn store(saved: &BTreeMap<String, Saved>) -> anyhow::Result<()> {
+    if crate::shot::background() { return Ok(()); }
     let Some(path) = path() else { return Ok(()) };
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;

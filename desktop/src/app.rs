@@ -500,6 +500,23 @@ impl FennecWindow {
         use crate::project_settings::Tab;
         let mut parts = what.splitn(3, ':');
         match (parts.next(), parts.next(), parts.next()) {
+            (Some("measure-interaction"), Some(operation @ ("open" | "switch")), Some(id))
+                if crate::shot::background() => {
+                let cached = self.main.project.as_deref() == Some(id) && self.main.loaded
+                    || self.main.kept.contains_key(id);
+                crate::interaction::begin(operation, id, cached);
+                self.go(Route::Project(id.into()), window, cx);
+                self.show_channel(window, cx);
+                cx.notify();
+            }
+            (Some("measure-interaction"), Some("send"), Some(text))
+                if crate::shot::background() => {
+                if let Some(project) = self.main.project.clone() {
+                    self.main.input.update(cx, |input, cx| input.set_value(text, window, cx));
+                    crate::interaction::begin("send", &project, self.main.loaded);
+                    self.send_main(window, cx);
+                }
+            }
             (Some("app-settings"), _, _) => self.open_app_settings(window, cx),
             (Some("project"), Some(id), _) => self.go(Route::Project(id.into()), window, cx),
             (Some(mode @ ("measure-list" | "measure-list-cold")), Some(id), _) => {

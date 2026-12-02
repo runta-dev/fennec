@@ -1,0 +1,81 @@
+use gpui::{prelude::*, *};
+use std::cell::RefCell;
+use std::time::Instant;
+
+struct Sample {
+    operation: String,
+    project: String,
+    started: Instant,
+    cached: bool,
+    row: Option<String>,
+    ready: bool,
+    painted: bool,
+}
+
+thread_local! {
+    static SAMPLE: RefCell<Option<Sample>> = const { RefCell::new(None) };
+}
+
+pub fn begin(operation: &str, project: &str, cached: bool) {
+    SAMPLE.with(|sample| *sample.borrow_mut() = Some(Sample {
+        operation: operation.into(), project: project.into(), started: Instant::now(),
+        cached, row: None, ready: false, painted: false,
+    }));
+}
+
+pub fn sent(row: String) {
+    SAMPLE.with(|sample| {
+        if let Some(sample) = sample.borrow_mut().as_mut() {
+            sample.row = Some(row);
+        }
+    });
+}
+
+pub fn view(project: &str, visible: bool) {
+    SAMPLE.with(|sample| {
+        if let Some(sample) = sample.borrow_mut().as_mut() {
+            sample.ready = sample.project == project && visible;
+        }
+    });
+}
+
+pub fn row(key: &str, item: AnyElement) -> AnyElement {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    if !ENABLED.get_or_init(crate::shot::background) { return item; }
+    let key = key.to_owned();
+    div().relative().w_full().child(item).child(
+        canvas(|_, _, _| {}, move |bounds, _, window, _| {
+            let visible = bounds.intersect(&window.content_mask().bounds);
+            if visible.size.width > px(0.0) && visible.size.height > px(0.0) {
+                SAMPLE.with(|sample| {
+                    if let Some(sample) = sample.borrow_mut().as_mut() {
+                        if sample.row.as_deref().is_none_or(|expected| expected == key) {
+                            sample.painted = sample.ready;
+                        }
+                    }
+                });
+            }
+        }).absolute().size_full(),
+    ).into_any_element()
+}
+
+pub fn frame_end() {
+    let complete = SAMPLE.with(|sample| {
+        let mut sample = sample.borrow_mut();
+        if sample.as_ref().is_some_and(|sample| sample.painted && sample.ready) {
+            sample.take()
+        } else { None }
+    });
+    let Some(sample) = complete else { return };
+    let elapsed = sample.started.elapsed().as_secs_f64() * 1000.0;
+    let Some(path) = crate::shot::path() else { return };
+    let result = serde_json::json!({
+        "operation": sample.operation, "project": sample.project, "cached": sample.cached,
+        "milliseconds": elapsed, "at": chrono::Utc::now().to_rfc3339(),
+        "boundary": "action_dispatch_to_visible_row_cpu_paint_end",
+        "gpu_presentation_measured": false,
+    });
+    if let Err(error) = std::fs::write(format!("{}.interaction.json", path.display()), result.to_string()) {
+        tracing::warn!("interaction measurement: {error}");
+    }
+}
