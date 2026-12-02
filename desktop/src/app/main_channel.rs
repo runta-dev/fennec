@@ -1461,6 +1461,7 @@ impl FennecWindow {
                 agent: m.agent,
                 at: m.at.clone(),
                 body,
+                form_card: false,
                 images,
                 content: None,
                 note: None,

@@ -3,6 +3,66 @@ import XCTest
 final class MessageFormUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testSubmissionReturnsFocusToComposerForEveryInputForm() {
+        let app = XCUIApplication()
+        for kind in ["other", "multi-other", "text", "fields", "steps"] {
+            app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", kind, "-PreviewFormFailure", "NO", "-appLanguage", "en-US"]
+            app.launch()
+            XCTAssertTrue(app.textFields["preview-composer"].waitForExistence(timeout: 10))
+            if kind == "other" || kind == "multi-other" || kind == "steps" {
+                let other = app.textFields["form-other-input-region"]
+                other.tap()
+                other.typeText("Another region\n")
+            }
+            if kind == "text" || kind == "steps" {
+                let name = app.textFields["Your name"]
+                XCTAssertTrue(name.waitForExistence(timeout: 3))
+                name.tap()
+                name.typeText("Alex\n")
+            }
+            if kind == "fields" {
+                for label in ["Street address", "City", "Postal code"] {
+                    let field = app.textFields[label]
+                    field.tap()
+                    field.typeText(label == "Postal code" ? "12345\n" : "Example")
+                }
+            }
+            XCTAssertTrue(app.staticTexts["✓ Submitted"].waitForExistence(timeout: 3))
+            app.typeText("Composer")
+            XCTAssertEqual(app.textFields["preview-composer"].value as? String, "Composer")
+            XCTAssertEqual(app.textFields.count, 1)
+            app.terminate()
+        }
+    }
+
+    func testClosedFormDisablesInputsAndReturnsFocus() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", "other", "-appLanguage", "en-US"]
+        app.launch()
+        let other = app.textFields["form-other-input-region"]
+        XCTAssertTrue(other.waitForExistence(timeout: 10))
+        other.tap()
+        other.typeText("Unfinished")
+        app.buttons["preview-form-close"].tap()
+        XCTAssertTrue(app.staticTexts["No longer needs an answer."].waitForExistence(timeout: 3))
+        XCTAssertFalse(other.isEnabled)
+        app.typeText("Composer")
+        XCTAssertEqual(app.textFields["preview-composer"].value as? String, "Composer")
+    }
+
+    func testFailedSubmissionKeepsAnswerEditable() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", "other", "-PreviewFormFailure", "YES", "-appLanguage", "en-US"]
+        app.launch()
+        let other = app.textFields["form-other-input-region"]
+        XCTAssertTrue(other.waitForExistence(timeout: 10))
+        other.tap()
+        other.typeText("Another region\n")
+        XCTAssertTrue(app.staticTexts["Couldn't submit. Try again."].waitForExistence(timeout: 3))
+        XCTAssertTrue(other.isEnabled)
+        XCTAssertEqual(other.value as? String, "Another region")
+    }
+
     func testFormRenderingAndStepNavigation() {
         let app = XCUIApplication()
         for language in ["en-US", "zh-CN"] {

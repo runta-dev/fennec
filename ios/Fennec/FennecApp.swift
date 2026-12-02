@@ -20,12 +20,9 @@ struct FennecApp: App {
         WindowGroup {
             Group {
                 if let form = previewForm {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 16) {
-                            Text("Please fill in the details below.")
-                            MessageFormView(projectID: "preview", messageID: 1, form: form, refresh: {})
-                        }.padding(16).background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 24)).padding(16)
-                    }.environment(app.queues)
+                    #if DEBUG
+                    MessageFormPreview(form: form).environment(app.queues)
+                    #endif
                 } else if app.auth.status == .restoring && !app.preview {
                     Theme.bg.ignoresSafeArea()
                 } else if app.auth.status == .signedIn || app.preview {

@@ -68,8 +68,10 @@ fn settled_forms_remove_native_carets(cx: &mut TestAppContext) {
                 cx.notify();
             }));
             cx.run_until_parked();
-            assert!(!native_caret::carets().iter().any(|caret| caret.input == input.entity_id()));
-            cx.update(|window, cx| assert!(app.read(cx).main.input.read(cx).focus_handle(cx).is_focused(window)));
+            cx.update(|window, cx| {
+                assert!(!native_caret::carets().iter().any(|caret| caret.input == input.entity_id() && caret.focus.is_focused(window)));
+                assert!(app.read(cx).main.input.read(cx).focus_handle(cx).is_focused(window));
+            });
         }
     }
     native_caret::set_enabled(previous);

@@ -52,6 +52,7 @@ struct MessageFormView: View {
     var form: MessageForm
     var refresh: () async -> Void
     var returnFocus: () -> Void = {}
+    var sendAnswer: (([String: FormValue], [String: String], String) async throws -> MessageForm)? = nil
     @Environment(QueueStore.self) private var queues
     @Environment(\.scenePhase) private var scenePhase
     @State private var values: [String: FormValue] = [:]
@@ -239,7 +240,9 @@ struct MessageFormView: View {
         Task {
             defer { busy = false }
             do {
-                let response = try await queues.submitForm(projectID, message: messageID, form: form, values: values, secrets: secrets, action: action)
+                let response: MessageForm
+                if let sendAnswer { response = try await sendAnswer(values, secrets, action) }
+                else { response = try await queues.submitForm(projectID, message: messageID, form: form, values: values, secrets: secrets, action: action) }
                 secrets.removeAll()
                 releaseFocus()
                 closedResponse = response.state == "closed"
@@ -258,6 +261,28 @@ private struct FormRowStyle: ButtonStyle {
 }
 
 #if DEBUG
+struct MessageFormPreview: View {
+    @State var form: MessageForm
+    @State private var draft = ""
+    @FocusState private var composerFocused: Bool
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Please fill in the details below.")
+                MessageFormView(projectID: "preview", messageID: 1, form: form, refresh: {}, returnFocus: { composerFocused = true }, sendAnswer: { values, _, action in
+                    if UserDefaults.standard.bool(forKey: "PreviewFormFailure") { throw URLError(.notConnectedToInternet) }
+                    form.state = "submitted"
+                    form.response = FormResponse(values: values, action: action)
+                    return form
+                })
+            }.padding(16).background(Color.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 24)).padding(16)
+            Button("Close question") { form.state = "closed" }.accessibilityIdentifier("preview-form-close")
+            TextField("Message Fennec", text: $draft).focused($composerFocused).tint(.primary).accessibilityIdentifier("preview-composer").padding()
+        }
+    }
+}
+
 extension MessageForm {
     static func preview(_ kind: String?) -> MessageForm? {
         guard let kind else { return nil }
@@ -267,6 +292,7 @@ extension MessageForm {
         switch kind {
         case "single", "multi", "other", "multi-other", "long": fields = [choice]
         case "steps": fields = [choice, FormField(id: "name", label: "Your name", kind: "text", required: true)]
+        case "text": fields = [FormField(id: "name", label: "Your name", kind: "text", required: true)]
         case "password": fields = [FormField(id: "token", label: "API key", kind: "password", required: true, use: FormSecretUse(url: "https://api.example.com/connect", method: "POST", header: "Authorization", prefix: "Bearer "))]
         case "fields": fields = [FormField(id: "street", label: "Street address", kind: "text", required: true), FormField(id: "city", label: "City", kind: "text", required: true), FormField(id: "postcode", label: "Postal code", kind: "text", required: true)]
         case "task", "decision": break
