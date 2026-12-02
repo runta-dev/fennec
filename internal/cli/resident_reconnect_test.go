@@ -10,17 +10,24 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-func TestRecoveryReadinessWaitsForBrokerAndWakesAlreadyReadyClient(t *testing.T) {
-	home, err := os.MkdirTemp("/tmp", "fn-rec-ready-")
+func shortTempDir(t *testing.T, prefix string) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", prefix)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(home)
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
+func TestRecoveryReadinessWaitsForBrokerAndWakesAlreadyReadyClient(t *testing.T) {
+	home := shortTempDir(t, "fn-rec-ready-")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	input, peerInput := io.Pipe()
@@ -76,23 +83,25 @@ func startRecoveryDaemon(t *testing.T, home string, handlers map[string]control.
 		cancel()
 		t.Fatal("daemon did not start")
 	}
-	return func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(3 * time.Second):
-			t.Error("daemon did not stop")
-		}
+	var once sync.Once
+	stop := func() {
+		once.Do(func() {
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(3 * time.Second):
+				t.Error("daemon did not stop")
+			}
+		})
 	}
+	t.Cleanup(stop)
+	return stop
 }
 
 func TestResidentRecoverySurvivesControlSocketReplacement(t *testing.T) {
-	home, err := os.MkdirTemp("/tmp", "fn-rec-cli-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(home)
+	home := shortTempDir(t, "fn-rec-cli-")
 	t.Setenv("HOME", home)
+	t.Setenv("FENNEC_NO_AUTOSTART", "1")
 	receipt := launcher.LaunchReceipt{RuntimeID: "01a1b144-56c1-7fc2-a4ab-cf8d84f8543e", SessionID: "recovery-fixture", Address: "t1", Agent: "codex"}
 	var requests atomic.Int32
 	var account atomic.Value
@@ -125,7 +134,7 @@ func TestResidentRecoverySurvivesControlSocketReplacement(t *testing.T) {
 	}
 	stop()
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-	_, err = residentReconnectPlan(ctx, receipt, home)
+	_, err := residentReconnectPlan(ctx, receipt, home)
 	cancel()
 	var permanent launcher.ReconnectStopped
 	if err == nil || errors.As(err, &permanent) {
@@ -156,11 +165,7 @@ func TestResidentRecoverySurvivesControlSocketReplacement(t *testing.T) {
 }
 
 func TestResidentRecoveryRequestCancellation(t *testing.T) {
-	home, err := os.MkdirTemp("/tmp", "fn-rec-cancel-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(home)
+	home := shortTempDir(t, "fn-rec-cancel-")
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	defer close(release)
@@ -197,11 +202,7 @@ func TestResidentRecoveryRequestCancellation(t *testing.T) {
 }
 
 func TestResidentRecoveryWakeOnSharedConnectionTransition(t *testing.T) {
-	home, err := os.MkdirTemp("/tmp", "fn-rec-wake-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(home)
+	home := shortTempDir(t, "fn-rec-wake-")
 	var ready atomic.Bool
 	probed := make(chan struct{}, 1)
 	stop := startRecoveryDaemon(t, home, map[string]control.Handler{"connection.status": func(context.Context, json.RawMessage) (any, error) {
@@ -236,11 +237,7 @@ func TestResidentRecoveryWakeOnSharedConnectionTransition(t *testing.T) {
 }
 
 func TestResidentRecoveryUsesKernelReadinessNotification(t *testing.T) {
-	home, err := os.MkdirTemp("/tmp", "fn-ready-event-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(home)
+	home := shortTempDir(t, "fn-ready-event-")
 	var ready atomic.Bool
 	probed := make(chan struct{}, 1)
 	stop := startRecoveryDaemon(t, home, map[string]control.Handler{"connection.status": func(context.Context, json.RawMessage) (any, error) {
@@ -277,11 +274,7 @@ func TestResidentRecoveryUsesKernelReadinessNotification(t *testing.T) {
 }
 
 func TestResidentRecoveryWakesOnNetworkEventWhileDaemonStillUnavailable(t *testing.T) {
-	home, err := os.MkdirTemp("/tmp", "fn-rec-event-")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer os.RemoveAll(home)
+	home := shortTempDir(t, "fn-rec-event-")
 	probed := make(chan struct{}, 1)
 	stop := startRecoveryDaemon(t, home, map[string]control.Handler{"connection.status": func(context.Context, json.RawMessage) (any, error) {
 		select {
