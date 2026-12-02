@@ -44,6 +44,9 @@ reports=()
 # Desktop on Jarvis. The fixture holds the account's data: it stays in a
 # private directory there and is removed after the run.
 remote='~/.cache/perf-guard'
+# Desktop starts straight from this ssh session (-as-console-user=false):
+# `launchctl asuser` over ssh stops with "Could not switch to audit
+# session", and the console belongs to this user anyway (FEN-606).
 # The link to Jarvis is slow for big files: the fixture goes compressed over
 # ssh, and the runner is built there from the same commit.
 if gzip -9 -c "$work/fixture.json" | ssh -o ConnectTimeout=20 "$WORKER" "umask 077; mkdir -p $remote && gunzip > $remote/fixture.json" \
@@ -55,7 +58,7 @@ if gzip -9 -c "$work/fixture.json" | ssh -o ConnectTimeout=20 "$WORKER" "umask 0
       ditto ~/repos/runta-dev/fennec-build/build/Fennec.app $remote/app/Fennec.app
       git archive $SHA go.mod go.sum internal third_party scripts/perf-guard | tar -x -C $remote/src
       (cd $remote/src && go build -o $remote/perf-guard ./scripts/perf-guard)
-      $remote/perf-guard desktop -binary $remote/app/Fennec.app/Contents/MacOS/fennec-desktop \
+      $remote/perf-guard desktop -as-console-user=false -binary $remote/app/Fennec.app/Contents/MacOS/fennec-desktop \
         -fixture $remote/fixture.json -dir $remote/run -out $remote/desktop.json -source $SHA || rc=\$?
       rm -f $remote/fixture.json; exit \$rc"; then :; else log "desktop suite failed (its report says why)"; fi
 scp -q "$WORKER:.cache/perf-guard/desktop.json" "$work/desktop.json" && reports+=("$work/desktop.json")

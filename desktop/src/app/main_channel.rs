@@ -1147,7 +1147,8 @@ impl FennecWindow {
         let (Some(project), Some(scope)) = (self.main.project.clone(), self.board_scope.clone()) else { return };
         let before = self.main.channel.messages[0].id;
         self.main.loading_older = true;
-        cx.notify();
+        // FEN-606: only the list shows it (the spinner row).
+        self.notify_channel_pane(cx);
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let reading = project.clone();
             let page = cx
@@ -1169,7 +1170,11 @@ impl FennecWindow {
                         tracing::warn!("main channel page: {e:#}");
                     }
                 }
-                cx.notify();
+                // FEN-606: earlier messages change only the list, and none
+                // of its messages but the one they go above (cull.rs). A
+                // notify of the window would have the list measure every
+                // message again in this frame.
+                this.notify_channel_pane(cx);
             });
         }));
     }
@@ -1340,13 +1345,6 @@ impl FennecWindow {
     pub(super) fn main_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         crate::interaction::view(self.main.project.as_deref().unwrap_or_default(),
             self.main.loaded, self.main.reveal.map(|(at, ..)| at + Duration::from_millis(50)));
-        // FEN-600: the benchmark's scroll through a long channel, a step a
-        // frame towards older messages (pages load as they do for a person).
-        if let Some(step) = crate::interaction::scroll_step() {
-            let offset = self.main.scroll.offset();
-            self.main.scroll.set_offset(point(offset.x, (offset.y + px(step)).min(px(0.0))));
-            window.request_animation_frame();
-        }
         let has_text = !self.main.input.read(cx).value().trim().is_empty()
             || self.request_images.has_images(&self.main.key);
         let key = self.main.key.clone();
@@ -1379,16 +1377,28 @@ impl FennecWindow {
     /// The channel's messages, drawn by its cached pane (FEN-368).
     pub(super) fn main_list(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let _timed = crate::bench::timed(&crate::bench::CHANNEL_US);
+        // FEN-600: the benchmark's scroll through a long channel, a step a
+        // frame towards older messages (pages load as they do for a person).
+        // FEN-606: stepped here, in the list's pane, so each frame notifies
+        // only the pane, as a wheel event does. Stepped in the window's
+        // render, every frame notified the window and built every message,
+        // which no person's scroll does.
+        if let Some(step) = crate::interaction::scroll_step() {
+            let offset = self.main.scroll.offset();
+            self.main.scroll.set_offset(point(offset.x, (offset.y + px(step)).min(px(0.0))));
+            window.request_animation_frame();
+        }
         // FEN-452: messages far from the view are spacers this frame, but
         // not those on the way of a glide (it moves the list after this).
-        // An earlier page put back in place builds everything.
+        // FEN-606: an earlier page put back in place builds only itself and
+        // what is near the view; the anchor keeps the view where it was.
         let toward = match (self.main.seek.get(), self.main.follow.get()) {
             (Some(s), _) => cull::Toward::Item(s.id.to_string()),
             (None, Some(_)) => cull::Toward::Bottom,
             (None, None) => cull::Toward::Here,
         };
-        let allowed = self.main.older_anchor.get().is_none() && !crate::bench::no_cull();
-        let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, allowed, toward);
+        let change = if self.main.older_anchor.get().is_some() { cull::Change::Front } else { cull::Change::None };
+        let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, !crate::bench::no_cull(), toward, change);
         // FEN-300: chat bubbles, with a time between messages far apart.
         let mut rows: Vec<bubbles::Row> = Vec::new();
         let project = self.main.project.clone().unwrap_or_default();

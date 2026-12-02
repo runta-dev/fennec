@@ -15,11 +15,17 @@
 //! last layout (`ScrollHandle::bounds_for_item`) and stay valid while
 //! nothing that shapes a message changes. All of that arrives as a notify
 //! of the window, which every pane observes (`window_notified`); after one,
-//! a frame builds everything and measures it again. So do frames while the
-//! list moves itself (a glide, a jump, an earlier page anchored), whose
-//! next offset isn't known before the build. A wheel scroll, a scrollbar
+//! a frame builds everything and measures it again. A glide or a jump
+//! builds what lies on its way (`Toward`). A wheel scroll, a scrollbar
 //! drag, hover, a caret blink or a refresh build only what is in view, one
 //! view's height above and below it included.
+//!
+//! FEN-606: an earlier page coming in (FEN-358) shapes no message already
+//! shown but the one it now sits above, so it notifies only the channel's
+//! pane. Its frame builds the new page and that one message in full, keeps
+//! the rest as spacers, and the anchor holds the view where it was. Before,
+//! that frame built and laid out every loaded message (56-70 ms with 424
+//! messages), and it got slower with each page.
 use super::*;
 use std::collections::HashMap;
 
@@ -64,6 +70,15 @@ pub(super) struct Cull {
     stale: bool,
 }
 
+/// What may change in this frame's items besides what's in view.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Change {
+    /// Nothing: the items are the last build's.
+    None,
+    /// FEN-606: an earlier page goes in front of them.
+    Front,
+}
+
 /// Where the list is headed this frame besides where it is: a glide's
 /// end, whose frames move the offset after the plan is made.
 pub(super) enum Toward {
@@ -79,6 +94,7 @@ pub(super) enum Toward {
 #[derive(Default)]
 pub(super) struct Plan {
     spacers: HashMap<String, f32>,
+    change: Option<Change>,
 }
 
 impl Plan {
@@ -97,7 +113,21 @@ impl Cull {
     /// layout, then plans this frame: with `allowed` and nothing changed
     /// since they were measured, items wholly outside the view and the way
     /// to `toward` (plus a view's height above and below) are spacers.
-    pub(super) fn plan(&mut self, scroll: &ScrollHandle, allowed: bool, toward: Toward) -> Plan {
+    /// With `Change::Front`, the items in front of the last build's are new
+    /// (built in full), and so is the one they now sit above (it may lose
+    /// its time divider or join a run of the same side).
+    pub(super) fn plan(&mut self, scroll: &ScrollHandle, allowed: bool, toward: Toward, change: Change) -> Plan {
+        let mut plan = self.plan_spacers(scroll, allowed, toward);
+        if change == Change::Front && !plan.spacers.is_empty() {
+            for key in self.keys.iter().take(2) {
+                plan.spacers.remove(key);
+            }
+        }
+        plan.change = Some(change);
+        plan
+    }
+
+    fn plan_spacers(&mut self, scroll: &ScrollHandle, allowed: bool, toward: Toward) -> Plan {
         let view = scroll.bounds();
         let width = f32::from(view.size.width);
         let laid_out = scroll.children_count() == 1 + self.keys.len() + usize::from(self.typing);
@@ -173,14 +203,18 @@ impl Cull {
             .filter(|(_, (y, h))| y + h < from || *y > to)
             .map(|(k, (_, h))| (k.clone(), *h))
             .collect();
-        Plan { spacers }
+        Plan { spacers, change: None }
     }
 
     /// The items this frame built (`full[i]` false for a spacer). A build
     /// that didn't match the plan (its items differ from the last build's)
     /// builds everything next frame; returns whether that frame is needed.
     pub(super) fn built(&mut self, plan: &Plan, keys: Vec<String>, full: Vec<bool>, typing: bool) -> bool {
-        let off_plan = !plan.is_empty() && keys != self.keys;
+        let as_planned = match plan.change {
+            Some(Change::Front) => follows_front(&self.keys, &keys),
+            _ => keys == self.keys,
+        };
+        let off_plan = !plan.is_empty() && !as_planned;
         self.keys = keys;
         self.full = full;
         self.typing = typing;
@@ -189,6 +223,16 @@ impl Cull {
         }
         off_plan
     }
+}
+
+/// FEN-606: whether `new` is `old` with items in front: `old` ends it,
+/// except that its first item, the first row's time divider, may be gone
+/// (the row now follows a message close in time).
+fn follows_front(old: &[String], new: &[String]) -> bool {
+    if new.len() < old.len() {
+        return false;
+    }
+    new.ends_with(old) || (old.len() > 1 && old[0] == divider_key(&old[1]) && new.ends_with(&old[1..]))
 }
 
 #[cfg(test)]

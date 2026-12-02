@@ -165,6 +165,56 @@ fn a_message_in_view_stays_put(cx: &mut TestAppContext) {
 }
 
 
+/// FEN-606: an earlier page coming in near the top (FEN-358) builds that
+/// page and what is near the view, not every message loaded; what is in
+/// view stays put, and the next scroll frame is culled again. Before, that
+/// frame built every message (56-70 ms with 424 of them), more each page.
+#[gpui::test]
+fn an_earlier_page_builds_only_itself_and_the_view(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    // Loaded so far: messages 31 to 200, the board has more.
+    app.update(cx, |app, cx| {
+        app.main.channel.messages.drain(..30);
+        app.main.channel.older = true;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Up to the top, where the earlier page is read.
+    while offsets(&app, cx).0 < px(-300.0) {
+        wheel(cx, 1500.0);
+    }
+    let list = cx.debug_bounds("main-list").expect("list drawn");
+    let id = (31..=N)
+        .find(|&id| cx.debug_bounds(selector(id)).is_some_and(|b| b.top() > list.top() + px(100.0)))
+        .expect("a message in view");
+    let before = cx.debug_bounds(selector(id)).expect("drawn").top();
+    let (_, items_before) = built(&app, cx);
+    // What `load_older_main` does with the page it read.
+    app.update(cx, |app, cx| {
+        let messages = (1..=30).map(message).collect();
+        app.main.put_older(MainChannel { messages, older: true, ..Default::default() });
+        app.notify_channel_pane(cx);
+    });
+    cx.run_until_parked();
+    let (full, items) = built(&app, cx);
+    eprintln!("an earlier page: built {full} of {items} items (was {items_before})");
+    assert!(items > items_before + 30, "the page is in the list: {items_before} -> {items}");
+    assert!(full < items / 2, "the page's frame built {full} of {items}");
+    assert_eq!(spacers_in_view(&app, cx), 0, "everything in view is built");
+    assert_eq!(cx.debug_bounds(selector(id)).expect("still drawn").top(), before, "no jump");
+    assert!(cx.debug_bounds(selector(30)).is_some(), "the page's last message is built");
+    // The new page's heights are known now: the next scroll frame is
+    // culled, and moves the list by exactly the wheel's delta.
+    let (y, max) = offsets(&app, cx);
+    wheel(cx, -100.0);
+    let (now, m) = offsets(&app, cx);
+    assert_eq!(m, max);
+    assert!((f32::from(y - now) - 100.0).abs() < 0.01, "moved by the wheel's delta: {y:?} -> {now:?}");
+    let (full, items) = built(&app, cx);
+    assert!(full < items / 3, "the next scroll frame built {full} of {items}");
+    assert_eq!(spacers_in_view(&app, cx), 0);
+}
+
 /// A frame the window didn't ask for (a glide's, a hover's): everything
 /// is drawn again, but only what is near the view is built.
 fn frame(cx: &mut VisualTestContext) {
