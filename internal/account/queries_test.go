@@ -418,3 +418,31 @@ func TestProfileProjectsFennecIOSUsage(t *testing.T) {
 		})
 	}
 }
+
+func TestIOSProfileReportsClient(t *testing.T) {
+	agents := make(chan string, 2)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		agents <- req.UserAgent()
+		json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"user_id": "owner"}})
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	for _, test := range []struct {
+		manager *Manager
+		iOS     bool
+	}{
+		{New(ctx, &memoryCredentials{token: "private"}, server.URL), false},
+		{NewIOS(ctx, &memoryCredentials{token: "private"}, server.URL), true},
+	} {
+		if err := test.manager.Restore(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := test.manager.Profile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if agent := <-agents; (agent == "Fennec-iOS") != test.iOS {
+			t.Fatalf("unexpected profile User-Agent: %q", agent)
+		}
+	}
+}

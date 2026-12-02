@@ -75,7 +75,7 @@ func NewAuth(environment string, store TokenStore) (*Auth, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	manager := account.New(ctx, credentials{store}, env.API)
+	manager := account.NewIOS(ctx, credentials{store}, env.API)
 	if err := manager.SetEndpoint(ctx, env.API, env.Dashboard); err != nil {
 		cancel()
 		return nil, err

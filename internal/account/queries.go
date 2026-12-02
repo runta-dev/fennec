@@ -44,6 +44,9 @@ func (m *Manager) get(ctx context.Context, token, address string, epoch uint64) 
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
+	if m.profileUserAgent != "" && req.URL.Path == "/v2/me" {
+		req.Header.Set("User-Agent", m.profileUserAgent)
+	}
 	response, err := m.http.Do(req)
 	if err != nil {
 		return nil, err

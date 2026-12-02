@@ -43,15 +43,16 @@ type Manager struct {
 	credentialsMu sync.Mutex
 	// Credential operations are serialized with epoch changes to prevent stale
 	// authorization responses from restoring credentials after logout.
-	credentials Credentials
-	endpoint    string
-	dashboard   string
-	http        *http.Client
-	parent      context.Context
-	session     context.Context
-	cancel      context.CancelFunc
-	state       Snapshot
-	token       string
+	credentials      Credentials
+	endpoint         string
+	dashboard        string
+	http             *http.Client
+	profileUserAgent string
+	parent           context.Context
+	session          context.Context
+	cancel           context.CancelFunc
+	state            Snapshot
+	token            string
 	// machine is the paired self-hosted computer while Status is StatusPaired.
 	machine  string
 	changed  chan struct{}
@@ -77,6 +78,12 @@ func New(ctx context.Context, credentials Credentials, endpoint string) *Manager
 		state:       Snapshot{Status: "signed_out"},
 		changed:     make(chan struct{}),
 	}
+}
+
+func NewIOS(ctx context.Context, credentials Credentials, endpoint string) *Manager {
+	manager := New(ctx, credentials, endpoint)
+	manager.profileUserAgent = "Fennec-iOS"
+	return manager
 }
 
 func deriveDashboardURL(endpoint string) string {
