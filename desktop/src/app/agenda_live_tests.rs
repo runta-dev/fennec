@@ -114,8 +114,8 @@ fn agenda_events_are_hidden_in_history_and_live_updates(cx: &mut TestAppContext)
         ], "next": 6})).unwrap();
         cx.update(|_, cx| app.update(cx, |app, cx| app.show_main(read, live, cx)));
         cx.run_until_parked();
-        for id in 2..=4 {
-            assert!(cx.debug_bounds(&format!("main-event-{id}")).is_none());
+        for selector in ["main-event-2", "main-event-3", "main-event-4"] {
+            assert!(cx.debug_bounds(selector).is_none());
         }
         assert!(cx.debug_bounds("main-event-5").is_some(), "thread events remain visible");
         assert!(cx.debug_bounds("agenda").is_some(), "agenda remains available");
