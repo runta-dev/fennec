@@ -239,7 +239,11 @@ for my $i (1..%d) {
 }`, *project, *thread, *count)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "ssh", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "ConnectTimeout=15", *alias, "perl")
+	cmd := exec.CommandContext(ctx, "ssh",
+		"-o", "ControlMaster=no", "-o", "ControlPath=none",
+		"-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
+		"-o", "ServerAliveInterval=10", "-o", "ServerAliveCountMax=3",
+		*alias, "perl")
 	cmd.Stdin = strings.NewReader(script)
 	raw, err := cmd.CombinedOutput()
 	if err != nil {

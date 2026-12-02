@@ -23,8 +23,8 @@ TREE=${PERF_GUARD_TREE:-$HOME/repos/runta-dev/fennec-perf-guard}
 WORKER=${PERF_GUARD_WORKER:-shiqis-jarvis}
 MAC=${PERF_GUARD_MAC:-Shiqis-MacBook-Pro.local}
 BOARD=${PERF_GUARD_BOARD:-$HOME/.fen/board}
-SSH_WORKER=(ssh -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=20 "$WORKER")
-SCP_WORKER=(scp -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=20 -q)
+SSH_WORKER=(ssh -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$WORKER")
+SCP_WORKER=(scp -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -q)
 mkdir -p "$RESULTS"
 exec 8>"$RESULTS/.lock"
 flock -n 8 || { echo "another perf-guard run is going"; exit 2; }
@@ -70,7 +70,7 @@ if gzip -9 -c "$work/fixture.json" | "${SSH_WORKER[@]}" "umask 077; mkdir -p $re
 # Mac local daemon + Mac → cloud network probe, only when the Mac is online.
 project=$("$work/perf-guard" meta -fixture "$work/fixture.json" -field project)
 thread=$("$work/perf-guard" meta -fixture "$work/fixture.json" -field thread)
-if ssh -o ControlMaster=no -o ControlPath=none -o ConnectTimeout=15 "$MAC" true 2>/dev/null; then
+if ssh -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$MAC" true 2>/dev/null; then
   "$work/perf-guard" mac -ssh "$MAC" -project "$project" -thread "$thread" -out "$work/mac.json" && reports+=("$work/mac.json")
 fi
 for r in "${reports[@]}"; do cp "$r" "$RESULTS/raw-$(basename "$r")"; done
