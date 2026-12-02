@@ -15,6 +15,9 @@ import (
 )
 
 func TestSessionUpdatePrewarmUsesResidentScopeWithoutRestart(t *testing.T) {
+	if PublicInvocation([]string{"prepare-session-update"}) {
+		t.Fatal("private preparation command dispatched as public CLI")
+	}
 	home, err := os.MkdirTemp("/tmp", "fen-prewarm-")
 	if err != nil {
 		t.Fatal(err)
