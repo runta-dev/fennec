@@ -8,7 +8,7 @@
 /* Tool names stay on the sentence's baseline; each icon is centered on the text. */
 .terminal-tools .terminal-tool { display:inline; margin:0 4px; color:var(--text); white-space:nowrap; }
 .terminal-tools .terminal-tool img { display:inline-block; vertical-align:middle; margin:-3px 5px 0 0; object-fit:contain; }
-.landing-benefits, .landing-setup, .landing-routing, .computer-use-aside { max-width:1120px; margin:0 auto; }
+.landing-benefits, .landing-setup, .landing-for-agent, .landing-routing, .computer-use-aside { max-width:1120px; margin:0 auto; }
 .landing-benefits { border-top:1px solid var(--border); padding-top:72px; }
 .landing-section-heading h2 { font-size:42px; font-weight:500; line-height:1.16; letter-spacing:-1.7px; margin:0; }
 .landing-section-heading h2 > span { color:#858585; }
@@ -50,6 +50,20 @@
 .setup-costs dd { margin:0; color:var(--muted); line-height:1.5; }
 .setup-costs .costs-note { font-size:11px; margin:3px 0 20px; }
 .setup-actions { display:flex; align-items:center; gap:26px; margin-top:32px; }
+.landing-for-agent { padding:56px 0; border-top:1px solid var(--border); }
+.for-agent-grid { display:grid; grid-template-columns:1fr 1.15fr; gap:72px; align-items:start; }
+.for-agent-label { display:inline-block; font:500 11px var(--font-mono); letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin-bottom:12px; }
+.for-agent-copy h2 { font-size:34px; font-weight:500; line-height:1.18; letter-spacing:-1.1px; margin:0 0 14px; }
+.for-agent-copy h2 > span { color:#858585; }
+.for-agent-copy p { font-size:14px; color:var(--muted); margin:0; line-height:1.55; max-width:440px; }
+.for-agent-copy code { font-size:.92em; color:var(--text); }
+.agent-prompt-card { background:#fafafa; border:1px solid var(--border); border-radius:10px; overflow:hidden; min-width:0; }
+.agent-prompt-bar { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:11px 16px; border-bottom:1px solid var(--border); font-size:12px; font-weight:500; color:var(--muted); }
+.agent-copy-btn { display:inline-flex; align-items:center; gap:6px; padding:5px 10px; border-radius:6px; border:1px solid var(--border); background:var(--card, #fff); color:var(--text); font-size:12px; font-weight:500; cursor:pointer; transition:border-color .18s ease, background-color .18s ease, transform .15s ease; }
+.agent-copy-btn:hover { border-color:var(--border-strong, #d4d4da); background:var(--surface-hover, rgba(0,0,0,0.035)); }
+.agent-copy-btn:active { transform:scale(0.97); }
+.agent-prompt-body { margin:0; padding:16px; font:12px/1.6 var(--font-mono); color:var(--text); white-space:pre-wrap; overflow-wrap:anywhere; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .computer-use-aside { display:flex; gap:28px; align-items:center; justify-content:space-between; padding:24px 0; border-block:1px solid var(--border); }
 .computer-use-aside strong { font-size:14px; font-weight:500; }
 .computer-use-aside p { font-size:12px; color:var(--muted); margin:7px 0 0; }
@@ -59,11 +73,11 @@
 .fennec-landing .faq-section { padding-block:80px; }
 .final-setup-link { display:block; width:fit-content; margin:14px auto 0; color:var(--muted); font-size:11px; text-decoration:underline; text-underline-offset:3px; }
 @media(max-width:1200px) {
-  .landing-benefits, .landing-setup, .landing-routing, .computer-use-aside { margin-inline:32px; }
-  .benefit-row, .setup-grid { gap:48px; }
+  .landing-benefits, .landing-setup, .landing-for-agent, .landing-routing, .computer-use-aside { margin-inline:32px; }
+  .benefit-row, .setup-grid, .for-agent-grid { gap:48px; }
 }
 @media(max-width:800px) {
-  .benefit-row, .setup-grid { grid-template-columns:1fr; gap:26px; }
+  .benefit-row, .setup-grid, .for-agent-grid { grid-template-columns:1fr; gap:26px; }
   .benefit-proof { max-width:560px; width:100%; }
   .computer-use-aside { flex-direction:column; align-items:start; gap:16px; }
 }
@@ -71,7 +85,9 @@
   .fennec-landing .hero { padding-top:36px; padding-bottom:26px; }
   .fennec-landing .supported-agents { margin-top:32px; padding-bottom:40px; }
   .fennec-landing .supported-agents ul { gap:14px 20px; }
-  .landing-benefits, .landing-setup, .landing-routing, .computer-use-aside { margin-inline:24px; }
+  .landing-benefits, .landing-setup, .landing-for-agent, .landing-routing, .computer-use-aside { margin-inline:24px; }
+  .landing-for-agent { padding-block:42px; }
+  .for-agent-copy h2 { font-size:27px; letter-spacing:-.8px; }
   .landing-routing { padding-top:48px; }
   .landing-benefits { padding-top:42px; }
   .landing-section-heading h2 { font-size:31px; letter-spacing:-1px; }
@@ -90,7 +106,7 @@
 }
 @media(max-width:360px) {
   .fennec-landing .hero-actions .button { padding-inline:13px; }
-  .landing-benefits, .landing-setup, .landing-routing, .computer-use-aside { margin-inline:20px; }
+  .landing-benefits, .landing-setup, .landing-for-agent, .landing-routing, .computer-use-aside { margin-inline:20px; }
   .benefit-proof { padding:16px; }
   .resume-session strong { font-size:11px; }
 }

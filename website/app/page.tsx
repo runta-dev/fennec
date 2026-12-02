@@ -7,6 +7,7 @@ import Demo from '../components/Demo';
 import HeroLoop from '../components/HeroLoop';
 import MobileShowcase from '../components/MobileShowcase';
 import MotionEffects from '../components/MotionEffects';
+import AgentPrompt from '../components/AgentPrompt';
 import { agents } from '../components/agents';
 import { SiteHeader, SiteFooter, repo } from '../components/SiteChrome';
 import './landing.css';
@@ -77,6 +78,17 @@ export default function Home() {
           <div className="setup-costs"><h3>What you pay for.</h3><dl><div><dt>Cloud compute</dt><dd>Billed via Runta, or your own server when <a href="/self-hosted/">self-hosted</a>.</dd></div><div><dt>Model usage</dt><dd>Covered by your existing model provider plan or API key.</dd></div></dl><a className="text-link" href={repo + '#get-started'}>Setup guide <ArrowUpRight size={15}/></a></div>
         </div>
         <div className="setup-actions"><Start/><a className="text-link" href={repo + '/releases?q=v0.&expanded=true'}>Release notes <ArrowUpRight size={15}/></a></div>
+      </section>
+
+      <section className="landing-for-agent" id="for-agent" aria-labelledby="for-agent-title" data-reveal>
+        <div className="for-agent-grid">
+          <div className="for-agent-copy">
+            <span className="for-agent-label">For agent</span>
+            <h2 id="for-agent-title">Send one prompt.<br/><span>Sign in end to end.</span></h2>
+            <p>Copy this prompt and send it to Grok Bot or any shell-capable agent. It installs <code>fen</code>, starts device sign-in, and sends you a link to approve in your browser.</p>
+          </div>
+          <AgentPrompt/>
+        </div>
       </section>
 
       <aside className="computer-use-aside" data-reveal><div><strong>Prefer a self-hosted deployment?</strong><p>Pair Fennec with a Linux server you control, in one command.</p></div><a className="text-link" href="/self-hosted/">Explore Self-hosted <ArrowUpRight size={15}/></a></aside>

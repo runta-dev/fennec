@@ -165,13 +165,23 @@ func callControl(arguments []string, input io.Reader, output io.Writer) error {
 	return json.NewEncoder(output).Encode(result)
 }
 
+func defaultBaseCredentials(home, executable string) account.Credentials {
+	if customFile := os.Getenv("FENNEC_CREDENTIALS_FILE"); customFile != "" && filepath.IsAbs(customFile) {
+		return account.FileCredentials{Path: customFile}
+	}
+	if runtime.GOOS == "darwin" {
+		helper := filepath.Join(filepath.Dir(executable), "fennec-credentials")
+		if info, err := os.Stat(helper); err == nil && !info.IsDir() {
+			return account.HelperCredentials{Path: helper}
+		}
+	}
+	return account.FileCredentials{Path: filepath.Join(home, ".config/fennec/credentials")}
+}
+
 func newControlApplication(ctx context.Context, home, executable string) (*account.Manager, *daemonServices, *controlplane.Controller) {
 	settings := newDesktopSettings(home)
 	initialEnv := runta.ActiveEnvironment(home)
-	var baseCreds account.Credentials = account.HelperCredentials{Path: filepath.Join(filepath.Dir(executable), "fennec-credentials")}
-	if customFile := os.Getenv("FENNEC_CREDENTIALS_FILE"); customFile != "" && filepath.IsAbs(customFile) {
-		baseCreds = account.FileCredentials{Path: customFile}
-	}
+	baseCreds := defaultBaseCredentials(home, executable)
 	credentials := &account.ScopedCredentials{
 		Base: baseCreds,
 		Scope: func() string {

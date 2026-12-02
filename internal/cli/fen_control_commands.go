@@ -28,6 +28,10 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 	method := ""
 	params := map[string]any{}
 	switch args[0] {
+	case "projects":
+		return true, fenProjectsCommand(args[1:], output)
+	case "threads":
+		return true, fenThreadsCommand(args[1:], output)
 	case "queue":
 		return true, fenQueueCommand(args[1:], output)
 	case "update":
@@ -115,13 +119,7 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		}
 		method = "login-item." + args[1]
 	case "login":
-		if len(args) != 1 && !(len(args) == 2 && args[1] == "--reauth") {
-			return true, fmt.Errorf("usage: fen login [--reauth] [--json]")
-		}
-		method = "account.login"
-		if len(args) == 2 {
-			params["reauthenticate"] = true
-		}
+		return true, fenLoginCommand(args[1:], output)
 	case "logout":
 		if len(args) != 1 {
 			return true, fmt.Errorf("usage: fen logout")
@@ -255,31 +253,6 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 	if err := ensureControl(ctx); err != nil {
 		return true, err
 	}
-	if method == "account.login" {
-		socket, err := controlSocket()
-		if err != nil {
-			return true, err
-		}
-		client := control.Client{Socket: socket}
-		var state map[string]any
-		if err = client.Call(ctx, method, params, &state); err != nil {
-			return true, err
-		}
-		// Wait only for the device URL, never require a GUI or keep a credential in CLI.
-		ticker := time.NewTicker(100 * time.Millisecond)
-		defer ticker.Stop()
-		for state["status"] == "authorizing" && state["verification_url"] == nil {
-			select {
-			case <-ctx.Done():
-				return true, ctx.Err()
-			case <-ticker.C:
-			}
-			if err = client.Call(ctx, "account.status", nil, &state); err != nil {
-				return true, err
-			}
-		}
-		return true, json.NewEncoder(output).Encode(state)
-	}
 	data, err := json.Marshal(params)
 	if err != nil {
 		return true, err
@@ -290,15 +263,110 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 	return true, callControl([]string{method}, bytes.NewReader(data), output)
 }
 
+func fenLoginCommand(args []string, output io.Writer) error {
+	reauth := false
+	wait := false
+	timeout := 10 * time.Minute
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "--reauth":
+			reauth = true
+		case "--wait":
+			wait = true
+		case "--json":
+		case "--timeout":
+			if i+1 >= len(args) {
+				return fmt.Errorf("usage: fen login [--reauth] [--wait] [--timeout <duration>] [--json]")
+			}
+			i++
+			parsed, err := time.ParseDuration(args[i])
+			if err != nil || parsed <= 0 {
+				return fmt.Errorf("invalid --timeout duration %q", args[i])
+			}
+			timeout = parsed
+		default:
+			return fmt.Errorf("usage: fen login [--reauth] [--wait] [--timeout <duration>] [--json]")
+		}
+	}
+	startCtx, startCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer startCancel()
+	if err := ensureControl(startCtx); err != nil {
+		return err
+	}
+	socket, err := controlSocket()
+	if err != nil {
+		return err
+	}
+	client := control.Client{Socket: socket}
+	params := map[string]any{}
+	if reauth {
+		params["reauthenticate"] = true
+	}
+	var state map[string]any
+	if err = client.Call(startCtx, "account.login", params, &state); err != nil {
+		return err
+	}
+	// Wait only for the device URL, never require a GUI or keep a credential in CLI.
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for state["status"] == "authorizing" && state["verification_url"] == nil {
+		select {
+		case <-startCtx.Done():
+			return startCtx.Err()
+		case <-ticker.C:
+		}
+		if err = client.Call(startCtx, "account.status", nil, &state); err != nil {
+			return err
+		}
+	}
+	if err = json.NewEncoder(output).Encode(state); err != nil {
+		return err
+	}
+	if !wait || state["status"] != "authorizing" {
+		return nil
+	}
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), timeout)
+	defer waitCancel()
+	poll := time.NewTicker(time.Second)
+	defer poll.Stop()
+	for {
+		select {
+		case <-waitCtx.Done():
+			return fmt.Errorf("sign-in timed out before browser approval")
+		case <-poll.C:
+		}
+		callCtx, callCancel := context.WithTimeout(waitCtx, 10*time.Second)
+		err = client.Call(callCtx, "account.status", nil, &state)
+		callCancel()
+		if err != nil {
+			return err
+		}
+		if state["status"] == "authorizing" {
+			continue
+		}
+		if err = json.NewEncoder(output).Encode(state); err != nil {
+			return err
+		}
+		if state["status"] == "authorized" {
+			return nil
+		}
+		if code, _ := state["error"].(string); code != "" {
+			return fmt.Errorf("sign-in did not complete: %s", code)
+		}
+		return fmt.Errorf("sign-in did not complete (status: %v)", state["status"])
+	}
+}
+
 const fenControlHelp = `Fennec — one daemon, UI and CLI clients
 
 Usage: fen [attach [session-id]]
 	fen start
 	fen install [--check] [--replace] [--destination <app-path>]
 	fen update [status | check | auto [on|off]]
-  fen daemon start|stop|status
-  fen login [--reauth]
+  fen daemon start|stop|status|run
+  fen login [--reauth] [--wait] [--timeout <duration>]
   fen status | logout | agents | account | billing
+  fen projects [--local] | threads <project> [--local]
   fen runtime status|ensure|retry
   fen takeover [agent on|off]
   fen chatgpt [status|on|off|open]  (run ChatGPT.app's codex app-server in the cloud)

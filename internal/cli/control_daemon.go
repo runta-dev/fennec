@@ -19,6 +19,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -101,11 +102,8 @@ func ensureControlReplacing(ctx context.Context, retiringPID int) error {
 	if err != nil && (!errors.As(err, &fault) || fault.Code != "daemon_unavailable") {
 		return err
 	}
-	if runtime.GOOS != "darwin" {
-		return fmt.Errorf("start fennec control-daemon first")
-	}
-	if !packaged {
-		return fmt.Errorf("start the daemon from the installed Fennec bundle; development binaries can run control-daemon in the foreground")
+	if runtime.GOOS != "darwin" || !packaged {
+		return ensureStandaloneControl(ctx, binary, socket, retiringPID, ping)
 	}
 	if uninstallRunning(home) {
 		return fmt.Errorf("Fennec is uninstalling")
@@ -238,9 +236,92 @@ func waitServiceRemoval(ctx context.Context, present func() bool) error {
 	}
 	return ctx.Err()
 }
+func ensureStandaloneControl(ctx context.Context, binary, socket string, retiringPID int, ping func() (string, error)) error {
+	if os.Getenv("FENNEC_NO_AUTOSTART") == "1" {
+		return fmt.Errorf("start fen daemon run first")
+	}
+	lock, err := acquireControlStartLock(ctx, filepath.Dir(socket))
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if _, err := ping(); err == nil && retiringPID == 0 {
+		return nil
+	}
+	devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", os.DevNull, err)
+	}
+	defer devNull.Close()
+	cmd := exec.Command(binary, "daemon", "run")
+	cmd.Stdin = devNull
+	cmd.Stdout = devNull
+	cmd.Stderr = devNull
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start background daemon: %w", err)
+	}
+	exited := make(chan error, 1)
+	go func() { exited <- cmd.Wait() }()
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if _, err := ping(); err == nil {
+			return nil
+		}
+		select {
+		case err := <-exited:
+			if err != nil {
+				return fmt.Errorf("background daemon exited: %w", err)
+			}
+			return fmt.Errorf("background daemon exited before becoming ready")
+		case <-ctx.Done():
+			return fmt.Errorf("daemon did not become ready: %w", ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
+func stopStandaloneControl(ctx context.Context, socket string) error {
+	var result struct {
+		PID int `json:"pid"`
+	}
+	if err := (control.Client{Socket: socket}).Call(ctx, "daemon.ping", nil, &result); err != nil {
+		var fault *control.Fault
+		if errors.As(err, &fault) && fault.Code == "daemon_unavailable" {
+			return nil
+		}
+		return err
+	}
+	if result.PID <= 0 {
+		return fmt.Errorf("unable to determine daemon PID")
+	}
+	if err := syscall.Kill(result.PID, syscall.SIGTERM); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("unable to stop Fennec daemon: %w", err)
+	}
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		probe, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		err := (control.Client{Socket: socket}).Call(probe, "daemon.ping", nil, &result)
+		cancel()
+		if err != nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("daemon did not stop: %w", ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
 func daemonCommand(arguments []string, output io.Writer) error {
 	if len(arguments) != 1 {
-		return fmt.Errorf("usage: fen daemon start|stop|status")
+		return fmt.Errorf("usage: fen daemon start|stop|status|run")
+	}
+	if arguments[0] == "run" {
+		return serveControl(nil)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -248,12 +329,14 @@ func daemonCommand(arguments []string, output io.Writer) error {
 	case "start":
 		return ensureControl(ctx)
 	case "stop":
-		if runtime.GOOS != "darwin" {
-			return fmt.Errorf("stop the foreground control-daemon process")
-		}
 		socket, err := controlSocket()
 		if err != nil {
 			return err
+		}
+		binary, _ := os.Executable()
+		packaged := runtime.GOOS == "darwin" && (filepath.Base(binary) == "fen" || filepath.Base(binary) == "fennec-daemon") && filepath.Base(filepath.Dir(binary)) == "MacOS" && !strings.HasPrefix(binary, "/tmp/") && !strings.HasPrefix(binary, os.TempDir())
+		if runtime.GOOS != "darwin" || !packaged {
+			return stopStandaloneControl(ctx, socket)
 		}
 		lock, err := acquireControlStartLock(ctx, filepath.Dir(socket))
 		if err != nil {
