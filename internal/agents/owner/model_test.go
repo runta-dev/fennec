@@ -8,8 +8,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"fennec/internal/board"
 )
 
 func quotaOf(now time.Time, used map[string]float64) *Usage {
@@ -47,14 +45,14 @@ func TestModelChoiceFollowsTheProviderOrder(t *testing.T) {
 			quotaOf(now, map[string]float64{"claude": 95, "codex": 93, "zai": 100}), CodexModel},
 	}
 	for _, c := range cases {
-		if got := chooseModel(models, c.state, c.u, now); got.Model != c.want {
+		if got := chooseModel(models, nil, c.state, c.u, now); got.Model != c.want {
 			t.Errorf("%s: %s (%s), want %s", c.name, got.Model, got.Why, c.want)
 		}
 	}
 	// One account with room is enough: Magpie spreads calls over them.
 	u := quotaOf(now, map[string]float64{"claude": 95, "codex": 10})
 	u.Providers = append(u.Providers, UsageProvider{Provider: "claude", Windows: []UsageWindow{{Name: "7 days", Used: 2}}})
-	if got := chooseModel(models, ok, u, now); got.Model != ClaudeModel {
+	if got := chooseModel(models, nil, ok, u, now); got.Model != ClaudeModel {
 		t.Errorf("a second claude account with room: %s", got.Model)
 	}
 }
@@ -162,16 +160,79 @@ func TestRunsOnClaudeAndFallsBackToCodex(t *testing.T) {
 	}
 }
 
-// #944: the owner agent's order is its own; the Usages tab's stays Codex
-// first.
-func TestOwnerOrderIsNotTheUsagesOrder(t *testing.T) {
-	if got := orderedModels([]string{"zai/glm-5.3", CodexModel, "cursor/x", ClaudeModel}); !slices.Equal(got, []string{ClaudeModel, CodexModel, "zai/glm-5.3", "cursor/x"}) {
-		t.Fatalf("owner order %v", got)
+// FEN-650: before the person sets an order it is Claude, then Codex (#944);
+// their order wins, and providers they never ordered come after.
+func TestModelOrderFromSettings(t *testing.T) {
+	models := []string{"zai/glm-5.3", CodexModel, "cursor/x", ClaudeModel}
+	if got := orderedModels(models, nil); !slices.Equal(got, []string{ClaudeModel, CodexModel, "zai/glm-5.3", "cursor/x"}) {
+		t.Fatalf("default order %v", got)
 	}
-	if board.ProviderRank("codex") != 0 || board.ProviderRank("claude") != 1 {
-		t.Fatal("the Usages order changed")
+	if got := orderedModels(models, []string{"cursor", "codex"}); !slices.Equal(got, []string{"cursor/x", CodexModel, ClaudeModel, "zai/glm-5.3"}) {
+		t.Fatalf("set order %v", got)
 	}
 	if NewMagpie().Current() != ClaudeModel {
 		t.Fatalf("first choice %s", NewMagpie().Current())
 	}
+	now := time.Date(2026, 12, 3, 1, 0, 0, 0, time.UTC)
+	ok := func(string) modelState { return modelState{} }
+	order := []string{"codex", "claude"}
+	if got := chooseModel(models, order, ok, nil, now); got.Model != CodexModel {
+		t.Fatalf("codex first: %s", got.Model)
+	}
+	if got := chooseModel(models, order, ok, quotaOf(now, map[string]float64{"codex": 95, "claude": 10}), now); got.Model != ClaudeModel {
+		t.Fatalf("codex tight: %s (%s)", got.Model, got.Why)
+	}
+	if got := chooseModel(models, order, func(m string) modelState { return modelState{down: m == CodexModel} }, nil, now); got.Model != ClaudeModel {
+		t.Fatalf("codex failed: %s", got.Model)
+	}
+}
+
+// FEN-650 end to end: Magpie's list gives one model per provider (Opus for
+// Claude, Astra for Codex, the first listed for the others; no routing
+// groups); a run follows the order saved on the board, the next run picks
+// up a new order, and the model in use is recorded for Settings.
+func TestRunFollowsTheSavedModelOrder(t *testing.T) {
+	s, p := setup(t)
+	s.Now = nil
+	f := newFakeMagpie(t)
+	f.listed = []string{"group/never-stuck", "codex/gpt-6.2-sol", CodexModel, "cursor/auto-smart", "cursor/grok-4.7", "claude/claude-fable-5-2", ClaudeModel}
+	f.answer = func(r *http.Request, q fakeRequest) map[string]any {
+		if q.Messages[len(q.Messages)-1]["role"] == "user" {
+			return toolAnswer([2]string{"post", `{"text":"on ` + q.Model + `"}`})
+		}
+		return textAnswer("done")
+	}
+	m := f.magpie()
+	m.models = OwnerModels
+	if err := s.SetModelOrder([]string{"cursor", "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runOwner(t, ctx, Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}})
+	reply := func() string {
+		c, _ := s.Main(p.ID)
+		if m := c.Messages[len(c.Messages)-1]; m.Agent && !c.Working {
+			return m.Model
+		}
+		return ""
+	}
+	s.PostMain(p.ID, "shiqimei", "Which model are you?", false)
+	waitFor(t, 5*time.Second, func() bool { return reply() != "" })
+	if got := reply(); got != "cursor/auto-smart" {
+		t.Fatalf("first run on %q, want cursor's first listed model", got)
+	}
+	if got := s.ModelInUse().Model; got != "cursor/auto-smart" {
+		t.Fatalf("in use recorded %q", got)
+	}
+	if got := m.candidates(); !slices.Equal(got, []string{CodexModel, "cursor/auto-smart", ClaudeModel}) {
+		t.Fatalf("candidates %v", got)
+	}
+
+	if err := s.SetModelOrder([]string{"claude", "cursor", "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	s.PostMain(p.ID, "shiqimei", "And now?", false)
+	waitFor(t, 5*time.Second, func() bool { return reply() == ClaudeModel })
+	waitFor(t, 2*time.Second, func() bool { return s.ModelInUse().Model == ClaudeModel })
 }

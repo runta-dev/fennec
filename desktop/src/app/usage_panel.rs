@@ -506,7 +506,7 @@ const PAD: f32 = 11.0;
 /// no agent (Z.ai, #751: its row had an empty slot). One-colour marks take
 /// the text colour, so they show in both themes. Anything else: an empty
 /// slot, so the names still line up.
-fn logo(provider: &str) -> AnyElement {
+pub(super) fn logo(provider: &str) -> AnyElement {
     if let Some(mark) = plan_mark(provider) {
         return svg().path(SharedString::from(mark)).size(px(ICON)).flex_none().text_color(c("f_text")).into_any_element();
     }

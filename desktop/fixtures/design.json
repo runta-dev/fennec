@@ -1,5 +1,6 @@
 {
   "responses": {
+    "/v1/model_order": {"models": [{"provider": "claude", "provider_name": "Claude Code", "model": "claude/claude-opus-5-5", "model_name": "Claude Opus 5.5"}, {"provider": "codex", "provider_name": "Codex", "model": "codex/gpt-6-astra", "model_name": "GPT-6-Astra"}, {"provider": "cursor", "provider_name": "Cursor", "model": "cursor/auto-smart", "model_name": "Auto"}, {"provider": "kimi-code", "provider_name": "Kimi Code", "model": "kimi-code/k3.1-pro-highspeed", "model_name": "Kimi K3.1 Pro Highspeed"}, {"provider": "google", "provider_name": "Google Gemini", "model": "google/gemini-4-neon", "model_name": "Gemini 4 Neon"}, {"provider": "zai", "provider_name": "Z.ai", "model": "zai/glm-5.3-flashx", "model_name": "GLM-5.3-FlashX"}, {"provider": "devin", "provider_name": "Devin", "model": "devin/claude-opus-5-5", "model_name": "Claude Opus 5.5"}, {"provider": "jarvis", "provider_name": "Jarvis", "model": "jarvis/Inkling-2-Mini-oQ4e-mtp", "model_name": "Inkling-2-Mini-oQ4e-mtp"}], "in_use": {"model": "claude/claude-opus-5-5", "why": "first in the model order", "at": "2026-12-02T18:30:00Z"}, "custom": false},
     "/v1/usage": {
       "providers": [
         {"provider": "claude", "name": "Claude Code", "plan": "team", "windows": [

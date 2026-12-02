@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -193,15 +194,14 @@ func parseMagpieQuotas(body []byte) ([]ProviderUsage, error) {
 		}
 		out = append(out, p)
 	}
-	sortProviders(out)
+	sortProviders(out, nil)
 	return out, nil
 }
 
-// ProviderOrder is the order of the subscriptions' providers, by Magpie's
-// provider id: Codex, then Claude, then every other in the order Magpie
-// lists them (#800). The Usages tab lists accounts in it, and the owner
-// agent prefers models in the same order; this is the one place it is
-// written down.
+// ProviderOrder ranks the agents FEN-491's multi-agent dispatch has never
+// given work (dispatch.go in agents/owner): Codex, then Claude, then the
+// others (#800). The Usages tab no longer uses it: since FEN-650 it lists
+// accounts in the model order the person sets in Settings (model_order.go).
 var ProviderOrder = []string{"codex", "claude"}
 
 // ProviderRank is a provider's place in ProviderOrder; providers not in it
@@ -215,10 +215,11 @@ func ProviderRank(provider string) int {
 	return len(ProviderOrder)
 }
 
-// sortProviders orders accounts by ProviderOrder and, within one provider,
-// the readable ones before those that can't be read (signed out, revoked);
-// otherwise as Magpie listed them (it puts the ones in use first).
-func sortProviders(ps []ProviderUsage) {
+// sortProviders orders accounts by the model order (ModelRank of order, the
+// person's from Settings; nil is DefaultModelOrder) and, within one
+// provider, the readable ones before those that can't be read (signed out,
+// revoked); otherwise as Magpie listed them (it puts the ones in use first).
+func sortProviders(ps []ProviderUsage, order []string) {
 	first := map[string]int{} // where each provider first appears
 	for i, p := range ps {
 		if _, ok := first[p.Provider]; !ok {
@@ -230,7 +231,7 @@ func sortProviders(ps []ProviderUsage) {
 		if p.Error != "" {
 			unreadable = 1
 		}
-		return [3]int{ProviderRank(p.Provider), first[p.Provider], unreadable}
+		return [3]int{ModelRank(order, p.Provider), first[p.Provider], unreadable}
 	}
 	sort.SliceStable(ps, func(i, j int) bool {
 		a, b := key(ps[i]), key(ps[j])
@@ -484,14 +485,26 @@ func (u *usageReader) fetch(ctx context.Context) ([]ProviderUsage, error) {
 // SubscriptionUsage is what is left of each subscription account, read
 // from Magpie at most every couple of minutes.
 func (s Store) SubscriptionUsage(ctx context.Context) Usage {
-	return usage.read(ctx)
+	return s.inModelOrder(usage.read(ctx))
+}
+
+// inModelOrder is u with its accounts in the person's model order
+// (FEN-650), on a copy: the reading is shared.
+func (s Store) inModelOrder(u Usage) Usage {
+	order := s.ModelOrder()
+	if order == nil || len(u.Providers) < 2 {
+		return u
+	}
+	u.Providers = slices.Clone(u.Providers)
+	sortProviders(u.Providers, order)
+	return u
 }
 
 // WaitSubscriptionUsage is SubscriptionUsage once the accounts differ from
 // stamp (one added or removed in Magpie), or after at most wait (FEN-472).
 // An empty or old stamp answers at once.
 func (s Store) WaitSubscriptionUsage(ctx context.Context, stamp string, wait time.Duration) Usage {
-	return usage.wait(ctx, stamp, wait)
+	return s.inModelOrder(usage.wait(ctx, stamp, wait))
 }
 
 func (u *usageReader) wait(ctx context.Context, stamp string, wait time.Duration) Usage {
