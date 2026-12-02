@@ -1,0 +1,1524 @@
+{
+  "from": "2026-12-01T08:00:00+08:00",
+  "until": "2026-12-02T08:52:00+08:00",
+  "first_run": "2026-12-01T09:02:19.697587824Z",
+  "last_run": "2026-12-02T00:51:13.132267855Z",
+  "groups": {
+    "all": {
+      "runs": 264,
+      "reused": 170,
+      "inferred_wake_types": 230,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 128906.01893939394,
+          "median": 118751.5,
+          "sum": 34031189
+        },
+        "cache_write": {
+          "mean": 10760.549242424242,
+          "median": 4388,
+          "sum": 2840785
+        },
+        "calls": {
+          "mean": 3.121212121212121,
+          "median": 3,
+          "sum": 824
+        },
+        "equivalent_input": {
+          "mean": 37939.72897727273,
+          "median": 28141.65,
+          "sum": 10016088.450000001
+        },
+        "input": {
+          "mean": 1351.784090909091,
+          "median": 8,
+          "sum": 356871
+        },
+        "output": {
+          "mean": 1566.6363636363637,
+          "median": 1306,
+          "sum": 413592
+        },
+        "prompt": {
+          "mean": 141018.35227272726,
+          "median": 128988,
+          "sum": 37228845
+        },
+        "turns": {
+          "mean": 1.128787878787879,
+          "median": 1,
+          "sum": 298
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model/claude/claude-opus-5-5": {
+      "runs": 33,
+      "reused": 22,
+      "inferred_wake_types": 31,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 146447.69696969696,
+          "median": 136179,
+          "sum": 4832774
+        },
+        "cache_write": {
+          "mean": 17407.696969696968,
+          "median": 16745,
+          "sum": 574454
+        },
+        "calls": {
+          "mean": 2.484848484848485,
+          "median": 2,
+          "sum": 82
+        },
+        "equivalent_input": {
+          "mean": 50208.23333333333,
+          "median": 44143.4,
+          "sum": 1656871.7
+        },
+        "input": {
+          "mean": 6.363636363636363,
+          "median": 6,
+          "sum": 210
+        },
+        "output": {
+          "mean": 1612.8181818181818,
+          "median": 1154,
+          "sum": 53223
+        },
+        "prompt": {
+          "mean": 163861.75757575757,
+          "median": 161362,
+          "sum": 5407438
+        },
+        "turns": {
+          "mean": 1.0303030303030303,
+          "median": 1,
+          "sum": 34
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model/codex/gpt-6-astra": {
+      "runs": 34,
+      "reused": 20,
+      "inferred_wake_types": 29,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 122428.23529411765,
+          "median": 100800,
+          "sum": 4162560
+        },
+        "cache_write": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "calls": {
+          "mean": 3.9705882352941178,
+          "median": 4,
+          "sum": 135
+        },
+        "equivalent_input": {
+          "mean": 24694.5,
+          "median": 21431,
+          "sum": 839613
+        },
+        "input": {
+          "mean": 10446.088235294117,
+          "median": 4762.5,
+          "sum": 355167
+        },
+        "output": {
+          "mean": 401.11764705882354,
+          "median": 346,
+          "sum": 13638
+        },
+        "prompt": {
+          "mean": 132874.32352941178,
+          "median": 115235,
+          "sum": 4517727
+        },
+        "turns": {
+          "mean": 1.2058823529411764,
+          "median": 1,
+          "sum": 41
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model/unrecorded": {
+      "runs": 197,
+      "reused": 128,
+      "inferred_wake_types": 170,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 127085.55837563451,
+          "median": 118996,
+          "sum": 25035855
+        },
+        "cache_write": {
+          "mean": 11504.218274111676,
+          "median": 6488,
+          "sum": 2266331
+        },
+        "calls": {
+          "mean": 3.081218274111675,
+          "median": 3,
+          "sum": 607
+        },
+        "equivalent_input": {
+          "mean": 38170.57741116752,
+          "median": 29788.35,
+          "sum": 7519603.750000001
+        },
+        "input": {
+          "mean": 7.583756345177665,
+          "median": 8,
+          "sum": 1494
+        },
+        "output": {
+          "mean": 1760.0558375634519,
+          "median": 1470,
+          "sum": 346731
+        },
+        "prompt": {
+          "mean": 138597.36040609138,
+          "median": 128969,
+          "sum": 27303680
+        },
+        "turns": {
+          "mean": 1.131979695431472,
+          "median": 1,
+          "sum": 223
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/claude/claude-opus-5-5/demand_review": {
+      "runs": 2,
+      "reused": 1,
+      "inferred_wake_types": 2,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 304497,
+          "median": 304497,
+          "sum": 608994
+        },
+        "cache_write": {
+          "mean": 28463.5,
+          "median": 28463.5,
+          "sum": 56927
+        },
+        "calls": {
+          "mean": 5,
+          "median": 5,
+          "sum": 10
+        },
+        "equivalent_input": {
+          "mean": 89462.85,
+          "median": 89462.85,
+          "sum": 178925.7
+        },
+        "input": {
+          "mean": 11,
+          "median": 11,
+          "sum": 22
+        },
+        "output": {
+          "mean": 3460,
+          "median": 3460,
+          "sum": 6920
+        },
+        "prompt": {
+          "mean": 332971.5,
+          "median": 332971.5,
+          "sum": 665943
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 2
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/claude/claude-opus-5-5/human": {
+      "runs": 1,
+      "reused": 0,
+      "inferred_wake_types": 1,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 298874,
+          "median": 298874,
+          "sum": 298874
+        },
+        "cache_write": {
+          "mean": 33477,
+          "median": 33477,
+          "sum": 33477
+        },
+        "calls": {
+          "mean": 6,
+          "median": 6,
+          "sum": 6
+        },
+        "equivalent_input": {
+          "mean": 107089.7,
+          "median": 107089.7,
+          "sum": 107089.7
+        },
+        "input": {
+          "mean": 12,
+          "median": 12,
+          "sum": 12
+        },
+        "output": {
+          "mean": 5036,
+          "median": 5036,
+          "sum": 5036
+        },
+        "prompt": {
+          "mean": 332363,
+          "median": 332363,
+          "sum": 332363
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 1
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/claude/claude-opus-5-5/routine_review": {
+      "runs": 7,
+      "reused": 7,
+      "inferred_wake_types": 7,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 67522,
+          "median": 63064,
+          "sum": 472654
+        },
+        "cache_write": {
+          "mean": 2014.5714285714287,
+          "median": 2019,
+          "sum": 14102
+        },
+        "calls": {
+          "mean": 1,
+          "median": 1,
+          "sum": 7
+        },
+        "equivalent_input": {
+          "mean": 8457.1,
+          "median": 8637.05,
+          "sum": 59199.7
+        },
+        "input": {
+          "mean": 4,
+          "median": 4,
+          "sum": 28
+        },
+        "output": {
+          "mean": 209.57142857142858,
+          "median": 200,
+          "sum": 1467
+        },
+        "prompt": {
+          "mean": 69540.57142857143,
+          "median": 65328,
+          "sum": 486784
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 7
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/claude/claude-opus-5-5/thread_event": {
+      "runs": 18,
+      "reused": 11,
+      "inferred_wake_types": 18,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 145824.5,
+          "median": 143386,
+          "sum": 2624841
+        },
+        "cache_write": {
+          "mean": 22545.944444444445,
+          "median": 20173.5,
+          "sum": 405827
+        },
+        "calls": {
+          "mean": 2.5555555555555554,
+          "median": 2,
+          "sum": 46
+        },
+        "equivalent_input": {
+          "mean": 61728.891666666656,
+          "median": 57681.325,
+          "sum": 1111120.0499999998
+        },
+        "input": {
+          "mean": 6.333333333333333,
+          "median": 6,
+          "sum": 114
+        },
+        "output": {
+          "mean": 1867.888888888889,
+          "median": 1862,
+          "sum": 33622
+        },
+        "prompt": {
+          "mean": 168376.77777777778,
+          "median": 172735,
+          "sum": 3030782
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 18
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/claude/claude-opus-5-5/unknown": {
+      "runs": 2,
+      "reused": 0,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 162579,
+          "median": 162579,
+          "sum": 325158
+        },
+        "cache_write": {
+          "mean": 28644.5,
+          "median": 28644.5,
+          "sum": 57289
+        },
+        "calls": {
+          "mean": 3.5,
+          "median": 3.5,
+          "sum": 7
+        },
+        "equivalent_input": {
+          "mean": 76413.45,
+          "median": 76413.45,
+          "sum": 152826.9
+        },
+        "input": {
+          "mean": 8,
+          "median": 8,
+          "sum": 16
+        },
+        "output": {
+          "mean": 2197.5,
+          "median": 2197.5,
+          "sum": 4395
+        },
+        "prompt": {
+          "mean": 191231.5,
+          "median": 191231.5,
+          "sum": 382463
+        },
+        "turns": {
+          "mean": 1.5,
+          "median": 1.5,
+          "sum": 3
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/claude/claude-opus-5-5/work_session": {
+      "runs": 3,
+      "reused": 3,
+      "inferred_wake_types": 3,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 167417.66666666666,
+          "median": 137028,
+          "sum": 502253
+        },
+        "cache_write": {
+          "mean": 2277.3333333333335,
+          "median": 2227,
+          "sum": 6832
+        },
+        "calls": {
+          "mean": 2,
+          "median": 2,
+          "sum": 6
+        },
+        "equivalent_input": {
+          "mean": 15903.216666666667,
+          "median": 14581.400000000001,
+          "sum": 47709.65
+        },
+        "input": {
+          "mean": 6,
+          "median": 6,
+          "sum": 18
+        },
+        "output": {
+          "mean": 594.3333333333334,
+          "median": 654,
+          "sum": 1783
+        },
+        "prompt": {
+          "mean": 169701,
+          "median": 139261,
+          "sum": 509103
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/codex/gpt-6-astra/human": {
+      "runs": 16,
+      "reused": 10,
+      "inferred_wake_types": 16,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 112976,
+          "median": 100800,
+          "sum": 1807616
+        },
+        "cache_write": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "calls": {
+          "mean": 3.8125,
+          "median": 4,
+          "sum": 61
+        },
+        "equivalent_input": {
+          "mean": 21162.1625,
+          "median": 21431,
+          "sum": 338594.6
+        },
+        "input": {
+          "mean": 8013.625,
+          "median": 3872.5,
+          "sum": 128218
+        },
+        "output": {
+          "mean": 370.1875,
+          "median": 346,
+          "sum": 5923
+        },
+        "prompt": {
+          "mean": 120989.625,
+          "median": 113893.5,
+          "sum": 1935834
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 16
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/codex/gpt-6-astra/routine": {
+      "runs": 1,
+      "reused": 1,
+      "inferred_wake_types": 1,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 64640,
+          "median": 64640,
+          "sum": 64640
+        },
+        "cache_write": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "calls": {
+          "mean": 2,
+          "median": 2,
+          "sum": 2
+        },
+        "equivalent_input": {
+          "mean": 8331,
+          "median": 8331,
+          "sum": 8331
+        },
+        "input": {
+          "mean": 1272,
+          "median": 1272,
+          "sum": 1272
+        },
+        "output": {
+          "mean": 119,
+          "median": 119,
+          "sum": 119
+        },
+        "prompt": {
+          "mean": 65912,
+          "median": 65912,
+          "sum": 65912
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 1
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/codex/gpt-6-astra/routine_review": {
+      "runs": 3,
+      "reused": 1,
+      "inferred_wake_types": 3,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 17578.666666666668,
+          "median": 19072,
+          "sum": 52736
+        },
+        "cache_write": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "calls": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        },
+        "equivalent_input": {
+          "mean": 14706.866666666667,
+          "median": 11510.2,
+          "sum": 44120.6
+        },
+        "input": {
+          "mean": 12819,
+          "median": 9408,
+          "sum": 38457
+        },
+        "output": {
+          "mean": 26,
+          "median": 23,
+          "sum": 78
+        },
+        "prompt": {
+          "mean": 30397.666666666668,
+          "median": 28480,
+          "sum": 91193
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/codex/gpt-6-astra/thread_event": {
+      "runs": 9,
+      "reused": 5,
+      "inferred_wake_types": 9,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 91562.66666666667,
+          "median": 97024,
+          "sum": 824064
+        },
+        "cache_write": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "calls": {
+          "mean": 3.2222222222222223,
+          "median": 3,
+          "sum": 29
+        },
+        "equivalent_input": {
+          "mean": 21833.822222222225,
+          "median": 15145.6,
+          "sum": 196504.40000000002
+        },
+        "input": {
+          "mean": 11196.444444444445,
+          "median": 3280,
+          "sum": 100768
+        },
+        "output": {
+          "mean": 296.22222222222223,
+          "median": 267,
+          "sum": 2666
+        },
+        "prompt": {
+          "mean": 102759.11111111111,
+          "median": 114853,
+          "sum": 924832
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 9
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/codex/gpt-6-astra/unknown": {
+      "runs": 5,
+      "reused": 3,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 282700.8,
+          "median": 224896,
+          "sum": 1413504
+        },
+        "cache_write": {
+          "mean": 0,
+          "median": 0,
+          "sum": 0
+        },
+        "calls": {
+          "mean": 8,
+          "median": 6,
+          "sum": 40
+        },
+        "equivalent_input": {
+          "mean": 50412.48,
+          "median": 43593.600000000006,
+          "sum": 252062.40000000002
+        },
+        "input": {
+          "mean": 17290.4,
+          "median": 15714,
+          "sum": 86452
+        },
+        "output": {
+          "mean": 970.4,
+          "median": 643,
+          "sum": 4852
+        },
+        "prompt": {
+          "mean": 299991.2,
+          "median": 240610,
+          "sum": 1499956
+        },
+        "turns": {
+          "mean": 2.4,
+          "median": 2,
+          "sum": 12
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/unrecorded/demand_review": {
+      "runs": 1,
+      "reused": 0,
+      "inferred_wake_types": 1,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 114820,
+          "median": 114820,
+          "sum": 114820
+        },
+        "cache_write": {
+          "mean": 14740,
+          "median": 14740,
+          "sum": 14740
+        },
+        "calls": {
+          "mean": 4,
+          "median": 4,
+          "sum": 4
+        },
+        "equivalent_input": {
+          "mean": 54954,
+          "median": 54954,
+          "sum": 54954
+        },
+        "input": {
+          "mean": 8,
+          "median": 8,
+          "sum": 8
+        },
+        "output": {
+          "mean": 3945,
+          "median": 3945,
+          "sum": 3945
+        },
+        "prompt": {
+          "mean": 129568,
+          "median": 129568,
+          "sum": 129568
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 1
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/unrecorded/human": {
+      "runs": 94,
+      "reused": 71,
+      "inferred_wake_types": 94,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 137814.94680851063,
+          "median": 133098.5,
+          "sum": 12954605
+        },
+        "cache_write": {
+          "mean": 8359.063829787234,
+          "median": 3748.5,
+          "sum": 785752
+        },
+        "calls": {
+          "mean": 3.372340425531915,
+          "median": 3,
+          "sum": 317
+        },
+        "equivalent_input": {
+          "mean": 32000.05585106383,
+          "median": 22571.75,
+          "sum": 3008005.25
+        },
+        "input": {
+          "mean": 8.25531914893617,
+          "median": 8,
+          "sum": 776
+        },
+        "output": {
+          "mean": 1676.5851063829787,
+          "median": 1448.5,
+          "sum": 157599
+        },
+        "prompt": {
+          "mean": 146182.2659574468,
+          "median": 140488,
+          "sum": 13741133
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 94
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/unrecorded/human+thread_event": {
+      "runs": 1,
+      "reused": 0,
+      "inferred_wake_types": 1,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 153749,
+          "median": 153749,
+          "sum": 153749
+        },
+        "cache_write": {
+          "mean": 21065,
+          "median": 21065,
+          "sum": 21065
+        },
+        "calls": {
+          "mean": 4,
+          "median": 4,
+          "sum": 4
+        },
+        "equivalent_input": {
+          "mean": 61350.45,
+          "median": 61350.45,
+          "sum": 61350.45
+        },
+        "input": {
+          "mean": 8,
+          "median": 8,
+          "sum": 8
+        },
+        "output": {
+          "mean": 2305,
+          "median": 2305,
+          "sum": 2305
+        },
+        "prompt": {
+          "mean": 174822,
+          "median": 174822,
+          "sum": 174822
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 1
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/unrecorded/routine": {
+      "runs": 7,
+      "reused": 3,
+      "inferred_wake_types": 7,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 125644.14285714286,
+          "median": 99385,
+          "sum": 879509
+        },
+        "cache_write": {
+          "mean": 8178.428571428572,
+          "median": 10105,
+          "sum": 57249
+        },
+        "calls": {
+          "mean": 2.857142857142857,
+          "median": 3,
+          "sum": 20
+        },
+        "equivalent_input": {
+          "mean": 26272.06428571429,
+          "median": 30125.9,
+          "sum": 183904.45
+        },
+        "input": {
+          "mean": 6.571428571428571,
+          "median": 6,
+          "sum": 46
+        },
+        "output": {
+          "mean": 725.2857142857143,
+          "median": 551,
+          "sum": 5077
+        },
+        "prompt": {
+          "mean": 133829.14285714287,
+          "median": 113406,
+          "sum": 936804
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 7
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/unrecorded/routine_review": {
+      "runs": 20,
+      "reused": 17,
+      "inferred_wake_types": 20,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 71087.55,
+          "median": 46571.5,
+          "sum": 1421751
+        },
+        "cache_write": {
+          "mean": 3694.55,
+          "median": 1955,
+          "sum": 73891
+        },
+        "calls": {
+          "mean": 1.25,
+          "median": 1,
+          "sum": 25
+        },
+        "equivalent_input": {
+          "mean": 13134.177500000002,
+          "median": 7999.425,
+          "sum": 262683.55000000005
+        },
+        "input": {
+          "mean": 4.2,
+          "median": 4,
+          "sum": 84
+        },
+        "output": {
+          "mean": 437.3,
+          "median": 320.5,
+          "sum": 8746
+        },
+        "prompt": {
+          "mean": 74786.3,
+          "median": 48559,
+          "sum": 1495726
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 20
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/unrecorded/thread_event": {
+      "runs": 47,
+      "reused": 25,
+      "inferred_wake_types": 47,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 92099.34042553192,
+          "median": 70693,
+          "sum": 4328669
+        },
+        "cache_write": {
+          "mean": 16371.27659574468,
+          "median": 12922,
+          "sum": 769450
+        },
+        "calls": {
+          "mean": 2.425531914893617,
+          "median": 2,
+          "sum": 114
+        },
+        "equivalent_input": {
+          "mean": 46055.56276595745,
+          "median": 36413.3,
+          "sum": 2164611.45
+        },
+        "input": {
+          "mean": 5.914893617021277,
+          "median": 6,
+          "sum": 278
+        },
+        "output": {
+          "mean": 1740.4255319148936,
+          "median": 1503,
+          "sum": 81800
+        },
+        "prompt": {
+          "mean": 108476.53191489361,
+          "median": 86817,
+          "sum": 5098397
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 47
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "model_wake/unrecorded/unknown": {
+      "runs": 27,
+      "reused": 12,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 191953.77777777778,
+          "median": 156438,
+          "sum": 5182752
+        },
+        "cache_write": {
+          "mean": 20154.962962962964,
+          "median": 18167,
+          "sum": 544184
+        },
+        "calls": {
+          "mean": 4.555555555555555,
+          "median": 4,
+          "sum": 123
+        },
+        "equivalent_input": {
+          "mean": 66077.57777777777,
+          "median": 53516.75,
+          "sum": 1784094.5999999999
+        },
+        "input": {
+          "mean": 10.88888888888889,
+          "median": 12,
+          "sum": 294
+        },
+        "output": {
+          "mean": 3231.814814814815,
+          "median": 2695,
+          "sum": 87259
+        },
+        "prompt": {
+          "mean": 212119.62962962964,
+          "median": 167906,
+          "sum": 5727230
+        },
+        "turns": {
+          "mean": 1.962962962962963,
+          "median": 2,
+          "sum": 53
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "wake/demand_review": {
+      "runs": 3,
+      "reused": 1,
+      "inferred_wake_types": 3,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 241271.33333333334,
+          "median": 194285,
+          "sum": 723814
+        },
+        "cache_write": {
+          "mean": 23889,
+          "median": 14740,
+          "sum": 71667
+        },
+        "calls": {
+          "mean": 4.666666666666667,
+          "median": 4,
+          "sum": 14
+        },
+        "equivalent_input": {
+          "mean": 77959.90000000001,
+          "median": 54954,
+          "sum": 233879.7
+        },
+        "input": {
+          "mean": 10,
+          "median": 8,
+          "sum": 30
+        },
+        "output": {
+          "mean": 3621.6666666666665,
+          "median": 3945,
+          "sum": 10865
+        },
+        "prompt": {
+          "mean": 265170.3333333333,
+          "median": 197741,
+          "sum": 795511
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "wake/human": {
+      "runs": 111,
+      "reused": 81,
+      "inferred_wake_types": 111,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 135685.54054054053,
+          "median": 131270,
+          "sum": 15061095
+        },
+        "cache_write": {
+          "mean": 7380.441441441441,
+          "median": 2884,
+          "sum": 819229
+        },
+        "calls": {
+          "mean": 3.4594594594594597,
+          "median": 3,
+          "sum": 384
+        },
+        "equivalent_input": {
+          "mean": 31114.320270270273,
+          "median": 22487.5,
+          "sum": 3453689.5500000003
+        },
+        "input": {
+          "mean": 1162.2162162162163,
+          "median": 8,
+          "sum": 129006
+        },
+        "output": {
+          "mean": 1518.5405405405406,
+          "median": 1346,
+          "sum": 168558
+        },
+        "prompt": {
+          "mean": 144228.1981981982,
+          "median": 138860,
+          "sum": 16009330
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 111
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "wake/human+thread_event": {
+      "runs": 1,
+      "reused": 0,
+      "inferred_wake_types": 1,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 153749,
+          "median": 153749,
+          "sum": 153749
+        },
+        "cache_write": {
+          "mean": 21065,
+          "median": 21065,
+          "sum": 21065
+        },
+        "calls": {
+          "mean": 4,
+          "median": 4,
+          "sum": 4
+        },
+        "equivalent_input": {
+          "mean": 61350.45,
+          "median": 61350.45,
+          "sum": 61350.45
+        },
+        "input": {
+          "mean": 8,
+          "median": 8,
+          "sum": 8
+        },
+        "output": {
+          "mean": 2305,
+          "median": 2305,
+          "sum": 2305
+        },
+        "prompt": {
+          "mean": 174822,
+          "median": 174822,
+          "sum": 174822
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 1
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "wake/routine": {
+      "runs": 8,
+      "reused": 4,
+      "inferred_wake_types": 8,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 118018.625,
+          "median": 83648,
+          "sum": 944149
+        },
+        "cache_write": {
+          "mean": 7156.125,
+          "median": 7465.5,
+          "sum": 57249
+        },
+        "calls": {
+          "mean": 2.75,
+          "median": 3,
+          "sum": 22
+        },
+        "equivalent_input": {
+          "mean": 24029.43125,
+          "median": 27835.675000000003,
+          "sum": 192235.45
+        },
+        "input": {
+          "mean": 164.75,
+          "median": 7,
+          "sum": 1318
+        },
+        "output": {
+          "mean": 649.5,
+          "median": 516,
+          "sum": 5196
+        },
+        "prompt": {
+          "mean": 125339.5,
+          "median": 91237,
+          "sum": 1002716
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 8
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "wake/routine_review": {
+      "runs": 30,
+      "reused": 25,
+      "inferred_wake_types": 30,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 64904.7,
+          "median": 48165,
+          "sum": 1947141
+        },
+        "cache_write": {
+          "mean": 2933.1,
+          "median": 1931,
+          "sum": 87993
+        },
+        "calls": {
+          "mean": 1.1666666666666667,
+          "median": 1,
+          "sum": 35
+        },
+        "equivalent_input": {
+          "mean": 12200.128333333336,
+          "median": 8578.425,
+          "sum": 366003.8500000001
+        },
+        "input": {
+          "mean": 1285.6333333333334,
+          "median": 4,
+          "sum": 38569
+        },
+        "output": {
+          "mean": 343.03333333333336,
+          "median": 260,
+          "sum": 10291
+        },
+        "prompt": {
+          "mean": 69123.43333333333,
+          "median": 50327,
+          "sum": 2073703
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 30
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "wake/thread_event": {
+      "runs": 74,
+      "reused": 41,
+      "inferred_wake_types": 74,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 105102.35135135135,
+          "median": 90637.5,
+          "sum": 7777574
+        },
+        "cache_write": {
+          "mean": 15882.121621621622,
+          "median": 13089.5,
+          "sum": 1175277
+        },
+        "calls": {
+          "mean": 2.554054054054054,
+          "median": 2,
+          "sum": 189
+        },
+        "equivalent_input": {
+          "mean": 46922.10675675676,
+          "median": 37188.775,
+          "sum": 3472235.9000000004
+        },
+        "input": {
+          "mean": 1367.027027027027,
+          "median": 6,
+          "sum": 101160
+        },
+        "output": {
+          "mean": 1595.7837837837837,
+          "median": 1419.5,
+          "sum": 118088
+        },
+        "prompt": {
+          "mean": 122351.5,
+          "median": 107796,
+          "sum": 9054011
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 74
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "wake/unknown": {
+      "runs": 34,
+      "reused": 15,
+      "inferred_wake_types": 0,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 203571,
+          "median": 170405.5,
+          "sum": 6921414
+        },
+        "cache_write": {
+          "mean": 17690.382352941175,
+          "median": 17430.5,
+          "sum": 601473
+        },
+        "calls": {
+          "mean": 5,
+          "median": 4.5,
+          "sum": 170
+        },
+        "equivalent_input": {
+          "mean": 64381.87941176469,
+          "median": 53506.35,
+          "sum": 2188983.8999999994
+        },
+        "input": {
+          "mean": 2551.823529411765,
+          "median": 12,
+          "sum": 86762
+        },
+        "output": {
+          "mean": 2838.4117647058824,
+          "median": 2480,
+          "sum": 96506
+        },
+        "prompt": {
+          "mean": 223813.20588235295,
+          "median": 189412,
+          "sum": 7609649
+        },
+        "turns": {
+          "mean": 2,
+          "median": 2,
+          "sum": 68
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    },
+    "wake/work_session": {
+      "runs": 3,
+      "reused": 3,
+      "inferred_wake_types": 3,
+      "missing_usage_calls": 0,
+      "metrics": {
+        "cache_read": {
+          "mean": 167417.66666666666,
+          "median": 137028,
+          "sum": 502253
+        },
+        "cache_write": {
+          "mean": 2277.3333333333335,
+          "median": 2227,
+          "sum": 6832
+        },
+        "calls": {
+          "mean": 2,
+          "median": 2,
+          "sum": 6
+        },
+        "equivalent_input": {
+          "mean": 15903.216666666667,
+          "median": 14581.400000000001,
+          "sum": 47709.65
+        },
+        "input": {
+          "mean": 6,
+          "median": 6,
+          "sum": 18
+        },
+        "output": {
+          "mean": 594.3333333333334,
+          "median": 654,
+          "sum": 1783
+        },
+        "prompt": {
+          "mean": 169701,
+          "median": 139261,
+          "sum": 509103
+        },
+        "turns": {
+          "mean": 1,
+          "median": 1,
+          "sum": 3
+        }
+      },
+      "component_runs": 0,
+      "component_estimates": {}
+    }
+  },
+  "incomplete_tail": false,
+  "notes": [
+    "One sample is a recorded Go owner run, including all successful model calls and any follow-up turns; not one API call or one reused conversation. Failed requests without returned usage are not measured.",
+    "Input is uncached input; prompt = input + cache_read + cache_write. Provider usage is authoritative, but historical missing usage cannot be recovered from these rows.",
+    "Legacy wake labels are inferred only for single-turn runs with the recorded number of messages within 5 seconds before the start; all other legacy rows remain unknown. Mixed runs form one group and are not counted twice.",
+    "Component estimates sum transmitted text on each successful call (ASCII/3.7 + non-ASCII characters); exclude images, protocol framing and hidden provider instructions. They are not billed tokens or cache attribution. Legacy rows have no component measurements.",
+    "Equivalent input tokens use the model/TTL prices recorded by the runtime; not subscription quota or a monetary charge. Compare like models and wake types."
+  ],
+  "current_fresh_prompt_estimate": {
+    "agenda_taste": 5150.054054054049,
+    "board": 1253.4864864864865,
+    "channel_history": 4351.864864864867,
+    "system": 11529.864864864865,
+    "tool_schemas": 7403.8378378378375,
+    "turn_and_other": 36.486486486486484
+  }
+}

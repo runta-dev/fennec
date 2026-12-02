@@ -162,6 +162,14 @@ func TestOwnerReusesWarmConversation(t *testing.T) {
 	if recs := readUsage(t, s, p.ID); len(recs) != 4 || recs[0].Reused || !recs[1].Reused || !recs[2].Reused || recs[3].Reused || recs[1].CStar <= 0 {
 		t.Fatalf("usage records %+v", recs)
 	}
+	for index, record := range readUsage(t, s, p.ID) {
+		if len(record.MessageIDs) == 0 || len(record.WakeTypes) == 0 || record.Finished.IsZero() || record.Components["system"] <= 0 || record.Components["tool_results"] <= 0 {
+			t.Fatalf("run %d missing telemetry: %+v", index, record)
+		}
+		if index == 2 && strings.Join(record.WakeTypes, "+") != "human+thread_event" {
+			t.Fatalf("follow-up wake missing: %+v", record)
+		}
+	}
 }
 
 func readUsage(t *testing.T, s board.Store, project string) []usageRecord {

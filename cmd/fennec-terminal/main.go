@@ -220,6 +220,9 @@ func run() (int, error) {
 		encoder.SetIndent("", "  ")
 		return 0, encoder.Encode(tailnet.ReadStatusProbed(ctx, home))
 	}
+	if len(os.Args) > 1 && os.Args[1] == "owner-usage" {
+		return 0, ownerUsageCommand(os.Args[2:])
+	}
 	if len(os.Args) == 3 && os.Args[1] == "queue-service" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()

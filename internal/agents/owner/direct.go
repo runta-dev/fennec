@@ -57,12 +57,14 @@ type run struct {
 	// review's outcome).
 	actions []string
 	// FEN-420: the conversation's name to Magpie, and what its calls used.
-	session  string
-	now      func() time.Time
-	usage    Calls
-	first    *chatUsage // the run's first call
-	context  int        // the last call's prompt tokens plus its answer
-	lastCall time.Time
+	session      string
+	now          func() time.Time
+	usage        Calls
+	first        *chatUsage // the run's first call
+	context      int        // the last call's prompt tokens plus its answer
+	lastCall     time.Time
+	components   map[string]float64
+	missingUsage int
 }
 
 type turnResult struct {
@@ -81,6 +83,15 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 			return turnResult{err: err}
 		}
 		m := reply.Choices[0].Message
+		if r.components == nil {
+			r.components = make(map[string]float64)
+		}
+		for component, tokens := range promptComponents(r.messages) {
+			r.components[component] += tokens
+		}
+		if reply.Usage == nil {
+			r.missingUsage++
+		}
 		r.usage.Add(reply.Usage, len(m.ToolCalls))
 		if r.first == nil {
 			r.first = reply.Usage
@@ -234,6 +245,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	fresh := r.firstPromptIn(project, c, pending)
 	images := r.reviewImages(project, pending)
 	rec := usageRecord{At: r.now().UTC(), TTL: r.reuseFor(a.model).ttl().String(), Messages: len(pending)}
+	rec.addWakes(pending)
 	kept, turns := r.sessions.take(project), 0
 	if kept != nil && kept.model != "" && kept.model != a.model {
 		// Its cache is the other model's: start fresh on this one.
@@ -444,6 +456,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 			}
 		}
 		r.noteTaken(project, now, taken)
+		rec.addWakes(taken)
 		wakes = append(wakes, wakesOf(taken)...)
 		quiet = quiet && allQuiet(taken)
 		a.add(r.contentWith(r.followPrompt(project, taken, interrupted), taken, r.reviewImages(project, taken)))
@@ -475,6 +488,7 @@ func (r Runner) account(project string, a *run, rec *usageRecord, turns, freshBy
 	}
 	p := r.pricesOf(a.model)
 	rec.Turns, rec.Calls = turns, a.usage
+	rec.Components, rec.MissingUsage, rec.Finished = a.components, a.missingUsage, r.now().UTC()
 	ttl := r.reuseFor(a.model).ttl()
 	rec.Cost, rec.Prompt = p.Cost(a.usage, ttl), p.PromptCost(a.usage, ttl)
 	prefix, firstTokens := 0, 0
