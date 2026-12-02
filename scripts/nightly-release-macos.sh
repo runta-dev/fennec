@@ -74,6 +74,7 @@ if [[ -z "$existing" ]]; then
   artifacts=$(mktemp -d "$work/artifacts.XXXXXX")
   gh run download "$run" -R "$builder" -n "fennec-macos-arm64-$source_sha" -D "$artifacts"
   cp "$artifacts"/* "$work/"
+  rm -rf "$artifacts"
   (cd "$work" && sha256sum -c SHA256SUMS)
   jq -e --arg sha "$source_sha" --arg version "$version" '.source_sha == $sha and .version == $version and .notarized == true' "$work/provenance.json"
   for kind in app dmg; do jq -e '.status == "Accepted"' "$work/notarization-$kind.json"; done
@@ -99,6 +100,7 @@ awk -v name="Fennec-$version-macos-arm64.dmg" '$2 == name' "$work/SHA256SUMS" > 
 (cd "$work/download" && sha256sum -c dmg.sha256)
 [[ "$(gh api "repos/$repo/releases/latest" -q .tag_name)" == "$stable_before" ]]
 [[ "$(curl -fsS -o /dev/null -w '%{redirect_url}' https://runfennec.com/download/fennec/latest)" == "$public_before" ]]
+rm -f "$work"/*.zip "$work"/*.dmg "$work/download"/*.dmg
 printf '%s\n' "$source_sha" > "$state/success-sha.tmp"
 mv "$state/success-sha.tmp" "$state/success-sha"
 result=success
