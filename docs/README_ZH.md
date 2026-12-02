@@ -155,13 +155,21 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
 
 - **[加入 TestFlight](https://testflight.apple.com/join/D7rsJRPs)**，在 iPhone 上随时查看和指挥云端会话。
 
+### `fen` 命令行（Linux 与 macOS）
+
+```sh
+curl -fsSL https://fennec.runta.com/install.sh | sh
+```
+
+自动识别系统和架构，下载最新正式版 `fen`，校验 SHA256 后装到 `~/.local/bin`。不需要 sudo，也不需要 Go。直接下载地址：`https://fennec.runta.com/download/fen/latest/<os>-<arch>`（`linux-amd64`、`linux-arm64`、`darwin-amd64`、`darwin-arm64`），校验文件见 [`checksums`](https://fennec.runta.com/download/fen/latest/checksums)。macOS 版本经过 Developer ID 签名和 Apple 公证。
+
 ### For Agent（Grok Bot 及 CLI 代理）
 
-将以下提示词发给 Grok Bot 或任意具备 shell 能力的代理，优先下载对应系统和架构的预编译 `fen` 二进制（无需安装 Go；仅在无预编译包时回退到 `go build`）并完成端到端设备登录：
+将以下提示词发给 Grok Bot 或任意具备 shell 能力的代理，安装 `fen` 并完成设备登录：
 
 ```text
 Install and sign in to Fennec (`fen` CLI):
-1. If `fen` is not in PATH, install the prebuilt binary: `curl -fsSL https://fennec.runta.com/install-fen.sh | sh && export PATH="$HOME/.local/bin:$PATH"` (selects the release binary for your OS/arch and falls back to `go build` from https://github.com/runta-dev/fennec if needed).
+1. If `fen` is not in PATH, install it: `curl -fsSL https://fennec.runta.com/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"` (Linux or macOS, amd64 or arm64; needs no Go or sudo).
 2. Run `fen login` (it auto-starts the local daemon and outputs JSON with `verification_url` and `user_code`).
 3. Send me the `verification_url` and `user_code` so I can approve sign-in in my browser. Never print tokens or credentials.
 4. After I approve, run `fen status`, `fen projects`, and `fen threads <project-id>` to confirm access.

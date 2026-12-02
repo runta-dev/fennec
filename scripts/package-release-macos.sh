@@ -9,6 +9,9 @@
 # and skips the release keychain, notarization, stapling, Gatekeeper and the
 # DMG. It never uploads or publishes; nothing in this script does.
 #
+# Stable versions also produce the standalone fen CLI archives
+# (scripts/package-fen-cli.sh); nightly versions do not.
+#
 # Environment:
 #   FENNEC_RELEASE_DIR          output directory (default: release)
 #   FENNEC_PREVIOUS_COMPONENTS  previous release's *-components.json; the build
@@ -164,8 +167,17 @@ if [[ $dry_run == 0 ]]; then
   source_sha=$(git rev-parse HEAD)
   jq -n --arg version "$version" --arg sha "$source_sha" --arg run "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-runta-dev/fennec}/actions/runs/${GITHUB_RUN_ID:-local}" '{product:"Fennec",version:$version,source_repository:"runta-dev/fennec",source_sha:$sha,build_run:$run,architecture:"arm64",notarized:true}' > "$release_dir/provenance.json"
 fi
+# Stable releases also carry the standalone fen CLI for Linux and macOS
+# (install.sh); nightly does not, so the one-line install never reaches it.
+if [[ "$version" != *-nightly.* ]]; then
+  if [[ $dry_run == 0 ]]; then
+    FEN_CLI_NOTARY_KEY="$release_work/notary.p8" ./scripts/package-fen-cli.sh --out "$release_dir"
+  else
+    ./scripts/package-fen-cli.sh --unsigned --out "$release_dir"
+  fi
+fi
 # Every published file the updater fetches is listed with its digest.
-(cd "$release_dir" && shopt -s nullglob && files=(*.zip *.dmg *-components.json notarization-*.json) && { [[ ! -f provenance.json ]] || files+=(provenance.json); } && shasum -a 256 "${files[@]}" > SHA256SUMS)
+(cd "$release_dir" && shopt -s nullglob && files=(*.zip *.dmg *-components.json notarization-*.json fen-*.tar.gz fen-*-notarization.json fen-*-SHA256SUMS) && { [[ ! -f provenance.json ]] || files+=(provenance.json); } && shasum -a 256 "${files[@]}" > SHA256SUMS)
 ls -l "$release_dir"
 if [[ $dry_run == 0 && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   printf '## Fennec %s\n\nSource: `%s`\n\nDeveloper ID signing, Apple notarization, stapling, Gatekeeper assessment, ZIP readback, and incremental-update component reassembly passed.\n' "$version" "$source_sha" >> "$GITHUB_STEP_SUMMARY"

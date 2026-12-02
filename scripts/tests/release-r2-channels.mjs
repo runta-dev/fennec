@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
-function publish(context, version, prerelease, args = []) {
+function publish(context, version, prerelease, args = [], { fen = false, tamperFen = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'fennec-r2-test-'));
   context.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'bin'));
@@ -18,9 +18,19 @@ function publish(context, version, prerelease, args = []) {
     return `${createHash('sha256').update(data).digest('hex')}  ${name}\n`;
   }).join('');
   writeFileSync(join(dir, 'assets', 'SHA256SUMS'), sums);
+  if (fen) {
+    const archives = ['linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64'].map(target => `fen-${version}-${target}.tar.gz`);
+    const fenSums = archives.map(name => {
+      writeFileSync(join(dir, 'assets', name), `fixture for ${name}`);
+      return `${createHash('sha256').update(tamperFen ? 'tampered' : `fixture for ${name}`).digest('hex')}  ${name}\n`;
+    }).join('');
+    writeFileSync(join(dir, 'assets', `fen-${version}-SHA256SUMS`), fenSums);
+  }
   writeFileSync(join(dir, 'bin', 'gh'), `#!/bin/bash
 if [[ "$1 $2" == 'release view' ]]; then
-  if [[ "$*" == *'--json isPrerelease'* ]]; then echo "$TEST_PRERELEASE"; else echo false; fi
+  if [[ "$*" == *'--json isPrerelease'* ]]; then echo "$TEST_PRERELEASE"
+  elif [[ "$*" == *'--json assets'* ]]; then ls "$TEST_ASSETS"
+  else echo false; fi
 elif [[ "$1 $2" == 'release download' ]]; then
   while [[ "$1" != '-D' ]]; do shift; done
   cp "$TEST_ASSETS/"* "$2/"
@@ -65,4 +75,40 @@ test('nightly must be marked as a GitHub prerelease', context => {
   const { result, puts } = publish(context, '0.5.27-nightly.20261202.123456789abc', false);
   assert.notEqual(result.status, 0);
   assert.equal(puts, '');
+});
+
+test('stable release with fen archives fills the fen product and its pointer', context => {
+  const { result, puts } = publish(context, '0.5.28', false, [], { fen: true });
+  assert.equal(result.status, 0, result.stderr);
+  for (const target of ['linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64']) {
+    assert.match(puts, new RegExp(`s3://fennec-releases/fen/v0\\.5\\.28/fen-0\\.5\\.28-${target}\\.tar\\.gz`));
+  }
+  assert.match(puts, /s3:\/\/fennec-releases\/fen\/v0\.5\.28\/fen-0\.5\.28-SHA256SUMS/);
+  assert.match(puts, /s3:\/\/fennec-releases\/fen\/latest.json/);
+});
+
+test('fen archives that fail their checksums are not published', context => {
+  const { result, puts } = publish(context, '0.5.28', false, [], { fen: true, tamperFen: true });
+  assert.notEqual(result.status, 0);
+  assert.doesNotMatch(puts, /fen\/latest.json/);
+  assert.doesNotMatch(puts, /s3:\/\/fennec-releases\/fen\//);
+});
+
+test('a stable release without fen archives leaves the fen product alone', context => {
+  const { result, puts } = publish(context, '0.5.27', false);
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(puts, /s3:\/\/fennec-releases\/fen\//);
+});
+
+test('no-latest stable sync uploads fen files without moving the fen pointer', context => {
+  const { result, puts } = publish(context, '0.5.28', false, ['--no-latest'], { fen: true });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(puts, /s3:\/\/fennec-releases\/fen\/v0\.5\.28\//);
+  assert.doesNotMatch(puts, /fen\/latest.json/);
+});
+
+test('nightly never touches the fen product', context => {
+  const { result, puts } = publish(context, '0.5.27-nightly.20261202.123456789abc', true, [], { fen: true });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(puts, /s3:\/\/fennec-releases\/fen\//);
 });

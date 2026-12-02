@@ -155,13 +155,21 @@ Cloud execution is built in for the following agents, with native credential syn
 
 - **[Join TestFlight](https://testflight.apple.com/join/D7rsJRPs)** to monitor and steer your cloud sessions from your iPhone.
 
+### `fen` CLI (Linux &amp; macOS)
+
+```sh
+curl -fsSL https://fennec.runta.com/install.sh | sh
+```
+
+Installs the latest stable `fen` for your OS and CPU into `~/.local/bin` after checking its SHA256. No sudo, no Go. Direct downloads: `https://fennec.runta.com/download/fen/latest/<os>-<arch>` (`linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`) and [`checksums`](https://fennec.runta.com/download/fen/latest/checksums). macOS builds are Developer ID signed and notarized.
+
 ### For Agent (Grok Bot &amp; CLI agents)
 
-Send this prompt to Grok Bot or any shell-capable agent to install the prebuilt `fen` binary (no Go required; falls back to `go build` only if needed) and complete device sign-in:
+Send this prompt to Grok Bot or any shell-capable agent to install `fen` and complete device sign-in:
 
 ```text
 Install and sign in to Fennec (`fen` CLI):
-1. If `fen` is not in PATH, install the prebuilt binary: `curl -fsSL https://fennec.runta.com/install-fen.sh | sh && export PATH="$HOME/.local/bin:$PATH"` (selects the release binary for your OS/arch and falls back to `go build` from https://github.com/runta-dev/fennec if needed).
+1. If `fen` is not in PATH, install it: `curl -fsSL https://fennec.runta.com/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"` (Linux or macOS, amd64 or arm64; needs no Go or sudo).
 2. Run `fen login` (it auto-starts the local daemon and outputs JSON with `verification_url` and `user_code`).
 3. Send me the `verification_url` and `user_code` so I can approve sign-in in my browser. Never print tokens or credentials.
 4. After I approve, run `fen status`, `fen projects`, and `fen threads <project-id>` to confirm access.

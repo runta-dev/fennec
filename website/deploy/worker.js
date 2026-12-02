@@ -7,10 +7,17 @@
 // Products and the files their latest.json names:
 //   fennec        dmg (default), zip, checksums
 //   computer-use  dmg (default), full, core, checksums
+//   fen           linux-amd64, linux-arm64, darwin-amd64, darwin-arm64,
+//                 checksums (no default; stable only, /install.sh reads it)
 
 const PRODUCTS = {
   fennec: { '': 'dmg', dmg: 'dmg', zip: 'zip', checksums: 'checksums' },
   'computer-use': { '': 'dmg', dmg: 'dmg', full: 'full', core: 'core', checksums: 'checksums' },
+  fen: {
+    'linux-amd64': 'linux-amd64', 'linux-arm64': 'linux-arm64',
+    'darwin-amd64': 'darwin-amd64', 'darwin-arm64': 'darwin-arm64',
+    checksums: 'checksums',
+  },
 };
 const VERSION = /^v[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]{8}\.[0-9a-f]{12})?$/;
 const FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -20,7 +27,7 @@ function notFound() {
 }
 
 async function latest(env, url, product, kind, channel = 'latest') {
-  const name = PRODUCTS[product][kind ?? ''];
+  const name = Object.hasOwn(PRODUCTS[product], kind ?? '') && PRODUCTS[product][kind ?? ''];
   if (!name) return notFound();
   const obj = await env.RELEASES.get(`${product}/${channel}.json`);
   if (!obj) return notFound();
