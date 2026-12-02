@@ -860,3 +860,50 @@ fn overview_keeps_following_bottom_for_working_thread(cx: &mut TestAppContext) {
         view.top()
     );
 }
+
+#[gpui::test]
+fn overview_lands_at_start_of_async_parsed_large_markdown_report(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| {
+        app.board_scope = None;
+        app.requests.get_mut("fennec").unwrap().push(request(5, "resolved", ""));
+    });
+    open(&app, cx, 5);
+    // > 4 KB forces TextViewState::markdown onto its background parser so the
+    // first frame lays out with 0 height before expanding on a later frame.
+    let huge_report = long_markdown("Large async final report", 160);
+    assert!(huge_report.len() > 8 * 1024);
+    let detail = detailed_request(
+        5,
+        "resolved",
+        vec![
+            thread_msg(1, "", "Owner agent brief.".into()),
+            thread_msg(2, "claude", huge_report),
+        ],
+    );
+    app.update(cx, |app, cx| {
+        app.session_modal.as_mut().unwrap().detail = Some(detail);
+        cx.notify();
+    });
+    // Wait for background Markdown parsing and skeleton reveal to settle.
+    cx.run_until_parked();
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+
+    let view = cx.debug_bounds("overview-conversation").expect("overview list");
+    let last = cx.debug_bounds("main-message-m2").expect("large final report bubble");
+    let (offset, max) = app.read_with(cx, |app, _| {
+        let s = &app.session_modal.as_ref().unwrap().scroll;
+        (s.offset().y, s.max_offset().y)
+    });
+    assert!(max > px(400.0), "large report should scroll: max={max:?}");
+    assert!(offset < px(-10.0), "large async report must scroll past origin+brief: offset={offset:?}");
+    assert!(offset > -max + px(50.0), "large async report must not jump to bottom: offset={offset:?}, max={max:?}");
+    assert!(
+        last.top() >= view.top() && last.top() - view.top() < px(80.0),
+        "large async report should start near top of overview: last.top={:?}, view.top={:?}",
+        last.top(),
+        view.top()
+    );
+}

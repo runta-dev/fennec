@@ -20,6 +20,15 @@ pub(crate) enum ModalTab {
     Session,
 }
 
+/// FEN-584: desired overview scroll anchor kept until the person scrolls
+/// manually, so async layout growth (>4 KB Markdown parsed off-thread by
+/// `TextViewState`, images) still lands on the target line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum OverviewAnchor {
+    Bottom,
+    ItemTop(usize),
+}
+
 pub(crate) struct SessionModal {
     /// The terminal's key (its address, `cloud:tXXX` for cloud agents), once
     /// known: None for a thread that never started, or whose ended session
@@ -43,6 +52,9 @@ pub(crate) struct SessionModal {
     pub(super) scroll: ScrollHandle,
     scrollbar_grab: std::rc::Rc<std::cell::Cell<Option<f32>>>,
     drawn: std::cell::Cell<(usize, bool)>,
+    /// FEN-584: active scroll anchor cleared as soon as the user scrolls or
+    /// toggles the folded brief.
+    anchor: std::rc::Rc<std::cell::Cell<Option<OverviewAnchor>>>,
     /// FEN-440: the request the owner agent wrote for the working agent,
     /// shown under the person's own words: always folded until clicked
     /// (the user, on FEN-440: "collapse this by default").
@@ -145,6 +157,7 @@ impl FennecWindow {
             scroll: ScrollHandle::new(),
             scrollbar_grab: Default::default(),
             drawn: Default::default(),
+            anchor: Default::default(),
             brief_open: false,
             backdrop: None,
             focused: false,
@@ -484,24 +497,32 @@ impl FennecWindow {
         let (prev_items, prev_working) = m.drawn.replace((item_count, working));
         let at_bottom = m.scroll.offset().y <= -m.scroll.max_offset().y + px(48.0);
         let should_scroll = (prev_items == 0 && (item_count > 0 || working))
-            || (item_count > prev_items && at_bottom)
-            || (working && !prev_working && at_bottom);
+            || (item_count > prev_items && (at_bottom || m.anchor.get().is_some()))
+            || (working && !prev_working && (at_bottom || m.anchor.get().is_some()));
         if should_scroll {
-            if working {
-                m.scroll.scroll_to_bottom();
+            let target = if working {
+                OverviewAnchor::Bottom
             } else if let Some(ix) = last_message_ix {
-                // Match `overview-conversation`'s `pt(12.0)` top inset.
-                m.scroll.scroll_to_item_at(ix, px(12.0));
+                OverviewAnchor::ItemTop(ix)
             } else {
-                m.scroll.scroll_to_bottom();
-            }
+                OverviewAnchor::Bottom
+            };
+            m.anchor.set(Some(target));
         }
+        match m.anchor.get() {
+            Some(OverviewAnchor::Bottom) => m.scroll.scroll_to_bottom(),
+            // Match `overview-conversation`'s `pt(12.0)` top inset.
+            Some(OverviewAnchor::ItemTop(ix)) => m.scroll.scroll_to_item_at(ix, px(12.0)),
+            None => {}
+        }
+        let clear_wheel = m.anchor.clone();
         let list = v_flex()
             .id("overview-conversation")
             .debug_selector(|| "overview-conversation".into())
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&m.scroll)
+            .on_scroll_wheel(move |_, _, _| clear_wheel.set(None))
             .px(px(22.0))
             .pt(px(12.0))
             .pb(px(24.0))
@@ -524,7 +545,16 @@ impl FennecWindow {
         Some(
             root()
                 .child(list)
-                .child(super::main_channel::scrollbar::list_scrollbar(m.scroll.clone(), m.scrollbar_grab.clone(), |_| {}, cx))
+                .child(super::main_channel::scrollbar::list_scrollbar(
+                    m.scroll.clone(),
+                    m.scrollbar_grab.clone(),
+                    |this| {
+                        if let Some(m) = this.session_modal.as_ref() {
+                            m.anchor.set(None);
+                        }
+                    },
+                    cx,
+                ))
                 .into_any_element(),
         )
     }
@@ -550,6 +580,7 @@ impl FennecWindow {
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 if let Some(m) = this.session_modal.as_mut() {
+                    m.anchor.set(None);
                     m.brief_open = !open;
                     cx.notify();
                 }
