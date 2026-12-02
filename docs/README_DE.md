@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="https://fennec.runta.com"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
+  <a href="https://runfennec.com/"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
 </h1>
 
 <p align="center">
@@ -33,8 +33,8 @@
 
 <h3 align="center">
   <a href="https://runfennec.com/download/fennec/latest"><ins>Für macOS herunterladen</ins></a> &nbsp;·&nbsp;
-  <a href="https://fennec.runta.com/self-hosted/"><ins>Self-Hosted →</ins></a> &nbsp;·&nbsp;
-  <a href="https://fennec.runta.com/"><ins>Website →</ins></a>
+  <a href="https://runfennec.com/self-hosted/"><ins>Self-Hosted →</ins></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><ins>Website →</ins></a>
 </h3>
 
 <p align="center">
@@ -51,7 +51,7 @@
 
 Starte Agents genau wie bisher – in deinem eigenen Terminal mit **tmux**, **cmux**, **Herdr** oder **Rex** – und behalte laufende Sessions über die macOS-Menüleiste im Blick.
 
-[Erste Schritte →](get-started.md)
+[Erste Schritte →](#install)
 
 </td>
 <td width="54%">
@@ -145,7 +145,7 @@ Die Cloud-Ausführung ist für folgende Agents direkt integriert – inklusive n
   <a href="https://pi.dev"><kbd><img src="../native/macos/UI/icons/pi.svg" alt="Pi" width="16" valign="middle" /> Pi</kbd></a> &nbsp;
   <a href="https://cursor.com/cli"><kbd><img src="../native/macos/UI/icons/cursor.svg" alt="Cursor CLI" width="16" valign="middle" /> Cursor CLI</kbd></a> &nbsp;
   <a href="https://x.ai/cli"><kbd><img src="../native/macos/UI/icons/xai.svg" alt="Grok Build" width="16" valign="middle" /> Grok Build</kbd></a> &nbsp;
-  <a href="https://fennec.runta.com/#for-agent"><kbd><img src="../native/macos/UI/icons/grok-bot.svg" alt="Grok Bot" width="16" valign="middle" /> Grok Bot</kbd></a> &nbsp;
+  <a href="https://runfennec.com/#for-agent"><kbd><img src="../native/macos/UI/icons/grok-bot.svg" alt="Grok Bot" width="16" valign="middle" /> Grok Bot</kbd></a> &nbsp;
   <a href="https://opencode.ai"><kbd><img src="../native/macos/UI/icons/opencode.svg" alt="OpenCode" width="16" valign="middle" /> OpenCode</kbd></a> &nbsp;
   <a href="https://www.kimi.com/code"><kbd><img src="../native/macos/UI/icons/kimi-color.svg" alt="Kimi Code" width="16" valign="middle" /> Kimi Code</kbd></a> &nbsp;
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="../native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
@@ -154,6 +154,8 @@ Die Cloud-Ausführung ist für folgende Agents direkt integriert – inklusive n
 <sub>Bindet außerdem <a href="codex-desktop-cloud.md">Codex Desktop</a> an die Cloud an. Details zu einzelnen Agents findest du unter <a href="agent-shims.md">Agent-Shims</a> und <a href="native-agent-credentials.md">Zugangsdaten-Synchronisierung</a>.</sub>
 
 ---
+
+<a id="install"></a>
 
 ## Installation
 

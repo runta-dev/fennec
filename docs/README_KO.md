@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="https://fennec.runta.com"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
+  <a href="https://runfennec.com/"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
 </h1>
 
 <p align="center">
@@ -33,8 +33,8 @@
 
 <h3 align="center">
   <a href="https://runfennec.com/download/fennec/latest"><ins>macOS용 다운로드</ins></a> &nbsp;·&nbsp;
-  <a href="https://fennec.runta.com/self-hosted/"><ins>셀프 호스팅 →</ins></a> &nbsp;·&nbsp;
-  <a href="https://fennec.runta.com/"><ins>웹사이트 →</ins></a>
+  <a href="https://runfennec.com/self-hosted/"><ins>셀프 호스팅 →</ins></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><ins>웹사이트 →</ins></a>
 </h3>
 
 <p align="center">
@@ -51,7 +51,7 @@
 
 **tmux**, **cmux**, **Herdr**, **Rex** 등 평소 쓰던 터미널에서 그대로 에이전트를 실행하고, macOS 메뉴 막대에서 진행 중인 세션을 한눈에 살펴보세요.
 
-[시작하기 →](get-started.md)
+[시작하기 →](#install)
 
 </td>
 <td width="54%">
@@ -145,7 +145,7 @@ Mac의 파일과 도구는 명확한 승인 경계 안에서 보호됩니다. �
   <a href="https://pi.dev"><kbd><img src="../native/macos/UI/icons/pi.svg" alt="Pi" width="16" valign="middle" /> Pi</kbd></a> &nbsp;
   <a href="https://cursor.com/cli"><kbd><img src="../native/macos/UI/icons/cursor.svg" alt="Cursor CLI" width="16" valign="middle" /> Cursor CLI</kbd></a> &nbsp;
   <a href="https://x.ai/cli"><kbd><img src="../native/macos/UI/icons/xai.svg" alt="Grok Build" width="16" valign="middle" /> Grok Build</kbd></a> &nbsp;
-  <a href="https://fennec.runta.com/#for-agent"><kbd><img src="../native/macos/UI/icons/grok-bot.svg" alt="Grok Bot" width="16" valign="middle" /> Grok Bot</kbd></a> &nbsp;
+  <a href="https://runfennec.com/#for-agent"><kbd><img src="../native/macos/UI/icons/grok-bot.svg" alt="Grok Bot" width="16" valign="middle" /> Grok Bot</kbd></a> &nbsp;
   <a href="https://opencode.ai"><kbd><img src="../native/macos/UI/icons/opencode.svg" alt="OpenCode" width="16" valign="middle" /> OpenCode</kbd></a> &nbsp;
   <a href="https://www.kimi.com/code"><kbd><img src="../native/macos/UI/icons/kimi-color.svg" alt="Kimi Code" width="16" valign="middle" /> Kimi Code</kbd></a> &nbsp;
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="../native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
@@ -154,6 +154,8 @@ Mac의 파일과 도구는 명확한 승인 경계 안에서 보호됩니다. �
 <sub><a href="codex-desktop-cloud.md">Codex Desktop</a>의 클라우드 브리지도 지원합니다. 에이전트별 세부 내용은 <a href="agent-shims.md">agent shims</a>와 <a href="native-agent-credentials.md">자격 증명 동기화</a> 문서를 참고하세요.</sub>
 
 ---
+
+<a id="install"></a>
 
 ## 설치
 

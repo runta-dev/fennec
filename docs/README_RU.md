@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="https://fennec.runta.com"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
+  <a href="https://runfennec.com/"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
 </h1>
 
 <p align="center">
@@ -33,8 +33,8 @@
 
 <h3 align="center">
   <a href="https://runfennec.com/download/fennec/latest"><ins>Скачать для macOS</ins></a> &nbsp;·&nbsp;
-  <a href="https://fennec.runta.com/self-hosted/"><ins>Свой сервер →</ins></a> &nbsp;·&nbsp;
-  <a href="https://fennec.runta.com/"><ins>Сайт →</ins></a>
+  <a href="https://runfennec.com/self-hosted/"><ins>Свой сервер →</ins></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><ins>Сайт →</ins></a>
 </h3>
 
 <p align="center">
@@ -51,7 +51,7 @@
 
 Запускайте агентов так, как привыкли — в своём терминале с **tmux**, **cmux**, **Herdr** или **Rex** — и следите за активными сессиями из строки меню macOS.
 
-[Быстрый старт →](get-started.md)
+[Быстрый старт →](#install)
 
 </td>
 <td width="54%">
@@ -145,7 +145,7 @@ fen stop <name>        # Остановить сессию
   <a href="https://pi.dev"><kbd><img src="../native/macos/UI/icons/pi.svg" alt="Pi" width="16" valign="middle" /> Pi</kbd></a> &nbsp;
   <a href="https://cursor.com/cli"><kbd><img src="../native/macos/UI/icons/cursor.svg" alt="Cursor CLI" width="16" valign="middle" /> Cursor CLI</kbd></a> &nbsp;
   <a href="https://x.ai/cli"><kbd><img src="../native/macos/UI/icons/xai.svg" alt="Grok Build" width="16" valign="middle" /> Grok Build</kbd></a> &nbsp;
-  <a href="https://fennec.runta.com/#for-agent"><kbd><img src="../native/macos/UI/icons/grok-bot.svg" alt="Grok Bot" width="16" valign="middle" /> Grok Bot</kbd></a> &nbsp;
+  <a href="https://runfennec.com/#for-agent"><kbd><img src="../native/macos/UI/icons/grok-bot.svg" alt="Grok Bot" width="16" valign="middle" /> Grok Bot</kbd></a> &nbsp;
   <a href="https://opencode.ai"><kbd><img src="../native/macos/UI/icons/opencode.svg" alt="OpenCode" width="16" valign="middle" /> OpenCode</kbd></a> &nbsp;
   <a href="https://www.kimi.com/code"><kbd><img src="../native/macos/UI/icons/kimi-color.svg" alt="Kimi Code" width="16" valign="middle" /> Kimi Code</kbd></a> &nbsp;
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="../native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
@@ -154,6 +154,8 @@ fen stop <name>        # Остановить сессию
 <sub>Также подключает <a href="codex-desktop-cloud.md">Codex Desktop</a> к облаку. Подробности по каждому агенту см. в разделах <a href="agent-shims.md">agent shims</a> и <a href="native-agent-credentials.md">синхронизация учётных данных</a>.</sub>
 
 ---
+
+<a id="install"></a>
 
 ## Установка
 

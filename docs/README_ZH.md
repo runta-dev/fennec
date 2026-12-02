@@ -1,5 +1,5 @@
 <h1 align="center">
-  <a href="https://fennec.runta.com"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
+  <a href="https://runfennec.com/"><img src="../native/macos/UI/icons/fennec.svg" alt="Fennec" width="64" valign="middle" /></a> Fennec
 </h1>
 
 <p align="center">
@@ -33,8 +33,8 @@
 
 <h3 align="center">
   <a href="https://runfennec.com/download/fennec/latest"><ins>下载 macOS 正式版</ins></a> &nbsp;·&nbsp;
-  <a href="https://fennec.runta.com/self-hosted/"><ins>自托管部署 →</ins></a> &nbsp;·&nbsp;
-  <a href="https://fennec.runta.com/"><ins>官方网站 →</ins></a>
+  <a href="https://runfennec.com/self-hosted/"><ins>自托管部署 →</ins></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><ins>官方网站 →</ins></a>
 </h3>
 
 <p align="center">
@@ -51,7 +51,7 @@
 
 继续在自己的终端里使用 **tmux**、**cmux**、**Herdr** 或 **Rex** 启动代理，在 macOS 菜单栏一眼查看所有活跃会话。
 
-[快速上手 →](get-started.md)
+[快速上手 →](#install)
 
 </td>
 <td width="54%">
@@ -145,7 +145,7 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
   <a href="https://pi.dev"><kbd><img src="../native/macos/UI/icons/pi.svg" alt="Pi" width="16" valign="middle" /> Pi</kbd></a> &nbsp;
   <a href="https://cursor.com/cli"><kbd><img src="../native/macos/UI/icons/cursor.svg" alt="Cursor CLI" width="16" valign="middle" /> Cursor CLI</kbd></a> &nbsp;
   <a href="https://x.ai/cli"><kbd><img src="../native/macos/UI/icons/xai.svg" alt="Grok Build" width="16" valign="middle" /> Grok Build</kbd></a> &nbsp;
-  <a href="https://fennec.runta.com/#for-agent"><kbd><img src="../native/macos/UI/icons/grok-bot.svg" alt="Grok Bot" width="16" valign="middle" /> Grok Bot</kbd></a> &nbsp;
+  <a href="https://runfennec.com/#for-agent"><kbd><img src="../native/macos/UI/icons/grok-bot.svg" alt="Grok Bot" width="16" valign="middle" /> Grok Bot</kbd></a> &nbsp;
   <a href="https://opencode.ai"><kbd><img src="../native/macos/UI/icons/opencode.svg" alt="OpenCode" width="16" valign="middle" /> OpenCode</kbd></a> &nbsp;
   <a href="https://www.kimi.com/code"><kbd><img src="../native/macos/UI/icons/kimi-color.svg" alt="Kimi Code" width="16" valign="middle" /> Kimi Code</kbd></a> &nbsp;
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="../native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
@@ -154,6 +154,8 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
 <sub>同时支持将 <a href="codex-desktop-cloud.md">Codex Desktop</a> 桥接到云端运行。各代理细节见 <a href="agent-shims.md">agent shims</a> 与 <a href="native-agent-credentials.md">凭据同步说明</a>。</sub>
 
 ---
+
+<a id="install"></a>
 
 ## 安装与使用
 
