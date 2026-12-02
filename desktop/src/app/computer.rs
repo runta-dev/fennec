@@ -22,11 +22,14 @@ impl FennecWindow {
     }
 
     pub(super) fn computer_message(&self, computer: &board::ComputerMessage, _window: &mut Window) -> AnyElement {
-        if computer.state == "done" {
-            return self.state_badge(true, t("done"), None, 12.0);
-        }
-        if computer.state != "active" {
-            return self.state_badge(false, t("computer_unavailable"), None, 12.0);
+        match status(&computer.state) {
+            Status::Done => return self.state_badge(true, t("done"), None, 12.0),
+            // FEN-645: a closed browser is a normal end, not an error and not
+            // a button: one quiet line, like the message's other secondary
+            // text. A connection that drops while it runs says
+            // "Reconnecting…" inside the frame instead (`native::load`).
+            Status::Closed => return closed_line(),
+            Status::Live => {}
         }
         if self.covers_panes() {
             return div().w(px(640.0)).max_w_full().aspect_ratio(16.0 / 9.0).rounded(px(12.0)).bg(c("f_line")).into_any_element();
@@ -41,6 +44,33 @@ impl FennecWindow {
             }).w_full().aspect_ratio(16.0 / 9.0),
         ).into_any_element()
     }
+}
+
+/// FEN-645: what a browser message shows. `active` is the live frame;
+/// `done` is the agent finishing it; anything else (the browser was closed,
+/// its session ended or the cloud computer restarted) is closed for good,
+/// since a closed browser can't be reopened.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Status { Live, Done, Closed }
+
+pub(super) fn status(state: &str) -> Status {
+    match state {
+        "active" => Status::Live,
+        "done" => Status::Done,
+        _ => Status::Closed,
+    }
+}
+
+pub(super) fn closed_line() -> AnyElement {
+    div().text_size(px(12.0)).line_height(px(18.0)).text_color(c("f_muted")).child(t("computer_closed")).into_any_element()
+}
+
+/// FEN-645: the frame's page while this Mac can't reach the browser yet
+/// (no endpoint): the same restrained status as a dropped connection, not a
+/// blank box. The text is escaped; the page loads nothing else.
+pub(super) fn waiting_page(text: &str) -> String {
+    let text = text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    format!("<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{{margin:0;height:100%;background:transparent}}#status{{position:absolute;inset:0;background:#8881;color:#888;font:13px system-ui;text-align:center;padding-top:calc(50vh + 24px);box-sizing:border-box}}#status:after{{content:'';position:absolute;left:calc(50% - 9px);top:calc(50% - 9px);width:16px;height:16px;border:2px solid #8884;border-top-color:#888;border-radius:50%;animation:spin 1s linear infinite}}@keyframes spin{{to{{transform:rotate(360deg)}}}}@media(prefers-reduced-motion:reduce){{#status:after{{animation:none}}}}</style></head><body><div id=\"status\" role=\"status\">{text}</div></body></html>")
 }
 
 pub(super) fn occlude(bounds: Option<Bounds<Pixels>>, window: &Window) {
@@ -162,8 +192,13 @@ mod native {
     }
 
     fn load(web: &AnyObject, id: &str, endpoint: Option<&str>) { unsafe {
+        let Some(endpoint) = endpoint else {
+            let html = NSString::from_str(&super::waiting_page(&super::t("computer_reconnecting")));
+            let _: *mut AnyObject = msg_send![web, loadHTMLString: &*html, baseURL: std::ptr::null::<AnyObject>()];
+            return;
+        };
         let reconnecting = super::t("computer_reconnecting").as_bytes().iter().map(|byte| format!("%{byte:02X}")).collect::<String>();
-        let address = NSString::from_str(&endpoint.map(|endpoint| format!("{endpoint}/s/{id}?reconnecting={reconnecting}")).unwrap_or_else(|| "about:blank".to_owned()));
+        let address = NSString::from_str(&format!("{endpoint}/s/{id}?reconnecting={reconnecting}"));
         let url: Retained<AnyObject> = msg_send![class!(NSURL), URLWithString: &*address];
         let request: Retained<AnyObject> = msg_send![class!(NSURLRequest), requestWithURL: &*url];
         let _: *mut AnyObject = msg_send![web, loadRequest: &*request];
@@ -644,4 +679,32 @@ mod native {
         let script = NSString::from_str(&format!("({})({options})", include_str!("computer_chrome.js")));
         let _: () = msg_send![web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
     } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{status, waiting_page, Status};
+
+    #[test]
+    fn closed_browser_is_a_quiet_status_not_an_error() {
+        assert_eq!(status("active"), Status::Live);
+        assert_eq!(status("done"), Status::Done);
+        for state in ["failed", "closed", ""] { assert_eq!(status(state), Status::Closed, "{state}"); }
+        let file: serde_json::Value = serde_json::from_str(include_str!("../../../native/macos/UI/translations.json")).unwrap();
+        let rows = &file["messages"];
+        let closed = &rows["desktop.computer_closed"];
+        assert_eq!(closed["en-US"], "Browser closed");
+        assert_eq!(closed["zh-CN"], "浏览器已关闭");
+        assert!(rows.get("desktop.computer_unavailable").is_none());
+        // Distinct from the temporary state, which reconnects by itself.
+        assert_ne!(closed["en-US"], rows["desktop.computer_reconnecting"]["en-US"]);
+    }
+
+    #[test]
+    fn unreachable_frame_says_reconnecting_and_escapes_it() {
+        let page = waiting_page("Reconnecting…");
+        assert!(page.contains(">Reconnecting…</div>"));
+        assert!(!page.contains("<script"));
+        assert!(waiting_page("<b>&").contains("&lt;b&gt;&amp;"));
+    }
 }
