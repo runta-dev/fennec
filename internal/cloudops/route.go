@@ -62,6 +62,8 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 		return marshal(setup.ReconfigureRuntime(ctx, r.Home, *o.Configuration))
 	case "native_account":
 		return marshal(setup.NativeCloudAccount(r.Home, o.NativeModel.Agent))
+	case "native_account_logout":
+		return marshal(setup.ClearCloudNativeAccount(ctx, r.Home, o.NativeModel.Agent))
 	case "native_login_status", "native_login_cancel":
 		return nativeLogin(ctx, r, o)
 	case "native_models", "native_model_set":

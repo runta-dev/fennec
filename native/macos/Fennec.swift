@@ -1422,7 +1422,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if action.hasPrefix("refresh:") { visibleRefreshTab = String(action.dropFirst(8)); if visibleRefreshTab == "sessions" { loadRuntimes() } else if visibleRefreshTab == "account" { loadBilling() } else if visibleRefreshTab == "computers" { loadMetrics(); loadHostMetrics(); loadTailnet(probe: true) } else if visibleRefreshTab == "notifications" { loadAuditLog() } else { refreshAgents() }; return }
         if action.hasPrefix("toggle-takeover:") { let agent = String(action.dropFirst(16)); mutate("takeover.set",["agent":agent,"enabled":!takeoverAgents.contains(agent)]); return }
         if action.hasPrefix("approve:") || action.hasPrefix("deny:") { let id = String(action.split(separator:":",maxSplits:1).last ?? ""); mutate("approvals.decide",["id":id,"allow":action.hasPrefix("approve:")]); return }
-        for prefix in ["send-session:","read-session:","stop-session:","copy-attach:","browser-attach:","launch-agent:","select-model:","get-model:","get-agent-account:","get-local-model:","start-agent-login:","finish-agent-login:","cancel-agent-login:"] where action.hasPrefix(prefix) {
+        for prefix in ["send-session:","read-session:","stop-session:","copy-attach:","browser-attach:","launch-agent:","select-model:","get-model:","get-agent-account:","agent-account-logout:","agent-account-cloud-sign-in:","get-local-model:","start-agent-login:","finish-agent-login:","cancel-agent-login:"] where action.hasPrefix(prefix) {
             guard let data = String(action.dropFirst(prefix.count)).data(using:.utf8),let params = (try? JSONSerialization.jsonObject(with:data)) as? [String:Any] else { return }
             let id = params["session_id"] as? String ?? "", address = params["address"] as? String ?? ""
             switch prefix {
@@ -1489,6 +1489,24 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                     guard let self,self.accountEpoch==epoch else{return}
                     if case .success(let value)=result {self.render("renderNativeAccount",[value])}
                     else {self.render("renderNativeAccount",[["agent":params["agent"] as? String ?? "","location":params["location"] as? String ?? "local","status":"unavailable","accounts":[]] as [String:Any]])}
+                }
+            case "agent-account-logout:":
+                let epoch=accountEpoch
+                control.call("agent.account.logout",params) { [weak self] result in
+                    guard let self,self.accountEpoch==epoch else{return}
+                    if case .success(let value)=result {self.render("renderNativeAccount",[value])}
+                    else {self.render("renderNativeAccount",[["agent":params["agent"] as? String ?? "","location":params["location"] as? String ?? "local","status":"unavailable","accounts":[]] as [String:Any]])}
+                }
+            case "agent-account-cloud-sign-in:":
+                let epoch=accountEpoch
+                control.call("agent.account.cloud_sign_in",params) { [weak self] result in
+                    guard let self,self.accountEpoch==epoch else{return}
+                    if case .success(let value)=result {
+                        var payload=value
+                        if var object=payload as? [String:Any]{object["location"]="cloud";payload=object}
+                        self.render("renderNativeAccount",[payload])
+                    }
+                    else {self.render("renderNativeAccount",[["agent":params["agent"] as? String ?? "","location":"cloud","status":"unavailable","accounts":[]] as [String:Any]])}
                 }
             case "get-local-model:":
                 let epoch=accountEpoch

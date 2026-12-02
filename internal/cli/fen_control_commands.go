@@ -408,6 +408,7 @@ Usage: fen [attach [session-id]]
   fen chatgpt [status|on|off|open]  (run ChatGPT.app's codex app-server in the cloud)
   fen model <agent> [model|default] [effort]
   fen agent login <agent> [session-id] [--json]
+  fen agent logout <agent> [local|cloud] [--json]
   fen agent account <agent> [local|cloud]
   fen agent finish|cancel <agent> <session-id>
   fen sessions | launch <agent> [-- <agent arguments>]

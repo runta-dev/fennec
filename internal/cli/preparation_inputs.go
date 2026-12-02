@@ -25,10 +25,21 @@ func gatherPreparationInputs(ctx context.Context, home, token, owner, runtimeID,
 	inputs.routes = localRoutes
 	magpie := prefs.Magpie
 	nativeAgents := prefs.nativeAgents(ids)
-	cloudAccounts := setup.NativeCloudPreferences(filepath.Join(home, ".config/fennec"), owner, runtimeID)
+	configDir := filepath.Join(home, ".config/fennec")
+	cloudAccounts := setup.NativeCloudPreferences(configDir, owner, runtimeID)
+	setup.MigrateCloudSyncPreferences(configDir, owner, runtimeID, home)
 	var sourceIDs []string
 	for _, id := range ids {
-		if !cloudAccounts[id] || prefs.magpieFor(id) {
+		if prefs.magpieFor(id) {
+			sourceIDs = append(sourceIDs, id)
+			continue
+		}
+		// Isolated cloud sign-ins keep their own credentials; Mac copy is
+		// opt-in only (ShouldSyncAgentToCloud).
+		if cloudAccounts[id] {
+			continue
+		}
+		if setup.ShouldSyncAgentToCloud(configDir, owner, runtimeID, home, id) {
 			sourceIDs = append(sourceIDs, id)
 		}
 	}

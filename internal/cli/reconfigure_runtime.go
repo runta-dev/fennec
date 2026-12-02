@@ -49,9 +49,18 @@ func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, 
 	sourceIDs := ids
 	{
 		sourceIDs = nil
-		cloud := setup.NativeCloudPreferences(filepath.Join(s.home, ".config/fennec"), user, runtimeID)
+		configDir := filepath.Join(s.home, ".config/fennec")
+		cloud := setup.NativeCloudPreferences(configDir, user, runtimeID)
+		setup.MigrateCloudSyncPreferences(configDir, user, runtimeID, s.home)
 		for _, id := range ids {
-			if !cloud[id] || prefs.magpieFor(id) {
+			if prefs.magpieFor(id) {
+				sourceIDs = append(sourceIDs, id)
+				continue
+			}
+			if cloud[id] {
+				continue
+			}
+			if setup.ShouldSyncAgentToCloud(configDir, user, runtimeID, s.home, id) {
 				sourceIDs = append(sourceIDs, id)
 			}
 		}

@@ -92,6 +92,12 @@ let nativeModelStates = new Map();
 let nativeAccountStates = new Map();
 let nativeAccountPending = new Set();
 function loadNativeAccount(agent,location,refresh=false){const key=agent+':'+location;if(nativeAccountPending.has(key))return;nativeAccountPending.add(key);send('get-agent-account:'+JSON.stringify({agent,location,refresh}));}
+function closeNativeAccountMenus(){
+  document.querySelectorAll('.native-account-menu-list').forEach(list=>{list.hidden=true;});
+  document.querySelectorAll('.native-account-menu-button').forEach(button=>button.setAttribute('aria-expanded','false'));
+}
+document.addEventListener('click',()=>closeNativeAccountMenus());
+document.addEventListener('keydown',event=>{if(event.key==='Escape')closeNativeAccountMenus();});
 
 let nativeModelRequests = new Map();
 function loadNativeModel(agent){nativeModelRequests.set(agent,'pending');send('get-model:'+JSON.stringify({agent}));}
@@ -385,14 +391,64 @@ window.renderAgents = agents => {
           if(identity?.project){const text=document.createElement('span');text.className='native-account-text';const project=document.createElement('span');project.className='native-account-project';project.textContent="[[i18n:ui.gcp_project]]"+': '+identity.project;project.title=project.textContent;text.append(name,project);accountRow.append(badge,text);}
           else accountRow.append(badge,name);
           if(identity){const plan=document.createElement('span');plan.className='native-subscription';plan.textContent=identity.subscription||(identity.auth_type==='api_key'?'API key':'OAuth');accountRow.append(plan);}
-          const refresh=document.createElement('button');refresh.type='button';refresh.className='native-account-refresh';refresh.setAttribute('aria-label',"[[i18n:ui.refresh_account]]");refresh.title="[[i18n:ui.refresh_account]]";refresh.disabled=nativeAccountPending.has(key);
-          refresh.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16 8a6 6 0 1 0 0 4M16 3v5h-5"/></svg>';
-          refresh.onclick=()=>{loadNativeAccount(configAgent,location,true);refresh.disabled=true;};accountRow.append(refresh);
-          if(enabled&&!['opencode','agy'].includes(configAgent)&&account?.status==='signed_out'){const login=document.createElement('button');login.type='button';login.className='native-account-login';login.dataset.agent=configAgent;login.textContent="[[i18n:ui.sign_in]]";login.disabled=!route;window.configureAgentLoginControl?.(login,!!route);login.onclick=()=>window.startAgentLogin(configAgent);accountRow.append(login);}
+          const menu=document.createElement('div');menu.className='native-account-menu';
+          const menuButton=document.createElement('button');menuButton.type='button';menuButton.className='native-account-menu-button';menuButton.setAttribute('aria-label',"[[i18n:ui.account_actions]]");menuButton.setAttribute('aria-haspopup','menu');menuButton.setAttribute('aria-expanded','false');menuButton.title="[[i18n:ui.account_actions]]";menuButton.disabled=nativeAccountPending.has(key);
+          menuButton.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="4.5" r="1.5"/><circle cx="10" cy="10" r="1.5"/><circle cx="10" cy="15.5" r="1.5"/></svg>';
+          const menuList=document.createElement('div');menuList.className='native-account-menu-list';menuList.hidden=true;menuList.setAttribute('role','menu');
+          const refreshItem=document.createElement('button');refreshItem.type='button';refreshItem.className='native-account-menu-item';refreshItem.setAttribute('role','menuitem');refreshItem.textContent="[[i18n:ui.refresh]]";
+          refreshItem.onclick=(event)=>{event.stopPropagation();closeNativeAccountMenus();loadNativeAccount(configAgent,location,true);menuButton.disabled=true;};
+          menuList.append(refreshItem);
+          if(enabled&&account?.status==='signed_out'){
+            const localKey=configAgent+':local';
+            if(!nativeAccountStates.get(localKey)&&!nativeAccountPending.has(localKey))loadNativeAccount(configAgent,'local');
+            const localAccount=nativeAccountStates.get(localKey);
+            const localSignedIn=localAccount?.status==='signed_in';
+            // agy only copies from this Mac; other agents can copy or use device-code.
+            const showCloudSignIn=configAgent==='agy'?localSignedIn:configAgent!=='opencode'||localSignedIn;
+            if(showCloudSignIn){
+              const signInCloudItem=document.createElement('button');signInCloudItem.type='button';signInCloudItem.className='native-account-menu-item';signInCloudItem.setAttribute('role','menuitem');signInCloudItem.textContent="[[i18n:ui.sign_in_on_cloud]]";
+              signInCloudItem.onclick=(event)=>{
+                event.stopPropagation();
+                closeNativeAccountMenus();
+                const identity=localAccount?.accounts?.[0];
+                if(localSignedIn&&identity){
+                  let label=identity.email||identity.provider||configAgent;
+                  if(identity.subscription)label+=' ('+identity.subscription+')';
+                  const body="[[i18n:ui.use_mac_account_on_cloud]]".replace('{account}',label);
+                  confirmChatGPT({title:"[[i18n:ui.sign_in_on_cloud]]",body,action:"[[i18n:ui.sign_in_on_cloud]]"},()=>{
+                    nativeAccountPending.add(key);
+                    send('agent-account-cloud-sign-in:'+JSON.stringify({agent:configAgent}));
+                  });
+                }else if(configAgent!=='agy'){
+                  window.startAgentLogin(configAgent);
+                }
+              };
+              menuList.append(signInCloudItem);
+            }
+          }
+          if(account?.status==='signed_in'){
+            const signOutItem=document.createElement('button');signOutItem.type='button';signOutItem.className='native-account-menu-item';signOutItem.setAttribute('role','menuitem');signOutItem.textContent="[[i18n:ui.sign_out]]";
+            signOutItem.onclick=(event)=>{
+              event.stopPropagation();
+              closeNativeAccountMenus();
+              confirmChatGPT({title:"[[i18n:ui.sign_out_agent_title]]",body:"[[i18n:ui.sign_out_agent_body]]",action:"[[i18n:ui.sign_out]]"},()=>{
+                nativeAccountPending.add(key);
+                send('agent-account-logout:'+JSON.stringify({agent:configAgent,location}));
+              });
+            };
+            menuList.append(signOutItem);
+          }
+          menuButton.onclick=(event)=>{
+            event.stopPropagation();
+            const open=!menuList.hidden;
+            closeNativeAccountMenus();
+            if(!open){menuList.hidden=false;menuButton.setAttribute('aria-expanded','true');}
+          };
+          menu.append(menuButton,menuList);accountRow.append(menu);
           card.append(accountRow);
         }
         detail.append(card);
-        // agy's cloud sign-in only ever comes from this Mac.
+        // agy's cloud sign-in is opt-in: sign in on this Mac, then choose Sign in on cloud.
         if(configAgent==='agy'&&account?.status==='signed_out'){const hint=document.createElement('div');hint.className='agent-account-hint';hint.textContent="[[i18n:ui.agy_sign_in_on_mac]]";detail.append(hint);}
       }
       if (agentMagpie || (enabled && ['codex','claude','pi','kimi'].includes(configAgent))) {

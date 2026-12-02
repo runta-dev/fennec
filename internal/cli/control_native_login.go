@@ -138,13 +138,19 @@ func (s *daemonServices) acceptNativeAccounts(ctx context.Context, runtime strin
 		}
 	}
 	for agent, id := range accounts {
-		if stored[agent] == id {
-			continue
+		if stored[agent] != id {
+			if err := setup.SaveNativeCloudPreference(directory, user, runtime, agent, id); err != nil {
+				return err
+			}
+			changed = true
 		}
-		if err := setup.SaveNativeCloudPreference(directory, user, runtime, agent, id); err != nil {
-			return err
+		// Device-code cloud sign-in is an explicit opt-in for this agent.
+		if setup.CloudSyncPreference(directory, user, runtime, agent) != setup.CloudSyncOptedIn {
+			if err := setup.SetCloudSyncPreference(directory, user, runtime, agent, setup.CloudSyncOptedIn); err != nil {
+				return err
+			}
+			changed = true
 		}
-		changed = true
 	}
 	if !changed {
 		return nil
