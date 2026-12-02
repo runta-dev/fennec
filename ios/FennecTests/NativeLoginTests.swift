@@ -4,6 +4,15 @@ import XCTest
 @testable import Fennec
 
 final class NativeLoginTests: XCTestCase {
+    @MainActor
+    func testAppleRequestAlwaysIncludesEmailAndNameScopes() {
+        let request = ASAuthorizationAppleIDProvider().createRequest()
+        RuntaAuth.configureAppleRequest(request, nonce: "nonce-digest", epoch: 7)
+        XCTAssertEqual(request.requestedScopes, [.email, .fullName])
+        XCTAssertEqual(request.nonce, "nonce-digest")
+        XCTAssertEqual(request.state, "7")
+    }
+
     func testExchangeFailuresAlwaysHaveSafeVisibleDetails() throws {
         for detail in ["", "private-token", "stage=id_token http=400 code=nonce_mismatch time=2026-12-02T22:24:00+08:00"] {
             let data = try JSONSerialization.data(withJSONObject: ["status": "signed_out", "error": "authorization_failed", "detail": detail])

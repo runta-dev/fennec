@@ -1,5 +1,18 @@
 # Native Apple sign-in on iPhone
 
+The native request asks for both email and full name. Email was already requested
+in the initial native release. Full name is not a prerequisite for the email scope.
+Apple documents that identity tokens include email on later responses, although
+the separate credential name/email fields are only supplied at initial consent.
+Do not infer an absent token email from an absent credential email.
+
+Native response diagnostics report only claim presence, the private-email boolean,
+and audience/issuer/nonce comparisons. Parsing these claims does not authenticate
+them: Supabase still verifies the original, unmodified token. No token, email,
+subject, nonce value, or name enters logs. If sign-in fails, these facts appear
+with the safe error detail. The browser path below remains a fallback, not proof
+that native email handling is correct. Historical tokens are not retained.
+
 Some native Apple sessions have no email even though Supabase accepts the ID
 token. Runta requires a verified email for admission. When the native exchange
 returns an empty user email, the client requests local logout of that temporary

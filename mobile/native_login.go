@@ -54,3 +54,7 @@ func (a *Auth) AppleNonce(epoch int64) string {
 func (a *Auth) CompleteAppleLogin(identityToken string, epoch int64) bool {
 	return epoch > 0 && a.manager.CompleteApple(identityToken, uint64(epoch))
 }
+
+func AppleTokenDiagnostics(identityToken, expectedNonce string) string {
+	return account.AppleTokenDiagnostics(identityToken, expectedNonce)
+}

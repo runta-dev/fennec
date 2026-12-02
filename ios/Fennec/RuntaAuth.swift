@@ -32,6 +32,7 @@ final class RuntaAuth {
     private(set) var emailError = false
     /// What the sign-in provider said about the last failure, shown on tap.
     private(set) var failureDetail: String?
+    private var appleDiagnostic: String?
 
     let environment: RuntaEnvironment
     private static let logger = Logger(subsystem: "com.runta.fennec.ios", category: "AppleSignIn")
@@ -99,6 +100,7 @@ final class RuntaAuth {
 
     func signIn(method: String) {
         guard !isAuthorizing else { return }
+        appleDiagnostic = nil
         pairing = false
         status = .authorizing(nil)
         // These Go entry points create the attempt synchronously and run all
@@ -118,10 +120,14 @@ final class RuntaAuth {
         signIn(method: "apple")
         let nonce = core.appleNonce(epoch)
         guard isAuthorizing, !nonce.isEmpty else { return 0 }
-        request.requestedScopes = [.email]
+        Self.configureAppleRequest(request, nonce: nonce, epoch: epoch)
+        return epoch
+    }
+
+    static func configureAppleRequest(_ request: ASAuthorizationAppleIDRequest, nonce: String, epoch: Int64) {
+        request.requestedScopes = [.email, .fullName]
         request.nonce = nonce
         request.state = String(epoch)
-        return epoch
     }
 
     func completeApple(_ result: Result<ASAuthorization, Error>, epoch: Int64) {
@@ -131,10 +137,18 @@ final class RuntaAuth {
             guard let credential = authorization.credential as? ASAuthorizationAppleIDCredential,
                   credential.state == String(epoch),
                   let data = credential.identityToken,
-                  let token = String(data: data, encoding: .utf8),
-                  core.completeAppleLogin(token, epoch: epoch) else {
+                  let token = String(data: data, encoding: .utf8) else {
                 failSignIn("Apple authorization could not be verified")
                 return
+            }
+            let facts = FennecmobileAppleTokenDiagnostics(token, core.appleNonce(epoch))
+            let hasEmail = credential.email?.isEmpty == false
+            let emailScope = credential.authorizedScopes.contains(.email)
+            let detail = "stage=native_response credential_email_present=\(hasEmail) email_scope_authorized=\(emailScope) \(facts)"
+            appleDiagnostic = detail
+            Self.logger.notice("environment=\(self.environment.rawValue, privacy: .public) \(detail, privacy: .public)")
+            if !core.completeAppleLogin(token, epoch: epoch) {
+                failSignIn("Apple authorization could not be verified")
             }
         case .failure(let error):
             let detail = Self.appleAuthorizationFailure(error)
@@ -287,11 +301,15 @@ final class RuntaAuth {
             appliedRevision = revision
         }
         let previous = status
+        if epoch != (snapshot.epoch ?? 0) { appleDiagnostic = nil }
         epoch = snapshot.epoch ?? 0
         emailCode = snapshot.email_code ?? false
         emailVerifying = snapshot.email_verifying ?? false
         emailError = snapshot.error == "invalid_email_code"
         failureDetail = Self.loginFailureDetail(snapshot, environment: environment.rawValue)
+        if let detail = failureDetail, let appleDiagnostic {
+            failureDetail = "\(detail)\n\(appleDiagnostic)"
+        }
         status = Self.status(for: snapshot)
         if case .failed = status, status != previous, let failureDetail {
             Self.logger.error("\(failureDetail, privacy: .public)")
