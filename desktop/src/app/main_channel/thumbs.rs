@@ -210,7 +210,9 @@ impl FennecWindow {
                             }
                         }
                     }
-                    cx.notify();
+                    // FEN-606: tiles keep their size with or without a
+                    // thumbnail, so no message changes shape (cull.rs).
+                    this.notify_channel_pane(cx);
                 });
             }));
         }
