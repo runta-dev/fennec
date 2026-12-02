@@ -4,6 +4,28 @@ import XCTest
 final class NativeLoginUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testAppleButtonInEnglish() {
+        assertAppleButton(language: "en-US", title: "Continue with Apple")
+    }
+
+    func testAppleButtonInChinese() {
+        assertAppleButton(language: "zh-CN", title: "\u{4f7f}\u{7528} Apple \u{7ee7}\u{7eed}")
+    }
+
+    private func assertAppleButton(language: String, title: String) {
+        let app = XCUIApplication()
+        app.launchArguments += ["-RuntaEnvironment", "integration", "-appLanguage", language]
+        app.launch()
+        let button = app.buttons["login-apple"]
+        XCTAssertTrue(button.waitForExistence(timeout: 20))
+        XCTAssertEqual(button.label, title)
+        XCTAssertTrue(button.isEnabled)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Apple-Login-\(language)"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     func testNativeProvidersAndEmailKeepScanAvailable() {
         let app = XCUIApplication()
         app.launchArguments += ["-RuntaEnvironment", "integration", "-appLanguage", "en-US"]
