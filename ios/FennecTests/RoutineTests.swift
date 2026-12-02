@@ -64,10 +64,14 @@ final class RoutineTests: XCTestCase {
     }
 
     func testRoutineGroupsUseFlagsAndLegacyDeclarations() throws {
-        let data = Data(#"{"ingestions":[{"name":"renamed-system","builtin":true},{"name":"custom","builtin":false},{"name":"legacy-system"},{"name":"retired"}],"faces":{"renamed-system":{"what":"System"},"retired":{"state":"retired"}}}"#.utf8)
+        let data = Data(#"{"ingestions":[{"name":"renamed-system","builtin":true},{"name":"custom","builtin":false},{"name":"reauth","builtin":false},{"name":"legacy-system"},{"name":"retired"},{"name":"retired-health","builtin":false,"health":"retired"}],"faces":{"renamed-system":{"what":"System"},"reauth":{"state":"active","connection":"reauth"},"retired":{"state":"retired"}}}"#.utf8)
         let feed = try JSONDecoder().decode(RoutineFeed.self, from: data)
         XCTAssertEqual(feed.routines(builtins: true).map(\.name), ["renamed-system", "legacy-system"])
-        XCTAssertEqual(feed.routines(builtins: false).map(\.name), ["custom", "retired"])
+        XCTAssertEqual(feed.routines(builtins: false).map(\.name), ["custom", "reauth", "retired", "retired-health"])
+        XCTAssertEqual(feed.activeRoutines(builtins: false).map(\.name), ["custom", "reauth"])
+        XCTAssertEqual(feed.archivedRoutines().map(\.name), ["retired", "retired-health"])
+        XCTAssertEqual(L10n.text("desktop.routine_archived", language: "en-US"), "Archived")
+        XCTAssertEqual(L10n.text("desktop.routine_archived", language: "zh-CN"), "\u{5df2}\u{5f52}\u{6863}")
     }
 
     func testChannelKeepsImageReferencesWithoutInlineThumbnails() throws {

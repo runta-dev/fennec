@@ -4,8 +4,20 @@ struct RoutineFeed: Decodable {
     var ingestions: [RoutineStatus]?
     var faces: [String: RoutineFace]?
 
+    func isRetired(_ routine: RoutineStatus) -> Bool {
+        faces?[routine.name]?.state == "retired" || routine.health == "retired"
+    }
+
     func routines(builtins: Bool) -> [RoutineStatus] {
         (ingestions ?? []).filter { ($0.builtin ?? (faces?[$0.name] == nil)) == builtins }
+    }
+
+    func activeRoutines(builtins: Bool) -> [RoutineStatus] {
+        routines(builtins: builtins).filter { builtins || !isRetired($0) }
+    }
+
+    func archivedRoutines() -> [RoutineStatus] {
+        routines(builtins: false).filter { isRetired($0) }
     }
 }
 

@@ -301,134 +301,215 @@ impl FennecWindow {
         cx.notify();
     }
 
+    fn routine_card(
+        &self,
+        project: &str,
+        st: &IngestionStatus,
+        face: Option<&board::WatcherFace>,
+        archived: bool,
+        has_next: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let project_owned = project.to_owned();
+        let name = st.name.clone();
+        // FEN-445 (second pass, like Grok Bot's Routines): only its
+        // icon, title and what it watches. How it is doing, its last
+        // catch and its ledger are in its modal, not here.
+        let flash = self
+            .watcher_flash
+            .get(&format!("{project}/{}", st.name))
+            .and_then(|at| super::motion_layer::flash(c("f_text").opacity(0.12), 9.0, *at));
+        let icon_color = if archived { c("f_muted") } else { c("f_text").opacity(ICON_ALPHA) };
+        let row = h_flex()
+            .id(SharedString::from(format!("ingestion-{}", st.name)))
+            .debug_selector({
+                let n = st.name.clone();
+                move || format!("ingestion-card-{n}")
+            })
+            .relative()
+            .w_full()
+            .px(px(11.0))
+            .py(px(7.0))
+            .gap(px(SLOT_GAP))
+            .rounded(px(9.0))
+            // FEN-394: no fill at rest, like the Sessions rows; only
+            // hover and press tint it.
+            .cursor_pointer()
+            .hover(|s| s.bg(c("f_line")))
+            .active(|s| s.bg(ui::press_bg()))
+            .on_click(cx.listener(move |this, _, window, cx| {
+                this.open_ingestion(project_owned.clone(), name.clone(), window, cx)
+            }))
+            // The icon, centred on the two lines like Grok's.
+            .child(
+                h_flex()
+                    .debug_selector({
+                        let n = st.name.clone();
+                        move || format!("ingestion-icon-{n}")
+                    })
+                    .w(px(SLOT))
+                    .flex_none()
+                    .justify_center()
+                    // FEN-445: Grok Bot's secondary text colour (its
+                    // text at 68 %), not the muted grey: on light that
+                    // grey read as weaker than the title beside it.
+                    .child(watcher_icon(st, face, icon_color)),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(1.0))
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap(px(6.0))
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .h(px(super::CARD_TITLE_LINE))
+                                    .line_height(px(super::CARD_TITLE_LINE))
+                                    .truncate()
+                                    .text_size(px(13.5))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(c(if archived { "f_muted" } else { "f_text" }))
+                                    .child(title_of(st)),
+                            )
+                            .when_some((!archived).then(|| face.and_then(connection_badge)).flatten(), |d, (label, color)| {
+                                d.child(
+                                    div()
+                                        .debug_selector({
+                                            let n = st.name.clone();
+                                            move || format!("ingestion-connection-{n}")
+                                        })
+                                        .flex_none()
+                                        .text_size(px(11.5))
+                                        .font_weight(FontWeight::MEDIUM)
+                                        .text_color(c(color))
+                                        .child(label),
+                                )
+                            }),
+                    )
+                    .child(
+                        h_flex()
+                            .gap(px(8.0))
+                            .child(
+                                div()
+                                    .debug_selector({
+                                        let n = st.name.clone();
+                                        move || format!("ingestion-what-{n}")
+                                    })
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_size(px(12.0))
+                                    .line_height(px(17.0))
+                                    .text_color(c("f_muted"))
+                                    .child(what_of(st, face)),
+                            ),
+                    ),
+            )
+            // FEN-410: the watcher just acted: a soft pulse, ~1 s.
+            .children(flash);
+        // FEN-445: rows parted by Sessions' hairline, not spaced cards.
+        v_flex().w_full().child(row).when(has_next, |d| d.child(Self::card_hairline())).into_any_element()
+    }
+
     fn ingestions_list(&self, project: &str, feed: &board::IngestionFeed, _now: u64, cx: &mut Context<Self>) -> AnyElement {
         // FEN-410: with no watcher, says so (FEN-453: one line, no
         // subtitle); with some, the list is just their cards (the user had an intro line, an ear on each card and a
         // "new sense" placeholder removed as noise).
         let builtins = self.routine_builtins_project.as_deref() == Some(project);
-        let routines: Vec<_> = feed.ingestions.iter()
-            .filter(|st| st.builtin.unwrap_or_else(|| !feed.faces.contains_key(&st.name)) == builtins)
-            .collect();
-        let count = routines.len();
-        let cards: Vec<_> = routines.into_iter().enumerate().map(|(index, st)| {
-            let project = project.to_owned();
-            let name = st.name.clone();
-            // FEN-445 (second pass, like Grok Bot's Routines): only its
-            // icon, title and what it watches. How it is doing, its last
-            // catch and its ledger are in its modal, not here.
-            let flash = self
-                .watcher_flash
-                .get(&format!("{project}/{}", st.name))
-                .and_then(|at| super::motion_layer::flash(c("f_text").opacity(0.12), 9.0, *at));
+        let mut active = Vec::new();
+        let mut archived = Vec::new();
+        for st in &feed.ingestions {
+            let is_builtin = st.builtin.unwrap_or_else(|| !feed.faces.contains_key(&st.name));
+            if is_builtin != builtins {
+                continue;
+            }
             let face = feed.faces.get(&st.name);
-            let row = h_flex()
-                .id(SharedString::from(format!("ingestion-{}", st.name)))
-                .debug_selector({
-                    let n = st.name.clone();
-                    move || format!("ingestion-card-{n}")
-                })
-                .relative()
-                .w_full()
-                .px(px(11.0))
-                .py(px(7.0))
-                .gap(px(SLOT_GAP))
-                .rounded(px(9.0))
-                // FEN-394: no fill at rest, like the Sessions rows; only
-                // hover and press tint it.
-                .cursor_pointer()
-                .hover(|s| s.bg(c("f_line")))
-                .active(|s| s.bg(ui::press_bg()))
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_ingestion(project.clone(), name.clone(), window, cx)
-                }))
-                // The icon, centred on the two lines like Grok's.
-                .child(
-                    h_flex()
-                        .debug_selector({
-                            let n = st.name.clone();
-                            move || format!("ingestion-icon-{n}")
-                        })
-                        .w(px(SLOT))
-                        .flex_none()
-                        .justify_center()
-                        // FEN-445: Grok Bot's secondary text colour (its
-                        // text at 68 %), not the muted grey: on light that
-                        // grey read as weaker than the title beside it.
-                        .child(watcher_icon(st, face, c("f_text").opacity(ICON_ALPHA))),
-                )
-                .child(
-                    v_flex()
-                        .flex_1()
-                        .min_w_0()
-                        .gap(px(1.0))
-                        .child(
-                            h_flex()
-                                .w_full()
-                                .gap(px(6.0))
-                                .items_center()
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .h(px(super::CARD_TITLE_LINE))
-                                        .line_height(px(super::CARD_TITLE_LINE))
-                                        .truncate()
-                                        .text_size(px(13.5))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(c(if face.is_some_and(|face| face.state == "retired") { "f_muted" } else { "f_text" }))
-                                        .child(title_of(st)),
-                                )
-                                .when_some(face.and_then(connection_badge), |d, (label, color)| {
-                                    d.child(
-                                        div()
-                                            .debug_selector({
-                                                let n = st.name.clone();
-                                                move || format!("ingestion-connection-{n}")
-                                            })
-                                            .flex_none()
-                                            .text_size(px(11.5))
-                                            .font_weight(FontWeight::MEDIUM)
-                                            .text_color(c(color))
-                                            .child(label),
-                                    )
-                                }),
-                        )
-                        .child(
-                            h_flex()
-                                .gap(px(8.0))
-                                .child(
-                                    div()
-                                        .debug_selector({
-                                            let n = st.name.clone();
-                                            move || format!("ingestion-what-{n}")
-                                        })
-                                        .flex_1()
-                                        .min_w_0()
-                                        .truncate()
-                                        .text_size(px(12.0))
-                                        .line_height(px(17.0))
-                                        .text_color(c("f_muted"))
-                                        .child(what_of(st, face)),
-                                ),
-                        ),
-                )
-                // FEN-410: the watcher just acted: a soft pulse, ~1 s.
-                .children(flash);
-            // FEN-445: rows parted by Sessions' hairline, not spaced cards.
-            v_flex().w_full().child(row).when(index + 1 < count, |d| d.child(Self::card_hairline()))
-        }).collect();
+            if !builtins && is_retired(st, face) {
+                archived.push((st, face));
+            } else {
+                active.push((st, face));
+            }
+        }
+        let active_count = active.len();
+        let archived_count = archived.len();
+        let archived_open = !builtins && self.routine_archived_open.contains(project);
+        let cards: Vec<_> = active
+            .into_iter()
+            .enumerate()
+            .map(|(index, (st, face))| self.routine_card(project, st, face, false, index + 1 < active_count, cx))
+            .collect();
+        let archived_cards: Vec<_> = if archived_open {
+            archived
+                .into_iter()
+                .enumerate()
+                .map(|(index, (st, face))| self.routine_card(project, st, face, true, index + 1 < archived_count, cx))
+                .collect()
+        } else {
+            Vec::new()
+        };
         // FEN-386: same top gap under the tabs as Sessions' first group label.
         v_flex()
             .pt(px(super::SIDE_LIST_TOP))
             .when(builtins, |view| view.child(
                 self.routine_navigation(project, true, cx)
             ))
-            .when(count == 0, |view| view.child(
+            .when(active_count == 0 && archived_count == 0, |view| view.child(
                 div().px(px(11.0)).py(px(14.0)).text_size(px(13.0))
                     .text_color(c("f_muted")).child(t("ingestions_none"))
             ))
             .children(cards)
+            .when(!builtins && archived_count > 0, |view| {
+                view.child(self.routine_archived_header(project, archived_count, archived_open, cx))
+                    .children(archived_cards)
+            })
             .when(!builtins, |view| view.child(self.routine_navigation(project, false, cx)))
+            .into_any_element()
+    }
+
+    fn routine_archived_header(&self, project: &str, count: usize, open: bool, cx: &mut Context<Self>) -> AnyElement {
+        let project = project.to_owned();
+        let chevron = ui::icon("chevron", 13.0, c("f_muted"));
+        let chevron = if open {
+            chevron
+        } else {
+            chevron.with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2)))
+        };
+        h_flex()
+            .id("routine-archived")
+            .debug_selector(|| "routine-archived".into())
+            .w_full()
+            .items_center()
+            .gap(px(6.0))
+            .px(px(11.0))
+            .py(px(9.0))
+            .rounded(px(9.0))
+            .text_size(px(13.0))
+            .text_color(c("f_muted"))
+            .cursor_pointer()
+            .hover(|style| style.bg(c("f_line")))
+            .active(|style| style.bg(ui::press_bg()))
+            .child(div().flex_1().min_w_0().child(t("routine_archived")))
+            .child(
+                div()
+                    .debug_selector(|| "routine-archived-count".into())
+                    .flex_none()
+                    .text_size(px(12.0))
+                    .text_color(c("f_muted"))
+                    .child(count.to_string()),
+            )
+            .child(chevron)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.routine_archived_open.remove(&project) {
+                    this.routine_archived_open.insert(project.clone());
+                }
+                cx.notify();
+            }))
             .into_any_element()
     }
 
@@ -1391,6 +1472,10 @@ const WATCHER_ICON: f32 = 16.0;
 /// FEN-445: the icon's ink, as a share of the text colour (Grok Bot's
 /// `--sand-text-secondary`: #1c1c1c at 68 % light, #f5f5f5 at 66 % dark).
 const ICON_ALPHA: f32 = 0.68;
+
+fn is_retired(st: &IngestionStatus, face: Option<&board::WatcherFace>) -> bool {
+    face.is_some_and(|face| face.state == "retired") || st.health == "retired"
+}
 
 fn connection_badge(face: &board::WatcherFace) -> Option<(String, &'static str)> {
     let (key, color) = match face.connection.as_str() {

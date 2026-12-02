@@ -172,6 +172,7 @@ pub struct FennecWindow {
     /// FEN-334: each project's Ingestions feed, as last polled.
     ingestion_feeds: HashMap<String, board::IngestionFeed>,
     routine_builtins_project: Option<String>,
+    routine_archived_open: HashSet<String>,
     /// FEN-470: each project's agenda as last read.
     agenda: HashMap<String, agenda::Agenda>,
     /// FEN-482 (#786): per project, the agenda's top-level items opened to
@@ -361,6 +362,7 @@ impl FennecWindow {
             side_tab: Default::default(),
             ingestion_feeds: HashMap::new(),
             routine_builtins_project: None,
+            routine_archived_open: HashSet::new(),
             agenda: HashMap::new(),
             agenda_open: Default::default(),
             ingestion_modal: None,
@@ -694,7 +696,7 @@ impl FennecWindow {
             // FEN-296: a tab of the column beside the channel.
             (Some("side-tab"), Some(which), _) => {
                 self.side_tab = match which {
-                    "ingestions" | "builtins" => SideTab::Ingestions,
+                    "ingestions" | "builtins" | "archived" => SideTab::Ingestions,
                     "agenda" => SideTab::Agenda,
                     "usage" => SideTab::Usage,
                     _ => SideTab::Sessions,
@@ -707,6 +709,10 @@ impl FennecWindow {
                 }
                 if which == "builtins" {
                     self.routine_builtins_project = self.channel_project().map(str::to_owned);
+                } else if which == "archived" {
+                    if let Some(project) = self.channel_project().map(str::to_owned) {
+                        self.routine_archived_open.insert(project);
+                    }
                 }
             }
             // FEN-418 (preview only): the segment's pill held at a position

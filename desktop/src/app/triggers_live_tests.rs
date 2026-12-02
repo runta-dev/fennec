@@ -104,3 +104,86 @@ fn builtins_navigation_uses_flags_and_returns_to_project_routines(cx: &mut TestA
     assert!(cx.debug_bounds("ingestion-card-custom").is_some());
     assert!(cx.debug_bounds("ingestion-card-renamed-system").is_none());
 }
+
+#[gpui::test]
+fn retired_routines_fold_into_archived_and_open_detail_when_expanded(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    // Without retired routines, the Archived group is not shown.
+    cx.update(|_, cx| app.update(cx, |app, cx| {
+        app.ingestion_feeds.insert(PROJECT.into(), serde_json::from_value(json!({
+            "ingestions": [
+                {"name": "ci", "builtin": false, "title": "Fix CI", "health": "ok"},
+                {"name": "discord", "builtin": false, "title": "Discord", "health": "ok"}
+            ],
+            "faces": {
+                "ci": {"what": "When CI fails", "state": "active"},
+                "discord": {"what": "Server and DMs", "state": "active", "connection": "reauth"}
+            }
+        })).unwrap());
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ingestion-card-ci").is_some());
+    assert!(cx.debug_bounds("ingestion-card-discord").is_some());
+    assert!(cx.debug_bounds("ingestion-connection-discord").is_some(), "re-login routine stays in active list");
+    assert!(cx.debug_bounds("routine-archived").is_none(), "no archived group when none are retired");
+
+    // Add two retired routines (goal reached / stopped by person): they fold into Archived by default.
+    cx.update(|_, cx| app.update(cx, |app, cx| {
+        app.ingestion_feeds.insert(PROJECT.into(), serde_json::from_value(json!({
+            "ingestions": [
+                {"name": "ci", "builtin": false, "title": "Fix CI", "health": "ok"},
+                {"name": "discord", "builtin": false, "title": "Discord", "health": "ok"},
+                {"name": "pr-2183", "builtin": false, "title": "Apple PR 2183", "health": "retired"},
+                {"name": "ios-blockers", "builtin": false, "title": "iOS blockers", "health": "ok"}
+            ],
+            "faces": {
+                "ci": {"what": "When CI fails", "state": "active"},
+                "discord": {"what": "Server and DMs", "state": "active", "connection": "reauth"},
+                "pr-2183": {"what": "When PR 2183 merges", "state": "retired"},
+                "ios-blockers": {"what": "Apple login PRs", "state": "retired", "connection": "reauth"}
+            }
+        })).unwrap());
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ingestion-card-ci").is_some());
+    assert!(cx.debug_bounds("ingestion-card-discord").is_some());
+    assert!(cx.debug_bounds("routine-archived").is_some(), "Archived group appears");
+    assert!(cx.debug_bounds("routine-archived-count").is_some(), "Archived count appears");
+    assert!(cx.debug_bounds("ingestion-card-pr-2183").is_none(), "archived routines are collapsed by default");
+    assert!(cx.debug_bounds("ingestion-card-ios-blockers").is_none(), "archived routines are collapsed by default");
+
+    // Expanding Archived reveals the retired routines without extra connection badges.
+    let toggle = cx.debug_bounds("routine-archived").unwrap();
+    cx.simulate_click(toggle.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ingestion-card-pr-2183").is_some());
+    assert!(cx.debug_bounds("ingestion-card-ios-blockers").is_some());
+    assert!(cx.debug_bounds("ingestion-connection-ios-blockers").is_none(), "retired routine does not show re-login badge");
+
+    // Collapsing Archived hides them again.
+    let toggle = cx.debug_bounds("routine-archived").unwrap();
+    cx.simulate_click(toggle.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ingestion-card-pr-2183").is_none(), "collapsing hides archived routines again");
+
+    // Re-expand and click an archived routine to open its detail modal and recent events.
+    let toggle = cx.debug_bounds("routine-archived").unwrap();
+    cx.simulate_click(toggle.center(), Modifiers::default());
+    cx.run_until_parked();
+    test_board::set(
+        &format!("/v1/projects/{PROJECT}/ingestions/pr-2183"),
+        json!({
+            "status": {"name": "pr-2183", "title": "Apple PR 2183", "health": "retired"},
+            "events": [{"id": 1, "at": "2026-12-02T10:00:00Z", "kind": "health", "health": "retired", "code": "retired", "text": "PR merged"}],
+            "more": false
+        }),
+    );
+    let card = cx.debug_bounds("ingestion-card-pr-2183").unwrap();
+    cx.simulate_click(card.center(), Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.ingestion_modal.as_ref().map(|m| m.name.as_str()), Some("pr-2183"));
+    });
+}

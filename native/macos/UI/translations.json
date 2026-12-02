@@ -20,6 +20,7 @@
     "desktop.routine_stopping": {"en-US": "Stopping…", "zh-CN": "正在停止…"},
     "desktop.routine_edit": {"en-US": "Change in channel", "zh-CN": "在频道中修改"},
     "desktop.routine_builtins": {"en-US": "Builtins", "zh-CN": "内置例行任务"},
+    "desktop.routine_archived": {"en-US": "Archived", "zh-CN": "已归档"},
     "desktop.routine_edit_prompt": {"en-US": "Change the routine “{name}”: ", "zh-CN": "修改例行任务「{name}」："},
     "desktop.routine_when": {"en-US": "When it runs", "zh-CN": "何时执行"},
     "desktop.routine_condition": {"en-US": "Acts when its conditions are met", "zh-CN": "满足条件时执行"},

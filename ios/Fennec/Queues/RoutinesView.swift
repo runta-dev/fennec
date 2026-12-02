@@ -6,36 +6,36 @@ struct RoutinesView: View {
     @Environment(QueueStore.self) private var queues
     @State private var feed: RoutineFeed?
     @State private var failed = false
+    @State private var archivedExpanded = false
 
     var body: some View {
         Group {
             if let feed {
+                let active = feed.activeRoutines(builtins: builtins)
+                let archived = builtins ? [] : feed.archivedRoutines()
                 List {
-                    if feed.routines(builtins: builtins).isEmpty {
+                    if active.isEmpty && archived.isEmpty {
                         Text(L10n.text("desktop.ingestions_none")).foregroundStyle(.secondary)
                     }
-                    ForEach(feed.routines(builtins: builtins)) { routine in
-                        NavigationLink {
-                            RoutineDetailView(projectID: projectID, routine: routine, face: feed.faces?[routine.name])
+                    ForEach(active) { routine in
+                        routineRow(routine, feed: feed, archived: false)
+                    }
+                    if !builtins && !archived.isEmpty {
+                        DisclosureGroup(isExpanded: $archivedExpanded) {
+                            ForEach(archived) { routine in
+                                routineRow(routine, feed: feed, archived: true)
+                            }
                         } label: {
-                            HStack(spacing: 10) {
-                                RoutineIcon(source: routine.icon(feed.faces?[routine.name])).frame(width: 20)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    HStack(spacing: 6) {
-                                        Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                                            .foregroundStyle(feed.faces?[routine.name]?.state == "retired" ? .secondary : .primary)
-                                        if let status = feed.faces?[routine.name]?.connectionText {
-                                            Spacer(minLength: 4)
-                                            Text(status).font(.system(size: 12, weight: .medium))
-                                                .foregroundStyle(connectionColor(feed.faces?[routine.name]?.connection))
-                                                .accessibilityIdentifier("routine-connection-\(routine.name)")
-                                        }
-                                    }
-                                    Text(routine.summary(feed.faces?[routine.name])).font(.system(size: 13))
-                                        .foregroundStyle(.secondary).lineLimit(1)
-                                }
-                            }.padding(.vertical, 4)
+                            HStack {
+                                Text(L10n.text("desktop.routine_archived"))
+                                Spacer()
+                                Text("\(archived.count)")
+                                    .accessibilityIdentifier("routine-archived-count")
+                            }
+                            .font(.system(size: 13))
+                            .foregroundStyle(.secondary)
                         }
+                        .accessibilityIdentifier("routine-archived")
                     }
                     if !builtins {
                         NavigationLink {
@@ -58,6 +58,32 @@ struct RoutinesView: View {
         .navigationTitle(L10n.text(builtins ? "desktop.routine_builtins" : "desktop.ingestions"))
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    @ViewBuilder
+    private func routineRow(_ routine: RoutineStatus, feed: RoutineFeed, archived: Bool) -> some View {
+        NavigationLink {
+            RoutineDetailView(projectID: projectID, routine: routine, face: feed.faces?[routine.name])
+        } label: {
+            HStack(spacing: 10) {
+                RoutineIcon(source: routine.icon(feed.faces?[routine.name])).frame(width: 20)
+                    .opacity(archived ? 0.6 : 1)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                            .foregroundStyle(archived ? .secondary : .primary)
+                        if !archived, let status = feed.faces?[routine.name]?.connectionText {
+                            Spacer(minLength: 4)
+                            Text(status).font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(connectionColor(feed.faces?[routine.name]?.connection))
+                                .accessibilityIdentifier("routine-connection-\(routine.name)")
+                        }
+                    }
+                    Text(routine.summary(feed.faces?[routine.name])).font(.system(size: 13))
+                        .foregroundStyle(.secondary).lineLimit(1)
+                }
+            }.padding(.vertical, 4)
+        }
     }
 
     private func load() async {
