@@ -10,6 +10,9 @@
 # failed (the summary names it), 2 = the guard itself could not run.
 # See docs/performance-guard.md.
 set -u
+# systemd starts it without HOME.
+: "${HOME:=$(getent passwd "$(id -u)" | cut -d: -f6)}"
+export HOME
 export PATH=/usr/local/go/bin:$PATH
 RESULTS=${PERF_GUARD_RESULTS:-$HOME/.fen/perf-guard}
 REPO=${PERF_GUARD_REPO:-$HOME/repos/runta-dev/fennec}
