@@ -18,6 +18,12 @@ pub(crate) struct Derived {
     /// The threads whose Mark done follows an item (the rest go under the
     /// message).
     pub anchored: Vec<u64>,
+    /// FEN-667: the parsed Markdown of each section and of the body (None
+    /// when it's blank), made the first time the message is built in full
+    /// and kept with the entry. A view keyed by its element id lost its
+    /// state whenever the message was a spacer (FEN-452), so each notify of
+    /// the window, which builds every message, parsed them all again.
+    texts: Option<Vec<Option<Entity<gpui_base::text::TextViewState>>>>,
 }
 
 #[derive(Default)]
@@ -90,9 +96,33 @@ impl DerivedCache {
             } else {
                 link(rest)
             };
-            self.rows.insert(m.id, Derived { stamp, sections, body, anchored });
+            self.rows.insert(m.id, Derived { stamp, sections, body, anchored, texts: None });
         }
         &self.rows[&m.id]
+    }
+
+    /// FEN-667: the parsed text of message `id`'s sections and then its
+    /// body, for `bubbles::Row::texts`; made once per entry (`row` makes a
+    /// new entry when the text changes). Call after `row` for the message.
+    pub(crate) fn texts(&mut self, id: u64, cx: &mut App) -> Vec<Option<Entity<gpui_base::text::TextViewState>>> {
+        let Some(d) = self.rows.get_mut(&id) else { return Vec::new() };
+        d.texts
+            .get_or_insert_with(|| {
+                let parse = |text: &SharedString, cx: &mut App| {
+                    (!text.trim().is_empty()).then(|| cx.new(|cx| gpui_base::text::TextViewState::markdown(text, cx)))
+                };
+                let mut texts: Vec<_> = d.sections.iter().map(|(text, _)| parse(text, cx)).collect();
+                texts.push(parse(&d.body, cx));
+                texts
+            })
+            .clone()
+    }
+
+    /// The kept parses of message `id`, if any were made (tests).
+    #[cfg(test)]
+    pub(crate) fn kept_texts(&self, id: u64) -> Option<Vec<Option<gpui::EntityId>>> {
+        let texts = self.rows.get(&id)?.texts.as_ref()?;
+        Some(texts.iter().map(|t| t.as_ref().map(Entity::entity_id)).collect())
     }
 
     /// Forgets messages no longer in the channel (another project shown,

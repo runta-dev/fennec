@@ -139,6 +139,39 @@ fn scrolling_through_the_channel_shows_built_messages_and_never_jumps(cx: &mut T
     }
 }
 
+/// FEN-667: a message's Markdown is parsed once, not on every full build.
+/// A view keyed by its element id lost its parse whenever the message was
+/// a spacer, so each notify of the window (opening the channel, a send,
+/// opening a thread) parsed every loaded message again: 176 parses in one
+/// send frame of the real channel, whose owner replies have a view per
+/// review item. Its parse is kept until its text changes.
+#[gpui::test]
+fn a_message_keeps_its_parse_while_it_is_a_spacer(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let id = 10;
+    let kept = |cx: &mut VisualTestContext| app.read_with(cx, |app, _| app.main.derived.borrow().kept_texts(id));
+    let parsed = kept(cx).expect("a full build parses it");
+    assert!(parsed.iter().all(Option::is_some), "its text has one parse: {parsed:?}");
+    // Far from the view: a spacer on a scroll frame, built again in full
+    // by the next notify of the window.
+    wheel(cx, 120.0);
+    let (full, items) = built(&app, cx);
+    assert!(full < items, "the scroll frame made spacers");
+    notify(&app, cx);
+    let (full, items) = built(&app, cx);
+    assert_eq!(full, items, "the notify built every message");
+    assert_eq!(kept(cx), Some(parsed.clone()), "the full build parsed it again");
+    // A new text is parsed anew.
+    app.update(cx, |app, cx| {
+        let m = app.main.channel.messages.iter_mut().find(|m| m.id == id).expect("message");
+        m.body = "Edited".into();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let edited = kept(cx).expect("parsed again");
+    assert_ne!(edited, parsed, "an edited message kept its old parse");
+}
+
 /// A message in view keeps its place on screen across a notify of the
 /// window (everything built again) and a scroll back and forth.
 #[gpui::test]

@@ -38,6 +38,10 @@ pub(in crate::app) struct Row {
     /// FEN-338: the message's first parts, each followed by its buttons
     /// (a review list's items); `body` is what comes after the last one.
     pub sections: Vec<(SharedString, Vec<AnyElement>)>,
+    /// FEN-667: the parsed text of each section and then of `body`, kept
+    /// between builds (`DerivedCache::texts`). Empty, or None for a part:
+    /// that part is parsed by a view of its own, kept only while it's drawn.
+    pub texts: Vec<Option<Entity<gpui_base::text::TextViewState>>>,
     /// FEN-344: how far below its place it is drawn while it rises in (px).
     pub rise: f32,
     /// FEN-366: the quote of the message it replies to, above it.
@@ -347,8 +351,14 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
             } else { ui::bubble_surface(d, c("f_text").opacity(fill), agent) })
             .map(|d| {
                 let key = row.key.clone();
-                let markdown = |id: String, body: SharedString| {
-                    let text = gpui_base::text::TextView::markdown(SharedString::from(id), body)
+                let texts = row.texts;
+                let markdown = |id: String, body: SharedString, part: usize| {
+                    // FEN-667: the part's kept parse, else a view of its own.
+                    let text = match texts.get(part).and_then(Option::as_ref) {
+                        Some(state) => gpui_base::text::TextView::new(state),
+                        None => gpui_base::text::TextView::markdown(SharedString::from(id), body),
+                    };
+                    let text = text
                         .style(ui::markdown_style())
                         .text_size(px(13.5))
                         .text_color(c("f_text"))
@@ -362,7 +372,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 let mut parts: Vec<AnyElement> = Vec::new();
                 let count = row.sections.len();
                 for (i, (text, actions)) in row.sections.into_iter().enumerate() {
-                    parts.push(markdown(format!("main:{key}:{i}"), text).into_any_element());
+                    parts.push(markdown(format!("main:{key}:{i}"), text, i).into_any_element());
                     // FEN-338: an item's Mark done right after the item.
                     let key = key.clone();
                     parts.push(
@@ -379,7 +389,7 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                     );
                 }
                 if !row.body.trim().is_empty() {
-                    parts.push(markdown(format!("main:{key}:{count}"), row.body).into_any_element());
+                    parts.push(markdown(format!("main:{key}:{count}"), row.body, count).into_any_element());
                 }
                 let selector = key.clone();
                 d.child(v_flex().debug_selector(move || format!("main-message-{selector}")).children(parts))

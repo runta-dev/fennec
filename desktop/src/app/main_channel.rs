@@ -1597,6 +1597,8 @@ impl FennecWindow {
                 .map(|(text, n)| (text.clone(), self.reply_mark_done(&project, &key, m.id, *n, window, cx).into_iter().collect()))
                 .collect();
             let body = d.body.clone();
+            // FEN-667: parsed once per message, not on every full build.
+            let texts = cache.texts(m.id, cx);
             // FEN-366: the quote it replies to, and its hover tray and menu.
             let quote = m.quote.as_ref().map(|q| self.message_quote(&row_key, q, cx));
             let tray = Some(self.message_tray(m.id, m.agent, &m.body, cx));
@@ -1618,6 +1620,7 @@ impl FennecWindow {
                     .filter_map(|&n| self.reply_mark_done(&project, &key, m.id, n, window, cx))
                     .collect(),
                 sections,
+                texts,
                 rise: 0.0,
                 quote,
                 tray,
