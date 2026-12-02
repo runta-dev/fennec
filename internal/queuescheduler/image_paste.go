@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -178,7 +179,31 @@ var (
 	confirmWindow = 45 * time.Second
 	confirmPoll   = time.Second
 	maxResubmits  = 3
+	// resubmitAfter is how long a pasted placeholder may sit in an agent's
+	// input box, once seen, before Enter is pressed for it again.
+	resubmitAfter = 2 * time.Second
 )
+
+// pastedDraft matches the placeholder a TUI composer shows for a collapsed
+// paste that was typed but not submitted: Cursor "[Pasted text #1 +35 lines]",
+// Claude Code "[Pasted text #1 +35 lines]", Codex "[Pasted Content 1234 chars]".
+// Cursor's CLI does not report a status, so herdr-core cannot say it is idle;
+// the screen is the only proof the Enter was swallowed.
+var pastedDraft = regexp.MustCompile(`\[Pasted (?:text|Content)[^\]\n]{0,40}\]`)
+
+// draftPending reports whether the terminal's current screen still holds an
+// unsubmitted paste placeholder. A failed or unsupported read says no, so an
+// agent that cannot be checked keeps the previous behaviour.
+func draftPending(ctx context.Context, query func(context.Context, string, any) (json.RawMessage, error), terminal string) bool {
+	raw, err := query(ctx, "terminal.read", map[string]any{"terminal": terminal, "lines": 0})
+	if err != nil {
+		return false
+	}
+	var screen struct {
+		Text string `json:"text"`
+	}
+	return json.Unmarshal(raw, &screen) == nil && pastedDraft.MatchString(screen.Text)
+}
 
 // confirmSubmitted proves a pasted request became an agent turn. An agent can
 // swallow the Enter that follows a paste (Claude Code does while it is still
@@ -189,11 +214,13 @@ var (
 // While the agent sits idle on the turn the paste was typed into, press its
 // submit key again; Enter on an empty input box does nothing. Never press it
 // while the agent is working or showing anything else (a dialog would take it
-// as an answer). An agent that never reports status cannot be checked and
-// keeps the previous behaviour.
+// as an answer). An agent that never reports status is checked via its screen
+// for a lingering paste placeholder; if the screen cannot be read, it keeps
+// the previous behaviour.
 func confirmSubmitted(ctx context.Context, query func(context.Context, string, any) (json.RawMessage, error), terminal string, turn uint64) error {
 	deadline := time.Now().Add(confirmWindow)
 	presses, reported := 0, false
+	var seen time.Time // when an unsubmitted paste placeholder was first seen
 	defer func() { note(ctx, "confirm_presses", fmt.Sprint(presses)) }()
 	for {
 		raw, err := query(ctx, "terminal.get", map[string]any{"terminal": terminal})
@@ -230,6 +257,30 @@ func confirmSubmitted(ctx context.Context, query func(context.Context, string, a
 			presses++
 			if _, err = query(ctx, "terminal.keys", map[string]any{"terminal": terminal, "keys": []string{"enter"}}); err != nil {
 				return err
+			}
+		} else if word == "" && !reported {
+			// No status at all (Cursor CLI): its turn never moves, so the
+			// screen decides. Press Enter only while the pasted placeholder
+			// has stayed in the input box for resubmitAfter; Enter on an
+			// empty box does nothing. A placeholder that went away after a
+			// press means the prompt was taken.
+			if draftPending(ctx, query, terminal) {
+				if presses < maxResubmits {
+					if seen.IsZero() {
+						seen = time.Now()
+					}
+					if time.Since(seen) >= resubmitAfter {
+						presses++
+						seen = time.Time{}
+						if _, err = query(ctx, "terminal.keys", map[string]any{"terminal": terminal, "keys": []string{"enter"}}); err != nil {
+							return err
+						}
+					}
+				}
+			} else if presses > 0 {
+				return nil
+			} else {
+				seen = time.Time{}
 			}
 		}
 		select {
