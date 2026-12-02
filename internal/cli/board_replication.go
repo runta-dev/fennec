@@ -15,15 +15,32 @@ import (
 	"time"
 )
 
+func startLocalQueueScheduler(ctx context.Context, s *daemonServices, core *boardLocalCore, exe string, store board.Store, onError func(error)) context.CancelFunc {
+	if core == nil {
+		return func() {}
+	}
+	if _, ok := core.available(); !ok {
+		return func() {}
+	}
+	life, cancel := s.boardLifetime(ctx)
+	executor := queueMacExecutor{core: core, home: s.home, exe: exe, store: store}
+	scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: shellArgument(exe) + " queue --scope " + store.Namespace, OnError: onError}
+	go scheduler.Run(life)
+	return cancel
+}
+
 func startQueueReplication(ctx context.Context, s *daemonServices) {
 	store := s.verifiedBoard()
 	if err := store.SetRouting(queueRouting(s, store)); err != nil {
 		log.Printf("queue routing unavailable: %v", err)
 		return
 	}
-	core := &boardLocalCore{lifetime: ctx}
 	s.mu.Lock()
-	s.boardCore = core
+	core := s.boardCore
+	if core == nil {
+		core = &boardLocalCore{lifetime: ctx}
+		s.boardCore = core
+	}
 	s.mu.Unlock()
 	exe, _ := os.Executable()
 	// Restart begins fenced until a fresh replication handshake, preserving runs.
@@ -31,13 +48,20 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 		log.Printf("queue state unavailable: %v", err)
 		return
 	}
+	localCoreProgram, hasLocalCore := core.available()
+	if !hasLocalCore {
+		if localCoreProgram != "" {
+			log.Printf("queue execution: local hc not found at %s; skipping local scheduler", localCoreProgram)
+		} else {
+			log.Printf("queue execution: local hc not available; skipping local scheduler")
+		}
+	}
 	go func() {
 		startScheduler := func(store board.Store) context.CancelFunc {
-			life, cancel := s.boardLifetime(ctx)
-			executor := queueMacExecutor{core: core, home: s.home, exe: exe, store: store}
-			scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: shellArgument(exe) + " queue --scope " + store.Namespace, OnError: func(err error) { log.Printf("queue execution: %v", err) }}
-			go scheduler.Run(life)
-			return cancel
+			if !hasLocalCore {
+				return func() {}
+			}
+			return startLocalQueueScheduler(ctx, s, core, exe, store, func(err error) { log.Printf("queue execution: %v", err) })
 		}
 		stopScheduler := startScheduler(store)
 		defer func() { stopScheduler() }()

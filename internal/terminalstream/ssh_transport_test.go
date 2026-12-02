@@ -83,6 +83,21 @@ func TestSSHTransportClosePreservesSharedConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer client.Close()
+	probe, stopProbe := context.WithTimeout(context.Background(), 3*time.Second)
+	defer stopProbe()
+	if failed, err := ProbeSSHContext(probe, client, "missing-terminal"); err == nil {
+		failed.Close()
+		t.Fatal("missing terminal accepted")
+	}
+	bootstrap, err := commandstream.NewSession(probe, client)
+	if err != nil {
+		t.Fatalf("failed probe poisoned bootstrap: %v", err)
+	}
+	data, err := bootstrap.Output("check")
+	bootstrap.Close()
+	if err != nil || string(data) != "still connected" {
+		t.Fatalf("bootstrap after failed probe: %q %v", data, err)
+	}
 	transport, err := StartSSH(client, "terminal")
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +130,7 @@ func TestSSHTransportClosePreservesSharedConnection(t *testing.T) {
 		t.Fatal(err)
 	}
 	command.Stdin = bytes.NewBufferString("registered resident command")
-	data, err := command.Output("cat")
+	data, err = command.Output("cat")
 	if err != nil || string(data) != "registered resident command" {
 		t.Fatalf("resident command registration failed: %q %v", data, err)
 	}

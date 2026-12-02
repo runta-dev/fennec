@@ -65,6 +65,20 @@ func (c *boardLocalCore) command() (program, session string, err error) {
 	return program, session, nil
 }
 
+// available reports whether the bundled hc binary exists beside fen.
+// Standalone fen CLI installs do not ship hc.
+func (c *boardLocalCore) available() (string, bool) {
+	program, _, err := c.command()
+	if err != nil {
+		return "", false
+	}
+	info, err := os.Stat(program)
+	if err != nil || info.IsDir() {
+		return program, false
+	}
+	return program, true
+}
+
 // restart runs `hc server restart` for this core. Output goes nowhere: the
 // restarted server can inherit pipes and keep a reader waiting.
 func (c *boardLocalCore) restart(ctx context.Context) error {
