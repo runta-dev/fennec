@@ -12,12 +12,15 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -84,6 +87,8 @@ type fakeProxyOptions struct {
 	statusLine     string
 	requireAuth    string
 	coalesceBanner bool
+	stallTarget    string
+	closeTarget    string
 }
 
 type fakeProxy struct {
@@ -133,6 +138,17 @@ func startFakeConnectProxy(t *testing.T, opts fakeProxyOptions) *fakeProxy {
 					return
 				}
 				if !strings.HasPrefix(opts.statusLine, "HTTP/1.1 2") {
+					_, _ = io.WriteString(clientConn, opts.statusLine+"\r\n\r\n")
+					return
+				}
+				if opts.stallTarget != "" && req.Host == opts.stallTarget {
+					if _, err := io.WriteString(clientConn, opts.statusLine+"\r\n\r\n"); err != nil {
+						return
+					}
+					_, _ = io.Copy(io.Discard, br)
+					return
+				}
+				if opts.closeTarget != "" && req.Host == opts.closeTarget {
 					_, _ = io.WriteString(clientConn, opts.statusLine+"\r\n\r\n")
 					return
 				}
@@ -442,6 +458,159 @@ func TestStandardProxyEnvPrecedenceAndNoProxy(t *testing.T) {
 		socksEnv := map[string]string{"ALL_PROXY": "socks5://127.0.0.1:1080"}
 		if u, err := resolveProxy("ssh.runta.com:22", func(k string) string { return socksEnv[k] }); err != nil || u != nil {
 			t.Fatalf("expected ambient socks5 ALL_PROXY to be ignored, got %v err=%v", u, err)
+		}
+	})
+}
+
+func startFakeWebSocketSSHServer(t *testing.T) (wsURL, hostPort string, hostKey ssh.PublicKey, accepts *atomic.Int32) {
+	t.Helper()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	serverCfg := &ssh.ServerConfig{
+		NoClientAuth:  true,
+		ServerVersion: "SSH-2.0-russh_0.65.0",
+	}
+	serverCfg.AddHostKey(signer)
+	upgrader := websocket.Upgrader{Subprotocols: []string{"fen-ssh-v1"}}
+	var count atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		socket, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer socket.Close()
+		count.Add(1)
+		wsConn := &webSocketConn{Conn: socket.UnderlyingConn(), socket: socket}
+		conn, chans, reqs, err := ssh.NewServerConn(wsConn, serverCfg)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		go ssh.DiscardRequests(reqs)
+		for ch := range chans {
+			ch.Reject(ssh.UnknownChannelType, "test")
+		}
+	}))
+	t.Cleanup(srv.Close)
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "ws" + strings.TrimPrefix(srv.URL, "http"), u.Host, signer.PublicKey(), &count
+}
+
+func TestHTTPSModeUsesFennecSSHProxyAndHonorsNoProxy(t *testing.T) {
+	t.Run("FENNEC_SSH_PROXY routes https websocket dial with credentials redacted", func(t *testing.T) {
+		clearProxyEnv(t)
+		wsURL, wsAddr, hostKey, wsAccepts := startFakeWebSocketSSHServer(t)
+		wantAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte("alice:ws-s3cr3t"))
+		proxy := startFakeConnectProxy(t, fakeProxyOptions{
+			backendAddr: wsAddr,
+			requireAuth: wantAuth,
+		})
+		t.Setenv("FENNEC_SSH_PROXY", "http://alice:ws-s3cr3t@"+proxy.addr)
+		t.Setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+		logs := captureLogs(t)
+
+		cfg := &ssh.ClientConfig{
+			User:            "runtime-1",
+			HostKeyCallback: ssh.FixedHostKey(hostKey),
+		}
+		client, err := dialResolved(context.Background(), "ssh.runta.com:22", "https", cfg, true, func(string) string { return wsURL }, dialTCP, dialWebSocket)
+		if err != nil {
+			t.Fatalf("https dial via FENNEC_SSH_PROXY failed: %v", err)
+		}
+		defer client.Close()
+
+		if _, _, err := client.SendRequest("keepalive@test", true, nil); err != nil {
+			t.Fatalf("keepalive over proxied websocket failed: %v", err)
+		}
+		if proxy.connectCount.Load() != 1 || wsAccepts.Load() != 1 {
+			t.Fatalf("expected 1 proxy connect and 1 ws accept, got proxy=%d ws=%d", proxy.connectCount.Load(), wsAccepts.Load())
+		}
+		proxy.mu.Lock()
+		target := proxy.targets[0]
+		auth := proxy.authHeaders[0]
+		proxy.mu.Unlock()
+		if target != wsAddr {
+			t.Fatalf("unexpected CONNECT target: %q, want %q", target, wsAddr)
+		}
+		if auth != wantAuth {
+			t.Fatalf("unexpected Proxy-Authorization header: %q", auth)
+		}
+		logOutput := logs.String()
+		for _, secret := range []string{"alice", "ws-s3cr3t", base64.StdEncoding.EncodeToString([]byte("alice:ws-s3cr3t"))} {
+			if strings.Contains(logOutput, secret) {
+				t.Fatalf("proxy credential leaked to log: %q", logOutput)
+			}
+		}
+	})
+
+	t.Run("NO_PROXY bypasses FENNEC_SSH_PROXY in https mode", func(t *testing.T) {
+		clearProxyEnv(t)
+		wsURL, _, hostKey, wsAccepts := startFakeWebSocketSSHServer(t)
+		proxy := startFakeConnectProxy(t, fakeProxyOptions{statusLine: "HTTP/1.1 502 Bad Gateway"})
+		t.Setenv("FENNEC_SSH_PROXY", "http://alice:ws-s3cr3t@"+proxy.addr)
+		t.Setenv("NO_PROXY", "127.0.0.1")
+
+		cfg := &ssh.ClientConfig{
+			User:            "runtime-1",
+			HostKeyCallback: ssh.FixedHostKey(hostKey),
+		}
+		client, err := dialResolved(context.Background(), "ssh.runta.com:22", "https", cfg, true, func(string) string { return wsURL }, dialTCP, dialWebSocket)
+		if err != nil {
+			t.Fatalf("expected NO_PROXY to bypass FENNEC_SSH_PROXY in https mode, got: %v", err)
+		}
+		defer client.Close()
+
+		if _, _, err := client.SendRequest("keepalive@test", true, nil); err != nil {
+			t.Fatalf("keepalive over direct websocket failed: %v", err)
+		}
+		if proxy.connectCount.Load() != 0 || wsAccepts.Load() != 1 {
+			t.Fatalf("expected 0 proxy connects and 1 ws accept, got proxy=%d ws=%d", proxy.connectCount.Load(), wsAccepts.Load())
+		}
+	})
+
+	t.Run("webSocketProxy precedence and NO_PROXY rules", func(t *testing.T) {
+		req, err := http.NewRequest(http.MethodGet, "https://runfennec.com/connect/ssh", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			name      string
+			env       map[string]string
+			wantProxy string
+			wantErr   bool
+		}{
+			{"FENNEC_SSH_PROXY precedence", map[string]string{"FENNEC_SSH_PROXY": "http://127.0.0.1:9001", "HTTPS_PROXY": "http://127.0.0.1:9002", "ALL_PROXY": "http://127.0.0.1:9003"}, "127.0.0.1:9001", false},
+			{"HTTPS_PROXY beats ALL_PROXY", map[string]string{"HTTPS_PROXY": "http://127.0.0.1:9002", "ALL_PROXY": "http://127.0.0.1:9003"}, "127.0.0.1:9002", false},
+			{"ALL_PROXY fallback", map[string]string{"ALL_PROXY": "http://127.0.0.1:9003"}, "127.0.0.1:9003", false},
+			{"NO_PROXY host bypasses FENNEC_SSH_PROXY", map[string]string{"FENNEC_SSH_PROXY": "http://127.0.0.1:9001", "NO_PROXY": "runfennec.com"}, "", false},
+			{"NO_PROXY default port 443", map[string]string{"FENNEC_SSH_PROXY": "http://127.0.0.1:9001", "NO_PROXY": "runfennec.com:443"}, "", false},
+			{"NO_PROXY different port keeps proxy", map[string]string{"FENNEC_SSH_PROXY": "http://127.0.0.1:9001", "NO_PROXY": "runfennec.com:8443"}, "127.0.0.1:9001", false},
+			{"invalid FENNEC_SSH_PROXY sanitized", map[string]string{"FENNEC_SSH_PROXY": "socks5://user:hiddenpw@127.0.0.1:1080"}, "", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				u, err := webSocketProxyWithEnv(req, func(k string) string { return tc.env[k] })
+				if tc.wantErr {
+					if err == nil || strings.Contains(err.Error(), "hiddenpw") {
+						t.Fatalf("expected sanitized error, got u=%v err=%v", u, err)
+					}
+					return
+				}
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if got := ProxyHostPort(u); got != tc.wantProxy {
+					t.Fatalf("proxy=%q, want %q", got, tc.wantProxy)
+				}
+			})
 		}
 	})
 }

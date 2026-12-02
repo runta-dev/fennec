@@ -38,8 +38,9 @@ func (e *ProxyError) Error() string {
 }
 
 // ResolveProxy returns the HTTP CONNECT proxy URL for address, or (nil, nil)
-// when no proxy applies. FENNEC_SSH_PROXY takes precedence; otherwise standard
-// HTTPS_PROXY/https_proxy/ALL_PROXY/all_proxy and NO_PROXY/no_proxy rules apply.
+// when no proxy applies. Explicit NO_PROXY/no_proxy entries bypass all proxy
+// settings; otherwise FENNEC_SSH_PROXY takes precedence over ambient
+// HTTPS_PROXY/https_proxy/ALL_PROXY/all_proxy (which also bypass loopback).
 func ResolveProxy(address string) (*url.URL, error) {
 	return resolveProxy(address, os.Getenv)
 }
@@ -76,10 +77,13 @@ func ProxyScope(address string) string {
 }
 
 func resolveProxy(address string, getenv func(string) string) (*url.URL, error) {
+	if matchesNoProxyEntries(address, firstEnv(getenv, "NO_PROXY", "no_proxy")) {
+		return nil, nil
+	}
 	if raw := strings.TrimSpace(getenv("FENNEC_SSH_PROXY")); raw != "" {
 		return parseExplicitHTTPProxy(raw)
 	}
-	if bypassedByNoProxy(address, firstEnv(getenv, "NO_PROXY", "no_proxy")) {
+	if isLoopbackAddress(address) {
 		return nil, nil
 	}
 	if raw := firstEnv(getenv, "HTTPS_PROXY", "https_proxy"); raw != "" {
@@ -89,6 +93,47 @@ func resolveProxy(address string, getenv func(string) string) (*url.URL, error) 
 		return parseAmbientHTTPProxy(raw)
 	}
 	return nil, nil
+}
+
+func webSocketProxy(req *http.Request) (*url.URL, error) {
+	return webSocketProxyWithEnv(req, os.Getenv)
+}
+
+func webSocketProxyWithEnv(req *http.Request, getenv func(string) string) (*url.URL, error) {
+	if req == nil || req.URL == nil {
+		return nil, nil
+	}
+	target := requestTargetHostPort(req.URL)
+	u, err := resolveProxy(target, getenv)
+	if err != nil {
+		return nil, err
+	}
+	if u != nil {
+		log.Printf("SSH transport: dialing %s via HTTP CONNECT proxy %s", target, ProxyHostPort(u))
+	}
+	return u, nil
+}
+
+func requestTargetHostPort(u *url.URL) string {
+	if u == nil {
+		return ""
+	}
+	host := u.Hostname()
+	if host == "" {
+		return ""
+	}
+	port := u.Port()
+	if port == "" {
+		switch strings.ToLower(u.Scheme) {
+		case "https", "wss":
+			port = "443"
+		case "http", "ws":
+			port = "80"
+		default:
+			return host
+		}
+	}
+	return net.JoinHostPort(host, port)
 }
 
 func firstEnv(getenv func(string) string, names ...string) string {
@@ -134,23 +179,33 @@ func parseAmbientHTTPProxy(raw string) (*url.URL, error) {
 	return u, nil
 }
 
-func bypassedByNoProxy(address, noProxy string) bool {
+func splitNormalizedHostPort(address string) (string, string) {
 	host, port, err := net.SplitHostPort(address)
 	if err != nil {
-		host = address
+		host = strings.Trim(address, "[]")
 		port = ""
 	}
-	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
-	if host == "" {
-		return false
-	}
+	return strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), ".")), port
+}
+
+func isLoopbackAddress(address string) bool {
+	host, _ := splitNormalizedHostPort(address)
 	if host == "localhost" {
 		return true
 	}
 	ip := net.ParseIP(host)
-	if ip != nil && ip.IsLoopback() {
-		return true
+	return ip != nil && ip.IsLoopback()
+}
+
+func matchesNoProxyEntries(address, noProxy string) bool {
+	if strings.TrimSpace(noProxy) == "" {
+		return false
 	}
+	host, port := splitNormalizedHostPort(address)
+	if host == "" {
+		return false
+	}
+	ip := net.ParseIP(host)
 	for _, entry := range strings.Split(noProxy, ",") {
 		p := strings.ToLower(strings.TrimSpace(entry))
 		if p == "" {
