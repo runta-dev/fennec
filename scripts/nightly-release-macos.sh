@@ -59,8 +59,19 @@ if [[ "$draft" == true ]]; then
   jq -e --arg tag "$tag" --arg sha "$source_sha" '.[] | select(.tag_name == $tag) | .target_commitish == $sha and .prerelease == true' <<< "$releases"
 fi
 if [[ -z "$existing" || "$draft" == true ]]; then
-  checks=$(gh run list -R "$repo" -w ci.yml --commit "$source_sha" --limit 1 --json databaseId -q '.[0].databaseId')
-  [[ -n "$checks" ]]
+  # GitHub's head_sha and branch filters omit queued runs, so a Check still waiting
+  # for a runner looks missing. Search the unfiltered list and give it time to appear.
+  checks=
+  for attempt in $(seq "${FENNEC_NIGHTLY_CHECK_ATTEMPTS:-60}"); do
+    checks=$(gh run list -R "$repo" -w ci.yml --limit 200 --json databaseId,headSha,event \
+      -q ".[] | select(.headSha == \"$source_sha\" and .event == \"push\") | .databaseId" | head -1)
+    [[ -n "$checks" ]] && break
+    sleep "${FENNEC_NIGHTLY_CHECK_INTERVAL:-30}"
+  done
+  if [[ -z "$checks" ]]; then
+    detail="No Check (ci.yml) run found for main commit $source_sha. Inspect journalctl -u fennec-nightly.service on the cloud computer."
+    exit 1
+  fi
   build_url="https://github.com/$repo/actions/runs/$checks"
   gh run watch "$checks" -R "$repo" --exit-status --interval 30
   run=$(gh run list -R "$builder" -w fennec-release.yml --limit 100 --json databaseId,displayTitle,conclusion -q ".[] | select(.displayTitle == \"$title\" and .conclusion != \"failure\" and .conclusion != \"cancelled\") | .databaseId" | head -1)
