@@ -337,7 +337,7 @@ impl Glide {
 }
 
 /// Grok's strong ease-out: most of the way at once, a long soft landing.
-fn ease(t: f32) -> f32 {
+pub(super) fn ease(t: f32) -> f32 {
     CURVE.at(t.clamp(0.0, 1.0))
 }
 

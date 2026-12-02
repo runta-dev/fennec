@@ -297,7 +297,6 @@
     "desktop.copy": {"en-GB": "Copy", "en-US": "Copy", "zh-CN": "复制"},
     "desktop.channel_edit": {"en-GB": "Edit", "en-US": "Edit", "zh-CN": "编辑"},
     "desktop.main_not_sent": {"en-GB": "Not sent", "en-US": "Not sent", "zh-CN": "未发送"},
-    "desktop.main_sending": {"en-GB": "Sending…", "en-US": "Sending…", "zh-CN": "发送中…"},
     "desktop.main_edit_box_busy": {"en-GB": "Send or clear the box first, then edit the unsent message.", "en-US": "Send or clear the box first, then edit the unsent message.", "zh-CN": "请先发送或清空输入框，再编辑未发送的消息。"},
     "desktop.hours": {"en-US": "{n}h", "zh-CN": "{n} 小时"},
     "desktop.icon": {"en-US": "Icon", "zh-CN": "图标"},

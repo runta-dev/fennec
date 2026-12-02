@@ -182,9 +182,9 @@ pub(super) struct PendingMain {
     floor: u64,
     sent: Option<board::MainMessage>,
     failed: Option<String>,
-    /// FEN-600: when it was (re)sent; "Sending…" shows only once the board
-    /// has taken longer than `SENDING_NOTE_AFTER`.
-    since: std::time::Instant,
+    /// When the board's answer came: the faded bubble eases to solid from
+    /// then (glide's fade curve and length).
+    confirmed: Option<std::time::Instant>,
     /// FEN-366: the message it replies to.
     quote: Option<board::MainQuote>,
 }
@@ -211,8 +211,8 @@ impl PendingMain {
     }
 }
 
-/// FEN-600: how long a sent message waits for the board before it says "Sending…".
-const SENDING_NOTE_AFTER: std::time::Duration = std::time::Duration::from_secs(1);
+/// How opaque a message on its way is drawn until the board has it (FEN-324).
+const PENDING_OPACITY: f32 = 0.55;
 
 static PENDING_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -1204,7 +1204,7 @@ impl FennecWindow {
         let floor = self.main.channel.next.max(1);
         // FEN-366: a quote reply carries the message it answers.
         let quote = self.main.replying.take();
-        let p = PendingMain { token, body: text, images, floor, sent: None, failed: None, since: std::time::Instant::now(), quote };
+        let p = PendingMain { token, body: text, images, floor, sent: None, failed: None, confirmed: None, quote };
         crate::interaction::sent(p.row_key());
         // FEN-344: the bubble rises into place while the list jumps to it.
         if !ui::reduce_motion() {
@@ -1240,7 +1240,6 @@ impl FennecWindow {
         let Some(scope) = self.board_scope.clone() else { return };
         let Some(p) = self.pending_mut(&project, token) else { return };
         p.failed = None;
-        p.since = std::time::Instant::now();
         let text = p.body.clone();
         let quote = p.quote.as_ref().map_or(0, |q| q.id);
         // The board needs only the IDs; the thumbnails stay here.
@@ -1249,11 +1248,6 @@ impl FennecWindow {
         let me = self.me.clone();
         cx.notify();
         let started = std::time::Instant::now();
-        // FEN-600: one repaint when "Sending…" is due (no frames meanwhile).
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SENDING_NOTE_AFTER).await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        }));
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let posting = project.clone();
             let sent = cx
@@ -1274,6 +1268,7 @@ impl FennecWindow {
                         if let Some(p) = this.pending_mut(&project, token) {
                             let from = p.row_key();
                             p.sent = Some(m);
+                            p.confirmed = Some(std::time::Instant::now());
                             let to = p.row_key();
                             crate::interaction::rekey(&from, &to);
                             if shown {
@@ -1604,6 +1599,7 @@ impl FennecWindow {
                 form_card: false,
                 images,
                 content: None,
+                pending: None,
                 note: None,
                 on_link: m.agent.then(|| on_link.clone()),
                 actions: mine
@@ -1623,7 +1619,22 @@ impl FennecWindow {
         }
         drop(cache);
         let now = chrono::Utc::now().to_rfc3339();
+        let mut fading = false;
         for (i, p) in self.main.pending.iter().enumerate() {
+            // FEN-324: faded until the board has it, then solid; FEN-600
+            // (#2035): the change eases with the list's fade (glide).
+            let pending = match (&p.failed, &p.sent, p.confirmed) {
+                (Some(_), ..) => None,
+                (None, None, _) => Some(PENDING_OPACITY),
+                (None, Some(_), Some(at)) => {
+                    let t = at.elapsed().as_secs_f32() / super::glide::FADE_SECONDS;
+                    (t < 1.0).then(|| {
+                        fading = true;
+                        PENDING_OPACITY + (1.0 - PENDING_OPACITY) * super::glide::ease(t)
+                    })
+                }
+                (None, Some(_), None) => None,
+            };
             let images = (!p.images.is_empty()).then(|| self.chat_images(&p.images, u64::MAX - i as u64, false, window, cx));
             // FEN-324: confirmed by the board → drawn like any sent message
             // (same key, so nothing jumps when the channel brings it).
@@ -1636,23 +1647,19 @@ impl FennecWindow {
                 at,
                 body: p.body.clone().into(),
                 images,
+                pending,
                 note: None,
                 on_link: None,
                 actions: match &p.failed {
                     Some(_) => self.unsent_actions(p.token, window, cx),
-                    // FEN-600: drawn solid at once (a faded bubble read as
-                    // "not sent yet"); a quiet note only when the board is slow.
-                    None if p.sent.is_none() && p.since.elapsed() >= SENDING_NOTE_AFTER => vec![div()
-                        .id(SharedString::from(format!("main-sending-{}", p.token)))
-                        .text_size(px(12.0))
-                        .text_color(c("f_muted"))
-                        .child(t("main_sending"))
-                        .into_any_element()],
                     None => Vec::new(),
                 },
                 quote,
                 ..Default::default()
             });
+        }
+        if fading {
+            window.request_animation_frame();
         }
         // FEN-344: rising messages are drawn below their place, until done.
         let frame = std::time::Instant::now();
