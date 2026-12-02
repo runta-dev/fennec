@@ -321,14 +321,24 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 // Fail retains the session identity after an uncertain mutation. Only an
 // explicit retry may inspect and reuse it; a lost receipt never auto-launches.
 func (s Store) Fail(project string, n int, session string) (Request, error) {
-	return s.fail(project, n, session, false)
+	return s.fail(project, n, session, false, "")
+}
+
+// FailWith is Fail with the reason the run could not start, shown on the
+// request instead of the generic failure. The status and the retained session
+// are the same as Fail's, so retrying works the same way.
+func (s Store) FailWith(project string, n int, session, failure string) (Request, error) {
+	return s.fail(project, n, session, false, failure)
 }
 
 func (s Store) FailInput(project string, n int, session string) (Request, error) {
-	return s.fail(project, n, session, true)
+	return s.fail(project, n, session, true, "")
 }
 
-func (s Store) fail(project string, n int, session string, input bool) (Request, error) {
+// UnconfirmedFailure is shown on a run whose outcome is not known.
+const UnconfirmedFailure = "Execution could not be confirmed"
+
+func (s Store) fail(project string, n int, session string, input bool, failure string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return Request{}, err
@@ -341,7 +351,10 @@ func (s Store) fail(project string, n int, session string, input bool) (Request,
 	if r.Session != session || r.Status != Working {
 		return r, ErrConflict
 	}
-	r.Status, r.Failure, r.Updated = Unknown, "Execution could not be confirmed", s.now()
+	if failure == "" {
+		failure = UnconfirmedFailure
+	}
+	r.Status, r.Failure, r.Updated = Unknown, failure, s.now()
 	recordRun(&r, Unknown, r.Updated)
 	// Only an attempted input delivery is uncertain. A launch that failed
 	// before any input was sent is not, even when the thread has images

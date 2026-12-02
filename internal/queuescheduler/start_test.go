@@ -3,8 +3,11 @@ package queuescheduler
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"image"
 	"image/png"
+	"strings"
 	"testing"
 	"time"
 
@@ -170,5 +173,62 @@ func TestStartRunFailsWithoutItsImages(t *testing.T) {
 	got, state := lastRunState(t, cloud, p, r.Number)
 	if e.starts != 0 || got.Status != board.Failed || got.Failure != MissingImagesFailure || state != "not_started" {
 		t.Fatal(e.starts, got.Status, got.Failure, state)
+	}
+}
+
+func TestStartFailureIsShortOneLineAndRedacted(t *testing.T) {
+	long := errors.New("launch: " + strings.Repeat("é", 400))
+	got := StartFailure(long)
+	if n := len([]rune(strings.TrimPrefix(got, "The session could not start: "))); n != StartFailureLimit+1 || !strings.HasSuffix(got, "…") {
+		t.Fatal(n, got)
+	}
+	got = StartFailure(errors.New("resume failed\nOPENAI_API_KEY=abc123 Bearer abcdefghijklmnop\n\tat x"))
+	if strings.ContainsAny(got, "\n\t") || strings.Contains(got, "abc123") || strings.Contains(got, "abcdefghijklmnop") {
+		t.Fatal(got)
+	}
+	if want := "The session could not start: resume failed OPENAI_API_KEY=[REDACTED] Bearer [REDACTED] at x"; got != want {
+		t.Fatal(got)
+	}
+	if got := StartFailure(errors.New(" \n ")); got != "The session could not start" {
+		t.Fatal(got)
+	}
+}
+
+type failingStart struct {
+	executorFixture
+	err error
+}
+
+func (e *failingStart) Start(context.Context, board.Project, board.Request, board.Prompt) error {
+	return e.err
+}
+
+func TestStartRunRecordsWhyTheSessionDidNotStart(t *testing.T) {
+	store := board.Store{Home: t.TempDir(), Role: "cloud", RunID: board.RunIDs("calm-fox", "blue-bird")}
+	p, r := startingRequest(t, store)
+	e := &failingStart{err: errors.New("resume cursor session: no conversation\nfound")}
+	if err := StartRun(context.Background(), store, e, "fen", p, r); err != nil {
+		t.Fatal(err)
+	}
+	got, state := lastRunState(t, store, p, r.Number)
+	if got.Status != board.Unknown || state != "unknown" || got.Failure != "The session could not start: resume cursor session: no conversation found" {
+		t.Fatal(got.Status, state, got.Failure)
+	}
+	// Still never auto-replayed: only an explicit retry after the session is
+	// confirmed gone starts again.
+	if _, err := store.Continue(p.ID, r.Number, "me", ""); !errors.Is(err, board.ErrConflict) {
+		t.Fatal(err)
+	}
+}
+
+func TestUnconfirmedInputKeepsTheGenericFailure(t *testing.T) {
+	store := board.Store{Home: t.TempDir(), Role: "cloud", RunID: board.RunIDs("calm-fox")}
+	p, r := startingRequest(t, store)
+	if err := startFailed(store, p.ID, r.Number, r.Session, fmt.Errorf("typing: %w", ErrInputUnconfirmed)); err != nil {
+		t.Fatal(err)
+	}
+	got, state := lastRunState(t, store, p, r.Number)
+	if got.Status != board.Unknown || got.Failure != board.UnconfirmedFailure || state != "input_unknown" {
+		t.Fatal(got.Status, got.Failure, state)
 	}
 }
