@@ -166,21 +166,25 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		return nil
 	}
 	last := pending[len(pending)-1].ID
+	background := make(chan struct{})
+	startBackground := sync.OnceFunc(func() { close(background) })
 	// Off the critical path: mark them handled, and render the history.
 	took := make(chan error, 1)
 	go func() {
+		<-background
 		_, err := r.Store.TakeMainThrough(project, last, true)
 		took <- err
 	}()
 	dir := r.Store.MainWorkDir(project)
 	history := make(chan struct{})
 	go func() {
+		<-background
 		defer close(history)
 		if _, err := r.Store.ProvisionMainHistory(project, dir); err != nil {
 			log.Printf("main channel %s: history files: %v", project, err)
 		}
 	}()
-	defer func() { <-history }()
+	defer func() { startBackground(); <-history }()
 
 	ctx, cancel := context.WithTimeout(parent, MaxRun)
 	defer cancel()
@@ -209,6 +213,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	// message with the channel's history; the request doesn't wait for it.
 	noted := make(chan struct{})
 	go func() {
+		<-background
 		defer close(noted)
 		r.noteTaken(project, c, pending)
 	}()
@@ -221,7 +226,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 			r.settleLedger(project, a, wakes, quiet)
 		}
 	}
-	defer settle()
+	defer func() { startBackground(); settle() }()
 	person := board.HasPersonMessage(pending)
 	// FEN-420: go on in the project's last conversation when that costs
 	// less than a fresh one.
@@ -271,7 +276,12 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 
 	var sentMu sync.Mutex
 	var sentAt time.Time
-	sent := func(t time.Time) { sentMu.Lock(); sentAt = t; sentMu.Unlock() }
+	sent := func(t time.Time) {
+		sentMu.Lock()
+		sentAt = t
+		sentMu.Unlock()
+		startBackground()
+	}
 	report := func() {
 		sentMu.Lock()
 		at := sentAt
@@ -292,7 +302,11 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	startTurn := func(sent func(time.Time)) {
 		var turnCtx context.Context
 		turnCtx, stopTurn = context.WithCancel(ctx)
-		go func() { results <- a.turn(turnCtx, sent) }()
+		go func() {
+			result := a.turn(turnCtx, sent)
+			startBackground()
+			results <- result
+		}()
 	}
 	startTurn(sent)
 	busy, lastText, reported := true, "", false
