@@ -21,7 +21,7 @@ pub(super) struct JustDone {
 
 impl FennecWindow {
     pub(super) fn can_mark_done(status: &str) -> bool {
-        matches!(status, "review" | "working" | "unknown")
+        matches!(status, "review" | "you" | "failed")
     }
 
     pub(super) fn mark_done(
@@ -291,12 +291,19 @@ mod tests {
     use super::FennecWindow;
 
     #[test]
-    fn running_and_in_review_threads_get_the_button() {
-        for status in ["review", "working", "unknown"] {
+    fn only_non_running_open_threads_get_the_button() {
+        for status in ["review", "you", "failed"] {
             assert!(FennecWindow::can_mark_done(status), "{status}");
         }
-        for status in ["you", "failed", "resolved"] {
+        for status in ["working", "unknown", "running", "resolved"] {
             assert!(!FennecWindow::can_mark_done(status), "{status}");
+        }
+    }
+
+    #[test]
+    fn mark_done_tracks_status_transitions() {
+        for (status, visible) in [("working", false), ("review", true), ("working", false), ("you", true), ("unknown", false), ("failed", true), ("resolved", false)] {
+            assert_eq!(FennecWindow::can_mark_done(status), visible, "{status}");
         }
     }
 }

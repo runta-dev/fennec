@@ -4,11 +4,20 @@ import XCTest
 
 @MainActor
 final class FennecTests: XCTestCase {
-    func testRunningThreadsCanBeMarkedDone() {
-        for status in [RequestStatus.working, .unknown, .you, .review, .failed] {
+    func testOnlyNonRunningOpenThreadsOfferMarkDone() {
+        for status in [RequestStatus.you, .review, .failed] {
             XCTAssertTrue(status.canMarkDone)
         }
-        XCTAssertFalse(RequestStatus.resolved.canMarkDone)
+        for status in [RequestStatus.working, .unknown, .resolved] {
+            XCTAssertFalse(status.canMarkDone)
+        }
+    }
+
+    func testMarkDoneTracksStatusTransitions() {
+        let changes: [(RequestStatus, Bool)] = [(.working, false), (.review, true), (.working, false), (.you, true), (.unknown, false), (.failed, true), (.resolved, false)]
+        for (status, visible) in changes {
+            XCTAssertEqual(status.canMarkDone, visible)
+        }
     }
 
     func testProjectHomeEndsLoadingOnEmptyAndFailure() {

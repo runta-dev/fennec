@@ -259,7 +259,7 @@ enum RequestStatus: String, CaseIterable {
     }
     var needsYou: Bool { self == .you || self == .review || self == .failed }
     var running: Bool { self == .working || self == .unknown }
-    var canMarkDone: Bool { needsYou || running }
+    var canMarkDone: Bool { needsYou }
 }
 
 /// What agents learned working on a queue (an OKF concept).

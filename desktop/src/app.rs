@@ -2685,7 +2685,7 @@ impl FennecWindow {
                     .child(
                         h_flex()
                             .h(px(CARD_TITLE_LINE))
-                            .gap(px(8.0))
+                            .gap(px(if Self::can_mark_done(&r.status) { 8.0 } else { 0.0 }))
                             .child(
                                 div()
                                     .debug_selector(move || format!("session-card-title-{n}"))

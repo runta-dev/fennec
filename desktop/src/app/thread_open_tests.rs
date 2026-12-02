@@ -526,6 +526,20 @@ fn set_status(app: &Entity<FennecWindow>, cx: &mut VisualTestContext, n: u64, st
 }
 
 #[gpui::test]
+fn mark_done_visibility_follows_live_status_on_every_surface(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _| app.board_scope = None);
+    for (status, visible) in [("working", false), ("review", true), ("unknown", false), ("you", true), ("working", false), ("failed", true)] {
+        set_status(&app, cx, 2, status);
+        assert_eq!(cx.debug_bounds("mark-done-2").is_some(), visible, "list: {status}");
+        assert_eq!(cx.debug_bounds("reply-mark-done-5-2").is_some(), visible, "channel: {status}");
+        open(&app, cx, 2);
+        assert_eq!(cx.debug_bounds("session-modal-done").is_some(), visible, "detail: {status}");
+        close(&app, cx);
+    }
+}
+
+#[gpui::test]
 fn the_open_picks_session_for_a_running_thread_and_overview_otherwise(cx: &mut TestAppContext) {
     use super::session_modal::ModalTab::{Overview, Session};
     let (app, cx) = window(cx);
