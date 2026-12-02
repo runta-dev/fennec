@@ -64,8 +64,9 @@ function connect() {
       if (!canvas?.width || !canvas.height) return;
       const context = canvas.getContext('2d', {willReadFrequently: true});
       if (!context) return;
-      const xs = [0, Math.floor(canvas.width / 2), canvas.width - 1];
-      const ys = [0, Math.floor(canvas.height / 2), canvas.height - 1];
+      const fractions = [0, 0.25, 0.5, 0.75, 1];
+      const xs = fractions.map(fraction => Math.floor((canvas.width - 1) * fraction));
+      const ys = fractions.map(fraction => Math.floor((canvas.height - 1) * fraction));
       const samples = xs.flatMap(x => ys.map(y => context.getImageData(x, y, 1, 1).data));
       const visible = [0, 1, 2].some(channel => {
         const values = samples.map(pixel => pixel[channel]);
