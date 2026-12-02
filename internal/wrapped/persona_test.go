@@ -55,10 +55,27 @@ func TestAxisBoundaries(t *testing.T) {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
-	// The night window is 21:00 up to 06:00 local.
+	// The night window is 19:00 up to 06:00 local: 18:xx is day, 19:xx is night.
 	loc := time.FixedZone("fixture", -8*3600)
+	for _, tc := range []struct {
+		hm    string
+		night int
+	}{
+		{"18:00", 0},
+		{"18:59", 0},
+		{"19:00", 1},
+		{"19:30", 1},
+		{"05:59", 1},
+		{"06:00", 0},
+	} {
+		at, _ := time.ParseInLocation("2006-01-02 15:04", "2026-06-01 "+tc.hm, loc)
+		got := messageAxes([]session{{userTimes: []int64{at.UnixMilli()}, userUnits: []int{1}}}, loc)
+		if got.TimedMessages != 1 || got.NightMessages != tc.night {
+			t.Errorf("hour %s: got NightMessages=%d, want %d", tc.hm, got.NightMessages, tc.night)
+		}
+	}
 	var times []int64
-	for _, hm := range []string{"20:59", "21:00", "05:59", "06:00"} {
+	for _, hm := range []string{"18:59", "19:00", "05:59", "06:00"} {
 		at, _ := time.ParseInLocation("2006-01-02 15:04", "2026-06-01 "+hm, loc)
 		times = append(times, at.UnixMilli())
 	}

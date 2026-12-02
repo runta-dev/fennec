@@ -12,7 +12,7 @@ import (
 //
 //	Time  Night when NightShareCutoff percent or more of the person's
 //	      timestamped messages were sent from NightFrom to NightTo local
-//	      time (21:00 up to 06:00); else Day.
+//	      time (19:00 up to 06:00); else Day.
 //	Crew  Team when TeamOverlapCutoff percent or more of the active
 //	      minutes had 2+ sessions running (see Overlap), or when agents
 //	      other than the one with the most sessions hold TeamMixCutoff
@@ -20,7 +20,7 @@ import (
 //	Talk  Chatty when the median message is ChattyMedianUnits units or
 //	      more (see Units); else Brief.
 const (
-	NightFrom         = 21
+	NightFrom         = 19
 	NightTo           = 6
 	NightShareCutoff  = 30
 	TeamOverlapCutoff = 25
