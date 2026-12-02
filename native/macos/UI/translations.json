@@ -6,6 +6,7 @@
     "desktop.form_back": {"en-US": "Back", "zh-CN": "上一步"},
     "desktop.form_next": {"en-US": "Next", "zh-CN": "下一步"},
     "desktop.form_required": {"en-US": "Required", "zh-CN": "必填"},
+    "desktop.form_secret_use": {"en-US": "Used once at {destination}. Expires after 1 hour.", "zh-CN": "仅向 {destination} 使用一次，1 小时后失效。"},
     "desktop.form_invalid": {"en-US": "Check the required fields and their format.", "zh-CN": "请检查必填项和填写格式。"},
     "desktop.form_failed": {"en-US": "Couldn't submit. Try again.", "zh-CN": "未能提交，请重试。"},
     "desktop.form_done": {"en-US": "Completed", "zh-CN": "已完成"},

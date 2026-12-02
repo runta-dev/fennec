@@ -326,6 +326,7 @@ impl MainState {
 
     /// A board switch: the other board's heads and what was read there.
     pub(super) fn reset_unread(&mut self, read: std::collections::BTreeMap<String, u64>) {
+        self.forms.borrow_mut().clear();
         // FEN-322: the channels kept are that board's too.
         self.kept.clear();
         self.heads.clear();
@@ -376,6 +377,7 @@ impl MainState {
         if key == self.key {
             return;
         }
+        self.forms.borrow_mut().retain(|_, draft| !draft.sensitive);
         let text = self.input.read(cx).value().to_string();
         let old = std::mem::replace(&mut self.key, key);
         let legacy = self.drafts.remove(MAIN_DRAFT);

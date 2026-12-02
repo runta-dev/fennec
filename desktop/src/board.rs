@@ -625,6 +625,29 @@ fn command() -> Option<String> {
     local.exists().then(|| local.to_string_lossy().into_owned())
 }
 
+pub fn seal_form_submission(project: &str, message: u64, form: &MessageForm, submission: Value) -> Result<Value> {
+    let has_secrets = submission["secrets"].as_object().is_some_and(|fields| fields.values().any(|value| value.as_str().is_some_and(|text| !text.is_empty())));
+    if !has_secrets { return Ok(submission); }
+    if crate::core_bin::cloud() { bail!("Secure input unavailable"); }
+    let fields: Vec<Value> = form.fields.iter().map(|field| json!({"id":field.id, "use":field.r#use.as_ref().map(|target| json!({
+        "url":target.url, "method":target.method, "header":target.header, "prefix":target.prefix, "json_field":target.json_field, "body":target.body
+    }))})).collect();
+    let home = std::env::var_os("HOME").context("Secure input unavailable")?;
+    let executable = std::path::Path::new(&home).join(".local/fennec/bin/fennec-terminal");
+    let mut child = std::process::Command::new(executable).arg("form-seal")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
+    let write_result = (|| -> Result<()> {
+        let mut input = child.stdin.take().context("Secure input unavailable")?;
+        serde_json::to_writer(&mut input, &json!({"project":project, "message":message, "form":{"session":form.session,"fields":fields}, "submission":submission}))?;
+        Ok(())
+    })();
+    if write_result.is_err() { let _ = child.kill(); }
+    let output = child.wait_with_output()?;
+    write_result?;
+    if !output.status.success() { bail!("Secure input unavailable"); }
+    serde_json::from_slice(&output.stdout).map_err(Into::into)
+}
+
 /// One board call. Blocking: run it from a background task.
 pub fn call(method: &str, path: &str, body: Option<Value>) -> Result<Value> {
     if let Some(result) = crate::preview::call(method, path) {
@@ -774,6 +797,9 @@ pub fn request(project: &str, n: u64) -> Result<Request> {
 }
 
 pub fn set_status(project: &str, n: u64, status: &str) -> Result<Value> {
+    if status == "resolved" {
+        return call("POST", &format!("/v1/projects/{project}/requests/{n}/actions"), Some(json!({"action": "done"})));
+    }
     call(
         "PATCH",
         &format!("/v1/projects/{project}/requests/{n}"),
@@ -965,6 +991,7 @@ pub struct MessageForm {
     pub fields: Vec<FormField>,
     pub stepwise: bool,
     pub response: Option<FormResponse>,
+    pub session: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -977,6 +1004,18 @@ pub struct FormField {
     pub options: Vec<FormOption>,
     pub other: bool,
     pub format: String,
+    pub r#use: Option<FormSecretUse>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct FormSecretUse {
+    pub url: String,
+    pub method: String,
+    pub header: String,
+    pub prefix: String,
+    pub json_field: String,
+    pub body: std::collections::HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -1434,8 +1473,9 @@ pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment],
 /// FEN-441: approves or rejects a watcher proposal card (`decision`:
 /// approve or reject); the board answers with the updated card.
 pub fn decide_proposal(project: &str, id: u64, decision: &str, author: &str, reason: &str) -> Result<MainMessage> {
-    let payload = json!({"decision": decision, "author": author, "reason": reason});
-    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/proposals/{id}"), Some(payload))?)?)
+    let action = if decision == "reject" { "decline" } else { decision };
+    let payload = json!({"action": action, "author": author, "reason": reason});
+    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/forms/{id}"), Some(payload))?)?)
 }
 
 /// FEN-334: a project's ingestions, as the Ingestions tab lists them: each

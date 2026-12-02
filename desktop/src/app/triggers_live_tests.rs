@@ -73,7 +73,7 @@ fn an_added_trigger_shows_in_the_open_tab_and_a_stopped_one_leaves(cx: &mut Test
 
     // The person stops it: it leaves the list at once.
     test_board::set(&format!("/v1/projects/{PROJECT}/ingestions?include_retired=1"), list(false));
-    test_board::set(&format!("/v1/projects/{PROJECT}/main/proposals/3"), notice("stopped"));
+    test_board::set(&format!("/v1/projects/{PROJECT}/main/forms/3"), notice("stopped"));
     cx.update(|window, cx| app.update(cx, |app, cx| app.decide_proposal(PROJECT.into(), 3, "stop", window, cx)));
     cx.run_until_parked();
     assert!(cx.debug_bounds(NEW).is_none(), "the stopped trigger left the list");

@@ -880,6 +880,10 @@ var ErrDecided = fmt.Errorf("%w: this proposal was already decided", ErrConflict
 // project's knowledge. A rejected card may be given its reason afterwards
 // (reject again with a reason). It returns the updated card.
 func (s Store) DecideWatcher(project string, id int, decision, by, reason string) (MainMessage, error) {
+	return s.submitProposalAction(project, id, FormSubmission{Action: decision, Author: by, Reason: reason})
+}
+
+func (s Store) decideWatcher(project string, id int, decision, by, reason string) (MainMessage, error) {
 	reason = strings.TrimSpace(reason)
 	if utf8.RuneCountInString(reason) > 1000 {
 		return MainMessage{}, fmt.Errorf("%w: reason is too long", ErrInvalid)

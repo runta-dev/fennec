@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 #[derive(Default)]
 pub(super) struct FormDraft {
+    pub(super) sensitive: bool,
     inputs: HashMap<String, Entity<InputState>>,
     values: HashMap<String, board::FormValue>,
     others: HashSet<String>,
@@ -22,6 +23,7 @@ impl FennecWindow {
         let mut drafts = self.main.forms.borrow_mut();
         let draft = drafts.entry(key.clone()).or_default();
         for field in &form.fields {
+            draft.sensitive |= field.kind == "password";
             if field.kind == "text" || field.kind == "password" || field.other {
                 draft.inputs.entry(field.id.clone()).or_insert_with(|| cx.new(|cx| InputState::new(window, cx).masked(field.kind == "password")));
             }
@@ -31,6 +33,9 @@ impl FennecWindow {
             if form.stepwise && index != draft.step { continue; }
             let label = if field.required { format!("{} · {}", field.label, t("form_required")) } else { field.label.clone() };
             view = view.child(div().font_weight(FontWeight::SEMIBOLD).child(label));
+            if let Some(target) = &field.r#use {
+                view = view.child(div().text_size(px(11.0)).child(t("form_secret_use").replace("{destination}", &target.url)));
+            }
             for (option_index, option) in field.options.iter().enumerate() {
                 let selected = draft.values.get(&field.id).is_some_and(|value| value.picks.contains(&option.id));
                 let pick = option.id.clone();
@@ -148,13 +153,16 @@ impl FennecWindow {
             serde_json::json!({"author": self.me, "action": action, "values": values, "secrets": secrets})
         };
         cx.notify();
+        let response_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let posting = key.clone();
             let answer = cx.background_spawn(async move {
-                scope.run(|| board::call("POST", &format!("/v1/projects/{}/main/forms/{}", posting.0, posting.1), Some(payload)))
+                board::seal_form_submission(&posting.0, posting.1, &form, payload).and_then(|payload|
+                scope.run(|| board::call("POST", &format!("/v1/projects/{}/main/forms/{}", posting.0, posting.1), Some(payload))))
                     .and_then(|value| serde_json::from_value::<board::MainMessage>(value).map_err(Into::into))
             }).await;
             let _ = this.update_in(cx, |this, _, cx| {
+                if this.board_scope.as_ref() != Some(&response_scope) { return; }
                 match answer {
                     Ok(message) => {
                         this.main.forms.borrow_mut().remove(&key);

@@ -3,6 +3,7 @@ package board
 import (
 	"encoding/json"
 	"errors"
+	"fennec/internal/formvault"
 	"fmt"
 	"net/mail"
 	"net/url"
@@ -18,13 +19,14 @@ type FormOption struct {
 }
 
 type FormField struct {
-	ID       string       `json:"id"`
-	Label    string       `json:"label"`
-	Kind     string       `json:"kind"`
-	Required bool         `json:"required,omitempty"`
-	Options  []FormOption `json:"options,omitempty"`
-	Other    bool         `json:"other,omitempty"`
-	Format   string       `json:"format,omitempty"`
+	ID       string            `json:"id"`
+	Label    string            `json:"label"`
+	Kind     string            `json:"kind"`
+	Required bool              `json:"required,omitempty"`
+	Options  []FormOption      `json:"options,omitempty"`
+	Other    bool              `json:"other,omitempty"`
+	Format   string            `json:"format,omitempty"`
+	Use      *formvault.Target `json:"use,omitempty"`
 }
 
 type FormValue struct {
@@ -42,14 +44,15 @@ type FormResponse struct {
 }
 
 type MessageForm struct {
-	Kind      string        `json:"kind"`
-	Fields    []FormField   `json:"fields,omitempty"`
-	Stepwise  bool          `json:"stepwise,omitempty"`
-	Number    int           `json:"number,omitempty"`
-	Session   string        `json:"session,omitempty"`
-	State     string        `json:"state"`
-	Response  *FormResponse `json:"response,omitempty"`
-	Delivered bool          `json:"delivered,omitempty"`
+	Kind       string        `json:"kind"`
+	Fields     []FormField   `json:"fields,omitempty"`
+	Stepwise   bool          `json:"stepwise,omitempty"`
+	Number     int           `json:"number,omitempty"`
+	Session    string        `json:"session,omitempty"`
+	QuestionID string        `json:"question_id,omitempty"`
+	State      string        `json:"state"`
+	Response   *FormResponse `json:"response,omitempty"`
+	Delivered  bool          `json:"delivered,omitempty"`
 }
 
 type FormSubmission struct {
@@ -57,6 +60,7 @@ type FormSubmission struct {
 	Secrets map[string]string    `json:"secrets,omitempty"`
 	Action  string               `json:"action,omitempty"`
 	Author  string               `json:"author"`
+	Reason  string               `json:"reason,omitempty"`
 }
 
 var formID = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
@@ -76,6 +80,9 @@ func (form MessageForm) validate() error {
 	}
 	ids := map[string]bool{}
 	for _, field := range form.Fields {
+		if field.Use != nil && (field.Kind != "password" || field.Use.Validate() != nil) {
+			return ErrInvalid
+		}
 		if !formID.MatchString(field.ID) || ids[field.ID] || !validText(field.Label, 300) {
 			return ErrInvalid
 		}
@@ -124,16 +131,32 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
 		if field.Kind == "password" && s.FormSecrets == nil {
 			return MainMessage{}, fmt.Errorf("%w: secure input is unavailable", ErrInvalid)
 		}
+		if _, bound := s.FormSecrets.(BoundFormSecretStore); bound && field.Kind == "password" && field.Use == nil {
+			return MainMessage{}, fmt.Errorf("%w: password field needs its one-time use destination", ErrInvalid)
+		}
 	}
 	if form.Number != 0 {
 		request, err := s.Request(project, form.Number)
 		if err != nil {
 			return MainMessage{}, err
 		}
-		if request.Status == Done || form.Session != "" && form.Session != request.Session {
+		if request.Status == Resolved || form.Session != "" && form.Session != request.Session {
 			return MainMessage{}, ErrConflict
 		}
 		form.Session = request.Session
+		if request.Asking() && request.Question.Answerable() {
+			if form.QuestionID != "" && form.QuestionID != request.Question.ID {
+				return MainMessage{}, ErrConflict
+			}
+			form.QuestionID = request.Question.ID
+			if err := validateQuestionForm(form, request.Question); err != nil {
+				return MainMessage{}, err
+			}
+		} else if form.QuestionID != "" {
+			return MainMessage{}, ErrConflict
+		}
+	} else if form.QuestionID != "" {
+		return MainMessage{}, ErrInvalid
 	}
 	form.State, form.Response, form.Delivered = "pending", nil, false
 	var out MainMessage
@@ -184,8 +207,13 @@ func validateFormSubmission(form MessageForm, in FormSubmission) (map[string]For
 			return bad()
 		}
 		if field.Kind == "password" {
-			if value.Text != "" || len(value.Picks) != 0 || value.Other != "" || len(in.Secrets[field.ID]) > 16384 || field.Required && in.Secrets[field.ID] == "" {
+			if value.Text != "" || len(value.Picks) != 0 || value.Other != "" || len(in.Secrets[field.ID]) > 65536 || field.Required && in.Secrets[field.ID] == "" {
 				return bad()
+			}
+			if sealed := in.Secrets[field.ID]; sealed != "" {
+				if _, err := formvault.SealedReference(sealed); err != nil {
+					return bad()
+				}
 			}
 			continue
 		}
@@ -249,8 +277,17 @@ func boolInt(value bool) int {
 }
 
 func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessage, error) {
+	channel, err := s.Main(project)
+	if err != nil {
+		return MainMessage{}, err
+	}
+	for _, message := range channel.Messages {
+		if message.ID == id && message.Form == nil && message.Proposal != nil {
+			return s.submitProposalAction(project, id, in)
+		}
+	}
 	var out MainMessage
-	_, err := s.changeMain(project, func(channel *MainChannel) error {
+	_, err = s.changeMain(project, func(channel *MainChannel) error {
 		for index := range channel.Messages {
 			message := &channel.Messages[index]
 			if message.ID != id || message.Form == nil {
@@ -273,7 +310,10 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 				if err != nil {
 					return err
 				}
-				if request.Status == Done || request.Session != form.Session {
+				if request.Status == Resolved || request.Session != form.Session {
+					return ErrConflict
+				}
+				if form.QuestionID != "" && (!request.Asking() || request.Question == nil || request.Question.ID != form.QuestionID || request.Answer != nil) {
 					return ErrConflict
 				}
 			}
@@ -281,7 +321,7 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 				if secret == "" {
 					continue
 				}
-				reference, err := s.storeFormSecret(project, id, field, []byte(secret))
+				reference, err := s.storeFormSecret(project, id, form, field, []byte(secret))
 				if err != nil {
 					return err
 				}
@@ -315,9 +355,7 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 		return ErrNotFound
 	})
 	if err == nil && out.Form != nil && out.Form.Number != 0 {
-		if deliveryErr := s.deliverFormResponse(project, out); deliveryErr != nil {
-			return out, deliveryErr
-		}
+		_ = s.deliverFormResponse(project, out)
 	}
 	return out, err
 }
@@ -327,8 +365,14 @@ func (s Store) deliverFormResponse(project string, message MainMessage) error {
 	if form == nil || form.Response == nil || form.Number == 0 || form.Delivered {
 		return nil
 	}
-	if err := s.appendFormResponse(project, message); err != nil {
-		return err
+	var deliveryErr error
+	if form.QuestionID != "" {
+		deliveryErr = s.answerFormQuestion(project, message)
+	} else {
+		deliveryErr = s.appendFormResponse(project, message)
+	}
+	if deliveryErr != nil {
+		return deliveryErr
 	}
 	_, err := s.changeMain(project, func(channel *MainChannel) error {
 		for index := range channel.Messages {
@@ -359,7 +403,7 @@ func (s Store) appendFormResponse(project string, message MainMessage) error {
 			return nil
 		}
 	}
-	if request.Session != form.Session || request.Status == Done {
+	if request.Session != form.Session || request.Status == Resolved {
 		return ErrConflict
 	}
 	payload, err := json.Marshal(form.Response)
@@ -386,6 +430,25 @@ func (s Store) retryFormResponses(project string) error {
 		return err
 	}
 	for _, message := range channel.Messages {
+		if message.Form != nil && message.Form.State == "pending" && message.Form.Number != 0 {
+			form := message.Form
+			request, requestErr := s.Request(project, form.Number)
+			stale := requestErr == nil && (request.Status == Resolved || request.Session != form.Session || form.QuestionID != "" && (request.Question == nil || request.Question.ID != form.QuestionID || request.Answer != nil))
+			if stale || errors.Is(requestErr, ErrNotFound) {
+				_, err := s.changeMain(project, func(channel *MainChannel) error {
+					for index := range channel.Messages {
+						current := &channel.Messages[index]
+						if current.ID == message.ID && current.Form != nil && current.Form.State == "pending" {
+							current.Form.State = "closed"
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					return err
+				}
+			}
+		}
 		if message.Form == nil || message.Form.State != "submitted" || message.Form.Delivered || message.Form.Number == 0 {
 			continue
 		}

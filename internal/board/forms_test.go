@@ -1,8 +1,10 @@
 package board
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"fennec/internal/formvault"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -51,7 +53,7 @@ func TestFormSecretsNeverEnterChannelOrWake(t *testing.T) {
 	if _, err = store.SubmitForm(project.ID, message.ID, FormSubmission{Author: "person", Values: map[string]FormValue{"token": {Text: secret}}}); err == nil {
 		t.Fatal("accepted plaintext through normal answer")
 	}
-	out, err := store.SubmitForm(project.ID, message.ID, FormSubmission{Author: "person", Secrets: map[string]string{"token": secret}})
+	out, err := store.SubmitForm(project.ID, message.ID, FormSubmission{Author: "person", Secrets: map[string]string{"token": sealedTestSecret(t, secret)}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,6 +95,16 @@ func TestFormSecretsNeverEnterChannelOrWake(t *testing.T) {
 
 type testFormSecretSink struct{}
 
+func sealedTestSecret(t *testing.T, secret string) string {
+	t.Helper()
+	public, _ := formvault.PublicKey(bytes.Repeat([]byte{1}, 32))
+	sealed, err := formvault.Seal(public, formvault.Grant{Secret: []byte(secret), Target: formvault.Target{URL: "https://example.com/connect", Method: "POST", Header: "Authorization"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sealed
+}
+
 func (testFormSecretSink) StoreFormSecret(project string, message int, field, reference string, plaintext []byte) error {
 	return nil
 }
@@ -119,7 +131,7 @@ func TestFormSecretFailureDoesNotExposeProviderErrorOrSubmit(t *testing.T) {
 		t.Fatal(err)
 	}
 	secret := "provider-error-secret-fixture"
-	_, err = store.SubmitForm(project.ID, message.ID, FormSubmission{Author: "person", Secrets: map[string]string{"token": secret}})
+	_, err = store.SubmitForm(project.ID, message.ID, FormSubmission{Author: "person", Secrets: map[string]string{"token": sealedTestSecret(t, secret)}})
 	if err == nil || strings.Contains(err.Error(), secret) {
 		t.Fatal("provider failure was ignored or exposed")
 	}
@@ -136,7 +148,7 @@ func TestFormSecretFailureDoesNotExposeProviderErrorOrSubmit(t *testing.T) {
 		t.Fatal("failed storage submitted an answer or woke the owner")
 	}
 	store.FormSecrets = testFormSecretSink{}
-	if _, err := store.SubmitForm(project.ID, message.ID, FormSubmission{Author: "person", Secrets: map[string]string{"token": secret}}); err != nil {
+	if _, err := store.SubmitForm(project.ID, message.ID, FormSubmission{Author: "person", Secrets: map[string]string{"token": sealedTestSecret(t, secret)}}); err != nil {
 		t.Fatalf("retry after storage recovered: %v", err)
 	}
 }
@@ -286,5 +298,23 @@ func TestFormRejectsAnswerFromReplacedSession(t *testing.T) {
 	}
 	if channel.Messages[0].Form.Response != nil || len(channel.MainPending()) != 0 {
 		t.Fatal("rejected answer was persisted or woke the owner")
+	}
+}
+
+func TestFormCannotReopenResolvedThread(t *testing.T) {
+	store := testStore(t)
+	project, request := needsYouRequest(t, store, "Sign in")
+	message, err := store.PostForm(project.ID, "Sign in", MessageForm{Kind: "task", Number: request.Number})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Change(project.ID, request.Number, Resolved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SubmitForm(project.ID, message.ID, FormSubmission{Author: "person", Action: "done"}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("resolved thread accepted answer: %v", err)
+	}
+	if _, err := store.PostForm(project.ID, "Sign in", MessageForm{Kind: "task", Number: request.Number}); !errors.Is(err, ErrConflict) {
+		t.Fatal("created form for resolved thread")
 	}
 }

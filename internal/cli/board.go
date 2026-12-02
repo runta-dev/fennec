@@ -107,6 +107,7 @@ var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)
 // than into its replica, which would reach the cloud only by replication.
 var startPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests(?:/[0-9]+/(?:continue|retry|file|form))?$`)
 var requestIndexPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests/(?:index|changes)(?:/|$)`)
+var formActionPath = regexp.MustCompile(`^/v1/projects/[^/]+/requests/[0-9]+/(?:actions|secret-use)$`)
 
 // forCall sends knowledge, agent-list and main channel requests, and writes
 // that start work, to the cloud board even from a local client.
@@ -115,7 +116,7 @@ func (b boardClient) forCall(method, path string) boardClient {
 	if b.local && method == http.MethodGet && requestIndexPath.MatchString(path) {
 		b.local = false
 	}
-	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || strings.HasPrefix(path, usagePath+"/") || mainPath.MatchString(path) || method == http.MethodPost && startPath.MatchString(path)) {
+	if b.local && (knowledgePath.MatchString(path) || path == agentsPath || path == usagePath || strings.HasPrefix(path, usagePath+"/") || mainPath.MatchString(path) || method == http.MethodPost && (startPath.MatchString(path) || formActionPath.MatchString(path))) {
 		b.local = false
 	}
 	return b

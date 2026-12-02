@@ -13,6 +13,16 @@ struct FormField: Codable, Identifiable {
     var options: [FormOption]?
     var other: Bool?
     var format: String?
+    var use: FormSecretUse?
+}
+
+struct FormSecretUse: Codable {
+    var url: String
+    var method: String
+    var header: String?
+    var prefix: String?
+    var json_field: String?
+    var body: [String: String]?
 }
 
 struct FormValue: Codable {
@@ -22,17 +32,18 @@ struct FormValue: Codable {
     var secret_ref: String?
 }
 
-struct FormResponse: Decodable {
+struct FormResponse: Codable {
     var values: [String: FormValue]?
     var action: String?
 }
 
-struct MessageForm: Decodable {
+struct MessageForm: Codable {
     var kind: String
     var state: String
     var fields: [FormField]?
     var stepwise: Bool?
     var response: FormResponse?
+    var session: String?
 }
 
 struct MessageFormView: View {
@@ -41,6 +52,7 @@ struct MessageFormView: View {
     var form: MessageForm
     var refresh: () async -> Void
     @Environment(QueueStore.self) private var queues
+    @Environment(\.scenePhase) private var scenePhase
     @State private var values: [String: FormValue] = [:]
     @State private var secrets: [String: String] = [:]
     @State private var others: Set<String> = []
@@ -100,16 +112,19 @@ struct MessageFormView: View {
                                 Button(L10n.text("desktop.form_other")) {
                                     others.insert(field.id)
                                     if field.kind == "single" { values[field.id] = FormValue(other: "") }
-                                }.buttonStyle(.plain)
+                                }.buttonStyle(.plain).accessibilityIdentifier("form-other-" + field.id)
                                 if others.contains(field.id) {
                                     TextField(L10n.text("desktop.form_other"), text: Binding(get: { values[field.id]?.other ?? "" }, set: { value in
                                         var current = values[field.id] ?? FormValue()
                                         current.other = value
                                         values[field.id] = current
-                                    })).textFieldStyle(.roundedBorder)
+                                    })).textFieldStyle(.roundedBorder).accessibilityIdentifier("form-other-input-" + field.id)
                                 }
                             }
                         } else if field.kind == "password" {
+                            if let target = field.use {
+                                Text(L10n.text("desktop.form_secret_use").replacingOccurrences(of: "{destination}", with: target.url)).font(.caption).foregroundStyle(.secondary)
+                            }
                             SecureField(field.label, text: Binding(get: { secrets[field.id] ?? "" }, set: { secrets[field.id] = $0 }))
                                 .textContentType(.password).autocorrectionDisabled().textInputAutocapitalization(.never)
                                 .textFieldStyle(.roundedBorder)
@@ -123,7 +138,7 @@ struct MessageFormView: View {
                 if !error.isEmpty { Text(error).font(.caption).foregroundStyle(.secondary) }
                 HStack(spacing: 12) {
                     if form.stepwise == true {
-                        if step > 0 { Button(L10n.text("desktop.form_back")) { step -= 1; error = "" }.buttonStyle(.plain) }
+                        if step > 0 { Button(L10n.text("desktop.form_back")) { step -= 1; error = "" }.buttonStyle(.plain).accessibilityIdentifier("form-back") }
                         Text("\(step + 1) / \(fields.count)").font(.caption).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -138,7 +153,7 @@ struct MessageFormView: View {
                     } else if form.stepwise == true && step + 1 < fields.count {
                         Button(L10n.text("desktop.form_next")) {
                             if valid(shownFields) { step += 1; error = "" } else { error = L10n.text("desktop.form_invalid") }
-                        }.buttonStyle(.bordered)
+                        }.buttonStyle(.bordered).accessibilityIdentifier("form-next")
                     } else if fields.count != 1 || fields.first?.kind != "single" || !others.isEmpty {
                         Button(L10n.text("desktop.form_submit")) { submit() }.buttonStyle(.bordered)
                     }
@@ -146,6 +161,7 @@ struct MessageFormView: View {
             }
         }.disabled(busy)
         .onDisappear { secrets.removeAll() }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { secrets.removeAll() } }
     }
 
     private var settledLabel: String {
@@ -188,7 +204,7 @@ struct MessageFormView: View {
         Task {
             defer { busy = false }
             do {
-                try await queues.submitForm(projectID, message: messageID, values: values, secrets: secrets, action: action)
+                try await queues.submitForm(projectID, message: messageID, form: form, values: values, secrets: secrets, action: action)
                 secrets.removeAll()
                 submitted = true
                 await refresh()
@@ -213,7 +229,7 @@ extension MessageForm {
         switch kind {
         case "single", "multi", "other": fields = [choice]
         case "steps": fields = [choice, FormField(id: "name", label: "Your name", kind: "text", required: true)]
-        case "password": fields = [FormField(id: "token", label: "API key", kind: "password", required: true)]
+        case "password": fields = [FormField(id: "token", label: "API key", kind: "password", required: true, use: FormSecretUse(url: "https://api.example.com/connect", method: "POST", header: "Authorization", prefix: "Bearer "))]
         case "fields": fields = [FormField(id: "street", label: "Street address", kind: "text", required: true), FormField(id: "city", label: "City", kind: "text", required: true), FormField(id: "postcode", label: "Postal code", kind: "text", required: true)]
         case "task", "decision": break
         default: return nil

@@ -7,6 +7,50 @@ import (
 )
 
 func (s Store) registerFormRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/secret-use", func(writer http.ResponseWriter, request *http.Request) {
+		request.Body = http.MaxBytesReader(writer, request.Body, 4096)
+		var input struct {
+			Message                          int
+			Field, Reference, Session, Agent string
+		}
+		number, err := strconv.Atoi(request.PathValue("n"))
+		if err != nil || number < 1 || json.NewDecoder(request.Body).Decode(&input) != nil {
+			writeError(writer, ErrInvalid)
+			return
+		}
+		origin, err := s.Request(request.PathValue("id"), number)
+		if err != nil {
+			writeError(writer, err)
+			return
+		}
+		if input.Session == "" || origin.Session != input.Session || origin.Agent != input.Agent {
+			writeError(writer, ErrConflict)
+			return
+		}
+		status, err := s.UseFormSecret(request.PathValue("id"), input.Message, input.Field, input.Reference, number, input.Session)
+		if err != nil {
+			writeError(writer, err)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(writer).Encode(map[string]int{"status": status})
+	})
+	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/actions", func(writer http.ResponseWriter, request *http.Request) {
+		request.Body = http.MaxBytesReader(writer, request.Body, 4096)
+		var submission FormSubmission
+		number, err := strconv.Atoi(request.PathValue("n"))
+		if err != nil || number < 1 || json.NewDecoder(request.Body).Decode(&submission) != nil {
+			writeError(writer, ErrInvalid)
+			return
+		}
+		result, err := s.SubmitThreadAction(request.PathValue("id"), number, submission)
+		if err != nil {
+			writeError(writer, err)
+			return
+		}
+		writer.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(writer).Encode(result)
+	})
 	mux.HandleFunc("POST /v1/projects/{id}/main/forms/{msg}", func(writer http.ResponseWriter, request *http.Request) {
 		request.Body = http.MaxBytesReader(writer, request.Body, 512<<10)
 		var submission FormSubmission

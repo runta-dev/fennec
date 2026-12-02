@@ -17,6 +17,7 @@ import (
 	"fennec/internal/cloudops"
 	"fennec/internal/commandstream"
 	"fennec/internal/cpusched"
+	"fennec/internal/formvault"
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
 	"fennec/internal/ingestion"
@@ -65,6 +66,22 @@ type prefixedInput struct {
 }
 
 func run() (int, error) {
+	if len(os.Args) == 2 && os.Args[1] == "form-seal" {
+		var input struct {
+			Project          string
+			Message          int
+			Form, Submission json.RawMessage
+		}
+		if json.NewDecoder(io.LimitReader(os.Stdin, 512<<10)).Decode(&input) != nil {
+			return 1, formvault.ErrInvalid
+		}
+		result, err := formvault.SealSubmission(formvault.ClientPublicKey, input.Project, input.Message, string(input.Form), string(input.Submission))
+		if err != nil {
+			return 1, formvault.ErrUnavailable
+		}
+		fmt.Fprintln(os.Stdout, result)
+		return 0, nil
+	}
 	board.SpendUsageReset = func(ctx context.Context, home, account, credit string) (string, error) {
 		panel := &magpieweb.Cloud{}
 		defer panel.Close()
@@ -246,7 +263,7 @@ func run() (int, error) {
 			return 1, err
 		}
 		defer release()
-		store := board.Store{Home: home, Role: "cloud"}
+		store := board.Store{Home: home, Role: "cloud", FormSecrets: board.ConfiguredFormSecrets()}
 		executor := queuescheduler.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
 		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: queueCommand, OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}
 		// Prompts typed straight into a request's session join its thread (FEN-279).

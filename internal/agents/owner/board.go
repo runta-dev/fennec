@@ -84,6 +84,7 @@ type ThreadBoard interface {
 	// Approve / Disagree (FEN-545).
 	PostDecision(project string, n int, body string, d board.Decision, seen int) (board.MainMessage, error)
 	PostForm(project, question string, form board.MessageForm) (board.MainMessage, error)
+	UseFormSecret(project string, message int, field, reference string, number int, session string) (int, error)
 	AttachMain(project string, id int, images []board.Attachment) error
 
 	HasAttachment(a board.Attachment) bool

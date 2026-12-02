@@ -131,13 +131,23 @@ final class QueueStore {
     }
 
     func decideRoutine(_ project: String, message: Int, decision: String) async throws {
-        _ = try await call("POST", "/v1/projects/\(project)/main/proposals/\(message)", ["author": author, "decision": decision])
+        _ = try await call("POST", "/v1/projects/\(project)/main/forms/\(message)", ["author": author, "action": decision == "reject" ? "decline" : decision])
     }
 
-    func submitForm(_ project: String, message: Int, values: [String: FormValue], secrets: [String: String], action: String) async throws {
+    func submitForm(_ project: String, message: Int, form: MessageForm, values: [String: FormValue], secrets: [String: String], action: String) async throws {
         let encoded = try JSONEncoder().encode(values)
         let fields = try JSONSerialization.jsonObject(with: encoded)
-        _ = try await call("POST", "/v1/projects/\(project)/main/forms/\(message)", ["author": author, "values": fields, "secrets": secrets, "action": action])
+        var payload: [String: Any] = ["author": author, "values": fields, "secrets": secrets, "action": action]
+        if secrets.values.contains(where: { !$0.isEmpty }) {
+            let formJSON = String(decoding: try JSONEncoder().encode(form), as: UTF8.self)
+            let submissionJSON = String(decoding: try JSONSerialization.data(withJSONObject: payload), as: UTF8.self)
+            var error: NSError?
+            let sealed = FennecmobileSealFormSubmission(project, message, formJSON, submissionJSON, &error)
+            if let error { throw error }
+            guard let data = sealed?.data(using: .utf8), let result = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw URLError(.cannotEncodeContentData) }
+            payload = result
+        }
+        _ = try await call("POST", "/v1/projects/\(project)/main/forms/\(message)", payload)
     }
 
     /// One refresh of the open queue: projects and its requests, read at
@@ -746,7 +756,11 @@ final class QueueStore {
         if core == nil { return }
         pendingStatus.insert(key)
         let ok = await change(project, number: number) {
-            _ = try await call("PATCH", "/v1/projects/\(project)/requests/\(number)", ["status": status])
+            if status == "resolved" {
+                _ = try await call("POST", "/v1/projects/\(project)/requests/\(number)/actions", ["action": "done", "author": author])
+            } else {
+                _ = try await call("PATCH", "/v1/projects/\(project)/requests/\(number)", ["status": status])
+            }
         }
         pendingStatus.remove(key)
         if !ok {

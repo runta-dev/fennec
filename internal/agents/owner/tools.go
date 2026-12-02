@@ -241,6 +241,11 @@ func personIDs(messages []board.MainMessage) []int {
 
 var toolList = []map[string]any{
 	{
+		"name":        "secret_use",
+		"description": "Use a submitted password field's opaque reference exactly once for the operation shown to the person. Only the remote HTTP status is returned; no secret or response body enters your context. Do not retry on a failure: the reference may already be consumed.",
+		"inputSchema": map[string]any{"type": "object", "required": []string{"message", "field", "reference"}, "additionalProperties": false, "properties": map[string]any{"message": map[string]any{"type": "integer"}, "field": map[string]any{"type": "string"}, "reference": map[string]any{"type": "string"}}},
+	},
+	{
 		"name":        "form",
 		"description": "Ask the person using an inline form. Use kind decision for approval, task for an action they must do (done/cannot), form for fields. Fields have id, label, kind (single/multi/text/password), required, options [{id,label}], other, format (email/url/number). Stepwise shows one field at a time. Optional number routes the response to a thread. Responses wake you as structured JSON. Password fields return opaque secret references, never plaintext. Do not request payment details.",
 		"inputSchema": map[string]any{
@@ -250,11 +255,13 @@ var toolList = []map[string]any{
 				"form": map[string]any{"type": "object", "required": []string{"kind"}, "properties": map[string]any{
 					"kind":   map[string]any{"type": "string", "enum": []string{"form", "decision", "task"}},
 					"number": map[string]any{"type": "integer"}, "stepwise": map[string]any{"type": "boolean"},
+					"question_id": map[string]any{"type": "string", "description": "For a thread waiting on a native question, use its exact question ID. Fields must preserve its question order, labels and option order, with required=true; a permission question needs kind=decision. Omitted IDs are captured from the current question."},
 					"fields": map[string]any{"type": "array", "items": map[string]any{"type": "object", "required": []string{"id", "label", "kind"}, "properties": map[string]any{
 						"id": map[string]any{"type": "string"}, "label": map[string]any{"type": "string"},
 						"kind":     map[string]any{"type": "string", "enum": []string{"single", "multi", "text", "password"}},
 						"required": map[string]any{"type": "boolean"}, "other": map[string]any{"type": "boolean"},
 						"format":  map[string]any{"type": "string", "enum": []string{"email", "url", "number"}},
+						"use":     map[string]any{"type": "object", "description": "Required for password fields: fixed one-time HTTPS operation, displayed before entry. Set exactly one of header or json_field. The server injects the secret; only status returns. References expire after one hour.", "required": []string{"url", "method"}, "properties": map[string]any{"url": map[string]any{"type": "string"}, "method": map[string]any{"type": "string", "enum": []string{"GET", "POST", "PUT", "PATCH", "DELETE"}}, "header": map[string]any{"type": "string"}, "prefix": map[string]any{"type": "string"}, "json_field": map[string]any{"type": "string"}, "body": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"}}}},
 						"options": map[string]any{"type": "array", "items": map[string]any{"type": "object", "required": []string{"id", "label"}, "properties": map[string]any{"id": map[string]any{"type": "string"}, "label": map[string]any{"type": "string"}}}},
 					}}},
 				}},
@@ -326,6 +333,19 @@ var toolList = []map[string]any{
 // Call runs one tool and returns its text result.
 func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	switch name {
+	case "secret_use":
+		var input struct {
+			Message          int
+			Field, Reference string
+		}
+		if json.Unmarshal(raw, &input) != nil {
+			return "", errors.New("invalid arguments")
+		}
+		status, err := t.Store.UseFormSecret(t.Project, input.Message, input.Field, input.Reference, 0, "")
+		if err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("One-time operation completed with HTTP status %d. The reference is consumed.", status), nil
 	case "form":
 		var input struct {
 			Question string

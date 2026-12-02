@@ -331,7 +331,7 @@ func TypeAnswer(ctx context.Context, query func(context.Context, string, any) (j
 			picks = a.Picks[i]
 		}
 		review = review || item.MultiSelect
-		if len(picks) == 0 && (a.Text == "" || item.MultiSelect || len(item.Options) >= 9) {
+		if len(picks) == 0 && (a.TextFor(i) == "" || item.MultiSelect || len(item.Options) >= 9) {
 			return instead(board.AnswerSummary(q, a))
 		}
 		if len(picks) > 0 && slicesMax(picks) >= 9 {
@@ -348,7 +348,7 @@ func TypeAnswer(ctx context.Context, query func(context.Context, string, any) (j
 			if err := keys(strconv.Itoa(len(item.Options) + 1)); err != nil {
 				return err
 			}
-			if err := typed(a.Text, true); err != nil {
+			if err := typed(a.TextFor(i), true); err != nil {
 				return err
 			}
 		case item.MultiSelect:

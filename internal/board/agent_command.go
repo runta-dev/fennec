@@ -29,7 +29,7 @@ type QueueItem struct {
 }
 
 func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error {
-	s := Store{Home: home, Role: "cloud"}
+	s := Store{Home: home, Role: "cloud", FormSecrets: ConfiguredFormSecrets()}
 	// queue threads <queue>: refresh the thread mirror and print its folder.
 	if len(args) == 2 && args[0] == "threads" {
 		if err := s.MirrorThreads(args[1]); err != nil {
@@ -85,6 +85,27 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 			return err
 		}
 		return json.NewEncoder(out).Encode(message)
+	}
+	if args[0] == "secret-use" && len(args) == 5 {
+		var input struct {
+			Message          int
+			Field, Reference string
+		}
+		if json.NewDecoder(io.LimitReader(in, 4096)).Decode(&input) != nil {
+			return ErrInvalid
+		}
+		origin, err := s.Request(args[1], n)
+		if err != nil {
+			return err
+		}
+		if args[4] == "" || origin.Session != args[4] || origin.Agent != args[3] {
+			return ErrConflict
+		}
+		status, err := s.UseFormSecret(args[1], input.Message, input.Field, input.Reference, n, args[4])
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(map[string]int{"status": status})
 	}
 	// Tags are gone (FEN-326). Runs started before then were told to set
 	// them; say so instead of failing them.

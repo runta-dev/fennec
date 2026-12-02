@@ -41,7 +41,8 @@ type QuestionOption struct {
 // Answer is a person's answer to Question, waiting for (or past) delivery
 // into the agent's session.
 type Answer struct {
-	UID string `json:"uid"`
+	UID         string `json:"uid"`
+	FormMessage int    `json:"form_message,omitempty"`
 	// Question is the Question.ID this answers; a newer question discards it.
 	Question string `json:"question"`
 	// Picks holds, per question item, the chosen option indexes (zero-based).
@@ -51,6 +52,7 @@ type Answer struct {
 	// Text is a typed answer: the "Type something" choice of every question
 	// item without a pick, or what to do instead of a denied permission.
 	Text   string    `json:"text,omitempty"`
+	Texts  []string  `json:"texts,omitempty"`
 	Author string    `json:"author"`
 	At     time.Time `json:"at"`
 	// Sent is set once the scheduler has started typing it; it is never typed twice.
@@ -94,6 +96,10 @@ func (s Store) SetQuestion(project string, n int, session string, q Question) (R
 // waiting on and adds it to the thread. It does not start a new run: the
 // scheduler running the session types it there (see AnswerSent).
 func (s Store) Answer(project string, n int, a Answer) (Request, error) {
+	return s.answer(project, n, a, 0, "")
+}
+
+func (s Store) answer(project string, n int, a Answer, formMessage int, session string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return Request{}, err
@@ -103,6 +109,13 @@ func (s Store) Answer(project string, n int, a Answer) (Request, error) {
 	if err != nil {
 		return r, err
 	}
+	if session != "" && r.Session != session {
+		return r, ErrConflict
+	}
+	if formMessage != 0 && r.Answer != nil && r.Answer.FormMessage == formMessage && r.Answer.Question == a.Question {
+		return r, nil
+	}
+	a.FormMessage = formMessage
 	a.Text = strings.TrimSpace(a.Text)
 	if !validText(a.Author, 80) || (a.Text != "" && !validText(a.Text, maxBody)) || len(r.Messages) >= 2000 {
 		return r, ErrInvalid
@@ -112,9 +125,19 @@ func (s Store) Answer(project string, n int, a Answer) (Request, error) {
 		return r, ErrConflict
 	}
 	a.Question = q.ID
+	if len(a.Texts) > len(q.Items) {
+		return r, ErrInvalid
+	}
+	for index, text := range a.Texts {
+		a.Texts[index] = strings.TrimSpace(text)
+		if a.Texts[index] != "" && !validText(a.Texts[index], maxBody) {
+			return r, ErrInvalid
+		}
+	}
 	switch q.Kind {
 	case "permission":
 		a.Picks = nil
+		a.Texts = nil
 		if a.Allow == nil {
 			deny := false
 			a.Allow = &deny
@@ -140,12 +163,13 @@ func (s Store) Answer(project string, n int, a Answer) (Request, error) {
 			}
 		}
 		// Every question needs a pick, or the typed answer stands for it.
-		if a.Text == "" {
-			if len(q.Items) == 0 {
+		if len(q.Items) == 0 {
+			if a.Text == "" {
 				return r, ErrInvalid
 			}
+		} else {
 			for i := range q.Items {
-				if i >= len(a.Picks) || len(a.Picks[i]) == 0 {
+				if (i >= len(a.Picks) || len(a.Picks[i]) == 0) && a.TextFor(i) == "" {
 					return r, ErrInvalid
 				}
 			}
@@ -203,6 +227,13 @@ func PermissionCommand(q Question) string {
 // the choices (no UI language: the thread is read by people and agents alike).
 // A permission answer quotes the command in a code block, so markdown keeps
 // it verbatim (THI-197); clients that know Message.Permission draw it instead.
+func (a Answer) TextFor(index int) string {
+	if index < len(a.Texts) {
+		return a.Texts[index]
+	}
+	return a.Text
+}
+
 func AnswerSummary(q Question, a Answer) string {
 	if q.Kind == "permission" {
 		verdict := "Denied"
@@ -223,8 +254,8 @@ func AnswerSummary(q Question, a Answer) string {
 				chosen = append(chosen, item.Options[k].Label)
 			}
 		}
-		if len(chosen) == 0 && a.Text != "" {
-			chosen = append(chosen, a.Text)
+		if len(chosen) == 0 && a.TextFor(i) != "" {
+			chosen = append(chosen, a.TextFor(i))
 		}
 		if len(chosen) == 0 {
 			continue
