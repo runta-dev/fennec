@@ -138,6 +138,14 @@ mod native {
     }
 
     pub(super) fn probe(id: &str) {
+        let id = id.to_owned();
+        let block = block2::RcBlock::new(move |_: *mut AnyObject| run_probe(&id));
+        unsafe {
+            let _: Retained<AnyObject> = msg_send![class!(NSTimer), scheduledTimerWithTimeInterval: 0.0f64, repeats: Bool::NO, block: &*block];
+        }
+    }
+
+    fn run_probe(id: &str) {
         let Some(path) = crate::shot::path() else { return; };
         let input = format!("{}.computer.json", path.display());
         let command: serde_json::Value = match std::fs::read(&input).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()) {

@@ -20,7 +20,24 @@ import (
 func main() {
 	output := flag.String("output", "", "Evidence directory")
 	terminal := flag.String("terminal", "fen", "Cloud terminal executable")
+	appendProject := flag.String("append-project", "", "Append a refresh-test message to an existing synthetic acceptance project")
 	flag.Parse()
+	if *appendProject != "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			panic(err)
+		}
+		store := board.Store{Home: home, Role: "cloud"}
+		project, err := store.Project(*appendProject)
+		if err != nil || project.Name != "Browser acceptance" || project.Description != "Temporary isolated FEN-559 verification; synthetic credentials only." {
+			panic("synthetic acceptance project required")
+		}
+		if _, err := store.PostMain(project.ID, "owner", "New message during browser preview verification.", true); err != nil {
+			panic(err)
+		}
+		fmt.Println("APPENDED", project.ID)
+		return
+	}
 	if *output == "" {
 		panic("output directory required")
 	}

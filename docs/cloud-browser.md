@@ -14,13 +14,32 @@ The local daemon's loopback WebSocket bridge accepts only its own origin.
 Desktop hosts noVNC in a nonpersistent WKWebView. Browser credentials stay
 in the Linux profile; the WebView only receives RFB pixels and input.
 
-The rounded inline image is a live, read-only preview. Clicking it moves the
-same WebView into a fullscreen overlay within the existing Desktop window.
+The rounded inline image is a live, read-only preview below the message text,
+inside the same bubble. Clicking it expands its existing native container into
+a fullscreen overlay within the Desktop window without reparenting the WebView.
 Only that view accepts remote input. Esc, the close control, or a click outside
 the browser returns to the channel. Leaving the browser releases pointer capture
 and pressed keys; clicking inside restores browser focus. No system-wide event
 tap, pointer lock, or separate window is used. The overlay uses the shared
 dialog timing curves, including Reduce Motion, for its native layer fades.
+
+Mouseleave releases remote input but keeps the WebView's native responder so
+Escape still works. Closing restores the actual GPUI view, not AppKit's
+accessibility container. The close control uses the shared close SVG and palette.
+The fullscreen geometry remains stable until the exit fade finishes; closing
+does not destroy noVNC or mount a new preview. Native placement uses final paint
+clipping, and an unready view has a same-size rounded placeholder.
+
+The native regression driver is `scripts/computer-acceptance/desktop/main.go`.
+Build it for Darwin and run against an independent background Desktop instance
+with `--shot`, `--browser`, `--project`, and `--output`. The default phase checks
+natural native focus, typing, private Cmd+V, mouseleave/reentry, Escape and the
+close button. `--phase scroll` checks clipping and preview restoration. Append
+a message with the synthetic-site helper's `--append-project` option and repeat
+the scroll phase to verify board refresh. Every action asserts unchanged
+foreground application and general clipboard. The driver also asserts stable
+WebView parent identity. A `frame-start` trace measures main-runloop timer gaps,
+not displayed frame rate; background throttling prevents a smoothness claim.
 
 ## Setup
 
