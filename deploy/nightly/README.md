@@ -5,6 +5,7 @@ The always-on cloud computer runs `fennec-nightly.timer` daily at **03:00 Asia/S
 Install from a reviewed main commit on the cloud computer:
 
 ```sh
+apt-get install -y jq   # also needs gh (logged in), curl, flock, sha256sum, awk
 install -d -m 700 /root/.local/lib/fennec-nightly
 install -m 700 scripts/nightly-release-macos.sh /root/.local/lib/fennec-nightly/
 install -m 644 deploy/nightly/fennec-nightly.{service,timer} /etc/systemd/system/

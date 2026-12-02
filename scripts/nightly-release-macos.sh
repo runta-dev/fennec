@@ -21,6 +21,14 @@ report() {
 }
 trap report EXIT
 trap 'detail="Failed at line $LINENO. Inspect journalctl -u fennec-nightly.service on the cloud computer."' ERR
+missing=()
+for tool in gh jq curl flock sha256sum awk; do
+  command -v "$tool" >/dev/null || missing+=("$tool")
+done
+if (( ${#missing[@]} )); then
+  detail="Missing required tools on the cloud computer: ${missing[*]}. Install them (see deploy/nightly/README.md) and rerun fennec-nightly.service."
+  exit 1
+fi
 source_sha=$(gh api "repos/$repo/commits/main" -q .sha)
 if [[ -f "$state/success-sha" && "$(cat "$state/success-sha")" == "$source_sha" ]]; then
   version="$source_sha"
