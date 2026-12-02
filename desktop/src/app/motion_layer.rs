@@ -252,7 +252,7 @@ fn carets(window: &Window) -> Vec<Caret> {
 fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
     // FEN-392: an inactive window's spinners hold still (they are drawn at
     // their current turn); activating the window redraws it, and they go on.
-    let active = window.is_window_active();
+    let active = window.is_window_active() || crate::shot::background();
     let still = ui::reduce_motion();
     let carets = carets(window);
     // FEN-392: with nothing floating over the panes, macOS animates them
