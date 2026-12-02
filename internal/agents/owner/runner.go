@@ -431,6 +431,9 @@ func (r Runner) firstPromptIn(project string, c board.MainChannel, taken []board
 // fresh conversation's first message and of a reused one's next.
 func (r Runner) writeTurn(b *strings.Builder, project string, taken []board.MainMessage) {
 	loc := r.zone(project)
+	if needs, err := r.Store.NeedsYouContext(project, r.now()); err == nil {
+		b.WriteString(needs)
+	}
 	writeNew(b, taken, loc)
 	writeFindings(b, taken, loc)
 	r.writeReview(b, project, taken)
@@ -652,6 +655,9 @@ func hasEvent(messages []board.MainMessage) bool {
 func (r Runner) followPrompt(project string, more []board.MainMessage, interrupted bool) string {
 	loc := r.zone(project)
 	text := followPrompt(more, interrupted, loc)
+	if needs, err := r.Store.NeedsYouContext(project, r.now()); err == nil {
+		text += needs
+	}
 	var b strings.Builder
 	writeFindings(&b, more, loc)
 	r.writeReview(&b, project, more)

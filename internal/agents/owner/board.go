@@ -3,6 +3,7 @@ package owner
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"fennec/internal/board"
 	"fennec/internal/ingestion"
@@ -35,6 +36,7 @@ type ChannelBoard interface {
 	// MainWorkDir is where the channel's history files are provisioned.
 	MainWorkDir(project string) string
 	Main(project string) (board.MainChannel, error)
+	NeedsYouContext(project string, now time.Time) (string, error)
 	// ChangeStamp changes on every board write, from any process.
 	ChangeStamp() string
 	// NoteMainEvents posts the thread events (run ends, questions) that

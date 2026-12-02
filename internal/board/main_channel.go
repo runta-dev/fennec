@@ -117,7 +117,8 @@ type ReviewItem struct {
 
 // MainChannel is the channel as clients read it.
 type MainChannel struct {
-	Messages []MainMessage `json:"messages"`
+	Messages       []MainMessage            `json:"messages"`
+	NeedsFollowups map[string]NeedsFollowup `json:"needs_followups,omitempty"`
 	// Working: an owner agent is handling the channel right now.
 	Working bool `json:"working"`
 	// Handled is the last person's message an owner agent was given.
@@ -237,6 +238,7 @@ func (s Store) changeMain(project string, change func(*MainChannel) error) (Main
 		return c, err
 	}
 	all := c.Messages
+	c.trackNeedsMentions()
 	if len(c.Messages) > MainKeep {
 		c.Messages = append([]MainMessage(nil), c.Messages[len(c.Messages)-MainKeep:]...)
 	}

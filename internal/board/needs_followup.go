@@ -1,0 +1,185 @@
+package board
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+	"time"
+)
+
+const NeedsFollowupBase = 20 * time.Minute
+
+type NeedsFollowup struct {
+	Since       time.Time `json:"since"`
+	LastWake    time.Time `json:"last_wake,omitempty"`
+	LastMention time.Time `json:"last_mention,omitempty"`
+	Attempts    int       `json:"attempts,omitempty"`
+}
+
+func (f NeedsFollowup) interval() time.Duration {
+	return min(NeedsFollowupBase*time.Duration(1<<min(f.Attempts, 7)), 24*time.Hour)
+}
+
+func (f NeedsFollowup) due(now time.Time) bool {
+	anchor := f.Since
+	if f.LastWake.After(anchor) {
+		anchor = f.LastWake
+	}
+	if f.LastMention.After(anchor) {
+		anchor = f.LastMention
+	}
+	return !now.Before(anchor.Add(f.interval()))
+}
+
+func (c *MainChannel) trackNeedsMentions() {
+	if len(c.NeedsFollowups) == 0 {
+		return
+	}
+	for _, message := range c.Messages {
+		if !message.Agent || message.System || message.Quiet || message.Notice != "" {
+			continue
+		}
+		for _, ref := range needsReference.FindAllString(message.Body, -1) {
+			state, exists := c.NeedsFollowups[ref]
+			if exists && message.At.After(state.LastMention) && !message.At.Before(state.Since) {
+				state.LastMention = message.At
+				c.NeedsFollowups[ref] = state
+			}
+		}
+	}
+}
+
+var needsReference = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9_-]*-[0-9]+\b`)
+
+func needsSince(request Request) time.Time {
+	if request.Question != nil && !request.Question.At.IsZero() {
+		return request.Question.At
+	}
+	if len(request.Runs) > 0 {
+		if finished := request.Runs[len(request.Runs)-1].Finished; finished != nil {
+			return *finished
+		}
+	}
+	return request.Updated
+}
+
+func (s Store) needsRequests(project string) (Project, []Request, error) {
+	proj, err := s.Project(project)
+	if err != nil {
+		return proj, nil, err
+	}
+	list, err := s.Requests(project)
+	if err != nil {
+		return proj, nil, err
+	}
+	var requests []Request
+	for _, summary := range list {
+		if summary.Status != NeedsYou {
+			continue
+		}
+		request, err := s.Request(project, summary.Number)
+		if err != nil {
+			return proj, nil, err
+		}
+		if request.Status == NeedsYou {
+			requests = append(requests, request)
+		}
+	}
+	return proj, requests, nil
+}
+
+func needsStates(proj Project, requests []Request, channel *MainChannel) {
+	states := make(map[string]NeedsFollowup, len(requests))
+	for _, request := range requests {
+		ref := fmt.Sprintf("%s-%d", proj.Key, request.Number)
+		state := channel.NeedsFollowups[ref]
+		since := needsSince(request)
+		if !state.Since.Equal(since) {
+			state = NeedsFollowup{Since: since}
+		}
+		states[ref] = state
+	}
+	channel.NeedsFollowups = states
+	channel.trackNeedsMentions()
+}
+
+func (s Store) NeedsYouContext(project string, now time.Time) (string, error) {
+	proj, requests, err := s.needsRequests(project)
+	if err != nil || len(requests) == 0 {
+		return "", err
+	}
+	channel, err := s.Main(project)
+	if err != nil {
+		return "", err
+	}
+	needsStates(proj, requests, &channel)
+	var text strings.Builder
+	text.WriteString("\n# Needs you: take responsibility for progress\n\nDo not wait for the person to discover these requests. First use TASTE and existing authorization to decide and act with thread answer or follow_up. If the goal is achieved and only a login or other separable tail remains, finish the achieved work and split the remainder. Ask the person only for something only they can supply (credentials, product decisions, spending, external publication). Explain the exact question, options and recommendation; distinguish your recommendation from the agent's. Combine due questions into ONE channel post, naming each request reference. Do not repeat questions before their follow-up is due unless new evidence or the person's message warrants it. When the person answers here, route the answer to the corresponding thread with answer or follow_up; never invent consent.\n")
+	for _, request := range requests {
+		ref := fmt.Sprintf("%s-%d", proj.Key, request.Number)
+		state := channel.NeedsFollowups[ref]
+		mention := "not yet mentioned in the channel"
+		if !state.LastMention.IsZero() {
+			mention = LocalTime(state.LastMention, proj.Location(), "2006-01-02 15:04")
+		}
+		fmt.Fprintf(&text, "\n## %s · %s\nWaiting: %s; last channel mention: %s; follow-up due: %t\n", ref, request.Title, max(time.Duration(0), now.Sub(state.Since)).Round(time.Minute), mention, state.due(now))
+		if request.Question != nil {
+			fmt.Fprintf(&text, "Question: %s\n", request.Question.Text)
+			for _, item := range request.Question.Items {
+				fmt.Fprintf(&text, "%s\n", item.Question)
+				for _, option := range item.Options {
+					fmt.Fprintf(&text, "- %s: %s\n", option.Label, option.Description)
+				}
+			}
+			if request.Answer != nil {
+				text.WriteString("An answer is already recorded: check delivery and recovery; do not ask the person again.\n")
+			}
+		}
+		if message, ok := LastAgentMessage(request); ok {
+			fmt.Fprintf(&text, "Agent's question / recommendation:\n%s\n", message.Body)
+		}
+	}
+	return text.String(), nil
+}
+
+func (s Store) FollowUpNeedsYou(project, ingestion string, now time.Time) (bool, error) {
+	proj, requests, err := s.needsRequests(project)
+	if err != nil {
+		return false, err
+	}
+	fired := false
+	_, err = s.changeMain(project, func(channel *MainChannel) error {
+		needsStates(proj, requests, channel)
+		if channel.Working || channel.InFlight != nil || len(channel.MainPending()) > 0 {
+			return nil
+		}
+		var due []string
+		for _, request := range requests {
+			if request.Question != nil && request.Answer != nil {
+				continue
+			}
+			ref := fmt.Sprintf("%s-%d", proj.Key, request.Number)
+			state := channel.NeedsFollowups[ref]
+			if !state.due(now) {
+				continue
+			}
+			due = append(due, ref)
+			state.LastWake = now
+			state.Attempts++
+			channel.NeedsFollowups[ref] = state
+		}
+		if len(due) == 0 {
+			return nil
+		}
+		wake := OwnerWake{Ingestion: ingestion, Kind: "needs-you", Finding: "Follow up on unanswered requests", Count: len(due)}
+		channel.Messages = append(channel.Messages, MainMessage{ID: channel.Next, Author: MainEventAuthor, System: true, Quiet: true, Wake: &wake, At: now,
+			Body: "Needs-you follow-up is due for: " + strings.Join(due, ", ") + ". Review all current needs-you requests supplied in this turn. Resolve what you can yourself; combine remaining human questions into one post. These references are due now even though scheduling this wake advanced their next follow-up time."})
+		channel.Next++
+		fired = true
+		return nil
+	})
+	if err == nil && fired {
+		err = s.LedgerFired(project, ingestion)
+	}
+	return fired, err
+}
