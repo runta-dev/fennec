@@ -18,6 +18,9 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 	if len(arguments) == 0 {
 		return false, nil
 	}
+	if arguments[0] == "session" {
+		return true, fenSessionCommand(arguments[1:], output)
+	}
 	args := append([]string{}, arguments...)
 	if len(args) > 1 && args[len(args)-1] == "--json" && args[0] != "launch" && args[0] != "send" {
 		args = args[:len(args)-1]
@@ -367,6 +370,8 @@ Usage: fen [attach [session-id]]
   fen login [--reauth] [--wait] [--timeout <duration>]
   fen status | logout | agents | account | billing
   fen projects [--local] | threads <project> [--local]
+  fen session create|steer|status|output|answer|stop|retry|done [--json]
+    Run fen session --help for flags, stdin input and exit codes.
   fen runtime status|ensure|retry
   fen takeover [agent on|off]
   fen chatgpt [status|on|off|open]  (run ChatGPT.app's codex app-server in the cloud)

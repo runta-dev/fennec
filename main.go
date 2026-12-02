@@ -29,6 +29,6 @@ func main() {
 			os.Exit(status.ExitCode())
 		}
 		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+		os.Exit(cli.ExitCode(err))
 	}
 }

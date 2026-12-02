@@ -7,7 +7,11 @@ export const AGENT_SETUP_PROMPT = `Install and sign in to Fennec (\`fen\` CLI):
 1. If \`fen\` is not in PATH, install it: \`curl -fsSL https://fennec.runta.com/install.sh | sh && export PATH="$HOME/.local/bin:$PATH"\` (Linux or macOS, amd64 or arm64; needs no Go or sudo).
 2. Run \`fen login\` (it auto-starts the local daemon and outputs JSON with \`verification_url\` and \`user_code\`).
 3. Send me the \`verification_url\` and \`user_code\` so I can approve sign-in in my browser. Never print tokens or credentials.
-4. After I approve, run \`fen status\`, \`fen projects\`, and \`fen threads <project-id>\` to confirm access.`;
+4. After I approve, run \`fen status\`, \`fen projects\`, and \`fen threads <project-id>\` to confirm access.
+5. Create work: \`fen session create --project <project-id> --title "Task title" --body - --json\` with the requirement on stdin; optionally add \`--agent codex\`. Keep the returned \`number\`.
+6. Follow up: \`fen session steer --project <project-id> --number <number> --body - --json\` with additional instructions on stdin. Read \`fen session status --project <project-id> --number <number> --json\` for state, messages, reports and waiting questions; use \`output\` for current terminal output.
+7. Answer a waiting question with \`fen session answer --project <project-id> --number <number> --question <question-id> --text - --json\`. Use \`--picks '[[0]]'\` for zero-based choices, or \`--allow\` / \`--deny\` for a permission prompt, only within my authorization.
+8. Use \`fen session stop|retry|done --project <project-id> --number <number> --json\` to stop, retry or mark finished work done. Poll status after stopping. Run \`fen session --help\` for details. Errors go to stderr: exit 2 invalid input, 3 sign-in required, 4 not found, 5 unavailable/timeout, 6 conflict, 1 other failure. After a timeout, inspect status before retrying a mutation to avoid duplicate work.`;
 
 export default function AgentPrompt() {
   const [copied, setCopied] = useState(false);

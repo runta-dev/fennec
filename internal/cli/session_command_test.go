@@ -1,0 +1,232 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"fennec/internal/board"
+	"fennec/internal/control"
+)
+
+func TestSessionCommandLifecycleUsesBoardAPI(t *testing.T) {
+	store := board.Store{Home: t.TempDir()}
+	project, err := store.CreateProject(board.Project{Name: "CLI lifecycle"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stopped string
+	call := func(ctx context.Context, method string, params map[string]any, into any) error {
+		if method == "sessions.stop" || method == "sessions.read" {
+			request, err := store.Request(project.ID, 1)
+			if err != nil {
+				return err
+			}
+			if params["session_id"] != request.Session {
+				t.Fatalf("wrong session: %v", params)
+			}
+			if method == "sessions.stop" {
+				stopped = request.Session
+				_, err = store.Fail(project.ID, 1, stopped)
+			}
+			if err != nil {
+				return err
+			}
+			return json.Unmarshal([]byte(`{"text":"latest terminal output"}`), into)
+		}
+		if method != "board.call" {
+			t.Fatalf("unexpected method: %s", method)
+		}
+		body, err := json.Marshal(params["body"])
+		if err != nil {
+			return err
+		}
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(params["method"].(string), params["path"].(string), bytes.NewReader(body))
+		request.Host = "board.fennec"
+		store.Handler().ServeHTTP(recorder, request)
+		if recorder.Code != 200 {
+			t.Fatalf("HTTP %d: %s", recorder.Code, recorder.Body.String())
+		}
+		return json.Unmarshal(recorder.Body.Bytes(), into)
+	}
+	run := func(action, input string, args ...string) []byte {
+		t.Helper()
+		command := []string{action, "--project", project.ID, "--json"}
+		if action != "create" {
+			command = append(command, "--number", "1")
+		}
+		var output bytes.Buffer
+		if err := runSessionCommand(append(command, args...), strings.NewReader(input), &output, call); err != nil {
+			t.Fatal(err)
+		}
+		if !json.Valid(output.Bytes()) {
+			t.Fatalf("invalid JSON: %s", output.String())
+		}
+		return output.Bytes()
+	}
+	run("create", "Keep this requirement\nincluding its second line", "--title", "CLI test", "--body", "-", "--agent", "codex")
+	created, _ := store.Request(project.ID, 1)
+	if created.Agent != "codex" || created.Messages[0].Body != "Keep this requirement\nincluding its second line" {
+		t.Fatalf("bad create: %+v", created)
+	}
+	run("steer", "Additional instruction", "--body", "-")
+	steered, _ := store.Request(project.ID, 1)
+	if steered.Session != created.Session || !steered.Messages[len(steered.Messages)-1].FollowUp {
+		t.Fatalf("steer did not preserve running session: %+v", steered)
+	}
+	if !bytes.Contains(run("status", ""), []byte("Additional instruction")) {
+		t.Fatal("status omitted messages")
+	}
+	if !bytes.Contains(run("output", ""), []byte("latest terminal output")) {
+		t.Fatal("output omitted terminal")
+	}
+	run("stop", "")
+	if stopped != created.Session {
+		t.Fatal("stop did not target current session")
+	}
+	run("retry", "")
+	retried, _ := store.Request(project.ID, 1)
+	if retried.Session == created.Session {
+		t.Fatal("retry did not start a new run")
+	}
+	if _, err = store.Fail(project.ID, 1, retried.Session); err != nil {
+		t.Fatal(err)
+	}
+	run("done", "")
+	finished, _ := store.Request(project.ID, 1)
+	if finished.Status != board.Resolved {
+		t.Fatalf("not done: %s", finished.Status)
+	}
+}
+
+func TestSessionAnswerPayloadAndFence(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		args  []string
+		input string
+		allow *bool
+		text  string
+		picks string
+	}{
+		{name: "text", args: []string{"--text", "-"}, input: "Use blue", text: "Use blue"},
+		{name: "picks", args: []string{"--picks", "[[0],[1,2]]"}, picks: "[[0],[1,2]]"},
+		{name: "allow", args: []string{"--allow"}, allow: boolPointer(true)},
+		{name: "deny", args: []string{"--deny", "--text", "Use a safer command"}, allow: boolPointer(false), text: "Use a safer command"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			args := append([]string{"answer", "--project", "project", "--number", "7", "--question", "question-id"}, test.args...)
+			err := runSessionCommand(args, strings.NewReader(test.input), io.Discard, func(_ context.Context, method string, params map[string]any, into any) error {
+				if method != "board.call" || params["path"] != "/v1/projects/project/requests/7/answer" {
+					t.Fatalf("wrong route: %s %v", method, params)
+				}
+				answer := params["body"].(board.Answer)
+				if answer.Question != "question-id" || answer.Text != test.text {
+					t.Fatalf("wrong answer: %+v", answer)
+				}
+				if test.allow != nil && (answer.Allow == nil || *test.allow != *answer.Allow) {
+					t.Fatal("permission decision lost")
+				}
+				if test.picks != "" {
+					raw, _ := json.Marshal(answer.Picks)
+					if string(raw) != test.picks {
+						t.Fatal("picks lost")
+					}
+				}
+				return json.Unmarshal([]byte(`{}`), into)
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+func boolPointer(value bool) *bool { return &value }
+
+func TestSessionCommandRejectsInputBeforeConnecting(t *testing.T) {
+	for _, args := range [][]string{
+		{"delete"},
+		{"status", "--project", "../other", "--number", "1"},
+		{"status", "--project", "p", "--number", "0"},
+		{"status", "--project", "p", "--number", "1", "--body", "ignored"},
+		{"create", "--project", "p", "--title", "Title", "--body", " "},
+		{"create", "--project", "p", "--title", "Title", "--body", "-"},
+		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "invalid"},
+		{"answer", "--project", "p", "--number", "1", "--allow"},
+		{"answer", "--project", "p", "--number", "1", "--question", "q", "--allow", "--deny"},
+		{"answer", "--project", "p", "--number", "1", "--question", "q", "--picks", "[1]"},
+		{"answer", "--project", "p", "--number", "1", "--question", "q"},
+		{"status", "--project", "p", "--number", "1", "--timeout", "0s"},
+	} {
+		err := runSessionCommand(append(args, "--json"), strings.NewReader(strings.Repeat("x", (64<<10)+1)), io.Discard, func(context.Context, string, map[string]any, any) error {
+			t.Fatal("invalid input reached daemon")
+			return nil
+		})
+		if ExitCode(err) != 2 || !json.Valid([]byte(err.Error())) {
+			t.Fatalf("%v: %v", args, err)
+		}
+	}
+}
+
+func TestSessionCommandErrorsAreStructuredAndRedacted(t *testing.T) {
+	for _, test := range []struct {
+		err  error
+		exit int
+	}{
+		{&control.Fault{Code: "login_required", Message: "secret-token"}, 3},
+		{&control.Fault{Code: "not_found", Message: "secret-token"}, 4},
+		{&control.Fault{Code: "not_ready", Message: "secret-token", Retryable: true}, 5},
+		{&control.Fault{Code: "conflict", Message: "secret-token"}, 6},
+		{context.DeadlineExceeded, 5},
+		{errors.New("secret-token"), 1},
+	} {
+		calls := 0
+		err := runSessionCommand([]string{"steer", "--project", "p", "--number", "1", "--body", "text", "--json"}, strings.NewReader(""), io.Discard, func(context.Context, string, map[string]any, any) error { calls++; return test.err })
+		if ExitCode(err) != test.exit || !json.Valid([]byte(err.Error())) || strings.Contains(err.Error(), "secret-token") || calls != 1 {
+			t.Fatalf("bad error: %v (%d calls)", err, calls)
+		}
+	}
+}
+
+func TestSessionMutationDoesNotRetryDaemonFault(t *testing.T) {
+	home, err := os.MkdirTemp("/tmp", "fen-session-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(home)
+	t.Setenv("HOME", home)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ready, done := make(chan struct{}), make(chan error, 1)
+	handlers := map[string]control.Handler{
+		"daemon.ping": func(context.Context, json.RawMessage) (any, error) { return map[string]any{"pid": os.Getpid()}, nil },
+		"board.call": func(context.Context, json.RawMessage) (any, error) {
+			return nil, &control.Fault{Code: "not_ready", Message: "secret-token", Retryable: true}
+		},
+	}
+	go func() {
+		done <- control.Serve(ctx, filepath.Join(home, ".config/fennec/ipc/control.sock"), handlers, func() { close(ready) })
+	}()
+	select {
+	case <-ready:
+	case err := <-done:
+		t.Fatal(err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("daemon did not start")
+	}
+	defer func() { cancel(); <-done }()
+	var output bytes.Buffer
+	handled, err := fenControlCommand([]string{"session", "steer", "--project", "p", "--number", "1", "--body", "text", "--timeout", "1s", "--json"}, &output)
+	if !handled || ExitCode(err) != 5 || !strings.Contains(err.Error(), `"code":"unavailable"`) || output.Len() != 0 {
+		t.Fatalf("mutation was retried or failed without structured error: %v %s", err, output.String())
+	}
+}
