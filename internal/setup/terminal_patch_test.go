@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -126,11 +127,28 @@ func installedBytes(t *testing.T, c *fakeCloud) []byte {
 
 // An upgrade sends a small patch against the binary already on the cloud.
 func TestTerminalUpgradeSendsPatch(t *testing.T) {
+	for _, staleLink := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stale_link_%t", staleLink), func(t *testing.T) {
+			testTerminalUpgradeSendsPatch(t, staleLink)
+		})
+	}
+}
+
+func testTerminalUpgradeSendsPatch(t *testing.T, staleLink bool) {
 	cache := useTerminalCache(t)
 	self, _ := os.Executable()
 	old, new := terminalBuilds(t, "#!/bin/sh\nFENNEC_TEST_APPLY_PATCH=\"$2\" exec '"+self+"' -test.run=TestHelperApplyPatch")
 	cloud := startFakeCloud(t)
 	cloud.installOld(t, old)
+	if staleLink {
+		link := filepath.Join(cloud.home, ".local/fennec/bin/fennec-terminal")
+		if err := os.Remove(link); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink("/unavailable-previous-terminal", link); err != nil {
+			t.Fatal(err)
+		}
+	}
 	os.WriteFile(filepath.Join(cache, "fennec-terminal-linux-"+archOf(t, cloud)), old, 0o600)
 	artifacts := t.TempDir()
 	os.WriteFile(filepath.Join(artifacts, "fennec-terminal-linux-amd64"), new, 0o700)
