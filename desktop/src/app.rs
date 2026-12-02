@@ -739,6 +739,9 @@ impl FennecWindow {
             }
             // FEN-436 (preview only): transitions started from now on hold at
             // progress <t> (0..=1); `motion-pin:off` lets them go.
+            (Some("computer-shot"), Some(id), _) if crate::preview::active() => {
+                computer::snapshot(id);
+            }
             (Some("motion-pin"), Some(t), _) if crate::preview::active() => {
                 screen_motion::pin(t.parse().ok());
             }

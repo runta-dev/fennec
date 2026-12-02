@@ -41,6 +41,15 @@ pub(super) fn retain(ids: &[String]) {
     let _ = ids;
 }
 
+pub(super) fn snapshot(id: &str) {
+    #[cfg(target_os = "macos")]
+    if crate::preview::active() {
+        native::snapshot(id);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = id;
+}
+
 #[cfg(target_os = "macos")]
 mod native {
     use gpui::{Bounds, Pixels, Window};
@@ -79,6 +88,28 @@ mod native {
         } }
     }
     thread_local! { static SURFACES: RefCell<HashMap<String, Surface>> = RefCell::new(HashMap::new()); }
+
+    pub(super) fn snapshot(id: &str) {
+        let Some(path) = crate::shot::path() else { return; };
+        let output = format!("{}.web.png", path.display());
+        SURFACES.with(|surfaces| unsafe {
+            let surfaces = surfaces.borrow();
+            let Some(surface) = surfaces.get(id) else { return; };
+            let completion = block2::RcBlock::new(move |image: *mut AnyObject, error: *mut AnyObject| {
+                if image.is_null() || !error.is_null() {
+                    let _ = std::fs::write(format!("{output}.error"), "Web snapshot failed");
+                    return;
+                }
+                let tiff: Retained<AnyObject> = msg_send![image, TIFFRepresentation];
+                let bitmap: Retained<AnyObject> = msg_send![class!(NSBitmapImageRep), imageRepWithData: &*tiff];
+                let properties: Retained<AnyObject> = msg_send![class!(NSDictionary), new];
+                let data: Retained<AnyObject> = msg_send![&*bitmap, representationUsingType: 4usize, properties: &*properties];
+                let path = NSString::from_str(&output);
+                let _: Bool = msg_send![&*data, writeToFile: &*path, atomically: Bool::YES];
+            });
+            let _: () = msg_send![&*surface.web, takeSnapshotWithConfiguration: std::ptr::null::<AnyObject>(), completionHandler: &*completion];
+        });
+    }
 
     pub(super) fn retain(ids: &[String]) {
         SURFACES.with(|surfaces| surfaces.borrow_mut().retain(|id, _| ids.contains(id)));

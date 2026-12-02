@@ -1786,6 +1786,7 @@ dependencies = [
  "anyhow",
  "async-channel",
  "base64",
+ "block2 0.6.2",
  "chrono",
  "fancy-regex 0.19.2",
  "futures",
