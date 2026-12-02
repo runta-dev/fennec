@@ -1,6 +1,7 @@
 package cloudops
 
 import (
+	"fennec/internal/setup"
 	"strings"
 	"testing"
 )
@@ -19,6 +20,24 @@ func TestListWaitValidation(t *testing.T) {
 	} {
 		if err := c.op.Validate(); (err == nil) != c.ok {
 			t.Errorf("%+v: %v", c.op, err)
+		}
+	}
+}
+
+// native_account reads sign-in state for opencode; model listing and
+// selection stay unsupported for it.
+func TestNativeAccountAcceptsOpencode(t *testing.T) {
+	for _, c := range []struct {
+		kind string
+		ok   bool
+	}{
+		{"native_account", true},
+		{"native_models", false},
+		{"native_model_set", false},
+	} {
+		op := Operation{Kind: c.kind, NativeModel: &setup.NativeModelSelection{Agent: "opencode"}}
+		if err := op.Validate(); (err == nil) != c.ok {
+			t.Fatalf("%s opencode: err = %v, want ok = %v", c.kind, err, c.ok)
 		}
 	}
 }

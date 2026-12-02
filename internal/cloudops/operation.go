@@ -104,9 +104,11 @@ func (o Operation) Validate() error {
 	}
 	if o.Kind == "native_models" || o.Kind == "native_model_set" || o.Kind == "native_account" {
 		agents := map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "cursor": true, "grok": true}
-		// Antigravity CLI shows its migrated sign-in; Fennec lists no models for it.
+		// Antigravity CLI and opencode show their sign-in; Fennec lists no
+		// models for them.
 		if o.Kind == "native_account" {
 			agents["agy"] = true
+			agents["opencode"] = true
 		}
 		if o.NativeModel == nil || !agents[o.NativeModel.Agent] {
 			return fmt.Errorf("unsupported native model agent")

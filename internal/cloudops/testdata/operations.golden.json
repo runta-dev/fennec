@@ -193,7 +193,27 @@
     "calls": null
   },
   {
+    "name": "native_account opencode",
+    "result": {
+      "accounts": [],
+      "agent": "opencode",
+      "location": "cloud",
+      "status": "signed_out"
+    },
+    "calls": null
+  },
+  {
     "name": "native_account unsupported",
+    "error": "unsupported native model agent",
+    "calls": null
+  },
+  {
+    "name": "native_models opencode unsupported",
+    "error": "unsupported native model agent",
+    "calls": null
+  },
+  {
+    "name": "native_model_set opencode unsupported",
     "error": "unsupported native model agent",
     "calls": null
   },
