@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -121,11 +122,19 @@ func main() {
 	flag.StringVar(&browser, "browser", "", "Synthetic browser session ID")
 	flag.StringVar(&project, "project", "", "Synthetic project ID")
 	flag.StringVar(&output, "output", "", "Evidence directory")
-	phase := flag.String("phase", "focus", "focus, scroll, channel, unfocused, compositing, or latency")
+	phase := flag.String("phase", "focus", "focus, scroll, channel, unfocused, compositing, latency, or cursor")
+	cursorText := flag.String("cursor-text", "300,260", "Remote text field coordinates")
+	cursorLink := flag.String("cursor-link", "140,326", "Remote link coordinates")
+	latencyCount := flag.Int("latency-count", 24, "Alternating quality samples")
+	matrixLanguage := flag.String("matrix-language", "", "Run only this compositing language")
+	matrixTheme := flag.String("matrix-theme", "", "Run only this compositing theme")
 	message := flag.String("message", "", "Jump to an existing browser message")
 	hover := flag.String("hover", "", "Thread card hover position x,y")
 	flag.Parse()
 	require(shot != "" && browser != "" && project != "" && output != "", "all paths and IDs required")
+	require(*latencyCount > 0 && *latencyCount%2 == 0, "latency sample count must be positive and even")
+	require(*matrixLanguage == "" || *matrixLanguage == "en-US" || *matrixLanguage == "zh-CN", "invalid matrix language")
+	require(*matrixTheme == "" || *matrixTheme == "dark" || *matrixTheme == "light", "invalid matrix theme")
 	require(os.MkdirAll(output, 0700) == nil, "create output")
 	request("main:" + project)
 	time.Sleep(time.Second)
@@ -135,6 +144,31 @@ func main() {
 	}
 	inline, web := action("inline", "inspect")
 	require(web.Input.ViewOnly && !web.Input.Interactive, "inline captures input")
+	if *phase == "cursor" {
+		action("expand", "expand")
+		time.Sleep(time.Second)
+		_, web = action("expanded", "inspect")
+		cursors := map[string]string{}
+		for _, point := range []struct{ label, position string }{{"text", *cursorText}, {"link", *cursorLink}} {
+			var remoteX, remoteY float64
+			_, err := fmt.Sscanf(point.position, "%f,%f", &remoteX, &remoteY)
+			require(err == nil, "invalid cursor coordinate")
+			probe(point.label+"-move", map[string]any{"action": "move", "x": web.Canvas.X + remoteX*web.Canvas.Width/1280, "y": web.Canvas.Y + remoteY*web.Canvas.Height/720})
+			time.Sleep(2 * time.Second)
+			_, current := action(point.label, "inspect")
+			cursors[point.label] = current.Input.Cursor
+			_, encoded, found := strings.Cut(current.Input.Cursor, "base64,")
+			require(found, "remote cursor image missing")
+			encoded, _, _ = strings.Cut(encoded, "\"")
+			image, err := base64.StdEncoding.DecodeString(encoded)
+			require(err == nil, "invalid remote cursor image")
+			require(os.WriteFile(filepath.Join(output, point.label+"-cursor.png"), image, 0600) == nil, "save remote cursor")
+		}
+		require(cursors["text"] != cursors["link"], "remote cursor did not change")
+		action("escape", "escape")
+		fmt.Println("CURSOR_PASS")
+		return
+	}
 	if *phase == "latency" {
 		action("expand", "expand")
 		time.Sleep(time.Second)
@@ -142,7 +176,7 @@ func main() {
 		remote("input", web, 300, 280)
 		action("armed", "latency-arm")
 		samples := []map[string]any{}
-		for index := 0; index < 24; index++ {
+		for index := 0; index < *latencyCount; index++ {
 			quality := 6
 			if index%2 == 1 {
 				quality = 2
@@ -160,18 +194,26 @@ func main() {
 			}
 			require(len(web.Latency.Samples) == index+1 && web.Latency.TimedOut == 0, "remote marker did not echo key")
 			samples = append(samples, map[string]any{"quality": quality, "ms": web.Latency.Samples[index]})
+			data, _ := json.MarshalIndent(samples, "", "  ")
+			require(os.WriteFile(filepath.Join(output, "latency.json"), data, 0600) == nil, "save latency sample")
 		}
 		data, _ := json.MarshalIndent(samples, "", "  ")
-		os.WriteFile(filepath.Join(output, "latency.json"), data, 0600)
 		fmt.Println("LATENCY_PASS", string(data))
 		action("escape", "escape")
 		return
 	}
 	if *phase == "compositing" {
 		require(*hover != "", "hover coordinate required")
+		request("side-tab:sessions")
 		for _, language := range []string{"en-US", "zh-CN"} {
+			if *matrixLanguage != "" && *matrixLanguage != language {
+				continue
+			}
 			request("language:" + language)
 			for _, theme := range []string{"dark", "light"} {
+				if *matrixTheme != "" && *matrixTheme != theme {
+					continue
+				}
 				label := language + "-" + theme
 				request("theme:" + theme)
 				request("hover:10,10")

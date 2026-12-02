@@ -81,6 +81,81 @@ not be marked passed. Keep the existing email/password/2FA login available;
 do not bypass TLS verification or hide the upstream rejection. A successful
 QR check requires the site's gateway to accept the cloud connection.
 
+### Input bandwidth and remote cursors
+
+Commit `8f9ce88b` lowers noVNC JPEG quality from 6 to 2 while keeping
+compression at 2. New Linux sessions request a 20 fps TigerVNC ceiling.
+The current cloud service must not be restarted merely to apply that ceiling:
+its startup recovery ends existing sessions, including users' login screens.
+Client quality takes effect through the updated Mac daemon without restarting
+the cloud browser. Existing-server measurements below do not test the new
+server frame-rate cap. Text and flat rectangles can remain lossless under
+RFB's encoding choices; a lower JPEG setting is not proof of lower input latency.
+
+The RFB bridge already reads input independently of its framebuffer writer.
+`TestInputFlowsWhileFramebufferConsumerIsBlocked` verifies that input arrives
+while a 64 MiB framebuffer write is blocked. This does not bypass the Runta
+host's shared egress FIFO; FEN-607 tracks that separate infrastructure fix.
+
+GPUI previously registered its current cursor over the entire native root,
+overriding the WKWebView/noVNC remote cursor with a stale text cursor.
+It now leaves cursor registration to the interactive WebView while it owns
+focus, invalidating cursor rectangles on entry and exit. noVNC's existing
+rich-cursor images remain authoritative, including hand and text shapes.
+
+Use `--phase latency --latency-count 12` with the synthetic latency page to
+alternate JPEG quality 6 and 2. The boundary is native test-key delivery into
+WebView `keydown` through a remote input-handler marker appearing in the local
+RFB canvas, measured with `performance.now()`. It excludes physical keyboard
+delivery and display scanout; it is not a photometric measurement. Use
+`--phase cursor --cursor-text X,Y --cursor-link X,Y` with framebuffer coordinates
+to save the two remote cursor images and verify they differ. Native background
+captures do not prove the appearance of the global system pointer.
+
+MacBook acceptance on 2026-12-03 00:35–00:37 (UTC+8), raw timestamps
+2026-12-02 16:35–16:37Z, used independent background Desktop `dbd35e17`
+(contains `8f9ce88b`) and the ordinary resident connection. Four complete
+alternating pairs before a concurrent daemon restart gave:
+
+| JPEG quality | Samples | Median | Range |
+| --- | ---: | ---: | ---: |
+| Previous, 6 | 4 | 471 ms | 335–798 ms |
+| Reduced, 2 | 4 | 515 ms | 342–596 ms |
+
+These results **do not establish a latency improvement**. The planned 12-sample
+run stopped when another installation restarted the Mac daemon; one unmatched
+quality-6 sample (511 ms) is excluded. An earlier attempt stopped when the
+general clipboard changed during a read-only inspect action and is not pooled
+with this run. The completed prefix preserved foreground PID and clipboard
+count on every action. Raw samples and interrupted logs are retained in
+`ui-regression/latency-partial.json` and the FEN-559 evidence workspace.
+
+Workload: a synthetic input on the existing cloud computer toggles a remote
+marker on every key; no credentials or forms are submitted. Compression remains
+2, the existing server frame-rate setting is unchanged, and concurrent agent
+traffic is uncontrolled. FEN-607 previously identified this MacBook as Singapore
+and this Runta guest as OVH Virginia with a 4 Mbit/s shared host FIFO; the
+client's current ISP/location and server zone were not independently rechecked.
+This is not a controlled saturated-link benchmark. The host queue and tunnel
+TCP_NODELAY changes in Runta PR 2186 remain a separate deployment dependency;
+do not claim that lowering JPEG quality fixes their head-of-line delays.
+
+The real GitHub login page in a disposable profile passed the cursor probe:
+the email input returned the 13×23 I-beam image and the Sign in button the
+22×21 hand image. No sign-in was submitted. Escape restored the GPUI responder;
+the test preserved foreground application and general clipboard. Captures
+include the actual native window plus the PNG cursor images received from RFB.
+
+The final compositing checks covered English/Chinese and light/dark in the
+same independent MacBook window: hover retained the live connection and native
+parent, the summary mask was present, fullscreen was unmasked at z=2, and exit
+restored readonly state at z=0. Three variants completed in one pass; the
+Chinese/light variant was rerun alone after a clipboard-count change stopped
+the first attempt. All completed probes preserved foreground and clipboard.
+The owned test window was then stopped. Disposable browser
+`abbf4ebc2879fdd271c6f8f0718c4961` is done and its project deleted (GET404);
+Discord message1950/browser `06bc8806ffa0662cccb8a56de588542a` remains active.
+
 ### Fresh Integration machine evidence (FEN-597)
 
 FEN-597's report of 2026-12-02 21:22 (UTC+8) records a fresh managed
