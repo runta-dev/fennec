@@ -333,7 +333,7 @@ func (r Runner) alignBody(project string, now time.Time, gaps []agendaGap, a boa
 			b.WriteString("- " + oneLine(d, 200) + "\n")
 		}
 	}
-	if focus := agendaSection(text, board.AgendaNow); len(focus) > 0 {
+	if focus := agendaSection(text, board.AgendaNow, board.AgendaWorking); len(focus) > 0 {
 		b.WriteString("\nNow:\n")
 		for _, f := range focus {
 			b.WriteString("- " + oneLine(f, 200) + "\n")

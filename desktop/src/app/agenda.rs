@@ -242,7 +242,7 @@ impl FennecWindow {
                 |md| Some(sessions::rfc3339_ms(doc.line_times.get(md)?)).filter(|&ms| ms > 0),
             );
             let now = sessions::now_ms();
-            // #868 & FEN-557: display order is Goals → Priorities → Upcoming milestones → Backlog → Shipped,
+            // #868, FEN-557 & FEN-628: display order is Goals → Priorities → Working → Upcoming milestones → Backlog → Shipped,
             // with Shipped items sorted newest first by the times shown.
             let order = shown_order_with_sections(&blocks, &times, &doc.sections);
             let mut done = false;
@@ -729,6 +729,7 @@ pub(crate) fn row_times(
 pub(crate) enum SectionRole {
     Goal,
     Now,
+    Working,
     Next,
     Later,
     Done,
@@ -740,6 +741,7 @@ impl SectionRole {
         match role.trim().to_ascii_lowercase().as_str() {
             "goal" => Self::Goal,
             "now" => Self::Now,
+            "working" => Self::Working,
             "next" => Self::Next,
             "later" => Self::Later,
             "done" => Self::Done,
@@ -752,6 +754,7 @@ impl SectionRole {
         match h.as_str() {
             "goals" | "goal" | "目标" => return Self::Goal,
             "priorities" | "当前优先级" | "now" | "现在" => return Self::Now,
+            "working" | "进行中" => return Self::Working,
             "upcoming milestones" | "后续里程碑" | "next" | "接下来" => return Self::Next,
             "backlog" | "deferred" | "暂缓" | "later" | "以后" => return Self::Later,
             "shipped" | "已交付" | "recently done" | "最近完成" | "done" => return Self::Done,
@@ -765,8 +768,8 @@ impl SectionRole {
             ("重点", SectionRole::Now),
             ("焦点", SectionRole::Now),
             ("current priorities", SectionRole::Now),
-            ("routines", SectionRole::Now),
-            ("dirty work", SectionRole::Now),
+            ("routines", SectionRole::Working),
+            ("dirty work", SectionRole::Working),
             ("not now", SectionRole::Later),
             ("parking lot", SectionRole::Later),
         ];
@@ -783,10 +786,11 @@ impl SectionRole {
         match self {
             Self::Goal => 0,
             Self::Now => 1,
-            Self::Next => 2,
-            Self::Later => 3,
-            Self::Done => 4,
-            Self::Other => 5,
+            Self::Working => 2,
+            Self::Next => 3,
+            Self::Later => 4,
+            Self::Done => 5,
+            Self::Other => 6,
         }
     }
 
@@ -794,6 +798,7 @@ impl SectionRole {
         match self {
             Self::Goal => t("agenda_section_goal"),
             Self::Now => t("agenda_section_now"),
+            Self::Working => t("agenda_section_working"),
             Self::Next => t("agenda_section_next"),
             Self::Later => t("agenda_section_later"),
             Self::Done => t("agenda_section_done"),
@@ -813,8 +818,8 @@ pub(crate) fn section_role(heading: &str, sections: &[board::AgendaSection]) -> 
     SectionRole::from_heading(trimmed)
 }
 
-/// #868 & FEN-557: the order blocks are drawn in. Sections are ordered as
-/// Goals → Priorities → Upcoming milestones → Backlog → Shipped (unknown
+/// #868, FEN-557 & FEN-628: the order blocks are drawn in. Sections are ordered as
+/// Goals → Priorities → Working → Upcoming milestones → Backlog → Shipped (unknown
 /// headings after). Inside Shipped (done), top-level items go newest first by
 /// the time each shows (`row_times`), and the sub-items under each too, each
 /// carrying its own sub-items along; items without a time go last, keeping
@@ -1101,8 +1106,8 @@ mod tests {
         assert_eq!(shown_order(&b, &t), vec![8, 9, 10, 0, 6, 7, 1, 3, 4, 2, 5]);
     }
 
-    /// FEN-557: old and new headings in both languages map to the canonical
-    /// roles, render in Goals → Priorities → Upcoming milestones → Backlog → Shipped
+    /// FEN-557 & FEN-628: old and new headings in both languages map to the canonical
+    /// roles, render in Goals → Priorities → Working → Upcoming milestones → Backlog → Shipped
     /// order, and carry localized titles in both app languages.
     #[test]
     fn old_and_new_headings_map_to_roadmap_roles_and_order() {
@@ -1110,6 +1115,7 @@ mod tests {
         for (heading, want) in [
             ("目标", SectionRole::Goal), ("Goal", SectionRole::Goal), ("Goals", SectionRole::Goal), ("Direction", SectionRole::Goal),
             ("现在", SectionRole::Now), ("Now", SectionRole::Now), ("当前优先级", SectionRole::Now), ("Priorities", SectionRole::Now), ("Focus", SectionRole::Now),
+            ("进行中", SectionRole::Working), ("Working", SectionRole::Working), ("Routines", SectionRole::Working), ("Dirty work", SectionRole::Working),
             ("接下来", SectionRole::Next), ("Next", SectionRole::Next), ("后续里程碑", SectionRole::Next), ("Upcoming milestones", SectionRole::Next),
             ("以后", SectionRole::Later), ("Later", SectionRole::Later), ("暂缓", SectionRole::Later), ("Backlog", SectionRole::Later), ("Deferred", SectionRole::Later), ("Not now", SectionRole::Later),
             ("最近完成", SectionRole::Done), ("Recently done", SectionRole::Done), ("已交付", SectionRole::Done), ("Shipped", SectionRole::Done),
@@ -1117,14 +1123,16 @@ mod tests {
         ] {
             assert_eq!(SectionRole::from_heading(heading), want, "{heading}");
         }
-        let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 现在\n- [ ] n\n## 接下来\n- [ ] nx\n## 以后\n- l\n");
-        // 0 Goal, 1 g, 2 Done, 3 d1, 4 d2, 5 Now, 6 n, 7 Next, 8 nx, 9 Later, 10 l
-        let t = [None, None, None, Some(10), Some(50), None, None, None, None, None, None];
-        assert_eq!(shown_order(&b, &t), vec![0, 1, 5, 6, 7, 8, 9, 10, 2, 4, 3]);
+        assert_eq!(SectionRole::from_role_str("working"), SectionRole::Working);
+        let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 进行中\n- [ ] w\n## 现在\n- [ ] n\n## 接下来\n- [ ] nx\n## 以后\n- l\n");
+        // 0 Goal, 1 g, 2 Done, 3 d1, 4 d2, 5 Working, 6 w, 7 Now, 8 n, 9 Next, 10 nx, 11 Later, 12 l
+        let t = [None, None, None, Some(10), Some(50), None, None, None, None, None, None, None, None];
+        assert_eq!(shown_order(&b, &t), vec![0, 1, 7, 8, 5, 6, 9, 10, 11, 12, 2, 4, 3]);
         for (key, en, zh) in [
             ("agenda", "Roadmap", "路线图"),
             ("agenda_section_goal", "Goals", "目标"),
             ("agenda_section_now", "Priorities", "当前优先级"),
+            ("agenda_section_working", "Working", "进行中"),
             ("agenda_section_next", "Upcoming milestones", "后续里程碑"),
             ("agenda_section_later", "Backlog", "暂缓"),
             ("agenda_section_done", "Shipped", "已交付"),

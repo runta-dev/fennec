@@ -13,17 +13,19 @@ const PROJECT: &str = "fen470-agenda";
 
 #[gpui::test]
 fn legacy_headings_render_in_roadmap_order_with_archive_on_shipped(cx: &mut TestAppContext) {
-    let body = "\n# Agenda\n\n## 目标\n\n- Keep things fast\n\n## 最近完成\n\n- [x] Shipped item\n\n## 现在\n\n- [ ] Current priority\n\n## 接下来\n\n- [ ] Upcoming milestone\n\n## 以后\n\n- Deferred idea\n";
+    let body = "\n# Agenda\n\n## 目标\n\n- Keep things fast\n\n## 最近完成\n\n- [x] Shipped item\n\n## 现在\n\n- [ ] Current priority\n\n## 进行中\n\n- [ ] Agent-driven work\n\n## 接下来\n\n- [ ] Upcoming milestone\n\n## 以后\n\n- Deferred idea\n";
     let (_, cx) = window_with(cx, "fen557-order", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
-    // Blocks: 0 Goal, 1 item, 2 Done, 3 item, 4 Now, 5 item, 6 Next, 7 item, 8 Later, 9 item.
+    // Blocks: 0 Goal, 1 item, 2 Done, 3 item, 4 Now, 5 item, 6 Working, 7 item, 8 Next, 9 item, 10 Later, 11 item.
     let goal = cx.debug_bounds("agenda-heading-0").expect("goal heading");
     let now = cx.debug_bounds("agenda-heading-4").expect("now heading");
-    let next = cx.debug_bounds("agenda-heading-6").expect("next heading");
-    let later = cx.debug_bounds("agenda-heading-8").expect("later heading");
+    let working = cx.debug_bounds("agenda-heading-6").expect("working heading");
+    let next = cx.debug_bounds("agenda-heading-8").expect("next heading");
+    let later = cx.debug_bounds("agenda-heading-10").expect("later heading");
     let done = cx.debug_bounds("agenda-heading-2").expect("done heading");
     let archive = cx.debug_bounds("agenda-archive").expect("archive button on Shipped");
     assert!(goal.origin.y < now.origin.y, "Goals before Priorities");
-    assert!(now.origin.y < next.origin.y, "Priorities before Upcoming milestones");
+    assert!(now.origin.y < working.origin.y, "Priorities before Working");
+    assert!(working.origin.y < next.origin.y, "Working before Upcoming milestones");
     assert!(next.origin.y < later.origin.y, "Upcoming milestones before Backlog");
     assert!(later.origin.y < done.origin.y, "Backlog before Shipped");
     assert!(archive.center().y >= done.top() && archive.center().y <= done.bottom(), "archive button sits on Shipped heading");

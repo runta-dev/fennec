@@ -316,6 +316,7 @@
     "desktop.agenda_archive_failed": {"en-US": "Couldn't archive. Try again.", "zh-CN": "归档失败，请重试"},
     "desktop.agenda_section_goal": {"en-US": "Goals", "zh-CN": "目标"},
     "desktop.agenda_section_now": {"en-US": "Priorities", "zh-CN": "当前优先级"},
+    "desktop.agenda_section_working": {"en-US": "Working", "zh-CN": "进行中"},
     "desktop.agenda_section_next": {"en-US": "Upcoming milestones", "zh-CN": "后续里程碑"},
     "desktop.agenda_section_later": {"en-US": "Backlog", "zh-CN": "暂缓"},
     "desktop.agenda_section_done": {"en-US": "Shipped", "zh-CN": "已交付"},

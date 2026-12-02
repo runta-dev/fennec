@@ -45,16 +45,18 @@ final class AgendaTests: XCTestCase {
         let sections = [
             AgendaSection(title: "目标", role: "", body: "- Direction"),
             AgendaSection(title: "最近完成", role: "", body: "- [x] Shipped item"),
+            AgendaSection(title: "进行中", role: "", body: "- [ ] Agent work"),
             AgendaSection(title: "现在", role: "", body: "- [ ] Priority"),
             AgendaSection(title: "接下来", role: "", body: "- [ ] Milestone"),
             AgendaSection(title: "以后", role: "", body: "- Later"),
         ]
         let ordered = AgendaSection.ordered(sections)
-        XCTAssertEqual(ordered.map(\.canonicalRole), ["goal", "now", "next", "later", "done"])
+        XCTAssertEqual(ordered.map(\.canonicalRole), ["goal", "now", "working", "next", "later", "done"])
         XCTAssertTrue(ordered.last?.canArchive == true)
         XCTAssertEqual(AgendaSection(title: "Goal", role: "", body: "").canonicalRole, "goal")
         XCTAssertEqual(AgendaSection(title: "Recently done", role: "", body: "").canonicalRole, "done")
         XCTAssertEqual(AgendaSection(title: "Now", role: "", body: "").canonicalRole, "now")
+        XCTAssertEqual(AgendaSection(title: "Working", role: "", body: "").canonicalRole, "working")
         XCTAssertEqual(AgendaSection(title: "Next", role: "", body: "").canonicalRole, "next")
         XCTAssertEqual(AgendaSection(title: "Later", role: "", body: "").canonicalRole, "later")
         XCTAssertEqual(AgendaSection(title: "Goals", role: "", body: "").canonicalRole, "goal")
@@ -64,11 +66,13 @@ final class AgendaTests: XCTestCase {
         XCTAssertEqual(AgendaSection(title: "Deferred", role: "", body: "").canonicalRole, "later")
         XCTAssertEqual(AgendaSection(title: "Shipped", role: "", body: "").canonicalRole, "done")
         XCTAssertEqual(AgendaSection(title: "当前优先级", role: "", body: "").canonicalRole, "now")
+        XCTAssertEqual(AgendaSection(title: "进行中", role: "", body: "").canonicalRole, "working")
         XCTAssertEqual(AgendaSection(title: "后续里程碑", role: "", body: "").canonicalRole, "next")
         XCTAssertEqual(AgendaSection(title: "暂缓", role: "", body: "").canonicalRole, "later")
         XCTAssertEqual(AgendaSection(title: "已交付", role: "", body: "").canonicalRole, "done")
         XCTAssertFalse(ordered[0].displayTitle.isEmpty)
         XCTAssertNotEqual(ordered[0].displayTitle, "desktop.agenda_section_goal")
-        XCTAssertNotEqual(ordered[4].displayTitle, "desktop.agenda_section_done")
+        XCTAssertNotEqual(ordered[2].displayTitle, "desktop.agenda_section_working")
+        XCTAssertNotEqual(ordered[5].displayTitle, "desktop.agenda_section_done")
     }
 }

@@ -16,7 +16,7 @@ final class RoadmapUITests: XCTestCase {
     }
 
     private func assertRoadmapOrder(_ app: XCUIApplication, titles: [String], screenshotName: String) {
-        let ids = ["agenda-section-goal", "agenda-section-now", "agenda-section-next", "agenda-section-later", "agenda-section-done"]
+        let ids = ["agenda-section-goal", "agenda-section-now", "agenda-section-working", "agenda-section-next", "agenda-section-later", "agenda-section-done"]
         var frames: [CGRect] = []
         for (id, expected) in zip(ids, titles) {
             let heading = app.staticTexts[id]
@@ -45,7 +45,7 @@ final class RoadmapUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Roadmap"].waitForExistence(timeout: 5))
         assertRoadmapOrder(
             app,
-            titles: ["Goals", "Priorities", "Upcoming milestones", "Backlog", "Shipped"],
+            titles: ["Goals", "Priorities", "Working", "Upcoming milestones", "Backlog", "Shipped"],
             screenshotName: "ios-roadmap-en"
         )
     }
@@ -55,7 +55,7 @@ final class RoadmapUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["\u{8def}\u{7ebf}\u{56fe}"].waitForExistence(timeout: 5))
         assertRoadmapOrder(
             app,
-            titles: ["\u{76ee}\u{6807}", "\u{5f53}\u{524d}\u{4f18}\u{5148}\u{7ea7}", "\u{540e}\u{7eed}\u{91cc}\u{7a0b}\u{7891}", "\u{6682}\u{7f13}", "\u{5df2}\u{4ea4}\u{4ed8}"],
+            titles: ["\u{76ee}\u{6807}", "\u{5f53}\u{524d}\u{4f18}\u{5148}\u{7ea7}", "\u{8fdb}\u{884c}\u{4e2d}", "\u{540e}\u{7eed}\u{91cc}\u{7a0b}\u{7891}", "\u{6682}\u{7f13}", "\u{5df2}\u{4ea4}\u{4ed8}"],
             screenshotName: "ios-roadmap-zh"
         )
     }

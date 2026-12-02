@@ -17,16 +17,17 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 	if !strings.Contains(sys, board.AgendaFormat()) {
 		t.Fatal("the system prompt lacks the agenda's format")
 	}
-	for _, want := range []string{"Five sections, each a nested task tree", `"## Agenda format"`, "rewrite AGENDA.md into the format first",
+	for _, want := range []string{"Six sections, each a nested task tree", `"## Agenda format"`, "rewrite AGENDA.md into the format first",
 		"Direction → Goals", "Not now and Parking lot → Backlog", "merge it into Shipped",
-		"Before opening a thread or adding an agenda item", "Human requests and any work beyond small repairs",
+		"Before opening a thread or adding an agenda item", "human requests and any work beyond small repairs",
 		"Review Routines, Dirty work and existing upkeep children individually", "move completed upkeep children",
-		"Bad grouping:", "agenda action=reviewed", "Their verification, blockers and follow-up measurements stay with that outcome"} {
+		"Bad grouping:", "agenda action=reviewed", "Their verification, blockers and follow-up measurements stay with that outcome",
+		"open items in Priorities first, then Working", "never self-accept or close outcomes in Priorities"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"Dirty work:", "Parking lot (not now)", "{NOW}", "{AGENDA_FORMAT}", "a Focus first", "](thread:"} {
+	for _, gone := range []string{"Dirty work:", "Parking lot (not now)", "{NOW}", "{WORKING}", "{AGENDA_FORMAT}", "a Focus first", "](thread:"} {
 		if strings.Contains(sys, gone) {
 			t.Errorf("system prompt still has %q", gone)
 		}
@@ -151,9 +152,9 @@ func TestAgendaFormatSession(t *testing.T) {
 // its directions.
 func TestAgendaMilestones(t *testing.T) {
 	r, s, p, _, _ := agendaRunner(t, QuotaNormal)
-	withAgenda(t, s, p, "# Agenda\n\n## 目标\n- 方向一\n- 方向二\n\n## 最近完成\n- [x] 做完的成果\n  - [x] 一件 (FEN-1)\n\n## 现在\n- [ ] 空闲 CPU 从 5% 降到 1% 以下\n  - [ ] 找来源 (FEN-2)\n- [x] 已达成的里程碑\n- [ ] 维护\n  - [ ] flaky (FEN-3)\n\n## 接下来\n- [ ] 下一个里程碑\n")
+	withAgenda(t, s, p, "# Agenda\n\n## 目标\n- 方向一\n- 方向二\n\n## 最近完成\n- [x] 做完的成果\n  - [x] 一件 (FEN-1)\n\n## 当前优先级\n- [ ] 用户指定的优先项\n  - [ ] 验收 (FEN-4)\n\n## 进行中\n- [ ] 空闲 CPU 从 5% 降到 1% 以下\n  - [ ] 找来源 (FEN-2)\n- [x] 已达成的里程碑\n- [ ] 维护\n  - [ ] flaky (FEN-3)\n\n## 后续里程碑\n- [ ] 下一个里程碑\n")
 	focus, text := r.agendaFocus(p.ID)
-	if strings.Join(focus, "|") != "空闲 CPU 从 5% 降到 1% 以下" {
+	if strings.Join(focus, "|") != "用户指定的优先项|空闲 CPU 从 5% 降到 1% 以下" {
 		t.Fatalf("%q", focus)
 	}
 	if goal := agendaSection(text, board.AgendaGoal); len(goal) != 2 {
