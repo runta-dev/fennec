@@ -129,11 +129,11 @@ func TestAgendaOldFormat(t *testing.T) {
 		}
 	}
 	for name, c := range map[string]struct{ body, want string }{
-		"ticks in Goal":      {"## 目标\n\n- [ ] 方向一\n", "checkboxes in Goal"},
-		"a key on top":       {"## 现在\n\n- [ ] 议程视图 (FEN-482)\n", "thread key outside"},
-		"a key in Next":      {"## 接下来\n\n- [ ] 指标\n  - [ ] 定下来 (FEN-9)\n", "thread key outside"},
-		"a message number":   {"## 现在\n\n- [ ] 议程\n  - [ ] 改模板 #772\n", "lines with #N"},
-		"a bare label":       {"## 现在\n\n- [ ] 维护\n  - [ ] flaky test (FEN-1)\n", "bare labels"},
+		"ticks in Goal":         {"## 目标\n\n- [ ] 方向一\n", "checkboxes in Goal"},
+		"a key on top":          {"## 现在\n\n- [ ] 议程视图 (FEN-482)\n", "thread key outside"},
+		"a key in Next":         {"## 接下来\n\n- [ ] 指标\n  - [ ] 定下来 (FEN-9)\n", "thread key outside"},
+		"a message number":      {"## 现在\n\n- [ ] 议程\n  - [ ] 改模板 #772\n", "lines with #N"},
+		"a bare label":          {"## 现在\n\n- [ ] 维护\n  - [ ] flaky test (FEN-1)\n", "bare labels"},
 		"Later before Now":      {"## 暂缓\n\n- a\n\n## 当前优先级\n\n- [ ] b\n", "out of order"},
 		"Working before Now":    {"## 进行中\n\n- [ ] a\n\n## 当前优先级\n\n- [ ] b\n", "out of order"},
 		"plain line in Working": {"## 进行中\n\n- 没有勾选框\n", "aren't \"- [ ]\" tasks"},
