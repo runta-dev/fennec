@@ -3,6 +3,10 @@ import Foundation
 struct RoutineFeed: Decodable {
     var ingestions: [RoutineStatus]?
     var faces: [String: RoutineFace]?
+
+    func routines(builtins: Bool) -> [RoutineStatus] {
+        (ingestions ?? []).filter { ($0.builtin ?? (faces?[$0.name] == nil)) == builtins }
+    }
 }
 
 struct RoutineFace: Decodable {
@@ -14,6 +18,7 @@ struct RoutineFace: Decodable {
 
 struct RoutineStatus: Decodable, Identifiable {
     var name: String
+    var builtin: Bool?
     var title: String?
     var health: String?
     var reason: String?
@@ -196,10 +201,11 @@ enum RoutineDemo {
     static var feed: RoutineFeed {
         let now = Date()
         let formatter = ISO8601DateFormatter()
-        let routine = RoutineStatus(name: "board-patrol", health: "ok", cadence: 300_000_000_000,
+        let routine = RoutineStatus(name: "board-patrol", builtin: true, health: "ok", cadence: 300_000_000_000,
             next: formatter.string(from: now.addingTimeInterval(180)),
             runs: [RoutineRun(at: formatter.string(from: now.addingTimeInterval(-120)), ok: true)])
-        return RoutineFeed(ingestions: [routine], faces: [:])
+        let project = RoutineStatus(name: "ci", builtin: false, title: "Keep CI healthy", health: "ok")
+        return RoutineFeed(ingestions: [project, routine], faces: ["ci": RoutineFace(what: "Check failing builds")])
     }
 }
 

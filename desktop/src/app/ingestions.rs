@@ -138,6 +138,7 @@ impl FennecWindow {
     /// The person picked the Ingestions tab: it shows the prefetched list
     /// at once, and the list is read again.
     pub(super) fn ingestions_tab_opened(&mut self, cx: &mut Context<Self>) {
+        self.routine_builtins_project = None;
         let Some(project) = self.channel_project().map(str::to_owned) else {
             return;
         };
@@ -304,17 +305,12 @@ impl FennecWindow {
         // FEN-410: with no watcher, says so (FEN-453: one line, no
         // subtitle); with some, the list is just their cards (the user had an intro line, an ear on each card and a
         // "new sense" placeholder removed as noise).
-        if feed.ingestions.is_empty() {
-            return v_flex()
-                .items_center()
-                .gap(px(6.0))
-                .pt(px(super::SIDE_LIST_TOP + 28.0))
-                .px(px(12.0))
-                .child(div().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(t("ingestions_none")))
-                .into_any_element();
-        }
-        let count = feed.ingestions.len();
-        let cards = feed.ingestions.iter().enumerate().map(|(index, st)| {
+        let builtins = self.routine_builtins_project.as_deref() == Some(project);
+        let routines: Vec<_> = feed.ingestions.iter()
+            .filter(|st| st.builtin.unwrap_or_else(|| !feed.faces.contains_key(&st.name)) == builtins)
+            .collect();
+        let count = routines.len();
+        let cards: Vec<_> = routines.into_iter().enumerate().map(|(index, st)| {
             let project = project.to_owned();
             let name = st.name.clone();
             // FEN-445 (second pass, like Grok Bot's Routines): only its
@@ -398,12 +394,35 @@ impl FennecWindow {
                 .children(flash);
             // FEN-445: rows parted by Sessions' hairline, not spaced cards.
             v_flex().w_full().child(row).when(index + 1 < count, |d| d.child(Self::card_hairline()))
-        });
+        }).collect();
         // FEN-386: same top gap under the tabs as Sessions' first group label.
         v_flex()
             .pt(px(super::SIDE_LIST_TOP))
+            .when(builtins, |view| view.child(
+                self.routine_navigation(project, true, cx)
+            ))
+            .when(count == 0, |view| view.child(
+                div().px(px(11.0)).py(px(14.0)).text_size(px(13.0))
+                    .text_color(c("f_muted")).child(t("ingestions_none"))
+            ))
             .children(cards)
+            .when(!builtins, |view| view.child(self.routine_navigation(project, false, cx)))
             .into_any_element()
+    }
+
+    fn routine_navigation(&self, project: &str, back: bool, cx: &mut Context<Self>) -> AnyElement {
+        let project = project.to_owned();
+        let id = if back { "routine-builtins-back" } else { "routine-builtins" };
+        h_flex().id(id).debug_selector(move || id.into()).w_full()
+            .px(px(11.0)).py(px(9.0)).rounded(px(9.0))
+            .text_size(px(13.0)).text_color(c("f_muted"))
+            .cursor_pointer().hover(|style| style.bg(c("f_line")))
+            .active(|style| style.bg(ui::press_bg()))
+            .child(if back { format!("‹ {} / {}", t("ingestions"), t("routine_builtins")) } else { t("routine_builtins") })
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.routine_builtins_project = if back { None } else { Some(project.clone()) };
+                cx.notify();
+            })).into_any_element()
     }
 
     pub(crate) fn open_ingestion(&mut self, project: String, name: String, window: &mut Window, cx: &mut Context<Self>) {

@@ -164,6 +164,7 @@ pub struct FennecWindow {
     side_tab: local_state::SideTab,
     /// FEN-334: each project's Ingestions feed, as last polled.
     ingestion_feeds: HashMap<String, board::IngestionFeed>,
+    routine_builtins_project: Option<String>,
     /// FEN-470: each project's agenda as last read.
     agenda: HashMap<String, agenda::Agenda>,
     /// FEN-482 (#786): per project, the agenda's top-level items opened to
@@ -347,6 +348,7 @@ impl FennecWindow {
             local_state: Default::default(),
             side_tab: Default::default(),
             ingestion_feeds: HashMap::new(),
+            routine_builtins_project: None,
             agenda: HashMap::new(),
             agenda_open: Default::default(),
             ingestion_modal: None,
@@ -678,7 +680,7 @@ impl FennecWindow {
             // FEN-296: a tab of the column beside the channel.
             (Some("side-tab"), Some(which), _) => {
                 self.side_tab = match which {
-                    "ingestions" => SideTab::Ingestions,
+                    "ingestions" | "builtins" => SideTab::Ingestions,
                     "agenda" => SideTab::Agenda,
                     "usage" => SideTab::Usage,
                     _ => SideTab::Sessions,
@@ -688,6 +690,9 @@ impl FennecWindow {
                     SideTab::Agenda => self.agenda_tab_opened(cx),
                     SideTab::Usage => self.usage_tab_opened(cx),
                     SideTab::Sessions => self.sessions_tab_opened(cx),
+                }
+                if which == "builtins" {
+                    self.routine_builtins_project = self.channel_project().map(str::to_owned);
                 }
             }
             // FEN-418 (preview only): the segment's pill held at a position

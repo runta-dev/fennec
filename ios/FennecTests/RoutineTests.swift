@@ -2,6 +2,13 @@ import XCTest
 @testable import Fennec
 
 final class RoutineTests: XCTestCase {
+    func testRoutineGroupsUseFlagsAndLegacyDeclarations() throws {
+        let data = Data(#"{"ingestions":[{"name":"renamed-system","builtin":true},{"name":"custom","builtin":false},{"name":"legacy-system"},{"name":"retired"}],"faces":{"renamed-system":{"what":"System"},"retired":{"state":"retired"}}}"#.utf8)
+        let feed = try JSONDecoder().decode(RoutineFeed.self, from: data)
+        XCTAssertEqual(feed.routines(builtins: true).map(\.name), ["renamed-system", "legacy-system"])
+        XCTAssertEqual(feed.routines(builtins: false).map(\.name), ["custom", "retired"])
+    }
+
     func testChannelKeepsImageReferencesWithoutInlineThumbnails() throws {
         let data = Data(#"{"messages":[{"id":1,"attachments":[{"id":"image-id","size":123,"width":640,"height":480}]}]}"#.utf8)
         let channel = try JSONDecoder().decode(RoutineChannel.self, from: data)

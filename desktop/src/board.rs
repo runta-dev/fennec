@@ -1445,6 +1445,7 @@ const NS_PER_MS: u64 = 1_000_000;
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct IngestionStatus {
+    pub builtin: Option<bool>,
     pub name: String,
     pub title: String,
     pub health: String,

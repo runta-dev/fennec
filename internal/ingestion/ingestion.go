@@ -155,6 +155,7 @@ type Probe struct {
 
 // Status is an ingestion as the supervisor sees it, for clients and alerts.
 type Status struct {
+	Builtin bool          `json:"builtin"`
 	Name    string        `json:"name"`
 	Project string        `json:"project"`
 	Title   string        `json:"title"`
