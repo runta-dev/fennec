@@ -31,6 +31,19 @@ func (f NeedsFollowup) due(now time.Time) bool {
 	return !now.Before(anchor.Add(f.interval()))
 }
 
+func (f NeedsFollowup) requested(channel MainChannel) bool {
+	through := channel.Handled
+	if channel.InFlight != nil {
+		through = *channel.InFlight
+	}
+	for _, message := range channel.Messages {
+		if message.ID > through && message.Wake != nil && message.Wake.Kind == "needs-you" && message.At.Equal(f.LastWake) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *MainChannel) trackNeedsMentions() {
 	if len(c.NeedsFollowups) == 0 {
 		return
@@ -122,7 +135,7 @@ func (s Store) NeedsYouContext(project string, now time.Time) (string, error) {
 		if !state.LastMention.IsZero() {
 			mention = LocalTime(state.LastMention, proj.Location(), "2006-01-02 15:04")
 		}
-		fmt.Fprintf(&text, "\n## %s · %s\nWaiting: %s; last channel mention: %s; follow-up due: %t\n", ref, request.Title, max(time.Duration(0), now.Sub(state.Since)).Round(time.Minute), mention, state.due(now))
+		fmt.Fprintf(&text, "\n## %s · %s\nWaiting: %s; last channel mention: %s; follow-up due: %t\n", ref, request.Title, max(time.Duration(0), now.Sub(state.Since)).Round(time.Minute), mention, state.due(now) || state.requested(channel))
 		if request.Question != nil {
 			fmt.Fprintf(&text, "Question: %s\n", request.Question.Text)
 			for _, item := range request.Question.Items {

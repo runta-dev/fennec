@@ -29,7 +29,11 @@ last channel mention. The owner first applies TASTE and existing authorization,
 answers or follows up itself, and separates completed work from separable
 blocked tails. Only necessary human input goes into one channel post. Replies
 in that channel are routed with the existing thread answer/follow_up tools.
-The scheduled wake explicitly identifies which requests are due; other wakes
+The scheduled wake explicitly identifies which requests are due, and context
+keeps them due while that wake is pending or in flight. The system prompt makes
+scheduled reminders an explicit exception to duplicate-finding suppression;
+an unanswered due reminder cannot silently finish without action or a recorded
+reason based on new evidence. Other wakes
 must not repeat questions before their interval without new evidence.
 
 Validation: `go test -race ./internal/board ./internal/queuescheduler

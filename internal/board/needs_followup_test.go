@@ -36,11 +36,22 @@ func TestNeedsFollowupBackoff(t *testing.T) {
 	wake(false)
 	now = since.Add(NeedsFollowupBase)
 	wake(true)
+	text, err := store.NeedsYouContext(project.ID, now)
+	if err != nil || !strings.Contains(text, "follow-up due: true") {
+		t.Fatal(text, err)
+	}
 	now = now.Add(24 * time.Hour)
 	wake(false)
 	channel, _ := store.Main(project.ID)
 	if len(channel.MainPending()) != 1 || len(channel.Visible().Messages) != 0 {
 		t.Fatalf("channel: %+v", channel)
+	}
+	if _, err := store.TakeMainThrough(project.ID, channel.MainPending()[0].ID, true); err != nil {
+		t.Fatal(err)
+	}
+	text, err = store.NeedsYouContext(project.ID, since.Add(NeedsFollowupBase))
+	if err != nil || !strings.Contains(text, "follow-up due: true") {
+		t.Fatal(text, err)
 	}
 	if _, err := store.TakeMain(project.ID); err != nil {
 		t.Fatal(err)
