@@ -193,3 +193,122 @@ func TestLiveHTTPSKeyExchange(t *testing.T) {
 		t.Fatalf("bidirectional HTTPS SSH key exchange failed: %v", err)
 	}
 }
+
+func TestProxiedAutoModeFallsBackToWebSocketOnStalledOrEOFBanner(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		stall bool
+	}{
+		{"stalled banner after CONNECT 200", true},
+		{"EOF after CONNECT 200", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearProxyEnv(t)
+			wsURL, wsAddr, hostKey, wsAccepts := startFakeWebSocketSSHServer(t)
+			opts := fakeProxyOptions{backendAddr: wsAddr}
+			if tc.stall {
+				opts.stallTarget = "ssh.runta.com:22"
+			} else {
+				opts.closeTarget = "ssh.runta.com:22"
+			}
+			proxy := startFakeConnectProxy(t, opts)
+			t.Setenv("FENNEC_SSH_PROXY", "http://alice:s3cr3t@"+proxy.addr)
+			logs := captureLogs(t)
+
+			cfg := &ssh.ClientConfig{
+				User:            "runtime-1",
+				HostKeyCallback: ssh.FixedHostKey(hostKey),
+				Timeout:         150 * time.Millisecond,
+			}
+			client, err := dialResolved(context.Background(), "ssh.runta.com:22", "auto", cfg, true, func(string) string { return wsURL }, dialTCP, dialWebSocket)
+			if err != nil {
+				t.Fatalf("expected auto mode to fall back to websocket, got: %v", err)
+			}
+			defer client.Close()
+
+			if _, _, err := client.SendRequest("keepalive@test", true, nil); err != nil {
+				t.Fatalf("keepalive over fallback websocket failed: %v", err)
+			}
+			if wsAccepts.Load() != 1 {
+				t.Fatalf("expected 1 websocket accept, got %d", wsAccepts.Load())
+			}
+			proxy.mu.Lock()
+			targets := append([]string(nil), proxy.targets...)
+			proxy.mu.Unlock()
+			if len(targets) != 2 || targets[0] != "ssh.runta.com:22" || targets[1] != wsAddr {
+				t.Fatalf("expected proxy CONNECT targets [ssh.runta.com:22 %s], got %v", wsAddr, targets)
+			}
+			for _, secret := range []string{"alice", "s3cr3t"} {
+				if strings.Contains(logs.String(), secret) {
+					t.Fatalf("proxy credential leaked to log: %q", logs.String())
+				}
+			}
+		})
+	}
+}
+
+func TestProxiedSSHModeDoesNotFallBackAndIncludesHintOnTimeout(t *testing.T) {
+	clearProxyEnv(t)
+	_, hostKey, _ := startFakeSSHServer(t)
+	proxy := startFakeConnectProxy(t, fakeProxyOptions{stallTarget: "ssh.runta.com:22"})
+	t.Setenv("FENNEC_SSH_PROXY", "http://bob:topsecret@"+proxy.addr)
+	logs := captureLogs(t)
+
+	var tunnelCalls atomic.Int32
+	neverTunnel := func(context.Context, string) (net.Conn, error) {
+		tunnelCalls.Add(1)
+		t.Error("ssh mode must not fall back to websocket")
+		return nil, io.EOF
+	}
+	cfg := &ssh.ClientConfig{
+		User:            "runtime-1",
+		HostKeyCallback: ssh.FixedHostKey(hostKey),
+		Timeout:         120 * time.Millisecond,
+	}
+	client, err := dialResolved(context.Background(), "ssh.runta.com:22", "ssh", cfg, true, Tunnel, dialTCP, neverTunnel)
+	if client != nil {
+		client.Close()
+		t.Fatal("expected stalled ssh mode dial to fail")
+	}
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+	if tunnelCalls.Load() != 0 {
+		t.Fatalf("expected 0 tunnel calls, got %d", tunnelCalls.Load())
+	}
+	if proxy.connectCount.Load() != 1 {
+		t.Fatalf("expected 1 proxy connect, got %d", proxy.connectCount.Load())
+	}
+	if !isTimeoutError(err) {
+		t.Fatalf("expected timeout error, got %T: %v", err, err)
+	}
+	for _, want := range []string{proxy.addr, "transport=ssh", "try FEN_SSH_TRANSPORT=https"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error %q missing %q", err.Error(), want)
+		}
+	}
+	combined := err.Error() + "\n" + logs.String()
+	for _, secret := range []string{"bob", "topsecret"} {
+		if strings.Contains(combined, secret) {
+			t.Fatalf("proxy credential leaked: %q", combined)
+		}
+	}
+}
+
+func TestProxyHandshakeTimeoutBudget(t *testing.T) {
+	if got := proxyHandshakeTimeout("auto", &ssh.ClientConfig{Timeout: 20 * time.Second}); got != HandshakeTimeout {
+		t.Fatalf("auto with 20s config timeout = %v, want %v", got, HandshakeTimeout)
+	}
+	if got := proxyHandshakeTimeout("auto", nil); got != HandshakeTimeout {
+		t.Fatalf("auto with nil config = %v, want %v", got, HandshakeTimeout)
+	}
+	if got := proxyHandshakeTimeout("auto", &ssh.ClientConfig{Timeout: 2 * time.Second}); got != 2*time.Second {
+		t.Fatalf("auto with 2s config timeout = %v, want 2s", got)
+	}
+	if got := proxyHandshakeTimeout("ssh", nil); got != ProxyHandshakeTimeout {
+		t.Fatalf("ssh with nil config = %v, want %v", got, ProxyHandshakeTimeout)
+	}
+	if got := proxyHandshakeTimeout("ssh", &ssh.ClientConfig{Timeout: 20 * time.Second}); got != 20*time.Second {
+		t.Fatalf("ssh with 20s config timeout = %v, want 20s", got)
+	}
+}
