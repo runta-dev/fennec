@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for failed Fennec nightly runs every 10 minutes (FEN-817)
+
+[Timer]
+OnBootSec=5min
+OnUnitInactiveSec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

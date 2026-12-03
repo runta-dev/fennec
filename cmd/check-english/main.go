@@ -36,6 +36,7 @@ var fixtures = map[string]string{
 	"desktop/src/links.rs":                            "upstream herdr-app multilingual file URL fixture",
 	"desktop/src/app/thread_refs.rs":                  "Chinese list separators and unit words in request references",
 	"internal/board/refs.go":                          "Chinese list separators and unit words in request references",
+	"scripts/nightly-bisect/messages_zh.go":           "nightly failure messages sent back to Chinese queue threads (FEN-817)",
 	"internal/wrapped/longform_test.go":               "CJK unit counting and Long-form writer badge fixtures",
 	"internal/board/links_test.go":                    "multilingual request reference fixtures",
 	"desktop/src/app/card_preview.rs":                 "multilingual queue card preview fixtures",
