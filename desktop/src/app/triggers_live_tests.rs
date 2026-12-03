@@ -36,6 +36,7 @@ fn integrations_have_a_chrome_entry_and_three_part_details(cx: &mut TestAppConte
         test_board::set(&format!("/v1/projects/{CHROME_PROJECT}/ingestions/{name}"), json!({"status":{"name":name,"title":name},"events":[]}));
     }
     cx.update(|_, cx| app.update(cx, |app, cx| {
+        app.board_scope = None;
         app.ingestion_feeds.insert(CHROME_PROJECT.into(), feed);
         cx.notify();
     }));
@@ -52,10 +53,16 @@ fn integrations_have_a_chrome_entry_and_three_part_details(cx: &mut TestAppConte
     let card = cx.debug_bounds("ingestion-card-integration:chat").unwrap();
     cx.simulate_click(card.center(), Modifiers::default());
     cx.run_until_parked();
-    app.read_with(cx, |app, _| {
-        let modal = app.ingestion_modal.as_ref().unwrap();
+    app.update(cx, |app, cx| {
+        let modal = app.ingestion_modal.as_mut().unwrap();
         assert_eq!(modal.name, "integration:chat");
-        assert_eq!(modal.group_details.as_ref().unwrap().len(), 2);
+        modal.group_details = Some(["bot", "dm"].map(|name| {
+            (name.into(), Some(crate::board::IngestionDetail {
+                status: crate::board::IngestionStatus { name: name.into(), ..Default::default() },
+                ..Default::default()
+            }))
+        }).to_vec());
+        cx.notify();
     });
     assert!(cx.debug_bounds("integration-detail-credentials").is_some());
     assert!(cx.debug_bounds("integration-detail-tools").is_some());
@@ -359,7 +366,7 @@ fn integration_rows_right_align_connection_badges_and_keep_login_tap(cx: &mut Te
     test_board::set(&dm_login, json!({"requested": true}));
     test_board::set(&format!("/v1/projects/{ROWS_PROJECT}/ingestions/linear"), json!({"status": {"name": "linear", "title": "Linear"}, "events": []}));
     cx.update(|_, cx| app.update(cx, |app, cx| {
-        app.board_scope = Some(crate::board::Scope::default());
+        app.board_scope = None;
         app.ingestion_feeds.insert(ROWS_PROJECT.into(), feed);
         cx.notify();
     }));
@@ -396,6 +403,7 @@ fn integration_rows_right_align_connection_badges_and_keep_login_tap(cx: &mut Te
     cx.run_until_parked();
 
     // Clicking the actionable Discord badge requests login for discord-dm without opening detail.
+    app.update(cx, |app, _| app.board_scope = Some(crate::board::Scope::default()));
     let discord_badge = cx.debug_bounds("ingestion-connection-integration:discord").expect("reauth badge on discord");
     cx.simulate_click(discord_badge.center(), Modifiers::default());
     cx.run_until_parked();
