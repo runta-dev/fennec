@@ -226,7 +226,7 @@ type highlight struct {
 type signedNote struct {
 	ID, Text, Color string
 	Who             who
-	X, Y, W, H      int
+	X, Y, W, H, Z   int
 	Rotate          float64
 }
 
@@ -576,6 +576,7 @@ func cardSignedNotes(v any) []signedNote {
 				H:      floatNum(m["h"]),
 				Rotate: floatNum(m["rotate"]),
 				Color:  str(m["color"]),
+				Z:      int(floatNum(m["z"])),
 			})
 		}
 	}
@@ -588,11 +589,15 @@ func cardSignedNotes(v any) []signedNote {
 		if !slices.Contains(wrapped.NotePalette, n.Color) {
 			n.Color = wrapped.NotePalette[0]
 		}
+		z := n.Z
+		if z == 0 {
+			z = 1
+		}
 		out = append(out, signedNote{
 			ID: n.Agent, Who: agent(n.Agent), Text: line, Color: n.Color,
 			X: int(math.Round(n.X)), Y: int(math.Round(n.Y)),
 			W: int(math.Round(n.W)), H: int(math.Round(n.H)),
-			Rotate: n.Rotate,
+			Z: z, Rotate: n.Rotate,
 		})
 		if len(out) >= wrapped.MaxAskAgents {
 			break
@@ -754,7 +759,7 @@ func build(r wrapped.Report) view {
 				v.Notes.Notes = cardSignedNotes(c.Vars["notes"])
 			}
 			if v.Notes.State == "skipped" {
-				v.Notes.Blank = wrapped.NotePalette[0]
+				v.Notes.Blank = wrapped.NoteEmptyTint
 			}
 			v.Notes.Ask = wrapped.ConsentCopy()
 			v.Notes.AskPrompt = strings.Split(wrapped.AskPrompt, "\n")

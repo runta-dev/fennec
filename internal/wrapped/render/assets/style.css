@@ -351,21 +351,33 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .c5 .ht{margin-top:20px;font-size:28px;line-height:1.35;color:#202020;text-wrap:balance}
 .c5 .foot .url{font-size:26px;color:var(--muted)}
 
-/* greeting card the agents signed: flat paper notes, no glows, gradients, or shadows */
-.cn{--note-font:"Bradley Hand","Segoe Print","Chalkboard SE","Marker Felt","Comic Sans MS",cursive}
+/* greeting card the agents signed: rounded tinted cards (tints/tabs/geometry in wrapped/notes.go) */
+.cn{--note-font:"Bradley Hand","Segoe Print","Chalkboard SE","Marker Felt","Comic Sans MS",cursive;--note-shadow:0 0 0 1px rgba(32,32,32,.07),0 1px 2px rgba(32,32,32,.04),0 8px 20px rgba(32,32,32,.06),0 22px 44px rgba(32,32,32,.08),inset 0 1px 0 rgba(255,255,255,.72)}
 .cn .q{font-size:72px;letter-spacing:-3px;line-height:1.05;margin-top:36px;text-wrap:balance}
 .cn .nlead{margin-top:28px;font-size:36px;line-height:1.35;color:var(--muted);text-wrap:balance}
 .cn .nsub{position:static;margin-top:44px;line-height:1.4}
-.cn .nboard{position:absolute;inset:0;pointer-events:none}
+.cn .nboard{position:absolute;inset:0;overflow:visible;pointer-events:none}
 .cn .nempty{position:absolute;left:0;right:0;top:520px;display:flex;justify-content:center;pointer-events:none}
-.cn .nblank{position:relative;width:420px;height:320px;border:1px solid #d9d2c7;border-radius:6px;transform:rotate(-3deg)}
-.cn .npen{position:absolute;right:36px;bottom:40px;font-family:var(--note-font);font-size:72px;line-height:1;color:#9a9a9a}
-.cn .npatch{position:absolute;box-sizing:border-box;padding:26px 24px 20px;border:1px solid #d9d2c7;border-radius:6px;display:flex;flex-direction:column;justify-content:space-between}
-.cn .ntext{font-family:var(--note-font);font-size:30px;line-height:1.2;color:#1f1f1f;overflow-wrap:anywhere;word-break:break-word;flex:1 1 auto;min-height:0}
-.cn .n3 .ntext{font-size:30px}
-.cn .n2 .ntext{font-size:38px}
-.cn .n1 .ntext{font-size:52px}
-.cn .nsig{display:flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:12px;flex:none}
+.cn .nblank{position:relative;width:420px;height:320px;transform:none}
+.cn .npen{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-family:var(--note-font);font-size:72px;line-height:1;color:#9a9a9a}
+.cn .npatch{position:absolute;box-sizing:border-box;overflow:hidden;border-radius:22px;display:flex;flex-direction:column;transform-origin:50% 50%;box-shadow:var(--note-shadow);padding:52px 40px 36px}
+.cn .n1 .npatch{padding:72px 56px 48px}
+.cn .n2 .npatch{padding:60px 64px 40px}
+.cn .n3 .npatch{padding:52px 56px 36px}
+.cn .nacc{position:absolute;top:0;left:50%;width:104px;height:16px;border-radius:0 0 10px 10px;transform:translateX(-50%);background:#2F2F2F;pointer-events:none}
+.cn .n2 .nacc{width:92px;height:14px}
+.cn .n3 .nacc{width:80px;height:12px;border-radius:0 0 8px 8px}
+.cn .npatch[data-agent-quote="codex"] .nacc{left:50%;transform:translateX(-50%);background:#7A9DFF}
+.cn .npatch[data-agent-quote="claude"] .nacc{left:36px;transform:none;background:#D97757}
+.cn .n3 .npatch[data-agent-quote="claude"] .nacc{left:28px}
+.cn .npatch[data-agent-quote="cursor"] .nacc{left:auto;right:36px;transform:none;background:#2F2F2F}
+.cn .n3 .npatch[data-agent-quote="cursor"] .nacc{right:28px}
+.cn .nblank .nacc{left:50%;right:auto;transform:translateX(-50%);background:#2F2F2F}
+.cn .ntext{font-family:var(--note-font);font-size:50px;line-height:1.22;color:#202020;text-align:center;overflow-wrap:anywhere;word-break:break-word;flex:1;display:flex;align-items:center;justify-content:center;min-height:0}
+.cn .n1 .ntext{font-size:76px}
+.cn .n2 .ntext{font-size:60px}
+.cn .n3 .ntext{font-size:50px}
+.cn .nsig{display:inline-flex;align-items:center;justify-content:flex-end;gap:12px;margin-top:8px;flex:none;align-self:flex-end;max-width:calc(100% - 40px);padding:0 0 4px 0}
 .cn .nsig .ic{width:40px;height:40px;border-radius:10px;font-size:18px}
 .cn .nsig .ic img{width:24px;height:24px}
 .cn .nname{font-family:var(--note-font);font-size:26px;color:#3a3a3a}

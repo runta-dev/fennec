@@ -1,7 +1,6 @@
 package wrapped
 
 import (
-	"math"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -388,9 +387,13 @@ func TestLayoutSignedNotes(t *testing.T) {
 		strings.Repeat("Warm and clear, ", 7) + "always.",
 		"Short asks, sharp edits, and a good laugh along the way.",
 	}
-	palette := map[string]bool{}
-	for _, c := range NotePalette {
-		palette[c] = true
+	wantTint := map[string]string{
+		"claude": NoteTintClaude, "codex": NoteTintCodex, "cursor": NoteTintCursor,
+	}
+	wantRot := map[int][]float64{
+		1: {0},
+		2: {-4, 4},
+		3: {-5, 3, -2},
 	}
 	for n := 1; n <= 3; n++ {
 		var qs []AgentQuote
@@ -401,56 +404,39 @@ func TestLayoutSignedNotes(t *testing.T) {
 		if len(got) != n || !reflect.DeepEqual(got, LayoutSignedNotes(qs)) {
 			t.Fatalf("n=%d: %d notes or not deterministic", n, len(got))
 		}
-		colors := map[string]bool{}
 		for i, a := range got {
 			if a.Line != lines[i] || a.Agent != agents[i] {
 				t.Errorf("n=%d: note %d is %q", n, i, a.Line)
 			}
-			r := math.Abs(a.Rotate)
-			switch {
-			case r > 6:
-				t.Errorf("n=%d: rotation %v too large", n, a.Rotate)
-			case i == 2 && (r < 0.5 || r > 2.5):
-				t.Errorf("n=%d: centered note rotation %v", n, a.Rotate)
-			case i < 2 && r < 3:
-				t.Errorf("n=%d: rotation %v", n, a.Rotate)
+			if a.Rotate != wantRot[n][i] {
+				t.Errorf("n=%d: note %d rotate %v want %v", n, i, a.Rotate, wantRot[n][i])
 			}
-			if !palette[a.Color] || colors[a.Color] {
-				t.Errorf("n=%d: color %s off palette or repeated", n, a.Color)
+			if a.Color != wantTint[a.Agent] {
+				t.Errorf("n=%d: color %s want %s", n, a.Color, wantTint[a.Agent])
 			}
-			colors[a.Color] = true
 			x0, y0, x1, y1 := NoteBounds(a)
-			if x0 < 0 || x1 > 1080 || y0 < 420 || y1 > 1700 {
+			if x0 < 0 || x1 > NoteCardW || y0 < 420 || y1 > NoteCardH {
 				t.Errorf("n=%d: note %d outside the card body: %v %v %v %v", n, i, x0, y0, x1, y1)
 			}
-			for _, b := range got[i+1:] {
-				if NotesOverlap(a, b) {
-					t.Errorf("n=%d: %s overlaps %s", n, a.Agent, b.Agent)
-				}
+		}
+		if n == 2 {
+			if w := NoteOverlapWidth(got[0], got[1]); w <= 0 || w > NoteOverlapMax+0.01 {
+				t.Errorf("two-up overlap width %v, want (0,%v]", w, NoteOverlapMax)
+			}
+			// Left card inset so its signature strip clears the overlap.
+			if got[0].X < 100 || got[0].X > 110 {
+				t.Errorf("two-up left inset %v, want ~104", got[0].X)
 			}
 		}
-	}
-	// Any tilt in range keeps the notes apart, whatever the agent names.
-	for n := 2; n <= 3; n++ {
-		qs := make([]AgentQuote, n)
-		for i := range qs {
-			qs[i] = AgentQuote{agents[i], "x"}
-		}
-		got := LayoutSignedNotes(qs)
-		for _, rot := range []float64{-6, 6} {
-			for i := range got {
-				for j := i + 1; j < len(got); j++ {
-					a, b := got[i], got[j]
-					a.Rotate, b.Rotate = rot, -rot
-					if NotesOverlap(a, b) {
-						t.Errorf("n=%d rot=%v: %d overlaps %d", n, rot, i, j)
-					}
-				}
-			}
+		if n == 1 && (got[0].X != 220 || got[0].W != 640 || got[0].H != 768) {
+			t.Errorf("one-up geometry %+v", got[0])
 		}
 	}
 	if LayoutSignedNotes(nil) != nil || len(LayoutSignedNotes([]AgentQuote{{"a", "1"}, {"b", "2"}, {"c", "3"}, {"d", "4"}})) != 3 {
 		t.Fatal("bounds")
+	}
+	if NoteTint("codex") != NoteTintCodex || NoteTab("claude") != NoteTabClaude || NoteEmptyTint != "#F0F1F3" {
+		t.Fatalf("tint/tab constants drifted: empty=%s", NoteEmptyTint)
 	}
 }
 

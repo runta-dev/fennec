@@ -141,7 +141,7 @@ func TestGreetingCardStatesRender(t *testing.T) {
 	}
 }
 
-func TestGreetingCardCSSIsFlat(t *testing.T) {
+func TestGreetingCardCSSRoundedTintedCards(t *testing.T) {
 	css, err := assets.ReadFile("assets/style.css")
 	if err != nil {
 		t.Fatal(err)
@@ -151,14 +151,24 @@ func TestGreetingCardCSSIsFlat(t *testing.T) {
 	if start < 0 || end < start {
 		t.Fatal("greeting card CSS block not found")
 	}
-	block := regexp.MustCompile(`(?s)/\*.*?\*/`).ReplaceAllString(string(css[start:end]), "")
-	for _, bad := range []string{"box-shadow", "gradient", "text-shadow", "filter:", "@import", "url(", "@font-face"} {
-		if strings.Contains(block, bad) {
-			t.Errorf("greeting card CSS has %q", bad)
+	block := string(css[start:end])
+	for _, bad := range []string{"gold", "ribbon", "bow", "tape", "envelope", "botanical", "#d9d2c7", "border-radius:6px"} {
+		if strings.Contains(strings.ToLower(block), strings.ToLower(bad)) {
+			t.Errorf("greeting card CSS still has forbidden %q", bad)
 		}
 	}
-	if strings.Contains(block, ".npatch{") && strings.Contains(block[strings.Index(block, ".npatch{"):], "overflow:hidden") {
-		t.Error("notes must never clip their text")
+	wantShadow := "0 0 0 1px rgba(32,32,32,.07),0 1px 2px rgba(32,32,32,.04),0 8px 20px rgba(32,32,32,.06),0 22px 44px rgba(32,32,32,.08),inset 0 1px 0 rgba(255,255,255,.72)"
+	if !strings.Contains(block, wantShadow) {
+		t.Fatal("missing approved note box-shadow")
+	}
+	if !strings.Contains(block, "border-radius:22px") || !strings.Contains(block, "overflow:hidden") {
+		t.Fatal("notes must be rounded 22px with overflow hidden")
+	}
+	if !strings.Contains(block, ".nboard{") || !strings.Contains(block[strings.Index(block, ".nboard{"):], "overflow:visible") {
+		t.Fatal(".nboard must overflow visible")
+	}
+	if !strings.Contains(block, ".nacc{") {
+		t.Fatal("missing accent tab .nacc")
 	}
 }
 
@@ -192,9 +202,8 @@ func TestGreetingCardNoteFontStepsDownByCount(t *testing.T) {
 	if !(n1 > n2 && n2 > n3) {
 		t.Fatalf("font step-down want n1>n2>n3, got %d %d %d", n1, n2, n3)
 	}
-	// Still larger than the pre-enlarge sizes (40 / 32 / 30).
-	if n1 < 48 || n2 < 34 || n3 < 28 {
-		t.Fatalf("fonts too small to fill the card: n1=%d n2=%d n3=%d", n1, n2, n3)
+	if n1 != 76 || n2 != 60 || n3 != 50 {
+		t.Fatalf("font sizes want 76/60/50, got %d %d %d", n1, n2, n3)
 	}
 	long := maxNoteLine()
 	quotes := []wrapped.AgentQuote{
@@ -232,7 +241,8 @@ func maxNoteLine() string {
 }
 
 // TestGreetingCardMaxNotesStayInsidePatches uses real Chrome layout boxes so
-// a 120-character note cannot hang out of its patch or cover the headline.
+// a 120-character note's card, rotated AABB, and signature stay inside
+// 1080x1920, clear the headline, and signatures do not sit under another note.
 func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 	chrome := FindChrome(os.Getenv("HOME"), "")
 	if chrome == "" {
@@ -252,16 +262,23 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 		{Agent: "cursor", Line: long},
 	}
 	expr := `(function(){
+  const card=document.querySelector('.cn');
   const q=document.querySelector('.cn .q');
+  const cr=card.getBoundingClientRect();
   const patches=[...document.querySelectorAll('.npatch')].map(p=>{
     const pr=p.getBoundingClientRect(), tr=p.querySelector('.ntext').getBoundingClientRect(), sr=p.querySelector('.nsig').getBoundingClientRect();
-    return {patch:{x:pr.left,y:pr.top,w:pr.width,h:pr.height},
-      text:{x:tr.left,y:tr.top,w:tr.width,h:tr.height},
-      sig:{x:sr.left,y:sr.top,w:sr.width,h:sr.height}};
+    return {patch:{x:pr.left-cr.left,y:pr.top-cr.top,w:pr.width,h:pr.height},
+      text:{x:tr.left-cr.left,y:tr.top-cr.top,w:tr.width,h:tr.height},
+      sig:{x:sr.left-cr.left,y:sr.top-cr.top,w:sr.width,h:sr.height}};
   });
   const qr=q.getBoundingClientRect();
-  return {headline:{x:qr.left,y:qr.top,w:qr.width,h:qr.height}, patches};
+  return {card:{w:cr.width,h:cr.height},
+    headline:{x:qr.left-cr.left,y:qr.top-cr.top,w:qr.width,h:qr.height}, patches};
 })()`
+
+	boxHit := func(a, b noteBox) bool {
+		return a.X < b.X+b.W && a.X+a.W > b.X && a.Y < b.Y+b.H && a.Y+a.H > b.Y
+	}
 
 	for n := 1; n <= 3; n++ {
 		r := notesReport()
@@ -326,6 +343,7 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 			t.Fatalf("n=%d evaluate: %v", n, err)
 		}
 		var raw struct {
+			Card     noteBox `json:"card"`
 			Headline noteBox `json:"headline"`
 			Patches  []struct {
 				Patch noteBox `json:"patch"`
@@ -339,10 +357,22 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 		if len(raw.Patches) != n {
 			t.Fatalf("n=%d: %d patches", n, len(raw.Patches))
 		}
+		if raw.Card.W < 1079 || raw.Card.H < 1919 {
+			t.Fatalf("n=%d: card size %+v", n, raw.Card)
+		}
 		headBottom := raw.Headline.Y + raw.Headline.H
+		layouts := wrapped.LayoutSignedNotes(quotes[:n])
+		slack := 1.5
 		for i, p := range raw.Patches {
-			// Text must sit inside the patch (small float slack).
-			slack := 1.5
+			if p.Patch.X < -slack || p.Patch.Y < -slack ||
+				p.Patch.X+p.Patch.W > raw.Card.W+slack ||
+				p.Patch.Y+p.Patch.H > raw.Card.H+slack {
+				t.Fatalf("n=%d note %d AABB outside card: %+v", n, i, p.Patch)
+			}
+			x0, y0, x1, y1 := wrapped.NoteBounds(layouts[i])
+			if x0 < -slack || y0 < -slack || x1 > wrapped.NoteCardW+slack || y1 > wrapped.NoteCardH+slack {
+				t.Fatalf("n=%d note %d rotated bounds outside card: %v %v %v %v", n, i, x0, y0, x1, y1)
+			}
 			if p.Text.X < p.Patch.X-slack || p.Text.Y < p.Patch.Y-slack ||
 				p.Text.X+p.Text.W > p.Patch.X+p.Patch.W+slack ||
 				p.Text.Y+p.Text.H > p.Patch.Y+p.Patch.H+slack {
@@ -353,10 +383,20 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 				p.Sig.Y+p.Sig.H > p.Patch.Y+p.Patch.H+slack {
 				t.Fatalf("n=%d note %d signature outside patch: sig=%+v patch=%+v", n, i, p.Sig, p.Patch)
 			}
-			// Rotated patch AABB must clear the headline.
 			if p.Patch.Y < headBottom-slack {
 				t.Fatalf("n=%d note %d overlaps headline: patch.y=%.1f headBottom=%.1f", n, i, p.Patch.Y, headBottom)
 			}
+			for j, other := range raw.Patches {
+				if i == j {
+					continue
+				}
+				if boxHit(p.Sig, other.Patch) {
+					t.Fatalf("n=%d note %d signature intersects note %d: sig=%+v other=%+v", n, i, j, p.Sig, other.Patch)
+				}
+			}
+		}
+		if !strings.Contains(string(page), `<i class="nacc"`) {
+			t.Fatal("missing accent tab markup")
 		}
 	}
 }
