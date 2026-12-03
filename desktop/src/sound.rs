@@ -1,16 +1,24 @@
-//! FEN-550: low-latency in-process notification sound for owner agent messages.
+//! FEN-550 / FEN-718: notification sound for owner agent messages.
 //!
-//! Preloads and prewarms the bundled chime at app startup on a dedicated worker
-//! thread (0% idle CPU when waiting on the channel) so `show_main` and
-//! `follow_main_heads` can trigger playback in the exact same turn that inserts
-//! a notifying message, avoiding the separate-poll race and cold `afplay`
-//! process spawn.
+//! On macOS app bundles, plays a sound-only `UNUserNotificationCenter` request
+//! (no title, body, or banner) so macOS itself enforces Focus / Do Not Disturb
+//! without requiring the Communication Notifications entitlement or reading the
+//! protected `~/Library/DoNotDisturb/DB/Assertions.json` database.
+//!
+//! When running unbundled (`cargo run`), when notification sound permission is
+//! denied, or when a user configures a custom sound file outside macOS's
+//! notification sound search paths, falls back to the in-process `AVAudioPlayer`
+//! on a dedicated worker thread (0% idle CPU while idle).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-/// Embedded default chime (48 kHz stereo MP3, 34 KB).
+/// Bundled default chime filename inside `Fennec.app/Contents/Resources/`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const BUNDLED_SOUND_NAME: &str = "fennec-done.mp3";
+
+/// Embedded default chime (48 kHz stereo MP3, 34 KB) for direct fallback playback.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const DEFAULT_SOUND: &[u8] = include_bytes!("../../internal/desktopactivity/assets/done.mp3");
 
@@ -36,6 +44,80 @@ struct SoundPrefs {
     message: String,
     #[serde(default)]
     done: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) enum NotificationAuth {
+    /// Not running inside a `.app` bundle (or settings could not be queried).
+    Unavailable,
+    /// User has not yet answered the macOS notification authorization prompt.
+    NotDetermined,
+    /// Notification authorization is granted and sound playback is enabled.
+    Authorized,
+    /// Notification permission was denied or notification sounds are disabled.
+    Denied,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) enum DeliveryPlan {
+    /// Sound is disabled in `desktop-sounds.json`.
+    Suppress,
+    /// Deliver a sound-only `UNNotificationRequest` so macOS enforces Focus/DND.
+    SystemNotification,
+    /// Request `[.sound]` authorization once, then deliver if granted.
+    RequestAuthThenDeliver,
+    /// Play directly via `AVAudioPlayer` (fallback when unbundled, denied, or
+    /// using an external custom sound path).
+    DirectPlayback,
+}
+
+/// Maps raw `UNAuthorizationStatus` and `UNNotificationSetting` values from
+/// `UNNotificationSettings` to `NotificationAuth`.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn classify_notification_settings(auth_status: isize, sound_setting: isize) -> NotificationAuth {
+    // UNAuthorizationStatus: NotDetermined=0, Denied=1, Authorized=2, Provisional=3
+    // UNNotificationSetting: NotSupported=0, Disabled=1, Enabled=2
+    match auth_status {
+        0 => NotificationAuth::NotDetermined,
+        2 | 3 if sound_setting == 2 => NotificationAuth::Authorized,
+        _ => NotificationAuth::Denied,
+    }
+}
+
+/// Returns the sound filename if `path` resides directly inside `~/Library/Sounds/`
+/// or `/Library/Sounds/`, where `UNNotificationSound(named:)` can load it.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn system_notification_sound_name(home: &Path, custom: Option<&Path>) -> Option<String> {
+    let path = custom?;
+    let parent = path.parent()?;
+    let user_sounds = home.join("Library").join("Sounds");
+    let global_sounds = Path::new("/Library/Sounds");
+    if parent == user_sounds || parent == global_sounds {
+        return path.file_name().and_then(|n| n.to_str()).map(str::to_owned);
+    }
+    None
+}
+
+/// Chooses how a notification sound should be delivered.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn plan_delivery(
+    enabled: bool,
+    auth: NotificationAuth,
+    has_external_custom_sound: bool,
+) -> DeliveryPlan {
+    if !enabled {
+        return DeliveryPlan::Suppress;
+    }
+    if has_external_custom_sound {
+        return DeliveryPlan::DirectPlayback;
+    }
+    match auth {
+        NotificationAuth::Authorized => DeliveryPlan::SystemNotification,
+        NotificationAuth::NotDetermined => DeliveryPlan::RequestAuthThenDeliver,
+        NotificationAuth::Denied | NotificationAuth::Unavailable => DeliveryPlan::DirectPlayback,
+    }
 }
 
 fn home_dir() -> Option<PathBuf> {
@@ -66,35 +148,12 @@ fn custom_sound_path(home: &Path, prefs: &SoundPrefs) -> Option<PathBuf> {
     }
 }
 
-/// Checks macOS Focus / Do Not Disturb assertions.
-/// Missing or unreadable files fail open so sound still works without Focus state.
-fn do_not_disturb_active(home: &Path) -> bool {
-    #[derive(serde::Deserialize)]
-    struct Entry {
-        #[serde(default, rename = "storeAssertionRecords")]
-        store_assertion_records: Vec<serde_json::Value>,
-    }
-    #[derive(serde::Deserialize)]
-    struct Db {
-        #[serde(default)]
-        data: Vec<Entry>,
-    }
-    let path = home.join("Library").join("DoNotDisturb").join("DB").join("Assertions.json");
-    let Ok(bytes) = std::fs::read(&path) else {
-        return false;
-    };
-    let Ok(db) = serde_json::from_slice::<Db>(&bytes) else {
-        return false;
-    };
-    db.data.iter().any(|e| !e.store_assertion_records.is_empty())
-}
-
+/// Evaluates `desktop-sounds.json` preferences. Does not read the protected
+/// macOS DoNotDisturb database; Focus / Do Not Disturb is enforced by macOS
+/// through `UNUserNotificationCenter`.
 pub(crate) fn should_play_in_home(home: &Path) -> (bool, Option<PathBuf>) {
     let prefs = read_prefs(home);
     if prefs.enabled == Some(false) {
-        return (false, None);
-    }
-    if do_not_disturb_active(home) {
         return (false, None);
     }
     (true, custom_sound_path(home, &prefs))
@@ -147,7 +206,7 @@ mod test_hook {
 #[cfg(test)]
 pub(crate) use test_hook::{start_capture, take_captured};
 
-/// Preloads and prewarms the notification chime player on a background thread.
+/// Prepares the notification sound worker on a background thread.
 /// Safe to call multiple times; only initializes once.
 pub fn prewarm() {
     if crate::shot::background() { return; }
@@ -175,16 +234,25 @@ pub fn play(project: &str, message_id: u64, triggered_at: Instant) {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
+    use block2::{Block, RcBlock};
     use objc2::rc::autoreleasepool;
-    use objc2::runtime::{AnyObject, Bool};
-    use objc2::{class, msg_send};
+    use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
+    use objc2::{class, msg_send, sel};
+    use objc2_foundation::NSString;
     use std::ffi::c_void;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-    use std::sync::OnceLock;
+    use std::sync::{Arc, Mutex, OnceLock};
     use std::time::Duration;
 
     #[link(name = "AVFoundation", kind = "framework")]
     unsafe extern "C" {}
+
+    #[link(name = "UserNotifications", kind = "framework")]
+    unsafe extern "C" {}
+
+    const UN_AUTHORIZATION_OPTION_SOUND: usize = 1 << 1;
+    const UN_NOTIFICATION_PRESENTATION_OPTION_SOUND: usize = 1 << 1;
 
     struct PlayRequest {
         project: String,
@@ -193,6 +261,9 @@ mod macos {
     }
 
     static TX: OnceLock<Sender<PlayRequest>> = OnceLock::new();
+    static REQUEST_SEQ: AtomicU64 = AtomicU64::new(1);
+    static AUTH_REQUEST_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+    static DELEGATE_INSTALLED: OnceLock<usize> = OnceLock::new();
 
     pub(super) fn prewarm() {
         let _ = ensure_worker();
@@ -211,6 +282,244 @@ mod macos {
     #[cfg_attr(test, allow(dead_code))]
     pub(super) fn trigger(project: String, message_id: u64, triggered_at: Instant) {
         let _ = ensure_worker().send(PlayRequest { project, message_id, triggered_at });
+    }
+
+    /// Returns true only when running inside a `.app` bundle with a bundle
+    /// identifier. Calling `UNUserNotificationCenter.currentNotificationCenter`
+    /// outside an app bundle throws `NSInternalInconsistencyException`.
+    fn is_app_bundle() -> bool {
+        autoreleasepool(|_| unsafe {
+            let bundle: *mut AnyObject = msg_send![class!(NSBundle), mainBundle];
+            if bundle.is_null() {
+                return false;
+            }
+            let bundle_id: *mut AnyObject = msg_send![bundle, bundleIdentifier];
+            if bundle_id.is_null() {
+                return false;
+            }
+            let bundle_url: *mut AnyObject = msg_send![bundle, bundleURL];
+            if bundle_url.is_null() {
+                return false;
+            }
+            let ext: *mut NSString = msg_send![bundle_url, pathExtension];
+            if ext.is_null() {
+                return false;
+            }
+            (&*ext).to_string().eq_ignore_ascii_case("app")
+        })
+    }
+
+    fn bundled_sound_exists() -> bool {
+        autoreleasepool(|_| unsafe {
+            let bundle: *mut AnyObject = msg_send![class!(NSBundle), mainBundle];
+            if bundle.is_null() {
+                return false;
+            }
+            let name = NSString::from_str("fennec-done");
+            let ext = NSString::from_str("mp3");
+            let path: *mut AnyObject = msg_send![bundle, pathForResource: &*name, ofType: &*ext];
+            !path.is_null()
+        })
+    }
+
+    unsafe extern "C-unwind" fn will_present_notification(
+        _this: &AnyObject,
+        _sel: Sel,
+        _center: *mut AnyObject,
+        _notification: *mut AnyObject,
+        completion_handler: *mut Block<dyn Fn(usize)>,
+    ) {
+        if !completion_handler.is_null() {
+            unsafe { (*completion_handler).call((UN_NOTIFICATION_PRESENTATION_OPTION_SOUND,)) };
+        }
+    }
+
+    fn install_notification_delegate() {
+        if !is_app_bundle() {
+            return;
+        }
+        let _ = DELEGATE_INSTALLED.get_or_init(|| {
+            autoreleasepool(|_| unsafe {
+                let cls: &AnyClass = if let Some(existing) = AnyClass::get(c"FennecSoundNotificationDelegate") {
+                    existing
+                } else {
+                    let Some(mut builder) = ClassBuilder::new(c"FennecSoundNotificationDelegate", class!(NSObject)) else {
+                        return 0;
+                    };
+                    builder.add_method(
+                        sel!(userNotificationCenter:willPresentNotification:withCompletionHandler:),
+                        will_present_notification as unsafe extern "C-unwind" fn(_, _, _, _, _),
+                    );
+                    builder.register()
+                };
+                let delegate: *mut AnyObject = msg_send![cls, new];
+                if delegate.is_null() {
+                    return 0;
+                }
+                let center: *mut AnyObject = msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
+                let _: () = msg_send![center, setDelegate: delegate];
+                // Intentionally retain delegate for the lifetime of the app
+                // because UNUserNotificationCenter.delegate is weak.
+                delegate as usize
+            })
+        });
+    }
+
+    fn query_notification_auth() -> NotificationAuth {
+        if !is_app_bundle() {
+            return NotificationAuth::Unavailable;
+        }
+        install_notification_delegate();
+        let (tx, rx) = mpsc::channel::<NotificationAuth>();
+        let tx = Arc::new(Mutex::new(Some(tx)));
+        let block = RcBlock::new(move |settings: *mut AnyObject| {
+            let auth = if settings.is_null() {
+                NotificationAuth::Unavailable
+            } else {
+                unsafe {
+                    let status: isize = msg_send![settings, authorizationStatus];
+                    let sound: isize = msg_send![settings, soundSetting];
+                    classify_notification_settings(status, sound)
+                }
+            };
+            if let Ok(mut guard) = tx.lock() {
+                if let Some(sender) = guard.take() {
+                    let _ = sender.send(auth);
+                }
+            }
+        });
+        autoreleasepool(|_| unsafe {
+            let center: *mut AnyObject = msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
+            let _: () = msg_send![center, getNotificationSettingsWithCompletionHandler: &*block];
+        });
+        rx.recv_timeout(Duration::from_millis(500)).unwrap_or(NotificationAuth::Unavailable)
+    }
+
+    fn build_un_sound(sound_name: Option<&str>) -> *mut AnyObject {
+        unsafe {
+            if let Some(name) = sound_name {
+                let ns_name = NSString::from_str(name);
+                let sound: *mut AnyObject = msg_send![class!(UNNotificationSound), soundNamed: &*ns_name];
+                if !sound.is_null() {
+                    return sound;
+                }
+            }
+            if bundled_sound_exists() {
+                let ns_name = NSString::from_str(BUNDLED_SOUND_NAME);
+                let sound: *mut AnyObject = msg_send![class!(UNNotificationSound), soundNamed: &*ns_name];
+                if !sound.is_null() {
+                    return sound;
+                }
+            }
+            msg_send![class!(UNNotificationSound), defaultSound]
+        }
+    }
+
+    /// Submits a sound-only `UNNotificationRequest` (no title, subtitle, or body)
+    /// with `trigger: nil` for immediate delivery. Returns `true` if submitted
+    /// without error, `false` if submission failed or timed out.
+    fn deliver_user_notification(req: &PlayRequest, sound_name: Option<&str>) -> bool {
+        if !is_app_bundle() {
+            return false;
+        }
+        install_notification_delegate();
+        let (tx, rx) = mpsc::channel::<bool>();
+        let tx = Arc::new(Mutex::new(Some(tx)));
+        let block = RcBlock::new(move |error: *mut AnyObject| {
+            let ok = error.is_null();
+            if !ok {
+                let desc = autoreleasepool(|_| unsafe {
+                    let d: *mut NSString = msg_send![error, localizedDescription];
+                    if d.is_null() { String::from("unknown error") } else { (&*d).to_string() }
+                });
+                tracing::warn!(
+                    target: "fennec_desktop::sound",
+                    error = %desc,
+                    "UNUserNotificationCenter sound submission failed"
+                );
+            }
+            if let Ok(mut guard) = tx.lock() {
+                if let Some(sender) = guard.take() {
+                    let _ = sender.send(ok);
+                }
+            }
+        });
+        let seq = REQUEST_SEQ.fetch_add(1, Ordering::Relaxed);
+        let id = format!("fennec-sound-{}-{}-{seq}", req.project, req.message_id);
+        autoreleasepool(|_| unsafe {
+            let content: *mut AnyObject = msg_send![class!(UNMutableNotificationContent), new];
+            if content.is_null() {
+                return;
+            }
+            let sound = build_un_sound(sound_name);
+            let _: () = msg_send![content, setSound: sound];
+            let ns_id = NSString::from_str(&id);
+            let request: *mut AnyObject = msg_send![
+                class!(UNNotificationRequest),
+                requestWithIdentifier: &*ns_id,
+                content: content,
+                trigger: std::ptr::null::<AnyObject>()
+            ];
+            let _: () = msg_send![content, release];
+            if request.is_null() {
+                return;
+            }
+            let center: *mut AnyObject = msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
+            let _: () = msg_send![center, addNotificationRequest: request, withCompletionHandler: &*block];
+        });
+        let ok = rx.recv_timeout(Duration::from_millis(500)).unwrap_or(false);
+        if ok {
+            let elapsed_us = req.triggered_at.elapsed().as_micros().max(1) as u64;
+            LAST_DELAY_US.store(elapsed_us, Ordering::Relaxed);
+            let delay_ms = elapsed_us as f64 / 1000.0;
+            tracing::info!(
+                target: "fennec_desktop::sound",
+                project = %req.project,
+                message_id = req.message_id,
+                delay_ms = format!("{delay_ms:.2}"),
+                delivery = "user_notification",
+                "notification sound played"
+            );
+        }
+        ok
+    }
+
+    /// Requests `[.sound]` notification authorization asynchronously on first use.
+    /// Does not block the worker thread while the user decides on the system banner.
+    fn request_sound_auth_async(req: PlayRequest, sound_name: Option<String>) {
+        if AUTH_REQUEST_IN_FLIGHT.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        install_notification_delegate();
+        let req_slot = Arc::new(Mutex::new(Some((req, sound_name))));
+        let block = RcBlock::new(move |granted: Bool, error: *mut AnyObject| {
+            AUTH_REQUEST_IN_FLIGHT.store(false, Ordering::Release);
+            let granted = granted.as_bool() && error.is_null();
+            tracing::info!(
+                target: "fennec_desktop::sound",
+                granted,
+                "UNUserNotificationCenter sound authorization completed"
+            );
+            if let Ok(mut guard) = req_slot.lock() {
+                if let Some((req, sound_name)) = guard.take() {
+                    if granted {
+                        let _ = deliver_user_notification(&req, sound_name.as_deref());
+                    } else {
+                        // User declined notification permission: retain normal playback
+                        // via direct fallback without reading DoNotDisturb DB.
+                        let _ = ensure_worker().send(req);
+                    }
+                }
+            }
+        });
+        autoreleasepool(|_| unsafe {
+            let center: *mut AnyObject = msg_send![class!(UNUserNotificationCenter), currentNotificationCenter];
+            let _: () = msg_send![
+                center,
+                requestAuthorizationWithOptions: UN_AUTHORIZATION_OPTION_SOUND,
+                completionHandler: &*block
+            ];
+        });
     }
 
     struct AvPlayer {
@@ -242,8 +551,8 @@ mod macos {
             })
         }
 
-        /// Silent warm-up so CoreAudio HAL and AudioQueue are primed before the
-        /// very first notification arrives.
+        /// Silent warm-up so CoreAudio HAL and AudioQueue are primed before
+        /// direct fallback playback.
         fn warm_audio_hal(&self) {
             autoreleasepool(|_| unsafe {
                 let _: () = msg_send![self.obj, setVolume: 0.0f32];
@@ -303,18 +612,31 @@ mod macos {
 
     fn worker_loop(rx: mpsc::Receiver<PlayRequest>) {
         let prewarm_start = Instant::now();
-        let initial_custom = home_dir().and_then(|h| {
-            let prefs = read_prefs(&h);
-            custom_sound_path(&h, &prefs)
-        });
-        let mut player = load_player(initial_custom.as_deref());
-        if let Some(p) = &player {
-            p.warm_audio_hal();
+        let mut player: Option<AvPlayer> = None;
+
+        if is_app_bundle() {
+            install_notification_delegate();
+            let auth = query_notification_auth();
             tracing::info!(
                 target: "fennec_desktop::sound",
+                ?auth,
                 prewarm_ms = format!("{:.2}", prewarm_start.elapsed().as_secs_f64() * 1000.0),
-                "notification sound prewarmed"
+                "notification sound ready"
             );
+        } else {
+            let initial_custom = home_dir().and_then(|h| {
+                let prefs = read_prefs(&h);
+                custom_sound_path(&h, &prefs)
+            });
+            player = load_player(initial_custom.as_deref());
+            if let Some(p) = &player {
+                p.warm_audio_hal();
+                tracing::info!(
+                    target: "fennec_desktop::sound",
+                    prewarm_ms = format!("{:.2}", prewarm_start.elapsed().as_secs_f64() * 1000.0),
+                    "notification sound prewarmed (direct fallback)"
+                );
+            }
         }
 
         let mut needs_reprepare = false;
@@ -341,12 +663,28 @@ mod macos {
             let Some(home) = home_dir() else {
                 continue;
             };
-            let (allowed, custom) = should_play_in_home(&home);
-            if !allowed {
-                continue;
+            let (enabled, custom) = should_play_in_home(&home);
+            let un_sound_name = system_notification_sound_name(&home, custom.as_deref());
+            let has_external_custom = custom.is_some() && un_sound_name.is_none();
+            let auth = query_notification_auth();
+            match plan_delivery(enabled, auth, has_external_custom) {
+                DeliveryPlan::Suppress => continue,
+                DeliveryPlan::SystemNotification => {
+                    if deliver_user_notification(&req, un_sound_name.as_deref()) {
+                        continue;
+                    }
+                    // Fall through to direct playback if UNUserNotificationCenter
+                    // rejected the request unexpectedly.
+                }
+                DeliveryPlan::RequestAuthThenDeliver => {
+                    request_sound_auth_async(req, un_sound_name);
+                    continue;
+                }
+                DeliveryPlan::DirectPlayback => {}
             }
-            // Reload only if the user changed desktop-sounds.json's custom file.
-            if player.as_ref().map(|p| p.source_path.as_deref()) != Some(custom.as_deref()) {
+
+            // Direct AVAudioPlayer fallback: reload only if custom sound changed.
+            if player.is_none() || player.as_ref().and_then(|p| p.source_path.as_deref()) != custom.as_deref() {
                 player = load_player(custom.as_deref());
             }
             let Some(p) = &player else {
@@ -361,6 +699,7 @@ mod macos {
                     project = %req.project,
                     message_id = req.message_id,
                     delay_ms = format!("{delay_ms:.2}"),
+                    delivery = "direct_fallback",
                     "notification sound played"
                 );
                 needs_reprepare = true;
@@ -374,8 +713,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn respects_desktop_sounds_json_and_dnd() {
-        let dir = std::env::temp_dir().join(format!("fen550-sound-test-{}", std::process::id()));
+    fn respects_desktop_sounds_json_without_reading_dnd_db() {
+        let dir = std::env::temp_dir().join(format!("fen718-sound-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join(".config/fennec")).unwrap();
         std::fs::create_dir_all(dir.join("Library/DoNotDisturb/DB")).unwrap();
@@ -398,18 +737,12 @@ mod tests {
             (true, Some(dir.join(".config/fennec/custom.mp3")))
         );
 
-        // Do Not Disturb active suppresses playback.
+        // FEN-718: DoNotDisturb/DB/Assertions.json is no longer read (protected by
+        // macOS TCC without Full Disk Access); Focus/DND is enforced by macOS via
+        // UNUserNotificationCenter instead.
         std::fs::write(
             dir.join("Library/DoNotDisturb/DB/Assertions.json"),
             r#"{"data":[{"storeAssertionRecords":[{"assertionDetails":{}}]}]}"#,
-        )
-        .unwrap();
-        assert_eq!(should_play_in_home(&dir), (false, None));
-
-        // Do Not Disturb cleared resumes playback.
-        std::fs::write(
-            dir.join("Library/DoNotDisturb/DB/Assertions.json"),
-            r#"{"data":[{"storeAssertionRecords":[]}]}"#,
         )
         .unwrap();
         assert_eq!(
@@ -418,5 +751,64 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn classifies_un_notification_settings() {
+        assert_eq!(classify_notification_settings(0, 0), NotificationAuth::NotDetermined);
+        assert_eq!(classify_notification_settings(0, 2), NotificationAuth::NotDetermined);
+        assert_eq!(classify_notification_settings(1, 0), NotificationAuth::Denied);
+        assert_eq!(classify_notification_settings(1, 2), NotificationAuth::Denied);
+        assert_eq!(classify_notification_settings(2, 2), NotificationAuth::Authorized);
+        assert_eq!(classify_notification_settings(2, 1), NotificationAuth::Denied);
+        assert_eq!(classify_notification_settings(2, 0), NotificationAuth::Denied);
+        assert_eq!(classify_notification_settings(3, 2), NotificationAuth::Authorized);
+        assert_eq!(classify_notification_settings(3, 1), NotificationAuth::Denied);
+    }
+
+    #[test]
+    fn plans_delivery_by_notification_authorization() {
+        assert_eq!(
+            plan_delivery(false, NotificationAuth::Authorized, false),
+            DeliveryPlan::Suppress
+        );
+        assert_eq!(
+            plan_delivery(true, NotificationAuth::Authorized, false),
+            DeliveryPlan::SystemNotification
+        );
+        assert_eq!(
+            plan_delivery(true, NotificationAuth::NotDetermined, false),
+            DeliveryPlan::RequestAuthThenDeliver
+        );
+        assert_eq!(
+            plan_delivery(true, NotificationAuth::Denied, false),
+            DeliveryPlan::DirectPlayback
+        );
+        assert_eq!(
+            plan_delivery(true, NotificationAuth::Unavailable, false),
+            DeliveryPlan::DirectPlayback
+        );
+        assert_eq!(
+            plan_delivery(true, NotificationAuth::Authorized, true),
+            DeliveryPlan::DirectPlayback
+        );
+    }
+
+    #[test]
+    fn resolves_system_notification_sound_names() {
+        let home = Path::new("/Users/test");
+        assert_eq!(system_notification_sound_name(home, None), None);
+        assert_eq!(
+            system_notification_sound_name(home, Some(Path::new("/Users/test/Library/Sounds/chime.aiff"))),
+            Some("chime.aiff".to_owned())
+        );
+        assert_eq!(
+            system_notification_sound_name(home, Some(Path::new("/Library/Sounds/chime.caf"))),
+            Some("chime.caf".to_owned())
+        );
+        assert_eq!(
+            system_notification_sound_name(home, Some(Path::new("/Users/test/.config/fennec/custom.mp3"))),
+            None
+        );
     }
 }
