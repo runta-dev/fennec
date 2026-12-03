@@ -13,6 +13,15 @@ import (
 
 type zcodeCatalogTransport struct{ testing *testing.T }
 
+const zcodeSelectionFixture = `{"schemaVersion":1,"config":{
+"defaultModelSelection":{"providerId":"magpie","modelId":"zai/glm-5.4"},
+"providerConfigRules":{"providerRules":[{"providerId":"native","enabled":true},{"providerId":"magpie","enabled":true,"config":{"api":{"baseUrl":"http://127.0.0.1:3425"},"personalModelIds":["group/never-stuck","zai/glm-5.4","vendor/other"]}}]},
+"modelConfigRules":{"manualProviderModelRules":[{"modelId":"keep"}],"providerModelRules":[
+{"providerId":"magpie","modelId":"group/never-stuck","config":{"optionSpecs":{"reasoningLevel":{"values":["low","ultra"]}}}},
+{"providerId":"magpie","modelId":"zai/glm-5.4","config":{"optionSpecs":{"reasoningLevel":{"values":["low","high","max"]}}}},
+{"providerId":"magpie","modelId":"vendor/other","config":{"optionSpecs":{"reasoningLevel":{"values":["off"]}}}}
+]}}}`
+
 func (transport zcodeCatalogTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if request.Method != "GET" || request.URL.String() != "http://127.0.0.1:3425/v1/models" {
 		transport.testing.Fatalf("unexpected request: %s %s", request.Method, request.URL)
@@ -29,7 +38,7 @@ func TestZCodeFirstPreparationAndToggleReadback(t *testing.T) {
 	http.DefaultTransport = zcodeCatalogTransport{testing: t}
 	t.Cleanup(func() { http.DefaultTransport = previous })
 	nativeFixture(t, home, ".zcode/v2/provider_config.json", `{"schemaVersion":1,"config":{"defaultModelSelection":{"providerId":"native","modelId":"own"}}}`)
-	script := "#!/bin/sh\n[ \"$*\" = 'zcode provider magpie' ] || exit 1\n/bin/cat > \"$HOME/.zcode/v2/provider_config.json\" <<'JSON'\n" + `{"schemaVersion":1,"config":{"providerConfigRules":{"providerRules":[{"providerId":"magpie","config":{"api":{"baseUrl":"http://127.0.0.1:3425"},"personalModelIds":["zai/glm-5.4","vendor/other"]}}]}}}` + "\nJSON\n"
+	script := "#!/bin/sh\n[ \"$*\" = 'zcode provider magpie' ] || exit 1\n/bin/cat > \"$HOME/.zcode/v2/provider_config.json\" <<'JSON'\n" + zcodeSelectionFixture + "\nJSON\n"
 	nativeFixture(t, home, "bin/magpie", script)
 	if err := os.Chmod(filepath.Join(home, "bin/magpie"), 0700); err != nil {
 		t.Fatal(err)
@@ -48,6 +57,16 @@ func TestZCodeFirstPreparationAndToggleReadback(t *testing.T) {
 		if got, ok := readZCodeMagpieModel(home); !ok || got != model {
 			t.Fatal(got, ok)
 		}
+		_, _, config, _ := zcodeConfig(home)
+		selection := config["defaultModelSelection"].(map[string]any)
+		options := selection["options"].(map[string]any)
+		expected := "max"
+		if model == "vendor/other" {
+			expected = "off"
+		}
+		if options["reasoningLevel"] != expected {
+			t.Fatalf("ZCode would reject the selected model: %v", selection)
+		}
 		for _, native := range []bool{true, false} {
 			if err := ConfigureAgentMode(home, native); err != nil || NativeAgent(home, "zcode") != native {
 				t.Fatal("cloud mode did not switch", err)
@@ -63,7 +82,7 @@ func TestZCodeFirstPreparationAndToggleReadback(t *testing.T) {
 func TestZCodeProviderSelectionPreservesNativeRules(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("ZCODE_DATA_BASE_DIR", "")
-	nativeFixture(t, home, ".zcode/v2/provider_config.json", `{"schemaVersion":1,"config":{"defaultModelSelection":{"providerId":"native","modelId":"own"},"providerConfigRules":{"providerRules":[{"providerId":"native","enabled":true},{"providerId":"magpie","enabled":true,"config":{"api":{"baseUrl":"http://127.0.0.1:3425"},"personalModelIds":["zai/glm-5.3","zai/glm-5.4"]}}]},"modelConfigRules":{"manualProviderModelRules":[{"modelId":"keep"}]}}}`)
+	nativeFixture(t, home, ".zcode/v2/provider_config.json", strings.Replace(zcodeSelectionFixture, `"providerId":"magpie","modelId":"zai/glm-5.4"`, `"providerId":"native","modelId":"own"`, 1))
 	if _, ok := readZCodeMagpieModel(home); ok {
 		t.Fatal("native model reported as Magpie")
 	}
@@ -81,8 +100,96 @@ func TestZCodeProviderSelectionPreservesNativeRules(t *testing.T) {
 		t.Fatal("native settings lost")
 	}
 	state, err := zcodeModelState(home)
-	if err != nil || len(state.Models) != 3 || state.Model != "zai/glm-5.4" {
+	if err != nil || len(state.Models) != 4 || state.Model != "zai/glm-5.4" {
 		t.Fatal(state, err)
+	}
+}
+
+func TestZCodeSelectionRequiresSupportedReasoning(t *testing.T) {
+	for _, reasoning := range []string{"", "ultra", "high"} {
+		t.Run(reasoning, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("ZCODE_DATA_BASE_DIR", "")
+			fixture := zcodeSelectionFixture
+			if reasoning != "" {
+				fixture = strings.Replace(fixture, `"modelId":"zai/glm-5.4"}`, `"modelId":"zai/glm-5.4","options":{"reasoningLevel":"`+reasoning+`"}}`, 1)
+			}
+			nativeFixture(t, home, ".zcode/v2/provider_config.json", fixture)
+			if model, ready := readZCodeMagpieModel(home); model != "zai/glm-5.4" || ready != (reasoning == "high") {
+				t.Fatalf("incomplete selections must not report configured: %q %v", model, ready)
+			}
+			if err := writeZCodeModel(home, "zai/glm-5.4"); err != nil {
+				t.Fatal(err)
+			}
+			_, _, config, _ := zcodeConfig(home)
+			selection := config["defaultModelSelection"].(map[string]any)
+			options := selection["options"].(map[string]any)
+			expected := "max"
+			if reasoning == "high" {
+				expected = reasoning
+			}
+			if options["reasoningLevel"] != expected {
+				t.Fatalf("unsupported reasoning must be repaired and valid reasoning preserved: %v", selection)
+			}
+			if model, ready := readZCodeMagpieModel(home); model != "zai/glm-5.4" || !ready {
+				t.Fatal(model, ready)
+			}
+		})
+	}
+}
+
+func TestZCodeCloudReconcileRepairsIncompleteSelection(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ZCODE_DATA_BASE_DIR", "")
+	previous := http.DefaultTransport
+	http.DefaultTransport = zcodeCatalogTransport{testing: t}
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	nativeFixture(t, home, ".zcode/v2/provider_config.json", zcodeSelectionFixture)
+	results, err := ReconcileLocalRoutes(context.Background(), home, []AgentRoute{{Agent: "zcode", Model: "zai/glm-5.4"}})
+	if err != nil || len(results) != 1 || results[0].Status != "configured" {
+		t.Fatal(results, err)
+	}
+	if model, ready := readZCodeMagpieModel(home); model != "zai/glm-5.4" || !ready {
+		t.Fatal("cloud reconciliation skipped the incomplete selection", model, ready)
+	}
+}
+
+func TestZCodeLaunchRepairsSavedSelectionWithoutChangingModel(t *testing.T) {
+	previous := http.DefaultTransport
+	http.DefaultTransport = zcodeCatalogTransport{testing: t}
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	for _, location := range []string{"local", "cloud"} {
+		t.Run(location, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("ZCODE_DATA_BASE_DIR", "")
+			fixture := strings.Replace(zcodeSelectionFixture, `"providerId":"magpie","modelId":"zai/glm-5.4"`, `"providerId":"magpie","modelId":"vendor/other"`, 1)
+			nativeFixture(t, home, ".zcode/v2/provider_config.json", fixture)
+			launch := ZCodeLocalEnvironment
+			if location == "cloud" {
+				launch = ZCodeGatewayEnvironment
+			}
+			if _, err := launch(home); err != nil {
+				t.Fatal(err)
+			}
+			if model, ready := readZCodeMagpieModel(home); model != "vendor/other" || !ready {
+				t.Fatal("launch must retain the chosen model when repairing reasoning", model, ready)
+			}
+		})
+	}
+}
+
+func TestZCodeRejectsModelWithoutReasoningMetadata(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("ZCODE_DATA_BASE_DIR", "")
+	fixture := strings.ReplaceAll(zcodeSelectionFixture, `"reasoningLevel"`, `"unknown"`)
+	nativeFixture(t, home, ".zcode/v2/provider_config.json", fixture)
+	if err := writeZCodeModel(home, "zai/glm-5.4"); err == nil {
+		t.Fatal("must not write a selection ZCode would silently discard")
+	}
+	raw, _ := os.ReadFile(filepath.Join(home, ".zcode/v2/provider_config.json"))
+	if string(raw) != fixture {
+		t.Fatal("failed model change modified the existing configuration")
 	}
 }
 

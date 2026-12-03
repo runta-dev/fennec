@@ -49,5 +49,8 @@ func readModelWithLock(ctx context.Context, home, agent string) ([]byte, error) 
 	if agent == "kimi" {
 		return nil, fmt.Errorf("Kimi Code is not configured for the local model gateway")
 	}
+	if agent == "zcode" {
+		return nil, fmt.Errorf("ZCode is not configured for the local model gateway")
+	}
 	return exec.CommandContext(ctx, "magpie", agent, "model").Output()
 }
