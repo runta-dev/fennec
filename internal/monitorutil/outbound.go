@@ -238,6 +238,10 @@ func ClaimOutbound(store OutboundBoard, home, project, id string) (OutboundDraft
 	for i := range channel.Messages {
 		m := channel.Messages[i]
 		if m.ID == d.Message && m.Form != nil && m.Form.Outbound == d.ID && m.Agent {
+			summary := strings.SplitN(m.Body, "\n\n", 2)[0]
+			if m.Body != RenderOutboundPreview(summary, d) {
+				return d, errors.New("outbound: the preview changed after it was shown; make a new draft")
+			}
 			form = m.Form
 		}
 	}

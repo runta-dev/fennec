@@ -36,13 +36,13 @@ var outboundTool = map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"action":  map[string]any{"type": "string", "enum": []string{"draft", "send"}},
-			"service": map[string]any{"type": "string", "description": "draft: which service sends it, e.g. \"email\"."},
+			"service": map[string]any{"type": "string", "description": "draft: which service sends it: email or linear."},
 			"summary": map[string]any{"type": "string", "description": "draft: one short line in the person's language saying what goes to whom, e.g. \"Reply to Alice about the refund?\"."},
 			"text":    map[string]any{"type": "string", "description": "draft: the exact message to send."},
 			"fields": map[string]any{
 				"type":                 "object",
 				"additionalProperties": map[string]any{"type": "string"},
-				"description":          "draft: the service's fields. email: to (comma-separated; for a reply, the sender's reply_to or from), cc (optional), subject (\"Re: ...\" for a reply), in_reply_to (the event's message_id, for a reply), thread (the event's thread_id), mailbox (the event's mailbox).",
+				"description":          "draft: the service's fields. email: to (comma-separated; for a reply, the sender's reply_to or from), cc (optional), subject (\"Re: ...\" for a reply), in_reply_to (the event's message_id, for a reply), thread (the event's thread_id), mailbox (the event's mailbox). linear: action (comment or issue); comment needs issue_id (event reply_to); issue needs team_id and title, with optional project_id and comma-separated label_ids.",
 			},
 			"draft": map[string]any{"type": "string", "description": "send: the draft ID (ob-...) the person approved."},
 		},

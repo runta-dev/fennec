@@ -23,6 +23,7 @@ import (
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
 	"fennec/internal/ingestion"
+	"fennec/internal/linear"
 	"fennec/internal/localssh"
 	"fennec/internal/magpieweb"
 	"fennec/internal/monitorutil"
@@ -195,6 +196,11 @@ func run() (int, error) {
 		defer stop()
 		return 0, sensors.Command(ctx, os.Args[2:], os.Stdout)
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "linear" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return 0, linear.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
+	}
 	// Discord Routine listener and reply CLI (FEN-554).
 	if len(os.Args) >= 2 && os.Args[1] == "discord" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -313,7 +319,8 @@ func run() (int, error) {
 		// get the board and the supervisor, nothing else, and call the
 		// model through Magpie only (FEN-314).
 		outbound := monitorutil.OutboundRegistry{Home: home, Board: store, Senders: map[string]monitorutil.OutboundSender{
-			"email": {Draft: email.DraftFromFields, Send: email.SendDraft},
+			"email":  {Draft: email.DraftFromFields, Send: email.SendDraft},
+			"linear": linear.Sender(home),
 		}}
 		owner.Start(ctx, owner.Deps{
 			Board:      store,

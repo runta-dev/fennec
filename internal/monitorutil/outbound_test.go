@@ -176,6 +176,34 @@ func TestOutboundValidation(t *testing.T) {
 	}
 }
 
+type changedPreviewBoard struct {
+	board.Store
+}
+
+func (store changedPreviewBoard) Main(project string) (board.MainChannel, error) {
+	channel, err := store.Store.Main(project)
+	for index := range channel.Messages {
+		if channel.Messages[index].Form != nil {
+			channel.Messages[index].Body += "\nAltered content"
+		}
+	}
+	return channel, err
+}
+
+func TestOutboundRejectsChangedPreview(t *testing.T) {
+	store, home, project := outboundFixture(t)
+	draft, err := PrepareOutbound(store, home, testDraft(project), "Reply to Alice?")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SubmitForm(project, draft.Message, board.FormSubmission{Action: "approve", Author: "Shiqi"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ClaimOutbound(changedPreviewBoard{store}, home, project, draft.ID); err == nil || !strings.Contains(err.Error(), "preview changed") {
+		t.Fatalf("changed preview: %v", err)
+	}
+}
+
 func TestOutboundFormOnlyForDecisions(t *testing.T) {
 	store, _, project := outboundFixture(t)
 	if _, err := store.PostForm(project, "Pick one", board.MessageForm{Kind: "task", Outbound: "ob-000000000000"}); err == nil {
