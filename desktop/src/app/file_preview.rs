@@ -68,7 +68,7 @@ mod native {
     #[link(name = "Quartz", kind = "framework")]
     unsafe extern "C" {}
 
-    struct Panel { generation: u64, alert: Retained<AnyObject>, label: Retained<AnyObject>, content: Option<Retained<AnyObject>> }
+    struct Panel { generation: u64, alert: Retained<AnyObject>, container: Retained<AnyObject>, label: Retained<AnyObject>, content: Option<Retained<AnyObject>> }
     thread_local! { static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) }; }
 
     pub(super) fn open(window: &Window) -> u64 {
@@ -91,9 +91,13 @@ mod native {
             let label: Retained<AnyObject> = msg_send![class!(NSTextField), labelWithString: &*NSString::from_str("0%")];
             let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(640.0, 24.0));
             let _: () = msg_send![&*label, setFrame: frame];
-            let _: () = msg_send![&*alert, setAccessoryView: &*label];
+            let allocated: Allocated<AnyObject> = msg_send![class!(NSView), alloc];
+            let container: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame];
+            let _: () = msg_send![&*container, setWantsLayer: Bool::YES];
+            let _: () = msg_send![&*container, addSubview: &*label];
+            let _: () = msg_send![&*alert, setAccessoryView: &*container];
             let _: () = msg_send![&*alert, beginSheetModalForWindow: &*parent completionHandler: std::ptr::null::<AnyObject>()];
-            *slot = Some(Panel { generation, alert, label, content: None });
+            *slot = Some(Panel { generation, alert, container, label, content: None });
             generation
         })
     }
@@ -153,7 +157,8 @@ mod native {
             let title = state["metadata"]["title"].as_str().filter(|title| !title.is_empty()).or(state["metadata"]["name"].as_str()).unwrap_or("Fennec");
             let _: () = msg_send![&*panel.alert, setMessageText: &*NSString::from_str(title)];
             let _: () = msg_send![&*panel.label, removeFromSuperview];
-            let _: () = msg_send![&*panel.alert, setAccessoryView: &*content];
+            let _: () = msg_send![&*panel.container, setFrame: frame];
+            let _: () = msg_send![&*panel.container, addSubview: &*content];
             let _: () = msg_send![&*panel.alert, layout];
             panel.content = Some(content);
             true
