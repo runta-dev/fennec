@@ -42,10 +42,16 @@ func TestMainSendLatency(t *testing.T) {
 			woke <- time.Now()
 		}()
 		time.Sleep(20 * time.Millisecond) // let the wait park
+		signal := changedSignal()
 		w, took := serve("POST", "/v1/projects/"+project+"/main/messages", `{"author":"bench","body":"FEN-324 send probe"}`)
 		posted := time.Now()
 		if w.Code != http.StatusOK {
 			t.Fatalf("post: %d %s", w.Code, w.Body)
+		}
+		select {
+		case <-signal:
+		default:
+			t.Fatal("POST returned without notifying waiters")
 		}
 		var m MainMessage
 		if json.Unmarshal(w.Body.Bytes(), &m) != nil || m.ID != c.Next || m.Body != "FEN-324 send probe" {
@@ -63,7 +69,7 @@ func TestMainSendLatency(t *testing.T) {
 		sort.Slice(d, func(i, j int) bool { return d[i] < d[j] })
 		return d[len(d)/2]
 	}
-	t.Logf("POST p50 %v max %v; parked wait woke %v after the POST answered (p50); wait answer %d bytes",
+	t.Logf("POST p50 %v max %v; wait response finished %v after the POST answered (p50); wait answer %d bytes",
 		p50(posts), posts[len(posts)-1], p50(wakes), size)
 	// The POST answers before any owner agent work; a generous bound, so
 	// a slow CI disk doesn't flake.
@@ -72,7 +78,7 @@ func TestMainSendLatency(t *testing.T) {
 	}
 	// Same process: the post's notify wakes the wait, no 250 ms poll.
 	if p50(wakes) > 200*time.Millisecond {
-		t.Fatalf("parked wait woke %v after the post", p50(wakes))
+		t.Fatalf("wait response finished %v after the post (p50)", p50(wakes))
 	}
 }
 

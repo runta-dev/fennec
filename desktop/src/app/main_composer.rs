@@ -35,7 +35,9 @@ impl FennecWindow {
             .active(|s| s.bg(ui::press_bg()))
             .on_click(cx.listener(move |this, _, window, cx| this.pick_draft_images(pick_key.clone(), window, cx)))
             .child(ui::icon("plus", 17.0, c("f_muted")));
-        let send = round("main-send")
+        let send = ui::send_shape("main-send", BUTTON)
+            .debug_selector(|| "main-send".into())
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .when(has_text, |d| {
                 d.bg(c("f_text"))
                     .cursor_pointer()

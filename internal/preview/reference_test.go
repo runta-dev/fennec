@@ -6,6 +6,57 @@ import (
 	"testing"
 )
 
+func TestExtractLegacyOrdinaryText(t *testing.T) {
+	for _, text := range []string{
+		"",
+		"  Plain report\n",
+		strings.Repeat("A message in the channel, about as long as the real ones. ", 10),
+		"[Chart](https://example.com/chart.png)",
+		"[Chart](http://localhost:47823/other/path)",
+		"[Chart](http://127.0.0.1:47823/other/path)",
+		"fennec-preview without a colon",
+	} {
+		body, refs := ExtractLegacy(text)
+		if body != strings.TrimSpace(text) || refs != nil {
+			t.Fatalf("ExtractLegacy(%q) = %q, %+v", text, body, refs)
+		}
+	}
+}
+
+func TestExtractLegacyUnsupportedReferences(t *testing.T) {
+	for _, test := range []struct {
+		input string
+		want  string
+	}{
+		{"  Before [Chart](fennec-preview:invalid) after  ", "Before Chart after"},
+		{"Before fennec-preview:invalid after", "Before Preview after"},
+		{"[Chart](http://localhost:47823/p/invalid)", "[Chart](http://localhost:47823/p/invalid)"},
+		{"[Chart](http://127.0.0.1:47823/p/invalid)", "[Chart](http://127.0.0.1:47823/p/invalid)"},
+	} {
+		body, refs := ExtractLegacy(test.input)
+		if body != test.want || refs != nil {
+			t.Fatalf("ExtractLegacy(%q) = %q, %+v; want %q", test.input, body, refs, test.want)
+		}
+	}
+}
+
+func BenchmarkExtractLegacy(b *testing.B) {
+	for _, test := range []struct {
+		name string
+		body string
+	}{
+		{"ordinary", strings.Repeat("A message in the channel, about as long as the real ones. ", 10)},
+		{"reference", "Before [Chart](fennec-preview://amber-cedar/pv_" + strings.Repeat("a", 32) + ") after"},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				ExtractLegacy(test.body)
+			}
+		})
+	}
+}
+
 func TestLegacyReferencesBecomeTypedAttachments(t *testing.T) {
 	ref := "pv_" + strings.Repeat("a", 32)
 	for _, prefix := range []string{"fennec-preview://", "http://localhost:47823/p/", "http://127.0.0.1:47823/p/"} {

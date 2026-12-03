@@ -68,10 +68,11 @@ func installUpdateControl(home, executable string, settings *desktopSettings, ne
 			}
 			ops.PrepareServices = func(_ context.Context, candidate string) error {
 				defer launchprofile.Begin("update.prewarm_sessions")()
+				releaseVersion := updater.BundleVersion(candidate)
 				// The upload runs in the background from a private copy; staging
 				// neither waits on it nor exposes the staged tree to it.
 				startSessionPrewarm(filepath.Join(candidate, "Contents/Resources"), func(ctx context.Context, artifacts string) error {
-					return prepareSessionUpdate(ctx, home, artifacts)
+					return prepareSessionUpdate(ctx, home, artifacts, releaseVersion)
 				})
 				return nil
 			}

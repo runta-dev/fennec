@@ -5,13 +5,14 @@ import (
 	"fennec/internal/commandstream"
 	"fennec/internal/control"
 	"fennec/internal/setup"
+	"fennec/internal/updater"
 	"fmt"
 	"os"
 	"path/filepath"
 	"time"
 )
 
-func prepareSessionUpdate(ctx context.Context, home, artifacts string) error {
+func prepareSessionUpdate(ctx context.Context, home, artifacts string, releaseVersion ...string) error {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
 	client := control.Client{Socket: filepath.Join(home, ".config/fennec/ipc/control.sock")}
@@ -40,7 +41,7 @@ func prepareSessionUpdate(ctx context.Context, home, artifacts string) error {
 	}
 	return setup.PrewarmTerminalBinary(ctx, artifacts, func(ctx context.Context) (*commandstream.Session, error) {
 		return openManagedCommand(ctx, home, profile.UserID, state.Runtime.ID)
-	})
+	}, releaseVersion...)
 }
 
 func prepareSessionUpdateCommand(arguments []string) error {
@@ -51,5 +52,9 @@ func prepareSessionUpdateCommand(arguments []string) error {
 	if err != nil {
 		return err
 	}
-	return prepareSessionUpdate(context.Background(), home, arguments[0])
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return prepareSessionUpdate(context.Background(), home, arguments[0], updater.BundleVersion(updater.BundlePath(executable)))
 }

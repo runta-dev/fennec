@@ -221,8 +221,11 @@ if [[ $dry_run == 0 ]]; then
   source_sha=$(git rev-parse HEAD)
   jq -n --arg version "$version" --arg sha "$source_sha" --arg run "${GITHUB_SERVER_URL:-https://github.com}/${GITHUB_REPOSITORY:-runta-dev/fennec}/actions/runs/${GITHUB_RUN_ID:-local}" '{product:"Fennec",version:$version,source_repository:"runta-dev/fennec",source_sha:$sha,build_run:$run,architecture:"arm64",notarized:true}' > "$release_dir/provenance.json"
 fi
+for arch in amd64 arm64; do
+  gzip -n -c "$app/Contents/Resources/fennec-terminal-linux-$arch" > "$release_dir/fennec-terminal-linux-$arch.gz"
+done
 # Every published file the updater fetches is listed with its digest.
-(cd "$release_dir" && shopt -s nullglob && files=(*.zip *.dmg *-components.json notarization-*.json fen-*.tar.gz fen-*-notarization.json fen-*-SHA256SUMS) && { [[ ! -f provenance.json ]] || files+=(provenance.json); } && shasum -a 256 "${files[@]}" > SHA256SUMS)
+(cd "$release_dir" && shopt -s nullglob && files=(*.zip *.dmg *-components.json notarization-*.json fen-*.tar.gz fennec-terminal-linux-*.gz fen-*-notarization.json fen-*-SHA256SUMS) && { [[ ! -f provenance.json ]] || files+=(provenance.json); } && shasum -a 256 "${files[@]}" > SHA256SUMS)
 ls -l "$release_dir"
 if [[ $dry_run == 0 && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
   printf '## Fennec %s\n\nSource: `%s`\n\nDeveloper ID signing, Apple notarization, stapling, Gatekeeper assessment, ZIP readback, and incremental-update component reassembly passed.\n' "$version" "$source_sha" >> "$GITHUB_STEP_SUMMARY"

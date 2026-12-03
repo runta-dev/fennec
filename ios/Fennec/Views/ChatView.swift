@@ -430,7 +430,7 @@ struct ChatView: View {
                     Image(systemName: "arrow.up").regularIconWeight().font(.system(size: 15, weight: .semibold))
                         .frame(width: 36, height: 36)
                         .foregroundStyle(Theme.onPrimary)
-                        .background(Theme.primary.opacity(canSend ? 1 : 0.35), in: Theme.controlShape(size: 36))
+                        .background(Theme.primary.opacity(canSend ? 1 : 0.35), in: Theme.sendShape())
                 }
                 .disabled(!canSend)
                 .accessibilityLabel(L10n.text("ui.send"))

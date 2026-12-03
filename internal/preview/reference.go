@@ -23,6 +23,9 @@ func (r Reference) Valid() bool {
 }
 
 func ExtractLegacy(text string) (string, []Reference) {
+	if !strings.Contains(text, "fennec-preview:") && !strings.Contains(text, "http://localhost:47823/p/") && !strings.Contains(text, "http://127.0.0.1:47823/p/") {
+		return strings.TrimSpace(text), nil
+	}
 	var refs []Reference
 	text = legacyInline.ReplaceAllStringFunc(text, func(value string) string {
 		match := legacyInline.FindStringSubmatch(value)

@@ -20,6 +20,7 @@ func TestSessionUpdatePrewarmUsesResidentScopeWithoutRestart(t *testing.T) {
 	}
 	home := shortTempDir(t, "fen-prewarm-")
 	t.Setenv("HOME", home)
+	t.Setenv("SHELL", "/bin/sh")
 	artifacts := t.TempDir()
 	data := []byte("\x7fELFprewarm-fixture")
 	for _, arch := range []string{"amd64", "arm64"} {

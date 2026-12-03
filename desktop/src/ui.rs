@@ -897,6 +897,12 @@ pub fn round_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
         .justify_center()
 }
 
+/// Send buttons intentionally stay circular, including hover and press.
+/// Do not route them through the rounded-control sweep (FEN-797, #3293).
+pub fn send_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
+    round_shape(id, size).rounded_full()
+}
+
 fn icon_button_sized(id: impl Into<ElementId>, name: &str, glyph_size: f32) -> Stateful<Div> {
     round_button(id, 28.0)
         .group("chrome-action")

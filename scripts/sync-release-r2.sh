@@ -61,6 +61,10 @@ args=()
 for f in "${files[@]}"; do args+=(-p "$f"); done
 gh release download "$tag" -R "$repo" -D "$work" "${args[@]}"
 cd "$work"
+if [[ "$product" == fennec ]] && grep -Eq '  fennec-terminal-linux-(amd64|arm64)\.gz$' SHA256SUMS; then
+  files+=(fennec-terminal-linux-amd64.gz fennec-terminal-linux-arm64.gz)
+  gh release download "$tag" -R "$repo" -D "$work" --clobber -p fennec-terminal-linux-amd64.gz -p fennec-terminal-linux-arm64.gz
+fi
 for f in "${files[@]}"; do [[ -s "$f" ]] || { echo "Missing $f in $tag" >&2; exit 1; }; done
 # Every downloaded file SHA256SUMS lists must match it.
 grep -E "  ($(printf '%s|' "${files[@]}" | sed 's/\./\\./g; s/|$//'))$" SHA256SUMS > checked.sums
@@ -84,7 +88,7 @@ type_of() {
   case "$1" in
     *.dmg) echo application/x-apple-diskimage ;;
     *.zip) echo application/zip ;;
-    *.tar.gz) echo application/gzip ;;
+    *.gz) echo application/gzip ;;
     *.json) echo application/json ;;
     *) echo text/plain ;;
   esac

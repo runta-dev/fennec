@@ -30,6 +30,10 @@ enum Theme {
     static func controlShape(size: CGFloat = 44) -> RoundedRectangle {
         RoundedRectangle(cornerRadius: controlRadius(for: size), style: .continuous)
     }
+
+    /// Send buttons intentionally stay circular, including their pressed state.
+    /// Do not replace this with controlShape in rounded-control sweeps (FEN-797, #3293).
+    static func sendShape() -> Circle { Circle() }
 }
 
 extension Color {

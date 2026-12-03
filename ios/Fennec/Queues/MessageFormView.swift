@@ -193,7 +193,7 @@ struct MessageFormView: View {
                             Image(systemName: next ? "arrow.right" : "arrow.up")
                                 .foregroundStyle(ready ? Color.white : Color.secondary.opacity(0.35))
                                 .frame(width: 32, height: 32)
-                                .background(ready ? Theme.formAccent : Color.primary.opacity(0.06), in: Theme.controlShape(size: 32))
+                                .background(ready ? Theme.formAccent : Color.primary.opacity(0.06), in: Theme.sendShape())
                         }.buttonStyle(.plain).disabled(!ready)
                             .accessibilityLabel(L10n.text(next ? "desktop.form_next" : "desktop.form_send"))
                             .accessibilityIdentifier(next ? "form-next" : "form-send")
