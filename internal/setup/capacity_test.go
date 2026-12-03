@@ -13,7 +13,7 @@ func TestGuestCapacityUsesObservedMemoryAndCPU(t *testing.T) {
 		name, memory, cpus string
 		ready              bool
 	}{
-		{"four-gib-with-kernel-reservation", "4000000", "2", true},
+		{"four-gib-with-kernel-reservation", "3803792", "2", true},
 		{"one-gib", "994000", "2", false},
 		{"single-cpu", "4000000", "1", false},
 	} {

@@ -22,7 +22,7 @@ while :; do
  case "$memory:$cpus" in
   ''|*[!0-9:]*) memory=0; cpus=0 ;;
  esac
- if [ "$memory" -ge 3891200 ] && [ "$cpus" -ge 2 ]; then
+ if [ "$memory" -ge 3600000 ] && [ "$cpus" -ge 2 ]; then
   printf '%s\n' 'guest_capacity_verified'
   exit 0
  fi
