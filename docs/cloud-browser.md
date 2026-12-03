@@ -129,6 +129,38 @@ not be marked passed. Keep the existing email/password/2FA login available;
 do not bypass TLS verification or hide the upstream rejection. A successful
 QR check requires the site's gateway to accept the cloud connection.
 
+### Latency over a busy cloud egress (FEN-708)
+
+A cloud computer's egress is capped at 4 Mbit/s by one FIFO on the Runta
+host, and agents' uploads keep it full. Measured with
+`scripts/computer-latency` from the MacBook over the real link, a key took
+460 ms at the median but 3.3 s at p95, and a click took 2.3 s to show its
+repainted page. Render and encode on the cloud take ~27 ms; the rest was
+the screen waiting behind agents' uploads in the host queue (~176 ms per
+packet, ~2% loss), the resident stream paced at ~54 KB/s of payload because
+the traffic broker's capacity probe ran while the link was full, and
+TigerVNC holding each repaint until the previous one drained.
+
+Three changes, each aimed at a measured stage:
+
+- **Screen-first egress.** The computer service watches the viewer's bytes
+  for key and pointer events. On input it installs nft table
+  `ip fennec_screen`, which lets the resident stream (sshd, TCP source port
+  22) through and polices every other sender on the default-route interface
+  to 150 KB/s. The table is removed 20 s after the last input, when the
+  service stops and when it starts. Read-only previews send no input and
+  never trigger it. `FENNEC_COMPUTER_OTHER_EGRESS` (bytes/s, 0 off) overrides
+  the rate. It needs root and `nft`; the guest kernel has no queueing
+  disciplines, and nft's `ip` family `limit … drop` is what works there.
+- **Capacity floor.** Ten seconds of the machine's own egress above the probe
+  result now raises the broker's budget (up to the 450 KB/s ceiling). It
+  never lowers it.
+- **JPEG quality 0.** A repainted page arrives in the fewest bytes;
+  Xtigervnc 1.13 re-sends those regions losslessly once the screen is still.
+
+Request/response updates instead of continuous updates were measured and
+rejected: clicks were no faster and keys waited an extra round trip.
+
 ### Input bandwidth and remote cursors
 
 Commit `8f9ce88b` lowers noVNC JPEG quality from 6 to 2 while keeping

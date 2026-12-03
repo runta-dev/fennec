@@ -47,6 +47,22 @@ history. It needs no interactive account and wakes no owner agent.
    2 h) are reclaimed and logged (see `scripts/qa/README.md`). It still gives
    up after `PERF_INPUT_SLOT_TIMEOUT` (default 3600 s) (FEN-681).
 
+6. **Cloud browser in a message (`computer.local_*`, `mac.computer_*`)**
+   (FEN-708). `scripts/computer-latency` starts its own TigerVNC + Chrome
+   session (separate profile, synthetic page; the person's shared browser is
+   never touched) behind the real computer service, presses keys and clicks,
+   and waits for the end of the framebuffer update whose decoded pixels show
+   the change. Every night it runs on the cloud computer with no network
+   (`computer.local_key_to_pixels_ms` p95 100 ms,
+   `computer.local_click_to_pixels_ms` 150 ms), and when the Mac is online it
+   runs there over its own SSH connection and resident stream, through the
+   shared traffic broker while agents use the egress
+   (`mac.computer_key_to_pixels_ms` 600 ms,
+   `mac.computer_click_to_pixels_ms` 1000 ms). By hand, from a Mac:
+   `computer-latency -remote <linux build on the cloud> -samples type:30,click:20 -out r.json`;
+   `-upload N` adds bulk uploads, and the report splits every sample into
+   uplink, render, encode, service and downlink stages.
+
 ## First visits and system input (FEN-669)
 
 The original `open_cold` clears in-memory channel state after already visiting
