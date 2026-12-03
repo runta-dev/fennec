@@ -347,24 +347,24 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 	}
 
 	type chromePatch struct {
-		Patch        noteBox  `json:"patch"`
-		Text         noteBox  `json:"text"`
-		Ink          noteBox  `json:"ink"`
-		Sig          noteBox  `json:"sig"`
-		Icon         noteBox  `json:"icon"`
-		Name         noteBox  `json:"name"`
-		Tab          *noteBox `json:"tab"`
-		ScrollH      float64  `json:"scrollH"`
-		ClientH      float64  `json:"clientH"`
-		ScrollW      float64  `json:"scrollW"`
-		ClientW      float64  `json:"clientW"`
-		TextBottom   float64  `json:"textBottom"`
-		SigTop       float64  `json:"sigTop"`
-		OverlapsSig  bool     `json:"overlapsSig"`
-		PadTop       float64  `json:"padTop"`
-		TabH         float64  `json:"tabH"`
-		IconNameGap  float64  `json:"iconNameGap"`
-		FontPx       float64  `json:"fontPx"`
+		Patch       noteBox  `json:"patch"`
+		Text        noteBox  `json:"text"`
+		Ink         noteBox  `json:"ink"`
+		Sig         noteBox  `json:"sig"`
+		Icon        noteBox  `json:"icon"`
+		Name        noteBox  `json:"name"`
+		Tab         *noteBox `json:"tab"`
+		ScrollH     float64  `json:"scrollH"`
+		ClientH     float64  `json:"clientH"`
+		ScrollW     float64  `json:"scrollW"`
+		ClientW     float64  `json:"clientW"`
+		TextBottom  float64  `json:"textBottom"`
+		SigTop      float64  `json:"sigTop"`
+		OverlapsSig bool     `json:"overlapsSig"`
+		PadTop      float64  `json:"padTop"`
+		TabH        float64  `json:"tabH"`
+		IconNameGap float64  `json:"iconNameGap"`
+		FontPx      float64  `json:"fontPx"`
 	}
 
 	assertLayout := func(t *testing.T, label string, n int, line string) {
