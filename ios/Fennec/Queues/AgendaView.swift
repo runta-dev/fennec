@@ -71,7 +71,7 @@ struct AgendaView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     if let sections = note.sections {
                         ForEach(Array(AgendaSection.ordered(sections).enumerated()), id: \.offset) { _, section in
-                            if !section.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            if !section.body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || section.objectives?.isEmpty == false {
                                 VStack(alignment: .leading, spacing: 8) {
                                     HStack {
                                         Text(section.displayTitle)
