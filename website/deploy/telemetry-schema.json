@@ -1,6 +1,6 @@
 {
   "$comment": "Every anonymous telemetry event Fennec can send, and every field the receiver keeps. The Worker (telemetry.js) drops events and fields that are not listed here. docs/telemetry.md explains each one and the naming and versioning rules. Change all three together.",
-  "schema": 1,
+  "schema": 2,
   "common": {
     "event": "Event name, one of the keys of events.",
     "schema": "Version of this schema the client was built with.",
@@ -9,13 +9,14 @@
     "channel": "Release channel.",
     "os": "Operating system family.",
     "arch": "CPU architecture.",
-    "install_id": "A random ID made on this device for telemetry only. It is not linked to your account, and it is replaced when you turn telemetry off and on again.",
-    "session_id": "A random ID made each time the app starts, so events from one run can be put in order. Not linked to your account."
+    "install_id": "A random ID made on this device for telemetry only. It is replaced when you turn telemetry off and on again.",
+    "session_id": "A random ID made each time the app starts, so events from one run can be put in order.",
+    "user_id": "Your Fennec account ID (a UUID), only while you are signed in. Never your email or name. Added in schema 2."
   },
   "columns": {
     "$comment": "Where each field is stored in Workers Analytics Engine. A field an event does not have is stored as an empty string or -1. Columns are only ever appended, never reused. index1 is a random value made by the receiver for each event, not a field: Analytics Engine thins out writes that share an index, and a random one keeps every event. Queries still weight rows by _sample_interval.",
     "index1": "random",
-    "blobs": ["event", "client", "version", "channel", "os", "arch", "install_id", "session_id", "op", "outcome", "error", "step", "route", "surface", "method"],
+    "blobs": ["event", "client", "version", "channel", "os", "arch", "install_id", "session_id", "op", "outcome", "error", "step", "route", "surface", "method", "user_id"],
     "doubles": ["schema", "duration_ms", "status", "exit_code", "attempts", "first", "retrying"]
   },
   "enums": {

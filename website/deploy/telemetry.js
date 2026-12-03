@@ -16,6 +16,8 @@ export const MAX_TELEMETRY_BYTES = 16384;
 export const MAX_TELEMETRY_EVENTS = 20;
 
 const VERSION = /^[0-9]{1,4}\.[0-9]{1,4}\.[0-9]{1,10}(-(dev|nightly)(\.[0-9A-Za-z]{1,16}){0,3})?$/;
+// Runta account IDs are UUIDs of any version; only the lower-case form is kept.
+const ACCOUNT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RANDOM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const MAX_NUMBER = 1e9;
 
@@ -46,6 +48,7 @@ export function sanitizeEvent(raw) {
     version: typeof raw.version === 'string' && VERSION.test(raw.version) ? raw.version : undefined,
     install_id: typeof raw.install_id === 'string' && RANDOM_ID.test(raw.install_id) ? raw.install_id : undefined,
     session_id: typeof raw.session_id === 'string' && RANDOM_ID.test(raw.session_id) ? raw.session_id : undefined,
+    user_id: typeof raw.user_id === 'string' && ACCOUNT_ID.test(raw.user_id) ? raw.user_id : undefined,
     schema: Number.isInteger(raw.schema) && raw.schema > 0 && raw.schema <= 1000 ? raw.schema : undefined,
   };
   if (!event.client || !event.install_id) return undefined;

@@ -1343,28 +1343,28 @@
       "ko": "로그 내보내기"
     },
     "ui.share_usage_data": {
-      "en-US": "Share anonymous usage data",
-      "en-GB": "Share anonymous usage data",
-      "zh-CN": "共享匿名使用数据",
-      "zh-TW": "分享匿名使用資料",
-      "ja": "匿名の利用データを送信",
-      "ko": "익명 사용 데이터 공유"
+      "en-US": "Share usage data",
+      "en-GB": "Share usage data",
+      "zh-CN": "共享使用数据",
+      "zh-TW": "分享使用資料",
+      "ja": "利用データを送信",
+      "ko": "사용 데이터 공유"
     },
     "ui.anonymous_id": {
-      "en-US": "Anonymous ID",
-      "en-GB": "Anonymous ID",
-      "zh-CN": "匿名 ID",
-      "zh-TW": "匿名 ID",
-      "ja": "匿名 ID",
-      "ko": "익명 ID"
+      "en-US": "Install ID",
+      "en-GB": "Install ID",
+      "zh-CN": "安装 ID",
+      "zh-TW": "安裝 ID",
+      "ja": "インストール ID",
+      "ko": "설치 ID"
     },
     "ui.share_usage_data_description": {
-      "en-US": "Helps us see where Fennec is slow or gets stuck. Never includes your code, files, prompts or account",
-      "en-GB": "Helps us see where Fennec is slow or gets stuck. Never includes your code, files, prompts or account",
-      "zh-CN": "帮我们找到 Fennec 哪里慢、哪里卡住。不包含你的代码、文件、提示词或账号",
-      "zh-TW": "幫我們找到 Fennec 哪裡慢、哪裡卡住。不包含你的程式碼、檔案、提示詞或帳號",
-      "ja": "Fennec が遅い所や止まる所を見つけるのに役立ちます。コード、ファイル、プロンプト、アカウントは含みません",
-      "ko": "Fennec이 느리거나 멈추는 곳을 찾는 데 도움이 됩니다. 코드, 파일, 프롬프트, 계정은 포함하지 않습니다"
+      "en-US": "Helps us see where Fennec is slow or gets stuck. Linked to your account ID once you sign in; never your code, files, prompts, email or name",
+      "en-GB": "Helps us see where Fennec is slow or gets stuck. Linked to your account ID once you sign in; never your code, files, prompts, email or name",
+      "zh-CN": "帮我们找到 Fennec 哪里慢、哪里卡住。登录后关联你的账号 ID；不包含代码、文件、提示词、邮箱或姓名",
+      "zh-TW": "幫我們找到 Fennec 哪裡慢、哪裡卡住。登入後關聯你的帳號 ID；不包含程式碼、檔案、提示詞、電子郵件或姓名",
+      "ja": "Fennec が遅い所や止まる所を見つけるのに役立ちます。サインイン後はアカウント ID と関連付けられます。コード、ファイル、プロンプト、メール、名前は含みません",
+      "ko": "Fennec이 느리거나 멈추는 곳을 찾는 데 도움이 됩니다. 로그인 후에는 계정 ID와 연결됩니다. 코드, 파일, 프롬프트, 이메일, 이름은 포함하지 않습니다"
     },
     "ui.export_logs_description": {
       "en-US": "If something isn’t working, send this file to us so we can help",
