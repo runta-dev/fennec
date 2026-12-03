@@ -5,8 +5,11 @@ import './hero-loop.css';
 // clock, with four machines around it. Your screens (laptop, iPhone) sit on
 // one side and your worker computers (Mac mini, a spare machine) on the
 // other. Each machine has a two-lane link to Fennec: work goes out on one
-// lane and results come back on the other. Each link runs the same 6-second
-// cycle, offset by 1.5 seconds per machine, so traffic never stops.
+// lane and results come back on the other. The laptop and Mac mini tell one
+// story on an 8-second loop: the laptop asks Fennec to build the iPhone app
+// and gets an answer at once, Fennec hands the build to the Mac mini, and the
+// Mac mini reports back when it is done. The iPhone and spare machine run a
+// quieter 6-second cycle of their own.
 // Pure SVG + CSS keyframes (hero-loop.css).
 //
 // The scene is drawn twice from the same parts: a wide layout (screens left,
@@ -27,18 +30,36 @@ const agents: { name: string; icon: string; blocks: Block[] }[] = [
 ];
 
 // Each device is drawn around (0, 0). hw/top/bottom give its extent, so links
-// start just outside it; badge is where its working/done badge sits.
+// start just outside it; badge is where its working/done badge sits. Story
+// devices (laptop, Mac mini) play the 8-second request story in
+// hero-loop.css instead of the generic cycle, so delay does not apply to them.
 type Device = {
-  key: string; name: string; role: string; delay: number;
+  key: string; name: string; role: string; delay: number; story?: boolean;
   hw: number; top: number; bottom: number; badge: Pt; shape: ReactNode;
 };
 
+// Messages shown on the story links, in order: the laptop asks, Fennec
+// answers at once, Fennec hands the job to the Mac mini, the Mac mini reports
+// back. Each chip sits on its device's link; its timing is in hero-loop.css.
+const chips: { key: string; on: string; text: string; ok?: boolean }[] = [
+  { key: 'ask', on: 'laptop', text: 'Build the iPhone app' },
+  { key: 'ack', on: 'laptop', text: 'On it', ok: true },
+  { key: 'job', on: 'mini', text: 'Build the iPhone app' },
+  { key: 'done', on: 'mini', text: 'Build succeeded', ok: true },
+];
+
 const devices: Device[] = [
-  { key: 'mini', name: 'Your Mac mini', role: 'iOS & macOS builds', delay: -1.5, hw: 30, top: -11, bottom: 11, badge: [30, -11], shape: <>
-    <rect className="hl-dev-body" x="-30" y="-11" width="60" height="22" rx="7"/>
-    <path className="hl-dev-line" d="M-25 5H25"/>
-    <circle className="hl-led" cx="22" cy="-2" r="1.6"/>
-    <circle className="hl-led hl-led-on hl-blink" cx="22" cy="-2" r="1.6"/>
+  // Mac mini seen slightly from above: top face, front with two USB-C ports
+  // and a headphone jack on the left, status light on the right, recessed foot.
+  { key: 'mini', name: 'Your Mac mini', role: 'iOS & macOS builds', delay: 0, story: true, hw: 28, top: -16, bottom: 10, badge: [28, -16], shape: <>
+    <path className="hl-dev-foot" d="M-22 7H22V10Q22 10.5 21.5 10.5H-21.5Q-22 10.5-22 10Z"/>
+    <path className="hl-dev-top" d="M-23-16H23Q25.5-16 26.6-13.6L28-9H-28L-26.6-13.6Q-25.5-16-23-16Z"/>
+    <path className="hl-dev-body" d="M-28-9H28V4.5Q28 8 24.5 8H-24.5Q-28 8-28 4.5Z"/>
+    <rect className="hl-dev-port" x="-22.5" y="-1.9" width="4.6" height="1.9" rx=".95"/>
+    <rect className="hl-dev-port" x="-16.3" y="-1.9" width="4.6" height="1.9" rx=".95"/>
+    <circle className="hl-dev-port" cx="-8.6" cy="-.95" r="1.05"/>
+    <circle className="hl-led" cx="22.5" cy="-.95" r="1.3"/>
+    <circle className="hl-led hl-led-on hl-blink" cx="22.5" cy="-.95" r="1.3"/>
   </> },
   { key: 'spare', name: 'Your spare machine', role: 'Builds & tests', delay: -4.5, hw: 32, top: -21, bottom: 20, badge: [32, -21], shape: <>
     <rect className="hl-dev-body" x="-32" y="-21" width="64" height="18" rx="3"/>
@@ -52,7 +73,7 @@ const devices: Device[] = [
     <circle className="hl-led hl-led-on hl-blink" cx="24" cy="-12" r="1.6"/>
     <circle className="hl-led hl-led-on hl-blink hl-blink-late" cx="24" cy="11" r="1.6"/>
   </> },
-  { key: 'laptop', name: 'Your laptop', role: 'Terminal & editor', delay: 0, hw: 38, top: -26, bottom: 20, badge: [30, -26], shape: <>
+  { key: 'laptop', name: 'Your laptop', role: 'Terminal & editor', delay: 0, story: true, hw: 38, top: -26, bottom: 20, badge: [30, -26], shape: <>
     <rect className="hl-dev-body" x="-30" y="-26" width="60" height="39" rx="4"/>
     <rect className="hl-dev-screen" x="-26" y="-22" width="52" height="31" rx="2"/>
     <text className="hl-dev-mono" x="-21" y="-11">› fen</text>
@@ -116,6 +137,8 @@ function lanes(d: Device, p: Place) {
       out: `M${dx} ${dy - o}C${mx} ${dy - o} ${mx} ${y - o} ${ex} ${y - o}`,
       back: `M${ex} ${y + o}C${mx} ${y + o} ${mx} ${dy + o} ${dx} ${dy + o}`,
       outDock: [dx, dy - o] as Pt, backDock: [dx, dy + o] as Pt,
+      // Above the link, clear of both lanes.
+      chip: [mx, Math.min(y, dy) - 12] as Pt,
     };
   }
   const ey = p.side === 'top' ? y + d.bottom + 8 : y + d.top - 8;
@@ -124,6 +147,8 @@ function lanes(d: Device, p: Place) {
     out: `M${dx - o} ${dy}C${dx - o} ${my} ${x - o} ${my} ${x - o} ${ey}`,
     back: `M${x + o} ${ey}C${x + o} ${my} ${dx + o} ${my} ${dx + o} ${dy}`,
     outDock: [dx - o, dy] as Pt, backDock: [dx + o, dy] as Pt,
+    // On the link: the tall layout has no room beside it.
+    chip: [(x + dx) / 2, my] as Pt,
   };
 }
 
@@ -151,7 +176,7 @@ function Node({ d, p }: { d: Device; p: Place }) {
   // The bottom row of the tall layout shares one label line; the spare machine is the tallest.
   const below = y + (p.side === 'bottom' ? 20 : d.bottom);
   return (
-    <g className={`hl-node hl-node-${d.key}`} style={{ '--d': `${d.delay}s` } as CSSProperties}>
+    <g className={`hl-node${d.story ? ` hl-story-${d.key}` : ''}`} style={{ '--d': `${d.delay}s` } as CSSProperties}>
       <path className="hl-lane" d={out}/>
       <path className="hl-lane" d={back}/>
       <path className="hl-pulse hl-pulse-out" d={out} pathLength={100}/>
@@ -170,9 +195,21 @@ function Node({ d, p }: { d: Device; p: Place }) {
 function Docks({ d, p }: { d: Device; p: Place }) {
   const { outDock, backDock } = lanes(d, p);
   return (
-    <g style={{ '--d': `${d.delay}s` } as CSSProperties}>
+    <g className={d.story ? `hl-story-${d.key}` : undefined} style={{ '--d': `${d.delay}s` } as CSSProperties}>
       <circle className="hl-dock hl-dock-out" cx={outDock[0]} cy={outDock[1]} r="2.6"/>
       <circle className="hl-dock hl-dock-back" cx={backDock[0]} cy={backDock[1]} r="2.6"/>
+    </g>
+  );
+}
+
+// A message on a story link. Width follows the text at about 5.4 px a
+// character, since the SVG is rendered on the server and cannot measure it.
+function Chip({ at, text, cls, ok }: { at: Pt; text: string; cls: string; ok?: boolean }) {
+  const w = Math.round(text.length * 5.4 + 16);
+  return (
+    <g className={`hl-chip hl-chip-${cls}${ok ? ' hl-chip-ok' : ''}`} transform={`translate(${at[0]} ${at[1]})`}>
+      <rect x={-w / 2} y="-7.5" width={w} height="15" rx="7.5"/>
+      <text y="3.3" textAnchor="middle">{text}</text>
     </g>
   );
 }
@@ -229,7 +266,7 @@ function Scene({ layout }: { layout: 'wide' | 'tall' }) {
   const { viewBox, cloud, cloudLabel, place } = layouts[layout];
   const id = (name: string) => `hl-${name}-${layout}`;
   return (
-    <svg className={`hero-loop is-${layout}`} viewBox={viewBox} role="img" aria-label="Fennec in the center runs your agents around the clock. Your laptop and iPhone stay in sync with the same sessions, in both directions; your Mac mini and spare machine take work from it and send results back.">
+    <svg className={`hero-loop is-${layout}`} viewBox={viewBox} role="img" aria-label="Fennec in the center runs your agents around the clock. Your laptop asks Fennec to build the iPhone app and hears back at once; Fennec hands the build to your Mac mini, which reports back when it succeeds. Your iPhone and spare machine stay connected too.">
       <defs>
         <clipPath id={id('lane-clip')}><rect x={LANE_X} y="-40" width={LANE_VIEW} height="96"/></clipPath>
         <linearGradient id={id('horizon')} x1="0" x2="1">
@@ -240,6 +277,10 @@ function Scene({ layout }: { layout: 'wide' | 'tall' }) {
       {devices.map(d => <Node key={d.key} d={d} p={place[d.key]}/>)}
       <Cloud at={cloud} label={cloudLabel} id={id}/>
       {devices.map(d => <Docks key={d.key} d={d} p={place[d.key]}/>)}
+      {chips.map(c => {
+        const d = devices.find(v => v.key === c.on)!;
+        return <Chip key={c.key} at={lanes(d, place[d.key]).chip} text={c.text} cls={c.key} ok={c.ok}/>;
+      })}
     </svg>
   );
 }

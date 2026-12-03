@@ -18,23 +18,25 @@ import './comparison.css';
 
 type Mark = 'yes' | 'no' | 'partly';
 type Cell = [mark: Mark, note?: string];
-type Row = { label: string; cells: [fennec: Cell, cursor: Cell, codex: Cell] };
+type Row = { label: string; key?: boolean; cells: [fennec: Cell, cursor: Cell, codex: Cell] };
 
-const groups: { title: string; rows: Row[] }[] = [
-  { title: 'Machines', rows: [
-    { label: 'Always-on cloud computer', cells: [['yes', 'Runta Cloud or your own server'], ['yes', 'Cursor-hosted Ubuntu VMs'], ['no', 'Runs on a computer you keep awake']] },
-    { label: 'Your Mac, for macOS and iOS builds', cells: [['yes'], ['yes', 'As a self-hosted worker'], ['yes']] },
-    { label: 'Your Windows PC', cells: [['yes', 'For Windows jobs'], ['yes', 'As a self-hosted worker'], ['yes']] },
-    { label: 'Your Linux box', cells: [['yes'], ['yes', 'As a self-hosted worker'], ['yes', 'Over SSH']] },
-    { label: 'Several machines in one session', cells: [['yes', 'Jobs go to whichever machine is free'], ['no', 'One worker per chat'], ['no', 'One host per chat']] },
-  ] },
-  { title: 'Agents', rows: [
-    { label: 'Codex, Claude Code, Antigravity and more', cells: [['yes', `${agents.length} agents, including Cursor CLI`], ['no', "Cursor's own agent"], ['no', 'Codex only']] },
-    { label: 'Your existing model plan', cells: [['yes', 'Provider plan or API key'], ['no', 'Uses Cursor plan usage'], ['partly', 'ChatGPT plan']] },
-    { label: 'Keeps working with your laptop closed', cells: [['yes'], ['yes'], ['partly', 'Only if the host stays on']] },
-    { label: 'Follow from your iPhone', cells: [['yes'], ['yes'], ['yes']] },
-  ] },
+// Only rows where the products differ: a row every product checks says
+// nothing. key rows are the ones the page leads with (durable sessions,
+// spare machines) and are highlighted.
+const rows: Row[] = [
+  { label: 'Durable, persistent sessions', key: true, cells: [['yes', 'Keep running with your laptop closed'], ['yes'], ['partly', 'Only if the host stays on']] },
+  { label: 'Always-on cloud computer', cells: [['yes', 'Runta Cloud or your own server'], ['yes', 'Cursor-hosted Ubuntu VMs'], ['no', 'Runs on a computer you keep awake']] },
+  { label: 'Your existing model plan', cells: [['yes', 'Provider plan or API key'], ['no', 'Uses Cursor plan usage'], ['partly', 'ChatGPT plan']] },
+  { label: 'Spreads one session across your spare machines', key: true, cells: [['yes', 'Jobs go to whichever machine is free'], ['no', 'One worker per chat'], ['no', 'One host per chat']] },
+  { label: 'Codex, Claude Code, Antigravity and more', cells: [['yes', `${agents.length} agents, including Cursor CLI`], ['no', "Cursor's own agent"], ['no', 'Codex only']] },
 ];
+
+// Most checks first, then partial, then none; ties keep the order above.
+const score: Record<Mark, number> = { yes: 2, partly: 1, no: 0 };
+const sorted = rows
+  .map((r, i) => ({ r, i, s: r.cells.reduce((n, [m]) => n + score[m], 0) }))
+  .sort((a, b) => b.s - a.s || a.i - b.i)
+  .map(x => x.r);
 
 const products = [
   { name: 'Fennec', icon: '/fennec.svg' },
@@ -70,17 +72,14 @@ export default function Comparison() {
               ))}
             </tr>
           </thead>
-          {groups.map(g => (
-            <tbody key={g.title}>
-              <tr className="compare-group"><th scope="rowgroup" colSpan={4}><span>{g.title}</span></th></tr>
-              {g.rows.map(r => (
-                <tr key={r.label}>
-                  <th scope="row">{r.label}</th>
-                  {r.cells.map((c, i) => <MarkCell key={i} cell={c} own={i === 0}/>)}
-                </tr>
-              ))}
-            </tbody>
-          ))}
+          <tbody>
+            {sorted.map(r => (
+              <tr key={r.label} className={r.key ? 'compare-key' : undefined}>
+                <th scope="row">{r.label}</th>
+                {r.cells.map((c, i) => <MarkCell key={i} cell={c} own={i === 0}/>)}
+              </tr>
+            ))}
+          </tbody>
         </table>
       </div>
     </>
