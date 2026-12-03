@@ -1,6 +1,7 @@
 // Developer debug modal: Ctrl + 5 clicks on the Fennec avatar switches Runta
-// environment (production / integration / custom HTTPS), SSH TCP_NODELAY and
-// the Agents Wrapped entry in Settings.
+// environment (production / integration / custom HTTPS), SSH TCP_NODELAY, the
+// Agents Wrapped entry in Settings and, in builds that carry the window, Fennec
+// Desktop (Alpha, FEN-602).
 (() => {
   const brand = document.querySelector('.brand');
   const badge = document.querySelector('#env-badge');
@@ -50,6 +51,10 @@
     '<div class="developer-toggle-row">' +
     '<span class="developer-toggle-text"><span id="developer-wrapped-label"></span><span class="developer-toggle-sub" id="developer-wrapped-sub"></span></span>' +
     '<button type="button" class="switch" id="developer-wrapped" role="switch" aria-checked="false" aria-labelledby="developer-wrapped-label" aria-describedby="developer-wrapped-sub"></button>' +
+    '</div>' +
+    '<div class="developer-toggle-row" id="fennec-desktop-row" hidden>' +
+    '<span class="developer-toggle-name"><span id="fennec-desktop-label">Fennec Desktop</span><span id="fennec-desktop-alpha" class="preference-tag">Alpha</span></span>' +
+    '<button type="button" class="switch" id="fennec-desktop" role="switch" aria-checked="false" aria-labelledby="fennec-desktop-label fennec-desktop-alpha"></button>' +
     '</div>';
   document.body?.append(dialog);
 
@@ -68,6 +73,9 @@
   const wrappedLabel = dialog.querySelector('#developer-wrapped-label');
   const wrappedSub = dialog.querySelector('#developer-wrapped-sub');
   const wrappedBtn = dialog.querySelector('#developer-wrapped');
+  const desktopLabel = dialog.querySelector('#fennec-desktop-label');
+  const desktopAlpha = dialog.querySelector('#fennec-desktop-alpha');
+  const desktopBtn = dialog.querySelector('#fennec-desktop');
 
   let customExpanded = false;
 
@@ -112,6 +120,8 @@
     envLabel.textContent = t('[[i18n:ui.environment]]');
     customBtn.textContent = t('[[i18n:ui.custom]]');
     customApply.textContent = t('[[i18n:ui.apply]]');
+    desktopLabel.textContent = t('[[i18n:ui.fennec_desktop]]');
+    desktopAlpha.textContent = t('[[i18n:ui.alpha]]');
 
     const mode = customExpanded ? 'custom' : modeOf(state.environment);
     prodBtn.setAttribute('aria-checked', String(mode === 'production'));
@@ -183,6 +193,9 @@
     window.setAgentsWrappedEnabled?.(next);
     send('settings:' + JSON.stringify({ agents_wrapped: next }));
   };
+
+  desktopBtn.onclick = () => window.toggleFennecDesktop?.();
+  window.syncFennecDesktopSwitch?.();
 
   function recordCtrlClick(event) {
     if (!event.ctrlKey) {

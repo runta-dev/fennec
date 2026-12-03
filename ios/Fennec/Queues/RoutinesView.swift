@@ -72,11 +72,12 @@ struct RoutinesView: View {
                     HStack(spacing: 6) {
                         Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
                             .foregroundStyle(archived ? .secondary : .primary)
+                            .layoutPriority(1)
                         if !archived, let status = feed.faces?[routine.name]?.connectionText {
                             Spacer(minLength: 4)
-                            Text(status).font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(connectionColor(feed.faces?[routine.name]?.connection))
-                                .accessibilityIdentifier("routine-connection-\(routine.name)")
+                            ConnectionStatusButton(projectID: projectID, name: routine.name, text: status,
+                                                   connection: feed.faces?[routine.name]?.connection, size: 12,
+                                                   identifier: "routine-connection-\(routine.name)")
                         }
                     }
                     Text(routine.summary(feed.faces?[routine.name])).font(.system(size: 13))
@@ -113,10 +114,9 @@ struct RoutineDetailView: View {
                 List {
                     if let status = face?.connectionText {
                         Section(L10n.text("desktop.connection_label")) {
-                            Text(status)
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(connectionColor(face?.connection))
-                                .accessibilityIdentifier("routine-detail-connection")
+                            ConnectionStatusButton(projectID: projectID, name: routine.name, text: status,
+                                                   connection: face?.connection, size: 15,
+                                                   identifier: "routine-detail-connection")
                             if let note = face?.connection_note, !note.isEmpty {
                                 Text(note).font(.system(size: 13)).foregroundStyle(.secondary)
                             }
@@ -475,6 +475,47 @@ private struct ChannelMessageImages: View {
                     }
                 }
             }
+    }
+}
+
+/// FEN-689: a routine's connection status, tappable: it asks Fennec for the
+/// service's login screen or authorization link and opens the channel where
+/// it arrives. A failure says so in place; tapping again retries.
+private struct ConnectionStatusButton: View {
+    var projectID: String
+    var name: String
+    var text: String
+    var connection: String?
+    var size: CGFloat
+    var identifier: String
+    @Environment(QueueStore.self) private var queues
+    @State private var requesting = false
+    @State private var failed = false
+    @State private var channel = false
+
+    var body: some View {
+        Button { Task { await request() } } label: {
+            Text(failed ? L10n.text("desktop.connection_login_failed") : text)
+                .font(.system(size: size, weight: .medium))
+                .foregroundStyle(failed ? Color.secondary : connectionColor(connection))
+                .lineLimit(size < 14 ? 1 : nil)
+                .opacity(requesting ? 0.6 : 1)
+        }
+        .buttonStyle(.borderless)
+        .disabled(requesting)
+        .accessibilityIdentifier(identifier)
+        .sheet(isPresented: $channel) {
+            RoutineChannelView(projectID: projectID, draft: "")
+        }
+    }
+
+    private func request() async {
+        requesting = true; failed = false
+        defer { requesting = false }
+        do {
+            try await queues.requestRoutineLogin(projectID, name: name)
+            channel = true
+        } catch { failed = true }
     }
 }
 

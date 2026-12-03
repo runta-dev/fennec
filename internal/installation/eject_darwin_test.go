@@ -10,7 +10,10 @@ import (
 )
 
 func TestEjectInstallationSourceMountedImages(t *testing.T) {
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	stage := filepath.Join(root, "stage")
 	contents := filepath.Join(stage, "Fennec.app", "Contents")
 	if err := os.MkdirAll(contents, 0755); err != nil {
@@ -31,6 +34,9 @@ func TestEjectInstallationSourceMountedImages(t *testing.T) {
 		t.Helper()
 		image := filepath.Join(root, name+".dmg")
 		mount := filepath.Join(root, name)
+		if err := os.Mkdir(mount, 0755); err != nil {
+			t.Fatal(err)
+		}
 		command("create", "-srcfolder", stage, "-format", "UDRO", "-volname", name, image)
 		command("attach", "-readonly", "-nobrowse", "-mountpoint", mount, image)
 		t.Cleanup(func() {

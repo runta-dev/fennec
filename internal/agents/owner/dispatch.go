@@ -8,9 +8,8 @@ import (
 )
 
 // Dispatch (FEN-491): which agent takes a thread the owner agent files.
-// The project's setting (board.Project.Dispatch) decides:
-//   - single: every thread goes to the project's one agent, whatever the
-//     owner agent asked for;
+// An explicit agent takes precedence. Otherwise the project's setting decides:
+//   - single: every thread goes to the project's one agent;
 //   - multiple (the default): among the chosen agents, the fewest running
 //     threads across projects, excluding known tight subscriptions when
 //     alternatives exist. Equal loads rotate by the oldest assignment,
@@ -49,9 +48,11 @@ func agentLevel(u *Usage, agent string, now time.Time) (level string, ok bool) {
 	return level, level != ""
 }
 
-// pickAgent shares work within the project's pool. An owner suggestion
-// cannot override balancing; single-agent projects retain their fixed agent.
+// pickAgent honors an explicit agent, otherwise sharing work within the pool.
 func pickAgent(p board.Project, asked string, u *Usage, now time.Time, loads map[string]board.AgentLoad) string {
+	if board.Agents[asked] {
+		return asked
+	}
 	if fixed := p.FixedAgent(); fixed != "" {
 		return fixed
 	}

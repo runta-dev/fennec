@@ -468,3 +468,71 @@ fn disk_cache_shows_project_immediately_after_restart_without_loading_wait(cx: &
     unsafe { std::env::remove_var("FENNEC_DESKTOP_CHANNEL_CACHE_DIR"); }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[gpui::test]
+fn in_place_checklist_edit_updates_message_and_chimes_only_on_notify_rev(cx: &mut TestAppContext) {
+    crate::sound::start_capture();
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            app.main.loaded = false;
+            app.main.reset_unread(Default::default());
+            app.app_preferences.value.notification_sounds = true;
+
+            let mut checklist = message(10, true);
+            checklist.body = "Checklist:\n\n**FEN-1**".into();
+            checklist.reviews = vec![1];
+            checklist.review_items = vec![crate::board::ReviewItem { number: 1, end: checklist.body.len(), reopen: false }];
+            checklist.notify = true;
+            app.show_main(
+                MainChannel { messages: vec![checklist.clone()], working: false, next: 11, revision: 0, notify_rev: 0, ..Default::default() },
+                false,
+                cx,
+            );
+            assert_eq!(app.main.channel.stamp(), "11-0");
+
+            // Silent in-place edit: same ID, revision bumps, notify_rev stays 0 -> no chime.
+            let mut silent_edit = checklist.clone();
+            silent_edit.body = "Checklist (updated):\n\n**FEN-1**".into();
+            silent_edit.review_items = vec![crate::board::ReviewItem { number: 1, end: silent_edit.body.len(), reopen: false }];
+            silent_edit.edited_at = "2026-12-03T01:20:00Z".into();
+            let mut merged = app.main.channel.clone();
+            merged.merge(MainChannel {
+                messages: vec![silent_edit],
+                working: false,
+                next: 11,
+                revision: 1,
+                notify_rev: 0,
+                ..Default::default()
+            });
+            app.show_main(merged, true, cx);
+            assert_eq!(app.main.channel.messages.len(), 1);
+            assert_eq!(app.main.channel.messages[0].id, 10);
+            assert_eq!(app.main.channel.stamp(), "11-0-1");
+
+            // In-place edit adding a new item: notify_rev advances to 1 -> chimes once.
+            let mut loud_edit = app.main.channel.messages[0].clone();
+            loud_edit.body = "Checklist:\n\n**FEN-1**\n\n**FEN-2**".into();
+            loud_edit.reviews = vec![1, 2];
+            loud_edit.review_items = vec![
+                crate::board::ReviewItem { number: 1, end: 21, reopen: false },
+                crate::board::ReviewItem { number: 2, end: loud_edit.body.len(), reopen: false },
+            ];
+            loud_edit.notify_rev = 1;
+            let mut merged2 = app.main.channel.clone();
+            merged2.merge(MainChannel {
+                messages: vec![loud_edit],
+                working: false,
+                next: 11,
+                revision: 2,
+                notify_rev: 1,
+                ..Default::default()
+            });
+            app.show_main(merged2, true, cx);
+            assert_eq!(app.main.channel.messages.len(), 1);
+            assert_eq!(app.main.channel.stamp(), "11-0-2");
+        });
+    });
+    let events = crate::sound::take_captured();
+    assert_eq!(events.len(), 1, "expected exactly 1 chime for notify_rev advance, got {events:?}");
+}

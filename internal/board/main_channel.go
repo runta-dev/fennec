@@ -38,6 +38,12 @@ type MainMessage struct {
 	// Notify asks clients to play a notification sound when this owner
 	// agent message arrives (FEN-550). False/omitted is silent.
 	Notify bool `json:"notify,omitempty"`
+	// NotifyRev is the channel's monotonic notify revision when this message
+	// was last notified, including an in-place edit that added new items
+	// requiring the person's attention (FEN-688).
+	NotifyRev int `json:"notify_rev,omitempty"`
+	// EditedAt records the last in-place edit of this message (FEN-688).
+	EditedAt *time.Time `json:"edited_at,omitempty"`
 	// Model is the model an owner agent's message was written on, a
 	// Magpie id such as codex/gpt-6-astra (FEN-485).
 	Model  string `json:"model,omitempty"`
@@ -119,6 +125,9 @@ func quoteOf(m MainMessage) *MainQuote {
 type ReviewItem struct {
 	Number int `json:"number"`
 	End    int `json:"end"`
+	// Reopen marks a self-accepted summary item (FEN-688): clients show a
+	// one-click Reopen button while the thread is resolved instead of Mark done.
+	Reopen bool `json:"reopen,omitempty"`
 }
 
 // MainChannel is the channel as clients read it.
@@ -133,6 +142,12 @@ type MainChannel struct {
 	InFlight *int `json:"in_flight,omitempty"`
 	// Next numbers the next message.
 	Next int `json:"next"`
+	// Revision increments whenever an existing message is edited in place
+	// (FEN-688), so WaitMain wakes and clients pick up the updated content.
+	Revision int `json:"revision,omitempty"`
+	// NotifyRev increments whenever an in-place edit adds a new item that
+	// needs the person's attention and requests a notification sound (FEN-688).
+	NotifyRev int `json:"notify_rev,omitempty"`
 	// Ends is where each thread's latest run ended when events were last
 	// noted (request number → runEnd), so each end is posted once (FEN-312).
 	// Null until the first look; an empty map after it (so no omitempty).
@@ -236,11 +251,16 @@ func (s Store) readMain(project string) (MainChannel, error) {
 		}
 	}
 	if err == nil {
-		var state map[string]ConnectionFollowup
-		if stateErr := readJSON(filepath.Join(s.MainDir(project), "connection-followups-v2.json"), &state); stateErr == nil {
-			c.ConnectionFollowups = state
-		} else if !errors.Is(stateErr, ErrNotFound) {
-			return c, stateErr
+		// The newest sidecar wins: builds before it rewrite the older ones
+		// without the fields they do not know (FEN-563 v2, FEN-689 v3).
+		for _, name := range []string{connectionFollowupsFile, "connection-followups-v2.json"} {
+			var state map[string]ConnectionFollowup
+			if stateErr := readJSON(filepath.Join(s.MainDir(project), name), &state); stateErr == nil {
+				c.ConnectionFollowups = state
+				break
+			} else if !errors.Is(stateErr, ErrNotFound) {
+				return c, stateErr
+			}
 		}
 	}
 	if err == nil && c.ConnectionFollowups == nil {
@@ -320,6 +340,9 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 		return err
 	}
 	if err := writeJSON(filepath.Join(s.MainDir(project), "connection-followups-v2.json"), bare.ConnectionFollowups); err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(s.MainDir(project), connectionFollowupsFile), bare.ConnectionFollowups); err != nil {
 		return err
 	}
 	*channel = bare
@@ -402,6 +425,9 @@ type MainHead struct {
 	// Notify is the id of the owner agent's newest message that requested a
 	// notification sound (FEN-550); 0 before one.
 	Notify int `json:"notify,omitempty"`
+	// NotifyRev is the channel's monotonic notify revision for in-place edits
+	// that introduce new actionable items (FEN-688).
+	NotifyRev int `json:"notify_rev,omitempty"`
 	// Preview is the start of the newest message from the person or the
 	// owner agent (not a thread event), markdown as written, for the desktop
 	// sidebar's second line (FEN-318), which shows its first line; empty
@@ -416,7 +442,7 @@ const headPreviewRunes = 200
 // Head summarizes a channel for MainHead.
 func (c MainChannel) Head() MainHead {
 	c = c.Visible()
-	h := MainHead{Next: c.Next, Working: c.Working}
+	h := MainHead{Next: c.Next, Working: c.Working, NotifyRev: c.NotifyRev}
 	for i := len(c.Messages) - 1; i >= 0; i-- {
 		if c.Messages[i].Agent {
 			if h.Agent == 0 {
@@ -602,7 +628,7 @@ func (c MainChannel) After(id int) MainChannel {
 	i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID > id })
 	messages := make([]MainMessage, 0, len(c.Messages)-i)
 	for _, message := range c.Messages[:i] {
-		if message.Computer != nil || message.Proposal != nil || message.Form != nil {
+		if message.Computer != nil || message.Proposal != nil || message.Form != nil || message.EditedAt != nil {
 			messages = append(messages, message)
 		}
 	}
@@ -719,6 +745,9 @@ func (c MainChannel) Stamp() string {
 	w := "0"
 	if c.Working {
 		w = "1"
+	}
+	if c.Revision > 0 {
+		return strconv.Itoa(c.Next) + "-" + w + "-" + strconv.Itoa(c.Revision)
 	}
 	return strconv.Itoa(c.Next) + "-" + w
 }

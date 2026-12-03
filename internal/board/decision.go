@@ -101,17 +101,31 @@ func (s Store) PostDecision(project string, n int, body string, d Decision, seen
 	d.Number, d.Ref, d.Sent = n, fmt.Sprintf("%s-%d", proj.Key, n), false
 	now := s.now()
 	var m MainMessage
+	edited := false
 	_, err = s.changeMain(project, func(c *MainChannel) error {
-		for i := range c.Messages {
+		dc := d
+		// FEN-688: edit an existing unanswered decision for the same thread in
+		// place (silently) instead of posting a duplicate message.
+		for i := len(c.Messages) - 1; i >= 0; i-- {
 			if p := c.Messages[i].Proposal; p != nil && p.Decision != nil && p.Decision.Number == n && p.State == ProposalPending {
-				p.State = ProposalSuperseded
+				existing := &c.Messages[i]
+				pCopy := *p
+				pCopy.Decision = &dc
+				existing.Body = body
+				existing.Proposal = &pCopy
+				existing.EditedAt = &now
+				c.Revision++
+				m = *existing
+				edited = true
+				break
 			}
 		}
-		dc := d
-		m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Body: body, At: now,
-			Proposal: &WatcherProposal{Action: ProposeDecision, State: ProposalPending, Decision: &dc}}
-		c.Next++
-		c.Messages = append(c.Messages, m)
+		if !edited {
+			m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Notify: true, Body: body, At: now,
+				Proposal: &WatcherProposal{Action: ProposeDecision, State: ProposalPending, Decision: &dc}}
+			c.Next++
+			c.Messages = append(c.Messages, m)
+		}
 		if seen > 0 && seen >= c.Handled {
 			c.Working = false
 		}
@@ -119,6 +133,9 @@ func (s Store) PostDecision(project string, n int, body string, d Decision, seen
 	})
 	if err != nil {
 		return m, err
+	}
+	if edited {
+		logArchive(project, s.upsertArchive(project, []MainMessage{m}))
 	}
 	if err := s.setAsk(project, n, &Ask{Text: oneLine(body, DecisionMaxRunes), Message: m.ID, At: now}); err != nil {
 		return m, err

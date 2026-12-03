@@ -12,8 +12,8 @@ func TestEveryOwnerWakeIncludesAllNeedsYouRequests(t *testing.T) {
 	first := finish(t, store, project, "Choose color", "calm-fox", "Blue or green? I recommend blue.", board.NeedsYou)
 	second := finish(t, store, project, "Release", "bold-owl", "Publish now or tomorrow? I recommend tomorrow.", board.NeedsYou)
 	runner := Runner{Store: store}
-	if prompt := runner.systemPrompt(project.ID); !strings.Contains(prompt, "not a duplicate finding") || !strings.Contains(prompt, "Do not silently finish an unanswered due follow-up") {
-		t.Fatal("system prompt does not distinguish reminders from duplicate findings")
+	if prompt := runner.systemPrompt(project.ID); !strings.Contains(prompt, "Do not resend unanswered questions") || !strings.Contains(prompt, "edits the existing pending message in place") {
+		t.Fatal("system prompt does not enforce in-place silent updates for unanswered needs-you questions")
 	}
 	message, err := store.PostMain(project.ID, "person", "Use blue and publish tomorrow", false)
 	if err != nil {

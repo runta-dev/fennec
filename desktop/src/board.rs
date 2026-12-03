@@ -1089,6 +1089,10 @@ pub struct MainMessage {
     pub agent: bool,
     /// FEN-550: owner agent requested a notification sound with this message.
     pub notify: bool,
+    /// FEN-688: monotonic notify revision when an in-place edit requested sound.
+    pub notify_rev: u64,
+    /// FEN-688: timestamp of the last in-place edit, if any.
+    pub edited_at: String,
     pub body: String,
     pub notice: String,
     /// Images pasted with the message (FEN-294).
@@ -1353,6 +1357,8 @@ impl MainQuote {
 pub struct ReviewItem {
     pub number: u64,
     pub end: usize,
+    /// FEN-688: self-accepted summary item offering one-click Reopen.
+    pub reopen: bool,
 }
 
 /// The thread a system line is about (FEN-312).
@@ -1378,6 +1384,8 @@ pub struct MainHead {
     pub agent: u64,
     /// FEN-550: newest owner-agent message id that requested a notification sound.
     pub notify: u64,
+    /// FEN-688: channel notify revision for in-place edits with new actionable items.
+    pub notify_rev: u64,
     /// FEN-318: the start of the newest message from the person or the
     /// owner agent, the sidebar row's second line.
     pub preview: String,
@@ -1419,6 +1427,10 @@ pub struct MainChannel {
     /// from a board that doesn't say.
     pub handled: Option<u64>,
     pub next: u64,
+    /// FEN-688: increments whenever an existing message is edited in place.
+    pub revision: u64,
+    /// FEN-688: increments whenever an in-place edit adds a new actionable item.
+    pub notify_rev: u64,
     /// FEN-358: there is history before the first message here, read a
     /// page at a time as the person scrolls up (`main_page`).
     pub older: bool,
@@ -1427,7 +1439,11 @@ pub struct MainChannel {
 impl MainChannel {
     /// What the board's `/v1/projects/{id}/main/wait/{stamp}` compares against.
     pub fn stamp(&self) -> String {
-        format!("{}-{}", self.next.max(1), u8::from(self.working))
+        if self.revision > 0 {
+            format!("{}-{}-{}", self.next.max(1), u8::from(self.working), self.revision)
+        } else {
+            format!("{}-{}", self.next.max(1), u8::from(self.working))
+        }
     }
 
     /// FEN-336: a message from the person that no owner agent has taken
@@ -1468,6 +1484,8 @@ impl MainChannel {
         self.working = later.working;
         self.handled = later.handled;
         self.next = later.next;
+        self.revision = later.revision;
+        self.notify_rev = later.notify_rev;
         let oldest = self.older.then(|| self.messages.first().map(|m| m.id)).flatten();
         for m in later.messages {
             match self.messages.binary_search_by_key(&m.id, |x| x.id) {
@@ -1662,6 +1680,18 @@ pub struct WatcherFace {
     /// disconnected, error) and note.
     pub connection: String,
     pub connection_note: String,
+    /// FEN-689: the parts of a service that connect separately (Discord's
+    /// bot online, personal DMs awaiting login), each with its own state.
+    pub connection_parts: Vec<ConnectionPart>,
+}
+
+/// FEN-689: one separately connected part of a service; `name` is in the
+/// person's language, `state` one of connected, reauth, disconnected, error.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ConnectionPart {
+    pub name: String,
+    pub state: String,
 }
 
 /// FEN-442: a watcher's counts: how often it woke Fennec, how often that
@@ -1827,6 +1857,13 @@ pub fn ingestions(project: &str) -> Result<IngestionFeed> {
 pub fn ingestion_detail(project: &str, name: &str, before: u64) -> Result<IngestionDetail> {
     let query = if before > 0 { format!("?before={before}") } else { String::new() };
     Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions/{name}{query}"), None)?)?)
+}
+
+/// FEN-689: the person tapped a routine's connection status; Fennec posts
+/// that service's login screen or authorization link in the channel.
+pub fn request_routine_login(project: &str, name: &str) -> Result<()> {
+    call("POST", &format!("/v1/projects/{project}/ingestions/{name}/login"), Some(serde_json::json!({})))?;
+    Ok(())
 }
 
 /// Asks the cloud's supervisor to restart an ingestion or probe its

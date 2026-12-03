@@ -734,6 +734,13 @@ func (s Store) Handler() http.Handler {
 			}
 			return
 		}
+		// FEN-689: tapping a routine's connection status asks Fennec for
+		// the service's login screen or authorization link in the channel.
+		if r.PathValue("action") == "login" {
+			err := s.RequestRoutineLogin(project, r.PathValue("name"))
+			reply(w, map[string]bool{"requested": err == nil}, err)
+			return
+		}
 		err := s.RequestIngestion(project, r.PathValue("name"), r.PathValue("action"))
 		reply(w, map[string]bool{"queued": err == nil}, err)
 	})

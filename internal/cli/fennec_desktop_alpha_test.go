@@ -18,22 +18,40 @@ func readRepoFile(t *testing.T, path string) string {
 	return string(raw)
 }
 
-// FEN-602: Settings › Fennec Desktop carries a quiet "Alpha" label that
-// follows the app's language: small, muted text, no coloured badge.
+// FEN-602: the Fennec Desktop switch lives only in the developer options
+// (Ctrl + 5 clicks on the avatar), not in Settings, and carries a quiet
+// "Alpha" label that follows the app's language: small, muted text, no
+// coloured badge.
 func TestFennecDesktopSwitchHasAlphaLabel(t *testing.T) {
 	html := readRepoFile(t, "native/macos/UI/index.html")
-	row := regexp.MustCompile(`<div class="preference-row" id="fennec-desktop-row" hidden>.*?</button></div>`).FindString(html)
+	for _, gone := range []string{"fennec-desktop", "ui.fennec_desktop", "Fennec Desktop"} {
+		if strings.Contains(html, gone) {
+			t.Errorf("Settings still shows Fennec Desktop (%s); it belongs in the developer options", gone)
+		}
+	}
+
+	developer := readRepoFile(t, "native/macos/UI/developer.js")
+	row := regexp.MustCompile(`'<div class="developer-toggle-row" id="fennec-desktop-row" hidden>'[^;]*?'</div>'`).FindString(developer)
 	if row == "" {
-		t.Fatal("Settings has no Fennec Desktop row (hidden until the bundle carries the window)")
+		t.Fatal("the developer options have no Fennec Desktop row (hidden until the bundle carries the window)")
 	}
 	label := strings.Index(row, `id="fennec-desktop-label"`)
-	alpha := strings.Index(row, `<span id="fennec-desktop-alpha" class="preference-tag" data-i18n="ui.alpha">Alpha</span>`)
-	toggle := strings.Index(row, `id="fennec-desktop" class="switch"`)
+	alpha := strings.Index(row, `<span id="fennec-desktop-alpha" class="preference-tag">`)
+	toggle := strings.Index(row, `class="switch" id="fennec-desktop" role="switch"`)
 	if label < 0 || alpha < label || toggle < alpha {
 		t.Fatalf("the Alpha label must sit between the name and the switch: %s", row)
 	}
 	if !strings.Contains(row, `aria-checked="false"`) || !strings.Contains(row, `aria-labelledby="fennec-desktop-label fennec-desktop-alpha"`) {
 		t.Fatalf("the switch must start off and be announced with its Alpha label: %s", row)
+	}
+	for _, want := range []string{"t('[[i18n:ui.fennec_desktop]]')", "t('[[i18n:ui.alpha]]')", "window.toggleFennecDesktop", "window.syncFennecDesktopSwitch"} {
+		if !strings.Contains(developer, want) {
+			t.Errorf("developer.js lacks %s (copy follows the app language; the switch saves fennec_desktop)", want)
+		}
+	}
+	panel := readRepoFile(t, "native/macos/UI/panel.js")
+	if !strings.Contains(panel, "send('settings:' + JSON.stringify({fennec_desktop: !fennecDesktopEnabled}));") {
+		t.Error("the switch must still save the one fennec_desktop setting, so an existing opt-in stays on")
 	}
 
 	css := readRepoFile(t, "native/macos/UI/panel.css")
@@ -101,5 +119,16 @@ func TestFennecDesktopEntriesOnlyWhileOn(t *testing.T) {
 	}
 	if !strings.Contains(swift, "if fennecDesktopOn && authorized { openDesktop() } else { showPopupInForeground() }") {
 		t.Error("reopening Fennec must show the menu bar panel while Fennec Desktop is off")
+	}
+	swift = strings.ReplaceAll(swift, "\t", " ")
+	if !strings.Contains(swift, "if !fennecDesktopOn { desktop.close() }") {
+		t.Error("turning Fennec Desktop off must close the window, which takes its Dock icon away")
+	}
+	if !strings.Contains(swift, "if fennecDesktopOn && !CommandLine.arguments.contains(\"--background\")") {
+		t.Error("Fennec must start the window at launch only while Fennec Desktop is on")
+	}
+	build := readRepoFile(t, "scripts/build-macos.sh")
+	if !strings.Contains(build, "<key>LSUIElement</key><true/>") {
+		t.Error("Fennec.app must stay a menu bar app with no Dock icon of its own; only the running Desktop window shows one")
 	}
 }

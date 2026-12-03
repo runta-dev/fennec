@@ -493,7 +493,7 @@ func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainCh
 	case r.onlyTriggerThreads(project, taken):
 		b.WriteString("\nNo message from the person: threads that triggers opened finished. Close them or follow up on them yourself as the system prompt says; post nothing unless the person must give something only they can.")
 	default:
-		b.WriteString("\nNo message from the person: you were started because these threads finished (and by any findings above). Tell the person about them with one post, as the system prompt says, or end without posting if there is nothing worth telling.")
+		b.WriteString("\nNo message from the person: you were started because these threads finished (and by any findings above). Verify and self-accept threads by default (mark done silently; they go into the daily summary). Only add user-named Priorities or explicitly human-review threads to the single review checklist by editing it in place (post replace=\"review_list\"), and end without posting if nothing needs the person.")
 	}
 }
 

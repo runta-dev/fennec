@@ -106,11 +106,11 @@ func TestQueueRoutingPeerTakeoverPromotesWithoutResettingOthers(t *testing.T) {
 	}
 }
 
-func TestQueueRoutingOwnerCanRewriteFullMap(t *testing.T) {
+func TestQueueRoutingOwnerPreservesCloudWithoutTakeover(t *testing.T) {
 	home := t.TempDir()
 	store := board.Store{Home: home, Role: "local"}
 	if err := store.SetRouting(board.Routing{
-		Locations: map[string]string{"cursor": "cloud", "claude": "cloud"},
+		Locations: map[string]string{"cursor": "cloud", "claude": "local", "agy": "local"},
 		Device:    "main-device",
 	}); err != nil {
 		t.Fatal(err)
@@ -121,12 +121,12 @@ func TestQueueRoutingOwnerCanRewriteFullMap(t *testing.T) {
 		config:   brokerConfiguration{RuntimeID: "main-runtime", Device: "main-device"},
 	}
 	got := queueRouting(s, store)
-	if got.Device != "main-device" || got.Locations["cursor"] != "cloud" || got.Locations["claude"] != "local" {
+	if got.Device != "main-device" || got.Locations["cursor"] != "cloud" || got.Locations["claude"] != "cloud" || got.Locations["agy"] != "cloud" {
 		t.Fatalf("owner rewrite failed: %+v", got)
 	}
 }
 
-func TestQueueRoutingEmptyBoardEstablishesLocalMap(t *testing.T) {
+func TestQueueRoutingEmptyBoardDefaultsToCloud(t *testing.T) {
 	home := t.TempDir()
 	store := board.Store{Home: home, Role: "local"}
 	s := &daemonServices{
@@ -138,8 +138,8 @@ func TestQueueRoutingEmptyBoardEstablishesLocalMap(t *testing.T) {
 	if got.Device != "first-device" {
 		t.Fatalf("first device did not claim Device: %+v", got)
 	}
-	if got.Locations["cursor"] != "local" || got.Locations["claude"] != "local" {
-		t.Fatalf("empty board did not set initial local routing: %+v", got.Locations)
+	if got.Locations["cursor"] != "cloud" || got.Locations["claude"] != "cloud" || got.Locations["agy"] != "cloud" {
+		t.Fatalf("empty board did not set initial cloud routing: %+v", got.Locations)
 	}
 }
 

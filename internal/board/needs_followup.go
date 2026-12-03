@@ -165,7 +165,7 @@ func (s Store) needsYouContext(project string, read *MainChannel, now time.Time)
 	}
 	needsStates(proj, requests, &channel)
 	var text strings.Builder
-	text.WriteString("\n# Needs you: take responsibility for progress\n\nDo not wait for the person to discover these requests. First use TASTE and existing authorization to decide and act with thread answer or follow_up. If the goal is achieved and only a login or other separable tail remains, finish the achieved work and split the remainder. Ask the person only for something only they can supply (credentials, product decisions, spending, external publication). Put each to the person with thread action=ask: its own short message, the exact decision and your recommendation in one or two sentences, with Approve / Disagree buttons (approve = what Approve sends the thread). Never put these questions inside a summary or another post. Do not repeat questions before their follow-up is due unless new evidence or the person's message warrants it. When the person answers here, route the answer to the corresponding thread with answer or follow_up; never invent consent.\n")
+	text.WriteString("\n# Needs you: take responsibility for progress\n\nDo not wait for the person to discover these requests. First use TASTE and existing authorization to decide and act with thread answer or follow_up. If the goal is achieved and only a login or other separable tail remains, finish the achieved work and split the remainder. Ask the person only for something only they can supply (credentials, product decisions, spending, external publication). Put each to the person with thread action=ask (or form kind=task for manual steps): its own short message, the exact decision and your recommendation in one or two sentences, never inside a summary or another post. Do not resend unanswered questions when the person has not replied; if new evidence changes what you need to ask, calling thread action=ask or form for the same thread edits the existing pending message in place silently. When the person answers here, route the answer to the corresponding thread with answer or follow_up; never invent consent.\n")
 	for _, request := range requests {
 		ref := fmt.Sprintf("%s-%d", proj.Key, request.Number)
 		state := channel.NeedsFollowups[ref]
@@ -206,6 +206,32 @@ func truncateNeedsBody(s string, maxRunes int) string {
 	return strings.TrimRight(string(r[:maxRunes]), " \t\n") + "\n… (truncated; thread_read has the full message)"
 }
 
+// hasPendingAsk reports whether thread number already has an unanswered
+// pending decision or form message in channel (FEN-688).
+func hasPendingAsk(channel MainChannel, request Request) bool {
+	lastAgent, hasLast := LastAgentMessage(request)
+	for i := len(channel.Messages) - 1; i >= 0; i-- {
+		m := channel.Messages[i]
+		pending := false
+		if m.Proposal != nil && m.Proposal.Decision != nil && m.Proposal.Decision.Number == request.Number && m.Proposal.State == ProposalPending {
+			pending = true
+		} else if m.Form != nil && m.Form.Number == request.Number && m.Form.State == "pending" {
+			pending = true
+		}
+		if !pending {
+			continue
+		}
+		askedAt := m.At
+		if m.EditedAt != nil && m.EditedAt.After(askedAt) {
+			askedAt = *m.EditedAt
+		}
+		if !hasLast || !lastAgent.At.After(askedAt) {
+			return true
+		}
+	}
+	return false
+}
+
 func (s Store) FollowUpNeedsYou(project, ingestion string, now time.Time) (bool, error) {
 	proj, requests, err := s.needsRequests(project)
 	if err != nil {
@@ -220,6 +246,11 @@ func (s Store) FollowUpNeedsYou(project, ingestion string, now time.Time) (bool,
 		var due []string
 		for _, request := range requests {
 			if request.Question != nil && request.Answer != nil {
+				continue
+			}
+			// FEN-688: never resend an unanswered ask while the pending message
+			// is still waiting and nothing new arrived from the thread's agent.
+			if hasPendingAsk(*channel, request) {
 				continue
 			}
 			ref := fmt.Sprintf("%s-%d", proj.Key, request.Number)
@@ -237,7 +268,7 @@ func (s Store) FollowUpNeedsYou(project, ingestion string, now time.Time) (bool,
 		}
 		wake := OwnerWake{Ingestion: ingestion, Kind: "needs-you", Finding: "Follow up on unanswered requests", Count: len(due)}
 		channel.Messages = append(channel.Messages, MainMessage{ID: channel.Next, Author: MainEventAuthor, System: true, Quiet: true, Wake: &wake, At: now,
-			Body: "Needs-you follow-up is due for: " + strings.Join(due, ", ") + ". Review all current needs-you requests supplied in this turn. Resolve what you can yourself; ask each remaining human question with thread action=ask. These references are due now even though scheduling this wake advanced their next follow-up time."})
+			Body: "Needs-you follow-up is due for: " + strings.Join(due, ", ") + ". Review all current needs-you requests supplied in this turn. Resolve what you can yourself; ask each remaining human question once with thread action=ask or form (do not repeat already-pending asks)."})
 		channel.Next++
 		fired = true
 		return nil

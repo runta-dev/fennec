@@ -434,6 +434,7 @@ main{min-height:0}
 .developer-endpoint-row{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11px;color:var(--muted)}
 .developer-endpoint-row code{color:var(--text);font:11px ui-monospace,SFMono-Regular,Menlo,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .developer-toggle-row{display:flex;align-items:center;justify-content:space-between;margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-size:12px}
+.developer-toggle-name{display:flex;align-items:center;gap:6px}
 .developer-close:focus:not(:focus-visible),.developer-segments>button:focus:not(:focus-visible){outline:none}
 .billing-plan-row{padding-top:2px;padding-bottom:9px;gap:10px}
 .billing-plan-row .billing-field-label{min-width:0;flex:1}

@@ -62,6 +62,14 @@ pub(crate) enum IngestionTab {
     Events,
 }
 
+/// FEN-689: a login asked for from a routine's status, while the request is
+/// on its way, or after it failed.
+pub(crate) struct RoutineLogin {
+    pub project: String,
+    pub name: String,
+    pub failed: bool,
+}
+
 pub(crate) struct IngestionModal {
     pub project: String,
     pub name: String,
@@ -378,18 +386,15 @@ impl FennecWindow {
                                     .child(title_of(st)),
                             )
                             .when_some((!archived).then(|| face.and_then(connection_badge)).flatten(), |d, (label, color)| {
-                                d.child(
-                                    div()
-                                        .debug_selector({
-                                            let n = st.name.clone();
-                                            move || format!("ingestion-connection-{n}")
-                                        })
-                                        .flex_none()
-                                        .text_size(px(11.5))
-                                        .font_weight(FontWeight::MEDIUM)
-                                        .text_color(c(color))
-                                        .child(label),
-                                )
+                                d.child(self.connection_login(
+                                    project,
+                                    &st.name,
+                                    format!("ingestion-connection-{}", st.name),
+                                    label,
+                                    color,
+                                    11.5,
+                                    cx,
+                                ))
                             }),
                     )
                     .child(
@@ -703,6 +708,86 @@ impl FennecWindow {
         }));
     }
 
+    /// FEN-689: a routine's connection status, as a quiet text button: a
+    /// tap asks Fennec for the service's login screen or authorization link
+    /// and shows the channel, where it arrives. Its click stays on the
+    /// status (the row's own click opens the detail).
+    #[allow(clippy::too_many_arguments)]
+    fn connection_login(
+        &self,
+        project: &str,
+        name: &str,
+        selector: String,
+        label: String,
+        color: &'static str,
+        size: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let state = self.routine_login.as_ref().filter(|l| l.project == project && l.name == name);
+        let (label, color) = match state {
+            Some(l) if l.failed => (t("connection_login_failed"), "f_muted"),
+            _ => (label, color),
+        };
+        let pending = state.is_some_and(|l| !l.failed);
+        let (project, name) = (project.to_owned(), name.to_owned());
+        let id = SharedString::from(selector.clone());
+        div()
+            .id(id)
+            .debug_selector(move || selector.clone())
+            .flex_none()
+            .min_w_0()
+            .truncate()
+            .mx(px(-6.0))
+            .px(px(6.0))
+            .rounded(px(8.0))
+            .text_size(px(size))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(c(color))
+            .when(pending, |d| d.opacity(0.6))
+            .cursor_pointer()
+            .hover(|s| s.bg(ui::secondary_fill(1.0)))
+            .active(|s| s.bg(ui::secondary_press()))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.request_routine_login(project.clone(), name.clone(), window, cx);
+            }))
+            .child(label)
+            .into_any_element()
+    }
+
+    /// FEN-689: asks for a service's login in the channel, then shows the
+    /// channel at its newest message (the detail, if open, closes). A
+    /// failure says so on the status, which can be tapped again.
+    pub(super) fn request_routine_login(&mut self, project: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.routine_login.as_ref().is_some_and(|l| !l.failed && l.project == project && l.name == name) {
+            return;
+        }
+        let Some(scope) = self.board_scope.clone() else {
+            return;
+        };
+        self.routine_login = Some(RoutineLogin { project: project.clone(), name: name.clone(), failed: false });
+        cx.notify();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let (p, n) = (project.clone(), name.clone());
+            let answer = cx.background_spawn(async move { scope.run(|| board::request_routine_login(&p, &n)) }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match answer {
+                    Ok(()) => {
+                        this.routine_login = None;
+                        this.close_ingestion_modal(cx);
+                        this.open_main(project.clone(), window, cx);
+                    }
+                    Err(e) => {
+                        tracing::warn!("routine {name}: login request failed: {e:#}");
+                        this.routine_login = Some(RoutineLogin { project, name, failed: true });
+                    }
+                }
+                cx.notify();
+            });
+        }));
+    }
+
     fn ingestion_tabs(&self, tab: IngestionTab, cx: &mut Context<Self>) -> impl IntoElement {
         let item = |id: &'static str, label: String, which: IngestionTab| {
             let on = tab == which;
@@ -927,20 +1012,23 @@ impl FennecWindow {
                 if advanced { chevron } else { chevron.with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2))) }
             })
             .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).child(t("ingestion_implementation")));
+        let modal_project = self.ingestion_modal.as_ref().map(|m| m.project.clone()).unwrap_or_default();
         let connection = face.and_then(connection_badge).map(|(label, color)| {
             let note = face.map(|f| f.connection_note.trim()).unwrap_or("");
             section(
                 t("connection_label"),
                 v_flex()
                     .gap(px(4.0))
-                    .child(
-                        div()
-                            .debug_selector(|| "ingestion-detail-connection".into())
-                            .text_size(px(13.0))
-                            .font_weight(FontWeight::MEDIUM)
-                            .text_color(c(color))
-                            .child(label),
-                    )
+                    .items_start()
+                    .child(self.connection_login(
+                        &modal_project,
+                        &st.name,
+                        "ingestion-detail-connection".into(),
+                        label,
+                        color,
+                        13.0,
+                        cx,
+                    ))
                     .when(!note.is_empty(), |d| d.child(para(note.to_owned()))),
             )
         });
@@ -1481,12 +1569,34 @@ fn is_retired(st: &IngestionStatus, face: Option<&board::WatcherFace>) -> bool {
     face.is_some_and(|face| face.state == "retired") || st.health == "retired"
 }
 
-fn connection_badge(face: &board::WatcherFace) -> Option<(String, &'static str)> {
-    let (key, color) = match face.connection.as_str() {
-        "reauth" => ("connection_reauth", "working"),
+/// The connection status a routine shows while its service needs the
+/// person (FEN-563: only then; connected shows nothing). FEN-689: a service
+/// whose parts connect separately says which part works and which waits,
+/// e.g. "Bot online, Personal DMs awaiting login".
+pub(super) fn connection_badge(face: &board::WatcherFace) -> Option<(String, &'static str)> {
+    let color = match face.connection.as_str() {
+        "reauth" => "working",
         _ => return None,
     };
-    Some((t(key), color))
+    let parts: Vec<String> = face
+        .connection_parts
+        .iter()
+        .filter(|part| !part.name.trim().is_empty())
+        .filter_map(|part| {
+            let key = match part.state.as_str() {
+                "connected" => "connection_part_connected",
+                "reauth" => "connection_part_reauth",
+                "disconnected" => "connection_part_disconnected",
+                "error" => "connection_part_error",
+                _ => return None,
+            };
+            Some(tf(key, &[("name", part.name.trim())]))
+        })
+        .collect();
+    if parts.is_empty() {
+        return Some((t("connection_reauth"), color));
+    }
+    Some((parts.join(&t("connection_part_separator")), color))
 }
 
 /// FEN-445: when a watcher last woke Fennec, as a Sessions card says an

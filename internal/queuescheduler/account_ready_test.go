@@ -42,7 +42,7 @@ func TestStartRunFailsWhenAgentSignedOut(t *testing.T) {
 	}
 }
 
-func TestStartRunFailsWhenAgentNotInstalledLocally(t *testing.T) {
+func TestStartRunHandsOffWhenAgentNotInstalledLocally(t *testing.T) {
 	AgentReadyAt = func(home, agent, location string) agentReadiness {
 		return agentReadiness{SignedIn: false, Installed: false, Ready: false}
 	}
@@ -61,11 +61,11 @@ func TestStartRunFailsWhenAgentNotInstalledLocally(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, state := lastRunState(t, store, p, r.Number)
-	if e.starts != 0 || got.Status != board.Failed || state != "not_started" {
+	if e.starts != 0 || got.Status != board.Working || state != "starting" {
 		t.Fatalf("starts=%d status=%s state=%s failure=%q", e.starts, got.Status, state, got.Failure)
 	}
-	if !strings.Contains(got.Failure, "not installed on this Mac") {
-		t.Fatalf("unclear failure: %q", got.Failure)
+	if got.RunLocation != "cloud" || got.Runs[len(got.Runs)-1].Location != "cloud" || got.Session != r.Session || got.Agent != r.Agent {
+		t.Fatalf("incorrect cloud handoff: %+v", got)
 	}
 }
 
@@ -87,5 +87,54 @@ func TestStartRunStillStartsWhenSignedIn(t *testing.T) {
 	got, state := lastRunState(t, store, p, r.Number)
 	if e.starts != 1 || got.Status != board.Working || state != "running" {
 		t.Fatalf("starts=%d status=%s state=%s", e.starts, got.Status, state)
+	}
+}
+
+func TestMissingLocalAgentStartsOnCloud(t *testing.T) {
+	previous := AgentReadyAt
+	t.Cleanup(func() { AgentReadyAt = previous })
+	AgentReadyAt = func(home, agent, location string) agentReadiness {
+		return agentReadiness{Installed: location == "cloud", SignedIn: location == "cloud", Ready: location == "cloud"}
+	}
+	store := board.Store{Home: t.TempDir(), Role: "local"}
+	project, request := startingRequest(t, store)
+	local := &executorFixture{}
+	if err := StartRun(context.Background(), store, local, "fen", project, request); err != nil {
+		t.Fatal(err)
+	}
+	store.Role = "cloud"
+	cloud := &executorFixture{}
+	step(t, Scheduler{Store: store, Executor: cloud})
+	got, state := lastRunState(t, store, project, request.Number)
+	if local.starts != 0 || cloud.starts != 1 || state != "running" || got.Agent != request.Agent || got.RunLocation != "cloud" {
+		t.Fatalf("local=%d cloud=%d state=%s agent=%s location=%s", local.starts, cloud.starts, state, got.Agent, got.RunLocation)
+	}
+}
+
+func TestUnavailableCloudAgentFallsBackWithinProject(t *testing.T) {
+	previous := AgentReadyAt
+	t.Cleanup(func() { AgentReadyAt = previous })
+	AgentReadyAt = func(home, agent, location string) agentReadiness {
+		return agentReadiness{Installed: agent == "codex", SignedIn: agent == "codex", Ready: agent == "codex"}
+	}
+	store := board.Store{Home: t.TempDir(), Role: "cloud"}
+	project, err := store.CreateProject(board.Project{Name: "Fallback", Agents: []string{"agy", "codex"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := store.CreateRequestWith(project.ID, "me", "Work", "Do it", nil, board.Choice{Agent: "agy", Model: "agy-model", Effort: "high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor := &executorFixture{}
+	if err := StartRun(context.Background(), store, executor, "fen", project, request); err != nil {
+		t.Fatal(err)
+	}
+	got, state := lastRunState(t, store, project, request.Number)
+	if executor.starts != 1 || state != "running" || got.Agent != "codex" || got.Runs[0].Agent != "codex" || got.Model != "" || got.Effort != "" {
+		t.Fatalf("starts=%d request=%+v", executor.starts, got)
+	}
+	if _, err := store.ReassignStart(project.ID, request.Number, request.Session, "agy", "local"); err != board.ErrConflict {
+		t.Fatalf("reassigned a running session: %v", err)
 	}
 }

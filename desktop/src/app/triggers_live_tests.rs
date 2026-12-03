@@ -187,3 +187,95 @@ fn retired_routines_fold_into_archived_and_open_detail_when_expanded(cx: &mut Te
         assert_eq!(app.ingestion_modal.as_ref().map(|m| m.name.as_str()), Some("pr-2183"));
     });
 }
+
+fn discord_feed(parts: serde_json::Value) -> IngestionFeed {
+    serde_json::from_value(json!({
+        "ingestions": [{"name": "discord", "builtin": false, "title": "Discord", "health": "ok"}],
+        "faces": {"discord": {"what": "Server and DMs", "state": "active", "connection": "reauth", "connection_parts": parts}}
+    }))
+    .unwrap()
+}
+
+/// FEN-689: a service whose parts connect separately says which part works
+/// and which waits; all parts online shows nothing, like Connected.
+#[test]
+fn connection_status_names_each_part() {
+    use super::ingestions::connection_badge;
+    use crate::i18n::tf;
+    let feed = discord_feed(json!([{"name": "Bot", "state": "connected"}, {"name": "Personal DMs", "state": "reauth"}]));
+    let (label, _) = connection_badge(&feed.faces["discord"]).expect("partial login shows a status");
+    assert_eq!(
+        label,
+        format!(
+            "{}{}{}",
+            tf("connection_part_connected", &[("name", "Bot")]),
+            crate::i18n::t("connection_part_separator"),
+            tf("connection_part_reauth", &[("name", "Personal DMs")])
+        )
+    );
+    assert_eq!(crate::i18n::text_in("connection_part_connected", "zh-CN"), "{name}\u{5728}\u{7ebf}");
+    assert_eq!(crate::i18n::text_in("connection_part_reauth", "zh-CN"), "{name}\u{5f85}\u{767b}\u{5f55}");
+    let whole = discord_feed(json!([]));
+    assert_eq!(connection_badge(&whole.faces["discord"]).unwrap().0, crate::i18n::t("connection_reauth"));
+    let mut online = discord_feed(json!([{"name": "Bot", "state": "connected"}]));
+    online.faces.get_mut("discord").unwrap().connection = "connected".into();
+    assert!(connection_badge(&online.faces["discord"]).is_none());
+}
+
+/// FEN-689: tapping the status asks for the login (the row's detail does
+/// not open) and shows the channel; from the detail it closes the detail.
+/// A failed request says so on the status and can be tapped again.
+#[gpui::test]
+fn tapping_connection_status_asks_for_the_login(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let login = format!("/v1/projects/{PROJECT}/ingestions/discord/login");
+    cx.update(|_, cx| app.update(cx, |app, cx| {
+        app.board_scope = Some(crate::board::Scope::default());
+        app.ingestion_feeds.insert(PROJECT.into(), discord_feed(json!([{"name": "Bot", "state": "connected"}, {"name": "Personal DMs", "state": "reauth"}])));
+        cx.notify();
+    }));
+    cx.run_until_parked();
+
+    test_board::set(&login, json!({"test_error": "offline"}));
+    let status = cx.debug_bounds("ingestion-connection-discord").expect("status in the row");
+    cx.simulate_click(status.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let app = app.read(cx);
+        assert!(app.ingestion_modal.is_none(), "the status's click opened the detail");
+        assert!(app.routine_login.as_ref().is_some_and(|l| l.failed && l.name == "discord"), "failure not shown");
+    });
+
+    test_board::set(&login, json!({"requested": true}));
+    let status = cx.debug_bounds("ingestion-connection-discord").expect("status still there");
+    cx.simulate_click(status.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let app = app.read(cx);
+        assert!(app.ingestion_modal.is_none());
+        assert!(app.routine_login.is_none(), "request not finished");
+        assert_eq!(app.main.project.as_deref(), Some(PROJECT), "channel not shown");
+    });
+
+    let card = cx.debug_bounds("ingestion-card-discord").unwrap();
+    cx.simulate_click(point_left_of(card), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| app.update(cx, |app, cx| {
+        let m = app.ingestion_modal.as_mut().expect("the row opens the detail");
+        m.detail = Some(crate::board::IngestionDetail {
+            status: crate::board::IngestionStatus { builtin: Some(false), name: "discord".into(), title: "Discord".into(), health: "ok".into(), ..Default::default() },
+            ..Default::default()
+        });
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    let status = cx.debug_bounds("ingestion-detail-connection").expect("status in the detail");
+    cx.simulate_click(status.center(), Modifiers::default());
+    cx.run_until_parked();
+    cx.update(|_, cx| assert!(app.read(cx).ingestion_modal.is_none(), "detail stayed over the channel"));
+}
+
+/// A point on the row away from its status (the icon side).
+fn point_left_of(bounds: gpui::Bounds<gpui::Pixels>) -> gpui::Point<gpui::Pixels> {
+    gpui::point(bounds.left() + px(20.0), bounds.center().y)
+}

@@ -191,6 +191,8 @@ pub struct FennecWindow {
     agenda_open: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
     /// FEN-334: an ingestion's modal (Overview / Events / Health).
     ingestion_modal: Option<ingestions::IngestionModal>,
+    /// FEN-689: a login asked for from a routine's connection status.
+    routine_login: Option<ingestions::RoutineLogin>,
     /// FEN-410: watchers that just acted ("<project>/<name>" → when): their
     /// cards light up for `motion_layer::FLASH`.
     watcher_flash: HashMap<String, std::time::Instant>,
@@ -407,6 +409,7 @@ impl FennecWindow {
             agenda: HashMap::new(),
             agenda_open: Default::default(),
             ingestion_modal: None,
+            routine_login: None,
             watcher_flash: HashMap::new(),
             ingestions_opened: None,
             side_hidden: false,

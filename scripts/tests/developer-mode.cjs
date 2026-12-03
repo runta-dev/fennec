@@ -42,14 +42,22 @@ const dialogNodes = {
   '#developer-nodelay': makeNode('button'),
   '#developer-wrapped-label': makeNode('span'),
   '#developer-wrapped-sub': makeNode('span'),
-  '#developer-wrapped': makeNode('button')
+  '#developer-wrapped': makeNode('button'),
+  '#fennec-desktop-label': makeNode('span'),
+  '#fennec-desktop-alpha': makeNode('span'),
+  '#fennec-desktop': makeNode('button')
 };
 let createdDialog = null;
 const sent = [];
 
 const wrappedEnabled = [];
+let desktopToggles = 0, desktopSyncs = 0;
 const context = vm.createContext({
-  window: { setAgentsWrappedEnabled: on => wrappedEnabled.push(on) },
+  window: {
+    setAgentsWrappedEnabled: on => wrappedEnabled.push(on),
+    toggleFennecDesktop() { desktopToggles++; },
+    syncFennecDesktopSwitch() { desktopSyncs++; }
+  },
   Date,
   URL,
   document: {
@@ -107,4 +115,13 @@ assert.equal(sent.pop(), 'settings:{"agents_wrapped":false}');
 assert.deepEqual(wrappedEnabled, [true, false]);
 assert.ok(!/Wrapped \(preview\)/i.test(source), 'no preview label');
 
-console.log('PASS developer modal Ctrl+5-click gesture, integration endpoint switch, SSH TCP_NODELAY and Agents Wrapped toggles');
+// 6. Fennec Desktop (FEN-602) lives here, named in the app language with its
+// Alpha tag; panel.js owns its state, so the row syncs on load and a click
+// hands over to window.toggleFennecDesktop.
+assert.equal(dialogNodes['#fennec-desktop-label'].textContent, '[[i18n:ui.fennec_desktop]]');
+assert.equal(dialogNodes['#fennec-desktop-alpha'].textContent, '[[i18n:ui.alpha]]');
+assert.equal(desktopSyncs, 1, 'the Fennec Desktop row syncs with panel.js once the dialog exists');
+dialogNodes['#fennec-desktop'].onclick();
+assert.equal(desktopToggles, 1);
+
+console.log('PASS developer modal Ctrl+5-click gesture, integration endpoint switch, SSH TCP_NODELAY, Agents Wrapped and Fennec Desktop toggles');

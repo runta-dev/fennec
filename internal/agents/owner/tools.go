@@ -211,8 +211,11 @@ func (t Tools) doneRefs(numbers []int) []string {
 // postAnswer is the post tool's answer: which threads show "✓ Done"
 // instead of a button (FEN-412: so the agent doesn't take a missing
 // button for a fault), and which got nothing.
-func postAnswer(done, refused []string) string {
+func postAnswer(m board.MainMessage, done, refused []string) string {
 	out := "Posted to the channel."
+	if m.EditedAt != nil {
+		out = fmt.Sprintf("Edited message #%d in place.", m.ID)
+	}
 	if len(done) > 0 {
 		out += fmt.Sprintf(" %s already done: shown as \"✓ Done\" where its Mark done would be; nothing for the person to do.", strings.Join(done, ", "))
 	}
@@ -220,6 +223,37 @@ func postAnswer(done, refused []string) string {
 		out += fmt.Sprintf(" No Mark done for %s: not a thread of this project in review or done (review also needs its review event to have been given to you).", strings.Join(refused, ", "))
 	}
 	return out
+}
+
+func parseReplaceTarget(raw json.RawMessage) (id int, reviewList bool, err error) {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || s == "null" {
+		return 0, false, nil
+	}
+	var num int
+	if json.Unmarshal(raw, &num) == nil {
+		if num <= 0 {
+			return 0, false, errors.New("replace message id must be positive")
+		}
+		return num, false, nil
+	}
+	var str string
+	if json.Unmarshal(raw, &str) != nil {
+		return 0, false, errors.New("replace must be \"review_list\" or a message id")
+	}
+	str = strings.TrimSpace(str)
+	if str == "" {
+		return 0, false, nil
+	}
+	if str == "review_list" || str == "latest_review_list" {
+		return 0, true, nil
+	}
+	str = strings.TrimPrefix(str, "#")
+	num, convErr := strconv.Atoi(str)
+	if convErr != nil || num <= 0 {
+		return 0, false, errors.New("replace must be \"review_list\" or a message id")
+	}
+	return num, false, nil
 }
 
 // refNumber reads "FEN-12" (or "#12", "12") as 12.
@@ -278,21 +312,24 @@ var toolList = []map[string]any{
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"text":  map[string]any{"type": "string", "description": "The message, in the person's language."},
-				"setup": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Routine identifiers whose login/setup instructions this message delivers (from a service setup wake). Include only services with a concrete next action or an explicit login blocker in this message. Records actual reminder delivery; unrelated updates do not count."},
+				"text":       map[string]any{"type": "string", "description": "The message, in the person's language."},
+				"setup":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Routine identifiers whose login/setup reminder this message delivers (from a service setup wake). Counts as delivered only when the message has the service's authorization link or a login screen (fen computer start) is open in the channel; otherwise it records the message as a blocker and the reminder stays due. Unrelated updates do not count."},
+				"blocked_on": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "With setup, when this message can offer no login entry yet: the thread numbers (e.g. 559 for FEN-559) that will provide it; you are woken again as soon as they finish."},
 				"review": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message (\"✓ Done\" once it is done, also when it already is). Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only and give no items, all review events no earlier post covered; [] for none."},
 				"items": map[string]any{"type": "array",
-					"description": "A list of threads in review for the person to accept, one item per thread, shown after text, each with its own Mark done button right after the item. Use it whenever one message asks the person to accept more than one thread (e.g. a list of everything awaiting review). Any thread of this project that is in review now, or already done (its item shows \"✓ Done\", not a button).",
+					"description": "A list of threads, one item per thread, shown after text, each with its own button right after the item. For human review checklists (action=\"review\", default), each item gets Mark done (or \"✓ Done\" once done). For the daily summary of self-accepted threads, set action=\"reopen\" so each resolved item gets a one-click Reopen button.",
 					"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ref", "text"},
 						"properties": map[string]any{
-							"ref":  map[string]any{"type": "string", "description": "The thread, e.g. FEN-12."},
-							"text": map[string]any{"type": "string", "description": "The item, Markdown: the thread and its title, the background, what was done, how to verify it."},
+							"ref":    map[string]any{"type": "string", "description": "The thread, e.g. FEN-12."},
+							"text":   map[string]any{"type": "string", "description": "The item, Markdown: the thread and its title, the background, what was done, how to verify it (or one-line result for a daily self-accepted summary)."},
+							"action": map[string]any{"type": "string", "enum": []string{"review", "reopen"}, "description": "Button action: \"review\" (default, Mark done) or \"reopen\" (one-click Reopen for self-accepted threads in the daily summary)."},
 						}}},
 				"after":       map[string]any{"type": "string", "description": "Text after the items, if any."},
+				"replace":     map[string]any{"description": "Edit an existing message in place instead of posting a new one. Pass \"review_list\" to update the active review checklist in place, or a message ID (e.g. 42 or \"#42\")."},
 				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of images or files to show with it: from the channel, or from a thread's original request."},
 				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of files or images to show with it: from the channel, or from a thread's original request."},
-				"notify":      map[string]any{"type": "boolean", "description": "Play a notification sound when this message arrives (default false, silent). Set true when the person needs to decide, review/accept work, supply missing credentials or input, or when answering a message the person just sent; keep false (silent) for routine progress, routine-filed work, automatic repair records, and agenda updates."},
+				"notify":      map[string]any{"type": "boolean", "description": "Play a notification sound when this message arrives (default false, silent). Set true ONLY when a genuinely new item needs the person to decide, review/accept work, supply missing credentials/input, or when answering a message the person just sent; keep false (silent) for routine progress, daily summaries, in-place edits without new items, and agenda updates."},
 			},
 			"required":             []string{},
 			"additionalProperties": false,
@@ -318,7 +355,7 @@ var toolList = []map[string]any{
 				"request_messages": map[string]any{"type": "array", "items": map[string]any{"type": "integer"},
 					"description": "create: ids (the #N after the person's name) of the person's channel messages this thread comes from; the thread keeps their exact words and images to show the person. Default: the person's messages you were started for. Name them when only some of those messages are about this thread, or when the request was made earlier."},
 				"body":        map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
-				"agent":       map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...), only when the person named one; empty lets the project's setting pick (a fixed agent, or the one whose subscription has the most room)."},
+				"agent":       map[string]any{"type": "string", "description": "create: explicit agent to take it (claude, codex, ...), overriding project defaults and load balancing. Set when the person named one or when recovering from an unavailable agent; empty lets the project's setting pick."},
 				"ref":         map[string]any{"type": "string", "description": "status, follow_up, answer, ask: the thread, e.g. FEN-12."},
 				"status":      map[string]any{"type": "string", "enum": []string{"done", "stop", "reopen", "retry"}},
 				"text":        map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
@@ -369,15 +406,21 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 	case "post":
 		var in struct {
 			Setup       []string
+			BlockedOn   []int `json:"blocked_on"`
 			Text, After string
 			Review      []string
-			Items       []struct{ Ref, Text string }
+			Items       []struct{ Ref, Text, Action string }
+			Replace     json.RawMessage
 			Images      []string
 			Attachments []string
 			Notify      bool
 		}
 		if json.Unmarshal(raw, &in) != nil {
 			return "", errors.New("invalid arguments")
+		}
+		replaceID, replaceReviewList, err := parseReplaceTarget(in.Replace)
+		if err != nil {
+			return "", err
 		}
 		hasItems := false
 		for _, it := range in.Items {
@@ -412,7 +455,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			return "", fmt.Errorf("at most %d attachments", board.MaxAttachments)
 		}
 		numbers, events, refused := t.claim(refs)
-		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events, Notify: in.Notify, Setup: in.Setup}
+		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events, Notify: in.Notify, Setup: in.Setup, BlockedOn: in.BlockedOn, Replace: replaceID, ReplaceReviewList: replaceReviewList}
 		if t.Model != nil {
 			reply.Model = *t.Model
 		}
@@ -422,14 +465,19 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		if t.Watchers != nil && len(*t.Watchers) > 0 {
 			reply.Watchers = slices.Clone(*t.Watchers)
 		}
+		allReopen := len(in.Items) > 0
 		for _, it := range in.Items {
+			reopen := strings.EqualFold(strings.TrimSpace(it.Action), "reopen")
+			if !reopen {
+				allReopen = false
+			}
 			n, event, ok := t.claimItem(it.Ref)
 			if !ok {
 				refused = append(refused, it.Ref)
 			} else if event > 0 && !slices.Contains(reply.ReplyTo, event) {
 				reply.ReplyTo = append(reply.ReplyTo, event)
 			}
-			reply.Items = append(reply.Items, board.MainReplyItem{Number: n, Text: it.Text})
+			reply.Items = append(reply.Items, board.MainReplyItem{Number: n, Text: it.Text, Reopen: reopen})
 		}
 		m, err := t.Store.PostMainReply(t.Project, reply)
 		if err != nil {
@@ -440,7 +488,11 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 				return "", err
 			}
 		}
-		return postAnswer(t.doneRefs(m.Reviews), refused), nil
+		var doneRefs []string
+		if !allReopen {
+			doneRefs = t.doneRefs(m.Reviews)
+		}
+		return postAnswer(m, doneRefs, refused) + t.setupAnswer(m), nil
 	case "ingestion":
 		return t.ingestion(raw)
 	case "watcher":
@@ -565,6 +617,7 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		// FEN-615: a running thread is stopped first (its session ends even
 		// mid-turn), never refused for running and never shown as failed.
 		running := r.Running()
+		prevStatus := r.Status
 		switch status {
 		case "done":
 			r, err = t.Store.Stop(p.ID, n, t.Author, board.StopDone)
@@ -603,6 +656,10 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 			// #572: a trigger's thread closes in its activity, not the channel.
 			t.Store.AddIngestionEvent(p.ID, board.IngestionEvent{Ingestion: r.Trigger, Kind: board.IngestionAction, Ref: ref, Number: n,
 				Text: ref + " done: " + oneLine(r.Title, 120), Code: "closed", Verb: "done", Detail: oneLine(r.Title, 160)})
+		} else if status == "done" && prevStatus == board.Review && (t.Given == nil || len(*t.Given) == 0) {
+			// FEN-688: record self-accepted threads for the daily summary (with one-click Reopen).
+			t.Store.AddIngestionEvent(p.ID, board.IngestionEvent{Ingestion: board.AgendaName, Kind: board.IngestionAction, Ref: ref, Number: n,
+				Text: ref + " self-accepted: " + oneLine(r.Title, 120), Code: "self_accepted", Verb: "done", Detail: oneLine(r.Title, 160)})
 		}
 		if _, isFinding := t.Findings[n]; !isFinding && t.inAgendaWake() {
 			switch status {
@@ -836,4 +893,26 @@ func takenBy(r board.Request) string {
 		return ""
 	}
 	return " for " + r.Agent
+}
+
+// setupAnswer tells the owner agent which setup reminders its post did not
+// deliver because it carried no login entry (FEN-689).
+func (t Tools) setupAnswer(m board.MainMessage) string {
+	if len(m.Setup) == 0 {
+		return ""
+	}
+	c, err := t.Store.Main(t.Project)
+	if err != nil {
+		return ""
+	}
+	var blocked []string
+	for _, name := range m.Setup {
+		if state, ok := c.ConnectionFollowups[name]; ok && state.Blocker != "" && state.BlockedAt.Equal(m.At) {
+			blocked = append(blocked, name)
+		}
+	}
+	if len(blocked) == 0 {
+		return ""
+	}
+	return fmt.Sprintf(" Not counted as a login reminder for %s: the message has no authorization link and no login screen is open in the channel. It is recorded as a blocker; the reminder stays due until you post a real login entry.", strings.Join(blocked, ", "))
 }

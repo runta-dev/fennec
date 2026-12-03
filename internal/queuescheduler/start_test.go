@@ -116,9 +116,10 @@ func TestMacStartsItsRunsOnlyAsPrimaryAndInTime(t *testing.T) {
 }
 
 func TestCloudFailsAMacRunNotStartedInTime(t *testing.T) {
-	store := board.Store{Home: t.TempDir(), Role: "cloud"}
+	store := board.Store{Home: t.TempDir(), Role: "local"}
 	store.SetRouting(board.Routing{Locations: map[string]string{"claude": "local"}})
 	p, r := startingRequest(t, store)
+	store.Role = "cloud"
 	if r.RunLocation != "local" {
 		t.Fatal(r.RunLocation)
 	}

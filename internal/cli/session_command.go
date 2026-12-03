@@ -8,24 +8,27 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"fennec/internal/board"
 	"fennec/internal/control"
 )
 
 const sessionHelp = `Usage: fen session <command> --project <id> [--number <n>] [--json]
-  create  --title <title> --body <text|-> [--agent <agent>] [--cloud|--local]
-  steer   --number <n> --body <text|->  (waits until the agent has submitted it, else fails with "queued, not submitted: <reason>")
+  create  --title <title> (--body <text|-> | --body-file <path>) [--attach <file>...] [--agent <agent>] [--cloud|--local]
+  steer   --number <n> (--body <text|-> | --body-file <path>) [--attach <file>...]  (waits until the agent has submitted it, else fails with "queued, not submitted: <reason>")
   status  --number <n>  (state, waiting question, messages and reports)
   output  --number <n>  (thread plus current terminal output)
   answer  --number <n> --question <id> [--text <text|-> | --picks '[[0]]' | --allow | --deny]
   stop    --number <n>  (stop its current session; poll status for reconciliation)
   retry   --number <n>  (retry failed, unknown or needs-you threads)
   done    --number <n>  (mark a review, needs-you, failed or unknown thread done)
-All commands return JSON. Use --body - or --text - to read stdin.
+All commands return JSON. Use --body - or --text - to read stdin; --body-file to read a file.
+--attach <file> (repeatable on create/steer) stages up to 8 regular files of 8 MiB each outside the 64 KiB body cap; each is put next to the session and named in the prompt so the agent can read it. Example: fen session create --project starter --title "Review PR" --body - --attach pr.diff < prompt.md
 Optional: --author <name> (default: me), --timeout <duration> (default: 60s; steer waits up to 2m30s for the agent to confirm).
 create --cloud / --local overrides automatic routing for that session only
 and does not rewrite shared agent routing.
@@ -33,6 +36,15 @@ Exit codes: 0 success, 1 operation failed, 2 invalid input, 3 sign-in required,
 4 not found, 5 temporarily unavailable/timeout, 6 state conflict.
 Mutations are not retried after an uncertain transport result; inspect status first.
 `
+
+// stringList is a repeatable string flag (for --attach).
+type stringList []string
+
+func (s *stringList) String() string { return strings.Join(*s, ",") }
+func (s *stringList) Set(value string) error {
+	*s = append(*s, value)
+	return nil
+}
 
 type sessionCommandError struct {
 	code    string
@@ -138,11 +150,11 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	allowed := map[string]bool{"project": true, "json": true, "timeout": true}
 	switch action {
 	case "create":
-		for _, name := range []string{"title", "body", "agent", "author", "cloud", "local"} {
+		for _, name := range []string{"title", "body", "body-file", "attach", "agent", "author", "cloud", "local"} {
 			allowed[name] = true
 		}
 	case "steer":
-		allowed["number"], allowed["body"], allowed["author"] = true, true, true
+		allowed["number"], allowed["body"], allowed["body-file"], allowed["attach"], allowed["author"] = true, true, true, true, true
 	case "answer":
 		for _, name := range []string{"number", "question", "text", "picks", "allow", "deny", "author"} {
 			allowed[name] = true
@@ -158,6 +170,9 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	number := flags.Int("number", 0, "")
 	title := flags.String("title", "", "")
 	body := flags.String("body", "", "")
+	bodyFile := flags.String("body-file", "", "")
+	var attachFiles stringList
+	flags.Var(&attachFiles, "attach", "")
 	agent := flags.String("agent", "", "")
 	author := flags.String("author", "me", "")
 	question := flags.String("question", "", "")
@@ -207,6 +222,24 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 		}
 		return value, nil
 	}
+	readBody := func() (string, error) {
+		if *body != "" && *bodyFile != "" {
+			return "", invalid("Use either --body or --body-file")
+		}
+		if *bodyFile != "" {
+			file, err := os.Open(*bodyFile)
+			if err != nil {
+				return "", invalid("Could not read --body-file")
+			}
+			defer file.Close()
+			data, err := io.ReadAll(io.LimitReader(file, (64<<10)+1))
+			if err != nil {
+				return "", invalid("Could not read --body-file")
+			}
+			return readText(string(data))
+		}
+		return readText(*body)
+	}
 	if action == "steer" {
 		explicit := false
 		flags.Visit(func(value *flag.Flag) { explicit = explicit || value.Name == "timeout" })
@@ -224,7 +257,15 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	defer cancel()
 	switch action {
 	case "create", "steer":
-		value, err := readText(*body)
+		prepared, err := prepareAttachFiles(attachFiles, invalid)
+		if err != nil {
+			return err
+		}
+		value, err := readBody()
+		if err != nil {
+			return err
+		}
+		attachments, err := importAttachFiles(ctx, call, prepared, invalid)
 		if err != nil {
 			return err
 		}
@@ -252,10 +293,17 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 			if location != "" {
 				create["run_location"] = location
 			}
+			if len(attachments) > 0 {
+				create["attachments"] = attachments
+			}
 			payload = create
 		} else {
 			path += "/continue"
-			payload = map[string]any{"author": *author, "body": value}
+			steer := map[string]any{"author": *author, "body": value}
+			if len(attachments) > 0 {
+				steer["attachments"] = attachments
+			}
+			payload = steer
 		}
 	case "answer":
 		if *question == "" {
@@ -324,4 +372,94 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 		return json.NewEncoder(output).Encode(map[string]any{"request": raw, "result": result})
 	}
 	return json.NewEncoder(output).Encode(raw)
+}
+
+type preparedAttach struct {
+	path string
+	name string
+}
+
+// prepareAttachFiles validates --attach values locally before any daemon call.
+func prepareAttachFiles(values []string, invalid func(string) error) ([]preparedAttach, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	if len(values) > board.MaxAttachments {
+		return nil, invalid(fmt.Sprintf("Attach at most %d files", board.MaxAttachments))
+	}
+	out := make([]preparedAttach, 0, len(values))
+	seen := map[string]bool{}
+	for _, value := range values {
+		if value == "" || !utf8.ValidString(value) || strings.IndexFunc(value, func(r rune) bool {
+			return r < 0x20 || r == 0x7f
+		}) >= 0 {
+			return nil, invalid("Supply a nonempty --attach path without control characters")
+		}
+		name := filepath.Base(strings.ReplaceAll(value, `\`, "/"))
+		if name == "" || name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `/\`) ||
+			strings.IndexFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
+			return nil, invalid("Attachment name must be a plain file name, not . or ..")
+		}
+		info, err := os.Stat(value)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil, invalid("Attachment file not found")
+			}
+			return nil, invalid("Could not read --attach file")
+		}
+		if info.IsDir() || !info.Mode().IsRegular() {
+			return nil, invalid("--attach must be a regular file")
+		}
+		if info.Size() == 0 {
+			return nil, invalid("Attachment file is empty")
+		}
+		if info.Size() > board.MaxFileBytes {
+			return nil, invalid("Attachment file must be at most 8 MiB")
+		}
+		abs, err := filepath.Abs(value)
+		if err != nil {
+			return nil, invalid("Could not resolve --attach path")
+		}
+		if seen[abs] {
+			return nil, invalid("Duplicate --attach path")
+		}
+		seen[abs] = true
+		out = append(out, preparedAttach{path: abs, name: name})
+	}
+	return out, nil
+}
+
+func importAttachFiles(ctx context.Context, call sessionCaller, files []preparedAttach, invalid func(string) error) ([]board.Attachment, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
+	out := make([]board.Attachment, 0, len(files))
+	for _, file := range files {
+		var attachment board.Attachment
+		err := call(ctx, "board.attachment.import", map[string]any{
+			"path": file.path,
+			"kind": "file",
+			"name": file.name,
+		}, &attachment)
+		if err != nil {
+			var fault *control.Fault
+			if errors.As(err, &fault) {
+				switch fault.Code {
+				case "too_large":
+					return nil, invalid("Attachment file must be at most 8 MiB")
+				case "empty_file":
+					return nil, invalid("Attachment file is empty")
+				case "not_found":
+					return nil, invalid("Attachment file not found")
+				case "permission_denied":
+					return nil, invalid("No permission to read this attachment")
+				case "invalid_params":
+					return nil, invalid("Could not attach file")
+				}
+			}
+			return nil, err
+		}
+		out = append(out, attachment)
+	}
+	return out, nil
 }

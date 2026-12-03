@@ -592,6 +592,7 @@ fn external_service_shows_connection_status_in_list_and_detail(cx: &mut TestAppC
                 script: String::new(),
                 connection: "reauth".into(),
                 connection_note: "Awaiting QR login".into(),
+                connection_parts: Vec::new(),
             },
         );
         let status = crate::board::IngestionStatus {

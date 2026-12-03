@@ -883,27 +883,33 @@ window.renderPreferences = value => {
 };
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyAppearance);
 
-// Settings › Fennec Desktop (FEN-320): whether the desktop window runs. The row
-// shows only in builds that carry the window; off by default. A change waits
-// for the saved setting to come back before the switch moves.
+// Fennec Desktop (FEN-320): whether the desktop window runs. Its switch lives
+// in the developer options (Ctrl + 5 clicks on the avatar, FEN-602), not in
+// Settings, and shows only in builds that carry the window; off by default. A
+// change waits for the saved setting to come back before the switch moves.
 let fennecDesktopAvailable = false;
 let fennecDesktopEnabled = false;
-const fennecDesktopSwitch = document.querySelector('#fennec-desktop');
 const fennecDesktopOn = () => fennecDesktopAvailable && fennecDesktopEnabled;
-window.renderFennecDesktopAvailable = available => {
-  fennecDesktopAvailable = available === true;
+window.syncFennecDesktopSwitch = () => {
   const row = document.querySelector('#fennec-desktop-row');
   if (row) row.hidden = !fennecDesktopAvailable;
+  const toggle = document.querySelector('#fennec-desktop');
+  if (!toggle) return;
+  toggle.setAttribute('aria-checked', String(fennecDesktopEnabled));
+  toggle.disabled = false;
+};
+window.renderFennecDesktopAvailable = available => {
+  fennecDesktopAvailable = available === true;
+  window.syncFennecDesktopSwitch();
 };
 window.renderFennecDesktopPreference = enabled => {
   fennecDesktopEnabled = enabled === true;
-  if (!fennecDesktopSwitch) return;
-  fennecDesktopSwitch.setAttribute('aria-checked', String(fennecDesktopEnabled));
-  fennecDesktopSwitch.disabled = false;
+  window.syncFennecDesktopSwitch();
 };
-if (fennecDesktopSwitch) fennecDesktopSwitch.onclick = () => {
-  fennecDesktopSwitch.disabled = true;
-  send('settings:' + JSON.stringify({fennec_desktop: fennecDesktopSwitch.getAttribute('aria-checked') !== 'true'}));
+window.toggleFennecDesktop = () => {
+  const toggle = document.querySelector('#fennec-desktop');
+  if (toggle) toggle.disabled = true;
+  send('settings:' + JSON.stringify({fennec_desktop: !fennecDesktopEnabled}));
 };
 
 const loginItemSwitch = document.querySelector('#launch-at-login');
