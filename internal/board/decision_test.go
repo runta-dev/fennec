@@ -130,7 +130,8 @@ func TestDecisionDisagreeWakesTheOwner(t *testing.T) {
 	}
 }
 
-// A new ask replaces the unanswered one; a thread that moved on closes it.
+// A new ask edits the unanswered one in place silently (FEN-688); a thread
+// that moved on closes it.
 func TestDecisionSupersededAndClosed(t *testing.T) {
 	store := testStore(t)
 	project, request := needsYouRequest(t, store, "Which one?")
@@ -142,8 +143,20 @@ func TestDecisionSupersededAndClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := decisionMessage(t, store, project.ID, first.ID).Proposal.State; got != ProposalSuperseded {
-		t.Fatalf("first is %s", got)
+	if second.ID != first.ID || second.EditedAt == nil {
+		t.Fatalf("expected in-place edit of #%d, got #%d edited=%v", first.ID, second.ID, second.EditedAt)
+	}
+	ch, err := store.Main(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ch.Messages) != 1 || ch.Messages[0].Body != "Still waiting: pick A? I recommend A." {
+		t.Fatalf("expected 1 edited decision message, got %+v", ch.Messages)
+	}
+	// FollowUpNeedsYou must not wake while a pending ask is already unanswered.
+	fired, err := store.FollowUpNeedsYou(project.ID, "board-patrol", time.Now().Add(2*time.Hour))
+	if err != nil || fired {
+		t.Fatalf("expected no follow-up wake for pending ask, fired=%v err=%v", fired, err)
 	}
 	// The person answered in the thread instead.
 	if _, err := store.FollowUp(project.ID, request.Number, "shiqi", "B, please", nil); err != nil {
@@ -162,6 +175,26 @@ func TestDecisionSupersededAndClosed(t *testing.T) {
 	}
 	if _, err := store.PostDecision(project.ID, request.Number, "Pick A?", Decision{Reply: "A"}, 0); !errors.Is(err, ErrConflict) {
 		t.Fatalf("ask about a working thread: %v", err)
+	}
+}
+
+func TestFormEditsPendingInPlace(t *testing.T) {
+	store := testStore(t)
+	project, request := needsYouRequest(t, store, "Please sign in")
+	first, err := store.PostForm(project.ID, "Please sign in to service A.", MessageForm{Kind: "task", Number: request.Number})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.PostForm(project.ID, "Please sign in to service A (updated link).", MessageForm{Kind: "task", Number: request.Number})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ID != first.ID || second.EditedAt == nil {
+		t.Fatalf("expected in-place form edit of #%d, got #%d edited=%v", first.ID, second.ID, second.EditedAt)
+	}
+	ch, _ := store.Main(project.ID)
+	if len(ch.Messages) != 1 || ch.Messages[0].Body != "Please sign in to service A (updated link)." {
+		t.Fatalf("expected 1 edited form message, got %+v", ch.Messages)
 	}
 }
 

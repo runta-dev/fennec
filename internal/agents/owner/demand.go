@@ -477,8 +477,9 @@ func init() {
 // this often (#572).
 const digestEvery = 20 * time.Hour
 
-// triggerActivity is what triggers did since: threads a fix trigger filed
-// and trigger threads closed, from the triggers' activity.
+// triggerActivity is what triggers and self-acceptance did since: threads a
+// fix trigger filed, trigger threads closed, and threads the owner agent
+// self-accepted (FEN-688).
 func (r Runner) triggerActivity(project string, since, now time.Time) []board.IngestionEvent {
 	feed, err := r.Store.Ingestions(project)
 	if err != nil {
@@ -487,21 +488,41 @@ func (r Runner) triggerActivity(project string, since, now time.Time) []board.In
 	// No summary yet: everything (both kinds are new with #546 and #570).
 	var out []board.IngestionEvent
 	for _, e := range feed.Events {
-		if e.At.After(since) && e.At.Before(now.Add(time.Second)) && (e.Code == "fix" || e.Code == "closed") {
+		if e.At.After(since) && e.At.Before(now.Add(time.Second)) && (e.Code == "fix" || e.Code == "closed" || e.Code == "self_accepted") {
 			out = append(out, e)
 		}
 	}
 	return out
 }
 
-// digestSection hands the owner agent the triggers' activity to sum up.
+// digestSection hands the owner agent the triggers' and self-acceptance
+// activity to sum up in the day's one summary message (FEN-688).
 func digestSection(activity []board.IngestionEvent, loc *time.Location) string {
-	var b strings.Builder
-	b.WriteString("\n## What the triggers did since the last summary\n\n")
-	for _, e := range activity[max(0, len(activity)-20):] {
-		fmt.Fprintf(&b, "- %s %s: %s\n", stamp(e.At, loc, "01-02 15:04"), e.Ingestion, oneLine(e.Text, 160))
+	var selfAccepted, triggers []board.IngestionEvent
+	for _, e := range activity {
+		if e.Code == "self_accepted" {
+			selfAccepted = append(selfAccepted, e)
+		} else {
+			triggers = append(triggers, e)
+		}
 	}
-	b.WriteString("\nThis is the day's only summary of them: if any of it is worth the person's attention, post ONE short message summing it up (what was fixed, what is still open); else post nothing.\n")
+	var b strings.Builder
+	b.WriteString("\n## Daily summary (at most one message per day)\n\n")
+	if len(selfAccepted) > 0 {
+		b.WriteString("Threads you self-accepted since the last summary:\n")
+		for _, e := range selfAccepted[max(0, len(selfAccepted)-20):] {
+			fmt.Fprintf(&b, "- %s %s: %s\n", stamp(e.At, loc, "01-02 15:04"), e.Ref, oneLine(e.Text, 160))
+		}
+		b.WriteString("\n")
+	}
+	if len(triggers) > 0 {
+		b.WriteString("What the routines did since the last summary:\n")
+		for _, e := range triggers[max(0, len(triggers)-20):] {
+			fmt.Fprintf(&b, "- %s %s: %s\n", stamp(e.At, loc, "01-02 15:04"), e.Ingestion, oneLine(e.Text, 160))
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("This is the day's only summary: post ONE short silent message (notify=false) summarizing what was self-accepted (one line per thread using post.items with action=\"reopen\" so the person can one-click Reopen any item) and any routine work worth noting; if nothing is worth reporting, post nothing.\n")
 	return b.String()
 }
 

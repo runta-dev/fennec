@@ -40,6 +40,11 @@ type MainReply struct {
 	// BlockedOn: for Setup services this message could offer no login
 	// entry for, the threads that will provide one (FEN-689).
 	BlockedOn []int
+	// Replace edits an existing owner-agent message in place by ID (FEN-688).
+	Replace int
+	// ReplaceReviewList edits the latest active review checklist message in place
+	// instead of posting a duplicate checklist (FEN-688).
+	ReplaceReviewList bool
 }
 
 // MainReplyItem is one item of a reply's review list; Number 0 is an item
@@ -47,6 +52,9 @@ type MainReply struct {
 type MainReplyItem struct {
 	Number int
 	Text   string
+	// Reopen marks a self-accepted summary item that offers one-click Reopen
+	// while the thread is resolved (FEN-688).
+	Reopen bool
 }
 
 // Compose builds the message body, blocks separated by a blank line, and
@@ -69,7 +77,7 @@ func (r MainReply) Compose() (string, []ReviewItem, []int) {
 	add(r.Text)
 	for _, it := range r.Items {
 		if add(it.Text) && it.Number > 0 && !slices.ContainsFunc(anchors, func(a ReviewItem) bool { return a.Number == it.Number }) {
-			anchors = append(anchors, ReviewItem{Number: it.Number, End: b.Len()})
+			anchors = append(anchors, ReviewItem{Number: it.Number, End: b.Len(), Reopen: it.Reopen})
 			if !slices.Contains(reviews, it.Number) {
 				reviews = append(reviews, it.Number)
 			}
@@ -79,7 +87,105 @@ func (r MainReply) Compose() (string, []ReviewItem, []int) {
 	return b.String(), anchors, reviews
 }
 
-// PostMainReply posts an owner agent's reply.
+// isReopenSummary reports whether every anchored item in anchors is a reopenable
+// self-accepted summary item (FEN-688), rather than a human review checklist.
+func isReopenSummary(anchors []ReviewItem) bool {
+	if len(anchors) == 0 {
+		return false
+	}
+	for _, a := range anchors {
+		if !a.Reopen {
+			return false
+		}
+	}
+	return true
+}
+
+// isReviewChecklistMessage reports whether m is an owner-agent review or
+// review-checklist message eligible for in-place editing (FEN-688).
+func isReviewChecklistMessage(m MainMessage) bool {
+	if !m.Agent || m.System || m.Quiet || m.Notice != "" || m.Proposal != nil || m.Form != nil || m.Computer != nil {
+		return false
+	}
+	if len(m.Reviews) == 0 && len(m.ReviewItems) == 0 {
+		return false
+	}
+	return !isReopenSummary(m.ReviewItems)
+}
+
+func (s Store) hasOpenReview(project string, reviews []int) bool {
+	for _, n := range reviews {
+		if q, err := s.Request(project, n); err == nil && q.Status != Resolved {
+			return true
+		}
+	}
+	return false
+}
+
+func (s Store) findReviewListIndex(project string, messages []MainMessage, allowAcrossPerson bool) int {
+	seenPerson := false
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := messages[i]
+		if !m.Agent && !m.System && !m.Quiet {
+			if !allowAcrossPerson {
+				return -1
+			}
+			seenPerson = true
+			continue
+		}
+		if !isReviewChecklistMessage(m) {
+			continue
+		}
+		if !seenPerson || s.hasOpenReview(project, m.Reviews) {
+			return i
+		}
+	}
+	return -1
+}
+
+// mergeIncrementalReview folds a single/incremental review post into an
+// existing unanswered review/checklist message in place (FEN-688).
+func mergeIncrementalReview(existing *MainMessage, body string, reviews []int) bool {
+	existingBody := strings.TrimSpace(existing.Body)
+	anchors := slices.Clone(existing.ReviewItems)
+	if len(anchors) == 0 && len(existing.Reviews) > 0 {
+		anchors = append(anchors, ReviewItem{Number: existing.Reviews[0], End: len(existingBody)})
+	}
+	allReviews := slices.Clone(existing.Reviews)
+	var added []int
+	for _, n := range reviews {
+		if !slices.Contains(allReviews, n) {
+			allReviews = append(allReviews, n)
+			added = append(added, n)
+		}
+	}
+	mergedBody := existingBody
+	if len(added) > 0 {
+		if mergedBody != "" {
+			mergedBody += "\n\n"
+		}
+		mergedBody += body
+		end := len(mergedBody)
+		for _, n := range added {
+			if !slices.ContainsFunc(anchors, func(a ReviewItem) bool { return a.Number == n }) {
+				anchors = append(anchors, ReviewItem{Number: n, End: end})
+			}
+		}
+	} else if len(reviews) == 0 && body != "" && body != existingBody {
+		mergedBody = body
+	}
+	if len(mergedBody) > MainMaxBody {
+		return false
+	}
+	existing.Body = mergedBody
+	existing.ReviewItems = anchors
+	existing.Reviews = allReviews
+	return true
+}
+
+// PostMainReply posts an owner agent's reply, or edits an existing message in
+// place when Replace / ReplaceReviewList is set or when an unanswered review
+// checklist already exists (FEN-688).
 func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 	body, anchors, reviews := r.Compose()
 	if err := checkMainProject(project); err != nil {
@@ -88,16 +194,81 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 	if body == "" || len(body) > MainMaxBody || !utf8.ValidString(body) {
 		return MainMessage{}, ErrInvalid
 	}
+	reviewReply := (len(reviews) > 0 || len(anchors) > 0) && !isReopenSummary(anchors)
 	var m MainMessage
+	edited := false
 	_, err := s.changeMain(project, func(c *MainChannel) error {
-		m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Notify: r.Notify, Body: body, Notice: r.Notice, At: s.now(), Setup: slices.Clone(r.Setup),
-			Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors, Watchers: slices.Clone(r.Watchers), Model: r.Model}
-		c.Next++
-		c.Messages = append(c.Messages, m)
+		now := s.now()
+		targetIdx := -1
+		if r.Replace > 0 {
+			for i := range c.Messages {
+				if c.Messages[i].ID == r.Replace {
+					if !c.Messages[i].Agent || c.Messages[i].System || c.Messages[i].Quiet || c.Messages[i].Proposal != nil || c.Messages[i].Form != nil || c.Messages[i].Computer != nil {
+						return ErrInvalid
+					}
+					targetIdx = i
+					break
+				}
+			}
+			if targetIdx < 0 {
+				return ErrNotFound
+			}
+		} else if r.ReplaceReviewList {
+			targetIdx = s.findReviewListIndex(project, c.Messages, true)
+		} else if reviewReply {
+			targetIdx = s.findReviewListIndex(project, c.Messages, false)
+		}
+
+		if targetIdx >= 0 {
+			target := &c.Messages[targetIdx]
+			prevReviews := slices.Clone(target.Reviews)
+			hasNewOpen := false
+			for _, n := range reviews {
+				if !slices.Contains(prevReviews, n) {
+					if q, err := s.Request(project, n); err == nil && q.Status != Resolved {
+						hasNewOpen = true
+						break
+					}
+				}
+			}
+			if r.Replace > 0 || r.ReplaceReviewList || len(r.Items) > 0 {
+				target.Body = body
+				target.ReviewItems = anchors
+				target.Reviews = reviews
+			} else if !mergeIncrementalReview(target, body, reviews) {
+				targetIdx = -1
+			}
+			if targetIdx >= 0 {
+				for _, id := range r.ReplyTo {
+					if !slices.Contains(target.ReplyTo, id) {
+						target.ReplyTo = append(target.ReplyTo, id)
+					}
+				}
+				if r.Model != "" {
+					target.Model = r.Model
+				}
+				target.EditedAt = &now
+				c.Revision++
+				if hasNewOpen && r.Notify {
+					c.NotifyRev++
+					target.Notify = true
+					target.NotifyRev = c.NotifyRev
+				}
+				m = *target
+				edited = true
+			}
+		}
+
+		if targetIdx < 0 {
+			m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Notify: r.Notify, Body: body, Notice: r.Notice, At: now, Setup: slices.Clone(r.Setup),
+				Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors, Watchers: slices.Clone(r.Watchers), Model: r.Model}
+			c.Next++
+			c.Messages = append(c.Messages, m)
+		}
 		if r.Notice == "" {
 			for _, name := range slices.Compact(slices.Sorted(slices.Values(r.Setup))) {
 				state, exists := c.ConnectionFollowups[name]
-				if !exists || state.Attempts == 0 || state.LastWake.After(m.At) || (r.Seen > 0 && r.Seen < state.WakeID) {
+				if !exists || state.Attempts == 0 || state.LastWake.After(now) || (r.Seen > 0 && r.Seen < state.WakeID) {
 					continue
 				}
 				if !loginEntryOffered(*c, m, state) {
@@ -114,7 +285,7 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 				state.Blocker, state.BlockedOn, state.BlockedAt, state.Requested = "", nil, time.Time{}, false
 				if state.Reminders == 0 || state.LastReminder.Before(state.LastWake) {
 					state.Reminders++
-					state.LastReminder = m.At
+					state.LastReminder = now
 				}
 				c.ConnectionFollowups[name] = state
 			}
@@ -124,6 +295,9 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 		}
 		return nil
 	})
+	if err == nil && edited {
+		logArchive(project, s.upsertArchive(project, []MainMessage{m}))
+	}
 	return m, err
 }
 

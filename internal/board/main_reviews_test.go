@@ -129,7 +129,7 @@ func TestAnchorMainItemsRepairsDroppedDoneItems(t *testing.T) {
 	// n[0] kept its anchor; n[1] (done) and n[2] (working) were dropped;
 	// n[3] anchored; n[4] (done) dropped but last.
 	m, err := s.PostMainReply(p.ID, MainReply{Text: "可以验收了：", After: "",
-		Items: []MainReplyItem{{n[0], head(0)}, {0, head(1)}, {0, head(2)}, {n[3], head(3)}, {0, head(4)}}})
+		Items: []MainReplyItem{{Number: n[0], Text: head(0)}, {Number: 0, Text: head(1)}, {Number: 0, Text: head(2)}, {Number: n[3], Text: head(3)}, {Number: 0, Text: head(4)}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,5 +162,135 @@ func TestAnchorMainItemsRepairsDroppedDoneItems(t *testing.T) {
 	}
 	if again, _ := s.AnchorMainItems(p.ID); again != 0 {
 		t.Fatalf("changed %d again", again)
+	}
+}
+
+func TestReviewListInPlaceEditAndNotify(t *testing.T) {
+	s := testStore(t)
+	p, err := s.CreateProject(Project{Name: "Fennec", Key: "FEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeReview := func(title string) int {
+		s.RunID = RunIDs("calm-fox")
+		r, err := s.CreateRequest(p.ID, "you", title, "body")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Complete(p.ID, r.Number, "calm-fox", "claude", "Done.", Resolved); err != nil {
+			t.Fatal(err)
+		}
+		return r.Number
+	}
+	n1 := makeReview("Priority A")
+	n2 := makeReview("Priority B")
+
+	// First checklist message.
+	m1, err := s.PostMainReply(p.ID, MainReply{
+		Text:   "Review checklist:",
+		Items:  []MainReplyItem{{Number: n1, Text: "**FEN-1 · Priority A**"}},
+		Notify: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c1, _ := s.Main(p.ID)
+	stamp1 := c1.Stamp()
+	if m1.EditedAt != nil || c1.Revision != 0 || c1.NotifyRev != 0 {
+		t.Fatalf("initial checklist should not be edited: rev=%d notifyRev=%d", c1.Revision, c1.NotifyRev)
+	}
+
+	// Re-posting the same item without new actionable items edits in place SILENTLY.
+	m2, err := s.PostMainReply(p.ID, MainReply{
+		Text:              "Review checklist (updated):",
+		Items:             []MainReplyItem{{Number: n1, Text: "**FEN-1 · Priority A** (extra detail)"}},
+		ReplaceReviewList: true,
+		Notify:            true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m2.ID != m1.ID || m2.EditedAt == nil {
+		t.Fatalf("expected in-place edit of #%d, got #%d edited=%v", m1.ID, m2.ID, m2.EditedAt)
+	}
+	c2, _ := s.Main(p.ID)
+	if len(c2.Messages) != 1 {
+		t.Fatalf("expected 1 checklist message, got %d", len(c2.Messages))
+	}
+	if c2.Stamp() == stamp1 {
+		t.Fatalf("expected Stamp to change after edit: %q", c2.Stamp())
+	}
+	if c2.NotifyRev != 0 {
+		t.Fatalf("expected silent edit (NotifyRev=0) when no new open item added, got %d", c2.NotifyRev)
+	}
+	// Delta read (After) must deliver the edited message to clients.
+	delta := c2.After(m1.ID)
+	if len(delta.Messages) != 1 || delta.Messages[0].ID != m1.ID || delta.Messages[0].Body != m2.Body {
+		t.Fatalf("After(%d) did not return edited checklist: %+v", m1.ID, delta.Messages)
+	}
+
+	// Adding a genuinely new open review item edits in place AND advances NotifyRev once.
+	m3, err := s.PostMainReply(p.ID, MainReply{
+		Text: "Review checklist:",
+		Items: []MainReplyItem{
+			{Number: n1, Text: "**FEN-1 · Priority A**"},
+			{Number: n2, Text: "**FEN-2 · Priority B**"},
+		},
+		Notify: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m3.ID != m1.ID {
+		t.Fatalf("expected auto-coalesced edit of #%d, got #%d", m1.ID, m3.ID)
+	}
+	c3, _ := s.Main(p.ID)
+	if len(c3.Messages) != 1 || c3.NotifyRev != 1 || c3.Head().NotifyRev != 1 {
+		t.Fatalf("expected 1 message and NotifyRev=1, got len=%d notifyRev=%d head=%+v", len(c3.Messages), c3.NotifyRev, c3.Head())
+	}
+}
+
+func TestReviewBatchCoalescesIntoOneMessage(t *testing.T) {
+	s := testStore(t)
+	p, err := s.CreateProject(Project{Name: "Fennec", Key: "FEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	makeReview := func(title string) int {
+		s.RunID = RunIDs("calm-fox")
+		r, err := s.CreateRequest(p.ID, "you", title, "body")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Complete(p.ID, r.Number, "calm-fox", "claude", "Done.", Resolved); err != nil {
+			t.Fatal(err)
+		}
+		return r.Number
+	}
+	n1 := makeReview("Item 1")
+	n2 := makeReview("Item 2")
+	n3 := makeReview("Item 3")
+
+	first, err := s.PostMainReply(p.ID, MainReply{Text: "FEN-1 ready", Reviews: []int{n1}, Notify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := s.PostMainReply(p.ID, MainReply{Text: "FEN-2 ready", Reviews: []int{n2}, Notify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	third, err := s.PostMainReply(p.ID, MainReply{Text: "FEN-3 ready", Reviews: []int{n3}, Notify: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ID != first.ID || third.ID != first.ID {
+		t.Fatalf("expected all 3 review posts to coalesce into #%d, got #%d and #%d", first.ID, second.ID, third.ID)
+	}
+	c, _ := s.Main(p.ID)
+	if len(c.Messages) != 1 {
+		t.Fatalf("expected 1 coalesced checklist message, got %d", len(c.Messages))
+	}
+	if !slices.Equal(c.Messages[0].Reviews, []int{n1, n2, n3}) || len(c.Messages[0].ReviewItems) != 3 {
+		t.Fatalf("expected 3 anchored review items, got reviews=%v items=%+v", c.Messages[0].Reviews, c.Messages[0].ReviewItems)
 	}
 }

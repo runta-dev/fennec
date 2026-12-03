@@ -160,12 +160,38 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
 	}
 	form.State, form.Response, form.Delivered = "pending", nil, false
 	var out MainMessage
+	edited := false
 	_, err := s.changeMain(project, func(channel *MainChannel) error {
-		out = MainMessage{ID: channel.Next, Author: "owner", Agent: true, Body: strings.TrimSpace(question), At: s.now(), Form: &form}
-		channel.Next++
-		channel.Messages = append(channel.Messages, out)
+		now := s.now()
+		// FEN-688: when a thread already has a pending unanswered form, edit it
+		// in place silently instead of posting a duplicate form message.
+		if form.Number > 0 {
+			for i := len(channel.Messages) - 1; i >= 0; i-- {
+				f := channel.Messages[i].Form
+				if f != nil && f.Number == form.Number && f.State == "pending" {
+					existing := &channel.Messages[i]
+					formCopy := form
+					existing.Body = strings.TrimSpace(question)
+					existing.Form = &formCopy
+					existing.EditedAt = &now
+					channel.Revision++
+					out = *existing
+					edited = true
+					break
+				}
+			}
+		}
+		if !edited {
+			formCopy := form
+			out = MainMessage{ID: channel.Next, Author: "owner", Agent: true, Notify: true, Body: strings.TrimSpace(question), At: now, Form: &formCopy}
+			channel.Next++
+			channel.Messages = append(channel.Messages, out)
+		}
 		return nil
 	})
+	if err == nil && edited {
+		logArchive(project, s.upsertArchive(project, []MainMessage{out}))
+	}
 	return out, err
 }
 

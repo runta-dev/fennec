@@ -375,11 +375,11 @@ fn a_review_list_splits_after_each_item() {
     let body = format!("{a}\n\n{b}\n\nReply here if one is wrong.");
     let mut m = review_reply(9, &body, &[7, 8]);
     m.review_items = vec![
-        ReviewItem { number: 7, end: a.len() },
-        ReviewItem { number: 8, end: a.len() + 2 + b.len() },
+        ReviewItem { number: 7, end: a.len(), reopen: false },
+        ReviewItem { number: 8, end: a.len() + 2 + b.len(), reopen: false },
     ];
     let (parts, rest) = split_items(&m, &[7, 8]);
-    assert_eq!(parts, vec![(a, 7), (b, 8)]);
+    assert_eq!(parts, vec![(a, 7, false), (b, 8, false)]);
     assert_eq!(rest, "Reply here if one is wrong.");
     // A thread this reply doesn't carry isn't split out here.
     let (parts, _) = split_items(&m, &[8]);
@@ -403,8 +403,8 @@ fn each_review_item_gets_its_mark_done_right_after_it(cx: &mut TestAppContext) {
         app.requests.get_mut("fennec").unwrap().push(request(4, "review", ""));
         let mut m = review_reply(6, &body, &[2, 4]);
         m.review_items = vec![
-            crate::board::ReviewItem { number: 2, end: a.len() },
-            crate::board::ReviewItem { number: 4, end: a.len() + 2 + b.len() },
+            crate::board::ReviewItem { number: 2, end: a.len(), reopen: false },
+            crate::board::ReviewItem { number: 4, end: a.len() + 2 + b.len(), reopen: false },
         ];
         app.main.channel.messages.push(m);
         cx.notify();
@@ -420,6 +420,21 @@ fn each_review_item_gets_its_mark_done_right_after_it(cx: &mut TestAppContext) {
     assert!(second.bottom() < message.bottom(), "the closing text follows the items");
     assert!(cx.debug_bounds("main-actions-6").is_none(), "no row under the message");
     assert!(cx.debug_bounds("reply-mark-done-5-2").is_some(), "FEN-412: the earlier reply keeps FEN-2 too");
+}
+
+#[gpui::test]
+fn daily_summary_reopen_item_renders_reopen_button(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let a = "Daily self-accepted summary:\n\n**FEN-6** · Auto accepted";
+    app.update(cx, |app, cx| {
+        app.requests.get_mut("fennec").unwrap().push(request(6, "resolved", ""));
+        let mut m = review_reply(12, a, &[6]);
+        m.review_items = vec![crate::board::ReviewItem { number: 6, end: a.len(), reopen: true }];
+        app.main.channel.messages.push(m);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("reply-reopen-12-6").is_some(), "resolved summary item shows Reopen button");
 }
 
 /// FEN-412: the user's report. A review list (#348) whose item is a thread
@@ -445,10 +460,10 @@ fn a_review_list_item_for_a_done_thread_says_done(cx: &mut TestAppContext) {
         // #348: a list with FEN-4, FEN-6 (done), FEN-1 (working) and FEN-8.
         let mut m = review_reply(8, &body, &[4, 6, 1, 8]);
         let mut end = a.len();
-        m.review_items = vec![crate::board::ReviewItem { number: 4, end }];
+        m.review_items = vec![crate::board::ReviewItem { number: 4, end, reopen: false }];
         for (n, part) in [(6, b), (1, d), (8, e)] {
             end += 2 + part.len();
-            m.review_items.push(crate::board::ReviewItem { number: n, end });
+            m.review_items.push(crate::board::ReviewItem { number: n, end, reopen: false });
         }
         app.main.channel.messages.push(m);
         cx.notify();

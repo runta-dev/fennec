@@ -209,7 +209,7 @@ func TestTriggerActivityIsSummedUpOnceADay(t *testing.T) {
 	*now = now.Add(24*time.Hour + time.Minute)
 	demandTick(r, p, *now)
 	got := pendingDemand(t, s, p)
-	if len(got) != 1 || !strings.Contains(got[0].Body, "What the triggers did") || !strings.Contains(got[0].Body, "ci-main") {
+	if len(got) != 1 || !strings.Contains(got[0].Body, "Daily summary") || !strings.Contains(got[0].Body, "ci-main") {
 		t.Fatalf("summary: %+v", got)
 	}
 	s.TakeMain(p.ID)

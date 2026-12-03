@@ -24,6 +24,22 @@ impl FennecWindow {
         matches!(status, "review" | "you" | "failed")
     }
 
+    /// FEN-688: one-click Reopen for a self-accepted thread in the daily summary.
+    pub(super) fn reopen_thread(
+        &mut self,
+        project: String,
+        number: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let previous = self.requests.get(&project).and_then(|requests| requests.iter().find(|request| request.number == number)).map(|request| request.status.clone());
+        self.status_override
+            .insert((project.clone(), number), "you".to_owned());
+        self.show_status(&project, number, "you");
+        self.write_status(project, number, "you", previous, window, cx);
+        cx.notify();
+    }
+
     pub(super) fn mark_done(
         &mut self,
         project: String,
@@ -140,6 +156,43 @@ impl FennecWindow {
                 .child(self.done_badge(Some(reference), 12.0))
                 .into_any_element()
         })
+    }
+
+    /// FEN-688: one-click Reopen button for a self-accepted item in the daily
+    /// summary, reusing the exact Mark done button style.
+    pub(super) fn reply_reopen(
+        &self,
+        project: &str,
+        key: &str,
+        message: u64,
+        number: u64,
+        window: &mut Window,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let status = self.requests.get(project)?.iter().find(|r| r.number == number)?.status.as_str();
+        let reference = if key.is_empty() { format!("#{number}") } else { format!("{key}-{number}") };
+        if status == "resolved" {
+            let project = project.to_owned();
+            let id = SharedString::from(format!("reply-reopen-{message}-{number}"));
+            let forget = id.clone();
+            return Some(
+                ui::key_stop(message_button(id, None, t("reopen"), window), ui::tab_tier::CHANNEL, false)
+                    .debug_selector(move || format!("reply-reopen-{message}-{number}"))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        hover_fade::forget(&forget);
+                        this.reopen_thread(project.clone(), number, window, cx);
+                    }))
+                    .child(div().text_color(c("f_muted")).child(reference))
+                    .into_any_element(),
+            );
+        }
+        Some(
+            div()
+                .debug_selector(move || format!("reply-reopened-{message}-{number}"))
+                .child(self.state_badge(false, t("ingestion_a_reopen"), Some(reference), 12.0))
+                .into_any_element(),
+        )
     }
 
     /// FEN-430: the "✓ Done" row as it rests after its flash, for its copy

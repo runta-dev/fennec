@@ -48,9 +48,10 @@ pub(crate) struct MainState {
     /// is past what was seen shows the unread dot in the sidebar; it
     /// replaced the "thread finished" toast.
     heads: std::collections::HashMap<String, u64>,
-    /// FEN-550: each project's newest notifying owner-agent message id seen
-    /// by this desktop session. First observation records without chiming.
-    notified: std::collections::HashMap<String, u64>,
+    /// FEN-550 / FEN-688: each project's newest notifying owner-agent message
+    /// id and notify_rev seen by this desktop session. First observation records
+    /// without chiming.
+    notified: std::collections::HashMap<String, (u64, u64)>,
     /// FEN-318: each project's newest message as last polled (`MainHead`'s
     /// preview), the sidebar row's second line.
     previews: std::collections::HashMap<String, (u64, String, String)>,
@@ -430,14 +431,22 @@ impl MainState {
     /// for `project` and returns true only when it advances past a previously
     /// observed baseline (never on first load).
     pub(super) fn note_notify(&mut self, project: &str, notify: u64) -> bool {
+        self.note_notify_rev(project, notify, 0)
+    }
+
+    /// FEN-688: records `(notify_id, notify_rev)` for `project` and returns
+    /// true only when either advances past the previously observed baseline.
+    pub(super) fn note_notify_rev(&mut self, project: &str, notify: u64, notify_rev: u64) -> bool {
         if let Some(prev) = self.notified.get_mut(project) {
-            if notify > *prev {
-                *prev = notify;
+            let advanced = notify > prev.0 || notify_rev > prev.1;
+            if advanced {
+                prev.0 = prev.0.max(notify);
+                prev.1 = prev.1.max(notify_rev);
                 return true;
             }
             return false;
         }
-        self.notified.insert(project.to_owned(), notify);
+        self.notified.insert(project.to_owned(), (notify, notify_rev));
         false
     }
 
@@ -590,8 +599,8 @@ impl FennecWindow {
                         if shown.as_deref() == Some(p.as_str()) && *read < agent {
                             *read = agent;
                         }
-                        if this.main.note_notify(&p, head.notify) {
-                            play_notify = Some((p.clone(), head.notify));
+                        if this.main.note_notify_rev(&p, head.notify, head.notify_rev) {
+                            play_notify = Some((p.clone(), head.notify.max(head.notify_rev)));
                         }
                         if this.main.heads.insert(p, agent) != Some(agent) {
                             changed = true;
@@ -1032,8 +1041,9 @@ impl FennecWindow {
         if moved && self.side_tab == SideTab::Usage {
             self.usage_tab_opened(cx);
         }
-        // FEN-550: chime in the same update that inserts a newly arrived
-        // notifying owner-agent message, rather than waiting for follow_main_heads.
+        // FEN-550 / FEN-688: chime in the same update that inserts a newly
+        // arrived notifying owner-agent message or an in-place edit that added
+        // a new actionable item, rather than waiting for follow_main_heads.
         let play_notify = self.main.project.clone().and_then(|project| {
             let newest_notify = channel
                 .messages
@@ -1041,15 +1051,20 @@ impl FennecWindow {
                 .rev()
                 .find(|m| m.agent && m.notify)
                 .map_or(0, |m| m.id);
+            let notify_rev = channel.notify_rev.max(
+                channel.messages.iter().map(|m| m.notify_rev).max().unwrap_or(0),
+            );
             if !self.main.loaded || self.main.from_disk {
                 // First load (or first server refresh after disk hydration)
                 // establishes the baseline without chiming (and floors at
                 // last_id so an older notifying message outside the initial
                 // page cannot trigger a late chime from main_heads).
-                self.main.note_notify(&project, newest_notify.max(channel.last_id()));
+                self.main.note_notify_rev(&project, newest_notify.max(channel.last_id()), notify_rev);
                 None
-            } else if newest_notify > 0 && self.main.note_notify(&project, newest_notify) {
-                Some((project, newest_notify))
+            } else if (newest_notify > 0 || notify_rev > 0)
+                && self.main.note_notify_rev(&project, newest_notify, notify_rev)
+            {
+                Some((project, newest_notify.max(notify_rev)))
             } else {
                 None
             }
@@ -1684,7 +1699,14 @@ impl FennecWindow {
             let sections = d
                 .sections
                 .iter()
-                .map(|(text, n)| (text.clone(), self.reply_mark_done(&project, &key, m.id, *n, window, cx).into_iter().collect()))
+                .map(|(text, n, reopen)| {
+                    let button = if *reopen {
+                        self.reply_reopen(&project, &key, m.id, *n, window, cx)
+                    } else {
+                        self.reply_mark_done(&project, &key, m.id, *n, window, cx)
+                    };
+                    (text.clone(), button.into_iter().collect())
+                })
                 .collect();
             let body = d.body.clone();
             // FEN-667: parsed once per message, not on every full build.
@@ -2259,7 +2281,7 @@ pub(super) fn review_replies(messages: &[board::MainMessage]) -> std::collection
 /// carries), and the text after the last one. Anchors that don't fit the
 /// body (out of order, past its end, inside a character) are ignored:
 /// those threads' buttons go under the message.
-pub(super) fn split_items<'a>(m: &'a board::MainMessage, numbers: &[u64]) -> (Vec<(&'a str, u64)>, &'a str) {
+pub(super) fn split_items<'a>(m: &'a board::MainMessage, numbers: &[u64]) -> (Vec<(&'a str, u64, bool)>, &'a str) {
     let mut parts = Vec::new();
     let mut from = 0;
     for item in &m.review_items {
@@ -2270,7 +2292,7 @@ pub(super) fn split_items<'a>(m: &'a board::MainMessage, numbers: &[u64]) -> (Ve
         {
             continue;
         }
-        parts.push((m.body[from..item.end].trim(), item.number));
+        parts.push((m.body[from..item.end].trim(), item.number, item.reopen));
         from = item.end;
     }
     (parts, m.body[from..].trim())

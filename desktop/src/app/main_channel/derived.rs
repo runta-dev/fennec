@@ -11,8 +11,9 @@ use std::hash::{Hash, Hasher};
 /// A message's text as the list draws it.
 pub(crate) struct Derived {
     stamp: u64,
-    /// The review list's items with their thread (FEN-338), links made.
-    pub sections: Vec<(SharedString, u64)>,
+    /// The review list's items with their thread and whether it is a reopenable
+    /// self-accepted summary item (FEN-338, FEN-688), links made.
+    pub sections: Vec<(SharedString, u64, bool)>,
     /// The text after the last item, links made.
     pub body: SharedString,
     /// The threads whose Mark done follows an item (the rest go under the
@@ -30,8 +31,8 @@ pub(crate) struct Derived {
 pub(crate) struct DerivedCache {
     rows: HashMap<u64, Derived>,
     /// `review_replies` for the channel as (first id, last id, count,
-    /// reviews stored).
-    accepts: Option<((u64, u64, usize, usize), std::rc::Rc<BTreeMap<u64, Vec<u64>>>)>,
+    /// reviews fingerprint).
+    accepts: Option<((u64, u64, usize, u64), std::rc::Rc<BTreeMap<u64, Vec<u64>>>)>,
 }
 
 /// The threads the board knows for a project, as a fingerprint.
@@ -47,7 +48,13 @@ impl DerivedCache {
     /// reviews only grow, when the board anchors an item it had dropped
     /// (FEN-412), so their count catches that.
     pub(crate) fn accepts(&mut self, messages: &[board::MainMessage]) -> std::rc::Rc<BTreeMap<u64, Vec<u64>>> {
-        let reviews = messages.iter().map(|m| m.reviews.len()).sum();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        for m in messages {
+            if !m.reviews.is_empty() {
+                (m.id, &m.reviews).hash(&mut h);
+            }
+        }
+        let reviews = h.finish();
         let key = (messages.first().map_or(0, |m| m.id), messages.last().map_or(0, |m| m.id), messages.len(), reviews);
         match &self.accepts {
             Some((k, map)) if *k == key && super::super::panes::cached() => map.clone(),
@@ -73,7 +80,7 @@ impl DerivedCache {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             (m.agent, &m.body, &m.notice, crate::i18n::language(), mine, key, known_stamp).hash(&mut h);
             for item in &m.review_items {
-                (item.number, item.end).hash(&mut h);
+                (item.number, item.end, item.reopen).hash(&mut h);
             }
             h.finish()
         };
@@ -87,10 +94,10 @@ impl DerivedCache {
                     None => SharedString::from(text.to_owned()),
                 }
             };
-            // FEN-338: a review list's items, each with its Mark done after it.
+            // FEN-338 / FEN-688: a review list's items, each with its Mark done (or Reopen) after it.
             let (parts, rest) = split_items(m, mine);
-            let anchored = parts.iter().map(|(_, n)| *n).collect();
-            let sections = parts.into_iter().map(|(text, n)| (link(text), n)).collect();
+            let anchored = parts.iter().map(|(_, n, _)| *n).collect();
+            let sections = parts.into_iter().map(|(text, n, reopen)| (link(text), n, reopen)).collect();
             let body = if m.agent && m.author == "owner" && matches!(m.notice.as_str(), "reply_failed" | "reply_retrying") {
                 crate::i18n::t(&m.notice).into()
             } else if !m.agent {
@@ -114,7 +121,7 @@ impl DerivedCache {
                 let parse = |text: &SharedString, cx: &mut App| {
                     (!text.trim().is_empty()).then(|| cx.new(|cx| gpui_base::text::TextViewState::markdown(text, cx)))
                 };
-                let mut texts: Vec<_> = d.sections.iter().map(|(text, _)| parse(text, cx)).collect();
+                let mut texts: Vec<_> = d.sections.iter().map(|(text, _, _)| parse(text, cx)).collect();
                 texts.push(parse(&d.body, cx));
                 texts
             })

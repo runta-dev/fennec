@@ -274,6 +274,8 @@ struct RoutineMessage: Decodable, Identifiable {
     var author: String?
     var agent: Bool?
     var notify: Bool?
+    var notifyRev: Int?
+    var editedAt: String?
     var system: Bool?
     var at: String?
     var proposal: RoutineProposal?
@@ -281,6 +283,12 @@ struct RoutineMessage: Decodable, Identifiable {
     var attachments: [BoardAttachment]?
     var event: RoutineThreadEvent?
     var quote: ChannelQuote?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, body, author, agent, notify, system, at, proposal, form, attachments, event, quote
+        case notifyRev = "notify_rev"
+        case editedAt = "edited_at"
+    }
 
     var isAgendaUpdate: Bool {
         guard system == true else { return false }

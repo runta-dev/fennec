@@ -1,0 +1,148 @@
+package owner
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"fennec/internal/board"
+)
+
+func TestPostReplaceReviewListAndNoDuplicateBatch(t *testing.T) {
+	store := board.Store{Home: t.TempDir()}
+	p, err := store.CreateProject(board.Project{Name: "Fennec", Key: "FEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	newReview := func(title string) int {
+		store.RunID = board.RunIDs("calm-fox")
+		r, err := store.CreateRequest(p.ID, "shiqi", title, "details")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Complete(p.ID, r.Number, "calm-fox", "claude", "Fixed on main.", board.Resolved); err != nil {
+			t.Fatal(err)
+		}
+		return r.Number
+	}
+	n1 := newReview("Priority 1")
+	n2 := newReview("Priority 2")
+
+	tools := Tools{Store: store, Author: "shiqi", Project: p.ID}
+	callPost := func(payload map[string]any) string {
+		raw, _ := json.Marshal(payload)
+		out, err := tools.Call("post", raw)
+		if err != nil {
+			t.Fatalf("post(%v): %v", payload, err)
+		}
+		return out
+	}
+
+	out1 := callPost(map[string]any{
+		"text":   "Review checklist:",
+		"items":  []map[string]any{{"ref": "FEN-1", "text": "**FEN-1 · Priority 1**"}},
+		"notify": true,
+	})
+	if !strings.Contains(out1, "Posted") {
+		t.Fatalf("first post: %q", out1)
+	}
+
+	out2 := callPost(map[string]any{
+		"text":    "Review checklist:",
+		"replace": "review_list",
+		"items": []map[string]any{
+			{"ref": "FEN-1", "text": "**FEN-1 · Priority 1**"},
+			{"ref": "FEN-2", "text": "**FEN-2 · Priority 2**"},
+		},
+		"notify": true,
+	})
+	if !strings.Contains(out2, "Edited message #1 in place.") {
+		t.Fatalf("second post should edit in place: %q", out2)
+	}
+
+	ch, err := store.Main(p.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ch.Messages) != 1 {
+		t.Fatalf("expected 1 checklist message, got %d", len(ch.Messages))
+	}
+	if len(ch.Messages[0].ReviewItems) != 2 || ch.Messages[0].ReviewItems[0].Number != n1 || ch.Messages[0].ReviewItems[1].Number != n2 {
+		t.Fatalf("unexpected review items: %+v", ch.Messages[0].ReviewItems)
+	}
+}
+
+func TestSelfAcceptedRecordedForDailySummaryWithReopen(t *testing.T) {
+	store := board.Store{Home: t.TempDir()}
+	p, err := store.CreateProject(board.Project{Name: "Fennec", Key: "FEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.RunID = board.RunIDs("calm-fox")
+	r, err := store.CreateRequest(p.ID, "shiqi", "Fix typo", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Complete(p.ID, r.Number, "calm-fox", "claude", "Fixed on main, CI green.", board.Resolved); err != nil {
+		t.Fatal(err)
+	}
+
+	// Event-only run (Given is empty): owner agent self-accepts the review thread.
+	given := []int{}
+	tools := Tools{Store: store, Author: "shiqi", Project: p.ID, Given: &given}
+	raw, _ := json.Marshal(map[string]any{"action": "status", "ref": "FEN-1", "status": "done"})
+	if _, err := tools.Call("thread", raw); err != nil {
+		t.Fatal(err)
+	}
+
+	runner := Runner{Store: store}
+	activity := runner.triggerActivity(p.ID, time.Now().Add(-time.Hour), time.Now().Add(time.Minute))
+	found := false
+	for _, ev := range activity {
+		if ev.Code == "self_accepted" && ev.Number == r.Number {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected self_accepted event in daily summary activity, got %+v", activity)
+	}
+	digest := digestSection(activity, time.UTC)
+	if !strings.Contains(digest, `action="reopen"`) {
+		t.Fatalf("digest section should instruct action=reopen: %q", digest)
+	}
+
+	// Posting the daily summary with action="reopen" anchors Reopen: true on the resolved thread.
+	postRaw, _ := json.Marshal(map[string]any{
+		"text":   "Daily self-accepted summary:",
+		"items":  []map[string]any{{"ref": "FEN-1", "text": "**FEN-1 · Fix typo**: merged to main, CI green.", "action": "reopen"}},
+		"notify": false,
+	})
+	if _, err := tools.Call("post", postRaw); err != nil {
+		t.Fatal(err)
+	}
+	ch, _ := store.Main(p.ID)
+	if len(ch.Messages) != 1 || len(ch.Messages[0].ReviewItems) != 1 || !ch.Messages[0].ReviewItems[0].Reopen {
+		t.Fatalf("expected 1 reopenable summary item, got %+v", ch.Messages)
+	}
+}
+
+func TestSystemPromptIncludesSelfAcceptanceAndInPlaceChecklistRules(t *testing.T) {
+	store := board.Store{Home: t.TempDir()}
+	p, err := store.CreateProject(board.Project{Name: "Fennec", Key: "FEN"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := Runner{Store: store}
+	prompt := runner.systemPrompt(p.ID)
+	for _, want := range []string{
+		"default to self-acceptance",
+		`replace="review_list"`,
+		"Do not resend unanswered questions",
+		`action="reopen"`,
+	} {
+		if !strings.Contains(prompt, want) {
+			t.Errorf("system prompt missing %q", want)
+		}
+	}
+}

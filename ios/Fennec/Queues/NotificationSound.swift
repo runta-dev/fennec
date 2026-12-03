@@ -14,7 +14,7 @@ final class NotificationSound: NSObject, AVAudioPlayerDelegate {
     private static let logger = Logger(subsystem: "com.runta.fennec.ios", category: "sound")
 
     private var player: AVAudioPlayer?
-    private var notified: [String: Int] = [:]
+    private var notified: [String: (id: Int, rev: Int)] = [:]
     private(set) var lastDelayMs: Double?
     private(set) var isPrewarmed = false
 
@@ -89,16 +89,17 @@ final class NotificationSound: NSObject, AVAudioPlayerDelegate {
         triggeredAt: DispatchTime = .now()
     ) -> Double? {
         let newestNotify = messages.reversed().first { $0.agent == true && $0.notify == true }?.id ?? 0
+        let newestRev = messages.compactMap(\.notifyRev).max() ?? 0
         let maxID = messages.map(\.id).max() ?? 0
         if isInitialLoad || notified[project] == nil {
-            notified[project] = max(newestNotify, maxID)
+            notified[project] = (max(newestNotify, maxID), newestRev)
             return nil
         }
-        let prev = notified[project] ?? 0
-        guard newestNotify > prev else { return nil }
-        notified[project] = newestNotify
+        let prev = notified[project] ?? (0, 0)
+        guard newestNotify > prev.id || newestRev > prev.rev else { return nil }
+        notified[project] = (max(prev.id, newestNotify), max(prev.rev, newestRev))
         guard enabled else { return nil }
-        return playNow(project: project, messageID: newestNotify, triggeredAt: triggeredAt)
+        return playNow(project: project, messageID: max(newestNotify, newestRev), triggeredAt: triggeredAt)
     }
 
     func reset() {

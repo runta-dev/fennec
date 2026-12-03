@@ -110,11 +110,12 @@ func TestReplyNamingSomeOfSeveralThreads(t *testing.T) {
 	if !strings.Contains(out, ref(other.Number)) {
 		t.Fatalf("tool didn't say %s was refused: %q", ref(other.Number), out)
 	}
-	// Events only, no review given: one reply covers both.
+	// Events only, no review given: edits the unanswered review message in place
+	// so both threads are covered without posting a second checklist (FEN-688).
 	reviews = &Reviews{}
 	reviews.Add(events)
 	m, _ = post(t, Tools{Store: s, Project: p.ID, Reviews: reviews}, map[string]any{"text": "both done"})
-	if !slices.Equal(m.Reviews, []int{a, b}) {
+	if len(m.Reviews) != 2 || !slices.Contains(m.Reviews, a) || !slices.Contains(m.Reviews, b) {
 		t.Fatalf("event-only reply carries %v", m.Reviews)
 	}
 	// review: [] means none.
