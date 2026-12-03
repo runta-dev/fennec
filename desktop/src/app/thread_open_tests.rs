@@ -492,7 +492,12 @@ fn daily_summary_reopen_list_collapses_by_default_and_expands(cx: &mut TestAppCo
     for n in 10..=21 {
         assert!(cx.debug_bounds(sel(format!("reopen-row-13-{n}"))).is_none(), "all rows collapsed by default: {n}");
     }
-    assert!(cx.debug_bounds("reopen-summary-more-13").is_some(), "shows 'View all N items' toggle");
+    let list = cx.debug_bounds("reopen-list-13").expect("reopen list container");
+    let more = cx.debug_bounds("reopen-summary-more-13").expect("shows 'View all N items' toggle");
+    assert!(
+        (f32::from(more.right()) - f32::from(list.right())).abs() <= 1.0 && more.left() > list.left(),
+        "collapsed toggle is right-aligned: list={list:?} more={more:?}"
+    );
     assert!(cx.debug_bounds("reopen-summary-less-13").is_none());
 
     // Expand all rows.
@@ -505,7 +510,12 @@ fn daily_summary_reopen_list_collapses_by_default_and_expands(cx: &mut TestAppCo
         assert!(cx.debug_bounds(sel(format!("reopen-row-13-{n}"))).is_some(), "all 12 rows visible after expand: {n}");
     }
     assert!(cx.debug_bounds("reopen-summary-more-13").is_none());
-    assert!(cx.debug_bounds("reopen-summary-less-13").is_some(), "shows 'Show less' toggle when expanded");
+    let list = cx.debug_bounds("reopen-list-13").expect("reopen list container");
+    let less = cx.debug_bounds("reopen-summary-less-13").expect("shows 'Show less' toggle when expanded");
+    assert!(
+        (f32::from(less.right()) - f32::from(list.right())).abs() <= 1.0 && less.left() > list.left(),
+        "expanded toggle is right-aligned: list={list:?} less={less:?}"
+    );
 }
 
 /// FEN-412: the user's report. A review list (#348) whose item is a thread

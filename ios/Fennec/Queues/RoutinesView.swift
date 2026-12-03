@@ -582,19 +582,25 @@ struct RoutineChannelView: View {
                     .frame(minHeight: 24)
                 }
             }
-            Button(toggleLabel) {
-                withAnimation(.easeInOut(duration: 0.15)) {
-                    if expandedReopenMessages.contains(messageID) {
-                        expandedReopenMessages.remove(messageID)
-                    } else {
-                        expandedReopenMessages.insert(messageID)
+            HStack {
+                Spacer()
+                Button(toggleLabel) {
+                    withAnimation(.easeInOut(duration: 0.15)) {
+                        if expandedReopenMessages.contains(messageID) {
+                            expandedReopenMessages.remove(messageID)
+                        } else {
+                            expandedReopenMessages.insert(messageID)
+                        }
                     }
                 }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .contentShape(Theme.controlShape(size: 24))
+                .buttonStyle(.plain)
             }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
             .padding(.top, expanded ? 2 : 0)
-            .buttonStyle(.plain)
         }
         if !summary.tail.isEmpty {
             MarkdownText(text: summary.tail).textSelection(.enabled)

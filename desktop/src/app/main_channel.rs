@@ -2544,7 +2544,7 @@ impl FennecWindow {
                 }
                 cx.notify();
             }));
-        list = list.child(h_flex().w_full().when(expanded, |d| d.mt(px(2.0))).child(toggle));
+        list = list.child(h_flex().w_full().justify_end().when(expanded, |d| d.mt(px(2.0))).child(toggle));
 
         list.into_any_element()
     }
