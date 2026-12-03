@@ -114,10 +114,12 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("rail-archived-list").is_some());
     assert!(cx.debug_bounds("rail-archived-queue-beta").is_some());
-    cx.simulate_click(toggle.center(), Modifiers::none());
+    let expanded_toggle = cx.debug_bounds("rail-archived-toggle").unwrap();
+    cx.simulate_click(expanded_toggle.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(cx.debug_bounds("rail-archived-list").is_none());
-    cx.simulate_click(chevron.center(), Modifiers::none());
+    let collapsed_chevron = cx.debug_bounds("rail-archived-chevron").unwrap();
+    cx.simulate_click(collapsed_chevron.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(cx.debug_bounds("rail-archived-list").is_some());
 
