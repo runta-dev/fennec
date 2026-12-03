@@ -39,9 +39,10 @@ user-initiated troubleshooting; the app has no general feedback/export action.
 
 Only the internal `user_id` from the authenticated profile is eligible for
 telemetry. Email, name, access keys, organization, project, thread, messages,
-paths, and server error text never enter event payloads. Identity is captured
-when each event is recorded, not when a batch is sent. Signing out or switching
-environments clears it, and stale profile reads cannot restore it. Events
+paths, and server error text never enter event payloads. Operations retain the
+identity present when they start; login uses the resolved identity at completion.
+Queued events are never relabeled when a batch is sent. Signing out or switching
+environments clears the current identity, and stale profile reads cannot restore it. Events
 before the profile resolves carry only `install_id` and `session_id`.
 
 ## App Store privacy label update

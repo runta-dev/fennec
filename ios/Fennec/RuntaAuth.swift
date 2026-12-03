@@ -113,6 +113,7 @@ final class RuntaAuth {
     /// Signs in with a QR code from Fennec on the Mac; the user approves it in
     /// the Mac's browser, and account.Manager.Redeem polls until then.
     func redeem(_ pairingURL: String) {
+        loginError = nil
         loginSpan = Telemetry.shared.begin(.login)
         pairing = true
         let core = self.core
