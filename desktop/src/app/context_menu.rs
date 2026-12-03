@@ -453,7 +453,7 @@ impl FennecWindow {
     /// answers, every agent Fennec runs.
     pub(super) fn open_new_session_menu(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let agents = self.rail_agents.clone().unwrap_or_else(|| {
-            ["claude", "codex", "kimi", "agy", "opencode", "cursor", "grok", "pi"].map(str::to_owned).to_vec()
+            ["claude", "codex", "kimi", "zcode", "agy", "opencode", "cursor", "grok", "pi"].map(str::to_owned).to_vec()
         });
         self.open_context_menu(Target::NewSession(agents), position, window, cx);
         let Some(scope) = self.board_scope.clone() else { return };
