@@ -71,6 +71,7 @@ func replicate(t *testing.T, clients ...*routingClient) {
 }
 
 func TestQueueRoutingNoRewriteWhenUnchanged(t *testing.T) {
+	allowQueueRoutingPublish(t)
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	c := newRoutingClient(t, "device-a", "claude")
 	c.store.Now = func() time.Time { return now }
@@ -88,6 +89,7 @@ func TestQueueRoutingNoRewriteWhenUnchanged(t *testing.T) {
 }
 
 func TestQueueRoutingStableUnderCompetingClients(t *testing.T) {
+	allowQueueRoutingPublish(t)
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	a := newRoutingClient(t, "ab86e76b", "claude")
@@ -138,6 +140,7 @@ func TestQueueRoutingEmptyDeviceNeverClaims(t *testing.T) {
 }
 
 func TestQueueRoutingNonLowestHolderStaysPut(t *testing.T) {
+	allowQueueRoutingPublish(t)
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	holder := newRoutingClient(t, "zz-holder", "claude")
@@ -164,6 +167,7 @@ func TestQueueRoutingNonLowestHolderStaysPut(t *testing.T) {
 }
 
 func TestQueueRoutingTakeoverAfterLeaseExpires(t *testing.T) {
+	allowQueueRoutingPublish(t)
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	holder := newRoutingClient(t, "zz-holder", "claude")
@@ -193,6 +197,7 @@ func TestQueueRoutingTakeoverAfterLeaseExpires(t *testing.T) {
 }
 
 func TestQueueRoutingExplicitTakeoverWinsOverLiveHolder(t *testing.T) {
+	allowQueueRoutingPublish(t)
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 	holder := newRoutingClient(t, "zz-holder", "claude")

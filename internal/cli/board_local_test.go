@@ -109,6 +109,7 @@ func TestQueueRoutingPeerCannotModifyOwnerRouting(t *testing.T) {
 }
 
 func TestQueueRoutingOwnerPreservesCloudWithoutTakeover(t *testing.T) {
+	allowQueueRoutingPublish(t)
 	home := t.TempDir()
 	store := board.Store{Home: home, Role: "local"}
 	if err := store.SetRouting(board.Routing{
@@ -129,6 +130,7 @@ func TestQueueRoutingOwnerPreservesCloudWithoutTakeover(t *testing.T) {
 }
 
 func TestQueueRoutingEmptyBoardDefaultsToCloud(t *testing.T) {
+	allowQueueRoutingPublish(t)
 	home := t.TempDir()
 	store := board.Store{Home: home, Role: "local"}
 	s := &daemonServices{
@@ -146,6 +148,7 @@ func TestQueueRoutingEmptyBoardDefaultsToCloud(t *testing.T) {
 }
 
 func TestQueueMayClaimPrimary(t *testing.T) {
+	allowQueueRoutingPublish(t)
 	home := t.TempDir()
 	empty := board.Store{Home: home, Role: "local"}
 	if !queueMayClaimPrimary(home, empty, "first-device") {
@@ -169,6 +172,16 @@ func TestQueueMayClaimPrimary(t *testing.T) {
 	}
 	if queueMayClaimPrimary(legacyHome, legacy, "new-device") {
 		t.Fatal("new device claimed primary when routing already existed without Device")
+	}
+}
+
+// allowQueueRoutingPublish clears the isolation markers that CI and QA
+// machines export (scripts/check-linux.sh sets FENNEC_TEST_MODE=1), so tests of
+// the normal primary-device path behave the same everywhere (FEN-801).
+func allowQueueRoutingPublish(t *testing.T) {
+	t.Helper()
+	for _, key := range []string{"FENNEC_TEST_MODE", "FENNEC_ISOLATED_TEST", "FENNEC_NO_ROUTING_PUBLISH"} {
+		t.Setenv(key, "")
 	}
 }
 
@@ -229,6 +242,7 @@ func TestQueueRoutingBlockedInTestMode(t *testing.T) {
 }
 
 func TestCanPublishQueueRoutingWaitsForInitialSync(t *testing.T) {
+	allowQueueRoutingPublish(t)
 	home := t.TempDir()
 	store := board.Store{Home: home, Role: "local", Namespace: "cloud-scope-1"}
 	if canPublishQueueRouting(home, store, "new-device") {

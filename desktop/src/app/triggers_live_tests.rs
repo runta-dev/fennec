@@ -10,12 +10,14 @@ use gpui::{px, size, Entity, Modifiers, TestAppContext, VisualTestContext};
 use serde_json::json;
 
 const PROJECT: &str = "fen457-live";
+const CHROME_PROJECT: &str = "fen780-chrome";
+const ROWS_PROJECT: &str = "fen780-rows";
 const NEW: &str = "ingestion-card-ci-main-standing-fix";
 
 #[gpui::test]
 fn integrations_have_a_chrome_entry_and_three_part_details(cx: &mut TestAppContext) {
-    let (app, cx) = window(cx);
-    let feed: IngestionFeed = serde_json::from_value(json!({
+    let (app, cx) = window_in(cx, CHROME_PROJECT);
+    let list = json!({
         "ingestions": [
             {"name":"bot", "title":"Bot", "builtin":false},
             {"name":"dm", "title":"Messages", "builtin":false},
@@ -26,12 +28,15 @@ fn integrations_have_a_chrome_entry_and_three_part_details(cx: &mut TestAppConte
             "id":"chat", "title":"Team chat", "members":["bot","dm"], "face":{"what":"Messages", "connection":"connected"},
             "parts":{"credentials":{"state":"connected"},"events":{"state":"connected"},"tools":{"state":"connected","items":["chat read","chat send"]}}
         }]
-    })).unwrap();
+    });
+    // The Integrations page reads the list again when it opens.
+    test_board::set(&format!("/v1/projects/{CHROME_PROJECT}/ingestions?include_retired=1"), list.clone());
+    let feed: IngestionFeed = serde_json::from_value(list).unwrap();
     for name in ["bot", "dm"] {
-        test_board::set(&format!("/v1/projects/{PROJECT}/ingestions/{name}"), json!({"status":{"name":name,"title":name},"events":[]}));
+        test_board::set(&format!("/v1/projects/{CHROME_PROJECT}/ingestions/{name}"), json!({"status":{"name":name,"title":name},"events":[]}));
     }
     cx.update(|_, cx| app.update(cx, |app, cx| {
-        app.ingestion_feeds.insert(PROJECT.into(), feed);
+        app.ingestion_feeds.insert(CHROME_PROJECT.into(), feed);
         cx.notify();
     }));
     cx.run_until_parked();
@@ -43,7 +48,7 @@ fn integrations_have_a_chrome_entry_and_three_part_details(cx: &mut TestAppConte
     let entry = cx.debug_bounds("side-integrations").unwrap();
     cx.simulate_click(entry.center(), Modifiers::default());
     cx.run_until_parked();
-    app.read_with(cx, |app, _| assert!(matches!(app.route, Some(Route::Integrations(ref id)) if id == PROJECT)));
+    app.read_with(cx, |app, _| assert!(matches!(app.route, Some(Route::Integrations(ref id)) if id == CHROME_PROJECT)));
     let card = cx.debug_bounds("ingestion-card-integration:chat").unwrap();
     cx.simulate_click(card.center(), Modifiers::default());
     cx.run_until_parked();
@@ -75,17 +80,23 @@ fn notice(state: &str) -> serde_json::Value {
 /// The channel and the Triggers tab open, the list read before the
 /// trigger was added.
 fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestContext) {
+    window_in(cx, PROJECT)
+}
+
+// Each test that reads the board on its own gets its own project: test_board
+// answers are shared by every test running at the same time (FEN-801).
+fn window_in<'a>(cx: &'a mut TestAppContext, project: &'static str) -> (Entity<FennecWindow>, &'a mut VisualTestContext) {
     cx.update(gpui_base::init);
-    let (app, cx) = cx.add_window_view(|window, cx| {
+    let (app, cx) = cx.add_window_view(move |window, cx| {
         let (_, receive) = async_channel::unbounded();
         let mut app = FennecWindow::build(receive, window, cx, false);
-        app.projects = vec![Project { id: PROJECT.into(), name: "Fennec".into(), key: "FEN".into(), ..Default::default() }];
-        app.route = Some(Route::Project(PROJECT.into()));
-        app.main.switch_channel(main_draft(PROJECT), window, cx);
-        app.main.project = Some(PROJECT.into());
-        app.main.polling = Some(PROJECT.into());
+        app.projects = vec![Project { id: project.into(), name: "Fennec".into(), key: "FEN".into(), ..Default::default() }];
+        app.route = Some(Route::Project(project.into()));
+        app.main.switch_channel(main_draft(project), window, cx);
+        app.main.project = Some(project.into());
+        app.main.polling = Some(project.into());
         app.side_tab = SideTab::Ingestions;
-        app.ingestion_feeds.insert(PROJECT.into(), serde_json::from_value::<IngestionFeed>(list(false)).unwrap());
+        app.ingestion_feeds.insert(project.into(), serde_json::from_value::<IngestionFeed>(list(false)).unwrap());
         let message = |id: u64, agent: bool| MainMessage {
             id,
             agent,
@@ -302,8 +313,8 @@ fn connection_status_names_each_part() {
 /// the integration detail.
 #[gpui::test]
 fn integration_rows_right_align_connection_badges_and_keep_login_tap(cx: &mut TestAppContext) {
-    let (app, cx) = window(cx);
-    let feed: IngestionFeed = serde_json::from_value(json!({
+    let (app, cx) = window_in(cx, ROWS_PROJECT);
+    let list = json!({
         "ingestions": [
             {"name": "discord-bot", "title": "Bot", "builtin": false},
             {"name": "discord-dm", "title": "Personal DMs", "builtin": false},
@@ -340,14 +351,16 @@ fn integration_rows_right_align_connection_badges_and_keep_login_tap(cx: &mut Te
                 }
             }
         ]
-    }))
-    .unwrap();
-    let dm_login = format!("/v1/projects/{PROJECT}/ingestions/discord-dm/login");
+    });
+    // The Integrations page reads the list again when it opens.
+    test_board::set(&format!("/v1/projects/{ROWS_PROJECT}/ingestions?include_retired=1"), list.clone());
+    let feed: IngestionFeed = serde_json::from_value(list).unwrap();
+    let dm_login = format!("/v1/projects/{ROWS_PROJECT}/ingestions/discord-dm/login");
     test_board::set(&dm_login, json!({"requested": true}));
-    test_board::set(&format!("/v1/projects/{PROJECT}/ingestions/linear"), json!({"status": {"name": "linear", "title": "Linear"}, "events": []}));
+    test_board::set(&format!("/v1/projects/{ROWS_PROJECT}/ingestions/linear"), json!({"status": {"name": "linear", "title": "Linear"}, "events": []}));
     cx.update(|_, cx| app.update(cx, |app, cx| {
         app.board_scope = Some(crate::board::Scope::default());
-        app.ingestion_feeds.insert(PROJECT.into(), feed);
+        app.ingestion_feeds.insert(ROWS_PROJECT.into(), feed);
         cx.notify();
     }));
     cx.run_until_parked();
