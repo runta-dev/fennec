@@ -77,6 +77,7 @@ struct AccountView: View {
     @AppStorage("notifyQuestion") private var notifyQuestion = true
     @AppStorage("notifyFinished") private var notifyFinished = false
     @AppStorage(QueueSettings.notifyKey) private var notifyRequest = true
+    @AppStorage(QueueSettings.messageSoundKey) private var messageSound = true
 
     var body: some View {
         ScrollView {
@@ -238,6 +239,12 @@ struct AccountView: View {
                     .accessibilityIdentifier("language-picker")
                 }
                 .padding(.horizontal, 16).padding(.vertical, 10)
+                Divider().overlay(Theme.line).padding(.leading, 16)
+                Toggle(L10n.text("desktop.notification_sounds"), isOn: $messageSound)
+                    .tint(Theme.accent)
+                    .font(.system(size: 15.5))
+                    .padding(.horizontal, 16).padding(.vertical, 8)
+                    .accessibilityIdentifier("message-notification-sound")
             }
         }
     }

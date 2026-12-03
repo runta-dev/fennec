@@ -1,13 +1,14 @@
 # FEN-796 notification sound candidates
 
-Status: the user rejected all six first-round sounds in feedback #3155.
-Use `round-2/` for the current short, rounded messaging-pop candidates.
-The first-round files and page remain only as a reproducible design record.
-Deliver current WAVs as ordinary channel attachments; the old preview links
-were reported to render as raw text and fail to open (#3152).
+Status: feedback #3185 selected first-round `04-sand-step.wav`, superseding
+the earlier rejection (#3155). It is copied without transcoding to
+`internal/desktopactivity/assets/message.wav` for Desktop and iOS. Round 2
+is not selected. Message notification sound is enabled by default and can
+be disabled in each client's settings. The old preview links were reported
+to render as raw text and fail to open (#3152); use ordinary attachments.
 
-Six original, deterministic sound sketches for selection, not production assets.
-No product defaults, notification preferences, or playback paths are changed.
+Six original, deterministic sound sketches. The selection record above identifies
+the one promoted to the production message sound; the rest remain design assets.
 
 ## Audition and reproduce
 
@@ -81,7 +82,8 @@ Inspected source base: `c75924b7` (2026-12-03).
 
 ## Selection boundary
 
-Wait for the user to select a candidate in FEN-796 before changing Desktop or
-iOS assets. Then verify foreground/background delivery, mute and Focus behavior,
-repeated notifications and real device listening. This audition does not claim
-native-device listening acceptance or change notification policy.
+Feedback #3185 selected Sand Step for Desktop and iOS. Both expose the localized
+Message notification sound setting, enabled by default; existing Desktop opt-outs
+are preserved. The iOS switch independently gates the existing notification
+category preference. Preserve notify gating and existing Focus/mute behavior.
+The browser audition checks above do not claim native-device acceptance.

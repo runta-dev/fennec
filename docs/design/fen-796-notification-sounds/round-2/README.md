@@ -1,5 +1,8 @@
 # Round 2: compact messaging pops
 
+Status: not selected. Feedback #3185 chose first-round `04-sand-step.wav`
+instead. Retained only as a reproducible design record.
+
 FEN-796, user feedback #3155: all six first-round candidates were rejected.
 The requested direction is the friendly, simple feel of a messaging notification,
 with WhatsApp cited as a style reference. These new candidates use original

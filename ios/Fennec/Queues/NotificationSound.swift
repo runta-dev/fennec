@@ -9,8 +9,8 @@ import os
 final class NotificationSound: NSObject, AVAudioPlayerDelegate {
     static let shared = NotificationSound()
 
-    /// Leading zero-padding in `done.mp3` (38.77 ms measured from PCM decode).
-    private static let defaultStartTime: TimeInterval = 0.038
+    /// Sand Step starts immediately, without the old MP3's leading padding.
+    private static let defaultStartTime: TimeInterval = 0
     private static let logger = Logger(subsystem: "com.runta.fennec.ios", category: "sound")
 
     private var player: AVAudioPlayer?
@@ -23,7 +23,7 @@ final class NotificationSound: NSObject, AVAudioPlayerDelegate {
 
     private var prewarmingTask: Task<Void, Never>?
 
-    /// Preloads `done.mp3` and prepares the audio player off the main actor so
+    /// Preloads `message.wav` and prepares the audio player off the main actor so
     /// cold launch is not blocked by AVAudioSession/CoreAudio initialization.
     func prewarmAsync() {
         guard !isPrewarmed, prewarmingTask == nil else { return }
@@ -41,7 +41,7 @@ final class NotificationSound: NSObject, AVAudioPlayerDelegate {
         }
     }
 
-    /// Preloads `done.mp3` and prepares the audio player synchronously so the
+    /// Preloads `message.wav` and prepares the audio player synchronously so the
     /// first notifying message plays without cold-start decode latency.
     func prewarm() {
         guard !isPrewarmed else { return }
@@ -59,8 +59,8 @@ final class NotificationSound: NSObject, AVAudioPlayerDelegate {
         } catch {
             Self.logger.debug("audio session category setup failed: \(error.localizedDescription)")
         }
-        guard let url = Bundle.main.url(forResource: "done", withExtension: "mp3") else {
-            Self.logger.debug("bundled done.mp3 not found")
+        guard let url = Bundle.main.url(forResource: "message", withExtension: "wav") else {
+            Self.logger.debug("bundled message.wav not found")
             return nil
         }
         do {

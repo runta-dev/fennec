@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-//go:embed assets/done.mp3
+//go:embed assets/message.wav
 var messageSound []byte
 
 // Sounds holds optional desktop sound overrides in ~/.config/fennec/desktop-sounds.json.
@@ -103,7 +103,7 @@ func playAsync(custom string, data []byte) {
 			return
 		}
 	}
-	f, err := os.CreateTemp("", "fennec-notification-*.mp3")
+	f, err := os.CreateTemp("", "fennec-notification-*.wav")
 	if err != nil {
 		return
 	}

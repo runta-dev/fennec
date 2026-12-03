@@ -408,6 +408,7 @@ struct RoutineChannelView: View {
     @State private var loadingOlder = false
     @State private var expandedReopenMessages: Set<Int> = []
     @AppStorage(QueueSettings.notifyKey) private var notifyRequest = true
+    @AppStorage(QueueSettings.messageSoundKey) private var messageSound = true
 
     init(projectID: String, draft: String = "", initialQuote: ChannelReplyQuote? = nil) {
         self.projectID = projectID
@@ -663,7 +664,7 @@ struct RoutineChannelView: View {
                 project: projectID,
                 messages: sorted,
                 isInitialLoad: isInitial,
-                enabled: notifyRequest,
+                enabled: notifyRequest && messageSound,
                 triggeredAt: triggeredAt
             )
         }

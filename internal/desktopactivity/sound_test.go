@@ -1,6 +1,7 @@
 package desktopactivity
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -24,8 +25,8 @@ func TestPlayRespectsSettingsAndDoNotDisturb(t *testing.T) {
 	}
 	select {
 	case p := <-played:
-		if p == "" {
-			t.Fatal("expected temp mp3 path")
+		if filepath.Ext(p) != ".wav" {
+			t.Fatal("expected temp WAV path")
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for playFile")
@@ -69,5 +70,15 @@ func TestPlayRespectsSettingsAndDoNotDisturb(t *testing.T) {
 	case <-played:
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for playFile after DND cleared")
+	}
+}
+
+func TestBundledMessageSoundIsSelectedSandStep(t *testing.T) {
+	selected, err := os.ReadFile("../../docs/design/fen-796-notification-sounds/04-sand-step.wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(messageSound, selected) {
+		t.Fatal("bundled message sound differs from the selected Sand Step candidate")
 	}
 }

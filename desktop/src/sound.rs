@@ -16,16 +16,15 @@ use std::time::Instant;
 
 /// Bundled default chime filename inside `Fennec.app/Contents/Resources/`.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const BUNDLED_SOUND_NAME: &str = "fennec-done.mp3";
+const BUNDLED_SOUND_NAME: &str = "fennec-message.wav";
 
-/// Embedded default chime (48 kHz stereo MP3, 34 KB) for direct fallback playback.
+/// Embedded Sand Step chime (48 kHz mono PCM WAV) for direct fallback playback.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const DEFAULT_SOUND: &[u8] = include_bytes!("../../internal/desktopactivity/assets/done.mp3");
+const DEFAULT_SOUND: &[u8] = include_bytes!("../../internal/desktopactivity/assets/message.wav");
 
-/// Leading zero-padding in `done.mp3` measured from PCM decode (38.77 ms).
-/// Skipping it removes ~38 ms of silent delay before the chime becomes audible.
+/// Sand Step starts immediately, with no leading MP3 padding to skip.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const DEFAULT_START_SECS: f64 = 0.038;
+const DEFAULT_START_SECS: f64 = 0.0;
 
 /// Last recorded trigger-to-play latency in microseconds (0 if none yet).
 static LAST_DELAY_US: AtomicU64 = AtomicU64::new(0);
@@ -315,8 +314,8 @@ mod macos {
             if bundle.is_null() {
                 return false;
             }
-            let name = NSString::from_str("fennec-done");
-            let ext = NSString::from_str("mp3");
+            let name = NSString::from_str("fennec-message");
+            let ext = NSString::from_str("wav");
             let path: *mut AnyObject = msg_send![bundle, pathForResource: &*name, ofType: &*ext];
             !path.is_null()
         })

@@ -353,7 +353,7 @@
     "desktop.computer_closed": {"en-US": "Browser closed", "zh-CN": "浏览器已关闭"},
     "desktop.computer_ended": {"en-US": "Screen sharing ended", "zh-CN": "屏幕共享已结束"},
     "desktop.computer_minimize": {"en-US": "Minimize", "zh-CN": "最小化"},
-    "desktop.notification_sounds": {"en-US": "Notification sounds", "zh-CN": "通知音效"},
+    "desktop.notification_sounds": {"en-US": "Message notification sound", "zh-CN": "消息通知音"},
     "desktop.on": {"en-US": "On", "zh-CN": "开启"},
     "desktop.off": {"en-US": "Off", "zh-CN": "关闭"},
     "desktop.idle": {"en-US": "Idle", "zh-CN": "空闲"},

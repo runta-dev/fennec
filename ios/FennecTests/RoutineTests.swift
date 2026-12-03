@@ -1,7 +1,18 @@
+import AVFoundation
 import XCTest
 @testable import Fennec
 
 final class RoutineTests: XCTestCase {
+    func testBundledMessageSoundIsShortPCM() throws {
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "message", withExtension: "wav"))
+        let data = try Data(contentsOf: url)
+        XCTAssertEqual(String(data: data.prefix(4), encoding: .ascii), "RIFF")
+        let player = try AVAudioPlayer(contentsOf: url)
+        XCTAssertEqual(player.duration, 0.58, accuracy: 0.001)
+        XCTAssertEqual(player.numberOfChannels, 1)
+        XCTAssertEqual(player.currentTime, 0)
+    }
+
     func testIntegrationFeedPreservesMembersAndPartialConnection() throws {
         let data = Data(#"{"ingestions":[{"name":"bot","builtin":false},{"name":"dm","builtin":false}],"faces":{"bot":{"what":"Server channels","connection":"connected"},"dm":{"what":"Personal messages","connection":"reauth"}},"integrations":[{"id":"chat","title":"Team chat","members":["bot","dm"],"face":{"what":"Server channels","connection":"reauth","connection_parts":[{"name":"Bot","state":"connected"},{"name":"Messages","state":"reauth"}]},"parts":{"credentials":{"state":"reauth"},"events":{"state":"connected"},"tools":{"state":"connected","items":["chat read"]}}}]}"#.utf8)
         let feed = try JSONDecoder().decode(RoutineFeed.self, from: data)
@@ -288,6 +299,7 @@ final class RoutineTests: XCTestCase {
             RoutineMessage(id: 13, body: "Muted", author: "owner", agent: true, notify: true)
         ]
         XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: muted, isInitialLoad: false, enabled: false))
+        XCTAssertNil(sound.playIfNeeded(project: "fennec", messages: muted, isInitialLoad: false, enabled: true))
         sound.reset()
     }
 

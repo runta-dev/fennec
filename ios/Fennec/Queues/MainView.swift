@@ -13,4 +13,5 @@ struct MainView: View {
 
 enum QueueSettings {
     static let notifyKey = "notifyRequestNeedsYou"
+    static let messageSoundKey = "messageNotificationSound"
 }
