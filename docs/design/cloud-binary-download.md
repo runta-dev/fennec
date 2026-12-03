@@ -121,3 +121,25 @@ df87099e53d6ae28e7b668479a49951c8bff47c1a5bb0b3690afb596b799f2a3  fennec-termina
 b251ce77b7e9a2e0604f7e7913433adf8cef8b7e4076a29dee96347620f3095a  fennec-terminal-linux-amd64.gz
 dd2cc8070c1eabf271710e6d87f126fe699fd3c37a193fd26618eb5065567c4a  fennec-terminal-linux-arm64
 ```
+
+## Validation status (2026-12-03 22:24 UTC+8)
+
+Implementation is committed locally through `b26e7d2a`; it has not been pushed
+to main. Initial focused installer tests, the setup race suite (18.985 seconds),
+20 release/nightly Node tests, shell syntax checks, and `make check` passed.
+These earlier results do not constitute final-source CI acceptance: incoming
+version prewarming coverage was subsequently extended.
+
+The broader run failed, including an initially incomplete Node PATH, test
+timeouts, and processes killed under severe shared-host memory pressure.
+The shared Go cache was also removed during compilation by concurrent activity.
+A retry with an isolated cache and reduced parallelism still lost the standard
+library compiler to a kill signal. None of these failures is waived as green.
+
+Repeated scheduler attempts could not start the macOS benchmark/package check:
+the primary worker alternated between busy and offline. No isolated benchmark
+runtime was created and no before/after cloud preparation timings are available.
+The successful artifact download to the Mac worker is not a guest benchmark.
+Remaining acceptance work is final-source checks, three paired isolated cloud
+measurements, the macOS package check, refreshing upstream, and a fast-forward
+main push. No formal release was published.
