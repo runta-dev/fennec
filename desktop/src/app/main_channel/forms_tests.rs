@@ -65,6 +65,39 @@ fn single_choice_advances_without_submit_button(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn multi_choice_waits_for_send_and_empty_send_does_nothing(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| app.update(cx, |app, cx| {
+        app.main.channel.messages[0].form.as_mut().unwrap().fields[0].kind = "multi".into();
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    let send = cx.debug_bounds("form-send-1").unwrap().center();
+    cx.simulate_click(send, Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let drafts = app.main.forms.borrow();
+        let draft = &drafts[&("forms".into(), 1)];
+        assert_eq!(draft.step, 0);
+        assert!(draft.error.is_none());
+    });
+    let option = cx.debug_bounds("form-1-region-a").unwrap().center();
+    for count in [1, 0, 1] {
+        cx.simulate_click(option, Modifiers::default());
+        cx.run_until_parked();
+        app.read_with(cx, |app, _| {
+            let drafts = app.main.forms.borrow();
+            let draft = &drafts[&("forms".into(), 1)];
+            assert_eq!(draft.step, 0);
+            assert_eq!(draft.values["region"].picks.len(), count);
+        });
+    }
+    cx.simulate_click(send, Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| assert_eq!(app.main.forms.borrow()[&("forms".into(), 1)].step, 1));
+}
+
+#[gpui::test]
 fn settled_forms_stop_drawing_native_carets(cx: &mut TestAppContext) {
     use gpui::Focusable as _;
     use gpui_base::input::native_caret;

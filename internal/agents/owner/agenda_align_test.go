@@ -465,7 +465,7 @@ func TestNewProjectOnboarding(t *testing.T) {
 	if !onlyOnboard(ow) || !onlyReview(ow) {
 		t.Fatalf("onboard wake classification: onlyOnboard=%v onlyReview=%v", onlyOnboard(ow), onlyReview(ow))
 	}
-	for _, want := range []string{"## Project onboarding", "Person: Shiqi Mei", "Language: zh-CN", "Project: 工作", `kind="multi"`, "do NOT ask them to write project goals"} {
+	for _, want := range []string{"## Project onboarding", "Person: Shiqi Mei", "Language: zh-CN", "Project: 工作", `kind="single"`, "Picking one option submits immediately", "do NOT ask them to write project goals"} {
 		if !strings.Contains(ow[0].Body, want) {
 			t.Errorf("onboard body lacks %q:\n%s", want, ow[0].Body)
 		}
@@ -490,7 +490,7 @@ func TestNewProjectOnboarding(t *testing.T) {
 		Fields: []board.FormField{{
 			ID:       "first_tasks",
 			Label:    "你最想让我先接手哪类工作？",
-			Kind:     "multi",
+			Kind:     "single",
 			Required: true,
 			Other:    true,
 			Options: []board.FormOption{

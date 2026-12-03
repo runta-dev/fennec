@@ -144,9 +144,9 @@ impl FennecWindow {
                         if immediate { this.advance_form(draft_key.clone(), form_copy.clone(), window, cx); }
                         cx.notify();
                     }))
-                    .child(form_letter(option_index, selected, !closed && !draft.busy).debug_selector({ let selector = format!("form-letter-{id}-{}-{}", field.id, option.id); move || selector.clone() }))
+                    .child(if multi { form_checkbox(selected) } else { form_letter(option_index, selected, !closed && !draft.busy) }.debug_selector({ let selector = format!("form-letter-{id}-{}-{}", field.id, option.id); move || selector.clone() }))
                     .child(div().debug_selector({ let selector = format!("form-label-{id}-{}-{}", field.id, option.id); move || selector.clone() }).pt(px(2.0)).flex_1().min_w_0().whitespace_normal().child(option.label.clone()))
-                    .when(selected, |row| row.child(ui::icon("check", 12.0, c("f_text")))));
+                    .when(selected && !multi, |row| row.child(ui::icon("check", 12.0, c("f_text")))));
             }
             if field.kind == "text" || field.kind == "password" || field.other {
                 if let Some(input) = draft.inputs.get(&field.id) {
@@ -161,7 +161,7 @@ impl FennecWindow {
                     if field.other {
                         // FEN-734 #2856: inset like the option rows, so the
                         // focus fill doesn't start under the letter.
-                        row = row.mx(px(-ROW_INSET)).px(px(ROW_INSET)).child(form_letter(field.options.len(), focused || selected, !closed && !draft.busy));
+                        row = row.mx(px(-ROW_INSET)).px(px(ROW_INSET)).child(if multi { form_checkbox(selected) } else { form_letter(field.options.len(), focused || selected, !closed && !draft.busy) });
                     } else {
                         // FEN-734: the boxed field keeps its text off the
                         // rounded edge, also while a long value scrolls.
@@ -204,20 +204,32 @@ impl FennecWindow {
             let next = form.stepwise && draft.step + 1 < form.fields.len();
             let shown = if form.stepwise { &form.fields[draft.step..draft.step + 1] } else { &form.fields[..] };
             let instant = shown.len() == 1 && shown[0].kind == "single";
+            let selected_count: usize = shown.iter().filter(|field| field.kind == "multi").map(|field| {
+                draft.values.get(&field.id).map_or(0, |value| value.picks.len())
+                    + usize::from(draft.inputs.get(&field.id).is_some_and(|input| !input.read(cx).value().trim().is_empty()))
+            }).sum();
+            let valid = form_values(draft, shown, cx).is_some()
+                && !(shown.iter().all(|field| field.kind == "multi") && selected_count == 0);
+            if shown.iter().any(|field| field.kind == "multi") {
+                footer = footer.child(div().text_size(px(13.0)).text_color(c("f_muted"))
+                    .child(t("form_selection_count").replace("{count}", &selected_count.to_string())));
+            }
             if !instant || form.kind != "form" {
                 let draft_key = key.clone();
                 let form_copy = form.clone();
                 let label = if form.kind == "task" { "form_done" } else { "decision_approve" };
                 let button = if form.kind == "form" {
-                    let valid = form_values(draft, shown, cx).is_some();
-                    ui::compact_icon_button(SharedString::from(format!("form-send-{id}")), if next { "arrow-right" } else { "arrow-up" })
+                    ui::round_shape(SharedString::from(format!("form-send-{id}")), 32.0)
                         .debug_selector(move || format!("form-send-{id}"))
-                        .when(!valid, |button| button.opacity(0.35))
+                        .bg(if valid { c("accent") } else { c("f_field") })
+                        .child(ui::icon(if next { "arrow-right" } else { "arrow-up" }, 16.0, if valid { rgb(0xffffff).into() } else { c("f_muted").opacity(0.35) }))
+                        .when(valid, |button| button.cursor_pointer().hover(|style| style.opacity(0.85)))
                 } else {
                     message_button(SharedString::from(format!("form-submit-{id}")), Some("check"), t(label), window)
                 };
                 footer = footer.child(button
                     .on_click(cx.listener(move |this, _, window, cx| {
+                        if form_copy.kind == "form" && !valid { return; }
                         this.advance_form(draft_key.clone(), form_copy.clone(), window, cx);
                     })));
             }
@@ -391,6 +403,13 @@ fn looks_secret(label: &str, text: &str) -> bool {
     text.chars().count() >= 20 && !text.chars().any(char::is_whitespace)
         && text.chars().any(|c| c.is_ascii_alphabetic()) && text.chars().any(|c| c.is_ascii_digit())
         && !text.contains("://") && !text.contains('@') && !text.starts_with(['/', '~', '.'])
+}
+
+fn form_checkbox(selected: bool) -> Div {
+    div().size(px(24.0)).flex_shrink_0().flex().items_center().justify_center().rounded(px(5.0))
+        .border_1().border_color(c("f_muted").opacity(0.6))
+        .when(selected, |badge| badge.bg(c("accent")).border_color(c("accent"))
+            .child(ui::icon("check", 16.0, rgb(0xffffff).into())))
 }
 
 fn form_letter(index: usize, selected: bool, interactive: bool) -> Div {

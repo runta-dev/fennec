@@ -3,6 +3,48 @@ import XCTest
 final class MessageFormUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testSingleSubmitsImmediatelyAndMultiWaitsForSendInBothThemes() {
+        let app = XCUIApplication()
+        for appearance in ["light", "dark"] {
+            for kind in ["onboarding", "single", "multi"] {
+                app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", kind, "-PreviewFormFailure", "NO", "-appLanguage", "en-US", "-appearance", appearance]
+                app.launch()
+                let option = app.buttons[kind == "onboarding" ? "form-option-first_tasks-code" : "form-option-region-sg"]
+                XCTAssertTrue(option.waitForExistence(timeout: 10))
+                let before = XCTAttachment(screenshot: app.screenshot())
+                before.name = "fen794-" + kind + "-" + appearance + "-empty"
+                before.lifetime = .keepAlways
+                add(before)
+                let send = app.buttons["form-send"]
+                if kind == "multi" {
+                    XCTAssertTrue(send.exists)
+                    XCTAssertFalse(send.isEnabled)
+                    option.tap()
+                    XCTAssertTrue(send.isEnabled)
+                    XCTAssertTrue(option.isSelected)
+                    XCTAssertEqual(app.staticTexts["form-selection-count"].label, "1 selected")
+                    XCTAssertFalse(app.staticTexts["✓ Submitted"].exists)
+                    let selected = XCTAttachment(screenshot: app.screenshot())
+                    selected.name = "fen794-multi-" + appearance + "-selected"
+                    selected.lifetime = .keepAlways
+                    add(selected)
+                    option.tap()
+                    XCTAssertFalse(send.isEnabled)
+                    XCTAssertEqual(app.staticTexts["form-selection-count"].label, "0 selected")
+                    option.tap()
+                    app.buttons["form-option-region-jp"].tap()
+                    XCTAssertEqual(app.staticTexts["form-selection-count"].label, "2 selected")
+                    send.tap()
+                } else {
+                    XCTAssertFalse(send.exists)
+                    option.tap()
+                }
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", kind == "multi" ? "Submitted" : "Selected")).firstMatch.waitForExistence(timeout: 5))
+                app.terminate()
+            }
+        }
+    }
+
     func testSubmissionReturnsFocusToComposerForEveryInputForm() {
         let app = XCUIApplication()
         for kind in ["other", "multi-other", "text", "fields", "steps"] {

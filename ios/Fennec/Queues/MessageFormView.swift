@@ -94,7 +94,10 @@ struct MessageFormView: View {
                             if field.required == true && field.kind != "single" && field.kind != "multi" {
                                 Text(L10n.text("desktop.form_required")).font(.caption).foregroundStyle(.secondary)
                             }
-                        }.padding(.top, 4).padding(.bottom, 12)
+                        }.padding(.top, 4).padding(.bottom, field.kind == "multi" ? 2 : 12)
+                        if field.kind == "multi" {
+                            Text(L10n.text("desktop.form_multi_hint")).font(.system(size: 13)).foregroundStyle(.secondary).padding(.bottom, 12)
+                        }
                         if field.kind == "single" || field.kind == "multi" {
                             ForEach(Array((field.options ?? []).enumerated()), id: \.element.id) { index, option in
                                 Button {
@@ -112,15 +115,25 @@ struct MessageFormView: View {
                                     if field.kind == "single" && (fields.count == 1 || form.stepwise == true) { advance() }
                                 } label: {
                                     HStack(alignment: .top, spacing: 10) {
-                                        letter(index, selected: values[field.id]?.picks?.contains(option.id) == true || hovered == field.id + option.id)
+                                        if field.kind == "multi" {
+                                            checkbox(selected: values[field.id]?.picks?.contains(option.id) == true)
+                                        } else {
+                                            letter(index, selected: values[field.id]?.picks?.contains(option.id) == true || hovered == field.id + option.id)
+                                        }
                                         Text(option.label).font(.system(size: 15)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 2)
                                     }.padding(.vertical, 8).frame(minHeight: 40).padding(.horizontal, Self.rowInset).contentShape(Rectangle())
                                 }.buttonStyle(FormRowStyle()).padding(.horizontal, -Self.rowInset)
+                                .accessibilityIdentifier("form-option-" + field.id + "-" + option.id)
+                                .accessibilityAddTraits(values[field.id]?.picks?.contains(option.id) == true ? .isSelected : [])
                                 .onHover { hovered = $0 ? field.id + option.id : nil }
                             }
                             if field.other == true {
                                 HStack(spacing: 10) {
-                                    letter(field.options?.count ?? 0, selected: focused == field.id || !(values[field.id]?.other ?? "").isEmpty)
+                                    if field.kind == "multi" {
+                                        checkbox(selected: !(values[field.id]?.other ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                    } else {
+                                        letter(field.options?.count ?? 0, selected: focused == field.id || !(values[field.id]?.other ?? "").isEmpty)
+                                    }
                                     TextField(L10n.text("desktop.form_something_else"), text: Binding(get: { values[field.id]?.other ?? "" }, set: { value in
                                     var current = values[field.id] ?? FormValue()
                                     current.other = value
@@ -168,9 +181,20 @@ struct MessageFormView: View {
                         }.buttonStyle(.bordered)
                     } else if shownFields.count != 1 || shownFields.first?.kind != "single" {
                         let next = form.stepwise == true && step + 1 < fields.count
+                        let selectedCount = shownFields.filter { $0.kind == "multi" }.reduce(0) { count, field in
+                            count + (values[field.id]?.picks?.count ?? 0) + ((values[field.id]?.other ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : 1)
+                        }
+                        let ready = valid(shownFields) && !(shownFields.allSatisfy { $0.kind == "multi" } && selectedCount == 0)
+                        if shownFields.contains(where: { $0.kind == "multi" }) {
+                            Text(L10n.text("desktop.form_selection_count").replacingOccurrences(of: "{count}", with: String(selectedCount)))
+                                .font(.system(size: 13)).foregroundStyle(.secondary).accessibilityIdentifier("form-selection-count")
+                        }
                         Button { advance() } label: {
-                            Image(systemName: next ? "arrow.right" : "arrow.up").frame(width: 32, height: 32)
-                        }.buttonStyle(FormRowStyle()).disabled(!valid(shownFields))
+                            Image(systemName: next ? "arrow.right" : "arrow.up")
+                                .foregroundStyle(ready ? Color.white : Color.secondary.opacity(0.35))
+                                .frame(width: 32, height: 32)
+                                .background(ready ? Theme.formAccent : Color.primary.opacity(0.06), in: Circle())
+                        }.buttonStyle(.plain).disabled(!ready)
                             .accessibilityLabel(L10n.text(next ? "desktop.form_next" : "desktop.form_send"))
                             .accessibilityIdentifier(next ? "form-next" : "form-send")
                     }
@@ -201,6 +225,16 @@ struct MessageFormView: View {
             .frame(width: 24, height: 24)
             .background(selected ? Theme.formAccent : Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
             .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(selected ? Theme.formAccent : Color.primary.opacity(0.08), lineWidth: 1))
+    }
+
+    private func checkbox(selected: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 5)
+            .fill(selected ? Theme.formAccent : Color.clear)
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(selected ? Theme.formAccent : Color.secondary.opacity(0.6), lineWidth: 1))
+            .overlay {
+                if selected { Image(systemName: "checkmark").font(.system(size: 14, weight: .semibold)).foregroundStyle(.white) }
+            }
+            .frame(width: 24, height: 24).accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -384,6 +418,14 @@ extension MessageForm {
         let choice = FormField(id: "region", label: "Choose a region", kind: kind == "multi" || kind == "multi-other" ? "multi" : "single", required: true, options: options, other: ["other", "multi-other", "long", "steps"].contains(kind))
         var fields: [FormField] = []
         switch kind {
+        case "onboarding":
+            fields = [FormField(id: "first_tasks", label: "What would you like me to take on first?", kind: "single", required: true, options: [
+                FormOption(id: "messages", label: "Sorting email and chat messages and drafting replies"),
+                FormOption(id: "calendar", label: "Managing my calendar and getting ready for meetings"),
+                FormOption(id: "issues", label: "Keeping track of issues and project progress"),
+                FormOption(id: "code", label: "Code and GitHub work"),
+                FormOption(id: "docs", label: "Docs, research and writing")
+            ], other: true)]
         case "single", "multi", "other", "multi-other", "long": fields = [choice]
         case "steps": fields = [choice, FormField(id: "name", label: "Your name", kind: "text", required: true)]
         case "text": fields = [FormField(id: "name", label: "Your name", kind: "text", required: true)]
