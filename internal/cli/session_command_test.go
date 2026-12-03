@@ -25,6 +25,9 @@ func TestSessionCommandLifecycleUsesBoardAPI(t *testing.T) {
 	}
 	var stopped string
 	call := func(ctx context.Context, method string, params map[string]any, into any) error {
+		if method == "agent.account.get" || method == "agents.list" {
+			return errors.New("readiness unavailable in test")
+		}
 		if method == "sessions.stop" || method == "sessions.read" {
 			request, err := store.Request(project.ID, 1)
 			if err != nil {
@@ -161,6 +164,7 @@ func TestSessionCommandRejectsInputBeforeConnecting(t *testing.T) {
 		{"create", "--project", "p", "--title", "Title", "--body", " "},
 		{"create", "--project", "p", "--title", "Title", "--body", "-"},
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "invalid"},
+		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--cloud", "--local"},
 		{"answer", "--project", "p", "--number", "1", "--allow"},
 		{"answer", "--project", "p", "--number", "1", "--question", "q", "--allow", "--deny"},
 		{"answer", "--project", "p", "--number", "1", "--question", "q", "--picks", "[1]"},

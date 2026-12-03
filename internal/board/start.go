@@ -39,6 +39,12 @@ const NoAgentFailure = "No agent to work on it: pick one in the New Request box"
 // that agent runs, in state "starting". With no agent to pick it fails at
 // once instead of waiting.
 func (s Store) begin(p Project, r *Request, now time.Time) {
+	s.beginAt(p, r, now, "")
+}
+
+// beginAt is begin with an optional per-request location override (local or
+// cloud). The override does not rewrite shared routing.
+func (s Store) beginAt(p Project, r *Request, now time.Time, override string) {
 	r.DoneAt = nil
 	agent := r.Agent
 	if !Agents[agent] {
@@ -52,7 +58,10 @@ func (s Store) begin(p Project, r *Request, now time.Time) {
 		r.Status, r.Failure, r.Session, r.RunLocation = Failed, NoAgentFailure, "", ""
 		return
 	}
-	location := s.Routing().Locations[agent]
+	location := override
+	if location != "local" && location != "cloud" {
+		location = s.Routing().Locations[agent]
+	}
 	if location != "local" && location != "cloud" {
 		// No route (no Mac has said where agents run): the computer that
 		// filed it runs it.

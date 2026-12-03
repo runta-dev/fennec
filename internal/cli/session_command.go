@@ -17,7 +17,7 @@ import (
 )
 
 const sessionHelp = `Usage: fen session <command> --project <id> [--number <n>] [--json]
-  create  --title <title> --body <text|-> [--agent <agent>]
+  create  --title <title> --body <text|-> [--agent <agent>] [--cloud|--local]
   steer   --number <n> --body <text|->
   status  --number <n>  (state, waiting question, messages and reports)
   output  --number <n>  (thread plus current terminal output)
@@ -27,6 +27,8 @@ const sessionHelp = `Usage: fen session <command> --project <id> [--number <n>] 
   done    --number <n>  (mark a review, needs-you, failed or unknown thread done)
 All commands return JSON. Use --body - or --text - to read stdin.
 Optional: --author <name> (default: me), --timeout <duration> (default: 60s).
+create --cloud / --local overrides automatic routing for that session only
+and does not rewrite shared agent routing.
 Exit codes: 0 success, 1 operation failed, 2 invalid input, 3 sign-in required,
 4 not found, 5 temporarily unavailable/timeout, 6 state conflict.
 Mutations are not retried after an uncertain transport result; inspect status first.
@@ -136,7 +138,7 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	allowed := map[string]bool{"project": true, "json": true, "timeout": true}
 	switch action {
 	case "create":
-		for _, name := range []string{"title", "body", "agent", "author"} {
+		for _, name := range []string{"title", "body", "agent", "author", "cloud", "local"} {
 			allowed[name] = true
 		}
 	case "steer":
@@ -163,6 +165,8 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	picks := flags.String("picks", "", "")
 	allow := flags.Bool("allow", false, "")
 	deny := flags.Bool("deny", false, "")
+	cloud := flags.Bool("cloud", false, "")
+	local := flags.Bool("local", false, "")
 	flags.BoolVar(&jsonErrors, "json", jsonErrors, "")
 	timeout := flags.Duration("timeout", time.Minute, "")
 	if err := flags.Parse(args[1:]); err != nil {
@@ -171,6 +175,9 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 			return err
 		}
 		return invalid("Invalid flags; run fen session --help")
+	}
+	if action == "create" && *cloud && *local {
+		return invalid("Choose either --cloud or --local")
 	}
 	badFlag := false
 	flags.Visit(func(value *flag.Flag) {
@@ -206,6 +213,8 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	}
 	verb := "POST"
 	var payload any
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+	defer cancel()
 	switch action {
 	case "create", "steer":
 		value, err := readText(*body)
@@ -219,7 +228,24 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 			if *agent != "" && !board.Agents[*agent] {
 				return invalid("Unknown agent; run fen agents for available agents")
 			}
-			payload = map[string]any{"author": *author, "title": *title, "body": value, "agent": *agent}
+			create := map[string]any{"author": *author, "title": *title, "body": value, "agent": *agent}
+			location := ""
+			switch {
+			case *cloud:
+				location = "cloud"
+			case *local:
+				location = "local"
+			default:
+				if resolved, err := resolveSessionCreateLocation(ctx, call, *agent); err != nil {
+					return &sessionCommandError{code: "operation_failed", message: err.Error(), exit: 1}
+				} else if resolved != "" {
+					location = resolved
+				}
+			}
+			if location != "" {
+				create["run_location"] = location
+			}
+			payload = create
 		} else {
 			path += "/continue"
 			payload = map[string]any{"author": *author, "body": value}
@@ -261,8 +287,6 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	default:
 		verb = "GET"
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
-	defer cancel()
 	var raw json.RawMessage
 	if err := call(ctx, "board.call", map[string]any{"method": verb, "path": path, "body": payload}, &raw); err != nil {
 		return err

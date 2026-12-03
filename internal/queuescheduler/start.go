@@ -49,6 +49,10 @@ func StartRun(ctx context.Context, store board.Store, executor Executor, command
 		_, err := store.FailStart(p.ID, request.Number, request.Session, MissingImagesFailure)
 		return err
 	}
+	if failure := readinessFailure(store.Home, request.Agent, request.RunLocation); failure != "" {
+		_, err := store.FailStart(p.ID, request.Number, request.Session, failure)
+		return err
+	}
 	attempt, cancel := context.WithTimeout(ctx, StartTimeout)
 	err = executor.Start(attempt, p, request, board.RunPrompts(p, request, command))
 	cancel()

@@ -56,6 +56,118 @@ func TestQueueBackupKeepsSavedCloudLocation(t *testing.T) {
 	}
 }
 
+func TestQueueRoutingPreservesPeerCloudWhenNewDeviceHasEmptySelection(t *testing.T) {
+	home := t.TempDir()
+	store := board.Store{Home: home, Role: "local"}
+	existing := board.Routing{
+		Locations: map[string]string{"cursor": "cloud", "claude": "local", "codex": "cloud"},
+		Device:    "main-device",
+	}
+	if err := store.SetRouting(existing); err != nil {
+		t.Fatal(err)
+	}
+	s := &daemonServices{
+		home:     home,
+		selected: map[string]bool{},
+		config:   brokerConfiguration{RuntimeID: "new-runtime", Device: "new-device"},
+	}
+	got := queueRouting(s, store)
+	if got.Device != "main-device" {
+		t.Fatalf("new device stole routing Device: %+v", got)
+	}
+	if got.Locations["cursor"] != "cloud" || got.Locations["codex"] != "cloud" || got.Locations["claude"] != "local" {
+		t.Fatalf("new device overwrote peer routing: %+v", got.Locations)
+	}
+}
+
+func TestQueueRoutingPeerTakeoverPromotesWithoutResettingOthers(t *testing.T) {
+	home := t.TempDir()
+	store := board.Store{Home: home, Role: "local"}
+	if err := store.SetRouting(board.Routing{
+		Locations: map[string]string{"cursor": "local", "claude": "cloud", "codex": "cloud"},
+		Device:    "main-device",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := &daemonServices{
+		home:     home,
+		selected: map[string]bool{"cursor": true},
+		config:   brokerConfiguration{RuntimeID: "new-runtime", Device: "new-device"},
+	}
+	got := queueRouting(s, store)
+	if got.Device != "main-device" {
+		t.Fatalf("peer takeover stole Device: %+v", got)
+	}
+	if got.Locations["cursor"] != "cloud" {
+		t.Fatalf("explicit takeover did not set cursor to cloud: %+v", got.Locations)
+	}
+	if got.Locations["claude"] != "cloud" || got.Locations["codex"] != "cloud" {
+		t.Fatalf("peer takeover reset other agents: %+v", got.Locations)
+	}
+}
+
+func TestQueueRoutingOwnerCanRewriteFullMap(t *testing.T) {
+	home := t.TempDir()
+	store := board.Store{Home: home, Role: "local"}
+	if err := store.SetRouting(board.Routing{
+		Locations: map[string]string{"cursor": "cloud", "claude": "cloud"},
+		Device:    "main-device",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s := &daemonServices{
+		home:     home,
+		selected: map[string]bool{"cursor": true},
+		config:   brokerConfiguration{RuntimeID: "main-runtime", Device: "main-device"},
+	}
+	got := queueRouting(s, store)
+	if got.Device != "main-device" || got.Locations["cursor"] != "cloud" || got.Locations["claude"] != "local" {
+		t.Fatalf("owner rewrite failed: %+v", got)
+	}
+}
+
+func TestQueueRoutingEmptyBoardEstablishesLocalMap(t *testing.T) {
+	home := t.TempDir()
+	store := board.Store{Home: home, Role: "local"}
+	s := &daemonServices{
+		home:     home,
+		selected: map[string]bool{},
+		config:   brokerConfiguration{RuntimeID: "first-runtime", Device: "first-device"},
+	}
+	got := queueRouting(s, store)
+	if got.Device != "first-device" {
+		t.Fatalf("first device did not claim Device: %+v", got)
+	}
+	if got.Locations["cursor"] != "local" || got.Locations["claude"] != "local" {
+		t.Fatalf("empty board did not set initial local routing: %+v", got.Locations)
+	}
+}
+
+func TestQueueMayClaimPrimary(t *testing.T) {
+	home := t.TempDir()
+	empty := board.Store{Home: home, Role: "local"}
+	if !queueMayClaimPrimary(empty, "first-device") {
+		t.Fatal("first device on empty board should claim primary")
+	}
+	owned := board.Store{Home: t.TempDir(), Role: "local"}
+	if err := owned.SetRouting(board.Routing{Locations: map[string]string{"cursor": "cloud"}, Device: "main-device"}); err != nil {
+		t.Fatal(err)
+	}
+	if queueMayClaimPrimary(owned, "new-device") {
+		t.Fatal("peer device claimed primary on an owned board")
+	}
+	if !queueMayClaimPrimary(owned, "main-device") {
+		t.Fatal("routing owner should still claim primary")
+	}
+	legacy := board.Store{Home: t.TempDir(), Role: "local"}
+	if err := legacy.SetRouting(board.Routing{Locations: map[string]string{"cursor": "cloud"}}); err != nil {
+		t.Fatal(err)
+	}
+	if queueMayClaimPrimary(legacy, "new-device") {
+		t.Fatal("new device claimed primary when routing already existed without Device")
+	}
+}
+
 func TestLocalRoutineListIncludesRetiredQuery(t *testing.T) {
 	home := t.TempDir()
 	client := boardClient{s: &daemonServices{home: home}, local: true}
