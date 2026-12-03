@@ -41,7 +41,7 @@ jobs:
           cache-on-failure: true
       - name: Capture both revisions with native fonts and renderer
         env:
-          BEFORE_REF: ${{ inputs.before || github.event.before }}
+          BEFORE_REF: ${{ inputs.before || '6a79edb8c7f54203032ad528fccb02bd10423515' }}
           AFTER_REF: ${{ github.sha }}
         run: |
           set -euo pipefail
