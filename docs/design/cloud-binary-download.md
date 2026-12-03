@@ -125,7 +125,7 @@ excludes VM allocation, SSH establishment, personal account/model sync, agent
 package installation, resident/TUI readiness and UI rendering. These results
 must not be described as complete first-login or input-ready TUI timings.
 
-Raw artifact SHA-256 values for the v0.5.35 measurement:
+Raw artifact SHA-256 values for the v0.5.35 size reference (not a live timing run):
 
 ```text
 df87099e53d6ae28e7b668479a49951c8bff47c1a5bb0b3690afb596b799f2a3  fennec-terminal-linux-amd64
@@ -133,30 +133,33 @@ b251ce77b7e9a2e0604f7e7913433adf8cef8b7e4076a29dee96347620f3095a  fennec-termina
 dd2cc8070c1eabf271710e6d87f126fe699fd3c37a193fd26618eb5065567c4a  fennec-terminal-linux-arm64
 ```
 
-## Validation status (2026-12-03 22:24 UTC+8)
+## Validation status (2026-12-04 00:43 UTC+8)
 
-This section records the first attempt. Acceptance was subsequently changed by
-the owner: install the current source on Jarvis, exercise actual preparation,
-retain download logs, pass relevant tests and push main. Unrelated CI failures
-and waiting for main CI no longer block acceptance. Final results follow when
-the worker slot runs.
+The owner removed the requirement to wait for main CI. The subsequent project
+policy publishes completed code to main for shared batch builds; live acceptance
+still requires an installed Jarvis app and actual cloud preparation logs.
 
-Implementation is committed locally through `b26e7d2a`; it has not been pushed
-to main. Initial focused installer tests, the setup race suite (18.985 seconds),
-20 release/nightly Node tests, shell syntax checks, and `make check` passed.
-These earlier results do not constitute final-source CI acceptance: incoming
-version prewarming coverage was subsequently extended.
+Before that policy change, focused setup/CLI/updater race checks passed on
+`1908eb49` after integrating the shared build-pool changes (10.473s, 1.124s,
+1.013s respectively). These cover download/fallback, terminal patches, incoming
+version prewarming, session updates and standalone version selection. Benchmark
+vet, 20 release/nightly tests, Bash syntax, source-language/localization-reference
+and changed-file formatting checks also passed. The implementation was then
+rebased without conflicts onto newer main; no functional changes were added.
 
-The broader run failed, including an initially incomplete Node PATH, test
-timeouts, and processes killed under severe shared-host memory pressure.
-The shared Go cache was also removed during compilation by concurrent activity.
-A retry with an isolated cache and reduced parallelism still lost the standard
-library compiler to a kill signal. None of these failures is waived as green.
+Earlier broad-suite attempts encountered baseline test failures, shared-cache
+removal and resource-related compiler termination. Those results are not green
+and are not a substitute for the focused checks. No full-CI success is claimed.
 
-Repeated scheduler attempts could not start the macOS benchmark/package check:
-the primary worker alternated between busy and offline. No isolated benchmark
-runtime was created and no before/after cloud preparation timings are available.
-The successful artifact download to the Mac worker is not a guest benchmark.
-Remaining acceptance work is final-source checks, three paired isolated cloud
-measurements, the macOS package check, refreshing upstream, and a fast-forward
-main push. No formal release was published.
+Jarvis signing was verified with the existing development identity. Repeated
+build-exec requests still could not start the app build due to worker resource
+admission. The private build request was withdrawn in favor of the project's
+new main batch policy. No isolated benchmark runtime has been created and no
+before/after preparation timings are available yet. The v0.5.35 temporary R2
+measurement object has been removed. The live run must use the exact bytes and
+version of the new installed app; it must not reuse that old release's object.
+
+Remaining acceptance: obtain the shared main build, install it on Jarvis,
+publish only its temporary versioned test assets, run three paired core-prep
+samples and the installed client's preparation command, retain the provenance
+logs and remove the temporary objects. No formal release has been published.
