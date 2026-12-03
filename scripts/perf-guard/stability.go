@@ -49,17 +49,19 @@ func stabilityProbe(args []string) error {
 	var data []byte
 	var err error
 	host := *sshAlias
+	// The daemon stamps its log in the Mac's local time.
+	loc := time.Local
 	if *logDir != "" {
 		host = "local"
 		data, err = readLocalFennecLogs(*logDir, now, *window)
 	} else {
-		data, err = readRemoteFennecLogs(*sshAlias, now, *window)
+		data, loc, err = readRemoteFennecLogs(*sshAlias, now, *window)
 	}
 	if err != nil {
 		return err
 	}
 
-	summary := analyzeStabilityLogs(bytes.NewReader(data), now.Add(-*window), now)
+	summary := analyzeStabilityLogs(bytes.NewReader(data), now.Add(-*window), now, loc)
 	report := map[string]any{
 		"kind":     "mac_stability",
 		"host":     host,
@@ -123,21 +125,40 @@ func readLocalFennecLogs(dir string, now time.Time, window time.Duration) ([]byt
 	return buf.Bytes(), nil
 }
 
-func readRemoteFennecLogs(alias string, now time.Time, window time.Duration) ([]byte, error) {
+// readRemoteFennecLogs returns the sync lines of the Mac's daemon logs and
+// the Mac's time zone, which their timestamps are in. FEN-836: reading them
+// in the cloud computer's zone (UTC) moved the 24 h window 8 hours into the
+// past on a Mac at UTC+8, so the nightly missed the most recent 8 hours.
+func readRemoteFennecLogs(alias string, now time.Time, window time.Duration) ([]byte, *time.Location, error) {
 	var files []string
 	for _, day := range logDatesForWindow(now, window) {
 		files = append(files, fmt.Sprintf("$HOME/.config/fennec/logs/fennec-%s.log", day))
 	}
 	script := fmt.Sprintf(
-		`for f in %s; do [ -f "$f" ] && grep -E 'queue sync (failing|recovered)|fennec daemon starting:' "$f"; done; true`,
+		`date +%%z; for f in %s; do [ -f "$f" ] && grep -E 'queue sync (failing|recovered)|fennec daemon starting:' "$f"; done; true`,
 		strings.Join(files, " "),
 	)
 	cmd := exec.Command("ssh", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", alias, script)
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("read remote logs from %s: %w", alias, err)
+		return nil, nil, fmt.Errorf("read remote logs from %s: %w", alias, err)
 	}
-	return out, nil
+	zone, rest, _ := bytes.Cut(out, []byte("\n"))
+	loc, err := parseZoneOffset(string(zone))
+	if err != nil {
+		return nil, nil, fmt.Errorf("read the time zone of %s: %w", alias, err)
+	}
+	return rest, loc, nil
+}
+
+// parseZoneOffset reads `date +%z` output such as "+0800".
+func parseZoneOffset(s string) (*time.Location, error) {
+	t, err := time.Parse("-0700", strings.TrimSpace(s))
+	if err != nil {
+		return nil, err
+	}
+	_, offset := t.Zone()
+	return time.FixedZone(strings.TrimSpace(s), offset), nil
 }
 
 func parseLogTimestamp(line string, loc *time.Location) (time.Time, bool) {
@@ -168,8 +189,9 @@ func isPlannedRestartEpisode(ep offlineEpisode) bool {
 	return false
 }
 
-func analyzeStabilityLogs(r io.Reader, from, to time.Time) stabilitySummary {
-	loc := to.Location()
+// analyzeStabilityLogs summarizes the episodes between from and to of logs
+// whose timestamps are in loc.
+func analyzeStabilityLogs(r io.Reader, from, to time.Time, loc *time.Location) stabilitySummary {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 

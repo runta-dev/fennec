@@ -28,7 +28,7 @@ func TestAnalyzeStabilityLogsExcludesPlannedRestartsAndMeasuresOutages(t *testin
 		`2026/12/03 16:14:29.761113 queue sync recovered after 11s`,
 	}, "\n")
 
-	got := analyzeStabilityLogs(strings.NewReader(logData), from, to)
+	got := analyzeStabilityLogs(strings.NewReader(logData), from, to, loc)
 	if got.TotalEpisodes != 3 {
 		t.Fatalf("TotalEpisodes=%d, want 3", got.TotalEpisodes)
 	}
@@ -43,5 +43,29 @@ func TestAnalyzeStabilityLogsExcludesPlannedRestartsAndMeasuresOutages(t *testin
 	}
 	if got.RecoveryP95S != 213 {
 		t.Fatalf("RecoveryP95S=%v, want 213", got.RecoveryP95S)
+	}
+}
+
+// FEN-836: the Mac stamps its log in its own zone; the cloud runs in UTC.
+// The window must cover the Mac's most recent hours, not the ones 8 hours
+// earlier.
+func TestAnalyzeStabilityLogsReadsTimestampsInTheMacZone(t *testing.T) {
+	mac, err := parseZoneOffset("+0800\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	to := time.Date(2026, 12, 3, 21, 17, 0, 0, time.UTC) // 2026-12-04 05:17 (UTC+8)
+	from := to.Add(-2 * time.Hour)
+	logData := strings.Join([]string{
+		// 2026-12-03 13:30 UTC: outside the last two hours.
+		`2026/12/03 21:30:00.000000 queue sync failing: sync: Connecting to the cloud computer (Post "http://board.fennec/v1/sync": context deadline exceeded)`,
+		`2026/12/03 21:38:20.000000 queue sync recovered after 8m20s`,
+		// 2026-12-03 20:00 UTC: inside it.
+		`2026/12/04 04:00:00.000000 queue sync failing: sync: Connecting to the cloud computer (Post "http://board.fennec/v1/sync": context deadline exceeded)`,
+		`2026/12/04 04:00:07.000000 queue sync recovered after 7s`,
+	}, "\n")
+	got := analyzeStabilityLogs(strings.NewReader(logData), from, to, mac)
+	if got.UnexpectedEpisodes != 1 || got.MaxDurationS != 7 {
+		t.Fatalf("got %+v, want the one episode at 04:00 (UTC+8) of 7 s", got)
 	}
 }

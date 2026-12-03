@@ -185,8 +185,8 @@ func threadVersion(p Project, key fileKey, related []Related) string {
 	return b.String()
 }
 
-// mirrorRequests is projectRequests through the full-request cache, with
-// each request file's version. Read only.
+// mirrorRequests is every live request of a project through the
+// full-request cache, with each request file's version. Read only.
 func (s Store) mirrorRequests(project string) (map[int]Request, map[int]fileKey, error) {
 	entries, err := s.requestEntries(project)
 	if err != nil {

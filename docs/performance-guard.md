@@ -116,6 +116,25 @@ XCUITest `typeText` return time or SwiftUI layout callbacks as displayed pixels.
 The Tart base has no Xcode/iOS simulator, so iOS physical-input coverage remains
 outside this run rather than contributing a misleading baseline.
 
+## Mac stability (`mac.offline_*`) and large boards (FEN-836)
+
+When the Mac is online, `perf-guard stability -ssh <mac>` reads the daemon's
+`queue sync failing/recovered` lines for the trailing 24 h and reports
+unexpected offline episodes (budget 10), the longest one (30 s) and the p95
+recovery time (15 s). Restarts for an installation are excluded. The daemon
+stamps its log in the Mac's local time, so the probe reads the Mac's offset
+(`date +%z`) with the logs; before FEN-836 it used the cloud's UTC, which
+moved the window 8 hours into the past on a UTC+8 Mac. A relay fix shows up
+here only once the 24 h window no longer reaches back before its install.
+`-window 2h` checks the recent hours by hand.
+
+Thread detail and Mark done must stay fast as the account grows (FEN-836, on
+633 threads and a 26 MB, 61,000-event `replica.json`): a thread's links come
+from per-file request and mention caches, so a write no longer makes the next
+detail read rescan every request (90 → 5 ms), and the journal keeps the
+encoding of events it already saved, so a write encodes only its new events
+(Mark done 130 → 43 ms median).
+
 ## Pass / fail rules
 
 - **Threshold (p95):** any metric whose `p95` exceeds its budget fails

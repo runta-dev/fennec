@@ -382,6 +382,12 @@ func writeCompactJSON(path string, value any) error {
 
 // writeFile replaces path with data durably (temp file, fsync, rename).
 func writeFile(path string, data []byte) error {
+	return writeFileParts(path, data)
+}
+
+// writeFileParts is writeFile for content in pieces, written one after
+// another, so a large file need not be copied into one buffer first.
+func writeFileParts(path string, parts ...[]byte) error {
 	var err error
 	if err = os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
@@ -391,9 +397,11 @@ func writeFile(path string, data []byte) error {
 		return err
 	}
 	defer os.Remove(temp.Name())
-	if _, err = temp.Write(append(data, '\n')); err != nil {
-		temp.Close()
-		return err
+	for _, part := range append(parts, []byte{'\n'}) {
+		if _, err = temp.Write(part); err != nil {
+			temp.Close()
+			return err
+		}
 	}
 	if err = temp.Sync(); err != nil {
 		temp.Close()

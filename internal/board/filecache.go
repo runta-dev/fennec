@@ -55,9 +55,16 @@ type replicaHeader struct {
 type cachedReplica struct {
 	key   fileKey
 	state ReplicaState
+	// events is state.Events as JSON array elements (comma separated, no
+	// brackets), kept by saveReplica; nil after a read from disk.
+	events []byte
 }
 
 var replicas sync.Map // replica path -> cachedReplica
+
+// replicaSaves serializes saveReplica's reuse of a cached events encoding,
+// which it extends in place.
+var replicaSaves sync.Mutex
 
 // loadReplica returns the parsed journal, parsing replica.json only when it
 // changed since the last read. The result is shared: callers must not modify
@@ -83,7 +90,7 @@ func (s Store) loadReplica() (ReplicaState, error) {
 	}
 	// Stored under the key taken before the read: if the file was replaced in
 	// between, the next stat sees the new key and reads again.
-	replicas.Store(path, cachedReplica{key, state})
+	replicas.Store(path, cachedReplica{key: key, state: state})
 	return state, nil
 }
 
@@ -105,18 +112,75 @@ func (s Store) replica() (ReplicaState, error) {
 
 // saveReplica writes the journal and keeps it as the cached copy, so the
 // next lock does not parse what this process just wrote.
+//
+// FEN-836: encoding the whole journal (61,000 events, 26 MB) for every write
+// took most of a Mark done's ~130 ms. Events are only ever appended to the
+// journal they were read from, so the encoding of the ones already saved is
+// kept and only new events are encoded.
 func (s Store) saveReplica(state ReplicaState) error {
 	path := s.replicaPath()
-	if err := writeCompactJSON(path, state); err != nil {
+	replicaSaves.Lock()
+	defer replicaSaves.Unlock()
+	var events []byte
+	encoded := 0
+	if v, ok := replicas.Load(path); ok {
+		c := v.(cachedReplica)
+		if n := len(c.state.Events); c.events != nil && n <= len(state.Events) && (n == 0 || sameMutation(c.state.Events[n-1], state.Events[n-1])) {
+			// Extending in place is safe: every cached entry is a prefix of
+			// this one and reads only up to its own length.
+			events, encoded = c.events, n
+		}
+	}
+	for _, event := range state.Events[encoded:] {
+		data, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		if len(events) > 0 {
+			events = append(events, ',')
+		}
+		events = append(events, data...)
+	}
+	if events == nil {
+		events = []byte{}
+	}
+	if err := writeReplicaFile(path, state, events); err != nil {
 		replicas.Delete(path)
 		return err
 	}
 	if key, err := statKey(path); err == nil {
 		state.Seen = maps.Clone(state.Seen)
 		state.Events = slices.Clip(state.Events)
-		replicas.Store(path, cachedReplica{key, state})
+		replicas.Store(path, cachedReplica{key, state, events})
+	} else {
+		replicas.Delete(path)
 	}
 	return nil
+}
+
+// sameMutation reports whether a and b are the same journal event: a
+// version (clock and origin replica) names one event.
+func sameMutation(a, b Mutation) bool {
+	return a.Version == b.Version && a.Object == b.Object
+}
+
+// writeReplicaFile writes state as writeCompactJSON would, with its events
+// already encoded.
+func writeReplicaFile(path string, state ReplicaState, events []byte) error {
+	id, err := json.Marshal(state.ID)
+	if err != nil {
+		return err
+	}
+	seen, err := json.Marshal(state.Seen)
+	if err != nil {
+		return err
+	}
+	if state.Events == nil {
+		return writeFile(path, fmt.Appendf(nil, `{"id":%s,"clock":%d,"events":null,"seen":%s}`, id, state.Clock, seen))
+	}
+	head := fmt.Appendf(nil, `{"id":%s,"clock":%d,"events":[`, id, state.Clock)
+	tail := fmt.Appendf(nil, `],"seen":%s}`, seen)
+	return writeFileParts(path, head, events, tail)
 }
 
 // replicaHeader reads the replica's ID, Seen and event count from the cached
@@ -450,11 +514,17 @@ func (s Store) related(project string, n int) ([]Related, error) {
 	if v, ok := graphs.Load(dir); ok && sigErr == nil && v.(cachedGraph).signature == signature {
 		graph = v.(cachedGraph)
 	} else {
-		requests, err := s.projectRequests(project)
+		// FEN-836: any write (a status change, a new message) changes the
+		// signature. Re-reading and rescanning all 633 requests of a busy
+		// queue for one thread's links took ~90 ms; the requests and their
+		// references come from the per-file caches MirrorThreads uses, so
+		// only changed files are read and scanned again.
+		requests, keys, err := s.mirrorRequests(project)
 		if err != nil {
 			return nil, err
 		}
-		graph = cachedGraph{signature: signature, edges: edges(p, requests), requests: map[int]Request{}}
+		all := edgesWith(p, requests, func(n int, r Request) []found { return s.cachedMentions(project, p, n, r, keys[n]) })
+		graph = cachedGraph{signature: signature, edges: all, requests: map[int]Request{}}
 		for number, r := range requests {
 			graph.requests[number] = Request{Number: r.Number, Title: r.Title, Status: r.Status}
 		}

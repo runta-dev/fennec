@@ -1,9 +1,6 @@
 package board
 
 import (
-	"errors"
-	"os"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -205,29 +202,6 @@ func relatedFor(n int, requests map[int]Request, all []edge) []Related {
 		}
 	}
 	return out
-}
-
-func (s Store) projectRequests(project string) (map[int]Request, error) {
-	if _, err := s.Project(project); err != nil {
-		return nil, err
-	}
-	entries, err := os.ReadDir(filepath.Join(s.projectDir(project), "requests"))
-	if errors.Is(err, os.ErrNotExist) {
-		return map[int]Request{}, nil
-	} else if err != nil {
-		return nil, err
-	}
-	requests := map[int]Request{}
-	for _, entry := range entries {
-		n, err := strconv.Atoi(strings.TrimSuffix(entry.Name(), ".json"))
-		if err != nil || !strings.HasSuffix(entry.Name(), ".json") {
-			continue
-		}
-		if r, err := s.Request(project, n); err == nil {
-			requests[r.Number] = r
-		}
-	}
-	return requests, nil
 }
 
 // Related lists request n's links and backlinks.
