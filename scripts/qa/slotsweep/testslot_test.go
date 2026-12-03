@@ -255,3 +255,26 @@ test ! -e "$PRIORITY_DIR/$dead.env"
 		t.Fatalf("%v\n%s", err, out)
 	}
 }
+
+// A lease still booting (no meta.env yet) is neither stale nor reclaimed; a
+// lease whose VM process exited is.
+func TestStatusBootingAndDeadVM(t *testing.T) {
+	home := slotEnv(t)
+	out, err := slotScript(t, home, `
+mkdir "$STATE_DIR/vm1.lock"
+sleep 0 & dead=$!; wait "$dead"
+mkdir "$STATE_DIR/vm2.lock"
+printf 'SLOT=vm2\nHOLDER=FEN-9\nACQUIRED_EPOCH=%s\nTART_PID=%s\n' "$(date +%s)" "$dead" > "$STATE_DIR/vm2.lock/meta.env"
+cmd_status > "$QA_DIR/status.out" 2>/dev/null || true
+grep -Eq '^vm1 +booting .*acquire in progress' "$QA_DIR/status.out"
+grep -Eq '^vm2 +stale +FEN-9 .*reclaimable: its VM process [0-9]+ exited' "$QA_DIR/status.out"
+cmd_reclaim_stale 2>/dev/null
+test -d "$STATE_DIR/vm1.lock" && test ! -d "$STATE_DIR/vm2.lock"
+`)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if log := readLog(t, home); !strings.Contains(log, "reclaimed vm2 from FEN-9: its VM process") {
+		t.Fatalf("reclaim.log = %q", log)
+	}
+}

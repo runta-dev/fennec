@@ -274,13 +274,11 @@ cmd_status() {
     fi
     local state="busy"
     local detail=""
-    if is_vm_slot "$s"; then
-      if [ -n "$TART_PID" ] && kill -0 "$TART_PID" 2>/dev/null; then
-        detail="ip=${VM_IP:-?} pid=$TART_PID"
-      else
-        state="stale"
-        detail="tart pid=${TART_PID:-?} dead (release --force)"
-      fi
+    if [ ! -f "$(meta_file "$s")" ]; then
+      state="booting"
+      detail="acquire in progress"
+    elif is_vm_slot "$s"; then
+      detail="ip=${VM_IP:-?} pid=${TART_PID:-?}"
     else
       detail="host fennecqa"
     fi
