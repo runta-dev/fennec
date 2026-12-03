@@ -19,6 +19,7 @@ import (
 )
 
 type Transport struct {
+	build                BuildInfo
 	capabilities         map[string]bool
 	initialized          atomic.Bool
 	commandSockets       atomic.Int32 // open command sockets (DialSocket)
@@ -249,6 +250,9 @@ func startTransport(input io.WriteCloser, output io.ReadCloser, wait func() erro
 				}
 				initialized = true
 				transport.mu.Lock()
+				if frame.Build != nil {
+					transport.build = *frame.Build
+				}
 				transport.capabilities = map[string]bool{}
 				for _, capability := range frame.Capabilities {
 					transport.capabilities[capability] = true
@@ -352,6 +356,13 @@ func (transport *Transport) Resume(ctx context.Context) error {
 	transport.suspended = false
 	transport.mu.Unlock()
 	return nil
+}
+
+// RunningBuild returns the build reported by the current ready peer.
+func (transport *Transport) RunningBuild() (BuildInfo, bool) {
+	transport.mu.Lock()
+	defer transport.mu.Unlock()
+	return transport.build, transport.initialized.Load() && transport.err == nil && !transport.suspended && transport.build.Version != ""
 }
 
 func (transport *Transport) Supports(capability string) bool {

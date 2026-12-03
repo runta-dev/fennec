@@ -216,7 +216,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 		prefs := settings.snapshot().(desktopPreferences)
 		return effectiveSandboxPolicy(home, prefs)
 	}
-	controller := &controlplane.Controller{Account: manager, Connectivity: network, Prepare: services.prepare, Session: services.session, Services: services.snapshot, CloudConnection: services.cloudConnection}
+	controller := &controlplane.Controller{Account: manager, Connectivity: network, Prepare: services.prepare, Session: services.session, Services: services.snapshot, CloudConnection: services.cloudConnection, RunningTerminal: services.runningTerminal}
 	controller.Additional = services.handlers(controller)
 	for method, handler := range services.tailnetHandlers() {
 		controller.Additional[method] = handler

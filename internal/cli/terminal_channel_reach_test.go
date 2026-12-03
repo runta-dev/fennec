@@ -7,6 +7,7 @@ import (
 	"fennec/internal/connectivity"
 	"fennec/internal/terminalstream"
 	"io"
+	"strings"
 	"testing"
 	"time"
 )
@@ -31,21 +32,33 @@ func TestConnectionStatusRequiresProtocolReadinessAndRecovers(t *testing.T) {
 	if got := channel.connectionStatus(now); got != "connecting" {
 		t.Fatalf("unconfirmed handshake counted as ready: %s", got)
 	}
-	go json.NewEncoder(serverWrite).Encode(terminalstream.Frame{Type: "ready", Version: terminalstream.ProtocolVersion})
+	channel.runtimeID = "owned"
+	services := &daemonServices{epoch: 2, channel: channel}
+	build := terminalstream.BuildInfo{Version: "0.5.37", SHA256: strings.Repeat("ab", 32)}
+	go json.NewEncoder(serverWrite).Encode(terminalstream.Frame{Type: "ready", Version: terminalstream.ProtocolVersion, Build: &build})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	if err := channel.transport.Ready(ctx); err != nil {
 		t.Fatal(err)
+	}
+	info := services.runningTerminal(2, "owned")
+	if info == nil || info.Version != build.Version || info.SHA256 != build.SHA256 || info.Source != "running" {
+		t.Fatalf("handshake metadata: %+v", info)
+	}
+	if services.runningTerminal(1, "owned") != nil || services.runningTerminal(2, "other") != nil {
+		t.Fatal("reported a different runtime")
 	}
 	channel.err = errors.New("stale error")
 	if got := channel.connectionStatus(now); got != "ready" {
 		t.Fatalf("old error masked current protocol: %s", got)
 	}
 	channel.transport.Abort()
+	if services.runningTerminal(2, "owned") != nil {
+		t.Fatal("reported disconnected terminal")
+	}
 	if got := channel.connectionStatus(now); got != "session_unavailable" {
 		t.Fatalf("closed channel was treated as connected: %s", got)
 	}
-	services := &daemonServices{epoch: 2, channel: channel}
 	if got := services.cloudConnection(1); got != "" {
 		t.Fatalf("old account received connection state: %s", got)
 	}

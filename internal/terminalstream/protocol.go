@@ -24,6 +24,7 @@ type Frame struct {
 	ConfigurationGZIP []byte                      `json:"configuration_gzip,omitempty"`
 	Result            json.RawMessage             `json:"result,omitempty"`
 	Version           int                         `json:"version,omitempty"`
+	Build             *BuildInfo                  `json:"build,omitempty"`
 	Type              string                      `json:"type"`
 	Term              string                      `json:"term,omitempty"`
 	ID                string                      `json:"id,omitempty"`

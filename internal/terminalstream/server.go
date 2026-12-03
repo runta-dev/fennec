@@ -141,7 +141,8 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 		capabilities = append(capabilities, CapabilityComputer)
 		capabilities = append(capabilities, CapabilityCodexAppServer, CapabilityCodexAppServerEarlyInput, CapabilitySessionImport, CapabilityDeviceRelay, CapabilityCommand, CapabilityMagpieWeb, CapabilityPreview, CapabilityBoard, CapabilityBoardImages, CapabilityBoardWebP, CapabilityBoardWait, CapabilityThreadSession, CapabilityCloudArchive, CapabilitySocketEarlyInput)
 	}
-	if err := emit(Frame{Type: "ready", Version: ProtocolVersion, Capabilities: capabilities}); err != nil {
+	build := ExecutableBuild()
+	if err := emit(Frame{Type: "ready", Version: ProtocolVersion, Build: &build, Capabilities: capabilities}); err != nil {
 		return err
 	}
 	scanner := bufio.NewScanner(input)

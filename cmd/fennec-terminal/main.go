@@ -139,6 +139,9 @@ func run() (int, error) {
 	if err != nil {
 		return 1, err
 	}
+	if len(os.Args) == 2 && os.Args[1] == "version" {
+		return 0, json.NewEncoder(os.Stdout).Encode(terminalstream.ExecutableBuild())
+	}
 	if len(os.Args) == 2 && os.Args[1] == "protocol-version" {
 		fmt.Fprintln(os.Stdout, terminalstream.ProtocolVersion)
 		return 0, nil

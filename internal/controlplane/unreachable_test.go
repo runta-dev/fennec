@@ -2,8 +2,10 @@ package controlplane
 
 import (
 	"context"
+	"encoding/json"
 	"fennec/internal/account"
 	"fennec/internal/connectivity"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -65,4 +67,41 @@ func TestReadyComputerThatCannotBeReachedIsReportedUnreachable(t *testing.T) {
 	if state.Preparation["stage"] != "setup_retrying" || state.Connection != "ready" {
 		t.Fatalf("recovery retained a connection error: %+v", state)
 	}
+}
+
+func TestRuntimeStatusTerminalJSON(t *testing.T) {
+	manager := account.New(context.Background(), &testCredentials{}, "")
+	epoch := manager.Snapshot().Epoch
+	c := &Controller{Account: manager, runtime: RuntimeState{Epoch: epoch, RuntimeID: "owned", Stage: "ready"}}
+	encode := func() map[string]json.RawMessage {
+		t.Helper()
+		data, err := json.Marshal(c.RuntimeStatus())
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]json.RawMessage
+		if err := json.Unmarshal(data, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if encode()["terminal"] != nil {
+		t.Fatal("unknown terminal included")
+	}
+	want := TerminalStatus{Version: "0.5.37", SHA256: strings.Repeat("ab", 32), Source: "running"}
+	c.RunningTerminal = func(e uint64, id string) *TerminalStatus {
+		if e != epoch || id != "owned" {
+			t.Fatal(e, id)
+		}
+		return &want
+	}
+	raw := encode()["terminal"]
+	var got map[string]string
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got["version"] != want.Version || got["sha256"] != want.SHA256 || got["source"] != want.Source {
+		t.Fatal(string(raw))
+	}
+	t.Log(string(raw))
 }

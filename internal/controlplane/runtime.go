@@ -24,7 +24,14 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
+type TerminalStatus struct {
+	Version string `json:"version"`
+	SHA256  string `json:"sha256,omitempty"`
+	Source  string `json:"source"`
+}
+
 type RuntimeState struct {
+	Terminal    *TerminalStatus   `json:"terminal,omitempty"`
 	Epoch       uint64            `json:"epoch"`
 	Generation  uint64            `json:"generation"`
 	Pending     bool              `json:"pending"`
@@ -66,6 +73,14 @@ func (c *Controller) runtimeSnapshot() RuntimeState {
 	if online && c.CloudConnection != nil {
 		connection = c.CloudConnection(account.Epoch)
 	}
+	result := c.runtimeState(account, online, connection)
+	if online && result.RuntimeID != "" && c.RunningTerminal != nil {
+		result.Terminal = c.RunningTerminal(account.Epoch, result.RuntimeID)
+	}
+	return result
+}
+
+func (c *Controller) runtimeState(account account.Snapshot, online bool, connection string) RuntimeState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.runtime.Epoch != account.Epoch {

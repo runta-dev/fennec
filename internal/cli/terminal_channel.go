@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fennec/internal/connectivity"
+	"fennec/internal/controlplane"
 	"fennec/internal/launcher"
 	"fennec/internal/launchprofile"
 	"fennec/internal/terminalstream"
@@ -312,4 +313,22 @@ func (s *daemonServices) cloudConnection(epoch uint64) string {
 		return ""
 	}
 	return channel.connectionStatus(time.Now())
+}
+
+func (s *daemonServices) runningTerminal(epoch uint64, runtimeID string) *controlplane.TerminalStatus {
+	s.mu.Lock()
+	channel, current := s.channel, s.epoch
+	s.mu.Unlock()
+	if channel == nil || current != epoch || channel.runtimeID != runtimeID {
+		return nil
+	}
+	transport := channel.peekAlive()
+	if transport == nil {
+		return nil
+	}
+	build, ok := transport.RunningBuild()
+	if !ok {
+		return nil
+	}
+	return &controlplane.TerminalStatus{Version: build.Version, SHA256: build.SHA256, Source: "running"}
 }

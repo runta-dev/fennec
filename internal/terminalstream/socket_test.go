@@ -29,6 +29,9 @@ func TestSocketStreamRelaysBytesWithinCreditWindow(t *testing.T) {
 	if err := transport.Ready(ctx); err != nil {
 		t.Fatal(err)
 	}
+	if got, ok := transport.RunningBuild(); !ok || got != ExecutableBuild() {
+		t.Fatalf("ready frame reported build %+v, available %v", got, ok)
+	}
 	if !transport.Supports(CapabilityCodexAppServer) {
 		t.Fatal("socket capability not advertised")
 	}
