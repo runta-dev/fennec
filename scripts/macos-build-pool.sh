@@ -30,7 +30,14 @@ pool_event() {
 
 pool_has_room() {
   pool_free=$(df -Pk "$pool_dir" | awk 'NR==2 {print $4}')
-  pool_required_free=${FENNEC_DEV_MIN_FREE_KIB:-31457280}
+  pool_required_free=${FENNEC_DEV_MIN_FREE_KIB:-}
+  if [ -z "$pool_required_free" ]; then
+    case "${tag:-}" in
+      ci-platform) pool_required_free=10485760 ;;
+      ci-package) pool_required_free=20971520 ;;
+      *) pool_required_free=31457280 ;;
+    esac
+  fi
   pool_reason="disk: ${pool_free:-unknown} KiB free, $pool_required_free KiB required"
   [ "${pool_free:-0}" -ge "$pool_required_free" ] || return 1
   pool_memory_free=$(memory_pressure -Q | awk '/System-wide memory free percentage:/ {gsub(/%/, "", $NF); print $NF}')

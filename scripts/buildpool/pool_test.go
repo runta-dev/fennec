@@ -122,3 +122,30 @@ func TestCancelledRunnerDoesNotAcquireSlot(t *testing.T) {
 		t.Fatalf("missing orphaned request event: %v %s", err, ledger)
 	}
 }
+
+func TestDiskBudgetsKeepSmallChecksRunnable(t *testing.T) {
+	script, err := filepath.Abs("../macos-build-pool.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, check := range []struct {
+		tag      string
+		freeKiB  string
+		wantRoom bool
+	}{
+		{"ci-platform", "15728640", true},
+		{"ci-package", "15728640", false},
+		{"ci-package", "26214400", true},
+		{"ci-desktop", "26214400", false},
+		{"FEN-794", "26214400", false},
+		{"ci-platform", "9437184", false},
+	} {
+		t.Run(check.tag+"-"+check.freeKiB, func(t *testing.T) {
+			command := exec.Command("sh", "-c", `. "$1"; unset FENNEC_DEV_MIN_FREE_KIB FENNEC_DEV_PERSONAL_MAC FENNEC_DEV_MIN_MEMORY_PERCENT; tag=$2; free_kib=$3; pool_dir=/tmp; df() { printf 'header\ndisk 99999999 0 %s\n' "$free_kib"; }; memory_pressure() { echo 'System-wide memory free percentage: 90%'; }; pool_has_room`, "disk-budget-test", script, check.tag, check.freeKiB)
+			output, err := command.CombinedOutput()
+			if (err == nil) != check.wantRoom {
+				t.Fatalf("room=%v, want %v: %v %s", err == nil, check.wantRoom, err, output)
+			}
+		})
+	}
+}
