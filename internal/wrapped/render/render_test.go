@@ -137,9 +137,9 @@ func TestCardCopyAndArt(t *testing.T) {
 		!strings.Contains(visible, "Night") || !strings.Contains(visible, "Day") {
 		t.Fatalf("stat bars %q", visible)
 	}
-	// The persona reveal is the share card, second to last; the advice card follows it.
-	if pos(r, "persona") != Cards(r)-1 || r.Cards[Cards(r)-1].ID != "advice" || strings.Contains(string(p), "Share to X") {
-		t.Fatal("persona card is not second to last, or the PNG card has the share action")
+	// The persona reveal is the share card. The notes card follows it (second to last), then the advice card (last).
+	if pos(r, "persona") != Cards(r)-2 || pos(r, "notes") != Cards(r)-1 || r.Cards[Cards(r)-1].ID != "advice" || strings.Contains(string(p), "Share to X") {
+		t.Fatal("persona card is not third to last, notes is not second to last, advice is not last, or the PNG card has the share action")
 	}
 	deck, _ := Deck(r, Options{PNG: true, SharePNG: []byte("\x89PNG")})
 	reveal := regexp.MustCompile(`(?s)<section class="card c5".*?</section>`).FindString(string(deck))
