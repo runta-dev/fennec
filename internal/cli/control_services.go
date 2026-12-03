@@ -59,6 +59,7 @@ type daemonServices struct {
 	metricsDemandAt                            time.Time
 	metricsWake                                chan struct{}
 	channel                                    *terminalChannel
+	channelSet                                 chan struct{}
 	onRuntimeDeleted                           func(ctx context.Context, epoch uint64, owner, runtimeID string) error
 	transferSlots                              chan struct{}
 	syncMigrationRuntime                       string
@@ -386,6 +387,7 @@ func (s *daemonServices) runtimeEvent(epoch uint64, event map[string]json.RawMes
 					defer s.mu.Unlock()
 					if s.epoch == epoch {
 						s.channel = channel
+						s.channelSetLocked()
 						listingStarted := time.Now()
 						var firstListing sync.Once
 						channel.mu.Lock()

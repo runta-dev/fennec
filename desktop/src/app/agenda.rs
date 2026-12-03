@@ -49,6 +49,9 @@ pub(crate) struct Agenda {
     archiving: bool,
     archive_generation: u64,
     archive_failed: bool,
+    /// FEN-764: first reads failed in a row, and whether a retry waits.
+    failures: usize,
+    retrying: bool,
     collapse: Option<std::time::Instant>,
     heights: std::rc::Rc<std::cell::RefCell<HashMap<usize, f32>>>,
 }
@@ -118,6 +121,23 @@ impl FennecWindow {
         }
     }
 
+    /// FEN-764: reads a failed agenda again after `wait`, while the tab
+    /// still shows that project and it still has nothing read.
+    fn retry_agenda(&mut self, project: String, wait: Duration, cx: &mut Context<Self>) {
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(state) = this.agenda.get_mut(&project) {
+                    state.retrying = false;
+                }
+                let shown = this.side_tab == SideTab::Agenda && !this.side_hidden && this.channel_project() == Some(project.as_str());
+                if shown && this.load_failed.contains(&format!("agenda:{project}")) {
+                    this.fetch_agenda(project, cx);
+                }
+            });
+        }));
+    }
+
     fn fetch_agenda(&mut self, project: String, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
         let generation = self.agenda.get(&project).map_or(0, |state| state.archive_generation);
@@ -129,15 +149,23 @@ impl FennecWindow {
                 if state.archiving || state.archive_generation != generation { return; }
                 match read {
                     Ok(doc) => {
+                        state.failures = 0;
                         if state.doc.as_ref().is_some_and(|d| d.body == doc.body && d.line_times == doc.line_times) {
                             return;
                         }
                         state.doc = Some(doc);
                         this.load_failed.remove(&format!("agenda:{project}"));
                     }
-                    // A failed first read stops the skeleton (FEN-398).
+                    // FEN-398 / FEN-764: a failed first read is tried again
+                    // by itself (nothing else may read it again), and only
+                    // a long failure stops the skeleton.
                     Err(_) if state.doc.is_none() => {
-                        if !this.load_failed.insert(format!("agenda:{project}")) {
+                        if !std::mem::replace(&mut state.retrying, true) {
+                            let wait = super::usage_panel::retry_after(state.failures);
+                            state.failures += 1;
+                            this.retry_agenda(project.clone(), wait, cx);
+                        }
+                        if !this.read_failed(format!("agenda:{project}"), cx) {
                             return;
                         }
                     }
@@ -186,7 +214,7 @@ impl FennecWindow {
         skeleton::reveal(
             format!("agenda-reveal-{}", p.id),
             content,
-            self.load_failed.contains(&format!("agenda:{}", p.id)),
+            self.load_failed.shown(&format!("agenda:{}", p.id)),
             || skeleton::pulse("agenda-skeleton", "background", agenda_bars()).into_any_element(),
             || agenda_bars().into_any_element(),
         )

@@ -278,10 +278,13 @@ const FAILED: &str = "usage";
 /// The relative renewals change by the minute.
 const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 
-/// How long to wait before trying a failed first read again: 2, 4, 8, 16,
-/// then every 30 seconds, while the tab is open.
+/// How long to wait before trying a failed first read again: 1, 2, 4, 8,
+/// then every 15 seconds, while the tab is open. FEN-764: sooner than the
+/// 2, 4, 8, 16, 30 it was, so a list behind its skeleton shows within a
+/// second or so of the cloud computer answering again (the daemon itself
+/// already waits out its reconnect).
 pub(super) fn retry_after(tries: usize) -> std::time::Duration {
-    std::time::Duration::from_secs((2u64 << tries.min(4)).min(30))
+    std::time::Duration::from_secs((1u64 << tries.min(4)).min(15))
 }
 
 impl FennecWindow {
@@ -330,7 +333,7 @@ impl FennecWindow {
                         Err(e) => {
                             tracing::warn!("usage: read failed: {e:#}");
                             // A later failure keeps what is shown.
-                            if this.usage.is_none() && this.load_failed.insert(FAILED.into()) {
+                            if this.usage.is_none() && this.read_failed(FAILED, cx) {
                                 cx.notify();
                             }
                         }
@@ -436,7 +439,7 @@ impl FennecWindow {
             skeleton::reveal(
                 "usage-reveal",
                 content,
-                self.load_failed.contains(FAILED),
+                self.load_failed.shown(FAILED),
                 || skeleton::pulse("usage-skeleton", "background", skeleton_rows()).into_any_element(),
                 || skeleton_rows().into_any_element(),
             )
@@ -891,7 +894,7 @@ mod tests {
     #[test]
     fn failed_reads_are_tried_again_sooner_first() {
         let secs: Vec<u64> = (0..7).map(|i| retry_after(i).as_secs()).collect();
-        assert_eq!(secs, vec![2, 4, 8, 16, 30, 30, 30]);
+        assert_eq!(secs, vec![1, 2, 4, 8, 15, 15, 15]);
     }
 
     #[test]

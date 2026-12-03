@@ -47,7 +47,7 @@ func (b boardClient) dial(ctx context.Context) (net.Conn, error) {
 		}
 		return store.Dial(ctx)
 	}
-	if _, _, _, ok := b.s.account.Session(); !ok {
+	if !b.s.signedIn() {
 		return nil, &control.Fault{Code: "login_required", Message: "Sign in to Fennec"}
 	}
 	channel := b.channel
@@ -70,6 +70,59 @@ func (b boardClient) dial(ctx context.Context) (net.Conn, error) {
 		return nil, &control.Fault{Code: "not_ready", Message: "The cloud computer is updating", Retryable: true}
 	}
 	return transport.DialSocket(ctx, terminalstream.SocketBoard, "")
+}
+
+// cloudChannelWait bounds how long a cloud board call waits for the cloud
+// channel while the daemon connects (FEN-764). Every install restarts the
+// daemon, and its channel takes 3-20 s to come back; reads arriving then
+// failed at once with "Connecting to the cloud computer", so the desktop's
+// right panel showed a failure after each restart. It stays under the
+// desktop's 30 s socket timeout and the call's own 30 s deadline.
+var cloudChannelWait = 15 * time.Second
+
+func (s *daemonServices) signedIn() bool {
+	if s.account == nil {
+		return true
+	}
+	_, _, _, ok := s.account.Session()
+	return ok
+}
+
+// awaitChannel returns once the daemon has a cloud channel, or after wait,
+// when ctx ends, or at once when nobody is signed in.
+func (s *daemonServices) awaitChannel(ctx context.Context, wait time.Duration) bool {
+	if !s.signedIn() {
+		return false
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		s.mu.Lock()
+		if s.channel != nil {
+			s.mu.Unlock()
+			return true
+		}
+		if s.channelSet == nil {
+			s.channelSet = make(chan struct{})
+		}
+		set := s.channelSet
+		s.mu.Unlock()
+		select {
+		case <-set:
+		case <-ctx.Done():
+			return false
+		case <-timer.C:
+			return false
+		}
+	}
+}
+
+// channelSetLocked wakes the calls waiting in awaitChannel. Hold s.mu.
+func (s *daemonServices) channelSetLocked() {
+	if s.channelSet != nil {
+		close(s.channelSet)
+		s.channelSet = nil
+	}
 }
 
 var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.-]{0,200}(\?(include_retired=1|before=[0-9]{1,20}))?$`)
@@ -153,6 +206,11 @@ func (b boardClient) needsInitialCloudRoute() bool {
 
 // do sends one request and returns the status and JSON body.
 func (b boardClient) do(ctx context.Context, method, path string, body any) (int, json.RawMessage, error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if !b.local && b.channel == nil {
+		b.s.awaitChannel(ctx, cloudChannelWait)
+	}
 	store, channel, lifetime := b.s.boardSnapshot()
 	if b.scope != "" && b.scope != store.Namespace {
 		return 0, nil, &control.Fault{Code: "board_changed", Message: "The cloud computer changed; refresh the queue", Retryable: true}
@@ -181,8 +239,6 @@ func (b boardClient) do(ctx context.Context, method, path string, body any) (int
 		}
 		payload = bytes.NewReader(data)
 	}
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	client := &http.Client{Transport: &http.Transport{
 		DialContext:        func(ctx context.Context, _, _ string) (net.Conn, error) { return b.dial(ctx) },
 		DisableKeepAlives:  true,

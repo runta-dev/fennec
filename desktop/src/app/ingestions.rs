@@ -126,7 +126,10 @@ impl FennecWindow {
                 let alive = this.update(cx, |this, cx| {
                     if let Some(project) = list {
                         let first = prefetched.as_deref() != Some(project.as_str()) && !this.ingestion_feeds.contains_key(&project);
-                        if first || shown && round % 3 == 0 {
+                        // FEN-764: a list still failing to load is read on
+                        // every tick while shown, not every third.
+                        let failing = this.load_failed.contains(&format!("ingestions:{project}"));
+                        if first || shown && (round % 3 == 0 || failing) {
                             prefetched = Some(project.clone());
                             this.fetch_ingestion_list(project, cx);
                         }
@@ -184,7 +187,7 @@ impl FennecWindow {
                 }
                 // FEN-398: a failed first read stops the skeleton.
                 let Ok(feed) = feed else {
-                    if !this.ingestion_feeds.contains_key(&project) && this.load_failed.insert(format!("ingestions:{project}")) {
+                    if !this.ingestion_feeds.contains_key(&project) && this.read_failed(format!("ingestions:{project}"), cx) {
                         cx.notify();
                     }
                     return;
@@ -246,7 +249,7 @@ impl FennecWindow {
                 };
                 // FEN-398: a failed first read stops the skeleton.
                 let Ok(mut d) = got else {
-                    if m.detail.is_none() && this.load_failed.insert(format!("ingestion:{project}/{name}")) {
+                    if m.detail.is_none() && this.read_failed(format!("ingestion:{project}/{name}"), cx) {
                         cx.notify();
                     }
                     return;
@@ -312,7 +315,7 @@ impl FennecWindow {
         .child(skeleton::reveal(
             format!("senses-reveal-{project}"),
             content,
-            self.load_failed.contains(&format!("ingestions:{project}")),
+            self.load_failed.shown(&format!("ingestions:{project}")),
             || skeleton::pulse("ingestions-skeleton", "background", skeleton::ingestions()).into_any_element(),
             || skeleton::ingestions().into_any_element(),
         ))
@@ -928,7 +931,7 @@ impl FennecWindow {
                 (Some(d), IngestionTab::Overview) => Some(self.ingestion_overview(d, advanced, asked, now, cx)),
                 (Some(d), IngestionTab::Events) => Some(self.ingestion_events(d, older, expanded.as_deref(), show_all, now, cx)),
             }),
-            self.load_failed.contains(&format!("ingestion:{}/{}", m.project, m.name)),
+            self.load_failed.shown(&format!("ingestion:{}/{}", m.project, m.name)),
             || ingestion_body_bars(tab, true),
             move || ingestion_body_bars(tab, false),
         );

@@ -164,7 +164,7 @@ impl FennecWindow {
                                     this.requests.insert(project.clone(), state.fallback.clone());
                                 }
                             }
-                            this.load_failed.insert(format!("requests:{project}"));
+                            this.read_failed(format!("requests:{project}"), cx);
                             tracing::debug!("request index of {project}: {error}");
                             this.retry_request_list(project.clone(), generation, cx);
                             cx.notify();
@@ -385,7 +385,15 @@ mod tests {
         cx.run_until_parked();
         assert!(cx.debug_bounds("request-list-retry").is_none(), "no Retry when nothing loaded");
         assert!(cx.debug_bounds("no-sessions").is_none(), "a failed read is not an empty list");
-        assert!(cx.debug_bounds("load-failed").is_some(), "one quiet line says it is retrying");
+        assert!(cx.debug_bounds("load-failed").is_none(), "FEN-764: a fresh failure keeps the skeleton");
+        assert!(cx.debug_bounds("sessions-skeleton").is_some());
+        cx.update(|_, cx| app.update(cx, |app, cx| {
+            app.load_failed.backdate(&format!("requests:{project}"), super::super::skeleton::FAILED_AFTER);
+            cx.notify();
+        }));
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("no-sessions").is_none(), "a failed read is not an empty list");
+        assert!(cx.debug_bounds("load-failed").is_some(), "a long failure shows one quiet line");
         cx.update(|_, cx| app.update(cx, |app, cx| { app.load_failed.clear(); cx.notify(); }));
         cx.run_until_parked();
         assert!(cx.debug_bounds("no-sessions").is_some(), "a read that succeeded empty is empty");

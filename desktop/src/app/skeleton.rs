@@ -6,8 +6,10 @@
 //! where it started).
 //!
 //! Rules (FEN-215's): only before the first read, so a refresh keeps what is
-//! shown and never flashes back to bars; and a first read that fails shows
-//! `failed()` ("Couldn't load. Retrying…"), not bars forever.
+//! shown and never flashes back to bars. FEN-764: a first read that fails
+//! keeps the bars while it is tried again (a restart's reconnect, a blip);
+//! only one that has kept failing for `FAILED_AFTER` gives way to
+//! `failed()`, a faint icon and one quiet line, never bars forever.
 //!
 //! Frame cost (FEN-392): the bars are laid out once, like any element. The
 //! breathing is a veil of the surface colour painted over them with a
@@ -90,7 +92,8 @@ pub(crate) fn pulse_rounded(selector: &'static str, surface: &str, radius: f32, 
 }
 
 /// FEN-434: `content` once it is read, until then the skeleton (or
-/// `failed()` when the first read failed). Bars giving way to content
+/// `failed()` when `load_failed`: pass `Failures::shown`, so a read that
+/// failed only briefly keeps the skeleton, FEN-764). Bars giving way to content
 /// crossfade for 150 ms (`swap::REVEAL`) instead of cutting: the content
 /// fades in while the bars, held at the strength the veil had, fade out
 /// over it. Only a swap seen happening fades; content drawn again later
@@ -135,17 +138,91 @@ pub(crate) fn line(font: f32, width: impl Into<DefiniteLength>) -> Div {
     h_flex().h(px(font * LINE)).flex_none().child(bar(width, (font * 0.72).round()))
 }
 
-/// What a list or page shows when its first read failed. The readers keep
-/// trying, so it says so.
+/// FEN-764: how long a list's reads must have kept failing, with nothing
+/// read yet, before it says so. Shorter failures (the 3-20 s reconnect after
+/// each restart, a network blip) stay behind the skeleton while the readers
+/// try again.
+pub(crate) const FAILED_AFTER: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// The lists whose reads are failing, by key ("requests:<project>",
+/// "agenda:<project>"...), each with when it started failing.
+#[derive(Default)]
+pub(crate) struct Failures(std::collections::HashMap<String, std::time::Instant>);
+
+impl Failures {
+    /// True when `key` was not failing yet.
+    pub(crate) fn insert(&mut self, key: impl Into<String>) -> bool {
+        let mut fresh = false;
+        self.0.entry(key.into()).or_insert_with(|| {
+            fresh = true;
+            std::time::Instant::now()
+        });
+        fresh
+    }
+
+    /// True when `key` was failing.
+    pub(crate) fn remove(&mut self, key: &str) -> bool {
+        self.0.remove(key).is_some()
+    }
+
+    pub(crate) fn contains(&self, key: &str) -> bool {
+        self.0.contains_key(key)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    /// Failing for `FAILED_AFTER` or longer: the list shows `failed()`.
+    pub(crate) fn shown(&self, key: &str) -> bool {
+        self.0.get(key).is_some_and(|since| since.elapsed() >= FAILED_AFTER)
+    }
+
+    /// Tests: as if `key` had been failing for `by` already.
+    #[cfg(test)]
+    pub(crate) fn backdate(&mut self, key: &str, by: std::time::Duration) {
+        if let Some(since) = self.0.get_mut(key) {
+            *since -= by;
+        }
+    }
+}
+
+impl FennecWindow {
+    /// A read of list `key` failed: notes when it started failing, and
+    /// draws the window again once that is `FAILED_AFTER` ago and it still
+    /// fails, so `failed()` replaces the skeleton then. True when `key` was
+    /// not failing yet.
+    pub(crate) fn read_failed(&mut self, key: impl Into<String>, cx: &mut Context<Self>) -> bool {
+        let key = key.into();
+        if !self.load_failed.insert(key.clone()) {
+            return false;
+        }
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(FAILED_AFTER).await;
+            let _ = this.update(cx, |this, cx| {
+                if this.load_failed.contains(&key) {
+                    cx.notify();
+                }
+            });
+        }));
+        true
+    }
+}
+
+/// What a list or page shows once its reads have kept failing for
+/// `FAILED_AFTER` (FEN-764; FEN-414's empty-state look): a faint icon over
+/// one muted line. The readers keep trying, and a read that comes in
+/// replaces it.
 pub(crate) fn failed() -> AnyElement {
-    div()
+    v_flex()
         .debug_selector(|| "load-failed".into())
-        .py(px(30.0))
-        .flex()
-        .justify_center()
-        .text_size(px(12.5))
-        .text_color(c("f_muted"))
-        .child(t("load_failed"))
+        .w_full()
+        .py(px(40.0))
+        .items_center()
+        .gap(px(10.0))
+        .child(ui::icon("cloud-off", 20.0, c("f_muted").opacity(0.6)))
+        .child(div().text_size(px(12.5)).text_color(c("f_muted")).child(t("load_failed")))
         .into_any_element()
 }
 

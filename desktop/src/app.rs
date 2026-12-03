@@ -65,6 +65,8 @@ mod project_archive_tests;
 #[cfg(test)]
 mod agenda_live_tests;
 #[cfg(test)]
+mod load_failure_tests;
+#[cfg(test)]
 mod knowledge_load_tests;
 #[cfg(test)]
 mod column_layout_tests;
@@ -154,9 +156,12 @@ pub struct FennecWindow {
     deleted_projects: std::collections::HashSet<String>,
     pub(crate) requests: HashMap<String, Vec<Request>>,
     /// FEN-398: lists whose first read failed (`"requests:<project>"`,
-    /// `"ingestions:<project>"`, `"ingestion:<project>/<name>"`): they show
-    /// `skeleton::failed` instead of a skeleton until a read succeeds.
-    pub(crate) load_failed: std::collections::HashSet<String>,
+    /// `"ingestions:<project>"`, `"ingestion:<project>/<name>"`,
+    /// `"agenda:<project>"`, usage). FEN-764: they keep the skeleton, and
+    /// show `skeleton::failed` only once the reads have kept failing for
+    /// `skeleton::FAILED_AFTER` (`Failures::shown`; `read_failed` redraws
+    /// then), until a read succeeds.
+    pub(crate) load_failed: skeleton::Failures,
     /// FEN-472: what is left of the agents' subscriptions (`usage_panel`).
     usage: Option<usage_panel::Usage>,
     /// A usage read (with its retries) is under way.
@@ -1408,7 +1413,7 @@ impl FennecWindow {
             // FEN-398: a first read that failed stops the skeleton.
             Some((id, Err(e))) if !self.requests.contains_key(&id) => {
                 tracing::debug!("requests of {id}: {e:#}");
-                if self.load_failed.insert(format!("requests:{id}")) {
+                if self.read_failed(format!("requests:{id}"), cx) {
                     changed = true;
                 }
             }
@@ -2715,10 +2720,12 @@ impl FennecWindow {
                     // FEN-434: the skeleton crossfades into the cards.
                     .when(sessions, |d| {
                         // FEN-549: a read that failed with nothing to show is
-                        // not "Nothing in progress": the quiet "Couldn't load.
-                        // Retrying…" line stands there until a read succeeds
-                        // (the reader tries again by itself; no Retry button).
+                        // not "Nothing in progress": it keeps the skeleton
+                        // while the reader tries again by itself (no Retry
+                        // button), and FEN-764: only reads failing for
+                        // `skeleton::FAILED_AFTER` show `skeleton::failed`.
                         let failed = self.load_failed.contains(&format!("requests:{}", p.id));
+                        let failed_long = self.load_failed.shown(&format!("requests:{}", p.id));
                         let content = (!unread && !(failed && shown.is_empty())).then(|| {
                             v_flex()
                                 .w_full()
@@ -2752,7 +2759,7 @@ impl FennecWindow {
                             skeleton::reveal(
                                 format!("sessions-reveal-{}", p.id),
                                 content,
-                                failed,
+                                failed_long,
                                 || skeleton::pulse("sessions-skeleton", "background", skeleton::sessions()).into_any_element(),
                                 || skeleton::sessions().into_any_element(),
                             )

@@ -39,9 +39,10 @@ pub(crate) struct SessionModal {
     pub tab: ModalTab,
     /// The thread with its messages, for the overview.
     pub(super) detail: Option<board::Request>,
-    /// FEN-398: the first read of `detail` failed (it is read again in 3 s);
-    /// the overview says so instead of showing its skeleton.
-    load_failed: bool,
+    /// FEN-398: since when the reads of `detail` have failed (it is read
+    /// again every 3 s). FEN-764: the overview keeps its skeleton, and says
+    /// so only after `skeleton::FAILED_AFTER`.
+    load_failed: Option<std::time::Instant>,
     /// `updated` of the thread when it was last fetched (or is being).
     fetched: Option<String>,
     /// The Session tab is resuming the thread's ended session.
@@ -151,7 +152,7 @@ impl FennecWindow {
             thread: thread.clone(),
             tab,
             detail: None,
-            load_failed: false,
+            load_failed: None,
             fetched: None,
             resuming: false,
             scroll: ScrollHandle::new(),
@@ -266,19 +267,20 @@ impl FennecWindow {
                     Ok(request) => {
                         if let Some(m) = this.session_modal.as_mut().filter(|m| m.thread == thread) {
                             m.detail = Some(request);
-                            m.load_failed = false;
+                            m.load_failed = None;
                             cx.notify();
                         }
                     }
                     Err(e) => {
                         tracing::warn!("thread {n}: {e:#}");
-                        // FEN-398: no skeleton forever; say so and read again
-                        // in 3 s (the list may not change to trigger it).
+                        // FEN-398: no skeleton forever; read again in 3 s (the
+                        // list may not change to trigger it), and say so after
+                        // `skeleton::FAILED_AFTER` (FEN-764).
                         let Some(m) = this.session_modal.as_mut().filter(|m| m.thread == thread && m.detail.is_none())
                         else {
                             return;
                         };
-                        m.load_failed = true;
+                        m.load_failed.get_or_insert_with(std::time::Instant::now);
                         cx.notify();
                         this._tasks.push(cx.spawn(async move |this, cx| {
                             cx.background_executor().timer(Duration::from_secs(3)).await;
@@ -363,7 +365,7 @@ impl FennecWindow {
     /// at the newest message and follows new ones while at the bottom.
     fn thread_overview(&self, n: u64, agent: &str, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         use super::skeleton;
-        let failed = self.session_modal.as_ref().is_some_and(|m| m.load_failed);
+        let failed = self.session_modal.as_ref().and_then(|m| m.load_failed).is_some_and(|since| since.elapsed() >= skeleton::FAILED_AFTER);
         let content = self.thread_overview_content(n, agent, window, cx);
         let root = || {
             div()
