@@ -24,6 +24,8 @@ func monitorService(w Watcher) (string, string) {
 		return "google-docs", "Google Docs"
 	case "browser-keepalive-google":
 		return "google-account", "Google Account"
+	case "notion-monitor":
+		return "notion", "Notion"
 	}
 	if w.Connection != "" || len(w.ConnectionParts) > 0 {
 		return w.Name, w.Title

@@ -66,6 +66,8 @@ type Tools struct {
 	DiscordReply DiscordReplyFunc
 	// DiscordWebSend sends a Discord message as the logged-in web user (FEN-554).
 	DiscordWebSend DiscordWebSendFunc
+	// NotionReply posts a comment to a Notion page or discussion thread (FEN-714).
+	NotionReply NotionReplyFunc
 }
 
 // Reviews tracks the "→ review" events handed to one run and which of
@@ -509,6 +511,8 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.knowledge(raw)
 	case "discord_reply":
 		return t.discordReply(raw)
+	case "notion_reply":
+		return t.notionReply(raw)
 	case "thread":
 		var in struct {
 			Action, Title, Body, Agent, Ref, Status, Text string

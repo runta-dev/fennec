@@ -20,6 +20,8 @@ type Deps struct {
 	DiscordReply DiscordReplyFunc
 	// DiscordWebSend sends Discord messages as the logged-in web user (FEN-554).
 	DiscordWebSend DiscordWebSendFunc
+	// NotionReply posts comments to Notion pages or discussions (FEN-714).
+	NotionReply NotionReplyFunc
 }
 
 // Start runs the projects' owner agents beside the queue service until ctx
@@ -27,7 +29,7 @@ type Deps struct {
 // (FENNEC_OWNER_*, see ReuseConfigFromEnv; the watcher review's, see
 // WatchReviewConfigFromEnv).
 func Start(ctx context.Context, d Deps) {
-	r := Runner{Store: d.Board, Ingestions: d.Ingestions, DiscordReply: d.DiscordReply, DiscordWebSend: d.DiscordWebSend, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Demand: DemandConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
+	r := Runner{Store: d.Board, Ingestions: d.Ingestions, DiscordReply: d.DiscordReply, DiscordWebSend: d.DiscordWebSend, NotionReply: d.NotionReply, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Demand: DemandConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
 	go func() {
 		if err := r.Run(ctx); err != nil {
 			log.Printf("main channel: %v", err)

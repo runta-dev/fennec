@@ -24,6 +24,7 @@ import (
 	"fennec/internal/ingestion"
 	"fennec/internal/localssh"
 	"fennec/internal/magpieweb"
+	"fennec/internal/notion"
 	"fennec/internal/preview"
 	"fennec/internal/project"
 	"fennec/internal/projecticon"
@@ -197,6 +198,12 @@ func run() (int, error) {
 		defer stop()
 		return 0, discord.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
 	}
+	// Notion Monitor poll, auth, and reply CLI (FEN-714).
+	if len(os.Args) >= 2 && os.Args[1] == "notion" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return 0, notion.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "preview" {
 		return 0, preview.Command(home, os.Args[2:], os.Stdout)
 	}
@@ -308,6 +315,13 @@ func run() (int, error) {
 					return "", "", err
 				}
 				return res.MessageID, res.Link, nil
+			},
+			NotionReply: func(ctx context.Context, pageID, discussionID, text string) (string, string, error) {
+				res, err := notion.ReplyWithConfig(ctx, home, pageID, discussionID, text)
+				if err != nil {
+					return "", "", err
+				}
+				return res.CommentID, res.Link, nil
 			},
 		})
 		scheduler.Run(ctx)
