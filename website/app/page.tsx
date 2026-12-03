@@ -56,7 +56,7 @@ export default function Home() {
           <PermissionShowcase/>
         </article>
         <article className="benefit-row" data-reveal>
-          <div className="benefit-copy"><h3>Idle machines become agent computers.</h3><p>Add a spare MacBook, a Mac mini, or a Linux box as a worker computer. The cloud computer sends builds and heavy jobs to whichever one is free, including iOS and macOS builds that need a Mac.</p></div>
+          <div className="benefit-copy"><h3>Idle machines become agent computers.</h3><p>Add a spare MacBook, a Mac mini, or any other spare machine as a worker computer. The cloud computer sends builds and heavy jobs to whichever one is free, including iOS and macOS builds that need a Mac.</p></div>
           <WorkerShowcase/>
         </article>
       </section>
