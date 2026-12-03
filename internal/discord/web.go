@@ -362,6 +362,59 @@ type WebPollOptions struct {
 // session alive, detects session expiry without retrying login, and emits one
 // RoutineEvent JSON line per new incoming personal DM.
 func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
+	err := webPoll(ctx, opts, stdout)
+	var transient *transientError
+	if !errors.As(err, &transient) {
+		if err == nil {
+			clearRetryStreak(opts.StatePath)
+		}
+		return err
+	}
+	// FEN-779: Discord Web sometimes can't reach its gateway for a few
+	// minutes (no OP_HELLO, websocket errors) while still logged in, or the
+	// shared browser is busy. Nothing was forwarded and the watermark was
+	// kept, so the next run catches up: count it, and only fail the run once
+	// it keeps happening.
+	streak := bumpRetryStreak(opts.StatePath)
+	if streak < webRetryableRuns {
+		log.Printf("discord web: %v; incomplete run %d/%d, will retry next run (watermark kept)", transient.err, streak, webRetryableRuns)
+		return nil
+	}
+	updateWatchersConnection(opts.Home, opts.Project, collectWatchers(opts.Watcher, opts.SyncWatchers), "reauth", "Discord Web keeps failing to load personal DMs; check the cloud browser")
+	return fmt.Errorf("%w (%d incomplete runs in a row)", transient.err, streak)
+}
+
+// transientError marks a poll that read nothing reliable for a reason that
+// usually clears by itself; the watermark was not advanced.
+type transientError struct{ err error }
+
+func (e *transientError) Error() string { return e.err.Error() }
+func (e *transientError) Unwrap() error { return e.err }
+
+func transient(format string, args ...any) error {
+	return &transientError{err: fmt.Errorf(format, args...)}
+}
+
+// webRetryableRuns is how many incomplete runs in a row are tolerated; the
+// next one fails. At a 5 min cadence, 3 is about 15 minutes.
+var webRetryableRuns = 3
+
+func retryStreakPath(statePath string) string { return statePath + ".retry" }
+
+func bumpRetryStreak(statePath string) int {
+	n := 0
+	if data, err := os.ReadFile(retryStreakPath(statePath)); err == nil {
+		n, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+	}
+	n++
+	_ = os.MkdirAll(filepath.Dir(statePath), 0700)
+	_ = os.WriteFile(retryStreakPath(statePath), []byte(strconv.Itoa(n)+"\n"), 0600)
+	return n
+}
+
+func clearRetryStreak(statePath string) { _ = os.Remove(retryStreakPath(statePath)) }
+
+func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	started := time.Now()
 	ctx, cancel := context.WithTimeout(ctx, webPollHardLimit)
 	defer cancel()
@@ -374,7 +427,7 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	lockCancel()
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			return fmt.Errorf("discord web: shared browser busy: another Discord poll or send held it for %s; next run retries", webPollLockWait)
+			return transient("discord web: shared browser busy: another Discord poll or send held it for %s", webPollLockWait)
 		}
 		return err
 	}
@@ -418,7 +471,7 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 				fresh, err := attachSharedBrowser(ctx, opts.Home, webHomeURL)
 				if err != nil {
 					session = &cdpSession{}
-					return fmt.Errorf("discord web: reopen tab: %w", err)
+					return transient("discord web: reopen tab: %w", err)
 				}
 				session = fresh
 			} else if err := session.navigate(ctx, webHomeURL); err != nil {
@@ -430,7 +483,7 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 			break
 		}
 		if err := ctx.Err(); err != nil {
-			return fmt.Errorf("discord web: page not ready within the %s run limit (dms=%d, account id read=%t): %w", webPollHardLimit, st.DMCount, st.SelfID != "", err)
+			return transient("discord web: page not ready within the %s run limit (dms=%d, account id read=%t): %w", webPollHardLimit, st.DMCount, st.SelfID != "", err)
 		}
 	}
 	watchersToUpdate := collectWatchers(opts.Watcher, opts.SyncWatchers)
@@ -443,11 +496,10 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		return nil
 	}
 	if !st.HasApp {
-		updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "reauth", "Unable to read Discord personal DMs; check login state")
-		return fmt.Errorf("discord web: page did not finish loading (path=%s)", st.Path)
+		return transient("discord web: page did not finish loading (path=%s)", st.Path)
 	}
 	if st.SelfID == "" {
-		return fmt.Errorf("discord web: unable to identify logged-in account after %d attempts of %ds (path=%s, dms=%d, panels=%q); no messages forwarded", webHydrateAttempts, webHydrateSeconds, st.Path, st.DMCount, st.Panels)
+		return transient("discord web: page not ready, account not identified after %d attempts of %ds (path=%s, dms=%d, panels=%q); no messages forwarded", webHydrateAttempts, webHydrateSeconds, st.Path, st.DMCount, st.Panels)
 	}
 
 	var dms []webDMChannel
@@ -581,7 +633,7 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		if err := saveWebSeen(opts.StatePath, seenState); err != nil {
 			return err
 		}
-		return fmt.Errorf("discord web: could not read %d of %d DMs (%s); emitted %d, kept the watermark so the next run retries them", len(unread), len(candidates), strings.Join(unread, ","), emitted)
+		return transient("discord web: could not read %d of %d DMs (%s); emitted %d", len(unread), len(candidates), strings.Join(unread, ","), emitted)
 	}
 	if baseline {
 		log.Printf("discord web: keep-alive ok; initialized DM baseline (%d messages across %d DMs)", len(seenState.SeenIDs), len(candidates))

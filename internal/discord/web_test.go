@@ -26,6 +26,10 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	inspections, tabs, neverReady, readFails := 0, 0, false, false
 	defer func(seconds int) { webHydrateSeconds = seconds }(webHydrateSeconds)
 	webHydrateSeconds = 2
+	// Each failure case below must surface at once; the streak tolerance
+	// has its own check at the end.
+	defer func(runs int) { webRetryableRuns = runs }(webRetryableRuns)
+	webRetryableRuns = 1
 	upgrader := websocket.Upgrader{}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -198,9 +202,37 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	neverReady, tabs = true, 0
 	var output bytes.Buffer
 	err = WebPoll(context.Background(), options, &output)
-	if err == nil || !strings.Contains(err.Error(), "unable to identify logged-in account after 2 attempts of 2s") || output.Len() != 0 || tabs != 2 {
+	if err == nil || !strings.Contains(err.Error(), "account not identified after 2 attempts of 2s") || output.Len() != 0 || tabs != 2 {
 		t.Fatalf("never-ready poll: err=%v output=%q tabs=%d", err, output.String(), tabs)
 	}
+
+	// FEN-779 recurrence: Discord can't reach its gateway for a few minutes
+	// while still logged in. Such runs are retryable: exit cleanly with
+	// nothing forwarded, fail only the third in a row, reset after success.
+	clearRetryStreak(options.StatePath)
+	webRetryableRuns = 3
+	for run := 1; run <= 3; run++ {
+		output.Reset()
+		err = WebPoll(context.Background(), options, &output)
+		if run < 3 && (err != nil || output.Len() != 0) {
+			t.Fatalf("incomplete run %d should be retryable: err=%v output=%q", run, err, output.String())
+		}
+		if run == 3 && (err == nil || !strings.Contains(err.Error(), "3 incomplete runs in a row")) {
+			t.Fatalf("third incomplete run should fail: err=%v", err)
+		}
+	}
+	neverReady, inspections = false, 3
+	messages = nil
+	messages = []webDOMMessage{messageAt(time.Now(), otherID)}
+	output.Reset()
+	if err = WebPoll(context.Background(), options, &output); err != nil || bytes.Count(output.Bytes(), []byte("\n")) != 1 {
+		t.Fatalf("recovered run: err=%v output=%q", err, output.String())
+	}
+	if _, statErr := os.Stat(retryStreakPath(options.StatePath)); !os.IsNotExist(statErr) {
+		t.Fatalf("retry streak not cleared after a good run: %v", statErr)
+	}
+	neverReady = true
+	webRetryableRuns = 1
 
 	// The hard run limit ends a stuck poll on time, with an error.
 	savedLimit := webPollHardLimit
