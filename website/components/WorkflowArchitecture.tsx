@@ -15,10 +15,10 @@ function VerticalConnector({ label, delay = '0s' }: { label?: string; delay?: st
 
 export default function WorkflowArchitecture() {
   return (
-    <figure className="workflow-architecture" aria-label="Same local workflow, cloud-powered agents">
+    <figure className="workflow-architecture" aria-label="Your Mac and cloud computer, connected">
       <div className="architecture-layout">
         <section className="architecture-side" aria-labelledby="architecture-mac">
-          <h4 id="architecture-mac"><Laptop/>Your Laptop</h4>
+          <h4 id="architecture-mac"><Laptop/>Your Mac</h4>
           <div className="architecture-box architecture-tools-box">
             <div className="architecture-tools">
               <span><img src="/icons/codex-color.svg" width="14" height="14" alt=""/>Codex</span>
@@ -49,25 +49,25 @@ export default function WorkflowArchitecture() {
         </section>
 
         <div className="architecture-handoff">
-          <strong>Seamless cloud handoff</strong>
+          <strong>Your Mac and cloud computer</strong>
           <svg className="architecture-h-arrow" viewBox="0 0 132 18" fill="none" aria-hidden="true">
             <path d="M4 9h124M9.5 3.5 4 9l5.5 5.5m113-11L128 9l-5.5 5.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
             <line className="architecture-h-stream" x1="12" y1="9" x2="120" y2="9"/>
             <circle className="architecture-h-bead fwd" cx="14" cy="9" r="2.6"/>
             <circle className="architecture-h-bead rev" cx="118" cy="9" r="2.4"/>
           </svg>
-          <span>Shared SSH connection</span>
+          <span>Connected and working together</span>
         </div>
 
         <section className="architecture-side" aria-labelledby="architecture-cloud">
-          <h4 id="architecture-cloud"><Cloud/>Cloud / Self-Hosted</h4>
+          <h4 id="architecture-cloud"><Cloud/>Cloud or your server</h4>
           <div className="architecture-hosts">
             <div className="architecture-host">
               <Cloud/>
               <div>
                 <strong>Runta Cloud</strong>
                 <small className="architecture-highlight">
-                  24/7 · Dynamic scaling
+                  24/7 · More power when you need it
                   <span className="architecture-scale-bars" aria-hidden="true"><i/><i/><i/></span>
                 </small>
               </div>
@@ -75,19 +75,19 @@ export default function WorkflowArchitecture() {
             <div className="architecture-host">
               <Server/>
               <div>
-                <strong>Self-Hosted</strong>
-                <small>Your Linux server · You manage uptime &amp; capacity</small>
+                <strong>Your own server</strong>
+                <small>You keep it running</small>
               </div>
             </div>
           </div>
           <div className="architecture-box">
             <Bot/>
-            <strong>Persistent agent sessions</strong>
+            <strong>Agents keep working</strong>
           </div>
           <VerticalConnector delay="1.6s"/>
           <div className="architecture-box">
             <Brain/>
-            <strong>Model APIs</strong>
+            <strong>AI models</strong>
           </div>
         </section>
       </div>
