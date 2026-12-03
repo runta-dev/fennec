@@ -558,13 +558,13 @@ type Options struct {
 	// eyebrow and persona lede; it stays in the local page and never reaches
 	// the JSON report.
 	Name string
-	// SharePNG is the persona card's PNG, embedded so Share to X can hand
+	// SharePNG is the persona card's PNG, embedded so Share can hand
 	// the image to the share sheet or the clipboard from a file:// page.
 	SharePNG []byte
 	// CardPNGs are every card's PNG by card ID, embedded so Save image
 	// works from a file:// page on every card.
 	CardPNGs map[string][]byte
-	// ShareEveryCard puts Share to X on every card's footer, not only the
+	// ShareEveryCard puts Share on every card's footer, not only the
 	// persona card (option b, for review).
 	ShareEveryCard bool
 }

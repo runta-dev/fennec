@@ -153,7 +153,7 @@
     if(mute)mute.textContent=music.muted?'Sound off':'Sound on';
   }
   // Cover name: page prefill or localStorage fenWrappedName. Live-updates the
-  // start eyebrow and persona lede; also personalizes Share to X text.
+  // start eyebrow and persona lede; also personalizes Share text.
   var nm=document.getElementById('nm');
   var AP='\u2019', ELL='\u2026', COVER_MAX=16, LEDE_MAX=20;
   function name(){return nm?nm.value.trim():'';}

@@ -59,7 +59,7 @@ func TestDeckIsLocalStory(t *testing.T) {
 		t.Fatal("share intent must be behind the click handler only")
 	}
 	for _, want := range []string{`class="bars"`, `class="seg"`, "ArrowRight", "ArrowLeft", "touchstart", "touchend", "prefers-reduced-motion",
-		`<audio id="music" loop preload="none" src="music.mp3">`, "fenWrappedMuted", `id="go"`, `class="sv" data-png="data:image/png;base64,`, "Share to X"} {
+		`<audio id="music" loop preload="none" src="music.mp3">`, "fenWrappedMuted", `id="go"`, `class="sv" data-png="data:image/png;base64,`, `>Share</button>`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -119,7 +119,7 @@ func TestFirstPage(t *testing.T) {
 	r := report(t)
 	for n := 1; n <= Cards(r); n++ {
 		p, err := Card(r, n)
-		if err != nil || network.Match(p) || strings.Contains(string(p), "<script") || strings.Contains(string(p), "Share to X") {
+		if err != nil || network.Match(p) || strings.Contains(string(p), "<script") || strings.Contains(string(p), `>Share</button>`) {
 			t.Fatalf("card %d: %v", n, err)
 		}
 	}
@@ -149,7 +149,7 @@ func TestCardCopyAndArt(t *testing.T) {
 	}
 	// The persona reveal is the share card. Without an ask the greeting card
 	// is omitted, so persona is second to last and advice is last.
-	if pos(r, "persona") != Cards(r)-1 || pos(r, "notes") != 0 || r.Cards[Cards(r)-1].ID != "advice" || strings.Contains(string(p), "Share to X") {
+	if pos(r, "persona") != Cards(r)-1 || pos(r, "notes") != 0 || r.Cards[Cards(r)-1].ID != "advice" || strings.Contains(string(p), `>Share</button>`) {
 		t.Fatal("persona card is not second to last, notes appeared without an ask, advice is not last, or the PNG card has the share action")
 	}
 	deck, _ := Deck(r, Options{PNG: true, SharePNG: []byte("\x89PNG")})
@@ -526,7 +526,7 @@ func TestOpeningSaysLocal(t *testing.T) {
 	}
 }
 
-// Share to X embeds the persona PNG for the share sheet or the clipboard,
+// Share embeds the persona PNG for the share sheet or the clipboard,
 // with a toast for the result; without a PNG it stays text-only.
 func TestShareWithImage(t *testing.T) {
 	r := report(t)
