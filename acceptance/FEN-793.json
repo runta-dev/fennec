@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "thread": "FEN-793",
+  "session": "3b2f5551a2ccbcc51bdcabe5932036c1",
+  "ui": true,
+  "human_review": false,
+  "steps": [
+    "Launch the installed Desktop (not preview mode) in a background window with a new temporary HOME, no settings file and no daemon; capture the first screen and Settings and assert both are dark.",
+    "Relaunch with the defaults a new daemon writes (theme system, theme_set false) and assert Settings is still dark.",
+    "Relaunch with a saved explicit choice for the run's theme (theme_set true) and assert Settings uses that theme.",
+    "Relaunch with a pre-FEN-793 settings file holding light without theme_set and assert Settings stays light.",
+    "Each assertion is the mean luminance of the app's own rendered frame; values are written to luma.txt."
+  ],
+  "command": ["bash", "acceptance/scripts/FEN-793.sh"],
+  "screenshots": [
+    "fresh.png",
+    "fresh-settings.png",
+    "initialized.png",
+    "saved.png",
+    "legacy-light.png"
+  ],
+  "timeout_seconds": 240
+}
