@@ -914,7 +914,7 @@ mod tests {
     fn ended_screen_keeps_its_text_and_status_in_its_own_message(cx: &mut TestAppContext) {
         let computer_id = "c8f11913ae965463e4a2a8d5485a6b41";
         cx.update(gpui_base::init);
-        let (app, cx) = cx.add_window_view(|window, cx| {
+        let (app, cx) = cx.add_window_view(move |window, cx| {
             let (_, receive) = async_channel::unbounded();
             let mut app = FennecWindow::build(receive, window, cx, false);
             app.board_scope = None;
@@ -949,7 +949,7 @@ mod tests {
         let reply = cx.debug_bounds("main-message-2944").expect("previous reply drawn");
         let text = cx.debug_bounds("main-message-2946").expect("ended screen keeps its text");
         let status = cx.debug_bounds("main-actions-2946").expect("ended screen shows its status");
-        assert!(cx.debug_bounds(&format!("computer-frame-{computer_id}")).is_none(), "no frame once ended");
+        assert!(cx.debug_bounds("computer-frame-c8f11913ae965463e4a2a8d5485a6b41").is_none(), "no frame once ended");
         assert!(text.top() >= reply.bottom(), "the status's message stands on its own below the reply");
         assert!(status.top() >= text.bottom(), "status sits under the message's own text");
     }
