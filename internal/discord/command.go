@@ -44,12 +44,20 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 func listenCommand(ctx context.Context, home string, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("discord listen", flag.ContinueOnError)
 	configPath := fs.String("config", DefaultConfigPath(home), "path to discord config json")
+	keywordGuilds := fs.String("keyword-guilds", "", "comma-separated server IDs whose every channel is scanned for --keyword (overrides keyword_guilds in the config)")
+	keyword := fs.String("keyword", "", "case-insensitive regular expression for keyword servers (default \"fennec\")")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	cfg, err := LoadConfig(*configPath)
 	if err != nil {
 		return err
+	}
+	if ids := splitList(*keywordGuilds); len(ids) > 0 {
+		cfg.KeywordGuilds = ids
+	}
+	if strings.TrimSpace(*keyword) != "" {
+		cfg.Keyword = *keyword
 	}
 	client, err := New(cfg)
 	if err != nil {
@@ -100,12 +108,16 @@ func replyCommand(ctx context.Context, home string, args []string, stdin io.Read
 func statusCommand(ctx context.Context, home string, args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("discord status", flag.ContinueOnError)
 	configPath := fs.String("config", DefaultConfigPath(home), "path to discord config json")
+	keywordGuilds := fs.String("keyword-guilds", "", "comma-separated server IDs to check read access in (default: keyword_guilds from the config)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	cfg, err := LoadConfig(*configPath)
 	if err != nil {
 		return err
+	}
+	if ids := splitList(*keywordGuilds); len(ids) > 0 {
+		cfg.KeywordGuilds = ids
 	}
 	client, err := New(cfg)
 	if err != nil {
@@ -120,16 +132,36 @@ func statusCommand(ctx context.Context, home string, args []string, stdout io.Wr
 		Name string `json:"name"`
 	}
 	_ = client.call(ctx, http.MethodGet, "/users/@me/guilds", nil, &guilds)
-	enc := json.NewEncoder(stdout)
-	enc.SetIndent("", "  ")
-	return enc.Encode(map[string]any{
+	report := map[string]any{
 		"bot_id":       bot.ID,
 		"bot_username": bot.Username,
 		"dm_enabled":   client.dmEnabled,
 		"forums":       cfg.Forums,
 		"channels":     cfg.Channels,
 		"guilds":       guilds,
-	})
+	}
+	if intent, err := client.messageContentIntent(ctx); err != nil {
+		report["message_content_intent"] = "unknown: " + err.Error()
+	} else if intent {
+		report["message_content_intent"] = "on"
+	} else {
+		report["message_content_intent"] = "off: the app owner turns on Message Content Intent in the Discord Developer Portal > Applications > Fennec > Bot > Privileged Gateway Intents"
+	}
+	if len(cfg.KeywordGuilds) > 0 {
+		joined := map[string]string{}
+		for _, g := range guilds {
+			joined[g.ID] = g.Name
+		}
+		var access []GuildAccess
+		for _, id := range splitList(strings.Join(cfg.KeywordGuilds, ",")) {
+			access = append(access, client.guildAccess(ctx, bot.ID, id, joined))
+		}
+		report["keyword"] = client.keywordPattern()
+		report["keyword_guilds"] = access
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(report)
 }
 
 func webLoginCommand(ctx context.Context, home string, args []string, stdout io.Writer) error {
@@ -238,4 +270,14 @@ func webImportProfileCommand(home string, args []string, stdout io.Writer) error
 		"status":  "imported",
 		"profile": *profile,
 	})
+}
+
+func splitList(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if p := strings.TrimSpace(part); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
 }

@@ -8,24 +8,35 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 )
 
-const defaultAPIBase = "https://discord.com/api/v10"
+const (
+	defaultAPIBase = "https://discord.com/api/v10"
+	defaultKeyword = "fennec"
+	maxSeen        = 4096
+)
 
 // Config holds the Discord bot credentials and watch targets for the
 // Routine listener and reply CLI. Stored at ~/.fen/discord/config.json (0600)
 // on the cloud computer, never inside routine scripts or logs.
 type Config struct {
-	BotToken   string   `json:"bot_token"`
-	Forums     []string `json:"forums,omitempty"`
-	Channels   []string `json:"channels,omitempty"`
-	Guilds     []string `json:"guilds,omitempty"`
-	DM         *bool    `json:"dm,omitempty"`
-	APIBase    string   `json:"api_base,omitempty"`
-	GatewayURL string   `json:"gateway_url,omitempty"`
+	BotToken string   `json:"bot_token"`
+	Forums   []string `json:"forums,omitempty"`
+	Channels []string `json:"channels,omitempty"`
+	Guilds   []string `json:"guilds,omitempty"`
+	DM       *bool    `json:"dm,omitempty"`
+	// KeywordGuilds are servers where every message the bot can see is
+	// scanned for Keyword (FEN-723). Matches fire as kind "keyword": no
+	// thread, no typing, the owner agent decides whether to reply.
+	KeywordGuilds []string `json:"keyword_guilds,omitempty"`
+	// Keyword is a case-insensitive regular expression; empty means "fennec".
+	Keyword    string `json:"keyword,omitempty"`
+	APIBase    string `json:"api_base,omitempty"`
+	GatewayURL string `json:"gateway_url,omitempty"`
 }
 
 // DefaultConfigPath returns ~/.fen/discord/config.json.
@@ -75,6 +86,8 @@ type Client struct {
 	forums      map[string]bool
 	channels    map[string]bool
 	guilds      map[string]bool
+	keywordIn   map[string]bool
+	keyword     *regexp.Regexp
 	dmEnabled   bool
 	typingEvery time.Duration
 	typingMax   time.Duration
@@ -87,6 +100,9 @@ type Client struct {
 	mu       sync.Mutex
 	botID    string
 	known    map[string]channelInfo
+	names    map[string]string // guild ID -> name, from GUILD_CREATE
+	seen     map[string]bool   // message IDs already handled (FEN-723)
+	seenRing []string
 	typing   map[string]*typingLoop
 	typingWG sync.WaitGroup
 }
@@ -109,18 +125,58 @@ func New(cfg Config) (*Client, error) {
 	if cfg.DM != nil {
 		dm = *cfg.DM
 	}
+	keyword, err := compileKeyword(cfg.Keyword)
+	if err != nil {
+		return nil, err
+	}
 	return &Client{
 		cfg:         cfg,
 		http:        &http.Client{Timeout: 30 * time.Second},
 		forums:      idSet(cfg.Forums),
 		channels:    idSet(cfg.Channels),
 		guilds:      idSet(cfg.Guilds),
+		keywordIn:   idSet(cfg.KeywordGuilds),
+		keyword:     keyword,
 		dmEnabled:   dm,
 		typingEvery: typingEvery,
 		typingMax:   typingMax,
 		known:       map[string]channelInfo{},
+		names:       map[string]string{},
+		seen:        map[string]bool{},
 		typing:      map[string]*typingLoop{},
 	}, nil
+}
+
+// compileKeyword compiles the keyword pattern, always case-insensitive.
+func compileKeyword(pattern string) (*regexp.Regexp, error) {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" {
+		pattern = defaultKeyword
+	}
+	re, err := regexp.Compile("(?i)" + pattern)
+	if err != nil {
+		return nil, fmt.Errorf("discord: keyword %q: %w", pattern, err)
+	}
+	return re, nil
+}
+
+// firstSight reports whether id has not been handled yet and records it.
+// Discord can deliver a MESSAGE_CREATE twice (resume replay, reconnects);
+// the routine also dedupes by key, but a second mention would start a
+// second thread before that.
+func (c *Client) firstSight(id string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.seen[id] {
+		return false
+	}
+	c.seen[id] = true
+	c.seenRing = append(c.seenRing, id)
+	if len(c.seenRing) > maxSeen {
+		delete(c.seen, c.seenRing[0])
+		c.seenRing = c.seenRing[1:]
+	}
+	return true
 }
 
 func idSet(ids []string) map[string]bool {

@@ -107,6 +107,37 @@ type gatewayMessage struct {
 		Size        int64  `json:"size"`
 		URL         string `json:"url"`
 	} `json:"attachments"`
+	Embeds []messageEmbed `json:"embeds"`
+}
+
+type messageEmbed struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	URL         string `json:"url"`
+	Author      *struct {
+		Name string `json:"name"`
+	} `json:"author"`
+	Footer *struct {
+		Text string `json:"text"`
+	} `json:"footer"`
+	Fields []struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	} `json:"fields"`
+}
+
+func (e messageEmbed) text() string {
+	parts := []string{e.Title, e.Description, e.URL}
+	if e.Author != nil {
+		parts = append(parts, e.Author.Name)
+	}
+	if e.Footer != nil {
+		parts = append(parts, e.Footer.Text)
+	}
+	for _, f := range e.Fields {
+		parts = append(parts, f.Name, f.Value)
+	}
+	return strings.Join(parts, "\n")
 }
 
 type gatewaySession struct {
@@ -341,9 +372,31 @@ func (c *Client) runOnce(ctx context.Context, queue chan<- gatewayMessage, s *ga
 				c.botID = r.User.ID
 				c.mu.Unlock()
 				ready = true
-				log.Printf("discord: gateway ready as %s (forums=%d channels=%d dm=%v)", r.User.Username, len(c.forums), len(c.channels), c.dmEnabled)
+				log.Printf("discord: gateway ready as %s (forums=%d channels=%d dm=%v keyword_guilds=%d keyword=%q)", r.User.Username, len(c.forums), len(c.channels), c.dmEnabled, len(c.keywordIn), c.keywordPattern())
 			case "RESUMED":
 				ready = true
+			case "GUILD_CREATE":
+				var g struct {
+					ID          string        `json:"id"`
+					Name        string        `json:"name"`
+					Unavailable bool          `json:"unavailable"`
+					Channels    []channelInfo `json:"channels"`
+					Threads     []channelInfo `json:"threads"`
+				}
+				if json.Unmarshal(p.D, &g) != nil || g.ID == "" || g.Unavailable {
+					break
+				}
+				c.mu.Lock()
+				c.names[g.ID] = g.Name
+				c.mu.Unlock()
+				for _, ch := range append(g.Channels, g.Threads...) {
+					if ch.ID != "" {
+						c.remember(ch)
+					}
+				}
+				if c.keywordIn[g.ID] {
+					log.Printf("discord: server %s (%s) available, scanning %d channel(s) and %d active thread(s) for %q", g.Name, g.ID, len(g.Channels), len(g.Threads), c.keywordPattern())
+				}
 			case "THREAD_CREATE", "CHANNEL_CREATE":
 				var info channelInfo
 				if json.Unmarshal(p.D, &info) == nil && info.ID != "" {
@@ -375,6 +428,9 @@ func (c *Client) handle(ctx context.Context, emit func(RoutineEvent), m gatewayM
 	if m.Author.Bot || m.WebhookID != "" || m.Author.ID == botID ||
 		(m.Type != messageTypeDefault && m.Type != messageTypeReply) ||
 		!isSnowflake(m.ID) || !isSnowflake(m.ChannelID) || !isSnowflake(m.Author.ID) {
+		return
+	}
+	if !c.firstSight(m.ID) {
 		return
 	}
 
@@ -413,8 +469,11 @@ func (c *Client) handle(ctx context.Context, emit func(RoutineEvent), m gatewayM
 		return
 	}
 
-	// 2. Server messages.
-	if len(c.guilds) > 0 && !c.guilds[m.GuildID] {
+	// 2. Server messages. guilds limits the forum and mention entries;
+	// keyword servers are scanned regardless (FEN-723).
+	inGuild := len(c.guilds) == 0 || c.guilds[m.GuildID]
+	scan := c.keywordIn[m.GuildID]
+	if !inGuild && !scan {
 		return
 	}
 	mentioned := botID != "" && (strings.Contains(m.Content, "<@"+botID+">") || strings.Contains(m.Content, "<@!"+botID+">"))
@@ -424,14 +483,14 @@ func (c *Client) handle(ctx context.Context, emit func(RoutineEvent), m gatewayM
 	}
 	text = strings.TrimSpace(text)
 
-	if !mentioned && len(c.forums) == 0 {
+	if !mentioned && len(c.forums) == 0 && !scan {
 		return
 	}
 	info := c.lookup(ctx, m.ChannelID)
 	link := "https://discord.com/channels/" + m.GuildID + "/" + m.ChannelID + "/" + m.ID
 
 	// 2a. Watched forum thread (new post or reply in a watched forum).
-	if info.thread() && c.forums[info.ParentID] {
+	if inGuild && info.thread() && c.forums[info.ParentID] {
 		kind := "forum_reply"
 		if m.ID == m.ChannelID {
 			kind = "forum_post"
@@ -460,10 +519,12 @@ func (c *Client) handle(ctx context.Context, emit func(RoutineEvent), m gatewayM
 	}
 
 	// 2b. @mention in a server channel or thread.
-	if !mentioned {
-		return
-	}
-	if len(c.channels) > 0 && !c.channels[m.ChannelID] && !(info.thread() && c.channels[info.ParentID]) {
+	allowed := len(c.channels) == 0 || c.channels[m.ChannelID] || (info.thread() && c.channels[info.ParentID])
+	if !inGuild || !mentioned || !allowed {
+		// 2c. Anything else in a keyword server that mentions Fennec.
+		if scan {
+			c.keywordHit(ctx, emit, m, info, link, text, authorName, mentioned, attachments)
+		}
 		return
 	}
 	if text == "" && len(attachments) == 0 {
@@ -495,6 +556,68 @@ func (c *Client) handle(ctx context.Context, emit func(RoutineEvent), m gatewayM
 		ReplyTo:      replyTo,
 		Attachments:  c.download(ctx, m.ID, attachments),
 	}, text))
+}
+
+// keywordHit fires for a message in a keyword server whose text,
+// attachment names or embeds match the keyword, or that mentions the bot
+// outside the mention channels. Nobody asked the bot directly, so it starts
+// no thread and shows no typing: the owner agent decides.
+func (c *Client) keywordHit(ctx context.Context, emit func(RoutineEvent), m gatewayMessage, info channelInfo, link, text, authorName string, mentioned bool, attachments []AttachmentRef) {
+	match := c.keywordMatch(m, mentioned)
+	if match == "" {
+		return
+	}
+	where := info.Name
+	if info.thread() && info.ParentID != "" {
+		if parent := c.lookup(ctx, info.ParentID); parent.Name != "" {
+			where = parent.Name + " > " + info.Name
+		}
+	}
+	c.mu.Lock()
+	guildName := c.names[m.GuildID]
+	c.mu.Unlock()
+	emit(buildEvent(MessageData{
+		Source:       "discord",
+		Kind:         "keyword",
+		Match:        match,
+		MessageID:    m.ID,
+		ChannelID:    m.ChannelID,
+		GuildID:      m.GuildID,
+		GuildName:    guildName,
+		ChannelName:  where,
+		AuthorID:     m.Author.ID,
+		AuthorName:   authorName,
+		AuthorHandle: m.Author.Username,
+		Link:         link,
+		ReplyTo:      m.ID,
+		Attachments:  c.download(ctx, m.ID, attachments),
+	}, text))
+}
+
+// keywordMatch says where m matches the keyword: "text", "attachment",
+// "embed", "bot mention", or "" for no match.
+func (c *Client) keywordMatch(m gatewayMessage, mentioned bool) string {
+	switch {
+	case c.keyword.MatchString(m.Content):
+		return "text"
+	case mentioned:
+		return "bot mention"
+	}
+	for _, a := range m.Attachments {
+		if c.keyword.MatchString(a.Filename) {
+			return "attachment"
+		}
+	}
+	for _, e := range m.Embeds {
+		if c.keyword.MatchString(e.text()) {
+			return "embed"
+		}
+	}
+	return ""
+}
+
+func (c *Client) keywordPattern() string {
+	return strings.TrimPrefix(c.keyword.String(), "(?i)")
 }
 
 // download fetches a message's attachments before their signed links
