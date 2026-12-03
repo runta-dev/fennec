@@ -159,7 +159,7 @@ func (l *eventLog) all() string {
 	return strings.Join(l.lines, "\n")
 }
 
-func startSyncHarness(t *testing.T, mac map[string][]byte, state setup.NativeCredentialSyncState, online bool) *syncHarness {
+func startSyncHarness(t *testing.T, mac map[string][]byte, state setup.NativeCredentialSyncState, online bool, beforeRun ...func(*credentialSync)) *syncHarness {
 	t.Helper()
 	h := &syncHarness{mac: &fakeMacStore{data: mac}, cloud: &fakeCloudLink{answers: make(chan setup.NativeCredentialChanges, 4)}, changes: make(chan []string, 4), events: &eventLog{}, saved: &eventLog{}}
 	var mu sync.Mutex
@@ -184,6 +184,9 @@ func startSyncHarness(t *testing.T, mac map[string][]byte, state setup.NativeCre
 	h.sync.retry = 20 * time.Millisecond
 	h.sync.record = func(event, name string) { h.events.add(event + " " + name) }
 	h.sync.save = func(state setup.NativeCredentialSyncState) { b, _ := json.Marshal(state); h.saved.add(string(b)) }
+	for _, setupFn := range beforeRun {
+		setupFn(h.sync)
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
 	done := make(chan struct{})
@@ -206,10 +209,11 @@ func eventually(t *testing.T, what string, check func() bool) {
 
 func TestCredentialSyncRespectsCloudOptIn(t *testing.T) {
 	first := claudeGrant("a1", "r1", 1)
-	h := startSyncHarness(t, map[string][]byte{claudeName: first}, setup.NativeCredentialSyncState{}, true)
-	// The push loop reads the opt-in on its own goroutine.
 	var allowed atomic.Bool
-	h.sync.allowPush = func(agent string) bool { return allowed.Load() && agent == "claude" }
+	h := startSyncHarness(t, map[string][]byte{claudeName: first}, setup.NativeCredentialSyncState{}, true, func(syncer *credentialSync) {
+		// Set before workers start so the callback field is never written while pushLoop reads it.
+		syncer.allowPush = func(agent string) bool { return allowed.Load() && agent == "claude" }
+	})
 	h.changes <- []string{claudeName}
 	time.Sleep(80 * time.Millisecond)
 	if n := len(h.cloud.pushed()); n != 0 {
