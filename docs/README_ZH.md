@@ -4,9 +4,9 @@
   <a href="https://runfennec.com/"><img src="images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="images/fennec-wordmark-dark.svg" /><img src="images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
 </p>
 
-**任意 Agent，长程云端运行。**
+**始终在线的 Agent 之家。**
 
-在连着你 Mac 的云电脑上运行 Codex、Claude Code、Antigravity 等编程 Agent。合上笔记本，Agent 照常干活；用 iPhone 随时查看进度。
+在一台始终在线的云电脑上运行 Codex、Claude Code、Antigravity 等编程 Agent。合上笔记本，Agent 照常干活；你已有的闲置 Mac 和 Linux 机器可以分担繁重的构建；用 iPhone 随时查看进度。
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>

@@ -4,9 +4,9 @@
   <a href="https://runfennec.com/"><img src="images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="images/fennec-wordmark-dark.svg" /><img src="images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
 </p>
 
-**あらゆるエージェントを、長時間のクラウド実行へ。**
+**エージェントのための、常時稼働の拠点。**
 
-Codex、Claude Code、Antigravity などのコーディングエージェントを、Mac とつながったクラウドコンピューターで実行します。Mac を閉じてもエージェントは動き続け、iPhone からいつでも様子を確認できます。
+Codex、Claude Code、Antigravity などのコーディングエージェントを、常時稼働のクラウドコンピューターで実行します。Mac を閉じてもエージェントは動き続け、手元の空いている Mac や Linux マシンに重いビルドを任せられます。iPhone からいつでも様子を確認できます。
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>

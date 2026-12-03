@@ -4,9 +4,9 @@
   <a href="https://runfennec.com/"><img src="docs/images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/images/fennec-wordmark-dark.svg" /><img src="docs/images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
 </p>
 
-**Any agent, long-horizon.**
+**Always-on home for your agents.**
 
-Run Codex, Claude Code, Antigravity and other coding agents on a cloud computer connected to your Mac. Close your laptop and they keep working; check in from your iPhone anytime.
+Run Codex, Claude Code, Antigravity and other coding agents on a cloud computer that stays on. Close your laptop and they keep working. Spare Macs and Linux machines you already own can take the heavy builds, and you can check in from your iPhone anytime.
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>

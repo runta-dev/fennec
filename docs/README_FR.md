@@ -4,9 +4,9 @@
   <a href="https://runfennec.com/"><img src="images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="images/fennec-wordmark-dark.svg" /><img src="images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
 </p>
 
-**N'importe quel agent, sur le long terme.**
+**Le foyer toujours actif de vos agents.**
 
-Exécutez Codex, Claude Code, Antigravity et d'autres agents de code sur un ordinateur cloud connecté à votre Mac. Fermez votre portable, ils continuent de travailler ; suivez-les depuis votre iPhone quand vous voulez.
+Exécutez Codex, Claude Code, Antigravity et d'autres agents de code sur un ordinateur cloud toujours allumé. Fermez votre portable, ils continuent de travailler ; les Mac et machines Linux que vous possédez déjà peuvent prendre en charge les compilations lourdes, et vous pouvez les suivre depuis votre iPhone quand vous voulez.
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>

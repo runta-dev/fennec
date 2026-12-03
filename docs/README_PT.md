@@ -4,9 +4,9 @@
   <a href="https://runfennec.com/"><img src="images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="images/fennec-wordmark-dark.svg" /><img src="images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
 </p>
 
-**Qualquer agente, em execução contínua.**
+**A casa sempre ativa dos seus agentes.**
 
-Execute Codex, Claude Code, Antigravity e outros agentes de programação em um computador na nuvem conectado ao seu Mac. Feche o notebook e eles continuam trabalhando; acompanhe pelo iPhone quando quiser.
+Execute Codex, Claude Code, Antigravity e outros agentes de programação em um computador na nuvem sempre ligado. Feche o notebook e eles continuam trabalhando; os Macs e máquinas Linux que você já tem podem assumir os builds pesados, e você acompanha pelo iPhone quando quiser.
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>

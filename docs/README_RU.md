@@ -4,9 +4,9 @@
   <a href="https://runfennec.com/"><img src="images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="images/fennec-wordmark-dark.svg" /><img src="images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
 </p>
 
-**Любой агент — для долгих задач.**
+**Дом для ваших агентов, который всегда онлайн.**
 
-Запускайте Codex, Claude Code, Antigravity и других агентов для программирования на облачном компьютере, подключённом к вашему Mac. Закройте ноутбук — они продолжат работу, а следить за ними можно с iPhone.
+Запускайте Codex, Claude Code, Antigravity и других агентов для программирования на облачном компьютере, который всегда включён. Закройте ноутбук — они продолжат работу; свободные Mac и Linux-машины, которые у вас уже есть, могут взять на себя тяжёлые сборки, а следить за всем можно с iPhone.
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
