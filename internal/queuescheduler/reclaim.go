@@ -13,10 +13,10 @@ type Ender interface {
 	End(ctx context.Context, address string) error
 }
 
-// reclaim ends idle sessions of done or deleted requests, including sessions
+// reclaim ends idle sessions of done, deleted or long-idle review requests, including sessions
 // that reappeared after the one-shot board.Request.Reclaim flag was cleared.
 // It only touches sessions this scheduler's location runs, never one an
-// unfinished request still uses, and never an agent in the middle of a turn
+// active request still uses, and never an agent in the middle of a turn
 // (Session.Busy): that session is ended after its turn. Open background shells
 // alone don't count as a turn. Once every session is gone the flag clears,
 // but only on the side that ran the request last (Request.RunLocation): both
@@ -29,6 +29,10 @@ type Ender interface {
 // reclaim also reports whether a live terminal here belongs to a run on this
 // computer (true when it can't tell): only those can need it later.
 func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool) {
+	now := time.Now()
+	if s.Now != nil {
+		now = s.Now()
+	}
 	ender, ok := s.Executor.(Ender)
 	if !ok {
 		return false
@@ -60,7 +64,7 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool
 				stops = append(stops, item{p.ID, r})
 			}
 			current[r.ExecutionSession()] = true
-			if r.Status == board.Resolved {
+			if r.Status == board.Resolved || idleReview(r.Request, now) {
 				pending = append(pending, item{p.ID, r})
 				continue
 			}
@@ -144,12 +148,20 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool
 			}
 			seen[run.Session] = true
 			for _, t := range live[run.Session] {
+				if it.request.Status == board.Review && !idleReviewTerminal(t, it.project, it.request.Number, now) {
+					done = false
+					continue
+				}
 				if t.Busy() || t.Address == "" {
 					done = false
 					continue
 				}
+				if it.request.Status == board.Review && !s.reviewStillIdle(ctx, t, it.project, it.request.Number, now) {
+					done = false
+					continue
+				}
 				latest, err := s.Store.Request(it.project, it.request.Number)
-				if err != nil || latest.Status != board.Resolved {
+				if err != nil || (latest.Status != board.Resolved && !(idleReview(latest, now) && latest.ExecutionSession() == t.ID && idleReviewTerminal(t, it.project, it.request.Number, now))) {
 					done = false
 					continue
 				}
@@ -164,6 +176,34 @@ func (s Scheduler) reclaim(ctx context.Context, listed []Session) (hereLive bool
 		}
 	}
 	return hereLive
+}
+
+const reviewIdleGrace = 30 * time.Minute
+
+func idleReview(request board.Request, now time.Time) bool {
+	if request.Status != board.Review || request.Stop != nil || len(request.Runs) == 0 || request.Updated.IsZero() || now.Sub(request.Updated) < reviewIdleGrace {
+		return false
+	}
+	run := request.Runs[len(request.Runs)-1]
+	return (run.Agent == "claude" || run.Agent == "codex") && run.State == board.Resolved && run.Finished != nil && !run.Finished.IsZero() && now.Sub(*run.Finished) >= reviewIdleGrace
+}
+
+func idleReviewTerminal(terminal Session, project string, number int, now time.Time) bool {
+	return terminal.Project == project && terminal.Request == number && terminal.Status == "done" && !terminal.Background && !terminal.StatusAt.IsZero() && now.Sub(terminal.StatusAt) >= reviewIdleGrace
+}
+
+func (s Scheduler) reviewStillIdle(ctx context.Context, terminal Session, project string, number int, now time.Time) bool {
+	listed, err := s.Executor.List(ctx)
+	if err != nil {
+		s.report(err)
+		return false
+	}
+	for _, current := range listed {
+		if current.Address == terminal.Address && current.ID == terminal.ID && current.State == "live" {
+			return idleReviewTerminal(current, project, number, now)
+		}
+	}
+	return false
 }
 
 // stop carries out request r's pending stop on this computer: it ends every
