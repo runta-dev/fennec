@@ -87,7 +87,20 @@ func setup(t *testing.T, ing Ingestion) (*Supervisor, *clock, *sink) {
 	k := &sink{}
 	s := &Supervisor{Sink: k, Now: c.now}
 	s.Register(ing)
+	stopAtEnd(t, s)
 	return s, c, k
+}
+
+// stopAtEnd drops every ingestion when the test ends. A failing probe is
+// retried at every check, and its own recheck is one, so an ingestion left
+// registered keeps probing for the rest of the test binary: under -count
+// those loops piled up to 30k goroutines and 2.4 GB (FEN-799).
+func stopAtEnd(t *testing.T, s *Supervisor) {
+	t.Cleanup(func() {
+		for _, k := range s.Keys() {
+			s.Unregister(k)
+		}
+	})
 }
 
 func eventually(t *testing.T, what string, cond func() bool) {
@@ -324,6 +337,73 @@ func TestIdleIsSuspicious(t *testing.T) {
 	}
 }
 
+// FEN-799: a check that read the clock before a newer check ran must not
+// apply its older judgement after it. The recheck that ends a run used to
+// read the time outside the lock: when it got the lock late, it judged the
+// idle ingestion at 07:05 after the 07:10 check had found it suspicious and
+// alerted, set it back to ok, and the next check alerted a second time.
+func TestLateCheckDoesNotUndoANewerJudgement(t *testing.T) {
+	sp := spec()
+	sp.IdleAfter = 30 * time.Minute
+	f := &fake{spec: sp, items: []int{10, 10, 10, 10, 10, 10, 10, 10, 10, 0}}
+	c := &clock{t: time.Date(2026, 12, 1, 6, 0, 0, 0, time.UTC)}
+	k := &sink{}
+	var (
+		gateMu sync.Mutex
+		gate   chan struct{} // while set, the next clock read waits on it
+		read   = make(chan struct{}, 1)
+	)
+	s := &Supervisor{Sink: k, Now: func() time.Time {
+		now := c.now()
+		gateMu.Lock()
+		g := gate
+		gate = nil
+		gateMu.Unlock()
+		if g != nil {
+			read <- struct{}{}
+			<-g // the reader is preempted after reading the clock
+		}
+		return now
+	}}
+	s.Register(f)
+	stopAtEnd(t, s)
+	// 06:00 to 07:05: ten runs with items, then zeros, still within IdleAfter.
+	for range 14 {
+		s.Check(context.Background())
+		settle(t, s)
+		if only(s).Health == Suspicious {
+			t.Fatalf("suspicious too early at %s", c.now().Format("15:04"))
+		}
+		c.add(5 * time.Minute)
+	}
+	c.add(-5 * time.Minute) // back to 07:05, the last round's time
+	release := make(chan struct{})
+	gateMu.Lock()
+	gate = release
+	gateMu.Unlock()
+	late := make(chan struct{})
+	go func() { s.Check(context.Background()); close(late) }() // reads 07:05, then stalls
+	<-read
+	c.add(5 * time.Minute) // 07:10: idle for 30 minutes
+	newer := make(chan struct{})
+	go func() { s.Check(context.Background()); close(newer) }()
+	select {
+	case <-newer: // the clock was read outside the lock: the newer check ran first
+	case <-time.After(200 * time.Millisecond): // it waits for the lock the late one holds
+	}
+	close(release)
+	<-late
+	<-newer
+	settle(t, s)
+	st := only(s)
+	if st.Health != Suspicious {
+		t.Fatalf("a late check moved health back: %+v", st)
+	}
+	if k.alertCount() != 1 {
+		t.Fatalf("alerted %d times, want 1", k.alertCount())
+	}
+}
+
 func TestLowVolumeIsSuspicious(t *testing.T) {
 	items := []int{100, 90, 110, 100, 95, 105, 100, 2, 1, 3}
 	f := &fake{spec: spec(), items: items}
@@ -397,6 +477,7 @@ func TestNewIngestionIsReportedBeforeItsFirstRun(t *testing.T) {
 	s := &Supervisor{Sink: k, Now: c.now}
 	start := c.now().Add(6 * time.Hour)
 	s.Register(&fake{spec: Spec{Name: "ci", Project: "p", Cadence: time.Hour, Start: start}})
+	stopAtEnd(t, s)
 	s.Check(context.Background())
 	k.mu.Lock()
 	got := append([]Status(nil), k.changes...)

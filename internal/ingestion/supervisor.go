@@ -180,8 +180,11 @@ func (s *Supervisor) Run(ctx context.Context) {
 // Check does one round: kill hung runs, start due ones, probe, and judge
 // every ingestion's health. Tests call it with a moved clock.
 func (s *Supervisor) Check(ctx context.Context) {
-	now := s.now()
+	// Read the clock under the lock: checks are applied in the order they
+	// read it, so a check that read the time earlier and got the lock late
+	// (the recheck after a run) cannot undo a newer judgement (FEN-799).
 	s.mu.Lock()
+	now := s.now()
 	if s.ctx == nil {
 		s.ctx = ctx
 	}
@@ -302,8 +305,8 @@ func safeRun(ctx context.Context, ing Ingestion) (res Result, err error) {
 
 // finish records a run's heartbeat, unless the run was already given up on.
 func (s *Supervisor) finish(e *entry, gen int, res Result, err error) {
-	now := s.now()
 	s.mu.Lock()
+	now := s.now()
 	if e.gen != gen || e.running.IsZero() {
 		s.mu.Unlock()
 		return
@@ -374,8 +377,8 @@ func (s *Supervisor) runProbe(ctx context.Context, e *entry) {
 	case <-pctx.Done():
 		err = fmt.Errorf("probe timed out after %s", e.spec.probeTimeout())
 	}
-	now := s.now()
 	s.mu.Lock()
+	now := s.now()
 	p := &Probe{At: now, OK: err == nil}
 	if err != nil {
 		p.Error = err.Error()
@@ -401,11 +404,11 @@ func (s *Supervisor) ProbeNow(ctx context.Context, key string) (Probe, error) {
 	pctx, cancel := context.WithTimeout(ctx, e.spec.probeTimeout())
 	defer cancel()
 	err := e.ing.Probe(pctx)
+	s.mu.Lock()
 	p := Probe{At: s.now(), OK: err == nil}
 	if err != nil {
 		p.Error = err.Error()
 	}
-	s.mu.Lock()
 	e.probe = &p
 	s.mu.Unlock()
 	s.recheck()
