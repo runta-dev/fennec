@@ -1,0 +1,188 @@
+package setup
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+const zcodeCredentials = "zcode/.zcode/v2/credentials.json"
+
+func zcodeDirectory(home string) string {
+	base := home
+	if value := os.Getenv("ZCODE_DATA_BASE_DIR"); filepath.IsAbs(value) {
+		base = value
+	} else {
+		raw, _ := readNativeFile(filepath.Join(home, ".zcode/v2/setting.json"))
+		if value := stringValue(jsonObject(raw)["dataBaseDir"]); filepath.IsAbs(value) {
+			base = value
+		}
+	}
+	return filepath.Join(base, ".zcode/v2")
+}
+
+func zcodeConfig(home string) (string, map[string]any, map[string]any, error) {
+	path := filepath.Join(zcodeDirectory(home), "provider_config.json")
+	raw, err := readNativeFile(path)
+	if err != nil {
+		return path, nil, nil, err
+	}
+	var doc map[string]any
+	if json.Unmarshal(raw, &doc) != nil {
+		return path, nil, nil, fmt.Errorf("cannot read ZCode model settings")
+	}
+	config, ok := doc["config"].(map[string]any)
+	if !ok {
+		return path, nil, nil, fmt.Errorf("cannot read ZCode model settings")
+	}
+	return path, doc, config, nil
+}
+
+func zcodeMagpieModels(config map[string]any) []string {
+	rules, _ := config["providerConfigRules"].(map[string]any)
+	providers, _ := rules["providerRules"].([]any)
+	for _, value := range providers {
+		provider, _ := value.(map[string]any)
+		if provider["providerId"] != "magpie" || provider["enabled"] == false {
+			continue
+		}
+		settings, _ := provider["config"].(map[string]any)
+		api, _ := settings["api"].(map[string]any)
+		if !isLocalMagpieGatewayURL(stringValue(api["baseUrl"])) {
+			continue
+		}
+		values, _ := settings["personalModelIds"].([]any)
+		models := []string{}
+		for _, value := range values {
+			if id, ok := value.(string); ok {
+				models = append(models, id)
+			}
+		}
+		return models
+	}
+	return nil
+}
+
+func readZCodeMagpieModel(home string) (string, bool) {
+	_, _, config, err := zcodeConfig(home)
+	if err != nil {
+		return "", false
+	}
+	selection, _ := config["defaultModelSelection"].(map[string]any)
+	if selection["providerId"] != "magpie" {
+		return "", false
+	}
+	model := stringValue(selection["modelId"])
+	for _, id := range zcodeMagpieModels(config) {
+		if id == model {
+			return model, true
+		}
+	}
+	return "", false
+}
+
+func writeZCodeModel(home, model string) error {
+	path, doc, config, err := zcodeConfig(home)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, id := range zcodeMagpieModels(config) {
+		found = found || id == model
+	}
+	if !found {
+		return fmt.Errorf("selected model is not available in ZCode's Magpie provider")
+	}
+	config["defaultModelSelection"] = map[string]any{"providerId": "magpie", "modelId": model}
+	raw, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeAtomicAgentFile(path, raw)
+}
+
+func ConfigureZCodeMagpie(ctx context.Context, home, model string) error {
+	if err := VerifyGatewayModel(ctx, model); err != nil {
+		return err
+	}
+	_, _, config, _ := zcodeConfig(home)
+	found := false
+	for _, id := range zcodeMagpieModels(config) {
+		found = found || id == model
+	}
+	if !found {
+		if _, err := localMagpieCommand(ctx, home, "zcode", "provider", "magpie"); err != nil {
+			return err
+		}
+	}
+	handled, err := writeConfiguredMagpieModel(ctx, home, "zcode", model)
+	if !handled {
+		return fmt.Errorf("ZCode's Magpie provider is not ready")
+	}
+	return err
+}
+
+func zcodeNativeEnvironment(root string) ([]string, error) {
+	base := filepath.Join(root, "zcode")
+	if err := os.MkdirAll(base, 0700); err != nil {
+		return nil, err
+	}
+	path := filepath.Join(base, "credential-secret")
+	if _, err := os.Stat(path); os.IsNotExist(err) {
+		secret := make([]byte, 32)
+		if _, err := rand.Read(secret); err != nil {
+			return nil, err
+		}
+		file, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil && !os.IsExist(err) {
+			return nil, err
+		}
+		if err == nil {
+			_, writeErr := file.WriteString(hex.EncodeToString(secret))
+			closeErr := file.Close()
+			if writeErr != nil {
+				return nil, writeErr
+			}
+			if closeErr != nil {
+				return nil, closeErr
+			}
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	return []string{"ZCODE_DATA_BASE_DIR=" + base, "ZCODE_CREDENTIAL_SECRET_FILE=" + path}, nil
+}
+
+func ZCodeQuotaMessage(text string) string {
+	if strings.Contains(text, "1113") && (strings.Contains(strings.ToLower(text), "insufficient balance") || strings.Contains(text, "PROVIDER_BUSINESS_ERROR")) {
+		return "ZCode's account has no available model credits. Use Magpie or sign in with an account that has an active Coding Plan."
+	}
+	return ""
+}
+
+func ZCodeGatewayEnvironment(home string) ([]string, error) {
+	root := filepath.Join(home, ".local/fennec/magpie-credentials")
+	values, err := zcodeNativeEnvironment(root)
+	if err != nil {
+		return nil, err
+	}
+	return []string{values[1], "ZCODE_CREDENTIALS_FILE=" + filepath.Join(root, zcodeCredentials)}, nil
+}
+
+func zcodeModelState(home string) (NativeModelState, error) {
+	state := NativeModelState{Agent: "zcode", Models: []NativeModelChoice{{ID: "", Name: "Default"}}}
+	_, _, config, err := zcodeConfig(home)
+	if err != nil {
+		return state, err
+	}
+	for _, model := range zcodeMagpieModels(config) {
+		state.Models = append(state.Models, NativeModelChoice{ID: model, Name: model, Provider: "magpie"})
+	}
+	state.Model, _ = readZCodeMagpieModel(home)
+	return state, nil
+}

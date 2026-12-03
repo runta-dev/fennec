@@ -125,10 +125,22 @@ func ClearCloudNativeAccount(ctx context.Context, home, agent string) (NativeAcc
 }
 
 func nativeAccountAgent(agent string) bool {
-	return map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "cursor": true, "grok": true, "opencode": true, "agy": true}[agent]
+	return map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "opencode": true, "agy": true}[agent]
 }
 
 func localNativeAccountView(ctx context.Context, store NativeCredentialStore, agent string) (NativeAccountView, error) {
+	if agent == "zcode" {
+		dir := filepath.Join(store.Source.dir("ZCODE_DATA_BASE_DIR", "."), ".zcode/v2")
+		view := nativeAccountView(agent, func(name string) []byte {
+			if name != zcodeCredentials {
+				return nil
+			}
+			raw, _ := readNativeFile(filepath.Join(dir, "credentials.json"))
+			return raw
+		})
+		view.Location = "local"
+		return view, nil
+	}
 	source, err := store.Source.Gather(ctx, []string{agent})
 	view := NativeAccountFromFiles(agent, source.Files)
 	view.Location = "local"
@@ -212,6 +224,11 @@ func deleteNativeKeychain(ctx context.Context, service, account string) error {
 }
 
 func clearNativeAccountRoot(root, agent string) error {
+	if agent == "zcode" {
+		if err := os.Remove(filepath.Join(root, zcodeCredentials)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
 	for name, owner := range nativeCredentialFiles {
 		if owner != agent {
 			continue

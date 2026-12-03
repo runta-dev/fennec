@@ -84,7 +84,7 @@ func launchLabels(request LocalLaunch) map[string]string {
 
 // PromptAgents start their first turn from a prompt after their options
 // (`claude [options] -- <prompt>`, `codex [options] -- <prompt>`).
-var PromptAgents = map[string]bool{"claude": true, "codex": true}
+var PromptAgents = map[string]bool{"claude": true, "codex": true, "zcode": true}
 
 // MaxLaunchPrompt keeps a launch prompt inside one command-line argument
 // (Linux allows 128 KiB per argument); longer prompts are typed instead.
@@ -136,7 +136,7 @@ func (request LocalLaunch) Validate() error {
 		(request.LocalDirectory != "" && !filepath.IsAbs(request.LocalDirectory)) || strings.ContainsAny(request.LocalDirectory, "\x00\r\n") {
 		return fmt.Errorf("invalid local session identity")
 	}
-	if !map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}[request.Agent] && request.Agent != ShellAgent {
+	if !map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}[request.Agent] && request.Agent != ShellAgent {
 		return fmt.Errorf("unsupported agent")
 	}
 	// A shell takes nothing an agent does (FEN-749).
@@ -303,6 +303,8 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 			return LocalTerminal{}, err
 		}
 		switch request.Agent {
+		case "zcode":
+			command = append(command, "--mode", "yolo")
 		case "cursor":
 			command = append(command, "--force", "--trust", "--sandbox", "disabled")
 		case "grok":
@@ -341,7 +343,11 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 		command = append(command, agentArguments...)
 		if request.Prompt != "" {
 			// Last, after "--", so a prompt that starts with "-" is not an option.
-			command = append(command, "--", request.Prompt)
+			if request.Agent == "zcode" {
+				command = append(command, "--prompt", request.Prompt)
+			} else {
+				command = append(command, "--", request.Prompt)
+			}
 		}
 		if len(request.Hooks) > 0 {
 			if err := hookbridge.SaveBindings(runtime.Home, request.ID, request.Hooks); err != nil {
@@ -368,6 +374,13 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 			}
 		}
 		if !setup.NativeAgent(runtime.Home, request.Agent) {
+			if request.Agent == "zcode" {
+				values, err := setup.ZCodeGatewayEnvironment(runtime.Home)
+				if err != nil {
+					return LocalTerminal{}, err
+				}
+				command = append(append([]string{"env"}, values...), command...)
+			}
 			command = append([]string{"env", gateway.DependencyEnv + "=1"}, command...)
 		}
 		if request.Agent == "pi" {

@@ -19,10 +19,22 @@ import (
 // gateway HTTP endpoint is unreachable, allowing callers to fall back cleanly
 // to the `magpie` CLI.
 func writeConfiguredMagpieModel(ctx context.Context, home, agentID, model string) (bool, error) {
-	if !filepath.IsAbs(home) || !map[string]bool{"codex": true, "claude": true, "pi": true, "grok": true, "opencode": true, "kimi": true}[agentID] {
+	if agentID == "zcode" {
+		if !filepath.IsAbs(home) {
+			return false, nil
+		}
+		_, _, config, err := zcodeConfig(home)
+		found := false
+		for _, id := range zcodeMagpieModels(config) {
+			found = found || id == model
+		}
+		if err != nil || !found {
+			return false, nil
+		}
+	} else if !filepath.IsAbs(home) || !map[string]bool{"codex": true, "claude": true, "pi": true, "grok": true, "opencode": true, "kimi": true}[agentID] {
 		return false, nil
 	}
-	if _, ok := readConfiguredMagpieModel(home, agentID); !ok {
+	if _, ok := readConfiguredMagpieModel(home, agentID); !ok && agentID != "zcode" {
 		return false, nil
 	}
 	if _, err := ParseAgentModel("Agent model " + model); err != nil {
@@ -79,6 +91,8 @@ func writeConfiguredMagpieModel(ctx context.Context, home, agentID, model string
 	switch agentID {
 	case "kimi":
 		return writeConfiguredKimiModel(home, model)
+	case "zcode":
+		return true, writeZCodeModel(home, model)
 	case "opencode":
 		return writeConfiguredOpenCodeModel(home, model)
 	case "grok":

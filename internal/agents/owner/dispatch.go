@@ -26,6 +26,7 @@ var agentProvider = map[string]string{
 	"cursor": "cursor",
 	"grok":   "grok",
 	"kimi":   "kimi-code",
+	"zcode":  "zai",
 }
 
 // agentLevel is an agent's room: its best readable account's level

@@ -250,6 +250,7 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("agents/codex.png", include_bytes!("../assets/agents/codex.png")),
     ("agents/cursor.png", include_bytes!("../assets/agents/cursor.png")),
     ("agents/kimi.png", include_bytes!("../assets/agents/kimi.png")),
+    ("agents/zcode.png", include_bytes!("../assets/agents/zcode.png")),
     ("agents/kimi-dark.png", include_bytes!("../assets/agents/kimi-dark.png")),
     ("agents/opencode.png", include_bytes!("../assets/agents/opencode.png")),
     ("agents/pi.png", include_bytes!("../assets/agents/pi.png")),

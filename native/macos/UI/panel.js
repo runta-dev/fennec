@@ -46,6 +46,7 @@ function gatewayProviderIconSpec(provider) {
     moonshot: { src: 'icons/moonshot.svg', mono: true },
     'kimi-code': { src: 'icons/kimi-color.svg', mono: false },
     kimi: { src: 'icons/kimi-color.svg', mono: false },
+    zcode: { src: 'icons/zcode-color.svg', mono: false },
     xai: { src: 'icons/xai.svg', mono: true },
     grok: { src: 'icons/xai.svg', mono: true },
     agy: { src: 'icons/antigravity-color.svg', mono: false },
@@ -77,6 +78,7 @@ function describeGatewayModel(id, catalogLookup) {
     google: 'GOOGLE GEMINI',
     'kimi-code': 'KIMI CODE',
     kimi: 'KIMI CODE',
+    zcode: 'ZCODE',
     xai: 'XAI',
     grok: 'XAI',
     devin: 'DEVIN',
@@ -429,7 +431,7 @@ window.renderAgents = agents => {
                 event.stopPropagation();
                 closeNativeAccountMenus();
                 const identity=localAccount?.accounts?.[0];
-                if(localSignedIn&&identity){
+                if(localSignedIn&&identity&&configAgent!=='zcode'){
                   let label=identity.email||identity.provider||configAgent;
                   if(identity.subscription)label+=' ('+identity.subscription+')';
                   const body="[[i18n:ui.use_mac_account_on_cloud]]".replace('{account}',label);
@@ -469,7 +471,7 @@ window.renderAgents = agents => {
         // agy's cloud sign-in is opt-in: sign in on this Mac, then choose Sign in on cloud.
         if(configAgent==='agy'&&account?.status==='signed_out'){const hint=document.createElement('div');hint.className='agent-account-hint';hint.textContent="[[i18n:ui.agy_sign_in_on_mac]]";detail.append(hint);}
       }
-      if (agentMagpie || (enabled && ['codex','claude','pi','kimi'].includes(configAgent))) {
+      if (agentMagpie || (enabled && ['codex','claude','pi','kimi','zcode'].includes(configAgent))) {
         const native=nativeModelStates.get(configAgent);
         const local=agentMagpie&&!enabled;const localModel=localGatewayModels.get(configAgent);
         if(local && expandedAgent===agent.id && !localModel && !localGatewayPending.has(configAgent))loadLocalGatewayModel(configAgent);
@@ -726,7 +728,7 @@ window.renderRuntimes = (rows, message) => {
       item.append(disclosure);
     }
     info.append(name);
-    const agentIcons={claude:"claudecode-color.svg",codex:"codex-color.svg",pi:"pi.svg",opencode:"opencode.svg",kimi:"kimi-color.svg",devin:"devin.svg",grok:"xai.svg",cursor:"cursor.svg",agy:"antigravity-color.svg",inkwell:"inkwell.svg"};
+    const agentIcons={claude:"claudecode-color.svg",codex:"codex-color.svg",pi:"pi.svg",opencode:"opencode.svg",zcode:"zcode-color.svg",kimi:"kimi-color.svg",devin:"devin.svg",grok:"xai.svg",cursor:"cursor.svg",agy:"antigravity-color.svg",inkwell:"inkwell.svg"};
     const identity=document.createElement('span');identity.className='session-agent-identity';
     if(agentIcons[row.agent]){const icon=document.createElement("img");icon.className="agent-icon session-agent-icon";icon.src="icons/"+agentIcons[row.agent];icon.alt=row.agent;icon.title=row.agent;icon.draggable=false;identity.append(icon);}
     else{identity.innerHTML='<svg class="session-agent-fallback" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="m5 7 3 3-3 3m6 0h4"/></svg>';}

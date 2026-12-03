@@ -28,6 +28,7 @@ var catalog = []definition{
 	{"codex", "Codex CLI", "codex-color.svg", []string{"codex"}, []string{".codex/config.toml"}, nil, true},
 	{"pi", "Pi", "pi.svg", []string{"pi"}, []string{".pi/agent/settings.json"}, nil, true},
 	{"kimi", "Kimi Code", "kimi-color.svg", []string{"kimi"}, []string{".kimi-code/config.toml"}, nil, true},
+	{"zcode", "ZCode", "zcode-color.svg", []string{"zcode"}, []string{".zcode/v2/provider_config.json"}, nil, true},
 	{"claude-desktop", "Claude Desktop", "claude-color.svg", nil, nil, []string{"Claude.app"}, false},
 	{"opencode", "OpenCode", "opencode.svg", []string{"opencode"}, []string{".config/opencode/opencode.json", ".config/opencode/opencode.jsonc"}, nil, true},
 	{"devin", "Devin", "devin.svg", []string{"devin"}, nil, nil, false},
@@ -111,7 +112,7 @@ func Discover() []Agent {
 // Local-only Claude Desktop and Devin require an installed application/binary;
 // a saved configuration or placeholder must not advertise them to every user.
 func PanelCatalog(discovered []Agent) []Agent {
-	fixed := map[string]bool{"claude": true, "codex": true, "pi": true, "kimi": true, "opencode": true, "grok": true, "cursor": true, "agy": true, "inkwell": true}
+	fixed := map[string]bool{"claude": true, "codex": true, "pi": true, "kimi": true, "zcode": true, "opencode": true, "grok": true, "cursor": true, "agy": true, "inkwell": true}
 	byID := map[string]Agent{}
 	for _, item := range discovered {
 		if item.ID == "claude-desktop" && (!item.Installed || item.Evidence != "application") || item.ID == "devin" && (!item.Installed || item.Evidence != "executable") {
@@ -132,7 +133,7 @@ func PanelCatalog(discovered []Agent) []Agent {
 
 // These cloud agents are available even when this Mac has no CLI installation.
 func CloudAgentIDs() []string {
-	return []string{"claude", "codex", "pi", "kimi", "cursor", "grok", "opencode", "agy", "inkwell"}
+	return []string{"claude", "codex", "pi", "kimi", "zcode", "cursor", "grok", "opencode", "agy", "inkwell"}
 }
 
 // CodexDesktopID is ChatGPT.app's Codex (bundle com.openai.codex). Its codex

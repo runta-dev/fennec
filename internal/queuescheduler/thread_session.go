@@ -130,7 +130,7 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		if err != nil {
 			return r.LocalTerminal{}, false, false, err
 		}
-		if model == "" && modelAgents[agent] {
+		if model == "" && (modelAgents[agent] || agent == "zcode") {
 			// The agent's own default, to show what the thread runs.
 			if state, err := setup.LaunchModels(ctx, store.Home, agent); err == nil {
 				model = state.Model

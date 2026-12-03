@@ -15,4 +15,5 @@ export const agents: AgentItem[] = [
   { name: 'Grok Bot', cmd: 'grok-bot', icon: 'grok-bot.svg' },
   { name: 'OpenCode', cmd: 'opencode', icon: 'opencode.svg' },
   { name: 'Kimi Code', cmd: 'kimi', icon: 'kimi-color.svg' },
+  { name: 'ZCode', cmd: 'zcode', icon: 'zcode-color.svg' },
 ];

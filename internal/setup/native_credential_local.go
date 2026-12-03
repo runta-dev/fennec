@@ -91,6 +91,8 @@ func (st NativeCredentialStore) Locations(agents []string) []NativeCredentialLoc
 	var out []NativeCredentialLocation
 	for _, agent := range agents {
 		switch agent {
+		case "zcode":
+			out = append(out, NativeCredentialLocation{Name: zcodeCredentials, File: filepath.Join(s.dir("ZCODE_DATA_BASE_DIR", "."), ".zcode/v2/credentials.json")})
 		case "cursor":
 			location := NativeCredentialLocation{Name: cursorAuthFile, File: filepath.Join(s.Home, ".cursor/auth.json")}
 			if s.Keychain != nil && s.Env("AGENT_CLI_CREDENTIAL_STORE") != "file" {

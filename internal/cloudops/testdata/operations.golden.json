@@ -163,6 +163,10 @@
       "pi": {
         "account": "signed_out",
         "ready": false
+      },
+      "zcode": {
+        "account": "signed_out",
+        "ready": false
       }
     },
     "calls": null

@@ -11,6 +11,7 @@
     ['opencode', 'OpenCode', 'opencode.svg'], ['grok', 'Grok Build', 'xai.svg'],
     ['cursor', 'Cursor CLI', 'cursor.svg'],
     ['kimi', 'Kimi Code', 'kimi-color.svg'],
+    ['zcode', 'ZCode', 'zcode-color.svg'],
     ['claude-desktop', 'Claude Desktop', 'claude-color.svg'],
   ].map(([id, name, icon], i) => ({ id, name, icon, installed: true, cloudSupported: i < 9 }));
   let prefs = { magpie: false, theme: 'light', language: 'en-US', permission_mode: 'auto', initialized: true, get_started_hidden: true };

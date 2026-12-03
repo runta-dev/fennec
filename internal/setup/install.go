@@ -20,6 +20,9 @@ var exactVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+
 // AgentInstallScript uses only a fixed package allowlist and validated versions.
 // A dedicated prefix avoids overwriting other software in a reused runtime.
 func AgentInstallScript(agent Agent) (string, error) {
+	if agent.ID == "zcode" && agent.Version == "0.18.0" {
+		return zcodeInstallScript, nil
+	}
 	pkg, ok := map[string]string{"claude": "@anthropic-ai/claude-code", "codex": "@openai/codex", "pi": "@earendil-works/pi-coding-agent", "opencode": "opencode-ai", "kimi": "@moonshot-ai/kimi-code"}[agent.ID]
 	if !ok || !exactVersion.MatchString(agent.Version) {
 		return "", fmt.Errorf("unsupported agent or non-exact version")
@@ -36,6 +39,9 @@ func AgentInstallScript(agent Agent) (string, error) {
 // EnsureAgentScript reuses any existing cloud binary. Only a missing binary
 // is installed from the publisher's current latest stable release.
 func EnsureAgentScript(agent Agent) (string, error) {
+	if agent.ID == "zcode" && agent.Version == "latest" {
+		return zcodeInstallScript, nil
+	}
 	if (agent.ID == "cursor" || agent.ID == "grok" || agent.ID == "agy" || agent.ID == "inkwell") && agent.Version == "latest" {
 		return ensureVendorAgentScript(agent.ID), nil
 	}

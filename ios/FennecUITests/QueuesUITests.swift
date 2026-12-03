@@ -6,6 +6,20 @@ import XCTest
 final class QueuesUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
+    func testZCodeCanCreateARequest() {
+        let app = launch()
+        XCTAssertTrue(app.buttons["agent-picker"].waitForExistence(timeout: 10))
+        app.buttons["agent-picker"].tap()
+        let agent = app.buttons["new-request-agent-zcode"]
+        XCTAssertTrue(agent.waitForExistence(timeout: 5))
+        shot(app, "zcode-agent-picker")
+        agent.tap()
+        app.buttons["new-request"].tap()
+        XCTAssertTrue(app.buttons["send-request"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["ZCode"].firstMatch.exists)
+        shot(app, "zcode-new-request")
+    }
+
     /// FEN-764: a failing board keeps the skeleton while it is read again,
     /// and says so quietly (no button) only after 30 s.
     func testProjectFailureKeepsSkeletonThenSaysSo() {

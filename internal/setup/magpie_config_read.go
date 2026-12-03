@@ -43,6 +43,8 @@ func readConfiguredMagpieModel(home, agentID string) (string, bool) {
 		return "", false
 	}
 	switch agentID {
+	case "zcode":
+		return readZCodeMagpieModel(home)
 	case "kimi":
 		data, err := readNativeFile(filepath.Join(resolveAgentConfigDir(home, kimiHomeEnv, kimiHomeDefault), "config.toml"))
 		var cfg struct {

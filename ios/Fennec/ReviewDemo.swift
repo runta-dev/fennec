@@ -38,7 +38,7 @@ struct DemoScript {
     static func reply(for agent: AgentKind, turn: Int) -> DemoScript {
         let first: Int = switch agent {
         case .codex, .cursor: 0
-        case .claudeCode, .kimiCode: 1
+        case .claudeCode, .kimiCode, .zcode: 1
         case .pi, .grokBuild, .openCode, .antigravity: 2
         }
         return all[(first + max(turn - 1, 0)) % all.count]

@@ -74,7 +74,7 @@ func locationLabel(location string) string {
 func agentDisplayName(agentID string) string {
 	if name := map[string]string{
 		"claude": "Claude Code", "codex": "Codex CLI", "pi": "Pi", "opencode": "OpenCode",
-		"kimi": "Kimi Code", "cursor": "Cursor CLI", "grok": "Grok Build", "agy": "Antigravity CLI", "inkwell": "inkwell",
+		"zcode": "ZCode", "kimi": "Kimi Code", "cursor": "Cursor CLI", "grok": "Grok Build", "agy": "Antigravity CLI", "inkwell": "inkwell",
 	}[agentID]; name != "" {
 		return name
 	}

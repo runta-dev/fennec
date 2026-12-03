@@ -8,6 +8,7 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case "codex": self = .codex
         case "grok": self = .grokBuild
         case "kimi": self = .kimiCode
+        case "zcode": self = .zcode
         case "pi": self = .pi
         case "cursor": self = .cursor
         case "opencode": self = .openCode
@@ -17,7 +18,7 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
     }
 
     // Display order: Codex first (the default), then Claude Code, then Pi.
-    case codex, claudeCode, pi, grokBuild, kimiCode, cursor, openCode, antigravity
+    case codex, claudeCode, pi, grokBuild, kimiCode, cursor, openCode, antigravity, zcode
 
     /// The id internal/launcher uses.
     var launcherID: String {
@@ -26,6 +27,7 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .codex: "codex"
         case .grokBuild: "grok"
         case .kimiCode: "kimi"
+        case .zcode: "zcode"
         case .pi: "pi"
         case .cursor: "cursor"
         case .openCode: "opencode"
@@ -41,6 +43,7 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .codex: "Codex"
         case .grokBuild: "Grok Build"
         case .kimiCode: "Kimi Code"
+        case .zcode: "ZCode"
         case .pi: "Pi"
         case .cursor: "Cursor CLI"
         case .openCode: "OpenCode"
@@ -55,6 +58,7 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         case .codex: "agent-codex"
         case .grokBuild: "agent-xai"
         case .kimiCode: "agent-kimi"
+        case .zcode: "agent-zcode"
         case .pi: "agent-pi"
         case .cursor: "agent-cursor"
         case .openCode: "agent-opencode"

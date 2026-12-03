@@ -36,7 +36,7 @@ func TestLaunchPutsThePromptLastAfterDashes(t *testing.T) {
 
 func TestLaunchPromptIsOnlyForAgentsThatTakeIt(t *testing.T) {
 	base := LocalLaunch{ID: strings.Repeat("b", 32), Device: "1234abcd", Prompt: "hello"}
-	for agent, ok := range map[string]bool{"claude": true, "codex": true, "pi": false, "kimi": false, "opencode": false} {
+	for agent, ok := range map[string]bool{"claude": true, "codex": true, "zcode": true, "pi": false, "kimi": false, "opencode": false} {
 		request := base
 		request.Agent = agent
 		if err := request.Validate(); (err == nil) != ok {
@@ -52,5 +52,25 @@ func TestLaunchPromptIsOnlyForAgentsThatTakeIt(t *testing.T) {
 	request.Prompt = "a\x00b"
 	if request.Validate() == nil {
 		t.Error("a prompt with NUL was accepted")
+	}
+}
+
+func TestZCodeLaunchUsesPromptOption(t *testing.T) {
+	var command []string
+	backend := &LocalRuntime{Home: t.TempDir(), Lookup: func(string) (string, error) { return "/bin/echo", nil }, Run: func(ctx context.Context, args ...string) ([]byte, error) {
+		if args[0] == "ls" {
+			return []byte(`{"terminals":[]}`), nil
+		}
+		command = args
+		return json.Marshal(LocalTerminal{Address: "t1", State: "live"})
+	}}
+	prompt := "-not an option\nreply once"
+	_, err := backend.Launch(context.Background(), LocalLaunch{ID: strings.Repeat("e", 32), Agent: "zcode", Device: "1234abcd", Prompt: prompt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := len(command)
+	if count < 2 || command[count-2] != "--prompt" || command[count-1] != prompt || strings.Contains(strings.Join(command, " "), "--model") {
+		t.Fatal(command)
 	}
 }

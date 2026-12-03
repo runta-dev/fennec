@@ -154,6 +154,9 @@ func nativeSettings(root, agent string) (map[string]any, []byte, error) {
 }
 func NativeModels(ctx context.Context, home, agent string, refresh bool) (NativeModelState, error) {
 	state := NativeModelState{Agent: agent, Models: []NativeModelChoice{{ID: "", Name: "Default"}}}
+	if agent == "zcode" {
+		return state, nil
+	}
 	root, _, err := NativeAccountRoot(home, agent)
 	if err != nil {
 		return state, err

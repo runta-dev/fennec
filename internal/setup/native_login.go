@@ -45,7 +45,7 @@ type NativeLogin struct {
 }
 
 func (p NativeLogin) Validate() error {
-	if !sessionid.Valid(p.ID) || !map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "cursor": true, "grok": true}[p.Agent] {
+	if !sessionid.Valid(p.ID) || !map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "zcode": true, "cursor": true, "grok": true}[p.Agent] {
 		return fmt.Errorf("invalid agent login")
 	}
 	return nil
@@ -194,7 +194,7 @@ func NativeLoginCommand(home string, plan NativeLogin) ([]string, []string, erro
 		return nil, nil, fmt.Errorf("login expired; start again")
 	}
 	ensureCloudSearchTools(home)
-	args := map[string][]string{"codex": {"login", "--device-auth"}, "claude": {"auth", "login", "--claudeai"}, "pi": {"--no-extensions", "--no-skills", "--no-context-files", "--no-session", "--no-tools"}, "kimi": {"login"}, "cursor": {"login"}, "grok": {"login", "--device-auth"}}[plan.Agent]
+	args := map[string][]string{"codex": {"login", "--device-auth"}, "claude": {"auth", "login", "--claudeai"}, "pi": {"--no-extensions", "--no-skills", "--no-context-files", "--no-session", "--no-tools"}, "zcode": {"login", "zai", "--no-browser"}, "kimi": {"login"}, "cursor": {"login"}, "grok": {"login", "--device-auth"}}[plan.Agent]
 	pathParts := []string{
 		filepath.Join(home, ".local/fennec/node/bin"),
 		filepath.Join(home, ".local/fennec/agents/bin"),
@@ -211,6 +211,12 @@ func NativeLoginCommand(home string, plan NativeLogin) ([]string, []string, erro
 	}
 	env = ensureDefaultSystemCerts(env)
 	switch plan.Agent {
+	case "zcode":
+		values, err := zcodeNativeEnvironment(root)
+		if err != nil {
+			return nil, nil, err
+		}
+		env = append(env, values...)
 	case "cursor":
 		env = append(env, "CURSOR_CONFIG_DIR="+filepath.Join(root, "cursor"), "XDG_CONFIG_HOME="+root, "NO_OPEN_BROWSER=1", "AGENT_CLI_CREDENTIAL_STORE=file", "CURSOR_DATA_DIR="+filepath.Join(root, "cursor"))
 	case "grok":
@@ -234,7 +240,7 @@ func activateNativeLogin(home string, plan NativeLogin) error {
 		return err
 	}
 	root := nativeLoginDirectory(home, plan.ID)
-	credential := map[string]string{"codex": "codex/auth.json", "claude": "claude/.credentials.json", "pi": "pi/auth.json", "kimi": kimiCredentialFile, "cursor": cursorAuthFile, "grok": grokAuthFile}[plan.Agent]
+	credential := map[string]string{"codex": "codex/auth.json", "claude": "claude/.credentials.json", "pi": "pi/auth.json", "zcode": zcodeCredentials, "kimi": kimiCredentialFile, "cursor": cursorAuthFile, "grok": grokAuthFile}[plan.Agent]
 	if _, err := readNativeFile(filepath.Join(root, credential)); err != nil {
 		return fmt.Errorf("finish signing in before continuing")
 	}

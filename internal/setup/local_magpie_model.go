@@ -35,7 +35,7 @@ func LocalMagpieBinary(home string) string {
 	return ""
 }
 func localMagpieCommand(ctx context.Context, home, agentID string, args ...string) (string, error) {
-	if !map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "grok": true, "opencode": true}[agentID] {
+	if !map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "zcode": true, "grok": true, "opencode": true}[agentID] {
 		return "", fmt.Errorf("unsupported agent")
 	}
 	binary := LocalMagpieBinary(home)
@@ -54,7 +54,7 @@ func localMagpieCommand(ctx context.Context, home, agentID string, args ...strin
 	return output.String(), nil
 }
 func LocalMagpieModel(ctx context.Context, home, agentID string) (string, error) {
-	if !map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "grok": true, "opencode": true}[agentID] {
+	if !map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "zcode": true, "grok": true, "opencode": true}[agentID] {
 		return "", fmt.Errorf("unsupported agent")
 	}
 	if LocalMagpieBinary(home) == "" {
@@ -62,6 +62,9 @@ func LocalMagpieModel(ctx context.Context, home, agentID string) (string, error)
 	}
 	if model, ok := readConfiguredMagpieModel(home, agentID); ok {
 		return model, nil
+	}
+	if agentID == "zcode" {
+		return "", nil
 	}
 	output, err := localMagpieCommand(ctx, home, agentID, "model")
 	if err != nil {
@@ -94,6 +97,9 @@ func nativeAgentModel(output string) (string, bool) {
 	return model, true
 }
 func SetLocalMagpieModel(ctx context.Context, home, agentID, model string) error {
+	if agentID == "zcode" {
+		return ConfigureZCodeMagpie(ctx, home, model)
+	}
 	if _, err := ParseAgentModel("Agent model " + model); err != nil || strings.HasPrefix(model, "-") || strings.ContainsAny(model, " \t\r\n\x00") {
 		return fmt.Errorf("choose a valid provider/model")
 	}

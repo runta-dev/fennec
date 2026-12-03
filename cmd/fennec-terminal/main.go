@@ -465,6 +465,9 @@ func run() (int, error) {
 	if len(os.Args) == 3 && os.Args[1] == "verify-gateway-model" {
 		return 0, setup.VerifyGatewayModel(ctx, os.Args[2])
 	}
+	if len(os.Args) == 3 && os.Args[1] == "configure-zcode-magpie" {
+		return 0, setup.ConfigureZCodeMagpie(ctx, home, os.Args[2])
+	}
 	if len(os.Args) == 3 && os.Args[1] == "reconcile-routes" {
 		if len(os.Args[2]) > 65536 {
 			return 1, fmt.Errorf("oversized route request")

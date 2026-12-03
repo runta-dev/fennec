@@ -4,6 +4,7 @@ package launcher
 import (
 	"errors"
 	agents "fennec/internal/agentcmd"
+	"fennec/internal/setup"
 	"fmt"
 	"golang.org/x/term"
 	"os"
@@ -12,7 +13,7 @@ import (
 	"syscall"
 )
 
-var Supported = map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}
+var Supported = map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}
 
 // ShellAgent is a plain login shell on the cloud computer, started like an
 // agent session (Desktop's sidebar Sessions +, Terminal; FEN-749). It is not
@@ -84,7 +85,18 @@ func ExecLocal(agent string, args []string, shimDir string) error {
 	}
 	// exec replaces the launcher: terminal, signal behavior, cwd and exit code
 	// remain the original CLI's rather than being reimplemented in a wrapper.
-	return syscall.Exec(original, append([]string{original}, args...), LocalEnvironment())
+	env := LocalEnvironment()
+	if agent == "zcode" {
+		home, _ := os.UserHomeDir()
+		if !setup.NativeAgent(home, agent) {
+			values, err := setup.ZCodeGatewayEnvironment(home)
+			if err != nil {
+				return err
+			}
+			env = append(env, values...)
+		}
+	}
+	return syscall.Exec(original, append([]string{original}, args...), env)
 }
 
 // LocalEnvironment is this process's environment for an agent run on this

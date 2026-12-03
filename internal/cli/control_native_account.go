@@ -23,7 +23,7 @@ func (s *daemonServices) nativeAccount(ctx context.Context, raw json.RawMessage)
 		Location string `json:"location"`
 		Refresh  bool   `json:"refresh"`
 	}
-	if json.Unmarshal(raw, &request) != nil || !map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "cursor": true, "grok": true, "opencode": true, "agy": true}[request.Agent] || (request.Location != "local" && request.Location != "cloud") {
+	if json.Unmarshal(raw, &request) != nil || !map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "opencode": true, "agy": true}[request.Agent] || (request.Location != "local" && request.Location != "cloud") {
 		return nil, &control.Fault{Code: "invalid_params", Message: "Choose an agent and run location"}
 	}
 	if request.Location == "local" {
@@ -102,7 +102,7 @@ func (s *daemonServices) nativeAccountLogout(ctx context.Context, raw json.RawMe
 		Agent    string `json:"agent"`
 		Location string `json:"location"`
 	}
-	if json.Unmarshal(raw, &request) != nil || !map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "cursor": true, "grok": true, "opencode": true, "agy": true}[request.Agent] || (request.Location != "local" && request.Location != "cloud") {
+	if json.Unmarshal(raw, &request) != nil || !map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "opencode": true, "agy": true}[request.Agent] || (request.Location != "local" && request.Location != "cloud") {
 		return nil, &control.Fault{Code: "invalid_params", Message: "Choose an agent and run location"}
 	}
 	if request.Location == "local" {
@@ -180,7 +180,7 @@ func (s *daemonServices) nativeAccountCloudSignIn(ctx context.Context, raw json.
 	var request struct {
 		Agent string `json:"agent"`
 	}
-	if json.Unmarshal(raw, &request) != nil || !map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "cursor": true, "grok": true, "opencode": true, "agy": true}[request.Agent] {
+	if json.Unmarshal(raw, &request) != nil || !map[string]bool{"codex": true, "claude": true, "pi": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "opencode": true, "agy": true}[request.Agent] {
 		return nil, &control.Fault{Code: "invalid_params", Message: "Choose an agent"}
 	}
 	lifecycle, _, epoch, ok := s.account.Session()

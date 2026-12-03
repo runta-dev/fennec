@@ -76,7 +76,7 @@ func readAgentMode(home string) (agentMode, bool) {
 	return mode, e == nil && json.Unmarshal(b, &mode) == nil
 }
 func ExecNativeAgent(home, agent string, args []string) error {
-	if !map[string]bool{"codex": true, "claude": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true}[agent] {
+	if !map[string]bool{"codex": true, "claude": true, "pi": true, "opencode": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "agy": true}[agent] {
 		return fmt.Errorf("unsupported native agent")
 	}
 	ensureCloudSearchTools(home)
@@ -111,7 +111,7 @@ func nativeAgentEnvironment(home, agent string) ([]string, error) {
 	env := []string{}
 	for _, entry := range os.Environ() {
 		key, _, _ := strings.Cut(entry, "=")
-		if !allowed[key] && !nativeInheritedModelOverride(key) && key != "CODEX_HOME" && key != "CLAUDE_CONFIG_DIR" && key != "PI_CODING_AGENT_DIR" && key != kimiHomeEnv && key != "AGENT_CLI_CREDENTIAL_STORE" && !strings.HasPrefix(key, "CURSOR_") && !strings.HasPrefix(key, "GROK_") && !strings.HasPrefix(key, "OPENCODE_CONFIG") && key != "XDG_CONFIG_HOME" && key != "XDG_DATA_HOME" {
+		if !allowed[key] && key != "ZCODE_DATA_BASE_DIR" && key != "ZCODE_CREDENTIALS_FILE" && key != "ZCODE_CREDENTIAL_SECRET" && key != "ZCODE_CREDENTIAL_SECRET_FILE" && !nativeInheritedModelOverride(key) && key != "CODEX_HOME" && key != "CLAUDE_CONFIG_DIR" && key != "PI_CODING_AGENT_DIR" && key != kimiHomeEnv && key != "AGENT_CLI_CREDENTIAL_STORE" && !strings.HasPrefix(key, "CURSOR_") && !strings.HasPrefix(key, "GROK_") && !strings.HasPrefix(key, "OPENCODE_CONFIG") && key != "XDG_CONFIG_HOME" && key != "XDG_DATA_HOME" {
 			env = append(env, entry)
 		}
 	}
@@ -126,6 +126,12 @@ func nativeAgentEnvironment(home, agent string) ([]string, error) {
 		env = append(env, key+"="+value)
 	}
 	switch agent {
+	case "zcode":
+		values, err := zcodeNativeEnvironment(root)
+		if err != nil {
+			return nil, err
+		}
+		env = append(env, values...)
 	case "cursor":
 		env = append(env, "CURSOR_CONFIG_DIR="+filepath.Join(root, "cursor"), "XDG_CONFIG_HOME="+root, "AGENT_CLI_CREDENTIAL_STORE=file", "CURSOR_DATA_DIR="+filepath.Join(root, "cursor"))
 	case "grok":

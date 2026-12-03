@@ -15,6 +15,9 @@ import (
 // models of ~/.kimi-code/config.toml; Claude Code and Codex pass a model name
 // on to the gateway, so they keep their own list with the gateway's default.
 func LaunchModels(ctx context.Context, home, agent string) (NativeModelState, error) {
+	if agent == "zcode" && !NativeAgent(home, agent) {
+		return zcodeModelState(home)
+	}
 	if NativeAgent(home, agent) {
 		return NativeModels(ctx, home, agent, false)
 	}

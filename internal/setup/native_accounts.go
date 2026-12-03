@@ -29,6 +29,7 @@ import (
 // Native files are private to Fennec's sandbox agent configuration. No sessions,
 // shell hooks, MCP commands, or arbitrary local directories are copied.
 var nativeFiles = map[string]bool{
+	zcodeCredentials: true, "zcode/.zcode/v2/provider_config.json": true,
 	cursorAuthFile: true, cursorConfigFile: true, grokAuthFile: true, grokConfigFile: true,
 	agyAuthFile:       true,
 	"codex/auth.json": true, "codex/config.toml": true,
@@ -763,6 +764,11 @@ func reconcileNativeFile(ctx context.Context, home, root, name, encoded string, 
 	return nil, false, nil
 }
 func nativeHasCredentials(root, agent string) bool {
+	if agent == "zcode" {
+		data, _ := readNativeFile(filepath.Join(root, zcodeCredentials))
+		values := jsonObject(data)
+		return stringValue(values["oauth:zai:access_token"]) != "" || stringValue(values["oauth:bigmodel:access_token"]) != ""
+	}
 	if agent == "cursor" || agent == "grok" {
 		return len(vendorAccounts(agent, func(name string) []byte { data, _ := readNativeFile(filepath.Join(root, name)); return data })) > 0
 	}

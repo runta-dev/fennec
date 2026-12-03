@@ -15,6 +15,7 @@ import (
 	"fennec/internal/agentinput"
 	"fennec/internal/board"
 	r "fennec/internal/runtime"
+	"fennec/internal/setup"
 )
 
 var ErrInputUnconfirmed = errors.New("input delivery was not confirmed")
@@ -222,9 +223,13 @@ func readScreen(ctx context.Context, query func(context.Context, string, any) (j
 		return screenState{}
 	}
 	detected := agentinput.Detect(screen.Text)
+	failure := kimiStartFailure(screen.Text)
+	if failure == "" {
+		failure = setup.ZCodeQuotaMessage(screen.Text)
+	}
 	return screenState{
 		readable:    true,
-		failure:     kimiStartFailure(screen.Text),
+		failure:     failure,
 		placeholder: detected.Placeholder,
 		queued:      detected.Queued,
 		enter:       detected.Enter,
@@ -318,6 +323,9 @@ func confirmSubmitted(ctx context.Context, query func(context.Context, string, a
 			reported, word = true, t.Status.State
 		}
 		screen := readScreen(ctx, query, terminal)
+		if strings.HasPrefix(screen.failure, "ZCode's account") {
+			return errors.New(screen.failure)
+		}
 		if t.Status != nil && t.Status.App == "kimi-code" && word == "idle" && *t.Turn == 0 && screen.failure != "" {
 			return errors.New(screen.failure)
 		}

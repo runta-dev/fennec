@@ -30,7 +30,7 @@ func gatewayRouteScript(route GatewayRoute, configurationOnly bool) (string, err
 	if route.Provider == "" || route.Model == "" || strings.ContainsAny(route.Provider, "/\r\n\x00") || strings.ContainsAny(route.Model, "\r\n\x00") {
 		return "", fmt.Errorf("valid provider/model required")
 	}
-	allowed := map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "grok": true}
+	allowed := map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "zcode": true, "grok": true}
 	seen := map[string]bool{}
 	if len(route.Agents) == 0 {
 		return "", fmt.Errorf("at least one agent required")
@@ -46,6 +46,10 @@ func gatewayRouteScript(route GatewayRoute, configurationOnly bool) (string, err
 			return "", fmt.Errorf("unsupported or duplicate agent %q", id)
 		}
 		seen[id] = true
+		if id == "zcode" {
+			script.WriteString("\"$HOME/.local/fennec/bin/fennec-terminal\" configure-zcode-magpie " + shellQuote(route.Provider+"/"+route.Model) + "\n")
+			continue
+		}
 		selected := magpieCLIModel(id, route.Provider+"/"+route.Model)
 		script.WriteString("current=$(magpie " + shellQuote(id) + " model 2>/dev/null) || current=\n")
 		script.WriteString("current=${current#* model }\n")

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/board"
+	"fennec/internal/setup"
 	"fmt"
 	"log"
 	"regexp"
@@ -443,6 +444,23 @@ func (s Scheduler) step(ctx context.Context) (quiet bool, err error) {
 				state = "finished"
 			}
 			if state == "finished" || (state == "live" && (r.Status == board.Unknown || len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "starting")) {
+				if state == "finished" && r.Agent == "zcode" {
+					if query, ok := s.Executor.(interface {
+						Query(context.Context, string, any) (json.RawMessage, error)
+					}); ok {
+						raw, err := query.Query(ctx, "terminal.read", map[string]any{"terminal": sessions[r.ExecutionSession()].Address, "lines": 200})
+						var output struct {
+							Text string `json:"text"`
+						}
+						if err == nil && json.Unmarshal(raw, &output) == nil {
+							if message := setup.ZCodeQuotaMessage(output.Text); message != "" {
+								_, err := s.Store.Complete(q.Project, r.Number, r.Session, "zcode", message, board.Failed)
+								s.report(err)
+								continue
+							}
+						}
+					}
+				}
 				_, err := s.Store.Reconcile(q.Project, r.Number, r.Session, state)
 				s.report(err)
 			}

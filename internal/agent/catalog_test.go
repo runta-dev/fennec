@@ -33,7 +33,7 @@ func TestDiscoveryEvidence(t *testing.T) {
 }
 
 func TestCloudCatalogDoesNotDependOnInstallation(t *testing.T) {
-	expected := []string{"claude", "codex", "pi", "kimi", "opencode", "grok", "cursor", "agy", "inkwell"}
+	expected := []string{"claude", "codex", "pi", "kimi", "zcode", "opencode", "grok", "cursor", "agy", "inkwell"}
 	empty := PanelCatalog(nil)
 	if len(empty) != len(expected) {
 		t.Fatal(empty)

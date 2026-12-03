@@ -60,6 +60,7 @@ func launchScript(id, agent, cwd string, arguments []string, version string, att
 	// cloud invocations; local connector authorization remains independent.
 	// Explicit user permission options can still select a stricter mode.
 	commands := map[string][]string{
+		"zcode":    {"zcode", "--mode", "yolo"},
 		"claude":   {"claude", "--permission-mode", "bypassPermissions"},
 		"codex":    {"codex", "--no-daemon", "-c", `sandbox_mode="danger-full-access"`, "-c", `approval_policy="never"`},
 		"pi":       {"pi"}, // Pi's built-in tools do not have a sandbox/approval gate.

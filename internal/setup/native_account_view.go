@@ -100,6 +100,13 @@ func nativeAccountView(agent string, read func(string) []byte) NativeAccountView
 	view := NativeAccountView{Agent: agent, Status: "signed_out", Accounts: []NativeAccountIdentity{}}
 	env := jsonObject(read("env.json"))
 	switch agent {
+	case "zcode":
+		credentials := jsonObject(read(zcodeCredentials))
+		for _, provider := range []string{"zai", "bigmodel"} {
+			if stringValue(credentials["oauth:"+provider+":access_token"]) != "" {
+				view.Accounts = append(view.Accounts, NativeAccountIdentity{Provider: provider, AuthType: "oauth"})
+			}
+		}
 	case "opencode":
 		auth := jsonObject(read("opencode/data/opencode/auth.json"))
 		providers := make([]string, 0, len(auth))

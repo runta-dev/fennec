@@ -7,7 +7,7 @@ import "errors"
 // Desktop) does not make the CLI present (FEN-27).
 var ErrNotInstalled = errors.New("agent CLI not installed")
 
-var agentNames = map[string]string{"claude": "Claude Code", "codex": "Codex CLI", "pi": "Pi", "opencode": "OpenCode", "kimi": "Kimi Code", "cursor": "Cursor CLI", "grok": "Grok Build", "agy": "Antigravity CLI", "inkwell": "inkwell"}
+var agentNames = map[string]string{"claude": "Claude Code", "codex": "Codex CLI", "pi": "Pi", "opencode": "OpenCode", "zcode": "ZCode", "kimi": "Kimi Code", "cursor": "Cursor CLI", "grok": "Grok Build", "agy": "Antigravity CLI", "inkwell": "inkwell"}
 
 // InstallCommand is the vendor's macOS install command for an agent's CLI,
 // following Magpie's internal/agent/install.go, or "" when none is known.
