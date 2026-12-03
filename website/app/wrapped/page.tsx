@@ -18,7 +18,6 @@ const download = '/download/fennec/latest';
 const cards = [
   { src: '/wrapped/wrapped-persona.webp', alt: 'Sample Agents Wrapped card: your title' },
   { src: '/wrapped/wrapped-by-agent.webp', alt: 'Sample Agents Wrapped card: by agent' },
-  { src: '/wrapped/wrapped-crew.webp', alt: 'Sample Agents Wrapped card: your crew' },
 ];
 const steps = ['Download Fennec', 'Open Agents Wrapped', 'Save or share your cards'];
 
@@ -43,7 +42,7 @@ export default function Wrapped() {
         <a className="button secondary" href="/">Learn more</a>
       </section>
 
-      <p className="platform-note wrapped-privacy">Your history stays on your Mac. Nothing is uploaded unless you share.</p>
+      <p className="platform-note wrapped-privacy">Wrapped is built on your computer and makes no network requests of its own. Optional: you can let your agents write you a short note. They get only a fixed, generic question, never your usage history. Skip it and nothing is sent.</p>
     </main>
     <SiteFooter/>
   </>;
