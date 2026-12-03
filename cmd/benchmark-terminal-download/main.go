@@ -139,6 +139,9 @@ func run() (result error) {
 		return err
 	}
 	defer connection.Close()
+	if err := setup.Exec(ctx, connection, `mkdir -p "$HOME/.config/fennec"; touch "$HOME/.config/fennec/test-mode"`); err != nil {
+		return err
+	}
 	probe, err := connection.NewSession()
 	if err != nil {
 		return err
