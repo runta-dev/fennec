@@ -3,6 +3,7 @@ package applog
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -112,8 +113,10 @@ func TestExportIncludesRecentLogsAndRedacts(t *testing.T) {
 	home := t.TempDir()
 	logs := Dir(home)
 	diagnostics := filepath.Join(home, ".config/fennec/diagnostics")
+	ipc := filepath.Join(home, ".config/fennec/ipc")
 	os.MkdirAll(logs, 0o700)
 	os.MkdirAll(diagnostics, 0o700)
+	os.MkdirAll(ipc, 0o700)
 	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.Local)
 	write := func(path, text string, at time.Time) {
 		os.WriteFile(path, []byte(text), 0o600)
@@ -124,6 +127,7 @@ func TestExportIncludesRecentLogsAndRedacts(t *testing.T) {
 	write(filepath.Join(logs, "daemon.log"), "panic: boom\n", now)
 	write(filepath.Join(diagnostics, "entry-claude.json"), `{"agent":"claude","token":"secretvalue123"}`, now)
 	write(filepath.Join(diagnostics, "profile-configuration-backup-1.json"), "{}", now)
+	write(filepath.Join(ipc, "transport-current.log"), "dial failed\nAuthorization: Bearer transportsecret123\napi_key=transportapikey123\n-----BEGIN PRIVATE KEY-----\nprivate-material\n-----END PRIVATE KEY-----\n", now)
 
 	path, err := WriteExport(home, now, []Entry{{Name: "system.txt", Data: []byte("app_version: 1.2.3\n")}})
 	if err != nil {
@@ -144,7 +148,7 @@ func TestExportIncludesRecentLogsAndRedacts(t *testing.T) {
 		r.Close()
 		files[f.Name] = string(data)
 	}
-	want := []string{"system.txt", "logs/fennec-2026-11-25.log", "logs/daemon.log", "diagnostics/entry-claude.json"}
+	want := []string{"system.txt", "logs/fennec-2026-11-25.log", "logs/daemon.log", "logs/transport-current.log", "diagnostics/entry-claude.json"}
 	if len(files) != len(want) {
 		t.Fatalf("files = %v", keys(files))
 	}
@@ -158,6 +162,80 @@ func TestExportIncludesRecentLogsAndRedacts(t *testing.T) {
 	}
 	if entry := files["diagnostics/entry-claude.json"]; strings.Contains(entry, "secretvalue123") || !strings.Contains(entry, `"agent":"claude"`) {
 		t.Fatalf("entry = %q", entry)
+	}
+	transport := files["logs/transport-current.log"]
+	if !strings.Contains(transport, "dial failed") || !strings.Contains(transport, "[redacted private key]") {
+		t.Fatalf("transport log = %q", transport)
+	}
+	for _, secret := range []string{"transportsecret123", "transportapikey123", "private-material"} {
+		if strings.Contains(transport, secret) {
+			t.Fatalf("transport log contains %q: %q", secret, transport)
+		}
+	}
+}
+
+func TestExportIncludesOnlyNewestTransportLogs(t *testing.T) {
+	home := t.TempDir()
+	ipc := filepath.Join(home, ".config/fennec/ipc")
+	if err := os.MkdirAll(ipc, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.Local)
+	for i := 0; i < transportLogFiles+2; i++ {
+		path := filepath.Join(ipc, fmt.Sprintf("transport-%d.log", i))
+		if err := os.WriteFile(path, []byte(fmt.Sprintf("connection %d\n", i)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		at := now.Add(time.Duration(i) * time.Second)
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	files := exportFiles(t, home, now)
+	if len(files) != transportLogFiles {
+		t.Fatalf("files = %v", keys(files))
+	}
+	for i := transportLogFiles + 1; i >= 2; i-- {
+		name := fmt.Sprintf("logs/transport-%d.log", i)
+		if files[name] != fmt.Sprintf("connection %d\n", i) {
+			t.Errorf("%s = %q", name, files[name])
+		}
+	}
+}
+
+func TestExportCapsTransportLogTotal(t *testing.T) {
+	home := t.TempDir()
+	ipc := filepath.Join(home, ".config/fennec/ipc")
+	if err := os.MkdirAll(ipc, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 25, 12, 0, 0, 0, time.Local)
+	write := func(name, text string, at time.Time) {
+		path := filepath.Join(ipc, name)
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("transport-newest.log", strings.Repeat("n", transportLogTotal*3/4), now)
+	write("transport-next.log", "discard me\n"+strings.Repeat("o", transportLogTotal/2)+"\nkeep me\n", now.Add(-time.Second))
+	write("transport-oldest.log", "must not be exported\n", now.Add(-2*time.Second))
+
+	files := exportFiles(t, home, now)
+	if len(files) != 2 {
+		t.Fatalf("files = %v", keys(files))
+	}
+	total := 0
+	for name, data := range files {
+		total += len(data)
+		if name == "logs/transport-next.log" && (!strings.Contains(data, "keep me\n") || strings.Contains(data, "discard me")) {
+			t.Errorf("%s did not keep only the tail", name)
+		}
+	}
+	if total > transportLogTotal {
+		t.Fatalf("transport bytes = %d, limit = %d", total, transportLogTotal)
 	}
 }
 
@@ -191,6 +269,32 @@ func TestRedact(t *testing.T) {
 			t.Errorf("Redact(%q) = %q, want %q", in, got, want)
 		}
 	}
+}
+
+func exportFiles(t *testing.T, home string, now time.Time) map[string]string {
+	t.Helper()
+	var out bytes.Buffer
+	if err := Export(home, &out, now, nil); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := zip.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for _, file := range reader.File {
+		r, err := file.Open()
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(r)
+		r.Close()
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[file.Name] = string(data)
+	}
+	return files
 }
 
 func keys(m map[string]string) []string {
