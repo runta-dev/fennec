@@ -85,7 +85,7 @@ func (s Scheduler) steer(ctx context.Context, p board.Project, request board.Req
 	// type the text again over the draft.
 	confirm, stop := context.WithTimeout(ctx, confirmWindow+30*time.Second)
 	defer stop()
-	if err = confirmReceipt(confirm, querier.Query, terminal, raw); err != nil {
+	if err = confirmReceipt(confirm, querier.Query, terminal, raw, true); err != nil {
 		err = fmt.Errorf("%w: %v", ErrInputUnconfirmed, err)
 		if _, failed := s.Store.FailInputWith(p.ID, request.Number, request.Session, unsubmittedReason(err)); failed != nil && !errors.Is(failed, board.ErrConflict) {
 			return errors.Join(err, failed)

@@ -244,7 +244,7 @@ func TestStatuslessAgentWithSubmittedPromptIsLeftAlone(t *testing.T) {
 }
 
 // The placeholder is the proof that the draft is in the input box, so Enter
-// is pressed for it every time, not just three times.
+// is pressed for it past the idle maxResubmits bound, up to maxPlaceholderResubmits.
 func TestPlaceholderThatClearsAfterManyEntersIsConfirmed(t *testing.T) {
 	fastConfirm(t)
 	confirmWindow = 5 * time.Second // the confirmation ends on the clear, not on the window
@@ -253,7 +253,7 @@ func TestPlaceholderThatClearsAfterManyEntersIsConfirmed(t *testing.T) {
 	if err := SendRequest(context.Background(), store, agent.query, "t1", textRequest("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "prompt"); err != nil {
 		t.Fatal(err)
 	}
-	if !agent.sent || agent.presses <= maxResubmits {
+	if !agent.sent || agent.presses <= maxResubmits || agent.presses > maxPlaceholderResubmits {
 		t.Fatalf("placeholder did not get Enter until it cleared: sent=%v presses=%d", agent.sent, agent.presses)
 	}
 }
@@ -278,8 +278,8 @@ func TestPlaceholderThatNeverClearsFailsTheSend(t *testing.T) {
 		if !errors.Is(err, ErrInputUnconfirmed) {
 			t.Fatalf("%s: unsubmitted prompt accepted: %v", name, err)
 		}
-		if time.Since(started) < confirmWindow || agent.presses <= maxResubmits || agent.sent {
-			t.Fatalf("%s: gave up early or never pressed Enter: waited=%v presses=%d sent=%v", name, time.Since(started), agent.presses, agent.sent)
+		if time.Since(started) < confirmWindow || agent.presses == 0 || agent.presses > maxPlaceholderResubmits || agent.sent {
+			t.Fatalf("%s: gave up early or pressed outside the bound: waited=%v presses=%d sent=%v", name, time.Since(started), agent.presses, agent.sent)
 		}
 	}
 }
@@ -306,7 +306,7 @@ func TestWorkingStatusWithoutPlaceholderEndsConfirmationEarly(t *testing.T) {
 	confirmWindow = time.Minute
 	agent := &fakeAgent{status: "working", turn: 3, readable: true}
 	started := time.Now()
-	if err := confirmSubmitted(context.Background(), agent.query, "t1", 3); err != nil {
+	if err := confirmSubmitted(context.Background(), agent.query, "t1", 3, true); err != nil {
 		t.Fatal(err)
 	}
 	if time.Since(started) > 5*time.Second || agent.presses != 0 {
@@ -319,7 +319,7 @@ func TestTurnAdvanceEndsConfirmationEarly(t *testing.T) {
 	confirmWindow = time.Minute
 	agent := &fakeAgent{status: "idle", turn: 4, readable: true}
 	started := time.Now()
-	if err := confirmSubmitted(context.Background(), agent.query, "t1", 3); err != nil {
+	if err := confirmSubmitted(context.Background(), agent.query, "t1", 3, true); err != nil {
 		t.Fatal(err)
 	}
 	if time.Since(started) > 5*time.Second || agent.presses != 0 {
@@ -332,7 +332,7 @@ func TestTurnAdvanceEndsConfirmationEarly(t *testing.T) {
 func TestBlockedAgentWithoutPlaceholderGetsNoEnter(t *testing.T) {
 	fastConfirm(t)
 	agent := &fakeAgent{status: "blocked", turn: 3, readable: true}
-	if err := confirmSubmitted(context.Background(), agent.query, "t1", 3); err == nil || agent.presses != 0 {
+	if err := confirmSubmitted(context.Background(), agent.query, "t1", 3, true); err == nil || agent.presses != 0 {
 		t.Fatalf("err=%v presses=%d", err, agent.presses)
 	}
 }
@@ -389,5 +389,32 @@ func TestStatuslessAgentOnItsStartScreenIsNotConfirmed(t *testing.T) {
 	err := SendRequest(context.Background(), store, agent.query, "t1", textRequest("fffffffffffffffffffffffffffffff1"), "prompt")
 	if !errors.Is(err, ErrInputUnconfirmed) || !strings.Contains(err.Error(), "start screen") {
 		t.Fatal("prompt that never left the start screen was accepted:", err)
+	}
+}
+
+// A placeholder fen did not inject must not get Enter: the person may be typing.
+func TestUnownedPlaceholderIsNotResubmitted(t *testing.T) {
+	fastConfirm(t)
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, persist: true, readable: true}
+	agent.pending = true
+	err := confirmSubmitted(context.Background(), agent.query, "t1", 3, false)
+	if err == nil || agent.presses != 0 {
+		t.Fatalf("unowned draft was submitted: err=%v presses=%d", err, agent.presses)
+	}
+}
+
+// A pending delivery marker must not be retried with Enter: the send outcome
+// is ambiguous and the person may be editing the draft.
+func TestPendingDeliveryMarkerDoesNotAutoEnter(t *testing.T) {
+	store := board.Store{Home: t.TempDir()}
+	session := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	if err := beginDelivery(store, session); err != nil {
+		t.Fatal(err)
+	}
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, readable: true}
+	agent.pending = true
+	err := SendRequest(context.Background(), store, agent.query, "t1", textRequest(session), "prompt")
+	if !errors.Is(err, ErrInputUnconfirmed) || agent.presses != 0 {
+		t.Fatalf("pending marker was auto-submitted: err=%v presses=%d", err, agent.presses)
 	}
 }

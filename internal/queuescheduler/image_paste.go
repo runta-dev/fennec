@@ -9,10 +9,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
+	"fennec/internal/agentinput"
 	"fennec/internal/board"
 	r "fennec/internal/runtime"
 )
@@ -70,6 +70,9 @@ func SendRequest(ctx context.Context, store board.Store, query func(context.Cont
 		if string(data) == "done" {
 			return nil
 		}
+		// Pending is an ambiguous delivery (lost send reply or fen restart
+		// mid-confirm). Do not type or press Enter again; the person may be
+		// editing the draft. fen session status surfaces a visible placeholder.
 		return fmt.Errorf("image paste outcome needs confirmation")
 	}
 	paths, err := uploadImages(ctx, store, query, terminal, images)
@@ -99,7 +102,7 @@ func SendRequest(ctx context.Context, store board.Store, query func(context.Cont
 		}
 		return err
 	}
-	if err = confirmReceipt(ctx, query, terminal, raw); err != nil {
+	if err = confirmReceipt(ctx, query, terminal, raw, true); err != nil {
 		return err
 	}
 	mark(ctx, "confirm")
@@ -168,34 +171,17 @@ var (
 	confirmWindow = 60 * time.Second
 	confirmPoll   = time.Second
 	// maxResubmits bounds the Enters pressed for an agent that reports idle
-	// while its screen cannot say whether a draft is waiting. A visible paste
-	// placeholder is not bounded this way: it is pressed again until the
-	// window ends.
+	// while its screen cannot say whether a draft is waiting.
 	maxResubmits = 3
+	// maxPlaceholderResubmits bounds Enters for a visible paste placeholder
+	// fen owns. Unowned drafts are never auto-submitted (the person may be
+	// typing); fen session status surfaces them instead.
+	maxPlaceholderResubmits = 10
 	// resubmitAfter is how long a pasted placeholder may sit in an agent's
 	// input box before Enter is pressed for it again. It is also how long the
 	// screen must stay free of the placeholder before an agent that reports
 	// no status counts as having taken the prompt.
 	resubmitAfter = 2 * time.Second
-)
-
-// pastedDraft matches the placeholder a TUI composer shows for a collapsed
-// paste that was typed but not submitted: Cursor "[Pasted text #1 +35 lines]",
-// Claude Code "[Pasted text #1 +35 lines]", Codex "[Pasted Content 1234 chars]".
-// Cursor's CLI does not report a status, so herdr-core cannot say it is idle;
-// the screen is the only proof the Enter was swallowed.
-var pastedDraft = regexp.MustCompile(`\[Pasted (?:text|Content)[^\]\n]{0,40}\]`)
-
-// Cursor's CLI shows what it has not taken yet in a "follow-ups" box above its
-// input: a draft typed while it works is queued there, not submitted, and with
-// an empty input the footer says what Enter does with it ("enter steer",
-// "enter send now", "enter interrupt and send").
-var (
-	queuedFollowUps = regexp.MustCompile(`┌─ follow-ups ─`)
-	queueEnterHint  = regexp.MustCompile(`enter (steer|send now|interrupt and send)\b`)
-	// startScreen is what Cursor shows while nothing has been submitted: the
-	// empty chat's input hint, its sign-in welcome art, or the sign-in notices.
-	startScreen = regexp.MustCompile(`Plan, search, build anything|░█▀▀░█░█░█▀▄░█▀▀░█▀█░█▀▄|Signing in with the browser|Login failed or timed out`)
 )
 
 // screenState is what the terminal's current screen says about a typed prompt.
@@ -229,22 +215,21 @@ func readScreen(ctx context.Context, query func(context.Context, string, any) (j
 	if json.Unmarshal(raw, &screen) != nil {
 		return screenState{}
 	}
-	state := screenState{
+	detected := agentinput.Detect(screen.Text)
+	return screenState{
 		readable:    true,
-		placeholder: pastedDraft.MatchString(screen.Text),
-		queued:      queuedFollowUps.MatchString(screen.Text),
-		fresh:       startScreen.MatchString(screen.Text),
+		placeholder: detected.Placeholder,
+		queued:      detected.Queued,
+		enter:       detected.Enter,
+		fresh:       detected.Fresh,
 	}
-	if hint := queueEnterHint.FindStringSubmatch(screen.Text); hint != nil {
-		state.enter = hint[1] != "interrupt and send"
-	}
-	return state
 }
 
 // confirmReceipt checks what terminal.send answered for a typed prompt. A
 // started turn is confirmed; a typed prompt in a turn that has not moved is
 // confirmed by confirmSubmitted. A receipt without a turn has nothing to check.
-func confirmReceipt(ctx context.Context, query func(context.Context, string, any) (json.RawMessage, error), terminal string, raw json.RawMessage) error {
+// owned is true when fen typed the current input (delivery marker pending).
+func confirmReceipt(ctx context.Context, query func(context.Context, string, any) (json.RawMessage, error), terminal string, raw json.RawMessage, owned bool) error {
 	var receipt struct {
 		Started *bool   `json:"started"`
 		Turn    *uint64 `json:"turn"`
@@ -261,7 +246,7 @@ func confirmReceipt(ctx context.Context, query func(context.Context, string, any
 		}
 		return nil
 	}
-	return confirmSubmitted(ctx, query, terminal, *receipt.Turn)
+	return confirmSubmitted(ctx, query, terminal, *receipt.Turn, owned)
 }
 
 // confirmSubmitted proves a pasted request became an agent turn, or returns an
@@ -278,15 +263,16 @@ func confirmReceipt(ctx context.Context, query func(context.Context, string, any
 // by a screen that stays free of a waiting prompt and is not an empty start
 // screen; if its screen cannot be read, nothing confirms it.
 //
-// Enter is pressed again whenever the placeholder is visible, since it shows
-// the draft is still in the input box, and while the agent sits idle on the
-// turn the paste was typed into; Enter on an empty input box does nothing.
+// Enter is pressed again only when owned is true (fen injected the current
+// input) and a waiting prompt is still visible, bounded by
+// maxPlaceholderResubmits. An unowned placeholder is left alone so Enter
+// cannot submit text the person is typing; fen session status surfaces it.
 // A prompt waiting in Cursor's follow-ups box gets one Enter when its footer
 // says Enter sends it into the turn (never one that interrupts the agent, and
 // not a second, which would interrupt a delivery already under way). Enter is
 // never pressed for an agent that shows no draft and is not idle (a dialog
 // would take it as an answer).
-func confirmSubmitted(ctx context.Context, query func(context.Context, string, any) (json.RawMessage, error), terminal string, turn uint64) error {
+func confirmSubmitted(ctx context.Context, query func(context.Context, string, any) (json.RawMessage, error), terminal string, turn uint64, owned bool) error {
 	deadline := time.Now().Add(confirmWindow)
 	presses, idlePresses, queuePresses, reported := 0, 0, 0, false
 	// seen is when a waiting prompt was first seen since the last Enter. gone
@@ -361,20 +347,20 @@ func confirmSubmitted(ctx context.Context, query func(context.Context, string, a
 		}
 		switch {
 		case screen.placeholder:
-			if now.Sub(seen) >= resubmitAfter {
+			if owned && presses < maxPlaceholderResubmits && now.Sub(seen) >= resubmitAfter {
 				presses++
 				if err = press(); err != nil {
 					return err
 				}
 			}
 		case screen.queued:
-			if screen.enter && queuePresses == 0 && now.Sub(seen) >= resubmitAfter {
+			if owned && screen.enter && queuePresses == 0 && now.Sub(seen) >= resubmitAfter {
 				queuePresses++
 				if err = press(); err != nil {
 					return err
 				}
 			}
-		case (word == "idle" || word == "done") && idlePresses < maxResubmits:
+		case owned && (word == "idle" || word == "done") && idlePresses < maxResubmits:
 			idlePresses++
 			if err = press(); err != nil {
 				return err

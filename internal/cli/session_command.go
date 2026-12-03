@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"fennec/internal/agentinput"
 	"fennec/internal/board"
 	"fennec/internal/control"
 )
@@ -22,7 +23,7 @@ const sessionHelp = `Usage: fen session <command> --project <id> [--number <n>] 
   create  --title <title> (--body <text|-> | --body-file <path>) [--attach <file>...] [--agent <agent>] [--cloud|--local]
   steer   --number <n> (--body <text|-> | --body-file <path>) [--attach <file>...]  (waits until the agent has submitted it, else fails with "queued, not submitted: <reason>")
   download --number <n> <remote-path> [-o <local>] [--max-bytes N] [--force]  (copy one file from the session's workspace; sha256 verified end to end)
-  status  --number <n>  (state, waiting question, messages and reports)
+  status  --number <n>  (state, waiting question, messages and reports; for a working/running execution session also input_pending / input_pending_kind / input_pending_preview when the TUI still holds an unsubmitted paste or follow-ups queue — preview is the placeholder only, never the draft body)
   output  --number <n>  (thread plus current terminal output)
   answer  --number <n> --question <id> [--text <text|-> | --picks '[[0]]' | --allow | --deny]
   stop    --number <n>  (stop its current session; poll status for reconciliation)
@@ -401,6 +402,9 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	if action == "steer" {
 		return confirmSteer(ctx, call, path, raw, output)
 	}
+	if action == "status" {
+		return encodeSessionStatus(ctx, call, raw, output)
+	}
 	if action == "stop" || action == "output" {
 		var request board.Request
 		if err := json.Unmarshal(raw, &request); err != nil {
@@ -424,6 +428,88 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 		return json.NewEncoder(output).Encode(map[string]any{"request": raw, "result": result})
 	}
 	return json.NewEncoder(output).Encode(raw)
+}
+
+// encodeSessionStatus prints the board request JSON and, for a working/running
+// execution session, whether the agent TUI still holds unsubmitted input.
+// An unreadable screen omits input_pending (unknown); a clean screen sets it
+// false. Preview is only the placeholder/label, never the draft body.
+func encodeSessionStatus(ctx context.Context, call sessionCaller, raw json.RawMessage, output io.Writer) error {
+	var request board.Request
+	if err := json.Unmarshal(raw, &request); err != nil {
+		return err
+	}
+	var status map[string]any
+	if err := json.Unmarshal(raw, &status); err != nil || status == nil {
+		return json.NewEncoder(output).Encode(raw)
+	}
+	if pending, ok := sessionInputPending(ctx, call, request); ok {
+		status["input_pending"] = pending.Pending
+		if pending.Pending {
+			status["input_pending_kind"] = pending.Kind
+			status["input_pending_preview"] = pending.Preview
+		}
+	}
+	return json.NewEncoder(output).Encode(status)
+}
+
+// sessionInputPending reads the execution session screen when the thread is
+// working/running. ok is false when the screen could not be read (caller must
+// omit input_pending, never invent false).
+func sessionInputPending(ctx context.Context, call sessionCaller, request board.Request) (agentinput.State, bool) {
+	sessionID := request.ExecutionSession()
+	if sessionID == "" || !sessionStatusLooksActive(request) {
+		return agentinput.State{}, false
+	}
+	var result json.RawMessage
+	if err := call(ctx, "sessions.read", map[string]any{"session_id": sessionID}, &result); err != nil {
+		return agentinput.State{}, false
+	}
+	text, ok := sessionScreenText(result)
+	if !ok {
+		return agentinput.State{}, false
+	}
+	return agentinput.Detect(text), true
+}
+
+func sessionStatusLooksActive(request board.Request) bool {
+	if request.Status == board.Working {
+		return true
+	}
+	if len(request.Runs) == 0 {
+		return false
+	}
+	state := request.Runs[len(request.Runs)-1].State
+	return state == "running" || state == "starting"
+}
+
+// sessionScreenText pulls the plain screen text from a sessions.read result.
+// ok is false when the payload has no usable screen object.
+func sessionScreenText(result json.RawMessage) (string, bool) {
+	var keys map[string]json.RawMessage
+	if json.Unmarshal(result, &keys) != nil {
+		return "", false
+	}
+	if raw, ok := keys["screen"]; ok {
+		var screen struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(raw, &screen) != nil {
+			return "", false
+		}
+		return screen.Text, true
+	}
+	// Test fakes and some callers return the screen object at the top level.
+	if _, ok := keys["text"]; ok {
+		var screen struct {
+			Text string `json:"text"`
+		}
+		if json.Unmarshal(result, &screen) != nil {
+			return "", false
+		}
+		return screen.Text, true
+	}
+	return "", false
 }
 
 type preparedAttach struct {
