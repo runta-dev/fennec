@@ -53,10 +53,16 @@ final class QueueStore {
 
     var selectedID: String? {
         didSet {
+            if selectedID != oldValue {
+                Telemetry.shared.finish(projectSwitchSpan, error: CancellationError())
+                projectSwitchSpan = Telemetry.shared.begin(.projectSwitch)
+            }
             if let selectedID { defaults.set(selectedID, forKey: "queues.selected") }
             sendFollow()
         }
     }
+
+    private var projectSwitchSpan: Telemetry.Span?
 
     init(core: FennecmobileSessions?) {
         self.core = core
@@ -96,6 +102,19 @@ final class QueueStore {
     private var hasBackend: Bool { core != nil || boardCaller != nil }
 
     private func call(_ method: String, _ path: String, _ body: Any? = nil) async throws -> Data {
+        let sending = method == "POST" && (path.hasSuffix("/messages") || path.hasSuffix("/continue") || path.hasSuffix("/requests"))
+        let span = sending ? Telemetry.shared.begin(.messageSend) : nil
+        do {
+            let value = try await performCall(method, path, body)
+            Telemetry.shared.finish(span)
+            return value
+        } catch {
+            Telemetry.shared.finish(span, error: error)
+            throw error
+        }
+    }
+
+    private func performCall(_ method: String, _ path: String, _ body: Any?) async throws -> Data {
         if let boardCaller { return try await boardCaller(method, path, body) }
         guard let core else { throw QueueError.demo }
         var text = ""
@@ -105,7 +124,20 @@ final class QueueStore {
     }
 
     private func get<T: Decodable>(_ path: String, as type: T.Type) async throws -> T {
-        try JSONDecoder().decode(T.self, from: try await call("GET", path))
+        let operation: Telemetry.Operation?
+        if path == "/v1/projects" { operation = .projectsLoad }
+        else if path.contains("/requests?") { operation = .threadsLoad }
+        else if path.contains("/main/bare") || path.contains("/requests/") { operation = .messagesLoad }
+        else { operation = nil }
+        let span = operation.flatMap { Telemetry.shared.begin($0) }
+        do {
+            let value = try JSONDecoder().decode(T.self, from: try await call("GET", path))
+            Telemetry.shared.finish(span)
+            return value
+        } catch {
+            Telemetry.shared.finish(span, error: error)
+            throw error
+        }
     }
 
     /// FEN-650: the models Fennec replies on, in the order set in Settings
@@ -212,6 +244,7 @@ final class QueueStore {
     }
 
     private func readBoard() async {
+        let switchStarted = projectSwitchSpan?.started
         do {
             // The open queue is known from the last read (or the saved
             // choice), so its requests needn't wait for the project list.
@@ -227,8 +260,16 @@ final class QueueStore {
             unavailable = false
             lastSync = .now
             saveCache()
+            if selected?.id == guess, projectSwitchSpan?.started == switchStarted {
+                Telemetry.shared.finish(projectSwitchSpan)
+                projectSwitchSpan = nil
+            }
             Task { await reportTimeZone() }
         } catch {
+            if projectSwitchSpan?.started == switchStarted {
+                Telemetry.shared.finish(projectSwitchSpan, error: error)
+                projectSwitchSpan = nil
+            }
             unavailable = true
         }
         loaded = true

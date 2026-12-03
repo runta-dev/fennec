@@ -19,6 +19,7 @@ Where it lives:
 | Event and field list (the schema) | [`website/deploy/telemetry-schema.json`](../website/deploy/telemetry-schema.json) |
 | Receiver (Cloudflare Worker) | [`website/deploy/telemetry.js`](../website/deploy/telemetry.js), routed from [`worker.js`](../website/deploy/worker.js) |
 | Sender on Mac, Linux and the cloud computer | [`internal/telemetry`](../internal/telemetry) |
+| iOS sender and privacy disclosure | [`ios/Fennec/Telemetry.swift`](../ios/Fennec/Telemetry.swift), [iOS reporting](ios-telemetry.md) |
 | Menu bar app and Fennec Desktop | hand their events to the sender above through the local Fennec service; they never send anything themselves |
 
 Telemetry is **on by default**, and you can turn it off at any time (see

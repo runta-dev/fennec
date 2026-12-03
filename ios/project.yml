@@ -44,6 +44,8 @@ targets:
         buildPhase: resources
       - path: ../native/macos/UI/translations.json
         buildPhase: resources
+      - path: ../website/deploy/telemetry-schema.json
+        buildPhase: resources
       - path: ../internal/desktopactivity/assets/message.wav
         buildPhase: resources
       # FEN-264: mermaid.js and the page that draws ```mermaid fences.

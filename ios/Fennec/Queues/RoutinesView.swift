@@ -643,13 +643,18 @@ struct RoutineChannelView: View {
     }
 
     private func load() async {
+        let span = channel == nil ? Telemetry.shared.begin(.channelOpen) : nil
         do {
             let page = try await queues.routineChannel(projectID)
             if channel == nil { hasOlder = page.older == true }
             merge(page)
             failed = false
+            Telemetry.shared.finish(span)
         }
-        catch { failed = true }
+        catch {
+            Telemetry.shared.finish(span, error: error)
+            failed = true
+        }
     }
 
     private func merge(_ page: RoutineChannel, isOlder: Bool = false) {

@@ -13,6 +13,7 @@ struct FennecApp: App {
         _app = State(initialValue: app)
         BackgroundRefresh.app = app
         NotificationSound.shared.prewarmAsync()
+        Telemetry.shared.start()
     }
     @AppStorage("appearance") private var appearance = "system"
 
@@ -57,6 +58,7 @@ struct FennecApp: App {
                     if let core = app.store.core { Task.detached { core.warm() } }
                 }
                 if phase == .background {
+                    Telemetry.shared.flush()
                     // FEN-234: keep the board stream for a short while, so a
                     // quick return finds the list live, and have iOS refresh
                     // the cached list now and then while the app is away.

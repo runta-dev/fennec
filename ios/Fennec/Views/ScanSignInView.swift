@@ -39,7 +39,7 @@ struct ScanSignInView: View {
                         // What the provider said, for a screenshot; tap to show.
                         if notice == failure, let detail = auth.failureDetail {
                             if showDetail {
-                                Text(detail).font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.fg3)
+                                Text("\(detail)\n\(Telemetry.shared.diagnosticSummary)").font(.system(size: 12, design: .monospaced)).foregroundStyle(Theme.fg3)
                                     .multilineTextAlignment(.center).textSelection(.enabled).padding(.horizontal, 32)
                                     .accessibilityIdentifier("sign-in-error-detail")
                             } else {

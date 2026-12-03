@@ -144,6 +144,7 @@ struct AccountView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("privacy-policy")
                 }
+                TelemetrySettings()
                 ListCard {
                     let showDelete = auth.profile?.isDeletionPending != true
                     Button { if ReviewDemo.enabled { app.exitReviewDemo() } else { auth.signOut() } } label: {
@@ -255,6 +256,43 @@ struct AccountView: View {
                 .font(.system(size: 15.5))
                 .padding(.horizontal, 16).padding(.vertical, 8)
             if !last { Divider().overlay(Theme.line).padding(.leading, 16) }
+        }
+    }
+}
+
+struct TelemetrySettings: View {
+    private var telemetry: Telemetry { .shared }
+
+    var body: some View {
+        ListCard {
+            VStack(alignment: .leading, spacing: 10) {
+                Toggle(L10n.text("ios.share_usage_data"), isOn: Binding(
+                    get: { telemetry.enabled }, set: { telemetry.setEnabled($0) }
+                ))
+                .tint(Theme.accent)
+                .font(.system(size: 15.5))
+                .accessibilityIdentifier("telemetry-toggle")
+                Text(L10n.text("ios.share_usage_data_detail"))
+                    .font(.system(size: 12)).foregroundStyle(Theme.fg2)
+                if let id = telemetry.installID {
+                    Button { UIPasteboard.general.string = id } label: {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(L10n.text("ios.usage_install_id"))
+                                Text(id).font(.system(size: 11, design: .monospaced))
+                                    .lineLimit(1).minimumScaleFactor(0.75)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: "doc.on.doc")
+                        }
+                        .font(.system(size: 12)).foregroundStyle(Theme.fg2)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("telemetry-install-id")
+                    .accessibilityLabel(L10n.text("ios.usage_install_id"))
+                    .accessibilityValue(id)
+                }
+            }.padding(14)
         }
     }
 }

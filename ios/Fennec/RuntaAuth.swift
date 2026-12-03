@@ -20,7 +20,33 @@ final class RuntaAuth {
         case failed(String)
     }
 
-    private(set) var status: Status = .restoring
+    private(set) var status: Status = .restoring {
+        didSet {
+            guard !closed else { return }
+            switch status {
+            case .authorizing:
+                if loginSpan == nil {
+                    loginError = nil
+                    loginSpan = Telemetry.shared.begin(.login)
+                }
+            case .signedIn: break
+            case .failed:
+                Telemetry.shared.finish(loginSpan, error: loginError ?? NSError(domain: "Login", code: 0))
+                loginSpan = nil
+                Telemetry.shared.identify(nil)
+            case .signedOut:
+                Telemetry.shared.finish(loginSpan, error: CancellationError())
+                loginSpan = nil
+                Telemetry.shared.identify(nil)
+            case .restoring:
+                Telemetry.shared.identify(nil)
+            }
+        }
+    }
+    private var loginSpan: Telemetry.Span?
+    private var loginError: Error?
+    private var closed = false
+    private var profileGeneration = UUID()
     private(set) var profile: Profile?
 
     let core: FennecmobileAuth
@@ -63,6 +89,10 @@ final class RuntaAuth {
 
     /// Stops watching the account; used when switching environments.
     func close() {
+        closed = true
+        Telemetry.shared.finish(loginSpan, error: CancellationError())
+        loginSpan = nil
+        Telemetry.shared.identify(nil)
         watchTask?.cancel()
         core.close()
     }
@@ -83,6 +113,7 @@ final class RuntaAuth {
     /// Signs in with a QR code from Fennec on the Mac; the user approves it in
     /// the Mac's browser, and account.Manager.Redeem polls until then.
     func redeem(_ pairingURL: String) {
+        loginSpan = Telemetry.shared.begin(.login)
         pairing = true
         let core = self.core
         Task.detached {
@@ -251,6 +282,8 @@ final class RuntaAuth {
     }
 
     func signOut() {
+        profileGeneration = UUID()
+        Telemetry.shared.identify(nil)
         let core = self.core
         profile = nil
         Task.detached { try? core.logout() }
@@ -263,15 +296,23 @@ final class RuntaAuth {
 
     func loadProfile() async {
         let core = self.core
+        let requestedEpoch = epoch
+        let requestedGeneration = profileGeneration
         let json: String? = await Task.detached { try? goCall { core.profile($0) } }.value
+        guard !closed, status == .signedIn, requestedEpoch == epoch, requestedGeneration == profileGeneration else { return }
         applyProfile(json)
+        Telemetry.shared.finish(loginSpan)
+        loginSpan = nil
     }
 
     /// Reads `/v2/me` without reusing the 5-minute cache (e.g. after returning
     /// from the browser account deletion confirmation page).
     func refreshProfile() async {
         let core = self.core
+        let requestedEpoch = epoch
+        let requestedGeneration = profileGeneration
         let json: String? = await Task.detached { try? goCall { core.refreshProfile($0) } }.value
+        guard !closed, status == .signedIn, requestedEpoch == epoch, requestedGeneration == profileGeneration else { return }
         applyProfile(json)
     }
 
@@ -279,6 +320,7 @@ final class RuntaAuth {
         guard let json, let data = json.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         profile = Profile(object: object)
+        Telemetry.shared.identify(object["user_id"] as? String)
     }
 
     /// Follows account.Manager's change notifications for the app's lifetime.
@@ -294,6 +336,7 @@ final class RuntaAuth {
     }
 
     private func apply(_ json: String) {
+        guard !closed else { return }
         guard let data = json.data(using: .utf8),
               let snapshot = try? JSONDecoder().decode(AccountSnapshot.self, from: data) else { return }
         if let revision = snapshot.revision {
@@ -306,6 +349,14 @@ final class RuntaAuth {
         emailCode = snapshot.email_code ?? false
         emailVerifying = snapshot.email_verifying ?? false
         emailError = snapshot.error == "invalid_email_code"
+        if let failure = snapshot.error {
+            switch failure {
+            case "network_unavailable": loginError = URLError(.notConnectedToInternet)
+            case "authorization_expired": loginError = URLError(.timedOut)
+            case "access_denied", "session_expired", "authorization_failed": loginError = URLError(.userAuthenticationRequired)
+            default: loginError = NSError(domain: "Login", code: 0)
+            }
+        }
         failureDetail = Self.loginFailureDetail(snapshot, environment: environment.rawValue)
         if let detail = failureDetail, let appleDiagnostic {
             failureDetail = "\(detail)\n\(appleDiagnostic)"
