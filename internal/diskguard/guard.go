@@ -451,18 +451,28 @@ func resolveMainRepo(worktreeDir string) string {
 	return gitDir[:idx]
 }
 
+const recentBuildGuard = 30 * time.Minute
+
 // TrimGoCache enforces a size cap on ~/.cache/go-build by removing oldest entries first.
-func TrimGoCache(cfg Config, pressure bool) StepResult {
+func TrimGoCache(ctx context.Context, cfg Config, activePaths []string, pressure bool) StepResult {
 	cfg = cfg.withDefaults()
 	res := StepResult{Name: "go_cache"}
 	cacheDir := filepath.Join(cfg.Home, ".cache", "go-build")
 	if _, err := os.Stat(cacheDir); err != nil {
 		return res
 	}
+	if cfg.ProcRunning("go", "compile", "link", "vet") {
+		res.Skipped = "Go build running"
+		return res
+	}
+	if pathInUse(cacheDir, activePaths) {
+		res.Skipped = "Go cache in use"
+		return res
+	}
 	now := cfg.Now()
 	capBytes := cfg.GoCacheCapMB * 1024 * 1024
 	maxAge := 24 * time.Hour
-	recentGuard := 10 * time.Minute
+	recentGuard := recentBuildGuard
 	if pressure {
 		capBytes = cfg.GoCachePressureCapMB * 1024 * 1024
 		maxAge = 6 * time.Hour
@@ -475,7 +485,10 @@ func TrimGoCache(cfg Config, pressure bool) StepResult {
 	}
 	var files []fileEntry
 	var total int64
-	_ = filepath.WalkDir(cacheDir, func(p string, d fs.DirEntry, err error) error {
+	walkErr := filepath.WalkDir(cacheDir, func(p string, d fs.DirEntry, err error) error {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return ctxErr
+		}
 		if err != nil || d.IsDir() {
 			return nil
 		}
@@ -492,12 +505,20 @@ func TrimGoCache(cfg Config, pressure bool) StepResult {
 		files = append(files, fileEntry{path: p, size: sz, modTime: info.ModTime()})
 		return nil
 	})
+	if walkErr != nil {
+		res.Skipped = walkErr.Error()
+		return res
+	}
 
 	sort.Slice(files, func(i, j int) bool {
 		return files[i].modTime.Before(files[j].modTime)
 	})
 
 	for _, f := range files {
+		if err := ctx.Err(); err != nil {
+			res.Skipped = err.Error()
+			return res
+		}
 		age := now.Sub(f.modTime)
 		if age < recentGuard {
 			continue
@@ -517,9 +538,16 @@ func TrimGoCache(cfg Config, pressure bool) StepResult {
 	return res
 }
 
+type cargoCandidate struct {
+	path     string
+	size     int64
+	newest   time.Time
+	priority int
+}
+
 // TrimCargoTargets prunes stale incremental/build subdirs and enforces a size cap
 // across shared Cargo target directories when no cargo/rustc is running.
-func TrimCargoTargets(cfg Config, pressure bool) StepResult {
+func TrimCargoTargets(ctx context.Context, cfg Config, activePaths []string, pressure bool) StepResult {
 	cfg = cfg.withDefaults()
 	res := StepResult{Name: "cargo_targets"}
 	if cfg.ProcRunning("cargo", "rustc") {
@@ -542,73 +570,48 @@ func TrimCargoTargets(cfg Config, pressure bool) StepResult {
 		filepath.Join(cfg.Home, "repos", "runta-dev", "runta", "target"),
 	}
 
-	type candidate struct {
-		path     string
-		size     int64
-		newest   time.Time
-		priority int // 0 = incremental (drop first), 1 = build variant
-	}
-	var candidates []candidate
+	var candidates []cargoCandidate
 	var totalBytes int64
-
-	for _, t := range targets {
-		if _, err := os.Stat(t); err != nil {
+	for _, target := range targets {
+		if _, err := os.Stat(target); err != nil {
 			continue
 		}
-		totalBytes += dirSize(t)
-		for _, prof := range []string{"debug", "release"} {
-			incRoot := filepath.Join(t, prof, "incremental")
-			if dirs, err := os.ReadDir(incRoot); err == nil {
-				for _, d := range dirs {
-					if !d.IsDir() {
-						continue
-					}
-					p := filepath.Join(incRoot, d.Name())
-					newest := newestModTime(p)
-					sz := dirSize(p)
-					if now.Sub(newest) >= incMaxAge {
-						if err := safeRemoveAll(p, cfg.Home, cfg.DryRun); err == nil {
-							res.FreedBytes += sz
-							totalBytes -= sz
-							res.Removed++
-							continue
-						}
-					}
-					candidates = append(candidates, candidate{path: p, size: sz, newest: newest, priority: 0})
-				}
-			}
-			buildRoot := filepath.Join(t, prof, "build")
-			if crates, err := os.ReadDir(buildRoot); err == nil {
-				for _, crate := range crates {
-					if !crate.IsDir() {
-						continue
-					}
-					cDir := filepath.Join(buildRoot, crate.Name())
-					hashes, err := os.ReadDir(cDir)
-					if err != nil {
-						continue
-					}
-					for _, h := range hashes {
-						if !h.IsDir() {
-							continue
-						}
-						p := filepath.Join(cDir, h.Name())
-						newest := newestModTime(p)
-						sz := dirSize(p)
-						if now.Sub(newest) >= buildMaxAge {
-							if err := safeRemoveAll(p, cfg.Home, cfg.DryRun); err == nil {
-								res.FreedBytes += sz
-								totalBytes -= sz
-								res.Removed++
-								continue
-							}
-						}
-						candidates = append(candidates, candidate{path: p, size: sz, newest: newest, priority: 1})
-					}
-				}
-			}
+		if pathInUse(target, activePaths) {
+			res.Details = append(res.Details, "in-use:"+target)
+			continue
+		}
+		total, found, err := scanCargoTarget(ctx, target)
+		if err != nil {
+			res.Skipped = err.Error()
+			return res
+		}
+		totalBytes += total
+		candidates = append(candidates, found...)
+	}
+
+	var fresh []cargoCandidate
+	for _, c := range candidates {
+		if err := ctx.Err(); err != nil {
+			res.Skipped = err.Error()
+			return res
+		}
+		maxAge := buildMaxAge
+		if c.priority == 0 {
+			maxAge = incMaxAge
+		}
+		if now.Sub(c.newest) < maxAge {
+			fresh = append(fresh, c)
+			continue
+		}
+		if err := safeRemoveAll(c.path, cfg.Home, cfg.DryRun); err == nil {
+			res.FreedBytes += c.size
+			totalBytes -= c.size
+			res.Removed++
+		} else {
+			fresh = append(fresh, c)
 		}
 	}
+	candidates = fresh
 
 	if totalBytes > capBytes {
 		sort.Slice(candidates, func(i, j int) bool {
@@ -618,8 +621,15 @@ func TrimCargoTargets(cfg Config, pressure bool) StepResult {
 			return candidates[i].newest.Before(candidates[j].newest)
 		})
 		for _, c := range candidates {
+			if err := ctx.Err(); err != nil {
+				res.Skipped = err.Error()
+				return res
+			}
 			if totalBytes <= capBytes {
 				break
+			}
+			if now.Sub(c.newest) < recentBuildGuard {
+				continue
 			}
 			if err := safeRemoveAll(c.path, cfg.Home, cfg.DryRun); err == nil {
 				res.FreedBytes += c.size
@@ -629,6 +639,66 @@ func TrimCargoTargets(cfg Config, pressure bool) StepResult {
 		}
 	}
 	return res
+}
+
+func scanCargoTarget(ctx context.Context, target string) (int64, []cargoCandidate, error) {
+	byPath := map[string]*cargoCandidate{}
+	var total int64
+	err := filepath.WalkDir(target, func(path string, entry fs.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if walkErr != nil {
+			return nil
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		info, err := entry.Info()
+		if err != nil {
+			return nil
+		}
+		if !entry.IsDir() {
+			total += info.Size()
+		}
+
+		rel, err := filepath.Rel(target, path)
+		if err != nil || rel == "." {
+			return nil
+		}
+		parts := strings.Split(filepath.ToSlash(rel), "/")
+		var candidatePath string
+		priority := 0
+		if len(parts) >= 3 && (parts[0] == "debug" || parts[0] == "release") && parts[1] == "incremental" {
+			candidatePath = filepath.Join(target, filepath.FromSlash(strings.Join(parts[:3], "/")))
+		} else if len(parts) >= 4 && (parts[0] == "debug" || parts[0] == "release") && parts[1] == "build" {
+			candidatePath = filepath.Join(target, filepath.FromSlash(strings.Join(parts[:4], "/")))
+			priority = 1
+		}
+		if candidatePath == "" || (path == candidatePath && !entry.IsDir()) {
+			return nil
+		}
+		candidate := byPath[candidatePath]
+		if candidate == nil {
+			candidate = &cargoCandidate{path: candidatePath, newest: info.ModTime(), priority: priority}
+			byPath[candidatePath] = candidate
+		}
+		if !entry.IsDir() {
+			candidate.size += info.Size()
+		}
+		if info.ModTime().After(candidate.newest) {
+			candidate.newest = info.ModTime()
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	candidates := make([]cargoCandidate, 0, len(byPath))
+	for _, candidate := range byPath {
+		candidates = append(candidates, *candidate)
+	}
+	return total, candidates, nil
 }
 
 // TrimPackageCaches trims npm (_npx/_cacache) and mise download caches when over budget.
@@ -993,8 +1063,8 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 
 	steps := []StepResult{
 		ReclaimWorktrees(ctx, cfg, statuses, activePaths),
-		TrimCargoTargets(cfg, pressure),
-		TrimGoCache(cfg, pressure),
+		TrimCargoTargets(ctx, cfg, activePaths, pressure),
+		TrimGoCache(ctx, cfg, activePaths, pressure),
 		TrimPackageCaches(cfg, pressure),
 		CleanTmp(cfg, statuses, activePaths, pressure),
 		CleanOldTerminalBinaries(cfg, activePaths),
@@ -1021,13 +1091,10 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		StillOverThreshold: after.UsePct >= cfg.ThresholdPct,
 		Steps:              steps,
 	}
-	if rep.StillOverThreshold {
-		rep.TopDirs = TopConsumers(cfg)
-	}
 	return rep, nil
 }
 
-// TopConsumers measures the largest known directories on the cloud machine.
+// TopConsumers measures the largest known directories for explicit diagnostic reports.
 func TopConsumers(cfg Config) []DirUsage {
 	cfg = cfg.withDefaults()
 	candidates := []string{

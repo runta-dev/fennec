@@ -194,8 +194,9 @@ func TestTrimGoCacheEnforcesCapOldestFirst(t *testing.T) {
 		Home:         home,
 		GoCacheCapMB: 1, // 1 MiB cap; total is 2.4 MiB
 		Now:          func() time.Time { return now },
+		ProcRunning:  func(names ...string) bool { return false },
 	}
-	res := TrimGoCache(cfg, false)
+	res := TrimGoCache(context.Background(), cfg, nil, false)
 	if res.Removed != 2 {
 		t.Fatalf("expected 2 old cache files removed, got %d", res.Removed)
 	}
@@ -229,7 +230,7 @@ func TestTrimCargoTargetsSkipsWhenCargoRunning(t *testing.T) {
 		Now:         func() time.Time { return now },
 		ProcRunning: func(names ...string) bool { return true },
 	}
-	res := TrimCargoTargets(busyCfg, true)
+	res := TrimCargoTargets(context.Background(), busyCfg, nil, true)
 	if res.Skipped == "" {
 		t.Fatalf("expected skip when cargo is running")
 	}
@@ -239,12 +240,112 @@ func TestTrimCargoTargetsSkipsWhenCargoRunning(t *testing.T) {
 
 	idleCfg := busyCfg
 	idleCfg.ProcRunning = func(names ...string) bool { return false }
-	res = TrimCargoTargets(idleCfg, true)
+	res = TrimCargoTargets(context.Background(), idleCfg, nil, true)
 	if res.Removed != 1 {
 		t.Fatalf("expected 1 stale incremental dir removed when idle, got %d", res.Removed)
 	}
 	if _, err := os.Stat(inc); !os.IsNotExist(err) {
 		t.Fatalf("stale incremental dir should be removed when idle")
+	}
+}
+
+func TestTrimCargoTargetsPreservesRecentAndActiveBuilds(t *testing.T) {
+	home := t.TempDir()
+	target := filepath.Join(home, ".cache", "cargo-target")
+	now := time.Date(2026, 12, 3, 4, 0, 0, 0, time.UTC)
+	mkBuild := func(name string, age time.Duration) string {
+		dir := filepath.Join(target, "debug", "build", "crate", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "output")
+		if err := os.WriteFile(path, make([]byte, 2*1024*1024), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mtime := now.Add(-age)
+		if err := os.Chtimes(path, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(dir, mtime, mtime); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	recent := mkBuild("recent", 5*time.Minute)
+	older := mkBuild("older", 45*time.Minute)
+	cfg := Config{
+		Home:                     home,
+		CargoTargetPressureCapMB: 1,
+		Now:                      func() time.Time { return now },
+		ProcRunning:              func(names ...string) bool { return false },
+	}
+
+	res := TrimCargoTargets(context.Background(), cfg, nil, true)
+	if res.Removed != 1 {
+		t.Fatalf("expected only the older build to be removed, got %d", res.Removed)
+	}
+	if _, err := os.Stat(recent); err != nil {
+		t.Errorf("recent build must survive pressure cap: %v", err)
+	}
+	if _, err := os.Stat(older); !os.IsNotExist(err) {
+		t.Errorf("older build should be removed to fit the cap")
+	}
+
+	active := mkBuild("active", 48*time.Hour)
+	res = TrimCargoTargets(context.Background(), cfg, []string{filepath.Join(target, "debug")}, true)
+	if res.Removed != 0 || len(res.Details) == 0 {
+		t.Fatalf("expected active target to be skipped, got %+v", res)
+	}
+	if _, err := os.Stat(active); err != nil {
+		t.Errorf("active target must remain untouched: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res = TrimCargoTargets(ctx, cfg, nil, true)
+	if res.Skipped == "" {
+		t.Fatal("expected canceled Cargo scan to be reported")
+	}
+	if _, err := os.Stat(active); err != nil {
+		t.Errorf("canceled Cargo scan must not remove build output: %v", err)
+	}
+}
+
+func TestCacheTrimsSkipActiveGoBuildAndHonorCancellation(t *testing.T) {
+	home := t.TempDir()
+	cacheFile := filepath.Join(home, ".cache", "go-build", "00", "entry")
+	if err := os.MkdirAll(filepath.Dir(cacheFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cacheFile, make([]byte, 2*1024*1024), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-48 * time.Hour)
+	if err := os.Chtimes(cacheFile, old, old); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{
+		Home:         home,
+		GoCacheCapMB: 1,
+		ProcRunning:  func(names ...string) bool { return true },
+	}
+	res := TrimGoCache(context.Background(), cfg, nil, true)
+	if res.Skipped == "" {
+		t.Fatal("expected active Go build to skip cache trimming")
+	}
+	if _, err := os.Stat(cacheFile); err != nil {
+		t.Fatalf("active Go cache must remain untouched: %v", err)
+	}
+
+	cfg.ProcRunning = func(names ...string) bool { return false }
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	res = TrimGoCache(ctx, cfg, nil, true)
+	if res.Skipped == "" {
+		t.Fatal("expected canceled walk to be reported")
+	}
+	if _, err := os.Stat(cacheFile); err != nil {
+		t.Fatalf("canceled walk must not remove cache entries: %v", err)
 	}
 }
 
