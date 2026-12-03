@@ -156,12 +156,13 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	// stays, and the next run forwards the message.
 	budgetMessage := messageAt(time.Now(), otherID)
 	messages = []webDOMMessage{budgetMessage}
+	savedBudget := webPollBudget
 	webPollBudget = 0
 	var spent bytes.Buffer
 	if err := WebPoll(context.Background(), options, &spent); err == nil || !strings.Contains(err.Error(), "could not read 1 of 1 DMs") || spent.Len() != 0 {
 		t.Fatalf("budget-spent poll: err=%v output=%q", err, spent.String())
 	}
-	webPollBudget = 2 * time.Minute
+	webPollBudget = savedBudget
 	poll(1)
 
 	// Nothing rendered in a recent DM counts as unread too: the replay's
@@ -175,6 +176,23 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	messages = []webDOMMessage{pending}
 	poll(1)
 
+	// Another poll or send holding the shared browser: fail fast and clearly
+	// instead of waiting until the monitor kills the run as hung (FEN-779).
+	holder, err := lockProfile(filepath.Join(home, ".fen", "discord", "shared-web-poll"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	savedWait := webPollLockWait
+	webPollLockWait = 300 * time.Millisecond
+	busyStarted := time.Now()
+	var busy bytes.Buffer
+	err = WebPoll(context.Background(), options, &busy)
+	holder()
+	webPollLockWait = savedWait
+	if err == nil || !strings.Contains(err.Error(), "shared browser busy") || busy.Len() != 0 || time.Since(busyStarted) > 5*time.Second {
+		t.Fatalf("busy poll: err=%v output=%q took=%s", err, busy.String(), time.Since(busyStarted))
+	}
+
 	// A page that never shows the account fails after the bounded attempts,
 	// naming them, instead of forwarding anything.
 	neverReady, tabs = true, 0
@@ -182,6 +200,17 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	err = WebPoll(context.Background(), options, &output)
 	if err == nil || !strings.Contains(err.Error(), "unable to identify logged-in account after 2 attempts of 2s") || output.Len() != 0 || tabs != 2 {
 		t.Fatalf("never-ready poll: err=%v output=%q tabs=%d", err, output.String(), tabs)
+	}
+
+	// The hard run limit ends a stuck poll on time, with an error.
+	savedLimit := webPollHardLimit
+	webPollHardLimit = 1500 * time.Millisecond
+	limitStarted := time.Now()
+	output.Reset()
+	err = WebPoll(context.Background(), options, &output)
+	webPollHardLimit = savedLimit
+	if err == nil || !strings.Contains(err.Error(), "page not ready within the 1.5s run limit") || output.Len() != 0 || time.Since(limitStarted) > 5*time.Second {
+		t.Fatalf("hard-limit poll: err=%v output=%q took=%s", err, output.String(), time.Since(limitStarted))
 	}
 }
 

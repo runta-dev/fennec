@@ -314,10 +314,15 @@ func WebLogin(ctx context.Context, opts WebLoginOptions, stdout io.Writer) error
 var (
 	webHydrateSeconds  = 40
 	webHydrateAttempts = 2
-	// webPollBudget keeps a run inside the 2.5 min a 5 min monitor run is
-	// allowed (FEN-779): past it, no new hydration retry or DM read starts,
-	// and the DMs left are reported unread so the watermark stays put.
-	webPollBudget = 2 * time.Minute
+	// A 5 min monitor run is killed at 2.5 min (FEN-779: a run waiting on the
+	// shared browser was killed as hung). webPollHardLimit ends the run
+	// before that, with an error and saved state; webPollLockWait bounds the
+	// wait for another poll or send holding the shared browser; past
+	// webPollBudget no new hydration retry or DM read starts, and the DMs
+	// left are reported unread so the watermark stays put.
+	webPollHardLimit = 135 * time.Second
+	webPollLockWait  = 40 * time.Second
+	webPollBudget    = 110 * time.Second
 )
 
 // waitHydrated polls the page until the DM list and the logged-in account ID
@@ -358,12 +363,19 @@ type WebPollOptions struct {
 // RoutineEvent JSON line per new incoming personal DM.
 func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	started := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, webPollHardLimit)
+	defer cancel()
 	lockTarget := opts.ProfileDir
 	if opts.SharedBrowser {
 		lockTarget = filepath.Join(opts.Home, ".fen", "discord", "shared-web-poll")
 	}
-	unlock, err := lockProfileContext(ctx, lockTarget)
+	lockCtx, lockCancel := context.WithTimeout(ctx, webPollLockWait)
+	unlock, err := lockProfileContext(lockCtx, lockTarget)
+	lockCancel()
 	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return fmt.Errorf("discord web: shared browser busy: another Discord poll or send held it for %s; next run retries", webPollLockWait)
+		}
 		return err
 	}
 	defer unlock()
@@ -418,7 +430,7 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 			break
 		}
 		if err := ctx.Err(); err != nil {
-			return err
+			return fmt.Errorf("discord web: page not ready within the %s run limit (dms=%d, account id read=%t): %w", webPollHardLimit, st.DMCount, st.SelfID != "", err)
 		}
 	}
 	watchersToUpdate := collectWatchers(opts.Watcher, opts.SyncWatchers)
@@ -481,7 +493,7 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	// 6 s under load and its new message fell behind the watermark).
 	var unread []string
 	for i, dm := range candidates {
-		if time.Since(started) > webPollBudget {
+		if time.Since(started) > webPollBudget || ctx.Err() != nil {
 			for _, rest := range candidates[i:] {
 				unread = append(unread, rest.ID)
 			}
@@ -511,17 +523,15 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 			}
 			return nil, nil
 		}
-		msgs, err := readRendered()
-		if err != nil {
-			return err
-		}
-		if len(msgs) == 0 {
+		// Out of time (readRendered returns the context error) leaves msgs
+		// empty: the DM counts unread and the next iteration stops the loop,
+		// so state is still saved and emitted messages aren't sent twice.
+		msgs, _ := readRendered()
+		if len(msgs) == 0 && ctx.Err() == nil {
 			// A slow render in the background tab: open the conversation by
 			// URL and give it one more window before counting it unread.
 			if err := session.navigate(ctx, webHomeURL+"/"+dm.ID); err == nil {
-				if msgs, err = readRendered(); err != nil {
-					return err
-				}
+				msgs, _ = readRendered()
 			}
 		}
 		if len(msgs) == 0 {
