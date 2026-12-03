@@ -24,7 +24,7 @@ export default function Home() {
     <main className="fennec-landing">
       <section className="hero">
         <h1 className="hero-enter">Always-on home <span>for your agents.</span></h1>
-        <p className="hero-enter hero-delay-1">Fennec runs Codex, Claude Code, and Antigravity on a cloud computer that stays on. <br/>Machines you already own take the heavy work, and you keep the terminal you already use.</p>
+        <p className="hero-enter hero-delay-1">Fennec runs Codex, Claude Code, and Antigravity on a cloud computer that stays on. <br/>Machines you already own take the heavy work, and you keep your favorite tools.</p>
         <HeroLoop/>
         <div className="hero-actions hero-enter hero-delay-2">
           <Start/>
@@ -35,7 +35,7 @@ export default function Home() {
 
       <div className="demo-wrap hero-enter hero-delay-5"><Demo/></div>
       <section className="supported-agents" aria-labelledby="supported-agents-title" data-reveal>
-        <h2 id="supported-agents-title">Run the usual command. Nothing to migrate.</h2>
+        <h2 id="supported-agents-title">Keep your favorite tools.</h2>
         <ul>{agents.map((a, i) => <li key={a.cmd} style={{ '--i': i } as CSSProperties}><img src={'/icons/' + a.icon} width="24" height="24" alt=""/>{a.name}</li>)}</ul>
         <p className="terminal-tools">Keep your terminal <span className="terminal-tool"><img src="/icons/tmux.svg" width="18" height="18" alt=""/>tmux</span> <span className="terminal-tool"><img src="/icons/cmux.png" width="20" height="20" alt=""/>cmux</span> <span className="terminal-tool"><img src="/icons/herdr.png" width="20" height="20" alt=""/>Herdr</span> <span className="terminal-tool"><img src="/icons/rex.png" width="20" height="20" alt=""/>Rex</span> and your editor.</p>
       </section>

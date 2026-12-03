@@ -49,9 +49,9 @@
 <tr>
 <td width="46%" valign="middle">
 
-### 照常运行原来的命令
+### 沿用你喜欢的工具
 
-照旧在自己的终端里用 **tmux**、**cmux**、**Herdr** 或 **Rex** 启动 Codex、Claude Code 或 Antigravity。不用迁移：Agent 继续用你原来登录的账号，macOS 菜单栏里能看到所有正在运行的会话。
+照旧启动 Codex、Claude Code 或 Antigravity。你的终端、**tmux**、**cmux**、**Herdr**、**Rex** 和编辑器都照常用。不用迁移：Agent 继续用你原来登录的账号，macOS 菜单栏里能看到所有正在运行的会话。
 
 [快速上手](#install)
 

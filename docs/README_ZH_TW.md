@@ -49,9 +49,9 @@
 <tr>
 <td width="46%" valign="middle">
 
-### 照常執行原來的指令
+### 沿用你喜歡的工具
 
-照舊在自己的終端機裡用 **tmux**、**cmux**、**Herdr** 或 **Rex** 啟動 Codex、Claude Code 或 Antigravity。不用遷移：Agent 繼續用你原本登入的帳號，macOS 選單列裡能看到所有正在執行的工作階段。
+照舊啟動 Codex、Claude Code 或 Antigravity。你的終端機、**tmux**、**cmux**、**Herdr**、**Rex** 和編輯器都照常用。不用遷移：Agent 繼續用你原本登入的帳號，macOS 選單列裡能看到所有正在執行的工作階段。
 
 [快速上手](#install)
 

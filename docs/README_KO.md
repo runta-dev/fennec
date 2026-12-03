@@ -49,9 +49,9 @@ Codex, Claude Code, Antigravity 같은 코딩 에이전트를 항상 켜져 있�
 <tr>
 <td width="46%" valign="middle">
 
-### 늘 쓰던 명령 그대로
+### 좋아하는 도구 그대로
 
-Codex, Claude Code, Antigravity를 평소처럼 내 터미널(**tmux**, **cmux**, **Herdr**, **Rex**)에서 실행하세요. 옮길 것이 없습니다. 에이전트는 지금 쓰는 계정을 그대로 쓰고, macOS 메뉴 막대에서 실행 중인 모든 세션을 볼 수 있습니다.
+Codex, Claude Code, Antigravity를 평소처럼 실행하세요. 터미널, **tmux**, **cmux**, **Herdr**, **Rex**, 에디터도 그대로 씁니다. 옮길 것이 없습니다. 에이전트는 지금 쓰는 계정을 그대로 쓰고, macOS 메뉴 막대에서 실행 중인 모든 세션을 볼 수 있습니다.
 
 [시작하기](#install)
 

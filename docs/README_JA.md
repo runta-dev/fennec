@@ -49,9 +49,9 @@ Codex、Claude Code、Antigravity などのコーディングエージェント�
 <tr>
 <td width="46%" valign="middle">
 
-### いつものコマンドで
+### お気に入りのツールはそのまま
 
-Codex、Claude Code、Antigravity を、いつもの自分のターミナル（**tmux**、**cmux**、**Herdr**、**Rex**）からそのまま起動できます。移行は不要で、エージェントは今のアカウントをそのまま使います。macOS のメニューバーには実行中のすべてのセッションが表示されます。
+Codex、Claude Code、Antigravity をいつもどおり起動できます。ターミナル、**tmux**、**cmux**、**Herdr**、**Rex**、エディターもそのまま使えます。移行は不要で、エージェントは今のアカウントをそのまま使います。macOS のメニューバーには実行中のすべてのセッションが表示されます。
 
 [はじめる](#install)
 

@@ -49,9 +49,9 @@ Führe Codex, Claude Code, Antigravity und andere Coding-Agents auf einem Cloud-
 <tr>
 <td width="46%" valign="middle">
 
-### Der gewohnte Befehl
+### Behalte deine Lieblingswerkzeuge
 
-Starte Codex, Claude Code oder Antigravity wie gewohnt in deinem eigenen Terminal mit **tmux**, **cmux**, **Herdr** oder **Rex**. Nichts zu migrieren: Die Agents behalten deine Konten, und die macOS-Menüleiste zeigt alle laufenden Sitzungen.
+Starte Codex, Claude Code oder Antigravity wie gewohnt. Dein Terminal, **tmux**, **cmux**, **Herdr**, **Rex** und dein Editor bleiben. Nichts zu migrieren: Die Agents behalten deine Konten, und die macOS-Menüleiste zeigt alle laufenden Sitzungen.
 
 [Erste Schritte](#install)
 

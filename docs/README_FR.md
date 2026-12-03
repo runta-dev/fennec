@@ -49,9 +49,9 @@ Exécutez Codex, Claude Code, Antigravity et d'autres agents de code sur un ordi
 <tr>
 <td width="46%" valign="middle">
 
-### La commande habituelle
+### Gardez vos outils préférés
 
-Lancez Codex, Claude Code ou Antigravity comme d'habitude, dans votre propre terminal avec **tmux**, **cmux**, **Herdr** ou **Rex**. Rien à migrer : les agents gardent vos comptes, et la barre des menus de macOS affiche toutes les sessions en cours.
+Lancez Codex, Claude Code ou Antigravity comme d'habitude. Gardez votre terminal, **tmux**, **cmux**, **Herdr**, **Rex** et votre éditeur. Rien à migrer : les agents gardent vos comptes, et la barre des menus de macOS affiche toutes les sessions en cours.
 
 [Bien démarrer](#install)
 

@@ -49,9 +49,9 @@ Ejecuta Codex, Claude Code, Antigravity y otros agentes de programación en una 
 <tr>
 <td width="46%" valign="middle">
 
-### Usa el comando de siempre
+### Conserva tus herramientas favoritas
 
-Inicia Codex, Claude Code o Antigravity como siempre, en tu propia terminal con **tmux**, **cmux**, **Herdr** o **Rex**. Nada que migrar: los agentes siguen usando tus cuentas, y la barra de menús de macOS muestra todas las sesiones activas.
+Inicia Codex, Claude Code o Antigravity como siempre. Sigue usando tu terminal, **tmux**, **cmux**, **Herdr**, **Rex** y tu editor. Nada que migrar: los agentes siguen usando tus cuentas, y la barra de menús de macOS muestra todas las sesiones activas.
 
 [Primeros pasos](#install)
 
