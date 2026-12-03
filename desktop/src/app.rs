@@ -2118,7 +2118,7 @@ impl FennecWindow {
         }
         cx.notify();
     }
-    fn close_tab_key(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_tab_key(&mut self, key: String, window: &mut Window, cx: &mut Context<Self>) {
         if matches!(&self.route,Some(Route::Session(root)) if self.shown_tab(root)==key) {
             self.focus.focus(window, cx);
         }
@@ -2325,7 +2325,7 @@ impl FennecWindow {
     fn start_session(&mut self, agent: String, window: &mut Window, cx: &mut Context<Self>) {
         self.start_session_selection(agent, true, window, cx);
     }
-    fn start_session_selection(
+    pub(super) fn start_session_selection(
         &mut self,
         agent: String,
         select: bool,

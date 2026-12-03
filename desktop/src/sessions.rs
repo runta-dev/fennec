@@ -51,10 +51,17 @@ impl Session {
 pub fn other_sessions(sessions: &[Session]) -> Vec<&Session> {
     let mut out: Vec<&Session> = sessions
         .iter()
-        .filter(|s| s.address.starts_with("cloud:") && s.queue.is_empty() && s.request.is_none() && !s.internal)
+        .filter(|s| (s.address.starts_with("cloud:") || is_desktop_shell(s)) && s.queue.is_empty() && s.request.is_none() && !s.internal)
         .collect();
     out.sort_by(|a, b| b.since_ms.cmp(&a.since_ms).then_with(|| a.name.cmp(&b.name)));
     out
+}
+
+/// FEN-749 (#2973): a terminal this window opened on the Mac (Sessions +
+/// › Terminal (Local), ⌘T), named `desktop-<ms>`. Shell tabs beside a
+/// cloud session and other local terminals are not rows of their own.
+fn is_desktop_shell(s: &Session) -> bool {
+    !s.address.starts_with("cloud:") && s.name.starts_with("desktop-")
 }
 
 /// The row title of a session outside every project: its working
@@ -67,11 +74,19 @@ pub fn other_session_title(session: &Session) -> String {
         // The home folder names the account, not the work.
         .filter(|n| !n.is_empty() && !is_home(directory))
         .map(str::to_owned)
-        .unwrap_or_else(|| session.name.clone())
+        .unwrap_or_else(|| {
+            // A Mac terminal's name is only a timestamp.
+            if is_desktop_shell(session) {
+                crate::i18n::t("rail_terminal_local").to_string()
+            } else {
+                session.name.clone()
+            }
+        })
 }
 
 fn is_home(directory: &str) -> bool {
-    directory == "/root" || directory.strip_prefix("/home/").is_some_and(|rest| !rest.contains('/'))
+    directory == "/root"
+        || ["/home/", "/Users/"].iter().any(|p| directory.strip_prefix(p).is_some_and(|rest| !rest.contains('/')))
 }
 
 /// The sidebar sessions of request `n` in queue `project` that Mark done
