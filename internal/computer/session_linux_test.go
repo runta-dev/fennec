@@ -18,7 +18,7 @@ import (
 )
 
 func TestValidateURL(t *testing.T) {
-	for _, address := range []string{"file:///etc/passwd", "javascript:alert(1)", "https://user:password@example.com", "--no-sandbox", "https://"} {
+	for _, address := range []string{"file:///etc/passwd", "javascript:alert(1)", "https://user:password@example.com", "--no-sandbox", "https://", "https://github.com/login/device"} {
 		if ValidateURL(address) == nil {
 			t.Fatalf("accepted %q", address)
 		}

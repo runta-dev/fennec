@@ -258,6 +258,16 @@ func closeHint(r Request) string {
 	return "; or close a request that needed no code change with: done \"<reason>\""
 }
 
+// credentialNote tells the agent to stop and report when a credential is
+// missing or rejected, instead of starting a login of its own: a queue
+// session has only the access it was given.
+func credentialNote(p Project, r Request, command string) string {
+	return fmt.Sprintf("Credentials: you have only the access this session already has. If a command fails for a missing or rejected credential (git 'could not read Username', 'Authentication failed', 'Permission denied (publickey)', 401/403, 'not logged in', an expired token), STOP: do not retry with other methods. Do not run gh auth login or any other login or device-code flow, do not open or fetch a device-login or OAuth page, do not use `fennec-terminal computer` to sign in or to complete any login, do not ssh/scp/probe any host you were not given, do not look for tokens in files or the environment, and never ask the person to approve a device login or enter a code. Report what failed and what access is needed with: %s reply %s %d %s %s you (text on stdin).\n\n", command, p.ID, r.Number, r.Agent, r.Session)
+}
+
+// credentialHint is credentialNote's short form for follow-up and steer prompts.
+const credentialHint = "; if a credential is missing, stop and report with you; never start a login, device flow, ssh or computer use"
+
 // RunPrompt is what an agent working on a queue request is asked to do. It
 // names only the root of the queue's OKF knowledge bundle; the agent decides
 // what goes in it and how it is arranged.
@@ -266,7 +276,7 @@ func RunPrompt(p Project, r Request, command string) string {
 }
 
 func runPrompt(p Project, r Request, command string) string {
-	return fmt.Sprintf("Handle request %s-%d in queue %s.\nQueue instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%sReport your final result on stdin using:\n%s reply %s %d %s %s resolved\nOutcome resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. End every turn with this command unless a background command or monitor you actually started will wake you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back.\nRead this request with: %s read %s %d\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages))+zoneNote(p, time.Now()), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), command, p.ID, r.Number, r.Agent, r.Session, closeNote(p, r, command), command, p.ID, r.Number)
+	return fmt.Sprintf("Handle request %s-%d in queue %s.\nQueue instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%s%sReport your final result on stdin using:\n%s reply %s %d %s %s resolved\nOutcome resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. End every turn with this command unless a background command or monitor you actually started will wake you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back.\nRead this request with: %s read %s %d\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages))+zoneNote(p, time.Now()), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), credentialNote(p, r, command), command, p.ID, r.Number, r.Agent, r.Session, closeNote(p, r, command), command, p.ID, r.Number)
 }
 
 // zoneNote tells the agent which time zone the thread's times are in and to
@@ -381,7 +391,7 @@ func FollowUpPrompt(p Project, r Request, command string) string {
 	if len(bodies) == 0 && !images {
 		return ""
 	}
-	return fmt.Sprintf("%s%s\n\n[%s-%d · report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(owned), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r))
+	return fmt.Sprintf("%s%s\n\n[%s-%d · report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(owned), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r)+credentialHint)
 }
 
 // SteerPrompt is what the person wrote while the agent was still working on
@@ -394,7 +404,7 @@ func SteerPrompt(p Project, r Request, messages []Message, command string) strin
 			bodies = append(bodies, body)
 		}
 	}
-	return fmt.Sprintf("%s%s\n\n[%s-%d · new message in this thread while you work; report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(ownerBodies(messages)), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r))
+	return fmt.Sprintf("%s%s\n\n[%s-%d · new message in this thread while you work; report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(ownerBodies(messages)), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r)+credentialHint)
 }
 
 // skillToken is a `$name` skill reference from the New Request box's `$`

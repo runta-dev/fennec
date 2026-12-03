@@ -32,6 +32,9 @@ func Command(ctx context.Context, home string, args []string, output io.Writer) 
 	var body []byte
 	switch {
 	case len(args) == 4 && args[0] == "start":
+		if err := RefuseAuthURL(args[2]); err != nil {
+			return err
+		}
 		method, path = "POST", "/sessions"
 		body, _ = json.Marshal(map[string]string{"project": args[1], "url": args[2], "title": args[3]})
 	case len(args) == 2 && args[0] == "status":
