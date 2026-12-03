@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - desktop/src/app/rail.rs
+      - desktop/src/ui.rs
       - desktop/src/app/project_archive_tests.rs
       - desktop/vendor/gpui-pre-macos/src/gpui_macos.rs
       - desktop/vendor/gpui-pre-macos/src/text_system.rs

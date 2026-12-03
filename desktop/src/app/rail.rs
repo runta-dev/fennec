@@ -457,60 +457,59 @@ impl FennecWindow {
         if archived.is_empty() || !self.archived_projects_open {
             return None;
         }
-        let rows: Vec<AnyElement> =
-            archived
-                .iter()
-                .map(|p| {
-                    let selected = matches!(
-                        route,
-                        Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id))
-                            if id == &p.id
-                    );
-                    let id = p.id.clone();
-                    let detail: SharedString = match p.display_description() {
-                        d if d.trim().is_empty() => " ".into(),
-                        d => d.into(),
-                    };
-                    let icon = div()
-                        .relative()
-                        .size(px(RAIL_ITEM))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .when(!selected, |d| d.opacity(0.72))
-                        .child(
-                            div()
-                                .relative()
-                                .size(px(RAIL_ICON))
-                                .rounded_full()
-                                .child(ui::project_icon(p, RAIL_ICON)),
-                        )
-                        .into_any_element();
-                    self.context_row(
-                        self.rail_item(
-                            SharedString::from(format!("rail-archived-queue-{}", p.id)),
-                            p.display_name().into(),
-                            Some(detail),
-                            selected,
-                            icon,
-                            None,
-                            cx,
-                        ),
-                        context_menu::Target::Project(p.id.clone()),
-                        cx,
+        let rows: Vec<AnyElement> = archived
+            .iter()
+            .map(|p| {
+                let selected = matches!(
+                    route,
+                    Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id))
+                        if id == &p.id
+                );
+                let id = p.id.clone();
+                let detail: SharedString = match p.display_description() {
+                    d if d.trim().is_empty() => " ".into(),
+                    d => d.into(),
+                };
+                let icon = div()
+                    .relative()
+                    .size(px(RAIL_ITEM))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(!selected, |d| d.opacity(0.72))
+                    .child(
+                        div()
+                            .relative()
+                            .size(px(RAIL_ICON))
+                            .rounded_full()
+                            .child(ui::project_icon(p, RAIL_ICON)),
                     )
-                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                        if !event.is_right_click() && !event.modifiers().control {
-                            if this.route == Some(Route::Project(id.clone())) {
-                                this.show_channel(window, cx);
-                            } else {
-                                this.go(Route::Project(id.clone()), window, cx);
-                            }
+                    .into_any_element();
+                self.context_row(
+                    self.rail_item(
+                        SharedString::from(format!("rail-archived-queue-{}", p.id)),
+                        p.display_name().into(),
+                        Some(detail),
+                        selected,
+                        icon,
+                        None,
+                        cx,
+                    ),
+                    context_menu::Target::Project(p.id.clone()),
+                    cx,
+                )
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    if !event.is_right_click() && !event.modifiers().control {
+                        if this.route == Some(Route::Project(id.clone())) {
+                            this.show_channel(window, cx);
+                        } else {
+                            this.go(Route::Project(id.clone()), window, cx);
                         }
-                    }))
-                    .into_any_element()
-                })
-                .collect();
+                    }
+                }))
+                .into_any_element()
+            })
+            .collect();
         Some(
             v_flex()
                 .id("rail-archived-section")
@@ -519,16 +518,16 @@ impl FennecWindow {
                 .flex_none()
                 .pb(px(2.0))
                 .child(
-                        v_flex()
-                            .id("rail-archived-list")
-                            .debug_selector(|| "rail-archived-list".into())
-                            .w_full()
-                            .max_h(px(220.0))
-                            .overflow_y_scroll()
-                            .gap(px(QUEUES_GAP))
-                            .pt(px(2.0))
-                            .pb(px(4.0))
-                            .children(rows),
+                    v_flex()
+                        .id("rail-archived-list")
+                        .debug_selector(|| "rail-archived-list".into())
+                        .w_full()
+                        .max_h(px(220.0))
+                        .overflow_y_scroll()
+                        .gap(px(QUEUES_GAP))
+                        .pt(px(2.0))
+                        .pb(px(4.0))
+                        .children(rows),
                 )
                 .into_any_element(),
         )
@@ -559,7 +558,7 @@ impl FennecWindow {
                     .child(name),
             )
             .child(
-                ui::key_stop(ui::icon_button("rail-archived-toggle", "archive"), ui::tab_tier::RAIL_FOOT, true)
+                ui::key_stop(ui::icon_button("rail-archived-toggle", "archive-footer"), ui::tab_tier::RAIL_FOOT, true)
                     .debug_selector(|| "rail-archived-toggle".into())
                     .tooltip(|_, cx| cx.new(|_| ArchivedTip).into())
                     .when(self.archived_projects_open && !self.archived_projects().is_empty(), |d| d.bg(c("f_line")))
