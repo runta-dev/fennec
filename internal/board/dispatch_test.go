@@ -5,6 +5,29 @@ import (
 	"testing"
 )
 
+func TestPromptsKeepResourceWaitsRunning(t *testing.T) {
+	store, project, request := runningRequest(t)
+	request, err := store.Complete(project.ID, request.Number, "calm-fox", "claude", "Initial response", NeedsYou)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err = store.FollowUp(project.ID, request.Number, "me", "Continue verification", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, prompt := range map[string]string{
+		"full":     RunPrompt(project, request, "fennec-terminal queue"),
+		"followup": FollowUpPrompt(project, request, "fennec-terminal queue"),
+		"steer":    SteerPrompt(project, request, []Message{{Author: "me", Body: "Keep going"}}, "fennec-terminal queue"),
+	} {
+		for _, want := range []string{"fennec-terminal queue progress " + project.ID + " 1 claude green-leaf", "environment recovers", "progress"} {
+			if !strings.Contains(prompt, want) {
+				t.Errorf("%s prompt lacks %q:\n%s", name, want, prompt)
+			}
+		}
+	}
+}
+
 func TestRunPromptNamesOnlyTheKnowledgeRoot(t *testing.T) {
 	p := Project{ID: "this", Key: "THI", Name: "Fennec"}
 	r := Request{Number: 29, Title: "Knowledge", Status: Working, Agent: "claude", Session: "s1",

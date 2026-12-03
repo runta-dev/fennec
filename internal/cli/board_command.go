@@ -151,8 +151,8 @@ func fenQueueCommand(args []string, output io.Writer) error {
 	if len(args) == 2 && args[0] == "project" || len(args) == 5 && args[0] == "describe" || (len(args) == 6 || len(args) == 7) && args[0] == "icon" {
 		return fenQueueProject(method, scope, args, output)
 	}
-	if len(args) != 3 && len(args) != 6 && len(args) != 7 && !(len(args) == 5 && (args[0] == "form" || args[0] == "secret-use")) {
-		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | project <queue> | describe <queue> <number> <agent> <session> (description on stdin) | icon <queue> <number> <agent> <session> <file.svg> [colour] | threads <queue> | list <queue> | retry <queue> <number>")
+	if len(args) != 3 && len(args) != 6 && len(args) != 7 && !(len(args) == 5 && (args[0] == "form" || args[0] == "secret-use" || args[0] == "progress")) {
+		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | progress <queue> <number> <agent> <session> (text on stdin) | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | project <queue> | describe <queue> <number> <agent> <session> (description on stdin) | icon <queue> <number> <agent> <session> <file.svg> [colour] | threads <queue> | list <queue> | retry <queue> <number>")
 	}
 	n, err := strconv.Atoi(args[2])
 	if err != nil || n < 1 {
@@ -168,6 +168,17 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		}
 		input["agent"], input["session"] = args[3], args[4]
 		body, verb, path = input, "POST", path+"/"+args[0]
+	} else if args[0] == "progress" && len(args) == 5 {
+		if !board.Agents[args[3]] {
+			return fmt.Errorf("invalid agent")
+		}
+		text, err := io.ReadAll(io.LimitReader(os.Stdin, (64<<10)+1))
+		if err != nil {
+			return err
+		}
+		body = map[string]string{"agent": args[3], "session": args[4], "body": string(text)}
+		verb = "POST"
+		path += "/progress"
 	} else if args[0] == "reply" && (len(args) == 6 && args[5] != board.Done || len(args) == 7 && args[5] == board.Done) {
 		if !board.Agents[args[3]] {
 			return fmt.Errorf("invalid agent")

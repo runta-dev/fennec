@@ -268,6 +268,16 @@ func credentialNote(p Project, r Request, command string) string {
 // credentialHint is credentialNote's short form for follow-up and steer prompts.
 const credentialHint = "; if a credential is missing or rejected, start the sign-in yourself and hand the person the link, code or computer screen to finish; never ask for passwords or tokens"
 
+// resourceWaitNote keeps a resumable resource wait in Running and gives the
+// agent a way to say what it is waiting on without ending its run.
+func resourceWaitNote(p Project, r Request, command string) string {
+	return fmt.Sprintf("Waiting for resources or verification is still working, not a failure. When CI is queued, a worker has no capacity, or the environment prevents a check from running, do not reply failed (and do not use you unless the person must act). Record what is done, exactly what is waiting, and what will resume it on stdin to:\n%s progress %s %d %s %s\nThis keeps the request Running and does not release the execution slot. Then keep polling in the active turn, or end the turn only while an agent-native background completion or accepted scheduled wakeup will resume you. Preserve the work and a clear next step. Use failed only when the request itself cannot be completed after the environment recovers.\n\n", command, p.ID, r.Number, r.Agent, r.Session)
+}
+
+func resourceWaitHint(p Project, r Request, command string) string {
+	return fmt.Sprintf("; for a resource or verification wait, record what is done, waiting and resuming with %s progress %s %d %s %s (text on stdin), then stay working with an agent-native wait; failed is only for work that cannot succeed after the environment recovers", command, p.ID, r.Number, r.Agent, r.Session)
+}
+
 // RunPrompt is what an agent working on a queue request is asked to do. It
 // names only the root of the queue's OKF knowledge bundle; the agent decides
 // what goes in it and how it is arranged.
@@ -276,7 +286,7 @@ func RunPrompt(p Project, r Request, command string) string {
 }
 
 func runPrompt(p Project, r Request, command string) string {
-	return fmt.Sprintf("Handle request %s-%d in queue %s.\nQueue instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%s%sReport your final result on stdin using:\n%s reply %s %d %s %s resolved\nOutcome resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. End every turn with this command unless a background command or monitor you actually started will wake you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back.\nRead this request with: %s read %s %d\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages))+zoneNote(p, time.Now()), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), credentialNote(p, r, command), command, p.ID, r.Number, r.Agent, r.Session, closeNote(p, r, command), command, p.ID, r.Number)
+	return fmt.Sprintf("Handle request %s-%d in queue %s.\nQueue instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%s%s%sReport your final result on stdin using:\n%s reply %s %d %s %s resolved\nOutcome resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. End every turn with this command unless a background command or monitor you actually started will wake you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back.\nRead this request with: %s read %s %d\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages))+zoneNote(p, time.Now()), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), credentialNote(p, r, command), resourceWaitNote(p, r, command), command, p.ID, r.Number, r.Agent, r.Session, closeNote(p, r, command), command, p.ID, r.Number)
 }
 
 // zoneNote tells the agent which time zone the thread's times are in and to
@@ -391,7 +401,7 @@ func FollowUpPrompt(p Project, r Request, command string) string {
 	if len(bodies) == 0 && !images {
 		return ""
 	}
-	return fmt.Sprintf("%s%s\n\n[%s-%d · report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(owned), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r)+credentialHint)
+	return fmt.Sprintf("%s%s\n\n[%s-%d · report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(owned), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r)+credentialHint+resourceWaitHint(p, r, command))
 }
 
 // SteerPrompt is what the person wrote while the agent was still working on
@@ -404,7 +414,7 @@ func SteerPrompt(p Project, r Request, messages []Message, command string) strin
 			bodies = append(bodies, body)
 		}
 	}
-	return fmt.Sprintf("%s%s\n\n[%s-%d · new message in this thread while you work; report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(ownerBodies(messages)), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r)+credentialHint)
+	return fmt.Sprintf("%s%s\n\n[%s-%d · new message in this thread while you work; report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(ownerBodies(messages)), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r)+credentialHint+resourceWaitHint(p, r, command))
 }
 
 // skillToken is a `$name` skill reference from the New Request box's `$`

@@ -12,7 +12,7 @@ import (
 // closeUsage explains `queue reply … done`, which needs a reason (FEN-220).
 const closeUsage = `usage: queue reply <queue> <number> <agent> <run> done "<reason>" (an optional last message on stdin); the reason must not be empty. Close only requests that came in through a channel and needed no code change; the owner's own requests and work that changed code are reported with resolved`
 
-const agentUsage = "usage: queue read <queue> <number> | queue reply <queue> <number> <agent> <run> <you|resolved|failed> (text on stdin) | queue reply <queue> <number> <agent> <run> done <reason> (optional message on stdin) | queue new <queue> <number> <agent> <run> (title line, then body, on stdin) | queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none] | queue merge <queue> <number> <agent> <run> <KEY-n> | queue released <queue> <number> <agent> <run> <version> | queue project <queue> | queue describe <queue> <number> <agent> <run> (description on stdin) | queue icon <queue> <number> <agent> <run> <file.svg> [colour] | queue threads <queue> | queue list <queue> | queue retry <queue> <number>"
+const agentUsage = "usage: queue read <queue> <number> | queue progress <queue> <number> <agent> <run> (text on stdin) | queue reply <queue> <number> <agent> <run> <you|resolved|failed> (text on stdin) | queue reply <queue> <number> <agent> <run> done <reason> (optional message on stdin) | queue new <queue> <number> <agent> <run> (title line, then body, on stdin) | queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none] | queue merge <queue> <number> <agent> <run> <KEY-n> | queue released <queue> <number> <agent> <run> <version> | queue project <queue> | queue describe <queue> <number> <agent> <run> (description on stdin) | queue icon <queue> <number> <agent> <run> <file.svg> [colour] | queue threads <queue> | queue list <queue> | queue retry <queue> <number>"
 
 // QueueItem is one request in `queue list`: enough to see what is
 // waiting, running or stuck, without its thread (read that with queue read).
@@ -138,6 +138,22 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 		} else if errors.Is(err, ErrConflict) {
 			return fmt.Errorf("this run no longer owns %s %d", args[1], n)
 		} else if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(RequestForAgent(r))
+	}
+	// Progress is a working update, not an outcome: it keeps the run and its
+	// native wakeup alive instead of releasing the execution slot.
+	if args[0] == "progress" && len(args) == 5 {
+		b, err := io.ReadAll(io.LimitReader(in, maxBody+1))
+		if err != nil {
+			return err
+		}
+		r, err := s.Progress(args[1], n, args[4], args[3], string(b))
+		if errors.Is(err, ErrConflict) {
+			return fmt.Errorf("%s %d is %s and this run no longer owns it", args[1], n, r.Status)
+		}
+		if err != nil {
 			return err
 		}
 		return json.NewEncoder(out).Encode(RequestForAgent(r))

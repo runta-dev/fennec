@@ -528,6 +528,40 @@ func (s Store) ConfirmStarted(project string, n int, session string) (Request, e
 	return r, s.commit(s.requestPath(project, n), r)
 }
 
+// Progress records what the current run is waiting on without ending it.
+// Resource and verification waits stay working; the agent remains responsible
+// for a native background completion or scheduled wakeup that resumes it.
+func (s Store) Progress(project string, n int, session, agent, body string) (Request, error) {
+	unlock, err := s.lock()
+	if err != nil {
+		return Request{}, err
+	}
+	defer unlock()
+	r, err := s.Request(project, n)
+	if err != nil {
+		return r, err
+	}
+	if r.Session != session || r.Agent != agent || r.Status != Working || len(r.Runs) == 0 || r.Runs[len(r.Runs)-1].State != "running" || r.Stop != nil && r.Stop.Session == r.ExecutionSession() {
+		return r, ErrConflict
+	}
+	if !validText(body, maxBody) || len(r.Messages) >= 2000 {
+		return r, ErrInvalid
+	}
+	for _, message := range r.Messages {
+		if message.RunID == session && message.Agent == agent && message.Body == body {
+			return r, nil
+		}
+	}
+	now := s.now()
+	id := r.Messages[len(r.Messages)-1].ID + 1
+	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now})
+	r.Updated = now
+	if r.Delivered == id-1 {
+		r.Delivered = id
+	}
+	return r, s.commit(s.requestPath(project, n), r)
+}
+
 // ActivityEvery is how often a running request's agent at work in its live
 // session moves the request's Updated time on: often enough that lists show
 // it active between messages, rarely enough not to rewrite the request and

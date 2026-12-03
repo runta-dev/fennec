@@ -987,6 +987,12 @@ mod card_state_tests {
     use super::CardState;
 
     #[test]
+    fn a_resource_wait_stays_running_and_only_a_real_failure_gets_the_cross() {
+        assert_eq!(CardState::of("working", ""), CardState::Running);
+        assert_eq!(CardState::of("failed", ""), CardState::Failed);
+    }
+
+    #[test]
     fn a_stalled_thread_is_told_apart_from_one_asking_and_from_running() {
         let stalled = crate::board::STALLED_FAILURE;
         assert_eq!(CardState::of("working", ""), CardState::Running);

@@ -408,6 +408,14 @@ func (s Store) Handler() http.Handler {
 			reply(w, value, err)
 		}
 	})
+	// A working agent records what it is waiting on without completing its run.
+	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/progress", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Session, Agent, Body string }
+		if n, ok := number(w, r); ok && decode(w, r, &body) {
+			value, err := s.Progress(r.PathValue("id"), n, body.Session, body.Agent, body.Body)
+			reply(w, value, err)
+		}
+	})
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/complete", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Session, Agent, Body, Outcome, Reason string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
