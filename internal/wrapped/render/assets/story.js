@@ -253,15 +253,15 @@
     var u=el.getAttribute('data-png');if(!u)return null;
     var b=atob(u.slice(u.indexOf(',')+1)),a=new Uint8Array(b.length);for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);return a;
   }
+  // One zip click only: staggered multi-download lets browsers keep a single
+  // file, which looked like "Save all saved only the persona card".
   [].forEach.call(document.querySelectorAll('.sa'),function(sa){sa.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
     var files=[];
     [].forEach.call(document.querySelectorAll('.stage .sv'),function(sv){var a=bytes(sv);if(a)files.push({name:sv.getAttribute('data-file'),data:a});});
     if(!files.length)return;
     var blob=null;try{blob=zip(files);}catch(x){}
-    if(blob){download(blob,sa.getAttribute('data-zip'));toast('Images saved');return;}
-    // No zip support: one download per card, spaced so browsers allow them.
-    files.forEach(function(f,i){setTimeout(function(){download(new Blob([f.data],{type:'image/png'}),f.name);},i*400);});
-    toast('Images saved');});});
+    if(!blob)return;
+    download(blob,sa.getAttribute('data-zip'));toast('Images saved');});});
   pbs.forEach(function(pb){pb.addEventListener('click',function(e){e.stopPropagation();pb.blur();if(started)toggle();});});
   // Ask my agents: only when the page is hosted by the Fennec app, which
   // runs the ask with the stats already computed and re-renders the card.

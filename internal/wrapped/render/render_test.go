@@ -726,8 +726,8 @@ func TestSharedHeaderFooter(t *testing.T) {
 		strings.Count(page, `class="pz"`) != Cards(r) || strings.Count(page, `class="sx"`) != 1 {
 		t.Fatal("header, footer or controls not on every card")
 	}
-	for _, c := range r.Cards {
-		want := `data-png="data:image/png;base64,` + base64.StdEncoding.EncodeToString(pngs[c.ID]) + `" data-file="wrapped-2026-` + c.ID + `.png"`
+	for i, c := range r.Cards {
+		want := `data-png="data:image/png;base64,` + base64.StdEncoding.EncodeToString(pngs[c.ID]) + `" data-file="` + cardExportName(2026, i+1, c.ID) + `"`
 		if !strings.Contains(page, want) {
 			t.Errorf("card %s saves the wrong image", c.ID)
 		}
@@ -735,7 +735,7 @@ func TestSharedHeaderFooter(t *testing.T) {
 	// Save all images sits on the last card only, and not without PNGs.
 	stage := page[:strings.Index(page, `<div id="start"`)]
 	last := stage[strings.LastIndex(stage, `<section class="card`):]
-	if strings.Count(page, `class="sa"`) != 1 || !strings.Contains(last, `<button type="button" class="sa" data-zip="wrapped-2026.zip">Save all images</button>`) {
+	if strings.Count(page, `class="sa"`) != 1 || !strings.Contains(last, `<button type="button" class="sa" data-zip="`+zipExportName(2026)+`">Save all images</button>`) {
 		t.Error("save all not on the last card")
 	}
 	if d, _ := Deck(r, Options{}); strings.Contains(string(d), `class="sa"`) {

@@ -132,9 +132,20 @@ type frame struct {
 	Crew int
 }
 
+// cardExportName is the Save-image / zip-entry name for one deck card:
+// fennec-wrapped-<year>-<NN>-<cardId>.png, with NN the 1-based deck index.
+func cardExportName(year, num int, id string) string {
+	return fmt.Sprintf("fennec-wrapped-%d-%02d-%s.png", year, num, id)
+}
+
+// zipExportName is the Save-all archive name for a year of card PNGs.
+func zipExportName(year int) string {
+	return fmt.Sprintf("fennec-wrapped-%d-all.zip", year)
+}
+
 func frameFor(v view, id, title string) frame {
 	f := frame{Fennec: v.Brand.Fennec, Year: v.Year, Num: v.Pos[id], ID: id, Title: title, Story: v.Story,
-		Share: id == "persona" || v.ShareEvery, File: fmt.Sprintf("wrapped-%d-%s.png", v.Year, id), ShareText: v.ShareText, Crew: v.Persona.Crew}
+		Share: id == "persona" || v.ShareEvery, File: cardExportName(v.Year, v.Pos[id], id), ShareText: v.ShareText, Crew: v.Persona.Crew}
 	for i := range v.Order {
 		f.Dots = append(f.Dots, i+1 == f.Num)
 	}
@@ -142,7 +153,7 @@ func frameFor(v view, id, title string) frame {
 		f.PNG = p
 	}
 	if f.Num == len(v.Order) && len(v.CardPNG) > 0 {
-		f.Zip = fmt.Sprintf("wrapped-%d.zip", v.Year)
+		f.Zip = zipExportName(v.Year)
 	}
 	return f
 }

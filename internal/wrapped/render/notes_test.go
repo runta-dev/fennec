@@ -977,8 +977,9 @@ func TestAskAgainRewritesGreetingCardAndSaveAll(t *testing.T) {
 	for _, f := range files {
 		names[f.Name] = true
 	}
-	if len(files) != Cards(r) || !names["wrapped-2026-notes.png"] {
-		t.Fatalf("Save all has %d images %v, want %d with the greeting card", len(files), names, Cards(r))
+	wantNotes := cardExportName(r.Year, pos(r, "notes"), "notes")
+	if len(files) != Cards(r) || !names[wantNotes] {
+		t.Fatalf("Save all has %d images %v, want %d with the greeting card %q", len(files), names, Cards(r), wantNotes)
 	}
 	if _, err := os.Stat(filepath.Join(outDir, fmt.Sprintf("card-%d.png", pos(r, "notes")))); err != nil {
 		t.Fatalf("greeting card PNG not written: %v", err)

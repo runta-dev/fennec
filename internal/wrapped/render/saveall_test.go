@@ -101,8 +101,16 @@ func TestSaveAllZipHasEveryCard(t *testing.T) {
 		t.Fatalf("page embeds %d card images, want one per card (%d)", len(files), cards)
 	}
 	var want []string
-	for _, c := range r.Cards {
-		want = append(want, fmt.Sprintf("wrapped-%d-%s.png", r.Year, c.ID))
+	for i, c := range r.Cards {
+		want = append(want, cardExportName(r.Year, i+1, c.ID))
+	}
+	if zip := regexp.MustCompile(`class="sa" data-zip="([^"]+)"`).FindStringSubmatch(string(deck)); len(zip) < 2 || zip[1] != zipExportName(r.Year) {
+		t.Fatalf("save-all zip name %v, want %q", zip, zipExportName(r.Year))
+	}
+	for i, f := range files {
+		if f.Name != want[i] {
+			t.Fatalf("Save image %d is %q, want %q", i, f.Name, want[i])
+		}
 	}
 	archive := buildZip(t, files)
 	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
@@ -127,6 +135,61 @@ func TestSaveAllZipHasEveryCard(t *testing.T) {
 		if err != nil || len(data) == 0 || !bytes.Equal(data, files[i].Data) {
 			t.Errorf("entry %q: %d bytes, err %v", f.Name, len(data), err)
 		}
+	}
+	// Regression: several CardPNGs must never collapse to a persona-only zip.
+	if cards > 1 && len(seen) == 1 && seen[cardExportName(r.Year, pos(r, "persona"), "persona")] {
+		t.Fatal("save-all zip has only the persona card")
+	}
+}
+
+// Save all must zip every embedded CardPNG, not only the SharePNG persona
+// fallback, and names follow deck order (persona is not hard-coded as 01).
+func TestSaveAllZipNotOnlyPersona(t *testing.T) {
+	r := report(t)
+	if Cards(r) < 3 {
+		t.Fatalf("need several cards, got %d", Cards(r))
+	}
+	pngs := map[string][]byte{}
+	for i, c := range r.Cards {
+		pngs[c.ID] = []byte(fmt.Sprintf("\x89PNG-%d-%s", i+1, c.ID))
+	}
+	deck, err := Deck(r, Options{PNG: true, CardPNGs: pngs, SharePNG: pngs["persona"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := saveButtons(t, string(deck))
+	if len(files) != Cards(r) {
+		t.Fatalf("page embeds %d images, want %d", len(files), Cards(r))
+	}
+	persona := 0
+	for i, f := range files {
+		want := cardExportName(r.Year, i+1, r.Cards[i].ID)
+		if f.Name != want {
+			t.Fatalf("entry %d name %q, want %q", i, f.Name, want)
+		}
+		if r.Cards[i].ID == "persona" {
+			persona = i + 1
+			if i == 0 {
+				t.Fatal("persona must not be hard-coded as 01 when another card is first")
+			}
+		}
+		if !bytes.Equal(f.Data, pngs[r.Cards[i].ID]) {
+			t.Fatalf("entry %q has the wrong PNG bytes", f.Name)
+		}
+	}
+	if persona == 0 {
+		t.Fatal("persona card missing from the deck")
+	}
+	archive := buildZip(t, files)
+	zr, err := zip.NewReader(bytes.NewReader(archive), int64(len(archive)))
+	if err != nil {
+		t.Fatalf("not a zip: %v", err)
+	}
+	if len(zr.File) != Cards(r) {
+		t.Fatalf("zip has %d entries, want %d (not persona-only)", len(zr.File), Cards(r))
+	}
+	if len(zr.File) == 1 && zr.File[0].Name == cardExportName(r.Year, persona, "persona") {
+		t.Fatal("zip collapsed to the persona card")
 	}
 }
 
