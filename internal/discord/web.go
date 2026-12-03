@@ -467,8 +467,11 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	}
 
 	emitted := 0
-	// DMs this run could not read at all (CDP errors, e.g. a timed-out
-	// connection on a loaded browser). An empty conversation is not a failure.
+	// DMs this run could not read: CDP errors (e.g. a timed-out connection on
+	// a loaded browser) or no rendered messages. Candidates are the unread and
+	// most recently active DMs, so an empty list means "not loaded yet", not
+	// an empty conversation (FEN-779 replay: a group DM rendered nothing in
+	// 6 s under load and its new message fell behind the watermark).
 	var unread []string
 	for _, dm := range candidates {
 		// Prefer client-side SPA click on the sidebar link so Discord switches
@@ -483,20 +486,16 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 			}
 		}
 		var msgs []webDOMMessage
-		readOK := false
 		for attempt := 0; attempt < 6; attempt++ {
 			if !sleep(ctx, time.Second) {
 				return ctx.Err()
 			}
 			msgs = nil
-			if err := session.evalJSON(ctx, jsReadMessages, &msgs); err == nil {
-				readOK = true
-				if len(msgs) > 0 {
-					break
-				}
+			if err := session.evalJSON(ctx, jsReadMessages, &msgs); err == nil && len(msgs) > 0 {
+				break
 			}
 		}
-		if !readOK {
+		if len(msgs) == 0 {
 			unread = append(unread, dm.ID)
 		}
 		for _, m := range msgs {

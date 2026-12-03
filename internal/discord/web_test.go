@@ -152,6 +152,17 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	poll(1)
 	poll(0)
 
+	// Nothing rendered in a recent DM counts as unread too: the replay's
+	// group DM showed no messages in time and its new one fell behind.
+	pending := messageAt(time.Now(), otherID)
+	messages = nil
+	var empty bytes.Buffer
+	if err := WebPoll(context.Background(), options, &empty); err == nil || !strings.Contains(err.Error(), "could not read 1 of 1 DMs") || empty.Len() != 0 {
+		t.Fatalf("empty DM poll: err=%v output=%q", err, empty.String())
+	}
+	messages = []webDOMMessage{pending}
+	poll(1)
+
 	// A page that never shows the account fails after the bounded attempts,
 	// naming them, instead of forwarding anything.
 	neverReady, tabs = true, 0
