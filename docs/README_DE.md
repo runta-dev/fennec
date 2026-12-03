@@ -49,9 +49,9 @@ Führe Codex, Claude Code, Antigravity und andere Coding-Agents auf einem Cloud-
 <tr>
 <td width="46%" valign="middle">
 
-### Behalte dein gewohntes Terminal
+### Der gewohnte Befehl
 
-Starte Agents wie gewohnt in deinem eigenen Terminal mit **tmux**, **cmux**, **Herdr** oder **Rex**. Die macOS-Menüleiste zeigt alle laufenden Sessions.
+Starte Codex, Claude Code oder Antigravity wie gewohnt in deinem eigenen Terminal mit **tmux**, **cmux**, **Herdr** oder **Rex**. Nichts zu migrieren: Die Agents behalten deine Konten, und die macOS-Menüleiste zeigt alle laufenden Sitzungen.
 
 [Erste Schritte](#install)
 
@@ -63,9 +63,9 @@ Starte Agents wie gewohnt in deinem eigenen Terminal mit **tmux**, **cmux**, **H
 <tr>
 <td width="46%" valign="middle">
 
-### Läuft weiter, wenn du weg bist
+### Immer aktiv
 
-Agents laufen auf einem Cloud-Computer. Terminal schließen oder Mac in den Ruhezustand versetzen hält sie nicht an. Nutze Runta Cloud oder deinen eigenen Linux-Server.
+Deine Agents laufen auf einem Cloud-Computer, der nie schläft. Klapp den Laptop zu, verlier das WLAN oder schließ das Terminal: Die Arbeit läuft weiter. Nutze Runta Cloud oder betreib es auf deinem eigenen Linux-Server, ohne Runta-Konto.
 
 [Self-Hosting-Anleitung](https://runfennec.com/self-hosted/)
 
@@ -77,9 +77,9 @@ Agents laufen auf einem Cloud-Computer. Terminal schließen oder Mac in den Ruhe
 <tr>
 <td width="46%" valign="middle">
 
-### Mach weiter, wo du aufgehört hast
+### Gleiche Sitzung, gleicher Kontext
 
-Mit `Ctrl+C` verlässt du eine Session, der Agent arbeitet in der Cloud weiter. Mit `fen` bist du sofort wieder drin.
+Mit `Ctrl+C` gehst du raus, während der Agent weiterarbeitet. Mit `fen` kommst du zurück in dieselbe Sitzung, genau dort, wo du aufgehört hast.
 
 ```sh
 fen                    # Laufende Session auswählen
@@ -90,6 +90,20 @@ fen stop <name>        # Session beenden
 </td>
 <td width="54%">
   <img src="images/feature-reattach.png" alt="Ausführung von fen im Terminal zum direkten Wiederverbinden mit einer laufenden Cloud-Codex-Session" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="46%" valign="middle">
+
+### Antworten vom iPhone
+
+Sieh alle Sitzungen, verfolge Antworten und Befehle und beantworte Fragen des Agents vom iPhone aus, damit lange Aufgaben nicht auf dich warten.
+
+[TestFlight-Beta beitreten](https://testflight.apple.com/join/D7rsJRPs)
+
+</td>
+<td width="54%" align="center">
+  <img src="images/feature-mobile.png" alt="Fennec iOS-Companion-App mit einer laufenden Cloud-Codex-Session" width="260" />
 </td>
 </tr>
 <tr>
@@ -107,15 +121,13 @@ Du bestimmst, wie weit Agents die Dateien und Tools auf deinem Mac nutzen dürfe
 <tr>
 <td width="46%" valign="middle">
 
-### iPhone-App
+### Freie Rechner werden Agent-Computer
 
-Sieh alle laufenden Sessions, verfolge Antworten und Befehle, und antworte einem Agent oder stoppe ihn, wenn du nicht am Schreibtisch bist.
-
-[TestFlight-Beta beitreten](https://testflight.apple.com/join/D7rsJRPs)
+Füge ein ungenutztes MacBook, einen Mac mini oder einen Linux-Rechner unter **Computers** › **Worker computers** hinzu. Der Cloud-Computer schickt Builds und schwere Aufgaben an den Rechner, der gerade frei ist, auch iOS- und macOS-Builds, die einen Mac brauchen.
 
 </td>
-<td width="54%" align="center">
-  <img src="images/feature-mobile.png" alt="Fennec iOS-Companion-App mit einer laufenden Cloud-Codex-Session" width="260" />
+<td width="54%">
+  <img src="images/feature-workers.png" alt="Liste der Worker computers mit einem Mac mini, einem Linux-Rechner und einem MacBook Pro" width="100%" />
 </td>
 </tr>
 <tr>

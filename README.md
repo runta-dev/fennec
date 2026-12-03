@@ -49,9 +49,9 @@ Run Codex, Claude Code, Antigravity and other coding agents on a cloud computer 
 <tr>
 <td width="46%" valign="middle">
 
-### Keep Your Terminal
+### Run the Usual Command
 
-Start agents the way you already do, in your own terminal with **tmux**, **cmux**, **Herdr** or **Rex**. The macOS menu bar shows every live session.
+Start Codex, Claude Code or Antigravity the way you already do, in your own terminal with **tmux**, **cmux**, **Herdr** or **Rex**. Nothing to migrate: agents keep the accounts you already use, and the macOS menu bar shows every live session.
 
 [Get started](#install)
 
@@ -63,9 +63,9 @@ Start agents the way you already do, in your own terminal with **tmux**, **cmux*
 <tr>
 <td width="46%" valign="middle">
 
-### Runs While You're Away
+### Always On
 
-Agents run on a cloud computer, so closing the terminal or putting your Mac to sleep doesn't stop them. Use Runta Cloud or your own Linux server.
+Your agents run on a cloud computer that never sleeps. Close your laptop, lose Wi-Fi or quit the terminal, and the work keeps going. Use Runta Cloud, or host it on your own Linux server with no Runta account.
 
 [Self-hosting guide](https://runfennec.com/self-hosted/)
 
@@ -77,9 +77,9 @@ Agents run on a cloud computer, so closing the terminal or putting your Mac to s
 <tr>
 <td width="46%" valign="middle">
 
-### Pick Up Where You Left Off
+### Same Session, Same Context
 
-Press `Ctrl+C` to leave a session while the agent keeps working in the cloud. Run `fen` to jump back in.
+Press `Ctrl+C` to step away while the agent keeps working. Run `fen` to come back to the same session, right where you left it.
 
 ```sh
 fen                    # Pick a live session
@@ -95,7 +95,21 @@ fen stop <name>        # Stop a session
 <tr>
 <td width="46%" valign="middle">
 
-### Your Mac, Your Permission
+### Answer From Your iPhone
+
+See every session, follow replies and commands, and answer an agent's question from your iPhone, so long tasks don't stall waiting on you.
+
+[Join the TestFlight beta](https://testflight.apple.com/join/D7rsJRPs)
+
+</td>
+<td width="54%" align="center">
+  <img src="docs/images/feature-mobile.png" alt="Fennec iOS companion app showing a live Codex cloud session" width="260" />
+</td>
+</tr>
+<tr>
+<td width="46%" valign="middle">
+
+### Your Mac, On Your Terms
 
 Agents use the files and tools on your Mac only as far as you allow: **Ask for approval**, **Approve for me** or **Full access**.
 
@@ -107,15 +121,13 @@ Agents use the files and tools on your Mac only as far as you allow: **Ask for a
 <tr>
 <td width="46%" valign="middle">
 
-### iPhone App
+### Idle Machines Become Agent Computers
 
-See every running session, follow replies and commands, and reply to or stop an agent when you're away from your desk.
-
-[Join the TestFlight beta](https://testflight.apple.com/join/D7rsJRPs)
+Add a spare MacBook, Mac mini or Linux box under **Computers** › **Worker computers**. The cloud computer sends builds and heavy jobs to whichever one is free, including iOS and macOS builds that need a Mac.
 
 </td>
-<td width="54%" align="center">
-  <img src="docs/images/feature-mobile.png" alt="Fennec iOS companion app showing a live Codex cloud session" width="260" />
+<td width="54%">
+  <img src="docs/images/feature-workers.png" alt="Worker computers list with a Mac mini, a Linux box and a MacBook Pro" width="100%" />
 </td>
 </tr>
 <tr>

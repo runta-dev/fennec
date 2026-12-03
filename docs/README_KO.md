@@ -49,9 +49,9 @@ Codex, Claude Code, Antigravity 같은 코딩 에이전트를 항상 켜져 있�
 <tr>
 <td width="46%" valign="middle">
 
-### 쓰던 터미널 그대로
+### 늘 쓰던 명령 그대로
 
-**tmux**, **cmux**, **Herdr**, **Rex** 등 쓰던 터미널에서 평소처럼 에이전트를 실행하세요. 실행 중인 세션은 macOS 메뉴 막대에서 모두 볼 수 있습니다.
+Codex, Claude Code, Antigravity를 평소처럼 내 터미널(**tmux**, **cmux**, **Herdr**, **Rex**)에서 실행하세요. 옮길 것이 없습니다. 에이전트는 지금 쓰는 계정을 그대로 쓰고, macOS 메뉴 막대에서 실행 중인 모든 세션을 볼 수 있습니다.
 
 [시작하기](#install)
 
@@ -63,9 +63,9 @@ Codex, Claude Code, Antigravity 같은 코딩 에이전트를 항상 켜져 있�
 <tr>
 <td width="46%" valign="middle">
 
-### 자리를 비워도 계속 실행
+### 항상 켜져 있음
 
-에이전트는 클라우드 컴퓨터에서 실행되므로 터미널을 닫거나 Mac을 잠자기 상태로 두어도 멈추지 않습니다. Runta Cloud나 직접 운영하는 Linux 서버를 쓸 수 있습니다.
+에이전트는 잠들지 않는 클라우드 컴퓨터에서 실행됩니다. 노트북을 닫거나 Wi-Fi가 끊기거나 터미널을 닫아도 작업은 계속됩니다. Runta Cloud를 쓰거나, 직접 운영하는 Linux 서버에 Runta 계정 없이 설치할 수 있습니다.
 
 [셀프 호스팅 가이드](https://runfennec.com/self-hosted/)
 
@@ -77,9 +77,9 @@ Codex, Claude Code, Antigravity 같은 코딩 에이전트를 항상 켜져 있�
 <tr>
 <td width="46%" valign="middle">
 
-### 하던 곳에서 이어서
+### 같은 세션, 같은 맥락
 
-`Ctrl+C`로 세션에서 나와도 에이전트는 클라우드에서 계속 일합니다. `fen`을 실행하면 바로 돌아갈 수 있습니다.
+`Ctrl+C`로 잠시 나가도 에이전트는 클라우드에서 계속 일합니다. `fen`을 실행하면 떠났던 그 자리, 같은 세션으로 돌아옵니다.
 
 ```sh
 fen                    # 실행 중인 세션 선택
@@ -90,6 +90,20 @@ fen stop <name>        # 세션 중지
 </td>
 <td width="54%">
   <img src="images/feature-reattach.png" alt="터미널에서 fen을 실행해 실행 중인 클라우드 Codex 세션에 다시 접속하는 모습" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="46%" valign="middle">
+
+### iPhone에서 답하기
+
+iPhone에서 모든 세션을 보고, 답변과 명령을 따라가고, 에이전트의 질문에 바로 답하세요. 긴 작업이 내 답을 기다리느라 멈추지 않습니다.
+
+[TestFlight 베타 참여](https://testflight.apple.com/join/D7rsJRPs)
+
+</td>
+<td width="54%" align="center">
+  <img src="images/feature-mobile.png" alt="실시간 클라우드 Codex 세션을 표시하는 Fennec iOS 컴패니언 앱" width="260" />
 </td>
 </tr>
 <tr>
@@ -107,15 +121,13 @@ fen stop <name>        # 세션 중지
 <tr>
 <td width="46%" valign="middle">
 
-### iPhone 앱
+### 놀고 있는 컴퓨터를 에이전트용으로
 
-자리를 비워도 실행 중인 세션을 모두 보고, 답변과 명령을 따라가며, 에이전트에 답하거나 멈출 수 있습니다.
-
-[TestFlight 베타 참여](https://testflight.apple.com/join/D7rsJRPs)
+남는 MacBook, Mac mini, Linux 컴퓨터를 **컴퓨터** › **워커 컴퓨터**에서 추가하세요. 클라우드 컴퓨터가 빌드와 무거운 작업을 비어 있는 컴퓨터에 보냅니다. Mac이 필요한 iOS·macOS 빌드도 맡길 수 있습니다.
 
 </td>
-<td width="54%" align="center">
-  <img src="images/feature-mobile.png" alt="실시간 클라우드 Codex 세션을 표시하는 Fennec iOS 컴패니언 앱" width="260" />
+<td width="54%">
+  <img src="images/feature-workers.png" alt="워커 컴퓨터 목록: Mac mini, Linux 컴퓨터, MacBook Pro" width="100%" />
 </td>
 </tr>
 <tr>

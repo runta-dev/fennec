@@ -49,9 +49,9 @@
 <tr>
 <td width="46%" valign="middle">
 
-### 沿用你熟悉的終端機
+### 照常執行原來的指令
 
-照舊在自己的終端機裡用 **tmux**、**cmux**、**Herdr** 或 **Rex** 啟動 Agent，macOS 選單列裡能看到所有正在執行的工作階段。
+照舊在自己的終端機裡用 **tmux**、**cmux**、**Herdr** 或 **Rex** 啟動 Codex、Claude Code 或 Antigravity。不用遷移：Agent 繼續用你原本登入的帳號，macOS 選單列裡能看到所有正在執行的工作階段。
 
 [快速上手](#install)
 
@@ -63,9 +63,9 @@
 <tr>
 <td width="46%" valign="middle">
 
-### 離開電腦也不中斷
+### 始終在線
 
-Agent 在雲端電腦上執行，關掉終端機或讓 Mac 進入睡眠都不會打斷它。可以用 Runta 雲端，也可以用自己的 Linux 伺服器。
+Agent 跑在一台從不休眠的雲端電腦上。闔上筆電、斷了 Wi-Fi 或關掉終端機，工作都不會停。可以用 Runta 雲端電腦，也可以部署在自己的 Linux 伺服器上，不需要 Runta 帳號。
 
 [自架部署指南](https://runfennec.com/self-hosted/)
 
@@ -77,9 +77,9 @@ Agent 在雲端電腦上執行，關掉終端機或讓 Mac 進入睡眠都不會
 <tr>
 <td width="46%" valign="middle">
 
-### 隨時回到原本的工作階段
+### 同一個工作階段，同樣的脈絡
 
-按 `Ctrl+C` 離開工作階段，Agent 在雲端繼續工作。執行 `fen` 就能回到正在執行的工作階段。
+按 `Ctrl+C` 暫時離開，Agent 在雲端繼續工作。執行 `fen` 就能回到原來的工作階段，從離開的地方接著做。
 
 ```sh
 fen                    # 選擇進行中的工作階段
@@ -90,6 +90,20 @@ fen stop <name>        # 停止指定工作階段
 </td>
 <td width="54%">
   <img src="images/feature-reattach.png" alt="在終端機執行 fen 立即重連雲端 Codex 工作階段" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="46%" valign="middle">
+
+### 在 iPhone 上回覆
+
+在 iPhone 上查看所有工作階段，跟進回覆和指令，直接回答 Agent 的提問，長任務不會因為等你而卡住。
+
+[加入 TestFlight 測試版](https://testflight.apple.com/join/D7rsJRPs)
+
+</td>
+<td width="54%" align="center">
+  <img src="images/feature-mobile.png" alt="Fennec iOS 伴侶 App 檢視雲端 Codex 即時工作階段" width="260" />
 </td>
 </tr>
 <tr>
@@ -107,15 +121,13 @@ Agent 能使用 Mac 上的哪些檔案和工具，由你決定：**Ask for appro
 <tr>
 <td width="46%" valign="middle">
 
-### iPhone App
+### 閒置的機器變成 Agent 的電腦
 
-離開電腦也能在 iPhone 上查看所有執行中的工作階段，追蹤回覆和指令，隨時回覆或停止 Agent。
-
-[加入 TestFlight 測試版](https://testflight.apple.com/join/D7rsJRPs)
+在 **電腦** › **工作機** 裡加入閒置的 MacBook、Mac mini 或 Linux 機器。雲端電腦會把建置和繁重工作交給目前空閒的那台，包括必須在 Mac 上做的 iOS 和 macOS 建置。
 
 </td>
-<td width="54%" align="center">
-  <img src="images/feature-mobile.png" alt="Fennec iOS 伴侶 App 檢視雲端 Codex 即時工作階段" width="260" />
+<td width="54%">
+  <img src="images/feature-workers.png" alt="工作機列表：Mac mini、Linux 機器和 MacBook Pro" width="100%" />
 </td>
 </tr>
 <tr>

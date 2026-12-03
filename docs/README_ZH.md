@@ -49,9 +49,9 @@
 <tr>
 <td width="46%" valign="middle">
 
-### 沿用你熟悉的终端
+### 照常运行原来的命令
 
-照旧在自己的终端里用 **tmux**、**cmux**、**Herdr** 或 **Rex** 启动 Agent，macOS 菜单栏里能看到所有正在运行的会话。
+照旧在自己的终端里用 **tmux**、**cmux**、**Herdr** 或 **Rex** 启动 Codex、Claude Code 或 Antigravity。不用迁移：Agent 继续用你原来登录的账号，macOS 菜单栏里能看到所有正在运行的会话。
 
 [快速上手](#install)
 
@@ -63,9 +63,9 @@
 <tr>
 <td width="46%" valign="middle">
 
-### 离开电脑也不停
+### 始终在线
 
-Agent 在云电脑上运行，关掉终端或让 Mac 休眠都不会打断它。可以用 Runta 云电脑，也可以用自己的 Linux 服务器。
+Agent 跑在一台从不休眠的云电脑上。合上笔记本、断了 Wi-Fi 或关掉终端，工作都不会停。可以用 Runta 云电脑，也可以部署在自己的 Linux 服务器上，无需 Runta 账号。
 
 [自托管指南](https://runfennec.com/self-hosted/)
 
@@ -77,9 +77,9 @@ Agent 在云电脑上运行，关掉终端或让 Mac 休眠都不会打断它。
 <tr>
 <td width="46%" valign="middle">
 
-### 随时回到原来的会话
+### 同一个会话，同样的上下文
 
-按 `Ctrl+C` 离开会话，Agent 在云端继续干活。运行 `fen` 就能回到正在运行的会话。
+按 `Ctrl+C` 暂时离开，Agent 在云端继续干活。运行 `fen` 就能回到原来的会话，从离开的地方接着来。
 
 ```sh
 fen                    # 选择活跃会话
@@ -90,6 +90,20 @@ fen stop <name>        # 停止指定会话
 </td>
 <td width="54%">
   <img src="images/feature-reattach.png" alt="在终端运行 fen 快速重连云端 Codex 会话" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="46%" valign="middle">
+
+### 在 iPhone 上回复
+
+在 iPhone 上查看所有会话，跟进回复和命令，直接回答 Agent 的提问，长任务不会因为等你而卡住。
+
+[加入 TestFlight 测试版](https://testflight.apple.com/join/D7rsJRPs)
+
+</td>
+<td width="54%" align="center">
+  <img src="images/feature-mobile.png" alt="Fennec iOS 伴侣应用查看云端 Codex 实时会话" width="260" />
 </td>
 </tr>
 <tr>
@@ -107,15 +121,13 @@ Agent 能用 Mac 上的哪些文件和工具，由你决定：**Ask for approval
 <tr>
 <td width="46%" valign="middle">
 
-### iPhone App
+### 闲置的机器变成 Agent 的电脑
 
-离开电脑也能在 iPhone 上查看所有运行中的会话，跟进回复和命令，随时回复或停止 Agent。
-
-[加入 TestFlight 测试版](https://testflight.apple.com/join/D7rsJRPs)
+在 **电脑** › **工作机** 里加入闲置的 MacBook、Mac mini 或 Linux 机器。云电脑会把构建和繁重任务交给当前空闲的那台，包括必须在 Mac 上做的 iOS 和 macOS 构建。
 
 </td>
-<td width="54%" align="center">
-  <img src="images/feature-mobile.png" alt="Fennec iOS 伴侣应用查看云端 Codex 实时会话" width="260" />
+<td width="54%">
+  <img src="images/feature-workers.png" alt="工作机列表：Mac mini、Linux 机器和 MacBook Pro" width="100%" />
 </td>
 </tr>
 <tr>
