@@ -133,7 +133,7 @@ func WebRead(ctx context.Context, opts WebReadOptions) (WebReadResult, error) {
 		}
 	}
 	var messages []webDOMMessage
-	for range 12 {
+	for range 25 {
 		if !sleep(ctx, time.Second) {
 			return WebReadResult{}, ctx.Err()
 		}
@@ -147,6 +147,9 @@ func WebRead(ctx context.Context, opts WebReadOptions) (WebReadResult, error) {
 		if err := session.evalJSON(ctx, strings.Replace(jsReadMessages, "items.length - 12", "items.length - 100", 1), &messages); err == nil && len(messages) > 0 {
 			break
 		}
+	}
+	if len(messages) == 0 {
+		return WebReadResult{}, errors.New("discord web-read: conversation did not finish loading; try again")
 	}
 	if len(messages) > opts.Limit {
 		messages = messages[len(messages)-opts.Limit:]
