@@ -525,12 +525,13 @@ struct AttachmentThumbnails: View {
     var body: some View {
         if !attachments.isEmpty {
             VStack(alignment: trailing ? .trailing : .leading, spacing: 6) {
-                ForEach(attachments) { a in
+                ForEach(attachments.filter { $0.preview != nil || !$0.isImage }) { a in
                     if let preview = a.preview {
                         WorkspaceFileCard(ref: preview.ref, sourceSession: preview.session)
-                    } else if !a.isImage {
-                        BoardFileCard(attachment: a)
-                    } else {
+                    } else { BoardFileCard(attachment: a) }
+                }
+                HStack(spacing: 6) {
+                    ForEach(attachments.filter { $0.preview == nil && $0.isImage }) { a in
                     Button { open(a) } label: {
                         Group {
                             if let image = a.thumbnailImage { Image(uiImage: image).resizable().scaledToFill() }

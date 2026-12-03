@@ -130,7 +130,7 @@ impl FennecWindow {
                 return;
             };
             if let Some(generation) = native::begin(&id) {
-                let cached = self.request_images.files.get(&id).cloned();
+                let cached = self.request_images.files.get(&id).cloned().or_else(|| crate::preview::attachment_file(&id));
                 let request = id.clone();
                 let id = id.clone();
                 self._tasks.push(cx.spawn(async move |this, cx| {
@@ -138,7 +138,8 @@ impl FennecWindow {
                     let path = cx.background_spawn(async move {
                         if let Some(preview) = preview {
                             for _ in 0..900 {
-                                let state = crate::control::call("preview.cache", serde_json::json!({"session": preview.session, "ref": preview.r#ref, "foreground": true})).ok()?;
+                                let state = crate::preview::call("GET", &format!("/previews/{}/{}", preview.session, preview.r#ref))
+                                    .unwrap_or_else(|| crate::control::call("preview.cache", serde_json::json!({"session": preview.session, "ref": preview.r#ref, "foreground": true}))).ok()?;
                                 if state["ready"] == true { return state["path"].as_str().map(std::path::PathBuf::from); }
                                 if state["failed"] == true { return None; }
                                 std::thread::sleep(Duration::from_millis(200));
@@ -146,6 +147,7 @@ impl FennecWindow {
                             return None;
                         }
                         cached.filter(|path| path.is_file() && !path.extension().and_then(|value| value.to_str()).is_some_and(|value| value.eq_ignore_ascii_case("ogg") || value.eq_ignore_ascii_case("oga"))).or_else(|| worker_scope.run(|| {
+                            if crate::preview::active() { return None; }
                             board::control_call("board.attachment.url", serde_json::json!({"id": request, "audio": true})).ok()
                                 .and_then(|value| value["url"].as_str().and_then(request_attachments::file_url_path))
                         }))

@@ -956,6 +956,7 @@ impl FennecWindow {
     /// cloud on demand when needed) and opens it with the system default app.
     pub(super) fn open_attachment_file(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         if crate::preview::active() {
+            if let Some(path) = crate::preview::attachment_file(&id) { self.open_local_preview(path, window, cx); }
             return;
         }
         if let Some(path) = self.request_images.files.get(&id).cloned() {

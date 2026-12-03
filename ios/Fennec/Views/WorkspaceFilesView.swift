@@ -65,7 +65,8 @@ struct WorkspaceFileCard: View {
                 defer { opening = false }
                 await load(download: true)
                 guard let localURL else { return }
-                if file?.isWebPage == true { webURL = localURL }
+                if file?.kind == "audio" { await audio.toggle(cacheKey) { localURL } }
+                else if file?.isWebPage == true { webURL = localURL }
                 else if ["txt", "md", "csv", "json", "log"].contains(localURL.pathExtension.lowercased()),
                         ((try? localURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Int.max) <= 1_048_576 { webURL = localURL }
                 else { previewURL = localURL }
