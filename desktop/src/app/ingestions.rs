@@ -861,7 +861,7 @@ impl FennecWindow {
         let integration = m.name.strip_prefix("integration:").and_then(|id| self.ingestion_feeds.get(&m.project)?.integrations.iter().find(|group| group.id == id)).cloned();
         let group_body = integration.as_ref().and_then(|_| m.group_details.as_ref()).map(|details| {
             let mut body = v_flex().gap(px(22.0));
-            for (name, detail) in details {
+            for (member_index, (name, detail)) in details.iter().enumerate() {
                 let Some(feed) = self.ingestion_feeds.get(&m.project) else { continue };
                 let Some(status) = feed.ingestions.iter().find(|status| &status.name == name) else { continue };
                 let mut member = v_flex().child(self.routine_card(&m.project, status, feed.faces.get(name), false, false, cx));
@@ -869,7 +869,7 @@ impl FennecWindow {
                     let rows = event_rows(&detail.status, &detail.events);
                     if rows.is_empty() { member = member.child(para(t("ingestion_woke_none"))); }
                     for (index, row) in rows.iter().take(3).enumerate() {
-                        member = member.child(self.catch_row(index, row, index + 1 == rows.len().min(3), sessions::now_ms(), cx));
+                        member = member.child(self.catch_row(member_index * 3 + index, row, index + 1 == rows.len().min(3), sessions::now_ms(), cx));
                     }
                 } else {
                     member = member.child(para(t("routine_failed")));
