@@ -355,11 +355,15 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .cn{--note-font:"Bradley Hand","Segoe Print","Chalkboard SE","Marker Felt","Comic Sans MS",cursive;--note-shadow:0 0 0 1px rgba(32,32,32,.07),0 1px 2px rgba(32,32,32,.04),0 8px 20px rgba(32,32,32,.06),0 22px 44px rgba(32,32,32,.08),inset 0 1px 0 rgba(255,255,255,.72)}
 .cn .q{font-size:72px;letter-spacing:-3px;line-height:1.05;margin-top:36px;text-wrap:balance}
 .cn .nlead{margin-top:28px;font-size:36px;line-height:1.35;color:var(--muted);text-wrap:balance}
-.cn .nsub{position:static;margin-top:44px;line-height:1.4}
+.cn .nsub{position:static;left:auto;right:auto;bottom:auto;margin-top:28px;line-height:1.4;max-width:860px}
+.cn .nhints{font-size:26px;color:var(--muted)}
 .cn .nboard{position:absolute;inset:0;overflow:visible;pointer-events:none}
-.cn .nempty{position:absolute;left:0;right:0;top:520px;display:flex;justify-content:center;pointer-events:none}
-.cn .nblank{position:relative;width:420px;height:320px;transform:none}
-.cn .npen{position:absolute;left:0;right:0;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-family:var(--note-font);font-size:72px;line-height:1;color:#9a9a9a}
+/* All-failed empty card sits in flow below headline + subline + hints. */
+.cn .nempty{position:static;display:flex;justify-content:center;margin:48px auto 0;pointer-events:none}
+.cn .nempty .npatch.nblank{position:relative;left:auto;top:auto;width:420px;height:320px;transform:none;flex:none}
+.cn .npen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#9a9a9a}
+.cn .npen .npencil{display:block;flex:none}
+.cn .npen .nellip{font-family:var(--note-font);font-size:64px;line-height:1;color:#9a9a9a}
 .cn .npatch{position:absolute;box-sizing:border-box;overflow:hidden;border-radius:22px;display:flex;flex-direction:column;transform-origin:50% 50%;box-shadow:var(--note-shadow);padding:28px 36px 18px}
 .cn .n1 .npatch{padding:36px 48px 24px}
 .cn .n2 .npatch{padding:32px 44px 20px}

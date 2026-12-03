@@ -111,8 +111,16 @@ func TestGreetingCardStatesRender(t *testing.T) {
 	if !strings.Contains(s, html.EscapeString(wrapped.AllSkippedHeadline)) ||
 		!strings.Contains(s, html.EscapeString(wrapped.AllSkippedSubline)) ||
 		!strings.Contains(s, `nblank`) ||
-		!strings.Contains(s, `<div class="note nsub">`+html.EscapeString(allFoot)+`</div>`) {
+		!strings.Contains(s, `class="npencil"`) ||
+		!strings.Contains(s, `class="nellip"`) ||
+		!strings.Contains(s, `<div class="note nsub nhints">`+html.EscapeString(allFoot)+`</div>`) {
 		t.Fatalf("all-skipped card:\n%s", s)
+	}
+	// Empty card must follow the hints in the markup (below headline + subline + hints).
+	hi := strings.Index(s, `class="note nsub nhints"`)
+	ei := strings.Index(s, `class="nempty"`)
+	if hi < 0 || ei < hi {
+		t.Fatalf("empty card must come after hints in markup (hints=%d empty=%d)", hi, ei)
 	}
 	if !strings.Contains(allFoot, "Then rerun `fen wrapped`.") {
 		t.Fatal("all-skipped footnote missing rerun hint")
@@ -526,6 +534,155 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 		for n := 1; n <= 3; n++ {
 			assertLayout(t, tc.label, n, tc.line)
 		}
+	}
+}
+
+// TestGreetingCardAllFailedEmptyCardBelowHints uses real Chrome boxes so the
+// all-failed empty card sits below the headline, subline, and skip hints
+// (no overlap), stays inside 1080x1920, and shows a visible pen + ellipsis.
+func TestGreetingCardAllFailedEmptyCardBelowHints(t *testing.T) {
+	chrome := FindChrome(os.Getenv("HOME"), "")
+	if chrome == "" {
+		t.Skip("no local Chrome for layout assertion")
+	}
+	browser, err := startChrome(chrome)
+	if err != nil {
+		t.Fatalf("chrome: %v", err)
+	}
+	defer browser.Close()
+	_ = browser.setDeadline(time.Minute)
+
+	r := notesReport()
+	r.ApplyAskResults(nil, []wrapped.AskSkip{
+		{Agent: "claude", Reason: wrapped.SkipNotSignedIn},
+		{Agent: "codex", Reason: wrapped.SkipTimeout},
+		{Agent: "cursor", Reason: wrapped.SkipNotSignedIn},
+	})
+	page, err := Card(r, pos(r, "notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "notes-all-failed.html")
+	if err := os.WriteFile(file, page, 0600); err != nil {
+		t.Fatal(err)
+	}
+	fileURL := (&url.URL{Scheme: "file", Path: file}).String()
+	var nav struct {
+		LoaderID  string `json:"loaderId"`
+		ErrorText string `json:"errorText"`
+	}
+	var loadEvents []cdpMessage
+	onEvent := func(ev cdpMessage) {
+		if ev.SessionID != "" && ev.SessionID != browser.session {
+			return
+		}
+		if ev.Method == "Page.lifecycleEvent" || ev.Method == "Page.loadEventFired" {
+			loadEvents = append(loadEvents, ev)
+		}
+	}
+	if err := browser.call("Page.navigate", map[string]any{"url": fileURL}, &nav, onEvent); err != nil {
+		t.Fatalf("navigate: %v", err)
+	}
+	if nav.ErrorText != "" {
+		t.Fatalf("navigate: %s", nav.ErrorText)
+	}
+	if !hasLoadEvent(loadEvents, nav.LoaderID) {
+		for {
+			ev, err := browser.readMessage()
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			if ev.ID != 0 || (ev.SessionID != "" && ev.SessionID != browser.session) {
+				continue
+			}
+			if isLoadEvent(ev, nav.LoaderID) {
+				break
+			}
+		}
+	}
+	if err := browser.call("Runtime.evaluate", map[string]any{
+		"expression":   "(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));})()",
+		"awaitPromise": true,
+	}, nil, nil); err != nil {
+		t.Fatalf("fonts: %v", err)
+	}
+	expr := `(function(){
+  const card=document.querySelector('.cn');
+  const cr=card.getBoundingClientRect();
+  const box=el=>{if(!el)return null;const r=el.getBoundingClientRect();return {x:r.left-cr.left,y:r.top-cr.top,w:r.width,h:r.height};};
+  const hit=(a,b)=>a&&b&&a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+  const q=box(document.querySelector('.cn .q'));
+  const lead=box(document.querySelector('.cn .nlead'));
+  const hints=box(document.querySelector('.cn .nhints'));
+  const empty=box(document.querySelector('.cn .nblank'));
+  const pen=document.querySelector('.cn .npen');
+  const pencil=document.querySelector('.cn .npencil');
+  const ellip=document.querySelector('.cn .nellip');
+  const penBox=box(pen);
+  const cs=el=>el?getComputedStyle(el):null;
+  const vis=el=>{if(!el)return false;const s=cs(el);return s&&s.visibility!=='hidden'&&s.display!=='none'&&parseFloat(s.opacity||'1')>0;};
+  return {
+    card:{w:cr.width,h:cr.height},
+    q, lead, hints, empty, pen:penBox,
+    hasPen:!!pen, hasPencil:!!pencil, hasEllip:!!ellip,
+    penVisible:vis(pen), pencilVisible:vis(pencil), ellipVisible:vis(ellip),
+    hitQ:hit(empty,q), hitLead:hit(empty,lead), hitHints:hit(empty,hints),
+    gapHints: empty&&hints ? empty.y-(hints.y+hints.h) : null
+  };
+})()`
+	var eval struct {
+		Result struct {
+			Value json.RawMessage `json:"value"`
+		} `json:"result"`
+	}
+	if err := browser.call("Runtime.evaluate", map[string]any{
+		"expression":    expr,
+		"returnByValue": true,
+	}, &eval, nil); err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	var raw struct {
+		Card          noteBox  `json:"card"`
+		Q             *noteBox `json:"q"`
+		Lead          *noteBox `json:"lead"`
+		Hints         *noteBox `json:"hints"`
+		Empty         *noteBox `json:"empty"`
+		HasPen        bool     `json:"hasPen"`
+		HasPencil     bool     `json:"hasPencil"`
+		HasEllip      bool     `json:"hasEllip"`
+		PenVisible    bool     `json:"penVisible"`
+		PencilVisible bool     `json:"pencilVisible"`
+		EllipVisible  bool     `json:"ellipVisible"`
+		HitQ          bool     `json:"hitQ"`
+		HitLead       bool     `json:"hitLead"`
+		HitHints      bool     `json:"hitHints"`
+		GapHints      float64  `json:"gapHints"`
+	}
+	if err := json.Unmarshal(eval.Result.Value, &raw); err != nil {
+		t.Fatalf("decode %s: %v", eval.Result.Value, err)
+	}
+	if raw.Empty == nil || raw.Q == nil || raw.Lead == nil || raw.Hints == nil {
+		t.Fatalf("missing boxes: %+v raw=%s", raw, eval.Result.Value)
+	}
+	if raw.Card.W < 1079 || raw.Card.H < 1919 {
+		t.Fatalf("card size %+v", raw.Card)
+	}
+	slack := 1.5
+	e := *raw.Empty
+	if e.X < -slack || e.Y < -slack || e.X+e.W > raw.Card.W+slack || e.Y+e.H > raw.Card.H+slack {
+		t.Fatalf("empty card outside frame: %+v", e)
+	}
+	if raw.HitQ || raw.HitLead || raw.HitHints {
+		t.Fatalf("empty card intersects text: hitQ=%v hitLead=%v hitHints=%v empty=%+v", raw.HitQ, raw.HitLead, raw.HitHints, e)
+	}
+	if raw.GapHints < 48-slack {
+		t.Fatalf("gap from hints to empty card %.1f, want >=48", raw.GapHints)
+	}
+	if !raw.HasPen || !raw.HasPencil || !raw.HasEllip {
+		t.Fatal("missing pen markup")
+	}
+	if !raw.PenVisible || !raw.PencilVisible || !raw.EllipVisible {
+		t.Fatal("pen not visible")
 	}
 }
 
