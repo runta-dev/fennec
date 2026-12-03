@@ -32,7 +32,9 @@ func isPage(name string) bool {
 }
 
 func inlinePage(workspace *os.Root, page string, source []byte) []byte {
-	return inlinePageDepth(workspace, page, source, 0)
+	content := inlinePageDepth(workspace, page, source, 0)
+	policy := `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">`
+	return append([]byte(policy), content...)
 }
 
 func inlinePageDepth(workspace *os.Root, page string, source []byte, depth int) []byte {

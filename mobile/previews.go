@@ -28,8 +28,15 @@ func PreviewParts(text string) string {
 }
 
 func (s *Sessions) CachedPreview(session, ref, root string, foreground bool) (string, error) {
+	lifecycle, principal, _, signedIn := s.auth.manager.Session()
+	token, valid := principal.RuntaToken()
+	if !signedIn || !valid {
+		return "", errSignedOut
+	}
+	scope := sha256.Sum256([]byte(s.auth.environment.Key() + "\n" + token))
+	root = filepath.Join(root, hex.EncodeToString(scope[:]))
 	value, _ := s.previewCaches.LoadOrStore(root, &preview.Cache{Root: root, Client: s.previewClient})
-	state, err := value.(*preview.Cache).Request(context.Background(), session, ref, foreground)
+	state, err := value.(*preview.Cache).Request(lifecycle, session, ref, foreground)
 	if err != nil {
 		return "", err
 	}

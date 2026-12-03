@@ -1,95 +1,93 @@
 # Private file previews
 
-Agents register a file inside `~/.fen/<session>`:
+Register a file inside the session workspace:
 
 ```sh
-fen preview --session dreamy-meadow --title "Sales chart" ~/.fen/dreamy-meadow/chart.png
+fen preview --session amber-cedar --title "Sales chart" ~/.fen/amber-cedar/chart.png
 ```
 
-The resident binary also accepts `fennec-terminal preview` with the same arguments.
-The command snapshots the bytes and prints a Markdown link:
+`fennec-terminal preview` accepts the same arguments. Registration snapshots the
+file and returns an immutable reference:
 
 ```md
-[Sales chart](http://localhost:47823/p/dreamy-meadow/pv_0123456789abcdef0123456789abcdef)
+[Sales chart](fennec-preview://amber-cedar/pv_0123456789abcdef0123456789abcdef)
 ```
 
-Every client can use it. In a terminal (Codex, Claude Code, Pi, Kimi, OpenCode,
-the Fennec panel) it is a link that opens in the browser on the Mac. Fennec iOS
-recognizes it and shows the file inline. The older image form
-`![title](fennec-preview:pv_…)` is still recognized by the app.
+Include the returned reference unchanged on its own line, outside code blocks.
+Register changed content again. Ordinary file paths do not register previews.
 
-Include the actual returned reference on its own line, outside code blocks. Do not
-invent IDs. Ordinary paths, XML tags, web URLs and incomplete references are not
-preview instructions. A reference is scoped to its session. Register a changed
-file again to obtain a new snapshot; duplicate registrations reuse the same ID.
+## Local viewing
 
-## On the Mac
+Desktop recognizes these links in the channel and opens an application sheet:
+Quick Look for images and files, or a nonpersistent WebKit view for HTML. iOS
+renders a preview card and opens Quick Look or its in-app web viewer. Neither
+client delegates preview content to an external browser. Downloads show progress.
 
-The Fennec daemon serves previews on `127.0.0.1:47823` (`preview.Desktop`,
-started with the daemon). A request for `/p/<session>/<ref>` goes to the cloud
-computer's private preview handler over the daemon's authenticated resident
-connection, the same channel the app uses: no port is opened on the cloud
-computer and nothing is cached on the Mac. While the cloud computer is not
-connected the page says so; reloading retries.
+Both clients fetch directly through their authenticated cloud resident connection.
+iOS does not need the MacBook online. There is no reverse-forwarded preview port.
+The daemon no longer starts the legacy port 47823 server.
 
-Only this Mac's browser is served. The Host must be the loopback origin (no DNS
-rebinding); requests from other web pages (`Sec-Fetch-Site: cross-site`, a
-foreign `Origin`) are refused. A reference (128 bits) acts as the capability;
-another program running as the same user who knows it can read the file, as it
-could read the workspace over the resident connection. Web pages are served
-with a sandbox CSP: an opaque origin, inline scripts and styles, images from
-`data:`/`https:`, and no requests back to this server or the Mac.
+The Go cache verifies the cloud manifest (reference, filename, media type, size,
+SHA-256), streams into a private staging file, checks length and digest, and
+publishes the completed file atomically. Identical content shares a payload using
+hard links. Reference manifests persist across app restarts. Cache hits read local
+files without contacting the cloud.
 
-A snapshot is one file. A page that loads files beside it (`chart.png`,
-`data.csv`) needs them inlined, or registered and linked separately.
+- Desktop: `~/.cache/fennec/previews/<account>/`.
+- iOS: the application's caches directory, `workspace-previews-v2/`.
+- Content budget: 512 MiB with least-recently-used directory eviction.
+- Maximum individual snapshot: 64 MiB.
+- Background work: one transfer at a time, paced at 256 KiB/s, with bounded
+  pending work. Opening a pending preview promotes it to foreground delivery.
+- iOS disables speculative downloads on expensive or constrained networks.
 
-When port 47823 is taken (another user's Fennec on the same Mac) the daemon
-retries every 30 seconds; links then reach the other daemon, which has no such
-reference and answers 404.
+The budget is conservative: hard-linked filenames count towards its accounting.
+An evicted reference is downloaded again when opened. This is a disposable private
+cache, not an export directory or `/tmp`.
 
-## Transport and storage
+## Offline HTML
 
-HTTP runs inside the authenticated resident `preview` socket capability
-(`preview_http_v1`), using in-memory connections. No TCP port, public ingress,
-external URL, or separate bearer token is created. Resource IDs identify content;
-they do not authorize network access. The authentication boundary is the user's
-resident connection, not isolation from other programs running as that same user.
+Registration embeds workspace-relative HTML `src`/`href` resources as data URLs.
+Stylesheets recursively embed their local `url(...)` resources, including images
+and fonts. Resources remain confined to the session workspace through `os.Root`;
+recursion and total snapshot size are bounded. The resulting snapshot is a single
+offline file, so clients do not need to extract an archive.
+
+New HTML snapshots prohibit network access through a Content Security Policy.
+Use inline scripts/data or local resources. Remote CDNs, dynamic `fetch()` calls,
+module imports, CSS string-form `@import`, and `srcset` are not bundled. Convert
+these to a self-contained export before registering the page. Existing snapshots
+remain immutable; re-register older pages to embed the newer offline policy.
+
+## Compatibility
+
+Existing Markdown links using `http://localhost:47823/p/<session>/<ref>` or
+`http://127.0.0.1:47823/p/<session>/<ref>` are interpreted as resource references
+inside the apps. Their original session ID is retained, including when shown in
+a project channel or another thread. No message history rewrite is required.
+The legacy `![title](fennec-preview:pv_...)` marker remains supported on iOS in
+its containing session. Opening an old localhost URL in an external browser is
+no longer supported; open the message in Fennec.
+
+The registration command and flags are unchanged. New session instructions describe
+the new link format and offline resource requirements. Existing session instruction
+files may still describe localhost links, but agents should always return the
+registration command's actual output.
+
+## Transport
+
+HTTP is carried by the private `preview_http_v1` resident socket capability:
 
 - `PUT /v1/sessions/{session}/uploads/{uploadID}?name=...`
 - `GET /v1/sessions/{session}/previews/{ref}`
 - `GET|HEAD /v1/sessions/{session}/previews/{ref}/content`
 
-Uploads land at `~/.fen/<session>/uploads/<uploadID>/<name>`. A draft UUID makes
-retries idempotent; conflicting bytes are rejected. Snapshots live separately at
-`~/.local/fennec/previews/<session>/<ref>`. Workspace reads are confined using
-`os.Root`; only regular files up to 64 MiB are accepted. Downloads verify length
-and SHA-256. Snapshots currently persist until explicitly removed; automatic
-retention/quota management is not implemented.
+The client does not use public ingress, a browser origin, or a separate bearer
+token. Cloud snapshots live under `~/.local/fennec/previews/<session>/<ref>`.
+Uploads remain under the session's `uploads/<uploadID>/<name>` directory.
+Upload UUIDs are idempotent and conflicting content is rejected.
 
-Raster images render inline. PDFs, supported plain text and audio/video can open
-in native previews. HTML (kind `web`) shows a snapshot of its top and opens in a
-sandboxed, non-persistent web view that can't navigate away. SVG and unknown
-content are export-only. HTTP responses
-forbid caching and sniffing, apply a sandbox CSP, and reject browser origins.
-
-## iOS attachments and rollout
-
-The photo picker, Files picker and explicit image paste create local drafts.
-Images are converted to PNG and use native agent TUI image-paste frames, with
-acknowledgements before submitting text. Files upload over the private HTTP
-channel; the agent receives their workspace paths and registered references.
-Selection is limited to eight attachments; PNGs are limited to 20 MiB each and
-64 MiB total. Files are limited to 64 MiB each. An uncertain send is not replayed
-automatically.
-
-Both the iOS app and cloud resident binary must be updated. An older server
-without the preview capability fails explicitly, with no public-network fallback.
-Existing resident connections need to reconnect after installing the new binary.
-New session instructions explain registration; existing session instruction files
-are preserved and may need the preview instructions supplied explicitly.
-
-Validation includes traversal and symlink rejection, immutable snapshots, upload
-conflicts and retries, private HTTP Range/HEAD, parser boundaries, native paste
-ordering, and registration-to-download through the real resident entry point.
-Xcode compilation and simulator acceptance must be completed before releasing the
-iOS build; Go tests alone do not validate the Swift UI.
+Go coverage includes private transport registration/download, immutable snapshots,
+traversal rejection, cache reuse after restart without a network connection,
+download integrity, and legacy/new reference parsing. Native compilation and
+Desktop/iOS image, document and HTML acceptance are separate required checks.

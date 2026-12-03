@@ -92,14 +92,14 @@ struct WorkspaceFileCard: View {
         .disabled(loading)
         .accessibilityLabel(L10n.text("ios.preview_file", values: ["name": caption]))
         .accessibilityIdentifier("workspace-file-preview")
-        .task(id: ref) {
+        .task(id: ref + String(PreviewNetwork.shared.allowsPrefetch)) {
             // Take what an earlier card loaded instead of loading it again.
             if file == nil, let cached = WorkspacePreviewCache.shared[cacheKey] {
                 file = cached.file
                 localURL = cached.localURL
                 thumbnail = cached.thumbnail
             }
-            await load(download: false)
+            if PreviewNetwork.shared.allowsPrefetch { await load(download: false) }
         }
         .quickLookPreview($previewURL)
         .fullScreenCover(isPresented: Binding(get: { webURL != nil }, set: { if !$0 { webURL = nil } })) {
@@ -132,7 +132,7 @@ struct WorkspaceFileCard: View {
         }
         do {
             if file == nil {
-                file = try await store.previewMetadata(ref, sessionID: resolvedSession)
+                file = try await store.previewMetadata(ref, sessionID: resolvedSession, foreground: download)
                 // Known now, not only when the thumbnail is done (a web page
                 // takes seconds): a card rebuilt meanwhile keeps its height.
                 remember()
@@ -141,7 +141,7 @@ struct WorkspaceFileCard: View {
             let visual = file.kind == "image" || file.isWebPage
             if let url = localURL, !FileManager.default.fileExists(atPath: url.path) { localURL = nil }
             if localURL == nil && (download || visual) {
-                localURL = try await store.preview(file, sessionID: resolvedSession) { progress = $0 }
+                localURL = try await store.preview(file, sessionID: resolvedSession, foreground: download) { progress = $0 }
             }
             // Also when an earlier card's thumbnail was cut short (scrolled away).
             if visual, thumbnail == nil, let url = localURL, !Task.isCancelled {

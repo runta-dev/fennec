@@ -265,6 +265,7 @@ impl FennecWindow {
                 }
                 match result {
                     Ok(request) => {
+                        for message in &request.messages { file_preview::prefetch(&message.body); }
                         if let Some(m) = this.session_modal.as_mut().filter(|m| m.thread == thread) {
                             m.detail = Some(request);
                             m.load_failed = None;
@@ -430,6 +431,13 @@ impl FennecWindow {
         };
         // FEN-631: the person's own messages show the account's name.
         let account = self.app_preferences.profile_name.as_deref();
+        let preview_link: bubbles::LinkClick = {
+            let this = cx.weak_entity();
+            Arc::new(move |url, window, cx| {
+                let handled = this.update(cx, |this, cx| this.open_file_preview(url, window, cx)).unwrap_or(false);
+                if !handled { cx.open_url(url); }
+            })
+        };
         let mut rows: Vec<Row> = Vec::new();
         let mut brief_el = None;
         let mut messages = r.messages.iter().peekable();
@@ -469,6 +477,7 @@ impl FennecWindow {
                 key: format!("m{}", msg.id),
                 agent: is_agent,
                 body: body.into(),
+                on_link: Some(preview_link.clone()),
                 images: (!msg.attachments.is_empty())
                     .then(|| self.chat_images(&msg.attachments, (n << 20) + msg.id, is_agent, window, cx)),
                 caption: Some(caption(&who, is_agent, &msg.at)),

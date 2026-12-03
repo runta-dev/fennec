@@ -1,6 +1,7 @@
 import CryptoKit
 import FennecCore
 import ImageIO
+import Network
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -131,10 +132,10 @@ extension SessionStore {
         try? FileManager.default.removeItem(at: attachment.url.deletingLastPathComponent())
     }
 
-    func preview(_ file: WorkspaceFile, sessionID: String, progress: @escaping (Double) -> Void = { _ in }) async throws -> URL {
+    func preview(_ file: WorkspaceFile, sessionID: String, foreground: Bool = true, progress: @escaping (Double) -> Void = { _ in }) async throws -> URL {
         guard let core else { return try DemoPreviews.file(file.ref) }
         while !Task.isCancelled {
-            let state = try await cachedPreview(core, session: sessionID, ref: file.ref, foreground: true)
+            let state = try await cachedPreview(core, session: sessionID, ref: file.ref, foreground: foreground)
             if state.failed { throw AttachmentError.unavailable }
             let size = state.metadata.size ?? 0
             progress(size > 0 ? Double(state.received) / Double(size) : 0)
@@ -144,10 +145,10 @@ extension SessionStore {
         throw CancellationError()
     }
 
-    func previewMetadata(_ ref: String, sessionID: String) async throws -> WorkspaceFile {
+    func previewMetadata(_ ref: String, sessionID: String, foreground: Bool = false) async throws -> WorkspaceFile {
         guard let core else { return try DemoPreviews.metadata(ref) }
         while !Task.isCancelled {
-            let state = try await cachedPreview(core, session: sessionID, ref: ref, foreground: false)
+            let state = try await cachedPreview(core, session: sessionID, ref: ref, foreground: foreground)
             if state.failed { throw AttachmentError.unavailable }
             if !state.metadata.ref.isEmpty { return state.metadata }
             try await Task.sleep(for: .milliseconds(150))
@@ -245,6 +246,21 @@ private struct CachedPreviewState: Decodable {
     var received: Int64
     var ready: Bool
     var failed: Bool
+}
+
+@MainActor @Observable
+final class PreviewNetwork {
+    static let shared = PreviewNetwork()
+    private(set) var allowsPrefetch = false
+    private let monitor = NWPathMonitor()
+
+    private init() {
+        monitor.pathUpdateHandler = { [weak self] path in
+            let allowed = path.status == .satisfied && !path.isExpensive && !path.isConstrained
+            Task { @MainActor in self?.allowsPrefetch = allowed }
+        }
+        monitor.start(queue: DispatchQueue(label: "fennec.preview-network"))
+    }
 }
 
 private struct WorkspaceSessionKey: EnvironmentKey { static let defaultValue = "" }
