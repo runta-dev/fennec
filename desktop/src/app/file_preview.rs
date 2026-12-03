@@ -48,6 +48,11 @@ pub(super) fn prefetch(text: &str) {
     });
 }
 
+pub(super) fn snapshot() {
+    #[cfg(target_os = "macos")]
+    if crate::preview::active() { native::snapshot(); }
+}
+
 #[cfg(target_os = "macos")]
 mod native {
     use gpui::Window;
@@ -119,7 +124,18 @@ mod native {
                 let _: () = msg_send![&*config, setWebsiteDataStore: &*store];
                 let allocated: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
                 let web: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame configuration: &*config];
-                let _: *mut AnyObject = msg_send![&*web, loadFileURL: &*url allowingReadAccessToURL: &*url];
+                let load_web = web.clone();
+                let load_url = url.clone();
+                let completion = block2::RcBlock::new(move |rules: *mut AnyObject, _error: *mut AnyObject| {
+                    if rules.is_null() { return; }
+                    let configuration: Retained<AnyObject> = msg_send![&*load_web, configuration];
+                    let controller: Retained<AnyObject> = msg_send![&*configuration, userContentController];
+                    let _: () = msg_send![&*controller, addContentRuleList: rules];
+                    let _: *mut AnyObject = msg_send![&*load_web, loadFileURL: &*load_url allowingReadAccessToURL: &*load_url];
+                });
+                let rules = NSString::from_str(r#"[{"trigger":{"url-filter":"^(https?|wss?|ftp)://"},"action":{"type":"block"}}]"#);
+                let store: Retained<AnyObject> = msg_send![class!(WKContentRuleListStore), defaultStore];
+                let _: () = msg_send![&*store, compileContentRuleListForIdentifier: &*NSString::from_str("fennec-offline-preview-v1") encodedContentRuleList: &*rules completionHandler: &*completion];
                 web
             } else {
                 let allocated: Allocated<AnyObject> = msg_send![class!(QLPreviewView), alloc];
@@ -134,6 +150,26 @@ mod native {
             panel.content = Some(content);
             true
         })
+    }
+
+    pub(super) fn snapshot() {
+        let Some(path) = std::env::var_os("FENNEC_DESKTOP_SHOT") else { return; };
+        PANEL.with(|slot| unsafe {
+            let slot = slot.borrow();
+            let Some(panel) = slot.as_ref() else { return; };
+            let window: Retained<AnyObject> = msg_send![&*panel.alert, window];
+            let view: Retained<AnyObject> = msg_send![&*window, contentView];
+            let bounds: NSRect = msg_send![&*view, bounds];
+            let bitmap: Option<Retained<AnyObject>> = msg_send![&*view, bitmapImageRepForCachingDisplayInRect: bounds];
+            let Some(bitmap) = bitmap else { return; };
+            let _: () = msg_send![&*view, cacheDisplayInRect: bounds toBitmapImageRep: &*bitmap];
+            let properties: Retained<AnyObject> = msg_send![class!(NSDictionary), new];
+            let data: Option<Retained<AnyObject>> = msg_send![&*bitmap, representationUsingType: 4usize properties: &*properties];
+            if let Some(data) = data {
+                let path = NSString::from_str(&format!("{}.preview.png", path.to_string_lossy()));
+                let _: Bool = msg_send![&*data, writeToFile: &*path atomically: Bool::YES];
+            }
+        });
     }
 }
 

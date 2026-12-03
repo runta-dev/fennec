@@ -38,7 +38,7 @@ private struct WebPageView: UIViewRepresentable {
         let view = WKWebView(frame: .zero, configuration: WebPageNavigation.configuration())
         view.navigationDelegate = context.coordinator
         view.allowsBackForwardNavigationGestures = false
-        view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        WebPageNavigation.load(view, url: url)
         return view
     }
 
@@ -47,7 +47,7 @@ private struct WebPageView: UIViewRepresentable {
 
 /// Keeps a preview on its own page: the page and its subresources load,
 /// any navigation elsewhere opens in Safari.
-final class WebPageNavigation: NSObject, WKNavigationDelegate {
+@MainActor final class WebPageNavigation: NSObject, WKNavigationDelegate {
     let page: URL
     var finished: (() -> Void)?
 
@@ -57,6 +57,15 @@ final class WebPageNavigation: NSObject, WKNavigationDelegate {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         return configuration
+    }
+
+    static func load(_ view: WKWebView, url: URL) {
+        let rules = #"[{"trigger":{"url-filter":"^(https?|wss?|ftp)://"},"action":{"type":"block"}}]"#
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "fennec-offline-preview-v1", encodedContentRuleList: rules) { list, _ in
+            guard let list else { return }
+            view.configuration.userContentController.add(list)
+            view.loadFileURL(url, allowingReadAccessTo: url)
+        }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
@@ -97,7 +106,7 @@ enum WebPageSnapshot {
                 done.resume()
             }
             navigation.finished = finish
-            view.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+            WebPageNavigation.load(view, url: url)
             Task { try? await Task.sleep(for: .seconds(8)); finish() }
         }
         // Scripts that draw charts run after the load event.
