@@ -2222,7 +2222,7 @@ mod tests {
             for (lang, text) in langs.as_object().unwrap() {
                 let text = text.as_str().unwrap().to_lowercase();
                 // The Chinese for "automation", FEN-388's "auto patrol" and FEN-410's "senses".
-                for banned in ["ingestion", "automation", "\u{81ea}\u{52a8}\u{5316}", "\u{81ea}\u{52a8}\u{5de1}\u{68c0}", "\u{611f}\u{77e5}", "owner agent", "thread", "watcher"] {
+                for banned in ["ingestion", "automation", "routine", "\u{81ea}\u{52a8}\u{5316}", "\u{81ea}\u{52a8}\u{5de1}\u{68c0}", "\u{611f}\u{77e5}", "\u{4f8b}\u{884c}", "owner agent", "thread", "watcher"] {
                     assert!(!text.contains(banned), "{key} ({lang}) says {banned:?}: {text}");
                 }
                 // FEN-466 (#661): no arrows (TASTE: restrained, no decoration).
@@ -2237,7 +2237,7 @@ mod tests {
         let t = crate::i18n::t;
         assert!(!t("ingestions").is_empty() && t("ingestions") != "desktop.ingestions");
         if t("ingestion_line_other").starts_with("When") {
-            assert_eq!(t("ingestions"), "Routines");
+            assert_eq!(t("ingestions"), "Monitors");
         }
     }
 

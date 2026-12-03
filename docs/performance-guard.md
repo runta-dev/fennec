@@ -5,7 +5,7 @@ network operations fast.
 
 **On every push (CI, Linux):** `make test-board-performance` times the cloud
 board operations behind project listing, channel paging, thread list & detail,
-sending + long-poll wake, Mark done status changes, Routines, and Roadmap on a
+sending + long-poll wake, Mark done status changes, Monitors, and Roadmap on a
 synthetic board sized like a real account (30 projects, 500-message channel with
 ~1.7 KB messages, 300 threads). Any median or worst time over budget fails CI.
 
@@ -89,7 +89,7 @@ This is an end-to-end responsiveness ceiling, not a claim that 100 ms typing
 is ideal or a measured Grok Bot result. The existing two-consecutive-run
 20% median regression guard also applies, with 10 ms noise slack. Both new
 metrics are required, increasing the existing suite from 41 to 43 checks;
-the same `latest.md` and failure Routine handle regressions and missing data.
+the same `latest.md` and failure Monitor handle regressions and missing data.
 
 iOS's existing 29 checks do not claim hardware input-to-presentation coverage.
 This probe targets the macOS virtual keyboard/compositor; it does not relabel
@@ -123,7 +123,7 @@ outside this run rather than contributing a misleading baseline.
   `board.*` metric fails (`kind: "missing"`). `mac.*` metrics are skipped when
   the Mac is offline.
 
-## Results location and format (for Routines)
+## Results location and format (for Monitors)
 
 Results are stored on the cloud computer in `~/.fen/perf-guard/`:
 

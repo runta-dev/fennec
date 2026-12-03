@@ -1,7 +1,7 @@
 # Following up on requests that need a person
 
 The existing built-in board patrol owns unanswered-request follow-up. It keeps
-its persisted `board-patrol` identity and appears under Routines > Builtins;
+its persisted `board-patrol` identity and appears under Monitors > Builtins;
 there is no new routine. The catalog consolidation in FEN-524 can rename this
 entry to Task recovery without migrating its follow-up state or history.
 

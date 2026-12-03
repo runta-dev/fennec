@@ -1010,7 +1010,7 @@ extension QueueStore {
                 AgendaSection(title: "Now", role: "now", body: "- [ ] Ship Fennec iOS to App Store"),
                 AgendaSection(title: "Working", role: "working", body: "- [ ] Keep desktop interactions under 200 ms"),
                 AgendaSection(title: "Next", role: "next", body: "- [ ] Keep review queue under half a day"),
-                AgendaSection(title: "Later", role: "later", body: "- Keep routines quiet when nothing changed"),
+                AgendaSection(title: "Later", role: "later", body: "- Keep monitors quiet when nothing changed"),
             ]
         )
         store.me = "you"

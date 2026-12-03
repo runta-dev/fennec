@@ -24,7 +24,7 @@ func main() {
 	dryRun := fs.Bool("dry-run", false, "report what would be removed without deleting anything")
 	force := fs.Bool("force", false, "run pressure cleanup even below threshold")
 	asJSON := fs.Bool("json", false, "print full JSON report")
-	routineJSON := fs.Bool("routine-json", false, "emit Fennec Routine fire JSON line if still >= threshold after cleanup")
+	routineJSON := fs.Bool("routine-json", false, "emit Fennec Monitor fire JSON line if still >= threshold after cleanup")
 	logFile := fs.String("log", "", "optional path to append summary log lines")
 	_ = fs.Parse(os.Args[2:])
 

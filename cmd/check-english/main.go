@@ -280,6 +280,31 @@ func menubarTranslations(c localization.Catalog) error {
 	}
 	return nil
 }
+
+var routineWordPattern = regexp.MustCompile(`(?i)\broutines?\b`)
+
+func monitorTranslations(c localization.Catalog) error {
+	keys := make([]string, 0, len(c.Messages))
+	for key := range c.Messages {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		row := c.Messages[key]
+		for locale, value := range row {
+			if routineWordPattern.MatchString(value) || strings.Contains(value, "\u4f8b\u884c") {
+				return fmt.Errorf("native/macos/UI/translations.json: %s[%s] still uses legacy routine terminology: %q", key, locale, value)
+			}
+		}
+	}
+	if row, ok := c.Messages["desktop.ingestions"]; ok {
+		if row["en-US"] != "Monitors" || row["zh-CN"] != "\u76d1\u63a7" {
+			return fmt.Errorf("native/macos/UI/translations.json: desktop.ingestions must be Monitors / \u76d1\u63a7, got %q / %q", row["en-US"], row["zh-CN"])
+		}
+	}
+	return nil
+}
+
 func run() error {
 	raw, err := os.ReadFile("native/macos/UI/translations.json")
 	if err != nil {
@@ -293,6 +318,9 @@ func run() error {
 		return err
 	}
 	if err := menubarTranslations(catalog); err != nil {
+		return err
+	}
+	if err := monitorTranslations(catalog); err != nil {
 		return err
 	}
 	files, err := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()

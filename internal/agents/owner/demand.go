@@ -516,13 +516,13 @@ func digestSection(activity []board.IngestionEvent, loc *time.Location) string {
 		b.WriteString("\n")
 	}
 	if len(triggers) > 0 {
-		b.WriteString("Routine/maintenance activity since the last summary (internal upkeep; omit unless it produced a user-visible outcome):\n")
+		b.WriteString("Monitor/maintenance activity since the last summary (internal upkeep; omit unless it produced a user-visible outcome):\n")
 		for _, e := range triggers[max(0, len(triggers)-20):] {
 			fmt.Fprintf(&b, "- %s %s: %s\n", stamp(e.At, loc, "01-02 15:04"), e.Ingestion, oneLine(e.Text, 160))
 		}
 		b.WriteString("\n")
 	}
-	b.WriteString("This is the day's only summary: write ONE short silent message (notify=false) in the person's language with a 2–3 sentence plain-language summary in post.text grouping only outcomes the person cares about (requests they filed, visible feature or UX changes). Omit CI fixes, smoke tests, internal refactors, and routine upkeep; if nothing user-facing is worth reporting, post nothing. Do not list every thread in post.text. To keep one-click Reopen available for the self-accepted threads covered, pass them in post.items with action=\"reopen\" (one short result line per thread, no background or verification steps); clients collapse that list by default behind \"View all N items\".\n")
+	b.WriteString("This is the day's only summary: write ONE short silent message (notify=false) in the person's language with a 2–3 sentence plain-language summary in post.text grouping only outcomes the person cares about (requests they filed, visible feature or UX changes). Omit CI fixes, smoke tests, internal refactors, and monitor upkeep; if nothing user-facing is worth reporting, post nothing. Do not list every thread in post.text. To keep one-click Reopen available for the self-accepted threads covered, pass them in post.items with action=\"reopen\" (one short result line per thread, no background or verification steps); clients collapse that list by default behind \"View all N items\".\n")
 	return b.String()
 }
 

@@ -148,8 +148,8 @@ func webPollCommand(ctx context.Context, home string, args []string, stdout io.W
 	fs := flag.NewFlagSet("discord web-poll", flag.ContinueOnError)
 	profile := fs.String("profile", DefaultWebProfileDir(home), "persistent Chromium profile directory")
 	state := fs.String("state", DefaultWebStatePath(home), "path to dm-seen state json")
-	project := fs.String("project", strings.TrimSpace(os.Getenv("FENNEC_PROJECT")), "project ID for routine connection updates")
-	watcher := fs.String("watcher", strings.TrimSpace(os.Getenv("FENNEC_TRIGGER")), "routine name for connection updates")
+	project := fs.String("project", strings.TrimSpace(os.Getenv("FENNEC_PROJECT")), "project ID for monitor connection updates")
+	watcher := fs.String("watcher", strings.TrimSpace(os.Getenv("FENNEC_TRIGGER")), "monitor name for connection updates")
 	maxDMs := fs.Int("max-dms", maxDMsPerPoll, "maximum DM conversations to inspect per poll")
 	if err := fs.Parse(args); err != nil {
 		return err

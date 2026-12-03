@@ -489,7 +489,7 @@ func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainCh
 	case !hasEvent(taken) && onlyReview(taken):
 		b.WriteString("\nNo message from the person: this is a review (watcher or demand), a work session or an agenda alignment. Do what the system prompt says for it; propose only what the evidence supports, and end without posting if you reach no conclusion.")
 	case !hasEvent(taken):
-		b.WriteString("\nNo message from the person: you were started by your ingestions' findings above. Act on them as the system prompt says. Post only when the person needs to know or decide something now: routine actions stay in the trigger's activity and the day's one summary.")
+		b.WriteString("\nNo message from the person: you were started by your ingestions' findings above. Act on them as the system prompt says. Post only when the person needs to know or decide something now: monitor actions stay in the monitor's activity and the day's one summary.")
 	case r.onlyTriggerThreads(project, taken):
 		b.WriteString("\nNo message from the person: threads that triggers opened finished. Close them or follow up on them yourself as the system prompt says; post nothing unless the person must give something only they can.")
 	default:
@@ -746,7 +746,7 @@ func (r Runner) routineConnectionContext(project string, messages []board.MainMe
 		if message.Wake != nil && message.Wake.Kind == "routine-connection" {
 			text, err := r.Store.RoutineConnectionContext(project)
 			if err != nil {
-				return "\nCurrent service connections could not be read. Inspect routines before acting; do not send a reminder based on stale state.\n"
+				return "\nCurrent service connections could not be read. Inspect monitors before acting; do not send a reminder based on stale state.\n"
 			}
 			return text
 		}

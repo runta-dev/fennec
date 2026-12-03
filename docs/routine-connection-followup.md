@@ -1,10 +1,10 @@
 # Service setup follow-up
 
 FEN-563 extends the existing Task recovery builtin (`board-patrol`). The
-five-minute local scan includes active external-service routines with `reauth`,
+five-minute local scan includes active external-service monitors with `reauth`,
 `disconnected`, or `error` connection states, even without running sessions.
 The existing three-second request loop also watches connection-file stamps,
-including legacy `integrations.json` references to active routines. API updates
+including legacy `integrations.json` references to active monitors. API updates
 through `UpdateWatcher` check immediately. It does not add another builtin or
 change the service's own polling cadence. A legacy pending personal login and a
 healthy bot connection are independent: neither clears the other's requirement.
@@ -12,13 +12,13 @@ Process health and startup errors never infer an authentication state.
 
 The first observed failure schedules one quiet owner wake with all due services.
 Delivered reminders repeat after 24 hours, then 48 hours, then every seven days.
-The owner records delivery using `post.setup` with the routine identifiers covered
+The owner records delivery using `post.setup` with the monitor identifiers covered
 by the visible login message. Without that receipt, a consumed wake retries after
 the existing 20-minute needs-you interval; unrelated posts do not count. Duplicate
 receipts for the same wake do not advance backoff, and replies from before a newer
 wake cannot acknowledge it. This follows the daily-to-weekly attention budget
 without mistaking an internal wake for a delivered reminder.
-Connected, stopped, removed and non-external routines are excluded. A recovered
+Connected, stopped, removed and non-external monitors are excluded. A recovered
 episode is cleared on the next scan, so a later failure starts fresh. Changes
 to `reauth` from another failing state require immediate human attention and
 reset the episode; note edits and ordinary health changes do not reset backoff.
@@ -44,6 +44,6 @@ login message, or explicitly explain the blocker. The message is separate from
 unrelated review summaries. Tokens and passwords never go through chat.
 
 Only `reauth` displays a localized Needs re-login label in Desktop and iOS
-routine lists and details. Other connection states remain available to the
+monitor lists and details. Other connection states remain available to the
 owner but have no status label. Login and setup actions belong in the channel;
-routine status labels have no login buttons or click actions.
+tapping the status label opens the login flow in the channel.

@@ -23,9 +23,9 @@ import (
 
 var watcherTool = map[string]any{
 	"name": "watcher",
-	"description": "Manage cloud-script Routines; see Your watchers for policy. Scripts may exit and repeat or run continuously, in any installed language. " +
+	"description": "Manage cloud-script Monitors; see Your watchers for policy. Scripts may exit and repeat or run continuously, in any installed language. " +
 		board.TriggerProtocol + " " +
-		"list: routines, fires, pending proposals and stopped/rejected reasons; read before creating. show: script/state/log tail. create: starts without approval and posts a notice; actual action depends on first/events/script conditions, not necessarily immediately. update: run/files/every changes require approval; metadata (title/what/icon/why/expect/note) applies immediately. retire: propose retirement (name, why). update logic for board-patrol proposes a version; ingestion outcomes shows earlier versions, which can be proposed again. reason: save rejection/stop feedback to knowledge (proposal message id, text). login_blocked: during a service setup wake, record without posting that no login entry can be offered yet (name, text, blocked_on); the reminder stays due and you are woken when it can be sent. Notices/cards are the message; do not repeat in post.",
+		"list: monitors, fires, pending proposals and stopped/rejected reasons; read before creating. show: script/state/log tail. create: starts without approval and posts a notice; actual action depends on first/events/script conditions, not necessarily immediately. update: run/files/every changes require approval; metadata (title/what/icon/why/expect/note) applies immediately. retire: propose retirement (name, why). update logic for board-patrol proposes a version; ingestion outcomes shows earlier versions, which can be proposed again. reason: save rejection/stop feedback to knowledge (proposal message id, text). login_blocked: during a service setup wake, record without posting that no login entry can be offered yet (name, text, blocked_on); the reminder stays due and you are woken when it can be sent. Notices/cards are the message; do not repeat in post.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -34,12 +34,12 @@ var watcherTool = map[string]any{
 			"text":            map[string]any{"type": "string", "description": "reason: the person's reason, in their words. login_blocked: what keeps the login entry unavailable."},
 			"name":            map[string]any{"type": "string", "description": "show, create, update, retire: the trigger's id, lowercase with dashes, e.g. ci-main or fen-12-recheck."},
 			"title":           map[string]any{"type": "string", "description": "create: a short name for people, in the person's language, e.g. \"Recheck FEN-12 tomorrow\"."},
-			"what":            map[string]any{"type": "string", "description": "create: when it fires, one plain phrase in the person's language, e.g. \"When CI fails on main\". The Triggers list shows it under the title."},
+			"what":            map[string]any{"type": "string", "description": "create: when it fires, one plain phrase in the person's language, e.g. \"When CI fails on main\". The Monitors list shows it under the title."},
 			"icon":            map[string]any{"type": "string", "description": "create (update to redraw): the trigger's icon, an SVG you draw for it, shown beside its title. " + iconRules},
 			"connection":      map[string]any{"type": "string", "enum": []string{"connected", "reauth", "disconnected", "error"}, "description": "create, update: optional external-service connection state (connected, reauth, disconnected, error); applies immediately without approval."},
 			"connection_note": map[string]any{"type": "string", "description": "create, update: optional short note describing the current connection state (e.g. session active, awaiting login); applies immediately without approval."},
 			"connection_parts": map[string]any{"type": "array", "maxItems": board.MaxConnectionParts,
-				"description": "create, update: for a service whose parts connect separately, each part's state, e.g. [{\"name\": \"Bot\", \"state\": \"connected\"}, {\"name\": \"Personal DMs\", \"state\": \"reauth\"}]. Names are short nouns in the person's language; Routines shows each part's state (\"Bot online, Personal DMs awaiting login\") and connection follows from them. [] removes the split (connection stays until changed).",
+				"description": "create, update: for a service whose parts connect separately, each part's state, e.g. [{\"name\": \"Bot\", \"state\": \"connected\"}, {\"name\": \"Personal DMs\", \"state\": \"reauth\"}]. Names are short nouns in the person's language; Monitors shows each part's state (\"Bot online, Personal DMs awaiting login\") and connection follows from them. [] removes the split (connection stays until changed).",
 				"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"name", "state"},
 					"properties": map[string]any{
 						"name":  map[string]any{"type": "string"},
@@ -131,7 +131,7 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		return fmt.Sprintf("Routine %s added (watcher action=show name=%s shows its log). Notice #%d tells the person; they manage it from Routines. Its first run follows its configured timing and conditions. Don't repeat it in a post.", w.Name, w.Name, m.ID) + drew, nil
+		return fmt.Sprintf("Monitor %s added (watcher action=show name=%s shows its log). Notice #%d tells the person; they manage it from Monitors. Its first run follows its configured timing and conditions. Don't repeat it in a post.", w.Name, w.Name, m.ID) + drew, nil
 	case "update":
 		if len(in.Logic) > 0 && string(in.Logic) != "null" {
 			// FEN-442: a new version of a built-in watcher's logic.

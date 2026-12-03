@@ -139,3 +139,23 @@ func TestSwiftUnicodeFixturePolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestMonitorTranslationsPolicy(t *testing.T) {
+	good := localization.Catalog{Version: 1, Messages: map[string]map[string]string{
+		"desktop.ingestions":   {"en-US": "Monitors", "en-GB": "Monitors", "zh-CN": "监控"},
+		"desktop.routine_open": {"en-US": "View monitor", "zh-CN": "查看监控"},
+	}}
+	if err := monitorTranslations(good); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []localization.Catalog{
+		{Version: 1, Messages: map[string]map[string]string{"desktop.ingestions": {"en-US": "Routines", "zh-CN": "监控"}}},
+		{Version: 1, Messages: map[string]map[string]string{"desktop.ingestions": {"en-US": "Monitors", "zh-CN": "例行任务"}}},
+		{Version: 1, Messages: map[string]map[string]string{"desktop.routine_open": {"en-US": "View routine", "zh-CN": "查看监控"}}},
+		{Version: 1, Messages: map[string]map[string]string{"desktop.ingestion_quiet": {"en-US": "All good", "zh-CN": "例行检查都正常"}}},
+	} {
+		if monitorTranslations(bad) == nil {
+			t.Fatalf("legacy routine terminology accepted: %+v", bad.Messages)
+		}
+	}
+}
