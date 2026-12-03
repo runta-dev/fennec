@@ -29,12 +29,6 @@ const (
 	// MaxAgentQuoteRunes bounds an agent's note on the card.
 	MaxAgentQuoteRunes = 120
 
-	// DeclinedHeadline and DeclinedHint are the greeting card when askable
-	// CLIs were present but the person said no. Copy is exact, including the
-	// ellipsis (U+2026) and the straight apostrophe in They'll.
-	DeclinedHeadline = "Your agents wrote you something nice. They'll keep it to themselves\u2026 for now."
-	DeclinedHint     = "Run it again and let us ask your agents to read it."
-
 	// AllSkippedHeadline is the greeting card when the agents were asked
 	// and none returned a note.
 	AllSkippedHeadline = "Your agents tried to sign the card, but they're all busy shipping. They owe you one."
@@ -343,10 +337,21 @@ func (r *Report) ApplyAskResults(quotes []AgentQuote, skips []AskSkip) {
 	r.refreshNotesCard()
 }
 
-// refreshNotesCard replaces the greeting card in r.Cards, or puts it in its
-// CardOrder place when the cards have none yet.
+// refreshNotesCard replaces the greeting card in r.Cards, inserts it in its
+// CardOrder place when newly present, or removes it when the ask was declined
+// or unavailable so page dots and numbering stay contiguous.
 func (r *Report) refreshNotesCard() {
-	card := notesCard(*r)
+	card, ok := notesCard(*r)
+	if !ok {
+		out := r.Cards[:0]
+		for _, c := range r.Cards {
+			if c.ID != "notes" {
+				out = append(out, c)
+			}
+		}
+		r.Cards = out
+		return
+	}
 	for i := range r.Cards {
 		if r.Cards[i].ID == "notes" {
 			r.Cards[i] = card

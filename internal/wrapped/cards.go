@@ -430,7 +430,9 @@ func buildCards(r Report) []Card {
 	if byAgent, ok := modelsByAgentCard(r); ok {
 		byID["models_by_agent"] = byAgent
 	}
-	byID["notes"] = notesCard(r)
+	if c, ok := notesCard(r); ok {
+		byID["notes"] = c
+	}
 	byID["advice"] = adviceCard(r)
 	var cards []Card
 	for _, id := range CardOrder {
@@ -441,28 +443,28 @@ func buildCards(r Report) []Card {
 	return cards
 }
 
-// notesCard is the standalone greeting card the agents signed. Without an
-// ask it is the declined placeholder; an ask with no notes says the agents
-// were busy and lists why; otherwise it holds the notes and a footnote for
-// the agents that returned none. Notes never appear on the persona card.
-func notesCard(r Report) Card {
+// notesCard is the standalone greeting card the agents signed. It is omitted
+// when the person declined the ask or no askable CLI was present (AskAsked
+// stays false). An ask with no notes keeps the skipped copy and footnote;
+// otherwise it holds the notes plus a footnote for agents that returned none.
+// Notes never appear on the persona card.
+func notesCard(r Report) (Card, bool) {
+	if !r.AskAsked {
+		return Card{}, false
+	}
 	c := Card{ID: "notes", Speaker: "crew", TemplateID: "notes_v2"}
-	switch {
-	case !r.AskAsked:
-		c.Lines, c.Footnote = []string{DeclinedHeadline}, DeclinedHint
-		c.Vars = map[string]any{"state": "declined"}
-	case len(r.AgentQuotes) == 0:
+	if len(r.AgentQuotes) == 0 {
 		c.Lines, c.Footnote = []string{AllSkippedHeadline}, SkipFootnote(r.AskSkipped)
 		c.Vars = map[string]any{"state": "skipped"}
-	default:
-		quotes := r.AgentQuotes
-		if len(quotes) > MaxAskAgents {
-			quotes = quotes[:MaxAskAgents]
-		}
-		c.Lines, c.Footnote = []string{NotesHeadline}, SkipFootnote(r.AskSkipped)
-		c.Vars = map[string]any{"state": "notes", "notes": LayoutSignedNotes(quotes)}
+		return c, true
 	}
-	return c
+	quotes := r.AgentQuotes
+	if len(quotes) > MaxAskAgents {
+		quotes = quotes[:MaxAskAgents]
+	}
+	c.Lines, c.Footnote = []string{NotesHeadline}, SkipFootnote(r.AskSkipped)
+	c.Vars = map[string]any{"state": "notes", "notes": LayoutSignedNotes(quotes)}
+	return c, true
 }
 
 // CrewSize is the crew the cards count: every agent with local data plus

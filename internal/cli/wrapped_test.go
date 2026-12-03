@@ -439,7 +439,7 @@ func cardState(t *testing.T, r wrapped.Report) string {
 
 // The optional consent: only y or yes asks; n, Enter, end of input, no
 // terminal, --yes alone and --json never ask, never start an agent and
-// show the declined card.
+// omit the greeting card from the deck.
 func TestWrappedAskConsentPaths(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -485,14 +485,20 @@ func TestWrappedAskConsentPaths(t *testing.T) {
 			} else {
 				t.Fatalf("%d decks written", len(f.decks))
 			}
-			want := "declined"
+			want := ""
 			if tc.ask {
 				want = "notes"
 			}
 			if got := cardState(t, r); got != want {
 				t.Fatalf("greeting card %q, want %q", got, want)
 			}
-
+			if !tc.ask {
+				for _, c := range r.Cards {
+					if c.ID == "notes" {
+						t.Fatal("declined/unavailable ask left a greeting card")
+					}
+				}
+			}
 		})
 	}
 }
@@ -693,7 +699,7 @@ func TestWrappedAskSkipReasons(t *testing.T) {
 }
 
 // TestWrappedAskSkipsQuestionWithoutAskableCLI: with no askable CLI the
-// [y/N] question is omitted and the greeting card stays declined (no install hint).
+// [y/N] question is omitted and the greeting card is dropped (no install hint).
 func TestWrappedAskSkipsQuestionWithoutAskableCLI(t *testing.T) {
 	f := newAskFake(t, "y\ny\n", true)
 	f.io.resolveAgent = func(string) bool { return false }
@@ -707,18 +713,15 @@ func TestWrappedAskSkipsQuestionWithoutAskableCLI(t *testing.T) {
 		t.Fatalf("question shown with no CLI:\n%s", f.stderr.String())
 	}
 	r := f.decks[0]
-	if cardState(t, r) != "declined" {
-		t.Fatalf("card %q, want declined", cardState(t, r))
+	if cardState(t, r) != "" {
+		t.Fatalf("card %q, want omitted", cardState(t, r))
 	}
 	for _, c := range r.Cards {
-		if c.ID != "notes" {
-			continue
+		if c.ID == "notes" {
+			t.Fatal("no-CLI run must omit the greeting card")
 		}
-		if c.Footnote != wrapped.DeclinedHint {
-			t.Fatalf("footnote %q, want declined (no install hint)", c.Footnote)
-		}
-		if strings.Contains(c.Footnote, "Install") || strings.Contains(c.Lines[0], "Install") {
-			t.Fatal("no-CLI card must not show an install hint")
+		if strings.Contains(c.Footnote, "Install") || strings.Contains(strings.Join(c.Lines, " "), "Install") {
+			t.Fatal("no-CLI deck must not show an install hint")
 		}
 	}
 }
@@ -860,7 +863,7 @@ func TestWrappedRunnerAskReusesReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.(wrappedResult).Notes != "declined" || len(f.asked) != 0 || f.collected != 1 || len(f.opened) != 1 {
+	if res.(wrappedResult).Notes != "" || len(f.asked) != 0 || f.collected != 1 || len(f.opened) != 1 {
 		t.Fatalf("open: %+v asked %v collected %d", res, f.asked, f.collected)
 	}
 	first := f.decks[0]
@@ -872,12 +875,16 @@ func TestWrappedRunnerAskReusesReport(t *testing.T) {
 		t.Fatalf("ask: %+v collected %d asked %v decks %d", res, f.collected, f.asked, len(f.decks))
 	}
 	second := f.decks[1]
-	if len(first.Cards) != len(second.Cards) {
-		t.Fatal("card count changed")
+	if len(first.Cards)+1 != len(second.Cards) {
+		t.Fatalf("card count %d -> %d, want greeting card inserted", len(first.Cards), len(second.Cards))
 	}
-	for i := range first.Cards {
-		if first.Cards[i].ID != "notes" && !reflect.DeepEqual(first.Cards[i], second.Cards[i]) {
-			t.Errorf("card %s changed", first.Cards[i].ID)
+	byID := map[string]wrapped.Card{}
+	for _, c := range second.Cards {
+		byID[c.ID] = c
+	}
+	for _, c := range first.Cards {
+		if !reflect.DeepEqual(byID[c.ID], c) {
+			t.Errorf("card %s changed", c.ID)
 		}
 	}
 	if res, err := r.open(ctx, json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil || res.(wrappedResult).Notes != "notes" {

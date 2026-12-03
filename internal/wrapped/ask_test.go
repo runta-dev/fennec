@@ -305,22 +305,37 @@ func askReport() Report {
 	return r
 }
 
+func hasNotesCard(r Report) bool {
+	for _, c := range r.Cards {
+		if c.ID == "notes" {
+			return true
+		}
+	}
+	return false
+}
+
 func TestGreetingCardStates(t *testing.T) {
 	r := askReport()
-	c := notesOf(t, r)
-	if c.Vars["state"] != "declined" || c.Lines[0] != DeclinedHeadline || c.Footnote != DeclinedHint {
-		t.Fatalf("declined card %+v", c)
+	if hasNotesCard(r) {
+		t.Fatal("declined ask must omit the greeting card")
 	}
+	base := len(r.Cards)
 
 	all := askReport()
 	all.ApplyAskResults(nil, []AskSkip{{"claude", SkipNotSignedIn}, {"codex", SkipTimeout}})
-	c = notesOf(t, all)
+	c := notesOf(t, all)
 	wantFoot := SkipFootnote([]AskSkip{{"claude", SkipNotSignedIn}, {"codex", SkipTimeout}})
 	if c.Vars["state"] != "skipped" || c.Lines[0] != AllSkippedHeadline || c.Footnote != wantFoot {
 		t.Fatalf("all-skipped card %+v", c)
 	}
+	if AllSkippedHeadline != "Your agents tried to sign the card, but they're all busy shipping. They owe you one." {
+		t.Fatal("all-skipped copy changed")
+	}
 	if !strings.Contains(c.Footnote, skipRerunHint) {
 		t.Fatal("all-skipped card missing rerun hint")
+	}
+	if len(all.Cards) != base+1 {
+		t.Fatalf("all-skipped card count %d, want %d", len(all.Cards), base+1)
 	}
 
 	part := askReport()
@@ -330,6 +345,9 @@ func TestGreetingCardStates(t *testing.T) {
 	wantPart := SkipFootnote([]AskSkip{{"codex", SkipTimeout}})
 	if c.Vars["state"] != "notes" || len(notes) != 1 || notes[0].Line != "You keep things calm." || c.Footnote != wantPart {
 		t.Fatalf("partial card %+v", c)
+	}
+	if len(part.Cards) != base+1 {
+		t.Fatalf("notes card count %d, want %d", len(part.Cards), base+1)
 	}
 
 	full := askReport()
@@ -346,19 +364,22 @@ func TestApplyAskResultsKeepsOtherCards(t *testing.T) {
 	before := make([]Card, len(r.Cards))
 	copy(before, r.Cards)
 	r.ApplyAskResults([]AgentQuote{{"claude", "Hi there."}}, nil)
-	if len(r.Cards) != len(before) {
-		t.Fatalf("cards %d -> %d", len(before), len(r.Cards))
+	if len(r.Cards) != len(before)+1 {
+		t.Fatalf("cards %d -> %d, want +1 greeting card", len(before), len(r.Cards))
 	}
-	for i := range before {
-		if before[i].ID == "notes" {
-			continue
+	byID := map[string]Card{}
+	for _, c := range r.Cards {
+		byID[c.ID] = c
+	}
+	for _, c := range before {
+		if !reflect.DeepEqual(byID[c.ID], c) {
+			t.Errorf("card %s changed", c.ID)
 		}
-		if !reflect.DeepEqual(before[i], r.Cards[i]) {
-			t.Errorf("card %s changed", before[i].ID)
-		}
+	}
+	if byID["notes"].Vars["state"] != "notes" {
+		t.Fatalf("greeting card %+v", byID["notes"])
 	}
 }
-
 
 func TestLayoutSignedNotes(t *testing.T) {
 	agents := []string{"claude", "codex", "cursor"}

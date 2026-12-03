@@ -239,7 +239,7 @@ func TestSpeakersAndTies(t *testing.T) {
 	r.Total.WordsFromMe = 11
 	r.Persona = Choose(PersonaInputFrom(r))
 	cards := buildCards(r)
-	ids := []string{"words", "crew", "rhythm", "persona", "notes", "advice"}
+	ids := []string{"words", "crew", "rhythm", "persona", "advice"}
 	if len(cards) != len(ids) {
 		t.Fatalf("%d cards", len(cards))
 	}
@@ -462,8 +462,13 @@ func TestDeterministicAndPrivate(t *testing.T) {
 
 func TestMissingHomes(t *testing.T) {
 	r, data := collect(t, t.TempDir())
-	if len(r.Agents) != 0 || len(r.Cards) != 6 || r.Persona.Persona != "sprinter" || len(r.Highlights) != 0 || !json.Valid(data) {
+	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "sprinter" || len(r.Highlights) != 0 || !json.Valid(data) {
 		t.Fatalf("empty report %s", data)
+	}
+	for _, c := range r.Cards {
+		if c.ID == "notes" {
+			t.Fatal("empty year must omit the greeting card")
+		}
 	}
 }
 
@@ -657,7 +662,7 @@ func TestTokenCounting(t *testing.T) {
 	for _, c := range r.Cards {
 		ids = append(ids, c.ID)
 	}
-	if strings.Join(ids, ",") != "tokens,words,crew,rhythm,models,persona,notes,advice" {
+	if strings.Join(ids, ",") != "tokens,words,crew,rhythm,models,persona,advice" {
 		t.Fatalf("order %v", ids)
 	}
 	tc := cardByID(r, "tokens")
