@@ -113,6 +113,10 @@ type AgendaBook struct {
 	Reformat        time.Time `json:"reformat,omitzero"`
 	Reviewed        string    `json:"reviewed,omitempty"`
 	ReviewRequested string    `json:"review_requested,omitempty"`
+	// Onboarded is when the new-project onboarding wake was sent (FEN-727),
+	// and OnboardAnswered when the person submitted the onboarding form.
+	Onboarded       time.Time `json:"onboarded,omitzero"`
+	OnboardAnswered time.Time `json:"onboard_answered,omitzero"`
 }
 
 type AgendaDispatch struct {

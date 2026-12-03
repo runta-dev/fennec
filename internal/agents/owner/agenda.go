@@ -326,7 +326,8 @@ func formatSection(why string, ask bool) string {
 	return "\n## Agenda format\n\nAGENDA.md needs a format and outcome review (" + why + "). Read it with knowledge action=read. Review every upkeep child by meaning: move independent requirements to their own outcomes and completed upkeep to Shipped, merging duplicates. Preserve goals, priorities, dependencies, open work and thread links. Rewrite where needed, as \"Your agenda\" says. Then read the final AGENDA again and call agenda action=reviewed with its review_revision, even if no edit was needed. Only acknowledge content you actually reviewed; no channel post. Then go on with the session.\n"
 }
 
-// hasActivity: the project has a thread or a message from the person.
+// hasActivity: the project has a thread, a message from the person, or an
+// answered form (such as the onboarding form, FEN-727).
 func (r Runner) hasActivity(project string) bool {
 	if list, err := r.Store.Requests(project); err == nil && len(list) > 0 {
 		return true
@@ -334,6 +335,9 @@ func (r Runner) hasActivity(project string) bool {
 	if c, err := r.Store.Main(project); err == nil {
 		for _, m := range c.Messages {
 			if !m.Agent && !m.System && !m.Quiet {
+				return true
+			}
+			if m.Form != nil && m.Form.State == "submitted" {
 				return true
 			}
 		}

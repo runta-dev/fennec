@@ -89,7 +89,11 @@ impl FennecWindow {
         for (index, field) in form.fields.iter().enumerate() {
             if form.stepwise && index != draft.step && !closed { continue; }
             let label = if field.required && !matches!(field.kind.as_str(), "single" | "multi") { format!("{} · {}", field.label, t("form_required")) } else { field.label.clone() };
-            view = view.child(div().text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD).mt(px(4.0)).mb(px(12.0)).child(label));
+            let multi = field.kind == "multi";
+            view = view.child(div().text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD).mt(px(4.0)).mb(px(if multi { 2.0 } else { 12.0 })).child(label));
+            if multi {
+                view = view.child(div().text_size(px(13.0)).text_color(c("f_muted")).mb(px(12.0)).child(t("form_multi_hint")));
+            }
             if let Some(target) = &field.r#use {
                 view = view.child(div().text_size(px(11.0)).child(t("form_secret_use").replace("{destination}", &target.url)));
             }

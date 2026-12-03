@@ -161,7 +161,14 @@ type Project struct {
 	Position int `json:"position,omitempty"`
 	// TimeZone is the person's IANA time zone, as their clients last
 	// reported it (FEN-469, timezone.go); empty is UTC.
-	TimeZone string    `json:"time_zone,omitempty"`
+	TimeZone string `json:"time_zone,omitempty"`
+	// CreatedBy is the display name of the person who created the project,
+	// used for the new-project onboarding greeting (FEN-727).
+	CreatedBy string `json:"created_by,omitempty"`
+	// Language is the client's UI language when the project was created
+	// (e.g. "zh-CN", "en-US"), used for onboarding before channel messages
+	// exist (FEN-727).
+	Language string    `json:"language,omitempty"`
 	Created  time.Time `json:"created"`
 }
 
@@ -702,6 +709,8 @@ func validProject(p Project) error {
 		(p.Icon == "" || (len(p.Icon) <= maxIcon && iconData.MatchString(p.Icon))) &&
 		(p.IconDark == "" || (p.Icon != "" && len(p.IconDark) <= maxIcon && iconData.MatchString(p.IconDark))) &&
 		len(p.Workers) >= 1 && len(p.Workers) <= 12 && (p.TimeZone == "" || ValidTimeZone(p.TimeZone)) &&
+		(p.CreatedBy == "" || validText(p.CreatedBy, 80)) &&
+		(p.Language == "" || (len(p.Language) <= 32 && !strings.ContainsAny(p.Language, " \x00\r\n"))) &&
 		(p.Dispatch == "" || p.Dispatch == DispatchSingle || p.Dispatch == DispatchMultiple) && (p.Agent == "" || Agents[p.Agent]) &&
 		len(p.Agents) <= len(Agents)
 	if !ok {
@@ -921,6 +930,7 @@ func (s Store) UpdateProject(id string, change json.RawMessage) (Project, error)
 		}
 	}
 	next.ID, next.Next, next.Created = p.ID, p.Next, p.Created
+	next.CreatedBy = p.CreatedBy
 	next.Position = p.Position // ReorderProjects owns it (FEN-281)
 	next.Deleted = p.Deleted
 	if !p.Archived && next.Archived {

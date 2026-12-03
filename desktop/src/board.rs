@@ -925,8 +925,16 @@ pub fn create_project(
     repository: &str,
     color: &str,
     agents: &[String],
+    created_by: &str,
+    language: &str,
 ) -> Result<Project> {
-    let body = json!({"name": name, "org": org, "description": description, "repository": repository, "color": color});
+    let mut body = json!({"name": name, "org": org, "description": description, "repository": repository, "color": color});
+    if !created_by.trim().is_empty() {
+        body["created_by"] = json!(created_by.trim());
+    }
+    if !language.trim().is_empty() {
+        body["language"] = json!(language.trim());
+    }
     Ok(serde_json::from_value(call("POST", "/v1/projects", Some(new_project_body(body, agents)))?)?)
 }
 

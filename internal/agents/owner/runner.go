@@ -343,15 +343,38 @@ func (r Runner) noteEvents() {
 }
 
 // ready reports whether pending messages should start an owner agent now:
-// at once for a person's message, else once the events have settled.
+// at once for a person's message or an immediate wake (onboarding / form
+// submission), else once the events have settled.
 func ready(pending []board.MainMessage, now time.Time) bool {
 	if len(pending) == 0 {
 		return false
 	}
-	if board.HasPersonMessage(pending) {
+	if board.HasPersonMessage(pending) || hasImmediateWake(pending) {
 		return true
 	}
 	return now.Sub(pending[len(pending)-1].At) >= eventSettle
+}
+
+func hasImmediateWake(pending []board.MainMessage) bool {
+	for _, m := range pending {
+		if m.Quiet && m.Wake != nil && (m.Wake.Kind == "onboard" || m.Wake.Kind == "form-response") {
+			return true
+		}
+	}
+	return false
+}
+
+func onlyOnboard(messages []board.MainMessage) bool {
+	n := 0
+	for _, m := range messages {
+		if m.Quiet && m.Wake != nil {
+			if m.Wake.Kind != "onboard" {
+				return false
+			}
+			n++
+		}
+	}
+	return n > 0
 }
 
 func (r Runner) fail(project string, start int, last string, err error) {
@@ -497,6 +520,8 @@ func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainCh
 	switch {
 	case board.HasPersonMessage(taken):
 		b.WriteString("\nHandle them with post, or one form/thread ask when requesting human input. The form or ask is already your visible reply; do not add a separate acknowledgment.")
+	case !hasEvent(taken) && onlyOnboard(taken):
+		b.WriteString("\nThis is a new project onboarding. Follow the onboarding instructions above: post one short greeting message (post with notify=false) and one multi-select form (form tool), then call finish.")
 	case !hasEvent(taken) && onlyReview(taken):
 		b.WriteString("\nNo message from the person: this is a review (watcher or demand), a work session or an agenda alignment. Do what the system prompt says for it; propose only what the evidence supports, and end without posting if you reach no conclusion.")
 	case !hasEvent(taken):

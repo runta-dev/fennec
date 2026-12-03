@@ -63,6 +63,10 @@ const (
 	// alignRecheck: with nothing to ask, the agenda is read again after
 	// this (it changes at most a few times a day).
 	alignRecheck = time.Hour
+	// onboardWindow: only projects created within this window get the
+	// automatic onboarding greeting and multi-select form (FEN-727), so
+	// existing older empty projects are not disturbed on deploy.
+	onboardWindow = 24 * time.Hour
 )
 
 // askBackoff is the wait before asking again, by how many asks in a row
@@ -202,6 +206,9 @@ func (r Runner) alignIfDue(project string, now time.Time) (time.Time, error) {
 	var a board.AgendaBook
 	if b.Agenda != nil {
 		a = *b.Agenda
+	}
+	if done, next, err := r.onboardIfDue(project, a, now); done {
+		return next, err
 	}
 	gaps := r.agendaGaps(project, a, now)
 	focus, _ := r.agendaFocus(project)
@@ -480,4 +487,127 @@ func (r Runner) alignStatus(project string, now time.Time, woke bool) {
 	if err := r.Store.SetIngestionStatus(project, st); err != nil {
 		log.Printf("agenda alignment %s: %v", project, err)
 	}
+}
+
+// agendaEmpty reports whether AGENDA.md has neither Goal nor Now/Working entries.
+func (r Runner) agendaEmpty(project string) bool {
+	focus, text := r.agendaFocus(project)
+	return text == "" || (len(focus) == 0 && len(agendaSection(text, board.AgendaGoal)) == 0)
+}
+
+// hasChannelMessages reports whether the channel already has any visible message.
+func (r Runner) hasChannelMessages(project string) bool {
+	c, err := r.Store.Main(project)
+	if err != nil {
+		return false
+	}
+	for _, m := range c.Messages {
+		if !m.System && !m.Quiet {
+			return true
+		}
+	}
+	return false
+}
+
+// onboardIfDue handles brand-new empty projects (FEN-727): instead of asking
+// for north-star metrics on an empty project, it sends an immediate onboarding
+// wake so the owner agent greets the person and offers a multi-select form of
+// concrete work to take on first. While the project stays empty (no activity
+// and empty agenda), Roadmap metrics alignment is suppressed.
+func (r Runner) onboardIfDue(project string, a board.AgendaBook, now time.Time) (bool, time.Time, error) {
+	if r.hasActivity(project) || !r.agendaEmpty(project) {
+		return false, time.Time{}, nil
+	}
+	if a.Onboarded.IsZero() && !r.hasChannelMessages(project) {
+		if p, err := r.Store.Project(project); err == nil && !p.Created.IsZero() && now.Sub(p.Created) <= onboardWindow {
+			if _, err := r.Store.ChangeAgenda(project, func(x *board.AgendaBook) error {
+				x.Onboarded = now
+				return nil
+			}); err != nil {
+				return true, now.Add(time.Minute), err
+			}
+			body := r.onboardBody(project, p, now)
+			if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.AgendaAlignName, Kind: "onboard",
+				Finding: "project onboarding", Count: 1}, body); err != nil {
+				return true, now.Add(time.Minute), err
+			}
+			log.Printf("project onboarding %s: started", project)
+			r.alignStatus(project, now, true)
+			return true, now.Add(alignRecheck), nil
+		}
+	}
+	r.alignStatus(project, now, false)
+	return true, now.Add(alignRecheck), nil
+}
+
+// personName returns the person's display name for onboarding: the project's
+// CreatedBy when recorded, else the latest human author from any project channel.
+func (r Runner) personName(p board.Project) string {
+	if name := strings.TrimSpace(p.CreatedBy); name != "" {
+		return name
+	}
+	projects, err := r.Store.MainProjects()
+	if err != nil {
+		return ""
+	}
+	var best string
+	var bestAt time.Time
+	for _, id := range projects {
+		c, err := r.Store.Main(id)
+		if err != nil {
+			continue
+		}
+		for i := len(c.Messages) - 1; i >= 0; i-- {
+			m := c.Messages[i]
+			if !m.Agent && !m.System && !m.Quiet && strings.TrimSpace(m.Author) != "" {
+				if m.At.After(bestAt) {
+					best, bestAt = strings.TrimSpace(m.Author), m.At
+				}
+				break
+			}
+		}
+	}
+	return best
+}
+
+// personLang returns the person's language for onboarding: the client UI
+// language recorded on project creation, else inferred from the project text
+// or global TASTE.md, falling back to English.
+func (r Runner) personLang(p board.Project) string {
+	if lang := strings.TrimSpace(p.Language); lang != "" {
+		return lang
+	}
+	if board.AgendaLang(p.Name, p.Description) == "zh" {
+		return "zh-CN"
+	}
+	if _, raw, err := r.Store.KnowledgeDoc(p.ID, board.GlobalTasteDoc); err == nil && board.AgendaLang(raw) == "zh" {
+		return "zh-CN"
+	}
+	return "en-US"
+}
+
+func (r Runner) onboardBody(project string, p board.Project, now time.Time) string {
+	loc := r.zone(project)
+	var b strings.Builder
+	fmt.Fprintf(&b, "## Project onboarding (%s)\n\n", stamp(now, loc, "01-02 15:04"))
+	b.WriteString("A new project was just created and its channel is empty.\n")
+	if who := r.personName(p); who != "" {
+		fmt.Fprintf(&b, "Person: %s\n", oneLine(who, 80))
+	}
+	lang := r.personLang(p)
+	if strings.HasPrefix(strings.ToLower(lang), "zh") {
+		fmt.Fprintf(&b, "Language: %s (write the greeting and every form label and option in Simplified Chinese)\n", lang)
+	} else if strings.HasPrefix(strings.ToLower(lang), "en") {
+		fmt.Fprintf(&b, "Language: %s (write the greeting and every form label and option in English)\n", lang)
+	} else {
+		fmt.Fprintf(&b, "Language: %s (write the greeting and every form label and option in this language)\n", lang)
+	}
+	b.WriteString(r.projectFacts(project))
+	b.WriteString("\nOnboard the person warmly and lightly (do NOT ask them to write project goals or metrics, and do NOT call agenda):\n")
+	b.WriteString("1. Call post (with notify=false) with ONE short friendly greeting sentence introducing yourself by the project name (and greeting the person by name if known), saying they can leave this project's work to you, and that you'd like to quickly see what they want you to help with first.\n")
+	b.WriteString("2. Immediately call form with kind=\"form\", question equal to fields[0].label (so the title is not duplicated above the card), and ONE field: id=\"first_tasks\", kind=\"multi\", required=true, other=true, label asking what kind of work they most want you to take on first, with 5 concrete options.\n")
+	b.WriteString("   - If the project name, description, repository or README gives concrete context, tailor the 5 options specifically to this project.\n")
+	b.WriteString("   - Otherwise (minimal or generic project info), offer 5 common everyday work options covering: email and chat message triage, calendar and meeting prep, issue and project tracking, code and GitHub work, and docs/research/writing (written naturally in the person's language).\n")
+	b.WriteString("3. Use plain user-facing wording with no internal terms (no owner agent, thread, agenda, monitor, ingestion). Include finish last in the tool batch.\n")
+	return b.String()
 }

@@ -352,6 +352,12 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 		}
 	}
 	var out MainMessage
+	onboardPending := false
+	if book, bookErr := s.WatcherBook(project); bookErr == nil && book.Agenda != nil &&
+		!book.Agenda.Onboarded.IsZero() && book.Agenda.OnboardAnswered.IsZero() {
+		onboardPending = true
+	}
+	onboardAnswered := false
 	_, err = s.changeMain(project, func(channel *MainChannel) error {
 		for index := range channel.Messages {
 			message := &channel.Messages[index]
@@ -421,6 +427,9 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 			}
 			if form.Number != 0 {
 				body += "\nThe board delivers this structured response to the requesting thread. Do not send it a second time. Secret references are opaque; never ask for or print their plaintext."
+			} else if onboardPending && form.Kind == "form" {
+				onboardAnswered = true
+				body += "\nThis answers the project onboarding form. Use the person's selections to draft the initial Goals and Priorities/Working in AGENDA.md (via knowledge), briefly confirm what you will take on first, and offer a concrete next step in their language. Do not post a Roadmap metrics alignment card right away."
 			}
 			channel.Messages = append(channel.Messages, MainMessage{ID: channel.Next, Author: MainEventAuthor, System: true, Quiet: true, At: s.now(), Body: body,
 				Wake: &OwnerWake{Ingestion: "board-patrol", Kind: "form-response", Number: form.Number, Finding: "form " + strconv.Itoa(id) + " answered"}})
@@ -429,6 +438,14 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 		}
 		return ErrNotFound
 	})
+	if err == nil && onboardAnswered {
+		_, _ = s.ChangeAgenda(project, func(a *AgendaBook) error {
+			if a.OnboardAnswered.IsZero() {
+				a.OnboardAnswered = s.now()
+			}
+			return nil
+		})
+	}
 	if err == nil && out.Form != nil && out.Form.Number != 0 {
 		_ = s.deliverFormResponse(project, out)
 	}

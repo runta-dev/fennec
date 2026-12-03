@@ -932,7 +932,7 @@ func onlyReview(messages []board.MainMessage) bool {
 	n := 0
 	for _, m := range messages {
 		if m.Quiet && m.Wake != nil {
-			if m.Wake.Kind != "review" && m.Wake.Kind != "demand" && m.Wake.Kind != "agenda" && m.Wake.Kind != "align" {
+			if m.Wake.Kind != "review" && m.Wake.Kind != "demand" && m.Wake.Kind != "agenda" && m.Wake.Kind != "align" && m.Wake.Kind != "onboard" {
 				return false
 			}
 			n++

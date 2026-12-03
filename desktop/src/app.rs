@@ -2344,6 +2344,8 @@ impl FennecWindow {
         np.creating = true;
         cx.notify();
         let color = board::COLORS[self.projects.len() % board::COLORS.len()];
+        let created_by = self.author();
+        let language = crate::i18n::language().to_owned();
         let worker_scope = scope.clone();
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let created = cx
@@ -2351,7 +2353,7 @@ impl FennecWindow {
                     // FEN-603: every agent ready on the cloud computer; if
                     // the list can't be read, Claude Code as before.
                     let agents = board::ready_agents().unwrap_or_default();
-                    board::create_project(&name, "", "", "", color, &agents)
+                    board::create_project(&name, "", "", "", color, &agents, &created_by, &language)
                 }) })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
