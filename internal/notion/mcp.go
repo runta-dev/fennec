@@ -534,10 +534,11 @@ func (c *MCPClient) CreateComment(ctx context.Context, pageID, discussionID, tex
 				{"type": "text", "text": map[string]string{"content": text}},
 			},
 		}
+		if pageID != "" {
+			args["page_id"] = pageID
+		}
 		if discussionID != "" {
 			args["discussion_id"] = discussionID
-		} else {
-			args["page_id"] = pageID
 		}
 	}
 	out, err := c.callToolText(ctx, tool, args)
