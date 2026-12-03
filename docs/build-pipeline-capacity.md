@@ -1,7 +1,7 @@
 # Development build capacity (FEN-789)
 
 Status: operational rollout and partial measurements, recorded on
-2026-12-03 at 23:38 (UTC+8). Full-main validation and the full Desktop cache
+2026-12-04 at 00:37 (UTC+8). Full-main validation and the full Desktop cache
 comparison remain incomplete. Do not use the small Rust fixture to predict
 full application build speed.
 
@@ -10,15 +10,15 @@ full application build speed.
 Jarvis has two persistent build slots with separate kernel locks. Development
 worktrees retain stable paths; CI uses persistent, runner-specific target
 directories. Installation retains its own lock. Both dedicated macOS runners
-have been observed compiling concurrently. Keep two slots until measured
-memory and disk consumption justify more; fourteen cores alone do not justify
-a third compiler workload.
+have been observed compiling concurrently. Two is a temporary conservative
+configuration, not a measured optimum. The required two/three/four/five-slot
+throughput comparison is still outstanding.
 
-Main pushes no longer cancel a running Check. The three macOS checks use the
-two existing Jarvis runners; Linux checks use the existing cloud computer's
-dedicated runner, with a 4 GiB memory limit and four CPU quota. Local acceptance
-and CI invoke `scripts/check-linux.sh` and `scripts/check-macos.sh` so the check
-definitions stay aligned. Heavy agent checks still go through build-exec.
+The later user policy (#3299) removes per-push tests and compilation entirely.
+Feature threads push code directly; compilation belongs to shared main batches.
+The `Nightly tests` workflow runs full checks on existing Linux and Jarvis
+runners. See `docs/nightly-tests.md`. The Linux runner retains its 4 GiB
+memory limit and four-CPU quota. Shared build admission still applies.
 
 Do not count a MacBook online notification as a usable slot. The latest real
 SSH probe failed. Do not add work to it until connectivity and its permitted
@@ -73,17 +73,36 @@ or Singapore-to-server measurements. Jarvis is the existing 14-core, 64 GiB
 macOS worker; measurements there are worker-local. Raw logs are retained in
 the FEN-789 session's `evidence/` directory and queue knowledge.
 
+## External storage and acceptance records
+
+The restored `/Volumes/JarvisData` is APFS, not case-sensitive, with 931 GiB
+reported capacity. Fixed build slots and the CI target cache were copied and
+verified under `/Volumes/JarvisData/FennecBuilds-FEN789`; their original paths
+are symlinks. Internal available space grew from about 16 to 65 GiB during
+migration, with concurrent usage. The external disk had 402 GiB free before
+migration and about 330 GiB at 00:34 (UTC+8). DerivedData and live simulator
+data have not yet moved. No existing external files were deleted or formatted.
+
+FEN-772/650/645/643 source worktrees were archived, their HEADs pushed to
+verified backup branches, and source/patch snapshots compared before removal.
+That removal reclaimed about 0.66 GiB net at 00:34 (UTC+8), leaving about
+66.36 GiB internally. Their large targets had already been reclaimed earlier.
+
+Ancestry-based signed artifact reuse and machine-readable build records are
+on main. See `docs/build-records.md` for the stable internal JSONL path and
+schema. Verified push timestamps are required for push-to-ready measurements.
+There is no valid before/after p95 or waiting-peak comparison yet.
+
 ## Remaining validation
 
 - Keep source fixed for an entire validation run. An interrupted earlier Linux
   run found known routing, Discord fixture and inherited OOM-score failures;
   it is not evidence of a green main. FEN-801 owns the routing/Discord fixes.
-- FEN-790 and FEN-767 are included in the main source using the two active CI
-  slots. FEN-792 passed its targeted setup check on the cloud; full acceptance
+- FEN-790 and FEN-767 were included in `ffde0166`, whose platform and package
+  checks passed but Desktop timed out. FEN-792 passed its targeted setup check on the cloud; full acceptance
   remains with its owner. FEN-798 continues through normal placement admission.
-- Reload Jarvis LaunchDaemons only when their runners are idle to apply the
-  saved normal-priority service definitions. Active processes were adjusted
-  without interruption; no full-build speedup is established yet.
-- Repeat full Desktop cold/warm builds and measure physical disk growth at
-  two slots before considering a third. Protect all active targets and retain
-  dirty or locally unique source during disk cleanup.
+- Both Jarvis LaunchDaemons were safely reloaded at normal priority before
+  full CI was paused. No full-build speedup is established yet.
+- Repeat full Desktop cold/warm builds and measure throughput, peak memory,
+  and physical disk growth at two, three, four and five slots. Protect active
+  targets. Archive and verify completed-thread source before removing it.

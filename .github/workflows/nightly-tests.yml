@@ -1,0 +1,71 @@
+name: Nightly tests
+on:
+  schedule:
+    - cron: '30 18 * * *'
+  workflow_dispatch:
+concurrency:
+  group: nightly-tests-main
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  linux:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, fennec-ci]
+    timeout-minutes: 120
+    env:
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=2'
+      FENNEC_TEST_MODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Full Linux checks
+        run: fennec-terminal build-exec --platform linux --wait 30m -- sh scripts/check-linux.sh
+  macos:
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, macOS, ARM64, fennec-nightly]
+    timeout-minutes: 180
+    env:
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=2'
+      CARGO_BUILD_JOBS: '4'
+      FENNEC_TEST_MODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Checkout native dependencies
+        run: git submodule update --init --depth 1 desktop/vendor/ghostty desktop/vendor/herdr-core
+      - name: Package and native checks
+        run: sh scripts/check-macos.sh package
+      - name: Platform tests
+        if: always() && !cancelled()
+        run: sh scripts/check-macos.sh platform
+      - name: Desktop tests
+        if: always() && !cancelled()
+        run: sh scripts/check-macos.sh desktop
+      - name: iOS tests
+        if: always() && !cancelled()
+        run: bash scripts/check-ios.sh
+  byoc:
+    needs: linux
+    if: always() && github.ref == 'refs/heads/main' && !cancelled()
+    uses: ./.github/workflows/byoc-image.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      run_tests: true

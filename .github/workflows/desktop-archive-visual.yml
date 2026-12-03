@@ -1,15 +1,5 @@
 name: Desktop archived footer visuals
 on:
-  push:
-    branches: [main]
-    paths:
-      - desktop/src/app/rail.rs
-      - desktop/src/ui.rs
-      - desktop/src/app/project_archive_tests.rs
-      - desktop/vendor/gpui-pre-macos/src/gpui_macos.rs
-      - desktop/vendor/gpui-pre-macos/src/text_system.rs
-      - scripts/desktop-archive-shots.sh
-      - .github/workflows/desktop-archive-visual.yml
   workflow_dispatch:
     inputs:
       before:
@@ -20,7 +10,8 @@ permissions:
   contents: read
 jobs:
   screenshots:
-    runs-on: macos-15
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, macOS, ARM64, fennec-nightly]
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -58,9 +49,6 @@ jobs:
             git checkout --detach "$source_ref"
             cargo build --manifest-path desktop/Cargo.toml --bin fennec-desktop --locked
             bash "$RUNNER_TEMP/shots.sh" "$PWD/desktop/target/debug/fennec-desktop" "$RUNNER_TEMP/archive-shots/$revision" "$RUNNER_TEMP/archive.json" "$layout"
-          done
-          for language in en-US zh-CN; do
-            FENNEC_LANGUAGE="$language" cargo test --manifest-path desktop/Cargo.toml --bin fennec-desktop --locked -- project_archive_tests --test-threads=1
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()

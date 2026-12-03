@@ -4,7 +4,7 @@
 
 - Fennec Terminal, the desktop window in `desktop/` (formerly developed on `feat/fennec-desktop`), is part of `main`; develop it there like everything else. In builds that carry it, Settings › Fennec Desktop (`fennec_desktop`) turns it on; it is off by default (FEN-320, which brought back the switch FEN-171 had removed, under a new key). Its native build needs Rust, Zig 0.16 and the `desktop/vendor` submodules. Release builds always carry it (`scripts/package-release-macos.sh` sets `FENNEC_BUILD_DESKTOP=1` and fails without it), so every user gets it; local builds opt in with `FENNEC_BUILD_DESKTOP=1`, and CI's checks still omit it.
 
-- The user's standing preference is to commit and push task changes promptly after appropriate validation, at meaningful milestones and before reporting completion. Do not wait for a separate request to push completed work.
+- For feature and bug-fix threads, write and review the code, then commit and push directly to main. Do not run tests or compile in the individual thread, and do not wait for CI. Compilation belongs exclusively to the shared main batch build/install pipeline; complete tests run in nightly CI. This policy supersedes older per-change validation requirements in skills and other documentation (FEN-789, user #3299).
 - During the current rapid-development cycle, make all changes directly on `main` and push to `origin/main` by default. Do not create a feature branch or wait for a separate merge/push request unless the user explicitly asks for a different workflow.
 - Refresh `origin/main` before editing and again before pushing, integrate concurrent upstream commits without overwriting other work, and verify the remote commit matches the local commit after pushing. Include only task-relevant changes and preserve concurrent work; use ordinary fast-forward pushes.
 - Keep the matching cloud and Mac worktrees synchronized. Report the pushed branch and commit, outstanding validation failures, and any blocked push or pending synchronization explicitly.
@@ -18,7 +18,7 @@
 - Keep translated UI copy in `native/macos/UI/translations.json`, addressed by stable English message IDs. Do not use Chinese sentences or mutable English copy as translation keys.
 - WebView dynamic copy uses `[[i18n:ui.message_id]]` tokens. Static HTML uses `data-i18n` and English fallback text. Native UI uses `L10n.text` with the same catalog. The build generates the WebView payload and compiled English fallback.
 - Preserve Unicode fixtures that specifically test multilingual text, paths, titles, punctuation, or byte boundaries. Keep their surrounding code and comments in English.
-- Run the source-language and localization checks before merging. Do not hide translated UI copy in Unicode escapes to bypass the checks.
+- Source-language and localization checks run in nightly CI. Preserve their conventions during editing; do not hide translated UI copy in Unicode escapes to bypass them.
 
 ## Use Go for new implementation
 
@@ -51,8 +51,9 @@
 
 ## macOS build acceptance
 
-- Use `scripts/check-macos.sh package`, `platform`, and `desktop` for the same checks as CI on our macOS workers. Run heavy checks through `fennec-terminal build-exec --platform macos`; run Linux-compatible checks on the cloud with `--platform linux`. A successful exact-source worker check is the thread acceptance gate; do not keep a completed thread waiting for a GitHub-hosted macOS runner. Record the source commit, command, result and pending GitHub run. Do not substitute Linux checks for macOS-specific behavior.
-- Reuse the existing main Check run. Do not dispatch a separate workflow per thread to bypass main concurrency: it duplicates the same three macOS jobs and fills the worker pool. Pushes and manual dispatches for main share one concurrency group; the running check finishes and only the newest pending source is retained.
+- Individual threads submit their merged source SHA to the shared main build batch and reuse a signed package whose source contains that commit. Do not start a per-thread build, test run, or workflow. Install the shared package for acceptance under the existing background-window and signing rules; record the actual package SHA and coverage.
+- The `Nightly tests` workflow (`.github/workflows/nightly-tests.yml`) runs complete Linux/macOS/iOS checks once daily at 02:30 (UTC+8), on our own cloud and Jarvis runners. The CI failure monitor files fixes. Main pushes have no test or compile gate. A failed batch must identify and return/revert only the offending change; preserve working artifacts for unaffected requests and restore buildable main promptly.
+- Heavy batch builds and nightly checks still use the existing resource admission and machine-local locks. Keep Linux work within its memory limits. No new paid resources, foreground-window changes, or network changes are authorized by this policy.
 - Shut down only the iOS simulators your task booted in an EXIT cleanup handler. Use dedicated devices and retain their data for reuse; never shut down another active task's simulator.
 - Follow `skills/fennec-macos-development/SKILL.md` for builds, signing, and restarts. Reuse the fixed development certificate and stable credential helper.
 - Build and verify signatures in staging, then stop the old UI, install the complete bundle, and restart. Never overwrite running signed binaries in place.

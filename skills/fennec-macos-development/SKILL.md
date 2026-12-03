@@ -7,6 +7,12 @@ description: Build, sign, publish, and debug the Fennec macOS companion, shared-
 
 Preserve existing source changes, user credentials, cloud sessions, and unrelated processes. Do not rebuild credentials, reset model preferences, or blindly retry an uncertain launch.
 
+For feature and bug-fix threads, write and review code, then push main without
+running tests or compiling. Compilation and installation belong to the shared
+main batch pipeline; reuse its containing artifact for acceptance. Complete
+tests run only in `Nightly tests`. This supersedes per-change build/test steps
+elsewhere in this skill (FEN-789, user #3299).
+
 ## Release publication and user-controlled installation
 
 For a requested version update or release, automatically finish publication to
@@ -38,7 +44,7 @@ To build and install a development build, use `scripts/dev-install-mac.sh <commi
 (`~/repos/runta-dev/fennec-build`, `fennec-build-2`, `fennec-build-3`) so Cargo
 keeps its cache. Each slot has its own kernel lock, source snapshot and daemon
 output. Slot 1 retains the old path and lock for compatibility. Capacity is
-limited by cores and memory (maximum three); disk and memory pressure defer
+limited by measured capacity (one through five supported); disk and memory pressure defer
 new work. `FENNEC_DEV_SLOTS` or `~/.cache/fennec-dev-install/slots` can lower
 capacity. `FENNEC_DEV_PERSONAL_MAC=1` also requires 70% idle CPU. Installation
 still serializes per machine and rechecks commit ancestry under its lock.
