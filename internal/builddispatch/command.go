@@ -83,8 +83,11 @@ func sleep(ctx context.Context, d time.Duration) error {
 
 // Command is `fennec-terminal build-exec [flags] -- command args...`.
 func Command(ctx context.Context, home string, args []string, stdout, stderr io.Writer) (int, error) {
+	// Its own short-lived SSH master: one handshake for the prepare, push and
+	// run steps, and never stuck behind the alias's shared master.
+	ssh := append(append([]string{}, sshCommand...), "-o", "ControlMaster=auto", "-o", "ControlPath="+filepath.Join(home, ".ssh", "fennec", fmt.Sprintf("build-%d-%%C", os.Getpid())), "-o", "ControlPersist=15")
 	executor := runner{
-		sample: nil, ssh: sshCommand, local: runLocal, sleep: sleep, now: time.Now,
+		sample: nil, ssh: ssh, local: runLocal, sleep: sleep, now: time.Now,
 		device:  board.Store{Home: home}.Routing().Device,
 		session: os.Getenv(clipboardbridge.SessionEnv),
 		poll:    30 * time.Second, cloudOS: placement.PlatformLinux,

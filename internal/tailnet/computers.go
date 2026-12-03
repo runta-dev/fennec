@@ -460,22 +460,35 @@ func PrimaryAlias(home string) string {
 	return ""
 }
 
+// WorkloadMetrics samples a computer's load for placement: this computer
+// with alias "", else a worker computer or This Mac by SSH alias. The alias's
+// shared SSH connection is tried first; when it does not answer within a few
+// seconds (a stalled shared master hangs every command sent through it), a
+// fresh connection is tried once.
 func WorkloadMetrics(ctx context.Context, home, alias string) (*Metrics, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	command := exec.CommandContext(ctx, "sh", "-s")
-	if alias != "" {
-		registered := thisMacAlias(home, alias)
-		for _, computer := range loadComputers(paths{home}) {
-			if computer.Alias == alias && !strings.HasPrefix(alias, "-") {
-				registered = true
-			}
-		}
-		if !registered {
-			return nil, fmt.Errorf("worker is not registered")
-		}
-		command = exec.CommandContext(ctx, "ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", alias, "sh -s")
+	if alias == "" {
+		return sampleWorkload(ctx, 10*time.Second, "sh", "-s")
 	}
+	registered := thisMacAlias(home, alias)
+	for _, computer := range loadComputers(paths{home}) {
+		if computer.Alias == alias && !strings.HasPrefix(alias, "-") {
+			registered = true
+		}
+	}
+	if !registered {
+		return nil, fmt.Errorf("worker is not registered")
+	}
+	metrics, err := sampleWorkload(ctx, 6*time.Second, "ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", alias, "sh -s")
+	if err == nil || ctx.Err() != nil {
+		return metrics, err
+	}
+	return sampleWorkload(ctx, 14*time.Second, "ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=12", "-o", "ControlMaster=no", "-o", "ControlPath=none", alias, "sh -s")
+}
+
+func sampleWorkload(ctx context.Context, timeout time.Duration, name string, args ...string) (*Metrics, error) {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	command := exec.CommandContext(ctx, name, args...)
 	command.Stdin = strings.NewReader(probeScript)
 	command.WaitDelay = time.Second
 	out, err := command.Output()

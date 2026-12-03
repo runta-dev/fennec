@@ -106,7 +106,7 @@ func StartRun(ctx context.Context, store board.Store, executor Executor, command
 }
 
 // DispatchTimeout bounds sampling the worker computers after a run started.
-var DispatchTimeout = 15 * time.Second
+var DispatchTimeout = 25 * time.Second
 
 // dispatchThread records which worker computer a run's builds and tests
 // prefer, chosen from every worker's state, platform and load (FEN-771). It
