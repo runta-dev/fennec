@@ -144,3 +144,29 @@ func TestSteerStuckInFollowUpsFailsWithAReason(t *testing.T) {
 		t.Fatal("stuck steer left the session working:", current.Status, current.HasPendingFollowUp())
 	}
 }
+
+// An unconfirmed steer is reported as "queued, not submitted: <reason>" (what
+// `fen session steer` shows), and the request is not counted as delivered.
+func TestSteerStuckInFollowUpsReportsNotSubmittedAndKeepsDelivered(t *testing.T) {
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, persist: true, readable: true, queued: "enter steer · ↑ select/edit · esc cancel"}
+	s, store, p, request := steerFixture(t, agent)
+	before, _ := store.Request(p.ID, request.Number)
+	step(t, s)
+	current, _ := store.Request(p.ID, request.Number)
+	if !strings.HasPrefix(current.Failure, board.NotSubmittedPrefix) || !strings.Contains(current.Failure, "follow-ups") || strings.Contains(current.Failure, "input delivery was not confirmed") {
+		t.Fatalf("failure is not a not-submitted status: %q", current.Failure)
+	}
+	if current.Delivered != before.Delivered {
+		t.Fatalf("delivered moved without confirmation: %d -> %d", before.Delivered, current.Delivered)
+	}
+}
+
+func TestSteerRetriesEnterOnlyWhenItWouldNotInterrupt(t *testing.T) {
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, persist: true, readable: true, queued: "enter interrupt and send · esc cancel"}
+	s, store, p, request := steerFixture(t, agent)
+	step(t, s)
+	current, _ := store.Request(p.ID, request.Number)
+	if agent.presses != 0 || current.Status != board.Unknown || !strings.HasPrefix(current.Failure, board.NotSubmittedPrefix) {
+		t.Fatalf("pressed Enter where it would interrupt the agent: presses=%d %s %q", agent.presses, current.Status, current.Failure)
+	}
+}

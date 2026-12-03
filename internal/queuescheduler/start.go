@@ -67,7 +67,7 @@ func StartRun(ctx context.Context, store board.Store, executor Executor, command
 
 func startFailed(store board.Store, project string, number int, session string, err error) error {
 	if errors.Is(err, ErrInputUnconfirmed) {
-		_, err = store.FailInput(project, number, session)
+		_, err = store.FailInputWith(project, number, session, unsubmittedReason(err))
 		return err
 	}
 	if errors.Is(err, r.ErrAgentExecutableMissing) {
@@ -78,6 +78,22 @@ func startFailed(store board.Store, project string, number int, session string, 
 	// request says why it did not start: the log of this process may be gone.
 	_, err = store.FailWith(project, number, session, StartFailure(err))
 	return err
+}
+
+// unsubmittedReason is why typed input was not confirmed, for the failure
+// "queued, not submitted: <reason>": what follows the last ErrInputUnconfirmed
+// in the error, on one line, credential-like text redacted, bounded like
+// StartFailure. It is empty when the error gives no reason.
+func unsubmittedReason(err error) string {
+	text := err.Error()
+	if i := strings.LastIndex(text, ErrInputUnconfirmed.Error()); i >= 0 {
+		text = text[i+len(ErrInputUnconfirmed.Error()):]
+	}
+	reason := strings.TrimSpace(strings.TrimLeft(strings.Join(strings.Fields(audit.Redact(text, 4*StartFailureLimit)), " "), ": "))
+	if runes := []rune(reason); len(runes) > StartFailureLimit {
+		reason = string(runes[:StartFailureLimit]) + "…"
+	}
+	return reason
 }
 
 // StartFailureLimit bounds the start error shown on a request.
