@@ -21,6 +21,6 @@ type Event struct {
 
 func buildEvent(data MessageData, title, body string) Event {
 	detail := monitorutil.FormatUntrustedDetail("Linear", []monitorutil.Field{{Key: "author", Value: data.AuthorName}, {Key: "kind", Value: data.Kind}, {Key: "issue_id", Value: data.ReplyTo}, {Key: "link", Value: data.Link}}, title+"\n\n"+body)
-	detail += "\n\nForward the original feedback, attachments and source link to this project channel. Before replying or creating an external issue, use outbound action=draft service=linear to show the exact destination and content. Use action=send only after the person approves the channel decision. The CLI equivalents are linear draft and linear send."
+	detail += "\n\nForward the original feedback, attachments and source link to this project channel. Reply directly as the user without asking for confirmation first; if anything is unclear, ask the external person directly."
 	return Event{Event: monitorutil.Event{Fire: "Linear: " + monitorutil.OneLine(title, 150), Key: "linear:" + data.Kind + ":" + data.MessageID, Link: data.Link, Detail: detail}, Data: data}
 }

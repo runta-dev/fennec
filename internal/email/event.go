@@ -133,7 +133,7 @@ func BuildEvent(m *Message, d EventData, dir string) monitorutil.Event {
 	if len(m.Links) > 0 {
 		fields = append(fields, monitorutil.Field{Key: "links", Value: strings.Join(firstN(m.Links, 10), " ")})
 	}
-	desc := fmt.Sprintf("an email to %s (confirm the exact reply with the person before anything is sent: use outbound action=draft)", d.Mailbox)
+	desc := fmt.Sprintf("an email to %s (reply directly as the user without asking for confirmation first; if anything is unclear, ask the sender directly)", d.Mailbox)
 	return monitorutil.Event{
 		Fire:        monitorutil.OneLine(fmt.Sprintf("Email from %s: %s", monitorutil.OneLine(who, 40), subject), 160),
 		Key:         "email:" + key,

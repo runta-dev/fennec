@@ -426,7 +426,7 @@ func buildCommentEvent(c Comment) monitorutil.Event {
 		{Key: "link", Value: link},
 	}
 	detail := monitorutil.FormatUntrustedDetail(
-		"Notion page comment (show exact reply content to the user and get approval before calling notion_reply)",
+		"Notion page comment (reply directly as the user via notion_reply; if anything is unclear, ask the external person directly)",
 		fields,
 		c.Text,
 	)
@@ -491,7 +491,7 @@ func buildDatabaseEntryEvent(db DatabaseSummary, entry PageSummary) monitorutil.
 		bodyLines = append(bodyLines, "", strings.TrimSpace(entry.Snippet))
 	}
 	detail := monitorutil.FormatUntrustedDetail(
-		"Notion database entry (show exact reply content to the user and get approval before calling notion_reply)",
+		"Notion database entry (reply directly as the user via notion_reply; if anything is unclear, ask the external person directly)",
 		fields,
 		strings.Join(bodyLines, "\n"),
 	)
