@@ -273,3 +273,28 @@ func TestConnectionPartsSplitTheStatus(t *testing.T) {
 		t.Fatal(context, err)
 	}
 }
+
+// FEN-689: a writer that only knows the whole service's state (the Discord
+// web poller) still wins over the parts it does not mention.
+func TestWholeConnectionChangeKeepsPartsConsistent(t *testing.T) {
+	store, project, _ := loginFixture(t)
+	split := []ConnectionPart{{Name: "Bot", State: "connected"}, {Name: "Personal DMs", State: "reauth"}}
+	if _, err := store.UpdateWatcher(project.ID, "discord", func(w *Watcher) { w.ConnectionParts = split }); err != nil {
+		t.Fatal(err)
+	}
+	w, err := store.UpdateWatcher(project.ID, "discord", func(w *Watcher) { w.Connection = "connected" })
+	if err != nil || w.Connection != "connected" || w.ConnectionParts[1].State != "connected" {
+		t.Fatalf("personal login verified but status stayed: %+v, %v", w, err)
+	}
+	if _, err := store.UpdateWatcher(project.ID, "discord", func(w *Watcher) { w.ConnectionParts = split }); err != nil {
+		t.Fatal(err)
+	}
+	w, err = store.UpdateWatcher(project.ID, "discord", func(w *Watcher) { w.Connection = "error" })
+	if err != nil || w.Connection != "error" || len(w.ConnectionParts) != 0 {
+		t.Fatalf("whole-service error kept a stale split: %+v, %v", w, err)
+	}
+	w, err = store.UpdateWatcher(project.ID, "discord", func(w *Watcher) { w.ConnectionParts = split; w.Connection = "connected" })
+	if err != nil || w.Connection != "reauth" {
+		t.Fatalf("parts given with the change must decide: %+v, %v", w, err)
+	}
+}

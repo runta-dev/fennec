@@ -295,6 +295,33 @@ func overallConnection(parts []ConnectionPart) string {
 	return "connected"
 }
 
+// keepConnection makes a whole-service connection change written without
+// parts win over the parts it would otherwise be derived from (FEN-689):
+// connected marks every part connected; another state drops the split,
+// since which part it concerns is unknown.
+func keepConnection(before, after *Watcher) {
+	if after.Connection == before.Connection || len(after.ConnectionParts) == 0 || !slices.Equal(after.ConnectionParts, before.ConnectionParts) {
+		return
+	}
+	if after.Connection == "connected" {
+		parts := slices.Clone(after.ConnectionParts)
+		for i := range parts {
+			parts[i].State = "connected"
+		}
+		after.ConnectionParts = parts
+		return
+	}
+	after.ConnectionParts = nil
+}
+
+// SetConnection sets a declaration's whole connection state as
+// UpdateWatcher would, keeping its parts consistent.
+func (w *Watcher) SetConnection(state string) {
+	before := *w
+	w.Connection = state
+	keepConnection(&before, w)
+}
+
 // Watcher is one declaration.
 type Watcher struct {
 	// Name identifies it in the project: lowercase letters, digits, dashes.
@@ -1254,7 +1281,9 @@ func (s Store) UpdateWatcher(project, name string, change func(*Watcher)) (Watch
 			return fmt.Errorf("%w: no active watcher %q", ErrInvalid, name)
 		}
 		next := *w
+		next.ConnectionParts = slices.Clone(w.ConnectionParts)
 		change(&next)
+		keepConnection(w, &next)
 		if err := next.Normalize(); err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalid, err)
 		}

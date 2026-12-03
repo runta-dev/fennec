@@ -224,7 +224,9 @@ func (in watcherInput) apply(w *board.Watcher) error {
 	}
 	set(&w.Title, in.Title)
 	set(&w.What, in.What)
-	set(&w.Connection, in.Connection)
+	if state := strings.TrimSpace(in.Connection); state != "" && in.ConnectionParts == nil {
+		w.SetConnection(strings.ToLower(state))
+	}
 	set(&w.ConnectionNote, in.ConnectionNote)
 	if in.ConnectionParts != nil {
 		w.ConnectionParts = append([]board.ConnectionPart(nil), (*in.ConnectionParts)...)
