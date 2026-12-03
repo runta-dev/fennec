@@ -12,6 +12,11 @@ jobs:
   check:
     runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.FENNEC_LINUX_RUNNER == 'enabled' && '["self-hosted","Linux","X64","fennec-ci"]' || '["blacksmith-4vcpu-ubuntu-2404"]') }}
     timeout-minutes: 30
+    # Blacksmith also reports runner.environment == self-hosted, so the
+    # build-exec branch keys off the same condition that picks the Fennec
+    # runner in runs-on (FEN-801). scripts/tests/ci-workflow.mjs keeps them equal.
+    env:
+      FENNEC_CI_BUILD_EXEC: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.FENNEC_LINUX_RUNNER == 'enabled' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -23,7 +28,7 @@ jobs:
           node-version: '22'
       - name: Linux checks
         run: |
-          if [ '${{ runner.environment }}' = self-hosted ]; then
+          if [ "$FENNEC_CI_BUILD_EXEC" = true ]; then
             fennec-terminal build-exec --platform linux --wait 10m -- sh scripts/check-linux.sh
           else
             sh scripts/check-linux.sh
