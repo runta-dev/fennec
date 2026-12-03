@@ -6,7 +6,7 @@
 
 **어떤 에이전트든, 중단 없는 장기 실행.**
 
-Codex, Claude Code, Antigravity 등 CLI 에이전트를 Mac과 연결된 상시 클라우드 컴퓨터에서 실행하세요. 노트북을 닫아도 에이전트는 계속 작업하고, iPhone으로 언제든 진행 상황을 확인할 수 있습니다.
+Codex, Claude Code, Antigravity 같은 코딩 에이전트를 Mac과 연결된 클라우드 컴퓨터에서 실행하세요. 노트북을 닫아도 에이전트는 계속 일하고, iPhone으로 언제든 확인할 수 있습니다.
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -18,8 +18,8 @@ Codex, Claude Code, Antigravity 등 CLI 에이전트를 Mac과 연결된 상시 
 
 <p align="center">
   <a href="https://runfennec.com/download/fennec/latest"><b>macOS용 다운로드</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/self-hosted/"><b>셀프 호스팅 →</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/"><b>웹사이트 →</b></a>
+  <a href="https://runfennec.com/self-hosted/"><b>셀프 호스팅</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>웹사이트</b></a>
 </p>
 
 <p align="center">
@@ -51,9 +51,9 @@ Codex, Claude Code, Antigravity 등 CLI 에이전트를 Mac과 연결된 상시 
 
 ### 쓰던 터미널 그대로
 
-**tmux**, **cmux**, **Herdr**, **Rex** 등 평소 쓰던 터미널에서 그대로 에이전트를 실행하고, macOS 메뉴 막대에서 진행 중인 세션을 한눈에 살펴보세요.
+**tmux**, **cmux**, **Herdr**, **Rex** 등 쓰던 터미널에서 평소처럼 에이전트를 실행하세요. 실행 중인 세션은 macOS 메뉴 막대에서 모두 볼 수 있습니다.
 
-[시작하기 →](#install)
+[시작하기](#install)
 
 </td>
 <td width="54%">
@@ -63,11 +63,11 @@ Codex, Claude Code, Antigravity 등 CLI 에이전트를 Mac과 연결된 상시 
 <tr>
 <td width="46%" valign="middle">
 
-### 24/7 클라우드 실행
+### 자리를 비워도 계속 실행
 
-두뇌는 클라우드에, 손은 Mac에. 터미널을 닫거나 노트북을 잠재워도 오래 걸리는 작업이 멈추지 않습니다. Runta Cloud 또는 직접 운영하는 Linux 서버에서 실행할 수 있습니다.
+에이전트는 클라우드 컴퓨터에서 실행되므로 터미널을 닫거나 Mac을 잠자기 상태로 두어도 멈추지 않습니다. Runta Cloud나 직접 운영하는 Linux 서버를 쓸 수 있습니다.
 
-[셀프 호스팅 가이드 →](../deploy/byoc/README.md)
+[셀프 호스팅 가이드](https://runfennec.com/self-hosted/)
 
 </td>
 <td width="54%">
@@ -77,9 +77,9 @@ Codex, Claude Code, Antigravity 등 CLI 에이전트를 Mac과 연결된 상시 
 <tr>
 <td width="46%" valign="middle">
 
-### `fen`으로 자유롭게 분리 및 재접속
+### 하던 곳에서 이어서
 
-`Ctrl+C`로 터미널을 분리해도 클라우드 세션은 종료되지 않습니다. 언제든 `fen`을 실행해 실행 중인 세션으로 바로 돌아갈 수 있습니다.
+`Ctrl+C`로 세션에서 나와도 에이전트는 클라우드에서 계속 일합니다. `fen`을 실행하면 바로 돌아갈 수 있습니다.
 
 ```sh
 fen                    # 실행 중인 세션 선택
@@ -95,9 +95,9 @@ fen stop <name>        # 세션 중지
 <tr>
 <td width="46%" valign="middle">
 
-### 거버넌스 및 샌드박스
+### Mac 권한은 내가 정한다
 
-Mac의 파일과 도구는 명확한 승인 경계 안에서 보호됩니다. 워크플로에 맞게 **Ask for approval**, **Approve for me**, **Full access** 중 선택하세요.
+에이전트가 Mac의 파일과 도구를 어디까지 쓸지 직접 정하세요: **Ask for approval**, **Approve for me**, **Full access**.
 
 </td>
 <td width="54%">
@@ -107,11 +107,11 @@ Mac의 파일과 도구는 명확한 승인 경계 안에서 보호됩니다. �
 <tr>
 <td width="46%" valign="middle">
 
-### iPhone 컴패니언 앱
+### iPhone 앱
 
-자리를 비워도 iPhone에서 실행 중인 모든 세션과 응답, 도구 실행 내역을 확인하고 바로 답장하거나 에이전트를 중지할 수 있습니다.
+자리를 비워도 실행 중인 세션을 모두 보고, 답변과 명령을 따라가며, 에이전트에 답하거나 멈출 수 있습니다.
 
-[iOS TestFlight 참여 →](https://testflight.apple.com/join/D7rsJRPs)
+[TestFlight 베타 참여](https://testflight.apple.com/join/D7rsJRPs)
 
 </td>
 <td width="54%" align="center">
@@ -121,11 +121,11 @@ Mac의 파일과 도구는 명확한 승인 경계 안에서 보호됩니다. �
 <tr>
 <td width="46%" valign="middle">
 
-### 선택형 모델 라우팅
+### 모델 선택
 
-기본적으로는 각 에이전트의 네이티브 계정을 그대로 사용합니다. API 키, 구독, 로컬 모델을 넘나들며 라우팅하려면 **Magpie**(`fen settings magpie on`)를 켜세요.
+기본적으로 각 에이전트의 자체 계정을 씁니다. **설정**에서 **Magpie**를 켜면 API 키, 다른 구독, 로컬 모델도 쓸 수 있습니다.
 
-[Magpie 문서 →](https://usemagpie.ai)
+[Magpie 알아보기](https://usemagpie.ai)
 
 </td>
 <td width="54%">
@@ -138,7 +138,7 @@ Mac의 파일과 도구는 명확한 승인 경계 안에서 보호됩니다. �
 
 ## 지원 에이전트
 
-아래 에이전트는 클라우드 실행이 기본 내장되어 있으며, 네이티브 자격 증명을 격리된 클라우드 샌드박스로 동기화합니다:
+Fennec은 다음 에이전트를 지원합니다:
 
 <p>
   <a href="https://github.com/openai/codex"><kbd><img src="../native/macos/UI/icons/codex-color.svg" alt="Codex" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
@@ -154,7 +154,7 @@ Mac의 파일과 도구는 명확한 승인 경계 안에서 보호됩니다. �
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="../native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
 </p>
 
-<sub><a href="codex-desktop-cloud.md">Codex Desktop</a>의 클라우드 브리지도 지원합니다. 에이전트별 세부 내용은 <a href="agent-shims.md">agent shims</a>와 <a href="native-agent-credentials.md">자격 증명 동기화</a> 문서를 참고하세요.</sub>
+<sub>ChatGPT 데스크톱 앱의 Codex도 클라우드에서 실행할 수 있습니다.</sub>
 
 ---
 
@@ -164,12 +164,14 @@ Mac의 파일과 도구는 명확한 승인 경계 안에서 보호됩니다. �
 
 ### macOS (Apple Silicon)
 
-- **[Fennec 다운로드 (최신 안정판)](https://runfennec.com/download/fennec/latest)** · [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)
-- 메뉴 막대에서 Fennec을 열고 Runta로 로그인한 뒤(또는 아래 방법으로 직접 서버를 페어링), 에이전트를 **Cloud computer**로 전환하고 터미널에서 `codex`, `claude`, `agy` 등을 실행하세요.
+1. [**Fennec 다운로드**](https://runfennec.com/download/fennec/latest) 후 메뉴 막대에서 여세요. [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)에서도 받을 수 있습니다.
+2. Runta로 로그인하거나 직접 운영하는 서버를 쓰세요(아래 '셀프 호스팅' 참고).
+3. **에이전트**에서 사용할 에이전트를 **클라우드 컴퓨터**로 바꾸세요. 지금 쓰는 계정이 그대로 쓰입니다.
+4. 평소처럼 터미널에서 `codex`, `claude`, `agy` 등을 실행하세요.
 
-### iOS 컴패니언
+### iPhone
 
-- **[TestFlight 참여](https://testflight.apple.com/join/D7rsJRPs)**를 통해 iPhone에서 클라우드 세션을 모니터링하고 제어할 수 있습니다.
+[TestFlight 베타에 참여](https://testflight.apple.com/join/D7rsJRPs)하면 iPhone에서 클라우드 세션을 확인하고 지시할 수 있습니다.
 
 ### `fen` CLI (Linux &amp; macOS)
 
@@ -177,11 +179,14 @@ Mac의 파일과 도구는 명확한 승인 경계 안에서 보호됩니다. �
 curl -fsSL https://runfennec.com/install.sh | sh
 ```
 
-OS와 CPU에 맞는 최신 안정판 `fen`을 SHA256 검증 후 `~/.local/bin`에 설치합니다. sudo나 Go가 필요 없습니다. 직접 다운로드: `https://runfennec.com/download/fen/latest/<os>-<arch>`(`linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`) 및 [`checksums`](https://runfennec.com/download/fen/latest/checksums). macOS 빌드는 Developer ID 서명 및 공증이 완료되어 있습니다.
+sudo가 필요 없습니다. 설치 후 `fen login`으로 로그인하세요.
 
 ### For Agent (Grok Bot, Muse, Dots 등 개인 에이전트)
 
-개인 에이전트(Grok Bot, Muse, Dots)나 셸을 실행할 수 있는 에이전트에 아래 프롬프트를 보내면 `fen` 설치와 기기 로그인을 마칠 수 있습니다:
+아래 프롬프트를 개인 에이전트(Grok Bot, Muse, Dots)나 셸 명령을 실행할 수 있는 에이전트에게 보내세요. `fen`을 설치하고 승인할 로그인 링크를 보내 줍니다.
+
+<details>
+<summary>프롬프트 보기</summary>
 
 ```text
 Install and sign in to Fennec (`fen` CLI):
@@ -195,20 +200,22 @@ Install and sign in to Fennec (`fen` CLI):
 8. Use `fen session stop|retry|done --project <project-id> --number <number> --json`. Poll status after stopping. Run `fen session --help` for details. Errors go to stderr: exit 2 invalid input, 3 sign-in required, 4 not found, 5 unavailable/timeout, 6 conflict, 1 other failure. Inspect status after a timeout before repeating a mutation.
 ```
 
+</details>
+
 ### 셀프 호스팅 (직접 서버 운영)
 
-Docker와 SSH가 있는 Linux 서버(`amd64` 또는 `arm64`)라면 Runta 계정 없이도 클라우드 컴퓨터를 실행할 수 있습니다:
+Docker와 SSH가 있는 Linux 서버에서 클라우드 컴퓨터를 직접 운영할 수 있습니다. Runta 계정이 필요 없습니다.
 
 ```sh
 fen cloud byoc deploy you@your-server
 ```
 
-수동 Docker 배포와 옵션은 [deploy/byoc/README.md](../deploy/byoc/README.md)를 참고하세요.
+자세한 내용은 [셀프 호스팅 가이드](https://runfennec.com/self-hosted/)를 참고하세요.
 
 ---
 
-## 개발 및 피드백
+## 피드백
 
-- **기여하기:** 아키텍처, 빌드, 서명, 검증 절차는 [DEVELOP.md](../DEVELOP.md)를 참고하세요.
-- **문서:** 설정, CLI, 런타임 가이드는 [docs/](README.md)에서 확인할 수 있습니다.
-- **이슈:** [버그 제보 또는 피드백 남기기](https://github.com/runta-dev/fennec/issues). 서드파티 고지 사항은 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)에 있습니다.
+[버그 제보 또는 의견 남기기](https://github.com/runta-dev/fennec/issues).
+
+<sub>개발자용: <a href="../DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="README.md">문서</a> &nbsp;·&nbsp; <a href="../THIRD_PARTY_NOTICES.md">서드파티 고지</a></sub>

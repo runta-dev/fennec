@@ -6,7 +6,7 @@
 
 **あらゆるエージェントを、長時間のクラウド実行へ。**
 
-Codex、Claude Code、Antigravity などの CLI エージェントを、Mac とつながる常時稼働クラウドコンピュータ上で実行。Mac を閉じてもエージェントは動き続け、iPhone からいつでも状況を確認できます。
+Codex、Claude Code、Antigravity などのコーディングエージェントを、Mac とつながったクラウドコンピューターで実行します。Mac を閉じてもエージェントは動き続け、iPhone からいつでも様子を確認できます。
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -18,8 +18,8 @@ Codex、Claude Code、Antigravity などの CLI エージェントを、Mac と�
 
 <p align="center">
   <a href="https://runfennec.com/download/fennec/latest"><b>macOS 版をダウンロード</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/self-hosted/"><b>セルフホスト →</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/"><b>公式サイト →</b></a>
+  <a href="https://runfennec.com/self-hosted/"><b>セルフホスト</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>公式サイト</b></a>
 </p>
 
 <p align="center">
@@ -51,9 +51,9 @@ Codex、Claude Code、Antigravity などの CLI エージェントを、Mac と�
 
 ### いつものターミナルをそのまま使う
 
-**tmux**、**cmux**、**Herdr**、**Rex** など、使い慣れたターミナルからこれまで通りエージェントを起動し、macOS メニューバーで稼働中のセッションを一覧できます。
+**tmux**、**cmux**、**Herdr**、**Rex** など、いつものターミナルでエージェントを起動できます。実行中のセッションは macOS のメニューバーで確認できます。
 
-[はじめに →](#install)
+[はじめる](#install)
 
 </td>
 <td width="54%">
@@ -63,11 +63,11 @@ Codex、Claude Code、Antigravity などの CLI エージェントを、Mac と�
 <tr>
 <td width="46%" valign="middle">
 
-### 24/7 クラウド実行
+### 離れていても動き続ける
 
-頭脳はクラウドに、手は Mac に。ターミナルを閉じたりノート PC をスリープさせたりしても、長時間の作業は止まりません。Runta Cloud でも、自前の Linux サーバーでも動かせます。
+エージェントはクラウドコンピューターで動くので、ターミナルを閉じても Mac をスリープしても止まりません。Runta Cloud か、自分の Linux サーバーを使えます。
 
-[セルフホストガイド →](../deploy/byoc/README.md)
+[セルフホストガイド](https://runfennec.com/self-hosted/)
 
 </td>
 <td width="54%">
@@ -77,9 +77,9 @@ Codex、Claude Code、Antigravity などの CLI エージェントを、Mac と�
 <tr>
 <td width="46%" valign="middle">
 
-### `fen` でいつでもデタッチ＆再接続
+### 中断したところから再開
 
-`Ctrl+C` でターミナルを切り離しても、クラウド上のセッションは終了しません。いつでも `fen` を実行して、稼働中のセッションへすぐ戻れます。
+`Ctrl+C` でセッションを離れても、エージェントはクラウドで作業を続けます。`fen` を実行すればすぐに戻れます。
 
 ```sh
 fen                    # 稼働中のセッションを選択
@@ -95,9 +95,9 @@ fen stop <name>        # セッションを停止
 <tr>
 <td width="46%" valign="middle">
 
-### ガバナンスとサンドボックス
+### Mac の権限はあなたが決める
 
-Mac 上のファイルやツールは明確な承認境界で保護されます。ワークフローに合わせて **Ask for approval**、**Approve for me**、**Full access** から選択できます。
+エージェントが Mac のファイルやツールをどこまで使えるかは、あなたが決めます：**Ask for approval**、**Approve for me**、**Full access**。
 
 </td>
 <td width="54%">
@@ -107,11 +107,11 @@ Mac 上のファイルやツールは明確な承認境界で保護されます�
 <tr>
 <td width="46%" valign="middle">
 
-### iPhone コンパニオンアプリ
+### iPhone アプリ
 
-デスクを離れていても、実行中のセッションや応答・ツール実行の進捗を iPhone から確認し、そのまま返信や停止ができます。
+席を離れていても、実行中のセッションを一覧し、返信やコマンドを追い、エージェントに返信したり停止したりできます。
 
-[iOS TestFlight に参加 →](https://testflight.apple.com/join/D7rsJRPs)
+[TestFlight ベータに参加](https://testflight.apple.com/join/D7rsJRPs)
 
 </td>
 <td width="54%" align="center">
@@ -121,11 +121,11 @@ Mac 上のファイルやツールは明確な承認境界で保護されます�
 <tr>
 <td width="46%" valign="middle">
 
-### オプションのモデルルーティング
+### モデルを選ぶ
 
-デフォルトでは各エージェントのネイティブアカウントをそのまま利用します。API キー、サブスクリプション、ローカルモデルを横断してルーティングしたい場合は、**Magpie**（`fen settings magpie on`）を有効にできます。
+通常は各エージェント自身のアカウントを使います。**設定** で **Magpie** をオンにすると、API キー、ほかのサブスクリプション、ローカルモデルも使えます。
 
-[Magpie ドキュメント →](https://usemagpie.ai)
+[Magpie について](https://usemagpie.ai)
 
 </td>
 <td width="54%">
@@ -138,7 +138,7 @@ Mac 上のファイルやツールは明確な承認境界で保護されます�
 
 ## 対応エージェント
 
-以下のエージェントはクラウド実行に標準対応しており、ネイティブ認証情報を隔離されたクラウドサンドボックスへ同期します：
+Fennec は次のエージェントに対応しています：
 
 <p>
   <a href="https://github.com/openai/codex"><kbd><img src="../native/macos/UI/icons/codex-color.svg" alt="Codex" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
@@ -154,7 +154,7 @@ Mac 上のファイルやツールは明確な承認境界で保護されます�
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="../native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
 </p>
 
-<sub><a href="codex-desktop-cloud.md">Codex Desktop</a> のクラウドブリッジにも対応しています。エージェントごとの詳細は <a href="agent-shims.md">agent shims</a> および <a href="native-agent-credentials.md">認証情報の同期</a> をご覧ください。</sub>
+<sub>ChatGPT デスクトップアプリの Codex もクラウドで実行できます。</sub>
 
 ---
 
@@ -164,12 +164,14 @@ Mac 上のファイルやツールは明確な承認境界で保護されます�
 
 ### macOS（Apple Silicon）
 
-- **[Fennec をダウンロード（最新安定版）](https://runfennec.com/download/fennec/latest)** · [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)
-- メニューバーから Fennec を開き、Runta でサインイン（または下の方法で自前サーバーとペアリング）します。エージェントを **Cloud computer** に切り替え、ターミナルで `codex`、`claude`、`agy` などを実行してください。
+1. [**Fennec をダウンロード**](https://runfennec.com/download/fennec/latest)して、メニューバーから開きます。[GitHub Releases](https://github.com/runta-dev/fennec/releases/latest) からも入手できます。
+2. Runta でサインインするか、自分のサーバーを使います（下の「セルフホスト」を参照）。
+3. **エージェント** で、使うエージェントを **クラウドコンピューター** に切り替えます。いま使っているアカウントがそのまま使われます。
+4. いつも通りターミナルで `codex`、`claude`、`agy` などを実行します。
 
-### iOS コンパニオン
+### iPhone
 
-- **[TestFlight に参加](https://testflight.apple.com/join/D7rsJRPs)**して、iPhone からクラウドセッションを監視・操作できます。
+[TestFlight ベータに参加](https://testflight.apple.com/join/D7rsJRPs)すると、iPhone からクラウドセッションを確認・操作できます。
 
 ### `fen` CLI（Linux &amp; macOS）
 
@@ -177,11 +179,14 @@ Mac 上のファイルやツールは明確な承認境界で保護されます�
 curl -fsSL https://runfennec.com/install.sh | sh
 ```
 
-OS と CPU アーキテクチャに応じた最新安定版の `fen` を取得し、SHA256 を検証した上で `~/.local/bin` にインストールします。sudo も Go も不要です。直接ダウンロード：`https://runfennec.com/download/fen/latest/<os>-<arch>`（`linux-amd64`、`linux-arm64`、`darwin-amd64`、`darwin-arm64`）および [`checksums`](https://runfennec.com/download/fen/latest/checksums)。macOS ビルドは Developer ID 署名・公証済みです。
+sudo は不要です。インストール後、`fen login` でサインインします。
 
 ### For Agent（Grok Bot、Muse、Dots などのパーソナルエージェント）
 
-お使いのパーソナルエージェント（Grok Bot、Muse、Dots）やシェルを実行できるエージェントに以下のプロンプトを渡すと、`fen` のインストールとデバイスサインインを行えます：
+下のプロンプトを、パーソナルエージェント（Grok Bot、Muse、Dots）やシェルコマンドを実行できるエージェントに送ってください。`fen` をインストールし、承認用のサインインリンクを送ってくれます。
+
+<details>
+<summary>プロンプトを表示</summary>
 
 ```text
 Install and sign in to Fennec (`fen` CLI):
@@ -195,20 +200,22 @@ Install and sign in to Fennec (`fen` CLI):
 8. Use `fen session stop|retry|done --project <project-id> --number <number> --json`. Poll status after stopping. Run `fen session --help` for details. Errors go to stderr: exit 2 invalid input, 3 sign-in required, 4 not found, 5 unavailable/timeout, 6 conflict, 1 other failure. Inspect status after a timeout before repeating a mutation.
 ```
 
+</details>
+
 ### セルフホスト（自前サーバー）
 
-Docker と SSH が使える Linux サーバー（`amd64` または `arm64`）でクラウドコンピュータを動かせます。Runta アカウントは不要です：
+Docker と SSH が使える自分の Linux サーバーでクラウドコンピューターを動かせます。Runta アカウントは不要です。
 
 ```sh
 fen cloud byoc deploy you@your-server
 ```
 
-手動の Docker デプロイ手順やオプションは [deploy/byoc/README.md](../deploy/byoc/README.md) を参照してください。
+詳しくは[セルフホストガイド](https://runfennec.com/self-hosted/)をご覧ください。
 
 ---
 
-## 開発とフィードバック
+## フィードバック
 
-- **コントリビュート：** アーキテクチャ、ビルド、署名、各種チェックについては [DEVELOP.md](../DEVELOP.md) をご覧ください。
-- **ドキュメント：** セットアップ、CLI、ランタイムのガイドは [docs/](README.md) にまとまっています。
-- **Issue：** [バグ報告やフィードバックはこちら](https://github.com/runta-dev/fennec/issues)。サードパーティライセンス表記は [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) にあります。
+[バグ報告や要望はこちら](https://github.com/runta-dev/fennec/issues)。
+
+<sub>開発者向け: <a href="../DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="README.md">ドキュメント</a> &nbsp;·&nbsp; <a href="../THIRD_PARTY_NOTICES.md">サードパーティ表記</a></sub>

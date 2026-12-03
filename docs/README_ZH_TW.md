@@ -6,7 +6,7 @@
 
 **任何 Agent，長程雲端運行。**
 
-在持續運行的雲端電腦上執行 Codex、Claude Code、Antigravity 等 CLI Agent，並與你的 Mac 保持連線。闔上筆電，Agent 照常工作，透過 iPhone 隨時掌握進度。
+在連著你 Mac 的雲端電腦上執行 Codex、Claude Code、Antigravity 等程式 Agent。闔上筆電，Agent 照常工作；用 iPhone 隨時查看進度。
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -18,8 +18,8 @@
 
 <p align="center">
   <a href="https://runfennec.com/download/fennec/latest"><b>下載 macOS 版</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/self-hosted/"><b>自架部署 →</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/"><b>官方網站 →</b></a>
+  <a href="https://runfennec.com/self-hosted/"><b>自架部署</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>官方網站</b></a>
 </p>
 
 <p align="center">
@@ -51,9 +51,9 @@
 
 ### 沿用你熟悉的終端機
 
-照常在自己的終端機裡搭配 **tmux**、**cmux**、**Herdr** 或 **Rex** 啟動 Agent，從 macOS 選單列一眼掌握所有進行中的工作階段。
+照舊在自己的終端機裡用 **tmux**、**cmux**、**Herdr** 或 **Rex** 啟動 Agent，macOS 選單列裡能看到所有正在執行的工作階段。
 
-[快速上手 →](#install)
+[快速上手](#install)
 
 </td>
 <td width="54%">
@@ -63,11 +63,11 @@
 <tr>
 <td width="46%" valign="middle">
 
-### 24/7 雲端持續執行
+### 離開電腦也不中斷
 
-大腦在雲端，雙手在 Mac。關閉終端機或讓筆電休眠，也不會中斷長程任務——可運行於 Runta Cloud，或部署在自己的 Linux 伺服器上。
+Agent 在雲端電腦上執行，關掉終端機或讓 Mac 進入睡眠都不會打斷它。可以用 Runta 雲端，也可以用自己的 Linux 伺服器。
 
-[自架部署指南 →](../deploy/byoc/README.md)
+[自架部署指南](https://runfennec.com/self-hosted/)
 
 </td>
 <td width="54%">
@@ -77,9 +77,9 @@
 <tr>
 <td width="46%" valign="middle">
 
-### 使用 `fen` 隨時斷開與重連
+### 隨時回到原本的工作階段
 
-按下 `Ctrl+C` 即可斷開終端機連線，不會結束雲端工作階段。隨時執行 `fen` 就能立即回到任何進行中的工作階段。
+按 `Ctrl+C` 離開工作階段，Agent 在雲端繼續工作。執行 `fen` 就能回到正在執行的工作階段。
 
 ```sh
 fen                    # 選擇進行中的工作階段
@@ -95,9 +95,9 @@ fen stop <name>        # 停止指定工作階段
 <tr>
 <td width="46%" valign="middle">
 
-### 權限治理與沙箱
+### Mac 的權限由你決定
 
-Mac 上的本機檔案與工具均受明確的核准邊界保護。可依工作流程選擇 **Ask for approval**、**Approve for me** 或 **Full access**。
+Agent 能使用 Mac 上的哪些檔案和工具，由你決定：**Ask for approval**、**Approve for me** 或 **Full access**。
 
 </td>
 <td width="54%">
@@ -107,11 +107,11 @@ Mac 上的本機檔案與工具均受明確的核准邊界保護。可依工作�
 <tr>
 <td width="46%" valign="middle">
 
-### iPhone 伴侶 App
+### iPhone App
 
-離開電腦也能在 iPhone 上檢視所有執行中的工作階段、追蹤回覆與工具執行狀態，隨時回覆或停止 Agent。
+離開電腦也能在 iPhone 上查看所有執行中的工作階段，追蹤回覆和指令，隨時回覆或停止 Agent。
 
-[加入 iOS TestFlight →](https://testflight.apple.com/join/D7rsJRPs)
+[加入 TestFlight 測試版](https://testflight.apple.com/join/D7rsJRPs)
 
 </td>
 <td width="54%" align="center">
@@ -121,11 +121,11 @@ Mac 上的本機檔案與工具均受明確的核准邊界保護。可依工作�
 <tr>
 <td width="46%" valign="middle">
 
-### 選用模型路由
+### 自選模型
 
-預設直接使用各 Agent 的原生帳號；需要跨 API Key、訂閱方案或本機模型路由時，啟用 **Magpie**（`fen settings magpie on`）即可。
+預設使用各 Agent 自己的帳號。在 **設定** 中開啟 **Magpie**，就能改用 API Key、其他訂閱或本機模型。
 
-[Magpie 文件 →](https://usemagpie.ai)
+[了解 Magpie](https://usemagpie.ai)
 
 </td>
 <td width="54%">
@@ -138,7 +138,7 @@ Mac 上的本機檔案與工具均受明確的核准邊界保護。可依工作�
 
 ## 支援的 Agent
 
-內建以下 Agent 的雲端執行支援，並將原生憑證同步至隔離的雲端沙箱：
+Fennec 支援以下 Agent：
 
 <p>
   <a href="https://github.com/openai/codex"><kbd><img src="../native/macos/UI/icons/codex-color.svg" alt="Codex" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
@@ -154,7 +154,7 @@ Mac 上的本機檔案與工具均受明確的核准邊界保護。可依工作�
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="../native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
 </p>
 
-<sub>同時支援將 <a href="codex-desktop-cloud.md">Codex Desktop</a> 橋接至雲端。各 Agent 細節請見 <a href="agent-shims.md">agent shims</a> 與 <a href="native-agent-credentials.md">憑證同步說明</a>。</sub>
+<sub>ChatGPT 桌面版裡的 Codex 也能在雲端執行。</sub>
 
 ---
 
@@ -164,12 +164,14 @@ Mac 上的本機檔案與工具均受明確的核准邊界保護。可依工作�
 
 ### macOS（Apple Silicon）
 
-- **[下載 Fennec（最新穩定版）](https://runfennec.com/download/fennec/latest)** · [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)
-- 從選單列開啟 Fennec，登入 Runta 帳號（或透過下方方式配對自己的伺服器），將 Agent 切換為 **Cloud computer**，再於終端機照常執行 `codex`、`claude`、`agy` 等指令即可。
+1. [**下載 Fennec**](https://runfennec.com/download/fennec/latest)，從選單列開啟。也可以從 [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest) 下載。
+2. 登入 Runta 帳號，或使用自己的伺服器（見下方「自架部署」）。
+3. 在 **智慧代理** 中把 Agent 設為 **雲端電腦**，它會繼續使用你原本登入的帳號。
+4. 像平常一樣在終端機執行 `codex`、`claude`、`agy` 等指令。
 
-### iOS 伴侶 App
+### iPhone
 
-- **[加入 TestFlight](https://testflight.apple.com/join/D7rsJRPs)**，在 iPhone 上隨時監控並引導你的雲端工作階段。
+[加入 TestFlight 測試版](https://testflight.apple.com/join/D7rsJRPs)，在 iPhone 上隨時查看並引導雲端工作階段。
 
 ### `fen` CLI（Linux 與 macOS）
 
@@ -177,11 +179,14 @@ Mac 上的本機檔案與工具均受明確的核准邊界保護。可依工作�
 curl -fsSL https://runfennec.com/install.sh | sh
 ```
 
-自動偵測作業系統與架構，下載最新穩定版 `fen` 並驗證 SHA256 後安裝至 `~/.local/bin`。不需要 sudo，也不需要 Go。直接下載位址：`https://runfennec.com/download/fen/latest/<os>-<arch>`（`linux-amd64`、`linux-arm64`、`darwin-amd64`、`darwin-arm64`）與 [`checksums`](https://runfennec.com/download/fen/latest/checksums)。macOS 版本皆經 Developer ID 簽章與公證。
+不需要 sudo。安裝後執行 `fen login` 登入。
 
 ### For Agent（Grok Bot、Muse、Dots 等個人 Agent）
 
-將這段提示詞傳送給你的個人 Agent（Grok Bot、Muse、Dots）或任何具備 shell 能力的 Agent，即可安裝 `fen` 並完成裝置登入：
+把下面的提示詞傳給你的個人 Agent（Grok Bot、Muse、Dots）或任何能執行 shell 指令的 Agent。它會安裝 `fen`，並把登入連結傳給你確認。
+
+<details>
+<summary>查看提示詞</summary>
 
 ```text
 Install and sign in to Fennec (`fen` CLI):
@@ -195,20 +200,22 @@ Install and sign in to Fennec (`fen` CLI):
 8. Use `fen session stop|retry|done --project <project-id> --number <number> --json`. Poll status after stopping. Run `fen session --help` for details. Errors go to stderr: exit 2 invalid input, 3 sign-in required, 4 not found, 5 unavailable/timeout, 6 conflict, 1 other failure. Inspect status after a timeout before repeating a mutation.
 ```
 
+</details>
+
 ### 自架部署（自有伺服器）
 
-在任何安裝 Docker 且可透過 SSH 連線的 Linux 伺服器（`amd64` 或 `arm64`）上運行雲端電腦，無需 Runta 帳號：
+在裝有 Docker、可透過 SSH 連線的 Linux 伺服器上執行雲端電腦，不需要 Runta 帳號。
 
 ```sh
 fen cloud byoc deploy you@your-server
 ```
 
-手動 Docker 部署與設定選項請見 [deploy/byoc/README.md](../deploy/byoc/README.md)。
+詳見[自架部署指南](https://runfennec.com/self-hosted/)。
 
 ---
 
-## 開發與回饋
+## 意見回饋
 
-- **參與貢獻：** 請參閱 [DEVELOP.md](../DEVELOP.md) 了解架構、建置、簽章與檢查流程。
-- **文件：** 瀏覽 [docs/](README.md) 查看設定、CLI 與執行期指南。
-- **問題回報：** 歡迎 [回報問題或提供回饋](https://github.com/runta-dev/fennec/issues)。第三方授權聲明請見 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+[回報問題或提供建議](https://github.com/runta-dev/fennec/issues)。
+
+<sub>開發者: <a href="../DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="README.md">文件</a> &nbsp;·&nbsp; <a href="../THIRD_PARTY_NOTICES.md">第三方聲明</a></sub>

@@ -6,7 +6,7 @@
 
 **N'importe quel agent, sur le long terme.**
 
-Exécutez Codex, Claude Code, Antigravity et d'autres agents CLI sur un ordinateur cloud persistant connecté à votre Mac. Fermez votre ordinateur portable : vos agents continuent de travailler et votre iPhone vous tient informé.
+Exécutez Codex, Claude Code, Antigravity et d'autres agents de code sur un ordinateur cloud connecté à votre Mac. Fermez votre portable, ils continuent de travailler ; suivez-les depuis votre iPhone quand vous voulez.
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -18,8 +18,8 @@ Exécutez Codex, Claude Code, Antigravity et d'autres agents CLI sur un ordinate
 
 <p align="center">
   <a href="https://runfennec.com/download/fennec/latest"><b>Télécharger pour macOS</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/self-hosted/"><b>Auto-hébergé →</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/"><b>Site web →</b></a>
+  <a href="https://runfennec.com/self-hosted/"><b>Auto-hébergé</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>Site web</b></a>
 </p>
 
 <p align="center">
@@ -51,9 +51,9 @@ Exécutez Codex, Claude Code, Antigravity et d'autres agents CLI sur un ordinate
 
 ### Gardez votre terminal
 
-Lancez vos agents comme d'habitude — dans votre propre terminal avec **tmux**, **cmux**, **Herdr** ou **Rex** — et suivez les sessions actives depuis la barre des menus macOS.
+Lancez vos agents comme d'habitude, dans votre propre terminal avec **tmux**, **cmux**, **Herdr** ou **Rex**. La barre des menus de macOS affiche toutes les sessions en cours.
 
-[Bien démarrer →](#install)
+[Bien démarrer](#install)
 
 </td>
 <td width="54%">
@@ -63,11 +63,11 @@ Lancez vos agents comme d'habitude — dans votre propre terminal avec **tmux**,
 <tr>
 <td width="46%" valign="middle">
 
-### Exécution cloud 24/7
+### Ça continue quand vous partez
 
-Le cerveau dans le cloud, les mains sur votre Mac. Fermez votre terminal ou mettez votre Mac en veille sans interrompre les tâches longues — sur Runta Cloud ou votre propre serveur Linux.
+Les agents tournent sur un ordinateur cloud : fermer le terminal ou mettre votre Mac en veille ne les arrête pas. Utilisez Runta Cloud ou votre propre serveur Linux.
 
-[Guide d'auto-hébergement →](../deploy/byoc/README.md)
+[Guide d'auto-hébergement](https://runfennec.com/self-hosted/)
 
 </td>
 <td width="54%">
@@ -77,9 +77,9 @@ Le cerveau dans le cloud, les mains sur votre Mac. Fermez votre terminal ou mett
 <tr>
 <td width="46%" valign="middle">
 
-### Détacher et rattacher avec `fen`
+### Reprenez là où vous en étiez
 
-Appuyez sur `Ctrl+C` pour détacher votre terminal sans arrêter la session cloud. Lancez `fen` à tout moment pour revenir immédiatement dans n'importe quelle session active.
+Appuyez sur `Ctrl+C` pour quitter une session pendant que l'agent continue dans le cloud. Lancez `fen` pour y revenir.
 
 ```sh
 fen                    # Choisir une session active
@@ -95,9 +95,9 @@ fen stop <name>        # Arrêter une session
 <tr>
 <td width="46%" valign="middle">
 
-### Gouvernance et sandbox
+### Votre Mac, vos autorisations
 
-Les fichiers et outils de votre Mac restent protégés par des règles d'approbation explicites. Choisissez **Ask for approval**, **Approve for me** ou **Full access** selon votre workflow.
+Vous décidez jusqu'où les agents peuvent utiliser les fichiers et outils de votre Mac : **Ask for approval**, **Approve for me** ou **Full access**.
 
 </td>
 <td width="54%">
@@ -107,11 +107,11 @@ Les fichiers et outils de votre Mac restent protégés par des règles d'approba
 <tr>
 <td width="46%" valign="middle">
 
-### Application compagnon iPhone
+### App iPhone
 
-Consultez chaque session en cours, suivez les réponses et les appels d'outils, puis répondez ou arrêtez vos agents depuis votre iPhone lorsque vous êtes loin de votre bureau.
+Consultez toutes les sessions en cours, suivez les réponses et les commandes, répondez à un agent ou arrêtez-le loin de votre bureau.
 
-[Rejoindre iOS TestFlight →](https://testflight.apple.com/join/D7rsJRPs)
+[Rejoindre la bêta TestFlight](https://testflight.apple.com/join/D7rsJRPs)
 
 </td>
 <td width="54%" align="center">
@@ -121,11 +121,11 @@ Consultez chaque session en cours, suivez les réponses et les appels d'outils, 
 <tr>
 <td width="46%" valign="middle">
 
-### Routage de modèles optionnel
+### Choisissez vos modèles
 
-Utilisez par défaut les comptes natifs de vos agents, ou activez **Magpie** (`fen settings magpie on`) pour router entre clés API, abonnements et modèles locaux.
+Par défaut, chaque agent utilise son propre compte. Activez **Magpie** dans **Settings** pour utiliser des clés API, d'autres abonnements ou des modèles locaux.
 
-[Documentation Magpie →](https://usemagpie.ai)
+[À propos de Magpie](https://usemagpie.ai)
 
 </td>
 <td width="54%">
@@ -138,7 +138,7 @@ Utilisez par défaut les comptes natifs de vos agents, ou activez **Magpie** (`f
 
 ## Agents pris en charge
 
-L'exécution dans le cloud est intégrée pour les agents suivants, avec synchronisation native des identifiants dans un sandbox cloud isolé :
+Fennec fonctionne avec ces agents :
 
 <p>
   <a href="https://github.com/openai/codex"><kbd><img src="../native/macos/UI/icons/codex-color.svg" alt="Codex" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
@@ -154,7 +154,7 @@ L'exécution dans le cloud est intégrée pour les agents suivants, avec synchro
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="../native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
 </p>
 
-<sub>Relie également <a href="codex-desktop-cloud.md">Codex Desktop</a> au cloud. Voir <a href="agent-shims.md">agent shims</a> et <a href="native-agent-credentials.md">synchronisation des identifiants</a> pour les détails par agent.</sub>
+<sub>Codex dans l'app de bureau ChatGPT peut aussi tourner dans le cloud.</sub>
 
 ---
 
@@ -164,12 +164,14 @@ L'exécution dans le cloud est intégrée pour les agents suivants, avec synchro
 
 ### macOS (Apple Silicon)
 
-- **[Télécharger Fennec (dernière version stable)](https://runfennec.com/download/fennec/latest)** · [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)
-- Ouvrez Fennec depuis la barre des menus, connectez-vous avec Runta (ou associez votre propre serveur ci-dessous), passez un agent en mode **Cloud computer**, puis lancez-le dans votre terminal (`codex`, `claude`, `agy`, etc.).
+1. [**Téléchargez Fennec**](https://runfennec.com/download/fennec/latest) et ouvrez-le depuis la barre des menus. Aussi disponible sur [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest).
+2. Connectez-vous avec Runta ou utilisez votre propre serveur (voir Auto-hébergé plus bas).
+3. Dans **Agents**, passez votre agent sur **Cloud computer**. Il garde le compte que vous utilisez déjà.
+4. Lancez l'agent dans votre terminal comme d'habitude : `codex`, `claude`, `agy`, etc.
 
-### Application compagnon iOS
+### iPhone
 
-- **[Rejoindre TestFlight](https://testflight.apple.com/join/D7rsJRPs)** pour superviser et piloter vos sessions cloud depuis votre iPhone.
+[Rejoignez la bêta TestFlight](https://testflight.apple.com/join/D7rsJRPs) pour suivre et piloter vos sessions cloud depuis votre iPhone.
 
 ### CLI `fen` (Linux et macOS)
 
@@ -177,11 +179,14 @@ L'exécution dans le cloud est intégrée pour les agents suivants, avec synchro
 curl -fsSL https://runfennec.com/install.sh | sh
 ```
 
-Installe la dernière version stable de `fen` pour votre OS et votre processeur dans `~/.local/bin` après vérification du SHA256. Sans sudo ni Go. Téléchargements directs : `https://runfennec.com/download/fen/latest/<os>-<arch>` (`linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`) et [`checksums`](https://runfennec.com/download/fen/latest/checksums). Les binaires macOS sont signés Developer ID et notariés.
+Pas besoin de sudo. Lancez ensuite `fen login` pour vous connecter.
 
 ### Pour les agents (Grok Bot, Muse, Dots et autres agents personnels)
 
-Envoyez ce prompt à votre agent personnel (Grok Bot, Muse, Dots) ou à tout agent disposant d'un shell pour installer `fen` et effectuer la connexion par appareil :
+Envoyez le prompt ci-dessous à votre agent personnel (Grok Bot, Muse, Dots) ou à tout agent capable d'exécuter des commandes shell. Il installe `fen` et vous envoie un lien de connexion à approuver.
+
+<details>
+<summary>Afficher le prompt</summary>
 
 ```text
 Install and sign in to Fennec (`fen` CLI):
@@ -195,20 +200,22 @@ Install and sign in to Fennec (`fen` CLI):
 8. Use `fen session stop|retry|done --project <project-id> --number <number> --json`. Poll status after stopping. Run `fen session --help` for details. Errors go to stderr: exit 2 invalid input, 3 sign-in required, 4 not found, 5 unavailable/timeout, 6 conflict, 1 other failure. Inspect status after a timeout before repeating a mutation.
 ```
 
-### Auto-hébergé (Votre propre serveur)
+</details>
 
-Exécutez l'ordinateur cloud sur n'importe quel serveur Linux (`amd64` ou `arm64`) équipé de Docker et SSH — aucun compte Runta requis :
+### Auto-hébergé (votre propre serveur)
+
+Faites tourner l'ordinateur cloud sur votre propre serveur Linux avec Docker et SSH. Aucun compte Runta requis.
 
 ```sh
 fen cloud byoc deploy you@your-server
 ```
 
-Voir [deploy/byoc/README.md](../deploy/byoc/README.md) pour le déploiement Docker manuel et les options.
+Voir le [guide d'auto-hébergement](https://runfennec.com/self-hosted/) pour les détails.
 
 ---
 
-## Développement et retours
+## Retours
 
-- **Contribuer :** Consultez [DEVELOP.md](../DEVELOP.md) pour l'architecture, la compilation, la signature et les vérifications.
-- **Documentation :** Parcourez [docs/](README.md) pour les guides de configuration, CLI et runtime.
-- **Issues :** [Signaler un bug ou partager un retour](https://github.com/runta-dev/fennec/issues). Les mentions tierces figurent dans [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+[Signaler un bug ou proposer une idée](https://github.com/runta-dev/fennec/issues).
+
+<sub>Pour les développeurs: <a href="../DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="README.md">Documentation</a> &nbsp;·&nbsp; <a href="../THIRD_PARTY_NOTICES.md">Mentions tierces</a></sub>

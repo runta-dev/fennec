@@ -4,9 +4,9 @@
   <a href="https://runfennec.com/"><img src="images/fennec-logo.png" alt="Fennec" height="56" valign="middle" /></a>&nbsp;&nbsp;<a href="https://runfennec.com/"><picture><source media="(prefers-color-scheme: dark)" srcset="images/fennec-wordmark-dark.svg" /><img src="images/fennec-wordmark-light.svg" alt="Fennec" height="44" valign="middle" /></picture></a>
 </p>
 
-**任意编程代理，长程云端运行。**
+**任意 Agent，长程云端运行。**
 
-在持久运行的云电脑上托管 Codex、Claude Code、Antigravity 等终端代理，并与你的 Mac 保持连接。合上笔记本，代理照常干活；用 iPhone 随时跟进。
+在连着你 Mac 的云电脑上运行 Codex、Claude Code、Antigravity 等编程 Agent。合上笔记本，Agent 照常干活；用 iPhone 随时查看进度。
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -18,8 +18,8 @@
 
 <p align="center">
   <a href="https://runfennec.com/download/fennec/latest"><b>下载 macOS 正式版</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/self-hosted/"><b>自托管部署 →</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/"><b>官方网站 →</b></a>
+  <a href="https://runfennec.com/self-hosted/"><b>自托管部署</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>官方网站</b></a>
 </p>
 
 <p align="center">
@@ -40,7 +40,7 @@
 </div>
 
 <p align="center">
-  <img src="images/hero-loop.gif" alt="在 Mac 上启动 Codex、Claude Code 与 Antigravity 会话后交由云端 24/7 持续运行，Mac 休眠时代理继续工作，iPhone 实时跟进" width="960" />
+  <img src="images/hero-loop.gif" alt="在 Mac 上启动 Codex、Claude Code 与 Antigravity 会话后交由云端 24/7 持续运行，Mac 休眠时 Agent 继续工作，iPhone 实时跟进" width="960" />
 </p>
 
 ## 核心特性
@@ -51,9 +51,9 @@
 
 ### 沿用你熟悉的终端
 
-继续在自己的终端里使用 **tmux**、**cmux**、**Herdr** 或 **Rex** 启动代理，在 macOS 菜单栏一眼查看所有活跃会话。
+照旧在自己的终端里用 **tmux**、**cmux**、**Herdr** 或 **Rex** 启动 Agent，macOS 菜单栏里能看到所有正在运行的会话。
 
-[快速上手 →](#install)
+[快速上手](#install)
 
 </td>
 <td width="54%">
@@ -63,23 +63,23 @@
 <tr>
 <td width="46%" valign="middle">
 
-### 24/7 云端持久运行
+### 离开电脑也不停
 
-大脑在云端，双手在 Mac。关掉终端或合上笔记本都不会中断长程任务——可运行在 Runta 云电脑，也可部署在自己的 Linux 服务器上。
+Agent 在云电脑上运行，关掉终端或让 Mac 休眠都不会打断它。可以用 Runta 云电脑，也可以用自己的 Linux 服务器。
 
-[自托管指南 →](../deploy/byoc/README.md)
+[自托管指南](https://runfennec.com/self-hosted/)
 
 </td>
 <td width="54%">
-  <img src="images/feature-cloud.png" alt="Mac 通过 SSH 连接 Runta 云端或自托管 Linux 服务器运行持久代理会话的架构图" width="100%" />
+  <img src="images/feature-cloud.png" alt="Mac 通过 SSH 连接 Runta 云端或自托管 Linux 服务器运行持久 Agent 会话的架构图" width="100%" />
 </td>
 </tr>
 <tr>
 <td width="46%" valign="middle">
 
-### 用 `fen` 随时断开与重连
+### 随时回到原来的会话
 
-按 `Ctrl+C` 断开终端不会停止云端代理。随时运行 `fen` 选择并重新接入任意正在运行的会话。
+按 `Ctrl+C` 离开会话，Agent 在云端继续干活。运行 `fen` 就能回到正在运行的会话。
 
 ```sh
 fen                    # 选择活跃会话
@@ -95,9 +95,9 @@ fen stop <name>        # 停止指定会话
 <tr>
 <td width="46%" valign="middle">
 
-### 权限管理与沙箱
+### Mac 的权限由你决定
 
-Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **Ask for approval**、**Approve for me** 或 **Full access**。
+Agent 能用 Mac 上的哪些文件和工具，由你决定：**Ask for approval**、**Approve for me** 或 **Full access**。
 
 </td>
 <td width="54%">
@@ -107,11 +107,11 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
 <tr>
 <td width="46%" valign="middle">
 
-### iPhone 伴侣应用
+### iPhone App
 
-离开电脑也能在 iPhone 上查看所有运行中的会话、追踪回复和命令执行，随时回复或停止代理。
+离开电脑也能在 iPhone 上查看所有运行中的会话，跟进回复和命令，随时回复或停止 Agent。
 
-[加入 iOS TestFlight →](https://testflight.apple.com/join/D7rsJRPs)
+[加入 TestFlight 测试版](https://testflight.apple.com/join/D7rsJRPs)
 
 </td>
 <td width="54%" align="center">
@@ -121,24 +121,24 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
 <tr>
 <td width="46%" valign="middle">
 
-### 可选模型路由（Magpie）
+### 自选模型
 
-默认直接使用各代理的原生账号；需要跨 API Key、订阅账号或本地模型路由时，开启 **Magpie**（`fen settings magpie on`）即可。
+默认使用各 Agent 自己的账号。在 **设置** 里打开 **Magpie**，就能改用 API Key、其他订阅或本地模型。
 
-[Magpie 文档 →](https://usemagpie.ai)
+[了解 Magpie](https://usemagpie.ai)
 
 </td>
 <td width="54%">
-  <img src="images/feature-magpie.png" alt="Magpie 模型路由架构图：将编程代理连接到 API Key、订阅和本地模型" width="100%" />
+  <img src="images/feature-magpie.png" alt="Magpie 模型路由架构图：将编程 Agent 连接到 API Key、订阅和本地模型" width="100%" />
 </td>
 </tr>
 </table>
 
 ---
 
-## 支持的代理
+## 支持的 Agent
 
-内置以下代理的云端执行支持，并将原生凭据同步到隔离的云端沙箱：
+Fennec 支持以下 Agent：
 
 <p>
   <a href="https://github.com/openai/codex"><kbd><img src="../native/macos/UI/icons/codex-color.svg" alt="Codex" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
@@ -154,22 +154,24 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="../native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
 </p>
 
-<sub>同时支持将 <a href="codex-desktop-cloud.md">Codex Desktop</a> 桥接到云端运行。各代理细节见 <a href="agent-shims.md">agent shims</a> 与 <a href="native-agent-credentials.md">凭据同步说明</a>。</sub>
+<sub>ChatGPT 桌面版里的 Codex 也能在云端运行。</sub>
 
 ---
 
 <a id="install"></a>
 
-## 安装与使用
+## 安装
 
 ### macOS（Apple Silicon）
 
-- **[下载 Fennec 最新正式版](https://runfennec.com/download/fennec/latest)** · [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)
-- 从菜单栏打开 Fennec，登录 Runta 账户（或下方配对自己的服务器），将代理切换为 **Cloud computer**，然后在终端像往常一样运行 `codex`、`claude`、`agy` 等命令即可。
+1. [**下载 Fennec**](https://runfennec.com/download/fennec/latest)，从菜单栏打开。也可以从 [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest) 下载。
+2. 登录 Runta 账号，或者使用自己的服务器（见下方「自托管部署」）。
+3. 在 **智能体** 里把 Agent 设为 **云电脑**，它会继续用你原来登录的账号。
+4. 像平常一样在终端运行 `codex`、`claude`、`agy` 等命令。
 
-### iOS 伴侣应用
+### iPhone
 
-- **[加入 TestFlight](https://testflight.apple.com/join/D7rsJRPs)**，在 iPhone 上随时查看和指挥云端会话。
+[加入 TestFlight 测试版](https://testflight.apple.com/join/D7rsJRPs)，在 iPhone 上随时查看和指挥云端会话。
 
 ### `fen` 命令行（Linux 与 macOS）
 
@@ -177,11 +179,14 @@ Mac 上的本地文件和工具受明确的审批边界保护。按需选择 **A
 curl -fsSL https://runfennec.com/install.sh | sh
 ```
 
-自动识别系统和架构，下载最新正式版 `fen`，校验 SHA256 后装到 `~/.local/bin`。不需要 sudo，也不需要 Go。直接下载地址：`https://runfennec.com/download/fen/latest/<os>-<arch>`（`linux-amd64`、`linux-arm64`、`darwin-amd64`、`darwin-arm64`），校验文件见 [`checksums`](https://runfennec.com/download/fen/latest/checksums)。macOS 版本经过 Developer ID 签名和 Apple 公证。
+不需要 sudo。装好后运行 `fen login` 登录。
 
-### For Agent（Grok Bot、Muse、Dots 等个人代理）
+### For Agent（Grok Bot、Muse、Dots 等个人 Agent）
 
-将以下提示词发给你的个人代理（Grok Bot、Muse、Dots）或任意具备 shell 能力的代理，安装 `fen` 并完成设备登录：
+把下面的提示词发给你的个人 Agent（Grok Bot、Muse、Dots）或任何能运行 shell 命令的 Agent。它会安装 `fen`，并把登录链接发给你确认。
+
+<details>
+<summary>查看提示词</summary>
 
 ```text
 Install and sign in to Fennec (`fen` CLI):
@@ -195,20 +200,22 @@ Install and sign in to Fennec (`fen` CLI):
 8. Use `fen session stop|retry|done --project <project-id> --number <number> --json`. Poll status after stopping. Run `fen session --help` for details. Errors go to stderr: exit 2 invalid input, 3 sign-in required, 4 not found, 5 unavailable/timeout, 6 conflict, 1 other failure. Inspect status after a timeout before repeating a mutation.
 ```
 
+</details>
+
 ### 自托管部署（自有服务器）
 
-在任意装有 Docker 且可 SSH 连接的 Linux 服务器（`amd64` 或 `arm64`）上运行云电脑，无需 Runta 账户：
+在装有 Docker、能通过 SSH 连接的 Linux 服务器上运行云电脑，不需要 Runta 账号。
 
 ```sh
 fen cloud byoc deploy you@your-server
 ```
 
-手动部署与参数说明见 [deploy/byoc/README.md](../deploy/byoc/README.md)。
+详见[自托管指南](https://runfennec.com/self-hosted/)。
 
 ---
 
-## 开发与反馈
+## 反馈
 
-- **参与开发：** 查看 [DEVELOP.md](../DEVELOP.md) 了解架构、构建、签名与检查流程。
-- **更多文档：** 浏览 [docs/](README.md) 查看入门、CLI 与运行时文档。
-- **问题反馈：** 欢迎 [提交 Issue](https://github.com/runta-dev/fennec/issues)。第三方资源许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+[报告问题或提建议](https://github.com/runta-dev/fennec/issues)。
+
+<sub>开发者: <a href="../DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="README.md">文档</a> &nbsp;·&nbsp; <a href="../THIRD_PARTY_NOTICES.md">第三方声明</a></sub>
