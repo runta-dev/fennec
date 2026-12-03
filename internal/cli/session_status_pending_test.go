@@ -29,6 +29,11 @@ func TestSessionStatusSurfacesInputPending(t *testing.T) {
 			preview: "[Pasted text #1 +35 lines]",
 		},
 		{
+			name:   "idle transcript bubble",
+			screen: "  [Pasted text #4 +21 lines]\n\n  Done.\n\n  \u2192 Add a follow-up\n\n  Auto Balance\n",
+			want:   boolPointer(false),
+		},
+		{
 			name:    "queued",
 			screen:  "┌─ follow-ups ─────────────┐\n│ ○ continue │\n└──\n→ \n",
 			want:    boolPointer(true),

@@ -26,7 +26,22 @@ var (
 	// busyHint is the hint Cursor's input bar shows while it generates. It is
 	// drawn only while the input box is empty.
 	busyHint = regexp.MustCompile(`ctrl\+c to stop`)
+	// inputRow is Cursor's input row, drawn with the "→ " prompt.
+	inputRow = regexp.MustCompile(`(?m)^[ \t]*→ `)
 )
+
+// draftArea is the part of the screen where a placeholder is an unsubmitted
+// draft. Cursor shows a submitted paste in its transcript under the same
+// placeholder, so with an input row on screen only that row and the rows
+// after it count. Without a "→ " row (other agents' composers) it is the
+// whole screen.
+func draftArea(text string) string {
+	rows := inputRow.FindAllStringIndex(text, -1)
+	if len(rows) == 0 {
+		return text
+	}
+	return text[rows[len(rows)-1][0]:]
+}
 
 // Kind names a waiting prompt on the screen.
 const (
@@ -50,6 +65,7 @@ type State struct {
 	// Busy: Cursor is generating with an empty input box. A pasted
 	// placeholder on screen then is a follow-ups row or a transcript message
 	// (Cursor shows a submitted paste under its placeholder), not a draft.
+	// An idle Cursor is told apart by where the placeholder is: see draftArea.
 	Busy bool
 }
 
@@ -57,8 +73,9 @@ type State struct {
 // string is a clean, readable screen (nothing pending), not "unreadable".
 func Detect(text string) State {
 	busy := busyHint.MatchString(text)
+	draft := draftArea(text)
 	state := State{
-		Placeholder: !busy && pastedDraft.MatchString(text),
+		Placeholder: !busy && pastedDraft.MatchString(draft),
 		Queued:      queuedFollowUps.MatchString(text),
 		Fresh:       startScreen.MatchString(text),
 		Busy:        busy,
@@ -70,7 +87,7 @@ func Detect(text string) State {
 	case state.Placeholder:
 		state.Pending = true
 		state.Kind = KindPasted
-		state.Preview = clip(pastedDraft.FindString(text), previewLimit)
+		state.Preview = clip(pastedDraft.FindString(draft), previewLimit)
 	case state.Queued:
 		state.Pending = true
 		state.Kind = KindQueued
