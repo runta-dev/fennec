@@ -88,6 +88,11 @@ var budgets = []Budget{
 	{"mac.computer_key_to_pixels_ms", "net_mac_cloud", 600, 100, "ms", "Mac → cloud browser: key to pixels"},
 	{"mac.computer_click_to_pixels_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud browser: click to repainted page"},
 
+	// Mac connection stability (FEN-726, trailing 24h daemon logs; skipped if Mac offline)
+	{"mac.offline_episodes_24h", "mac_stability", 10, 3, "count", "Mac stability: unexpected offline episodes (24h)"},
+	{"mac.offline_max_duration_s", "mac_stability", 30, 10, "s", "Mac stability: longest offline episode (24h)"},
+	{"mac.offline_recovery_p95_s", "mac_stability", 15, 5, "s", "Mac stability: auto-recovery time (p95, 24h)"},
+
 	// Cloud computer-use / browser-use (FEN-712, cloud-local isolated profile)
 	{"computer_use.open_tab_ms", "computer_use", 100, 15, "ms", "Computer use: open CDP tab"},
 	{"computer_use.spa_ready_ms", "computer_use", 500, 50, "ms", "Computer use: SPA readiness wait (250ms hydration)"},

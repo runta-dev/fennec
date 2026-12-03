@@ -84,6 +84,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 		// always waiting on the cloud, which answers the moment its board
 		// changes. Everything else still paces itself on the ticker (FEN-193).
 		again := false
+		consecutiveTimeouts := 0
 		for {
 			if again {
 				again = false
@@ -124,7 +125,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 				}
 				continue
 			}
-			stepTimeout := 8 * time.Second
+			stepTimeout := 12 * time.Second
 			if peerSeen == nil || !store.InitialSyncDone() {
 				// Initial catch-up transfers full event batches over the
 				// resident link and needs more headroom than an idle poll (FEN-587).
@@ -184,7 +185,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 			// (a reply, a new request) cancels the wait so it goes out now.
 			call, interrupted := step, atomic.Bool{}
 			stopWatch := func() {}
-			if err == nil && canWait && peerSeen != nil && caughtUp && len(outbound.Events) == 0 {
+			if err == nil && canWait && peerSeen != nil && caughtUp && len(outbound.Events) == 0 && health.reason == "" {
 				outbound.Wait = int(syncWait / time.Millisecond)
 				call, stopWatch = context.WithCancel(step)
 				go func() {
@@ -245,6 +246,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 				}
 			}
 			if err == nil {
+				consecutiveTimeouts = 0
 				health.ok()
 				again = canWait || !caughtUp
 				_ = store.SetSyncBlocked("")
@@ -278,6 +280,20 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 					zone.report(store)
 				}
 			} else {
+				if errors.Is(err, context.DeadlineExceeded) && transport != nil && transport.Alive() && !transport.Suspended() {
+					consecutiveTimeouts++
+					if consecutiveTimeouts >= 2 {
+						consecutiveTimeouts = 0
+						probeCtx, probeCancel := context.WithTimeout(lifecycle, 3*time.Second)
+						if transport.Probe(probeCtx) != nil {
+							log.Printf("queue sync: resident transport unresponsive after consecutive timeouts; aborting for reconnect")
+							transport.Abort()
+						}
+						probeCancel()
+					}
+				} else {
+					consecutiveTimeouts = 0
+				}
 				reason := "sync: " + err.Error()
 				if cause := errors.Unwrap(err); cause != nil {
 					reason += " (" + cause.Error() + ")"

@@ -185,11 +185,20 @@ func (c *Client) request(ctx context.Context, method, path string, body any, key
 		req.Header.Set("Idempotency-Key", key)
 	}
 	client := c.HTTP
+	var usedTransport *http.Transport
 	if client == nil {
-		client = &http.Client{Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		usedTransport = currentAPITransport()
+		client = &http.Client{
+			Transport:     usedTransport,
+			Timeout:       30 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	response, err := client.Do(req)
 	if err != nil {
+		if usedTransport != nil && isTransportFailure(ctx, err) {
+			resetAPITransportIfSame(usedTransport)
+		}
 		return err
 	}
 	defer response.Body.Close()

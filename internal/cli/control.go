@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -193,6 +194,20 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	}
 	manager := account.New(ctx, credentials, initialEnv.API)
 	network := connectivity.NewMonitor(nil, 2*time.Second)
+	go func() {
+		for {
+			changed := network.Changes()
+			select {
+			case <-ctx.Done():
+				return
+			case <-changed:
+				runta.ResetHTTPConnections()
+				if tr, ok := http.DefaultTransport.(*http.Transport); ok {
+					tr.CloseIdleConnections()
+				}
+			}
+		}
+	}()
 	services := newDaemonServices(home, manager, network)
 	auditStore := audit.NewStore(home)
 	auditStore.Prune()

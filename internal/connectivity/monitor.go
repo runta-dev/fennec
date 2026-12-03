@@ -162,6 +162,13 @@ func (m *Monitor) Refresh() bool {
 	return m.refresh(false)
 }
 
+// NotifyPathChange re-evaluates local route availability and broadcasts a
+// topology change even if the Mac remained online (used by tests and callers
+// observing route/interface updates).
+func (m *Monitor) NotifyPathChange() bool {
+	return m.refresh(true)
+}
+
 func (m *Monitor) refresh(pathChanged bool) bool {
 	if m == nil {
 		return ProbeRoutingTable()

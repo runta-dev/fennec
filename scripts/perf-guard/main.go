@@ -31,6 +31,7 @@ func main() {
 		"board":        boardBench,
 		"computer-use": computerUseBench,
 		"mac":          macProbe,
+		"stability":    stabilityProbe,
 		"candidates":   candidates,
 		"judge":        judge,
 	}

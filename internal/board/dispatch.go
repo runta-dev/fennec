@@ -28,7 +28,7 @@ func (s Store) RecordImageSync(seen map[string]uint64, pending bool) error {
 
 // SyncStale is how long after its last sync the Mac replica counts as
 // offline.
-const SyncStale = 15 * time.Second
+const SyncStale = 20 * time.Second
 
 // syncFlipIn is how long until SyncStatus turns offline by age alone, with
 // nothing written; 0 when it won't (the cloud, or already stale).

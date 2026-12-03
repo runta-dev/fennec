@@ -79,7 +79,7 @@ func (channel *terminalChannel) start() <-chan struct{} {
 			case <-netChanged:
 				timer.Stop()
 				if transport != nil {
-					probe, cancel := context.WithTimeout(channel.ctx, 1500*time.Millisecond)
+					probe, cancel := context.WithTimeout(channel.ctx, topologyProbeTimeout)
 					offline := channel.network != nil && !channel.network.Online()
 					if offline {
 						transport.Suspend()
@@ -137,15 +137,31 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 		pending := channel.pending
 		go func() {
 			defer launchprofile.Begin("connection.recover")()
+			started := time.Now()
+			grace := reconnectChangeGrace
 			operation, cancel := context.WithTimeout(channel.ctx, 35*time.Second)
 			defer cancel()
 			if channel.network != nil {
-				changed := channel.network.Changes()
 				go func() {
-					select {
-					case <-changed:
-						cancel()
-					case <-operation.Done():
+					for {
+						changed := channel.network.Changes()
+						select {
+						case <-changed:
+							if !channel.network.Online() {
+								cancel()
+								return
+							}
+							// Ignore rapid macOS AF_ROUTE / RTM_IFINFO bursts while
+							// still online so a freshly started reconnect can finish
+							// (FEN-726). Only cancel if the attempt has been in flight
+							// long enough to be stuck on a stale route.
+							if time.Since(started) >= grace {
+								cancel()
+								return
+							}
+						case <-operation.Done():
+							return
+						}
 					}
 				}()
 			}
@@ -252,6 +268,15 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 // unreachableAfter is how long the cloud computer may stay unreachable before
 // the channel reports it, so an ordinary reconnect never changes the state.
 const unreachableAfter = 15 * time.Second
+
+// topologyProbeTimeout is how long a live-transport probe waits after a local
+// route change before retiring the connection; 4 s absorbs transient cloud
+// egress congestion while still retiring a dead socket quickly (FEN-726).
+var topologyProbeTimeout = 4 * time.Second
+
+// reconnectChangeGrace prevents online macOS AF_ROUTE / RTM_IFINFO bursts from
+// repeatedly canceling an in-flight reconnect before it can complete (FEN-726).
+var reconnectChangeGrace = 4 * time.Second
 
 func (channel *terminalChannel) connectionStatus(now time.Time) string {
 	if channel.network != nil && !channel.network.Online() {

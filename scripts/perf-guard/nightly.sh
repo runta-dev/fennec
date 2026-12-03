@@ -85,6 +85,7 @@ project=$("$work/perf-guard" meta -fixture "$work/fixture.json" -field project)
 thread=$("$work/perf-guard" meta -fixture "$work/fixture.json" -field thread)
 if ssh -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$MAC" true 2>/dev/null; then
   "$work/perf-guard" mac -ssh "$MAC" -project "$project" -thread "$thread" -out "$work/mac.json" && reports+=("$work/mac.json")
+  "$work/perf-guard" stability -ssh "$MAC" -out "$work/stability.json" -source "$SHA" && reports+=("$work/stability.json")
 fi
 
 # FEN-708: the cloud browser in a message, input to pixels. Its own browser
