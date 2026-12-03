@@ -98,3 +98,55 @@ func TestPersistentReleaseNeverDeletesDisk(t *testing.T) {
 		}
 	}
 }
+
+func TestPersistentLeaseReusesDiskAndPoolSlot(t *testing.T) {
+	directory := t.TempDir()
+	raw, err := os.ReadFile("../test-slot.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mock := `#!/bin/bash
+case "$1" in
+list) echo fennec-base; if [ -f "$QA_DIR/disk" ]; then echo fennec-patrol; fi ;;
+clone) echo clone >> "$QA_DIR/calls"; touch "$QA_DIR/disk" ;;
+run) echo "$$" > "$QA_DIR/pid"; echo 'vnc://:private-test-password@127.0.0.1:5901'; exec sleep 30 ;;
+ip) echo 127.0.0.1 ;;
+stop) kill "$(cat "$QA_DIR/pid")" ;;
+delete) echo delete >> "$QA_DIR/calls"; rm "$QA_DIR/disk" ;;
+*) exit 99 ;;
+esac
+`
+	for name, content := range map[string]string{"tart": mock, "ssh": "#!/bin/sh\nexit 0\n"} {
+		if err := os.WriteFile(filepath.Join(directory, name), []byte(content), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := strings.Split(string(raw), "case \"${1:-}\" in")[0]
+	body += `
+export PATH="$QA_DIR:$PATH"
+cmd_acquire --holder TEST --slot vm1 --persistent
+test -d "$STATE_DIR/vm1.lock"
+test -d "$PERSISTENT_LOCK"
+if (cmd_acquire --holder OTHER --slot vm2 --persistent); then exit 90; fi
+cmd_release vm1 --holder TEST
+test ! -d "$STATE_DIR/vm1.lock"
+test ! -d "$PERSISTENT_LOCK"
+test -f "$QA_DIR/disk"
+cmd_acquire --holder TEST --slot vm2 --persistent
+cmd_release vm2 --holder TEST
+test -f "$QA_DIR/disk"
+`
+	cmd := exec.Command("bash", "-c", body)
+	cmd.Env = append(os.Environ(), "HOME="+directory, "QA_DIR="+directory)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("lease lifecycle failed: %v\n%s", err, output)
+	}
+	if strings.Contains(string(output), "private-test-password") {
+		t.Fatal("lease output exposed VNC password")
+	}
+	calls, err := os.ReadFile(filepath.Join(directory, "calls"))
+	if err != nil || string(calls) != "clone\n" {
+		t.Fatalf("disk was not reused: %q (%v)", calls, err)
+	}
+}
