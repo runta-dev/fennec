@@ -503,13 +503,19 @@ func TestWrappedAskConsentPaths(t *testing.T) {
 }
 
 // The optional question prints the panel's exact lines from the one copy
-// source, after the required item's.
+// source, after the required item's. The AskPrompt is display-quoted and
+// the [y/N] question is last.
 func TestWrappedAskConsentCopy(t *testing.T) {
 	f := newAskFake(t, "y\nn\n", true)
 	if err := runWrapped([]string{"--no-open"}, f.io); err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Join(wrapped.ReadConsent(), "\n") + "\nContinue? [Y/n] \n" + wrapped.AskQuestion + "\n" + strings.Join(wrapped.AskConsent(), "\n") + "\n"
+	promptLines := strings.Split(wrapped.AskPrompt, "\n")
+	quoted := "\"" + strings.Join(promptLines, "\n") + "\""
+	wantAsk := strings.Join(wrapped.AskIntro(), "\n") + "\n" + quoted + "\n" + wrapped.AskCost + "\n" + wrapped.AskQuestion + "\n"
+	// Continue? is printed without a trailing newline; writeAskConsent's
+	// leading blank Fprintln supplies it before the ask block.
+	want := strings.Join(wrapped.ReadConsent(), "\n") + "\nContinue? [Y/n] \n" + wantAsk
 	if !strings.HasPrefix(f.stderr.String(), want) {
 		t.Fatalf("consent =\n%s\nwant prefix\n%s", f.stderr.String(), want)
 	}
@@ -521,10 +527,47 @@ func TestWrappedAskConsentCopy(t *testing.T) {
 			t.Fatalf("missing %q", line)
 		}
 	}
-	for _, line := range strings.Split(wrapped.AskPrompt, "\n") {
-		if !strings.Contains(f.stderr.String(), "\n"+line+"\n") {
-			t.Fatalf("prompt line %q not shown on its own line", line)
+}
+
+// TestWrappedAskConsentOrderAndQuotedPrompt asserts the CLI prints the
+// explanation before the [y/N] question, wraps AskPrompt in display-only
+// double quotes, and leaves the prompt sent to agents unquoted.
+func TestWrappedAskConsentOrderAndQuotedPrompt(t *testing.T) {
+	var buf bytes.Buffer
+	writeAskConsent(&buf)
+	out := buf.String()
+
+	intro := wrapped.AskIntro()
+	promptLines := strings.Split(wrapped.AskPrompt, "\n")
+	costIdx := strings.Index(out, wrapped.AskCost+"\n")
+	questionIdx := strings.Index(out, wrapped.AskQuestion+"\n")
+	if costIdx < 0 || questionIdx < 0 {
+		t.Fatalf("missing cost or question:\n%s", out)
+	}
+	if questionIdx < costIdx {
+		t.Fatalf("question printed before quota line:\n%s", out)
+	}
+	if !strings.HasSuffix(strings.TrimRight(out, "\n"), wrapped.AskQuestion) {
+		t.Fatalf("question is not last:\n%s", out)
+	}
+	for i, line := range intro {
+		idx := strings.Index(out, line+"\n")
+		if idx < 0 {
+			t.Fatalf("missing intro line %q:\n%s", line, out)
 		}
+		if idx > costIdx || idx > questionIdx {
+			t.Fatalf("intro line %d after cost/question:\n%s", i, out)
+		}
+	}
+	quotedBlock := "\"" + strings.Join(promptLines, "\n") + "\""
+	if !strings.Contains(out, quotedBlock) {
+		t.Fatalf("displayed AskPrompt is not wrapped in double quotes:\n%s", out)
+	}
+	if strings.HasPrefix(wrapped.AskPrompt, "\"") || strings.HasSuffix(wrapped.AskPrompt, "\"") {
+		t.Fatal("AskPrompt itself must stay unquoted for agents")
+	}
+	if strings.Contains(wrapped.AskPrompt, quotedBlock) {
+		t.Fatal("raw AskPrompt must not include the display quotes")
 	}
 }
 

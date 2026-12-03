@@ -145,15 +145,30 @@ func writeWrappedConsent(w io.Writer) {
 	}
 }
 
-// writeAskConsent is the optional question: the question line, then the
-// same lines the panel shows under it. AskQuestion already ends with
-// [y/N], so no second input prompt follows the lines.
+// writeAskConsent prints the optional consent explanation, then the
+// [y/N] question last so it sits immediately above the input. The
+// AskPrompt block is wrapped in double quotes for display only; the
+// prompt sent to agents stays unquoted.
 func writeAskConsent(w io.Writer) {
 	fmt.Fprintln(w)
-	fmt.Fprintln(w, wrapped.AskQuestion)
-	for _, line := range wrapped.AskConsent() {
+	for _, line := range wrapped.AskIntro() {
 		fmt.Fprintln(w, line)
 	}
+	promptLines := strings.Split(wrapped.AskPrompt, "\n")
+	for i, line := range promptLines {
+		switch {
+		case i == 0 && i == len(promptLines)-1:
+			fmt.Fprintf(w, "\"%s\"\n", line)
+		case i == 0:
+			fmt.Fprintf(w, "\"%s\n", line)
+		case i == len(promptLines)-1:
+			fmt.Fprintf(w, "%s\"\n", line)
+		default:
+			fmt.Fprintln(w, line)
+		}
+	}
+	fmt.Fprintln(w, wrapped.AskCost)
+	fmt.Fprintln(w, wrapped.AskQuestion)
 }
 
 // confirmAskAgents asks the optional question. Only y or yes agrees;
