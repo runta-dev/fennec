@@ -219,6 +219,7 @@ func webSendCommand(ctx context.Context, home string, args []string, stdin io.Re
 	guildID := fs.String("guild", "", "optional Discord server (guild) ID; omit for DMs")
 	replyTo := fs.String("reply-to", "", "optional Discord message ID to reply to")
 	textFlag := fs.String("text", "", "message text to send (reads stdin when empty)")
+	requestID := fs.String("request-id", "", "stable send ID for retry deduplication; defaults to identical content for ten minutes")
 	project := fs.String("project", strings.TrimSpace(os.Getenv("FENNEC_PROJECT")), "project ID for monitor connection updates")
 	watcher := fs.String("watcher", strings.TrimSpace(os.Getenv("FENNEC_TRIGGER")), "monitor name for connection updates")
 	syncWatchers := fs.String("sync-watchers", "", "comma-separated extra monitor names whose connection state should stay in sync")
@@ -249,6 +250,7 @@ func webSendCommand(ctx context.Context, home string, args []string, stdin io.Re
 		GuildID:       *guildID,
 		ReplyTo:       *replyTo,
 		Text:          text,
+		RequestID:     *requestID,
 		Project:       *project,
 		Watcher:       *watcher,
 		SyncWatchers:  extra,

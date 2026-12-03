@@ -301,7 +301,7 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	if opts.SharedBrowser {
 		lockTarget = filepath.Join(opts.Home, ".fen", "discord", "shared-web-poll")
 	}
-	unlock, err := lockProfile(lockTarget)
+	unlock, err := lockProfileContext(ctx, lockTarget)
 	if err != nil {
 		return err
 	}

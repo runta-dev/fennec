@@ -32,16 +32,17 @@ type WebSendOptions struct {
 	Project       string
 	Watcher       string
 	SyncWatchers  []string
+	RequestID     string
 }
 
-// WebSendResult is returned after verifying the sent message appeared in the
-// conversation DOM.
+// WebSendResult identifies the message acknowledged by Discord's send response.
 type WebSendResult struct {
-	Status    string `json:"status"`
-	ChannelID string `json:"channel_id"`
-	GuildID   string `json:"guild_id,omitempty"`
-	MessageID string `json:"message_id"`
-	Link      string `json:"link"`
+	Status       string `json:"status"`
+	ChannelID    string `json:"channel_id"`
+	GuildID      string `json:"guild_id,omitempty"`
+	MessageID    string `json:"message_id"`
+	Link         string `json:"link"`
+	Deduplicated bool   `json:"deduplicated,omitempty"`
 }
 
 func webChannelURL(guildID, channelID string) string {
@@ -55,12 +56,16 @@ func webChannelURL(guildID, channelID string) string {
 
 // WebSend opens the target Discord DM or channel in the logged-in browser,
 // types into Discord's own message input box with human-like pacing, submits,
-// and verifies the new message appears in the conversation DOM.
-func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (WebSendResult, error) {
+// and verifies Discord's response to that exact send request.
+func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (result WebSendResult, sendErr error) {
 	opts.ChannelID = strings.TrimSpace(opts.ChannelID)
 	opts.GuildID = strings.TrimSpace(opts.GuildID)
 	opts.ReplyTo = strings.TrimSpace(opts.ReplyTo)
-	opts.Text = strings.TrimSpace(opts.Text)
+	opts.Text = strings.TrimSpace(strings.ReplaceAll(opts.Text, "\r\n", "\n"))
+	opts.RequestID = strings.TrimSpace(opts.RequestID)
+	if opts.GuildID == "@me" {
+		opts.GuildID = ""
+	}
 
 	if !isSnowflake(opts.ChannelID) {
 		return WebSendResult{}, fmt.Errorf("discord web-send: invalid channel_id %q", opts.ChannelID)
@@ -82,11 +87,32 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (WebSen
 	if opts.SharedBrowser {
 		lockTarget = filepath.Join(opts.Home, ".fen", "discord", "shared-web-poll")
 	}
-	unlock, err := lockProfile(lockTarget)
+	unlock, err := lockProfileContext(ctx, lockTarget)
 	if err != nil {
 		return WebSendResult{}, err
 	}
 	defer unlock()
+	receiptPath, digest := sendReceiptPath(opts)
+	unlockReceipt, err := lockProfileContext(ctx, receiptPath)
+	if err != nil {
+		return WebSendResult{}, err
+	}
+	defer unlockReceipt()
+	previous, err := readSendReceipt(receiptPath, digest, opts.RequestID != "")
+	if err != nil {
+		return WebSendResult{}, err
+	}
+	if previous != nil {
+		if previous.Result.Status != "sent" {
+			return previous.Result, fmt.Errorf("discord web-send: delivery_unknown; previous submission may have succeeded; refusing to resend (receipt: %s)", receiptPath)
+		}
+		result = previous.Result
+		result.Deduplicated = true
+		if stdout != nil {
+			_ = json.NewEncoder(stdout).Encode(result)
+		}
+		return result, nil
+	}
 
 	// Enforce gentle pacing between consecutive sends to avoid triggering Discord rate limits.
 	enforceSendPacing(ctx, opts.Home)
@@ -102,6 +128,9 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (WebSen
 		return WebSendResult{}, err
 	}
 	defer session.Close()
+	if _, err := session.call(ctx, "Emulation.setFocusEmulationEnabled", map[string]any{"enabled": true}); err != nil {
+		return WebSendResult{}, fmt.Errorf("discord web-send: not_sent; enable background input: %w", err)
+	}
 
 	// Wait until either the conversation editor + messages are ready or we detect a login/captcha block.
 	type editorState struct {
@@ -159,13 +188,21 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (WebSen
 	if !st.HasEditor {
 		return WebSendResult{}, fmt.Errorf("discord web-send: message input box not found on %s (check channel access or login state)", st.Path)
 	}
-
-	// Snapshot existing message IDs before sending so we can identify the newly created message.
-	var beforeMsgs []webDOMMessage
-	_ = session.evalJSON(ctx, jsReadMessages, &beforeMsgs)
-	beforeSet := make(map[string]bool, len(beforeMsgs))
-	for _, m := range beforeMsgs {
-		beforeSet[m.ID] = true
+	expectedPath := strings.TrimPrefix(targetURL, "https://discord.com")
+	if st.Path != expectedPath {
+		return WebSendResult{}, fmt.Errorf("discord web-send: not_sent; opened %s instead of %s", st.Path, expectedPath)
+	}
+	trace := &sendTrace{channelID: opts.ChannelID, text: opts.Text, replyTo: opts.ReplyTo}
+	session.onEvent = trace.event
+	if _, err := session.call(ctx, "Network.enable", map[string]any{}); err != nil {
+		return WebSendResult{}, fmt.Errorf("discord web-send: not_sent; enable delivery tracking: %w", err)
+	}
+	var initial sendEditorSnapshot
+	if err := session.evalJSON(ctx, jsSendEditorSnapshot, &initial); err != nil {
+		return WebSendResult{}, err
+	}
+	if initial.Text != "" && initial.Text != opts.Text {
+		return WebSendResult{}, errors.New("discord web-send: not_sent; conversation has an unrelated draft; leaving it unchanged")
 	}
 
 	// Optional reply-to: move real pointer onto the target message so Discord's
@@ -207,13 +244,42 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (WebSen
 		clickReplyJS := fmt.Sprintf(`(() => {
 			const li = document.querySelector('li[id^="chat-messages-"][id$="-%s"]');
 			if (!li) return "not_found";
-			const btn = li.querySelector('[aria-label="Reply"], [aria-label="\u56de\u590d"], [aria-label*="Reply"], [aria-label*="\u56de\u590d"]');
+			const btn = li.querySelector('[aria-label="Reply"], [aria-label="\u56de\u590d"]');
 			if (!btn) return "no_button";
 			btn.click();
 			return "ok";
 		})()`, opts.ReplyTo)
 		var replyRes string
-		if err := session.evalJSON(ctx, clickReplyJS, &replyRes); err != nil || replyRes != "ok" {
+		if err := session.evalJSON(ctx, clickReplyJS, &replyRes); err != nil {
+			return WebSendResult{}, err
+		}
+		if replyRes == "no_button" {
+			openMenuJS := fmt.Sprintf(`(() => {
+				const message = document.querySelector('li[id^="chat-messages-"][id$="-%s"] [role="article"]');
+				if (!message) return false;
+				const box = message.getBoundingClientRect();
+				message.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, button: 2, clientX: box.left + 80, clientY: box.top + 10}));
+				return true;
+			})()`, opts.ReplyTo)
+			var opened bool
+			if err := session.evalJSON(ctx, openMenuJS, &opened); err != nil || !opened {
+				return WebSendResult{}, fmt.Errorf("discord web-send: could not open reply menu for %s", opts.ReplyTo)
+			}
+			for attempt := 0; attempt < 60; attempt++ {
+				if !sleep(ctx, 250*time.Millisecond) {
+					return WebSendResult{}, ctx.Err()
+				}
+				var clicked bool
+				if err := session.evalJSON(ctx, `(() => { const button = document.querySelector('[role="menu"] #message-reply'); if (!button) return false; button.click(); return true; })()`, &clicked); err != nil {
+					return WebSendResult{}, err
+				}
+				if clicked {
+					replyRes = "ok"
+					break
+				}
+			}
+		}
+		if replyRes != "ok" {
 			return WebSendResult{}, fmt.Errorf("discord web-send: could not attach reply_to %s (%s)", opts.ReplyTo, replyRes)
 		}
 		if !sleep(ctx, 400*time.Millisecond) {
@@ -228,6 +294,11 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (WebSen
 		if (!el) return false;
 		el.focus();
 		el.click();
+		const range = document.createRange();
+		range.selectNodeContents(el);
+		const selection = window.getSelection();
+		selection.removeAllRanges();
+		selection.addRange(range);
 		return true;
 	})()`
 	if err := session.evalJSON(ctx, jsFocusEditor, &focused); err != nil || !focused {
@@ -257,6 +328,44 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (WebSen
 	if !sleep(ctx, 350*time.Millisecond) {
 		return WebSendResult{}, ctx.Err()
 	}
+	var before sendEditorSnapshot
+	if err := session.evalJSON(ctx, jsSendEditorSnapshot, &before); err != nil {
+		return WebSendResult{}, err
+	}
+	if before.Path != expectedPath || !before.Focused || !before.HasFocus || before.Text != opts.Text {
+		failed := &webSendReceipt{CreatedAt: time.Now(), UpdatedAt: time.Now(), Digest: digest, Before: initial, After: before, Result: WebSendResult{Status: "not_sent", ChannelID: opts.ChannelID, GuildID: opts.GuildID}}
+		if err := writeSendReceipt(receiptPath, failed); err != nil {
+			return failed.Result, fmt.Errorf("discord web-send: not_sent; editor verification failed; save diagnostic: %w", err)
+		}
+		return failed.Result, fmt.Errorf("discord web-send: not_sent; editor verification failed (path=%s focused=%t document_focus=%t text_matches=%t; receipt: %s)", before.Path, before.Focused, before.HasFocus, before.Text == opts.Text, receiptPath)
+	}
+	receipt := &webSendReceipt{
+		CreatedAt: time.Now(), UpdatedAt: time.Now(), Digest: digest, Before: before,
+		Result: WebSendResult{Status: "delivery_unknown", ChannelID: opts.ChannelID, GuildID: opts.GuildID},
+	}
+	if err := writeSendReceipt(receiptPath, receipt); err != nil {
+		return WebSendResult{}, fmt.Errorf("discord web-send: not_sent; save submission guard: %w", err)
+	}
+	defer func() {
+		if result.Status == "" {
+			result = receipt.Result
+		}
+		receipt.Result = result
+		receipt.UpdatedAt = time.Now()
+		for _, request := range trace.requests {
+			receipt.Requests = append(receipt.Requests, request)
+		}
+		if err := writeSendReceipt(receiptPath, receipt); err != nil {
+			sendErr = fmt.Errorf("discord web-send: status=%s message_id=%s; save receipt: %w", result.Status, result.MessageID, err)
+		}
+		if sendErr != nil {
+			sendErr = fmt.Errorf("%w (delivery=%s; receipt: %s)", sendErr, result.Status, receiptPath)
+		}
+		log.Printf("discord web-send: status=%s channel=%s message=%s requests=%d receipt=%s", result.Status, opts.ChannelID, result.MessageID, len(trace.requests), receiptPath)
+		if sendErr == nil && stdout != nil {
+			_ = json.NewEncoder(stdout).Encode(result)
+		}
+	}()
 
 	// Press Enter to submit the message.
 	if err := session.dispatchKey(ctx, "Enter", "Enter", 13, 0); err != nil {
@@ -264,13 +373,19 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (WebSen
 	}
 	recordSendTime(opts.Home)
 
-	// Verify the new message actually appears in the conversation DOM with a real snowflake ID.
-	wantNeedle := firstLineNeedle(opts.Text)
+	lastObservationOK := false
 	for attempt := 0; attempt < 12; attempt++ {
 		if !sleep(ctx, time.Second) {
 			return WebSendResult{}, ctx.Err()
 		}
 		var postState editorState
+		lastObservationOK = session.evalJSON(ctx, jsSendEditorSnapshot, &receipt.After) == nil
+		if messageID := trace.confirm(ctx, session); messageID != "" {
+			return WebSendResult{Status: "sent", ChannelID: opts.ChannelID, GuildID: opts.GuildID, MessageID: messageID, Link: targetURL + "/" + messageID}, nil
+		}
+		if trace.rejected() {
+			return WebSendResult{Status: "not_sent", ChannelID: opts.ChannelID, GuildID: opts.GuildID}, errors.New("discord web-send: Discord rejected the send request; see receipt for HTTP status")
+		}
 		if err := session.evalJSON(ctx, jsCheckEditor, &postState); err == nil {
 			if postState.HasCaptcha {
 				return WebSendResult{}, errors.New("discord web-send: blocked by verification/captcha after submit")
@@ -280,75 +395,33 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (WebSen
 				return WebSendResult{}, errors.New("discord web-send: session expired during send")
 			}
 		}
-		var afterMsgs []webDOMMessage
-		if err := session.evalJSON(ctx, jsReadMessages, &afterMsgs); err != nil {
-			continue
-		}
-		for i := len(afterMsgs) - 1; i >= 0; i-- {
-			m := afterMsgs[i]
-			if !isSnowflake(m.ID) || beforeSet[m.ID] {
-				continue
-			}
-			if wantNeedle == "" || strings.Contains(m.Content, wantNeedle) {
-				res := WebSendResult{
-					Status:    "sent",
-					ChannelID: opts.ChannelID,
-					GuildID:   opts.GuildID,
-					MessageID: m.ID,
-					Link:      targetURL + "/" + m.ID,
-				}
-				if stdout != nil {
-					_ = json.NewEncoder(stdout).Encode(res)
-				}
-				log.Printf("discord web-send: sent message %s to channel %s", m.ID, opts.ChannelID)
-				return res, nil
-			}
-		}
 	}
-
-	// Check if a rate-limit or error toast is visible.
-	var failReason string
-	const jsFailHint = `(() => {
-		const el = document.querySelector('[role="alert"], [class*="messageError"], [class*="isFailed"], [class*="slowmode"]');
-		return el ? (el.innerText || "").trim().slice(0, 200) : "";
-	})()`
-	_ = session.evalJSON(ctx, jsFailHint, &failReason)
-	if failReason != "" {
-		return WebSendResult{}, fmt.Errorf("discord web-send: message not confirmed (%s)", failReason)
+	if lastObservationOK && len(trace.requests) == 0 && receipt.After.Path == expectedPath && receipt.After.Focused && receipt.After.Text == opts.Text {
+		return WebSendResult{Status: "not_sent", ChannelID: opts.ChannelID, GuildID: opts.GuildID}, errors.New("discord web-send: no send request observed; message remains in editor")
 	}
-	return WebSendResult{}, errors.New("discord web-send: timed out waiting for sent message to appear in conversation")
+	return WebSendResult{}, errors.New("discord web-send: delivery_unknown; no conclusive server receipt; do not resend automatically")
 }
 
 func (s *cdpSession) dispatchKey(ctx context.Context, key, code string, vk, modifiers int) error {
-	for _, typ := range []string{"rawKeyDown", "keyUp"} {
-		_, err := s.call(ctx, "Input.dispatchKeyEvent", map[string]any{
+	for _, typ := range []string{"keyDown", "keyUp"} {
+		params := map[string]any{
 			"type":                  typ,
 			"key":                   key,
 			"code":                  code,
 			"windowsVirtualKeyCode": vk,
 			"nativeVirtualKeyCode":  vk,
 			"modifiers":             modifiers,
-		})
+		}
+		if typ == "keyDown" && key == "Enter" {
+			params["text"] = "\r"
+			params["unmodifiedText"] = "\r"
+		}
+		_, err := s.call(ctx, "Input.dispatchKeyEvent", params)
 		if err != nil {
 			return err
 		}
 	}
 	return nil
-}
-
-func firstLineNeedle(text string) string {
-	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		runes := []rune(line)
-		if len(runes) > 32 {
-			return string(runes[:32])
-		}
-		return line
-	}
-	return ""
 }
 
 func sendStampPath(home string) string {

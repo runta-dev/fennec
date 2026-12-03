@@ -99,6 +99,11 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 		}
 	}
 	messages = []webDOMMessage{messageAt(time.Now().Add(-24*time.Hour), otherID)}
+	releaseProfile, err := lockProfile(filepath.Join(home, ".fen", "discord", "shared-web-poll"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.AfterFunc(150*time.Millisecond, releaseProfile)
 	poll(0)
 	messages = []webDOMMessage{messageAt(time.Now().Add(-23*time.Hour), otherID)}
 	poll(0)

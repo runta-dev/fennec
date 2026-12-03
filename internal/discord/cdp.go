@@ -26,6 +26,7 @@ type cdpSession struct {
 	conn           *websocket.Conn
 	closeTargetURL string
 	nextID         atomic.Int64
+	onEvent        func(string, json.RawMessage)
 }
 
 func findChrome() (string, error) {
@@ -272,6 +273,8 @@ func (s *cdpSession) call(ctx context.Context, method string, params map[string]
 	for {
 		var msg struct {
 			ID     int64           `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
 			Result json.RawMessage `json:"result"`
 			Error  *struct {
 				Code    int    `json:"code"`
@@ -282,7 +285,10 @@ func (s *cdpSession) call(ctx context.Context, method string, params map[string]
 			return nil, err
 		}
 		if msg.ID != id {
-			continue // ignore async CDP events
+			if msg.Method != "" && s.onEvent != nil {
+				s.onEvent(msg.Method, msg.Params)
+			}
+			continue
 		}
 		if msg.Error != nil {
 			return nil, fmt.Errorf("cdp %s: %s", method, msg.Error.Message)
@@ -352,6 +358,14 @@ func (s *cdpSession) screenshotPNG(ctx context.Context, path string) error {
 // lockProfile acquires an exclusive flock on <profileDir>.lock so concurrent
 // web-login / web-poll invocations never corrupt the Chrome profile.
 func lockProfile(profileDir string) (func(), error) {
+	return acquireProfileLock(context.Background(), profileDir, false)
+}
+
+func lockProfileContext(ctx context.Context, profileDir string) (func(), error) {
+	return acquireProfileLock(ctx, profileDir, true)
+}
+
+func acquireProfileLock(ctx context.Context, profileDir string, wait bool) (func(), error) {
 	if err := os.MkdirAll(filepath.Dir(profileDir), 0700); err != nil {
 		return nil, err
 	}
@@ -360,9 +374,27 @@ func lockProfile(profileDir string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		f.Close()
-		return nil, errors.New("discord web: profile is currently in use by another process")
+	for {
+		if err := ctx.Err(); err != nil {
+			f.Close()
+			return nil, fmt.Errorf("discord web: waiting for profile: %w", err)
+		}
+		err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) {
+			f.Close()
+			return nil, err
+		}
+		if !wait {
+			f.Close()
+			return nil, errors.New("discord web: profile is currently in use by another process")
+		}
+		if !sleep(ctx, 100*time.Millisecond) {
+			f.Close()
+			return nil, fmt.Errorf("discord web: waiting for profile: %w", ctx.Err())
+		}
 	}
 	return func() {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
