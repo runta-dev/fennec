@@ -381,3 +381,46 @@ func TestStartWatchSplitsTheMarkerAcrossWrites(t *testing.T) {
 		t.Fatalf("%v %q", w.started(), out.String())
 	}
 }
+
+func TestOnlyCredentialFreeOriginsAreFetchedByWorkers(t *testing.T) {
+	for url, want := range map[string]bool{
+		"https://github.com/runta-dev/fennec.git":            true,
+		"git@github.com:runta-dev/fennec.git":                true,
+		"ssh://git@github.com/runta-dev/fennec.git":          true,
+		"https://user:token@github.com/runta-dev/fennec.git": false,
+		"https://x-access-token@github.com/a/b.git":          false,
+		"/srv/git/repo.git":                                  false,
+		"file:///srv/git/repo.git":                           false,
+		"https://github.com/a/b.git; touch pwned":            false,
+	} {
+		if got := publicURL(url) != ""; got != want {
+			t.Fatalf("%s: %v", url, got)
+		}
+	}
+}
+
+func TestWorkerSeedsItsMirrorFromOrigin(t *testing.T) {
+	s := newSimulation(t)
+	// A Fennec-like origin the fake worker can reach; publicURL would refuse
+	// a local path, so the test sets it directly after the snapshot.
+	origin := filepath.Join(filepath.Dir(s.workers), "origin.git")
+	if out, err := exec.Command("git", "clone", "-q", "--bare", s.cloud, origin).CombinedOutput(); err != nil {
+		t.Fatalf("%s", out)
+	}
+	snapshot, err := takeSnapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot.origin = origin
+	s.set("box", idle["box"])
+	worker := placement.Worker{Alias: "box", Metrics: idle["box"]}
+	var out, errOut bytes.Buffer
+	ran, code, err := s.runner().runWorker(context.Background(), worker, snapshot, false, []string{"sh", "-c", "cat tracked.txt"}, &out, &errOut)
+	if !ran || code != 0 || err != nil || out.String() != "edited\n" {
+		t.Fatalf("%v %d %v %q %s", ran, code, err, out.String(), errOut.String())
+	}
+	refs, _ := exec.Command("git", "-C", filepath.Join(s.workers, "box", ".cache", "fennec", "build", snapshot.key(), "mirror.git"), "for-each-ref", "--format=%(refname)", "refs/remotes/origin").Output()
+	if !strings.Contains(string(refs), "refs/remotes/origin/") {
+		t.Fatalf("mirror not seeded from origin: %q", refs)
+	}
+}

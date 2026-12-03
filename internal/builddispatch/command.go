@@ -201,6 +201,9 @@ func (executor runner) runCloud(ctx context.Context, home string, command []stri
 // so the caller's own index and files are left alone.
 type source struct {
 	top, prefix, revision string
+	// origin is the checkout's origin URL when it carries no credentials:
+	// the worker fetches it first, so the push only sends what is local.
+	origin string
 }
 
 func git(ctx context.Context, dir string, env []string, args ...string) (string, error) {
@@ -226,6 +229,9 @@ func takeSnapshot(ctx context.Context) (source, error) {
 	}
 	if s.prefix, err = git(ctx, cwd, nil, "rev-parse", "--show-prefix"); err != nil {
 		return s, err
+	}
+	if origin, err := git(ctx, s.top, nil, "remote", "get-url", "origin"); err == nil {
+		s.origin = publicURL(origin)
 	}
 	head, err := git(ctx, s.top, nil, "rev-parse", "--verify", "HEAD^{commit}")
 	if err != nil {
@@ -268,6 +274,21 @@ func takeSnapshot(ctx context.Context) (source, error) {
 	return s, err
 }
 
+var (
+	httpsURL = regexp.MustCompile(`^https://[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._/~-]+$`)
+	scpURL   = regexp.MustCompile(`^git@[A-Za-z0-9.-]+:[A-Za-z0-9._/~-]+$`)
+	sshURL   = regexp.MustCompile(`^ssh://git@[A-Za-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._/~-]+$`)
+)
+
+// publicURL returns url when the worker may fetch it itself: a network
+// remote with no password or token in it. Anything else returns "".
+func publicURL(url string) string {
+	if httpsURL.MatchString(url) || scpURL.MatchString(url) || sshURL.MatchString(url) {
+		return url
+	}
+	return ""
+}
+
 var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
 // key names a checkout's place on a worker: its folder name and a hash of
@@ -291,6 +312,11 @@ func quote(value string) string {
 func (executor runner) runWorker(ctx context.Context, worker placement.Worker, s source, submodules bool, command []string, stdout, stderr io.Writer) (ran bool, exit int, err error) {
 	base := ".cache/fennec/build/" + s.key()
 	prepare := "set -e; mkdir -p \"$HOME\"/" + quote(base) + "; cd \"$HOME\"/" + quote(base) + "; test -d mirror.git || git init -q --bare mirror.git"
+	if s.origin != "" {
+		// Best effort, with the worker's own access and bandwidth: a
+		// private origin it cannot read just means a bigger push.
+		prepare += "; GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=10' GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=20 git -C mirror.git fetch -q --no-tags " + quote(s.origin) + " '+refs/heads/*:refs/remotes/origin/*' >/dev/null 2>&1 || true"
+	}
 	if code, err := executor.local(ctx, append(append([]string{}, executor.ssh...), worker.Alias, "sh -c "+quote(prepare)), io.Discard, stderr); err != nil || code != 0 {
 		return false, 0, nil
 	}
