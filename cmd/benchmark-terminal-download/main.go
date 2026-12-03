@@ -65,10 +65,14 @@ func run() (result error) {
 	accountPath := flag.String("account", filepath.Join(home, ".local/state/fennec-patrol-test/account.json"), "protected Integration test account file")
 	artifacts := flag.String("artifacts", "", "directory containing exact release Linux binaries")
 	version := flag.String("version", "", "published artifact version")
+	installedClient := flag.String("client", "", "installed app's fen executable for isolated full preparation")
 	samples := flag.Int("samples", 3, "samples per path")
 	flag.Parse()
 	if *artifacts == "" || *version == "" || *samples < 1 {
 		return fmt.Errorf("artifacts, version and positive samples required")
+	}
+	if *installedClient != "" && updater.BundleVersion(filepath.Dir(filepath.Dir(filepath.Dir(*installedClient)))) != *version {
+		return fmt.Errorf("installed app version does not match the benchmark version")
 	}
 	var account struct{ Email, Password, ID string }
 	raw, err := os.ReadFile(*accountPath)
@@ -181,6 +185,40 @@ rm -f "$HOME/.local/bin/herdr-core" "$HOME/.local/bin/hc" "$HOME/.local/fennec/b
 			if !strings.Contains(installLog.String(), "terminal service install: "+actual+",") {
 				return fmt.Errorf("requested %s path was not exercised", mode)
 			}
+		}
+	}
+	if *installedClient != "" {
+		if err := setup.Exec(ctx, connection, `rm -rf "$HOME/.local/fennec/terminal"; rm -f "$HOME/.local/fennec/bin/fennec-terminal"`); err != nil {
+			return err
+		}
+		testHome, err := os.MkdirTemp("", "fen792-client-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(testHome)
+		if err := runta.SaveSelectedRuntime(testHome, account.ID, runtime.ID); err != nil {
+			return err
+		}
+		input, err := json.Marshal(map[string]string{"token": session.AccessToken})
+		if err != nil {
+			return err
+		}
+		command := exec.CommandContext(ctx, *installedClient, "prepare-runtime")
+		command.Env = append(os.Environ(), "HOME="+testHome, "FENNEC_RUNTA_ENV=integration", "FENNEC_TEST_MODE=1")
+		command.Stdin = bytes.NewReader(input)
+		started := time.Now()
+		output, prepareErr := command.CombinedOutput()
+		for _, line := range strings.Split(string(output), "\n") {
+			if strings.Contains(line, "terminal service install:") || strings.Contains(line, "session preparation stage=") {
+				fmt.Println(line)
+			}
+		}
+		fmt.Printf("installed_client_preparation_ms=%d error=%v time=%s\n", time.Since(started).Milliseconds(), prepareErr, time.Now().Format(time.RFC3339))
+		if prepareErr != nil {
+			return fmt.Errorf("installed client preparation failed: %w", prepareErr)
+		}
+		if !bytes.Contains(output, []byte("terminal service install: download, 0 bytes sent")) {
+			return fmt.Errorf("installed client did not exercise a zero-upload download")
 		}
 	}
 	return nil
