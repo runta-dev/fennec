@@ -93,6 +93,7 @@ if [ -x "$bin" ] && printf '%%s  %%s\n' '%s' "$bin" | sha256sum -c - >/dev/null 
  fi
  printf 'already_installed\n'
 else
+ rm -f "$bin" "$root"/.upload-*
  current=$(readlink "$HOME/.local/fennec/bin/fennec-terminal" 2>/dev/null || true)
  cached="$HOME/.local/fennec/terminal/%s/fennec-terminal"
  if [ -x "$cached" ] && printf '%%s  %%s\n' '%s' "$cached" | sha256sum -c - >/dev/null 2>&1; then
@@ -158,6 +159,7 @@ root="$HOME/.local/fennec/terminal/%s"
 bin_dir="$HOME/.local/fennec/bin"
 mkdir -p "$root" "$bin_dir"
 chmod 700 "$root" "$bin_dir"
+rm -f "$root"/.upload-* "$bin_dir"/.terminal-*
 staged="$root/.upload-%s"
 trap 'rm -f "$staged"' EXIT
 %s > "$staged"

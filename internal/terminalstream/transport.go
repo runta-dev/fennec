@@ -10,6 +10,7 @@ import (
 	"net"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -129,6 +130,28 @@ func ProbeSSHContext(ctx context.Context, client *ssh.Client, command string) (*
 	return startSSHContext(ctx, client, command, true)
 }
 
+type boundedStderr struct {
+	mu    sync.Mutex
+	data  []byte
+	limit int
+}
+
+func (b *boundedStderr) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.data = append(b.data, p...)
+	if b.limit > 0 && len(b.data) > b.limit {
+		b.data = b.data[len(b.data)-b.limit:]
+	}
+	return len(p), nil
+}
+
+func (b *boundedStderr) Tail() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return strings.TrimSpace(string(b.data))
+}
+
 func startSSHContext(ctx context.Context, client *ssh.Client, command string, probe bool) (*Transport, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -150,11 +173,23 @@ func startSSHContext(ctx context.Context, client *ssh.Client, command string, pr
 		return nil, err
 	}
 	go ssh.DiscardRequests(requests)
-	go io.Copy(io.Discard, channel.Stderr())
+	stderrTail := &boundedStderr{limit: 4096}
+	stderrDone := make(chan struct{})
+	go func() {
+		defer close(stderrDone)
+		_, _ = io.Copy(stderrTail, channel.Stderr())
+	}()
 	transport := startTransport(channel, channel, func() error { return nil }, channel.Close, nil, client.Close)
 	if probe {
 		if err := transport.Ready(ctx); err != nil {
 			transport.Close()
+			select {
+			case <-stderrDone:
+			case <-time.After(100 * time.Millisecond):
+			}
+			if tail := stderrTail.Tail(); tail != "" {
+				return nil, fmt.Errorf("%w: %s", err, tail)
+			}
 			return nil, err
 		}
 	}

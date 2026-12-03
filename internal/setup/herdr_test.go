@@ -65,3 +65,72 @@ func TestHerdrSetupScriptUsesSharedSessionPath(t *testing.T) {
 		t.Fatal("legacy PATH export remains")
 	}
 }
+
+func TestHerdrSelfHealsStaleSocketAndLock(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local/bin")
+	stateDir := filepath.Join(home, ".local/state/herdr-core/default")
+	os.MkdirAll(bin, 0700)
+	os.MkdirAll(stateDir, 0700)
+	// Seed stale socket and lock files left behind by a crashed server.
+	os.WriteFile(filepath.Join(stateDir, "default.sock"), []byte("stale"), 0600)
+	os.WriteFile(filepath.Join(stateDir, "core.lock"), []byte("stale"), 0600)
+	fake := `#!/bin/sh
+state="$HOME/.local/state/herdr-core/default"
+case "$1 $2" in
+ '--version ') echo 'hc 0.1.18';;
+ 'server status') test -f "$HOME/core-running";;
+ 'server start')
+  if [ -e "$state/default.sock" ] || [ -e "$state/core.lock" ]; then
+   echo 'address already in use' >&2
+   exit 1
+  fi
+  touch "$HOME/core-running"
+  ;;
+ 'ls --json') test -f "$HOME/core-running";;
+ *) exit 97;;
+esac
+`
+	os.WriteFile(filepath.Join(bin, "herdr-core"), []byte(fake), 0700)
+	cmd := exec.Command("sh", "-s")
+	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_STATE_HOME="+filepath.Join(home, ".local/state"))
+	cmd.Stdin = strings.NewReader(HerdrSetupScript)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("expected stale socket/lock to self-heal: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(filepath.Join(stateDir, "default.sock")); !os.IsNotExist(err) {
+		t.Fatalf("stale socket was not cleaned")
+	}
+}
+
+func TestHerdrSelfHealsTruncatedBinaryBeforeDownload(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local/bin")
+	stateDir := filepath.Join(home, ".local/state/herdr-core/default")
+	os.MkdirAll(bin, 0700)
+	os.MkdirAll(stateDir, 0700)
+	// Truncated binary and stale socket from an interrupted install.
+	corruptPath := filepath.Join(bin, "herdr-core")
+	os.WriteFile(corruptPath, []byte("\x7fELFtruncated"), 0700)
+	os.WriteFile(filepath.Join(stateDir, "default.sock"), []byte("stale"), 0600)
+	// Stub curl to fail immediately so we verify cleanup without hitting network.
+	stubBin := filepath.Join(home, "stub-bin")
+	os.MkdirAll(stubBin, 0700)
+	os.WriteFile(filepath.Join(stubBin, "curl"), []byte("#!/bin/sh\necho 'stub-curl-invoked' >&2\nexit 42\n"), 0700)
+	cmd := exec.Command("sh", "-s")
+	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_STATE_HOME="+filepath.Join(home, ".local/state"), "PATH="+stubBin+":"+os.Getenv("PATH"))
+	cmd.Stdin = strings.NewReader(HerdrSetupScript)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatal("expected stub curl to fail")
+	}
+	if !strings.Contains(string(out), "stub-curl-invoked") {
+		t.Fatalf("expected script to clean corrupted binary and attempt reinstall, got: %s", out)
+	}
+	if _, err := os.Stat(corruptPath); !os.IsNotExist(err) {
+		t.Fatalf("corrupted herdr-core was not removed before reinstall")
+	}
+	if _, err := os.Stat(filepath.Join(stateDir, "default.sock")); !os.IsNotExist(err) {
+		t.Fatalf("stale socket was not removed before reinstall")
+	}
+}

@@ -222,6 +222,10 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			if transport != nil {
 				transport.Close()
 			}
+			log.Printf("session preparation startResident failed: %s", setup.SanitizeFailureText(err.Error(), 512))
+			cleanCtx, cleanCancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+			_ = setup.ExecPublicCheck(cleanCtx, connection, `rm -f "$HOME/.local/fennec/bin"/.terminal-* "$HOME/.local/fennec/terminal"/*/.upload-*`)
+			cleanCancel()
 			return err
 		}
 		resident = transport

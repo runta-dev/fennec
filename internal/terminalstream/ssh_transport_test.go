@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"fennec/internal/commandstream"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +70,10 @@ func TestSSHTransportClosePreservesSharedConnection(t *testing.T) {
 						_ = ServeWithSockets(context.Background(), channel, channel, nil, nil, nil, nil, func(ctx context.Context, _ string) (net.Conn, error) {
 							return commandstream.Dial(ctx), nil
 						})
+					} else if command.Command == "missing-terminal" {
+						_, _ = channel.Stderr().Write([]byte("fennec-terminal: missing binary\n"))
+						_, _ = channel.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{127}))
+						return
 					} else {
 						_, _ = channel.Write([]byte("still connected"))
 					}
@@ -88,6 +93,8 @@ func TestSSHTransportClosePreservesSharedConnection(t *testing.T) {
 	if failed, err := ProbeSSHContext(probe, client, "missing-terminal"); err == nil {
 		failed.Close()
 		t.Fatal("missing terminal accepted")
+	} else if !strings.Contains(err.Error(), "missing binary") {
+		t.Fatalf("expected stderr tail in probe error, got: %v", err)
 	}
 	bootstrap, err := commandstream.NewSession(probe, client)
 	if err != nil {
