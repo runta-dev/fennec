@@ -1,4 +1,8 @@
 const send = action => window.webkit.messageHandlers.fennec.postMessage(action);
+document.addEventListener('keydown', event => {
+ if (!event.metaKey && !event.ctrlKey && !event.altKey && !event.isComposing) document.documentElement.dataset.keyboard='true';
+}, true);
+document.addEventListener('pointerdown', () => { delete document.documentElement.dataset.keyboard; }, true);
 const chevron = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg>';
 let expandedAgent = null;
 let authorized = false;
@@ -97,7 +101,13 @@ function closeNativeAccountMenus(){
   document.querySelectorAll('.native-account-menu-button').forEach(button=>button.setAttribute('aria-expanded','false'));
 }
 document.addEventListener('click',()=>closeNativeAccountMenus());
-document.addEventListener('keydown',event=>{if(event.key==='Escape')closeNativeAccountMenus();});
+document.addEventListener('keydown',event=>{
+ if(event.key==='Escape'&&document.querySelector('.native-account-menu-list:not([hidden])')){
+  event.preventDefault();
+  const trigger=document.querySelector('.native-account-menu-button[aria-expanded="true"]');
+  closeNativeAccountMenus();trigger?.focus();
+ }
+});
 
 let nativeModelRequests = new Map();
 function loadNativeModel(agent){nativeModelRequests.set(agent,'pending');send('get-model:'+JSON.stringify({agent}));}
@@ -169,7 +179,15 @@ document.querySelector('#account-sign-out').onclick = () => {
   send('logout');
 };
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape') userMenu.hidden = true;
+  if (event.key === 'Escape' && !userMenu.hidden) {
+    event.preventDefault();userMenu.hidden = true;
+    document.querySelector('.header-login.account-link')?.focus();
+  }
+});
+window.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || document.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  send('close-panel');
 });
 document.addEventListener('click', event => {
   if (event.target.closest('.login')) send('login');

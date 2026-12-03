@@ -77,6 +77,67 @@ fn focused_tier(cx: &mut VisualTestContext) -> isize {
     cx.update(|window, cx| window.focused(cx).map_or(0, |f| f.tab_index))
 }
 
+fn settle_focus(app: &Entity<FennecWindow>, cx: &mut VisualTestContext) {
+    std::thread::sleep(super::motion::FOLLOW);
+    for _ in 0..3 {
+        cx.update(|window, cx| { window.simulate_next_frame(cx); });
+        app.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    }
+}
+
+#[gpui::test]
+fn tab_reveals_channel_events_in_both_directions(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.main.channel.messages = (1..=40).map(|number| event(number, number, "working")).collect();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    app.update(cx, |app, cx| { app.main.scroll.scroll_to_bottom(); cx.notify(); });
+    cx.run_until_parked();
+    focus_box(&app, cx);
+    press(cx, "tab");
+    settle_focus(&app, cx);
+    let first = cx.debug_bounds("main-event-1").unwrap();
+    let viewport = cx.debug_bounds("main-list").unwrap();
+    assert!(first.top() >= viewport.top() && first.bottom() <= viewport.bottom(), "{first:?} in {viewport:?}");
+    for _ in 1..40 { press(cx, "tab"); }
+    settle_focus(&app, cx);
+    let last = cx.debug_bounds("main-event-40").unwrap();
+    assert!(last.top() >= viewport.top() && last.bottom() <= viewport.bottom(), "{last:?} in {viewport:?}");
+    for _ in 1..40 { press(cx, "shift-tab"); }
+    settle_focus(&app, cx);
+    let first = cx.debug_bounds("main-event-1").unwrap();
+    assert!(first.top() >= viewport.top() && first.bottom() <= viewport.bottom());
+}
+
+#[gpui::test]
+fn tab_reveals_sessions_without_scrolling_the_channel(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.requests.insert("fennec".into(), (1..=40).map(|number| request(number, "working")).collect());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    settle_focus(&app, cx);
+    focus_box(&app, cx);
+    let channel = app.read_with(cx, |app, _| app.main.scroll.offset());
+    for _ in 0..45 { press(cx, "tab"); }
+    settle_focus(&app, cx);
+    let viewport = cx.debug_bounds("side-scroll").unwrap();
+    let last = cx.debug_bounds("session-card-40").unwrap();
+    assert!(last.top() >= viewport.top() && last.bottom() <= viewport.bottom(), "{last:?} in {viewport:?}");
+    app.read_with(cx, |app, _| {
+        assert!(app.queue_scroll.offset().y < px(0.0));
+        assert_eq!(app.main.scroll.offset(), channel);
+    });
+    for _ in 1..40 { press(cx, "shift-tab"); }
+    settle_focus(&app, cx);
+    let first = cx.debug_bounds("session-card-1").unwrap();
+    assert!(first.top() >= viewport.top() && first.bottom() <= viewport.bottom(), "{first:?} in {viewport:?}");
+}
+
 /// From the message box, Tab goes through the channel's buttons, the
 /// project pane (its four tabs, then the Sessions cards), the sidebar's
 /// projects, its top row, Settings, and back to the box. The box keeps

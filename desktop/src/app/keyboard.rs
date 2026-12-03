@@ -13,6 +13,30 @@ const LINE: f32 = 40.0;
 /// What Page Down leaves of the page it scrolls off, to read on from.
 const PAGE_OVERLAP: f32 = 48.0;
 
+fn reveal_focus(
+    scroll: ScrollHandle,
+    focus: FocusHandle,
+    from: Point<Pixels>,
+    target: Point<Pixels>,
+    expected: Point<Pixels>,
+    started: std::time::Instant,
+    window: &mut Window,
+) {
+    window.on_next_frame(move |window, _cx| {
+        let drift = scroll.offset() - expected;
+        if !focus.is_focused(window) || drift.x.abs() > px(0.02) || drift.y.abs() > px(0.02) {
+            return;
+        }
+        let progress = (started.elapsed().as_secs_f32() / motion::FOLLOW.as_secs_f32()).min(1.0);
+        let offset = from + (target - from) * motion::DRAWER.at(progress);
+        scroll.set_offset(offset);
+        window.refresh();
+        if progress < 1.0 {
+            reveal_focus(scroll, focus, from, target, offset, started, window);
+        }
+    });
+}
+
 impl FennecWindow {
     /// The thread detail or New project dialog Tab keeps to while it's open.
     pub(super) fn trap(&self) -> Option<FocusHandle> {
@@ -38,6 +62,16 @@ impl FennecWindow {
                     break;
                 }
                 step(window, cx);
+            }
+        }
+        if let Some(focus) = window.focused(cx) {
+            for (scroll, target) in window.focused_scroll_targets() {
+                if ui::reduce_motion() {
+                    scroll.set_offset(target);
+                } else {
+                    let from = scroll.offset();
+                    reveal_focus(scroll, focus.clone(), from, target, from, std::time::Instant::now(), window);
+                }
             }
         }
         cx.notify();

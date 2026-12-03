@@ -2562,6 +2562,7 @@ impl Interactivity {
                                         // to the first item in the whole window instead of its own.
                                         if let Some(focus_handle) = &self.tracked_focus_handle {
                                             window.next_frame.tab_stops.insert(focus_handle);
+                                            window.next_frame.tab_stops.record_bounds(focus_handle.id, bounds);
                                         }
                                         if let Some(hitbox) = hitbox {
                                             #[cfg(debug_assertions)]
@@ -2616,7 +2617,13 @@ impl Interactivity {
                                             }
                                         }
 
+                                        if let Some(handle) = &self.tracked_scroll_handle {
+                                            window.next_frame.tab_stops.begin_scroll(handle.clone(), bounds);
+                                        }
                                         f(&style, window, cx);
+                                        if self.tracked_scroll_handle.is_some() {
+                                            window.next_frame.tab_stops.end_scroll();
+                                        }
 
                                         if let Some(_hitbox) = hitbox {
                                             #[cfg(any(feature = "inspector", debug_assertions))]

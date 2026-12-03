@@ -2424,6 +2424,10 @@ impl Window {
         }
     }
 
+    pub fn focused_scroll_targets(&self) -> Vec<(crate::ScrollHandle, Point<Pixels>)> {
+        self.focus.map(|id| self.rendered_frame.tab_stops.reveal_targets(id)).unwrap_or_default()
+    }
+
     /// Accessor for the text system.
     pub fn text_system(&self) -> &Arc<WindowTextSystem> {
         &self.text_system

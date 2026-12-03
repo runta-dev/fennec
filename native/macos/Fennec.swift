@@ -515,6 +515,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             return event
         }
         let configuration = WKWebViewConfiguration()
+        configuration.preferences.tabFocusesLinks = true
         configuration.userContentController.add(self, name: "fennec")
         web = PanelWebView(frame: NSRect(x: 0, y: 0, width: 440, height: 470), configuration: configuration)
         web.navigationDelegate = self
@@ -1763,6 +1764,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             if let data = try? JSONSerialization.data(withJSONObject: ["started":foxMotionStarted,"duration":foxMotion.duration,"frames":foxMotionFrames]) {
                 web.evaluateJavaScript("window.animateFox?.(\(String(decoding:data,as:UTF8.self)))", completionHandler:nil)
             }
+        case "close-panel": popupPresentationID = nil; popup.orderOut(nil)
         case "ready","refresh": lastState = nil; pollState(); refreshAgents(); renderLoginItem()
         case "login": pendingInteractiveLogin = true; mutate("account.login")
 	    case "reauthenticate": pendingInteractiveLogin = true; mutate("account.login",["reauthenticate":true])

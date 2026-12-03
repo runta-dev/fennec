@@ -4,7 +4,7 @@ use ::sum_tree::SumTree;
 use collections::FxHashMap;
 use sum_tree::Bias;
 
-use crate::{FocusHandle, FocusId};
+use crate::{Bounds, FocusHandle, FocusId, Pixels, Point, ScrollHandle, px};
 
 /// Represents a collection of focus handles using the tab-index APIs.
 #[derive(Debug)]
@@ -13,6 +13,8 @@ pub(crate) struct TabStopMap {
     pub(crate) insertion_history: Vec<TabStopOperation>,
     by_id: FxHashMap<FocusId, TabStopNode>,
     order: SumTree<TabStopNode>,
+    scrolls: Vec<(ScrollHandle, Bounds<Pixels>)>,
+    geometry: FxHashMap<FocusId, (Bounds<Pixels>, Vec<(ScrollHandle, Bounds<Pixels>)>)>,
 }
 
 #[derive(Debug, Clone)]
@@ -20,6 +22,9 @@ pub enum TabStopOperation {
     Insert(FocusHandle),
     Group(TabIndex),
     GroupEnd,
+    Geometry(FocusId, Bounds<Pixels>),
+    Scroll(ScrollHandle, Bounds<Pixels>),
+    ScrollEnd,
 }
 
 impl TabStopOperation {
@@ -70,11 +75,53 @@ impl Default for TabStopMap {
             insertion_history: Vec::new(),
             by_id: FxHashMap::default(),
             order: SumTree::new(()),
+            scrolls: Vec::new(),
+            geometry: FxHashMap::default(),
         }
     }
 }
 
 impl TabStopMap {
+    pub fn record_bounds(&mut self, id: FocusId, bounds: Bounds<Pixels>) {
+        self.insertion_history.push(TabStopOperation::Geometry(id, bounds));
+        self.geometry.insert(id, (bounds, self.scrolls.clone()));
+    }
+
+    pub fn begin_scroll(&mut self, handle: ScrollHandle, bounds: Bounds<Pixels>) {
+        self.insertion_history.push(TabStopOperation::Scroll(handle.clone(), bounds));
+        self.scrolls.push((handle, bounds));
+    }
+
+    pub fn end_scroll(&mut self) {
+        self.insertion_history.push(TabStopOperation::ScrollEnd);
+        self.scrolls.pop();
+    }
+
+    pub fn reveal_targets(&self, id: FocusId) -> Vec<(ScrollHandle, Point<Pixels>)> {
+        let Some((bounds, scrolls)) = self.geometry.get(&id) else { return Vec::new() };
+        let mut bounds = *bounds;
+        let mut targets = Vec::new();
+        for (handle, viewport) in scrolls.iter().rev() {
+            let distance = |start: Pixels, end: Pixels, near: Pixels, far: Pixels| {
+                if start < near { near - start } else if end > far {
+                    (far - end).max(near - start)
+                } else { px(0.0) }
+            };
+            let delta = crate::point(
+                distance(bounds.left(), bounds.right(), viewport.left(), viewport.right()),
+                distance(bounds.top(), bounds.bottom(), viewport.top(), viewport.bottom()),
+            );
+            let from = handle.offset();
+            let max = handle.max_offset();
+            let target = (from + delta).clamp(&crate::point(-max.x, -max.y), &Point::default());
+            if target != from {
+                bounds.origin += target - from;
+                targets.push((handle.clone(), target));
+            }
+        }
+        targets
+    }
+
     pub fn insert(&mut self, focus_handle: &FocusHandle) {
         self.insertion_history
             .push(TabStopOperation::Insert(focus_handle.clone()));
@@ -188,6 +235,9 @@ impl TabStopMap {
                 TabStopOperation::Insert(focus_handle) => self.insert(focus_handle),
                 TabStopOperation::Group(tab_index) => self.begin_group(*tab_index),
                 TabStopOperation::GroupEnd => self.end_group(),
+                TabStopOperation::Geometry(id, bounds) => self.record_bounds(*id, *bounds),
+                TabStopOperation::Scroll(handle, bounds) => self.begin_scroll(handle.clone(), *bounds),
+                TabStopOperation::ScrollEnd => self.end_scroll(),
             }
         }
     }

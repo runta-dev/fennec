@@ -124,7 +124,7 @@ header{padding:0 14px;height:44px;min-height:44px}.brand{font-size:15px}.header-
 .takeover-status.agent-pending{width:10px;height:10px;flex:none;border:2px solid var(--line);border-top-color:var(--orange);border-radius:50%;animation:refresh-rotate .8s linear infinite}
 @media(prefers-reduced-motion:reduce){.takeover-status.agent-pending{animation:none}}
 
-.session-clickable{cursor:pointer}.session-clickable:hover{background:var(--expanded)}.session-clickable:focus-visible{outline:2px solid var(--orange);outline-offset:-2px;border-radius:6px}
+.session-clickable{cursor:pointer}.session-clickable:hover{background:var(--expanded)}.session-clickable:focus-visible{outline:1px solid color-mix(in srgb,var(--text) 55%,transparent);outline-offset:-1px;border-radius:6px}
 
 /* Keep the control anchored even when the optional status label is hidden. */
 .takeover > .switch{margin-left:auto;flex-shrink:0}
@@ -847,3 +847,7 @@ nav button{padding:3px 7px}
 .wrapped-dialog[data-state=loading] .wrapped-pane[data-pane=consent],
 .wrapped-dialog[data-state=success] .wrapped-pane[data-pane=consent],
 .wrapped-dialog[data-state=error] .wrapped-pane[data-pane=consent]{display:none}
+
+:root[data-keyboard=true] body :focus:not(dialog){outline:1px solid color-mix(in srgb,var(--text) 55%,transparent)!important;outline-offset:-1px!important;box-shadow:none!important}
+:root:not([data-keyboard=true]) body :focus{outline:none!important}
+:root body .agent-effort input:focus-visible::-webkit-slider-thumb{box-shadow:none}
