@@ -90,9 +90,12 @@ pub fn from_terminals(terminals: &[Value]) -> Vec<Session> {
         .filter_map(|t| {
             let labels = &t["labels"];
             let name = labels["fennec.session"].as_str()?.to_owned();
+            // FEN-749: an agent that never reported a status (a Codex started
+            // with `fen codex`) is still named by its launch label.
             let agent = t["status"]["app"]
                 .as_str()
                 .filter(|s| !s.is_empty())
+                .or_else(|| labels["fennec.agent"].as_str().filter(|a| agent_icon(a).is_some()))
                 .map(str::to_owned)
                 .unwrap_or_else(|| shell_name(t));
             let directory = terminal_directory(t);
@@ -435,6 +438,9 @@ mod other_session_tests {
             terminal("t5", "local-one", "/Users/me/x", json!({}), "working", 70),
             terminal("cloud:t6", "quiet-moon", "/root", json!({}), "idle", 20),
         ]);
+        let mut silent = terminal("cloud:t7", "still-pond", "/root/.fen/still-pond", json!({}), "idle", 5);
+        silent["status"] = Value::Null;
+        assert_eq!(from_terminals(&[silent])[0].agent, "codex", "named by its launch label");
         let other: Vec<_> = other_sessions(&sessions).iter().map(|s| (s.name.clone(), other_session_title(s))).collect();
         assert_eq!(
             other,
