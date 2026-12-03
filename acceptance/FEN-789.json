@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "thread": "FEN-789",
+  "session": "cc2c6caf9915b65d044964585d0f8f1e",
+  "ui": false,
+  "human_review": false,
+  "steps": [
+    "Verify the installed shared batch package: deep strict signature by Fennec Local Development, every bundled executable present and signed.",
+    "Check the control build ID equals the SHA-256 of the bundled fen binary, then run fen version in an isolated home."
+  ],
+  "command": ["sh", "acceptance/scripts/FEN-789.sh"],
+  "screenshots": [],
+  "timeout_seconds": 60
+}

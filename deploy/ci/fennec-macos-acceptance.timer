@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a newer main batch package to accept
+
+[Timer]
+OnBootSec=2m
+OnUnitInactiveSec=2m
+Unit=fennec-macos-acceptance.service
+
+[Install]
+WantedBy=timers.target

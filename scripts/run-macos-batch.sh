@@ -20,14 +20,5 @@ mv "$state/metrics.json.tmp" "$state/metrics.json"
   --stagger "${FENNEC_BATCH_STAGGER:-15s}" --idle-exit "${FENNEC_BATCH_IDLE_EXIT:-1m}"
 "$tools/dev-build-metrics" --state "$state" --repo "${FENNEC_DEV_SOURCE_REPO:-$HOME/repos/runta-dev/fennec}" > "$state/metrics.json.tmp"
 mv "$state/metrics.json.tmp" "$state/metrics.json"
-"$tools/dev-build-ready" --state "$state" --repo "${FENNEC_DEV_SOURCE_REPO:-$HOME/repos/runta-dev/fennec}" > "$state/ready.json.tmp"
-mv "$state/ready.json.tmp" "$state/ready.json"
-if [ -s "$state/ready.json" ]; then
-  identity=$(jq -r .build_id "$state/ready.json")
-  case "$identity" in *[!A-Za-z0-9_.-]*|'') exit 2 ;; esac
-  acceptance="$state/acceptance/$identity"
-  if ! jq -e '.completed_at != null and .completed_at != ""' "$acceptance/evidence/report.json" >/dev/null 2>&1; then
-    if [ -e "$acceptance" ]; then mv "$acceptance" "$acceptance.incomplete-$(date +%s)"; fi
-    bash scripts/accept-macos-batch.sh "$state/ready.json" "$tools" "$acceptance"
-  fi
-fi
+# Installation and acceptance run in their own service
+# (scripts/run-macos-acceptance.sh), so packaging never waits behind a VM.

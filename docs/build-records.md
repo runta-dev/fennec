@@ -132,7 +132,12 @@ instances from building the same queue. Installation and acceptance are
 separate from a successful package record; never report either as complete
 merely because this service exits successfully.
 
-After the package queue drains, `dev-build-ready` selects the newest
+Since FEN-829, installation and acceptance run from their own cloud service,
+`deploy/ci/fennec-macos-acceptance.{service,timer}`
+(`scripts/run-macos-acceptance-cloud.sh` admits
+`scripts/run-macos-acceptance.sh` on Jarvis from the clean checkout
+`/root/repos/runta-dev/fennec-acceptance-runtime`), every two minutes after
+the previous run. Packaging no longer waits for a VM. `dev-build-ready` selects the newest
 successful Desktop artifact on main by ancestry, preserving its exact JSON
 record. `scripts/accept-macos-batch.sh` installs that artifact in a leased
 disposable Tart VM, verifies signatures and source identity, runs the
