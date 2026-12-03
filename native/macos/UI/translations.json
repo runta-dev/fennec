@@ -2,6 +2,7 @@
   "messages": {
     "desktop.monitor_integrations": {"en-US": "Integrations", "zh-CN": "服务连接"},
     "desktop.monitor_routines": {"en-US": "Routines", "zh-CN": "例行任务"},
+    "desktop.other_sessions": {"en-US": "Other Sessions", "zh-CN": "其他会话"},
     "desktop.form_something_else": {"en-US": "Something else", "zh-CN": "其他想法"},
     "desktop.form_multi_hint": {"en-US": "Choose all that apply", "zh-CN": "可多选"},
     "desktop.form_closed": {"en-US": "No longer needs an answer.", "zh-CN": "已无需回答。"},

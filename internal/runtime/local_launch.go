@@ -12,6 +12,7 @@ import (
 	"fennec/internal/hookbridge"
 	"fennec/internal/setup"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,6 +38,33 @@ type LocalLaunch struct {
 	// being typed into its TUI once that has settled (~1 s later). Only
 	// agents in PromptAgents take it.
 	Prompt string `json:"prompt,omitempty"`
+	// Labels are put on the terminal as it starts, beside fennec.session and
+	// fennec.agent: a thread's fennec.queue and fennec.request (FEN-749), so
+	// no listing shows a thread's session as one outside every project
+	// before the scheduler labels it. Only LaunchLabels keys are kept.
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+// LaunchLabels are the labels a launch may set besides fennec.session and
+// fennec.agent.
+var LaunchLabels = map[string]bool{"fennec.queue": true, "fennec.request": true}
+
+// LoginLabel marks a native sign-in terminal, which is not a session the
+// person works in (FEN-749: clients leave it out of Other Sessions).
+const LoginLabel = "fennec.login"
+
+// launchLabels are the labels the terminal of request starts with.
+func launchLabels(request LocalLaunch) map[string]string {
+	labels := map[string]string{"fennec.session": request.ID, "fennec.agent": request.Agent}
+	for key, value := range request.Labels {
+		if LaunchLabels[key] && value != "" && len(value) <= 128 && !strings.ContainsAny(value, "\x00\r\n=") {
+			labels[key] = value
+		}
+	}
+	if request.NativeLogin {
+		labels[LoginLabel] = "1"
+	}
+	return labels
 }
 
 // PromptAgents start their first turn from a prompt after their options
@@ -350,9 +378,13 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 		return LocalTerminal{}, err
 	}
 	mark("journal_sync")
-	arguments := []string{"run", "--bg", "--no-parent", "--outlive-parent", "--json", "--cwd", cwd, "--label", "fennec.session=" + request.ID, "--label", "fennec.agent=" + request.Agent}
+	labels := launchLabels(request)
 	if clipboardReady {
-		arguments = append(arguments, "--label", clipboardbridge.Label+"="+clipboardbridge.Version)
+		labels[clipboardbridge.Label] = clipboardbridge.Version
+	}
+	arguments := []string{"run", "--bg", "--no-parent", "--outlive-parent", "--json", "--cwd", cwd}
+	for _, key := range slices.Sorted(maps.Keys(labels)) {
+		arguments = append(arguments, "--label", key+"="+labels[key])
 	}
 	arguments = append(arguments, "--")
 	argv := cpusched.CommandFor(runtime.Home, request.ID, command)
@@ -361,10 +393,6 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 		// OSC 10/11 queries at startup would get Ghostty's dark defaults and
 		// Codex would keep a dark composer under a light theme (FEN-33).
 		// Same terminal as `hc run --bg --no-parent --outlive-parent`.
-		labels := map[string]string{"fennec.session": request.ID, "fennec.agent": request.Agent}
-		if clipboardReady {
-			labels[clipboardbridge.Label] = clipboardbridge.Version
-		}
 		raw, err = runtime.Query(ctx, "terminal.run", map[string]any{"argv": argv, "cwd": cwd, "labels": labels, "no_parent": true, "outlive_parent": true, "display": display})
 	} else {
 		raw, err = runtime.Run(ctx, append(arguments, argv...)...)

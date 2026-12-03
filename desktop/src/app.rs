@@ -74,6 +74,8 @@ mod queue_motion_tests;
 mod queue_resize_tests;
 #[cfg(test)]
 mod rail_resize_tests;
+#[cfg(test)]
+mod other_sessions_tests;
 
 use crate::board::{self, Project, Request};
 use crate::hc::{Core, EventLines, Stream};
@@ -2963,7 +2965,7 @@ impl FennecWindow {
     /// `roll` runs, the old number leaves upward (downward when the count
     /// fell) as the new one comes in from the other side, both fading
     /// (FEN-430). Only paint offsets and opacity move.
-    fn group_label(status: &str, count: usize, roll: Option<glide::Roll>) -> Div {
+    pub(super) fn group_label(status: &str, count: usize, roll: Option<glide::Roll>) -> Div {
         let header_key = format!("group-{status}");
         let (head_sel, count_sel) = (format!("side-{header_key}"), format!("side-{header_key}-count"));
         let number = div()
@@ -3010,6 +3012,8 @@ impl FennecWindow {
                 "unknown" => "unknown",
                 "integrations" => "monitor_integrations",
                 "routines" => "monitor_routines",
+                "projects" => "projects",
+                "other_sessions" => "other_sessions",
                 _ => "resolved",
             }))
             .child(number)

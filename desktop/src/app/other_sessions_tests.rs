@@ -1,0 +1,71 @@
+//! FEN-749: the sidebar's Other Sessions group lists the cloud computer's
+//! sessions outside every project, and a row opens the session's terminal.
+
+use super::{FennecWindow, Route};
+use crate::board::Project;
+use crate::sessions::{Session, State};
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px};
+
+fn session(address: &str, name: &str, directory: &str, queue: &str, state: State, since_ms: u64) -> Session {
+    Session {
+        address: address.into(),
+        name: name.into(),
+        agent: "codex".into(),
+        title: String::new(),
+        directory: directory.into(),
+        queue: queue.into(),
+        board_scope: String::new(),
+        request: (!queue.is_empty()).then_some(7),
+        login: false,
+        state,
+        activity: String::new(),
+        since_ms,
+    }
+}
+
+fn window(cx: &mut TestAppContext, sessions: Vec<Session>) -> (Entity<FennecWindow>, &mut VisualTestContext) {
+    cx.update(gpui_base::init);
+    let (app, cx) = cx.add_window_view(|window, cx| {
+        let (_, receive) = async_channel::unbounded();
+        let mut app = FennecWindow::build(receive, window, cx, false);
+        app.board_scope = None;
+        app.projects = vec![Project { id: "fennec".into(), key: "FEN".into(), name: "Fennec".into(), ..Default::default() }];
+        app.requests.insert("fennec".into(), Vec::new());
+        app.route = Some(Route::Project("fennec".into()));
+        app.sessions = sessions;
+        app
+    });
+    cx.simulate_resize(gpui::size(px(1200.0), px(800.0)));
+    cx.run_until_parked();
+    (app, cx)
+}
+
+#[gpui::test]
+fn other_sessions_sit_under_the_projects_and_open_their_terminal(cx: &mut TestAppContext) {
+    let (app, cx) = window(
+        cx,
+        vec![
+            session("cloud:t1", "thorn-hill", "/root/.fen/thorn-hill", "", State::Idle, 10),
+            session("cloud:t2", "heart-left", "/root/repos/website", "", State::Working, 30),
+            session("cloud:t3", &"a".repeat(32), "/root/.fen/x", "fennec", State::Working, 50),
+        ],
+    );
+    let project = cx.debug_bounds("rail-queue-fennec").expect("project row");
+    let projects = cx.debug_bounds("side-group-projects").expect("Projects label");
+    let group = cx.debug_bounds("rail-other-sessions").expect("Other Sessions group");
+    assert!(projects.bottom() <= project.top() && project.bottom() <= group.top());
+    let newest = cx.debug_bounds("rail-other-heart-left").expect("working session row");
+    let older = cx.debug_bounds("rail-other-thorn-hill").expect("idle session row");
+    assert!(newest.bottom() <= older.top(), "most recent activity first");
+    assert!(cx.debug_bounds("rail-other-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").is_none(), "a thread's session stays in its project");
+    cx.simulate_click(older.center(), Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| assert!(app.route == Some(Route::Session("cloud:t1".into())), "the row opens its session"));
+}
+
+#[gpui::test]
+fn no_other_sessions_no_group(cx: &mut TestAppContext) {
+    let (_app, cx) = window(cx, vec![session("cloud:t3", &"a".repeat(32), "/root/.fen/x", "fennec", State::Working, 50)]);
+    assert!(cx.debug_bounds("rail-other-sessions").is_none());
+    assert!(cx.debug_bounds("rail-queue-fennec").is_some());
+}

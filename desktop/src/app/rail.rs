@@ -36,6 +36,16 @@ const ROW_INSET: f32 = 12.0;
 /// finding the slot under a dragged queue (FEN-281).
 const QUEUES_PAD: f32 = 4.0;
 const QUEUES_GAP: f32 = 2.0;
+/// FEN-749: an Other Sessions row (agent icon, title, status) and its icon.
+const OTHER_ROW_HEIGHT: f32 = 40.0;
+const OTHER_ICON: f32 = 22.0;
+
+/// FEN-749: a sidebar group's label and count, styled as the Sessions and
+/// Monitors groups' (`group_label`), its text in line with the rows' names'
+/// column start (the Archived label's inset).
+fn rail_group_label(key: &str, count: usize) -> Div {
+    FennecWindow::group_label(key, count, None).px(px(ROW_INSET + 10.0)).pt(px(14.0)).pb(px(4.0))
+}
 
 pub(super) fn archived_label_optical_offset(label: SharedString, window: &Window) -> Pixels {
     let font_size = px(13.0);
@@ -607,6 +617,24 @@ impl FennecWindow {
         stop: Option<RowStop>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
+        self.rail_item_sized(id, ROW_HEIGHT, name, detail, selected, content, None, stop, cx)
+    }
+
+    /// `rail_item` at `height`, with `trailing` (a status mark) at the
+    /// row's right (FEN-749's Other Sessions rows).
+    #[allow(clippy::too_many_arguments)]
+    fn rail_item_sized(
+        &self,
+        id: SharedString,
+        height: f32,
+        name: SharedString,
+        detail: Option<SharedString>,
+        selected: bool,
+        content: AnyElement,
+        trailing: Option<AnyElement>,
+        stop: Option<RowStop>,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let hovered = self.rail_hover.is_hovered(&id);
         let ring = stop.as_ref().is_some_and(|s| s.ring);
         let picked = stop.as_ref().is_some_and(|s| s.picked);
@@ -631,7 +659,10 @@ impl FennecWindow {
             }))
             .when_some(stop.map(|s| s.focus), |d, focus| d.track_focus(&focus))
             .child(
-                rail_row(ROW_HEIGHT, content, name, detail, selected || hovered || picked)
+                rail_row(height, content, name, detail, selected || hovered || picked)
+                    .when_some(trailing, |d, t| {
+                        d.child(div().flex_none().pr(px(6.0)).flex().items_center().child(t))
+                    })
                     .id(SharedString::from(format!("{id}-row")))
                     .when(selected, |d| d.bg(c("f_field")))
                     .when(!selected && (hovered || picked), |d| d.bg(c("f_line").opacity(0.5)))
@@ -650,9 +681,9 @@ impl FennecWindow {
         }
         let drag = event.drag(cx).id.clone();
         let count = self.visible_projects().len();
-        let y = f32::from(
-            event.event.position.y - event.bounds.top() - self.rail_drag.scroll.offset().y,
-        );
+        // FEN-749: the bounds are the project list's own, below the
+        // Projects heading, and move with the scroll.
+        let y = f32::from(event.event.position.y - event.bounds.top());
         // Each queue owns its icon and half the gap on either side.
         let slot = ((y - QUEUES_PAD + QUEUES_GAP / 2.0).max(0.0) / (ROW_HEIGHT + QUEUES_GAP))
             .floor() as usize;
@@ -840,6 +871,8 @@ impl FennecWindow {
                 .into_any_element()
             })
             .collect();
+        let project_count = queues.len();
+        let other = self.rail_other_sessions(&route, &query, cx);
         let search_shown = self.search_shown.get();
         v_flex()
             .id("rail")
@@ -865,22 +898,105 @@ impl FennecWindow {
                     .min_h_0()
                     .track_scroll(&self.rail_drag.scroll)
                     .overflow_y_scroll()
-                    .items_center()
-                    .gap(px(QUEUES_GAP))
-                    .py(px(QUEUES_PAD))
-                    .on_drag_move::<ProjectDrag>(cx.listener(|this, event: &DragMoveEvent<ProjectDrag>, _, cx| {
-                        this.hover_project_slot(event, cx)
-                    }))
-                    .on_drop(cx.listener(|this, drag: &ProjectDrag, window, cx| {
-                        cx.stop_propagation();
-                        this.drop_project(drag, window, cx)
-                    }))
-                    .children(queues),
+                    // FEN-749: two groups, Projects and Other Sessions, under
+                    // the Sessions list's group labels.
+                    .child(rail_group_label("projects", project_count))
+                    .child(
+                        v_flex()
+                            .id("rail-project-list")
+                            .w_full()
+                            .flex_none()
+                            .items_center()
+                            .gap(px(QUEUES_GAP))
+                            .py(px(QUEUES_PAD))
+                            .on_drag_move::<ProjectDrag>(cx.listener(|this, event: &DragMoveEvent<ProjectDrag>, _, cx| {
+                                this.hover_project_slot(event, cx)
+                            }))
+                            .on_drop(cx.listener(|this, drag: &ProjectDrag, window, cx| {
+                                cx.stop_propagation();
+                                this.drop_project(drag, window, cx)
+                            }))
+                            .children(queues),
+                    )
+                    .children(other),
             )
             .children(self.rail_archived_section(&route, window, cx))
             .child(self.rail_footer(cx))
             // FEN-304: drag the right edge to resize, double-click for the default.
             .child(self.rail_resize_handle(cx))
+    }
+
+    /// FEN-749: the cloud computer's sessions outside every project, under
+    /// their own label below the projects; none, no group. A row opens the
+    /// session's terminal in the main pane, as a thread's Session tab does.
+    fn rail_other_sessions(&self, route: &Option<Route>, query: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let query = query.trim().to_lowercase();
+        let rows: Vec<AnyElement> = sessions::other_sessions(&self.sessions)
+            .into_iter()
+            .map(|s| (s, sessions::other_session_title(s)))
+            .filter(|(s, title)| {
+                query.is_empty()
+                    || title.to_lowercase().contains(&query)
+                    || sessions::agent_name(&s.agent).to_lowercase().contains(&query)
+            })
+            .map(|(s, title)| {
+                let address = s.address.clone();
+                let selected = matches!(route, Some(Route::Session(a)) if a == &address);
+                let icon = div()
+                    .size(px(RAIL_ITEM))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(ui::agent_icon(&s.agent, OTHER_ICON))
+                    .into_any_element();
+                let status = match s.state {
+                    sessions::State::Working => {
+                        Some(ui::activity_spinner(SharedString::from(format!("rail-other-spinner-{}", s.name))))
+                    }
+                    sessions::State::NeedsYou => {
+                        Some(ui::card_state_mark(ui::CardState::NeedsYou).into_any_element())
+                    }
+                    _ => None,
+                };
+                self.rail_item_sized(
+                    SharedString::from(format!("rail-other-{}", s.name)),
+                    OTHER_ROW_HEIGHT,
+                    title.into(),
+                    None,
+                    selected,
+                    icon,
+                    status,
+                    None,
+                    cx,
+                )
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    if !event.is_right_click() {
+                        this.go(Route::Session(address.clone()), window, cx);
+                    }
+                }))
+                .into_any_element()
+            })
+            .collect();
+        if rows.is_empty() {
+            return None;
+        }
+        Some(
+            v_flex()
+                .id("rail-other-sessions")
+                .debug_selector(|| "rail-other-sessions".into())
+                .w_full()
+                .flex_none()
+                .child(rail_group_label("other_sessions", rows.len()))
+                .child(
+                    v_flex()
+                        .w_full()
+                        .items_center()
+                        .gap(px(QUEUES_GAP))
+                        .py(px(QUEUES_PAD))
+                        .children(rows),
+                )
+                .into_any_element(),
+        )
     }
 
     /// No project to show yet. The board always has one (FEN-231: the

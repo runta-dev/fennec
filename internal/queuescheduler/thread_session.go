@@ -150,7 +150,8 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 				device = prior.Device
 			}
 		}
-		launch := r.LocalLaunch{ID: id, ResumeFrom: previous, Agent: agent, Device: device, LocalDirectory: "/", Arguments: args}
+		// FEN-749: the thread's labels from the start, not only after launch.
+		launch := r.LocalLaunch{ID: id, ResumeFrom: previous, Agent: agent, Device: device, LocalDirectory: "/", Arguments: args, Labels: map[string]string{"fennec.queue": project, "fennec.request": fmt.Sprint(number)}}
 		launch.Prompt = launchPrompt(store, request, agent, prompt, continued)
 		if launch.Prompt != "" {
 			// Journalled like a typed delivery, so nothing types it again.

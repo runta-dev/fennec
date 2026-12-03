@@ -24,6 +24,8 @@ pub struct Session {
     pub queue: String,
 	pub board_scope: String,
     pub request: Option<u64>,
+    /// A native sign-in terminal (`fennec.login`), not a working session.
+    pub login: bool,
     pub state: State,
     /// What the agent says it is doing now (herdr-core's `status.msg`).
     pub activity: String,
@@ -39,6 +41,36 @@ impl Session {
             self.name.clone()
         }
     }
+}
+
+/// FEN-749: the cloud computer's sessions that belong to no project (no
+/// thread's `fennec.queue` label, not a sign-in), as `fen sessions` lists
+/// them: agents the person started in a terminal or with New session. Most
+/// recent activity first.
+pub fn other_sessions(sessions: &[Session]) -> Vec<&Session> {
+    let mut out: Vec<&Session> = sessions
+        .iter()
+        .filter(|s| s.address.starts_with("cloud:") && s.queue.is_empty() && s.request.is_none() && !s.login)
+        .collect();
+    out.sort_by(|a, b| b.since_ms.cmp(&a.since_ms).then_with(|| a.name.cmp(&b.name)));
+    out
+}
+
+/// The row title of a session outside every project: its working
+/// directory's name, else its session name (FEN-749).
+pub fn other_session_title(session: &Session) -> String {
+    let directory = session.directory.trim_end_matches('/');
+    std::path::Path::new(directory)
+        .file_name()
+        .and_then(|n| n.to_str())
+        // The home folder names the account, not the work.
+        .filter(|n| !n.is_empty() && !is_home(directory))
+        .map(str::to_owned)
+        .unwrap_or_else(|| session.name.clone())
+}
+
+fn is_home(directory: &str) -> bool {
+    directory == "/root" || directory.strip_prefix("/home/").is_some_and(|rest| !rest.contains('/'))
 }
 
 /// The sidebar sessions of request `n` in queue `project` that Mark done
@@ -105,6 +137,7 @@ pub fn from_terminals(terminals: &[Value]) -> Vec<Session> {
                 request: labels["fennec.request"]
                     .as_str()
                     .and_then(|n| n.parse().ok()),
+                login: labels["fennec.login"].as_str().is_some_and(|v| !v.is_empty()),
                 state,
                 activity: t["status"]["msg"]
                     .as_str()
@@ -373,5 +406,43 @@ mod age_tests {
         assert_eq!(rfc3339_ms("2026-12-01T06:00:00.250Z"), utc + 250);
         assert_eq!(rfc3339_ms("2026-12-01T06:00:00"), utc);
         assert_eq!(rfc3339_ms(""), 0);
+    }
+}
+
+#[cfg(test)]
+mod other_session_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn terminal(address: &str, name: &str, cwd: &str, labels: Value, state: &str, ms: u64) -> Value {
+        let mut l = json!({"fennec.session": name, "fennec.agent": "codex"});
+        for (k, v) in labels.as_object().unwrap() {
+            l[k] = v.clone();
+        }
+        json!({"address": address, "state": "live", "cwd": cwd, "labels": l,
+               "status": {"app": "codex", "state": state}, "status_ms": ms})
+    }
+
+    // FEN-749: only cloud sessions with no project's thread and no sign-in,
+    // newest activity first, titled by their folder.
+    #[test]
+    fn other_sessions_are_cloud_sessions_outside_every_project() {
+        let sessions = from_terminals(&[
+            terminal("cloud:t1", "thorn-hill", "/root/.fen/thorn-hill", json!({}), "idle", 10),
+            terminal("cloud:t2", "a".repeat(32).as_str(), "/root/.fen/x", json!({"fennec.queue": "fennec", "fennec.request": "7"}), "working", 50),
+            terminal("cloud:t3", "heart-left", "/root/repos/website/", json!({}), "working", 30),
+            terminal("cloud:t4", "b".repeat(32).as_str(), "/", json!({"fennec.login": "1"}), "working", 60),
+            terminal("t5", "local-one", "/Users/me/x", json!({}), "working", 70),
+            terminal("cloud:t6", "quiet-moon", "/root", json!({}), "idle", 20),
+        ]);
+        let other: Vec<_> = other_sessions(&sessions).iter().map(|s| (s.name.clone(), other_session_title(s))).collect();
+        assert_eq!(
+            other,
+            vec![
+                ("heart-left".to_owned(), "website".to_owned()),
+                ("quiet-moon".to_owned(), "quiet-moon".to_owned()),
+                ("thorn-hill".to_owned(), "thorn-hill".to_owned()),
+            ]
+        );
     }
 }

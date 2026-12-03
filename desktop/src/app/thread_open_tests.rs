@@ -97,6 +97,7 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
             queue: "fennec".into(),
             board_scope: String::new(),
             request: Some(1),
+            login: false,
             state: State::Working,
             activity: String::new(),
             since_ms: 0,
