@@ -228,6 +228,7 @@ struct ChatView: View {
                 GlassIconButton(action: { showMenu = true }) { Image(systemName: "ellipsis").regularIconWeight() }
                     .accessibilityLabel(L10n.text("ios.session_menu"))
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             ConnectionIssueBanner(issue: store.issue,
@@ -344,6 +345,7 @@ struct ChatView: View {
                 GlassIconButton(action: { showMenu = true }) { Image(systemName: "ellipsis").regularIconWeight() }
                     .accessibilityLabel(L10n.text("ios.session_menu"))
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if session.approval == nil && session.question == nil { composer(session) }

@@ -80,6 +80,7 @@ struct RequestThreadView: View {
                             .accessibilityLabel(L10n.text("ios.request_menu"))
                             .accessibilityIdentifier("request-menu")
                     }
+                    .sharedBackgroundVisibility(.hidden)
                 }
                 .sheet(isPresented: $showMenu) {
                     RequestMenuSheet(request: request, project: project, liveSession: liveSession(request),

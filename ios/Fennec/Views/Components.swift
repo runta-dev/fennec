@@ -78,15 +78,22 @@ struct GlassIconButton<Label: View>: View {
     var size: CGFloat = 36
     var action: () -> Void
     @ViewBuilder var label: () -> Label
+    @State private var pressed = false
 
     var body: some View {
-        Button(action: action) {
-            label()
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(Theme.fg)
-        }
-        .buttonStyle(.plain)
-        .glassIconControl(size: size)
+        label()
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(Theme.fg)
+            .glassIconControl(size: size)
+            .opacity(pressed ? 0.72 : 1)
+            .contentShape(Theme.controlShape(size: size))
+            .onTapGesture(perform: action)
+            .simultaneousGesture(DragGesture(minimumDistance: 0)
+                .onChanged { _ in pressed = true }
+                .onEnded { _ in pressed = false })
+            .accessibilityElement(children: .ignore)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, action)
     }
 }
 
@@ -104,13 +111,14 @@ private struct GlassBackButton: View {
 extension View {
     func glassIconControl(size: CGFloat = 36) -> some View {
         frame(width: size, height: size)
-            .glassEffect(.regular.interactive(), in: Theme.controlShape(size: size))
+            .background(Theme.surface2, in: Theme.controlShape(size: size))
     }
 
     func roundedBackButton() -> some View {
         navigationBarBackButtonHidden(true)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { GlassBackButton() }
+                    .sharedBackgroundVisibility(.hidden)
             }
     }
 }

@@ -189,6 +189,7 @@ struct QueuesView: View {
                             #endif
                     }
                 }
+                .sharedBackgroundVisibility(.hidden)
             }
             .modifier(QueueDestinations(path: $path))
             .onChange(of: queues.unsent) { _, unsent in

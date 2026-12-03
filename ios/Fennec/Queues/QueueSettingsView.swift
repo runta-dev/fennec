@@ -413,6 +413,7 @@ struct ConceptView: View {
                     ShareLink(item: "# \(concept.title)\n\n\(concept.body ?? "")") { Image(systemName: "square.and.arrow.up").regularIconWeight() }
                         .glassIconControl()
                 }
+                .sharedBackgroundVisibility(.hidden)
             }
         }
     }
