@@ -88,7 +88,7 @@ func SendRequest(ctx context.Context, store board.Store, query func(context.Cont
 	if err != nil {
 		return err
 	}
-	text := strings.Join(paths, " ") + " \n\n" + prompt
+	text := requestDeliveryText(images, paths, prompt)
 	mark(ctx, "deliver_prepare")
 	raw, err := sendWhenSettled(ctx, query, terminal, text)
 	mark(ctx, "send")
@@ -398,7 +398,38 @@ func quotePastedPath(path string) string {
 	return "'" + strings.ReplaceAll(path, "'", "'\\''") + "'"
 }
 
-// uploadImages puts each image into the terminal's directory and returns
+// requestDeliveryText builds the terminal.send payload: image paths keep the
+// historical paste prefix, while non-image files get a short reference line
+// naming the staged paths so the agent reads them from disk.
+func requestDeliveryText(attachments []board.Attachment, paths []string, prompt string) string {
+	var filePaths []string
+	for i, a := range attachments {
+		if i < len(paths) && !a.IsImage() {
+			filePaths = append(filePaths, paths[i])
+		}
+	}
+	if len(filePaths) == 0 {
+		return strings.Join(paths, " ") + " \n\n" + prompt
+	}
+	var imagePaths []string
+	for i, a := range attachments {
+		if i < len(paths) && a.IsImage() {
+			imagePaths = append(imagePaths, paths[i])
+		}
+	}
+	var b strings.Builder
+	if len(imagePaths) > 0 {
+		b.WriteString(strings.Join(imagePaths, " "))
+		b.WriteString(" \n\n")
+	}
+	b.WriteString("Attached file(s) staged for you (read the full content from disk, it is not in this message): ")
+	b.WriteString(strings.Join(filePaths, " "))
+	b.WriteString("\n\n")
+	b.WriteString(prompt)
+	return b.String()
+}
+
+// uploadImages puts each attachment into the terminal's directory and returns
 // the quoted paths to paste in front of the text.
 func uploadImages(ctx context.Context, store board.Store, query func(context.Context, string, any) (json.RawMessage, error), terminal string, images []board.Attachment) ([]string, error) {
 	paths := []string{}

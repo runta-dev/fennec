@@ -180,6 +180,7 @@ func TestSessionCommandRejectsInputBeforeConnecting(t *testing.T) {
 		{"status", "--project", "p", "--number", "0"},
 		{"status", "--project", "p", "--number", "1", "--body", "ignored"},
 		{"status", "--project", "p", "--number", "1", "--body-file", "ignored.txt"},
+		{"status", "--project", "p", "--number", "1", "--attach", "ignored.txt"},
 		{"create", "--project", "p", "--title", "Title", "--body", " "},
 		{"create", "--project", "p", "--title", "Title", "--body", "-"},
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "invalid"},
