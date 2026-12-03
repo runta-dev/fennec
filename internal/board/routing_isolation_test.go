@@ -3,6 +3,7 @@ package board
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 // FEN-697: Once a cloud board has a routing owner Device, non-primary and test
@@ -142,4 +143,151 @@ func TestCloudSyncRejectsNonOwnerRoutingOverwrite(t *testing.T) {
 	if got.Device != "macbook-primary" || got.Locations["codex"] != "local" || got.Locations["agy"] != "cloud" {
 		t.Fatalf("owner routing update was not applied: %+v", got)
 	}
+}
+
+func TestCloudSyncAllowsStaleLeaseAndExplicitTakeover(t *testing.T) {
+	cloud := Store{Home: t.TempDir(), Role: "cloud"}
+	owner := Store{Home: t.TempDir(), Role: "local"}
+	peer := Store{Home: t.TempDir(), Role: "local"}
+	fresh := time.Now().UTC().Format(time.RFC3339)
+
+	if err := owner.SetRouting(Routing{
+		Device:    "mac-owner",
+		LeaseAt:   fresh,
+		Locations: map[string]string{"claude": "cloud"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := owner.Sync(Exchange{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cloud.Sync(out); err != nil {
+		t.Fatal(err)
+	}
+
+	// Fresh lease: peer steal is rejected.
+	if err := peer.SetRouting(Routing{
+		Device:    "mac-peer",
+		LeaseAt:   fresh,
+		Locations: map[string]string{"claude": "cloud"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	peerOut, err := peer.Sync(Exchange{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cloud.Sync(peerOut); err != nil {
+		t.Fatal(err)
+	}
+	if cloud.Routing().Device != "mac-owner" {
+		t.Fatalf("fresh lease allowed peer steal: %+v", cloud.Routing())
+	}
+
+	// Explicit takeover flag is accepted while the lease is fresh.
+	peer2 := Store{Home: t.TempDir(), Role: "local"}
+	if err := peer2.SetRouting(Routing{
+		Device:    "mac-forced",
+		LeaseAt:   time.Now().UTC().Format(time.RFC3339),
+		Takeover:  true,
+		Locations: map[string]string{"claude": "cloud"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	forced, err := peer2.Sync(Exchange{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cloud.Sync(forced); err != nil {
+		t.Fatal(err)
+	}
+	if cloud.Routing().Device != "mac-forced" {
+		t.Fatalf("explicit takeover not accepted: %+v", cloud.Routing())
+	}
+
+	// Stale lease: owner refreshes an expired lease_at through sync, then a peer claims.
+	staleAt := time.Now().UTC().Add(-RoutingLeaseStale - time.Minute).Format(time.RFC3339)
+	holder := Store{Home: t.TempDir(), Role: "local"}
+	if err := holder.SetRouting(Routing{
+		Device:    "mac-forced",
+		LeaseAt:   staleAt,
+		Locations: map[string]string{"claude": "cloud"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	holdOut, err := holder.Sync(Exchange{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cloud.Sync(holdOut); err != nil {
+		t.Fatal(err)
+	}
+	if !RoutingLeaseExpired(cloud.Routing(), time.Now().UTC()) {
+		t.Fatalf("cloud lease not stale after owner refresh: %+v", cloud.Routing())
+	}
+	peer3 := Store{Home: t.TempDir(), Role: "local"}
+	if err := peer3.SetRouting(Routing{
+		Device:    "mac-stale",
+		LeaseAt:   time.Now().UTC().Format(time.RFC3339),
+		Locations: map[string]string{"claude": "cloud"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	staleOut, err := peer3.Sync(Exchange{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cloud.Sync(staleOut); err != nil {
+		t.Fatal(err)
+	}
+	if cloud.Routing().Device != "mac-stale" {
+		t.Fatalf("stale lease did not allow peer claim: %+v", cloud.Routing())
+	}
+}
+
+func TestCloudRoutingDeviceTransferOutranksOwner(t *testing.T) {
+	cloud := Store{Home: t.TempDir(), Role: "cloud"}
+	owner := Store{Home: t.TempDir(), Role: "local"}
+	if err := owner.SetRouting(Routing{Device: "owner", LeaseAt: time.Now().UTC().Format(time.RFC3339), Locations: map[string]string{"claude": "cloud"}}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := owner.Sync(Exchange{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = cloud.Sync(out); err != nil {
+		t.Fatal(err)
+	}
+	peer := Store{Home: t.TempDir(), Role: "local"}
+	if err := peer.SetRouting(Routing{Device: "peer", LeaseAt: time.Now().UTC().Format(time.RFC3339), Takeover: true, Locations: map[string]string{"claude": "cloud"}}); err != nil {
+		t.Fatal(err)
+	}
+	peerOut, err := peer.Sync(Exchange{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var deviceClocks []Version
+	for _, ev := range peerOut.Events {
+		if ev.Object == "routing.json" {
+			t.Logf("peer event clock=%d origin=%s fields=%v", ev.Clock, ev.Origin[:8], keysOf(ev.Fields))
+		}
+	}
+	reply, err := cloud.Sync(peerOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = reply
+	_ = deviceClocks
+	if got := cloud.Routing(); got.Device != "peer" {
+		t.Fatalf("device transfer lost to CRDT: %+v", got)
+	}
+}
+
+func keysOf(fields map[string]json.RawMessage) []string {
+	out := make([]string, 0, len(fields))
+	for k := range fields {
+		out = append(out, k)
+	}
+	return out
 }

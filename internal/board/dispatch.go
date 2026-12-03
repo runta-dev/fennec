@@ -143,6 +143,13 @@ func (s Store) SyncStatus() string {
 type Routing struct {
 	Locations map[string]string `json:"locations"`
 	Device    string            `json:"device"`
+	// LeaseAt is when the Device holder last refreshed (RFC3339). Peers may
+	// claim Device after it is more than two minutes old. Older clients keep
+	// the field unread.
+	LeaseAt string `json:"lease_at,omitempty"`
+	// Takeover marks an explicit fen takeover routing claim so the cloud can
+	// accept a Device change while the previous lease is still fresh.
+	Takeover bool `json:"takeover,omitempty"`
 }
 
 type LocalControl struct {
@@ -164,10 +171,28 @@ func (s Store) LocalControl() LocalControl {
 	return c
 }
 
-// sameRouting reports whether two routings carry the same Device and
+const (
+	RoutingLeaseRefresh = 30 * time.Second
+	RoutingLeaseStale   = 2 * time.Minute
+)
+
+// RoutingLeaseExpired is true when lease_at is more than two minutes behind
+// now. A missing or unreadable lease stays sticky.
+func RoutingLeaseExpired(r Routing, now time.Time) bool {
+	if r.LeaseAt == "" {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, r.LeaseAt)
+	if err != nil {
+		return false
+	}
+	return now.Sub(at) > RoutingLeaseStale
+}
+
+// sameRouting reports whether two routings carry the same Device, lease and
 // locations; a nil map equals an empty one.
 func sameRouting(a, b Routing) bool {
-	if a.Device != b.Device || len(a.Locations) != len(b.Locations) {
+	if a.Device != b.Device || a.LeaseAt != b.LeaseAt || a.Takeover != b.Takeover || len(a.Locations) != len(b.Locations) {
 		return false
 	}
 	for agent, location := range a.Locations {
@@ -179,9 +204,9 @@ func sameRouting(a, b Routing) bool {
 }
 
 // SetRouting publishes routing. It does nothing, taking no lock and waking no
-// replication, when routing.json already holds the same Device and locations:
-// every client calls it on each replication tick, and a rewrite of identical
-// content only grows the journal (COD-91).
+// replication, when routing.json already holds the same Device, lease and
+// locations: every client calls it on each replication tick, and a rewrite of
+// identical content only grows the journal (COD-91).
 func (s Store) SetRouting(r Routing) error {
 	path := filepath.Join(s.root(), "routing.json")
 	if _, err := os.Stat(path); err == nil && sameRouting(s.Routing(), r) {

@@ -403,9 +403,16 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 			}
 			if dev, hasDev := routingEventDevice(event); hasDev && dev != "" {
 				originDevice[event.Origin] = dev
-				if currentRouting.Device == "" {
-					currentRouting.Device = dev
+				// Accepted routing writes must outrank prior field versions or
+				// materialize keeps the old Device/lease_at (COD-91).
+				if event.Clock <= state.Clock {
+					event.Clock = state.Clock + 1
 				}
+				currentRouting.Device = dev
+				if at, ok := event.Fields["lease_at"]; ok {
+					_ = json.Unmarshal(at, &currentRouting.LeaseAt)
+				}
+				currentRouting.Takeover = routingEventTakeover(event)
 			}
 		}
 		if s.Role == "cloud" && event.Object == "local-control.json" {
@@ -640,13 +647,33 @@ func routingOriginDevices(events []Mutation) map[string]string {
 
 // allowCloudRoutingMutation enforces that once a cloud board has a routing
 // owner Device, non-primary and test devices cannot overwrite routing.json
-// through replication (FEN-697).
+// through replication (FEN-697). A peer may claim Device when the holder's
+// lease is stale, or when the event marks an explicit fen takeover routing.
 func allowCloudRoutingMutation(current Routing, originDevice map[string]string, event Mutation) bool {
 	if current.Device == "" {
 		return true
 	}
-	if evDevice, hasDevice := routingEventDevice(event); hasDevice {
-		return evDevice != "" && evDevice == current.Device
+	evDevice, hasDevice := routingEventDevice(event)
+	if hasDevice && evDevice != "" && evDevice == current.Device {
+		return true
 	}
-	return originDevice[event.Origin] == current.Device
+	if !hasDevice {
+		return originDevice[event.Origin] == current.Device
+	}
+	if evDevice == "" {
+		return false
+	}
+	if routingEventTakeover(event) {
+		return true
+	}
+	return RoutingLeaseExpired(current, time.Now().UTC())
+}
+
+func routingEventTakeover(event Mutation) bool {
+	raw, ok := event.Fields["takeover"]
+	if !ok {
+		return false
+	}
+	var on bool
+	return json.Unmarshal(raw, &on) == nil && on
 }

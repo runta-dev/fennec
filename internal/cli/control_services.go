@@ -74,6 +74,7 @@ type daemonServices struct {
 	workers                                    sync.WaitGroup
 	config                                     brokerConfiguration
 	selected                                   map[string]bool
+	routingClaim                               bool
 	ready                                      map[string]bool
 	preparing                                  bool
 	inventory                                  map[string]bool

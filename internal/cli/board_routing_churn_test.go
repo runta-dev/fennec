@@ -3,6 +3,7 @@ package cli
 import (
 	"fennec/internal/board"
 	"testing"
+	"time"
 )
 
 type routingClient struct {
@@ -29,13 +30,7 @@ func newRoutingClient(t *testing.T, device string, selected ...string) *routingC
 
 func (c *routingClient) tick(t *testing.T) {
 	t.Helper()
-	c.s.mu.Lock()
-	device := c.s.config.Device
-	c.s.mu.Unlock()
-	if !canPublishQueueRouting(c.s.home, c.store, device) {
-		return
-	}
-	if err := c.store.SetRouting(queueRouting(c.s, c.store)); err != nil {
+	if err := publishQueueRouting(c.s, c.store); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -76,7 +71,9 @@ func replicate(t *testing.T, clients ...*routingClient) {
 }
 
 func TestQueueRoutingNoRewriteWhenUnchanged(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	c := newRoutingClient(t, "device-a", "claude")
+	c.store.Now = func() time.Time { return now }
 	c.tick(t)
 	first := routingEvents(t, c.store)
 	if first == 0 {
@@ -91,10 +88,15 @@ func TestQueueRoutingNoRewriteWhenUnchanged(t *testing.T) {
 }
 
 func TestQueueRoutingStableUnderCompetingClients(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
 	a := newRoutingClient(t, "ab86e76b", "claude")
 	b := newRoutingClient(t, "9838de70", "codex")
 	c := newRoutingClient(t, "97c72208")
 	clients := []*routingClient{a, b, c}
+	for _, client := range clients {
+		client.store.Now = clock
+	}
 	var settled board.Routing
 	events := 0
 	for tick := 0; tick < 40; tick++ {
@@ -132,5 +134,94 @@ func TestQueueRoutingEmptyDeviceNeverClaims(t *testing.T) {
 	}
 	if queueOwnsRouting(board.Routing{}, "") {
 		t.Fatal("empty device owns an empty board")
+	}
+}
+
+func TestQueueRoutingNonLowestHolderStaysPut(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	holder := newRoutingClient(t, "zz-holder", "claude")
+	holder.store.Now = clock
+	peer := newRoutingClient(t, "aa-peer", "codex")
+	peer.store.Now = clock
+	holder.tick(t)
+	replicate(t, holder, peer)
+	if holder.store.Routing().Device != "zz-holder" {
+		t.Fatalf("holder did not claim: %+v", holder.store.Routing())
+	}
+	for range 20 {
+		now = now.Add(time.Second)
+		holder.tick(t)
+		peer.tick(t)
+		replicate(t, holder, peer)
+		if got := holder.store.Routing().Device; got != "zz-holder" {
+			t.Fatalf("lower-id peer stole Device while holder was live: %q", got)
+		}
+		if got := peer.store.Routing().Device; got != "zz-holder" {
+			t.Fatalf("peer view lost holder: %q", got)
+		}
+	}
+}
+
+func TestQueueRoutingTakeoverAfterLeaseExpires(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	holder := newRoutingClient(t, "zz-holder", "claude")
+	holder.store.Now = clock
+	peer := newRoutingClient(t, "aa-peer", "codex")
+	peer.store.Now = clock
+	holder.tick(t)
+	replicate(t, holder, peer)
+	lease := holder.store.Routing().LeaseAt
+	if lease == "" {
+		t.Fatal("holder wrote no lease_at")
+	}
+	now = now.Add(2*time.Minute + time.Second)
+	peer.tick(t)
+	replicate(t, holder, peer)
+	if got := peer.store.Routing(); got.Device != "aa-peer" {
+		t.Fatalf("peer did not take over after lease expiry: %+v", got)
+	}
+	if peer.store.Routing().LeaseAt == lease {
+		t.Fatal("peer kept the expired lease_at")
+	}
+	holder.tick(t)
+	replicate(t, holder, peer)
+	if got := holder.store.Routing().Device; got != "aa-peer" {
+		t.Fatalf("old holder stole Device back with a fresh peer lease: %q", got)
+	}
+}
+
+func TestQueueRoutingExplicitTakeoverWinsOverLiveHolder(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	holder := newRoutingClient(t, "zz-holder", "claude")
+	holder.store.Now = clock
+	peer := newRoutingClient(t, "aa-peer", "codex")
+	peer.store.Now = clock
+	holder.tick(t)
+	replicate(t, holder, peer)
+	if holder.store.Routing().Device != "zz-holder" {
+		t.Fatal(holder.store.Routing().Device)
+	}
+	peer.s.mu.Lock()
+	peer.s.routingClaim = true
+	peer.s.mu.Unlock()
+	peer.tick(t)
+	replicate(t, holder, peer)
+	if got := peer.store.Routing().Device; got != "aa-peer" {
+		t.Fatalf("explicit fen takeover routing did not claim Device: %+v", got)
+	}
+	if peer.s.routingClaim {
+		t.Fatal("routingClaim stayed set after a successful claim")
+	}
+	for range 5 {
+		now = now.Add(time.Second)
+		holder.tick(t)
+		peer.tick(t)
+		replicate(t, holder, peer)
+	}
+	if got := holder.store.Routing().Device; got != "aa-peer" {
+		t.Fatalf("former holder reclaimed after explicit takeover: %q", got)
 	}
 }

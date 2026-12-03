@@ -76,6 +76,7 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 		"takeover.get": func(context.Context, json.RawMessage) (any, error) {
 			return s.publicFields("selected", "active", "broker_ready", "selection_known", "coverage"), nil
 		},
+		"takeover.routing": s.claimRouting,
 		"takeover.set": func(ctx context.Context, raw json.RawMessage) (any, error) {
 			if desktop, handled, err := s.setCodexDesktop(raw); handled {
 				return desktop, err
@@ -137,6 +138,25 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 		},
 	}
 }
+
+// claimRouting is fen takeover routing: this device takes Device even while
+// the current holder is still refreshing its lease.
+func (s *daemonServices) claimRouting(context.Context, json.RawMessage) (any, error) {
+	s.mu.Lock()
+	s.routingClaim = true
+	device := s.config.Device
+	s.mu.Unlock()
+	if device == "" {
+		return nil, &control.Fault{Code: "not_ready", Message: "Device is not ready"}
+	}
+	store := s.verifiedBoard()
+	if err := publishQueueRouting(s, store); err != nil {
+		return nil, err
+	}
+	r := store.Routing()
+	return map[string]any{"device": r.Device, "lease_at": r.LeaseAt}, nil
+}
+
 func (s *daemonServices) setTakeover(ctx context.Context, raw json.RawMessage) (any, error) {
 	var request struct {
 		Agent   string `json:"agent"`

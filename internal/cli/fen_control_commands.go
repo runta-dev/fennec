@@ -188,8 +188,12 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 			method = "takeover.get"
 			break
 		}
+		if len(args) == 2 && args[1] == "routing" {
+			method = "takeover.routing"
+			break
+		}
 		if len(args) != 3 || (args[2] != "on" && args[2] != "off") {
-			return true, fmt.Errorf("usage: fen takeover [agent on|off]")
+			return true, fmt.Errorf("usage: fen takeover [agent on|off | routing]")
 		}
 		method = "takeover.set"
 		params = map[string]any{"agent": args[1], "enabled": args[2] == "on"}
@@ -404,7 +408,7 @@ Usage: fen [attach [session-id]]
   fen session create|steer|status|output|answer|stop|retry|done [--json]
     Run fen session --help for flags, stdin input and exit codes.
   fen runtime status|ensure|retry
-  fen takeover [agent on|off]
+  fen takeover [agent on|off | routing]
   fen chatgpt [status|on|off|open]  (run ChatGPT.app's codex app-server in the cloud)
   fen model <agent> [model|default] [effort]
   fen agent login <agent> [session-id] [--json]
