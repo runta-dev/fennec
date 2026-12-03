@@ -3,9 +3,8 @@
 #
 #   scripts/dev-install-mac.sh [--force] [--build-only] [--tag FEN-<n>] [<commit>]
 #
-# <commit> defaults to origin/main. A ref (origin/main) is resolved after the
-# build lock is taken, so a request that waited behind another build installs
-# the newest main at that moment.
+# <commit> defaults to origin/main and is resolved before the artifact lock.
+# Requests for that source share one signed bundle across build slots.
 #
 # Every build leases a fixed worktree (fennec-build, fennec-build-2, ...).
 # Cargo path dependencies (desktop/vendor/*) fingerprint their absolute path
@@ -31,9 +30,10 @@
 # through the Fennec daemon's relay (FEN-468).
 set -eu
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/macos-build-pool.sh"
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/macos-build-artifact.sh"
 # A step that fails under set -e (a compile error, say) would end the log
 # without a result line, and dev-install-wait.sh would wait out its timeout.
-trap 'rc=$?; if [ -n "${pool_slot:-}" ]; then pool_event "finished:$rc"; fi; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
+trap 'rc=$?; if [ -n "${pool_slot:-}" ] && [ "${pool_released:-0}" != 1 ]; then pool_event "finished:$rc"; fi; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
 
 main() {
   force=0
@@ -60,16 +60,43 @@ main() {
   mkdir -p "$state_dir"
   started=$(date +%s)
 
-  pool_acquire
-
+  pool_init
   git -C "$source_repo" fetch --quiet origin
   sha=$(git -C "$source_repo" rev-parse --verify "$want^{commit}") || fail "unknown commit $want"
   step "commit $(git -C "$source_repo" log -1 --format='%h %s' "$sha")"
 
-  checkout_build_dir
-  pool_seed
-  build
-  check_signature
+  desktop=${FENNEC_BUILD_DESKTOP:-}
+  if [ -z "$desktop" ]; then
+    desktop=0
+    [ ! -e "$installed_app/Contents/MacOS/fennec-desktop" ] || desktop=1
+  fi
+  case "$desktop" in 0|1) ;; *) fail 'FENNEC_BUILD_DESKTOP must be 0 or 1' ;; esac
+  artifact_acquire
+  app="$artifact_dir/Fennec.app"
+  if [ -d "$app" ] && [ "$(cat "$artifact_dir/commit" 2>/dev/null)" = "$sha" ] && check_bundle_signatures "$app"; then
+    pool_slot=shared
+    pool_wait=0
+    pool_released=1
+    build_seconds=0
+    version=$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)
+    step "reusing signed build $sha from $app"
+  else
+    if [ -e "$artifact_dir" ]; then
+      mv "$artifact_dir" "$artifact_dir.invalid-$(date +%s)-$$"
+    fi
+    pool_acquire
+    checkout_build_dir
+    pool_seed
+    build
+    check_signature
+    artifact_publish
+    app="$artifact_dir/Fennec.app"
+    pool_event 'released:0'
+    exec 9>&-
+    pool_released=1
+  fi
+  artifact_release
+  export FENNEC_DEV_IMMUTABLE_ARTIFACT=1
   if [ "$build_only" = 1 ]; then
     printf '%s %s %s build-only slot=%s wait=%ss build=%ss\n' "$(date '+%F %T')" "$sha" "$tag" "$pool_slot" "$pool_wait" "$build_seconds" >> "$state_dir/history.log"
     echo "BUILD_ONLY_OK $sha $version (slot $pool_slot, wait ${pool_wait}s, build ${build_seconds}s, bundle $app)"
@@ -124,11 +151,6 @@ checkout_build_dir() {
 }
 
 build() {
-  desktop=${FENNEC_BUILD_DESKTOP:-}
-  if [ -z "$desktop" ]; then
-    desktop=0
-    [ -e "$installed_app/Contents/MacOS/fennec-desktop" ] && desktop=1
-  fi
   step "building (FENNEC_BUILD_DESKTOP=$desktop)"
   build_started=$(date +%s)
   cd "$build_dir"

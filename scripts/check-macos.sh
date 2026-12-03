@@ -6,6 +6,16 @@ export FENNEC_TEST_MODE=1
 test "$(uname -sm)" = 'Darwin arm64'
 mode=${1:?usage: check-macos.sh package|platform|desktop}
 case "$mode" in package|platform|desktop) ;; *) exit 2 ;; esac
+if [ "$mode" = desktop ] && [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then
+  cache_root="$HOME/.cache/fennec-ci"
+  if [ -L "$cache_root" ] && [ ! -d "$cache_root" ]; then
+    cache_root="$HOME/.cache/fennec-ci-internal"
+    export FENNEC_DEV_SLOTS=1
+  fi
+  export CARGO_TARGET_DIR="$cache_root/${RUNNER_NAME:?}/target"
+  mkdir -p "$CARGO_TARGET_DIR"
+  export FENNEC_DEV_STORAGE_DIR="$CARGO_TARGET_DIR"
+fi
 if [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ]; then
   . ./scripts/macos-build-pool.sh
   tag="ci-$mode"
@@ -38,9 +48,6 @@ case "$mode" in
     node scripts/tests/agents-wrapped.cjs
     ;;
   desktop)
-    if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then
-      export CARGO_TARGET_DIR="$HOME/.cache/fennec-ci/${RUNNER_NAME:?}/target"
-    fi
     export ZIG="${ZIG:-$HOME/.local/opt/zig-aarch64-macos-0.16.0/zig}"
     export PATH="$(dirname "$ZIG"):$PATH"
     "$ZIG" version

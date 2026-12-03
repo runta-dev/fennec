@@ -107,6 +107,29 @@ func TestResourcePressureDefersBeforeTakingSlot(t *testing.T) {
 	}
 }
 
+func TestExternalStorageFallbackAndFiveSlotConfiguration(t *testing.T) {
+	state := t.TempDir()
+	external := filepath.Join(t.TempDir(), "fennec-build")
+	if err := os.Mkdir(external, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(state, "external-build-root"), []byte(external), 0600); err != nil {
+		t.Fatal(err)
+	}
+	command := poolCommand(t, state, `FENNEC_DEV_SLOTS=5; pool_init; printf '%s|%s|%s' "$pool_base" "$pool_slots" "$pool_storage_dir"`)
+	output, err := command.CombinedOutput()
+	if err != nil || string(output) != external+"|5|"+external {
+		t.Fatalf("external storage: %v %s", err, output)
+	}
+	if err := os.Remove(external); err != nil {
+		t.Fatal(err)
+	}
+	command = poolCommand(t, state, `FENNEC_DEV_SLOTS=5; pool_init; test "$pool_slots" = 1 && test "$pool_base" = "$HOME/repos/runta-dev/fennec-build-internal" && test "$pool_storage_dir" = "$pool_dir"`)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("offline storage did not fall back: %v %s", err, output)
+	}
+}
+
 func TestCancelledRunnerDoesNotAcquireSlot(t *testing.T) {
 
 	state := t.TempDir()

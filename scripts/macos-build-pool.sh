@@ -16,7 +16,35 @@ pool_init() {
     [ "$pool_slots" -ge 1 ] || pool_slots=1
     [ "$pool_slots" -le 3 ] || pool_slots=3
   fi
-  case "$pool_slots" in 1|2|3) ;; *) echo 'FENNEC_DEV_SLOTS must be 1, 2 or 3' >&2; return 2 ;; esac
+  case "$pool_slots" in 1|2|3|4|5) ;; *) echo 'FENNEC_DEV_SLOTS must be between 1 and 5' >&2; return 2 ;; esac
+  pool_base=${FENNEC_DEV_BUILD_DIR:-$HOME/repos/runta-dev/fennec-build}
+  pool_configured_slots=$pool_slots
+  pool_configured_base=$pool_base
+  pool_external_base=$(cat "$pool_dir/external-build-root" 2>/dev/null || true)
+  pool_resolve_storage
+  if [ -n "${FENNEC_DEV_BUILD_DIR:-}" ]; then pool_slots=1; fi
+}
+
+pool_resolve_storage() {
+  pool_slots=$pool_configured_slots
+  pool_base=$pool_configured_base
+  pool_storage_dir=$pool_dir
+  if [ -z "${FENNEC_DEV_BUILD_DIR:-}" ] && [ -n "$pool_external_base" ]; then
+    if [ -d "$pool_external_base" ]; then
+      pool_base=$pool_external_base
+      pool_storage_dir=$pool_external_base
+    else
+      pool_base="$HOME/repos/runta-dev/fennec-build-internal"
+      pool_slots=1
+      if [ "${pool_storage_offline:-0}" != 1 ]; then
+        echo 'External build storage unavailable; using one internal build slot' >&2
+      fi
+      pool_storage_offline=1
+    fi
+  fi
+  if [ -n "${FENNEC_DEV_STORAGE_DIR:-}" ]; then
+    pool_storage_dir=$FENNEC_DEV_STORAGE_DIR
+  fi
   if [ -n "${FENNEC_DEV_BUILD_DIR:-}" ]; then pool_slots=1; fi
 }
 
@@ -29,7 +57,7 @@ pool_event() {
 }
 
 pool_has_room() {
-  pool_free=$(df -Pk "$pool_dir" | awk 'NR==2 {print $4}')
+  pool_free=$(df -Pk "${pool_storage_dir:-$pool_dir}" | awk 'NR==2 {print $4}')
   pool_required_free=${FENNEC_DEV_MIN_FREE_KIB:-}
   if [ -z "$pool_required_free" ]; then
     case "${tag:-}" in
@@ -61,6 +89,7 @@ pool_acquire() {
   pool_init
   pool_event requested
   while :; do
+    pool_resolve_storage
     if ! pool_owner_alive; then
       pool_event orphaned
       echo 'CI step parent exited; abandoning its pending build slot request' >&2
@@ -73,7 +102,6 @@ pool_acquire() {
         exec 9>>"$pool_lock"
         if perl -MFcntl=:flock -e 'open(my $handle, ">&=", 9) or die "$!"; flock($handle, LOCK_EX | LOCK_NB) or exit 1'; then
           pool_wait=$(( $(date +%s) - pool_started ))
-          pool_base=${FENNEC_DEV_BUILD_DIR:-$HOME/repos/runta-dev/fennec-build}
           build_dir=$pool_base
           [ "$pool_slot" = 1 ] || build_dir="$pool_base-$pool_slot"
           printf 'pid %s, %s, %s, slot %s, since %s\n' "$$" "${tag:-ci}" "${want:-unknown}" "$pool_slot" "$(date '+%F %T')" > "$pool_dir/slot-$pool_slot.owner"
@@ -120,7 +148,7 @@ pool_seed() {
 }
 
 pool_install_lock() {
-  if [ "$pool_slot" != 1 ]; then
+  if [ "${FENNEC_DEV_IMMUTABLE_ARTIFACT:-0}" != 1 ] && [ "$pool_slot" != 1 ]; then
     exec 7>>"$(pool_lock_path 1)"
     perl -MFcntl=:flock -e 'open(my $handle, ">&=", 7) or die "$!"; flock($handle, LOCK_EX) or die "$!"'
   fi
