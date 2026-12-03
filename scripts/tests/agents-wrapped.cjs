@@ -149,4 +149,8 @@ window.setAgentsWrappedEnabled(false);
 assert.equal(card.hidden, true);
 assert.equal(dialog.open, false);
 
-console.log('PASS Agents Wrapped entry naming, toggle gating, required and optional consent items, and open/not now messages');
+// 9. The story page's declined-card button posts wrapped-ask:{} to the app bridge.
+const story = fs.readFileSync('internal/wrapped/render/assets/story.js', 'utf8');
+assert.match(story, /bridge\.postMessage\('wrapped-ask:\{\}'\)/);
+
+console.log('PASS Agents Wrapped entry naming, toggle gating, required and optional consent items, open/not now messages, and story ask post');

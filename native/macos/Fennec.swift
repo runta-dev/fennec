@@ -1281,11 +1281,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             done?(opened)
         }
     }
-    private func mutate(_ method: String, _ params: [String:Any] = [:], done: ((Bool,Any?) -> Void)? = nil) {
+    private func mutate(_ method: String, _ params: [String:Any] = [:], timeout seconds: Int = 30, done: ((Bool,Any?) -> Void)? = nil) {
 	    guard controlReady else{done?(false,nil);return}
 	    viewRevision += 1
         let epoch = accountEpoch
-        control.call(method, params) { [weak self] result in
+        control.call(method, params, timeout: seconds) { [weak self] result in
             guard let self else { return }
             guard self.accountEpoch == epoch else { return }
             switch result {
@@ -1314,6 +1314,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if action.hasPrefix("open-license:") { licenseViewer.open(String(action.dropFirst(13)), language: nativeLanguage); return }
         if action.hasPrefix("language:") { let language = String(action.dropFirst(9)); if ["system","zh-CN","zh-TW","en-US","en-GB","ja","ko"].contains(language) { nativeLanguage = L10n.shownLanguage(language); shownApprovalID = nil; renderApprovals();mutate("settings.set",["language":language]) }; return }
 	    if action.hasPrefix("settings:"),let data=String(action.dropFirst(9)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("settings.set",params);return}
+        // Agents Wrapped: panel consent posts wrapped-open; the in-app story
+        // page posts wrapped-ask. wrapped.ask can run three 90s agent asks.
+        if action.hasPrefix("wrapped-open:"),let data=String(action.dropFirst(13)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("wrapped.open",params);return}
+        if action.hasPrefix("wrapped-ask:"),let data=String(action.dropFirst(12)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("wrapped.ask",params,timeout:300);return}
         if action.hasPrefix("tailnet-add:"), let data = String(action.dropFirst(12)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
             tailnetCall("tailnet.add", params, render: "renderTailnetAdded")
             return
