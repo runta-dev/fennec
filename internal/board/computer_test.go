@@ -55,3 +55,23 @@ func TestComputerMessageCompletion(t *testing.T) {
 		t.Fatal("accepted invalid browser identifier")
 	}
 }
+
+func TestAnsweredComputerStates(t *testing.T) {
+	for _, state := range []string{"submitted", "closed"} {
+		channel := MainChannel{Messages: []MainMessage{
+			{Computer: &ComputerMessage{ID: "form", State: "active"}, Form: &MessageForm{State: state}},
+			{Computer: &ComputerMessage{ID: "other", State: "active"}, Form: &MessageForm{State: "pending"}},
+		}}
+		finishAnsweredComputers(&channel)
+		if channel.Messages[0].Computer.State != "done" || channel.Messages[1].Computer.State != "active" {
+			t.Fatalf("unexpected states: %+v", channel)
+		}
+	}
+	for _, state := range []string{ProposalApproved, ProposalRejected, ProposalClosed} {
+		channel := MainChannel{Messages: []MainMessage{{Computer: &ComputerMessage{State: "active"}, Proposal: &WatcherProposal{State: state}}}}
+		finishAnsweredComputers(&channel)
+		if channel.Messages[0].Computer.State != "done" {
+			t.Fatalf("decision %s left screen active", state)
+		}
+	}
+}

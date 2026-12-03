@@ -50,6 +50,35 @@ func (s Store) writeComputers(project string, channel MainChannel) error {
 	return writeJSON(filepath.Join(s.MainDir(project), "computers.json"), saved)
 }
 
+func (s Store) ComputerState(project, id string) (string, error) {
+	if err := checkMainProject(project); err != nil {
+		return "", err
+	}
+	var saved map[int]storedComputer
+	if err := readJSON(filepath.Join(s.MainDir(project), "computers.json"), &saved); err != nil {
+		return "", err
+	}
+	for _, record := range saved {
+		if record.Computer.ID == id {
+			return record.Computer.State, nil
+		}
+	}
+	return "", ErrNotFound
+}
+
+func finishAnsweredComputers(channel *MainChannel) {
+	for index := range channel.Messages {
+		message := &channel.Messages[index]
+		if message.Computer == nil || message.Computer.State != "active" {
+			continue
+		}
+		if message.Form != nil && message.Form.State != "pending" || message.Proposal != nil && message.Proposal.State != ProposalPending {
+			message.Computer.State = "done"
+			channel.Revision++
+		}
+	}
+}
+
 func (s Store) PostComputer(project, body, id string) (MainMessage, error) {
 	if !regexp.MustCompile(`^[a-f0-9]{32}$`).MatchString(id) || strings.TrimSpace(body) == "" {
 		return MainMessage{}, errors.New("invalid computer message")

@@ -73,6 +73,7 @@ check-ui:
 	node scripts/tests/runtime-metrics.cjs
 	node scripts/tests/computers-page.cjs
 	node desktop/src/app/computer_chrome.test.cjs
+	node --test internal/computer/web/client.test.cjs
 
 test-connector: build
 	go test ./internal/localssh -run "TestRelay|TestGoRelay"

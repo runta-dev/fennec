@@ -3,23 +3,27 @@ const assert = require('node:assert/strict');
 const {readFileSync} = require('node:fs');
 const vm = require('node:vm');
 
-function client(canvas = {dispatchEvent() {}}) {
+async function client(canvas = {dispatchEvent() {}}) {
   const handlers = new Map();
   const messages = [];
-  const target = {querySelector: () => canvas};
+  const target = {querySelector: () => canvas, replaceChildren() {}};
   const status = {};
+  const timers = new Map();
+  let state = 'active';
+  let requests = 0;
   let framePoll;
   class RFB {
     constructor(target, url) { this.url = url; this.handlers = {}; this.pastes = []; this.keys = []; RFB.current = this; }
     addEventListener(name, callback) { this.handlers[name] = callback; }
-    disconnect() {}
+    disconnect() { this.disconnected = true; this.handlers.disconnect?.(); }
     blur() {}
     sendKey(...values) { this.keys.push(values); }
     clipboardPasteFrom(text) { this.pastes.push(text); }
   }
   const add = (name, callback) => { const list = handlers.get(name) || []; list.push(callback); handlers.set(name, list); };
   const context = {
-    RFB, URLSearchParams, clearTimeout() {}, setTimeout() {}, clearInterval() {}, setInterval(callback) { framePoll = callback; }, getKeysym: () => 0xffe3,
+    RFB, URLSearchParams, clearTimeout(id) { timers.delete(id); }, setTimeout(callback) { timers.set(callback, callback); return callback; }, clearInterval() {}, setInterval(callback) { framePoll = callback; }, getKeysym: () => 0xffe3,
+    fetch: async () => { requests++; return {ok: true, json: async () => ({state})}; },
     MouseEvent: class { constructor(type, props) { Object.assign(this, {type}, props); } },
     location: {pathname: '/user-capability/s/test', host: '127.0.0.1:54321', search: ''},
     document: {captureElement: null, getElementById: id => id === 'screen' ? target : status, addEventListener: add, documentElement: {addEventListener: add}},
@@ -27,16 +31,17 @@ function client(canvas = {dispatchEvent() {}}) {
     releaseCapture() { context.document.captureElement = null; },
   };
   vm.runInNewContext(readFileSync(__dirname + '/client.js', 'utf8').replace(/^import .*;\n/gm, ''), context);
-  return {context, messages, status, poll() { framePoll(); }, rfb: RFB.current, event(name, values = {}) { for (const handler of handlers.get(name) || []) handler({preventDefault() {}, stopImmediatePropagation() {}, ...values}); }};
+  await new Promise(setImmediate);
+  return {context, messages, status, timers, setState(value) { state = value; }, get requests() { return requests; }, poll() { framePoll(); }, get rfb() { return RFB.current; }, event(name, values = {}) { for (const handler of handlers.get(name) || []) handler({preventDefault() {}, stopImmediatePropagation() {}, ...values}); }};
 }
 
-test('websocket retains the daemon capability and allocated port', () => {
-  assert.equal(client().rfb.url, 'ws://127.0.0.1:54321/user-capability/vnc?id=test');
+test('websocket retains the daemon capability and allocated port', async () => {
+  assert.equal((await client()).rfb.url, 'ws://127.0.0.1:54321/user-capability/vnc?id=test');
 });
 
-test('a visible page with matching corners and center clears the spinner', () => {
+test('a visible page with matching corners and center clears the spinner', async () => {
   let painted = false;
-  const check = client({width: 1280, height: 720, getContext() {
+  const check = await client({width: 1280, height: 720, getContext() {
     return {getImageData(x, y) {
       const shade = painted && x > 300 && x < 400 && y > 100 && y < 600 ? 255 : 245;
       return {data: [shade, shade, shade, 255]};
@@ -50,8 +55,8 @@ test('a visible page with matching corners and center clears the spinner', () =>
   assert.equal(check.status.hidden, true);
 });
 
-test('inline preview never forwards clipboard or enables input on a click', () => {
-  const check = client();
+test('inline preview never forwards clipboard or enables input on a click', async () => {
+  const check = await client();
   check.event('mousedown');
   check.event('mouseenter');
   check.event('paste', {clipboardData: {getData: () => 'private'}});
@@ -60,8 +65,8 @@ test('inline preview never forwards clipboard or enables input on a click', () =
   assert.deepEqual(check.rfb.pastes, []);
 });
 
-test('low bandwidth profile lowers JPEG bytes without raising CPU compression cost', () => {
-  const check = client();
+test('low bandwidth profile lowers JPEG bytes without raising CPU compression cost', async () => {
+  const check = await client();
   assert.equal(check.rfb.qualityLevel, 0);
   assert.equal(check.rfb.compressionLevel, 2);
   check.context.window.fennecComputerQuality(6);
@@ -70,8 +75,8 @@ test('low bandwidth profile lowers JPEG bytes without raising CPU compression co
   assert.equal(check.rfb.qualityLevel, 6);
 });
 
-test('fullscreen allows input, leaving releases capture, closing stays readonly', () => {
-  const check = client();
+test('fullscreen allows input, leaving releases capture, closing stays readonly', async () => {
+  const check = await client();
   check.context.window.fennecComputerMode(true);
   check.event('paste', {clipboardData: {getData: () => 'demo'}});
   assert.deepEqual(check.rfb.pastes, ['demo']);
@@ -90,4 +95,45 @@ test('fullscreen allows input, leaving releases capture, closing stays readonly'
   check.context.window.fennecComputerMode(false);
   check.event('mousedown');
   assert.equal(check.rfb.viewOnly, true);
+});
+
+test('completed and retired screens never reconnect or poll again', async () => {
+  for (const state of ['done', 'failed', 'closed']) {
+    const check = await client();
+    const original = check.rfb;
+    check.setState(state);
+    original.disconnect();
+    await new Promise(setImmediate);
+    assert.equal(check.timers.size, 0);
+    assert.equal(check.status.hidden, true);
+    check.context.window.fennecComputerMode(true);
+    await new Promise(setImmediate);
+    assert.equal(check.rfb, original);
+    assert.equal(check.requests, 2);
+  }
+});
+
+test('idle screen resumes only when explicitly opened', async () => {
+  const check = await client();
+  const original = check.rfb;
+  check.setState('idle');
+  original.disconnect();
+  await new Promise(setImmediate);
+  assert.equal(check.timers.size, 0);
+  check.context.window.fennecComputerMode(false);
+  assert.equal(check.rfb, original);
+  check.context.window.fennecComputerMode(true);
+  await new Promise(setImmediate);
+  assert.notEqual(check.rfb, original);
+  assert.match(check.rfb.url, /&resume=1$/);
+});
+
+test('page removal fences pending status reads and reconnect callbacks', async () => {
+  const check = await client();
+  const original = check.rfb;
+  original.disconnect();
+  check.event('pagehide');
+  await new Promise(setImmediate);
+  assert.equal(check.timers.size, 0);
+  assert.equal(check.rfb, original);
 });

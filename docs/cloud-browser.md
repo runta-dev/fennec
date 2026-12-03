@@ -590,6 +590,30 @@ Open the browser through Desktop, complete the synthetic login, delete the
 test runtime, and confirm its deletion. Never use the existing runtime's
 installed packages as evidence for the fresh image.
 
+## Screen lifetime (FEN-719)
+
+Submitting or retiring a screen's form/decision also completes its computer
+message. The service watches that project's `computers.json` using kernel file
+notifications, with a one-second stat fallback. Completion closes both ends of
+every viewer bridge for that screen, even while a framebuffer write is blocked.
+New connections to completed screens return HTTP 410, including explicit resume
+attempts. Other screen IDs and the shared Chromium session remain alive.
+
+A screen pauses after five minutes without keyboard or pointer input. RFB
+handshakes, framebuffer requests and reconnects do not renew this deadline.
+The viewer keeps its last canvas, stops retrying, and resumes only when opened
+again (or clicked while already expanded). `/view-status` exposes only the
+screen state through the same local capability as `/vnc`; completed viewers
+stop polling as well. Desktop disposes the WebView by stopping its viewer and
+navigating to a blank page. iOS currently has no computer-message/VNC renderer
+or transport, so it does not open these streams.
+
+Regression coverage includes real WebSocket and Unix socket closure, form
+completion, worker completion, replacement, idle expiry, explicit resume, and
+an unaffected concurrent screen. `TestLivePrivateScreen` uses an isolated
+Chromium profile and a local login fixture, then completes its attached form
+and verifies that the live viewer disconnects while Chromium stays running.
+
 ## Rebuilding the browser client
 
 Install `@novnc/novnc@1.5.0` and `esbuild@0.25.12` in a temporary directory.

@@ -89,7 +89,7 @@ func localHandler(transport http.RoundTripper, address, token string) http.Handl
 			http.Error(writer, "method not allowed", 405)
 			return
 		}
-		if request.URL.Path == "/vnc" && validID.MatchString(request.URL.Query().Get("id")) {
+		if (request.URL.Path == "/vnc" || request.URL.Path == "/view-status") && validID.MatchString(request.URL.Query().Get("id")) {
 			proxy.ServeHTTP(writer, request)
 			return
 		}

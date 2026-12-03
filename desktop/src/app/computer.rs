@@ -222,7 +222,13 @@ mod native {
     impl Drop for Surface {
         fn drop(&mut self) { unsafe {
             restore_focus(&self.web, &self.container);
+            let script = NSString::from_str("window.fennecComputerStop?.()");
+            let _: () = msg_send![&*self.web, evaluateJavaScript: &*script, completionHandler: std::ptr::null::<AnyObject>()];
             let _: () = msg_send![&*self.web, stopLoading];
+            let blank = NSString::from_str("about:blank");
+            let url: *mut AnyObject = msg_send![class!(NSURL), URLWithString: &*blank];
+            let request: *mut AnyObject = msg_send![class!(NSURLRequest), requestWithURL: url];
+            let _: *mut AnyObject = msg_send![&*self.web, loadRequest: request];
             let _: () = msg_send![&*self.web, removeFromSuperview];
             let _: () = msg_send![&*self.container, removeFromSuperview];
             if let Some(overlay) = &self.expanded { let _: () = msg_send![&**overlay, removeFromSuperview]; }

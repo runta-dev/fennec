@@ -296,6 +296,7 @@ func (s Store) changeMain(project string, change func(*MainChannel) error) (Main
 	if err = change(&c); err != nil {
 		return c, err
 	}
+	finishAnsweredComputers(&c)
 	all := c.Messages
 	c.trackNeedsMentions()
 	if len(c.Messages) > MainKeep {

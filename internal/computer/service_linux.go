@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/board"
+	"fennec/internal/filewatch"
 	"io"
 	"net"
 	"net/http"
@@ -22,23 +23,26 @@ import (
 )
 
 type Record struct {
-	URLs     []string `json:"urls,omitempty"`
-	Profile  string   `json:"profile,omitempty"`
-	TargetID string   `json:"target_id,omitempty"`
-	ID       string   `json:"id"`
-	Project  string   `json:"project"`
-	State    string   `json:"state"`
-	Message  int      `json:"message"`
-	Session  *Session `json:"-"`
+	URLs      []string `json:"urls,omitempty"`
+	Profile   string   `json:"profile,omitempty"`
+	TargetID  string   `json:"target_id,omitempty"`
+	ID        string   `json:"id"`
+	Project   string   `json:"project"`
+	State     string   `json:"state"`
+	Message   int      `json:"message"`
+	Session   *Session `json:"-"`
+	lastInput time.Time
 }
 
 type Service struct {
-	Home    string
-	mu      sync.Mutex
-	shared  *Session
-	records map[string]*Record
-	trace   *streamTrace
-	egress  *egressPriority
+	Home        string
+	mu          sync.Mutex
+	shared      *Session
+	records     map[string]*Record
+	trace       *streamTrace
+	egress      *egressPriority
+	ctx         context.Context
+	idleTimeout time.Duration
 }
 
 func serviceSocket(home string) string {
@@ -105,7 +109,7 @@ func Serve(ctx context.Context, home string) error {
 	if err := os.Chmod(path, 0600); err != nil {
 		return err
 	}
-	service := &Service{Home: home, records: make(map[string]*Record), trace: openStreamTrace(), egress: newEgressPriority()}
+	service := &Service{Home: home, records: make(map[string]*Record), trace: openStreamTrace(), egress: newEgressPriority(), ctx: ctx}
 	service.egress.reset()
 	defer service.egress.close()
 	store := board.Store{Home: home, Role: "cloud"}
@@ -195,24 +199,32 @@ func (service *Service) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		http.NotFound(writer, request)
 		return
 	}
+	if request.Method == "GET" && request.URL.Path == "/view-status" {
+		state := service.viewState(record, false)
+		writer.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(writer).Encode(map[string]string{"state": state})
+		return
+	}
 	if request.Method == "GET" && request.URL.Path == "/vnc" {
 		service.stream(writer, request, record)
 		return
 	}
-	service.mu.Lock()
-	defer service.mu.Unlock()
 	if request.Method == "POST" && request.URL.Path == "/done" {
 		if err := (board.Store{Home: service.Home, Role: "cloud"}).FinishComputer(record.Project, record.ID, "done"); err != nil {
-			record.State = "failed"
 			http.Error(writer, "could not complete message", 500)
 			return
 		}
-		_ = record.Session.CloseTab(request.Context(), record.TargetID)
+		service.mu.Lock()
 		record.State = "done"
+		service.mu.Unlock()
+		_ = record.Session.CloseTab(request.Context(), record.TargetID)
 	} else if request.Method != "GET" || request.URL.Path != "/status" {
 		http.NotFound(writer, request)
 		return
 	}
+	service.viewState(record, false)
+	service.mu.Lock()
+	defer service.mu.Unlock()
 	if record.State == "active" && !record.Session.Running() {
 		record.State = "failed"
 		(board.Store{Home: service.Home, Role: "cloud"}).FinishComputer(record.Project, record.ID, "failed")
@@ -322,6 +334,18 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 }
 
 func (service *Service) stream(writer http.ResponseWriter, request *http.Request, record *Record) {
+	ctx, cancel := context.WithCancel(request.Context())
+	defer cancel()
+	if service.ctx != nil {
+		stop := context.AfterFunc(service.ctx, cancel)
+		defer stop()
+	}
+	store := board.Store{Home: service.Home, Role: "cloud"}
+	changes := filewatch.Watch(ctx, []string{filepath.Join(store.MainDir(record.Project), "computers.json")}, time.Second)
+	if service.viewState(record, request.URL.Query().Get("resume") == "1") != "active" {
+		http.Error(writer, "screen stopped", http.StatusGone)
+		return
+	}
 	connection, err := record.Session.Dial(request.Context())
 	if err != nil {
 		http.Error(writer, "browser unavailable", 410)
@@ -334,6 +358,29 @@ func (service *Service) stream(writer http.ResponseWriter, request *http.Request
 		return
 	}
 	defer socket.Close()
+	activity := make(chan struct{}, 1)
+	go func() {
+		defer connection.Close()
+		defer socket.Close()
+		for {
+			service.mu.Lock()
+			remaining := time.Until(record.lastInput.Add(service.idleLimit()))
+			service.mu.Unlock()
+			timer := time.NewTimer(max(remaining, time.Millisecond))
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-changes:
+			case <-activity:
+			case <-timer.C:
+			}
+			timer.Stop()
+			if service.viewState(record, false) != "active" {
+				return
+			}
+		}
+	}()
 	socket.SetReadLimit(1 << 20)
 	trace := service.trace.stream()
 	ended := make(chan struct{})
@@ -370,9 +417,46 @@ func (service *Service) stream(writer http.ResponseWriter, request *http.Request
 		received += int64(len(data))
 		service.trace.mark(trace, "up", received)
 		if input.feed(data) {
+			service.mu.Lock()
+			record.lastInput = time.Now()
+			service.mu.Unlock()
+			select {
+			case activity <- struct{}{}:
+			default:
+			}
 			service.egress.touch(time.Now())
 		}
 	}
 	connection.Close()
 	<-ended
+}
+
+func (service *Service) idleLimit() time.Duration {
+	if service.idleTimeout > 0 {
+		return service.idleTimeout
+	}
+	return 5 * time.Minute
+}
+
+func (service *Service) viewState(record *Record, resume bool) string {
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	state, err := (board.Store{Home: service.Home, Role: "cloud"}).ComputerState(record.Project, record.ID)
+	if err != nil {
+		return "closed"
+	}
+	if state != "active" {
+		record.State = state
+		return state
+	}
+	if record.State != "active" {
+		return record.State
+	}
+	if resume || record.lastInput.IsZero() {
+		record.lastInput = time.Now()
+	}
+	if time.Since(record.lastInput) >= service.idleLimit() {
+		return "idle"
+	}
+	return "active"
 }

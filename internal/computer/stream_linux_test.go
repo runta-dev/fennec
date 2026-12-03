@@ -2,6 +2,7 @@ package computer
 
 import (
 	"bytes"
+	"fennec/internal/board"
 	"io"
 	"net"
 	"net/http"
@@ -28,9 +29,9 @@ func TestInputFlowsWhileFramebufferConsumerIsBlocked(t *testing.T) {
 			peerReady <- peer
 		}
 	}()
-	service := &Service{}
+	service, record, store := streamRecord(t, root)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		service.stream(writer, request, &Record{Session: &Session{Root: root}})
+		service.stream(writer, request, record)
 	}))
 	defer server.Close()
 	client, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
@@ -73,8 +74,150 @@ func TestInputFlowsWhileFramebufferConsumerIsBlocked(t *testing.T) {
 		t.Fatalf("framebuffer unexpectedly drained: %v", err)
 	default:
 	}
+	if err := store.FinishComputer(record.Project, record.ID, "done"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-finished:
+		if err == nil {
+			t.Fatal("completed stream drained a stale framebuffer")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("completion did not release a blocked framebuffer writer")
+	}
 }
 
 type repeatingBytes struct{}
 
 func (repeatingBytes) Read(data []byte) (int, error) { clear(data); return len(data), nil }
+
+func streamRecord(t *testing.T, root string) (*Service, *Record, board.Store) {
+	t.Helper()
+	store := board.Store{Home: t.TempDir(), Role: "cloud"}
+	project, err := store.CreateProject(board.Project{Name: "Screen test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.Repeat("a", 32)
+	message, err := store.PostComputer(project.ID, "Continue", id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := &Record{ID: id, Project: project.ID, Message: message.ID, State: "active", Session: &Session{Root: root}}
+	return &Service{Home: store.Home, records: map[string]*Record{id: record}}, record, store
+}
+
+func TestStreamCompletionClosesBothConnections(t *testing.T) {
+	for _, completion := range []string{"worker", "form", "retired", "idle"} {
+		t.Run(completion, func(t *testing.T) {
+			root := t.TempDir()
+			listener, err := net.Listen("unix", filepath.Join(root, "vnc.sock"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer listener.Close()
+			service, record, store := streamRecord(t, root)
+			otherID := strings.Repeat("b", 32)
+			if _, err := store.PostComputer(record.Project, "Other screen", otherID); err != nil {
+				t.Fatal(err)
+			}
+			other := &Record{ID: otherID, Project: record.Project, State: "active", Session: record.Session}
+			if completion == "idle" {
+				service.idleTimeout = 200 * time.Millisecond
+			}
+			peers := make(chan net.Conn, 4)
+			go func() {
+				for {
+					peer, err := listener.Accept()
+					if err != nil {
+						return
+					}
+					peers <- peer
+				}
+			}()
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				selected := record
+				if request.URL.Query().Get("id") == otherID {
+					selected = other
+				}
+				service.stream(writer, request, selected)
+			}))
+			defer server.Close()
+			address := "ws" + strings.TrimPrefix(server.URL, "http")
+			client, _, err := websocket.DefaultDialer.Dial(address, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer client.Close()
+			peer := <-peers
+			defer peer.Close()
+			otherClient, _, err := websocket.DefaultDialer.Dial(address+"?id="+otherID, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer otherClient.Close()
+			otherPeer := <-peers
+			defer otherPeer.Close()
+			if completion == "form" || completion == "retired" {
+				request, err := store.CreateRequest(record.Project, "tester", "Continue", "Continue")
+				if err != nil {
+					t.Fatal(err)
+				}
+				form, err := store.PostForm(record.Project, "Continue", board.MessageForm{Kind: "task", Number: request.Number, Entry: &board.ActionEntry{ComputerMessage: record.Message}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if completion == "retired" {
+					_, err = store.PostForm(record.Project, "Replacement", board.MessageForm{Kind: "task", Number: request.Number, Entry: &board.ActionEntry{URL: "https://example.com"}})
+				} else {
+					_, err = store.SubmitForm(record.Project, form.ID, board.FormSubmission{Action: "done", Author: "tester"})
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if completion == "worker" {
+				if err := store.FinishComputer(record.Project, record.ID, "done"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			client.SetReadDeadline(time.Now().Add(2 * time.Second))
+			if _, _, err := client.ReadMessage(); err == nil || isTimeout(err) {
+				t.Fatalf("viewer connection was not closed: %v", err)
+			}
+			peer.SetReadDeadline(time.Now().Add(time.Second))
+			if _, err := peer.Read(make([]byte, 1)); err == nil || isTimeout(err) {
+				t.Fatalf("VNC connection was not closed: %v", err)
+			}
+			if completion != "idle" {
+				otherPeer.SetWriteDeadline(time.Now().Add(time.Second))
+				if _, err := otherPeer.Write([]byte("still streaming")); err != nil {
+					t.Fatalf("unrelated VNC closed: %v", err)
+				}
+				otherClient.SetReadDeadline(time.Now().Add(time.Second))
+				if _, data, err := otherClient.ReadMessage(); err != nil || string(data) != "still streaming" {
+					t.Fatalf("unrelated viewer interrupted: %q %v", data, err)
+				}
+			}
+			for _, suffix := range []string{"", "?resume=1"} {
+				reopened, response, err := websocket.DefaultDialer.Dial(address+suffix, nil)
+				if completion == "idle" && suffix != "" {
+					if err != nil {
+						t.Fatalf("explicit resume failed: %v", err)
+					}
+					reopened.Close()
+					(<-peers).Close()
+				} else if err == nil {
+					reopened.Close()
+					t.Fatal("stopped stream reopened")
+				} else if response == nil || response.StatusCode != http.StatusGone {
+					t.Fatalf("expected gone: %v %v", response, err)
+				}
+			}
+		})
+	}
+}
+
+func isTimeout(err error) bool {
+	value, ok := err.(net.Error)
+	return ok && value.Timeout()
+}
