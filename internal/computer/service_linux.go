@@ -37,6 +37,8 @@ type Service struct {
 	mu      sync.Mutex
 	shared  *Session
 	records map[string]*Record
+	trace   *streamTrace
+	egress  *egressPriority
 }
 
 func serviceSocket(home string) string {
@@ -103,7 +105,9 @@ func Serve(ctx context.Context, home string) error {
 	if err := os.Chmod(path, 0600); err != nil {
 		return err
 	}
-	service := &Service{Home: home, records: make(map[string]*Record)}
+	service := &Service{Home: home, records: make(map[string]*Record), trace: openStreamTrace(), egress: newEgressPriority()}
+	service.egress.reset()
+	defer service.egress.close()
 	store := board.Store{Home: home, Role: "cloud"}
 	projects, err := store.MainProjects()
 	if err != nil {
@@ -331,23 +335,30 @@ func (service *Service) stream(writer http.ResponseWriter, request *http.Request
 	}
 	defer socket.Close()
 	socket.SetReadLimit(1 << 20)
+	trace := service.trace.stream()
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
 		defer socket.Close()
 		buffer := make([]byte, 16384)
+		var sent int64
 		for {
 			count, err := connection.Read(buffer)
 			if count > 0 {
+				service.trace.mark(trace, "vnc", sent+int64(count))
 				if err := socket.WriteMessage(websocket.BinaryMessage, buffer[:count]); err != nil {
 					return
 				}
+				sent += int64(count)
+				service.trace.mark(trace, "ws", sent)
 			}
 			if err != nil {
 				return
 			}
 		}
 	}()
+	var received int64
+	input := newInputScanner()
 	for {
 		kind, data, err := socket.ReadMessage()
 		if err != nil || kind != websocket.BinaryMessage {
@@ -355,6 +366,11 @@ func (service *Service) stream(writer http.ResponseWriter, request *http.Request
 		}
 		if _, err := io.Copy(connection, bytes.NewReader(data)); err != nil {
 			break
+		}
+		received += int64(len(data))
+		service.trace.mark(trace, "up", received)
+		if input.feed(data) {
+			service.egress.touch(time.Now())
 		}
 	}
 	connection.Close()
