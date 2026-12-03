@@ -58,6 +58,8 @@ type controller struct {
 	Slots                   int
 	Estimate, Poll, Stagger time.Duration
 	Threshold               float64
+	IdleExit                time.Duration
+	idleSince               time.Time
 	active                  map[string]*attempt
 	failed                  map[string]bool
 	completed               chan completion
@@ -77,6 +79,7 @@ func main() {
 	flag.DurationVar(&control.Poll, "poll", 15*time.Second, "request and main refresh interval")
 	flag.DurationVar(&control.Stagger, "stagger", 15*time.Second, "minimum time between build starts")
 	flag.Float64Var(&control.Threshold, "preempt-below", 0.30, "elapsed/estimated fraction below which a newer batch may preempt")
+	flag.DurationVar(&control.IdleExit, "idle-exit", 0, "release build admission after this idle interval; zero keeps watching")
 	flag.Parse()
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
@@ -281,6 +284,13 @@ func (control *controller) tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if len(waiting) == 0 && len(control.active) == 0 {
+		if control.idleSince.IsZero() {
+			control.idleSince = time.Now()
+		}
+	} else {
+		control.idleSince = time.Time{}
+	}
 	var threads []string
 	needed := false
 	for _, candidate := range waiting {
@@ -337,7 +347,7 @@ func (control *controller) tick(ctx context.Context) error {
 }
 
 func (control *controller) run(ctx context.Context) error {
-	if control.Repo == "" || control.State == "" || control.Slots < 1 || control.Slots > 5 || control.Estimate <= 0 || control.Poll <= 0 || control.Stagger < 0 || control.Threshold < 0 || control.Threshold > 1 {
+	if control.Repo == "" || control.State == "" || control.Slots < 1 || control.Slots > 5 || control.Estimate <= 0 || control.Poll <= 0 || control.Stagger < 0 || control.Threshold < 0 || control.Threshold > 1 || control.IdleExit < 0 {
 		return fmt.Errorf("invalid batch controller configuration")
 	}
 	if err := os.MkdirAll(filepath.Join(control.State, "attempts"), 0700); err != nil {
@@ -373,6 +383,9 @@ func (control *controller) run(ctx context.Context) error {
 			if recordErr := control.event("controller_error", map[string]any{"error": err.Error()}); recordErr != nil {
 				return recordErr
 			}
+		}
+		if control.IdleExit > 0 && !control.idleSince.IsZero() && time.Since(control.idleSince) >= control.IdleExit {
+			return control.event("idle_exit", map[string]any{"idle_ms": time.Since(control.idleSince).Milliseconds()})
 		}
 		select {
 		case <-ctx.Done():
