@@ -67,3 +67,6 @@ func thisMacAlias(home, alias string) bool {
 	info, err := os.Stat(filepath.Join(home, ".ssh", "fennec", alias[len("fennec-device-"):]+".conf"))
 	return err == nil && info.Mode().IsRegular()
 }
+
+// Installed reports whether Tailscale is installed on this computer.
+func Installed(home string) bool { return paths{home}.installed() }

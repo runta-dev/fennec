@@ -49,6 +49,9 @@ type Worker struct {
 	Primary bool             `json:"primary,omitempty"`
 	ThisMac bool             `json:"this_mac,omitempty"`
 	Metrics *tailnet.Metrics `json:"metrics,omitempty"`
+	// Online: Tailscale sees the computer online. One that is online but
+	// does not answer the load sample in time is busy, not offline.
+	Online bool `json:"online,omitempty"`
 	// State: ready, busy, offline (could not be reached or measured).
 	State string `json:"state"`
 	// Active counts builds and tests this cloud computer runs there now.
@@ -184,6 +187,8 @@ func Rank(workers []Worker, prefer string) []Worker {
 	for i := range out {
 		w := &out[i]
 		switch {
+		case !valid(w.Metrics) && w.Online:
+			w.State, w.Score = "busy", -float64(w.Active)-1
 		case !valid(w.Metrics):
 			w.State, w.Score = "offline", 0
 		case HasRoom(*w):

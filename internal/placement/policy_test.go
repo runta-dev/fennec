@@ -235,3 +235,14 @@ func TestDispatchThreadWithoutWorkers(t *testing.T) {
 		t.Fatalf("%+v", record)
 	}
 }
+
+func TestOnlineButSilentWorkerIsBusy(t *testing.T) {
+	silent := Worker{Alias: "mini", OS: PlatformMacOS, Online: true}
+	plan := Decide(cloudAt(13, 20), PlatformLinux, []Worker{silent}, Need{Platform: PlatformAny})
+	if plan.Destination != Deferred || plan.Reason != ReasonWorkersBusy {
+		t.Fatalf("a worker Tailscale sees online but that did not answer in time: %+v", plan)
+	}
+	if w := AssignThread([]Worker{silent}); w.Alias != "mini" {
+		t.Fatalf("thread not given to the online worker: %+v", w)
+	}
+}

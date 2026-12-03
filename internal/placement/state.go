@@ -48,6 +48,20 @@ func Survey(ctx context.Context, home, macDevice string, sample Sampler) (*tailn
 		}
 	}
 	active := ActiveByAlias(home)
+	if len(workers) > 0 && tailnet.Installed(home) {
+		devices := map[string]tailnet.Device{}
+		for _, d := range tailnet.ReadStatus(ctx, home, false).Devices {
+			devices[d.ID] = d
+		}
+		for i := range workers {
+			d := devices[workers[i].ID]
+			workers[i].Online = d.Online
+			if workers[i].OS == "" {
+				// Known even when the load sample fails.
+				workers[i].OS = OSOf(&tailnet.Metrics{OSName: d.OS})
+			}
+		}
+	}
 	var cloud *tailnet.Metrics
 	var wait sync.WaitGroup
 	wait.Add(1 + len(workers))
