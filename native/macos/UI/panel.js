@@ -1234,6 +1234,7 @@ function planName(plan){return plan==='starter'?"[[i18n:ui.plan_starter]]":plan=
 function renderPlanRows(content,payload){
  if(typeof payload.plan!=='string')return;
  const plan=document.createElement('div');plan.className='billing-plan-detail';
+ const title=document.createElement('div');title.className='billing-field-label billing-plan-heading';title.textContent="[[i18n:ui.saving_plan_title]]";plan.append(title);
  const formatDate=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':new Intl.DateTimeFormat(document.documentElement.lang,{month:'short',day:'numeric'}).format(date);};
  if(payload.plan){
   const date=formatDate(payload.plan_period_end);
