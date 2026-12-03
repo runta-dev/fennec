@@ -329,8 +329,11 @@ func TestWrappedRunnerRefreshLooksUpAskableAnewAndReportsReady(t *testing.T) {
 	var lookups atomic.Int32
 	askable := true
 	f.io.resolveAgent = func(string) bool { lookups.Add(1); return askable }
-	now := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
-	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: func() time.Time { return now }}
+	// The run goroutine still reads the clock for its launch-log record after
+	// the job reports done, so the fake clock must be safe to move concurrently.
+	var now atomic.Int64
+	now.Store(time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC).UnixNano())
+	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: func() time.Time { return time.Unix(0, now.Load()).UTC() }}
 
 	refresh := func() wrappedRefreshView {
 		t.Helper()
@@ -363,7 +366,7 @@ func TestWrappedRunnerRefreshLooksUpAskableAnewAndReportsReady(t *testing.T) {
 	}
 
 	// A second run (Regenerate) replaces the record.
-	now = now.Add(time.Hour)
+	now.Add(int64(time.Hour))
 	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
 		t.Fatal(err)
 	}
