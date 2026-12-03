@@ -10,7 +10,6 @@
 .hero-loop text { font-family:var(--font-sans); }
 .hero-loop .hl-label { font-size:12.5px; font-weight:500; fill:var(--text); }
 .hero-loop .hl-label-muted { font-weight:400; fill:var(--muted); }
-.hero-loop .hl-role { font-size:10.5px; fill:var(--muted); }
 .hero-loop .hl-title { font-size:13px; font-weight:500; fill:var(--text); }
 .hero-loop .hl-meta { font-size:11px; fill:var(--muted); }
 .hero-loop .hl-row { font-size:12px; fill:var(--text); }

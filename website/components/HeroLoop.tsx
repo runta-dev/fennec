@@ -35,7 +35,7 @@ const agents: { name: string; icon: string; blocks: Block[] }[] = [
 // devices (all four) play the two story rounds in
 // hero-loop.css instead of the generic cycle, so delay does not apply to them.
 type Device = {
-  key: string; name: string; role: string; delay: number; story?: boolean;
+  key: string; name: string; delay: number; story?: boolean;
   hw: number; top: number; bottom: number; badge: Pt; shape: ReactNode;
 };
 
@@ -63,7 +63,7 @@ const chips: { key: string; round: 'a' | 'b'; on: string; text: string; ok?: boo
 const devices: Device[] = [
   // Mac mini seen slightly from above: top face, front with two USB-C ports
   // and a headphone jack on the left, status light on the right, recessed foot.
-  { key: 'mini', name: 'Your Mac mini', role: 'iOS & macOS builds', delay: 0, story: true, hw: 28, top: -16, bottom: 10, badge: [28, -16], shape: <>
+  { key: 'mini', name: 'Your Mac mini', delay: 0, story: true, hw: 28, top: -16, bottom: 10, badge: [28, -16], shape: <>
     <path className="hl-dev-foot" d="M-22 7H22V10Q22 10.5 21.5 10.5H-21.5Q-22 10.5-22 10Z"/>
     <path className="hl-dev-top" d="M-23-16H23Q25.5-16 26.6-13.6L28-9H-28L-26.6-13.6Q-25.5-16-23-16Z"/>
     <path className="hl-dev-body" d="M-28-9H28V4.5Q28 8 24.5 8H-24.5Q-28 8-28 4.5Z"/>
@@ -73,7 +73,7 @@ const devices: Device[] = [
     <circle className="hl-led" cx="22.5" cy="-.95" r="1.3"/>
     <circle className="hl-led hl-led-on hl-blink" cx="22.5" cy="-.95" r="1.3"/>
   </> },
-  { key: 'spare', name: 'Your spare machine', role: 'Builds & tests', delay: 0, story: true, hw: 32, top: -21, bottom: 20, badge: [32, -21], shape: <>
+  { key: 'spare', name: 'Your spare machine', delay: 0, story: true, hw: 32, top: -21, bottom: 20, badge: [32, -21], shape: <>
     <rect className="hl-dev-body" x="-32" y="-21" width="64" height="18" rx="3"/>
     <rect className="hl-dev-body" x="-32" y="2" width="64" height="18" rx="3"/>
     <path className="hl-dev-line" d="M-26-16V-8M-22-16V-8M-18-16V-8M-26 7V15M-22 7V15M-18 7V15"/>
@@ -85,7 +85,7 @@ const devices: Device[] = [
     <circle className="hl-led hl-led-on hl-blink" cx="24" cy="-12" r="1.6"/>
     <circle className="hl-led hl-led-on hl-blink hl-blink-late" cx="24" cy="11" r="1.6"/>
   </> },
-  { key: 'laptop', name: 'Your laptop', role: 'Terminal & editor', delay: 0, story: true, hw: 38, top: -26, bottom: 20, badge: [30, -26], shape: <>
+  { key: 'laptop', name: 'Your laptop', delay: 0, story: true, hw: 38, top: -26, bottom: 20, badge: [30, -26], shape: <>
     <rect className="hl-dev-body" x="-30" y="-26" width="60" height="39" rx="4"/>
     <rect className="hl-dev-screen" x="-26" y="-22" width="52" height="31" rx="2"/>
     <text className="hl-dev-mono" x="-21" y="-11">› fen</text>
@@ -95,7 +95,7 @@ const devices: Device[] = [
     <path className="hl-dev-body" d="M-38 13H38L35 18Q34 20 31 20H-31Q-34 20-35 18Z"/>
     <rect className="hl-dev-detail" x="-7" y="13" width="14" height="2" rx="1"/>
   </> },
-  { key: 'iphone', name: 'Your iPhone', role: 'Reply anywhere', delay: 0, story: true, hw: 14, top: -27, bottom: 27, badge: [14, -27], shape: <>
+  { key: 'iphone', name: 'Your iPhone', delay: 0, story: true, hw: 14, top: -27, bottom: 27, badge: [14, -27], shape: <>
     <rect className="hl-dev-body" x="-14" y="-27" width="28" height="54" rx="7"/>
     <rect className="hl-dev-screen" x="-11" y="-24" width="22" height="48" rx="5"/>
     <rect className="hl-island" x="-4" y="-21.5" width="8" height="2.6" rx="1.3"/>
@@ -193,8 +193,7 @@ function Node({ d, p }: { d: Device; p: Place }) {
         {d.shape}
         <Badge at={badge}/>
       </g>
-      <text className="hl-label" x={x} y={above ? y - 49 : below + 17} textAnchor="middle">{d.name}</text>
-      <text className="hl-role" x={x} y={above ? y - 36 : below + 30} textAnchor="middle">{d.role}</text>
+      <text className="hl-label" x={x} y={above ? y - 37 : below + 18} textAnchor="middle">{d.name}</text>
     </g>
   );
 }
@@ -211,7 +210,7 @@ function Docks({ d, p }: { d: Device; p: Place }) {
 }
 
 // Where a device's chips sit: just above it, or, in the tall layout's top
-// row, whose name and role are above, just below it over the start of its link.
+// row, whose name is above, just below it over the start of its link.
 function chipAt(d: Device, p: Place): Pt {
   const [x, y] = p.at;
   return p.side === 'top' ? [x, y + d.bottom + 13] : [x, y + d.top - 14];
