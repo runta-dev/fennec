@@ -78,9 +78,11 @@ keep `~/.config/fennec/test-mode` present so the guest can never publish shared
 routing or claim primary execution.
 
 Install the latest notarized stable app inside the VM, not on the host. Sign in
-once through the normal device flow, posting only the authorization URL and code
-to the owning thread. Approval belongs to the person. Keep the flow alive until
-approved or expired; an expired code must not trigger repeated prompts. Tokens stay
+with a dedicated test account through the normal device flow. The owner agent
+approves it using protected test-account credentials. Never send a test login
+link to the person or use their identity, including on Integration. If test-account
+access is missing, report the exact permission needed. An expired code must not
+trigger repeated hourly attempts. Tokens stay
 in the guest's normal credential store. The current client restores saved credentials;
 it does not provide a refresh-token mechanism, so never promise indefinite validity.
 
@@ -100,7 +102,7 @@ Do not log slot `info`, VNC URLs/passwords, keychain output, or credential files
 2. On the cloud run `FENNEC_TRIGGER_STATE=<routine-state> fennec-patrol record-auth
    <result>` using the exact health result. `reauth-needed` is created exclusively:
    only the first failure in an episode returns `notify_owner:true`. Record the
-   result in the Routine run. The owner coordinates reauthorization in FEN-686;
+   result in the Routine run. The owner restores test-account authentication in FEN-686;
    hourly agents never call `account.login`. `healthy` clears the incident marker;
    `unavailable` preserves it. Do not suppress infrastructure failures as passes.
 3. Only `healthy` permits signed-in scenarios. Use a dedicated QA project, and
@@ -108,8 +110,13 @@ Do not log slot `info`, VNC URLs/passwords, keychain output, or credential files
 4. Release with `fennec-test-slot release <slot> --holder FEN-<request>`. It stops
    the guest, preserving its disk and keychain. Never delete `fennec-patrol`.
 
-Only the fresh-install scene uses the ordinary disposable VM path. An unapproved
-device-code step is skipped; continue signed-out coverage without reissuing codes.
+Before signed-in coverage, verify the recorded test user ID, Integration
+environment and selected isolated-v1 runtime. Integration alone does not isolate
+the person's account. Stable 0.5.35 predates the FEN-697 routing guard, so its
+test-mode marker does not replace account and runtime isolation.
+
+Only the fresh-install scene uses the ordinary disposable VM path. An unavailable
+test-account login is skipped; continue signed-out coverage without reissuing codes.
 Settings tests on the persistent machine must not include sign-out.
 
 ## Routine deployment and recovery

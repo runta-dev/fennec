@@ -84,7 +84,7 @@ func run(args []string) error {
 }
 
 func instructions(index int) string {
-	common := "Inspect on Jarvis only with an independent test machine and an independent cloud computer (never share the user's production cloud computer, routing owner identity, settings, or MacBook; keep ~/.config/fennec/test-mode or FENNEC_TEST_MODE=1 set). Read FEN-686, FEN-697, and daily-e2e-inspection knowledge first. Follow scripts/qa/README.md. Use the latest stable release, record its version, and compare earlier findings. "
+	common := "Inspect on Jarvis only with a dedicated test account, an independent test machine and an independent cloud computer (never share the user's production cloud computer, routing owner identity, settings, or MacBook; keep ~/.config/fennec/test-mode or FENNEC_TEST_MODE=1 set). Integration alone is not account isolation. Never ask the user to approve a test login, including Integration. The owner agent restores the dedicated test account through its protected test credentials; report the exact missing permission if that is unavailable. Before authenticated coverage verify the expected test user ID, Integration environment and selected isolated-v1 runtime against the knowledge record. Read FEN-686, FEN-697, and daily-e2e-inspection knowledge first. Follow scripts/qa/README.md. Use the latest stable release, record its version, and compare earlier findings. "
 	if index == 0 {
 		return common + "Use a disposable VM for " + scenes[index] + ". Never use or reset fennec-patrol for installation or sign-out tests. If the device-code step is not approved, record login as skipped, do not request another code, and continue signed-out checks."
 	}
