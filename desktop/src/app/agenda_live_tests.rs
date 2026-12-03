@@ -454,9 +454,9 @@ fn roadmap_text_is_not_selectable_while_interactive_controls_keep_working(cx: &m
     for selector in [
         "agenda-text-1",
         "agenda-block-text-2",
-        "agenda-text-4",
         "agenda-text-5",
         "agenda-text-6",
+        "agenda-text-4",
     ] {
         let bounds = cx.debug_bounds(selector).unwrap_or_else(|| panic!("{selector} drawn"));
         let start = point(bounds.left() + px(2.0), bounds.top() + px(10.0));
@@ -475,12 +475,16 @@ fn roadmap_text_is_not_selectable_while_interactive_controls_keep_working(cx: &m
         }
     });
 
-    // Close any thread modal opened by releasing on a thread-linked row, then verify clicking the thread key opens FEN-10.
+    // Re-open the parent fold if the drag-release on agenda-text-4 toggled it closed,
+    // close any thread modal opened by releasing on a thread-linked row, then verify clicking the thread key opens FEN-10.
     app.update(cx, |app, cx| {
         app.session_modal = None;
         cx.notify();
     });
     cx.run_until_parked();
+    if cx.debug_bounds("agenda-ref-6").is_none() {
+        open_fold(cx, "agenda-fold-4");
+    }
     let ref_bounds = cx.debug_bounds("agenda-ref-6").expect("FEN-10 ref");
     cx.simulate_click(ref_bounds.center(), Modifiers::default());
     cx.run_until_parked();
@@ -529,4 +533,65 @@ fn multiline_roadmap_items_keep_full_height_without_clipping(cx: &mut TestAppCon
             );
         });
     }
+}
+
+/// FEN-728: top-level foldable Roadmap rows toggle on click, and both top-level
+/// and sub-level items open the unified Quote / Copy context menu on right-click
+/// (and Ctrl+click) without toggling folds or opening threads.
+#[gpui::test]
+fn roadmap_top_level_clicks_fold_and_right_click_quotes_or_copies(cx: &mut TestAppContext) {
+    let project = "fen728-roadmap-menu";
+    let body = "\n# Agenda\n\n## Priorities\n\n- [ ] Ship Apple Sign-In in production\n  - [ ] Verify native login on [docs](https://example.com/apple) (FEN-6)\n";
+    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    // Blocks: 0 Priorities, 1 parent, 2 sub-item (FEN-6).
+    assert!(cx.debug_bounds("agenda-item-2").is_none(), "sub-item starts folded");
+
+    // Clicking the top-level row text toggles the fold open.
+    let parent_text = cx.debug_bounds("agenda-text-1").expect("top-level item text");
+    cx.simulate_click(parent_text.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agenda-item-2").is_some(), "clicking top-level row expands sub-items");
+
+    // Right-clicking the top-level row opens the unified message menu without folding it closed.
+    let parent_row = cx.debug_bounds("agenda-item-1").expect("top-level row");
+    cx.simulate_mouse_down(parent_row.center(), gpui::MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(parent_row.center(), gpui::MouseButton::Right, Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agenda-item-2").is_some(), "right-click must not fold row");
+    assert!(cx.debug_bounds("message-context-menu").is_some(), "unified message menu opens");
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.context_menu_labels(), vec!["main_quote_reply", "context_copy_text"]);
+    });
+
+    // Clicking Quote puts the top-level item text into the main composer quote pill.
+    let quote_item = cx.debug_bounds("message-menu-item-0").expect("Quote menu item");
+    cx.simulate_mouse_down(quote_item.center(), gpui::MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(quote_item.center(), gpui::MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("main-reply-quote").is_some(), "composer quote pill is shown");
+    app.read_with(cx, |app, _| {
+        let q = app.main.replying.as_ref().expect("replying quote");
+        assert_eq!(q.id, 0);
+        assert_eq!(q.body, "Ship Apple Sign-In in production");
+    });
+
+    // Ctrl+click on a sub-item opens the menu (with Copy link) without opening its thread modal.
+    let sub_row = cx.debug_bounds("agenda-item-2").expect("sub-item row");
+    cx.simulate_mouse_down(sub_row.center(), gpui::MouseButton::Left, Modifiers::control());
+    cx.simulate_mouse_up(sub_row.center(), gpui::MouseButton::Left, Modifiers::control());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert!(app.session_modal.is_none(), "Ctrl+click must not open thread");
+        assert_eq!(app.context_menu_labels(), vec!["main_quote_reply", "context_copy_text", "context_copy_link"]);
+    });
+
+    // Clicking Copy text copies the plain item text to the clipboard.
+    let copy_item = cx.debug_bounds("message-menu-item-1").expect("Copy text menu item");
+    cx.simulate_mouse_down(copy_item.center(), gpui::MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(copy_item.center(), gpui::MouseButton::Left, Modifiers::default());
+    cx.run_until_parked();
+    assert_eq!(
+        cx.read_from_clipboard().and_then(|item| item.text()),
+        Some("Verify native login on docs".to_owned()),
+    );
 }

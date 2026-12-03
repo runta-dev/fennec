@@ -1304,6 +1304,7 @@ impl FennecWindow {
         p.failed = None;
         let text = p.body.clone();
         let quote = p.quote.as_ref().map_or(0, |q| q.id);
+        let quote_text = p.quote.as_ref().filter(|q| q.id == 0).map(|q| q.body.clone()).unwrap_or_default();
         // The board needs only the IDs; the thumbnails stay here.
         let ids: Vec<board::Attachment> =
             p.images.iter().map(|a| board::Attachment { id: a.id.clone(), ..Default::default() }).collect();
@@ -1313,7 +1314,7 @@ impl FennecWindow {
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let posting = project.clone();
             let sent = cx
-                .background_spawn(async move { scope.run(|| board::post_main(&posting, &me, &text, &ids, quote)) })
+                .background_spawn(async move { scope.run(|| board::post_main(&posting, &me, &text, &ids, quote, &quote_text)) })
                 .await;
             tracing::info!(
                 "main channel send: board answered in {} ms ({})",

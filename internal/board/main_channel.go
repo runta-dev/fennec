@@ -109,13 +109,18 @@ type MainQuote struct {
 // message is in the channel's history), small for clients.
 const MainQuoteRunes = 1000
 
-// quoteOf copies the start of m for a reply that quotes it.
-func quoteOf(m MainMessage) *MainQuote {
-	body := strings.TrimSpace(m.Body)
+// quoteBody trims and caps quoted text to MainQuoteRunes.
+func quoteBody(body string) string {
+	body = strings.TrimSpace(body)
 	if r := []rune(body); len(r) > MainQuoteRunes {
 		body = strings.TrimSpace(string(r[:MainQuoteRunes])) + "…"
 	}
-	return &MainQuote{ID: m.ID, Author: m.Author, Agent: m.Agent, Body: body, Images: len(m.Attachments)}
+	return body
+}
+
+// quoteOf copies the start of m for a reply that quotes it.
+func quoteOf(m MainMessage) *MainQuote {
+	return &MainQuote{ID: m.ID, Author: m.Author, Agent: m.Agent, Body: quoteBody(m.Body), Images: len(m.Attachments)}
 }
 
 // ReviewItem is one item of a review list in an owner agent's reply: its
@@ -377,12 +382,19 @@ func (s Store) PostMainWith(project, author, body string, agent bool, images []A
 // (FEN-366; 0 quotes nothing). The quoted message must be in the channel
 // and must not be a quiet wake-up.
 func (s Store) PostMainQuoting(project, author, body string, agent bool, images []Attachment, quote int) (MainMessage, error) {
+	return s.PostMainQuotingText(project, author, body, agent, images, quote, "")
+}
+
+// PostMainQuotingText is PostMainQuoting that also accepts free-form quoted
+// text (quote == 0 && quoteText != "", e.g. quoting a Roadmap item, FEN-728).
+func (s Store) PostMainQuotingText(project, author, body string, agent bool, images []Attachment, quote int, quoteText string) (MainMessage, error) {
 	body = strings.TrimSpace(body)
 	author = strings.TrimSpace(author)
+	quoteText = strings.TrimSpace(quoteText)
 	if err := checkMainProject(project); err != nil {
 		return MainMessage{}, err
 	}
-	if (body == "" && len(images) == 0) || len(body) > MainMaxBody || !utf8.ValidString(body) || len(author) > 80 {
+	if (body == "" && len(images) == 0) || len(body) > MainMaxBody || !utf8.ValidString(body) || len(author) > 80 || !utf8.ValidString(quoteText) {
 		return MainMessage{}, ErrInvalid
 	}
 	var attachments []Attachment
@@ -408,6 +420,8 @@ func (s Store) PostMainQuoting(project, author, body string, agent bool, images 
 				return ErrInvalid
 			}
 			m.Quote = quoteOf(c.Messages[i])
+		} else if quoteText != "" {
+			m.Quote = &MainQuote{Body: quoteBody(quoteText)}
 		}
 		c.Next++
 		c.Messages = append(c.Messages, m)

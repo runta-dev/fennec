@@ -1011,6 +1011,25 @@ impl FennecWindow {
                     self.open_message_menu(id, text, at, window, cx);
                 }
             }
+            // FEN-728: open a Roadmap item's quote/copy menu, or quote it into the composer (preview only).
+            (Some("agenda-menu"), Some(index), xy) if crate::preview::active() => {
+                let at = xy
+                    .and_then(|xy| xy.split_once(','))
+                    .and_then(|(x, y)| Some(point(px(x.parse::<f32>().ok()?), px(y.parse::<f32>().ok()?))))
+                    .unwrap_or(point(px(900.0), px(260.0)));
+                if let (Some(project), Ok(index)) = (self.channel_project().map(str::to_owned), index.parse()) {
+                    if let Some(text) = self.agenda_item_text(&project, index) {
+                        self.open_roadmap_menu(text, at, window, cx);
+                    }
+                }
+            }
+            (Some("agenda-quote"), Some(index), _) if crate::preview::active() => {
+                if let (Some(project), Ok(index)) = (self.channel_project().map(str::to_owned), index.parse()) {
+                    if let Some(text) = self.agenda_item_text(&project, index) {
+                        self.start_quote_text(text, window, cx);
+                    }
+                }
+            }
             // FEN-316: a thread opens in the session modal.
             (Some("request"), Some(n), _) => {
                 if let (Some(project), Ok(n)) = (self.project_id(), n.parse()) {

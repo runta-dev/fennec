@@ -167,6 +167,17 @@ impl FennecWindow {
         cx.notify();
     }
 
+    /// Plain markdown text of Roadmap block `index` (for preview shot requests).
+    pub(super) fn agenda_item_text(&self, project: &str, index: usize) -> Option<String> {
+        let doc = self.agenda.get(project)?.doc.as_ref()?;
+        let key = self.projects.iter().find(|p| p.id == project).map_or("", |p| p.key.as_str());
+        let blocks = blocks(&shown_body(&doc.body));
+        match blocks.get(index)? {
+            Block::Item { text, .. } => Some(item_thread(text, key).0),
+            _ => None,
+        }
+    }
+
     /// The tab's content: a skeleton until the first read, then the
     /// document, the threads done lately and its newest edits.
     pub(super) fn agenda_view(&self, p: &Project, cx: &mut Context<Self>) -> AnyElement {
@@ -315,13 +326,19 @@ impl FennecWindow {
                         // #796: sub-items step in under their parent's text, whether or not
                         // the row is clickable (its hover inset below keeps this indent).
                         let indent = depth as f32 * INDENT + if depth > 0 { lead } else { 0.0 };
-                        h_flex()
+                        let fold_key = if depth == 0 { fold.key.clone() } else { None };
+                        let row = h_flex()
                             .id(SharedString::from(format!("agenda-item-{i}")))
                             .debug_selector(move || format!("agenda-item-{i}"))
                             .w_full()
                             .items_start()
-                            .pl(px(indent))
+                            .mx(px(-6.0))
+                            .pl(px(indent + 6.0))
+                            .pr(px(6.0))
+                            .rounded(px(6.0))
                             .gap(px(8.0))
+                            .hover(|s| s.bg(c("f_line").opacity(0.5)))
+                            .capture_any_mouse_down(self.roadmap_menu_handler(&md, cx))
                             .when(depth == 0 && fold.gutter, |row| {
                                 row.child(match &fold.key {
                                     Some(key) => {
@@ -332,7 +349,6 @@ impl FennecWindow {
                                         // one line tall), the chevron in its middle.
                                         ui::round_button(SharedString::from(format!("agenda-fold-{i}")), FOLD - 8.0)
                                             .debug_selector(move || format!("agenda-fold-{i}"))
-                                            .cursor_pointer()
                                             .on_click(cx.listener(move |this, _, _, cx| {
                                                 cx.stop_propagation();
                                                 this.toggle_agenda_item(&project, &key, cx);
@@ -403,20 +419,21 @@ impl FennecWindow {
                                                 }),
                                         )
                                     }),
-                            )
-                            // #776: the whole row opens its thread (its number too, #790).
-                            .when_some(thread, |row, n| {
-                                let project = p.id.clone();
-                                row.mx(px(-6.0))
-                                    .pl(px(indent + 6.0))
-                                    .pr(px(6.0))
-                                    .rounded(px(6.0))
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(c("f_line").opacity(0.5)))
-                                    .active(|s| s.bg(c("f_line")))
-                                    .on_click(cx.listener(move |this, _, window, cx| this.open_thread(project.clone(), n, window, cx)))
-                            })
-                            .into_any_element()
+                            );
+                        // #776 / FEN-728: a thread row opens its thread; a foldable top-level row
+                        // toggles expand/collapse with matching hover & press feedback and default cursor.
+                        let row = if let Some(n) = thread {
+                            let project = p.id.clone();
+                            row.active(|s| s.bg(c("f_line")))
+                                .on_click(cx.listener(move |this, _, window, cx| this.open_thread(project.clone(), n, window, cx)))
+                        } else if let Some(key) = fold_key {
+                            let project = p.id.clone();
+                            row.active(|s| s.bg(c("f_line")))
+                                .on_click(cx.listener(move |this, _, _, cx| this.toggle_agenda_item(&project, &key, cx)))
+                        } else {
+                            row
+                        };
+                        row.into_any_element()
                     }
                     Block::Text(md) => div()
                         .id(SharedString::from(format!("agenda-block-text-{i}")))

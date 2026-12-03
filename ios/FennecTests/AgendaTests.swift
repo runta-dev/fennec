@@ -75,4 +75,24 @@ final class AgendaTests: XCTestCase {
         XCTAssertNotEqual(ordered[2].displayTitle, "desktop.agenda_section_working")
         XCTAssertNotEqual(ordered[5].displayTitle, "desktop.agenda_section_done")
     }
+
+    func testAgendaLineParsesTopLevelAndNestedItemsAndChannelQuote() {
+        let body = """
+        Summary line
+
+        - [ ] Ship Apple Sign-In in production
+          - [x] Verify [docs](https://example.com/apple) (FEN-6)
+        - Plain bullet
+        """
+        let lines = AgendaLine.parse(body)
+        XCTAssertEqual(lines, [
+            .text("Summary line"),
+            .item(depth: 0, check: false, text: "Ship Apple Sign-In in production"),
+            .item(depth: 1, check: true, text: "Verify [docs](https://example.com/apple) (FEN-6)"),
+            .item(depth: 0, check: nil, text: "Plain bullet"),
+        ])
+        let quote = ChannelReplyQuote(text: channelPlainText("Ship Apple Sign-In in production"))
+        XCTAssertNil(quote.messageID)
+        XCTAssertEqual(quote.body, "Ship Apple Sign-In in production")
+    }
 }

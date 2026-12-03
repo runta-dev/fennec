@@ -626,6 +626,8 @@ func (s Store) Handler() http.Handler {
 			Attachments  []Attachment
 			// FEN-366: the id of the message this one quotes.
 			Quote int
+			// FEN-728: quoted text from outside the channel (e.g. a Roadmap item).
+			QuoteText string `json:"quote_text"`
 		}
 		if decode(w, r, &body) {
 			project := r.PathValue("id")
@@ -633,7 +635,7 @@ func (s Store) Handler() http.Handler {
 				reply(w, nil, err)
 				return
 			}
-			m, err := s.PostMainQuoting(project, body.Author, body.Body, false, body.Attachments, body.Quote)
+			m, err := s.PostMainQuotingText(project, body.Author, body.Body, false, body.Attachments, body.Quote, body.QuoteText)
 			reply(w, m, err)
 		}
 	})

@@ -209,13 +209,17 @@ func (s Store) ImportMainArchive(project string) error {
 // is in loc, the person's time zone (FEN-469).
 func FormatMainMessage(b *strings.Builder, m MainMessage, who string, loc *time.Location) {
 	fmt.Fprintf(b, "[%s] %s:\n", LocalTime(m.At, loc, "2006-01-02 15:04"), who)
-	// FEN-366: a quote reply says which message it answers, and quotes it.
+	// FEN-366 / FEN-728: a quote reply says what it answers, and quotes it.
 	if q := m.Quote; q != nil {
-		quoted := q.Author
-		if q.Agent {
-			quoted = "the owner agent"
+		if q.ID > 0 {
+			quoted := q.Author
+			if q.Agent {
+				quoted = "the owner agent"
+			}
+			fmt.Fprintf(b, "(Replying to message #%d by %s:)\n", q.ID, quoted)
+		} else {
+			b.WriteString("(Quoting Roadmap item:)\n")
 		}
-		fmt.Fprintf(b, "(Replying to message #%d by %s:)\n", q.ID, quoted)
 		if q.Body != "" {
 			for _, line := range strings.Split(q.Body, "\n") {
 				b.WriteString(strings.TrimRight("> "+line, " ") + "\n")

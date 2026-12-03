@@ -1637,11 +1637,14 @@ pub fn main_page(project: &str, before: u64, limit: u64) -> Result<MainChannel> 
 /// agent.
 /// Images go as their attachment records; the daemon uploads their files to
 /// the cloud computer before it forwards the post (FEN-294).
-/// FEN-366: `quote` is the id of the message it replies to (0 for none).
-pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment], quote: u64) -> Result<MainMessage> {
+/// FEN-366 / FEN-728: `quote` is the id of the message it replies to (0 for none);
+/// when `quote == 0` and `quote_text` is non-empty, quotes external text (e.g. a Roadmap item).
+pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment], quote: u64, quote_text: &str) -> Result<MainMessage> {
     let mut payload = json!({"author": author, "body": body.trim(), "attachments": images});
     if quote > 0 {
         payload["quote"] = json!(quote);
+    } else if !quote_text.trim().is_empty() {
+        payload["quote_text"] = json!(quote_text.trim());
     }
     Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/messages"), Some(payload))?)?)
 }

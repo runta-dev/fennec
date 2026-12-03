@@ -327,6 +327,21 @@ struct RoutineDetailView: View {
     }
 }
 
+struct ChannelReplyQuote: Equatable {
+    var messageID: Int?
+    var body: String
+
+    init(message: RoutineMessage) {
+        self.messageID = message.id
+        self.body = message.body ?? ""
+    }
+
+    init(text: String) {
+        self.messageID = nil
+        self.body = text
+    }
+}
+
 struct RoutineChannelView: View {
     @FocusState private var composerFocused: Bool
     var projectID: String
@@ -335,13 +350,19 @@ struct RoutineChannelView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @State private var channel: RoutineChannel?
-    @State private var replying: RoutineMessage?
+    @State private var replying: ChannelReplyQuote?
     @State private var failed = false
     @State private var busy = false
     @State private var hasOlder = false
     @State private var loadingOlder = false
     @State private var expandedReopenMessages: Set<Int> = []
     @AppStorage(QueueSettings.notifyKey) private var notifyRequest = true
+
+    init(projectID: String, draft: String = "", initialQuote: ChannelReplyQuote? = nil) {
+        self.projectID = projectID
+        _draft = State(initialValue: draft)
+        _replying = State(initialValue: initialQuote)
+    }
 
     var body: some View {
         NavigationStack {
@@ -377,7 +398,7 @@ struct RoutineChannelView: View {
                             .background(message.form?.kind == "form" ? Theme.formSurface : .clear, in: RoundedRectangle(cornerRadius: 24))
                             .contentShape(Rectangle())
                             .contextMenu {
-                                Button { replying = message; composerFocused = true } label: {
+                                Button { replying = ChannelReplyQuote(message: message); composerFocused = true } label: {
                                     Label(L10n.text("desktop.main_quote_reply"), systemImage: "arrowshape.turn.up.left")
                                 }
                                 Button { UIPasteboard.general.string = channelPlainText(message.body ?? "") } label: {
@@ -415,7 +436,7 @@ struct RoutineChannelView: View {
                 VStack(spacing: 6) {
                 if let replying {
                     HStack {
-                        Text(channelPlainText(replying.body ?? "")).font(.caption).lineLimit(2)
+                        Text(channelPlainText(replying.body)).font(.caption).lineLimit(2)
                         Spacer()
                         Button { self.replying = nil } label: { Image(systemName: "xmark") }
                             .accessibilityLabel(L10n.text("desktop.cancel"))
@@ -433,6 +454,11 @@ struct RoutineChannelView: View {
             .navigationTitle(L10n.text("desktop.routine_channel"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button(L10n.text("desktop.routine_close")) { dismiss() } } }
+            .onAppear {
+                if replying != nil {
+                    composerFocused = true
+                }
+            }
             .task(id: scenePhase) {
                 guard scenePhase == .active else { return }
                 repeat {
@@ -602,7 +628,17 @@ struct RoutineChannelView: View {
         guard !text.isEmpty, !busy else { return }
         busy = true
         defer { busy = false }
-        do { try await queues.sendRoutineMessage(projectID, text: text, quote: replying?.id); draft = ""; replying = nil; await load() }
+        do {
+            try await queues.sendRoutineMessage(
+                projectID,
+                text: text,
+                quote: replying?.messageID,
+                quoteText: replying?.messageID == nil ? replying?.body : nil
+            )
+            draft = ""
+            replying = nil
+            await load()
+        }
         catch { failed = true }
     }
 
