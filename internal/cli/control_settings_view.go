@@ -2,10 +2,15 @@ package cli
 
 import (
 	"os"
+	"runtime"
 
 	"fennec/internal/audit"
 	"fennec/internal/runta"
 )
+
+// wrappedGOOS is the OS name that gates Wrapped; tests override it. Local agent
+// history only exists on the macOS desktop, so every other OS reports it off.
+var wrappedGOOS = runtime.GOOS
 
 // This is the settings projection shared by state.get and settings.get/set.
 func desktopSettingsResponse(home string, prefs desktopPreferences, summary audit.Summary) map[string]any {
@@ -23,7 +28,7 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		"sandbox_roots": roots, "effective_sandbox_roots": policy.WritableRoots, "audit_summary": summary,
 		"theme": prefs.Theme, "language": prefs.Language, "initialized": prefs.Initialized,
 		"get_started_done": prefs.GetStartedDone, "get_started_hidden": prefs.GetStartedHidden,
-		"fennec_desktop": prefs.FennecDesktop, "agents_wrapped": true, "wrapped_read_consent": prefs.WrappedReadConsent,
+		"fennec_desktop": prefs.FennecDesktop, "agents_wrapped": wrappedGOOS == "darwin", "wrapped_read_consent": prefs.WrappedReadConsent,
 		"wrapped_seen": prefs.WrappedSeen || prefs.WrappedReadConsent,
 		// askable_agents is live: hide the optional ask item when no CLI is here.
 		// wrapped_ready is the last generated page, only while its file exists.

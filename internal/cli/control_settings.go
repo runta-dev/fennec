@@ -61,8 +61,9 @@ type desktopPreferences struct {
 	// upgrades from pre-FEN-171 configs that explicitly set fennec_terminal=true
 	// preserve that opt-in until fennec_desktop is explicitly saved.
 	FennecDesktop bool `json:"fennec_desktop,omitempty"`
-	// AgentsWrapped is retained for older preference files; Wrapped is always
-	// available now (the developer toggle that gated it is gone).
+	// AgentsWrapped is retained for older preference files and ignored for
+	// gating: the settings view reports Wrapped on only when the OS is darwin
+	// (see wrappedGOOS).
 	// WrappedReadConsent remembers its required consent to read local logs.
 	// WrappedSeen clears the header gift badge after the person opens Wrapped.
 	// Asking agents is never remembered.
