@@ -218,7 +218,7 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 	command := append([]string{binary}, agents.NoUpdateArguments(request.Agent)...)
 	inputArguments := request.Arguments
 	if request.ResumeFrom != "" {
-		inputArguments, cwd, err = runtime.resumeArguments(request, binary)
+		inputArguments, cwd, err = runtime.resumeArguments(&request, binary)
 		if err != nil {
 			return LocalTerminal{}, err
 		}

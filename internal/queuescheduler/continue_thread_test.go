@@ -148,6 +148,62 @@ func TestContinueThreadSkipsARunThatNeverLaunched(t *testing.T) {
 	}
 }
 
+// A follow-up must keep the original launch Device when board routing.Device
+// has flipped to another fen client (TASK-44 / TASK-56).
+func TestContinueThreadKeepsStoredDeviceWhenRoutingChanged(t *testing.T) {
+	home := t.TempDir()
+	store := board.Store{Home: home}
+	storedDevice, routingDevice := "aaaaaaaa", "bbbbbbbb"
+	store.SetRouting(board.Routing{Device: routingDevice})
+	oldID, newID := strings.Repeat("a", 32), strings.Repeat("b", 32)
+	store.RunID = board.RunIDs(oldID, newID)
+	p, _ := store.CreateProject(board.Project{Name: "Thread"})
+	request, _ := store.CreateRequest(p.ID, "me", "Question", "Ask")
+	store.Complete(p.ID, request.Number, oldID, "claude", "Reply", board.NeedsYou)
+	if r, err := store.FollowUp(p.ID, request.Number, "me", "More", nil); err != nil || r.Session != newID {
+		t.Fatal(r, err)
+	}
+	root := filepath.Join(home, ".local/fennec/launches")
+	os.MkdirAll(root, 0700)
+	data, _ := json.Marshal(cloudruntime.LocalLaunch{ID: oldID, Agent: "claude", Device: storedDevice, LocalDirectory: "/"})
+	os.WriteFile(filepath.Join(root, oldID+".json"), data, 0600)
+	cwd := filepath.Join(home, ".fen", oldID)
+	writeFixture(t, filepath.Join(cloudruntime.CloudAgentHome(home, "claude"), "projects", cloudruntime.ClaudeProjectDirectory(cwd), conversationA+".jsonl"), `{"type":"user","uuid":"u1","cwd":"`+cwd+`","message":"Ask"}`+"\n", time.Now().Add(-time.Hour))
+	backend := &cloudruntime.LocalRuntime{Home: home, Lookup: func(string) (string, error) { return "/bin/echo", nil }, Run: func(_ context.Context, args ...string) ([]byte, error) {
+		if args[0] == "ls" {
+			return []byte(`{"terminals":[]}`), nil
+		}
+		return json.Marshal(cloudruntime.LocalTerminal{Address: "t2", State: "live"})
+	}}
+	backend.Query = func(_ context.Context, method string, _ any) (json.RawMessage, error) {
+		if method == "terminal.list" {
+			return json.RawMessage(`{"terminals":[]}`), nil
+		}
+		return json.RawMessage(`{}`), nil
+	}
+	_, continued, err := ContinueThread(context.Background(), backend, store, p.ID, request.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err = os.ReadFile(filepath.Join(root, newID+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var launch cloudruntime.LocalLaunch
+	if err := json.Unmarshal(data, &launch); err != nil {
+		t.Fatal(err)
+	}
+	if !continued || launch.ResumeFrom != oldID {
+		t.Fatalf("continued=%v resume_from=%q", continued, launch.ResumeFrom)
+	}
+	if launch.Device != storedDevice {
+		t.Fatalf("device=%q, want stored %q (routing was %q)", launch.Device, storedDevice, routingDevice)
+	}
+	if launch.Agent != "claude" {
+		t.Fatalf("agent=%q", launch.Agent)
+	}
+}
+
 const conversationA = "af4ac027-381a-48d8-9cbc-32ba6f82c5fb"
 
 func writeFixture(t *testing.T, file, content string, modified time.Time) {

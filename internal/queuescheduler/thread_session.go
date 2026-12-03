@@ -130,7 +130,15 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 			id = fmt.Sprintf("%x", sha256.Sum256([]byte(previous+"/resume")))[:32]
 		}
 		continued = previous != ""
-		launch := r.LocalLaunch{ID: id, ResumeFrom: previous, Agent: agent, Device: store.Routing().Device, LocalDirectory: "/", Arguments: args}
+		device := store.Routing().Device
+		if previous != "" {
+			// Keep the original launch's Mac alias; routing.Device flips when
+			// peer clients overwrite the shared board route.
+			if prior, err := r.ReadLaunch(runtime.Home, previous); err == nil && prior.Device != "" {
+				device = prior.Device
+			}
+		}
+		launch := r.LocalLaunch{ID: id, ResumeFrom: previous, Agent: agent, Device: device, LocalDirectory: "/", Arguments: args}
 		launch.Prompt = launchPrompt(store, request, agent, prompt, continued)
 		if launch.Prompt != "" {
 			// Journalled like a typed delivery, so nothing types it again.
@@ -144,6 +152,7 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 			// refused). Nothing launched yet, so start fresh with the full
 			// thread instead of failing the follow-up for good.
 			launch.ResumeFrom, continued = "", false
+			launch.Device = store.Routing().Device
 			if launch.Prompt != "" {
 				launch.Prompt = launchPrompt(store, request, agent, prompt, false)
 			}
