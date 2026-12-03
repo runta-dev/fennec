@@ -42,10 +42,17 @@ func TestFixWatcherFilesOnceAndAgainWhenItComesBack(t *testing.T) {
 	if err != nil || res2.Filed != 0 || len(res2.Covered) != 2 {
 		t.Fatalf("second: %+v %v", res2, err)
 	}
-	// A new failure beside them: only it is filed.
+	// FEN-835: a new failure beside them goes to the open thread, not a
+	// second one.
 	res3, _ := s.FileFix(p.ID, "ci-main", "go test ./internal/x TestY\t\n"+again)
-	if res3.Filed == 0 || len(res3.New) != 1 || !strings.Contains(res3.New[0].Line, "TestY") {
+	if res3.Filed != 0 || len(res3.New) != 0 || res3.Covered["go test ./internal/x TestY"] != res.Filed {
 		t.Fatalf("third: %+v", res3)
+	}
+	if r, _ := s.Request(p.ID, res.Filed); !strings.Contains(r.Messages[len(r.Messages)-1].Body, "TestY") {
+		t.Fatalf("not handed to the open thread: %+v", r.Messages[len(r.Messages)-1])
+	}
+	if res3b, _ := s.FileFix(p.ID, "ci-main", "go test ./internal/x TestY\t\n"+again); res3b.Filed != 0 || len(res3b.Covered) != 3 {
+		t.Fatalf("third again: %+v", res3b)
 	}
 	// The first thread done, the failure comes back: filed again, naming it.
 	first, _ := s.Request(p.ID, res.Filed)
@@ -75,7 +82,7 @@ func TestFixWatcherFilesOnceAndAgainWhenItComesBack(t *testing.T) {
 			verbs = append(verbs, e.Verb)
 		}
 	}
-	if strings.Join(verbs, " ") != "filed handed filed filed" {
+	if strings.Join(verbs, " ") != "filed handed handed filed" {
 		t.Fatalf("activity: %v", verbs)
 	}
 	// #574: fixed twice, back a third time: raised as demand for a root

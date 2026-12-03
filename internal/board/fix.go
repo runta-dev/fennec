@@ -338,6 +338,20 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher, 
 	if len(res.New) == 0 {
 		return res, w, nil
 	}
+	// FEN-835: a thread of this watcher still open takes what is new too, so
+	// the same check never has two threads at once (the iOS guard's new
+	// failures were filed as FEN-837 beside the open FEN-835).
+	if n := s.openFixThread(project, *w); n > 0 {
+		if err := s.handFix(project, *w, n, res, detail); err != nil {
+			log.Printf("fix watcher %s/%s: hand to %d: %v", project, name, n, err)
+		} else {
+			for _, x := range res.New {
+				res.Covered[x.Line] = n
+			}
+			res.New = nil
+			return res, w, nil
+		}
+	}
 	// FEN-442's weight: a fix watcher the person keeps reacting badly to
 	// files less, then nothing (held, like a wake).
 	if deliver, _ := s.wakeGate(project, name); !deliver {
@@ -380,6 +394,69 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher, 
 	// recordFixFire), and the owner agent's daily summary (demand review)
 	// mentions it if worth it.
 	return res, w, nil
+}
+
+// openFixThread is the newest thread the watcher filed that is still open
+// (working, waiting for the person, or in review), 0 if none.
+func (s Store) openFixThread(project string, w Watcher) int {
+	var latest FixRecord
+	seen := map[int]bool{}
+	for _, r := range w.Stats.Fixes {
+		if seen[r.Number] {
+			continue
+		}
+		seen[r.Number] = true
+		req, err := s.Request(project, r.Number)
+		if err != nil || (req.Status != Working && req.Status != NeedsYou && req.Status != Review) {
+			continue
+		}
+		if latest.Number == 0 || r.At.After(latest.At) {
+			latest = r
+		}
+	}
+	return latest.Number
+}
+
+// handFix adds failures the watcher saw to its open thread n and records
+// them against it, so the next fire counts them as covered.
+func (s Store) handFix(project string, w Watcher, n int, res FixResult, detail string) error {
+	p, err := s.Project(project)
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	var b strings.Builder
+	fmt.Fprintf(&b, "More failures the watcher \"%s\" saw (%s), added here instead of a new thread:\n", w.Title, LocalTime(now.In(p.Location()), p.Location(), "2006-01-02 15:04"))
+	for _, x := range res.New {
+		fmt.Fprintf(&b, "- %s", x.Line)
+		if x.Link != "" {
+			fmt.Fprintf(&b, " (%s)", x.Link)
+		}
+		b.WriteString("\n")
+	}
+	if detail = strings.TrimSpace(detail); detail != "" {
+		if r := []rune(detail); len(r) > 3000 {
+			detail = string(r[:3000]) + "…"
+		}
+		b.WriteString("\nWhat it reported:\n" + detail + "\n")
+	}
+	if _, err := s.Reply(project, n, s.fixAuthor(project, w.From, p.Key), "", strings.TrimSpace(b.String())); err != nil {
+		return err
+	}
+	_, err = s.changeWatchers(project, func(f *WatcherFile) error {
+		cur := f.Find(w.Name)
+		if cur == nil {
+			return nil
+		}
+		for _, x := range res.New {
+			cur.Stats.Fixes = append(cur.Stats.Fixes, FixRecord{Sig: x.Sig, Line: x.Line, Number: n, At: now})
+		}
+		if k := len(cur.Stats.Fixes); k > 100 {
+			cur.Stats.Fixes = cur.Stats.Fixes[k-100:]
+		}
+		return nil
+	})
+	return err
 }
 
 // recordFixFire puts a standing fix's fire in the trigger's activity (what
