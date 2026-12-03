@@ -219,9 +219,14 @@ function Docks({ d, p }: { d: Device; p: Place }) {
 
 // Where a device's chips sit: just above it, or, in the tall layout's top
 // row, whose name is above, just below it over the start of its link.
-function chipAt(d: Device, p: Place): Pt {
+// Devices that share a row (same y) share one chip line, set by the row's
+// tallest device, so chips shown together line up.
+function chipAt(d: Device, p: Place, place: Record<string, Place>): Pt {
   const [x, y] = p.at;
-  return p.side === 'top' ? [x, y + d.bottom + 19] : [x, y + d.top - 20];
+  const row = devices.filter(v => place[v.key].at[1] === y);
+  return p.side === 'top'
+    ? [x, y + Math.max(...row.map(v => v.bottom)) + 19]
+    : [x, y + Math.min(...row.map(v => v.top)) - 20];
 }
 
 // A message on top of a story device. Width follows the text at about 5.4 px a
@@ -301,7 +306,7 @@ function Scene({ layout }: { layout: 'wide' | 'tall' }) {
       {devices.map(d => <Docks key={d.key} d={d} p={place[d.key]}/>)}
       {chips.map(c => {
         const d = devices.find(v => v.key === c.on)!;
-        return <Chip key={c.round + c.key + c.on} at={chipAt(d, place[d.key])} text={c.text} cls={c.key} round={c.round} ok={c.ok}/>;
+        return <Chip key={c.round + c.key + c.on} at={chipAt(d, place[d.key], place)} text={c.text} cls={c.key} round={c.round} ok={c.ok}/>;
       })}
     </svg>
   );
