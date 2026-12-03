@@ -56,6 +56,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
       - name: Run macOS platform-sensitive Go tests
         run: |
           go test -count=1 \
@@ -72,7 +75,11 @@ jobs:
             ./internal/sshcarrier \
             ./internal/terminalstate \
             ./internal/updater \
-            ./internal/launcher
+            ./internal/launcher \
+            ./internal/wrapped -run 'Liveness|CopyScript|ReadConsent|StageLabel'
+          go test -count=1 ./internal/cli -run 'Wrapped(Open|Runner|AskConsent|Status)'
+      - name: Agents Wrapped dialog (JS)
+        run: node scripts/tests/agents-wrapped.cjs
   macos_desktop_test:
     name: macOS arm64 desktop tests
     runs-on: macos-15

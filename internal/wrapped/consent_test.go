@@ -29,7 +29,9 @@ func TestCopyScriptMatches(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Fatalf("%s is stale; regenerate it with WRAPPED_UPDATE_COPY=1 go test -run TestCopyScriptMatches ./internal/wrapped", copyScript)
 	}
-	for _, s := range append(append(ReadConsent(), AskConsent()...), Title, Subtitle, AskQuestion, OpenButton, LaterButton, AskButton) {
+	checks := append(append(ReadConsent(), AskConsent()...), Title, Subtitle, AskQuestion, AskUnavailable, OpenButton, LaterButton, AskButton, GeneratingTitle, RetryButton, ShowLogButton, FallbackCommand)
+	checks = append(checks, LoadingLines...)
+	for _, s := range checks {
 		if !strings.Contains(string(want), strings.ReplaceAll(s, `"`, `\"`)) {
 			t.Errorf("copy file lacks %q", s)
 		}

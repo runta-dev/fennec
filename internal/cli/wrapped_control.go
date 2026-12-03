@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -15,27 +17,59 @@ import (
 	"fennec/internal/wrapped/render"
 )
 
-// wrappedRunner is the panel's way into Agents Wrapped. wrapped.open needs
-// the required consent, reads the local logs once and keeps the report;
-// wrapped.ask asks the agents with that report and re-renders the page in
-// place, so only the greeting card changes and no log is read again.
+// wrappedRunner is the panel's way into Agents Wrapped. wrapped.open starts
+// the run in the background (SafetyCap) and returns at once so the panel can
+// poll wrapped.status for stage heartbeats; wrapped.ask asks with the kept
+// report and re-renders the page in place.
 type wrappedRunner struct {
 	mu     sync.Mutex
 	io     wrappedIO
 	report *wrapped.Report
 	flags  wrappedFlags
+
+	jobMu   sync.Mutex
+	job     *wrappedJob
+	logPath string
+	now     func() time.Time
+}
+
+type wrappedJob struct {
+	State      string `json:"state"` // running | done | error
+	Stage      string `json:"stage"`
+	StageLabel string `json:"stage_label"`
+	AskIndex   int    `json:"ask_index,omitempty"`
+	AskTotal   int    `json:"ask_total,omitempty"`
+	AskAgents  bool   `json:"ask_agents"`
+	Agents     int    `json:"agents,omitempty"`
+	StartedAt  time.Time
+	BeatAt     time.Time
+	FinishedAt time.Time
+	Code       string         `json:"code,omitempty"`
+	Message    string         `json:"message,omitempty"`
+	Result     *wrappedResult `json:"result,omitempty"`
+	LogPath    string         `json:"log_path"`
+
+	collectMs, askMs, renderMs, openMs int64
 }
 
 func newWrappedRunner(home string) *wrappedRunner {
 	cache, _ := os.UserCacheDir()
-	return &wrappedRunner{io: wrappedIO{
-		stdout: io.Discard, stderr: io.Discard, home: home, cacheDir: cache, getenv: os.Getenv, goos: runtime.GOOS,
-		open: openInBrowser, now: time.Now, chrome: render.FindChrome, writeDeck: render.Write,
-		collect: wrapped.Collect, detect: wrapped.Detect, displayName: render.DisplayName,
-		askTimeout:   defaultAskAgentTimeout,
-		resolveAgent: func(agent string) bool { return localAgentAvailable(agent, home, os.Getenv) },
-		askAgent:     runLocalAgentAsk,
-	}}
+	return &wrappedRunner{
+		io: wrappedIO{
+			stdout: io.Discard, stderr: io.Discard, home: home, cacheDir: cache, getenv: os.Getenv, goos: runtime.GOOS,
+			open: openInBrowser, now: time.Now, chrome: render.FindChrome, writeDeck: render.Write,
+			collect: wrapped.Collect, detect: wrapped.Detect, displayName: render.DisplayName,
+			askTimeout:   defaultAskAgentTimeout,
+			resolveAgent: func(agent string) bool { return localAgentAvailable(agent, home, os.Getenv) },
+			askAgent:     runLocalAgentAsk,
+		},
+		logPath: wrappedLaunchLogPath(home),
+		now:     time.Now,
+	}
+}
+
+func wrappedLaunchLogPath(home string) string {
+	return filepath.Join(home, ".config", "fennec", "logs", "wrapped-launch.log")
 }
 
 func registerWrappedControl(handlers map[string]control.Handler, home string) {
@@ -43,6 +77,8 @@ func registerWrappedControl(handlers map[string]control.Handler, home string) {
 	handlers["wrapped.copy"] = func(context.Context, json.RawMessage) (any, error) { return wrapped.ConsentCopy(), nil }
 	handlers["wrapped.open"] = r.open
 	handlers["wrapped.ask"] = r.ask
+	handlers["wrapped.status"] = r.status
+	handlers["wrapped.log"] = r.logInfo
 }
 
 type wrappedResult struct {
@@ -50,7 +86,59 @@ type wrappedResult struct {
 	Notes string `json:"notes"`
 }
 
-func (r *wrappedRunner) open(ctx context.Context, raw json.RawMessage) (any, error) {
+type wrappedStatusView struct {
+	State      string         `json:"state"` // idle | running | done | error
+	Stage      string         `json:"stage,omitempty"`
+	StageLabel string         `json:"stage_label,omitempty"`
+	AskIndex   int            `json:"ask_index,omitempty"`
+	AskTotal   int            `json:"ask_total,omitempty"`
+	AskAgents  bool           `json:"ask_agents,omitempty"`
+	Code       string         `json:"code,omitempty"`
+	Message    string         `json:"message,omitempty"`
+	Result     *wrappedResult `json:"result,omitempty"`
+	LogPath    string         `json:"log_path"`
+	StartedAt  string         `json:"started_at,omitempty"`
+	BeatAt     string         `json:"beat_at,omitempty"`
+}
+
+func (r *wrappedRunner) status(context.Context, json.RawMessage) (any, error) {
+	return r.snapshot(), nil
+}
+
+func (r *wrappedRunner) logInfo(context.Context, json.RawMessage) (any, error) {
+	return map[string]string{"path": r.logPath}, nil
+}
+
+func (r *wrappedRunner) snapshot() wrappedStatusView {
+	r.jobMu.Lock()
+	defer r.jobMu.Unlock()
+	view := wrappedStatusView{State: "idle", LogPath: r.logPath}
+	if r.job == nil {
+		return view
+	}
+	j := r.job
+	view.State = j.State
+	view.Stage = j.Stage
+	view.StageLabel = j.StageLabel
+	view.AskIndex = j.AskIndex
+	view.AskTotal = j.AskTotal
+	view.AskAgents = j.AskAgents
+	view.Code = j.Code
+	view.Message = j.Message
+	view.Result = j.Result
+	view.LogPath = j.LogPath
+	if !j.StartedAt.IsZero() {
+		view.StartedAt = j.StartedAt.UTC().Format(time.RFC3339Nano)
+	}
+	if !j.BeatAt.IsZero() {
+		view.BeatAt = j.BeatAt.UTC().Format(time.RFC3339Nano)
+	}
+	return view
+}
+
+// open validates consent and starts one background run. A second click while
+// a run is already going returns the current status (idempotent).
+func (r *wrappedRunner) open(_ context.Context, raw json.RawMessage) (any, error) {
 	var req struct {
 		ReadConsent bool `json:"read_consent"`
 		AskAgents   bool `json:"ask_agents"`
@@ -61,21 +149,217 @@ func (r *wrappedRunner) open(ctx context.Context, raw json.RawMessage) (any, err
 	if !req.ReadConsent {
 		return nil, &control.Fault{Code: "consent_required", Message: "Agents Wrapped needs your consent to read local logs"}
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if len(r.io.detect(r.io.home)) == 0 {
-		return nil, &control.Fault{Code: "no_history", Message: "No agent history found on this computer"}
+
+	r.jobMu.Lock()
+	if r.job != nil && r.job.State == "running" {
+		j := r.job
+		r.jobMu.Unlock()
+		return r.viewOf(j), nil
 	}
+	now := r.clock()
+	job := &wrappedJob{
+		State:     "running",
+		Stage:     wrapped.StageDetect,
+		AskAgents: req.AskAgents,
+		StartedAt: now,
+		BeatAt:    now,
+		LogPath:   r.logPath,
+	}
+	job.StageLabel = wrapped.StageLabel(job.Stage, 0, 0)
+	r.job = job
+	r.jobMu.Unlock()
+
+	go r.runOpen(job, req.AskAgents)
+	return r.viewOf(job), nil
+}
+
+func (r *wrappedRunner) viewOf(j *wrappedJob) wrappedStatusView {
+	r.jobMu.Lock()
+	defer r.jobMu.Unlock()
+	view := wrappedStatusView{
+		State: j.State, Stage: j.Stage, StageLabel: j.StageLabel,
+		AskIndex: j.AskIndex, AskTotal: j.AskTotal, AskAgents: j.AskAgents,
+		Code: j.Code, Message: j.Message, Result: j.Result, LogPath: j.LogPath,
+	}
+	if !j.StartedAt.IsZero() {
+		view.StartedAt = j.StartedAt.UTC().Format(time.RFC3339Nano)
+	}
+	if !j.BeatAt.IsZero() {
+		view.BeatAt = j.BeatAt.UTC().Format(time.RFC3339Nano)
+	}
+	return view
+}
+
+func (r *wrappedRunner) clock() time.Time {
+	if r.now != nil {
+		return r.now()
+	}
+	return time.Now()
+}
+
+func (r *wrappedRunner) setStage(job *wrappedJob, stage string, askIndex, askTotal int) {
+	r.jobMu.Lock()
+	defer r.jobMu.Unlock()
+	if r.job != job {
+		return
+	}
+	job.Stage = stage
+	job.AskIndex = askIndex
+	job.AskTotal = askTotal
+	job.StageLabel = wrapped.StageLabel(stage, askIndex, askTotal)
+	job.BeatAt = r.clock()
+}
+
+func (r *wrappedRunner) heartbeat(job *wrappedJob) {
+	r.jobMu.Lock()
+	defer r.jobMu.Unlock()
+	if r.job != job || job.State != "running" {
+		return
+	}
+	job.BeatAt = r.clock()
+}
+
+// pulse ticks heartbeats during a long single step so a slow-but-alive
+// collect/render/ask does not look stalled to the desktop liveness wait.
+func (r *wrappedRunner) pulse(job *wrappedJob, stop <-chan struct{}) {
+	t := time.NewTicker(5 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+			r.heartbeat(job)
+		}
+	}
+}
+
+func (r *wrappedRunner) fail(job *wrappedJob, code, message string) {
+	r.jobMu.Lock()
+	defer r.jobMu.Unlock()
+	if r.job != job {
+		return
+	}
+	job.State = "error"
+	job.Code = code
+	job.Message = message
+	job.FinishedAt = r.clock()
+	job.BeatAt = job.FinishedAt
+}
+
+func (r *wrappedRunner) succeed(job *wrappedJob, result wrappedResult) {
+	r.jobMu.Lock()
+	defer r.jobMu.Unlock()
+	if r.job != job {
+		return
+	}
+	job.State = "done"
+	job.Result = &result
+	job.FinishedAt = r.clock()
+	job.BeatAt = job.FinishedAt
+}
+
+func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
+	// SafetyCap is the only hard ceiling on the daemon side; the desktop
+	// applies stall windows from wrapped.Liveness while heartbeats arrive.
+	ctx, cancel := context.WithTimeout(context.Background(), wrapped.SafetyCap)
+	defer cancel()
+
+	var faultCode, faultMessage string
+	defer func() {
+		r.appendLaunchLog(job, askAgents, faultCode, faultMessage)
+		log.Printf("wrapped.open finished state=%s stage=%s code=%s", job.State, job.Stage, faultCode)
+	}()
+
+	r.setStage(job, wrapped.StageDetect, 0, 0)
+	stop := make(chan struct{})
+	go r.pulse(job, stop)
+	found := r.io.detect(r.io.home)
+	close(stop)
+	if ctx.Err() != nil {
+		faultCode, faultMessage = "safety_cap", "Timed out after 15 minutes while looking for your agents"
+		r.fail(job, faultCode, faultMessage)
+		return
+	}
+	job.Agents = len(found)
+	if len(found) == 0 {
+		faultCode, faultMessage = "no_history", "No agent history found on this computer"
+		r.fail(job, faultCode, faultMessage)
+		return
+	}
+
+	r.setStage(job, wrapped.StageCollect, 0, 0)
+	stop = make(chan struct{})
+	go r.pulse(job, stop)
+	collectStart := r.clock()
 	f := wrappedFlags{year: r.io.now().Year()}
 	report := r.io.collect(r.io.home, wrapped.Options{Year: f.year, Location: time.Local})
+	job.collectMs = r.clock().Sub(collectStart).Milliseconds()
+	close(stop)
+	if ctx.Err() != nil {
+		faultCode, faultMessage = "safety_cap", "Timed out after 15 minutes while reading your agent history"
+		r.fail(job, faultCode, faultMessage)
+		return
+	}
 	if len(report.Agents) == 0 {
-		return nil, &control.Fault{Code: "no_activity", Message: "No agent activity found this year"}
+		faultCode, faultMessage = "no_activity", "No agent activity found this year"
+		r.fail(job, faultCode, faultMessage)
+		return
 	}
-	if req.AskAgents {
-		askLocalAgents(&report, r.io)
+
+	if askAgents {
+		r.setStage(job, wrapped.StageAsk, 0, 0)
+		askStart := r.clock()
+		stop = make(chan struct{})
+		go r.pulse(job, stop)
+		askLocalAgents(&report, r.io, func(index, total int, agent string) {
+			r.setStage(job, wrapped.StageAsk, index, total)
+			log.Printf("wrapped.open asking agent=%s %d/%d", agent, index, total)
+		})
+		close(stop)
+		job.askMs = r.clock().Sub(askStart).Milliseconds()
+		if ctx.Err() != nil {
+			faultCode, faultMessage = "safety_cap", "Timed out after 15 minutes while asking your agents for notes"
+			r.fail(job, faultCode, faultMessage)
+			return
+		}
 	}
+
+	r.mu.Lock()
 	r.report, r.flags = &report, f
-	return r.write(ctx)
+	r.mu.Unlock()
+
+	r.setStage(job, wrapped.StageRender, 0, 0)
+	stop = make(chan struct{})
+	go r.pulse(job, stop)
+	renderStart := r.clock()
+	dir, err := writeWrapped(report, f, r.io)
+	job.renderMs = r.clock().Sub(renderStart).Milliseconds()
+	close(stop)
+	if err != nil {
+		faultCode, faultMessage = "render_failed", "Could not draw your Wrapped page"
+		r.fail(job, faultCode, faultMessage)
+		log.Printf("wrapped.open render error: %v", err)
+		return
+	}
+	if ctx.Err() != nil {
+		faultCode, faultMessage = "safety_cap", "Timed out after 15 minutes while drawing your cards"
+		r.fail(job, faultCode, faultMessage)
+		return
+	}
+
+	page := filepath.Join(dir, "index.html")
+	r.setStage(job, wrapped.StageOpen, 0, 0)
+	openStart := r.clock()
+	if err := r.io.open(page); err != nil {
+		job.openMs = r.clock().Sub(openStart).Milliseconds()
+		faultCode, faultMessage = "open_failed", "Could not open your Wrapped page in a browser"
+		r.fail(job, faultCode, faultMessage)
+		log.Printf("wrapped.open browser error: %v", err)
+		return
+	}
+	job.openMs = r.clock().Sub(openStart).Milliseconds()
+	r.succeed(job, wrappedResult{Path: page, Notes: notesState(report)})
 }
 
 func (r *wrappedRunner) ask(ctx context.Context, _ json.RawMessage) (any, error) {
@@ -84,7 +368,7 @@ func (r *wrappedRunner) ask(ctx context.Context, _ json.RawMessage) (any, error)
 	if r.report == nil {
 		return nil, &control.Fault{Code: "not_open", Message: "Open your Agents Wrapped first"}
 	}
-	askLocalAgents(r.report, r.io)
+	askLocalAgents(r.report, r.io, nil)
 	return r.write(ctx)
 }
 
@@ -97,7 +381,10 @@ func (r *wrappedRunner) write(ctx context.Context) (any, error) {
 		return nil, err
 	}
 	page := filepath.Join(dir, "index.html")
-	_ = r.io.open(page)
+	if err := r.io.open(page); err != nil {
+		log.Printf("wrapped.ask browser error: %v", err)
+		return nil, &control.Fault{Code: "open_failed", Message: "Could not open your Wrapped page in a browser", Cause: err}
+	}
 	return wrappedResult{Path: page, Notes: notesState(*r.report)}, nil
 }
 
@@ -107,6 +394,73 @@ func notesState(r wrapped.Report) string {
 			s, _ := c.Vars["state"].(string)
 			return s
 		}
+	}
+	return ""
+}
+
+type wrappedLaunchRecord struct {
+	Time      string `json:"time"`
+	Ask       bool   `json:"ask_agents"`
+	Agents    int    `json:"agents"`
+	Stage     string `json:"stage"`
+	State     string `json:"state"`
+	Code      string `json:"code,omitempty"`
+	CollectMs int64  `json:"collect_ms"`
+	AskMs     int64  `json:"ask_ms"`
+	RenderMs  int64  `json:"render_ms"`
+	OpenMs    int64  `json:"open_ms"`
+}
+
+func (r *wrappedRunner) appendLaunchLog(job *wrappedJob, ask bool, code, message string) {
+	path := r.logPath
+	if path == "" {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		log.Printf("wrapped launch log mkdir: %v", err)
+		return
+	}
+	rec := wrappedLaunchRecord{
+		Time: r.clock().UTC().Format(time.RFC3339Nano), Ask: ask, Agents: job.Agents,
+		Stage: job.Stage, State: job.State, Code: code,
+		CollectMs: job.collectMs, AskMs: job.askMs, RenderMs: job.renderMs, OpenMs: job.openMs,
+	}
+	if message != "" && code == "" {
+		rec.Code = message
+	}
+	line, err := json.Marshal(rec)
+	if err != nil {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+	if err != nil {
+		log.Printf("wrapped launch log open: %v", err)
+		return
+	}
+	defer f.Close()
+	if _, err := f.Write(append(line, '\n')); err != nil {
+		log.Printf("wrapped launch log write: %v", err)
+	}
+}
+
+// waitJob polls status the way the desktop does until the run finishes.
+func waitWrappedJob(r *wrappedRunner, timeout time.Duration) wrappedStatusView {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		view := r.snapshot()
+		if view.State != "running" {
+			return view
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return r.snapshot()
+}
+
+// errFaultCode pulls a control fault code for tests.
+func errFaultCode(err error) string {
+	var fault *control.Fault
+	if errors.As(err, &fault) {
+		return fault.Code
 	}
 	return ""
 }

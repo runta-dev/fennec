@@ -52,6 +52,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	private var controlStarting = false
 	private var sessionServiceReady = false
 	private var viewRevision = 0
+	// Agents Wrapped desktop open: one run at a time, polled via wrapped.status.
+	private var wrappedOpening = false
+	private var wrappedPoll: Timer?
+	private var wrappedStartedAt = Date.distantPast
+	private var wrappedLastBeat = Date.distantPast
+	private var wrappedStage = ""
+	private let wrappedStallNormal: TimeInterval = 60
+	private let wrappedStallAsk: TimeInterval = 180
+	private let wrappedSafetyCap: TimeInterval = 15 * 60
     private var lastState: Data?
     private var accountEpoch = -1
     private var openedLoginURL: String?
@@ -1329,6 +1338,105 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         guard let id = shownApprovalID else { return }
         mutate("approvals.decide",["id":id,"allow":allow,"never_ask":remember])
     }
+    private func openAgentsWrapped(_ params: [String:Any]) {
+        // Idempotent: a second click while a run is live joins the poll.
+        if wrappedOpening {
+            render("renderWrappedProgress", [["state":"running","stage":wrappedStage,"stage_label":wrappedStageLabel(wrappedStage)]])
+            return
+        }
+        guard controlReady else {
+            render("renderWrappedFault", ["not_connected", "The background service is not connected yet. Try again in a moment."])
+            return
+        }
+        wrappedOpening = true
+        wrappedStartedAt = Date()
+        wrappedLastBeat = Date()
+        wrappedStage = "detect"
+        render("renderWrappedProgress", [["state":"running","stage":"detect","stage_label":wrappedStageLabel("detect")]])
+        let epoch = accountEpoch
+        control.call("wrapped.open", params, timeout: 30) { [weak self] result in
+            guard let self, self.accountEpoch == epoch else { return }
+            switch result {
+            case .success(let value):
+                self.applyWrappedStatus(value)
+                self.startWrappedStatusPoll()
+            case .failure(let error):
+                self.finishWrappedOpen()
+                let code = (error as NSError).userInfo["FennecCode"] as? String ?? ""
+                let mapped = code == "method_not_found" || code == "version_mismatch" ? "service_out_of_date" : (code.isEmpty ? "internal" : code)
+                NSLog("Fennec wrapped.open failed: %@ %@", mapped, error.localizedDescription)
+                self.render("renderWrappedFault", [mapped, error.localizedDescription])
+            }
+        }
+    }
+    private func startWrappedStatusPoll() {
+        wrappedPoll?.invalidate()
+        wrappedPoll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.pollWrappedStatus()
+        }
+    }
+    private func pollWrappedStatus() {
+        guard wrappedOpening, controlReady else { return }
+        if Date().timeIntervalSince(wrappedStartedAt) >= wrappedSafetyCap {
+            finishWrappedOpen()
+            render("renderWrappedFault", ["safety_cap", "Timed out after 15 minutes while \(wrappedStageLabel(wrappedStage).trimmingCharacters(in: CharacterSet(charactersIn: "…")))"])
+            return
+        }
+        let stall = wrappedStage == "ask" ? wrappedStallAsk : wrappedStallNormal
+        if Date().timeIntervalSince(wrappedLastBeat) >= stall {
+            finishWrappedOpen()
+            render("renderWrappedFault", ["timeout", "Timed out while \(wrappedStageLabel(wrappedStage).trimmingCharacters(in: CharacterSet(charactersIn: "…")))"])
+            return
+        }
+        let epoch = accountEpoch
+        control.call("wrapped.status", timeout: 10) { [weak self] result in
+            guard let self, self.accountEpoch == epoch, self.wrappedOpening else { return }
+            switch result {
+            case .success(let value):
+                self.applyWrappedStatus(value)
+            case .failure(let error):
+                NSLog("Fennec wrapped.status failed: %@", error.localizedDescription)
+            }
+        }
+    }
+    private func applyWrappedStatus(_ value: Any) {
+        guard let status = value as? [String:Any] else { return }
+        if let stage = status["stage"] as? String, !stage.isEmpty {
+            wrappedStage = stage
+        }
+        wrappedLastBeat = Date()
+        if let beat = status["beat_at"] as? String, let parsed = ISO8601DateFormatter().date(from: beat) {
+            wrappedLastBeat = parsed
+        }
+        render("renderWrappedProgress", [status])
+        let state = status["state"] as? String ?? ""
+        if state == "done" || state == "error" {
+            finishWrappedOpen()
+        }
+    }
+    private func finishWrappedOpen() {
+        wrappedOpening = false
+        wrappedPoll?.invalidate()
+        wrappedPoll = nil
+    }
+    private func wrappedStageLabel(_ stage: String) -> String {
+        switch stage {
+        case "detect": return "Looking for your agents…"
+        case "collect": return "Reading your agent history…"
+        case "ask": return "Asking your agents for notes…"
+        case "render": return "Drawing your cards…"
+        case "open": return "Opening your Wrapped…"
+        default: return "Generating your Wrapped…"
+        }
+    }
+    private func revealWrappedLaunchLog() {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let path = home.appendingPathComponent(".config/fennec/logs/wrapped-launch.log")
+        if !FileManager.default.fileExists(atPath: path.path) {
+            FileManager.default.createFile(atPath: path.path, contents: nil)
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([path])
+    }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, message.frameInfo.request.url?.isFileURL == true, let action = message.body as? String else { return }
         if action.hasPrefix("{") {
@@ -1341,9 +1449,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if action.hasPrefix("language:") { let language = String(action.dropFirst(9)); if ["system","zh-CN","zh-TW","en-US","en-GB","ja","ko"].contains(language) { nativeLanguage = L10n.shownLanguage(language); shownApprovalID = nil; renderApprovals();mutate("settings.set",["language":language]) }; return }
 	    if action.hasPrefix("settings:"),let data=String(action.dropFirst(9)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("settings.set",params);return}
         // Agents Wrapped: panel consent posts wrapped-open; the in-app story
-        // page posts wrapped-ask. wrapped.ask can run three 90s agent asks.
-        if action.hasPrefix("wrapped-open:"),let data=String(action.dropFirst(13)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("wrapped.open",params);return}
-        if action.hasPrefix("wrapped-ask:"),let data=String(action.dropFirst(12)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("wrapped.ask",params,timeout:300);return}
+        // page posts wrapped-ask. Open stays in-dialog until wrapped.status is done.
+        if action.hasPrefix("wrapped-open:"),let data=String(action.dropFirst(13)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {openAgentsWrapped(params);return}
+        if action.hasPrefix("wrapped-ask:"),let data=String(action.dropFirst(12)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("wrapped.ask",params,timeout:Int(wrappedSafetyCap));return}
+        if action == "wrapped-show-log:" || action.hasPrefix("wrapped-show-log:") {revealWrappedLaunchLog();return}
         if action.hasPrefix("tailnet-add:"), let data = String(action.dropFirst(12)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
             tailnetCall("tailnet.add", params, render: "renderTailnetAdded")
             return

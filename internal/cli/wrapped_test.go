@@ -851,7 +851,7 @@ func TestRunLocalAgentAskSubprocess(t *testing.T) {
 // logs again, and rewrites the deck with only the greeting card changed.
 func TestWrappedRunnerAskReusesReport(t *testing.T) {
 	f := newAskFake(t, "", false)
-	r := &wrappedRunner{io: f.io}
+	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
 	ctx := context.Background()
 	if _, err := r.ask(ctx, nil); err == nil {
 		t.Fatal("ask before open")
@@ -859,15 +859,15 @@ func TestWrappedRunnerAskReusesReport(t *testing.T) {
 	if _, err := r.open(ctx, json.RawMessage(`{"ask_agents":true}`)); err == nil || f.collected != 0 {
 		t.Fatalf("open without the required consent: %v", err)
 	}
-	res, err := r.open(ctx, json.RawMessage(`{"read_consent":true}`))
-	if err != nil {
+	if _, err := r.open(ctx, json.RawMessage(`{"read_consent":true}`)); err != nil {
 		t.Fatal(err)
 	}
-	if res.(wrappedResult).Notes != "" || len(f.asked) != 0 || f.collected != 1 || len(f.opened) != 1 {
-		t.Fatalf("open: %+v asked %v collected %d", res, f.asked, f.collected)
+	view := waitWrappedJob(r, 5*time.Second)
+	if view.State != "done" || view.Result == nil || view.Result.Notes != "" || len(f.asked) != 0 || f.collected != 1 || len(f.opened) != 1 {
+		t.Fatalf("open: %+v asked %v collected %d", view, f.asked, f.collected)
 	}
 	first := f.decks[0]
-	res, err = r.ask(ctx, nil)
+	res, err := r.ask(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -887,7 +887,11 @@ func TestWrappedRunnerAskReusesReport(t *testing.T) {
 			t.Errorf("card %s changed", c.ID)
 		}
 	}
-	if res, err := r.open(ctx, json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil || res.(wrappedResult).Notes != "notes" {
-		t.Fatalf("open with ask: %+v %v", res, err)
+	if _, err := r.open(ctx, json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	view = waitWrappedJob(r, 5*time.Second)
+	if view.State != "done" || view.Result == nil || view.Result.Notes != "notes" {
+		t.Fatalf("open with ask: %+v", view)
 	}
 }

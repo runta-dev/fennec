@@ -145,7 +145,7 @@ func TestAskPromptIsExactAndCarriesNoStats(t *testing.T) {
 	if want := []string{"We'll ask up to 3 of your agents for a short note about working with you.", "This is the prompt we'll send:"}; !reflect.DeepEqual(AskIntro(), want) {
 		t.Fatalf("intro %q", AskIntro())
 	}
-	if AskQuestion != "Ask your agents to write you a note? [y/N]" {
+	if AskQuestion != "Ask your agents to write you a note? Uses your installed agent CLIs and makes model calls. [y/N]" {
 		t.Fatalf("question %q", AskQuestion)
 	}
 	if AskCost != "Each agent uses a small amount of its own quota (a few thousand tokens)." {

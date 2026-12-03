@@ -23,16 +23,38 @@ const (
 
 	// AskQuestion is the optional item's checkbox label in the panel and its
 	// question line in the terminal. It carries the [y/N] default itself.
-	AskQuestion = "Ask your agents to write you a note? [y/N]"
+	AskQuestion = "Ask your agents to write you a note? Uses your installed agent CLIs and makes model calls. [y/N]"
 	// AskCost is the last line of the optional item.
 	AskCost = "Each agent uses a small amount of its own quota (a few thousand tokens)."
+	// AskUnavailable is shown when the opt-in is disabled (no askable CLI).
+	AskUnavailable = "No askable agent CLI found on this Mac."
 
 	// OpenButton and LaterButton are the consent page's buttons.
 	OpenButton  = "Open my Wrapped"
 	LaterButton = "Not now"
 	// AskButton is the declined card's button that asks again.
 	AskButton = "Ask my agents"
+
+	// GeneratingTitle is the loading-state heading.
+	GeneratingTitle = "Generating…"
+	// RetryButton is the error-state primary action.
+	RetryButton = "Retry"
+	// ShowLogButton reveals the Wrapped launch log.
+	ShowLogButton = "Show log"
+	// FallbackHint is the Terminal fallback line before the code chip.
+	FallbackHint    = "Or run this in Terminal:"
+	FallbackCommand = "fen wrapped"
 )
+
+// LoadingLines rotate under the stage label while Wrapped is generating.
+var LoadingLines = []string{
+	"Your agents are digging through the year…",
+	"Counting your late-night sessions…",
+	"Tallying tokens…",
+	"Sorting the plot twists…",
+	"Checking who stayed up past midnight…",
+	"Warming up the yearbook page…",
+}
 
 var readConsent = []string{
 	"Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.",
@@ -62,22 +84,35 @@ func AskIntro() []string { return append([]string(nil), askIntro...) }
 
 // Copy is everything the panel's consent page shows, as JSON.
 type Copy struct {
-	Title       string   `json:"title"`
-	Subtitle    string   `json:"subtitle"`
-	Read        []string `json:"read"`
-	AskQuestion string   `json:"ask_question"`
-	AskIntro    []string `json:"ask_intro"`
-	AskPrompt   string   `json:"ask_prompt"`
-	AskCost     string   `json:"ask_cost"`
-	Open        string   `json:"open"`
-	Later       string   `json:"later"`
-	Ask         string   `json:"ask"`
+	Title           string   `json:"title"`
+	Subtitle        string   `json:"subtitle"`
+	Read            []string `json:"read"`
+	AskQuestion     string   `json:"ask_question"`
+	AskIntro        []string `json:"ask_intro"`
+	AskPrompt       string   `json:"ask_prompt"`
+	AskCost         string   `json:"ask_cost"`
+	AskUnavailable  string   `json:"ask_unavailable"`
+	Open            string   `json:"open"`
+	Later           string   `json:"later"`
+	Ask             string   `json:"ask"`
+	Generating      string   `json:"generating"`
+	Retry           string   `json:"retry"`
+	ShowLog         string   `json:"show_log"`
+	FallbackHint    string   `json:"fallback_hint"`
+	FallbackCommand string   `json:"fallback_command"`
+	LoadingLines    []string `json:"loading_lines"`
 }
 
 // ConsentCopy is the shared copy for the UI.
 func ConsentCopy() Copy {
-	return Copy{Title: Title, Subtitle: Subtitle, Read: ReadConsent(), AskQuestion: AskQuestion, AskIntro: AskIntro(),
-		AskPrompt: AskPrompt, AskCost: AskCost, Open: OpenButton, Later: LaterButton, Ask: AskButton}
+	return Copy{
+		Title: Title, Subtitle: Subtitle, Read: ReadConsent(), AskQuestion: AskQuestion, AskIntro: AskIntro(),
+		AskPrompt: AskPrompt, AskCost: AskCost, AskUnavailable: AskUnavailable,
+		Open: OpenButton, Later: LaterButton, Ask: AskButton,
+		Generating: GeneratingTitle, Retry: RetryButton, ShowLog: ShowLogButton,
+		FallbackHint: FallbackHint, FallbackCommand: FallbackCommand,
+		LoadingLines: append([]string(nil), LoadingLines...),
+	}
 }
 
 // CopyScript is native/macos/UI/wrapped-copy.js: ConsentCopy as a global the

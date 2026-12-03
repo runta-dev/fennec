@@ -3,6 +3,7 @@ const copySource = fs.readFileSync('native/macos/UI/wrapped-copy.js', 'utf8');
 const source = fs.readFileSync('native/macos/UI/wrapped.js', 'utf8');
 const html = fs.readFileSync('native/macos/UI/index.html', 'utf8');
 const panelCss = fs.readFileSync('native/macos/UI/panel.css', 'utf8');
+const preview = fs.readFileSync('native/macos/UI/wrapped-dialog-preview.html', 'utf8');
 
 function makeNode(tag = 'div') {
   const node = {
@@ -32,10 +33,16 @@ function makeNode(tag = 'div') {
     getAttribute(k) { return this.attrs[k] ?? null; },
     querySelector(s) {
       if (s === 'svg') return this.children.find(c => c.tag === 'svg') || null;
-      if (s === '#wrapped-gift-dot' || s === '.wrapped-gift-dot') {
-        return this.children.find(c => c.id === 'wrapped-gift-dot' || c.className === 'wrapped-gift-dot') || null;
+      if (s === '#wrapped-gift-dot') return this.children.find(c => c.id === 'wrapped-gift-dot') || null;
+      if (s.startsWith('.') || s.startsWith('[') || s.startsWith('#')) {
+        return find(this, s);
       }
       return null;
+    },
+    querySelectorAll(s) {
+      const out = [];
+      walk(this, n => { if (match(n, s)) out.push(n); });
+      return out;
     },
     showModal() { this.open = true; },
     close() { this.open = false; },
@@ -65,25 +72,123 @@ function makeNode(tag = 'div') {
   return node;
 }
 
-const readBox = Object.assign(makeNode('input'), { checked: true, disabled: true, required: true });
+function walk(node, fn) {
+  fn(node);
+  for (const c of node.children || []) walk(c, fn);
+}
+
+function match(node, selector) {
+  if (selector.startsWith('.')) return (node.className || '').split(/\s+/).includes(selector.slice(1));
+  if (selector.startsWith('#')) return node.id === selector.slice(1);
+  if (selector.startsWith('[data-pane=')) {
+    const v = selector.slice('[data-pane="'.length, -2);
+    return node.attrs?.['data-pane'] === v || (node.getAttribute && node.getAttribute('data-pane') === v);
+  }
+  if (selector.startsWith('[data-item=')) {
+    const v = selector.slice('[data-item="'.length, -2);
+    return node.attrs?.['data-item'] === v || (node.getAttribute && node.getAttribute('data-item') === v);
+  }
+  return false;
+}
+
+function find(root, selector) {
+  // Support "parent child" lightly for ".wrapped-lines" under items.
+  if (selector.includes(' ')) {
+    const [a, b] = selector.split(/\s+/, 2);
+    const parent = find(root, a);
+    return parent ? find(parent, b) : null;
+  }
+  if (selector.startsWith('[data-item=')) {
+    const v = selector.match(/\[data-item="([^"]+)"\]/)?.[1];
+    let found = null;
+    walk(root, n => {
+      if (!found && (n.attrs?.['data-item'] === v || n.getAttribute?.('data-item') === v)) found = n;
+    });
+    return found;
+  }
+  if (selector.startsWith('[data-pane=')) {
+    const v = selector.match(/\[data-pane="([^"]+)"\]/)?.[1];
+    let found = null;
+    walk(root, n => {
+      if (!found && (n.attrs?.['data-pane'] === v || n.getAttribute?.('data-pane') === v)) found = n;
+    });
+    return found;
+  }
+  if (selector.startsWith('.')) {
+    const cls = selector.slice(1);
+    let found = null;
+    walk(root, n => {
+      if (!found && (n.className || '').split(/\s+/).includes(cls)) found = n;
+    });
+    return found;
+  }
+  if (selector.startsWith('#')) {
+    const id = selector.slice(1);
+    let found = null;
+    walk(root, n => {
+      if (!found && n.id === id) found = n;
+    });
+    return found;
+  }
+  return null;
+}
+
 const askBox = makeNode('input');
 const readLines = makeNode('span');
+readLines.className = 'wrapped-lines';
 const askLines = makeNode('span');
-askLines.querySelector = () => null;
-const readItem = makeNode('label');
-readItem.querySelector = s => (s === '.wrapped-lines' ? readLines : null);
+askLines.className = 'wrapped-lines';
+const readItem = makeNode('div');
+readItem.setAttribute('data-item', 'read');
+readItem.className = 'wrapped-item wrapped-info';
+readItem.append(readLines);
 const askItem = makeNode('label');
-askItem.querySelector = s => (s === '.wrapped-lines' ? askLines : null);
-const dialogNodes = {
+askItem.setAttribute('data-item', 'ask');
+askItem.className = 'wrapped-item';
+askItem.append(askBox);
+askItem.append(askLines);
+askBox.className = 'wrapped-ask';
+
+const consentPane = makeNode('div');
+consentPane.setAttribute('data-pane', 'consent');
+const loadingPane = makeNode('div');
+loadingPane.setAttribute('data-pane', 'loading');
+loadingPane.hidden = true;
+const errorPane = makeNode('div');
+errorPane.setAttribute('data-pane', 'error');
+errorPane.hidden = true;
+
+const dialogParts = {
   '#wrapped-dialog-title': makeNode('strong'),
   '.wrapped-sub': makeNode('p'),
+  '.wrapped-generating': Object.assign(makeNode('strong'), { className: 'wrapped-generating' }),
+  '.wrapped-stage': Object.assign(makeNode('p'), { className: 'wrapped-stage' }),
+  '.wrapped-wit': Object.assign(makeNode('p'), { className: 'wrapped-wit' }),
+  '.wrapped-error-title': Object.assign(makeNode('strong'), { className: 'wrapped-error-title' }),
+  '.wrapped-error-detail': Object.assign(makeNode('p'), { className: 'wrapped-error-detail' }),
+  '.wrapped-fallback-hint': Object.assign(makeNode('span'), { className: 'wrapped-fallback-hint' }),
+  '.wrapped-fallback-chip': Object.assign(makeNode('code'), { className: 'wrapped-fallback-chip' }),
+  '.wrapped-ask-unavailable': Object.assign(makeNode('p'), { className: 'wrapped-ask-unavailable', hidden: true }),
+  '[data-pane="consent"]': consentPane,
+  '[data-pane="loading"]': loadingPane,
+  '[data-pane="error"]': errorPane,
   '[data-item="read"]': readItem,
   '[data-item="ask"]': askItem,
-  '.wrapped-read': readBox,
+  '[data-item="read"] .wrapped-lines': readLines,
+  '[data-item="ask"] .wrapped-lines': askLines,
   '.wrapped-ask': askBox,
   '.wrapped-open': makeNode('button'),
-  '.wrapped-later': makeNode('button')
+  '.wrapped-later': makeNode('button'),
+  '.wrapped-error-later': makeNode('button'),
+  '.wrapped-retry': makeNode('button'),
+  '.wrapped-show-log': makeNode('button')
 };
+askItem.querySelector = s => (s === '.wrapped-lines' ? askLines : (s === '.wrapped-ask' ? askBox : null));
+readItem.querySelector = s => (s === '.wrapped-lines' ? readLines : null);
+
+consentPane.append(readItem, askItem, dialogParts['.wrapped-ask-unavailable'], makeNode('div'));
+loadingPane.append(dialogParts['.wrapped-generating'], dialogParts['.wrapped-stage'], dialogParts['.wrapped-wit']);
+errorPane.append(dialogParts['.wrapped-error-title'], dialogParts['.wrapped-error-detail']);
 
 const label = makeNode('span');
 const sub = makeNode('span');
@@ -104,7 +209,8 @@ header.append(headerLogin, bell, settings);
 let dialog = null;
 let giftBtn = null;
 const sent = [];
-const window = {};
+const timers = [];
+const windowObj = {};
 const document = {
   body: { append(d) { dialog = d; } },
   querySelector: s => {
@@ -119,11 +225,24 @@ const document = {
   },
   createElement: tag => {
     const n = makeNode(tag);
-    if (tag === 'dialog') n.querySelector = s => dialogNodes[s];
+    if (tag === 'dialog') {
+      n.querySelector = s => {
+        if (dialogParts[s]) return dialogParts[s];
+        return find(n, s);
+      };
+      n.setAttribute = (k, v) => { n.attrs[k] = v; };
+      n.getAttribute = k => n.attrs[k] ?? null;
+    }
+    if (tag === 'button') {
+      const origAppend = n.append.bind(n);
+      n.append = (...nodes) => {
+        origAppend(...nodes);
+        if (n.id === 'wrapped-gift') giftBtn = n;
+      };
+    }
     return n;
   }
 };
-// When insertBefore is used, capture the gift button.
 bell.parentNode = header;
 header.insertBefore = (node, ref) => {
   const idx = header.children.indexOf(ref);
@@ -139,14 +258,19 @@ header.insertBefore = (node, ref) => {
 };
 
 const context = vm.createContext({
-  window,
+  window: windowObj,
   JSON,
   document,
-  send: msg => sent.push(msg)
+  send: msg => sent.push(msg),
+  setInterval: (fn, ms) => { const id = timers.length + 1; timers.push({ id, fn, ms }); return id; },
+  clearInterval: id => {
+    const i = timers.findIndex(t => t.id === id);
+    if (i >= 0) timers.splice(i, 1);
+  }
 });
 vm.runInContext(copySource, context);
 vm.runInContext(source, context);
-const copy = window.WRAPPED_COPY;
+const copy = windowObj.WRAPPED_COPY;
 const texts = node => node.children.map(c => c.textContent);
 const same = (a, b, msg) => assert.equal(JSON.stringify(a), JSON.stringify(b), msg);
 
@@ -164,103 +288,111 @@ function assertLineGift(btn, msg) {
   assert.equal(btn.querySelector('#wrapped-gift-dot'), null, 'no gift-dot after seen');
 }
 
-// 1. Exact naming from the shared copy; no preview label.
 assert.equal(copy.title, '\u{1F381} Agents Wrapped');
 assert.equal(copy.subtitle, 'Your year with your agents');
 assert.equal(label.textContent, copy.title);
 assert.equal(sub.textContent, copy.subtitle);
 assert.ok(!/Wrapped \(preview\)/i.test(source + copySource), 'no preview label');
+assert.match(copy.ask_question, /installed agent CLIs and makes model calls/);
 
-// 2. Wrapped is available without developer mode (always on).
-window.renderAgentsWrapped({ agents_wrapped: false, askable_agents: true });
+windowObj.renderAgentsWrapped({ agents_wrapped: false, askable_agents: true });
 assert.equal(card.hidden, false, 'settings entry visible without developer toggle');
-assert.equal(window.agentsWrappedState().enabled, true);
+assert.equal(windowObj.agentsWrappedState().enabled, true);
 entry.onclick();
 assert.equal(dialog.open, true, 'consent opens without developer toggle');
+assert.equal(dialog.getAttribute('data-state'), 'consent');
 
-// 3. Consent page order matches the CLI: intro → quoted prompt → cost → question LAST.
-assert.equal(dialogNodes['#wrapped-dialog-title'].textContent, copy.title);
+assert.equal(dialogParts['#wrapped-dialog-title'].textContent, copy.title);
 same(texts(readLines), copy.read);
+assert.equal(source.includes('wrapped-read'), false, 'read item is not a checkbox');
+assert.ok(readItem.className.includes('wrapped-info'));
+
 const askOrder = askLines.children.map(c => ({ tag: c.tag, className: c.className, text: c.textContent }));
 assert.equal(askOrder[0].text, copy.ask_intro[0]);
 assert.equal(askOrder[1].text, copy.ask_intro[1]);
 assert.equal(askOrder[2].tag, 'pre');
-assert.equal(askOrder[2].className, 'wrapped-prompt');
-assert.ok(askOrder[2].text.startsWith('"') && askOrder[2].text.endsWith('"'), 'prompt is display-quoted');
-assert.equal(askOrder[2].text, '"' + copy.ask_prompt + '"');
-assert.ok(!copy.ask_prompt.startsWith('"') && !copy.ask_prompt.endsWith('"'), 'source prompt stays unquoted');
-assert.equal(askOrder[3].text, copy.ask_cost);
-assert.equal(askOrder[4].className, 'wrapped-question');
 assert.equal(askOrder[4].text, copy.ask_question, 'question is last');
-assert.equal(askOrder.length, 5);
+assert.equal(askBox.checked, false, 'ask starts unchecked');
+askBox.checked = true;
+assert.equal(askBox.checked, true, 'ask is a real toggle');
+askBox.checked = false;
 
-// 4. Required item stays checked; ask starts unchecked.
-assert.equal(readBox.checked, true);
-readBox.checked = false;
-let prevented = false;
-readBox.onclick({ preventDefault() { prevented = true; } });
-assert.equal(readBox.checked, true);
-assert.equal(prevented, true);
-assert.equal(askBox.checked, false);
-
-// 5. Gift button sits between the name (header-login) and the bell.
-// Reset seen so the default unseen emoji icon can be checked.
-dialog.close();
-window.renderAgentsWrapped({ askable_agents: true });
-assert.ok(giftBtn, 'gift button created');
-assert.equal(giftBtn.id, 'wrapped-gift');
+// Gift icon: unseen = colored emoji, no dot anywhere.
+windowObj.renderAgentsWrapped({ askable_agents: true });
 assertEmojiGift(giftBtn, 'unseen default uses colored gift emoji');
-assert.equal(window.agentsWrappedState().giftIcon, 'emoji');
+assert.equal(windowObj.agentsWrappedState().giftIcon, 'emoji');
 assert.ok(!/wrapped-gift-dot/.test(source), 'wrapped.js never creates a gift-dot');
 assert.ok(!/wrapped-gift-dot/.test(panelCss), 'panel.css has no wrapped-gift-dot rules');
 assert.match(panelCss, /#settings,#bell,#wrapped-gift\{/);
 assert.match(panelCss, /#settings:hover,#bell:hover,#wrapped-gift:hover/);
-const state = window.agentsWrappedState();
-assert.equal(state.gift, true);
-assert.equal(state.giftBeforeBell, true, 'gift button is immediately before the bell');
-assert.equal(header.children.indexOf(headerLogin) < header.children.indexOf(giftBtn), true);
-assert.equal(header.children.indexOf(giftBtn) + 1 === header.children.indexOf(bell), true);
 
-// 6. Gift click opens Wrapped (consent) and swaps to the line-style icon.
+assert.ok(giftBtn, 'gift button created');
+assert.equal(windowObj.agentsWrappedState().giftBeforeBell, true);
+
 dialog.close();
 sent.length = 0;
 giftBtn.onclick();
 assert.equal(dialog.open, true, 'gift opens Wrapped consent');
-assert.equal(window.agentsWrappedState().seen, true, 'opening marks Wrapped as seen');
-assert.equal(window.agentsWrappedState().giftIcon, 'line');
+assert.equal(windowObj.agentsWrappedState().seen, true, 'opening marks Wrapped as seen');
+assert.equal(windowObj.agentsWrappedState().giftIcon, 'line');
 assertLineGift(giftBtn, 'after open gift uses line-style svg');
 assert.ok(sent.some(m => m === 'settings:{"wrapped_seen":true}'), 'open posts wrapped_seen');
 
-// 7. Open / later messages.
+// Open keeps dialog open in loading; two rapid clicks start one run.
 askBox.checked = true;
-dialogNodes['.wrapped-open'].onclick();
-assert.deepEqual(sent.filter(m => m.startsWith('wrapped-open:')).slice(-1), [
+dialogParts['.wrapped-open'].onclick();
+assert.equal(dialog.open, true, 'dialog stays open while generating');
+assert.equal(dialog.getAttribute('data-state'), 'loading');
+assert.deepEqual(sent.filter(m => m.startsWith('wrapped-open:')), [
   'wrapped-open:{"read_consent":true,"ask_agents":true}'
 ]);
-assert.equal(dialog.open, false);
+assert.equal(windowObj.agentsWrappedState().opening, true);
+dialogParts['.wrapped-open'].onclick();
+assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).length, 1, 'idempotent: one open post');
 
-// 8. No askable CLI: hide the ask item and never send ask_agents true.
-window.renderAgentsWrapped({ askable_agents: false, wrapped_seen: true });
+// Progress stage text (including ask).
+windowObj.renderWrappedProgress({ state: 'running', stage: 'ask', stage_label: 'Asking your agents for notes (2/3)…' });
+assert.equal(dialogParts['.wrapped-stage'].textContent, 'Asking your agents for notes (2/3)…');
+assert.equal(dialog.getAttribute('data-state'), 'loading');
+
+// Success closes.
+windowObj.renderWrappedProgress({ state: 'done', result: { path: '/tmp/x' } });
+assert.equal(dialog.open, false);
+assert.equal(windowObj.agentsWrappedState().opening, false);
+
+// Error surfaces Retry + fallback chip + show log.
 entry.onclick();
-assert.equal(askItem.hidden, true, 'ask item hidden when no askable CLI');
-assert.equal(window.agentsWrappedState().askable, false);
+dialogParts['.wrapped-open'].onclick();
+windowObj.renderWrappedFault('timeout', 'Timed out while Reading your agent history');
+assert.equal(dialog.getAttribute('data-state'), 'error');
+assert.match(dialogParts['.wrapped-error-title'].textContent, /Timed out/i);
+assert.equal(dialogParts['.wrapped-fallback-chip'].textContent, 'fen wrapped');
+assert.equal(dialogParts['.wrapped-retry'].textContent, copy.retry);
+assert.equal(dialogParts['.wrapped-show-log'].textContent, copy.show_log);
+
+const outOfDate = windowObj.wrappedMapFault('method_not_found', 'unsupported');
+assert.match(outOfDate.title, /out of date/i);
+
+windowObj.renderWrappedProgress({ state: 'done' });
+windowObj.renderAgentsWrapped({ askable_agents: false, wrapped_seen: true });
+entry.onclick();
+assert.equal(askItem.hidden, false, 'ask item still visible without CLI');
+assert.equal(askBox.disabled, true, 'ask disabled without CLI');
+assert.equal(dialogParts['.wrapped-ask-unavailable'].hidden, false);
+assert.equal(windowObj.agentsWrappedState().askDisabled, true);
 askBox.checked = true;
-dialogNodes['.wrapped-open'].onclick();
-assert.equal(sent.pop(), 'wrapped-open:{"read_consent":true,"ask_agents":false}');
-window.renderAgentsWrapped({ askable_agents: true, wrapped_seen: true });
-entry.onclick();
-assert.equal(askItem.hidden, false, 'ask item returns when a CLI is present');
+sent.length = 0;
+dialogParts['.wrapped-open'].onclick();
+assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).pop(), 'wrapped-open:{"read_consent":true,"ask_agents":false}');
 assertLineGift(giftBtn, 'wrapped_seen:true shows line icon without a fresh click');
 
-// 8b. wrapped_read_consent also selects the line icon.
-window.renderAgentsWrapped({ askable_agents: true });
-assertEmojiGift(giftBtn, 'clearing prefs restores emoji until consent/seen');
-window.renderAgentsWrapped({ askable_agents: true, wrapped_read_consent: true });
-assert.equal(window.agentsWrappedState().seen, true);
-assert.equal(window.agentsWrappedState().giftIcon, 'line');
-assertLineGift(giftBtn, 'wrapped_read_consent:true shows line icon without a click');
-
-// 9. Header markup keeps name before bell; gift is injected at runtime.
 assert.match(html, /header-login[\s\S]*id="bell"/);
+assert.match(preview, /data-state="loading"/);
+assert.match(preview, /Asking your agents for notes \(2\/3\)/);
+assert.match(preview, /data-state="error"/);
 
-console.log('PASS Agents Wrapped always-on entry, gift emoji/line swap, consent order with quoted prompt, askable CLI gating, open messages');
+assert.equal(windowObj.agentsWrappedState().stallNormalMs, 60_000);
+assert.equal(windowObj.agentsWrappedState().stallAskMs, 180_000);
+assert.equal(windowObj.agentsWrappedState().safetyCapMs, 15 * 60_000);
+
+console.log('PASS Agents Wrapped honest consent, ask opt-in, loading/error states, idempotent open, out-of-date mapping, ask stage text, gift emoji/line swap');

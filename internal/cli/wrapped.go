@@ -229,7 +229,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 		return fmt.Errorf("No agent history could be read for %d, so there is nothing to wrap yet. Check that this account can read the agents' folders.", f.year)
 	}
 	if askAgents {
-		askLocalAgents(&report, w)
+		askLocalAgents(&report, w, nil)
 	}
 	if f.json {
 		data, err := wrapped.Encode(report)
@@ -525,11 +525,14 @@ func agentCLIName(agent string) string {
 	return agent
 }
 
+// askProgress is called just before each agent model call (1-based index).
+type askProgress func(index, total int, agent string)
+
 // askLocalAgents walks the ranked agents and asks up to wrapped.MaxAskAgents
 // of them, each once, with wrapped.AskPrompt and nothing else. Every agent
 // that gives no note prints its reason on stderr; the notes and the skips
 // then refresh only the greeting card.
-func askLocalAgents(report *wrapped.Report, w wrappedIO) {
+func askLocalAgents(report *wrapped.Report, w wrappedIO, progress askProgress) {
 	resolve := w.resolveAgent
 	if resolve == nil {
 		resolve = func(agent string) bool { return localAgentAvailable(agent, w.home, w.getenv) }
@@ -542,26 +545,31 @@ func askLocalAgents(report *wrapped.Report, w wrappedIO) {
 	if timeout <= 0 {
 		timeout = defaultAskAgentTimeout
 	}
+	var candidates []string
+	for _, agent := range wrapped.RankAskCandidates(report.Agents, w.now()) {
+		if !wrapped.Askable(agent) {
+			continue
+		}
+		if !resolve(agent) {
+			fmt.Fprintf(w.stderr, "%s skipped: %s CLI not found\n", agentDisplayName(agent), agentCLIName(agent))
+			continue
+		}
+		candidates = append(candidates, agent)
+		if len(candidates) >= wrapped.MaxAskAgents {
+			break
+		}
+	}
 	var quotes []wrapped.AgentQuote
 	var skips []wrapped.AskSkip
 	skip := func(agent, reason, detail string) {
 		fmt.Fprintf(w.stderr, "%s skipped: %s\n", agentDisplayName(agent), detail)
 		skips = append(skips, wrapped.AskSkip{Agent: agent, Reason: reason})
 	}
-	asked := 0
-	for _, agent := range wrapped.RankAskCandidates(report.Agents, w.now()) {
-		if asked >= wrapped.MaxAskAgents {
-			break
+	total := len(candidates)
+	for i, agent := range candidates {
+		if progress != nil {
+			progress(i+1, total, agent)
 		}
-		if !wrapped.Askable(agent) {
-			continue
-		}
-		if !resolve(agent) {
-			// Missing CLI / desktop-only: do not ask and leave no card hint.
-			fmt.Fprintf(w.stderr, "%s skipped: %s CLI not found\n", agentDisplayName(agent), agentCLIName(agent))
-			continue
-		}
-		asked++
 		fmt.Fprintf(w.stderr, "Asking %s...\n", agentDisplayName(agent))
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		raw, err := ask(ctx, agent, wrapped.AskPrompt)

@@ -105,8 +105,12 @@ func Serve(ctx context.Context, path string, handlers map[string]Handler, ready 
 				response.Error = &Fault{Code: "method_not_found", Message: "unsupported control operation"}
 			default:
 				budget := 30 * time.Second
-				if request.Method == "hooks.execute" {
+				switch request.Method {
+				case "hooks.execute":
 					budget = hookbridge.MaxCallDuration
+				case "wrapped.ask":
+					// Sync ask can run up to three agent calls; SafetyCap matches the desktop ceiling.
+					budget = 15 * time.Minute
 				}
 				operation, cancel := context.WithTimeout(ctx, budget)
 				if request.Method == "hooks.execute" {
