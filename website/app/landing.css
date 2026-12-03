@@ -1,9 +1,9 @@
 /* Homepage storytelling; shared styles and the Computer Use page stay separate. */
 .fennec-landing .hero { padding-top:65px; padding-bottom:36px; }
-.fennec-landing .hero-actions { flex-wrap:wrap; align-items:stretch; }
-/* Download buttons carry the platform on a second line. */
-.download-label { display:flex; flex-direction:column; align-items:flex-start; line-height:1.2; }
-.download-label small { font-size:11.5px; font-weight:400; opacity:.65; }
+.fennec-landing .hero-actions { flex-wrap:wrap; }
+/* Download buttons name the platform in a quieter tone to the right of the label. */
+.download-label { display:inline-flex; align-items:baseline; gap:8px; }
+.download-label small { font-size:.8em; font-weight:400; opacity:.65; }
 .agent-icon-stack { display:inline-flex; align-items:center; flex-shrink:0; margin-block:-1px; }
 .agent-icon-badge { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; overflow:hidden; border:1.5px solid #f0f0f0; box-sizing:border-box; position:relative; flex-shrink:0; }
 .agent-icon-badge:not(:first-child) { margin-left:-6px; }
