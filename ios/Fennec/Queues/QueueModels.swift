@@ -165,6 +165,8 @@ struct BoardRun: Codable, Hashable {
     var location: String?
     var state: String?
     var agent: String?
+    /// FEN-743: what the run's agent started on, when the computer knew.
+    var model: String?
 }
 
 struct BoardMention: Codable, Hashable {
@@ -229,6 +231,9 @@ struct BoardRequest: Codable, Hashable, Identifiable {
     var running_since: String?
     var failure: String?
     var agent: String?
+    /// The model the thread asked for with its agent (FEN-743); empty is
+    /// the agent's own default.
+    var model: String?
     var session: String?
     var run_location: String?
     var replies: Int?
@@ -262,6 +267,14 @@ struct BoardRequest: Codable, Hashable, Identifiable {
     /// with each bit of output, so Running is ordered by this and keeps still.
     var createdDate: Date { created.flatMap(boardDate) ?? updated.flatMap(boardDate) ?? .distantPast }
     var agentKind: AgentKind? { agent.flatMap(AgentKind.init(launcherID:)) }
+    /// FEN-743, as Desktop's `Request::running_model`: the model the thread
+    /// really runs, its latest run's, else the one it asked for; nil when
+    /// neither is known or no agent has it.
+    var runningModel: String? {
+        guard let agent, !agent.isEmpty else { return nil }
+        if let model = runs?.last?.model, !model.isEmpty { return model }
+        return model.flatMap { $0.isEmpty ? nil : $0 }
+    }
     /// The newest run's sessions first: the one to show live output from.
     var runSessions: [String] {
         var ids = (runs ?? []).reversed().compactMap(\.session).filter { !$0.isEmpty }

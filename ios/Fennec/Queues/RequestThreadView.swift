@@ -126,10 +126,17 @@ struct RequestThreadView: View {
                 Text("·")
                 Circle().fill(request.status_.color).frame(width: 6, height: 6)
                 Text(request.status_.label)
+                // FEN-757: the model the thread really runs, as in Desktop's
+                // thread header; gives way to the reference and status.
+                if let model = request.runningModel {
+                    Text("·")
+                    Text(model).lineLimit(1).truncationMode(.middle).layoutPriority(-1)
+                        .accessibilityIdentifier("thread-model")
+                }
             }
             .font(.system(size: 11)).foregroundStyle(Theme.fg2)
         }
-        .frame(maxWidth: 230)
+        .frame(maxWidth: 260)
         .animation(.smooth(duration: 0.3), value: request.status)
         .accessibilityElement(children: .combine)
     }

@@ -149,6 +149,28 @@ final class QueuesUITests: XCTestCase {
         shot(app, "fen621-running-thread")
     }
 
+    /// FEN-757: the thread header names the model the thread runs, as on
+    /// Desktop: the one its run started on, else the one it asked for.
+    func testThreadHeaderShowsTheModel() {
+        for (language, appearance) in [("en-US", "light"), ("en-US", "dark"), ("zh-CN", "light"), ("zh-CN", "dark")] {
+            let app = XCUIApplication()
+            app.launchArguments = ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production",
+                                   "-appLanguage", language, "-appearance", appearance]
+            app.launch()
+            for (number, model) in [(125, "magpie/kimi-code/k3.1-pro"), (117, "claude-opus-5-5")] {
+                let row = app.descendants(matching: .any)["request-\(number)"].firstMatch
+                XCTAssertTrue(row.waitForExistence(timeout: 10))
+                row.tap()
+                let header = app.navigationBars.descendants(matching: .any)
+                    .matching(NSPredicate(format: "label CONTAINS %@", model)).firstMatch
+                XCTAssertTrue(header.waitForExistence(timeout: 5), "\(language) \(appearance): no \(model) in the header")
+                shot(app, "fen757-thread-model-\(number)-\(language)-\(appearance)")
+                if number == 125 { app.navigationBars.buttons.element(boundBy: 0).tap() }
+            }
+            app.terminate()
+        }
+    }
+
     func testReviewedRequestOffersMarkDone() {
         let app = launch()
         let reviewed = app.descendants(matching: .any)["request-117"].firstMatch

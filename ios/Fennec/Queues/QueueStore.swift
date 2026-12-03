@@ -994,13 +994,19 @@ extension QueueStore {
             return r
         }
         store.requests["fennec"] = [
-            request(117, "Recognize linked requests", "review", agent: "claude", minutes: 12, latest: "References now show by title."),
+            { () -> BoardRequest in
+              var r = request(117, "Recognize linked requests", "review", agent: "claude", minutes: 12, latest: "References now show by title.")
+              r.runs = [BoardRun(id: "r117", model: "claude-opus-5-5")]  // FEN-757: the model it ran on
+              return r }(),
             { () -> BoardRequest in
               var r = request(121, "Reopen the last project and keep drafts", "working", agent: "claude", minutes: 16, latest: "Reopening the last project on launch…")
               r.session = "s3"  // the sample session that is working: its live card
               return r }(),
             request(119, "Show times in the local time zone", "working", agent: "claude", minutes: 18, latest: "Running go test ./internal/board…"),
-            request(125, "Menu bar session count", "working", agent: "codex", minutes: 20, latest: "Reading Panel.swift…"),
+            { () -> BoardRequest in
+              var r = request(125, "Menu bar session count", "working", agent: "kimi", minutes: 20, latest: "Reading Panel.swift…")
+              r.model = "magpie/kimi-code/k3.1-pro"  // asked for, not started yet
+              return r }(),
             request(115, "Open session in a modal", "resolved", agent: "claude", minutes: 600, latest: "Session opens in a modal over the thread."),
         ]
         store.requests["errand"] = []

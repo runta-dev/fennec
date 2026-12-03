@@ -103,3 +103,15 @@ func TestMobileReadsPreserveHistoryWithoutDispatchInputs(t *testing.T) {
 		t.Fatal("mobile read changed dispatch state", err)
 	}
 }
+
+// FEN-757: the phone's thread header reads the model the same way as
+// Desktop, so the mobile view must keep the asked and the started model.
+func TestMobileRequestKeepsItsModels(t *testing.T) {
+	mobile := requestForMobile(Request{Agent: "kimi", Model: "magpie/zai/glm-5.3", Runs: []Run{
+		{ID: "a", Model: "magpie/zai/glm-5.3", InputUIDs: []string{"u"}},
+		{ID: "b", Model: "magpie/kimi-code/k3.1-pro"},
+	}})
+	if mobile.Model != "magpie/zai/glm-5.3" || len(mobile.Runs) != 2 || mobile.Runs[1].Model != "magpie/kimi-code/k3.1-pro" || mobile.Runs[0].InputUIDs != nil {
+		t.Fatalf("mobile request = %+v", mobile)
+	}
+}
