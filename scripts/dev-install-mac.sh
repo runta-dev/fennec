@@ -33,7 +33,7 @@ set -eu
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/macos-build-artifact.sh"
 # A step that fails under set -e (a compile error, say) would end the log
 # without a result line, and dev-install-wait.sh would wait out its timeout.
-trap 'rc=$?; if [ -n "${pool_slot:-}" ] && [ "${pool_released:-0}" != 1 ]; then pool_event "finished:$rc"; fi; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
+trap 'rc=$?; if [ "${record_active:-0}" = 1 ]; then record_build finish --exit-code "$rc" --failure "build exited before publishing artifact" || true; fi; if [ -n "${pool_slot:-}" ] && [ "${pool_released:-0}" != 1 ]; then pool_event "finished:$rc"; fi; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
 
 main() {
   force=0
@@ -71,6 +71,19 @@ main() {
     [ ! -e "$installed_app/Contents/MacOS/fennec-desktop" ] || desktop=1
   fi
   case "$desktop" in 0|1) ;; *) fail 'FENNEC_BUILD_DESKTOP must be 0 or 1' ;; esac
+  recorder_source="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/cmd/dev-build-record/main.go"
+  recorder="$state_dir/dev-build-record-$$"
+  GOMAXPROCS=2 go build -p 1 -o "$recorder" "$recorder_source"
+  record_started=0
+  record_cache=unknown
+  record_id="$(hostname)-$started-$$"
+  case "$tag" in
+    fen-[0-9]*)
+      case "${tag#fen-}" in
+        *[!0-9]*) ;;
+        *) "$recorder" --state "$state_dir" --repo "$source_repo" --event request --sha "$sha" --thread "$tag" ;;
+      esac ;;
+  esac
   artifact_acquire
   app="$artifact_dir/Fennec.app"
   if [ -d "$app" ] && [ "$(cat "$artifact_dir/commit" 2>/dev/null)" = "$sha" ] && check_bundle_signatures "$app"; then
@@ -80,6 +93,8 @@ main() {
     build_seconds=0
     version=$(defaults read "$app/Contents/Info.plist" CFBundleShortVersionString)
     step "reusing signed build $sha from $app"
+    record_cache=reused
+    record_build reuse
   else
     if [ -e "$artifact_dir" ]; then
       mv "$artifact_dir" "$artifact_dir.invalid-$(date +%s)-$$"
@@ -87,15 +102,23 @@ main() {
     pool_acquire
     checkout_build_dir
     pool_seed
+    record_started=$(date +%s)
+    record_cache=cold
+    [ ! -d "$build_dir/desktop/target/debug" ] || record_cache=warm
+    record_build start
+    record_active=1
     build
     check_signature
     artifact_publish
     app="$artifact_dir/Fennec.app"
+    record_build finish
+    record_active=0
     pool_event 'released:0'
     exec 9>&-
     pool_released=1
   fi
   artifact_release
+  rm -f "$recorder"
   export FENNEC_DEV_IMMUTABLE_ARTIFACT=1
   if [ "$build_only" = 1 ]; then
     printf '%s %s %s build-only slot=%s wait=%ss build=%ss\n' "$(date '+%F %T')" "$sha" "$tag" "$pool_slot" "$pool_wait" "$build_seconds" >> "$state_dir/history.log"
@@ -127,7 +150,15 @@ main() {
 }
 
 step() { printf '[%s] %s\n' "$(date +%T)" "$*"; }
-fail() { echo "FAILED: $*" >&2; trap - EXIT; exit 1; }
+fail() { echo "FAILED: $*" >&2; exit 1; }
+
+record_build() {
+  record_event=$1
+  shift
+  "$recorder" --state "$state_dir" --repo "$source_repo" --event "$record_event" \
+    --sha "$sha" --build-id "$record_id" --started "$record_started" \
+    --cache "$record_cache" --slot "${pool_slot:-pending}" --artifact "${app:-}" "$@"
+}
 
 checkout_build_dir() {
   if [ ! -e "$build_dir/.git" ]; then
