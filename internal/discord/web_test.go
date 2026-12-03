@@ -152,6 +152,18 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	poll(1)
 	poll(0)
 
+	// Out of run budget: nothing is read, nothing forwarded, the watermark
+	// stays, and the next run forwards the message.
+	budgetMessage := messageAt(time.Now(), otherID)
+	messages = []webDOMMessage{budgetMessage}
+	webPollBudget = 0
+	var spent bytes.Buffer
+	if err := WebPoll(context.Background(), options, &spent); err == nil || !strings.Contains(err.Error(), "could not read 1 of 1 DMs") || spent.Len() != 0 {
+		t.Fatalf("budget-spent poll: err=%v output=%q", err, spent.String())
+	}
+	webPollBudget = 2 * time.Minute
+	poll(1)
+
 	// Nothing rendered in a recent DM counts as unread too: the replay's
 	// group DM showed no messages in time and its new one fell behind.
 	pending := messageAt(time.Now(), otherID)

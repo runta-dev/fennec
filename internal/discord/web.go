@@ -314,6 +314,10 @@ func WebLogin(ctx context.Context, opts WebLoginOptions, stdout io.Writer) error
 var (
 	webHydrateSeconds  = 40
 	webHydrateAttempts = 2
+	// webPollBudget keeps a run inside the 2.5 min a 5 min monitor run is
+	// allowed (FEN-779): past it, no new hydration retry or DM read starts,
+	// and the DMs left are reported unread so the watermark stays put.
+	webPollBudget = 2 * time.Minute
 )
 
 // waitHydrated polls the page until the DM list and the logged-in account ID
@@ -390,6 +394,9 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	var st webPageState
 	for attempt := 1; attempt <= webHydrateAttempts; attempt++ {
 		if attempt > 1 {
+			if time.Since(started)+time.Duration(webHydrateSeconds)*time.Second > webPollBudget {
+				break
+			}
 			log.Printf("discord web: page not ready after %ds (dms=%d, account id read=%t); retrying in a fresh tab", webHydrateSeconds, st.DMCount, st.SelfID != "")
 			// Don't navigate the stuck tab: on a loaded page Page.navigate can
 			// outlast the CDP read deadline, and a timed-out websocket can't
@@ -473,7 +480,14 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	// an empty conversation (FEN-779 replay: a group DM rendered nothing in
 	// 6 s under load and its new message fell behind the watermark).
 	var unread []string
-	for _, dm := range candidates {
+	for i, dm := range candidates {
+		if time.Since(started) > webPollBudget {
+			for _, rest := range candidates[i:] {
+				unread = append(unread, rest.ID)
+			}
+			log.Printf("discord web: run budget %s spent; %d DM(s) left for the next run", webPollBudget, len(candidates)-i)
+			break
+		}
 		// Prefer client-side SPA click on the sidebar link so Discord switches
 		// conversations without reloading the full React app and Gateway.
 		var clicked bool
