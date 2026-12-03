@@ -140,11 +140,14 @@ func TestAskPromptIsExactAndCarriesNoStats(t *testing.T) {
 		}
 	}
 	got := AskConsent()
-	if got[len(got)-1] != AskCost || strings.Join(got[3:len(got)-1], "\n") != AskPrompt || !reflect.DeepEqual(got[:3], AskIntro()) {
+	if got[len(got)-1] != AskCost || strings.Join(got[2:len(got)-1], "\n") != AskPrompt || !reflect.DeepEqual(got[:2], AskIntro()) {
 		t.Fatalf("AskConsent = %q", got)
 	}
-	if AskIntro()[1] != "They see only this prompt, never your code, projects, or logs." {
+	if want := []string{"We'll ask up to 3 of your agents for a short note about working with you.", "This is the prompt we'll send:"}; !reflect.DeepEqual(AskIntro(), want) {
 		t.Fatalf("intro %q", AskIntro())
+	}
+	if AskQuestion != "Ask your agents to write you a note? [y/N]" {
+		t.Fatalf("question %q", AskQuestion)
 	}
 	if AskCost != "Each agent uses a small amount of its own quota (a few thousand tokens)." {
 		t.Fatalf("cost %q", AskCost)

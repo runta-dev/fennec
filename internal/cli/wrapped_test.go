@@ -509,11 +509,14 @@ func TestWrappedAskConsentCopy(t *testing.T) {
 	if err := runWrapped([]string{"--no-open"}, f.io); err != nil {
 		t.Fatal(err)
 	}
-	want := strings.Join(wrapped.ReadConsent(), "\n") + "\nContinue? [Y/n] \n" + wrapped.AskQuestion + "\n" + strings.Join(wrapped.AskConsent(), "\n") + "\n[y/N] "
+	want := strings.Join(wrapped.ReadConsent(), "\n") + "\nContinue? [Y/n] \n" + wrapped.AskQuestion + "\n" + strings.Join(wrapped.AskConsent(), "\n") + "\n"
 	if !strings.HasPrefix(f.stderr.String(), want) {
 		t.Fatalf("consent =\n%s\nwant prefix\n%s", f.stderr.String(), want)
 	}
-	for _, line := range []string{"They see only this prompt, never your code, projects, or logs.", wrapped.AskCost} {
+	if got := strings.Count(f.stderr.String(), "[y/N]"); got != 1 {
+		t.Fatalf("[y/N] shown %d times, want once:\n%s", got, f.stderr.String())
+	}
+	for _, line := range []string{wrapped.AskCost} {
 		if !strings.Contains(f.stderr.String(), line+"\n") {
 			t.Fatalf("missing %q", line)
 		}

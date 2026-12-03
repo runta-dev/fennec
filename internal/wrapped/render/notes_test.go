@@ -90,7 +90,7 @@ func TestGreetingCardStatesRender(t *testing.T) {
 		t.Fatal(err)
 	}
 	d := string(deck)
-	if !strings.Contains(d, `<button type="button" class="nask" hidden>Ask my agents</button>`) || !strings.Contains(d, html.EscapeString(wrapped.AskIntro()[1])) {
+	if !strings.Contains(d, `<button type="button" class="nask" hidden>Ask my agents</button>`) || !strings.Contains(d, html.EscapeString(wrapped.AskIntro()[0])) {
 		t.Fatal("story page lacks the Ask my agents button and its consent")
 	}
 	if !strings.Contains(d, html.EscapeString(wrapped.AskPrompt)) || !strings.Contains(d, html.EscapeString(wrapped.AskCost)) {

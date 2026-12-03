@@ -22,8 +22,8 @@ const (
 		"Plain text, one line, no quotes or markdown. Say \"agent\", never \"AI\"."
 
 	// AskQuestion is the optional item's checkbox label in the panel and its
-	// [y/N] question in the terminal.
-	AskQuestion = "Ask your agents to sign your card?"
+	// question line in the terminal. It carries the [y/N] default itself.
+	AskQuestion = "Ask your agents to write you a note? [y/N]"
 	// AskCost is the last line of the optional item.
 	AskCost = "Each agent uses a small amount of its own quota (a few thousand tokens)."
 
@@ -43,7 +43,6 @@ var readConsent = []string{
 
 var askIntro = []string{
 	"We'll ask up to 3 of your agents for a short note about working with you.",
-	"They see only this prompt, never your code, projects, or logs.",
 	"This is the prompt we'll send:",
 }
 

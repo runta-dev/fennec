@@ -146,14 +146,14 @@ func writeWrappedConsent(w io.Writer) {
 }
 
 // writeAskConsent is the optional question: the question line, then the
-// same lines the panel shows under it, then [y/N].
+// same lines the panel shows under it. AskQuestion already ends with
+// [y/N], so no second input prompt follows the lines.
 func writeAskConsent(w io.Writer) {
 	fmt.Fprintln(w)
 	fmt.Fprintln(w, wrapped.AskQuestion)
 	for _, line := range wrapped.AskConsent() {
 		fmt.Fprintln(w, line)
 	}
-	fmt.Fprint(w, "[y/N] ")
 }
 
 // confirmAskAgents asks the optional question. Only y or yes agrees;

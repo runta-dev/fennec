@@ -8,10 +8,9 @@ window.WRAPPED_COPY = {
     "It computes counts only (sessions, messages, days, tokens where available).",
     "No session or conversation content is shown, stored, or uploaded."
   ],
-  "ask_question": "Ask your agents to sign your card?",
+  "ask_question": "Ask your agents to write you a note? [y/N]",
   "ask_intro": [
     "We'll ask up to 3 of your agents for a short note about working with you.",
-    "They see only this prompt, never your code, projects, or logs.",
     "This is the prompt we'll send:"
   ],
   "ask_prompt": "You're writing a short note for this user's Agents Wrapped card, like signing a friend's greeting card.\nSay how it feels to work with them, in 1-2 warm sentences (at most 120 characters).\nKeep it general: no dates, numbers, project names, or code. Don't run tools or read files.\nPlain text, one line, no quotes or markdown. Say \"agent\", never \"AI\".",
