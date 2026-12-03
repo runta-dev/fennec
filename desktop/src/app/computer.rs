@@ -792,12 +792,15 @@ mod native {
     } }
 
     fn chrome_options() -> String {
-        let icon = crate::ui::FILES.iter().find(|(path, _)| *path == "icons/close.svg").unwrap().1;
+        // FEN-769 (#3044): minimize, not ×: it only puts the screen back in
+        // its message (`collapse`); the session keeps running and a click on
+        // the message opens it again.
+        let icon = crate::ui::FILES.iter().find(|(path, _)| *path == "icons/minimize.svg").unwrap().1;
         let color = |name| {
             let color: gpui::Rgba = crate::ui::c(name).into();
             format!("rgba({},{},{},{})", color.r * 255.0, color.g * 255.0, color.b * 255.0, color.a)
         };
-        let options = serde_json::json!({"icon": String::from_utf8_lossy(icon), "label": super::t("computer_close"), "muted": color("f_muted"), "text": color("f_text"), "hover": color("f_line"), "background": color("f_bg")});
+        let options = serde_json::json!({"icon": String::from_utf8_lossy(icon), "label": super::t("computer_minimize"), "muted": color("f_muted"), "text": color("f_text"), "hover": color("f_line"), "background": color("f_bg")});
         options.to_string()
     }
 
@@ -843,6 +846,22 @@ mod tests {
         assert_eq!(crate::i18n::text_in("computer_ended", "en-US"), "Screen sharing ended");
         assert_eq!(ended_label("done"), Some(crate::i18n::t("computer_ended")));
         for state in ["failed", "closed", ""] { assert_eq!(ended_label(state), Some(crate::i18n::t("computer_closed")), "{state}"); }
+    }
+
+    /// FEN-769 (#3044): the expanded screen's corner button minimizes.
+    #[test]
+    fn expanded_screen_minimizes_instead_of_closing() {
+        let file: serde_json::Value = serde_json::from_str(include_str!("../../../native/macos/UI/translations.json")).unwrap();
+        let rows = &file["messages"];
+        assert_eq!(rows["desktop.computer_minimize"]["en-US"], "Minimize");
+        // "Minimize" in Chinese, escaped to keep source English.
+        assert_eq!(rows["desktop.computer_minimize"]["zh-CN"], "\u{6700}\u{5c0f}\u{5316}");
+        assert!(rows.get("desktop.computer_close").is_none());
+        let icon = crate::ui::FILES.iter().find(|(path, _)| *path == "icons/minimize.svg").expect("minimize icon").1;
+        let icon = String::from_utf8_lossy(icon);
+        assert!(icon.contains("M6 12h12") && !icon.contains("M18 6"), "a single horizontal line, not a cross");
+        let source = include_str!("computer.rs");
+        assert!(!source.contains(concat!("\"icons/close", ".svg\"")), "the corner button no longer draws ×");
     }
 
     #[test]
