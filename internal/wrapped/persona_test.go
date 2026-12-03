@@ -320,7 +320,7 @@ func TestCardOrder(t *testing.T) {
 	for _, c := range buildCards(r) {
 		ids = append(ids, c.ID)
 	}
-	if !slices.Equal(ids, []string{"tokens", "words", "crew", "rhythm", "persona", "notes", "advice"}) {
+	if !slices.Equal(ids, []string{"tokens", "words", "crew", "rhythm", "persona", "advice"}) {
 		t.Fatalf("order %v", ids)
 	}
 	// The opening is the first page, not a card.

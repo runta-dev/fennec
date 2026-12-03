@@ -78,29 +78,35 @@ func TestGreetingCardLayouts(t *testing.T) {
 
 func TestGreetingCardStatesRender(t *testing.T) {
 	r := notesReport()
-	s := notesPage(t, r)
-	if !strings.Contains(s, html.EscapeString(wrapped.DeclinedHeadline)) || !strings.Contains(s, `<div class="note nsub">`+html.EscapeString(wrapped.DeclinedHint)+`</div>`) {
-		t.Fatalf("declined card:\n%s", s)
-	}
-	if strings.Contains(s, `class="npatch"`) || regexp.MustCompile(`fen wrapped|--[a-z]`).MatchString(stripTags(s)) {
-		t.Fatal("declined card shows notes or a command")
-	}
-	if strings.Contains(s, `class="nask"`) {
-		t.Fatal("PNG page carries the Ask my agents button")
-	}
+	base := Cards(r)
 	deck, err := Deck(r, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	d := string(deck)
-	if !strings.Contains(d, `<button type="button" class="nask" hidden>Ask my agents</button>`) || !strings.Contains(d, html.EscapeString(wrapped.AskIntro()[0])) {
-		t.Fatal("story page lacks the Ask my agents button and its consent")
+	if strings.Contains(d, `class="card cn"`) {
+		t.Fatal("declined/no-ask deck must omit the greeting card")
+	}
+	if strings.Count(d, `<span class="seg">`) != base {
+		t.Fatalf("declined/no-ask segs=%d cards=%d", strings.Count(d, `<span class="seg">`), base)
+	}
+	if strings.Contains(d, `class="nask"`) {
+		t.Fatal("omitted greeting card must not leave Ask my agents UI")
+	}
+	dots := regexp.MustCompile(`(?s)<div class="dots".*?</div>`).FindAllString(d, -1)
+	for _, block := range dots {
+		if strings.Count(block, `<i`) != base {
+			t.Fatalf("dots %d, want %d cards", strings.Count(block, `<i`), base)
+		}
 	}
 
 	all := notesReport()
 	allSkips := []wrapped.AskSkip{{Agent: "claude", Reason: wrapped.SkipNotSignedIn}, {Agent: "codex", Reason: wrapped.SkipTimeout}}
 	all.ApplyAskResults(nil, allSkips)
-	s = notesPage(t, all)
+	if Cards(all) != base+1 {
+		t.Fatalf("all-skipped card count %d, want %d", Cards(all), base+1)
+	}
+	s := notesPage(t, all)
 	allFoot := wrapped.SkipFootnote(allSkips)
 	if !strings.Contains(s, html.EscapeString(wrapped.AllSkippedHeadline)) ||
 		!strings.Contains(s, `<div class="note nsub">`+html.EscapeString(allFoot)+`</div>`) {
@@ -109,10 +115,20 @@ func TestGreetingCardStatesRender(t *testing.T) {
 	if !strings.Contains(allFoot, "Then rerun `fen wrapped`.") {
 		t.Fatal("all-skipped footnote missing rerun hint")
 	}
+	allDeck, err := Deck(all, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(string(allDeck), `<span class="seg">`) != Cards(all) {
+		t.Fatalf("all-skipped segs %d cards %d", strings.Count(string(allDeck), `<span class="seg">`), Cards(all))
+	}
 
 	part := notesReport()
 	partSkips := []wrapped.AskSkip{{Agent: "codex", Reason: wrapped.SkipTimeout}}
 	part.ApplyAskResults([]wrapped.AgentQuote{{Agent: "claude", Line: "You make it easy."}}, partSkips)
+	if Cards(part) != base+1 {
+		t.Fatalf("notes card count %d, want %d", Cards(part), base+1)
+	}
 	s = notesPage(t, part)
 	partFoot := wrapped.SkipFootnote(partSkips)
 	if strings.Count(s, `class="npatch"`) != 1 || !strings.Contains(s, `<div class="note nfoot">`+html.EscapeString(partFoot)+`</div>`) || strings.Contains(s, "Claude isn") {
@@ -353,8 +369,15 @@ func TestAskAgainRewritesGreetingCardAndSaveAll(t *testing.T) {
 	before := make([]wrapped.Card, len(r.Cards))
 	copy(before, r.Cards)
 	r.ApplyAskResults([]wrapped.AgentQuote{{Agent: "claude", Line: "You bring the calm to every late fix."}}, nil)
-	for i, c := range r.Cards {
-		if c.ID != "notes" && fmt.Sprint(c) != fmt.Sprint(before[i]) {
+	if Cards(r) != len(before)+1 {
+		t.Fatalf("cards %d -> %d, want greeting card inserted", len(before), Cards(r))
+	}
+	byID := map[string]wrapped.Card{}
+	for _, c := range r.Cards {
+		byID[c.ID] = c
+	}
+	for _, c := range before {
+		if fmt.Sprint(byID[c.ID]) != fmt.Sprint(c) {
 			t.Fatalf("card %s changed on ask", c.ID)
 		}
 	}
@@ -365,8 +388,8 @@ func TestAskAgainRewritesGreetingCardAndSaveAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(deck), "You bring the calm to every late fix.") || strings.Contains(string(deck), html.EscapeString(wrapped.DeclinedHeadline)) {
-		t.Fatal("deck still shows the declined card")
+	if !strings.Contains(string(deck), "You bring the calm to every late fix.") || !strings.Contains(string(deck), `class="card cn"`) {
+		t.Fatal("deck missing the greeting card after ask")
 	}
 	files := saveButtons(t, string(deck))
 	names := map[string]bool{}

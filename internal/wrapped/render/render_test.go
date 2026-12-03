@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html"
 	"html/template"
 	"image/png"
@@ -142,9 +143,10 @@ func TestCardCopyAndArt(t *testing.T) {
 		!strings.Contains(visible, "Night") || !strings.Contains(visible, "Day") {
 		t.Fatalf("stat bars %q", visible)
 	}
-	// The persona reveal is the share card. The notes card follows it (second to last), then the advice card (last).
-	if pos(r, "persona") != Cards(r)-2 || pos(r, "notes") != Cards(r)-1 || r.Cards[Cards(r)-1].ID != "advice" || strings.Contains(string(p), "Share to X") {
-		t.Fatal("persona card is not third to last, notes is not second to last, advice is not last, or the PNG card has the share action")
+	// The persona reveal is the share card. Without an ask the greeting card
+	// is omitted, so persona is second to last and advice is last.
+	if pos(r, "persona") != Cards(r)-1 || pos(r, "notes") != 0 || r.Cards[Cards(r)-1].ID != "advice" || strings.Contains(string(p), "Share to X") {
+		t.Fatal("persona card is not second to last, notes appeared without an ask, advice is not last, or the PNG card has the share action")
 	}
 	deck, _ := Deck(r, Options{PNG: true, SharePNG: []byte("\x89PNG")})
 	reveal := regexp.MustCompile(`(?s)<section class="card c5".*?</section>`).FindString(string(deck))
@@ -209,12 +211,19 @@ func TestTokensCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	html := string(page)
-	for _, want := range []string{`id="card-1"><div class="wrap">`, `<b>01</b> / Your tokens`, `<b>02</b> / Your words`, `<b>05</b> / Your models`, `<b>06</b> / Your title`, `<b>07</b> / Your card`, `<b>08</b> / Your playbook`,
+	n := Cards(r)
+	playbook := fmt.Sprintf(`<b>%02d</b> / Your playbook`, n)
+	title := fmt.Sprintf(`<b>%02d</b> / Your title`, pos(r, "persona"))
+	models := fmt.Sprintf(`<b>%02d</b> / Your models`, pos(r, "models"))
+	for _, want := range []string{`id="card-1"><div class="wrap">`, `<b>01</b> / Your tokens`, `<b>02</b> / Your words`, models, title, playbook,
 		">903 million<", `<span class="sg">≈</span> <span class="r">Apollo 11 flight software × 602</span>`, "One small prompt for you, one giant leap for your agents.",
 		"<div class=\"note\">Counted from local input, output and cached token logs.</div>"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("deck lacks %q", want)
 		}
+	}
+	if strings.Contains(html, ` / Your card`) || strings.Contains(html, `class="card cn"`) {
+		t.Fatal("greeting card must be omitted without an ask")
 	}
 	// The total shows once: no exact count, no stack line, no per-agent counts.
 	tokens := html[strings.Index(html, `<section class="card ct"`):]
@@ -222,14 +231,14 @@ func TestTokensCard(t *testing.T) {
 	if strings.Contains(tokens, "902,500,000") || strings.Contains(tokens, "giraffes") || strings.Contains(tokens, "</b> tokens") || strings.Count(tokens, `class="bk eq`) != 1 || !strings.Contains(tokens, `<span class="shr"><i style="width:100%"></i></span>`) {
 		t.Errorf("tokens card repeats the total %q", tokens)
 	}
-	if strings.Count(html, `<span class="seg">`) != 8 || Cards(r) != 8 || !strings.Contains(html, `<div class="in">A handful`) && !strings.Contains(html, `<div class="in">`) {
-		t.Fatalf("segments %d, cards %d", strings.Count(html, `<span class="seg">`), Cards(r))
+	if strings.Count(html, `<span class="seg">`) != n || !strings.Contains(html, `<div class="in">A handful`) && !strings.Contains(html, `<div class="in">`) {
+		t.Fatalf("segments %d, cards %d", strings.Count(html, `<span class="seg">`), n)
 	}
 	if p, _ := Card(r, 1); !strings.Contains(string(p), "Your tokens") || strings.Contains(string(p), "Your words") {
 		t.Fatal("card 1 is not the tokens card")
 	}
-	if _, err := Card(r, 9); err == nil {
-		t.Fatal("card 9 rendered")
+	if _, err := Card(r, n+1); err == nil {
+		t.Fatalf("card %d rendered", n+1)
 	}
 }
 

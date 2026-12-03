@@ -207,7 +207,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	// Asking agents costs their quota, so it needs its own yes every time:
 	// --yes and --json never ask and never start an agent. With no askable
 	// CLI on this machine the question is skipped and the greeting card is
-	// declined card stays.
+	// omitted from the deck.
 	resolve := w.resolveAgent
 	if resolve == nil {
 		resolve = func(agent string) bool { return localAgentAvailable(agent, w.home, w.getenv) }
