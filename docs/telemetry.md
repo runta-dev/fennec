@@ -26,7 +26,9 @@ Telemetry is **on by default**, and you can turn it off at any time (see
   (for example `network` or `timeout`).
 - URLs or request bodies. Only the kind of request is sent, from a fixed list.
 - Your IP address and location. The receiver does not store the request's IP
-  address, headers or country.
+  address, headers or country, and the Worker's logging is set to keep only
+  what its code writes, not a record of each request
+  ([`worker.toml`](../website/deploy/worker.toml)).
 - Crash reports. They stay on your device, with personal details removed, and
   are only sent when you choose to send one. On iOS, crash reports come from
   Apple's own crash reporting.
@@ -156,8 +158,8 @@ Any of these turns it off; when it is off nothing is sent and the
 
 ## The older preparation failure report
 
-Fennec 0.5.36 and 0.5.37 sent a more detailed report when preparing the cloud
-computer failed, to `https://runfennec.com/api/preparation-failure`: the step,
+Fennec 0.5.36 to 0.5.38 send a more detailed report when preparing the cloud
+computer fails, to `https://runfennec.com/api/preparation-failure`: the step,
 exit code, a shortened error message with emails, home folder names and
 anything shaped like a secret removed, and the cloud computer's ID. The
 receiver only writes it to the Worker's log, which Cloudflare keeps for a few

@@ -16,6 +16,12 @@ run_worker_first = ["/download/*", "/connect/ssh", "/connect/ssh/*", "/api/prepa
 [observability]
 enabled = true
 
+# Only console.log output, not a log entry per request: request logs would
+# keep visitors' and telemetry senders' request details (FEN-785,
+# docs/telemetry.md promises no IP addresses or headers are stored).
+[observability.logs]
+invocation_logs = false
+
 [[r2_buckets]]
 binding = "RELEASES"
 bucket_name = "fennec-releases"
