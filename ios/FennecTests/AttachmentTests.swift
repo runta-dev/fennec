@@ -2,6 +2,7 @@ import XCTest
 import ImageIO
 import UniformTypeIdentifiers
 import UIKit
+import WebKit
 @testable import Fennec
 
 @MainActor
@@ -67,5 +68,18 @@ final class AttachmentTests: XCTestCase {
             XCTAssertEqual(parts.first?.ref, ref)
             XCTAssertEqual(parts.first?.session, "source-session")
         }
+    }
+
+    func testOfflineWebViewerLoadsTheDocumentBody() async throws {
+        let url = try DemoPreviews.file(DemoPreviews.pageRef)
+        let navigation = WebPageNavigation(page: url)
+        let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 390, height: 560), configuration: WebPageNavigation.configuration())
+        view.navigationDelegate = navigation
+        let ready = expectation(description: "Local HTML loaded")
+        navigation.finished = { ready.fulfill() }
+        WebPageNavigation.load(view, url: url)
+        await fulfillment(of: [ready], timeout: 15)
+        let text = try await view.evaluateJavaScript("document.body.innerText") as? String
+        XCTAssertTrue(text?.contains("200 round trips") == true)
     }
 }
