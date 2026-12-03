@@ -446,7 +446,9 @@ func TestDeterministicAndPrivate(t *testing.T) {
 	if !json.Valid(first) {
 		t.Fatal("invalid JSON")
 	}
-	out := string(first)
+	// "message_share" is a fixed schema key of the crew breakdown, not user
+	// text; drop it so the "share" check still catches share copy or links.
+	out := strings.ReplaceAll(string(first), `"message_share"`, "")
 	for _, leak := range []string{"alpha", "bravo", "juliet", "mike", "zebra", "quebec", "secret", "hidden", "sess-", "rollout-", "grok-dddd", "comp-1", "msg_1", "subagent task", home, "%", "pull_request", "share"} {
 		if strings.Contains(out, leak) {
 			t.Errorf("output contains %q", leak)
