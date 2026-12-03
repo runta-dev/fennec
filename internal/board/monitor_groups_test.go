@@ -8,7 +8,7 @@ import (
 func TestMonitorGroupsUseMetadataAndExcludeArchived(t *testing.T) {
 	declarations := WatcherFile{Watchers: []Watcher{
 		{Name: "one", Service: "chat", ServiceTitle: "Team chat", ConnectionParts: []ConnectionPart{{Name: "Bot", State: "connected"}}},
-		{Name: "two", Service: "chat", ServiceTitle: "Team chat", ConnectionParts: []ConnectionPart{{Name: "Personal messages", State: "reauth"}}},
+		{Name: "two", Service: "chat", ServiceTitle: "Team chat", What: "Server and personal DMs", ConnectionParts: []ConnectionPart{{Name: "Personal messages", State: "reauth"}}},
 		{Name: "archived", Service: "chat", State: WatcherRetired, Connection: "error"},
 		{Name: "other", Title: "Storage", Connection: "connected"},
 		{Name: "nightly", Title: "Nightly build"},
@@ -24,7 +24,7 @@ func TestMonitorGroupsUseMetadataAndExcludeArchived(t *testing.T) {
 		t.Fatalf("groups: %+v", list.Integrations)
 	}
 	group := list.Integrations[0]
-	if group.ID != "chat" || group.Title != "Team chat" || len(group.Members) != 2 || group.Face.Connection != "reauth" || len(group.Face.ConnectionParts) != 2 {
+	if group.ID != "chat" || group.Title != "Team chat" || len(group.Members) != 2 || group.Face.Connection != "reauth" || len(group.Face.ConnectionParts) != 2 || group.Face.What != "Server and personal DMs" {
 		t.Fatalf("group: %+v", group)
 	}
 	if len(list.Ingestions) != 7 {

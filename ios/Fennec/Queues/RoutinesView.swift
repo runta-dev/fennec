@@ -19,6 +19,15 @@ struct RoutinesView: View {
                     if active.isEmpty && archived.isEmpty && integrations.isEmpty {
                         Text(L10n.text("desktop.ingestions_none")).foregroundStyle(.secondary)
                     }
+                    if !active.isEmpty {
+                        Section {
+                            ForEach(active) { routine in
+                                routineRow(routine, feed: feed, archived: false)
+                            }
+                        } header: {
+                            if !builtins { groupHeader("desktop.monitor_routines", count: active.count) }
+                        }
+                    }
                     if !integrations.isEmpty {
                         Section {
                             ForEach(integrations) { integration in
@@ -28,23 +37,29 @@ struct RoutinesView: View {
                                     HStack(spacing: 10) {
                                         RoutineIcon(source: integration.face.icon ?? "").frame(width: 20)
                                         VStack(alignment: .leading, spacing: 4) {
-                                            Text(integration.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                                            Text(integration.face.integrationSummary).font(.system(size: 13))
-                                                .foregroundStyle(.secondary).lineLimit(1)
+                                            HStack(spacing: 6) {
+                                                Text(integration.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                                                    .layoutPriority(1)
+                                                if let badge = integration.face.connectionBadge() {
+                                                    Spacer(minLength: 4)
+                                                    ConnectionStatusBadge(
+                                                        projectID: projectID,
+                                                        name: integration.loginTarget(in: feed),
+                                                        badge: badge,
+                                                        size: 11,
+                                                        identifier: "integration-connection-\(integration.id)"
+                                                    )
+                                                }
+                                            }
+                                            if let description = integration.descriptionText(in: feed) {
+                                                Text(description).font(.system(size: 13))
+                                                    .foregroundStyle(.secondary).lineLimit(1)
+                                            }
                                         }
                                     }.padding(.vertical, 4)
                                 }
                             }
                         } header: { groupHeader("desktop.monitor_integrations", count: integrations.count) }
-                    }
-                    if !active.isEmpty {
-                        Section {
-                            ForEach(active) { routine in
-                                routineRow(routine, feed: feed, archived: false)
-                            }
-                        } header: {
-                            if !builtins { groupHeader("desktop.monitor_routines", count: active.count) }
-                        }
                     }
                     if !builtins && !archived.isEmpty {
                         DisclosureGroup(isExpanded: $archivedExpanded) {
@@ -108,11 +123,10 @@ struct RoutinesView: View {
                         Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
                             .foregroundStyle(archived ? .secondary : .primary)
                             .layoutPriority(1)
-                        if !archived, let status = feed.faces?[routine.name]?.connectionText {
+                        if !archived, let badge = feed.faces?[routine.name]?.connectionBadge() {
                             Spacer(minLength: 4)
-                            ConnectionStatusButton(projectID: projectID, name: routine.name, text: status,
-                                                   connection: feed.faces?[routine.name]?.connection, size: 12,
-                                                   identifier: "routine-connection-\(routine.name)")
+                            ConnectionStatusBadge(projectID: projectID, name: routine.name, badge: badge,
+                                                  size: 11, identifier: "routine-connection-\(routine.name)")
                         }
                     }
                     Text(routine.summary(feed.faces?[routine.name])).font(.system(size: 13))
@@ -158,8 +172,16 @@ private struct IntegrationMemberView: View {
                 HStack(spacing: 10) {
                     RoutineIcon(source: routine.icon(face)).frame(width: 20)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                        Text(face?.integrationSummary ?? routine.summary(face))
+                        HStack(spacing: 6) {
+                            Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                                .layoutPriority(1)
+                            if let badge = face?.connectionBadge() {
+                                Spacer(minLength: 4)
+                                ConnectionStatusBadge(projectID: projectID, name: routine.name, badge: badge,
+                                                      size: 11, identifier: "routine-connection-\(routine.name)")
+                            }
+                        }
+                        Text(routine.summary(face))
                             .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
@@ -207,11 +229,10 @@ struct RoutineDetailView: View {
         Group {
             if let detail {
                 List {
-                    if let status = face?.connectionText {
+                    if let badge = face?.connectionBadge() {
                         Section(L10n.text("desktop.connection_label")) {
-                            ConnectionStatusButton(projectID: projectID, name: routine.name, text: status,
-                                                   connection: face?.connection, size: 15,
-                                                   identifier: "routine-detail-connection")
+                            ConnectionStatusBadge(projectID: projectID, name: routine.name, badge: badge,
+                                                  size: 13, identifier: "routine-detail-connection")
                             if let note = face?.connection_note, !note.isEmpty {
                                 Text(note).font(.system(size: 13)).foregroundStyle(.secondary)
                             }
@@ -650,14 +671,14 @@ private struct ChannelMessageImages: View {
     }
 }
 
-/// FEN-689: a routine's connection status, tappable: it asks Fennec for the
-/// service's login screen or authorization link and opens the channel where
-/// it arrives. A failure says so in place; tapping again retries.
-private struct ConnectionStatusButton: View {
+/// FEN-689 / FEN-722: a service's connection status rendered as a right-aligned
+/// badge. Actionable states (reauth, disconnected, error) ask Fennec for the
+/// service's login screen or authorization link and open the channel; Connected
+/// stays quiet so tapping the row opens detail.
+private struct ConnectionStatusBadge: View {
     var projectID: String
     var name: String
-    var text: String
-    var connection: String?
+    var badge: RoutineConnectionBadge
     var size: CGFloat
     var identifier: String
     @Environment(QueueStore.self) private var queues
@@ -665,19 +686,36 @@ private struct ConnectionStatusButton: View {
     @State private var failed = false
     @State private var channel = false
 
+    private var pill: some View {
+        let style = badgeStyle(state: badge.state, failed: failed)
+        return Text(failed ? L10n.text("desktop.connection_login_failed") : badge.text)
+            .font(.system(size: size, weight: .medium))
+            .foregroundStyle(style.foreground)
+            .lineLimit(size < 13 ? 1 : nil)
+            .padding(.horizontal, 7)
+            .padding(.vertical, size < 13 ? 2.5 : 4)
+            .background(style.background, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(style.border, lineWidth: 1)
+            )
+            .opacity(requesting ? 0.6 : 1)
+    }
+
     var body: some View {
-        Button { Task { await request() } } label: {
-            Text(failed ? L10n.text("desktop.connection_login_failed") : text)
-                .font(.system(size: size, weight: .medium))
-                .foregroundStyle(failed ? Color.secondary : connectionColor(connection))
-                .lineLimit(size < 14 ? 1 : nil)
-                .opacity(requesting ? 0.6 : 1)
-        }
-        .buttonStyle(.borderless)
-        .disabled(requesting)
-        .accessibilityIdentifier(identifier)
-        .sheet(isPresented: $channel) {
-            RoutineChannelView(projectID: projectID, draft: "")
+        if badge.actionable {
+            Button { Task { await request() } } label: {
+                pill
+            }
+            .buttonStyle(.borderless)
+            .disabled(requesting)
+            .accessibilityIdentifier(identifier)
+            .sheet(isPresented: $channel) {
+                RoutineChannelView(projectID: projectID, draft: "")
+            }
+        } else {
+            pill
+                .accessibilityIdentifier(identifier)
         }
     }
 
@@ -691,11 +729,18 @@ private struct ConnectionStatusButton: View {
     }
 }
 
-private func connectionColor(_ status: String?) -> Color {
-    switch status {
-    case "connected": return .green
-    case "reauth": return .orange
-    case "error": return .red
-    default: return .secondary
+private func badgeStyle(state: String, failed: Bool) -> (foreground: Color, background: Color, border: Color) {
+    if failed {
+        return (.secondary, Color.secondary.opacity(0.12), Color.secondary.opacity(0.35))
+    }
+    switch state {
+    case "connected":
+        return (.secondary, Color.secondary.opacity(0.12), .clear)
+    case "reauth":
+        return (.orange, Color.orange.opacity(0.12), Color.orange.opacity(0.35))
+    case "error":
+        return (.red, Color.red.opacity(0.10), Color.red.opacity(0.5))
+    default:
+        return (.secondary, .clear, Color.secondary.opacity(0.35))
     }
 }

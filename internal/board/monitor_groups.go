@@ -55,6 +55,9 @@ func (list IngestionList) groupIntegrations() IngestionList {
 		if group.Face.Icon == "" {
 			group.Face.Icon = face.Icon
 		}
+		if strings.TrimSpace(group.Face.What) == "" {
+			group.Face.What = face.What
+		}
 		parts := face.ConnectionParts
 		if len(parts) == 0 && face.Connection != "" {
 			parts = []ConnectionPart{{Name: status.Title, State: face.Connection}}

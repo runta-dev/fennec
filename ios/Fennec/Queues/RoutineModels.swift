@@ -27,6 +27,34 @@ struct MonitorIntegration: Decodable, Identifiable {
     var title: String
     var members: [String]
     var face: RoutineFace
+
+    func descriptionText(in feed: RoutineFeed) -> String? {
+        if let what = face.what?.trimmingCharacters(in: .whitespacesAndNewlines), !what.isEmpty {
+            return what
+        }
+        for member in members {
+            if let what = feed.faces?[member]?.what?.trimmingCharacters(in: .whitespacesAndNewlines), !what.isEmpty {
+                return what
+            }
+        }
+        return nil
+    }
+
+    func loginTarget(in feed: RoutineFeed) -> String {
+        if let needingLogin = members.first(where: { member in
+            guard let state = feed.faces?[member]?.connection else { return false }
+            return ["reauth", "disconnected", "error"].contains(state)
+        }) {
+            return needingLogin
+        }
+        return members.first ?? id
+    }
+}
+
+struct RoutineConnectionBadge: Equatable {
+    var text: String
+    var state: String
+    var actionable: Bool
 }
 
 struct RoutineFace: Decodable {
@@ -44,35 +72,45 @@ struct RoutineFace: Decodable {
 
     var connectionKey: String? {
         switch connection {
+        case "connected": return "desktop.connection_connected"
         case "reauth": return "desktop.connection_reauth"
+        case "disconnected": return "desktop.connection_disconnected"
+        case "error": return "desktop.connection_error"
         default: return nil
         }
     }
 
     var connectionText: String? { connectionText(language: nil) }
 
-    var integrationSummary: String {
-        if connection == "connected" { return L10n.text("desktop.connection_connected") }
-        let parts = (connection_parts ?? []).compactMap { part -> String? in
-            guard let name = part.name, let state = part.state,
-                  ["connected", "reauth", "disconnected", "error"].contains(state) else { return nil }
-            return L10n.text("desktop.connection_part_\(state)", values: ["name": name])
+    /// FEN-689 / FEN-722: connection status shown as a right-aligned badge.
+    /// Connected is quiet and non-actionable; reauth/disconnected/error are
+    /// actionable and split by part when a service has multiple parts.
+    func connectionBadge(language: String? = nil) -> RoutineConnectionBadge? {
+        guard let connection, let key = connectionKey else { return nil }
+        if connection == "connected" {
+            return RoutineConnectionBadge(
+                text: L10n.text(key, language: language),
+                state: connection,
+                actionable: false
+            )
         }
-        return parts.isEmpty ? (what ?? "") : parts.joined(separator: L10n.text("desktop.connection_part_separator"))
-    }
-
-    /// The status shown while the service needs the person; with parts it
-    /// says which works and which waits ("Bot online, Personal DMs awaiting
-    /// login"). Connected shows nothing (FEN-563).
-    func connectionText(language: String?) -> String? {
-        guard let key = connectionKey else { return nil }
-        let parts: [String] = (connection_parts ?? []).compactMap { part in
+        let parts: [(String, String)] = (connection_parts ?? []).compactMap { part in
             guard let name = part.name?.trimmingCharacters(in: .whitespaces), !name.isEmpty,
                   let state = part.state, ["connected", "reauth", "disconnected", "error"].contains(state) else { return nil }
-            return L10n.text("desktop.connection_part_\(state)", language: language, values: ["name": name])
+            return (name, L10n.text("desktop.connection_part_\(state)", language: language, values: ["name": name]))
         }
-        if parts.isEmpty { return L10n.text(key, language: language) }
-        return parts.joined(separator: L10n.text("desktop.connection_part_separator", language: language))
+        let title = (service_title ?? "").trimmingCharacters(in: .whitespaces)
+        let label: String
+        if parts.count > 1 || (parts.count == 1 && parts[0].0.caseInsensitiveCompare(title) != .orderedSame) {
+            label = parts.map(\.1).joined(separator: L10n.text("desktop.connection_part_separator", language: language))
+        } else {
+            label = L10n.text(key, language: language)
+        }
+        return RoutineConnectionBadge(text: label, state: connection, actionable: true)
+    }
+
+    func connectionText(language: String?) -> String? {
+        connectionBadge(language: language)?.text
     }
 }
 
