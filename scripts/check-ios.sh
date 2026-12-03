@@ -26,6 +26,12 @@ if [ -z "$device" ]; then
   [ -n "$runtime" ] || { echo "No available iOS Simulator runtime for $device_type" >&2; exit 1; }
   device=$(xcrun simctl create 'Fennec Nightly Tests' "$device_type" "$runtime")
 fi
+# Start every run from a clean simulator: UI tests that sign in leave the
+# app signed in, and a booted leftover device keeps that state (FEN-828).
+xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
+xcrun simctl erase "$device"
+# The performance suites belong to scripts/ios-perf-guard, which runs them
+# with its own fixture in /tmp/fennec-ios-perf (owned by that user, 0700).
 bash scripts/with-ios-simulator.sh "$device" xcodebuild \
   -project ios/Fennec.xcodeproj -scheme Fennec \
   -destination "platform=iOS Simulator,id=$device" \
@@ -33,4 +39,6 @@ bash scripts/with-ios-simulator.sh "$device" xcodebuild \
   -resultBundlePath "$output/$(date +%Y%m%d-%H%M%S)-$$.xcresult" \
   -parallel-testing-enabled NO -jobs 4 \
   -skipPackagePluginValidation -skipMacroValidation \
+  -skip-testing:FennecTests/IOSPerformanceBenchmarkTests \
+  -skip-testing:FennecUITests/IOSLaunchPerformanceUITests \
   CODE_SIGNING_ALLOWED=NO test

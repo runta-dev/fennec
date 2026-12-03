@@ -71,9 +71,11 @@ jobs:
       - name: Browser login with its namespace sandbox enabled
         if: inputs.run_tests
         run: |
-          go test -c -o /tmp/computer.test ./internal/computer
+          # Not /tmp: the runner unit has PrivateTmp, so dockerd would not see
+          # the binary there and would bind-mount an empty directory (FEN-828).
+          go test -c -o "$RUNNER_TEMP/computer.test" ./internal/computer
           docker run --rm --memory=4g --cpus=4 --security-opt seccomp=internal/byoc/browser-seccomp.json \
-            -e FENNEC_COMPUTER_LIVE=1 -v /tmp/computer.test:/tmp/computer.test:ro \
+            -e FENNEC_COMPUTER_LIVE=1 -v "$RUNNER_TEMP/computer.test:/tmp/computer.test:ro" \
             --entrypoint /tmp/computer.test fennec-cloud:verify -test.v -test.run TestLivePrivateScreen
       - name: Pair, connect and bootstrap with Fennec's client
         if: inputs.run_tests
