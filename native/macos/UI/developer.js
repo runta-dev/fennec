@@ -1,5 +1,6 @@
 // Developer debug modal: Ctrl + 5 clicks on the Fennec avatar switches Runta
-// environment (production / integration / custom HTTPS) and SSH TCP_NODELAY.
+// environment (production / integration / custom HTTPS), SSH TCP_NODELAY and,
+// in builds that carry the window, Fennec Desktop (Alpha, FEN-602).
 (() => {
   const brand = document.querySelector('.brand');
   const badge = document.querySelector('#env-badge');
@@ -43,6 +44,10 @@
     '<div class="developer-toggle-row">' +
     '<span id="developer-nodelay-label">SSH TCP_NODELAY</span>' +
     '<button type="button" class="switch" id="developer-nodelay" role="switch" aria-checked="true" aria-labelledby="developer-nodelay-label"></button>' +
+    '</div>' +
+    '<div class="developer-toggle-row" id="fennec-desktop-row" hidden>' +
+    '<span class="developer-toggle-name"><span id="fennec-desktop-label">Fennec Desktop</span><span id="fennec-desktop-alpha" class="preference-tag">Alpha</span></span>' +
+    '<button type="button" class="switch" id="fennec-desktop" role="switch" aria-checked="false" aria-labelledby="fennec-desktop-label fennec-desktop-alpha"></button>' +
     '</div>';
   document.body?.append(dialog);
 
@@ -58,6 +63,9 @@
   const apiValue = dialog.querySelector('#developer-api-value');
   const sshValue = dialog.querySelector('#developer-ssh-value');
   const nodelayBtn = dialog.querySelector('#developer-nodelay');
+  const desktopLabel = dialog.querySelector('#fennec-desktop-label');
+  const desktopAlpha = dialog.querySelector('#fennec-desktop-alpha');
+  const desktopBtn = dialog.querySelector('#fennec-desktop');
 
   let customExpanded = false;
 
@@ -102,6 +110,8 @@
     envLabel.textContent = t('[[i18n:ui.environment]]');
     customBtn.textContent = t('[[i18n:ui.custom]]');
     customApply.textContent = t('[[i18n:ui.apply]]');
+    desktopLabel.textContent = t('[[i18n:ui.fennec_desktop]]');
+    desktopAlpha.textContent = t('[[i18n:ui.alpha]]');
 
     const mode = customExpanded ? 'custom' : modeOf(state.environment);
     prodBtn.setAttribute('aria-checked', String(mode === 'production'));
@@ -163,6 +173,9 @@
     draw();
     send('settings:' + JSON.stringify({ ssh_nodelay: next }));
   };
+
+  desktopBtn.onclick = () => window.toggleFennecDesktop?.();
+  window.syncFennecDesktopSwitch?.();
 
   function recordCtrlClick(event) {
     if (!event.ctrlKey) {
