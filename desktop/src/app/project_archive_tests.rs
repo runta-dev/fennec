@@ -70,8 +70,18 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("rail-queue-alpha").is_some());
     assert!(cx.debug_bounds("rail-queue-beta").is_none());
     assert!(cx.debug_bounds("rail-archived-section").is_some());
-    assert!(cx.debug_bounds("rail-archived-toggle").is_some());
-    assert!(cx.debug_bounds("rail-archived-count").is_some());
+    let toggle_bounds = cx.debug_bounds("rail-archived-toggle").expect("archived toggle rendered");
+    let section_bounds = cx.debug_bounds("rail-archived-section").expect("archived section rendered");
+    // FEN-699: sidebar Archived row omits the archived count while keeping its
+    // full-width clickable row and height intact.
+    assert!(cx.debug_bounds("rail-archived-count").is_none());
+    assert!(toggle_bounds.size.height >= px(28.0), "archived toggle row height kept: {:?}", toggle_bounds.size);
+    assert!(
+        toggle_bounds.size.width >= section_bounds.size.width - px(24.0),
+        "archived toggle spans sidebar row width: {:?} vs {:?}",
+        toggle_bounds.size,
+        section_bounds.size
+    );
     assert!(cx.debug_bounds("rail-archived-list").is_none(), "collapsed by default");
 
     // Last active project (Alpha) cannot be archived and hides Archive in menu.

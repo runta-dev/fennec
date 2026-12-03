@@ -487,14 +487,6 @@ impl FennecWindow {
                             .hover(|style| style.bg(c("f_line").opacity(0.5)))
                             .active(|style| style.bg(ui::press_bg()))
                             .child(div().flex_1().min_w_0().child(t("archived_projects")))
-                            .child(
-                                div()
-                                    .debug_selector(|| "rail-archived-count".into())
-                                    .flex_none()
-                                    .text_size(px(12.0))
-                                    .text_color(c("f_muted"))
-                                    .child(archived.len().to_string()),
-                            )
                             .child(chevron)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.archived_projects_open = !this.archived_projects_open;
