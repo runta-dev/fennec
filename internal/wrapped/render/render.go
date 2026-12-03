@@ -450,10 +450,11 @@ type view struct {
 		Crew                                   int
 	}
 	Notes struct {
-		Head, Footnote, State string
-		Notes                 []signedNote
-		Ask                   wrapped.Copy
-		AskPrompt             []string
+		Head, Sub, Footnote, State string
+		Blank                      string // empty sticky paper color when skipped
+		Notes                      []signedNote
+		Ask                        wrapped.Copy
+		AskPrompt                  []string
 	}
 	Tokens struct {
 		Lead, Head, Unit, Footnote, Tagline string
@@ -748,9 +749,12 @@ func build(r wrapped.Report) view {
 			}
 			v.Persona.Crew = num(c.Vars["agents_with_data"])
 		case "notes":
-			v.Notes.Head, v.Notes.Footnote, v.Notes.State = line(c, 0), c.Footnote, str(c.Vars["state"])
+			v.Notes.Head, v.Notes.Sub, v.Notes.Footnote, v.Notes.State = line(c, 0), line(c, 1), c.Footnote, str(c.Vars["state"])
 			if v.Notes.State == "notes" {
 				v.Notes.Notes = cardSignedNotes(c.Vars["notes"])
+			}
+			if v.Notes.State == "skipped" {
+				v.Notes.Blank = wrapped.NotePalette[0]
 			}
 			v.Notes.Ask = wrapped.ConsentCopy()
 			v.Notes.AskPrompt = strings.Split(wrapped.AskPrompt, "\n")

@@ -29,9 +29,10 @@ const (
 	// MaxAgentQuoteRunes bounds an agent's note on the card.
 	MaxAgentQuoteRunes = 120
 
-	// AllSkippedHeadline is the greeting card when the agents were asked
-	// and none returned a note.
-	AllSkippedHeadline = "Your agents tried to sign the card, but they're all busy shipping. They owe you one."
+	// AllSkippedHeadline and AllSkippedSubline are the greeting card when the
+	// agents were asked and none returned a note. Plain apostrophes.
+	AllSkippedHeadline = "Your agents are warming up their pens."
+	AllSkippedSubline  = "One quick step and they'll leave you a note."
 
 	// NotesHeadline heads the greeting card when it holds notes.
 	NotesHeadline = "Your agents signed your card."

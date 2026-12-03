@@ -109,11 +109,16 @@ func TestGreetingCardStatesRender(t *testing.T) {
 	s := notesPage(t, all)
 	allFoot := wrapped.SkipFootnote(allSkips)
 	if !strings.Contains(s, html.EscapeString(wrapped.AllSkippedHeadline)) ||
+		!strings.Contains(s, html.EscapeString(wrapped.AllSkippedSubline)) ||
+		!strings.Contains(s, `nblank`) ||
 		!strings.Contains(s, `<div class="note nsub">`+html.EscapeString(allFoot)+`</div>`) {
 		t.Fatalf("all-skipped card:\n%s", s)
 	}
 	if !strings.Contains(allFoot, "Then rerun `fen wrapped`.") {
 		t.Fatal("all-skipped footnote missing rerun hint")
+	}
+	if regexp.MustCompile(`(?i)ribbon|\bbow\b|tape strip|nstamp|Your year, stamped|P\.S\. from`).MatchString(s) {
+		t.Fatal("all-skipped card has forbidden decoration")
 	}
 	allDeck, err := Deck(all, Options{})
 	if err != nil {

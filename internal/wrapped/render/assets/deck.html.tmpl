@@ -58,6 +58,7 @@
 {{define "notes"}}<section class="card cn" id="card-{{index .Pos "notes"}}"><div class="wrap">{{template "hdr" (frame . "notes" "Your card")}}
  <div class="q">{{.Notes.Head}}</div>
  {{if eq .Notes.State "notes"}}<div class="nboard n{{len .Notes.Notes}}">{{range .Notes.Notes}}<div class="npatch" data-agent-quote="{{.ID}}" style="left:{{.X}}px;top:{{.Y}}px;width:{{.W}}px;height:{{.H}}px;transform:rotate({{.Rotate}}deg);background:{{.Color}}"><div class="ntext">{{.Text}}</div><div class="nsig">{{template "icon" .Who}}<span class="nname">{{.Who.Name}}</span></div></div>{{end}}</div>{{with .Notes.Footnote}}<div class="note nfoot">{{.}}</div>{{end}}
+ {{else if eq .Notes.State "skipped"}}{{with .Notes.Sub}}<div class="nlead">{{.}}</div>{{end}}<div class="nempty" aria-hidden="true"><div class="npatch nblank" style="background:{{.Notes.Blank}}"><div class="npen">&#x2026;</div></div></div>{{with .Notes.Footnote}}<div class="note nsub">{{.}}</div>{{end}}
  {{else}}{{with .Notes.Footnote}}<div class="note nsub">{{.}}</div>{{end}}{{end}}
 </div>
  {{template "ftr" (frame . "notes" "")}}</section>{{end}}

@@ -125,7 +125,7 @@
     else if(k==='c5'){t=REVEAL+.35;beat();words('.pl');
       q('.sb').forEach(function(e){mark(e,'bp',t);t+=.2;});t+=1.25+1.5;rv('.hh',.1);
       each('.hlist .hi',.22);}
-    else if(k==='cn'){words('.q');rv('.nsub',.2);each('.nboard .npatch',.22);rv('.nfoot',.1);rv('.nask',.1);}
+    else if(k==='cn'){words('.q');rv('.nlead',.15);rv('.nsub',.2);each('.nboard .npatch',.22);rv('.nempty',.2);rv('.nfoot',.1);rv('.nask',.1);}
     else if(k==='cv'){words('.q');beat();each('.tips .tp',.3);rv('.note',0);}
     card._counts=counts;card._end=t+.9;
   }

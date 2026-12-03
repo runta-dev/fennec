@@ -354,8 +354,12 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 /* greeting card the agents signed: flat paper notes, no glows, gradients, or shadows */
 .cn{--note-font:"Bradley Hand","Segoe Print","Chalkboard SE","Marker Felt","Comic Sans MS",cursive}
 .cn .q{font-size:72px;letter-spacing:-3px;line-height:1.05;margin-top:36px;text-wrap:balance}
+.cn .nlead{margin-top:28px;font-size:36px;line-height:1.35;color:var(--muted);text-wrap:balance}
 .cn .nsub{position:static;margin-top:44px;line-height:1.4}
 .cn .nboard{position:absolute;inset:0;pointer-events:none}
+.cn .nempty{position:absolute;left:0;right:0;top:520px;display:flex;justify-content:center;pointer-events:none}
+.cn .nblank{position:relative;width:420px;height:320px;border:1px solid #d9d2c7;border-radius:6px;transform:rotate(-3deg)}
+.cn .npen{position:absolute;right:36px;bottom:40px;font-family:var(--note-font);font-size:72px;line-height:1;color:#9a9a9a}
 .cn .npatch{position:absolute;box-sizing:border-box;padding:26px 24px 20px;border:1px solid #d9d2c7;border-radius:6px;display:flex;flex-direction:column;justify-content:space-between}
 .cn .ntext{font-family:var(--note-font);font-size:30px;line-height:1.2;color:#1f1f1f;overflow-wrap:anywhere;word-break:break-word;flex:1 1 auto;min-height:0}
 .cn .n3 .ntext{font-size:30px}
