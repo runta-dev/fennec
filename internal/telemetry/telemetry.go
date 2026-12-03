@@ -1,4 +1,5 @@
-// Package telemetry sends Fennec's anonymous usage events (FEN-785).
+// Package telemetry sends Fennec's usage events (FEN-785). After sign-in
+// they carry the Fennec account ID (user_id); never an email or name.
 //
 // It is public so anyone can check what is collected: the events and fields
 // are listed in website/deploy/telemetry-schema.json, explained in
@@ -31,7 +32,7 @@ import (
 )
 
 // Schema is the telemetry-schema.json version this client is built with.
-const Schema = 1
+const Schema = 2
 
 const (
 	defaultURL    = "https://runfennec.com/api/telemetry"
@@ -63,6 +64,7 @@ type sender struct {
 	opts      Options
 	url       string
 	session   string
+	user      string
 	queue     []map[string]any
 	wake      chan struct{}
 	started   bool
@@ -170,6 +172,9 @@ func (s *sender) record(client, event string, fields Fields) {
 		"version": s.opts.Version, "channel": Channel(s.opts.Version),
 		"os": osName(), "arch": runtime.GOARCH,
 		"install_id": id, "session_id": s.session,
+	}
+	if s.user != "" {
+		e["user_id"] = s.user
 	}
 	for k, v := range fields {
 		if _, common := e[k]; !common && safeValue(v) {
@@ -379,8 +384,8 @@ func osName() string {
 }
 
 // Identity is what a person can hand us with a bug report so we can find
-// their events: the install ID and this run's session ID. Nothing on our
-// side links them to an account; only the person sharing them does.
+// their events: the install ID and this run's session ID. Signed-in events
+// also carry the account ID; these cover signed-out ones too.
 type Identity struct {
 	Enabled   bool   `json:"enabled"`
 	InstallID string `json:"install_id,omitempty"`
@@ -405,4 +410,19 @@ func InstallID(home string) string {
 		return ""
 	}
 	return installID(home, false)
+}
+
+var accountID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// SetUser sets the signed-in Fennec account ID that later events carry as
+// user_id (schema 2), or clears it with "" on sign-out. Only a lower-case
+// UUID is kept; nothing else about the account is ever sent.
+func SetUser(id string) {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if !accountID.MatchString(id) {
+		id = ""
+	}
+	global.mu.Lock()
+	global.user = id
+	global.mu.Unlock()
 }

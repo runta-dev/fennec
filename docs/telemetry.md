@@ -1,11 +1,18 @@
 # Telemetry
 
-Fennec sends a small set of anonymous events so we can see where people get
+Fennec sends a small set of usage events so we can see where people get
 stuck (signing in, preparing the cloud computer, creating the first project)
 and which everyday actions are slow (opening a channel, switching projects,
 sending a message, loading lists, reconnecting). This page lists everything
 that is sent. The code that sends and receives it is in this repository, so
-you can check it:
+you can check it.
+
+After you sign in, events are linked to your Fennec account ID (no email or
+name), so we can follow up on problems a particular account runs into.
+Events sent while signed out carry only the random `install_id`. Fennec
+versions before schema 2 sent no account ID at all.
+
+Where it lives:
 
 | Part | Where |
 | --- | --- |
@@ -19,7 +26,8 @@ Telemetry is **on by default**, and you can turn it off at any time (see
 
 ## What is never collected
 
-- Your account, email address, name or user name.
+- Your email address, name or user name. (Signed-in events carry only your
+  account ID, see `user_id` below.)
 - Code, file names or paths, terminal output, prompts, messages, project or
   thread names and contents.
 - Error messages or logs. Only the *kind* of error is sent, from a fixed list
@@ -45,14 +53,15 @@ Every event carries these:
 | Field | Meaning | Values |
 | --- | --- | --- |
 | `event` | Event name | see [Events](#events) |
-| `schema` | Schema version the client was built with | integer, currently `1` |
+| `schema` | Schema version the client was built with | integer, currently `2` |
 | `client` | Which part of Fennec sent it | `menubar`, `desktop`, `ios`, `cli`, `cloud` |
 | `version` | Fennec version | for example `0.5.38`, `0.5.38-nightly.20261203.abcdef012345` |
 | `channel` | Release channel | `stable`, `nightly`, `dev` |
 | `os` | Operating system family | `darwin`, `linux`, `ios` |
 | `arch` | CPU architecture | `arm64`, `amd64` |
-| `install_id` | A random ID made on this device only for telemetry. It is not linked to your account. Turning telemetry off deletes it; turning it back on makes a new one. | random UUID |
+| `install_id` | A random ID made on this device only for telemetry. Turning telemetry off deletes it; turning it back on makes a new one. | random UUID |
 | `session_id` | A random ID made each time the app starts, so the events of one run can be put in order | random UUID |
+| `user_id` | Your Fennec account ID, only while you are signed in (schema 2 and later). Never your email or name. | lower-case UUID |
 
 ## Events
 
@@ -130,13 +139,13 @@ and `duration_ms`.
 
 ## Matching a bug report to its events
 
-We never link `install_id` to your account, so we cannot tell which events
-are yours. If you report a problem and want us to look at them, you can give
-us the ID yourself:
+Signed-in events carry your account ID, so we can find them from your
+account. Events from before you signed in (or while signed out) carry only
+`install_id`; if you report a problem with those, you can give us that ID:
 
 - **Settings → Export logs** puts it in `telemetry.txt` inside the zip, with
   the current `session_id` (or says that telemetry is off).
-- **Settings** shows it under *Share anonymous usage data*, with a Copy
+- **Settings** shows it under *Share usage data*, with a Copy
   button.
 - **`fen telemetry status`** prints it.
 
@@ -181,7 +190,7 @@ only a sample of events when there are very many, so queries count with
 Any of these turns it off; when it is off nothing is sent and the
 `install_id` is deleted:
 
-- **Menu bar app:** Settings → *Share anonymous usage data*.
+- **Menu bar app:** Settings → *Share usage data*.
 - **Fennec Desktop:** uses the same setting as the menu bar app.
 - **`fen` command line and the cloud computer:** `fen telemetry off`
   (`fen telemetry on` to turn it back on, `fen telemetry status` to see the state and your `install_id`).
@@ -196,7 +205,7 @@ exit code, a shortened error message with emails, home folder names and
 anything shaped like a secret removed, and the cloud computer's ID. The
 receiver only writes it to the Worker's log, which Cloudflare keeps for a few
 days at most; it is not stored in Analytics Engine. Later versions no longer
-send it; they send the anonymous `preparation_failed` event instead, and the
+send it; they send the `preparation_failed` event instead, and the
 detailed reason stays in the logs on your device and your cloud computer.
 
 ## Rules for changing telemetry
@@ -219,6 +228,6 @@ These keep the data comparable over time and keep this page true.
   or removing one, raises `schema`, so queries can tell old and new events
   apart. Storage columns are only ever appended, never reused for another
   field.
-- **Nothing personal.** No new field may hold free text, identifiers of a
-  person or their data, or anything listed under
+- **Nothing personal.** Apart from `user_id`, no field may hold free text,
+  identifiers of a person or their data, or anything listed under
   [What is never collected](#what-is-never-collected).

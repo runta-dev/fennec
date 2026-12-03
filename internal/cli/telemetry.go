@@ -14,7 +14,7 @@ import (
 	"fennec/internal/updater"
 )
 
-// startTelemetry configures anonymous telemetry for this daemon
+// startTelemetry configures telemetry for this daemon
 // (docs/telemetry.md) and records app_started. Inside Fennec.app it reports
 // as the menu bar app; elsewhere as the fen command line.
 func startTelemetry(home, executable string) {
@@ -51,13 +51,13 @@ func telemetryStatus(context.Context, json.RawMessage) (any, error) {
 }
 
 // telemetryExportEntry is telemetry.txt in the exported logs: the install
-// and session IDs, so a bug report can be matched to its anonymous events.
+// and session IDs, so a bug report can be matched to its events, signed in or not.
 // They only reach us when the person sends the file.
 func telemetryExportEntry() applog.Entry {
 	id := telemetry.Current()
 	text := "telemetry: off (nothing is sent and no install ID is kept)\n"
 	if id.Enabled {
-		text = fmt.Sprintf("telemetry: on\ninstall_id: %s\nsession_id: %s\n\nThese IDs are not linked to your account. Sending this file is what lets us find\nthe anonymous usage events from this Mac (docs/telemetry.md).\n", id.InstallID, id.SessionID)
+		text = fmt.Sprintf("telemetry: on\ninstall_id: %s\nsession_id: %s\n\nWith these IDs we can find this Mac's usage events, including any sent while\nsigned out (docs/telemetry.md).\n", id.InstallID, id.SessionID)
 	}
 	return applog.Entry{Name: "telemetry.txt", Data: []byte(text)}
 }

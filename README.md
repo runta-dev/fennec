@@ -228,10 +228,10 @@ See the [self-hosting guide](https://runfennec.com/self-hosted/) for details.
 
 ## Privacy
 
-Fennec sends anonymous usage data (how long sign-in, cloud computer
-preparation and other key steps take, and whether they fail) so we can find
-where it is slow or gets stuck. It never includes your code, files, prompts,
-messages or account. [docs/telemetry.md](docs/telemetry.md) lists every event
+Fennec sends usage data (how long sign-in, cloud computer preparation and
+other key steps take, and whether they fail) so we can find where it is slow
+or gets stuck. After sign-in, events are linked to your Fennec account ID (no
+email or name). It never includes your code, files, prompts or messages. [docs/telemetry.md](docs/telemetry.md) lists every event
 and field and how long they are kept; turn it off in Settings or with
 `fen telemetry off`.
 

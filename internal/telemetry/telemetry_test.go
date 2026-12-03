@@ -300,3 +300,33 @@ func TestCurrentIdentity(t *testing.T) {
 		t.Fatalf("identity while off: %+v", off)
 	}
 }
+
+func TestSignedInEventsCarryTheAccountID(t *testing.T) {
+	r, _ := setup(t)
+	defer SetUser("")
+	user := "0192F3A4-5B6C-7D8E-9F01-23456789ABCD"
+	Record("app_started", nil)
+	SetUser(user)
+	Record("app_started", nil)
+	SetUser("alice@example.com")
+	Record("app_started", nil)
+	SetUser(user)
+	SetUser("")
+	Record("app_started", nil)
+	Flush(context.Background())
+	events := r.take()
+	if len(events) != 4 {
+		t.Fatalf("events: %v", events)
+	}
+	s := loadSchema(t)
+	for i, e := range events {
+		checkEvent(t, s, e)
+		want := ""
+		if i == 1 {
+			want = strings.ToLower(user)
+		}
+		if got, _ := e["user_id"].(string); got != want {
+			t.Fatalf("event %d user_id = %q, want %q", i, got, want)
+		}
+	}
+}

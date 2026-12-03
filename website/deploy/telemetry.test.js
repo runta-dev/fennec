@@ -43,7 +43,7 @@ test('stores only schema fields in the documented columns', async () => {
   assert.equal(p.indexes.length, 1);
   assert.match(p.indexes[0], /^[0-9a-f-]{36}$/);
   assert.notEqual(p.indexes[0], INSTALL);
-  assert.deepEqual(p.blobs, ['preparation_failed', 'menubar', '0.5.38', 'stable', 'darwin', 'arm64', INSTALL, SESSION, '', '', 'remote_command', 'install_agents', '', '', '']);
+  assert.deepEqual(p.blobs, ['preparation_failed', 'menubar', '0.5.38', 'stable', 'darwin', 'arm64', INSTALL, SESSION, '', '', 'remote_command', 'install_agents', '', '', '', '']);
   assert.deepEqual(p.doubles, [1, -1, -1, 1, 3, -1, 1]);
   const stored = JSON.stringify(p);
   for (const leak of ['alice', '203.0.113.7', '01a239a6', 'secret']) assert.equal(stored.includes(leak), false, leak);
@@ -108,4 +108,15 @@ test('schema columns cover every event field exactly once', () => {
   }
   assert.ok(schema.columns.blobs.length <= 20 && schema.columns.doubles.length <= 20);
   assert.equal(dataPoint({ event: 'app_started', install_id: INSTALL }).blobs.length, schema.columns.blobs.length);
+});
+
+test('keeps a lower-case account ID and drops anything else', () => {
+  const user = '0192f3a4-5b6c-7d8e-9f01-23456789abcd';
+  const e = sanitizeEvent({ ...base, event: 'app_started', user_id: user });
+  assert.equal(e.user_id, user);
+  assert.equal(dataPoint(e).blobs[schema.columns.blobs.indexOf('user_id')], user);
+  for (const bad of ['alice@example.com', user.toUpperCase(), 'u-123', 42]) {
+    assert.equal(sanitizeEvent({ ...base, event: 'app_started', user_id: bad }).user_id, undefined, String(bad));
+  }
+  assert.equal(dataPoint(sanitizeEvent({ ...base, event: 'app_started' })).blobs[schema.columns.blobs.indexOf('user_id')], '');
 });

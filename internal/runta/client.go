@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/launchprofile"
+	"fennec/internal/telemetry"
 	"fmt"
 	"io"
 	"net/http"
@@ -243,6 +244,8 @@ func (c *Client) CurrentUser(ctx context.Context) (string, error) {
 	if response.Data.ID == "" {
 		return "", fmt.Errorf("missing user identity")
 	}
+	// Signed-in telemetry carries the account ID (FEN-785, schema 2).
+	telemetry.SetUser(response.Data.ID)
 	return response.Data.ID, nil
 }
 func (c *Client) Get(ctx context.Context, id string) (Runtime, error) {

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/telemetry"
 	"io"
 	"net/http"
 	"net/url"
@@ -176,6 +177,8 @@ func (m *Manager) resetLocked(status string) (context.Context, uint64) {
 	m.session = ctx
 	m.cancel = cancel
 	m.state = Snapshot{Epoch: m.state.Epoch + 1, Status: status}
+	// Signed out or signing in again: events stop carrying the old account.
+	telemetry.SetUser("")
 	m.token = ""
 	m.machine = ""
 	m.notifyLocked()
