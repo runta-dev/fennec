@@ -179,6 +179,7 @@ func TestSessionCommandRejectsInputBeforeConnecting(t *testing.T) {
 		{"status", "--project", "../other", "--number", "1"},
 		{"status", "--project", "p", "--number", "0"},
 		{"status", "--project", "p", "--number", "1", "--body", "ignored"},
+		{"status", "--project", "p", "--number", "1", "--body-file", "ignored.txt"},
 		{"create", "--project", "p", "--title", "Title", "--body", " "},
 		{"create", "--project", "p", "--title", "Title", "--body", "-"},
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "invalid"},
@@ -268,5 +269,81 @@ func TestSessionOperationsUseResumedExecutionSession(t *testing.T) {
 				t.Fatalf("%v, calls=%d", err, calls)
 			}
 		})
+	}
+}
+
+func TestSessionBodyFilePostsFileContents(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "body.txt")
+	if err := os.WriteFile(path, []byte("From a file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct {
+		name string
+		args []string
+		want string
+		resp string
+	}{
+		{
+			name: "steer",
+			args: []string{"steer", "--project", "p", "--number", "1", "--body-file", path, "--json"},
+			want: "/v1/projects/p/requests/1/continue",
+			resp: `{"status":"working","messages":[{"uid":"follow-1","id":2,"author":"me","body":"From a file","follow_up":true}],"runs":[{"id":"run-1","state":"running","input_uids":["follow-1"]}]}`,
+		},
+		{
+			name: "create",
+			args: []string{"create", "--project", "p", "--title", "Title", "--body-file", path, "--agent", "codex", "--local", "--json"},
+			want: "/v1/projects/p/requests",
+			resp: `{}`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			calls := 0
+			err := runSessionCommand(test.args, strings.NewReader(""), io.Discard, func(_ context.Context, method string, params map[string]any, into any) error {
+				calls++
+				if method != "board.call" || params["path"] != test.want {
+					t.Fatalf("wrong route: %s %v", method, params)
+				}
+				body := params["body"].(map[string]any)
+				if body["body"] != "From a file" {
+					t.Fatalf("wrong body: %#v", body)
+				}
+				return json.Unmarshal([]byte(test.resp), into)
+			})
+			if err != nil || calls != 1 {
+				t.Fatalf("%v, calls=%d", err, calls)
+			}
+		})
+	}
+}
+
+func TestSessionBodyFileRejectsBeforeConnecting(t *testing.T) {
+	dir := t.TempDir()
+	empty := filepath.Join(dir, "empty.txt")
+	if err := os.WriteFile(empty, []byte(" \n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	oversize := filepath.Join(dir, "oversize.txt")
+	if err := os.WriteFile(oversize, []byte(strings.Repeat("x", (64<<10)+1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "missing.txt")
+	for _, args := range [][]string{
+		{"steer", "--project", "p", "--number", "1", "--body", "text", "--body-file", empty},
+		{"create", "--project", "p", "--title", "Title", "--body", "text", "--body-file", empty},
+		{"steer", "--project", "p", "--number", "1", "--body-file", missing},
+		{"create", "--project", "p", "--title", "Title", "--body-file", missing},
+		{"steer", "--project", "p", "--number", "1", "--body-file", empty},
+		{"create", "--project", "p", "--title", "Title", "--body-file", empty},
+		{"steer", "--project", "p", "--number", "1", "--body-file", oversize},
+		{"create", "--project", "p", "--title", "Title", "--body-file", oversize},
+	} {
+		err := runSessionCommand(append(args, "--json"), strings.NewReader(""), io.Discard, func(context.Context, string, map[string]any, any) error {
+			t.Fatal("invalid input reached daemon")
+			return nil
+		})
+		if ExitCode(err) != 2 || !json.Valid([]byte(err.Error())) {
+			t.Fatalf("%v: %v", args, err)
+		}
 	}
 }
