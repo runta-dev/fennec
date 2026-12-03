@@ -162,6 +162,27 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "zh-CN"), "\u{9700}\u{8981}\u{91cd}\u{65b0}\u{767b}\u{5f55}")
     }
 
+    /// FEN-689: a service whose parts connect separately says which part
+    /// works and which waits, in the app's language; all parts online shows
+    /// nothing.
+    func testConnectionStatusNamesEachPart() throws {
+        let json = """
+        {"what": "Server and DMs", "state": "active", "connection": "reauth",
+         "connection_parts": [{"name": "Bot", "state": "connected"}, {"name": "Personal DMs", "state": "reauth"}]}
+        """
+        var face = try JSONDecoder().decode(RoutineFace.self, from: Data(json.utf8))
+        XCTAssertEqual(face.connectionText(language: "en-US"), "Bot online, Personal DMs awaiting login")
+        face.connection_parts = [RoutineConnectionPart(name: "\u{673a}\u{5668}\u{4eba}", state: "connected"),
+                                 RoutineConnectionPart(name: "\u{4e2a}\u{4eba}\u{79c1}\u{4fe1}", state: "reauth")]
+        XCTAssertEqual(face.connectionText(language: "zh-CN"),
+                       "\u{673a}\u{5668}\u{4eba}\u{5728}\u{7ebf}\u{ff0c}\u{4e2a}\u{4eba}\u{79c1}\u{4fe1}\u{5f85}\u{767b}\u{5f55}")
+        face.connection_parts = []
+        XCTAssertEqual(face.connectionText(language: "en-US"), "Needs re-login")
+        face.connection = "connected"
+        face.connection_parts = [RoutineConnectionPart(name: "Bot", state: "connected")]
+        XCTAssertNil(face.connectionText(language: "en-US"))
+    }
+
     func testRoutineMessageDecodesNotifyFlag() throws {
         let json = """
         {

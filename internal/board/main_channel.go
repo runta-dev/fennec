@@ -236,11 +236,16 @@ func (s Store) readMain(project string) (MainChannel, error) {
 		}
 	}
 	if err == nil {
-		var state map[string]ConnectionFollowup
-		if stateErr := readJSON(filepath.Join(s.MainDir(project), "connection-followups-v2.json"), &state); stateErr == nil {
-			c.ConnectionFollowups = state
-		} else if !errors.Is(stateErr, ErrNotFound) {
-			return c, stateErr
+		// The newest sidecar wins: builds before it rewrite the older ones
+		// without the fields they do not know (FEN-563 v2, FEN-689 v3).
+		for _, name := range []string{connectionFollowupsFile, "connection-followups-v2.json"} {
+			var state map[string]ConnectionFollowup
+			if stateErr := readJSON(filepath.Join(s.MainDir(project), name), &state); stateErr == nil {
+				c.ConnectionFollowups = state
+				break
+			} else if !errors.Is(stateErr, ErrNotFound) {
+				return c, stateErr
+			}
 		}
 	}
 	if err == nil && c.ConnectionFollowups == nil {
@@ -320,6 +325,9 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 		return err
 	}
 	if err := writeJSON(filepath.Join(s.MainDir(project), "connection-followups-v2.json"), bare.ConnectionFollowups); err != nil {
+		return err
+	}
+	if err := writeJSON(filepath.Join(s.MainDir(project), connectionFollowupsFile), bare.ConnectionFollowups); err != nil {
 		return err
 	}
 	*channel = bare

@@ -531,6 +531,8 @@ type WatcherFace struct {
 	// state (connected, reauth, disconnected, error) when applicable (FEN-555).
 	Connection     string `json:"connection,omitempty"`
 	ConnectionNote string `json:"connection_note,omitempty"`
+	// ConnectionParts: which parts work and which await login (FEN-689).
+	ConnectionParts []ConnectionPart `json:"connection_parts,omitempty"`
 }
 
 // scriptFaceMax bounds a script shown in the list (prefetched every few
@@ -578,7 +580,7 @@ func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 		if err != nil {
 			icon = ""
 		}
-		face := WatcherFace{What: w.What, Icon: icon, State: w.State, Connection: w.Connection, ConnectionNote: w.ConnectionNote}
+		face := WatcherFace{What: w.What, Icon: icon, State: w.State, Connection: w.Connection, ConnectionNote: w.ConnectionNote, ConnectionParts: w.ConnectionParts}
 		switch w.Watch.Kind {
 		case WatchCommand:
 			face.Script = w.Watch.Run

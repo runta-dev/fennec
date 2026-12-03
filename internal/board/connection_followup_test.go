@@ -176,7 +176,7 @@ func TestRoutineConnectionFollowupLifecycle(t *testing.T) {
 	}
 	consume := func() {
 		t.Helper()
-		if _, err := store.PostMainReply(project.ID, MainReply{Text: "Sign in to Discord and Documents using the provided login links.", Setup: []string{"discord", "docs"}}); err != nil {
+		if _, err := store.PostMainReply(project.ID, MainReply{Text: "Sign in to Discord at https://discord.com/login and Documents at https://accounts.google.com/o/oauth2/auth?client_id=x.", Setup: []string{"discord", "docs"}}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := store.TakeMain(project.ID); err != nil {
@@ -294,7 +294,7 @@ func TestUnansweredConnectionWakeRetriesUntilReminderDelivered(t *testing.T) {
 	if _, err := store.TakeMain(project.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.PostMainReply(project.ID, MainReply{Text: "Sign in to your personal account using the embedded login.", Setup: []string{"discord", "discord"}}); err != nil {
+	if _, err := store.PostMainReply(project.ID, MainReply{Text: "Sign in to your personal account: https://discord.com/login", Setup: []string{"discord", "discord"}}); err != nil {
 		t.Fatal(err)
 	}
 	channel, _ := store.Main(project.ID)

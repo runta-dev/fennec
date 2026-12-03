@@ -28,6 +28,9 @@ struct RoutineFace: Decodable {
     var script: String?
     var connection: String?
     var connection_note: String?
+    /// FEN-689: the parts of a service that connect separately (the bot
+    /// online, personal DMs awaiting login), each with its own state.
+    var connection_parts: [RoutineConnectionPart]?
 
     var connectionKey: String? {
         switch connection {
@@ -36,9 +39,26 @@ struct RoutineFace: Decodable {
         }
     }
 
-    var connectionText: String? {
-        connectionKey.map { L10n.text($0) }
+    var connectionText: String? { connectionText(language: nil) }
+
+    /// The status shown while the service needs the person; with parts it
+    /// says which works and which waits ("Bot online, Personal DMs awaiting
+    /// login"). Connected shows nothing (FEN-563).
+    func connectionText(language: String?) -> String? {
+        guard let key = connectionKey else { return nil }
+        let parts: [String] = (connection_parts ?? []).compactMap { part in
+            guard let name = part.name?.trimmingCharacters(in: .whitespaces), !name.isEmpty,
+                  let state = part.state, ["connected", "reauth", "disconnected", "error"].contains(state) else { return nil }
+            return L10n.text("desktop.connection_part_\(state)", language: language, values: ["name": name])
+        }
+        if parts.isEmpty { return L10n.text(key, language: language) }
+        return parts.joined(separator: L10n.text("desktop.connection_part_separator", language: language))
     }
+}
+
+struct RoutineConnectionPart: Decodable {
+    var name: String?
+    var state: String?
 }
 
 struct RoutineStatus: Decodable, Identifiable {

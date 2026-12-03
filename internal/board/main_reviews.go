@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -36,6 +37,9 @@ type MainReply struct {
 	Model string
 	// Notify plays a notification sound on clients (FEN-550); default false (silent).
 	Notify bool
+	// BlockedOn: for Setup services this message could offer no login
+	// entry for, the threads that will provide one (FEN-689).
+	BlockedOn []int
 }
 
 // MainReplyItem is one item of a reply's review list; Number 0 is an item
@@ -96,11 +100,23 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 				if !exists || state.Attempts == 0 || state.LastWake.After(m.At) || (r.Seen > 0 && r.Seen < state.WakeID) {
 					continue
 				}
+				if !loginEntryOffered(*c, m, state) {
+					// FEN-689: a reminder the person cannot act on is no
+					// reminder. Keep it due, and look again when the entry
+					// can be there.
+					state.Blocker = blockerSummary(m.Body)
+					state.BlockedOn = slices.Clone(r.BlockedOn)
+					state.BlockedAt = m.At
+					state.Requested = false
+					c.ConnectionFollowups[name] = state
+					continue
+				}
+				state.Blocker, state.BlockedOn, state.BlockedAt, state.Requested = "", nil, time.Time{}, false
 				if state.Reminders == 0 || state.LastReminder.Before(state.LastWake) {
 					state.Reminders++
 					state.LastReminder = m.At
-					c.ConnectionFollowups[name] = state
 				}
+				c.ConnectionFollowups[name] = state
 			}
 		}
 		if r.Seen > 0 && r.Seen >= c.Handled {
