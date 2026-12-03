@@ -71,6 +71,16 @@ func collectGrokBot(home string, inYear func(int64) bool) agentData {
 			if json.Unmarshal(rawMeta, &meta) != nil || meta.IsArchived {
 				continue
 			}
+			isAskWorkspace := false
+			for _, p := range meta.WorkspacePaths {
+				if isAskPath(p) {
+					isAskWorkspace = true
+					break
+				}
+			}
+			if isAskWorkspace {
+				continue
+			}
 			id := meta.SessionID
 			if id == "" {
 				id = entry.Name()
@@ -184,6 +194,7 @@ func readGrokBotSession(dbPath string, times []int64, workspacePaths []string) (
 	seenKey := map[string]bool{}
 	seenMsgID := map[string]bool{}
 	seenModel := map[string]bool{}
+	sawUser := false
 	for _, table := range tables {
 		query := "SELECT key, value FROM " + table + " WHERE key LIKE 'agentKv%' ORDER BY key"
 		rows, err := db.Query(query)
@@ -227,6 +238,13 @@ func readGrokBotSession(dbPath string, times []int64, workspacePaths []string) (
 			switch msg.Role {
 			case "user":
 				text := contentText(msg.Content)
+				if !sawUser {
+					sawUser = true
+					if isAskPrompt(text) {
+						rows.Close()
+						return session{}, false
+					}
+				}
 				w := words(text)
 				s.user++
 				s.words += w

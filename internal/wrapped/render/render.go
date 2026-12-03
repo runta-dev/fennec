@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"html/template"
 	"math"
+	"slices"
 	"strings"
 
 	"fennec/internal/wrapped"
@@ -220,6 +221,13 @@ const PersonaLabel = "Your title"
 type highlight struct {
 	ID, Display, Line string
 	Emoji             template.HTML
+}
+
+type signedNote struct {
+	ID, Text, Color string
+	Who             who
+	X, Y, W, H      int
+	Rotate          float64
 }
 
 // highlightHeadline keeps the rendered highlight figure concise so every
@@ -438,6 +446,12 @@ type view struct {
 		Highlights                             []highlight
 		Crew                                   int
 	}
+	Notes struct {
+		Head, Footnote, State string
+		Notes                 []signedNote
+		Ask                   wrapped.Copy
+		AskPrompt             []string
+	}
 	Tokens struct {
 		Lead, Head, Unit, Footnote, Tagline string
 		RefIcon                             template.HTML
@@ -535,6 +549,67 @@ func equation(v any) wrapped.Equation {
 }
 
 func str(v any) string { s, _ := v.(string); return s }
+
+// cardSignedNotes reads the greeting card's note layout, typed or decoded
+// from JSON.
+func cardSignedNotes(v any) []signedNote {
+	var layouts []wrapped.NoteLayout
+	switch ns := v.(type) {
+	case []wrapped.NoteLayout:
+		layouts = ns
+	case []any:
+		for _, item := range ns {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			layouts = append(layouts, wrapped.NoteLayout{
+				Agent:  str(m["agent"]),
+				Line:   str(m["line"]),
+				X:      floatNum(m["x"]),
+				Y:      floatNum(m["y"]),
+				W:      floatNum(m["w"]),
+				H:      floatNum(m["h"]),
+				Rotate: floatNum(m["rotate"]),
+				Color:  str(m["color"]),
+			})
+		}
+	}
+	var out []signedNote
+	for _, n := range layouts {
+		line := wrapped.CleanAgentQuote(n.Line)
+		if n.Agent == "" || line == "" {
+			continue
+		}
+		if !slices.Contains(wrapped.NotePalette, n.Color) {
+			n.Color = wrapped.NotePalette[0]
+		}
+		out = append(out, signedNote{
+			ID: n.Agent, Who: agent(n.Agent), Text: line, Color: n.Color,
+			X: int(math.Round(n.X)), Y: int(math.Round(n.Y)),
+			W: int(math.Round(n.W)), H: int(math.Round(n.H)),
+			Rotate: n.Rotate,
+		})
+		if len(out) >= wrapped.MaxAskAgents {
+			break
+		}
+	}
+	return out
+}
+
+func floatNum(v any) float64 {
+	switch n := v.(type) {
+	case float64:
+		return n
+	case float32:
+		return float64(n)
+	case int:
+		return float64(n)
+	case int64:
+		return float64(n)
+	}
+	return 0
+}
 
 func short(s string) string {
 	if len(s) > 3 {
@@ -666,6 +741,13 @@ func build(r wrapped.Report) view {
 				}
 			}
 			v.Persona.Crew = num(c.Vars["agents_with_data"])
+		case "notes":
+			v.Notes.Head, v.Notes.Footnote, v.Notes.State = line(c, 0), c.Footnote, str(c.Vars["state"])
+			if v.Notes.State == "notes" {
+				v.Notes.Notes = cardSignedNotes(c.Vars["notes"])
+			}
+			v.Notes.Ask = wrapped.ConsentCopy()
+			v.Notes.AskPrompt = strings.Split(wrapped.AskPrompt, "\n")
 		case "models":
 			v.Models.Lead, v.Models.Name, v.Models.Tried, v.Models.Footnote = line(c, 0), line(c, 1), line(c, 2), c.Footnote
 			if periods, ok := c.Vars["time_periods"].([]wrapped.ModelPeriod); ok && len(periods) > 0 {

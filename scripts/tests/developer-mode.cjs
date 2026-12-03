@@ -40,6 +40,9 @@ const dialogNodes = {
   '#developer-api-value': makeNode('code'),
   '#developer-ssh-value': makeNode('code'),
   '#developer-nodelay': makeNode('button'),
+  '#developer-wrapped-label': makeNode('span'),
+  '#developer-wrapped-sub': makeNode('span'),
+  '#developer-wrapped': makeNode('button'),
   '#fennec-desktop-label': makeNode('span'),
   '#fennec-desktop-alpha': makeNode('span'),
   '#fennec-desktop': makeNode('button')
@@ -47,9 +50,14 @@ const dialogNodes = {
 let createdDialog = null;
 const sent = [];
 
+const wrappedEnabled = [];
 let desktopToggles = 0, desktopSyncs = 0;
 const context = vm.createContext({
-  window: { toggleFennecDesktop() { desktopToggles++; }, syncFennecDesktopSwitch() { desktopSyncs++; } },
+  window: {
+    setAgentsWrappedEnabled: on => wrappedEnabled.push(on),
+    toggleFennecDesktop() { desktopToggles++; },
+    syncFennecDesktopSwitch() { desktopSyncs++; }
+  },
   Date,
   URL,
   document: {
@@ -65,6 +73,7 @@ const context = vm.createContext({
   send: msg => sent.push(msg)
 });
 
+vm.runInContext(fs.readFileSync('native/macos/UI/wrapped-copy.js', 'utf8'), context);
 vm.runInContext(source, context);
 
 // 1. Plain clicks without Ctrl never open the developer modal.
@@ -93,7 +102,20 @@ dialogNodes['#developer-nodelay'].onclick();
 assert.equal(sent.pop(), 'settings:{"ssh_nodelay":false}');
 assert.equal(dialogNodes['#developer-nodelay'].attrs['aria-checked'], 'false');
 
-// 5. Fennec Desktop (FEN-602) lives here, named in the app language with its
+// 5. The Agents Wrapped toggle uses the shared copy, starts off, and persists.
+assert.equal(dialogNodes['#developer-wrapped-label'].textContent, '\u{1F381} Agents Wrapped');
+assert.equal(dialogNodes['#developer-wrapped-sub'].textContent, 'Your year with your agents');
+assert.equal(dialogNodes['#developer-wrapped'].attrs['aria-checked'], 'false');
+dialogNodes['#developer-wrapped'].onclick();
+assert.equal(sent.pop(), 'settings:{"agents_wrapped":true}');
+assert.equal(dialogNodes['#developer-wrapped'].attrs['aria-checked'], 'true');
+assert.deepEqual(wrappedEnabled, [true]);
+dialogNodes['#developer-wrapped'].onclick();
+assert.equal(sent.pop(), 'settings:{"agents_wrapped":false}');
+assert.deepEqual(wrappedEnabled, [true, false]);
+assert.ok(!/Wrapped \(preview\)/i.test(source), 'no preview label');
+
+// 6. Fennec Desktop (FEN-602) lives here, named in the app language with its
 // Alpha tag; panel.js owns its state, so the row syncs on load and a click
 // hands over to window.toggleFennecDesktop.
 assert.equal(dialogNodes['#fennec-desktop-label'].textContent, '[[i18n:ui.fennec_desktop]]');
@@ -102,4 +124,4 @@ assert.equal(desktopSyncs, 1, 'the Fennec Desktop row syncs with panel.js once t
 dialogNodes['#fennec-desktop'].onclick();
 assert.equal(desktopToggles, 1);
 
-console.log('PASS developer modal Ctrl+5-click gesture, integration endpoint switch, SSH TCP_NODELAY toggle, and Fennec Desktop switch');
+console.log('PASS developer modal Ctrl+5-click gesture, integration endpoint switch, SSH TCP_NODELAY, Agents Wrapped and Fennec Desktop toggles');

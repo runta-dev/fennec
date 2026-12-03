@@ -2,10 +2,14 @@ package cli
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -268,7 +272,7 @@ func TestWrappedJSONAndFlags(t *testing.T) {
 	if strings.Contains(fenControlHelp, "lists the agents it found") || !strings.Contains(fenControlHelp, "asks before reading; --yes skips the question") {
 		t.Fatalf("wrapped help has outdated consent wording")
 	}
-	for _, args := range [][]string{{"--json", "--html"}, {"--json", "--no-open"}, {"--json", "--chrome", "x"}, {"--ask-agents"}, {"--music", "track.mp3"}, {"--music"}, {"--year", "1999"}} {
+	for _, args := range [][]string{{"--json", "--html"}, {"--json", "--no-open"}, {"--json", "--chrome", "x"}, {"--music", "track.mp3"}, {"--music"}, {"--year", "1999"}} {
 		f := newWrappedFake(t, []string{"claude"}, "y\n", true)
 		if err := runWrapped(args, f.io); err == nil || err.Error() != wrappedUsage {
 			t.Fatalf("%v: %v", args, err)
@@ -389,5 +393,402 @@ func TestWrappedNotesGeneric(t *testing.T) {
 	r.Agents = map[string]wrapped.Stats{"claude": {Tokens: &wrapped.Tokens{Total: 1}, Models: &wrapped.ModelStats{}}, "codex": {Tokens: &wrapped.Tokens{Total: 2}, Models: &wrapped.ModelStats{}}}
 	if notes := wrappedNotes(r, nil); len(notes) != 0 {
 		t.Fatalf("notes without gaps %q", notes)
+	}
+}
+
+// askFake is a wrapped run whose collect builds real cards and whose asks
+// are recorded instead of started.
+type askFake struct {
+	*wrappedFake
+	asked   []string
+	prompts []string
+	decks   []wrapped.Report
+}
+
+func newAskFake(t *testing.T, input string, tty bool) *askFake {
+	t.Helper()
+	f := &askFake{wrappedFake: newWrappedFake(t, []string{"claude", "codex", "cursor"}, input, tty)}
+	f.io.collect = func(string, wrapped.Options) wrapped.Report {
+		f.collected++
+		r := wrapped.Report{Year: 2026, Agents: map[string]wrapped.Stats{
+			"claude": {Sessions: 9, Tokens: &wrapped.Tokens{Total: 9}},
+			"codex":  {Sessions: 5, Tokens: &wrapped.Tokens{Total: 5}},
+			"cursor": {Sessions: 3},
+		}}
+		_ = r.ApplyPasted(nil)
+		return r
+	}
+	f.io.resolveAgent = func(string) bool { return true }
+	f.io.askAgent = func(_ context.Context, agent, prompt string) (string, error) {
+		f.asked = append(f.asked, agent)
+		f.prompts = append(f.prompts, prompt)
+		return "Working with you feels easy and kind.\n", nil
+	}
+	write := f.io.writeDeck
+	f.io.writeDeck = func(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
+		f.decks = append(f.decks, r)
+		return write(r, dir, chrome, name, log)
+	}
+	return f
+}
+
+func cardState(t *testing.T, r wrapped.Report) string {
+	t.Helper()
+	for _, c := range r.Cards {
+		if c.ID == "notes" {
+			return notesState(r)
+		}
+	}
+	t.Fatal("no greeting card")
+	return ""
+}
+
+// The optional consent: only y or yes asks; n, Enter, end of input, no
+// terminal, --yes alone and --json never ask, never start an agent and
+// show the declined card.
+func TestWrappedAskConsentPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		args     []string
+		input    string
+		tty      bool
+		ask      bool
+		question bool
+	}{
+		{"y", nil, "y\ny\n", true, true, true},
+		{"yes after Enter", nil, "\nYES\n", true, true, true},
+		{"n", nil, "y\nn\n", true, false, true},
+		{"Enter", nil, "y\n\n", true, false, true},
+		{"end of input", nil, "y\n", true, false, true},
+		{"anything else", nil, "y\nsure\n", true, false, true},
+		{"--yes alone in a terminal", []string{"--yes"}, "y\n", true, false, false},
+		{"--yes without a terminal", []string{"--yes"}, "y\n", false, false, false},
+		{"--json", []string{"--json"}, "y\ny\n", true, false, false},
+		{"--yes --json", []string{"--yes", "--json"}, "", false, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newAskFake(t, tc.input, tc.tty)
+			args := tc.args
+			if !containsString(args, "--json") {
+				args = append(append([]string(nil), args...), "--no-open")
+			}
+			if err := runWrapped(args, f.io); err != nil {
+				t.Fatal(err)
+			}
+			if got := len(f.asked) > 0; got != tc.ask {
+				t.Fatalf("asked %v, want ask=%v", f.asked, tc.ask)
+			}
+			if got := strings.Contains(f.stderr.String(), wrapped.AskQuestion); got != tc.question {
+				t.Fatalf("question shown %v, want %v:\n%s", got, tc.question, f.stderr.String())
+			}
+			var r wrapped.Report
+			if containsString(tc.args, "--json") {
+				if err := json.Unmarshal(f.stdout.Bytes(), &r); err != nil {
+					t.Fatal(err)
+				}
+			} else if len(f.decks) == 1 {
+				r = f.decks[0]
+			} else {
+				t.Fatalf("%d decks written", len(f.decks))
+			}
+			want := "declined"
+			if tc.ask {
+				want = "notes"
+			}
+			if got := cardState(t, r); got != want {
+				t.Fatalf("greeting card %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// The optional question prints the panel's exact lines from the one copy
+// source, after the required item's.
+func TestWrappedAskConsentCopy(t *testing.T) {
+	f := newAskFake(t, "y\nn\n", true)
+	if err := runWrapped([]string{"--no-open"}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	want := strings.Join(wrapped.ReadConsent(), "\n") + "\nContinue? [Y/n] \n" + wrapped.AskQuestion + "\n" + strings.Join(wrapped.AskConsent(), "\n") + "\n"
+	if !strings.HasPrefix(f.stderr.String(), want) {
+		t.Fatalf("consent =\n%s\nwant prefix\n%s", f.stderr.String(), want)
+	}
+	if got := strings.Count(f.stderr.String(), "[y/N]"); got != 1 {
+		t.Fatalf("[y/N] shown %d times, want once:\n%s", got, f.stderr.String())
+	}
+	for _, line := range []string{wrapped.AskCost} {
+		if !strings.Contains(f.stderr.String(), line+"\n") {
+			t.Fatalf("missing %q", line)
+		}
+	}
+	for _, line := range strings.Split(wrapped.AskPrompt, "\n") {
+		if !strings.Contains(f.stderr.String(), "\n"+line+"\n") {
+			t.Fatalf("prompt line %q not shown on its own line", line)
+		}
+	}
+}
+
+func TestWrappedAskFlagIsGone(t *testing.T) {
+	flag := "--ask-" + "agent"
+	f := newAskFake(t, "y\ny\n", true)
+	err := runWrapped([]string{flag}, f.io)
+	if err == nil || err.Error() != wrappedUsage || len(f.asked) != 0 || f.collected != 0 {
+		t.Fatalf("err %v asked %v collected %d", err, f.asked, f.collected)
+	}
+	if strings.Contains(wrappedUsage, "ask-") {
+		t.Fatalf("usage mentions the flag: %s", wrappedUsage)
+	}
+	if strings.Contains(fenControlHelp, flag) || !strings.Contains(fenControlHelp, "fen wrapped [--yes]") {
+		t.Fatal("fen help mentions the flag")
+	}
+}
+
+// The ask walks the ranked agents: unaskable ones are passed over, a
+// missing CLI is a skip that does not spend an ask, at most three are
+// asked, and every one of them gets exactly wrapped.AskPrompt.
+func TestWrappedAskWalksRankedAgentsWithTheOnePrompt(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+	f := newAskFake(t, "y\ny\n", true)
+	f.io.now = func() time.Time { return now }
+	f.io.collect = func(string, wrapped.Options) wrapped.Report {
+		r := wrapped.Report{Year: 2026, Persona: wrapped.PersonaResult{Persona: "conductor", Title: "Conductor"},
+			Total: wrapped.Stats{Sessions: 200, ActiveDays: 40, MessagesFromMe: 900, WordsFromMe: 12000},
+			Agents: map[string]wrapped.Stats{
+				"grokbot": {Sessions: 90, LastUsed: now.Add(-1 * day)},
+				"grok":    {Sessions: 80, LastUsed: now.Add(-1 * day)},
+				"kimi":    {Sessions: 70, LastUsed: now.Add(-1 * day)},
+				"claude":  {Sessions: 40, Tokens: &wrapped.Tokens{Total: 5000}, LastUsed: now.Add(-2 * day)},
+				"pi":      {Sessions: 35, LastUsed: now.Add(-2 * day)},
+				"codex":   {Sessions: 20, Tokens: &wrapped.Tokens{Total: 3000}, LastUsed: now.Add(-3 * day)},
+				"cursor":  {Sessions: 50, Tokens: &wrapped.Tokens{Total: 9000}, LastUsed: now.Add(-45 * day)},
+				"agy":     {Sessions: 0, LastUsed: now},
+			}}
+		_ = r.ApplyPasted(nil)
+		return r
+	}
+	f.io.resolveAgent = func(agent string) bool { return agent != "pi" }
+	if err := runWrapped([]string{"--no-open"}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"claude", "codex", "cursor"}; !reflect.DeepEqual(f.asked, want) {
+		t.Fatalf("asked %v, want %v", f.asked, want)
+	}
+	for _, p := range f.prompts {
+		if p != wrapped.AskPrompt {
+			t.Fatalf("prompt %q is not wrapped.AskPrompt", p)
+		}
+	}
+	for _, leak := range []string{"Conductor", "200", "900", "12000", "12,000", "2026"} {
+		if strings.Contains(f.prompts[0], leak) {
+			t.Fatalf("prompt carries %q", leak)
+		}
+	}
+	r := f.decks[0]
+	if len(r.AgentQuotes) != 3 || len(r.AskSkipped) != 1 || r.AskSkipped[0] != (wrapped.AskSkip{Agent: "pi", Reason: wrapped.SkipNotFound}) {
+		t.Fatalf("quotes %+v skips %+v", r.AgentQuotes, r.AskSkipped)
+	}
+	stderr := f.stderr.String()
+	for _, want := range []string{"Pi skipped: pi CLI not found\n", "Asking Claude...\n", "Claude signed your card.\n", "Asking Cursor...\n"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, stderr)
+		}
+	}
+	if regexp.MustCompile(`(?m)skipped\s*$`).MatchString(stderr) {
+		t.Fatalf("bare skipped:\n%s", stderr)
+	}
+}
+
+// Every skip prints its own reason; the card only gets friendly reasons.
+func TestWrappedAskSkipReasons(t *testing.T) {
+	f := newAskFake(t, "y\ny\n", true)
+	f.io.askTimeout = 90 * time.Second
+	f.io.collect = func(string, wrapped.Options) wrapped.Report {
+		r := wrapped.Report{Year: 2026, Agents: map[string]wrapped.Stats{
+			"cursor": {Sessions: 9}, "claude": {Sessions: 8}, "codex": {Sessions: 7}, "pi": {Sessions: 6},
+		}}
+		_ = r.ApplyPasted(nil)
+		return r
+	}
+	f.io.resolveAgent = func(agent string) bool { return agent != "cursor" }
+	f.io.askAgent = func(ctx context.Context, agent, _ string) (string, error) {
+		f.asked = append(f.asked, agent)
+		switch agent {
+		case "claude":
+			return "Not logged in · Please run /login\n", &askRunError{err: errors.New("exit status 1"), stdout: "Not logged in · Please run /login\n", exitCode: 1}
+		case "codex":
+			return "", context.DeadlineExceeded
+		}
+		return "", nil
+	}
+	if err := runWrapped([]string{"--no-open"}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	stderr := f.stderr.String()
+	for _, want := range []string{
+		"Cursor skipped: cursor-agent CLI not found\n",
+		"Claude skipped: not signed in\n",
+		"Codex skipped: timed out after 1m30s\n",
+		"Pi skipped: returned empty output\n",
+	} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, stderr)
+		}
+	}
+	r := f.decks[0]
+	if cardState(t, r) != "skipped" {
+		t.Fatalf("card %q", cardState(t, r))
+	}
+	for _, c := range r.Cards {
+		if c.ID == "notes" && (c.Lines[0] != wrapped.AllSkippedHeadline ||
+			c.Footnote != "Cursor isn't installed here · Claude isn't signed in · Codex timed out · Pi had nothing to say.") {
+			t.Fatalf("card %q / %q", c.Lines, c.Footnote)
+		}
+	}
+}
+
+func TestAskSkipReasonMessages(t *testing.T) {
+	secret := &askRunError{err: errors.New("exit status 2"), exitCode: 2,
+		stderr: "\n  Error: request failed: Authorization: Bearer abc.def.ghi token=sk-live-123456789abcdef cookie=sid=xyz at /Users/kefan/.claude/creds.json\nsecond line\n"}
+	for _, tc := range []struct {
+		name         string
+		err          error
+		raw          string
+		rejected     bool
+		code, detail string
+	}{
+		{"timeout", context.DeadlineExceeded, "", false, wrapped.SkipTimeout, "timed out after 1m30s"},
+		{"signed out on stdout", &askRunError{err: errors.New("x"), stdout: "Not logged in · Please run /login", exitCode: 1}, "", false, wrapped.SkipNotSignedIn, "not signed in"},
+		{"signed out with exit 0", nil, "Please log in to continue.", false, wrapped.SkipNotSignedIn, "not signed in"},
+		{"missing at exec", &askRunError{err: errors.New("x"), stderr: "Cursor is not installed on this Mac.", exitCode: 1}, "", false, wrapped.SkipNotFound, "cursor-agent CLI not found"},
+		{"empty", nil, "", false, wrapped.SkipEmpty, "returned empty output"},
+		{"rejected", nil, "We did 12 things.", true, wrapped.SkipRejected, "the note had numbers, dates or names, so it was left off the card"},
+		{"failed", secret, "", false, wrapped.SkipFailed, ""},
+	} {
+		code, detail := askSkipReason("cursor", tc.err, tc.raw, tc.rejected, 90*time.Second)
+		if code != tc.code || tc.detail != "" && detail != tc.detail {
+			t.Errorf("%s: %q %q, want %q %q", tc.name, code, detail, tc.code, tc.detail)
+		}
+		if tc.name == "failed" {
+			if !strings.HasPrefix(detail, "exit 2: Error: request failed: ") {
+				t.Errorf("failed detail %q", detail)
+			}
+			for _, leak := range []string{"abc.def", "sk-live", "sid=xyz", "kefan", "creds.json", "second line"} {
+				if strings.Contains(detail, leak) {
+					t.Errorf("detail leaks %q: %q", leak, detail)
+				}
+			}
+			card := wrapped.FriendlySkip(wrapped.AskSkip{Agent: "cursor", Reason: code})
+			if card != "Cursor couldn't answer" {
+				t.Errorf("card reason %q", card)
+			}
+		}
+	}
+}
+
+// The real runner: exact argv through local-agent, an empty temp dir that
+// is removed afterwards, stdout only, its own session, and a timeout that
+// kills the process group.
+func TestRunLocalAgentAskSubprocess(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "log.txt")
+	fakeExe := filepath.Join(dir, "fake-fen")
+	script := "#!/bin/sh\n" +
+		"{ pwd; ls -A; if [ -r /proc/self/stat ]; then read -r pid _ _ _ _ sid _ < /proc/$$/stat; echo \"pid=$$ sid=$sid\"; else echo nostat; fi; printf '%s\\n' \"$@\"; } > " + log + "\n" +
+		"echo 'MCP server returned 404 Not Found' >&2\n" +
+		"if [ \"$FENNEC_TEST_SLEEP\" = \"1\" ]; then sleep 30 & wait; fi\n" +
+		"echo 'Sharp prompts and calm shipping.'\n"
+	if err := os.WriteFile(fakeExe, []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	for _, agent := range []string{"claude", "cursor", "codex", "pi"} {
+		out, err := runLocalAgentAskWithExe(context.Background(), fakeExe, agent, wrapped.AskPrompt)
+		if err != nil {
+			t.Fatalf("%s: %v", agent, err)
+		}
+		if line, _ := wrapped.QuoteFromReply(out, nil); line != "Sharp prompts and calm shipping." || strings.Contains(out, "404") {
+			t.Fatalf("%s: stdout %q", agent, out)
+		}
+		data, err := os.ReadFile(log)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(data), "\n")
+		cwd := lines[0]
+		if !strings.HasPrefix(filepath.Base(cwd), wrapped.AskTempDirPrefix) {
+			t.Fatalf("%s: cwd %q", agent, cwd)
+		}
+		if _, err := os.Stat(cwd); !os.IsNotExist(err) {
+			t.Fatalf("%s: temp dir %q left behind", agent, cwd)
+		}
+		rest := lines[1:]
+		if rest[0] != "" && !strings.HasPrefix(rest[0], "pid=") && rest[0] != "nostat" {
+			t.Fatalf("%s: temp dir not empty: %q", agent, rest[0])
+		}
+		for len(rest) > 0 && !strings.HasPrefix(rest[0], "pid=") && rest[0] != "nostat" {
+			rest = rest[1:]
+		}
+		if m := regexp.MustCompile(`^pid=(\d+) sid=(\d+)$`).FindStringSubmatch(rest[0]); m != nil && m[1] != m[2] {
+			t.Fatalf("%s: child is not a session leader: %s", agent, rest[0])
+		}
+		args, _ := wrapped.AskAgentArgs(agent, wrapped.AskPrompt, cwd)
+		want := strings.Join(append([]string{"local-agent", agent}, args...), "\n")
+		got := strings.TrimSuffix(strings.Join(rest[1:], "\n"), "\n")
+		if got != want {
+			t.Fatalf("%s: argv\n%s\nwant\n%s", agent, got, want)
+		}
+	}
+
+	t.Setenv("FENNEC_TEST_SLEEP", "1")
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	if _, err := runLocalAgentAskWithExe(ctx, fakeExe, "claude", wrapped.AskPrompt); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("err %v, want a timeout", err)
+	}
+	if time.Since(start) > 5*time.Second {
+		t.Fatalf("timeout took %v", time.Since(start))
+	}
+}
+
+// The panel's way in: wrapped.open needs the required consent and reads
+// the logs once; wrapped.ask asks with the kept report, never reads the
+// logs again, and rewrites the deck with only the greeting card changed.
+func TestWrappedRunnerAskReusesReport(t *testing.T) {
+	f := newAskFake(t, "", false)
+	r := &wrappedRunner{io: f.io}
+	ctx := context.Background()
+	if _, err := r.ask(ctx, nil); err == nil {
+		t.Fatal("ask before open")
+	}
+	if _, err := r.open(ctx, json.RawMessage(`{"ask_agents":true}`)); err == nil || f.collected != 0 {
+		t.Fatalf("open without the required consent: %v", err)
+	}
+	res, err := r.open(ctx, json.RawMessage(`{"read_consent":true}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.(wrappedResult).Notes != "declined" || len(f.asked) != 0 || f.collected != 1 || len(f.opened) != 1 {
+		t.Fatalf("open: %+v asked %v collected %d", res, f.asked, f.collected)
+	}
+	first := f.decks[0]
+	res, err = r.ask(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.(wrappedResult).Notes != "notes" || f.collected != 1 || len(f.asked) != 3 || len(f.decks) != 2 {
+		t.Fatalf("ask: %+v collected %d asked %v decks %d", res, f.collected, f.asked, len(f.decks))
+	}
+	second := f.decks[1]
+	if len(first.Cards) != len(second.Cards) {
+		t.Fatal("card count changed")
+	}
+	for i := range first.Cards {
+		if first.Cards[i].ID != "notes" && !reflect.DeepEqual(first.Cards[i], second.Cards[i]) {
+			t.Errorf("card %s changed", first.Cards[i].ID)
+		}
+	}
+	if res, err := r.open(ctx, json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil || res.(wrappedResult).Notes != "notes" {
+		t.Fatalf("open with ask: %+v %v", res, err)
 	}
 }

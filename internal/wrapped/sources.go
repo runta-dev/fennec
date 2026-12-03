@@ -107,11 +107,18 @@ func logFiles(root string, match func(name string) bool) []string {
 func transcriptSession(file string, inYear func(int64) bool, skip func(line []byte) bool) session {
 	var s session
 	last := ""
+	sawUser := false
 	eachLine(file, func(line []byte, offset int64) {
 		if skip != nil && skip(line) {
 			return
 		}
 		for _, item := range transcript.Parse(line, offset) {
+			if item.Kind == "user" && !sawUser {
+				sawUser = true
+				if isAskPrompt(item.Text) {
+					s.excluded = true
+				}
+			}
 			if !inYear(item.Time) {
 				continue
 			}
@@ -221,9 +228,13 @@ func collectClaude(home string, inYear func(int64) bool) agentData {
 	seenRecord, seenMessage, seenRequest := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	seenModel := map[string]bool{}
 	for _, file := range claudeFiles(home) {
+		if isAskPath(file) || isAskEncodedDir(filepath.Base(filepath.Dir(file))) {
+			continue
+		}
 		var uses []modelUse
 		var toks []tokenEvent
-		toolErrors, folder := 0, ""
+		var sessTokens agentData
+		toolErrors, folder, askSession := 0, "", false
 		skip := func(line []byte) bool {
 			var r struct {
 				Cwd       string `json:"cwd"`
@@ -252,6 +263,9 @@ func collectClaude(home string, inYear func(int64) bool) agentData {
 					return true
 				}
 				seenRecord[r.UUID] = true
+			}
+			if r.Cwd != "" && isAskPath(r.Cwd) {
+				askSession = true
 			}
 			if folder == "" && r.Cwd != "" {
 				folder = projectKey("folder", r.Cwd)
@@ -291,7 +305,7 @@ func collectClaude(home string, inYear func(int64) bool) agentData {
 				t := Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheCreation,
 					Total: u.Input + u.Output + u.CacheRead + u.CacheCreation}
 				ms := timeMS(r.Timestamp)
-				data.addTokensAt(ms, r.Message.Model, t)
+				sessTokens.addTokensAt(ms, r.Message.Model, t)
 				if t != (Tokens{}) {
 					toks = append(toks, tokenEvent{ms, t})
 				}
@@ -299,8 +313,12 @@ func collectClaude(home string, inYear func(int64) bool) agentData {
 			return false
 		}
 		s := transcriptSession(file, inYear, skip)
+		if askSession || s.excluded {
+			continue
+		}
 		s.models, s.pain.toolErrors, s.project, s.tokens = uses, toolErrors, folder, toks
 		data.sessions = append(data.sessions, s)
+		data.mergeTokens(sessTokens)
 	}
 	return data
 }
@@ -323,6 +341,7 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 		tokens agentData
 	}
 	byID := map[string]rollout{}
+	excludedID := map[string]bool{}
 	var order []string
 	rolloutName := func(n string) bool {
 		return strings.HasPrefix(n, "rollout-") && (strings.HasSuffix(n, ".jsonl") || strings.HasSuffix(n, ".jsonl.zst"))
@@ -330,10 +349,13 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 	for _, dir := range runtime.AgentHomes(home, "codex") {
 		for _, root := range []string{"sessions", "archived_sessions"} {
 			for _, file := range logFiles(filepath.Join(dir, root), rolloutName) {
+				if isAskPath(file) {
+					continue
+				}
 				model, id := "", ""
 				var uses []modelUse
 				seenTurn := map[string]bool{}
-				errorTurns, toolErrors, folder := 0, 0, ""
+				errorTurns, toolErrors, folder, askSession := 0, 0, "", false
 				var last usage
 				var tokens agentData
 				var toks []tokenEvent
@@ -366,6 +388,9 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 					switch {
 					case r.Type == "session_meta" && id == "":
 						id = r.Payload.ID
+						if isAskPath(r.Payload.Cwd) {
+							askSession = true
+						}
 						folder = projectKey("folder", r.Payload.Cwd)
 					case r.Type == "turn_context" && r.Payload.Model != "":
 						model = r.Payload.Model
@@ -403,15 +428,19 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 					return false
 				}
 				s := transcriptSession(file, inYear, skip)
+				key := id
+				if key == "" {
+					key = file
+				}
+				if askSession || s.excluded {
+					excludedID[key] = true
+					continue
+				}
 				s.models = uses
 				s.pain.errorTurns += errorTurns
 				s.pain.toolErrors = toolErrors
 				s.project = folder
 				s.tokens = toks
-				key := id
-				if key == "" {
-					key = file
-				}
 				prev, seen := byID[key]
 				if !seen {
 					order = append(order, key)
@@ -424,6 +453,9 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
 	}
 	var data agentData
 	for _, key := range order {
+		if excludedID[key] {
+			continue
+		}
 		r := byID[key]
 		data.sessions = append(data.sessions, r.s)
 		data.mergeTokens(r.tokens)
@@ -441,6 +473,9 @@ func collectGrok(home string, inYear func(int64) bool) agentData {
 		summaries, _ := filepath.Glob(filepath.Join(dir, "sessions", "*", "*", "summary.json"))
 		sort.Strings(summaries)
 		for _, file := range summaries {
+			if isAskPath(file) || isAskEncodedDir(filepath.Base(filepath.Dir(filepath.Dir(file)))) {
+				continue
+			}
 			raw, err := os.ReadFile(file)
 			noteUnreadable(err)
 			var meta struct {
@@ -448,8 +483,15 @@ func collectGrok(home string, inYear func(int64) bool) agentData {
 				Updated string `json:"updated_at"`
 				Kind    string `json:"session_kind"`
 				Model   string `json:"current_model_id"`
+				Cwd     string `json:"cwd"`
+				Info    *struct {
+					Cwd string `json:"cwd"`
+				} `json:"info"`
 			}
 			if err != nil || json.Unmarshal(raw, &meta) != nil || meta.Kind == "subagent" || meta.Kind == "subagent_fork" {
+				continue
+			}
+			if isAskPath(meta.Cwd) || (meta.Info != nil && isAskPath(meta.Info.Cwd)) {
 				continue
 			}
 			created := timeMS(meta.Created)
@@ -463,6 +505,7 @@ func collectGrok(home string, inYear func(int64) bool) agentData {
 			if updated := timeMS(meta.Updated); updated > created && inYear(updated) {
 				s.times = append(s.times, updated)
 			}
+			sawUser, askSession := false, false
 			eachLine(filepath.Join(filepath.Dir(file), "chat_history.jsonl"), func(line []byte, _ int64) {
 				var m struct {
 					Role    string          `json:"role"`
@@ -473,14 +516,24 @@ func collectGrok(home string, inYear func(int64) bool) agentData {
 				}
 				switch m.Role {
 				case "user":
+					text := contentText(m.Content)
+					if !sawUser {
+						sawUser = true
+						if isAskPrompt(text) {
+							askSession = true
+						}
+					}
 					s.user++
-					s.words += words(contentText(m.Content))
-					s.userWords = append(s.userWords, words(contentText(m.Content)))
-					s.userUnits = append(s.userUnits, Units(contentText(m.Content)))
+					s.words += words(text)
+					s.userWords = append(s.userWords, words(text))
+					s.userUnits = append(s.userUnits, Units(text))
 				case "assistant":
 					s.replies++
 				}
 			})
+			if askSession {
+				continue
+			}
 			data.sessions = append(data.sessions, s)
 			if raw, err := os.ReadFile(filepath.Join(filepath.Dir(file), "usage.json")); err == nil {
 				var usage any
@@ -753,6 +806,9 @@ func collectCursor(home string, inYear func(int64) bool) agentData {
 }
 
 func cursorCLISession(store *runtime.CursorStore, sidecar runtime.CursorSidecarMeta, hasSidecar bool, bucket string, inYear func(int64) bool) (session, agentData, bool) {
+	if isAskPrompt(store.Meta.Name) {
+		return session{}, agentData{}, false
+	}
 	created := store.Meta.CreatedAtMS()
 	var updated int64
 	if hasSidecar && sidecar.UpdatedAtMs > 0 && sidecar.UpdatedAtMs < 1<<43 {
@@ -765,6 +821,7 @@ func cursorCLISession(store *runtime.CursorStore, sidecar runtime.CursorSidecarM
 	var tokens agentData
 	seenMsg := map[string]bool{}
 	hasMsgTime, hasFallbackTime, hasMsgModel, hasMsgUsage := false, false, false, false
+	sawUser := false
 	lastKind := ""
 	for _, blob := range store.Blobs {
 		trimmed := bytes.TrimSpace(blob.Data)
@@ -815,6 +872,12 @@ func cursorCLISession(store *runtime.CursorStore, sidecar runtime.CursorSidecarM
 			text, hasUserText, toolErrors := cursorCLIUserContent(msg.Content)
 			s.pain.toolErrors += toolErrors
 			if hasUserText {
+				if !sawUser {
+					sawUser = true
+					if isAskPrompt(text) {
+						return session{}, agentData{}, false
+					}
+				}
 				s.user++
 				w := words(text)
 				s.words += w
@@ -1064,7 +1127,13 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]cursorCandid
 		key             string
 		user, toolStill bool
 	}
+	type firstUserBubble struct {
+		ms   int64
+		key  string
+		text string
+	}
 	last := map[string]lastBubble{}
+	firstUser := map[string]firstUserBubble{}
 	rows, err := db.Query("SELECT key, value FROM cursorDiskKV WHERE key LIKE 'composerData:%'")
 	if err != nil {
 		return nil
@@ -1191,6 +1260,9 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]cursorCandid
 			last[parts[1]] = lastBubble{when, key, b.Type == 1, b.Tool != nil && b.Tool.Status == "loading"}
 		}
 		if b.Type == 1 {
+			if f, ok := firstUser[parts[1]]; !ok || when < f.ms || when == f.ms && key < f.key {
+				firstUser[parts[1]] = firstUserBubble{when, key, b.Text}
+			}
 			s.user++
 			s.words += words(b.Text)
 		} else if strings.TrimSpace(b.Text) != "" {
@@ -1199,6 +1271,9 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]cursorCandid
 	}
 	sessions := make(map[string]cursorCandidate, len(byComposer))
 	for id, ptr := range byComposer {
+		if f, ok := firstUser[id]; ok && isAskPrompt(f.text) {
+			continue
+		}
 		s := *ptr
 		var tokens agentData
 		if aborted[id] {
@@ -1257,7 +1332,14 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]cursorCandid
 func transcriptFiles(files []string, inYear func(int64) bool) agentData {
 	data := agentData{unavailable: []string{"tokens"}}
 	for _, file := range files {
-		data.sessions = append(data.sessions, transcriptSession(file, inYear, nil))
+		if isAskPath(file) {
+			continue
+		}
+		s := transcriptSession(file, inYear, nil)
+		if s.excluded {
+			continue
+		}
+		data.sessions = append(data.sessions, s)
 	}
 	return data
 }
@@ -1274,9 +1356,13 @@ func collectPi(home string, inYear func(int64) bool) agentData {
 	data := agentData{}
 	seen := map[string]bool{}
 	for _, file := range files {
+		if isAskPath(file) || isAskEncodedDir(filepath.Base(filepath.Dir(file))) {
+			continue
+		}
 		var uses []modelUse
 		var toks []tokenEvent
-		toolErrors, folder := 0, ""
+		var sessTokens agentData
+		toolErrors, folder, askSession := 0, "", false
 		skip := func(line []byte) bool {
 			var r struct {
 				Type      string `json:"type"`
@@ -1304,8 +1390,13 @@ func collectPi(home string, inYear func(int64) bool) agentData {
 				}
 				seen[r.ID] = true
 			}
-			if r.Type == "session" && folder == "" {
-				folder = projectKey("folder", r.Cwd)
+			if r.Type == "session" {
+				if isAskPath(r.Cwd) {
+					askSession = true
+				}
+				if folder == "" {
+					folder = projectKey("folder", r.Cwd)
+				}
 			}
 			if r.Type == "message" && inYear(timeMS(r.Timestamp)) {
 				if r.Message.Role == "assistant" && r.Message.Model != "" {
@@ -1319,7 +1410,7 @@ func collectPi(home string, inYear func(int64) bool) agentData {
 				t := Tokens{Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, CacheWrite: u.CacheWrite,
 					Total: u.Input + u.Output + u.CacheRead + u.CacheWrite}
 				ms := timeMS(r.Timestamp)
-				data.addTokensAt(ms, r.Message.Model, t)
+				sessTokens.addTokensAt(ms, r.Message.Model, t)
 				if t != (Tokens{}) {
 					toks = append(toks, tokenEvent{ms, t})
 				}
@@ -1327,8 +1418,12 @@ func collectPi(home string, inYear func(int64) bool) agentData {
 			return false
 		}
 		s := transcriptSession(file, inYear, skip)
+		if askSession || s.excluded {
+			continue
+		}
 		s.models, s.pain.toolErrors, s.project, s.tokens = uses, toolErrors, folder, toks
 		data.sessions = append(data.sessions, s)
+		data.mergeTokens(sessTokens)
 	}
 	return data
 }

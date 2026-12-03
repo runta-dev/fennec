@@ -120,7 +120,7 @@ func says(agent, quote string) string { return displayNames[agent] + " says... \
 // opener; the persona reveal carries the share action and the advice card
 // after it collects the takeaways. A card with nothing to show (no
 // recorded tokens, no recorded models) is left out.
-var CardOrder = []string{"tokens", "words", "crew", "rhythm", "models", "models_by_agent", "persona", "advice"}
+var CardOrder = []string{"tokens", "words", "crew", "rhythm", "models", "models_by_agent", "persona", "notes", "advice"}
 
 // Compact writes a large count the way a headline says it: 2.4 billion,
 // 316 million, or the grouped number below a million.
@@ -210,7 +210,7 @@ func tokensCard(r Report) (Card, bool) {
 	}
 	t := *r.Total.Tokens
 	beat := tokensBeat(r)
-	lines := []string{"Your crew went through", Compact(total) + " tokens."}
+	lines := []string{soloPick(IsSolo(r), crewTokensLead, soloTokensLead), Compact(total) + " tokens."}
 	if atLeast {
 		lines[1] = "at least " + lines[1]
 	}
@@ -314,6 +314,7 @@ func verb(names []string, one, many string) string {
 }
 
 func buildCards(r Report) []Card {
+	solo := IsSolo(r)
 
 	// The speaker quotes its own count, never the total.
 	writer := pick(r, func(s Stats) int { return s.WordsFromMe })
@@ -336,6 +337,9 @@ func buildCards(r Report) []Card {
 	for _, agent := range Agents {
 		s, ok := r.Agents[agent]
 		role := crewRoles[agent]
+		if alone, has := soloRoles[role.role]; has && solo {
+			role.role = alone
+		}
 		if !ok {
 			// An agent without local data joins only with a line the person pasted.
 			if line, has := pasted[agent]; has {
@@ -348,7 +352,7 @@ func buildCards(r Report) []Card {
 			row["pasted_line"], row["source"] = line, "user_pasted"
 		}
 		if !Regular(s) {
-			row["role"], row["tagline"] = "Guest star", "Joined the crew this year"
+			row["role"], row["tagline"] = "Guest star", soloPick(solo, crewGuestLine, soloGuestLine)
 			rows = append(rows, row)
 			continue
 		}
@@ -387,7 +391,7 @@ func buildCards(r Report) []Card {
 			lead = top
 		}
 	}
-	crew := Card{ID: "crew", Speaker: lead, TemplateID: "crew_v8", Lines: []string{says(lead, "You run a whole crew.")},
+	crew := Card{ID: "crew", Speaker: lead, TemplateID: "crew_v8", Lines: []string{says(lead, soloPick(solo, crewHeadline, soloHeadline))},
 		Footnote: "Directed by you", Vars: map[string]any{"rows": rows}}
 
 	beat := pick(r, func(s Stats) int { return s.Events })
@@ -407,8 +411,8 @@ func buildCards(r Report) []Card {
 		map[bool]string{false: "Brief", true: "Chatty"}[pp.Chatty]}
 	bars := StatBars(p.Axes, pp.Night, pp.Squad, pp.Chatty)
 	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v10", Lines: []string{"You're the " + p.Title, p.Praise},
-		Footnote: "Your crew agrees.",
-		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "highlights": r.Highlights, "agents_with_data": CrewSize(r)}}
+		Footnote: soloPick(solo, crewAgrees, soloAgrees),
+		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "highlights": highlightsFor(r), "agents_with_data": CrewSize(r)}}
 	for _, c := range []*Card{&wordsCard, &crew, &rhythm} {
 		b := map[string]func(Report) Beat{"words": wordsBeat, "crew": crewBeat, "rhythm": rhythmBeat}[c.ID](r)
 		c.Beat = &b
@@ -423,6 +427,7 @@ func buildCards(r Report) []Card {
 	if byAgent, ok := modelsByAgentCard(r); ok {
 		byID["models_by_agent"] = byAgent
 	}
+	byID["notes"] = notesCard(r)
 	byID["advice"] = adviceCard(r)
 	var cards []Card
 	for _, id := range CardOrder {
@@ -431,6 +436,30 @@ func buildCards(r Report) []Card {
 		}
 	}
 	return cards
+}
+
+// notesCard is the standalone greeting card the agents signed. Without an
+// ask it is the declined placeholder; an ask with no notes says the agents
+// were busy and lists why; otherwise it holds the notes and a footnote for
+// the agents that returned none. Notes never appear on the persona card.
+func notesCard(r Report) Card {
+	c := Card{ID: "notes", Speaker: "crew", TemplateID: "notes_v2"}
+	switch {
+	case !r.AskAsked:
+		c.Lines, c.Footnote = []string{DeclinedHeadline}, DeclinedHint
+		c.Vars = map[string]any{"state": "declined"}
+	case len(r.AgentQuotes) == 0:
+		c.Lines, c.Footnote = []string{AllSkippedHeadline}, SkipFootnote(r.AskSkipped)
+		c.Vars = map[string]any{"state": "skipped"}
+	default:
+		quotes := r.AgentQuotes
+		if len(quotes) > MaxAskAgents {
+			quotes = quotes[:MaxAskAgents]
+		}
+		c.Lines, c.Footnote = []string{NotesHeadline}, SkipFootnote(r.AskSkipped)
+		c.Vars = map[string]any{"state": "notes", "notes": LayoutSignedNotes(quotes)}
+	}
+	return c
 }
 
 // CrewSize is the crew the cards count: every agent with local data plus

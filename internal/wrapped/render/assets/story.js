@@ -27,7 +27,7 @@
   // rest of the card. Bars grow and the headline numbers count up. A tap
   // or the right arrow finishes it at once; the next one moves on. HOLD is
   // extra time the finished card stays up before auto-advance.
-  var ACCENT={ct:'rgba(240,120,24,.34)',c2:'rgba(240,120,24,.30)',c3:'rgba(18,196,176,.30)',c4:'rgba(77,123,255,.30)',cm:'rgba(123,77,255,.32)',ca:'rgba(123,77,255,.30)',c5:'rgba(244,170,40,.36)',cv:'rgba(240,120,24,.30)'};
+  var ACCENT={ct:'rgba(240,120,24,.34)',c2:'rgba(240,120,24,.30)',c3:'rgba(18,196,176,.30)',c4:'rgba(77,123,255,.30)',cm:'rgba(123,77,255,.32)',ca:'rgba(123,77,255,.30)',c5:'rgba(244,170,40,.36)',cn:'rgba(240,120,24,.28)',cv:'rgba(240,120,24,.30)'};
   function kind(c){for(var k in ACCENT)if(c.classList.contains(k))return k;return 'ct';}
   var revealEnd=0, revealT=null, ctimers=[];
   function dwell(c){var end=(c._end||0)*1000;return kind(c)==='c5'?(end||AUTO+2000)+4500:Math.max(AUTO,end)+HOLD;}
@@ -124,7 +124,8 @@
     else if(k==='ca'){hero('.persona');beat();words('.sty');rv('.kpi',.15);rv('.excl',.15);box('.panel');each('.panel .ag',.2,grow);rv('.note',0);}
     else if(k==='c5'){t=REVEAL+.35;beat();words('.pl');
       q('.sb').forEach(function(e){mark(e,'bp',t);t+=.2;});t+=1.25+1.5;rv('.hh',.1);
-      each('.hlist .hi',.22);t+=.3;}
+      each('.hlist .hi',.22);}
+    else if(k==='cn'){words('.q');rv('.nsub',.2);each('.nboard .npatch',.22);rv('.nfoot',.1);rv('.nask',.1);}
     else if(k==='cv'){words('.q');beat();each('.tips .tp',.3);rv('.note',0);}
     card._counts=counts;card._end=t+.9;
   }
@@ -262,6 +263,22 @@
     files.forEach(function(f,i){setTimeout(function(){download(new Blob([f.data],{type:'image/png'}),f.name);},i*400);});
     toast('Images saved');});});
   pbs.forEach(function(pb){pb.addEventListener('click',function(e){e.stopPropagation();pb.blur();if(started)toggle();});});
+  // Ask my agents: only when the page is hosted by the Fennec app, which
+  // runs the ask with the stats already computed and re-renders the card.
+  // A plain browser has no way back to fen, so the button stays hidden.
+  var bridge=window.webkit&&window.webkit.messageHandlers&&window.webkit.messageHandlers.fennec;
+  [].forEach.call(document.querySelectorAll('.nask'),function(ask){
+    var dlg=ask.parentNode.querySelector('.nconsent');if(!bridge||!dlg)return;
+    var agree=dlg.querySelector('.nagree'),go=dlg.querySelector('.ngo');
+    ask.hidden=false;
+    dlg.addEventListener('click',function(e){e.stopPropagation();});
+    dlg.addEventListener('keydown',function(e){e.stopPropagation();});
+    ask.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
+      agree.checked=false;go.disabled=true;if(started&&!paused)toggle();dlg.showModal();});
+    agree.addEventListener('change',function(){go.disabled=!agree.checked;});
+    dlg.querySelector('.nlater').addEventListener('click',function(){dlg.close();});
+    go.addEventListener('click',function(){if(!agree.checked)return;dlg.close();ask.disabled=true;bridge.postMessage('wrapped-ask:{}');});
+  });
   var stage=document.getElementById('stage');
   stage.addEventListener('pointerdown',function(e){
     if(!started||e.target.closest('button,a,input,textarea,select'))return;

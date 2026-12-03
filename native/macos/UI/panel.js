@@ -864,6 +864,7 @@ window.renderPreferences = value => {
  window.renderMagpieAgents(value.magpie_off_agents);
  window.renderUpdatePreferences?.(value);
  window.renderDeveloperPreferences?.(value);
+ window.renderAgentsWrapped?.(value);
  window.renderSandboxPreferences?.(value);
  window.renderAgents(detectedAgents);
  if(['system','light','dark'].includes(value.theme) && appearance.value!==value.theme){appearance.value=value.theme;applyAppearance();}
