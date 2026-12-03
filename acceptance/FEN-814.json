@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "thread": "FEN-814",
+  "session": "f43e5f3fbd39c3f62e1597e258627b66",
+  "ui": true,
+  "human_review": true,
+  "steps": [
+    "Open the isolated Desktop preview and select Roadmap in the right column.",
+    "Capture OKR first, objective groups, structured KR values and progress; inspect linked initiatives and collapsed children in both themes.",
+    "Run the batch-built iOS Roadmap scenario without rebuilding; check localized five-section order and capture both themes.",
+    "After the shared backend deployment, capture a legacy project's next owner work-session migration: preserve Goals as unapproved O drafts and all existing work and thread references."
+  ],
+  "command": ["bash", "acceptance/scripts/FEN-814.sh"],
+  "screenshots": ["desktop-roadmap.png", "ios-roadmap.png"],
+  "timeout_seconds": 300
+}
