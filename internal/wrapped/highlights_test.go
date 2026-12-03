@@ -17,14 +17,15 @@ func highlightIDs(hs []Highlight) []string {
 }
 
 func TestHighlightsPriorityOrder(t *testing.T) {
-	// All signals present: volume -> agents_used -> models_used (top 3; days,
-	// concurrency, and time are not needed once 3 slots are filled).
+	// All signals present and every agent has token data: volume total_tokens
+	// -> agents_used -> models_used (top 3; days, concurrency, and time are
+	// not needed once 3 slots are filled).
 	r := Report{
 		Agents: map[string]Stats{
 			"claude": {Sessions: 80, ActiveDays: 30, MessagesFromMe: 900, Tokens: &Tokens{Total: 300_000_000}},
 			"codex":  {Sessions: 40, ActiveDays: 25, MessagesFromMe: 600, Tokens: &Tokens{Total: 120_000_000}},
-			"cursor": {Sessions: 22, ActiveDays: 15, MessagesFromMe: 340, Unavailable: []string{"tokens"}},
-			"pi":     {Sessions: 4, ActiveDays: 2, MessagesFromMe: 20},
+			"cursor": {Sessions: 22, ActiveDays: 15, MessagesFromMe: 340, Tokens: &Tokens{Total: 80_000_000}},
+			"pi":     {Sessions: 4, ActiveDays: 2, MessagesFromMe: 20, Tokens: &Tokens{Total: 1_000_000}},
 		},
 		Total: Stats{
 			Sessions:            146,
@@ -32,7 +33,7 @@ func TestHighlightsPriorityOrder(t *testing.T) {
 			LongestBackAndForth: 64,
 			LongestFocusMinutes: 255,
 			ActiveDays:          365,
-			Tokens:              &Tokens{Total: 420_000_000},
+			Tokens:              &Tokens{Total: 501_000_000},
 			Models: &ModelStats{ByModel: map[string]int{
 				"claude-opus-5-5": 40,
 				"gpt-6-astra":     30,
@@ -44,12 +45,73 @@ func TestHighlightsPriorityOrder(t *testing.T) {
 		Overlap:     &Overlap{MaxAgents: 3},
 		highlightIn: highlightInput{busiestDayMessages: 92, longestStreak: 100},
 	}
+	if len(Untracked(r, "tokens")) != 0 || !tokensAvailable(r) {
+		t.Fatalf("fixture must be all-tokens: untracked=%v tokensAvailable=%v", Untracked(r, "tokens"), tokensAvailable(r))
+	}
 	got := computeHighlights(r)
 	if !slices.Equal(highlightIDs(got), []string{"total_tokens", "agents_used", "models_used"}) {
 		t.Fatalf("got %+v", got)
 	}
-	if got[0].Display != "420M tokens" || got[1].Display != "4 agents" || got[2].Display != "5 models" {
+	if got[0].Display != "501M tokens" || got[1].Display != "4 agents" || got[2].Display != "5 models" {
 		t.Fatalf("unexpected displays %+v", got)
+	}
+}
+
+func TestHighlightsPartialTokensOmitTotalTokens(t *testing.T) {
+	// Partial report: Total.Tokens set from the counted agent, so tokensAvailable
+	// stays true, but another agent lacks tokens — volume must not be total_tokens.
+	partial := Report{
+		Agents: map[string]Stats{
+			"claude": {Sessions: 10, ActiveDays: 8, MessagesFromMe: 120, Tokens: &Tokens{Total: 5_000_000}},
+			"cursor": {Sessions: 8, ActiveDays: 6, MessagesFromMe: 90, Unavailable: []string{"tokens"}},
+		},
+		Total: Stats{
+			Sessions:            18,
+			MessagesFromMe:      210,
+			LongestBackAndForth: 12,
+			LongestFocusMinutes: 40,
+			ActiveDays:          10,
+			Tokens:              &Tokens{Total: 5_000_000},
+		},
+	}
+	if !tokensAvailable(partial) {
+		t.Fatal("tokensAvailable should remain true when Total.Tokens is set from a counted agent")
+	}
+	if len(Untracked(partial, "tokens")) == 0 {
+		t.Fatal("expected Untracked(tokens) nonempty for the partial agent")
+	}
+	got := highlightIDs(computeHighlights(partial))
+	if slices.Contains(got, "total_tokens") {
+		t.Fatalf("partial tokens must omit total_tokens: %v", got)
+	}
+	if len(got) == 0 || got[0] != "messages" {
+		t.Fatalf("volume fallback should be messages: %v", got)
+	}
+
+	// Hand-built fixture: tokless agent with nil Tokens and no Unavailable mark
+	// must still omit total_tokens (matches production Unavailable marking).
+	nilTok := Report{
+		Agents: map[string]Stats{
+			"claude": {Sessions: 10, ActiveDays: 8, MessagesFromMe: 100, Tokens: &Tokens{Total: 2_000_000}},
+			"pi":     {Sessions: 5, ActiveDays: 3, MessagesFromMe: 40},
+		},
+		Total: Stats{
+			Sessions:            15,
+			MessagesFromMe:      140,
+			LongestFocusMinutes: 30,
+			ActiveDays:          9,
+			Tokens:              &Tokens{Total: 2_000_000},
+		},
+	}
+	if !tokensAvailable(nilTok) {
+		t.Fatal("tokensAvailable should be true with Total.Tokens from the counted agent")
+	}
+	got = highlightIDs(computeHighlights(nilTok))
+	if slices.Contains(got, "total_tokens") {
+		t.Fatalf("nil Tokens agent must omit total_tokens: %v", got)
+	}
+	if len(got) == 0 || got[0] != "messages" {
+		t.Fatalf("volume fallback should be messages: %v", got)
 	}
 }
 
@@ -58,10 +120,10 @@ func TestHighlightsDaysNeverAppearsWhenAgentsOrModelsQualify(t *testing.T) {
 	// agents_used qualifies (time/concurrency fills the remaining slot instead).
 	onlyAgents := Report{
 		Agents: map[string]Stats{
-			"claude": {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100, Tokens: &Tokens{Total: 5_000_000}},
-			"codex":  {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100},
-			"cursor": {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100},
-			"pi":     {Sessions: 3, ActiveDays: 1, MessagesFromMe: 10},
+			"claude": {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100, Tokens: &Tokens{Total: 2_000_000}},
+			"codex":  {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100, Tokens: &Tokens{Total: 1_500_000}},
+			"cursor": {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100, Tokens: &Tokens{Total: 1_000_000}},
+			"pi":     {Sessions: 3, ActiveDays: 1, MessagesFromMe: 10, Tokens: &Tokens{Total: 500_000}},
 		},
 		Total: Stats{
 			Sessions:            33,
@@ -107,9 +169,9 @@ func TestHighlightsDaysNeverAppearsWhenAgentsOrModelsQualify(t *testing.T) {
 func TestHighlightsDaysAppearsWhenNeitherAgentsNorModelsQualify(t *testing.T) {
 	r := Report{
 		Agents: map[string]Stats{
-			"claude": {Sessions: 4, ActiveDays: 20, MessagesFromMe: 200, Tokens: &Tokens{Total: 10_000_000}},
-			"codex":  {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100},
-			"cursor": {Sessions: 4, ActiveDays: 5, MessagesFromMe: 50},
+			"claude": {Sessions: 4, ActiveDays: 20, MessagesFromMe: 200, Tokens: &Tokens{Total: 6_000_000}},
+			"codex":  {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100, Tokens: &Tokens{Total: 3_000_000}},
+			"cursor": {Sessions: 4, ActiveDays: 5, MessagesFromMe: 50, Tokens: &Tokens{Total: 1_000_000}},
 		},
 		Total: Stats{
 			Sessions:            12,
