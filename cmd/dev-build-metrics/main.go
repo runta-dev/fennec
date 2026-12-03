@@ -264,7 +264,7 @@ func run() error {
 		"push_to_installable_p95_ms": pushP95, "push_to_installable_samples": len(perPush),
 		"pushes": pushCount, "pushes_pending": pending, "pushes_pending_over_target": pendingOver,
 		"oldest_pending_push_ms": oldestPending, "push_since": pushSince,
-		"push_boundary": "GitHub main push activity timestamp to successful signed Desktop artifact publication containing it; pushes still waiting longer than 10 minutes count with their current age",
+		"push_boundary":    "GitHub main push activity timestamp to successful signed Desktop artifact publication containing it; pushes still waiting longer than 10 minutes count with their current age",
 		"compile_verdicts": verdicts, "slow_builds": slow,
 		"completed_builds": completed, "failed_builds": failed, "preemptions": preemptions,
 		"warm_build_p95_ms": percentile(warm), "warm_build_samples": len(warm),
