@@ -78,12 +78,19 @@ done
 			t.Setenv("PATH", mock+string(os.PathListSeparator)+os.Getenv("PATH"))
 			activate := !strings.HasPrefix(scenario, "prewarm")
 			releaseVersion := "0.5.38"
-			if scenario == "prewarm-unversioned" {
-				releaseVersion = ""
-			}
-			err := installTerminalBinary(context.Background(), artifacts, func(ctx context.Context) (*commandstream.Session, error) {
+			open := func(ctx context.Context) (*commandstream.Session, error) {
 				return commandstream.NewSession(ctx, cloud.client)
-			}, activate, releaseVersion)
+			}
+			var err error
+			switch scenario {
+			case "prewarm":
+				releaseVersion = "0.5.39"
+				err = PrewarmTerminalBinary(context.Background(), artifacts, open, releaseVersion)
+			case "prewarm-unversioned":
+				err = PrewarmTerminalBinary(context.Background(), artifacts, open)
+			default:
+				err = InstallTerminalBinary(context.Background(), cloud.client, artifacts)
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,7 +121,7 @@ done
 				}
 				return
 			}
-			if !strings.Contains(string(args), "https://runfennec.com/download/fennec/v0.5.38/fennec-terminal-linux-") {
+			if !strings.Contains(string(args), "https://runfennec.com/download/fennec/v"+releaseVersion+"/fennec-terminal-linux-") {
 				t.Fatalf("wrong download: %s", args)
 			}
 			if scenario == "download" {
