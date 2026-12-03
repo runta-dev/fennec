@@ -35,7 +35,7 @@ func CheckOutputDir(dir string) error {
 }
 
 // cardPNGs reads every card's card-N.png from dir by card ID, so the story
-// page can embed one image per card for Save image and Save all images.
+// page can embed one image per card for Save image and Save all.
 // A card whose PNG cannot be read is left out.
 func cardPNGs(r wrapped.Report, dir string) map[string][]byte {
 	out := map[string][]byte{}
@@ -83,6 +83,7 @@ func write(r wrapped.Report, dir, chrome, name string, log io.Writer, desktop bo
 		fmt.Fprintf(log, "no music: put a looping track at %s to add sound\n", track)
 	}
 	pngs := chrome != ""
+	lede := ""
 	if !pngs {
 		fmt.Fprintln(log, "no local Chrome found: writing the HTML only. Pass --chrome <path> to make the PNG cards.")
 	}
@@ -108,11 +109,14 @@ func write(r wrapped.Report, dir, chrome, name string, log io.Writer, desktop bo
 					pngs = false
 					break
 				}
+				if r.Cards[n].ID == "persona" {
+					lede = browser.measureLede()
+				}
 				fmt.Fprintf(log, "wrote %s\n", png)
 			}
 		}
 	}
-	opt := Options{PNG: pngs, Music: hasMusic, Name: name, Desktop: desktop}
+	opt := Options{PNG: pngs, Music: hasMusic, Name: name, Desktop: desktop, PersonaLede: lede}
 	if pngs {
 		opt.CardPNGs = cardPNGs(r, dir)
 	}

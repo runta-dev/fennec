@@ -64,7 +64,7 @@ func checkQRFoot(t *testing.T, name, page string, buttons, caption bool) {
 	if strings.Contains(page, `class="url"`) {
 		t.Errorf("%s: footer url text is still present", name)
 	}
-	if m := qrExternal.FindString(page); m != "" {
+	if m := qrExternal.FindString(strings.ReplaceAll(page, siteLink, "")); m != "" {
 		t.Errorf("%s: external fetch %q", name, m)
 	}
 }
@@ -151,7 +151,7 @@ func TestQRExportCaptionFlag(t *testing.T) {
 
 // The QR matrix is 25x25 (version 2, level M) drawn in a 29x29 viewBox: every
 // dark run stays inside the 2-module quiet zone. Exports draw the box at 72px
-// (2.48px per module), the story page at 58px (exactly 2px per module, set in
+// (2.48px per module), the story page at 68px (2.34px per module, set in
 // CSS), in a dark warm charcoal on a light rounded card whose padding sits
 // outside the SVG, so the quiet zone is never cropped.
 func TestQRSizeAndQuietZone(t *testing.T) {
@@ -164,8 +164,12 @@ func TestQRSizeAndQuietZone(t *testing.T) {
 		t.Fatalf("unexpected QR box: %s", svg)
 	}
 	for _, rule := range []string{
-		`.foot .qr{display:block;flex:none;width:72px;height:72px;color:#3c2f28}`,
-		`.story .foot .qr{width:58px;height:58px}`,
+		`.foot .qr{display:block;flex:none;width:72px;height:72px;color:#3c2f28;shape-rendering:crispEdges}`,
+		`.story .foot .qr{width:68px;height:68px}`,
+		`.story .foot .ctl{gap:16px}`,
+		`.story .foot .ctl button{height:56px;`,
+		`.story .foot .ctl .pz,.story .foot .ctl .sv{width:56px;`,
+		`.story .foot .ctl svg{width:28px;height:28px}`,
 		`.foot .qrc{flex:none;display:flex;padding:6px;background:#fffaf5;border:1px solid #eadfd6;border-radius:16px}`,
 		`.story .foot .qrc{padding:5px;border-radius:14px}`,
 		`.foot .qcap{`,

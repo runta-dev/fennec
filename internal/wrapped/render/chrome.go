@@ -467,6 +467,31 @@ func (b *chromeBrowser) Screenshot(page []byte, png string) error {
 	return os.WriteFile(out, raw, 0600)
 }
 
+// measureLedeJS reads the persona kicker on the card just captured: its
+// box, the alphabetic baseline of its first line, and the font size,
+// letter spacing, weight and colors, all in export pixels. story.js covers
+// the box and repaints "<Name>, you're the" there when a name is typed.
+const measureLedeJS = `(()=>{
+  const l=document.querySelector('.c5 .lede');if(!l)return '';
+  const r=l.getBoundingClientRect(),cs=getComputedStyle(l);
+  const m=document.createElement('span');m.style.cssText='display:inline-block;width:0;height:0;vertical-align:baseline';
+  l.insertBefore(m,l.firstChild);const base=m.getBoundingClientRect().bottom;m.remove();
+  const card=l.closest('.card'),n=v=>Math.round(v*100)/100;
+  return JSON.stringify({x:n(r.left),y:n(r.top),w:n(r.width),h:n(r.height),base:n(base),
+    size:parseFloat(cs.fontSize),ls:parseFloat(cs.letterSpacing)||0,weight:cs.fontWeight,color:cs.color,
+    bg:card?getComputedStyle(card).backgroundColor:'#fff'});
+})()`
+
+// measureLede returns the kicker box of the page last captured, or "" when
+// there is none or Chrome cannot say (exports then keep the baked kicker).
+func (b *chromeBrowser) measureLede() string {
+	var res struct{ Result struct{ Value string } }
+	if err := b.call("Runtime.evaluate", map[string]any{"expression": measureLedeJS, "returnByValue": true}, &res, nil); err != nil {
+		return ""
+	}
+	return res.Result.Value
+}
+
 func (b *chromeBrowser) Close() {
 	if !b.failed {
 		_ = b.setDeadline(time.Second)

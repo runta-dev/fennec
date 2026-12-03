@@ -41,12 +41,16 @@ func report(t *testing.T, extra ...string) wrapped.Report {
 
 var network = regexp.MustCompile(`(?i)(src|href)\s*=\s*"(https?:|//)|url\(\s*['"]?(https?:|//)|@import|fonts\.googleapis`)
 
+// siteLink is the story page's only link out: runfennec.com under the logo,
+// a click-to-open new tab that the page never fetches.
+const siteLink = `<a class="site" href="https://runfennec.com" target="_blank" rel="noopener">runfennec.com</a>`
+
 func TestDeckIsLocalStory(t *testing.T) {
 	page, err := Deck(report(t), Options{PNG: true, Music: true, SharePNG: []byte("\x89PNG")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	html := string(page)
+	html := strings.ReplaceAll(string(page), siteLink, "")
 	if network.MatchString(html) {
 		t.Fatalf("network reference: %q", network.FindString(html))
 	}
@@ -842,10 +846,10 @@ func TestSharedHeaderFooter(t *testing.T) {
 			t.Errorf("card %s saves the wrong image", c.ID)
 		}
 	}
-	// Save all images sits on the last card only, and not without PNGs.
+	// Save all sits on the last card only, and not without PNGs.
 	stage := page[:strings.Index(page, `<div id="start"`)]
 	last := stage[strings.LastIndex(stage, `<section class="card`):]
-	if strings.Count(page, `class="sa"`) != 1 || !strings.Contains(last, `<button type="button" class="sa" data-zip="`+zipExportName(2026)+`">Save all images</button>`) {
+	if strings.Count(page, `class="sa"`) != 1 || !strings.Contains(last, `<button type="button" class="sa" data-zip="`+zipExportName(2026)+`">Save all</button>`) {
 		t.Error("save all not on the last card")
 	}
 	if d, _ := Deck(r, Options{}); strings.Contains(string(d), `class="sa"`) {

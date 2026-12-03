@@ -24,28 +24,35 @@
     const ctx = canvas.getContext('2d');
     ctx.drawImage(bitmap, 0, 0);
     bitmap.close();
-    return ctx.getImageData(0, 1840, canvas.width, 60).data;
+    return ctx.getImageData(0, 0, canvas.width, canvas.height).data;
   }
+  // Blank name, or any card but the persona: the baked PNG byte for byte.
+  // A named persona export repaints only its kicker box, nothing below it.
   async function check(blob, button, named) {
     const ref = atob(button.dataset.png.split(',')[1]);
     const raw = Uint8Array.from(ref, c => c.charCodeAt(0));
-    if (!named) {
+    const lede = button.dataset.lede && JSON.parse(button.dataset.lede);
+    if (!named || !lede) {
       const bytes = new Uint8Array(await blob.arrayBuffer());
-      if (bytes.length !== raw.length || !bytes.every((b,i) => b === raw[i])) throw Error('Blank export changed');
+      if (bytes.length !== raw.length || !bytes.every((b,i) => b === raw[i])) throw Error('Export changed: ' + button.dataset.file);
       return;
     }
     const before = await pixels(new Blob([raw], {type:'image/png'}));
     const after = await pixels(blob);
-    let changed = 0;
+    let inside = 0, outside = 0;
     for (let i = 0; i < before.length; i += 4) {
-      if (Math.abs(before[i] - after[i]) > 100) changed++;
+      const y = Math.floor(i / 4 / 1080);
+      if (Math.abs(before[i] - after[i]) <= 100) continue;
+      if (y >= lede.y && y < lede.y + lede.h) inside++; else outside++;
     }
-    if (changed < 100) throw Error('No legible byline on ' + button.dataset.file + ': ' + changed);
+    if (inside < 100) throw Error('No name in the persona kicker: ' + inside);
+    if (outside) throw Error('Export changed outside the kicker: ' + outside);
   }
   for (const named of [true, false]) {
     if (!named) type('');
     for (const selector of ['.sv', '.sx', '.sa']) {
-      const btn = document.querySelector(selector);
+      const btn = document.querySelector(selector === '.sv' ? '.c5 .sv' : selector);
+      if (selector === '.sv' && !btn.dataset.lede) throw Error('Persona Save has no kicker box');
       const result = new Promise(resolve => { capture = resolve; });
       btn.click();
       const blob = await Promise.race([result, new Promise((_, reject) =>

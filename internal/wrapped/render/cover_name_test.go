@@ -286,3 +286,69 @@ func TestNotesCardPrependsCoverName(t *testing.T) {
 		t.Fatal("the named note must not reach the JSON report")
 	}
 }
+
+// The persona kicker carries the typed name on baked exports, escaped by
+// html/template; the story page no longer stamps a byline under the footer.
+func TestPersonaKickerName(t *testing.T) {
+	r := report(t)
+	n := personaCard(r)
+	card := func(name string) string {
+		page, err := CardOpts(r, n, Options{Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(page)
+	}
+	if p := card("Ke"); !strings.Contains(p, `<div class="lede"><span class="who">Ke,</span> you&#39;re the</div>`) {
+		t.Error("named kicker missing")
+	}
+	if p := card(""); !strings.Contains(p, `<div class="lede">You&#39;re the</div>`) {
+		t.Error("blank kicker missing")
+	}
+	if p := card("<b>x</b>"); strings.Contains(p, "<b>x</b>") || !strings.Contains(p, `<span class="who">&lt;b&gt;x&lt;/b&gt;,</span>`) {
+		t.Error("name not escaped")
+	}
+	js, err := assets.ReadFile("assets/story.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(js), "fillText(who,540,1882") {
+		t.Error("story.js still draws the bottom byline")
+	}
+}
+
+// Only the persona card's Save and Share carry the kicker box, and the
+// story page links runfennec.com in a new tab while exports keep plain text.
+func TestStoryKickerBoxAndSiteLink(t *testing.T) {
+	r := report(t)
+	pngs := map[string][]byte{}
+	for _, c := range r.Cards {
+		pngs[c.ID] = []byte(c.ID)
+	}
+	d, err := Deck(r, Options{PNG: true, CardPNGs: pngs, PersonaLede: `{"x":96}`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(d)
+	if got := strings.Count(page, `data-lede="{&#34;x&#34;:96}"`); got != 2 {
+		t.Errorf("want data-lede on persona Save and Share, got %d", got)
+	}
+	persona := page[strings.Index(page, `<section class="card c5`):]
+	persona = persona[:strings.Index(persona, `</section>`)]
+	if strings.Count(persona, `data-lede=`) != 2 {
+		t.Error("kicker box not on the persona card")
+	}
+	if !strings.Contains(page, siteLink) {
+		t.Error("story page has no runfennec.com link")
+	}
+	if strings.Contains(page, "Save all images") || !strings.Contains(page, ">Save all</button>") {
+		t.Error("Save all label")
+	}
+	c, err := Card(r, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(c), `<a class="site"`) || !strings.Contains(string(c), `<div class="site">runfennec.com</div>`) {
+		t.Error("export card links runfennec.com")
+	}
+}

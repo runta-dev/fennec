@@ -20,7 +20,7 @@ type saveFile struct {
 	Data []byte
 }
 
-// saveButtons reads the story page's stage the way Save all images does:
+// saveButtons reads the story page's stage the way Save all does:
 // every Save image button that holds a PNG, in card order, with its file
 // name.
 func saveButtons(t *testing.T, deck string) []saveFile {
@@ -77,7 +77,7 @@ zip(files).arrayBuffer().then(b => process.stdout.write(Buffer.from(b)));
 	return stdout.Bytes()
 }
 
-// Save all images must hold every card's own image under its own name:
+// Save all must hold every card's own image under its own name:
 // Write embeds one PNG per card (it used to embed only the persona card's,
 // so the zip had one image), and the page's zip builder keeps them all.
 func TestSaveAllZipHasEveryCard(t *testing.T) {

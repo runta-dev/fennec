@@ -141,6 +141,8 @@ type frame struct {
 	// only, and only when the cards have PNGs.
 	Zip  string
 	Crew int
+	// Lede is the persona kicker box on the export PNG (data-lede).
+	Lede string
 }
 
 // cardExportName is the Save-image / zip-entry name for one deck card:
@@ -162,6 +164,9 @@ func frameFor(v view, id, title string) frame {
 	}
 	if p, ok := v.CardPNG[id]; ok {
 		f.PNG = p
+		if id == "persona" {
+			f.Lede = v.PersonaLede
+		}
 	}
 	if f.Num == len(v.Order) && len(v.CardPNG) > 0 {
 		f.Zip = zipExportName(v.Year)
@@ -570,6 +575,10 @@ type view struct {
 	// PreReveal renders the single persona card as its first story frame:
 	// black silhouette and the "You are..." pre-lede (review captures).
 	PreReveal bool
+	// PersonaLede is the persona kicker's box on the baked export PNG
+	// (JSON, 1080x1920 export pixels), so story.js can repaint the typed
+	// name over it. Empty when no PNG was measured.
+	PersonaLede string
 }
 
 // Options shape the story page: whether card PNGs and music.mp3 sit beside
@@ -594,6 +603,10 @@ type Options struct {
 	// wrapped.SkipDesktopHint instead of "Then rerun fen wrapped", which only
 	// makes sense next to a terminal.
 	Desktop bool
+	// PersonaLede is the kicker box Chrome measured on the persona PNG
+	// (see chromeBrowser.measureLede), baked into the persona card's Save
+	// and Share buttons as data-lede.
+	PersonaLede string
 }
 
 // quote takes the quoted part of `X says... "..."`.
@@ -943,6 +956,7 @@ func Deck(r wrapped.Report, opt Options) ([]byte, error) {
 	v.Prompt = PastePrompt()
 	applyUserName(&v, opt.Name)
 	v.Notes.Desktop = opt.Desktop
+	v.PersonaLede = opt.PersonaLede
 	if len(opt.SharePNG) > 0 {
 		v.SharePNG = "data:image/png;base64," + base64.StdEncoding.EncodeToString(opt.SharePNG)
 	}

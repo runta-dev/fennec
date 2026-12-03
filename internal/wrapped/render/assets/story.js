@@ -222,13 +222,21 @@
   var toastT=null;
   function toast(msg){var t=document.getElementById('toast');if(!t)return;t.textContent=msg;t.classList.add('on');
     clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on');},6000);}
+  function rawPNG(url){
+    var raw=atob(url.slice(url.indexOf(',')+1));
+    return new Blob([Uint8Array.from(raw,function(c){return c.charCodeAt(0);})],{type:'image/png'});
+  }
+  // A card's export PNG was baked before the name was typed. Only the
+  // persona card changes: its kicker (data-lede, the box Chrome measured on
+  // the PNG) is covered and repainted "<Name>, you're the" with fillText,
+  // so the name is never parsed as HTML. Every other export is the baked
+  // PNG byte for byte.
   async function pngBlob(el, who){
     var url=el.getAttribute('data-png');
     if(!url)return null;
-    if(!who){
-      var raw=atob(url.slice(url.indexOf(',')+1));
-      return new Blob([Uint8Array.from(raw,function(c){return c.charCodeAt(0);})],{type:'image/png'});
-    }
+    var box=null;try{box=JSON.parse(el.getAttribute('data-lede')||'null');}catch(x){}
+    who=(who||'').trim();
+    if(!who||!box)return rawPNG(url);
     var img=new Image();
     img.src=url;
     await img.decode();
@@ -237,13 +245,20 @@
     canvas.height=img.naturalHeight;
     var ctx=canvas.getContext('2d');
     ctx.drawImage(img,0,0);
-    // Place the byline in the spare margin below the baked footer.
     ctx.scale(canvas.width/1080,canvas.height/1920);
-    ctx.font='600 28px '+getComputedStyle(el.closest('.card')).fontFamily;
-    var bg=ctx.getImageData(Math.floor(canvas.width/2),Math.floor(canvas.height*1870/1920),1,1).data;
-    ctx.fillStyle=(.299*bg[0]+.587*bg[1]+.114*bg[2]>140)?'#202020':'#fff';
-    ctx.textAlign='center';
-    ctx.fillText(who,540,1882,888);
+    ctx.fillStyle=box.bg;
+    ctx.fillRect(box.x,box.y,box.w,box.h);
+    var fam=getComputedStyle(el.closest('.card')).fontFamily;
+    var lead=trunc(who,LEDE_MAX)+',', rest=" you're the";
+    var fw='600 '+box.size+'px '+fam, fr=box.weight+' '+box.size+'px '+fam;
+    if('letterSpacing' in ctx)ctx.letterSpacing=box.ls+'px';
+    ctx.textAlign='left';
+    ctx.font=fw;var ww=ctx.measureText(lead).width;
+    ctx.font=fr;var wr=ctx.measureText(rest).width;
+    var k=Math.min(1,box.w/Math.max(1,ww+wr));
+    ctx.translate(box.x,box.base);ctx.scale(k,1);
+    ctx.font=fw;ctx.fillStyle='#202020';ctx.fillText(lead,0,0);
+    ctx.font=fr;ctx.fillStyle=box.color;ctx.fillText(rest,ww,0);
     return new Promise(function(resolve,reject){
       canvas.toBlob(function(blob){if(blob)resolve(blob);else reject(new Error('PNG encoding failed'));},'image/png');
     });
@@ -274,13 +289,16 @@
         if(can){navigator.share({files:[file],text:text}).catch(function(err){if(err&&err.name==='AbortError')return;copyAndPost(blob,text);});return;}
       }
       copyAndPost(blob,text);}).catch(exportError);});});
+  // runfennec.com under the logo: opens in a new tab and never advances the story.
+  [].forEach.call(document.querySelectorAll('a.site'),function(a){a.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
+    window.open(a.href,'_blank','noopener');});});
   var edit=document.getElementById('edit');
   if(edit)edit.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
     document.getElementById('start').style.display='';if(nm)nm.focus();});
   // Save image on every card: that card's own PNG, from the page itself.
   [].forEach.call(document.querySelectorAll('.sv'),function(sv){sv.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
     pngBlob(sv,name()).then(function(blob){if(blob){download(blob,sv.getAttribute('data-file'));toast('Image saved');}}).catch(exportError);});});
-  // Save all images: one STORE zip (PNGs are already compressed) built from
+  // Save all: one STORE zip (PNGs are already compressed) built from
   // every card's in-page PNG, named after each card's own Save image file.
   var crcT=null;
   function crc32(a){

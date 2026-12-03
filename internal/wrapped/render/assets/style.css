@@ -8,7 +8,8 @@ body.single{width:1080px;height:1920px;overflow:hidden}
 .top{display:flex;justify-content:space-between;align-items:center}
 .brand{display:flex;align-items:center;gap:16px;font-size:40px;font-weight:600;letter-spacing:-1px}
 .brand img{width:56px;height:56px}
-.site{margin-top:8px;font-size:30px;font-weight:500;letter-spacing:-.3px;color:var(--faint)}
+.site{display:block;margin-top:8px;font-size:30px;font-weight:500;letter-spacing:-.3px;color:var(--faint)}
+a.site{color:var(--faint);text-decoration:none;cursor:pointer}
 .top .tag{align-self:flex-start;line-height:56px}
 .tag{font-size:24px;letter-spacing:2px;text-transform:uppercase;color:var(--faint)}
 .label{margin-top:170px;font-size:26px;letter-spacing:3px;text-transform:uppercase;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
@@ -279,8 +280,9 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .foot .dots i{display:block;width:12px;height:12px;border-radius:6px;background:#e0e0e0}
 .foot .dots i.on{width:40px;background:var(--primary)}
 .foot .ctl{display:flex;gap:10px;align-items:center;margin-left:auto}
+.story .foot .ctl{gap:16px}
 /* Footer QR: the 29-module box (25 modules plus a 2-module quiet zone) is 72px
-   on exports (2.48px/module) and 58px live (exactly 2px/module), on a light
+   on exports (2.48px/module) and 68px live (2.34px/module), on a light
    rounded card; the optional export caption sits to its left. Exports sit
    lower and live sits higher so the row clears the notes above it. Live, an
    over-full row (dots plus four buttons) wraps the controls and QR to a
@@ -291,12 +293,15 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .foot .qcap{font-size:22px;font-weight:500;letter-spacing:.2px;color:var(--muted);white-space:nowrap}
 .foot .qrc{flex:none;display:flex;padding:6px;background:#fffaf5;border:1px solid #eadfd6;border-radius:16px}
 .story .foot .qrc{padding:5px;border-radius:14px}
-.foot .qr{display:block;flex:none;width:72px;height:72px;color:#3c2f28}
-.story .foot .qr{width:58px;height:58px}
+.foot .qr{display:block;flex:none;width:72px;height:72px;color:#3c2f28;shape-rendering:crispEdges}
+.story .foot .qr{width:68px;height:68px}
 .foot .ctl button{font:600 24px -apple-system,BlinkMacSystemFont,sans-serif;border:0;border-radius:30px;padding:14px 26px;white-space:nowrap;background:#f2f2f2;color:#202020;cursor:pointer}
 .foot .ctl .sx{background:#202020;color:#fff}
 .foot .ctl .pz,.foot .ctl .sv{display:flex;align-items:center;justify-content:center;width:42px;height:42px;padding:0;border-radius:50%}
 .foot .ctl svg{width:22px;height:22px;fill:currentColor}
+.story .foot .ctl button{height:56px;padding:0 28px;font-size:26px;border-radius:28px}
+.story .foot .ctl .pz,.story .foot .ctl .sv{width:56px;padding:0}
+.story .foot .ctl svg{width:28px;height:28px}
 .foot .ctl .il,.foot .ctl .pz[aria-pressed=true] .ip{display:none}
 .foot .ctl .pz[aria-pressed=true] .il{display:block}
 .paused .foot .ctl .pz{background:#f07818;color:#fff}
