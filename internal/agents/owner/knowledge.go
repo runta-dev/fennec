@@ -28,7 +28,7 @@ import (
 
 var knowledgeTool = map[string]any{
 	"name":        "knowledge",
-	"description": "Read/edit project knowledge. Fixed GLOBAL_TASTE, TASTE and AGENDA follow the system's Taste and agenda rules. list: ids/titles, optionally filtered by query; read: full note and recent changes; history: edits/reasons, optionally by id. append adds text under section (creates missing heading); replace swaps unique exact old for text (empty removes); replace_section rewrites a section; set changes metadata (status=deprecated retires); create adds a note. Edits require why and are logged visibly. Duplicate entries are refused. Notes cannot be deleted; fixed notes cannot be renamed.",
+	"description": "Read/edit project knowledge. Fixed GLOBAL_TASTE, TASTE and AGENDA follow the system's Taste and agenda rules. list: ids/titles, optionally filtered by query, including read-only builtin/integrations guides; read: full note and recent changes, or a bundled skill/reference; history: edits/reasons, optionally by id. append adds text under section (creates missing heading); replace swaps unique exact old for text (empty removes); replace_section rewrites a section; set changes metadata (status=deprecated retires); create adds a note. Edits require why and are logged visibly. Duplicate entries are refused. Notes cannot be deleted; fixed notes cannot be renamed.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -65,13 +65,24 @@ func (t Tools) knowledge(raw json.RawMessage) (string, error) {
 	if json.Unmarshal(raw, &in) != nil {
 		return "", errors.New("invalid arguments")
 	}
+	if strings.HasPrefix(in.ID, integrationPrefix) {
+		if in.Action != "read" {
+			return "", errors.New("bundled integration guides are read-only; record project-specific decisions in project knowledge")
+		}
+		return integrationKnowledge(in.ID)
+	}
 	switch in.Action {
 	case "list":
 		list, err := t.Store.Knowledge(t.Project)
 		if err != nil {
 			return "", err
 		}
-		return listKnowledge(list, in.Query), nil
+		projectNotes := listKnowledge(list, in.Query)
+		bundled := listIntegrationKnowledge(in.Query)
+		if bundled != "" && !strings.HasPrefix(projectNotes, "- ") {
+			return bundled, nil
+		}
+		return projectNotes + bundled, nil
 	case "read":
 		if strings.TrimSpace(in.ID) == "" {
 			return "", errors.New("read needs id")
