@@ -18,7 +18,24 @@ import (
 )
 
 // A protocol revision, not a binary hash: compatible builds reuse the service.
-const relayRevision = "go-relay-v1"
+const relayRevision = "go-relay-v2"
+
+const cloudBridgeIdleLimit = 30 * time.Second
+
+type parkedRelayBridge struct {
+	net.Conn
+	parkedAt time.Time
+}
+
+func retireIdleRelayBridge(parked []parkedRelayBridge, now time.Time) []parkedRelayBridge {
+	if len(parked) > 1 && now.Sub(parked[0].parkedAt) >= cloudBridgeIdleLimit {
+		parked[0].SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
+		parked[0].Write([]byte{'R'})
+		parked[0].Close()
+		return parked[1:]
+	}
+	return parked
+}
 
 type relayState struct {
 	Bridge   int    `json:"bridge_port"`
@@ -179,7 +196,7 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener) erro
 	stop := context.AfterFunc(ctx, func() { bridges.Close(); agents.Close() })
 	defer stop()
 	var mu sync.Mutex
-	var parked []net.Conn
+	var parked []parkedRelayBridge
 	wake := make(chan struct{}, 1)
 	var workers sync.WaitGroup
 	defer func() {
@@ -194,6 +211,22 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener) erro
 	workers.Add(1)
 	go func() {
 		defer workers.Done()
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				mu.Lock()
+				parked = retireIdleRelayBridge(parked, now)
+				mu.Unlock()
+			}
+		}
+	}()
+	workers.Add(1)
+	go func() {
+		defer workers.Done()
 		for {
 			c, e := bridges.Accept()
 			if e != nil {
@@ -203,7 +236,7 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener) erro
 			mu.Lock()
 			live := parked[:0]
 			for _, p := range parked {
-				if idleRelayAlive(p) {
+				if idleRelayAlive(p.Conn) {
 					live = append(live, p)
 				} else {
 					p.Close()
@@ -214,7 +247,7 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener) erro
 				parked[0].Close()
 				parked = parked[1:]
 			}
-			parked = append(parked, c)
+			parked = append(parked, parkedRelayBridge{Conn: c, parkedAt: time.Now()})
 			mu.Unlock()
 			select {
 			case wake <- struct{}{}:
@@ -248,19 +281,29 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener) erro
 			defer cancelClaim()
 			var bridge net.Conn
 			for bridge == nil {
+				if claim.Err() != nil {
+					return
+				}
 				mu.Lock()
 				for len(parked) > 0 {
 					p := parked[0]
 					parked = parked[1:]
-					if idleRelayAlive(p) {
-						bridge = p
+					if idleRelayAlive(p.Conn) {
+						bridge = p.Conn
 						break
 					}
 					p.Close()
 				}
 				mu.Unlock()
 				if bridge != nil {
-					break
+					if err := claimRelayBridge(claim, bridge); err == nil {
+						break
+					} else {
+						relayLog("conn %d ignored stale bridge before forwarding: %v", id, err)
+					}
+					bridge.Close()
+					bridge = nil
+					continue
 				}
 				select {
 				case <-claim.Done():
@@ -272,16 +315,11 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener) erro
 				case <-wake:
 				}
 			}
+			cancelClaim()
 			claimed := time.Since(accepted)
 			defer bridge.Close()
 			stop := context.AfterFunc(ctx, func() { agent.Close(); bridge.Close() })
 			defer stop()
-			bridge.SetWriteDeadline(time.Now().Add(3 * time.Second))
-			if _, e := bridge.Write([]byte{'F'}); e != nil {
-				relayLog("conn %d dropped: bridge handoff failed after %s: %v", id, claimed.Round(time.Millisecond), e)
-				return
-			}
-			bridge.SetWriteDeadline(time.Time{})
 			done := make(chan struct{})
 			var up int64
 			go func() { up, _ = io.Copy(bridge, agent); bridge.(*net.TCPConn).CloseWrite(); close(done) }()
@@ -294,6 +332,30 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener) erro
 			}
 		}()
 	}
+}
+
+func claimRelayBridge(ctx context.Context, bridge net.Conn) error {
+	deadline := time.Now().Add(3 * time.Second)
+	if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
+		deadline = limit
+	}
+	bridge.SetDeadline(deadline)
+	stop := context.AfterFunc(ctx, func() { bridge.Close() })
+	defer stop()
+	if _, err := bridge.Write([]byte{'H'}); err != nil {
+		return err
+	}
+	var reply [1]byte
+	if _, err := io.ReadFull(bridge, reply[:]); err != nil {
+		return err
+	}
+	if reply[0] != 'A' {
+		return fmt.Errorf("invalid bridge claim acknowledgement")
+	}
+	if !stop() {
+		return ctx.Err()
+	}
+	return bridge.SetDeadline(time.Time{})
 }
 
 func idleRelayAlive(c net.Conn) bool {

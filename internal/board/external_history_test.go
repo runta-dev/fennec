@@ -105,7 +105,7 @@ func TestRecordExternalTellsFennecFromThePerson(t *testing.T) {
 	}
 	// Before FEN-818: the person's 00:52 answer, recorded without By and
 	// with the sidebar's name.
-	if _, err := s.RecordExternal(p.ID, poll("3", "还没完全驯服", "", at.Add(4*time.Minute))); err != nil {
+	if _, err := s.RecordExternal(p.ID, poll("3", "\u8fd8\u6ca1\u5b8c\u5168\u9a6f\u670d", "", at.Add(4*time.Minute))); err != nil {
 		t.Fatal(err)
 	}
 	// discord_reply via=web: Fennec's record, named from the history.
@@ -113,13 +113,13 @@ func TestRecordExternalTellsFennecFromThePerson(t *testing.T) {
 		t.Fatalf("conversation name %q", got)
 	}
 	s.RecordExternal(p.ID, ExternalMessage{Source: "discord_web", Kind: "personal_dm", ConversationID: "152", Conversation: "Guanlan",
-		ID: "1", Author: "the person", Text: "好啊，方便的话帮忙引荐一下", Outgoing: true, By: ExternalByFennec, At: at})
+		ID: "1", Author: "the person", Text: "\u597d\u554a\uff0c\u65b9\u4fbf\u7684\u8bdd\u5e2e\u5fd9\u5f15\u8350\u4e00\u4e0b", Outgoing: true, By: ExternalByFennec, At: at})
 	// The next poll: the edited Fennec reply comes as the account's own
 	// (by=person if the poll didn't know), the person's lines too.
 	n, err := s.RecordExternal(p.ID,
-		poll("1", "好啊，方便的话帮忙引荐一下 ~~", ExternalByPerson, at),
-		poll("2", "agent 乱说话", ExternalByPerson, at.Add(23*time.Second)),
-		poll("3", "还没完全驯服", ExternalByPerson, at.Add(4*time.Minute)))
+		poll("1", "\u597d\u554a\uff0c\u65b9\u4fbf\u7684\u8bdd\u5e2e\u5fd9\u5f15\u8350\u4e00\u4e0b ~~", ExternalByPerson, at),
+		poll("2", "agent \u4e71\u8bf4\u8bdd", ExternalByPerson, at.Add(23*time.Second)),
+		poll("3", "\u8fd8\u6ca1\u5b8c\u5168\u9a6f\u670d", ExternalByPerson, at.Add(4*time.Minute)))
 	if err != nil || n == 0 {
 		t.Fatalf("recorded %d, %v", n, err)
 	}
@@ -137,9 +137,9 @@ func TestRecordExternalTellsFennecFromThePerson(t *testing.T) {
 	text, _ := os.ReadFile(filepath.Join(s.ExternalHistoryDir(p.ID), "2026-12-04"))
 	got := string(text)
 	for _, want := range []string{
-		"› Guanlan (152) › Shiqi Mei (150) [sent by Fennec for the person]:\n> 好啊",
-		"› Guanlan (152) › Shiqi Mei (150) [typed by the person]:\n> agent 乱说话",
-		"› Guanlan (152) › Shiqi Mei (150) [typed by the person]:\n> 还没完全驯服",
+		"› Guanlan (152) › Shiqi Mei (150) [sent by Fennec for the person]:\n> \u597d\u554a",
+		"› Guanlan (152) › Shiqi Mei (150) [typed by the person]:\n> agent \u4e71\u8bf4\u8bdd",
+		"› Guanlan (152) › Shiqi Mei (150) [typed by the person]:\n> \u8fd8\u6ca1\u5b8c\u5168\u9a6f\u670d",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
@@ -149,7 +149,7 @@ func TestRecordExternalTellsFennecFromThePerson(t *testing.T) {
 		t.Errorf("sidebar noise kept:\n%s", got)
 	}
 	// Seen again unchanged: nothing to do.
-	if n, _ := s.RecordExternal(p.ID, poll("3", "还没完全驯服", ExternalByPerson, at.Add(4*time.Minute))); n != 0 {
+	if n, _ := s.RecordExternal(p.ID, poll("3", "\u8fd8\u6ca1\u5b8c\u5168\u9a6f\u670d", ExternalByPerson, at.Add(4*time.Minute))); n != 0 {
 		t.Fatalf("unchanged recorded %d", n)
 	}
 }

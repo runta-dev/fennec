@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "thread": "FEN-824",
+  "session": "50f0cbd7876b75aea2cf9003dacf7d80",
+  "ui": false,
+  "human_review": true,
+  "steps": [
+    "Verify the installed relay report command against the installed daemon's real health samples and the matching device's cloud relay log.",
+    "Require at least two hours of complete observations, no online reconnections and no command-path failures; missing evidence is blocked, never a zero.",
+    "Review the separate real MacBook before/after evidence; an isolated VM cannot substitute for the requested production observation."
+  ],
+  "command": ["sh", "acceptance/scripts/FEN-824.sh"],
+  "screenshots": [],
+  "timeout_seconds": 60
+}

@@ -126,9 +126,15 @@ func serveRelay(ctx context.Context, client *ssh.Client, port int, local string,
 					remote.Close()
 					continue
 				}
-				if marker[0] != 'F' {
+				if marker[0] != 'F' && marker[0] != 'H' {
 					remote.Close()
 					continue
+				}
+				if marker[0] == 'H' {
+					if err := acknowledgeRelayClaim(ctx, remote); err != nil {
+						remote.Close()
+						continue
+					}
 				}
 				select {
 				case active <- struct{}{}:
@@ -149,4 +155,16 @@ func serveRelay(ctx context.Context, client *ssh.Client, port int, local string,
 	}
 	workers.Wait()
 	return fmt.Errorf("device relay disconnected")
+}
+
+func acknowledgeRelayClaim(ctx context.Context, remote net.Conn) error {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(ctx, func() { remote.Close() })
+	defer stop()
+	_, err := remote.Write([]byte{'A'})
+	if !stop() {
+		return ctx.Err()
+	}
+	return err
 }

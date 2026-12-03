@@ -55,6 +55,9 @@ func monitorLink(ctx context.Context, config LinkConfig, device, alias string, e
 		probed := time.Now()
 		err := config.Health(step, health)
 		cancel()
+		if ctx.Err() == nil {
+			recordRelayHealth(config, device, probed, err)
+		}
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()

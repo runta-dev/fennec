@@ -36,6 +36,7 @@ import (
 	"fennec/internal/project"
 	"fennec/internal/projecticon"
 	"fennec/internal/queuescheduler"
+	"fennec/internal/relayreport"
 	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/sensors"
 	"fennec/internal/sessiondownload"
@@ -75,6 +76,9 @@ type prefixedInput struct {
 }
 
 func run() (int, error) {
+	if len(os.Args) >= 2 && os.Args[1] == "mac-relay-report" {
+		return 0, relayreport.Command(os.Args[2:], os.Stdout)
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "build-exec" {
 		home, err := os.UserHomeDir()
 		if err != nil {

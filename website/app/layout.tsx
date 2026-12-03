@@ -3,6 +3,7 @@ import './reference-design.css';
 import './globals.css';
 import './fennec.css';
 import './theme.css';
+import './design-system.css';
 
 export const metadata = {
   metadataBase: new URL('https://fennec.runta.com'),
@@ -20,6 +21,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
+        <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>
         <script dangerouslySetInnerHTML={{ __html: themeScript }}/>
       </head>
       <body>{children}</body>

@@ -7,6 +7,7 @@ import (
 	"fennec/internal/agentcmd"
 	"fennec/internal/cloudtarget"
 	"fennec/internal/computer"
+	"fennec/internal/relayreport"
 	"flag"
 	"fmt"
 	"io"
@@ -35,6 +36,8 @@ func Run(arguments []string, output io.Writer) error {
 		return nil
 	}
 	switch arguments[0] {
+	case "mac-relay-report":
+		return relayreport.Command(arguments[1:], output)
 	case "prepare-session-update":
 		return prepareSessionUpdateCommand(arguments[1:])
 	case "computer":
