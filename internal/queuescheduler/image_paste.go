@@ -75,6 +75,11 @@ func SendRequest(ctx context.Context, store board.Store, query func(context.Cont
 		// editing the draft. fen session status surfaces a visible placeholder.
 		return fmt.Errorf("image paste outcome needs confirmation")
 	}
+	if request.Agent == "kimi" {
+		if err := waitForKimiInput(ctx, query, terminal); err != nil {
+			return err
+		}
+	}
 	paths, err := uploadImages(ctx, store, query, terminal, images)
 	if err != nil {
 		return err
