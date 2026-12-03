@@ -113,7 +113,7 @@ func TestStoryJSPreLedeUsesTextContent(t *testing.T) {
 
 // The shipped cover keeps its headline (h1.st from OpeningTitle, .ss from
 // OpeningLines) together with the name field, on the story page, the static
-// capture and the handoff page.
+// capture.
 func TestCoverHeadlineStaysWithNameField(t *testing.T) {
 	r := report(t)
 	deck, err := Deck(r, Options{})
@@ -124,10 +124,6 @@ func TestCoverHeadlineStaysWithNameField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handoff, err := CoverHandoffPage(r)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var h1, ss strings.Builder
 	for _, l := range wrapped.OpeningTitle {
 		h1.WriteString("<span>" + html.EscapeString(l) + "</span>")
@@ -135,7 +131,7 @@ func TestCoverHeadlineStaysWithNameField(t *testing.T) {
 	for _, l := range wrapped.OpeningLines {
 		ss.WriteString("<div>" + html.EscapeString(l) + "</div>")
 	}
-	for name, page := range map[string][]byte{"deck": deck, "start": start, "handoff": handoff} {
+	for name, page := range map[string][]byte{"deck": deck, "start": start} {
 		s := string(page)
 		i := strings.Index(s, `<div id="start" class="start">`)
 		if i < 0 {
@@ -148,43 +144,6 @@ func TestCoverHeadlineStaysWithNameField(t *testing.T) {
 		if field < 0 || head < 0 || sub < 0 || !(field < head && head < sub) {
 			t.Errorf("%s: field %d, h1.st %d, .ss %d", name, field, head, sub)
 		}
-	}
-}
-
-// The handoff page is the real cover with an empty field and its own script;
-// it is the only page allowed to connect, and only to its own origin.
-func TestCoverHandoffPage(t *testing.T) {
-	r := report(t)
-	page, err := CoverHandoffPage(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := string(page)
-	js, _ := assets.ReadFile("assets/handoff.js")
-	if !strings.Contains(s, `connect-src 'self'`) || !strings.Contains(s, `<body class="story">`) || !strings.Contains(s, `id="toast"`) {
-		t.Fatal("handoff page head or body")
-	}
-	if !strings.Contains(s, `fetch('name'`) || strings.Contains(s, "function splitWords") || len(js) == 0 {
-		t.Fatal("handoff page must run handoff.js, not story.js")
-	}
-	if !strings.Contains(s, `<div class="label">Your year</div>`) || !strings.Contains(s, `id="go" class="unwrap"`) {
-		t.Fatal("handoff cover must start blank with the shipped button")
-	}
-	deck, _ := Deck(r, Options{})
-	single, _ := CardOpts(r, 1, Options{})
-	for _, other := range [][]byte{deck, single} {
-		if strings.Contains(string(other), "connect-src") {
-			t.Fatal("only the handoff page may connect")
-		}
-	}
-	src := string(js)
-	for _, want := range []string{`referrerPolicy:'same-origin'`, `'Content-Type':'application/json'`, `addEventListener('pagehide',send)`, `label.textContent=yearLabel(`, `this device`} {
-		if !strings.Contains(src, want) {
-			t.Errorf("handoff.js lacks %q", want)
-		}
-	}
-	if strings.Contains(src, "innerHTML") || strings.Contains(src, "localStorage") || strings.Contains(src, "this Mac") {
-		t.Fatal("handoff.js must not use innerHTML, localStorage or say this Mac")
 	}
 }
 

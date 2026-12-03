@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"fennec/internal/wrapped"
+	"fennec/internal/wrapped/render"
 )
 
 type wrappedFake struct {
@@ -682,44 +683,41 @@ func TestWrappedAskWalksRankedAgentsWithTheOnePrompt(t *testing.T) {
 }
 
 // The name typed on the cover never reaches an agent: every opted-in ask
-// sends AskPrompt alone, typed or blank, and the name only reaches the deck.
+// sends AskPrompt alone, and generation renders an anonymous deck.
 func TestWrappedAskPromptNeverCarriesCoverName(t *testing.T) {
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
-	for _, typed := range []string{"Ke", "Fixture Typed", "", "   "} {
-		f := newAskFake(t, "y\ny\n", true)
-		f.io.now = func() time.Time { return now }
-		f.io.coverName = func(wrapped.Report, func(string) error) string { return typed }
-		f.io.collect = func(string, wrapped.Options) wrapped.Report {
-			r := wrapped.Report{Year: 2026, Persona: wrapped.PersonaResult{Persona: "conductor", Title: "Conductor"},
-				Total: wrapped.Stats{Sessions: 200, ActiveDays: 40, MessagesFromMe: 900, WordsFromMe: 12000},
-				Agents: map[string]wrapped.Stats{
-					"claude": {Sessions: 40, Tokens: &wrapped.Tokens{Total: 5000}, LastUsed: now},
-					"codex":  {Sessions: 20, Tokens: &wrapped.Tokens{Total: 3000}, LastUsed: now},
-					"cursor": {Sessions: 50, Tokens: &wrapped.Tokens{Total: 9000}, LastUsed: now},
-				}}
-			_ = r.ApplyPasted(nil)
-			return r
+	f := newAskFake(t, "y\ny\n", true)
+	f.io.now = func() time.Time { return now }
+	f.io.collect = func(string, wrapped.Options) wrapped.Report {
+		r := wrapped.Report{Year: 2026, Persona: wrapped.PersonaResult{Persona: "conductor", Title: "Conductor"},
+			Total: wrapped.Stats{Sessions: 200, ActiveDays: 40, MessagesFromMe: 900, WordsFromMe: 12000},
+			Agents: map[string]wrapped.Stats{
+				"claude": {Sessions: 40, Tokens: &wrapped.Tokens{Total: 5000}, LastUsed: now},
+				"codex":  {Sessions: 20, Tokens: &wrapped.Tokens{Total: 3000}, LastUsed: now},
+				"cursor": {Sessions: 50, Tokens: &wrapped.Tokens{Total: 9000}, LastUsed: now},
+			}}
+		_ = r.ApplyPasted(nil)
+		return r
+	}
+	var names []string
+	write := f.io.writeDeck
+	f.io.writeDeck = func(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
+		names = append(names, name)
+		return write(r, dir, chrome, name, log)
+	}
+	if err := runWrapped(nil, f.io); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.prompts) == 0 {
+		t.Fatal("no agent was asked")
+	}
+	for _, p := range f.prompts {
+		if p != wrapped.AskPrompt || strings.Contains(p, "Fixture") || strings.Contains(p, "Address them") {
+			t.Fatalf("prompt %q, want AskPrompt alone", p)
 		}
-		var names []string
-		write := f.io.writeDeck
-		f.io.writeDeck = func(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
-			names = append(names, name)
-			return write(r, dir, chrome, name, log)
-		}
-		if err := runWrapped(nil, f.io); err != nil {
-			t.Fatal(err)
-		}
-		if len(f.prompts) == 0 {
-			t.Fatalf("%q: no agent was asked", typed)
-		}
-		for _, p := range f.prompts {
-			if p != wrapped.AskPrompt || strings.Contains(p, "Fixture") || strings.Contains(p, "Address them") {
-				t.Fatalf("%q: prompt %q, want AskPrompt alone", typed, p)
-			}
-		}
-		if !reflect.DeepEqual(names, []string{typed}) {
-			t.Fatalf("%q: deck names %q", typed, names)
-		}
+	}
+	if !reflect.DeepEqual(names, []string{""}) {
+		t.Fatalf("deck names %q", names)
 	}
 }
 
@@ -973,5 +971,61 @@ func TestWrappedRunnerAskReusesReport(t *testing.T) {
 	view = waitWrappedJob(r, 5*time.Second)
 	if view.State != "done" || view.Result == nil || view.Result.Notes != "notes" {
 		t.Fatalf("open with ask: %+v", view)
+	}
+}
+
+func TestWrappedNoNameHandoff(t *testing.T) {
+	files, err := filepath.Glob("wrapped*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, forbidden := range []string{"net.Listen(", "coverNameHandoff", "serveCoverName", ".coverName"} {
+			if bytes.Contains(data, []byte(forbidden)) {
+				t.Fatalf("%s contains %s", file, forbidden)
+			}
+		}
+	}
+}
+
+func TestWrappedDefaultRenderAvoidsDownloads(t *testing.T) {
+	f := newWrappedFake(t, []string{"claude"}, "", true)
+	t.Setenv("HOME", f.io.home)
+	downloads := filepath.Join(f.io.home, "Downloads")
+	// A discoverable browser in Downloads must never be selected or launched.
+	if err := os.Mkdir(downloads, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(downloads, "chrome-headless-shell"), []byte("fixture"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", downloads)
+	if p := render.FindChrome(f.io.home, ""); wrapped.InDownloads(f.io.home, p) {
+		t.Fatal(p)
+	}
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(f.io.home, ".cache"))
+	var err error
+	f.io.cacheDir, err = os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.io.writeDeck = render.Write
+	if err := runWrapped([]string{"--yes"}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(f.io.cacheDir, "fennec", "wrapped", "2026", "index.html")
+	if !reflect.DeepEqual(f.opened, []string{want}) {
+		t.Fatalf("opened %v", f.opened)
+	}
+	f.io.cacheDir = downloads
+	if err := runWrapped([]string{"--yes"}, f.io); err == nil {
+		t.Fatal("accepted Downloads as an implicit output directory")
 	}
 }

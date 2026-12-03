@@ -59,7 +59,7 @@
  {{template "ftr" (frame . "persona" "")}}</section>{{end}}
 {{define "notes"}}<section class="card cn" id="card-{{index .Pos "notes"}}"><div class="wrap">{{template "hdr" (frame . "notes" "Your card")}}
  <div class="q">{{.Notes.Head}}</div>
- {{if eq .Notes.State "notes"}}<div class="nboard n{{len .Notes.Notes}}">{{range .Notes.Notes}}<div class="npatch" data-agent-quote="{{.ID}}" style="left:{{.X}}px;top:{{.Y}}px;width:{{.W}}px;height:{{.H}}px;z-index:{{.Z}};transform:rotate({{.Rotate}}deg);background:{{.Color}}"><i class="nacc" aria-hidden="true"></i><div class="ntext" style="font-size:{{.FontPx}}px">{{.Text}}</div><div class="nsig">{{template "icon" .Who}}<span class="nname">{{.Who.Name}}</span></div></div>{{end}}</div>{{if .Notes.Skips}}<div class="note nfoot nhints">{{range .Notes.Skips}}<div class="nskip">{{template "icon" .Who}}<span class="nskip-name">{{.Who.Name}}</span><span class="nskip-err">{{.Error}}</span>{{.ActionHTML}}</div>{{end}}<div class="nskip-rerun">{{if .Notes.Desktop}}Then come back and click Regenerate.{{else}}Then rerun <code>fen wrapped</code>{{end}}</div></div>{{end}}
+ {{if eq .Notes.State "notes"}}<div class="nboard n{{len .Notes.Notes}}">{{range .Notes.Notes}}<div class="npatch" data-agent-quote="{{.ID}}" style="left:{{.X}}px;top:{{.Y}}px;width:{{.W}}px;height:{{.H}}px;z-index:{{.Z}};transform:rotate({{.Rotate}}deg);background:{{.Color}}"><i class="nacc" aria-hidden="true"></i><div class="ntext" {{if $.Story}}data-base="{{.Original}}" data-greeting="{{lowerFirst .Original}}" {{end}}style="font-size:{{.FontPx}}px">{{.Text}}</div><div class="nsig">{{template "icon" .Who}}<span class="nname">{{.Who.Name}}</span></div></div>{{end}}</div>{{if .Notes.Skips}}<div class="note nfoot nhints">{{range .Notes.Skips}}<div class="nskip">{{template "icon" .Who}}<span class="nskip-name">{{.Who.Name}}</span><span class="nskip-err">{{.Error}}</span>{{.ActionHTML}}</div>{{end}}<div class="nskip-rerun">{{if .Notes.Desktop}}Then come back and click Regenerate.{{else}}Then rerun <code>fen wrapped</code>{{end}}</div></div>{{end}}
  {{else if eq .Notes.State "skipped"}}{{with .Notes.Sub}}<div class="nlead">{{.}}</div>{{end}}{{if .Notes.Skips}}<div class="note nsub nhints">{{range .Notes.Skips}}<div class="nskip">{{template "icon" .Who}}<span class="nskip-name">{{.Who.Name}}</span><span class="nskip-err">{{.Error}}</span>{{.ActionHTML}}</div>{{end}}<div class="nskip-rerun">{{if .Notes.Desktop}}Then come back and click Regenerate.{{else}}Then rerun <code>fen wrapped</code>{{end}}</div></div>{{end}}
  {{end}}
 </div>
@@ -117,19 +117,13 @@
 {{end}}
 {{define "start"}}<div id="start" class="start"><section class="card first on" aria-label="Agents Wrapped"><div class="wrap">{{template "hdr" (frame . "start" .CoverLabel)}}
  <div class="hero"><img class="sil" alt="" src="{{.Start}}"></div>
- <label class="nmf"><span>Who&#39;s behind the mask?</span><input id="nm" value="{{.Name}}" maxlength="60" placeholder="Your name (optional)" autocomplete="off" aria-label="Who&#39;s behind the mask?"></label>
+ <label class="nmf"><span>Who&#39;s behind the mask? Your name stays on this device.</span><input id="nm" value="{{.Name}}" maxlength="60" placeholder="Your name (optional)" autocomplete="off" aria-label="Who&#39;s behind the mask?"></label>
  <h1 class="st">{{range .Questions}}<span>{{.}}</span>{{end}}</h1>
  <div class="ss">{{range .Subs}}<div>{{.}}</div>{{end}}</div>
  <button type="button" id="go" class="unwrap">{{.CoverButton}}</button>
  <div class="cnote"><p class="priv">{{.CoverPrivacy}}</p>{{if .Sources}}<p class="srcs">{{.Sources}}</p>{{end}}{{if .SourceList}}<details class="srcd"><summary>{{.CoverDetailsLabel}}</summary><p class="dtx">{{.CoverDetails}}</p><ul>{{range .SourceList}}<li><b>{{.Name}}</b> {{.Paths}}</li>{{end}}</ul></details>{{end}}</div></div>
  <div class="foot"><span class="sh">{{.CoverHint}}</span></div></section></div>{{end}}
 {{define "start_single"}}{{template "head" .}}<body class="single">{{template "start" .}}</body></html>
-{{end}}
-{{define "handoff"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'"><title>Agents Wrapped</title><style>{{.CSS}}</style></head><body class="story">
-<div id="toast" class="toast" role="status" aria-live="polite"></div>
-{{template "start" .}}
-<script>{{.JS}}</script>
-</body></html>
 {{end}}
 {{define "single"}}{{template "head" .}}<body class="single">{{template "slot" (slot . .Only)}}</body></html>
 {{end}}

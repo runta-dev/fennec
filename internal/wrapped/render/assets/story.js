@@ -152,10 +152,7 @@
     music.muted=muted();
     if(mute)mute.textContent=music.muted?'Sound off':'Sound on';
   }
-  // Cover name: only what was typed on the cover in this run (the run bakes
-  // it into the field and the cards); never a remembered or system name.
-  // Live-updates the start eyebrow and both persona ledes; also personalizes
-  // Share text.
+  // The name lives in the cover field for this open story.
   var nm=document.getElementById('nm');
   var AP='\u2019', ELL='\u2026', COVER_MAX=16, LEDE_MAX=20;
   function name(){return nm?nm.value.trim():'';}
@@ -187,6 +184,9 @@
     if(label)label.textContent=yearLabel(who);
     var ledes=document.querySelectorAll('.c5 .rev-lede, body.single .c5 .lede');
     for(var i=0;i<ledes.length;i++)setLede(ledes[i],who);
+    document.querySelectorAll('.ntext[data-base]').forEach(function(note){
+      note.textContent=who?trunc(who,LEDE_MAX)+', '+note.dataset.greeting:note.dataset.base;
+    });
     var pres=document.querySelectorAll('.c5 .pre-lede');
     for(var j=0;j<pres.length;j++)setPre(pres[j],who);
   }
@@ -222,11 +222,32 @@
   var toastT=null;
   function toast(msg){var t=document.getElementById('toast');if(!t)return;t.textContent=msg;t.classList.add('on');
     clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on');},6000);}
-  function pngBlob(el){
-    var u=el&&el.getAttribute('data-png');if(!u)return null;
-    try{var b=atob(u.slice(u.indexOf(',')+1)),a=new Uint8Array(b.length);for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);
-      return new Blob([a],{type:'image/png'});}catch(x){return null;}
+  async function pngBlob(el, who){
+    var url=el.getAttribute('data-png');
+    if(!url)return null;
+    if(!who){
+      var raw=atob(url.slice(url.indexOf(',')+1));
+      return new Blob([Uint8Array.from(raw,function(c){return c.charCodeAt(0);})],{type:'image/png'});
+    }
+    var img=new Image();
+    img.src=url;
+    await img.decode();
+    var canvas=document.createElement('canvas');
+    canvas.width=img.naturalWidth;
+    canvas.height=img.naturalHeight;
+    var ctx=canvas.getContext('2d');
+    ctx.drawImage(img,0,0);
+    // Place the byline in the spare margin below the baked footer.
+    ctx.scale(canvas.width/1080,canvas.height/1920);
+    ctx.font='600 28px '+getComputedStyle(el.closest('.card')).fontFamily;
+    ctx.fillStyle='#202020';
+    ctx.textAlign='center';
+    ctx.fillText(who,540,1882,888);
+    return new Promise(function(resolve,reject){
+      canvas.toBlob(function(blob){if(blob)resolve(blob);else reject(new Error('PNG encoding failed'));},'image/png');
+    });
   }
+  function exportError(){toast('Could not prepare the image. Try again.');}
   function intent(text){window.open('https://x.com/intent/post?text='+encodeURIComponent(text),'_blank','noopener');}
   // Saving never links to card-N.png: a file:// page may not download a
   // sibling file, so the PNG comes from the page itself as a blob URL.
@@ -243,22 +264,21 @@
     copied.then(function(ok){toast(ok?'Image copied: paste it into your post (Cmd+V)':'Image saved: attach it to your post');});
   }
   [].forEach.call(document.querySelectorAll('.sx'),function(share){share.addEventListener('click',function(e){e.stopPropagation();
-    var text=share.getAttribute('data-share'), who=name();
-    if(who)text=text.replace(/^My Agents Wrapped/,who+'\u2019s Agents Wrapped');
-    var blob=pngBlob(share);
-    if(!blob){intent(text);return;}
-    var file=null;try{file=new File([blob],'agents-wrapped.png',{type:'image/png'});}catch(x){}
-    if(file&&navigator.canShare&&navigator.share){
-      var can=false;try{can=navigator.canShare({files:[file]});}catch(x){}
-      if(can){navigator.share({files:[file],text:text}).catch(function(err){if(err&&err.name==='AbortError')return;copyAndPost(blob,text);});return;}
-    }
-    copyAndPost(blob,text);});});
+    var text=share.getAttribute('data-share');
+    pngBlob(share,name()).then(function(blob){
+      if(!blob){intent(text);return;}
+      var file=null;try{file=new File([blob],'agents-wrapped.png',{type:'image/png'});}catch(x){}
+      if(file&&navigator.canShare&&navigator.share){
+        var can=false;try{can=navigator.canShare({files:[file]});}catch(x){}
+        if(can){navigator.share({files:[file],text:text}).catch(function(err){if(err&&err.name==='AbortError')return;copyAndPost(blob,text);});return;}
+      }
+      copyAndPost(blob,text);}).catch(exportError);});});
   var edit=document.getElementById('edit');
   if(edit)edit.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
     document.getElementById('start').style.display='';if(nm)nm.focus();});
   // Save image on every card: that card's own PNG, from the page itself.
   [].forEach.call(document.querySelectorAll('.sv'),function(sv){sv.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
-    var blob=pngBlob(sv);if(blob){download(blob,sv.getAttribute('data-file'));toast('Image saved');}});});
+    pngBlob(sv,name()).then(function(blob){if(blob){download(blob,sv.getAttribute('data-file'));toast('Image saved');}}).catch(exportError);});});
   // Save all images: one STORE zip (PNGs are already compressed) built from
   // every card's in-page PNG, named after each card's own Save image file.
   var crcT=null;
@@ -288,19 +308,19 @@
     e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,size,true);e.setUint32(16,off,true);
     return new Blob(parts.concat(dir,[e.buffer]),{type:'application/zip'});
   }
-  function bytes(el){
-    var u=el.getAttribute('data-png');if(!u)return null;
-    var b=atob(u.slice(u.indexOf(',')+1)),a=new Uint8Array(b.length);for(var k=0;k<b.length;k++)a[k]=b.charCodeAt(k);return a;
-  }
   // One zip click only: staggered multi-download lets browsers keep a single
   // file, which looked like "Save all saved only the persona card".
   [].forEach.call(document.querySelectorAll('.sa'),function(sa){sa.addEventListener('click',function(e){e.preventDefault();e.stopPropagation();
-    var files=[];
-    [].forEach.call(document.querySelectorAll('.stage .sv'),function(sv){var a=bytes(sv);if(a)files.push({name:sv.getAttribute('data-file'),data:a});});
-    if(!files.length)return;
-    var blob=null;try{blob=zip(files);}catch(x){}
-    if(!blob)return;
-    download(blob,sa.getAttribute('data-zip'));toast('Images saved');});});
+    var who=name();
+    async function saveAll(){
+      var files=[];
+      for(var sv of document.querySelectorAll('.stage .sv')){
+        var png=await pngBlob(sv,who);
+        files.push({name:sv.getAttribute('data-file'),data:new Uint8Array(await png.arrayBuffer())});
+      }
+      if(files.length){download(zip(files),sa.getAttribute('data-zip'));toast('Images saved');}
+    }
+    saveAll().catch(exportError);});});
   pbs.forEach(function(pb){pb.addEventListener('click',function(e){e.stopPropagation();pb.blur();if(started)toggle();});});
   // Ask my agents: only when the page is hosted by the Fennec app, which
   // runs the ask with the stats already computed and re-renders the card.

@@ -43,14 +43,6 @@ type wrappedIO struct {
 	askTimeout       time.Duration
 	resolveAgent     func(agent string) bool
 	askAgent         func(ctx context.Context, agent, prompt string) (string, error)
-	// coverName serves the cover on 127.0.0.1, opens it with open and
-	// returns the name typed there, or "" (blank, closed, timed out). Nil
-	// never asks: tests and runners without a browser.
-	coverName func(r wrapped.Report, open func(string) error) string
-	// name is the name typed on the cover in this run, "" for none. It is
-	// the only name the page and the cards ever get; it never goes into a
-	// prompt, so it stays on this device.
-	name string
 }
 
 // wrappedCommand builds the local year in review. It asks before reading;
@@ -71,7 +63,7 @@ func wrappedCommand(arguments []string, output io.Writer) error {
 		stdinTTY: isTerminal(os.Stdin), outTTY: isTerminal(os.Stdout) || isTerminal(os.Stderr),
 		home: home, cacheDir: cache, getenv: os.Getenv, goos: runtime.GOOS, hostname: host,
 		open: openInBrowser, now: time.Now, chrome: render.FindChrome, writeDeck: render.Write,
-		collect: wrapped.Collect, detect: wrapped.Detect, coverName: coverNameHandoff,
+		collect: wrapped.Collect, detect: wrapped.Detect,
 		askTimeout:   defaultAskAgentTimeout,
 		resolveAgent: run.available,
 		askAgent:     run.ask,
@@ -235,18 +227,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	if len(report.Agents) == 0 {
 		return fmt.Errorf("No agent history could be read for %d, so there is nothing to wrap yet. Check that this account can read the agents' folders.", f.year)
 	}
-	// A run that opens the page takes the name from its cover first, so the
-	// opted-in ask and the baked cards of this same run use it.
 	reason := browserBlock(f.noOpen, w.getenv, w.goos, w.stdinTTY, w.outTTY)
-	if !f.json && reason == "" && w.coverName != nil {
-		w.name = w.coverName(report, func(url string) error {
-			err := w.open(url)
-			if err == nil {
-				fmt.Fprintln(w.stderr, coverNameWaitLine)
-			}
-			return err
-		})
-	}
 	if askAgents {
 		askLocalAgents(&report, w, nil)
 	}
@@ -414,7 +395,7 @@ func openInBrowser(path string) error {
 func writeWrapped(r wrapped.Report, f wrappedFlags, w wrappedIO) (string, error) {
 	chrome := w.chrome(w.home, f.chrome)
 	if f.htmlDir != "" {
-		if err := w.writeDeck(r, f.htmlDir, chrome, w.name, w.stderr); err != nil {
+		if err := w.writeDeck(r, f.htmlDir, chrome, "", w.stderr); err != nil {
 			return "", err
 		}
 		removeStaleCards(f.htmlDir, r, chrome != "")
@@ -424,7 +405,7 @@ func writeWrapped(r wrapped.Report, f wrappedFlags, w wrappedIO) (string, error)
 		}
 		return abs, nil
 	}
-	if w.cacheDir == "" {
+	if w.cacheDir == "" || wrapped.InDownloads(w.home, w.cacheDir) {
 		return "", errors.New("fen wrapped: no cache folder on this device; pass --html <dir>")
 	}
 	dir := filepath.Join(w.cacheDir, "fennec", "wrapped", strconv.Itoa(f.year))
@@ -445,7 +426,7 @@ func writeWrapped(r wrapped.Report, f wrappedFlags, w wrappedIO) (string, error)
 	if chrome == "" {
 		fmt.Fprintln(w.stderr, "No local Chrome found, so the page has no PNG share cards. Pass --chrome <path> to add them.")
 	}
-	if err := w.writeDeck(r, next, chrome, w.name, quietLog{w.stderr}); err != nil {
+	if err := w.writeDeck(r, next, chrome, "", quietLog{w.stderr}); err != nil {
 		return "", err
 	}
 	old := dir + ".old"

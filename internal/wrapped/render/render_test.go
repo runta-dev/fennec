@@ -64,7 +64,7 @@ func TestDeckIsLocalStory(t *testing.T) {
 		}
 	}
 	// Saving uses the in-page PNG as a blob URL; a file:// page may not download a sibling file.
-	if regexp.MustCompile(`card-[0-9]+\.png`).MatchString(html) || !strings.Contains(html, "var blob=pngBlob(sv);if(blob){download(blob,") ||
+	if regexp.MustCompile(`card-[0-9]+\.png`).MatchString(html) || !strings.Contains(html, "pngBlob(sv,name()).then(function(blob){if(blob){download(blob,") ||
 		!strings.Contains(html, "URL.createObjectURL(blob)") || !strings.Contains(html, "URL.revokeObjectURL(u)") {
 		t.Fatal("save must use the in-page PNG, never a card file link")
 	}

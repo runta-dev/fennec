@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"fennec/internal/wrapped"
 )
 
 const (
@@ -48,8 +50,21 @@ func isHeadlessShell(chrome string) bool {
 	return base == "chrome-headless-shell" || base == "headless_shell"
 }
 
+// chromeOnPath skips protected directories before doing executable lookups.
+func chromeOnPath(home, name string) string {
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		if !filepath.IsAbs(dir) || wrapped.InDownloads(home, dir) {
+			continue
+		}
+		if path, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
+			return path
+		}
+	}
+	return ""
+}
+
 func findHeadlessShell(home string) string {
-	if path, err := exec.LookPath("chrome-headless-shell"); err == nil {
+	if path := chromeOnPath(home, "chrome-headless-shell"); path != "" {
 		return path
 	}
 	for _, p := range headlessShellPaths {
@@ -105,7 +120,7 @@ func FindChrome(home, override string) string {
 		}
 	}
 	for _, name := range []string{"google-chrome", "google-chrome-stable", "chromium", "chromium-browser"} {
-		if path, err := exec.LookPath(name); err == nil {
+		if path := chromeOnPath(home, name); path != "" {
 			return path
 		}
 	}

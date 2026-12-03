@@ -16,6 +16,7 @@ import (
 
 	"fennec/internal/agentcmd"
 	"fennec/internal/launcher"
+	"fennec/internal/wrapped"
 )
 
 // Agents Wrapped finds agent CLIs from the fen service process. The desktop
@@ -283,7 +284,7 @@ func (p *wrappedPathResolver) path() (path, source string) {
 			return
 		}
 		dir = filepath.Clean(dir)
-		if seen[dir] || !ok(dir) {
+		if seen[dir] || wrapped.InDownloads(p.home, dir) || !ok(dir) {
 			return
 		}
 		seen[dir] = true

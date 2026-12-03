@@ -21,8 +21,9 @@ import (
 var assets embed.FS
 
 var page = template.Must(template.New("deck.html.tmpl").Funcs(template.FuncMap{
-	"slot":  func(v view, id string) slotOf { return slotOf{v, id} },
-	"frame": frameFor,
+	"slot":       func(v view, id string) slotOf { return slotOf{v, id} },
+	"frame":      frameFor,
+	"lowerFirst": lowerFirst,
 }).ParseFS(assets, "assets/deck.html.tmpl"))
 
 func dataURL(name, mime string) template.URL {
@@ -237,11 +238,11 @@ type highlight struct {
 }
 
 type signedNote struct {
-	ID, Text, Color string
-	Who             who
-	X, Y, W, H, Z   int
-	Rotate          float64
-	FontPx          int
+	ID, Text, Original, Color string
+	Who                       who
+	X, Y, W, H, Z             int
+	Rotate                    float64
+	FontPx                    int
 }
 
 // skipHintView is one failed-agent row on the greeting card (icon + name +
@@ -667,7 +668,7 @@ func cardSignedNotes(v any) []signedNote {
 			fontPx = wrapped.FitNoteFontPx(len(layouts), n.W, n.H, len([]rune(line)))
 		}
 		out = append(out, signedNote{
-			ID: n.Agent, Who: agent(n.Agent), Text: line, Color: n.Color,
+			ID: n.Agent, Who: agent(n.Agent), Text: line, Original: line, Color: n.Color,
 			X: int(math.Round(n.X)), Y: int(math.Round(n.Y)),
 			W: int(math.Round(n.W)), H: int(math.Round(n.H)),
 			Z: z, Rotate: n.Rotate, FontPx: fontPx,
@@ -988,20 +989,6 @@ func PersonaPreRevealCard(r wrapped.Report, name string) ([]byte, error) {
 	v.CSS = personaFontCSS() + v.CSS
 	var b bytes.Buffer
 	err := page.ExecuteTemplate(&b, "single", v)
-	return b.Bytes(), err
-}
-
-// CoverHandoffPage is the cover a run serves on its own 127.0.0.1 address
-// before it asks agents and bakes the cards: the same start card with an
-// empty name field, and a script that posts the typed name back to that
-// address once. Its policy is the only one with connect-src 'self'.
-func CoverHandoffPage(r wrapped.Report) ([]byte, error) {
-	v := build(r)
-	applyUserName(&v, "")
-	js, _ := assets.ReadFile("assets/handoff.js")
-	v.JS = template.JS(js)
-	var b bytes.Buffer
-	err := page.ExecuteTemplate(&b, "handoff", v)
 	return b.Bytes(), err
 }
 
