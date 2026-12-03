@@ -126,8 +126,14 @@ mod native {
                 let web: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame configuration: &*config];
                 let load_web = web.clone();
                 let load_url = url.clone();
-                let completion = block2::RcBlock::new(move |rules: *mut AnyObject, _error: *mut AnyObject| {
-                    if rules.is_null() { return; }
+                let completion = block2::RcBlock::new(move |rules: *mut AnyObject, error: *mut AnyObject| {
+                    if rules.is_null() {
+                        if !error.is_null() {
+                            let description: Retained<NSString> = msg_send![error, localizedDescription];
+                            tracing::error!("offline preview rules: {}", description);
+                        }
+                        return;
+                    }
                     let configuration: Retained<AnyObject> = msg_send![&*load_web, configuration];
                     let controller: Retained<AnyObject> = msg_send![&*configuration, userContentController];
                     let _: () = msg_send![&*controller, addContentRuleList: rules];
@@ -157,6 +163,20 @@ mod native {
         PANEL.with(|slot| unsafe {
             let slot = slot.borrow();
             let Some(panel) = slot.as_ref() else { return; };
+            if let Some(content) = panel.content.as_ref() {
+                let web: Bool = msg_send![&**content, isKindOfClass: class!(WKWebView)];
+                if web.as_bool() {
+                    let completion = block2::RcBlock::new(|result: *mut AnyObject, error: *mut AnyObject| {
+                        for value in [result, error] {
+                            if !value.is_null() {
+                                let description: Retained<NSString> = msg_send![value, description];
+                                tracing::info!("fixture preview document: {}", description);
+                            }
+                        }
+                    });
+                    let _: () = msg_send![&**content, evaluateJavaScript: &*NSString::from_str("document.documentElement.outerHTML") completionHandler: &*completion];
+                }
+            }
             let window: Retained<AnyObject> = msg_send![&*panel.alert, window];
             let view: Retained<AnyObject> = msg_send![&*window, contentView];
             let bounds: NSRect = msg_send![&*view, bounds];
