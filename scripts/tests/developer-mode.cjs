@@ -39,13 +39,17 @@ const dialogNodes = {
   '.developer-custom-apply': makeNode('button'),
   '#developer-api-value': makeNode('code'),
   '#developer-ssh-value': makeNode('code'),
-  '#developer-nodelay': makeNode('button')
+  '#developer-nodelay': makeNode('button'),
+  '#fennec-desktop-label': makeNode('span'),
+  '#fennec-desktop-alpha': makeNode('span'),
+  '#fennec-desktop': makeNode('button')
 };
 let createdDialog = null;
 const sent = [];
 
+let desktopToggles = 0, desktopSyncs = 0;
 const context = vm.createContext({
-  window: {},
+  window: { toggleFennecDesktop() { desktopToggles++; }, syncFennecDesktopSwitch() { desktopSyncs++; } },
   Date,
   URL,
   document: {
@@ -89,4 +93,13 @@ dialogNodes['#developer-nodelay'].onclick();
 assert.equal(sent.pop(), 'settings:{"ssh_nodelay":false}');
 assert.equal(dialogNodes['#developer-nodelay'].attrs['aria-checked'], 'false');
 
-console.log('PASS developer modal Ctrl+5-click gesture, integration endpoint switch, and SSH TCP_NODELAY toggle');
+// 5. Fennec Desktop (FEN-602) lives here, named in the app language with its
+// Alpha tag; panel.js owns its state, so the row syncs on load and a click
+// hands over to window.toggleFennecDesktop.
+assert.equal(dialogNodes['#fennec-desktop-label'].textContent, '[[i18n:ui.fennec_desktop]]');
+assert.equal(dialogNodes['#fennec-desktop-alpha'].textContent, '[[i18n:ui.alpha]]');
+assert.equal(desktopSyncs, 1, 'the Fennec Desktop row syncs with panel.js once the dialog exists');
+dialogNodes['#fennec-desktop'].onclick();
+assert.equal(desktopToggles, 1);
+
+console.log('PASS developer modal Ctrl+5-click gesture, integration endpoint switch, SSH TCP_NODELAY toggle, and Fennec Desktop switch');
