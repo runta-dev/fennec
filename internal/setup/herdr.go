@@ -1,9 +1,11 @@
 package setup
 
+import "fennec/internal/toolpath"
+
 // Herdr Core owns every remote terminal. Pin the official release manifest's
 // checksums; never replace the user's already running Core with another version.
 const HerdrSetupScript = `set -eu
-export PATH="$HOME/.local/fennec/node/bin:$HOME/.local/fennec/agents/bin:$HOME/.local/bin:$PATH"
+` + toolpath.ShellExport + `
 base="$HOME/.local/fennec"
 mkdir -p "$base" "$HOME/.local/bin"
 if [ -x "$HOME/.local/bin/herdr-core" ]; then
@@ -29,7 +31,7 @@ test "$("$work/herdr-core" --version)" = 'hc 0.1.18'
 chmod 755 "$work/herdr-core"
 mv "$work/herdr-core" "$HOME/.local/bin/herdr-core"
 if [ ! -e "$HOME/.local/bin/hc" ]; then ln -s herdr-core "$HOME/.local/bin/hc"; fi
-export PATH="$HOME/.local/fennec/node/bin:$HOME/.local/fennec/agents/bin:$HOME/.local/bin:$PATH"
+` + toolpath.ShellExport + `
 herdr-core server start >/dev/null
 herdr-core ls --json >/dev/null
 `

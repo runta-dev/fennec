@@ -1,6 +1,7 @@
 package setup
 
 import (
+	"fennec/internal/toolpath"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,5 +52,16 @@ func TestHerdrReconcilePreservesUnrecognizedVersion(t *testing.T) {
 	after, _ := os.ReadFile(path)
 	if string(after) != string(original) {
 		t.Fatal("replaced user binary")
+	}
+}
+
+// The Herdr server's environment is inherited by what it starts, so its PATH
+// must carry Fennec's bins and the Go and Rust toolchain directories.
+func TestHerdrSetupScriptUsesSharedSessionPath(t *testing.T) {
+	if got := strings.Count(HerdrSetupScript, toolpath.ShellExport); got != 2 {
+		t.Fatalf("shared PATH export appears %d times", got)
+	}
+	if strings.Contains(HerdrSetupScript, `/agents/bin:$HOME/.local/bin:$PATH"`) {
+		t.Fatal("legacy PATH export remains")
 	}
 }

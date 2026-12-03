@@ -78,6 +78,8 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		return err
 	}
 	artifacts := artifactsDir(executable)
+	// The signed-in person's own git identity, for commits on the runtime.
+	gitIdentity := setup.LocalGitIdentity(ctx, home)
 	prefs := newDesktopSettings(home).value
 	magpie := prefs.Magpie
 	go setup.PrewarmNativeEnvironment(ctx)
@@ -165,7 +167,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 					}
 				}
 			}
-			inputs = gatherPreparationInputs(ctx, home, scope, owner, id, artifacts, prefs, ids, versions, localRoutes)
+			inputs = gatherPreparationInputs(ctx, home, scope, owner, id, artifacts, prefs, ids, versions, localRoutes, gitIdentity)
 		}(resolved.Owner, resolved.ID, ids, versions)
 		return nil
 	})
@@ -212,7 +214,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		launchprofile.Record("prepare.sessions_ready", started, time.Since(started))
 		return nil
 	}
-	installation, installationErr := installationFingerprint(home, scope, runtime.ID, versions, artifacts)
+	installation, installationErr := installationFingerprint(home, scope, runtime.ID, withGitIdentity(versions, gitIdentity), artifacts)
 	if retained && retain[0].Terminal != nil && installationErr == nil {
 		if command, err := setup.InstalledTerminalCommand(artifacts, terminalstream.ProtocolVersion); err == nil {
 			check, cancel := context.WithTimeout(ctx, 3*time.Second)
@@ -342,6 +344,20 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			{"Go terminal service installation failed", "terminal_binary", func(stepCtx context.Context) error {
 				return setup.InstallTerminalBinary(stepCtx, connection, artifactsDir(executable))
 			}},
+		}
+		if gitIdentity.Valid() {
+			coreSteps = append(coreSteps, setupStep{"git identity setup failed", "git_identity", func(stepCtx context.Context) error {
+				script, err := setup.GitIdentityScript(gitIdentity)
+				if err == nil {
+					err = setup.Exec(stepCtx, connection, script)
+				}
+				// Commits can still pass an identity explicitly; never block the
+				// computer, the session service or any agent on this step.
+				if err != nil {
+					log.Printf("session preparation git identity: %v", err)
+				}
+				return nil
+			}})
 		}
 		stepCtx, cancelSteps := context.WithCancel(ctx)
 		var stepWG sync.WaitGroup

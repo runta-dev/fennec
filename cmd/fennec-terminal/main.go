@@ -34,6 +34,7 @@ import (
 	"fennec/internal/stackdump"
 	"fennec/internal/tailnet"
 	"fennec/internal/terminalstream"
+	"fennec/internal/toolpath"
 	"fennec/internal/trafficbroker"
 	"fmt"
 	"io"
@@ -276,7 +277,7 @@ func run() (int, error) {
 		// Prompts typed straight into a request's session join its thread (FEN-279).
 		scheduler.Typed = queuescheduler.NewTypedMirror(chatlog.Local(), filepath.Join(home, ".fen/board/typed"))
 		// Fennec's node and agent CLIs, for what the service starts.
-		os.Setenv("PATH", filepath.Join(home, ".local/fennec/node/bin")+":"+filepath.Join(home, ".local/fennec/agents/bin")+":"+filepath.Join(home, ".local/bin")+":"+os.Getenv("PATH"))
+		os.Setenv("PATH", toolpath.Join(home, os.Getenv("PATH")))
 		// Ingestions (FEN-334): a supervisor runs each project's board
 		// patrol and judges its health; findings wake the owner agent.
 		supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store, Body: func(st ingestion.Status) string {
@@ -354,7 +355,7 @@ func run() (int, error) {
 		}
 		return hookbridge.CodexExit(binding, response), nil
 	}
-	os.Setenv("PATH", filepath.Join(home, ".local/fennec/node/bin")+":"+filepath.Join(home, ".local/fennec/agents/bin")+":"+filepath.Join(home, ".local/bin")+":"+os.Getenv("PATH"))
+	os.Setenv("PATH", toolpath.Join(home, os.Getenv("PATH")))
 	if id := os.Getenv(clipboardbridge.SessionEnv); id != "" {
 		bin, err := clipboardbridge.Bin(home, id)
 		if err != nil {

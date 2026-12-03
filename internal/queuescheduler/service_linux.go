@@ -6,12 +6,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fennec/internal/toolpath"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"syscall"
 
 	"golang.org/x/sys/unix"
@@ -152,13 +152,10 @@ func ensureProcess(home, binary string) error {
 	return nil
 }
 
+// servicePath is the PATH of the queue service and of every session it starts:
+// Fennec's bins, the default system directories, then the Go and Rust toolchains.
 func servicePath(home string) string {
-	return strings.Join([]string{
-		filepath.Join(home, ".local/fennec/node/bin"),
-		filepath.Join(home, ".local/fennec/agents/bin"),
-		filepath.Join(home, ".local/bin"),
-		"/usr/local/sbin", "/usr/local/bin", "/usr/sbin", "/usr/bin", "/sbin", "/bin",
-	}, ":")
+	return toolpath.Join(home, "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
 }
 
 func queueServiceUnit(home, binary string) []byte {

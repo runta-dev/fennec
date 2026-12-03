@@ -3,6 +3,7 @@ package runtime
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fennec/internal/toolpath"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,6 +28,19 @@ func TestLaunchUsesHerdrAndReplayGuard(t *testing.T) {
 		if !strings.Contains(script, required) {
 			t.Fatal(required)
 		}
+	}
+}
+
+func TestLaunchScriptExportsSharedSessionPath(t *testing.T) {
+	script, err := LaunchScript(strings.Repeat("a", 32), "codex", "/tmp/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(script, "\n"+toolpath.ShellExport+"\n") {
+		t.Fatal("launch script does not export the shared session PATH")
+	}
+	if !strings.Contains(script, "/usr/local/go/bin") {
+		t.Fatal("Go toolchain directory missing from session PATH")
 	}
 }
 
@@ -172,13 +186,21 @@ else:
 		if arg == "--" {
 			rest := args[i+1:]
 			// An env prefix sets variables for the agent only.
-			bus := false
+			bus, sessionPath := false, ""
 			if len(rest) > 0 && rest[0] == "env" {
 				rest = rest[1:]
 				for len(rest) > 0 && strings.Contains(rest[0], "=") {
 					bus = bus || rest[0] == "DBUS_SESSION_BUS_ADDRESS=disabled:"
+					if value, ok := strings.CutPrefix(rest[0], "PATH="); ok {
+						sessionPath = value
+					}
 					rest = rest[1:]
 				}
+			}
+			// The session gets Fennec's bins first and the Go and Rust
+			// toolchains last, whatever PATH the Herdr server started with.
+			if want := toolpath.Join(home, os.Getenv("PATH")); !strings.HasPrefix(sessionPath, filepath.Join(home, ".local/fennec/node/bin")+":") || !strings.Contains(":"+sessionPath+":", ":/usr/local/go/bin:") || !strings.Contains(":"+sessionPath+":", ":"+filepath.Join(home, "go/bin")+":") {
+				t.Fatalf("session PATH %q lacks Fennec or toolchain directories (want like %q)", sessionPath, want)
 			}
 			if len(rest) == 0 || filepath.Clean(rest[0]) != filepath.Clean(original) {
 				t.Fatalf("unpinned command %q", args)
