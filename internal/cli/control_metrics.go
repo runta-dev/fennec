@@ -284,6 +284,12 @@ func (s *daemonServices) runtimeMetrics(ctx context.Context, _ json.RawMessage, 
 				}
 			}
 		}
+		// A self-hosted computer is paired, so it is never "not created", and
+		// no Runta listing will ever settle "unknown": without this the
+		// Computers tab said "Checking…" for good (FEN-705).
+		if _, isRunta := principal.RuntaToken(); !isRunta && status == "unknown" {
+			status = "unavailable"
+		}
 		return map[string]any{"ready": false, "status": status, "runtime_id": runtimeID}
 	}
 	if channel == nil || runtimeID == "" || current != epoch {

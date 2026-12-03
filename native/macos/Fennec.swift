@@ -950,7 +950,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if popup.isVisible, visibleRefreshTab == "computers", Date().timeIntervalSince(lastHostPoll) >= 1.0 { loadHostMetrics() }
         let tailnetSigningIn = tailnetLoginUntil.map { Date() < $0 } ?? false
         let tailnetShown = popup.isVisible && (visibleRefreshTab == "computers" || visibleRefreshTab == "tailscale")
-        if authorized, isOnline, tailnetShown || tailnetSigningIn, Date().timeIntervalSince(lastTailnetPoll) >= (tailnetSigningIn ? 2.0 : 5.0) {
+        if authorized, tailnetShown || tailnetSigningIn, Date().timeIntervalSince(lastTailnetPoll) >= (tailnetSigningIn ? 2.0 : 5.0) {
             loadTailnet(probe: popup.isVisible && visibleRefreshTab == "computers")
         }
         stateLoading = true
@@ -1212,9 +1212,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     // Settings › Tailscale and the Computers tailnet card read this; with
     // probe, the cloud computer also refreshes added computers' metrics.
     private func loadTailnet(probe: Bool = false) {
-        guard authorized, isOnline, !tailnetLoading else { return }
-        tailnetLoading = true
+        guard authorized, !tailnetLoading else { return }
         lastTailnetPoll = Date()
+        // Offline the cloud computer isn't asked; without this the worker
+        // computers kept saying "Online" with frozen numbers (FEN-705).
+        guard isOnline else { render("renderTailnet", [["error": "offline"]]); return }
+        tailnetLoading = true
         let epoch = accountEpoch
         control.call("tailnet.status", ["probe": probe]) { [weak self] result in
             guard let self else { return }

@@ -4078,12 +4078,12 @@
       "zh-TW": "暫時無法使用"
     },
     "ui.cloud_waiting_for_recovery": {
-      "en-GB": "Cloud computer is temporarily unavailable. Waiting for recovery.",
-      "en-US": "Cloud computer is temporarily unavailable. Waiting for recovery.",
-      "ja": "クラウドコンピュータは一時的に利用できません。復旧を待っています。",
-      "ko": "클라우드 컴퓨터를 일시적으로 사용할 수 없습니다. 복구를 기다리는 중입니다.",
-      "zh-CN": "云电脑暂时不可用，正在等待恢复。",
-      "zh-TW": "雲端電腦暫時無法使用，正在等待恢復。"
+      "en-GB": "Waiting for recovery.",
+      "en-US": "Waiting for recovery.",
+      "ja": "復旧を待っています。",
+      "ko": "복구를 기다리는 중입니다.",
+      "zh-CN": "正在等待恢复。",
+      "zh-TW": "正在等待恢復。"
     },
     "ui.not_created": {
       "en-GB": "Not created",

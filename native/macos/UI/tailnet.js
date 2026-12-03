@@ -60,6 +60,7 @@
   } catch {}
   let requestError = '';  // control error code when status couldn't be read
   let busy = '';          // 'login' | 'logout' while a button's call runs
+  let macOffline = false; // this Mac has no network, so the tailnet can't be read
 
   // Settings: an entry row that opens the Tailscale page.
   const preferences = document.querySelector('#preferences');
@@ -415,6 +416,18 @@
     info.append(tip);
     title.append(info);
     head.append(title);
+    // Offline, the computers' state can't be read: the card says so with the
+    // cloud computer card's Offline / No internet connection, instead of
+    // keeping the last "Online" and frozen numbers (FEN-705).
+    if (macOffline) {
+      head.append(el('span', 'runtime-metrics-spec is-inactive', t('[[i18n:ui.offline]]')));
+      cardHead.append(head);
+      const empty = el('div', 'runtime-metrics-empty');
+      empty.append(el('span', '', t('[[i18n:ui.offline_waiting_for_network]]')));
+      cardBody.append(empty);
+      window.updateComputerCount?.();
+      return;
+    }
     // Before Tailscale is signed in, Add opens Settings › Tailscale. After,
     // the card lists every tailnet device with its own "Add", so
     // there is no button to unfold them (FEN-123).
@@ -582,7 +595,10 @@
   };
 
   window.renderTailnet = payload => {
-    if (payload && typeof payload === 'object' && typeof payload.error === 'string' && !payload.state) {
+    macOffline = payload?.error === 'offline' && !payload.state;
+    if (macOffline) {
+      busy = '';
+    } else if (payload && typeof payload === 'object' && typeof payload.error === 'string' && !payload.state) {
       busy = '';
       if (payload.error === 'login_required') {
         status = null;

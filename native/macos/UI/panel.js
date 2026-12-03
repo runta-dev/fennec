@@ -1449,10 +1449,11 @@ function drawRuntimeMetrics() {
  const minGiB = Math.max(1, Math.round((payload.memory_min_mib || 4096) / 1024));
  const maxGiB = Math.max(minGiB, Math.round((payload.memory_max_mib || 16384) / 1024));
  card.querySelector('#rt-card-title').textContent = t('[[i18n:ui.cloud_computer]]');
+ // GB like This Mac and every meter on the page (FEN-705).
  // A plan's new size is configured before the restart that applies it; the
  // guest's own vCPU count shows what is running now.
  const sizePending = payload.guest_vcpus > 0 && payload.configured_vcpus > 0 && payload.guest_vcpus !== payload.configured_vcpus;
- card.querySelector('#rt-card-spec').textContent = vcpus + ' vCPU · ' + maxGiB + ' GiB' + (sizePending ? ' · ' + t('[[i18n:ui.new_size_after_idle_restart]]') : '');
+ card.querySelector('#rt-card-spec').textContent = vcpus + ' vCPU · ' + maxGiB + ' GB' + (sizePending ? ' · ' + t('[[i18n:ui.new_size_after_idle_restart]]') : '');
  card.querySelector('#rt-mem-lbl').textContent = t('[[i18n:ui.memory]]');
  card.querySelector('#rt-net-lbl').textContent = t('[[i18n:ui.network]]');
  card.querySelector('#rt-disk-lbl').textContent = t('[[i18n:ui.disk]]');
