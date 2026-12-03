@@ -71,6 +71,6 @@ func AliasConfig(alias, address, deviceID, hostPublicKey string, defaultDevice b
 	// every relay restart, so each restart orphaned the previous master. The
 	// relay ignores the port and dials the current relay itself, so one master
 	// per device stays valid across restarts.
-	config := fmt.Sprintf("Host %s\n  HostName 127.0.0.1\n  Port %d\n  User fennec\n  IdentityFile ~/.ssh/fennec/%s\n  IdentitiesOnly yes\n  ProxyCommand ~/.local/fennec/bin/fennec-terminal "+MacRelayCommand+" %s %%p\n  HostKeyAlias "+relayHostKeyAlias+"\n  UserKnownHostsFile ~/.ssh/fennec/"+relayKnownHostsFile+"\n  StrictHostKeyChecking yes\n  ForwardAgent no\n  ControlMaster auto\n  ControlPath ~/.ssh/fennec/relay-v6-%s\n  ControlPersist 10m\n  ServerAliveInterval 15\n  ServerAliveCountMax 3\n", hosts, port, deviceID, deviceID, deviceID)
+	config := fmt.Sprintf("Host %s\n  HostName 127.0.0.1\n  Port %d\n  User fennec\n  IdentityFile ~/.ssh/fennec/%s\n  IdentitiesOnly yes\n  ProxyCommand ~/.local/fennec/bin/fennec-terminal "+MacRelayCommand+" %s %%p\n  HostKeyAlias "+relayHostKeyAlias+"\n  UserKnownHostsFile ~/.ssh/fennec/"+relayKnownHostsFile+"\n  StrictHostKeyChecking yes\n  ForwardAgent no\n  ControlMaster auto\n  ControlPath ~/.ssh/fennec/relay-v7-%s\n  ControlPersist 10m\n  ServerAliveInterval 15\n  ServerAliveCountMax 3\n", hosts, port, deviceID, deviceID, deviceID)
 	return config, identity + " " + strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) + "\n", nil
 }

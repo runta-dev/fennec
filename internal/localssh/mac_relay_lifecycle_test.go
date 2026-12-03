@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -193,6 +194,94 @@ func TestMacRelayRetriesClosedConnectionBeforeSendingCommand(t *testing.T) {
 	u.mu.Unlock()
 	if !retained {
 		t.Fatal("old failure retired the recovered connection")
+	}
+}
+
+func shortRelayRetry(t *testing.T) {
+	t.Helper()
+	previousAttempts, previousBackoff, previousTimeout := relayDialAttempts, relayDialBackoff, relayDialTimeout
+	relayDialAttempts, relayDialBackoff, relayDialTimeout = 3, time.Millisecond, 2*time.Second
+	t.Cleanup(func() {
+		relayDialAttempts, relayDialBackoff, relayDialTimeout = previousAttempts, previousBackoff, previousTimeout
+	})
+}
+
+func closedRelayConnection(t *testing.T) net.Conn {
+	t.Helper()
+	conn, peer := socketPair(t)
+	peer.Close()
+	t.Cleanup(func() { conn.Close() })
+	return conn
+}
+
+func TestMacRelayRetriesTransientHandshakeBeforeSendingCommand(t *testing.T) {
+	shortRelayRetry(t)
+	h := newMacServer(t, 0)
+	options := h.options()
+	dial := options.Dial
+	var attempts atomic.Int32
+	options.Dial = func(ctx context.Context) (net.Conn, error) {
+		if attempts.Add(1) <= 2 {
+			return closedRelayConnection(t), nil
+		}
+		return dial(ctx)
+	}
+	client := h.client(t, options)
+	out, stderr, err := run(t, client, "after handshake recovery", "")
+	if err != nil || out != "ran after handshake recovery\n" {
+		t.Fatal(out, stderr, err)
+	}
+	if got := attempts.Load(); got != 4 {
+		t.Fatalf("dialed %d times, want two failed data attempts followed by data and health connections", got)
+	}
+	select {
+	case <-h.opened:
+	default:
+		t.Fatal("command never reached the Mac")
+	}
+}
+
+func TestMacRelayRetryFailureSaysCommandWasNotStarted(t *testing.T) {
+	shortRelayRetry(t)
+	h := newMacServer(t, 0)
+	options := h.options()
+	var attempts atomic.Int32
+	options.Dial = func(context.Context) (net.Conn, error) {
+		attempts.Add(1)
+		return closedRelayConnection(t), nil
+	}
+	client := h.client(t, options)
+	_, stderr, err := run(t, client, "must not run", "")
+	if err == nil || attempts.Load() != 3 {
+		t.Fatalf("error=%v attempts=%d", err, attempts.Load())
+	}
+	if !strings.Contains(stderr, "command was not started after 3 attempts") || !strings.Contains(stderr, "retry shortly") {
+		t.Fatal(stderr)
+	}
+	select {
+	case <-h.opened:
+		t.Fatal("command was sent after failed handshakes")
+	default:
+	}
+}
+
+func TestMacRelayDoesNotRetryHostKeyFailure(t *testing.T) {
+	shortRelayRetry(t)
+	h := newMacServer(t, 0)
+	options := h.options()
+	options.MacHostKey = newSigner(t).PublicKey()
+	dial := options.Dial
+	var attempts atomic.Int32
+	options.Dial = func(ctx context.Context) (net.Conn, error) {
+		attempts.Add(1)
+		return dial(ctx)
+	}
+	client := h.client(t, options)
+	if _, _, err := run(t, client, "must not run", ""); err == nil {
+		t.Fatal("relay accepted an unexpected Mac host key")
+	}
+	if attempts.Load() != 1 {
+		t.Fatalf("retried a permanent host-key failure %d times", attempts.Load())
 	}
 }
 

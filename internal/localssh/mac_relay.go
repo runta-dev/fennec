@@ -14,7 +14,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	gossh "golang.org/x/crypto/ssh"
@@ -56,7 +58,14 @@ type MacRelayOptions struct {
 	HostKey    gossh.Signer    // presented to the local ssh client
 	Identity   gossh.Signer    // this cloud computer's identity on the Mac
 	MacHostKey gossh.PublicKey // the paired Mac's host key
+	Report     func(phase string, err error)
 }
+
+var (
+	relayDialTimeout  = 15 * time.Second
+	relayDialBackoff  = 250 * time.Millisecond
+	relayDialAttempts = 3
+)
 
 // ServeMacRelay runs the relay for one ssh client on its ProxyCommand stdio.
 func ServeMacRelay(ctx context.Context, home, device, port string, input io.Reader, output io.WriteCloser) error {
@@ -98,6 +107,9 @@ func ServeMacRelay(ctx context.Context, home, device, port string, input io.Read
 		var dialer net.Dialer
 		return dialer.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(state.AgentPort)))
 	}}
+	options.Report = func(phase string, err error) {
+		appendRelayLog(filepath.Join(home, ".local/fennec/relay-"+device), fmt.Sprintf("mac relay %s: %v", phase, err))
+	}
 	return RunMacRelay(ctx, stdioConn{Reader: input, WriteCloser: output}, options)
 }
 
@@ -247,8 +259,57 @@ func (u *macUpstream) connect() (*gossh.Client, error) {
 }
 
 func (u *macUpstream) dial() (*gossh.Client, error) {
-	ctx, cancel := context.WithTimeout(u.ctx, 15*time.Second)
+	ctx, cancel := context.WithTimeout(u.ctx, relayDialTimeout)
 	defer cancel()
+	exhausted := func(attempt int, err error) error {
+		failure := fmt.Errorf("Mac relay is reconnecting; command was not started after %d attempts; retry shortly (last error: %w)", attempt, err)
+		if u.options.Report != nil {
+			u.options.Report("dial failed", failure)
+		}
+		return failure
+	}
+	delay := relayDialBackoff
+	for attempt := 1; ; attempt++ {
+		client, err := u.dialOnce(ctx)
+		if err == nil {
+			return client, nil
+		}
+		if u.ctx.Err() != nil {
+			return nil, u.ctx.Err()
+		}
+		if !transientRelayError(err) || attempt >= relayDialAttempts || ctx.Err() != nil {
+			if transientRelayError(err) {
+				return nil, exhausted(attempt, err)
+			}
+			return nil, err
+		}
+		if u.options.Report != nil {
+			u.options.Report(fmt.Sprintf("dial retry %d/%d", attempt+1, relayDialAttempts), err)
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return nil, exhausted(attempt, err)
+		case <-timer.C:
+		}
+		delay = min(2*delay, time.Second)
+	}
+}
+
+func transientRelayError(err error) bool {
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) {
+		return true
+	}
+	var networkError net.Error
+	if errors.As(err, &networkError) && networkError.Timeout() {
+		return true
+	}
+	message := err.Error()
+	return strings.Contains(message, "device relay unavailable") || strings.Contains(message, "device relay is not ready") || strings.Contains(message, "resident connector unavailable")
+}
+
+func (u *macUpstream) dialOnce(ctx context.Context) (*gossh.Client, error) {
 	client, err := u.dialSSH(ctx)
 	if err != nil {
 		return nil, err
