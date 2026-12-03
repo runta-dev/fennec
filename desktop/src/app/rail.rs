@@ -400,7 +400,7 @@ impl FennecWindow {
             return None;
         }
         let open = self.archived_projects_open;
-        let chevron = ui::icon("chevron", 13.0, c("f_muted"));
+        let chevron = ui::icon("chevron", 10.0, c("f_muted"));
         let chevron = if open {
             chevron
         } else {
@@ -474,6 +474,7 @@ impl FennecWindow {
                     div().w_full().px(px(ROW_INSET)).child(
                         h_flex()
                             .id("rail-archived-toggle")
+                            .group("rail-archived-toggle")
                             .debug_selector(|| "rail-archived-toggle".into())
                             .w_full()
                             .items_center()
@@ -484,10 +485,24 @@ impl FennecWindow {
                             .text_size(px(13.0))
                             .text_color(c("f_muted"))
                             .cursor_pointer()
-                            .hover(|style| style.bg(c("f_line").opacity(0.5)))
-                            .active(|style| style.bg(ui::press_bg()))
-                            .child(div().flex_1().min_w_0().child(t("archived_projects")))
-                            .child(chevron)
+                            .child(
+                                div()
+                                    .debug_selector(|| "rail-archived-label".into())
+                                    .min_w_0()
+                                    .child(t("archived_projects")),
+                            )
+                            .child(
+                                ui::round_shape("rail-archived-chevron", 18.0)
+                                    .debug_selector(|| "rail-archived-chevron".into())
+                                    .opacity(0.6)
+                                    .group_hover("rail-archived-toggle", |style| {
+                                        style.opacity(1.0).bg(c("f_line"))
+                                    })
+                                    .group_active("rail-archived-toggle", |style| {
+                                        style.opacity(1.0).bg(ui::press_bg())
+                                    })
+                                    .child(chevron),
+                            )
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.archived_projects_open = !this.archived_projects_open;
                                 cx.notify();

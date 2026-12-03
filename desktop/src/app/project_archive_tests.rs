@@ -75,6 +75,12 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     // FEN-699: sidebar Archived row omits the archived count while keeping its
     // full-width clickable row and height intact.
     assert!(cx.debug_bounds("rail-archived-count").is_none());
+    let label = cx.debug_bounds("rail-archived-label").expect("archived label rendered");
+    let chevron = cx.debug_bounds("rail-archived-chevron").expect("archived chevron rendered");
+    assert_eq!(chevron.origin.x - label.right(), px(6.0));
+    assert_eq!(chevron.size.width, chevron.size.height);
+    assert_eq!(chevron.size.width, px(18.0));
+    assert!((chevron.center().y - label.center().y).abs() <= px(1.0));
     assert!(toggle_bounds.size.height >= px(28.0), "archived toggle row height kept: {:?}", toggle_bounds.size);
     assert!(
         toggle_bounds.size.width >= section_bounds.size.width - px(24.0),
@@ -108,6 +114,12 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("rail-archived-list").is_some());
     assert!(cx.debug_bounds("rail-archived-queue-beta").is_some());
+    cx.simulate_click(toggle.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rail-archived-list").is_none());
+    cx.simulate_click(chevron.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rail-archived-list").is_some());
 
     // Open archived project: shows read-only bar with Unarchive button.
     app.update_in(cx, |app, window, cx| {
