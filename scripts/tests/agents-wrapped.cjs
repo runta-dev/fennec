@@ -398,8 +398,9 @@ assertEmojiGift(giftBtn, 'unseen default uses colored gift emoji');
 assert.equal(windowObj.agentsWrappedState().giftIcon, 'emoji');
 assert.ok(!/wrapped-gift-dot/.test(source), 'wrapped.js never creates a gift-dot');
 assert.ok(!/wrapped-gift-dot/.test(panelCss), 'panel.css has no wrapped-gift-dot rules');
-assert.match(panelCss, /#settings,#bell,#wrapped-gift\{/);
+assert.match(panelCss, /#settings,#bell,#wrapped-gift\{[^}]*width:28px;height:28px;flex:none;border-radius:var\(--control-radius\)/);
 assert.match(panelCss, /#settings:hover,#bell:hover,#wrapped-gift:hover/);
+assert.match(source, /<svg viewBox="0 0 20 20" aria-hidden="true">[\s\S]*<rect x="3" y="6\.5" width="14" height="3\.5" rx="1"\/>/, 'gift SVG matches bell/settings optical size and vertical center');
 
 assert.ok(giftBtn, 'gift button created');
 assert.equal(windowObj.agentsWrappedState().giftBeforeBell, true);

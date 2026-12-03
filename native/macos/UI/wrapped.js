@@ -183,11 +183,11 @@
   const GIFT_EMOJI = '\u{1F381}';
   const GIFT_LINE_SVG =
     '<svg viewBox="0 0 20 20" aria-hidden="true">' +
-    '<path d="M10 7.8s-2.7-3.3-4.1-2.3c-1 .7-.2 2.3 2.1 2.3"/>' +
-    '<path d="M10 7.8s2.7-3.3 4.1-2.3c1 .7.2 2.3-2.1 2.3"/>' +
-    '<path d="M3.5 7.8h13v2.3H3.5z"/>' +
-    '<path d="M4.5 10.1h11v6.4H4.5z"/>' +
-    '<path d="M10 7.8v8.7"/>' +
+    '<path d="M10 6.5c0-1.5-1.3-3.7-3.2-3.7a1.85 1.85 0 1 0 0 3.7"/>' +
+    '<path d="M10 6.5c0-1.5 1.3-3.7 3.2-3.7a1.85 1.85 0 1 1 0 3.7"/>' +
+    '<rect x="3" y="6.5" width="14" height="3.5" rx="1"/>' +
+    '<path d="M4.2 10v6.2a1 1 0 0 0 1 1h9.6a1 1 0 0 0 1-1V10"/>' +
+    '<path d="M10 6.5v10.7"/>' +
     '</svg>';
   const bell = document.querySelector('#bell');
   let giftBtn = document.querySelector('#wrapped-gift');
