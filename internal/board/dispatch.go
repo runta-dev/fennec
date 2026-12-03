@@ -144,6 +144,7 @@ type Routing struct {
 	Locations map[string]string `json:"locations"`
 	Device    string            `json:"device"`
 }
+
 type LocalControl struct {
 	Epoch   uint64 `json:"epoch"`
 	Primary bool   `json:"primary"`
@@ -162,13 +163,41 @@ func (s Store) LocalControl() LocalControl {
 	_ = readJSON(filepath.Join(s.root(), "local-control.json"), &c)
 	return c
 }
+
+// sameRouting reports whether two routings carry the same Device and
+// locations; a nil map equals an empty one.
+func sameRouting(a, b Routing) bool {
+	if a.Device != b.Device || len(a.Locations) != len(b.Locations) {
+		return false
+	}
+	for agent, location := range a.Locations {
+		if other, ok := b.Locations[agent]; !ok || other != location {
+			return false
+		}
+	}
+	return true
+}
+
+// SetRouting publishes routing. It does nothing, taking no lock and waking no
+// replication, when routing.json already holds the same Device and locations:
+// every client calls it on each replication tick, and a rewrite of identical
+// content only grows the journal (COD-91).
 func (s Store) SetRouting(r Routing) error {
+	path := filepath.Join(s.root(), "routing.json")
+	if _, err := os.Stat(path); err == nil && sameRouting(s.Routing(), r) {
+		return nil
+	}
 	unlock, err := s.lock()
 	if err != nil {
 		return err
 	}
 	defer unlock()
-	return s.commit(filepath.Join(s.root(), "routing.json"), r)
+	if sameRouting(s.Routing(), r) {
+		if _, err = os.Stat(path); err == nil {
+			return nil
+		}
+	}
+	return s.commit(path, r)
 }
 func (s Store) SetPrimary(primary bool) error {
 	unlock, err := s.lock()

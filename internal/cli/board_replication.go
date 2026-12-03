@@ -536,11 +536,11 @@ func canPublishQueueRouting(home string, store board.Store, device string) bool 
 // not claim an existing board's routing; the first non-test writer on an empty
 // board may.
 func queueOwnsRouting(existing board.Routing, device string) bool {
-	if queueTestIsolated("") {
+	if queueTestIsolated("") || device == "" {
 		return false
 	}
 	if existing.Device != "" {
-		return device != "" && existing.Device == device
+		return existing.Device == device
 	}
 	return !routingHasLocations(existing.Locations)
 }
