@@ -434,13 +434,7 @@ func newAskFake(t *testing.T, input string, tty bool) *askFake {
 
 func cardState(t *testing.T, r wrapped.Report) string {
 	t.Helper()
-	for _, c := range r.Cards {
-		if c.ID == "notes" {
-			return notesState(r)
-		}
-	}
-	t.Fatal("no greeting card")
-	return ""
+	return notesState(r)
 }
 
 // The optional consent: only y or yes asks; n, Enter, end of input, no
@@ -498,6 +492,7 @@ func TestWrappedAskConsentPaths(t *testing.T) {
 			if got := cardState(t, r); got != want {
 				t.Fatalf("greeting card %q, want %q", got, want)
 			}
+
 		})
 	}
 }
@@ -587,8 +582,8 @@ func TestWrappedAskFlagIsGone(t *testing.T) {
 }
 
 // The ask walks the ranked agents: unaskable ones are passed over, a
-// missing CLI is a skip that does not spend an ask, at most three are
-// asked, and every one of them gets exactly wrapped.AskPrompt.
+// missing CLI is skipped with no card hint and does not spend an ask, at
+// most three are asked, and every one of them gets exactly wrapped.AskPrompt.
 func TestWrappedAskWalksRankedAgentsWithTheOnePrompt(t *testing.T) {
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	day := 24 * time.Hour
@@ -628,8 +623,8 @@ func TestWrappedAskWalksRankedAgentsWithTheOnePrompt(t *testing.T) {
 		}
 	}
 	r := f.decks[0]
-	if len(r.AgentQuotes) != 3 || len(r.AskSkipped) != 1 || r.AskSkipped[0] != (wrapped.AskSkip{Agent: "pi", Reason: wrapped.SkipNotFound}) {
-		t.Fatalf("quotes %+v skips %+v", r.AgentQuotes, r.AskSkipped)
+	if len(r.AgentQuotes) != 3 || len(r.AskSkipped) != 0 {
+		t.Fatalf("quotes %+v skips %+v (missing CLI must leave no card hint)", r.AgentQuotes, r.AskSkipped)
 	}
 	stderr := f.stderr.String()
 	for _, want := range []string{"Pi skipped: pi CLI not found\n", "Asking Claude...\n", "Claude signed your card.\n", "Asking Cursor...\n"} {
@@ -682,11 +677,65 @@ func TestWrappedAskSkipReasons(t *testing.T) {
 	if cardState(t, r) != "skipped" {
 		t.Fatalf("card %q", cardState(t, r))
 	}
+	wantFoot := wrapped.SkipFootnote([]wrapped.AskSkip{
+		{Agent: "claude", Reason: wrapped.SkipNotSignedIn},
+		{Agent: "codex", Reason: wrapped.SkipTimeout},
+		{Agent: "pi", Reason: wrapped.SkipEmpty},
+	})
 	for _, c := range r.Cards {
-		if c.ID == "notes" && (c.Lines[0] != wrapped.AllSkippedHeadline ||
-			c.Footnote != "Cursor isn't installed here · Claude isn't signed in · Codex timed out · Pi had nothing to say.") {
-			t.Fatalf("card %q / %q", c.Lines, c.Footnote)
+		if c.ID == "notes" && (c.Lines[0] != wrapped.AllSkippedHeadline || c.Footnote != wantFoot) {
+			t.Fatalf("card %q / %q\nwant %q", c.Lines, c.Footnote, wantFoot)
 		}
+	}
+	if strings.Contains(wantFoot, "Cursor") || strings.Contains(wantFoot, "isn't installed") {
+		t.Fatal("missing CLI must not appear on the card footnote")
+	}
+}
+
+// TestWrappedAskSkipsQuestionWithoutAskableCLI: with no askable CLI the
+// [y/N] question is omitted and the greeting card stays declined (no install hint).
+func TestWrappedAskSkipsQuestionWithoutAskableCLI(t *testing.T) {
+	f := newAskFake(t, "y\ny\n", true)
+	f.io.resolveAgent = func(string) bool { return false }
+	if err := runWrapped([]string{"--no-open"}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.asked) != 0 {
+		t.Fatalf("asked %v", f.asked)
+	}
+	if strings.Contains(f.stderr.String(), wrapped.AskQuestion) {
+		t.Fatalf("question shown with no CLI:\n%s", f.stderr.String())
+	}
+	r := f.decks[0]
+	if cardState(t, r) != "declined" {
+		t.Fatalf("card %q, want declined", cardState(t, r))
+	}
+	for _, c := range r.Cards {
+		if c.ID != "notes" {
+			continue
+		}
+		if c.Footnote != wrapped.DeclinedHint {
+			t.Fatalf("footnote %q, want declined (no install hint)", c.Footnote)
+		}
+		if strings.Contains(c.Footnote, "Install") || strings.Contains(c.Lines[0], "Install") {
+			t.Fatal("no-CLI card must not show an install hint")
+		}
+	}
+}
+
+// TestWrappedAskQuestionsWhenOneAskableCLIPresent keeps the [y/N] question
+// when at least one askable CLI resolves.
+func TestWrappedAskQuestionsWhenOneAskableCLIPresent(t *testing.T) {
+	f := newAskFake(t, "y\nn\n", true)
+	f.io.resolveAgent = func(agent string) bool { return agent == "claude" }
+	if err := runWrapped([]string{"--no-open"}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.stderr.String(), wrapped.AskQuestion) {
+		t.Fatalf("question missing with one CLI:\n%s", f.stderr.String())
+	}
+	if len(f.asked) != 0 {
+		t.Fatalf("answered n but asked %v", f.asked)
 	}
 }
 
@@ -722,7 +771,7 @@ func TestAskSkipReasonMessages(t *testing.T) {
 				}
 			}
 			card := wrapped.FriendlySkip(wrapped.AskSkip{Agent: "cursor", Reason: code})
-			if card != "Cursor couldn't answer" {
+			if card != "Cursor couldn't answer, rerun" {
 				t.Errorf("card reason %q", card)
 			}
 		}

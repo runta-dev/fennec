@@ -138,6 +138,9 @@ img,svg{-webkit-user-drag:none}
 #bell{position:relative}
 #bell .notification-dot{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--orange);box-shadow:0 0 0 1.5px var(--bg)}
 #bell .notification-dot[hidden]{display:none}
+#wrapped-gift{position:relative;font-size:18px;line-height:1}
+#wrapped-gift .wrapped-gift-dot{position:absolute;top:5px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--orange)}
+#wrapped-gift .wrapped-gift-dot[hidden]{display:none}
 #settings:hover,#bell:hover,.header-login.account-link:hover{background:var(--line);color:var(--text);filter:none}
 nav{position:relative;isolation:isolate}
 nav button{position:relative;z-index:1;transition:color .18s cubic-bezier(.2,.8,.2,1)}

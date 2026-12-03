@@ -29,9 +29,9 @@ const (
 	// MaxAgentQuoteRunes bounds an agent's note on the card.
 	MaxAgentQuoteRunes = 120
 
-	// DeclinedHeadline and DeclinedHint are the greeting card when the
-	// agents were not asked. Copy is exact, including the ellipsis (U+2026)
-	// and the straight apostrophe in They'll.
+	// DeclinedHeadline and DeclinedHint are the greeting card when askable
+	// CLIs were present but the person said no. Copy is exact, including the
+	// ellipsis (U+2026) and the straight apostrophe in They'll.
 	DeclinedHeadline = "Your agents wrote you something nice. They'll keep it to themselves\u2026 for now."
 	DeclinedHint     = "Run it again and let us ask your agents to read it."
 
@@ -70,7 +70,30 @@ type AskSkip struct {
 // Claude Code.
 func AgentName(agent string) string { return displayNames[agent] }
 
+// AskLoginCommand is the vendor login argv the card can show, built from the
+// same BinaryName + NativeLoginCommand args as setup.native_login.go.
+// "" when the agent has no login subcommand in that table (Pi today).
+func AskLoginCommand(agent string) string {
+	bin := agent
+	if agent == "cursor" {
+		bin = "cursor-agent"
+	}
+	args := map[string][]string{
+		"codex":  {"login", "--device-auth"},
+		"claude": {"auth", "login", "--claudeai"},
+		"cursor": {"login"},
+		"kimi":   {"login"},
+		"grok":   {"login", "--device-auth"},
+	}[agent]
+	if len(args) == 0 {
+		return ""
+	}
+	return bin + " " + strings.Join(args, " ")
+}
+
 // FriendlySkip is the card's wording for a skip: no paths, stderr or tokens.
+// Only CLIs that were present but failed get actionable hints; missing CLIs
+// are not asked and never reach the footnote.
 func FriendlySkip(s AskSkip) string {
 	name := AgentName(s.Agent)
 	if name == "" {
@@ -80,19 +103,25 @@ func FriendlySkip(s AskSkip) string {
 	case SkipNotFound:
 		return name + " isn't installed here"
 	case SkipNotSignedIn:
-		return name + " isn't signed in"
+		if cmd := AskLoginCommand(s.Agent); cmd != "" {
+			return name + " isn't signed in, try `" + cmd + "`"
+		}
+		return "sign in to " + name
 	case SkipTimeout:
-		return name + " timed out"
+		return name + " timed out, rerun"
 	case SkipEmpty:
-		return name + " had nothing to say"
+		return name + " had nothing to say, rerun"
 	case SkipRejected:
-		return name + "'s note didn't fit the card"
+		return name + "'s note didn't fit the card, rerun"
 	}
-	return name + " couldn't answer"
+	return name + " couldn't answer, rerun"
 }
 
-// SkipFootnote joins the friendly reasons: "Cursor isn't installed here ·
-// Claude isn't signed in · Codex timed out."
+// skipRerunHint closes every skip footnote.
+const skipRerunHint = "Then rerun `fen wrapped`."
+
+// SkipFootnote joins the friendly reasons with " · ", then adds the rerun line:
+// "Cursor isn't signed in, try `cursor-agent login` · Codex timed out, rerun. Then rerun `fen wrapped`."
 func SkipFootnote(skips []AskSkip) string {
 	var parts []string
 	for _, s := range skips {
@@ -101,7 +130,7 @@ func SkipFootnote(skips []AskSkip) string {
 	if len(parts) == 0 {
 		return ""
 	}
-	return strings.Join(parts, " \u00b7 ") + "."
+	return strings.Join(parts, " \u00b7 ") + ". " + skipRerunHint
 }
 
 func lastUsedTime(s Stats) time.Time {

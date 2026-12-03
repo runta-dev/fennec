@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+
 	"fennec/internal/audit"
 	"fennec/internal/runta"
 )
@@ -21,7 +23,10 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		"sandbox_roots": roots, "effective_sandbox_roots": policy.WritableRoots, "audit_summary": summary,
 		"theme": prefs.Theme, "language": prefs.Language, "initialized": prefs.Initialized,
 		"get_started_done": prefs.GetStartedDone, "get_started_hidden": prefs.GetStartedHidden,
-		"fennec_desktop": prefs.FennecDesktop, "agents_wrapped": prefs.AgentsWrapped, "wrapped_read_consent": prefs.WrappedReadConsent,
+		"fennec_desktop": prefs.FennecDesktop, "agents_wrapped": true, "wrapped_read_consent": prefs.WrappedReadConsent,
+		"wrapped_seen": prefs.WrappedSeen || prefs.WrappedReadConsent,
+		// askable_agents is live: hide the optional ask item when no CLI is here.
+		"askable_agents": anyAskableCLI(func(agent string) bool { return localAgentAvailable(agent, home, os.Getenv) }),
 	}
 }
 

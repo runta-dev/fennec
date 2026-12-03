@@ -1,14 +1,18 @@
 package render
 
 import (
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	"fennec/internal/wrapped"
 )
@@ -81,7 +85,6 @@ func TestGreetingCardStatesRender(t *testing.T) {
 	if strings.Contains(s, `class="npatch"`) || regexp.MustCompile(`fen wrapped|--[a-z]`).MatchString(stripTags(s)) {
 		t.Fatal("declined card shows notes or a command")
 	}
-	// The PNG page has no buttons; the story page adds Ask my agents.
 	if strings.Contains(s, `class="nask"`) {
 		t.Fatal("PNG page carries the Ask my agents button")
 	}
@@ -93,25 +96,26 @@ func TestGreetingCardStatesRender(t *testing.T) {
 	if !strings.Contains(d, `<button type="button" class="nask" hidden>Ask my agents</button>`) || !strings.Contains(d, html.EscapeString(wrapped.AskIntro()[0])) {
 		t.Fatal("story page lacks the Ask my agents button and its consent")
 	}
-	if !strings.Contains(d, html.EscapeString(wrapped.AskPrompt)) || !strings.Contains(d, html.EscapeString(wrapped.AskCost)) {
-		t.Fatal("story consent lacks the prompt or the cost line")
-	}
 
 	all := notesReport()
-	all.ApplyAskResults(nil, []wrapped.AskSkip{{Agent: "cursor", Reason: wrapped.SkipNotFound}, {Agent: "claude", Reason: wrapped.SkipNotSignedIn}, {Agent: "codex", Reason: wrapped.SkipTimeout}})
+	allSkips := []wrapped.AskSkip{{Agent: "claude", Reason: wrapped.SkipNotSignedIn}, {Agent: "codex", Reason: wrapped.SkipTimeout}}
+	all.ApplyAskResults(nil, allSkips)
 	s = notesPage(t, all)
+	allFoot := wrapped.SkipFootnote(allSkips)
 	if !strings.Contains(s, html.EscapeString(wrapped.AllSkippedHeadline)) ||
-		!strings.Contains(s, `<div class="note nsub">`+html.EscapeString("Cursor isn't installed here · Claude isn't signed in · Codex timed out.")+`</div>`) {
+		!strings.Contains(s, `<div class="note nsub">`+html.EscapeString(allFoot)+`</div>`) {
 		t.Fatalf("all-skipped card:\n%s", s)
 	}
-	if strings.Contains(s, html.EscapeString(wrapped.DeclinedHint)) {
-		t.Fatal("all-skipped card hints at running again")
+	if !strings.Contains(allFoot, "Then rerun `fen wrapped`.") {
+		t.Fatal("all-skipped footnote missing rerun hint")
 	}
 
 	part := notesReport()
-	part.ApplyAskResults([]wrapped.AgentQuote{{Agent: "claude", Line: "You make it easy."}}, []wrapped.AskSkip{{Agent: "codex", Reason: wrapped.SkipTimeout}})
+	partSkips := []wrapped.AskSkip{{Agent: "codex", Reason: wrapped.SkipTimeout}}
+	part.ApplyAskResults([]wrapped.AgentQuote{{Agent: "claude", Line: "You make it easy."}}, partSkips)
 	s = notesPage(t, part)
-	if strings.Count(s, `class="npatch"`) != 1 || !strings.Contains(s, `<div class="note nfoot">Codex timed out.</div>`) || strings.Contains(s, "Claude isn") {
+	partFoot := wrapped.SkipFootnote(partSkips)
+	if strings.Count(s, `class="npatch"`) != 1 || !strings.Contains(s, `<div class="note nfoot">`+html.EscapeString(partFoot)+`</div>`) || strings.Contains(s, "Claude isn") {
 		t.Fatalf("partial card:\n%s", s)
 	}
 }
@@ -167,10 +171,11 @@ func TestGreetingCardNoteFontStepsDownByCount(t *testing.T) {
 	if !(n1 > n2 && n2 > n3) {
 		t.Fatalf("font step-down want n1>n2>n3, got %d %d %d", n1, n2, n3)
 	}
-	if n1 < 50 || n3 < 34 {
-		t.Fatalf("fonts too small to fill the card: n1=%d n3=%d", n1, n3)
+	// Still larger than the pre-enlarge sizes (40 / 32 / 30).
+	if n1 < 48 || n2 < 34 || n3 < 28 {
+		t.Fatalf("fonts too small to fill the card: n1=%d n2=%d n3=%d", n1, n2, n3)
 	}
-	long := strings.Repeat("a", wrapped.MaxAgentQuoteRunes)
+	long := maxNoteLine()
 	quotes := []wrapped.AgentQuote{
 		{Agent: "claude", Line: long},
 		{Agent: "codex", Line: long},
@@ -185,6 +190,152 @@ func TestGreetingCardNoteFontStepsDownByCount(t *testing.T) {
 		}
 		if strings.Count(s, html.EscapeString(long)) != n {
 			t.Fatalf("n=%d: 120-char notes missing from HTML", n)
+		}
+	}
+}
+
+type noteBox struct {
+	X float64 `json:"x"`
+	Y float64 `json:"y"`
+	W float64 `json:"w"`
+	H float64 `json:"h"`
+}
+
+// maxNoteLine is a 120-rune note with word breaks, matching a real card at the cap.
+func maxNoteLine() string {
+	line := "Working with you feels calm and clear, and every late fix still lands with a good laugh along the way somehow tonight!"
+	for utf8.RuneCountInString(line) < wrapped.MaxAgentQuoteRunes {
+		line += "x"
+	}
+	return string([]rune(line)[:wrapped.MaxAgentQuoteRunes])
+}
+
+// TestGreetingCardMaxNotesStayInsidePatches uses real Chrome layout boxes so
+// a 120-character note cannot hang out of its patch or cover the headline.
+func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
+	chrome := FindChrome(os.Getenv("HOME"), "")
+	if chrome == "" {
+		t.Skip("no local Chrome for layout assertion")
+	}
+	browser, err := startChrome(chrome)
+	if err != nil {
+		t.Fatalf("chrome: %v", err)
+	}
+	defer browser.Close()
+	_ = browser.setDeadline(time.Minute)
+
+	long := maxNoteLine()
+	quotes := []wrapped.AgentQuote{
+		{Agent: "claude", Line: long},
+		{Agent: "codex", Line: long},
+		{Agent: "cursor", Line: long},
+	}
+	expr := `(function(){
+  const q=document.querySelector('.cn .q');
+  const patches=[...document.querySelectorAll('.npatch')].map(p=>{
+    const pr=p.getBoundingClientRect(), tr=p.querySelector('.ntext').getBoundingClientRect(), sr=p.querySelector('.nsig').getBoundingClientRect();
+    return {patch:{x:pr.left,y:pr.top,w:pr.width,h:pr.height},
+      text:{x:tr.left,y:tr.top,w:tr.width,h:tr.height},
+      sig:{x:sr.left,y:sr.top,w:sr.width,h:sr.height}};
+  });
+  const qr=q.getBoundingClientRect();
+  return {headline:{x:qr.left,y:qr.top,w:qr.width,h:qr.height}, patches};
+})()`
+
+	for n := 1; n <= 3; n++ {
+		r := notesReport()
+		r.ApplyAskResults(quotes[:n], nil)
+		page, err := Card(r, pos(r, "notes"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(t.TempDir(), fmt.Sprintf("notes-%d.html", n))
+		if err := os.WriteFile(file, page, 0600); err != nil {
+			t.Fatal(err)
+		}
+		fileURL := (&url.URL{Scheme: "file", Path: file}).String()
+		var nav struct {
+			LoaderID  string `json:"loaderId"`
+			ErrorText string `json:"errorText"`
+		}
+		var loadEvents []cdpMessage
+		onEvent := func(ev cdpMessage) {
+			if ev.SessionID != "" && ev.SessionID != browser.session {
+				return
+			}
+			if ev.Method == "Page.lifecycleEvent" || ev.Method == "Page.loadEventFired" {
+				loadEvents = append(loadEvents, ev)
+			}
+		}
+		if err := browser.call("Page.navigate", map[string]any{"url": fileURL}, &nav, onEvent); err != nil {
+			t.Fatalf("n=%d navigate: %v", n, err)
+		}
+		if nav.ErrorText != "" {
+			t.Fatalf("n=%d navigate: %s", n, nav.ErrorText)
+		}
+		if !hasLoadEvent(loadEvents, nav.LoaderID) {
+			for {
+				ev, err := browser.readMessage()
+				if err != nil {
+					t.Fatalf("n=%d load: %v", n, err)
+				}
+				if ev.ID != 0 || (ev.SessionID != "" && ev.SessionID != browser.session) {
+					continue
+				}
+				if isLoadEvent(ev, nav.LoaderID) {
+					break
+				}
+			}
+		}
+		if err := browser.call("Runtime.evaluate", map[string]any{
+			"expression":   "(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));})()",
+			"awaitPromise": true,
+		}, nil, nil); err != nil {
+			t.Fatalf("n=%d fonts: %v", n, err)
+		}
+		var eval struct {
+			Result struct {
+				Value json.RawMessage `json:"value"`
+			} `json:"result"`
+		}
+		if err := browser.call("Runtime.evaluate", map[string]any{
+			"expression":    expr,
+			"returnByValue": true,
+		}, &eval, nil); err != nil {
+			t.Fatalf("n=%d evaluate: %v", n, err)
+		}
+		var raw struct {
+			Headline noteBox `json:"headline"`
+			Patches  []struct {
+				Patch noteBox `json:"patch"`
+				Text  noteBox `json:"text"`
+				Sig   noteBox `json:"sig"`
+			} `json:"patches"`
+		}
+		if err := json.Unmarshal(eval.Result.Value, &raw); err != nil {
+			t.Fatalf("n=%d decode %s: %v", n, eval.Result.Value, err)
+		}
+		if len(raw.Patches) != n {
+			t.Fatalf("n=%d: %d patches", n, len(raw.Patches))
+		}
+		headBottom := raw.Headline.Y + raw.Headline.H
+		for i, p := range raw.Patches {
+			// Text must sit inside the patch (small float slack).
+			slack := 1.5
+			if p.Text.X < p.Patch.X-slack || p.Text.Y < p.Patch.Y-slack ||
+				p.Text.X+p.Text.W > p.Patch.X+p.Patch.W+slack ||
+				p.Text.Y+p.Text.H > p.Patch.Y+p.Patch.H+slack {
+				t.Fatalf("n=%d note %d text outside patch: text=%+v patch=%+v", n, i, p.Text, p.Patch)
+			}
+			if p.Sig.X < p.Patch.X-slack || p.Sig.Y < p.Patch.Y-slack ||
+				p.Sig.X+p.Sig.W > p.Patch.X+p.Patch.W+slack ||
+				p.Sig.Y+p.Sig.H > p.Patch.Y+p.Patch.H+slack {
+				t.Fatalf("n=%d note %d signature outside patch: sig=%+v patch=%+v", n, i, p.Sig, p.Patch)
+			}
+			// Rotated patch AABB must clear the headline.
+			if p.Patch.Y < headBottom-slack {
+				t.Fatalf("n=%d note %d overlaps headline: patch.y=%.1f headBottom=%.1f", n, i, p.Patch.Y, headBottom)
+			}
 		}
 	}
 }

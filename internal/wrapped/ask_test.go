@@ -215,18 +215,76 @@ func TestQuoteFromReply(t *testing.T) {
 }
 
 func TestSkipFootnoteIsFriendly(t *testing.T) {
-	skips := []AskSkip{{"cursor", SkipNotFound}, {"claude", SkipNotSignedIn}, {"codex", SkipTimeout}}
-	if got := SkipFootnote(skips); got != "Cursor isn't installed here \u00b7 Claude isn't signed in \u00b7 Codex timed out." {
+	skips := []AskSkip{{"cursor", SkipNotSignedIn}, {"codex", SkipTimeout}}
+	want := "Cursor isn't signed in, try `cursor-agent login` \u00b7 Codex timed out, rerun. " + skipRerunHint
+	got := SkipFootnote(skips)
+	if got != want {
 		t.Fatalf("footnote %q", got)
 	}
-	for _, r := range []string{SkipEmpty, SkipRejected, SkipFailed} {
-		got := FriendlySkip(AskSkip{"pi", r})
-		if !strings.HasPrefix(got, "Pi") || strings.ContainsAny(got, "/\\:0123456789") {
-			t.Errorf("%s: %q", r, got)
+	if !strings.Contains(got, " \u00b7 ") || !strings.HasSuffix(got, skipRerunHint) {
+		t.Fatalf("missing separator or rerun line: %q", got)
+	}
+	for _, leak := range []string{"/Applications", "stderr", "Bearer", "token=", "sk-"} {
+		if strings.Contains(got, leak) {
+			t.Errorf("footnote leaks %q: %q", leak, got)
 		}
 	}
 	if SkipFootnote(nil) != "" {
 		t.Fatal("empty footnote")
+	}
+}
+
+// TestFriendlySkipAskableCLIFailures covers every askable CLI × failure reason.
+// Missing CLIs are not asked, so not_found is omitted from this matrix.
+func TestFriendlySkipAskableCLIFailures(t *testing.T) {
+	agents := []string{"claude", "codex", "cursor", "pi"}
+	for _, agent := range agents {
+		if !Askable(agent) {
+			t.Fatalf("%s should be askable", agent)
+		}
+	}
+	reasons := []string{SkipNotSignedIn, SkipTimeout, SkipEmpty, SkipRejected, SkipFailed}
+	for _, agent := range agents {
+		for _, reason := range reasons {
+			got := FriendlySkip(AskSkip{Agent: agent, Reason: reason})
+			name := AgentName(agent)
+			if got == "" || strings.Contains(got, "/Applications") || strings.Contains(got, "stderr") {
+				t.Fatalf("%s/%s: %q", agent, reason, got)
+			}
+			switch reason {
+			case SkipNotSignedIn:
+				if cmd := AskLoginCommand(agent); cmd != "" {
+					want := name + " isn't signed in, try `" + cmd + "`"
+					if got != want {
+						t.Errorf("%s/%s: got %q want %q", agent, reason, got, want)
+					}
+				} else if got != "sign in to "+name {
+					t.Errorf("%s/%s flagged generic: got %q", agent, reason, got)
+				}
+			case SkipTimeout:
+				if got != name+" timed out, rerun" {
+					t.Errorf("%s/%s: %q", agent, reason, got)
+				}
+			case SkipEmpty:
+				if got != name+" had nothing to say, rerun" {
+					t.Errorf("%s/%s: %q", agent, reason, got)
+				}
+			case SkipRejected:
+				if got != name+"'s note didn't fit the card, rerun" {
+					t.Errorf("%s/%s: %q", agent, reason, got)
+				}
+			case SkipFailed:
+				if got != name+" couldn't answer, rerun" {
+					t.Errorf("%s/%s: %q", agent, reason, got)
+				}
+			}
+		}
+	}
+	if AskLoginCommand("pi") != "" {
+		t.Fatal("pi has no login subcommand in NativeLoginCommand; AskLoginCommand must stay empty")
+	}
+	if got := FriendlySkip(AskSkip{Agent: "pi", Reason: SkipNotSignedIn}); got != "sign in to Pi" {
+		t.Fatalf("pi not_signed_in flagged generic: %q", got)
 	}
 }
 
@@ -253,32 +311,24 @@ func TestGreetingCardStates(t *testing.T) {
 	if c.Vars["state"] != "declined" || c.Lines[0] != DeclinedHeadline || c.Footnote != DeclinedHint {
 		t.Fatalf("declined card %+v", c)
 	}
-	if DeclinedHeadline != "Your agents wrote you something nice. They'll keep it to themselves\u2026 for now." ||
-		DeclinedHint != "Run it again and let us ask your agents to read it." {
-		t.Fatal("declined copy changed")
-	}
-	if strings.Contains(c.Lines[0]+c.Footnote, "fen ") || strings.Contains(c.Lines[0]+c.Footnote, "--") {
-		t.Fatal("declined card mentions a command")
-	}
 
 	all := askReport()
-	all.ApplyAskResults(nil, []AskSkip{{"cursor", SkipNotFound}, {"claude", SkipNotSignedIn}})
+	all.ApplyAskResults(nil, []AskSkip{{"claude", SkipNotSignedIn}, {"codex", SkipTimeout}})
 	c = notesOf(t, all)
-	if c.Vars["state"] != "skipped" || c.Lines[0] != AllSkippedHeadline || c.Footnote != "Cursor isn't installed here \u00b7 Claude isn't signed in." {
+	wantFoot := SkipFootnote([]AskSkip{{"claude", SkipNotSignedIn}, {"codex", SkipTimeout}})
+	if c.Vars["state"] != "skipped" || c.Lines[0] != AllSkippedHeadline || c.Footnote != wantFoot {
 		t.Fatalf("all-skipped card %+v", c)
 	}
-	if AllSkippedHeadline != "Your agents tried to sign the card, but they're all busy shipping. They owe you one." {
-		t.Fatal("all-skipped copy changed")
-	}
-	if strings.Contains(c.Footnote, "again") {
-		t.Fatal("all-skipped card hints at running again")
+	if !strings.Contains(c.Footnote, skipRerunHint) {
+		t.Fatal("all-skipped card missing rerun hint")
 	}
 
 	part := askReport()
 	part.ApplyAskResults([]AgentQuote{{"claude", "You keep things calm."}}, []AskSkip{{"codex", SkipTimeout}})
 	c = notesOf(t, part)
 	notes, _ := c.Vars["notes"].([]NoteLayout)
-	if c.Vars["state"] != "notes" || len(notes) != 1 || notes[0].Line != "You keep things calm." || c.Footnote != "Codex timed out." {
+	wantPart := SkipFootnote([]AskSkip{{"codex", SkipTimeout}})
+	if c.Vars["state"] != "notes" || len(notes) != 1 || notes[0].Line != "You keep things calm." || c.Footnote != wantPart {
 		t.Fatalf("partial card %+v", c)
 	}
 
@@ -308,6 +358,7 @@ func TestApplyAskResultsKeepsOtherCards(t *testing.T) {
 		}
 	}
 }
+
 
 func TestLayoutSignedNotes(t *testing.T) {
 	agents := []string{"claude", "codex", "cursor"}

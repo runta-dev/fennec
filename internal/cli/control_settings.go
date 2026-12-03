@@ -61,11 +61,14 @@ type desktopPreferences struct {
 	// upgrades from pre-FEN-171 configs that explicitly set fennec_terminal=true
 	// preserve that opt-in until fennec_desktop is explicitly saved.
 	FennecDesktop bool `json:"fennec_desktop,omitempty"`
-	// AgentsWrapped shows the Agents Wrapped entry (developer options), and
+	// AgentsWrapped is retained for older preference files; Wrapped is always
+	// available now (the developer toggle that gated it is gone).
 	// WrappedReadConsent remembers its required consent to read local logs.
+	// WrappedSeen clears the header gift badge after the person opens Wrapped.
 	// Asking agents is never remembered.
 	AgentsWrapped      bool `json:"agents_wrapped,omitempty"`
 	WrappedReadConsent bool `json:"wrapped_read_consent,omitempty"`
+	WrappedSeen        bool `json:"wrapped_seen,omitempty"`
 }
 
 // magpieFor reports whether Magpie serves agent: on in Settings, not turned off
@@ -322,6 +325,7 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			FennecDesktop    *bool           `json:"fennec_desktop"`
 			AgentsWrapped    *bool           `json:"agents_wrapped"`
 			WrappedConsent   *bool           `json:"wrapped_read_consent"`
+			WrappedSeen      *bool           `json:"wrapped_seen"`
 		}
 		if json.Unmarshal(raw, &request) != nil {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid settings"}
@@ -384,10 +388,14 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			next.GetStartedDone = next.GetStartedDone || *request.GetStartedDone
 		}
 		if request.AgentsWrapped != nil && !importing {
+			// Ignored for gating; kept so older clients can still POST the key.
 			next.AgentsWrapped = *request.AgentsWrapped
 		}
 		if request.WrappedConsent != nil && !importing {
 			next.WrappedReadConsent = *request.WrappedConsent
+		}
+		if request.WrappedSeen != nil && !importing {
+			next.WrappedSeen = next.WrappedSeen || *request.WrappedSeen
 		}
 		if request.FennecDesktop != nil && !importing {
 			next.FennecDesktop = *request.FennecDesktop
