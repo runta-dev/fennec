@@ -40,7 +40,7 @@ func TestModelCheckUsesTheAgentsOwnModels(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "kimi-code/k3") || !strings.Contains(err.Error(), "kimi-code/kimi-for-coding") {
 		t.Fatalf("unknown Kimi model: %v", err)
 	}
-	if err := checkModel(home, "cursor", "anything"); err == nil || !strings.Contains(err.Error(), "doesn't take a model") {
+	if err := checkModel(home, "grok", "anything"); err == nil || !strings.Contains(err.Error(), "doesn't take a model") {
 		t.Fatalf("agent without models: %v", err)
 	}
 	// The cloud's list for /v1/agents offers Kimi's models too.
@@ -110,5 +110,32 @@ func TestKimiThroughMagpieUsesTheGatewayModels(t *testing.T) {
 	item, ok := agentModels(t.Context(), home, "kimi")
 	if !ok || item.Model != "magpie/group/never-stuck" || len(item.Models) != 3 {
 		t.Fatalf("kimi list %+v ok=%v", item, ok)
+	}
+}
+
+// Cursor takes a model too: it is checked against `cursor-agent --list-models`.
+func TestModelCheckCursor(t *testing.T) {
+	home, bin := t.TempDir(), t.TempDir()
+	dir := filepath.Join(home, ".local/fennec/native")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{filepath.Join(home, ".local"), filepath.Join(home, ".local/fennec"), dir} {
+		os.Chmod(d, 0o700)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "env.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\nprintf '\\033[1mAvailable models\\033[0m\\nauto - Auto\\ngemini-4-neon-high - Gemini 4 Neon High (default)\\nclaude-opus-5-5-medium - Claude Opus 5.5 1M\\n'\n"
+	if err := os.WriteFile(filepath.Join(bin, "cursor-agent"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if err := checkModel(home, "cursor", "gemini-4-neon-high"); err != nil {
+		t.Fatalf("listed Cursor model refused: %v", err)
+	}
+	err := checkModel(home, "cursor", "gemini-9")
+	if err == nil || !strings.Contains(err.Error(), "gemini-4-neon-high") || !strings.Contains(err.Error(), "claude-opus-5-5-medium") {
+		t.Fatalf("unknown Cursor model: %v", err)
 	}
 }

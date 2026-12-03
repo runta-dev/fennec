@@ -12,7 +12,7 @@ import (
 // FEN-743: so does a model a thread was filed with, for Kimi Code too, and a
 // model that can't run is an error instead of another model.
 func TestLaunchArgumentsUseTheComposerChoice(t *testing.T) {
-	p := board.Project{Workers: []board.Worker{{Agent: "claude", Model: "sonnet", On: true}}}
+	p := board.Project{Workers: []board.Worker{{Agent: "claude", Model: "sonnet", On: true}, {Agent: "cursor", Model: "auto", On: true}}}
 	for _, tc := range []struct {
 		request   board.Request
 		agent     string
@@ -27,6 +27,10 @@ func TestLaunchArgumentsUseTheComposerChoice(t *testing.T) {
 		// Kimi Code has no effort flag: the model alone.
 		{request: board.Request{Agent: "kimi", Model: "kimi-code/k3", Effort: "high"}, agent: "kimi", want: []string{"--model", "kimi-code/k3"}, model: "kimi-code/k3"},
 		{request: board.Request{Agent: "kimi"}, agent: "kimi"},
+		// Cursor: the model alone (its effort is part of the id), and the
+		// thread's model wins over a worker's.
+		{request: board.Request{Agent: "cursor", Model: "gemini-4-neon-high", Effort: "high"}, agent: "cursor", want: []string{"--model", "gemini-4-neon-high"}, model: "gemini-4-neon-high"},
+		{request: board.Request{Agent: "cursor"}, agent: "cursor", want: []string{"--model", "auto"}, model: "auto"},
 		{request: board.Request{Agent: "codex"}, agent: "claude", want: []string{"--model", "sonnet"}, model: "sonnet"},
 		{request: board.Request{Agent: "pi"}, agent: "pi"},
 		// Never another model than the one asked for.

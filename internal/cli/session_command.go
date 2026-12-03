@@ -33,7 +33,7 @@ All commands return JSON. Use --body - or --text - to read stdin; --body-file to
 --attach <file> (repeatable on create/steer) stages up to 8 regular files of 8 MiB each outside the 64 KiB body cap; each is put next to the session and named in the prompt so the agent can read it. Example: fen session create --project starter --title "Review PR" --body - --attach pr.diff < prompt.md
 download <remote-path> is relative to the session workspace (~/.fen/<session>); an absolute path must lie inside it. '..' and symlinks leaving the workspace are refused; only regular files are sent. The file is streamed to a temp file next to -o (default: its base name in the current directory), its sha256 is computed on the session and re-verified here, and only then is it renamed into place; a mismatch or truncated stream exits 1 and leaves nothing. An existing local file is never replaced unless --force. --max-bytes caps the size (default 64 MiB, at most 512 MiB; over the cap exits 2). Result: {project, number, session, path, bytes, sha256, remote_sha256, verified, local_path}. Example: fen session download --project starter --number 12 out/0001.mbox -o /tmp/p.mbox --json
 Optional: --author <name> (default: me), --timeout <duration> (default: 60s; steer waits up to 2m30s for the agent to confirm; download waits 10m, longer for a larger --max-bytes).
-create --model runs the agent on that model (Claude Code, Codex and Kimi Code take one);
+create --model runs the agent on that model (Claude Code, Codex, Kimi Code and Cursor take one);
 a model the agent lacks is refused with the models it has, never swapped for another.
 create --cloud / --local overrides automatic routing for that session only
 and does not rewrite shared agent routing.

@@ -6,6 +6,7 @@ import (
 	"fennec/internal/cloudops"
 	"fennec/internal/control"
 	"fennec/internal/setup"
+	"strings"
 )
 
 func (s *daemonServices) getNativeModels(ctx context.Context, raw json.RawMessage) (any, error) {
@@ -49,10 +50,20 @@ func (s *daemonServices) nativeModelOperation(ctx context.Context, raw json.RawM
 	}
 	result, err := transport.Operate(ctx, operation)
 	if err != nil {
-		return nil, err
+		return nil, modelFault(ctx, err)
 	}
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
 	return json.RawMessage(result), nil
+}
+
+// modelFault gives a failure of the cloud computer's model operation its
+// reason. A plain error would reach the person as the generic "control
+// operation failed"; a cancelled request stays as it is.
+func modelFault(ctx context.Context, err error) error {
+	if ctx.Err() != nil {
+		return err
+	}
+	return &control.Fault{Code: "model_failed", Message: strings.Join(strings.Fields(err.Error()), " "), Cause: err}
 }

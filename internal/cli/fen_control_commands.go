@@ -413,7 +413,7 @@ Usage: fen [attach [session-id]]
   fen runtime status|ensure|retry
   fen takeover [agent on|off | routing]
   fen chatgpt [status|on|off|open]  (run ChatGPT.app's codex app-server in the cloud)
-  fen model <agent> [model|default] [effort]
+  fen model <agent> [model|default] [effort]  (Cursor: the effort is part of the model id, pass none)
   fen agent login <agent> [session-id] [--json]
   fen agent logout <agent> [local|cloud] [--json]
   fen agent account <agent> [local|cloud]

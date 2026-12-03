@@ -10,15 +10,15 @@ import (
 )
 
 // FEN-145: the composer's agent popover. Claude Code and Codex take a model
-// and effort at launch, Kimi Code a model (FEN-743, see LaunchArguments), so
-// the other agents offer just their default.
+// and effort at launch, Kimi Code and Cursor a model (FEN-743, see
+// LaunchArguments), so the other agents offer just their default.
 func init() {
 	board.AgentModels = composerAgents
 	board.ModelCheck = checkModel
 }
 
 // modelAgents are the agents a thread can name a model for.
-var modelAgents = map[string]bool{"claude": true, "codex": true, "kimi": true}
+var modelAgents = map[string]bool{"claude": true, "codex": true, "kimi": true, "cursor": true}
 
 // checkModel refuses a model the agent can't run here (FEN-743): an agent
 // that takes no model, or a model missing from the agent's own list. The

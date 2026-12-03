@@ -30,9 +30,9 @@ fen session status --project my-project --number 12 --json
 fen session output --project my-project --number 12 --json
 ```
 
-`--model` (with `--agent`) runs that agent on a model: Claude Code, Codex and
-Kimi Code take one, e.g. `--agent kimi --model kimi-code/k3` or
-`--agent codex --model gpt-6.2-sol`. A model the agent doesn't have on the
+`--model` (with `--agent`) runs that agent on a model: Claude Code, Codex,
+Kimi Code and Cursor take one, e.g. `--agent kimi --model kimi-code/k3`,
+`--agent codex --model gpt-6.2-sol` or `--agent cursor --model gemini-4-neon-high`. A model the agent doesn't have on the
 computer that runs it is refused (exit 2, code `unsupported_model`) with the
 models it does have; the thread is never started on another model. The model a
 run started on is in its `runs[].model`.

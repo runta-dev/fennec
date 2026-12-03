@@ -50,6 +50,8 @@ func NativeModelFamily(agent, model string) bool {
 	case "pi":
 		provider, id, ok := strings.Cut(model, "/")
 		return ok && provider != "" && provider != "magpie" && id != ""
+	case "cursor":
+		return cursorModelFamily(model)
 	case "kimi":
 		// A key of config.toml's [models] table, e.g. "kimi-code/k3.1-pro".
 		return !strings.HasPrefix(model, "magpie/") && regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:@/-]*$`).MatchString(model)
@@ -122,7 +124,7 @@ func sanitizeNativeModelFile(name string, data []byte) ([]byte, error) {
 }
 
 func nativeModelFile(agent string) string {
-	return map[string]string{"codex": "codex/config.toml", "claude": "claude/settings.json", "pi": "pi/settings.json", "kimi": kimiConfigFile}[agent]
+	return map[string]string{"codex": "codex/config.toml", "claude": "claude/settings.json", "pi": "pi/settings.json", "kimi": kimiConfigFile, "cursor": cursorModelFile}[agent]
 }
 func nativeSettings(root, agent string) (map[string]any, []byte, error) {
 	name := nativeModelFile(agent)
@@ -181,6 +183,12 @@ func NativeModels(ctx context.Context, home, agent string, refresh bool) (Native
 	}
 	if agent == "kimi" {
 		state.Model = stringValue(cfg["default_model"])
+		if !NativeModelFamily(agent, state.Model) {
+			state.Model = ""
+		}
+	}
+	if agent == "cursor" {
+		state.Model = stringValue(cfg["model"])
 		if !NativeModelFamily(agent, state.Model) {
 			state.Model = ""
 		}
@@ -291,6 +299,15 @@ func NativeModels(ctx context.Context, home, agent string, refresh bool) (Native
 				}
 			}
 		}
+	case "cursor":
+		// Effort is part of a Cursor model's id (e.g. -high), so none carry one.
+		listed, err := cursorListedModels(ctx, home, refresh)
+		if err != nil {
+			return state, err
+		}
+		for _, choice := range listed {
+			add(choice)
+		}
 	case "kimi":
 		models, _ := cfg["models"].(map[string]any)
 		names := make([]string, 0, len(models))
@@ -395,6 +412,9 @@ func ValidateNativeSelection(choice NativeModelSelection, state NativeModelState
 	if choice.Agent != state.Agent || !NativeModelFamily(choice.Agent, choice.Model) {
 		return fmt.Errorf("choose a native model supported by this agent")
 	}
+	if choice.Agent == "cursor" && choice.Effort != "" {
+		return fmt.Errorf("Cursor models carry their effort in the model id (for example claude-opus-5-5-high); choose that model and leave the effort out")
+	}
 	for _, model := range state.Models {
 		if model.ID == choice.Model {
 			if choice.Effort == "" {
@@ -444,6 +464,12 @@ func writeNativeSelection(home string, choice NativeModelSelection) error {
 		} else {
 			provider, id, _ := strings.Cut(choice.Model, "/")
 			cfg["defaultProvider"], cfg["defaultModel"] = provider, id
+		}
+	case "cursor":
+		if choice.Model == "" {
+			delete(cfg, "model")
+		} else {
+			cfg["model"] = choice.Model
 		}
 	case "kimi":
 		if choice.Model == "" {

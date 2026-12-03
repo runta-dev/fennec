@@ -130,7 +130,12 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		if err != nil {
 			return r.LocalTerminal{}, false, false, err
 		}
-		if model == "" && (modelAgents[agent] || agent == "zcode") {
+		if model == "" && agent == "cursor" {
+			// What `fen model cursor` set, read from its file: no CLI run.
+			if model = setup.CursorLaunchModel(store.Home); model != "" {
+				args = append(args, "--model", model)
+			}
+		} else if model == "" && (modelAgents[agent] || agent == "zcode") {
 			// The agent's own default, to show what the thread runs.
 			if state, err := setup.LaunchModels(ctx, store.Home, agent); err == nil {
 				model = state.Model
@@ -211,8 +216,8 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 // LaunchArguments are the model and reasoning-effort flags for the agent of a
 // thread, and the model they name: what the thread asked for (FEN-145 in the
 // composer, FEN-743 when filed with a model), else the model of the queue's
-// worker entry. Claude Code and Codex take a model and effort, Kimi Code a
-// model. A thread whose model is for another agent is an error, never
+// worker entry. Claude Code and Codex take a model and effort, Kimi Code and
+// Cursor a model. A thread whose model is for another agent is an error, never
 // started on some other model.
 func LaunchArguments(p board.Project, request board.Request, agent string) ([]string, string, error) {
 	if request.Model != "" && request.Agent != agent {

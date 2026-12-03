@@ -79,6 +79,10 @@ extensions and skills disabled.
 `fen model <agent>` lists native choices. `fen model <agent> <model|default>
 [effort]` uses the same daemon control methods as the UI. Catalog membership and
 supported effort are checked on the cloud computer through the resident channel.
+For Cursor, `fen model cursor` lists `cursor-agent --list-models`; the effort is
+part of the model id (`claude-opus-5-5-high`), so an effort argument is refused.
+The choice is kept in Fennec's own `cursor/fennec-model.json` and passed to
+Cursor agents as `--model`; Cursor's own config is not edited.
 Native selections live in the isolated native configuration, independently of
 Magpie route preferences. Repeated credential synchronization preserves explicit
 cloud choices while still detecting unrelated credential conflicts.
