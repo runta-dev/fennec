@@ -85,7 +85,15 @@ func agentModels(ctx context.Context, home, agent string) (composerAgent, bool) 
 		return item, true
 	}
 	ok := true
-	if state, err := setup.NativeModels(ctx, home, agent, false); err == nil {
+	// Kimi Code only knows the models of the configuration its launch reads
+	// (Magpie's or its own account's); Claude Code and Codex keep their list.
+	models := setup.NativeModels
+	if agent == "kimi" {
+		models = func(ctx context.Context, home, agent string, _ bool) (setup.NativeModelState, error) {
+			return setup.LaunchModels(ctx, home, agent)
+		}
+	}
+	if state, err := models(ctx, home, agent, false); err == nil {
 		item.Model, item.Effort, item.Models = state.Model, state.Effort, state.Models
 	} else {
 		ok = false

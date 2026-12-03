@@ -71,3 +71,44 @@ func TestBoardRefusesAModelItsAgentLacks(t *testing.T) {
 		t.Fatalf("listed model: %+v %v", r, err)
 	}
 }
+
+// magpieKimiHome is a home where Kimi Code starts through Magpie: its models
+// are those of ~/.kimi-code/config.toml, not of its own account.
+func magpieKimiHome(t *testing.T) string {
+	t.Helper()
+	t.Setenv("KIMI_CODE_HOME", "")
+	home := kimiHome(t)
+	if err := os.WriteFile(filepath.Join(home, ".local/fennec/agent-mode.json"), []byte(`{"native":false}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(home, ".kimi-code")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	config := "default_model = 'magpie/group/never-stuck'\n\n[providers.magpie]\nbase_url = 'http://127.0.0.1:3425/v1'\ntype = 'kimi'\n\n" +
+		"[models.'magpie/group/never-stuck']\ndisplay_name = 'Never stuck'\nmodel = 'group/never-stuck'\nprovider = 'magpie'\n\n" +
+		"[models.'magpie/kimi-code/k3.1-pro']\ndisplay_name = 'K3.1 Pro'\nmodel = 'kimi-code/k3.1-pro'\nprovider = 'magpie'\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+// FEN-743 (MOD-4): a Kimi Code launched through Magpie reads its own
+// config.toml, so a model from Kimi's account list ("kimi-code/k3") made it
+// fail with "not configured in config.toml". The check and the run's default
+// follow the configuration the launch reads.
+func TestKimiThroughMagpieUsesTheGatewayModels(t *testing.T) {
+	home := magpieKimiHome(t)
+	err := checkModel(home, "kimi", "kimi-code/k3")
+	if err == nil || !strings.Contains(err.Error(), "magpie/kimi-code/k3.1-pro") {
+		t.Fatalf("account model through Magpie: %v", err)
+	}
+	if err := checkModel(home, "kimi", "magpie/kimi-code/k3.1-pro"); err != nil {
+		t.Fatalf("gateway model refused: %v", err)
+	}
+	item, ok := agentModels(t.Context(), home, "kimi")
+	if !ok || item.Model != "group/never-stuck" || len(item.Models) != 3 {
+		t.Fatalf("kimi list %+v ok=%v", item, ok)
+	}
+}

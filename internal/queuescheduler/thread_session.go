@@ -132,7 +132,7 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		}
 		if model == "" && modelAgents[agent] {
 			// The agent's own default, to show what the thread runs.
-			if state, err := setup.NativeModels(ctx, store.Home, agent, false); err == nil {
+			if state, err := setup.LaunchModels(ctx, store.Home, agent); err == nil {
 				model = state.Model
 			}
 		}
