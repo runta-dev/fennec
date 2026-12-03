@@ -3,3 +3,6 @@ html, body { width: 100%; height: 100%; overflow: hidden; }
 /* The public walkthrough has no account to leave: hide Sign out in the account
    menu (the shipping app keeps it). */
 #user-menu #logout { display: none !important; }
+/* Nor a Wrapped recap to open: hide the gift button in the header (the
+   shipping app keeps it). */
+#wrapped-gift { display: none !important; }

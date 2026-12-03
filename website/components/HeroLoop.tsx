@@ -221,7 +221,7 @@ function Docks({ d, p }: { d: Device; p: Place }) {
 // row, whose name is above, just below it over the start of its link.
 function chipAt(d: Device, p: Place): Pt {
   const [x, y] = p.at;
-  return p.side === 'top' ? [x, y + d.bottom + 13] : [x, y + d.top - 14];
+  return p.side === 'top' ? [x, y + d.bottom + 19] : [x, y + d.top - 20];
 }
 
 // A message on top of a story device. Width follows the text at about 5.4 px a
