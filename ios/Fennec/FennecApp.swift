@@ -27,7 +27,9 @@ struct FennecApp: App {
                     Theme.bg.ignoresSafeArea()
                 } else if app.auth.status == .signedIn || app.preview {
                     #if DEBUG
-                    if PerfLaunchConfig.keyboardEnabled {
+                    if app.preview, let session = UserDefaults.standard.string(forKey: "PreviewWorkspaceSession") {
+                        NavigationStack { ChatView(sessionID: session) }
+                    } else if PerfLaunchConfig.keyboardEnabled {
                         NavigationStack { ChatView(sessionID: PerfKeyboardFixture.sessionID) }
                     } else {
                         MainView()

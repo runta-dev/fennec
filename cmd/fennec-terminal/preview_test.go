@@ -113,4 +113,33 @@ func TestPreviewRegisteredByAgentLoadsOverResidentHTTP(t *testing.T) {
 	if _, err = resident.Ping(ctx); err != nil {
 		t.Fatal("preview broke resident operations", err)
 	}
+	cache := &preview.Cache{Root: t.TempDir(), Client: func(context.Context) (*http.Client, func(), error) { return client, func() {}, nil }}
+	started := time.Now()
+	var first preview.CachedPreview
+	for time.Since(started) < 5*time.Second {
+		first, err = cache.Request(ctx, "amber-cedar", metadata.Ref, true)
+		if err != nil || first.Failed {
+			t.Fatal(first, err)
+		}
+		if first.Ready {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if !first.Ready {
+		t.Fatal("cache did not finish")
+	}
+	cold := time.Since(started)
+	resident.Close()
+	cache = &preview.Cache{Root: cache.Root, Client: func(context.Context) (*http.Client, func(), error) {
+		t.Error("cached preview attempted to contact the disconnected cloud")
+		return nil, nil, preview.ErrInvalid
+	}}
+	started = time.Now()
+	second, err := cache.Request(ctx, "amber-cedar", metadata.Ref, true)
+	warm := time.Since(started)
+	if err != nil || !second.Ready || second.Path != first.Path {
+		t.Fatal(second, err)
+	}
+	t.Logf("cache acceptance: time=%s cold=%s warm=%s samples=1 boundary=Request-to-verified-local-path transport=resident-child-process client=cloud-local server=same-host provider-region=unknown WAN=excluded source=working-tree", time.Now().UTC().Format(time.RFC3339), cold, warm)
 }
