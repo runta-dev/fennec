@@ -142,9 +142,13 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 			operation, cancel := context.WithTimeout(channel.ctx, 35*time.Second)
 			defer cancel()
 			if channel.network != nil {
+				changed := channel.network.Changes()
 				go func() {
 					for {
-						changed := channel.network.Changes()
+						if !channel.network.Online() {
+							cancel()
+							return
+						}
 						select {
 						case <-changed:
 							if !channel.network.Online() {
@@ -159,6 +163,7 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
 								cancel()
 								return
 							}
+							changed = channel.network.Changes()
 						case <-operation.Done():
 							return
 						}
