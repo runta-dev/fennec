@@ -134,6 +134,7 @@ struct BoardFileCard: View {
     }
 
     private func time(_ seconds: TimeInterval) -> String {
+        if selected && audio.duration < 10 { return String(format: "%.1f s", max(0, seconds)) }
         let whole = Int(max(0, seconds))
         return String(format: "%d:%02d", whole / 60, whole % 60)
     }

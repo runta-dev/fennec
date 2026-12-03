@@ -1,5 +1,6 @@
 import XCTest
 import AVFoundation
+import SwiftUI
 import ImageIO
 import UniformTypeIdentifiers
 import UIKit
@@ -8,6 +9,39 @@ import WebKit
 
 @MainActor
 final class AttachmentTests: XCTestCase {
+    func testAudioCardsInBothAppearances() async throws {
+        let bundle = Bundle(for: AttachmentTests.self)
+        let names = ["01-ear-perk", "02-amber-bell", "03-fox-call", "04-sand-step", "05-dune-glow", "06-tail-flick"]
+        let cards = try names.map { name in
+            let url = try XCTUnwrap(bundle.url(forResource: name, withExtension: "wav"))
+            let size = try Data(contentsOf: url).count
+            return BoardAttachment(id: name, name: name + ".wav", media_type: "audio/wav", size: Int64(size))
+        }
+        let store = QueueStore(core: nil)
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        defer { window.isHidden = true }
+        for scheme in [ColorScheme.light, .dark] {
+            window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
+            let view = VStack(alignment: .leading, spacing: 12) {
+                Text("FEN-796").font(.headline)
+                ForEach(cards) { BoardFileCard(attachment: $0) }
+                Spacer()
+            }.padding(24).padding(.top, 44).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.bg).foregroundStyle(Theme.fg).environment(store).environment(\.colorScheme, scheme)
+            let host = UIHostingController(rootView: view)
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            host.view.frame = window.bounds
+            host.view.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(250))
+            let image = UIGraphicsImageRenderer(size: window.bounds.size).image { _ in _ = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "fen761-audio-" + (scheme == .dark ? "dark" : "light")
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+    }
+
     func testFEN796AudioDecodesAndOnlyOneAttachmentPlays() async throws {
         let bundle = Bundle(for: AttachmentTests.self)
         let names = ["01-ear-perk", "02-amber-bell", "03-fox-call", "04-sand-step", "05-dune-glow", "06-tail-flick"]

@@ -164,7 +164,8 @@ impl FennecWindow {
                                     .text_color(c("f_muted"))
                                     .truncate()
                                     .child(if audio && playback.duration > 0.0 {
-                                        format!("{}:{:02} / {}:{:02}", playback.elapsed as u64 / 60, playback.elapsed as u64 % 60, playback.duration as u64 / 60, playback.duration as u64 % 60)
+                                        if playback.duration < 10.0 { format!("{:.1} / {:.1} s", playback.elapsed, playback.duration) }
+                                        else { format!("{}:{:02} / {}:{:02}", playback.elapsed as u64 / 60, playback.elapsed as u64 % 60, playback.duration as u64 / 60, playback.duration as u64 % 60) }
                                     } else { size_label }),
                             ),
                     )
