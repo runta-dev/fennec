@@ -18,6 +18,10 @@ if [ -z "$device" ]; then
 fi
 export SIMCTL_CHILD_FENNEC_TELEMETRY_LIVE_TEST="${FENNEC_TELEMETRY_LIVE_TEST:-0}"
 export TEST_RUNNER_FENNEC_TELEMETRY_LIVE_TEST="${FENNEC_TELEMETRY_LIVE_TEST:-0}"
+selection=(-only-testing:FennecTests/TelemetryTests -only-testing:FennecUITests/TelemetryUITests)
+if [ "${1:-}" = "ui" ]; then
+    selection=(-only-testing:FennecUITests/TelemetryUITests)
+fi
 if bash scripts/with-ios-simulator.sh "$device" xcodebuild \
     -project ios/Fennec.xcodeproj -scheme Fennec \
     -destination "platform=iOS Simulator,id=$device" \
@@ -25,8 +29,7 @@ if bash scripts/with-ios-simulator.sh "$device" xcodebuild \
     -parallel-testing-enabled NO \
     -jobs 4 \
     -skipPackagePluginValidation -skipMacroValidation \
-    -only-testing:FennecTests/TelemetryTests \
-    -only-testing:FennecUITests/TelemetryUITests \
+    "${selection[@]}" \
     CODE_SIGNING_ALLOWED=NO test > "$log" 2>&1; then
     tail -45 "$log"
 else

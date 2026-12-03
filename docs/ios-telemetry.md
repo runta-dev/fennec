@@ -68,6 +68,7 @@ functionality. The reporting toggle does not stop account-service requests.
 `TelemetryTests` exercises event fields, ID rotation, opt-out persistence,
 cancellation, and event-time identity. `TelemetryUITests` captures the actual
 settings in light and dark themes and exercises the toggle and ID replacement.
+Run `bash scripts/qa/ios-telemetry.sh ui` to repeat only the settings UI checks.
 Debug UI tests set `FENNEC_TELEMETRY_TEST=1`, which selects only the test Worker
 and `fennec_telemetry_test`; ordinary previews and unit tests suppress reporting.
 `testTestWorkerDelivery` requires `FENNEC_TELEMETRY_LIVE_TEST=1` and uses a
