@@ -63,7 +63,9 @@ func reviewRunner(t *testing.T) (Runner, board.Store, board.Project, *time.Time)
 	now := t0
 	s, p := setup(t)
 	s.Now = func() time.Time { return now }
-	r := Runner{Store: s, review: newWatchReview(), sessions: newSessionStore(), Agenda: AgendaConfig{Off: true}}
+	// The runner reads the same clock as the store: with the real one, the
+	// fixture's day drifts out of windows such as sentBack's 48 h.
+	r := Runner{Store: s, review: newWatchReview(), sessions: newSessionStore(), Agenda: AgendaConfig{Off: true}, clock: func() time.Time { return now }}
 	return r, s, p, &now
 }
 
