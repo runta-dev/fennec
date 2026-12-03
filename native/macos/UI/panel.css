@@ -851,3 +851,4 @@ nav button{padding:3px 7px}
 :root[data-keyboard=true] body :focus:not(dialog){outline:1px solid color-mix(in srgb,var(--text) 55%,transparent)!important;outline-offset:-1px!important;box-shadow:none!important}
 :root:not([data-keyboard=true]) body :focus{outline:none!important}
 :root body .agent-effort input:focus-visible::-webkit-slider-thumb{box-shadow:none}
+.telemetry-id-row{display:flex;align-items:center;gap:6px}.telemetry-id-row code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;user-select:all;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.telemetry-id-row .ios-app-step-link{margin-left:auto}

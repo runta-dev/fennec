@@ -28,6 +28,7 @@ func installLogExport(home, executable string, controller *controlplane.Controll
 		if runtime.GOOS == "darwin" {
 			extra = append(extra, applog.Entry{Name: "macos-unified.log", Data: unifiedLog(ctx)})
 		}
+		extra = append(extra, telemetryExportEntry())
 		path, err := applog.WriteExport(home, now, extra)
 		if err != nil {
 			log.Printf("log export failed: %v", err)

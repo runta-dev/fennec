@@ -959,6 +959,21 @@ window.renderTelemetryPreference = value => {
   telemetryEnabled = value.telemetry !== false;
   telemetrySwitch.setAttribute('aria-checked', String(telemetryEnabled));
   telemetrySwitch.disabled = value.telemetry_forced_off === true;
+  // FEN-785: the ID to quote in a bug report; it is not linked to the account.
+  const row = document.querySelector('#telemetry-id-row');
+  const id = telemetryEnabled && typeof value.telemetry_install_id === 'string' ? value.telemetry_install_id : '';
+  if (row) row.hidden = !id;
+  const code = document.querySelector('#telemetry-id');
+  if (code && code.textContent !== id) code.textContent = id;
+};
+const telemetryCopy = document.querySelector('#telemetry-id-copy');
+if (telemetryCopy) telemetryCopy.onclick = () => {
+  const id = document.querySelector('#telemetry-id')?.textContent || '';
+  if (!id) return;
+  const say = token => (typeof translate === 'function' ? translate(token) : token);
+  send('copy-text:' + id);
+  telemetryCopy.textContent = say('[[i18n:ui.gs_copied]]');
+  setTimeout(() => { telemetryCopy.textContent = say('[[i18n:ui.gs_copy]]'); }, 1500);
 };
 if (telemetrySwitch) telemetrySwitch.onclick = () => {
   telemetryEnabled = !telemetryEnabled;

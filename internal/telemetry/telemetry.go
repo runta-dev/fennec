@@ -377,3 +377,32 @@ func osName() string {
 	}
 	return ""
 }
+
+// Identity is what a person can hand us with a bug report so we can find
+// their events: the install ID and this run's session ID. Nothing on our
+// side links them to an account; only the person sharing them does.
+type Identity struct {
+	Enabled   bool   `json:"enabled"`
+	InstallID string `json:"install_id,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
+// Current returns this process's identity. While telemetry is off it has no
+// IDs, because none are kept.
+func Current() Identity {
+	if !global.isEnabled() {
+		return Identity{}
+	}
+	global.mu.Lock()
+	defer global.mu.Unlock()
+	return Identity{Enabled: true, InstallID: installID(global.opts.Home, true), SessionID: global.session}
+}
+
+// InstallID is the install ID stored for home, or "" when there is none
+// (telemetry off, or nothing recorded yet).
+func InstallID(home string) string {
+	if !settingEnabled(home) {
+		return ""
+	}
+	return installID(home, false)
+}

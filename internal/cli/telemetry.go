@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fennec/internal/applog"
 	"fmt"
 	"io"
 	"slices"
@@ -43,11 +44,29 @@ func recordTelemetry(_ context.Context, raw json.RawMessage) (any, error) {
 	return map[string]bool{"recorded": telemetry.Enabled()}, nil
 }
 
-// fenTelemetryCommand is `fen telemetry [on|off]`: the same switch as the
-// menu bar app's Settings (docs/telemetry.md).
+// telemetryStatus is telemetry.status: whether telemetry is on and the IDs a
+// person can quote in a bug report (docs/telemetry.md).
+func telemetryStatus(context.Context, json.RawMessage) (any, error) {
+	return telemetry.Current(), nil
+}
+
+// telemetryExportEntry is telemetry.txt in the exported logs: the install
+// and session IDs, so a bug report can be matched to its anonymous events.
+// They only reach us when the person sends the file.
+func telemetryExportEntry() applog.Entry {
+	id := telemetry.Current()
+	text := "telemetry: off (nothing is sent and no install ID is kept)\n"
+	if id.Enabled {
+		text = fmt.Sprintf("telemetry: on\ninstall_id: %s\nsession_id: %s\n\nThese IDs are not linked to your account. Sending this file is what lets us find\nthe anonymous usage events from this Mac (docs/telemetry.md).\n", id.InstallID, id.SessionID)
+	}
+	return applog.Entry{Name: "telemetry.txt", Data: []byte(text)}
+}
+
+// fenTelemetryCommand is `fen telemetry [status|on|off]`: the same switch as
+// the menu bar app's Settings, and the IDs to quote in a bug report.
 func fenTelemetryCommand(args []string, output io.Writer) error {
-	usage := fmt.Errorf("usage: fen telemetry [on|off]")
-	if len(args) > 1 || len(args) == 1 && args[0] != "on" && args[0] != "off" {
+	usage := fmt.Errorf("usage: fen telemetry [status|on|off]")
+	if len(args) > 1 || len(args) == 1 && args[0] != "status" && args[0] != "on" && args[0] != "off" {
 		return usage
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -60,17 +79,20 @@ func fenTelemetryCommand(args []string, output io.Writer) error {
 		return err
 	}
 	client := control.Client{Socket: socket}
+	if len(args) == 1 && args[0] != "status" {
+		if err := client.Call(ctx, "settings.set", map[string]any{"telemetry": args[0] == "on"}, nil); err != nil {
+			return err
+		}
+	}
 	var view struct {
-		Telemetry bool `json:"telemetry"`
 		ForcedOff bool `json:"telemetry_forced_off"`
 	}
-	if len(args) == 0 {
-		err = client.Call(ctx, "settings.get", nil, &view)
-	} else {
-		err = client.Call(ctx, "settings.set", map[string]any{"telemetry": args[0] == "on"}, &view)
-	}
-	if err != nil {
+	if err := client.Call(ctx, "settings.get", nil, &view); err != nil {
 		return err
 	}
-	return json.NewEncoder(output).Encode(map[string]any{"telemetry": view.Telemetry, "off_by_environment": view.ForcedOff})
+	var id telemetry.Identity
+	if err := client.Call(ctx, "telemetry.status", nil, &id); err != nil {
+		return err
+	}
+	return json.NewEncoder(output).Encode(map[string]any{"telemetry": id.Enabled, "off_by_environment": view.ForcedOff, "install_id": id.InstallID, "session_id": id.SessionID})
 }

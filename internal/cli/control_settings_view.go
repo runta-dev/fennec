@@ -24,7 +24,8 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 	return map[string]any{
 		"revision": prefs.Revision, "magpie": prefs.Magpie, "magpie_off_agents": magpieOffAgents(prefs), "no_auto_update": prefs.NoAutoUpdate, "update_skip": prefs.UpdateSkip,
 		"telemetry": !prefs.NoTelemetry && telemetry.SettingEnabled(home), "telemetry_forced_off": !telemetry.SettingEnabled(""),
-		"environment": env.Name, "api_endpoint": env.API, "dashboard_url": env.Dashboard, "ssh_host": env.SSHHost,
+		"telemetry_install_id": telemetry.InstallID(home),
+		"environment":          env.Name, "api_endpoint": env.API, "dashboard_url": env.Dashboard, "ssh_host": env.SSHHost,
 		"ssh_nodelay": !prefs.NoSSHNoDelay, "no_ssh_nodelay": prefs.NoSSHNoDelay,
 		"permission_mode": effectivePermissionPreset(prefs), "sandbox_mode": policy.Mode, "sandbox_network": policy.Network,
 		"sandbox_roots": roots, "effective_sandbox_roots": policy.WritableRoots, "audit_summary": summary,

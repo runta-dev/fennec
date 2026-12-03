@@ -403,7 +403,7 @@ Usage: fen [attach [session-id]]
 	fen start
 	fen install [--check] [--replace] [--destination <app-path>]
 	fen update [status | check | auto [on|off]]
-	fen telemetry [on|off]
+	fen telemetry [status|on|off]
   fen daemon start|stop|status|run
   fen login [--reauth] [--wait] [--timeout <duration>]
   fen status | logout | agents | account | billing
