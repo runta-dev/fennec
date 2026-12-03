@@ -1,5 +1,7 @@
 # Keyboard navigation completion (FEN-758)
 
+[Before/after screenshots](comparison.html) compare the baseline with implementation `f55eb068`, development build `0.3.12031914-dev`. Desktop captures use isolated background preview windows; menu captures use disposable Jarvis vm1. All screenshots contain fixture data. Validation passed 584 Desktop tests (5 existing ignored), including all 10 keyboard tests, and the native WebKit key-dispatch checks below.
+
 Desktop Tab traversal records each focus stop's painted bounds and its enclosing tracked scroll regions. Only ancestors that clip the newly focused stop move. The reveal uses the existing `motion::FOLLOW` duration and `motion::DRAWER` curve. Reduce motion applies the offset immediately. A new focus target or manual scroll cancels an unfinished reveal. Cached paint replay retains focus geometry and scroll ancestry.
 
 The menu panel explicitly enables WebKit's button/link Tab traversal. Keyboard focus uses a one-pixel neutral outline at 55% text opacity, with the control's existing corners and no shadow. Pointer input clears the keyboard modality. Escape closes a nested menu or dialog first; otherwise the native bridge dismisses the panel.
