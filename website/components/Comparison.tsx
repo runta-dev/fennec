@@ -13,11 +13,16 @@ import './comparison.css';
 //   Models (docs.grok.com/build/agents-window/models-and-pricing): frontier
 //   models from Anthropic, Google, SpaceXSI and more; third-party models need
 //   Premium or higher. The cloud agent docs describe only its own agent.
+//   From the terminal (docs.grok.com/build/features/cloud-send.md), a cloud
+//   agent starts with a separate `grok cloud send` command, and only after
+//   source control is connected for the repository.
 // - Codex (learn.chatgpt.com/docs/remote-connections): remote hosts are added
 //   in the ChatGPT desktop app (macOS or Windows hosts for mobile access, SSH
 //   hosts); remote access stops when the host sleeps or closes the app; you
 //   switch between hosts per chat. Models (learn.chatgpt.com/codex/models,
 //   /codex/model-selection): OpenAI models only.
+//   Cloud (learn.chatgpt.com/codex/cloud): cloud tasks start from the web, the
+//   desktop app or a separate terminal command; a plain local run stays local.
 // Re-check these sources before changing a competitor cell.
 
 type Mark = 'yes' | 'no' | 'partly';
@@ -30,6 +35,7 @@ type Row = { label: string; cells: [fennec: Cell, cursor: Cell, codex: Cell] };
 const rows: Row[] = [
   { label: 'Keeps working when you close your laptop', cells: [['yes'], ['yes'], ['partly', 'Only while your computer stays on']] },
   { label: 'A computer in the cloud that never sleeps', cells: [['yes', 'Runta Cloud, or your own'], ['yes', 'Cursor’s computers'], ['no', 'You keep your own computer on']] },
+  { label: 'Run the usual command, and the agent runs in the cloud', cells: [['yes', 'Nothing to migrate'], ['partly', 'A separate cloud command, after connecting your repo'], ['partly', 'A separate command for cloud tasks']] },
   { label: 'Choose models from any AI company', cells: [['yes', 'Claude, GPT, Gemini and more'], ['yes', 'Some need a higher Cursor plan'], ['no', 'OpenAI models only']] },
   { label: 'Run Codex, Claude Code and other coding agents', cells: [['yes', `${agents.length} coding agents to pick from`], ['no', 'Cursor’s own agent only'], ['no', 'Codex only']] },
   { label: 'Use the ChatGPT or Claude plan you already have', cells: [['yes'], ['no', 'Uses your Cursor plan'], ['partly', 'ChatGPT only']] },
