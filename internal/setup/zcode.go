@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -111,6 +112,26 @@ func ConfigureZCodeMagpie(ctx context.Context, home, model string) error {
 		return err
 	}
 	_, _, config, _ := zcodeConfig(home)
+	selection, _ := config["defaultModelSelection"].(map[string]any)
+	if selection["providerId"] != "magpie" {
+		_, doc, _, readErr := zcodeConfig(home)
+		if os.IsNotExist(readErr) {
+			doc = map[string]any{"schemaVersion": 1, "config": map[string]any{}}
+			readErr = nil
+		}
+		if readErr == nil {
+			if err := os.MkdirAll(filepath.Join(home, ".local/fennec"), 0700); err != nil {
+				return err
+			}
+			raw, err := json.Marshal(doc)
+			if err != nil {
+				return err
+			}
+			if err := writeAtomicAgentFile(filepath.Join(home, ".local/fennec/zcode-native-provider.json"), raw); err != nil {
+				return err
+			}
+		}
+	}
 	found := false
 	for _, id := range zcodeMagpieModels(config) {
 		found = found || id == model
@@ -125,6 +146,55 @@ func ConfigureZCodeMagpie(ctx context.Context, home, model string) error {
 		return fmt.Errorf("ZCode's Magpie provider is not ready")
 	}
 	return err
+}
+
+func PrepareZCodeRoutes(ctx context.Context, home string, routes []AgentRoute) error {
+	for index := range routes {
+		route := &routes[index]
+		if route.Agent != "zcode" {
+			continue
+		}
+		if route.Model == "" {
+			models, err := LocalGatewayModels(ctx)
+			if err != nil {
+				return err
+			}
+			if len(models) == 0 {
+				return fmt.Errorf("connect a model account in Magpie to use ZCode")
+			}
+			route.Model = models[0]
+			for _, model := range models {
+				if strings.HasPrefix(model, "zai/glm-") {
+					route.Model = model
+					break
+				}
+			}
+		}
+		if err := ConfigureZCodeMagpie(ctx, home, route.Model); err != nil {
+			return err
+		}
+		route.Problem = ""
+	}
+	return nil
+}
+
+func ZCodeLocalEnvironment(home string) ([]string, error) {
+	_, gateway := readZCodeMagpieModel(home)
+	var prefs struct {
+		Magpie bool     `json:"magpie"`
+		Off    []string `json:"magpie_off_agents"`
+	}
+	if raw, err := readNativeFile(filepath.Join(home, ".config/fennec/settings.json")); err == nil && json.Unmarshal(raw, &prefs) == nil {
+		gateway = prefs.Magpie && !slices.Contains(prefs.Off, "zcode")
+	}
+	if gateway {
+		return ZCodeGatewayEnvironment(home)
+	}
+	path := filepath.Join(home, ".local/fennec/zcode-native-provider.json")
+	if _, err := readNativeFile(path); err == nil {
+		return []string{"ZCODE_PERSONAL_PROVIDER_CONFIG_FILE=" + path}, nil
+	}
+	return nil, nil
 }
 
 func zcodeNativeEnvironment(root string) ([]string, error) {

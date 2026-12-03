@@ -101,6 +101,9 @@ func (s *daemonServices) reconfigureExisting(ctx context.Context, epoch uint64, 
 				}(i, route.Agent)
 			}
 			workers.Wait()
+			if err := setup.PrepareZCodeRoutes(ctx, s.home, routes); err != nil {
+				return err
+			}
 			mark("local_routes")
 			plugins, err := setup.DesiredModelPlugins(s.home)
 			mark("plugins")

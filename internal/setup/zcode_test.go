@@ -1,12 +1,64 @@
 package setup
 
 import (
+	"context"
 	"encoding/json"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+type zcodeCatalogTransport struct{ testing *testing.T }
+
+func (transport zcodeCatalogTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request.Method != "GET" || request.URL.String() != "http://127.0.0.1:3425/v1/models" {
+		transport.testing.Fatalf("unexpected request: %s %s", request.Method, request.URL)
+	}
+	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"data":[{"id":"vendor/other"},{"id":"zai/glm-5.4"}]}`)), Request: request}, nil
+}
+
+func TestZCodeFirstPreparationAndToggleReadback(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("ZCODE_DATA_BASE_DIR", "")
+	t.Setenv("PATH", filepath.Join(home, "bin"))
+	previous := http.DefaultTransport
+	http.DefaultTransport = zcodeCatalogTransport{testing: t}
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	nativeFixture(t, home, ".zcode/v2/provider_config.json", `{"schemaVersion":1,"config":{"defaultModelSelection":{"providerId":"native","modelId":"own"}}}`)
+	script := "#!/bin/sh\n[ \"$*\" = 'zcode provider magpie' ] || exit 1\n/bin/cat > \"$HOME/.zcode/v2/provider_config.json\" <<'JSON'\n" + `{"schemaVersion":1,"config":{"providerConfigRules":{"providerRules":[{"providerId":"magpie","config":{"api":{"baseUrl":"http://127.0.0.1:3425"},"personalModelIds":["zai/glm-5.4","vendor/other"]}}]}}}` + "\nJSON\n"
+	nativeFixture(t, home, "bin/magpie", script)
+	if err := os.Chmod(filepath.Join(home, "bin/magpie"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	routes := []AgentRoute{{Agent: "zcode", Problem: "model_selection_required"}}
+	if err := PrepareZCodeRoutes(context.Background(), home, routes); err != nil {
+		t.Fatal(err)
+	}
+	if routes[0].Model != "zai/glm-5.4" || routes[0].Problem != "" {
+		t.Fatal(routes)
+	}
+	for _, model := range []string{"vendor/other", "zai/glm-5.4"} {
+		if err := ConfigureZCodeMagpie(context.Background(), home, model); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := readZCodeMagpieModel(home); !ok || got != model {
+			t.Fatal(got, ok)
+		}
+		for _, native := range []bool{true, false} {
+			if err := ConfigureAgentMode(home, native); err != nil || NativeAgent(home, "zcode") != native {
+				t.Fatal("cloud mode did not switch", err)
+			}
+		}
+	}
+	backup, err := os.ReadFile(filepath.Join(home, ".local/fennec/zcode-native-provider.json"))
+	if err != nil || !strings.Contains(string(backup), `"modelId":"own"`) {
+		t.Fatal("native selection was not preserved", err)
+	}
+}
 
 func TestZCodeProviderSelectionPreservesNativeRules(t *testing.T) {
 	home := t.TempDir()
@@ -78,5 +130,31 @@ func TestZCodeGatewayCredentialsAreIsolated(t *testing.T) {
 	_ = json.Unmarshal(raw, &plan)
 	if err := plan.Validate(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestZCodeLocalModeSwitchUsesIndependentCredentials(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("ZCODE_DATA_BASE_DIR", "")
+	nativeFixture(t, home, ".local/fennec/zcode-native-provider.json", `{"schemaVersion":1,"config":{"defaultModelSelection":{"providerId":"native","modelId":"own"}}}`)
+	for _, prefs := range []string{
+		`{"magpie":true}`,
+		`{"magpie":true,"magpie_off_agents":["zcode"]}`,
+		`{"magpie":false}`,
+		`{"magpie":true}`,
+	} {
+		nativeFixture(t, home, ".config/fennec/settings.json", prefs)
+		values, err := ZCodeLocalEnvironment(home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		joined := strings.Join(values, "\n")
+		if prefs == `{"magpie":true}` {
+			if !strings.Contains(joined, "ZCODE_CREDENTIALS_FILE=") || strings.Contains(joined, "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE=") {
+				t.Fatal("Magpie must use its own credentials and active provider", values)
+			}
+		} else if !strings.Contains(joined, "ZCODE_PERSONAL_PROVIDER_CONFIG_FILE=") || strings.Contains(joined, "ZCODE_CREDENTIALS_FILE=") {
+			t.Fatal("native mode must use the original credentials and saved provider", values)
+		}
 	}
 }

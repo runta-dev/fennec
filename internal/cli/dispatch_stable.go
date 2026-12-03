@@ -60,7 +60,11 @@ func dispatchStable(home, agentID, entry string, args []string) error {
 	}
 	local := func() error {
 		if entry != "" {
-			return syscall.Exec(entry, append([]string{entry}, args...), launcher.LocalEnvironment())
+			env, err := launcher.LocalAgentEnvironment(agentID)
+			if err != nil {
+				return err
+			}
+			return syscall.Exec(entry, append([]string{entry}, args...), env)
 		}
 		return launcher.ExecLocal(agentID, args, filepath.Join(home, ".local/share/fennec/shims"))
 	}

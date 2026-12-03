@@ -139,7 +139,11 @@ func Run(arguments []string, output io.Writer) error {
 		if enabled[arguments[1]] && !launcher.LocalQuery(arguments[3:]) && !launcher.LocalCommand(arguments[1], arguments[3:]) && !launcher.RunLocally() {
 			return runAgentOriginal(append([]string{arguments[1]}, arguments[3:]...), arguments[2])
 		}
-		return syscall.Exec(arguments[2], append([]string{arguments[2]}, arguments[3:]...), launcher.LocalEnvironment())
+		env, err := launcher.LocalAgentEnvironment(arguments[1])
+		if err != nil {
+			return err
+		}
+		return syscall.Exec(arguments[2], append([]string{arguments[2]}, arguments[3:]...), env)
 	case "shell-init":
 		if len(arguments) != 2 {
 			return errors.New("shell-init requires sh, bash, zsh or fish")

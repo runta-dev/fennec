@@ -85,18 +85,27 @@ func ExecLocal(agent string, args []string, shimDir string) error {
 	}
 	// exec replaces the launcher: terminal, signal behavior, cwd and exit code
 	// remain the original CLI's rather than being reimplemented in a wrapper.
-	env := LocalEnvironment()
-	if agent == "zcode" {
-		home, _ := os.UserHomeDir()
-		if !setup.NativeAgent(home, agent) {
-			values, err := setup.ZCodeGatewayEnvironment(home)
-			if err != nil {
-				return err
-			}
-			env = append(env, values...)
-		}
+	env, err := LocalAgentEnvironment(agent)
+	if err != nil {
+		return err
 	}
 	return syscall.Exec(original, append([]string{original}, args...), env)
+}
+
+func LocalAgentEnvironment(agent string) ([]string, error) {
+	env := LocalEnvironment()
+	if agent == "zcode" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, err
+		}
+		values, err := setup.ZCodeLocalEnvironment(home)
+		if err != nil {
+			return nil, err
+		}
+		env = append(env, values...)
+	}
+	return env, nil
 }
 
 // LocalEnvironment is this process's environment for an agent run on this

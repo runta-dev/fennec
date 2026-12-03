@@ -65,6 +65,11 @@ func gatherPreparationInputs(ctx context.Context, home, token, owner, runtimeID,
 		if inputs.err != nil {
 			return
 		}
+		if prefs.magpieFor("zcode") {
+			if inputs.err = setup.PrepareZCodeRoutes(ctx, home, inputs.routes); inputs.err != nil {
+				return
+			}
+		}
 		inputs.plugins, inputs.err = setup.DesiredModelPlugins(home)
 		if inputs.err == nil {
 			inputs.routes, inputs.err = setup.WithAgentReasoning(inputs.routes, inputs.native)

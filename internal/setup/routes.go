@@ -57,6 +57,16 @@ func LocalAgentRoutes(ctx context.Context, agents []Agent) []AgentRoute {
 			routes = append(routes, route)
 			continue
 		}
+		if agent.ID == "zcode" {
+			selected := []AgentRoute{route}
+			if err := PrepareZCodeRoutes(ctx, home, selected); err != nil {
+				route.Problem = "model_selection_required"
+			} else {
+				route = selected[0]
+			}
+			routes = append(routes, route)
+			continue
+		}
 		// The first Magpie call after a restart starts its plugin host and can
 		// fail or overrun; one retry with more time keeps a cold start from
 		// marking the agent unready until the next preparation.
