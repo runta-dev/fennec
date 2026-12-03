@@ -184,7 +184,7 @@ fn archived_arrow_uses_native_x_height_instead_of_line_box_center() {
     let mut test_cx = TestAppContext::build_with_text_system(
         gpui::TestDispatcher::new(0),
         Some("archived_arrow_uses_native_x_height_instead_of_line_box_center"),
-        gpui_platform::current_platform(true).text_system(),
+        std::sync::Arc::new(gpui_macos::MacTextSystem::new()),
     );
     let (app, cx) = test_window(&mut test_cx);
     app.update_in(cx, |_, window, _| {
