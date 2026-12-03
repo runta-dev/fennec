@@ -21,9 +21,13 @@ import (
 )
 
 func InstallTerminalBinary(ctx context.Context, client *ssh.Client, artifacts string) (err error) {
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
 	return installTerminalBinary(ctx, artifacts, func(ctx context.Context) (*commandstream.Session, error) {
 		return commandstream.NewSession(ctx, client)
-	}, true, updater.BuildVersion)
+	}, true, updater.BundleVersion(updater.BundlePath(executable)))
 }
 
 func PrewarmTerminalBinary(ctx context.Context, artifacts string, open func(context.Context) (*commandstream.Session, error), releaseVersion ...string) error {

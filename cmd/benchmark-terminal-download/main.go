@@ -74,6 +74,9 @@ func run() (result error) {
 	if *installedClient != "" && updater.BundleVersion(filepath.Dir(filepath.Dir(filepath.Dir(*installedClient)))) != *version {
 		return fmt.Errorf("installed app version does not match the benchmark version")
 	}
+	if err := os.Setenv("FENNEC_RUNTA_ENV", "integration"); err != nil {
+		return err
+	}
 	var account struct{ Email, Password, ID string }
 	raw, err := os.ReadFile(*accountPath)
 	if err != nil {

@@ -7,6 +7,7 @@ import (
 	"fennec/internal/commandstream"
 	"fennec/internal/updater"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -35,6 +36,9 @@ func TestTerminalDownloadAndFallback(t *testing.T) {
 	previous := updater.BuildVersion
 	previousCache := terminalCacheDir
 	updater.BuildVersion = "0.5.38"
+	if os.Getenv("FENNEC_TEST_TERMINAL_APP") == "1" {
+		updater.BuildVersion = "dev"
+	}
 	t.Cleanup(func() { updater.BuildVersion = previous; terminalCacheDir = previousCache })
 	for _, scenario := range []string{"download", "missing", "network", "corrupt", "truncated", "prewarm", "prewarm-unversioned"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -134,5 +138,32 @@ done
 				}
 			}
 		})
+	}
+}
+
+func TestTerminalDownloadAppVersion(t *testing.T) {
+	if os.Getenv("FENNEC_TEST_TERMINAL_APP") == "1" {
+		TestTerminalDownloadAndFallback(t)
+		return
+	}
+	executable, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bundle := filepath.Join(t.TempDir(), "Fennec.app", "Contents")
+	if err := os.MkdirAll(filepath.Join(bundle, "MacOS"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundle, "Info.plist"), []byte(`<plist><dict><key>CFBundleShortVersionString</key><string>0.5.38</string></dict></plist>`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	installed := filepath.Join(bundle, "MacOS", "fen")
+	if output, err := exec.Command("cp", executable, installed).CombinedOutput(); err != nil {
+		t.Fatalf("copy test executable: %v: %s", err, output)
+	}
+	command := exec.Command(installed, "-test.run=^TestTerminalDownloadAppVersion$", "-test.timeout=1m")
+	command.Env = append(os.Environ(), "FENNEC_TEST_TERMINAL_APP=1", "FENNEC_UPDATE_CURRENT_VERSION=")
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("installed app download: %v: %s", err, output)
 	}
 }

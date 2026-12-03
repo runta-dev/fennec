@@ -52,5 +52,9 @@ func prepareSessionUpdateCommand(arguments []string) error {
 	if err != nil {
 		return err
 	}
-	return prepareSessionUpdate(context.Background(), home, arguments[0], updater.BuildVersion)
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	return prepareSessionUpdate(context.Background(), home, arguments[0], updater.BundleVersion(updater.BundlePath(executable)))
 }
