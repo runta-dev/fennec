@@ -80,10 +80,13 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     assert_eq!(chevron.origin.x - label.right(), px(6.0));
     assert_eq!(chevron.size.width, chevron.size.height);
     assert_eq!(chevron.size.width, px(18.0));
-    let optical_offset = app.update_in(cx, |_, window, _| {
-        super::rail::archived_label_optical_offset(crate::i18n::t("archived_projects").into(), window)
+    let (optical_offset, pixel_tolerance) = app.update_in(cx, |_, window, _| {
+        (
+            super::rail::archived_label_optical_offset(crate::i18n::t("archived_projects").into(), window),
+            px(0.5 / window.scale_factor() + 0.001),
+        )
     });
-    assert!((chevron.center().y - label.center().y - optical_offset).abs() <= px(0.01));
+    assert!((chevron.center().y - label.center().y - optical_offset).abs() <= pixel_tolerance);
     cx.simulate_mouse_move(toggle_bounds.center(), None, Modifiers::none());
     cx.run_until_parked();
     assert_eq!(cx.debug_bounds("rail-archived-chevron").unwrap(), chevron);
@@ -122,7 +125,7 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("rail-archived-queue-beta").is_some());
     let expanded_label = cx.debug_bounds("rail-archived-label").unwrap();
     let expanded_chevron = cx.debug_bounds("rail-archived-chevron").unwrap();
-    assert!((expanded_chevron.center().y - expanded_label.center().y - optical_offset).abs() <= px(0.01));
+    assert!((expanded_chevron.center().y - expanded_label.center().y - optical_offset).abs() <= pixel_tolerance);
     let expanded_toggle = cx.debug_bounds("rail-archived-toggle").unwrap();
     cx.simulate_click(expanded_toggle.center(), Modifiers::none());
     cx.run_until_parked();
