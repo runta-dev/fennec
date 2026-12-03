@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -30,6 +31,10 @@ type sealedEntry struct {
 	Link                               string
 }
 type treeSeal map[string]sealedEntry
+
+// errEntryChanged means a file's metadata moved while it was being hashed,
+// which macOS does when it writes an xattr during a scan.
+var errEntryChanged = errors.New("application entry changed during verification")
 
 // Injectable so tests can fake macOS Gatekeeper xattrs on Linux hosts.
 var (
@@ -80,7 +85,7 @@ func sealTree(root string) (treeSeal, error) {
 			opened, err := file.Stat()
 			if err != nil || !os.SameFile(info, opened) {
 				file.Close()
-				return fmt.Errorf("application entry changed during verification")
+				return errEntryChanged
 			}
 			hash := sha256.New()
 			_, err = io.Copy(hash, file)
@@ -98,7 +103,7 @@ func sealTree(root string) (treeSeal, error) {
 			final := *after.Sys().(*syscall.Stat_t)
 			clearAccessTime(&final)
 			if !reflect.DeepEqual(value, final) {
-				return fmt.Errorf("application entry changed during verification")
+				return errEntryChanged
 			}
 			copy(item.Content[:], hash.Sum(nil))
 		} else if info.Mode()&os.ModeSymlink != 0 {
@@ -191,31 +196,77 @@ func materialSealChange(old, current treeSeal) bool {
 	return false
 }
 
-// adoptSealChange returns old when root still matches it. Otherwise it accepts
-// a metadata-only change (Gatekeeper xattrs, ctime) made by a step that ran
-// against the staged tree, such as the terminal prewarm: content, mode, inode
-// and com.apple.cs.* must be unchanged, and the tree is verified again before
-// the new seal is adopted. Anything else is rejected as unverified.
-func adoptSealChange(ctx context.Context, root string, old treeSeal, verify func(context.Context, string) error, step string) (treeSeal, error) {
-	if old.matches(root) {
-		return old, nil
+func materialChangeError() error {
+	return fmt.Errorf("%w: %w: candidate changed during verification", ErrUnverifiedApplication, ErrMaterialChange)
+}
+
+// Waits before verifying again when macOS touched the tree while codesign ran.
+var (
+	resealBackoff = []time.Duration{250 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second}
+	resealSleep   = func(ctx context.Context, d time.Duration) error {
+		timer := time.NewTimer(d)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			return nil
+		}
+	}
+)
+
+func transientSealError(err error) bool {
+	return errors.Is(err, ErrSealOnlyChange) || errors.Is(err, errEntryChanged)
+}
+
+// verifyTreeSettled runs verifyTree and retries with bounded backoff only while
+// metadata keeps changing under codesign. Codesign failures, signer mismatches
+// and material changes are returned at once.
+func verifyTreeSettled(ctx context.Context, root string, verify func(context.Context, string) error, step string) (treeSeal, error) {
+	for attempt := 0; ; attempt++ {
+		seal, err := verifyTree(ctx, root, verify)
+		if err == nil || !transientSealError(err) || errors.Is(err, ErrMaterialChange) {
+			return seal, err
+		}
+		if attempt == len(resealBackoff) {
+			if !errors.Is(err, ErrSealOnlyChange) {
+				err = errors.Join(ErrUnverifiedApplication, ErrSealOnlyChange, err)
+			}
+			return nil, err
+		}
+		log.Printf("update verify: metadata changed during %s verification on %s, retrying: %v", step, root, err)
+		if err := resealSleep(ctx, resealBackoff[attempt]); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// resealVerified returns latest when root still matches it. Otherwise it
+// accepts a metadata-only change (Gatekeeper xattrs, ctime) made by a step that
+// ran against the staged tree, such as Warm, the session prewarm or the first
+// launch while stopping the UI: content, mode, inode, the file set and
+// com.apple.cs.* must equal base, and the full Verify must pass again on the
+// tree that is resealed. Anything else is rejected as unverified.
+func resealVerified(ctx context.Context, root string, base, latest treeSeal, verify func(context.Context, string) error, step string) (treeSeal, error) {
+	if latest.matches(root) {
+		return latest, nil
 	}
 	current, err := sealTree(root)
-	if err != nil {
-		return nil, errors.Join(ErrUnverifiedApplication, err)
+	if err != nil && !errors.Is(err, errEntryChanged) {
+		return nil, errors.Join(ErrUnverifiedApplication, ErrMaterialChange, err)
 	}
-	if materialSealChange(old, current) {
+	if err == nil && materialSealChange(base, current) {
 		log.Printf("update verify: content changed during %s on %s", step, root)
-		return nil, fmt.Errorf("%w: candidate changed during verification", ErrUnverifiedApplication)
+		return nil, materialChangeError()
 	}
 	log.Printf("update verify: seal-only change during %s on %s, verifying again", step, root)
-	seal, err := verifyTree(ctx, root, verify)
+	seal, err := verifyTreeSettled(ctx, root, verify, step)
 	if err != nil {
 		return nil, err
 	}
-	if materialSealChange(old, seal) {
+	if materialSealChange(base, seal) {
 		log.Printf("update verify: content changed during %s verification on %s", step, root)
-		return nil, fmt.Errorf("%w: candidate changed during verification", ErrUnverifiedApplication)
+		return nil, materialChangeError()
 	}
 	return seal, nil
 }
@@ -251,7 +302,7 @@ func verifyTree(ctx context.Context, root string, verify func(context.Context, s
 		}
 		if materialSealChange(seal, current) {
 			log.Printf("update verify: content changed during codesign on %s", root)
-			return nil, fmt.Errorf("%w: candidate changed during verification", ErrUnverifiedApplication)
+			return nil, materialChangeError()
 		}
 		log.Printf("update verify: seal-only change after codesign on %s", root)
 		return nil, errors.Join(ErrUnverifiedApplication, ErrSealOnlyChange)

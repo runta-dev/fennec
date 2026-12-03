@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fennec/internal/installation"
 	"fennec/internal/uninstall"
+	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 )
@@ -91,52 +91,106 @@ func TestServiceDiscardsChangedPreparedCandidate(t *testing.T) {
 	}
 }
 
-func TestServiceRetriesSealOnlyPreparedCandidateOnce(t *testing.T) {
+// fallbackService has a prepared candidate whose Apply returns applyErr and a
+// minimal preparation that yields fresh.
+func fallbackService(t *testing.T, applyErr error, fresh *preparedFixture) (*Service, *preparedFixture, *int, string) {
+	t.Helper()
+	stage := filepath.Join(t.TempDir(), "stage", "staged-payload")
+	if err := os.MkdirAll(stage, 0700); err != nil {
+		t.Fatal(err)
+	}
+	prepared := &preparedFixture{err: applyErr}
+	calls := 0
+	svc := NewService(Config{Bundle: filepath.Join(t.TempDir(), "Fennec.app"), Current: "0.2.100", Arch: "arm64",
+		PrepareUpdate: func(context.Context, string, string) (PreparedUpdate, error) {
+			t.Error("fallback ran warm preparation")
+			return nil, errors.New("unexpected")
+		},
+		PrepareMinimal: func(_ context.Context, source, _ string) (PreparedUpdate, error) {
+			calls++
+			if filepath.Base(source) != "Fennec.app" {
+				t.Errorf("fallback source %q", source)
+			}
+			return fresh, nil
+		},
+	})
+	svc.state, svc.staged, svc.prepared = "ready", stage, prepared
+	svc.latest = &Release{Version: "0.2.200", URL: "https://github.com/runta-dev/fennec/releases/tag/v0.2.200"}
+	return svc, prepared, &calls, stage
+}
+
+func TestServiceFallsBackToFreshInstallOnSealOnlyFailure(t *testing.T) {
 	sealOnly := errors.Join(installation.ErrUnverifiedApplication, installation.ErrSealOnlyChange)
-	t.Run("succeeds on retry", func(t *testing.T) {
-		stage := filepath.Join(t.TempDir(), "stage", "staged-payload")
-		if err := os.MkdirAll(stage, 0700); err != nil {
-			t.Fatal(err)
-		}
-		prepared := &preparedFixture{errs: []error{sealOnly, nil}}
-		svc := NewService(Config{Bundle: filepath.Join(t.TempDir(), "Fennec.app"), Current: "0.2.100"})
-		svc.state, svc.staged, svc.prepared = "ready", stage, prepared
+	t.Run("fresh install succeeds", func(t *testing.T) {
+		fresh := &preparedFixture{}
+		svc, prepared, calls, _ := fallbackService(t, sealOnly, fresh)
 		snap, err := svc.Install(context.Background())
-		if err != nil || snap.State == "error" || prepared.applied != 2 || prepared.closed != 1 || svc.staged != "" || svc.prepared != nil {
-			t.Fatalf("retry did not install: snap=%+v err=%v fixture=%+v staged=%q", snap, err, prepared, svc.staged)
+		if err != nil || snap.State == "error" || snap.Error != "" || snap.Manual != "" {
+			t.Fatalf("snap=%+v err=%v", snap, err)
 		}
-		if snap.Error != "" {
-			t.Fatalf("success left error text: %q", snap.Error)
+		if prepared.applied != 1 || prepared.closed != 1 || *calls != 1 || fresh.applied != 1 || fresh.closed != 1 || svc.staged != "" || svc.prepared != nil {
+			t.Fatalf("prepared=%+v fresh=%+v calls=%d", prepared, fresh, *calls)
 		}
 	})
-	t.Run("both attempts seal-only", func(t *testing.T) {
-		stage := filepath.Join(t.TempDir(), "stage", "staged-payload")
-		if err := os.MkdirAll(stage, 0700); err != nil {
-			t.Fatal(err)
-		}
-		prepared := &preparedFixture{errs: []error{sealOnly, sealOnly}}
-		svc := NewService(Config{Bundle: filepath.Join(t.TempDir(), "Fennec.app"), Current: "0.2.100"})
-		svc.state, svc.staged, svc.prepared = "ready", stage, prepared
+	t.Run("fresh install fails", func(t *testing.T) {
+		fresh := &preparedFixture{err: sealOnly}
+		svc, prepared, calls, stage := fallbackService(t, sealOnly, fresh)
 		snap, err := svc.Install(context.Background())
-		if !errors.Is(err, installation.ErrSealOnlyChange) || prepared.applied != 2 {
-			t.Fatalf("expected two seal-only attempts: err=%v applied=%d", err, prepared.applied)
+		if !errors.Is(err, installation.ErrSealOnlyChange) || snap.State != "error" || !snap.Retry {
+			t.Fatalf("snap=%+v err=%v", snap, err)
 		}
-		if snap.State != "error" || !snap.Retry {
-			t.Fatalf("snap=%+v", snap)
+		if *calls != 1 || fresh.applied != 1 || fresh.closed != 1 || prepared.closed != 1 || svc.prepared != nil || svc.staged != "" {
+			t.Fatalf("prepared=%+v fresh=%+v calls=%d", prepared, fresh, *calls)
 		}
-		if !strings.Contains(snap.Error, "Run fen update again to retry") {
-			t.Fatalf("user-facing message missing retry line: %q", snap.Error)
+		if snap.Manual != "https://runfennec.com/download/fennec/v0.2.200/Fennec-0.2.200-macos-arm64.dmg" {
+			t.Fatalf("manual=%q", snap.Manual)
 		}
-		if strings.Contains(snap.Error, "application signature verification failed") {
-			t.Fatalf("raw error leaked to user: %q", snap.Error)
+		if snap.Error != "Update could not be installed automatically. Download the latest version to update." {
+			t.Fatalf("error=%q", snap.Error)
 		}
-		if svc.staged == "" || svc.prepared == nil || prepared.closed != 0 {
-			t.Fatalf("still-valid stage was discarded: staged=%q prepared=%v closed=%d", svc.staged, svc.prepared != nil, prepared.closed)
-		}
-		if _, statErr := os.Stat(stage); statErr != nil {
-			t.Fatal("staging directory removed on seal-only failure")
+		if _, statErr := os.Stat(stage); !os.IsNotExist(statErr) {
+			t.Fatal("failed fallback kept the stage")
 		}
 	})
+	for name, final := range map[string]error{
+		"codesign": errors.Join(installation.ErrUnverifiedApplication, installation.ErrCodesignFailed, errors.New("not signed")),
+		"signer":   errors.Join(installation.ErrUnverifiedApplication, installation.ErrSignerMismatch),
+		"material": fmt.Errorf("%w: %w", installation.ErrUnverifiedApplication, installation.ErrMaterialChange),
+	} {
+		t.Run(name+" never falls back", func(t *testing.T) {
+			fresh := &preparedFixture{}
+			svc, prepared, calls, _ := fallbackService(t, final, fresh)
+			snap, err := svc.Install(context.Background())
+			if !errors.Is(err, installation.ErrUnverifiedApplication) || *calls != 0 || fresh.applied != 0 || prepared.applied != 1 || prepared.closed != 1 {
+				t.Fatalf("err=%v calls=%d prepared=%+v", err, *calls, prepared)
+			}
+			if snap.State != "error" || snap.Error != "Could not install update" || snap.Manual == "" || svc.staged != "" {
+				t.Fatalf("snap=%+v", snap)
+			}
+		})
+	}
+}
+
+func TestManualDownloadURL(t *testing.T) {
+	for _, c := range []struct{ version, arch, want string }{
+		{"0.2.200", "arm64", "https://runfennec.com/download/fennec/v0.2.200/Fennec-0.2.200-macos-arm64.dmg"},
+		{"0.3.1", "amd64", "https://runfennec.com/download/fennec/v0.3.1/Fennec-0.3.1-macos-amd64.dmg"},
+		{"0.2.300-nightly.20261203.0a52a4960abc", "arm64", "https://runfennec.com/download/fennec/v0.2.300-nightly.20261203.0a52a4960abc/Fennec-0.2.300-nightly.20261203.0a52a4960abc-macos-arm64.dmg"},
+		{"v0.2.200", "arm64", ""},
+		{"0.2.200-dev", "arm64", ""},
+		{"0.2.200/../x", "arm64", ""},
+		{"0.2.200", "386", ""},
+		{"", "arm64", ""},
+	} {
+		if got := ManualDownloadURL(c.version, c.arch); got != c.want {
+			t.Errorf("ManualDownloadURL(%q, %q) = %q, want %q", c.version, c.arch, got, c.want)
+		}
+	}
+	svc := NewService(Config{Current: "0.2.100", Arch: "arm64"})
+	svc.latest = &Release{Version: "0.2.200-dev", URL: "https://github.com/runta-dev/fennec/releases"}
+	if got := svc.manualDownloadLocked(); got != svc.latest.URL {
+		t.Fatalf("fallback manual URL %q", got)
+	}
 }
 
 func (p *preparedFixture) Close() { p.closed++ }

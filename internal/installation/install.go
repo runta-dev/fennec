@@ -28,6 +28,10 @@ var (
 	// metadata drifted (typical Gatekeeper xattrs / ctime). The candidate is
 	// still usable after a reseal; it is not a content or signature forgery.
 	ErrSealOnlyChange = errors.New("application seal metadata changed")
+	// ErrMaterialChange is returned (wrapped with ErrUnverifiedApplication) when
+	// content, mode, identity, the file set or com.apple.cs.* changed. Such a
+	// candidate is never verified again or adopted.
+	ErrMaterialChange = errors.New("application content changed")
 )
 
 type Status struct {
@@ -188,7 +192,10 @@ type Prepared struct {
 	prior, verified                       os.FileInfo
 	exists, noop, retain, applied, closed bool
 	ops                                   Operations
-	seal                                  treeSeal
+	// base is the seal of the first verification after Copy; every later
+	// seal is compared with it so a chain of adoptions cannot drift. seal is
+	// the latest verified and adopted one.
+	base, seal treeSeal
 }
 
 func (p *Prepared) Close() {
@@ -290,27 +297,24 @@ func Prepare(ctx context.Context, source, destination string, replace bool, ops 
 	if id, err := uninstall.BundleID(incoming); err != nil || id != "com.runta.fennec" {
 		return nil, fmt.Errorf("copied application identity mismatch")
 	}
-	seal, err := verifyTree(ctx, incoming, ops.Verify)
+	base, err := verifyTreeSettled(ctx, incoming, ops.Verify, "copy")
 	if err != nil {
 		return nil, err
 	}
+	seal := base
 	if ops.Warm != nil {
 		if err := ops.Warm(ctx, incoming); err != nil {
 			return nil, err
 		}
-		if !seal.matches(incoming) {
-			seal, err = verifyTree(ctx, incoming, ops.Verify)
-			if err != nil {
-				return nil, err
-			}
+		if seal, err = resealVerified(ctx, incoming, base, seal, ops.Verify, "warm"); err != nil {
+			return nil, err
 		}
 	}
 	if ops.PrepareServices != nil {
 		if err := ops.PrepareServices(ctx, incoming); err != nil {
 			return nil, err
 		}
-		seal, err = adoptSealChange(ctx, incoming, seal, ops.Verify, "prepare services")
-		if err != nil {
+		if seal, err = resealVerified(ctx, incoming, base, seal, ops.Verify, "prepare services"); err != nil {
 			return nil, err
 		}
 	}
@@ -321,7 +325,7 @@ func Prepare(ctx context.Context, source, destination string, replace bool, ops 
 	if err = ctx.Err(); err != nil {
 		return nil, err
 	}
-	return &Prepared{destination: destination, work: work, incoming: incoming, prior: prior, exists: exists, verified: verifiedIncoming, ops: ops, seal: seal}, nil
+	return &Prepared{destination: destination, work: work, incoming: incoming, prior: prior, exists: exists, verified: verifiedIncoming, ops: ops, base: base, seal: seal}, nil
 }
 func (p *Prepared) Apply(ctx context.Context) (result Result, err error) {
 	defer launchprofile.Begin("update.install")()
@@ -337,26 +341,13 @@ func (p *Prepared) Apply(ctx context.Context) (result Result, err error) {
 		p.applied = true
 		return Result{Application: p.destination}, nil
 	}
-	if !p.seal.matches(p.incoming) {
-		current, sealErr := sealTree(p.incoming)
-		if sealErr != nil {
-			return result, errors.Join(ErrUnverifiedApplication, sealErr)
-		}
-		if materialSealChange(p.seal, current) {
-			return result, fmt.Errorf("%w: candidate content changed", ErrUnverifiedApplication)
-		}
-		// Same idea as after Warm / StopUI: Gatekeeper metadata can land on the
-		// staged incoming.app between Prepare and Apply. Re-verify and adopt
-		// only when content, mode, and com.apple.cs.* are unchanged.
-		seal, verifyErr := verifyTree(ctx, p.incoming, p.ops.Verify)
-		if verifyErr != nil {
-			return result, verifyErr
-		}
-		if materialSealChange(p.seal, seal) {
-			return result, fmt.Errorf("%w: candidate content changed", ErrUnverifiedApplication)
-		}
-		p.seal = seal
+	// Gatekeeper metadata can land on the staged incoming.app between Prepare
+	// and Apply, for example from the background session prewarm.
+	seal, err := resealVerified(ctx, p.incoming, p.base, p.seal, p.ops.Verify, "apply")
+	if err != nil {
+		return result, err
 	}
+	p.seal = seal
 	destination, work, incoming, prior, exists, ops := p.destination, p.work, p.incoming, p.prior, p.exists, p.ops
 	backup := filepath.Join(work, "Fennec.app")
 	reopen := false
@@ -406,15 +397,13 @@ func (p *Prepared) Apply(ctx context.Context) (result Result, err error) {
 		// seal changes even though nothing was tampered with, and every
 		// switch from a development build to a release failed as unverified.
 		// As after Warm, verify the changed tree again rather than fail; a
-		// candidate that no longer verifies is still rejected and the old UI
-		// reopened.
-		if !p.seal.matches(incoming) {
-			seal, err := verifyTree(ctx, incoming, ops.Verify)
-			if err != nil {
-				return result, err
-			}
-			p.seal = seal
+		// changed or no longer verifying candidate is still rejected and the
+		// old UI reopened.
+		seal, err := resealVerified(ctx, incoming, p.base, p.seal, ops.Verify, "ui shutdown")
+		if err != nil {
+			return result, err
 		}
+		p.seal = seal
 		if err = ops.Publish(destination, backup); err != nil {
 			return result, err
 		}

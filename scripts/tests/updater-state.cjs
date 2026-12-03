@@ -119,4 +119,17 @@ autoSwitch.onclick();
 assert.equal(sent.pop(), 'settings:{"auto_update":false}');
 assert.equal(autoSwitch.attrs['aria-checked'], 'false');
 
+// 7. A failed automatic install offers the release download and still Check.
+const manual = 'https://runfennec.com/download/fennec/v0.2.500/Fennec-0.2.500-macos-arm64.dmg';
+context.window.renderUpdateState({ state: 'error', current: '0.2.100', latest: '0.2.500', error: 'Update could not be installed automatically. Download the latest version to update.', manual });
+assert.equal(versionSub.textContent, ' · Update could not be installed automatically. Download the latest version to update.');
+assert.equal(versionActions.children.length, 2);
+assert.equal(versionActions.children[0].textContent, '[[i18n:ui.update_download_latest]]');
+assert.ok(versionActions.children[0].className.includes('is-primary'));
+assert.equal(versionActions.children[1].textContent, '[[i18n:ui.check]]');
+versionActions.children[0].onclick();
+assert.equal(sent.pop(), 'update-open-url:' + JSON.stringify({ url: manual }));
+context.window.renderUpdateState({ state: 'error', current: '0.2.100', latest: '0.2.500', error: 'Could not verify downloaded update' });
+assert.equal(versionActions.children.length, 1, 'no download button without a manual URL');
+
 console.log('PASS updater pill, one-click update without a dialog, and settings controls');

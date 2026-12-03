@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 )
@@ -48,6 +49,7 @@ type Snapshot struct {
 	Network bool     `json:"network,omitempty"` // true when download failed due to network
 	Retry   bool     `json:"retry,omitempty"`   // true when user can retry download
 	Error   string   `json:"error,omitempty"`   // sanitized human-readable error
+	Manual  string   `json:"manual,omitempty"`  // release download to install by hand after a failed install
 }
 
 // Config configures the daemon-owned auto updater service.
@@ -63,7 +65,12 @@ type Config struct {
 	VerifySigner  func(ctx context.Context, installedBundle, candidateBundle string) error
 	ApplyUpdate   func(ctx context.Context, stagedApp, destinationBundle string) error
 	PrepareUpdate func(ctx context.Context, stagedApp, destinationBundle string) (PreparedUpdate, error)
-	CheckInterval time.Duration
+	// PrepareMinimal prepares like PrepareUpdate without running the candidate
+	// (no warm or service preparation). Install uses it, or PrepareUpdate when
+	// nil, to copy and verify the staged download again when the prepared
+	// candidate only changed in macOS metadata.
+	PrepareMinimal func(ctx context.Context, stagedApp, destinationBundle string) (PreparedUpdate, error)
+	CheckInterval  time.Duration
 }
 
 // PreparedUpdate keeps verified installation work out of the user click path.
@@ -91,6 +98,7 @@ type Service struct {
 	networkErr bool
 	retryable  bool
 	errText    string
+	manual     string
 	askedAt    time.Time
 	installing bool
 	prepared   PreparedUpdate
@@ -187,6 +195,7 @@ func (s *Service) snapshotLocked(now time.Time) Snapshot {
 		Network: s.networkErr,
 		Retry:   s.retryable,
 		Error:   s.errText,
+		Manual:  s.manual,
 	}
 	if s.latest != nil {
 		snap.Latest = s.latest.Version
@@ -226,6 +235,7 @@ func (s *Service) Check(ctx context.Context, downloadIfFound bool) Snapshot {
 	}
 	s.state = "checking"
 	s.errText = ""
+	s.manual = ""
 	s.networkErr = false
 	s.retryable = false
 	s.askedAt = time.Now()
@@ -360,6 +370,7 @@ func (s *Service) Download(ctx context.Context) Snapshot {
 	s.step = StepDownload
 	s.staged = ""
 	s.errText = ""
+	s.manual = ""
 	s.networkErr = false
 	s.retryable = false
 	s.rates = nil
@@ -497,11 +508,23 @@ func (s *Service) Install(ctx context.Context) (Snapshot, error) {
 	}
 
 	var err error
+	legacy, fellBack := prepared == nil, false
 	if prepared != nil {
 		err = prepared.Apply(ctx)
-		if err != nil && errors.Is(err, installation.ErrSealOnlyChange) {
-			log.Printf("update install: seal metadata changed; retrying once: %v", err)
-			err = prepared.Apply(ctx)
+		if fresh := s.freshPrepare(); fresh != nil && recoverableSealError(err) {
+			log.Printf("update install: staged candidate changed only in metadata, installing a fresh copy: %v", err)
+			s.mu.Lock()
+			if s.prepared == prepared {
+				s.prepared = nil
+			}
+			s.mu.Unlock()
+			prepared.Close()
+			prepared, fellBack = nil, true
+			if freshErr := installFresh(ctx, fresh, staged, bundle); freshErr != nil {
+				err = errors.Join(err, freshErr)
+			} else {
+				err = nil
+			}
 		}
 	} else {
 		err = s.cfg.ApplyUpdate(ctx, stagedApp, bundle)
@@ -511,26 +534,29 @@ func (s *Service) Install(ctx context.Context) (Snapshot, error) {
 	s.installing = false
 	if err != nil {
 		log.Printf("update install: %v", err)
-		// Move back to non-.app staged name so the user can retry without re-downloading.
-		if prepared == nil {
+		s.errText = "Could not install update"
+		s.retryable = true
+		// Installing the published disk image by hand is always safe: Gatekeeper
+		// checks it. It is offered for every failure but never adopts anything.
+		s.manual = s.manualDownloadLocked()
+		switch {
+		case legacy:
+			// Move back to non-.app staged name so the user can retry without re-downloading.
 			_ = os.Rename(stagedApp, staged)
-		} else if errors.Is(err, installation.ErrSealOnlyChange) {
-			// Still-valid stage: keep prepared/staged so fen update can retry.
-			s.state = "error"
-			s.retryable = true
-			s.errText = "macOS changed Gatekeeper metadata on the staged update. Run fen update again to retry"
-			return s.snapshotLocked(time.Now()), err
-		} else if errors.Is(err, installation.ErrUnverifiedApplication) {
+		case fellBack || errors.Is(err, installation.ErrUnverifiedApplication):
 			// A changed candidate must be prepared and verified again. Never
 			// keep reporting ready or loop on an invalid process-local seal.
-			prepared.Close()
-			s.prepared = nil
+			if prepared != nil {
+				prepared.Close()
+				s.prepared = nil
+			}
 			s.staged = ""
 			s.state = "error"
 			_ = os.RemoveAll(filepath.Dir(staged))
+			if fellBack {
+				s.errText = "Update could not be installed automatically. Download the latest version to update."
+			}
 		}
-		s.errText = "Could not install update"
-		s.retryable = true
 		return s.snapshotLocked(time.Now()), err
 	}
 	if prepared != nil {
@@ -539,8 +565,63 @@ func (s *Service) Install(ctx context.Context) (Snapshot, error) {
 	}
 	_ = os.RemoveAll(filepath.Dir(staged))
 	s.staged = ""
+	s.manual = ""
 	snap = s.snapshotLocked(time.Now())
 	return snap, nil
+}
+
+func (s *Service) freshPrepare() func(context.Context, string, string) (PreparedUpdate, error) {
+	if s.cfg.PrepareMinimal != nil {
+		return s.cfg.PrepareMinimal
+	}
+	return s.cfg.PrepareUpdate
+}
+
+// recoverableSealError reports a prepared candidate that only changed in macOS
+// metadata and could not be resealed. Codesign failures, signer mismatches and
+// material changes are final.
+func recoverableSealError(err error) bool {
+	if errors.Is(err, installation.ErrCodesignFailed) || errors.Is(err, installation.ErrSignerMismatch) || errors.Is(err, installation.ErrMaterialChange) {
+		return false
+	}
+	return errors.Is(err, installation.ErrSealOnlyChange) || errors.Is(err, installation.ErrUnverifiedApplication)
+}
+
+// installFresh copies the staged download again, verifies that private copy
+// from scratch (codesign, signer and seal) and applies it at once.
+func installFresh(ctx context.Context, prepare func(context.Context, string, string) (PreparedUpdate, error), staged, bundle string) error {
+	fresh, err := prepareStagedUpdate(ctx, staged, bundle, prepare)
+	if fresh != nil {
+		defer fresh.Close()
+	}
+	if err == nil && fresh == nil {
+		err = fmt.Errorf("installation preparation unavailable")
+	}
+	if err != nil {
+		return err
+	}
+	return fresh.Apply(ctx)
+}
+
+func (s *Service) manualDownloadLocked() string {
+	if s.latest == nil {
+		return ""
+	}
+	if url := ManualDownloadURL(s.latest.Version, s.cfg.Arch); url != "" {
+		return url
+	}
+	return s.latest.URL
+}
+
+var releaseVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]{8}\.[0-9a-f]{12})?$`)
+
+// ManualDownloadURL returns the disk image scripts/sync-release-r2.sh publishes
+// for version, or "" when version or arch is not a published release.
+func ManualDownloadURL(version, arch string) string {
+	if !releaseVersion.MatchString(version) || (arch != "arm64" && arch != "amd64") {
+		return ""
+	}
+	return "https://runfennec.com/download/fennec/v" + version + "/Fennec-" + version + "-macos-" + arch + ".dmg"
 }
 
 func recordProgressSample(samples []progressSample, done int64, now time.Time) []progressSample {

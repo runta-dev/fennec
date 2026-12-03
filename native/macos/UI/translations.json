@@ -3970,6 +3970,14 @@
       "zh-CN": "下载更新失败",
       "zh-TW": "下載更新失敗"
     },
+    "ui.update_download_latest": {
+      "en-GB": "Download latest",
+      "en-US": "Download latest",
+      "ja": "最新版をダウンロード",
+      "ko": "최신 버전 다운로드",
+      "zh-CN": "下载最新版本",
+      "zh-TW": "下載最新版本"
+    },
     "ui.update_failed": {
       "en-GB": "Update failed",
       "en-US": "Update failed",

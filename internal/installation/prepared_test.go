@@ -167,7 +167,8 @@ func TestPreparedWarmMetadataChangesRequireReverification(t *testing.T) {
 		return nil
 	}
 	ops.Warm = func(_ context.Context, path string) error {
-		return os.Chmod(filepath.Join(path, "Contents/MacOS/fen"), 0600)
+		prewarmTouch(t, filepath.Join(path, "Contents/MacOS/fen"))
+		return nil
 	}
 	if p, err := Prepare(context.Background(), source, dest, false, ops); !errors.Is(err, ErrUnverifiedApplication) || p != nil || checks != 2 {
 		t.Fatalf("missing revalidation: %v checks=%d", err, checks)
@@ -235,7 +236,8 @@ func TestStoppingUIMetadataChangesRequireReverification(t *testing.T) {
 			}
 			ops.StopUI = func(_ context.Context, incoming, _ string) (bool, error) {
 				// Stands in for the launch record macOS attaches to the bundle.
-				return true, os.Chmod(filepath.Join(incoming, "Contents"), 0750)
+				prewarmTouch(t, filepath.Join(incoming, "Contents"))
+				return true, nil
 			}
 			var reopened string
 			ops.OpenUI = func(_ context.Context, path string) error {

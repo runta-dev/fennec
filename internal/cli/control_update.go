@@ -46,45 +46,10 @@ func installUpdateControl(home, executable string, settings *desktopSettings, ne
 			return !ok || !prefs.NoAutoUpdate
 		},
 		PrepareUpdate: func(ctx context.Context, stagedApp, destinationBundle string) (updater.PreparedUpdate, error) {
-			if runtime.GOOS != "darwin" {
-				return nil, fmt.Errorf("bundle installation requires macOS")
-			}
-			ops := installation.SystemOperations()
-			// Verify the exact private copy, including its signer, before any
-			// executable is warmed or the running application is stopped.
-			ops.Verify = func(ctx context.Context, candidate string) error {
-				return updater.VerifySameSigner(ctx, destinationBundle, candidate)
-			}
-			ops.Warm = func(ctx context.Context, candidate string) error {
-				defer launchprofile.Begin("update.warm_executable")()
-				warm, cancel := context.WithTimeout(ctx, 20*time.Second)
-				defer cancel()
-				// Help never restores credentials, starts a daemon or launches
-				// an agent. macOS evaluates the verified bundle before main.
-				if err := exec.CommandContext(warm, filepath.Join(candidate, "Contents/MacOS/fen"), "fen", "--help").Run(); err != nil {
-					return err
-				}
-				return nil
-			}
-			ops.PrepareServices = func(_ context.Context, candidate string) error {
-				defer launchprofile.Begin("update.prewarm_sessions")()
-				releaseVersion := updater.BundleVersion(candidate)
-				// The upload runs in the background from a private copy; staging
-				// neither waits on it nor exposes the staged tree to it.
-				startSessionPrewarm(filepath.Join(candidate, "Contents/Resources"), func(ctx context.Context, artifacts string) error {
-					return prepareSessionUpdate(ctx, home, artifacts, releaseVersion)
-				})
-				return nil
-			}
-			baseOpenUI := ops.OpenUI
-			ops.OpenUI = func(openCtx context.Context, appPath string) error {
-				return relaunchAppWithRetry(openCtx, home, appPath, baseOpenUI)
-			}
-			prepared, err := installation.Prepare(ctx, stagedApp, destinationBundle, true, ops)
-			if err != nil {
-				return nil, err
-			}
-			return &preparedControlUpdate{Prepared: prepared, bundle: destinationBundle}, nil
+			return prepareControlUpdate(ctx, home, stagedApp, destinationBundle, false)
+		},
+		PrepareMinimal: func(ctx context.Context, stagedApp, destinationBundle string) (updater.PreparedUpdate, error) {
+			return prepareControlUpdate(ctx, home, stagedApp, destinationBundle, true)
 		},
 	})
 
@@ -128,6 +93,52 @@ func installUpdateControl(home, executable string, settings *desktopSettings, ne
 		return snap, nil
 	}
 	return svc
+}
+
+// prepareControlUpdate copies and verifies the staged app. minimal skips
+// running the candidate (warm and session prewarm) for the one-shot fallback.
+func prepareControlUpdate(ctx context.Context, home, stagedApp, destinationBundle string, minimal bool) (updater.PreparedUpdate, error) {
+	if runtime.GOOS != "darwin" {
+		return nil, fmt.Errorf("bundle installation requires macOS")
+	}
+	ops := installation.SystemOperations()
+	// Verify the exact private copy, including its signer, before any
+	// executable is warmed or the running application is stopped.
+	ops.Verify = func(ctx context.Context, candidate string) error {
+		return updater.VerifySameSigner(ctx, destinationBundle, candidate)
+	}
+	if !minimal {
+		ops.Warm = func(ctx context.Context, candidate string) error {
+			defer launchprofile.Begin("update.warm_executable")()
+			warm, cancel := context.WithTimeout(ctx, 20*time.Second)
+			defer cancel()
+			// Help never restores credentials, starts a daemon or launches
+			// an agent. macOS evaluates the verified bundle before main.
+			if err := exec.CommandContext(warm, filepath.Join(candidate, "Contents/MacOS/fen"), "fen", "--help").Run(); err != nil {
+				return err
+			}
+			return nil
+		}
+		ops.PrepareServices = func(_ context.Context, candidate string) error {
+			defer launchprofile.Begin("update.prewarm_sessions")()
+			releaseVersion := updater.BundleVersion(candidate)
+			// The upload runs in the background from a private copy; staging
+			// neither waits on it nor exposes the staged tree to it.
+			startSessionPrewarm(filepath.Join(candidate, "Contents/Resources"), func(ctx context.Context, artifacts string) error {
+				return prepareSessionUpdate(ctx, home, artifacts, releaseVersion)
+			})
+			return nil
+		}
+	}
+	baseOpenUI := ops.OpenUI
+	ops.OpenUI = func(openCtx context.Context, appPath string) error {
+		return relaunchAppWithRetry(openCtx, home, appPath, baseOpenUI)
+	}
+	prepared, err := installation.Prepare(ctx, stagedApp, destinationBundle, true, ops)
+	if err != nil {
+		return nil, err
+	}
+	return &preparedControlUpdate{Prepared: prepared, bundle: destinationBundle}, nil
 }
 
 type preparedControlUpdate struct {

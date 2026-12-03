@@ -150,7 +150,12 @@
         addBtn(t('[[i18n:ui.check]]'), checkNow, actionPending);
         break;
       case 'error':
-        versionSub.textContent = ' · ' + (u.latest ? t('[[i18n:ui.update_download_failed]]') : t('[[i18n:ui.update_check_failed]]'));
+        if (u.manual) {
+          versionSub.textContent = ' · ' + (u.error || t('[[i18n:ui.update_failed]]'));
+          addBtn(t('[[i18n:ui.update_download_latest]]'), () => send('update-open-url:' + JSON.stringify({ url: u.manual })), false, true);
+        } else {
+          versionSub.textContent = ' · ' + (u.latest ? t('[[i18n:ui.update_download_failed]]') : t('[[i18n:ui.update_check_failed]]'));
+        }
         addBtn(t('[[i18n:ui.check]]'), checkNow, actionPending);
         break;
       case 'source':

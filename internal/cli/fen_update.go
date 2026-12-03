@@ -76,12 +76,16 @@ func fenUpdateCommand(args []string, output io.Writer) error {
 		return fmt.Errorf("update %s is available at %s (%s)", snap.Latest, snap.URL, snap.Stuck)
 	case "error":
 		if snap.Error != "" {
-			return fmt.Errorf("%s", snap.Error)
+			return withManualDownload(fmt.Errorf("%s", snap.Error), snap.Manual)
 		}
-		return fmt.Errorf("update check failed")
+		return withManualDownload(fmt.Errorf("update check failed"), snap.Manual)
 	}
 	if snap.State == "ready" || snap.State == "found" {
 		if err := client.Call(ctx, "update.install", map[string]any{}, &snap); err != nil {
+			var failed updater.Snapshot
+			if client.Call(ctx, "update.status", map[string]any{}, &failed) == nil {
+				return withManualDownload(err, failed.Manual)
+			}
 			return err
 		}
 		if !isTerminal(os.Stdin) {
@@ -90,4 +94,11 @@ func fenUpdateCommand(args []string, output io.Writer) error {
 		return json.NewEncoder(output).Encode(snap)
 	}
 	return json.NewEncoder(output).Encode(snap)
+}
+
+func withManualDownload(err error, manual string) error {
+	if manual == "" {
+		return err
+	}
+	return fmt.Errorf("%w\nDownload the latest version: %s", err, manual)
 }
