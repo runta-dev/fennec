@@ -1,0 +1,156 @@
+[
+  {
+    "id": "r2-01-soft-pop",
+    "name": "Soft Pop",
+    "description": "One low, rounded pop; minimal and warm.",
+    "duration_seconds": 0.22,
+    "pulses": [
+      {
+        "start_seconds": 0,
+        "duration_seconds": 0.22,
+        "start_hz": 640,
+        "end_hz": 510,
+        "second_harmonic": 0.025,
+        "relative_gain": 1
+      }
+    ],
+    "peak_dbfs": -12.176911264694752,
+    "rms_dbfs": -23.00027037684188,
+    "sha256": "417bb42dfd9f79f151de48e70cd2ed27839b473c3211ec45e116bf23e95afef8"
+  },
+  {
+    "id": "r2-02-clear-pop",
+    "name": "Clear Pop",
+    "description": "One brighter pop with a small downward pitch bend.",
+    "duration_seconds": 0.24,
+    "pulses": [
+      {
+        "start_seconds": 0,
+        "duration_seconds": 0.24,
+        "start_hz": 1060,
+        "end_hz": 840,
+        "second_harmonic": 0.11,
+        "relative_gain": 1
+      }
+    ],
+    "peak_dbfs": -12.030603400165042,
+    "rms_dbfs": -23.00025644792393,
+    "sha256": "5b5990df570efea3deb05a99e9c5b5302f014bc5f56e964e17b11092b3b8a534"
+  },
+  {
+    "id": "r2-03-soft-double",
+    "name": "Soft Double",
+    "description": "Two warm, close-pitched bubbles; a quiet upward response.",
+    "duration_seconds": 0.26,
+    "pulses": [
+      {
+        "start_seconds": 0,
+        "duration_seconds": 0.115,
+        "start_hz": 650,
+        "end_hz": 570,
+        "second_harmonic": 0.035,
+        "relative_gain": 1
+      },
+      {
+        "start_seconds": 0.145,
+        "duration_seconds": 0.115,
+        "start_hz": 740,
+        "end_hz": 650,
+        "second_harmonic": 0.035,
+        "relative_gain": 0.85
+      }
+    ],
+    "peak_dbfs": -11.13389970181257,
+    "rms_dbfs": -23.000251020638053,
+    "sha256": "0c0847192ddc0d6f86145893f994a5fee11258d03f9bd5e72caa7092d6819fe5"
+  },
+  {
+    "id": "r2-04-even-double",
+    "name": "Even Double",
+    "description": "Two clean same-pitch dots, with a softer second dot.",
+    "duration_seconds": 0.29,
+    "pulses": [
+      {
+        "start_seconds": 0,
+        "duration_seconds": 0.1,
+        "start_hz": 770,
+        "end_hz": 700,
+        "second_harmonic": 0.06,
+        "relative_gain": 1
+      },
+      {
+        "start_seconds": 0.15,
+        "duration_seconds": 0.14,
+        "start_hz": 770,
+        "end_hz": 700,
+        "second_harmonic": 0.06,
+        "relative_gain": 0.78
+      }
+    ],
+    "peak_dbfs": -10.548527460621164,
+    "rms_dbfs": -23.00026112665197,
+    "sha256": "5dea148379cc54b8ee08737b626544e6b94e2be7a7898eed9e747f74ae7baf69"
+  },
+  {
+    "id": "r2-05-up-double",
+    "name": "Up Double",
+    "description": "A compact low-high pair with a brighter second pop.",
+    "duration_seconds": 0.31,
+    "pulses": [
+      {
+        "start_seconds": 0,
+        "duration_seconds": 0.12,
+        "start_hz": 650,
+        "end_hz": 600,
+        "second_harmonic": 0.04,
+        "relative_gain": 1
+      },
+      {
+        "start_seconds": 0.15,
+        "duration_seconds": 0.16,
+        "start_hz": 900,
+        "end_hz": 810,
+        "second_harmonic": 0.09,
+        "relative_gain": 0.85
+      }
+    ],
+    "peak_dbfs": -11.25411821889639,
+    "rms_dbfs": -23.00026650209404,
+    "sha256": "0cc8fdc79c88156d680c690d6d2d865c93fb6f6ef6a98cf5dcf54a51c02d199e"
+  },
+  {
+    "id": "r2-06-tiny-triple",
+    "name": "Tiny Triple",
+    "description": "Three tiny rounded dots that rise, then settle.",
+    "duration_seconds": 0.36,
+    "pulses": [
+      {
+        "start_seconds": 0,
+        "duration_seconds": 0.085,
+        "start_hz": 720,
+        "end_hz": 660,
+        "second_harmonic": 0.04,
+        "relative_gain": 0.85
+      },
+      {
+        "start_seconds": 0.115,
+        "duration_seconds": 0.085,
+        "start_hz": 890,
+        "end_hz": 800,
+        "second_harmonic": 0.06,
+        "relative_gain": 0.75
+      },
+      {
+        "start_seconds": 0.23,
+        "duration_seconds": 0.13,
+        "start_hz": 800,
+        "end_hz": 720,
+        "second_harmonic": 0.04,
+        "relative_gain": 1
+      }
+    ],
+    "peak_dbfs": -10.286444693653658,
+    "rms_dbfs": -23.000262654715048,
+    "sha256": "8c3c5bac77f840e3adad57eae8a93f9d3a84f6af84789d955de0839b09310f0a"
+  }
+]
