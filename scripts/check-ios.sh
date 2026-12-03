@@ -19,9 +19,12 @@ command -v gobind >/dev/null || go install golang.org/x/mobile/cmd/gobind
 make ios
 device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name == "Fennec Nightly Tests")][0].udid // empty')
 if [ -z "$device" ]; then
-  runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.identifier | contains("iOS")))] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier // empty')
-  [ -n "$runtime" ] || { echo 'No available iOS Simulator runtime' >&2; exit 1; }
-  device=$(xcrun simctl create 'Fennec Nightly Tests' "${FENNEC_NIGHTLY_DEVICE_TYPE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}" "$runtime")
+  device_type="${FENNEC_NIGHTLY_DEVICE_TYPE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}"
+  # Xcode can install device-specific runtimes (e.g. iOS-27-2-iPhone19-4) with
+  # the same version as the general one; only pick a runtime that runs device_type.
+  runtime=$(xcrun simctl list runtimes -j | jq -r --arg type "$device_type" '[.runtimes[] | select(.isAvailable and (.identifier | contains("iOS")) and any(.supportedDeviceTypes[]?; .identifier == $type))] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier // empty')
+  [ -n "$runtime" ] || { echo "No available iOS Simulator runtime for $device_type" >&2; exit 1; }
+  device=$(xcrun simctl create 'Fennec Nightly Tests' "$device_type" "$runtime")
 fi
 bash scripts/with-ios-simulator.sh "$device" xcodebuild \
   -project ios/Fennec.xcodeproj -scheme Fennec \
