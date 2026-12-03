@@ -643,7 +643,7 @@
     "desktop.drop_no_files": {"en-US": "No files were dropped", "zh-CN": "没有放入文件"},
     "desktop.drop_other_machine": {"en-US": "Drop these files into a terminal on their own machine. Copying from another machine is not supported yet.", "zh-CN": "请把这些文件拖到它们所在电脑的终端里。暂不支持从另一台电脑复制。"},
     "desktop.drop_folder": {"en-US": "Copying local folders to another machine is not supported yet. Drop the folder into a terminal on this computer instead.", "zh-CN": "暂不支持把本地文件夹复制到另一台电脑。请把文件夹拖到这台电脑上的终端里。"},
-    "desktop.sessions": {"en-US": "Sessions", "zh-CN": "会话"},
+    "desktop.sessions": {"en-US": "Threads", "zh-CN": "线程"},
     "desktop.usages": {"en-US": "Usages", "zh-CN": "用量"},
     "desktop.no_usage": {"en-US": "No subscriptions.", "en-GB": "No subscriptions.", "zh-CN": "没有订阅。", "zh-TW": "沒有訂閱。", "ja": "サブスクリプションはありません。", "ko": "구독이 없습니다."},
     "desktop.usage_sign_in": {"en-US": "Sign in to an agent", "en-GB": "Sign in to an agent", "zh-CN": "登录智能体", "zh-TW": "登入智慧代理", "ja": "エージェントにサインイン", "ko": "에이전트에 로그인"},
