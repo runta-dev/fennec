@@ -68,3 +68,14 @@ and an SLA dashboard are still outstanding. Do not infer push-to-ready
 p95 from queue timestamps when verified push times are missing, count reused
 artifacts as fresh warm builds, or infer a zero waiting peak from an empty
 registry. Those metrics require a complete observation window.
+
+The batch setup builds `dev-build-record`, `dev-build-metrics` and
+`batch-acceptance` alongside the controller under `STATE/tools/SOURCE_SHA/`.
+Development threads reuse these binaries without compiling them. Run
+`dev-build-metrics --state STATE --window 24h` to produce one JSON line.
+It reports sample counts, warm-build and verified-push-to-ready p95 in
+milliseconds, completed preemptions, failures, and the observed queue peak.
+Missing measurements are null, not zero. A queue peak is a sampled lower
+bound, not proof of continuous coverage. `metrics.json` is a startup snapshot;
+monitoring should rerun the prebuilt command for current data. The ready
+boundary is signed artifact publication, not installation or acceptance.
