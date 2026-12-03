@@ -72,18 +72,19 @@ func noteSlots(n int) []noteSlot {
 		w, h := 760.0, 520.0
 		return []noteSlot{{(noteCardW - w) / 2, 600, w, h}}
 	case 2:
-		// Taller patches so a 120-character line at the n2 font stays inside.
+		// Side by side, tilted outward; tall enough for a 120-character line.
 		w, h := 460.0, 580.0
 		x0 := (noteCardW - 2*w - noteGap) / 2
 		return []noteSlot{{x0, 540, w, h}, {x0 + w + noteGap, 600, w, h}}
 	}
-	// Start below the headline so rotated notes never cover "Your agents signed…".
-	w, h := 400.0, 380.0
+	// Two rows: two on top (outward tilt) and one centered below, clear of the
+	// headline and fully inside the card at the 120-character cap.
+	w, h := 400.0, 360.0
 	x0 := (noteCardW - 2*w - noteGap) / 2
 	return []noteSlot{
-		{x0, 560, w, h},
-		{x0 + w + noteGap, 590, w, h},
-		{(noteCardW-w)/2 + 24, 590 + h + noteGap, w, h},
+		{x0, 520, w, h},
+		{x0 + w + noteGap, 540, w, h},
+		{(noteCardW - w) / 2, 520 + h + noteGap, w, h},
 	}
 }
 
@@ -93,10 +94,14 @@ func noteSeed(agent string) uint32 {
 	return h.Sum32()
 }
 
-// noteRotation is 3 to 6 degrees, tilting neighbours opposite ways.
+// noteRotation is 3 to 6 degrees. Left/even notes lean out left, right/odd
+// notes lean out right; the centered third note stays nearly upright.
 func noteRotation(seed uint32, index int) float64 {
 	mag := noteMinRot + float64(seed%31)/30*(noteMaxRot-noteMinRot)
-	if index%2 == 1 {
+	if index == 2 {
+		mag = mag / 3
+	}
+	if index%2 == 0 {
 		mag = -mag
 	}
 	return math.Round(mag*10) / 10

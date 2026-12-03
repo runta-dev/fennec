@@ -454,7 +454,8 @@ func notesCard(r Report) (Card, bool) {
 	}
 	c := Card{ID: "notes", Speaker: "crew", TemplateID: "notes_v2"}
 	if len(r.AgentQuotes) == 0 {
-		c.Lines, c.Footnote = []string{AllSkippedHeadline}, SkipFootnote(r.AskSkipped)
+		c.Lines = []string{AllSkippedHeadline, AllSkippedSubline}
+		c.Footnote = SkipFootnote(r.AskSkipped)
 		c.Vars = map[string]any{"state": "skipped"}
 		return c, true
 	}

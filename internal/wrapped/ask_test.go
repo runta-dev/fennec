@@ -325,10 +325,10 @@ func TestGreetingCardStates(t *testing.T) {
 	all.ApplyAskResults(nil, []AskSkip{{"claude", SkipNotSignedIn}, {"codex", SkipTimeout}})
 	c := notesOf(t, all)
 	wantFoot := SkipFootnote([]AskSkip{{"claude", SkipNotSignedIn}, {"codex", SkipTimeout}})
-	if c.Vars["state"] != "skipped" || c.Lines[0] != AllSkippedHeadline || c.Footnote != wantFoot {
+	if c.Vars["state"] != "skipped" || c.Lines[0] != AllSkippedHeadline || c.Lines[1] != AllSkippedSubline || c.Footnote != wantFoot {
 		t.Fatalf("all-skipped card %+v", c)
 	}
-	if AllSkippedHeadline != "Your agents tried to sign the card, but they're all busy shipping. They owe you one." {
+	if AllSkippedHeadline != "Your agents are warming up their pens." || AllSkippedSubline != "One quick step and they'll leave you a note." {
 		t.Fatal("all-skipped copy changed")
 	}
 	if !strings.Contains(c.Footnote, skipRerunHint) {
@@ -406,7 +406,13 @@ func TestLayoutSignedNotes(t *testing.T) {
 			if a.Line != lines[i] || a.Agent != agents[i] {
 				t.Errorf("n=%d: note %d is %q", n, i, a.Line)
 			}
-			if r := math.Abs(a.Rotate); r < 3 || r > 6 {
+			r := math.Abs(a.Rotate)
+			switch {
+			case r > 6:
+				t.Errorf("n=%d: rotation %v too large", n, a.Rotate)
+			case i == 2 && (r < 0.5 || r > 2.5):
+				t.Errorf("n=%d: centered note rotation %v", n, a.Rotate)
+			case i < 2 && r < 3:
 				t.Errorf("n=%d: rotation %v", n, a.Rotate)
 			}
 			if !palette[a.Color] || colors[a.Color] {
