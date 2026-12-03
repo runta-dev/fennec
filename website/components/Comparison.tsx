@@ -46,7 +46,7 @@ const sorted = rows
 const products = [
   { name: 'Fennec', icon: '/fennec.svg' },
   { name: 'Cursor Cloud Agents', icon: '/icons/cursor.svg' },
-  { name: 'Codex remote', icon: '/icons/codex-color.svg' },
+  { name: 'Codex Remote', icon: '/icons/codex-color.svg' },
 ];
 
 const spoken: Record<Mark, string> = { yes: 'Yes', no: 'No', partly: 'Partly' };
@@ -66,7 +66,7 @@ export default function Comparison() {
     <>
       <div className="compare-scroll">
         <table className="compare-table">
-          <caption className="sr-only">Fennec compared with Cursor Cloud Agents and Codex remote</caption>
+          <caption className="sr-only">Fennec compared with Cursor Cloud Agents and Codex Remote</caption>
           <thead>
             <tr>
               <td/>
