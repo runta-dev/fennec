@@ -40,7 +40,10 @@ const QUEUES_GAP: f32 = 2.0;
 /// as dense as Fennec's early Sessions list (e0b8a066: 30 pt rows, 16 pt
 /// agent icons, 13 pt titles); the user found 40 / 22 too loose.
 const OTHER_ROW_HEIGHT: f32 = 30.0;
-const OTHER_ICON: f32 = 16.0;
+const OTHER_ICON: f32 = 18.0;
+/// FEN-749 (#3035): the longest side every row icon's artwork is drawn at,
+/// whatever empty margin its file has (`ui::icon_fill`).
+const ROW_GLYPH: f32 = 16.0;
 
 /// FEN-749: where a Sessions row's icon comes from.
 #[derive(Debug, PartialEq)]
@@ -87,6 +90,20 @@ fn rail_group_label(key: &str, count: usize) -> Div {
         FennecWindow::group_label(key, count, None)
     };
     label.px(px(ROW_INSET + 10.0)).pt(px(14.0)).pb(px(4.0))
+}
+
+/// FEN-749 (#3037): a sidebar group's + at the right of its label (New
+/// project on Projects, the Sessions menu on Sessions): the chrome's round
+/// icon button, as the top bar's + was, without growing the label's row.
+fn rail_group_plus(id: &'static str) -> Stateful<Div> {
+    ui::key_stop(ui::icon_button(id, "plus"), ui::tab_tier::RAIL, true)
+        .debug_selector(move || id.into())
+        .my(px(-6.0))
+}
+
+/// FEN-749: a group label with its + at the right.
+fn rail_group_head(key: &str, count: usize, plus: Stateful<Div>) -> Div {
+    rail_group_label(key, count).pr(px(ROW_INSET + 2.0)).child(div().flex_1()).child(plus)
 }
 
 struct ArchivedTip;
@@ -315,11 +332,6 @@ impl FennecWindow {
                     .debug_selector(|| "rail-search".into())
                     .when(self.search_shown_flag(), |d| d.bg(c("f_line")))
                     .on_click(cx.listener(|this, _, window, cx| this.toggle_search(window, cx))),
-            )
-            .child(
-                ui::key_stop(ui::icon_button("rail-new-project", "plus"), ui::tab_tier::RAIL_TOP, true)
-                    .debug_selector(|| "rail-new-project".into())
-                    .on_click(cx.listener(|this, _, window, cx| this.open_new_project(window, cx))),
             )
     }
 
@@ -887,7 +899,12 @@ impl FennecWindow {
                     .overflow_y_scroll()
                     // FEN-749: two groups, Projects and Other Sessions, under
                     // the Sessions list's group labels.
-                    .child(rail_group_label("projects", project_count))
+                    .child(rail_group_head(
+                        "projects",
+                        project_count,
+                        rail_group_plus("rail-new-project")
+                            .on_click(cx.listener(|this, _, window, cx| this.open_new_project(window, cx))),
+                    ))
                     .child(
                         v_flex()
                             .id("rail-project-list")
@@ -929,10 +946,12 @@ impl FennecWindow {
             .map(|(s, title)| {
                 let address = s.address.clone();
                 let selected = matches!(route, Some(Route::Session(a)) if a == &address);
+                let key = s.address.strip_prefix("local:").unwrap_or(&s.address);
                 let icon = match self.other_row_face(s).1 {
-                    RowIcon::Agent(agent) => ui::agent_icon(&agent, OTHER_ICON),
+                    RowIcon::Agent(agent) => ui::agent_icon(&agent, ROW_GLYPH / ui::agent_icon_fill(&agent)),
                     RowIcon::Program => {
-                        self.program_icon(s.address.strip_prefix("local:").unwrap_or(&s.address), &s.agent, OTHER_ICON)
+                        let fill = self.program(key)["icon"].as_str().map_or(ui::LUCIDE_FILL, ui::program_icon_fill);
+                        self.program_icon(key, &s.agent, ROW_GLYPH / fill)
                     }
                 };
                 let status = match s.state {
@@ -975,9 +994,7 @@ impl FennecWindow {
             return None;
         }
         let open = self.context_menu_for_new_session();
-        let plus = ui::key_stop(ui::compact_icon_button("rail-new-session", "plus"), ui::tab_tier::RAIL, true)
-            .debug_selector(|| "rail-new-session".into())
-            .my(px(-6.0))
+        let plus = rail_group_plus("rail-new-session")
             .when(open, |d| d.bg(c("f_line")))
             .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
                 let at = match event {
@@ -993,10 +1010,7 @@ impl FennecWindow {
                 .w_full()
                 .flex_none()
                 .child(
-                    rail_group_label("other_sessions", rows.len())
-                        .pr(px(ROW_INSET + 2.0))
-                        .child(div().flex_1())
-                        .child(plus),
+                    rail_group_head("other_sessions", rows.len(), plus),
                 )
                 .child(
                     v_flex()

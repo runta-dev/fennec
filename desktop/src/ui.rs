@@ -413,6 +413,30 @@ pub fn icon_rect(name: &str, width: f32, height: f32, color: Hsla) -> Svg {
         .text_color(color)
 }
 
+/// FEN-749 (#3035): how much of its square an icon's artwork fills (longest
+/// side), measured from the files, so rows can draw every artwork at one
+/// size: Lucide outline glyphs (the terminal, `less`, `ssh`…) span ~16 of
+/// their 24 grid; brand icons fill theirs.
+pub const LUCIDE_FILL: f32 = 0.67;
+const LUCIDE_PROGRAMS: &[&str] = &["shell", "agent", "program", "less", "rg", "ssh", "lazygit", "htop", "make", "nano"];
+
+pub fn program_icon_fill(path: &str) -> f32 {
+    let stem = std::path::Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+    if LUCIDE_PROGRAMS.contains(&stem) { LUCIDE_FILL } else { 1.0 }
+}
+
+/// The agent icon's artwork fill (assets/agents, measured on their alpha);
+/// no agent icon means the terminal glyph.
+pub fn agent_icon_fill(agent: &str) -> f32 {
+    match crate::sessions::agent_icon(agent) {
+        Some("codex") => 0.75,
+        Some("kimi") => 0.88,
+        Some("pi" | "xai") => 0.92,
+        Some(_) => 1.0,
+        None => LUCIDE_FILL,
+    }
+}
+
 /// The agent's icon (the iPhone app's), with Kimi's dark variant on dark.
 pub fn agent_icon(agent: &str, size: f32) -> AnyElement {
     match crate::sessions::agent_icon(agent) {

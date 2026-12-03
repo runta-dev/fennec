@@ -201,7 +201,12 @@ fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     let plus = cx.debug_bounds("rail-new-project").expect("new project button");
     assert_eq!(top.top(), px(0.0));
     assert!(search.left() > px(80.0), "right of the traffic lights");
-    assert!(search.right() <= plus.left() && plus.right() <= rail.right());
+    // FEN-749 (#3037): the top row keeps only search; New project's + sits
+    // on the Projects label's row, at its right.
+    assert!(search.right() <= rail.right() && plus.right() <= rail.right());
+    assert!(plus.top() >= top.bottom(), "the + is below the top row");
+    let projects = cx.debug_bounds("side-group-projects").expect("Projects label");
+    assert!(plus.top() < projects.bottom() && plus.bottom() > projects.top(), "on the Projects label's row");
     let fennec = cx.debug_bounds("rail-queue-fennec").expect("project row");
     let website = cx.debug_bounds("rail-queue-website").expect("project row");
     assert!(fennec.top() >= top.bottom() && fennec.bottom() <= website.top());

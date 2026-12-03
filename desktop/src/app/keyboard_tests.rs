@@ -162,9 +162,10 @@ fn tab_walks_the_window_from_the_message_box_and_back(cx: &mut TestAppContext) {
     assert!(count(tab_tier::CHANNEL) >= 1, "the channel's event line: {tiers:?}");
     // Four tabs, two cards, request 2's Mark done.
     assert_eq!(count(tab_tier::PANE), 7, "{tiers:?}");
-    // One stop per project, then the Sessions group's + (FEN-749).
-    assert_eq!(count(tab_tier::RAIL), 4, "projects and the Sessions +: {tiers:?}");
-    assert_eq!(count(tab_tier::RAIL_TOP), 2, "search and New project: {tiers:?}");
+    // The Projects label's + (New project), one stop per project, then the
+    // Sessions group's + (FEN-749).
+    assert_eq!(count(tab_tier::RAIL), 5, "the two +, and the projects: {tiers:?}");
+    assert_eq!(count(tab_tier::RAIL_TOP), 1, "search: {tiers:?}");
     // The footer's Archived icon (165c2b3d), then Settings.
     assert_eq!(count(tab_tier::RAIL_FOOT), 2, "Archived and Settings: {tiers:?}");
     // ⇧Tab goes back: from the box to Settings.
