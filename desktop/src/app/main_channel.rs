@@ -1670,6 +1670,15 @@ impl FennecWindow {
             let images = (!m.attachments.is_empty()).then(|| self.chat_images(&m.attachments, m.id, m.agent, window, cx));
             if let Some(form) = m.form.as_ref() {
                 // FEN-734: a submitted form stays a card showing its answers.
+                // FEN-769: a sign-in screen that ended says so on the form:
+                // after its settled badge, or below a form still open.
+                let ended = m.computer.as_ref().filter(|_| m.agent).and_then(|computer| super::computer::ended_label(&computer.state));
+                let settled = !matches!(form.state.as_str(), "pending" | "closed");
+                let mut actions = self.form_actions(&project, m.id, form, ended.as_deref().filter(|_| settled), window, cx);
+                if let Some(label) = ended.filter(|_| !settled) {
+                    let badge = self.computer_ended(label);
+                    actions = vec![v_flex().w_full().min_w_0().gap(px(10.0)).children(actions).child(h_flex().w_full().justify_end().child(badge)).into_any_element()];
+                }
                 let duplicate_title = matches!(form.state.as_str(), "pending" | "closed" | "submitted") && form.fields.len() == 1 && form.fields[0].label.trim() == m.body.trim();
                 rows.push(bubbles::Row {
                     form_card: form.kind == "form" && matches!(form.state.as_str(), "pending" | "closed" | "submitted"),
@@ -1678,8 +1687,8 @@ impl FennecWindow {
                     at: m.at.clone(),
                     body: SharedString::from(if duplicate_title { String::new() } else { m.body.clone() }),
                     images,
-                    actions: self.form_actions(&project, m.id, form, window, cx),
-                    content: m.computer.as_ref().filter(|_| m.agent).map(|computer| self.computer_message(computer, window)),
+                    actions,
+                    content: m.computer.as_ref().filter(|_| m.agent).and_then(|computer| self.computer_message(computer, window)),
                     on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
                     divider_spacer,
                     ..Default::default()
@@ -1691,9 +1700,16 @@ impl FennecWindow {
                     key: row_key,
                     agent: true,
                     at: m.at.clone(),
-                    body: if computer.state == "done" { SharedString::default() } else { SharedString::from(m.body.clone()) },
-                    content: Some(self.computer_message(computer, window)),
-                    actions: m.proposal.as_ref().map(|proposal| self.proposal_actions(&project, &key, m.id, proposal, window, cx)).unwrap_or_default(),
+                    // FEN-769 (#2949): an ended screen keeps its message's
+                    // text. Emptied, only its status was left, and that read
+                    // as a stray "✓ Done" under the agent's previous reply.
+                    body: SharedString::from(m.body.clone()),
+                    content: self.computer_message(computer, window),
+                    actions: match (m.proposal.as_ref(), super::computer::ended_label(&computer.state)) {
+                        (Some(proposal), _) => self.proposal_actions(&project, &key, m.id, proposal, window, cx),
+                        (None, Some(label)) => vec![self.computer_ended(label)],
+                        (None, None) => Vec::new(),
+                    },
                     on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
                     divider_spacer,
                     ..Default::default()

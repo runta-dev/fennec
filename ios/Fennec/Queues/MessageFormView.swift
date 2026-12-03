@@ -52,6 +52,8 @@ struct MessageFormView: View {
     var form: MessageForm
     var refresh: () async -> Void
     var returnFocus: () -> Void = {}
+    /// FEN-769: the ended screen's status, after the settled badge.
+    var screenEnded: String? = nil
     var sendAnswer: (([String: FormValue], [String: String], String) async throws -> MessageForm)? = nil
     @Environment(QueueStore.self) private var queues
     @Environment(\.scenePhase) private var scenePhase
@@ -82,7 +84,7 @@ struct MessageFormView: View {
                 ForEach(fields) { field in submittedAnswer(field) }
                 HStack {
                     Spacer()
-                    Text("✓ " + settledLabel).font(.caption).foregroundStyle(.secondary)
+                    Text("✓ " + settledLabel + (screenEnded.map { " · " + $0 } ?? "")).font(.caption).foregroundStyle(.secondary)
                 }
             } else if !fields.contains(where: { $0.kind == "password" }) {
                 ForEach(shownFields) { field in

@@ -136,6 +136,16 @@ final class RoutineTests: XCTestCase {
         XCTAssertTrue(channel.messages![1].proposal!.isRoutine)
     }
 
+    /// FEN-769 (#2949): an ended screen keeps its text and says what ended.
+    func testEndedScreenSaysScreenSharingEndedNotDone() throws {
+        let data = Data(#"{"messages":[{"id":2946,"agent":true,"author":"owner","body":"Sign in to Z.ai","computer":{"id":"c8f11913ae965463e4a2a8d5485a6b41","state":"done"}},{"id":2947,"agent":true,"author":"owner","body":"Live","computer":{"id":"a","state":"active"}},{"id":2948,"agent":true,"author":"owner","body":"Closed","computer":{"id":"b","state":"failed"}}]}"#.utf8)
+        let messages = try JSONDecoder().decode(RoutineChannel.self, from: data).messages ?? []
+        XCTAssertEqual(messages.map(\.body), ["Sign in to Z.ai", "Live", "Closed"])
+        XCTAssertEqual(messages[0].screenEndedLabel, L10n.text("desktop.computer_ended"))
+        XCTAssertNil(messages[1].screenEndedLabel)
+        XCTAssertEqual(messages[2].screenEndedLabel, L10n.text("desktop.computer_closed"))
+        XCTAssertNotEqual(messages[0].screenEndedLabel, L10n.text("desktop.done"))
+    }
     func testZeroTimeIsNotARun() {
         XCTAssertNil(RoutineTime.date("0001-01-01T00:00:00Z"))
         XCTAssertNotNil(RoutineTime.date("2026-12-01T18:00:00.123456Z"))
