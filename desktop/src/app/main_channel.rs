@@ -1611,11 +1611,8 @@ impl FennecWindow {
             h.finish()
         };
         let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, !crate::bench::no_cull(), toward, change, shape_stamp);
-        let active_computers = visible.iter().filter_map(|message| message.computer.as_ref())
-            .filter(|computer| computer.state == "active").map(|computer| computer.id.clone()).collect::<Vec<_>>();
-        let inline_computers = visible.iter().filter(|message| !self.covers_panes() && plan.spacer(&message.id.to_string()).is_none())
-            .filter_map(|message| message.computer.as_ref()).map(|computer| computer.id.clone()).collect::<Vec<_>>();
-        super::computer::retain(&active_computers, &inline_computers);
+        let active_computers = super::computer::active_ids(&visible);
+        super::computer::retain(&active_computers);
         for m in visible {
             let row_key = m.id.to_string();
             if let Some(h) = plan.spacer(&row_key) {

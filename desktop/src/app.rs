@@ -2702,6 +2702,10 @@ impl FennecWindow {
             )
             .child(self.queue_resize_handle(cx))
             // FEN-318: the hovered card's whole summary, left of the column.
+            .when(!sessions, |d| {
+                computer::occlude(None, window);
+                d
+            })
             .when(sessions, |d| d.children(self.summary_panel(p, &visible, window)))
     }
 
@@ -3195,7 +3199,7 @@ impl Render for FennecWindow {
             }
         }
         if !matches!(route, Some(Route::Project(_))) {
-            computer::retain(&[], &[]);
+            computer::retain(&[]);
             // Hidden meanwhile: the queue's cards are placed at once when it shows again.
             self.queue_glide.borrow_mut().reset();
         } else if self.channel_covered() {

@@ -586,6 +586,7 @@ impl FennecWindow {
         window: &Window,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
+        super::computer::occlude_menu(None, window);
         let menu = self.context_menu.as_ref()?;
         Some(self.context_menu_element(menu, true, window, cx))
     }
@@ -636,9 +637,11 @@ impl FennecWindow {
                 .border_1()
                 .border_color(c("border"))
                 .when(live, |d| {
-                    d.occlude().on_mouse_down_out(
-                        cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)),
-                    )
+                    d.occlude()
+                        .child(canvas(|_, _, _| {}, |bounds, _, window, _| super::computer::occlude_menu(Some(bounds), window)).absolute().inset_0())
+                        .on_mouse_down_out(
+                            cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)),
+                        )
                 })
                 .children(menu.items.iter().enumerate().map(|(index, item)| {
                     v_flex()
@@ -725,7 +728,9 @@ impl FennecWindow {
             .border_color(c("f_text").opacity(0.08))
             .shadow_lg()
             .when(live, |d| {
-                d.occlude().on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)))
+                d.occlude()
+                    .child(canvas(|_, _, _| {}, |bounds, _, window, _| super::computer::occlude_menu(Some(bounds), window)).absolute().inset_0())
+                    .on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)))
             })
             .children(menu.items.iter().enumerate().map(|(index, item)| {
                 h_flex()

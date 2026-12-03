@@ -35,14 +35,25 @@ impl FennecWindow {
             return div().w(px(640.0)).max_w_full().aspect_ratio(16.0 / 9.0).rounded(px(12.0)).bg(c("f_line")).into_any_element();
         }
         let id = computer.id.clone();
-        v_flex().w(px(640.0)).max_w_full().min_w_0().rounded(px(12.0)).bg(c("f_line")).child(
-            canvas(|_, _, _| {}, move |bounds, _, window, cx| {
-                #[cfg(target_os = "macos")]
-                native::place(&id, bounds, window, cx);
-                #[cfg(not(target_os = "macos"))]
-                let _ = (&id, bounds, window, cx);
-            }).w_full().aspect_ratio(16.0 / 9.0),
-        ).into_any_element()
+        let debug_id = computer.id.clone();
+        v_flex()
+            .debug_selector(move || format!("computer-frame-{debug_id}"))
+            .w(px(640.0))
+            .max_w_full()
+            .min_w_0()
+            .rounded(px(12.0))
+            .bg(c("f_line"))
+            .child(
+                canvas(|_, _, _| {}, move |bounds, _, window, cx| {
+                    #[cfg(target_os = "macos")]
+                    native::place(&id, bounds, window, cx);
+                    #[cfg(not(target_os = "macos"))]
+                    let _ = (&id, bounds, window, cx);
+                })
+                .w_full()
+                .aspect_ratio(16.0 / 9.0),
+            )
+            .into_any_element()
     }
 }
 
@@ -73,18 +84,79 @@ pub(super) fn waiting_page(text: &str) -> String {
     format!("<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{{margin:0;height:100%;background:transparent}}#status{{position:absolute;inset:0;background:#8881;color:#888;font:13px system-ui;text-align:center;padding-top:calc(50vh + 24px);box-sizing:border-box}}#status:after{{content:'';position:absolute;left:calc(50% - 9px);top:calc(50% - 9px);width:16px;height:16px;border:2px solid #8884;border-top-color:#888;border-radius:50%;animation:spin 1s linear infinite}}@keyframes spin{{to{{transform:rotate(360deg)}}}}@media(prefers-reduced-motion:reduce){{#status:after{{animation:none}}}}</style></head><body><div id=\"status\" role=\"status\">{text}</div></body></html>")
 }
 
+/// FEN-706: only live agent non-system messages can render an inline computer
+/// surface. Keeping retention aligned with the row renderer prevents a stale
+/// native WebView from surviving when a message does not paint a computer frame.
+pub(super) fn active_ids(messages: &[&board::MainMessage]) -> Vec<String> {
+    messages
+        .iter()
+        .filter(|message| message.agent && !message.system)
+        .filter_map(|message| message.computer.as_ref())
+        .filter(|computer| status(&computer.state) == Status::Live)
+        .map(|computer| computer.id.clone())
+        .collect()
+}
+
+/// Pure geometry for an inline native computer surface clipped to the channel
+/// scroll viewport (`mask`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct InlineGeometry {
+    pub container_x: f64,
+    pub container_y: f64,
+    pub container_w: f64,
+    pub container_h: f64,
+    pub web_x: f64,
+    pub web_y: f64,
+    pub web_w: f64,
+    pub web_h: f64,
+    pub hidden: bool,
+}
+
+pub(super) fn inline_geometry(bounds: Bounds<Pixels>, mask: Bounds<Pixels>, host_height: f64, flipped: bool) -> InlineGeometry {
+    let clipped = bounds.intersect(&mask);
+    let left = f64::from(f32::from(clipped.left()));
+    let top = f64::from(f32::from(clipped.top()));
+    let width = f64::from(f32::from(clipped.size.width)).max(0.0);
+    let height = f64::from(f32::from(clipped.size.height)).max(0.0);
+    let container_y = if flipped { top } else { host_height - top - height };
+    let web_x = f64::from(f32::from(bounds.left())) - left;
+    let web_y = height - f64::from(f32::from(bounds.bottom())) + top;
+    let web_w = f64::from(f32::from(bounds.size.width)).max(0.0);
+    let web_h = f64::from(f32::from(bounds.size.height)).max(0.0);
+    InlineGeometry {
+        container_x: left,
+        container_y,
+        container_w: width,
+        container_h: height,
+        web_x,
+        web_y,
+        web_w,
+        web_h,
+        hidden: width <= 0.0 || height <= 0.0,
+    }
+}
+
 pub(super) fn occlude(bounds: Option<Bounds<Pixels>>, window: &Window) {
     #[cfg(target_os = "macos")]
-    native::occlude(bounds, window);
+    native::occlude(0, bounds, 12.0, window);
     #[cfg(not(target_os = "macos"))]
     let _ = (bounds, window);
 }
 
-pub(super) fn retain(ids: &[String], inline: &[String]) {
+/// FEN-706: cuts out the unified message/sidebar context menu from inline
+/// computer surfaces so the native WebView never paints over right-click menus.
+pub(super) fn occlude_menu(bounds: Option<Bounds<Pixels>>, window: &Window) {
     #[cfg(target_os = "macos")]
-    native::retain(ids, inline);
+    native::occlude(1, bounds, 16.0, window);
     #[cfg(not(target_os = "macos"))]
-    let _ = (ids, inline);
+    let _ = (bounds, window);
+}
+
+pub(super) fn retain(ids: &[String]) {
+    #[cfg(target_os = "macos")]
+    native::retain(ids);
+    #[cfg(not(target_os = "macos"))]
+    let _ = ids;
 }
 
 /// FEN-676: hides inline browser surfaces while a modal covers the channel
@@ -146,7 +218,7 @@ mod native {
     unsafe impl RefEncode for CGColor { const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGColor", &[])); }
     unsafe impl RefEncode for CGPath { const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGPath", &[])); }
 
-    struct Surface { container: Retained<AnyObject>, web: Retained<AnyObject>, expanded: Option<Retained<AnyObject>>, closing: bool, inline_frame: Rect, clip_frame: Rect, chrome: String }
+    struct Surface { container: Retained<AnyObject>, web: Retained<AnyObject>, expanded: Option<Retained<AnyObject>>, closing: bool, placed: bool, inline_frame: Rect, clip_frame: Rect, chrome: String }
     impl Drop for Surface {
         fn drop(&mut self) { unsafe {
             restore_focus(&self.web, &self.container);
@@ -158,33 +230,34 @@ mod native {
     }
     thread_local! { static SURFACES: RefCell<HashMap<String, Surface>> = RefCell::new(HashMap::new()); }
     thread_local! { static ENDPOINT: RefCell<Option<String>> = const { RefCell::new(None) }; }
-    thread_local! { static OCCLUSION: RefCell<Option<Rect>> = const { RefCell::new(None) }; }
+    thread_local! { static OCCLUSION: RefCell<[Option<(Rect, f64)>; 2]> = const { RefCell::new([None, None]) }; }
 
-    pub(super) fn occlude(bounds: Option<Bounds<Pixels>>, _window: &Window) {
-        let rect = bounds.map(|bounds| Rect {
+    pub(super) fn occlude(slot: usize, bounds: Option<Bounds<Pixels>>, radius: f64, _window: &Window) {
+        let rect = bounds.map(|bounds| (Rect {
             origin: Point { x: f64::from(f32::from(bounds.left())), y: f64::from(f32::from(bounds.top())) },
             size: Size { width: f64::from(f32::from(bounds.size.width)), height: f64::from(f32::from(bounds.size.height)) },
-        });
-        OCCLUSION.with(|current| *current.borrow_mut() = rect);
+        }, radius));
+        OCCLUSION.with(|current| current.borrow_mut()[slot] = rect);
         SURFACES.with(|surfaces| { for surface in surfaces.borrow().values() { apply_mask(surface); } });
     }
 
     fn apply_mask(surface: &Surface) { unsafe {
         let layer: Retained<AnyObject> = msg_send![&*surface.container, layer];
-        let occlusion = OCCLUSION.with(|current| *current.borrow());
-        if surface.expanded.is_some() || occlusion.is_none() {
+        let occlusions = OCCLUSION.with(|current| *current.borrow());
+        if surface.expanded.is_some() || occlusions.iter().all(Option::is_none) {
             let _: () = msg_send![&*layer, setMask: std::ptr::null::<AnyObject>()];
             return;
         }
-        let occlusion = occlusion.unwrap();
         let bounds: Rect = msg_send![&*surface.container, bounds];
         let host: Retained<AnyObject> = msg_send![&*surface.container, superview];
         let host_bounds: Rect = msg_send![&*host, bounds];
         let flipped: Bool = msg_send![&*host, isFlipped];
         let top = if flipped.as_bool() { surface.clip_frame.origin.y } else { host_bounds.size.height - surface.clip_frame.origin.y - surface.clip_frame.size.height };
-        let hole = Rect { origin: Point { x: occlusion.origin.x - surface.clip_frame.origin.x, y: bounds.size.height - (occlusion.origin.y - top) - occlusion.size.height }, size: occlusion.size };
         let path: Retained<AnyObject> = msg_send![class!(NSBezierPath), bezierPathWithRect: bounds];
-        let _: () = msg_send![&*path, appendBezierPathWithRoundedRect: hole, xRadius: 12.0f64, yRadius: 12.0f64];
+        for (occlusion, radius) in occlusions.into_iter().flatten() {
+            let hole = Rect { origin: Point { x: occlusion.origin.x - surface.clip_frame.origin.x, y: bounds.size.height - (occlusion.origin.y - top) - occlusion.size.height }, size: occlusion.size };
+            let _: () = msg_send![&*path, appendBezierPathWithRoundedRect: hole, xRadius: radius, yRadius: radius];
+        }
         let shape: Retained<AnyObject> = msg_send![class!(CAShapeLayer), layer];
         let cg_path: *const CGPath = msg_send![&*path, CGPath];
         let _: () = msg_send![&*shape, setPath: cg_path];
@@ -390,14 +463,20 @@ mod native {
         });
     }
 
-    pub(super) fn retain(ids: &[String], inline: &[String]) {
+    /// FEN-706: drops inactive surfaces and hides every non-expanded surface
+    /// before paint. Only `place` unhides an inline surface once the message's
+    /// canvas is actually painted with a non-empty viewport-clipped frame, so
+    /// an unpainted or scrolled-away surface can never float at a stale frame
+    /// over message text or the composer.
+    pub(super) fn retain(ids: &[String]) {
         WAITING.with(|waiting| waiting.borrow_mut().retain(|id, _| ids.contains(id)));
         SURFACES.with(|surfaces| {
             let mut surfaces = surfaces.borrow_mut();
             surfaces.retain(|id, _| ids.contains(id));
-            for (id, surface) in surfaces.iter() {
+            for surface in surfaces.values_mut() {
+                surface.placed = false;
                 if surface.expanded.is_none() {
-                    set_hidden(&surface.container, !inline.contains(id));
+                    set_hidden(&surface.container, true);
                 }
             }
         });
@@ -452,7 +531,7 @@ mod native {
                 let _: () = msg_send![&*container, addSubview: &*web];
                 ENDPOINT.with(|endpoint| load(&web, id, endpoint.borrow().as_deref()));
                 let _: () = msg_send![host, addSubview: &*container];
-                Surface { container, web, expanded: None, closing: false, inline_frame: Rect::default(), clip_frame: Rect::default(), chrome: String::new() }
+                Surface { container, web, expanded: None, closing: false, placed: false, inline_frame: Rect::default(), clip_frame: Rect::default(), chrome: String::new() }
             });
             let chrome = chrome_options();
             if surface.chrome != chrome {
@@ -461,12 +540,10 @@ mod native {
             }
             let host_bounds: Rect = msg_send![host, bounds];
             let flipped: Bool = msg_send![host, isFlipped];
-            let left = f64::from(f32::from(clipped.left()));
-            let top = f64::from(f32::from(clipped.top()));
-            let width = f64::from(f32::from(clipped.size.width)).max(0.0);
-            let height = f64::from(f32::from(clipped.size.height)).max(0.0);
-            let frame = Rect { origin: Point { x: left, y: if flipped.as_bool() { top } else { host_bounds.size.height-top-height } }, size: Size { width, height } };
-            let web_frame = Rect { origin: Point { x: f64::from(f32::from(bounds.left()))-left, y: height-f64::from(f32::from(bounds.bottom()))+top }, size: Size { width: f64::from(f32::from(bounds.size.width)), height: f64::from(f32::from(bounds.size.height)) } };
+            let geo = super::inline_geometry(bounds, mask, host_bounds.size.height, flipped.as_bool());
+            let frame = Rect { origin: Point { x: geo.container_x, y: geo.container_y }, size: Size { width: geo.container_w, height: geo.container_h } };
+            let web_frame = Rect { origin: Point { x: geo.web_x, y: geo.web_y }, size: Size { width: geo.web_w, height: geo.web_h } };
+            surface.placed = true;
             surface.inline_frame = web_frame;
             surface.clip_frame = frame;
             if let Some(overlay) = &surface.expanded {
@@ -474,7 +551,7 @@ mod native {
             } else {
                 set_frame(&surface.container, frame);
                 set_frame(&surface.web, web_frame);
-                set_hidden(&surface.container, width == 0.0 || height == 0.0);
+                set_hidden(&surface.container, geo.hidden);
             }
             apply_mask(surface);
         });
@@ -648,7 +725,7 @@ mod native {
             let _: () = msg_send![&*layer, setBorderWidth: 1.0f64];
             let _: () = msg_send![&*layer, setZPosition: 0.0f64];
             let _: () = msg_send![&*layer, setOpacity: 1.0f32];
-            set_hidden(&surface.container, surface.clip_frame.size.width == 0.0 || surface.clip_frame.size.height == 0.0);
+            set_hidden(&surface.container, !surface.placed || surface.clip_frame.size.width <= 0.0 || surface.clip_frame.size.height <= 0.0);
             surface.expanded = None;
             surface.closing = false;
             apply_mask(surface);
@@ -715,7 +792,11 @@ mod native {
 
 #[cfg(test)]
 mod tests {
-    use super::{status, waiting_page, Status};
+    use super::{active_ids, inline_geometry, status, waiting_page, Status};
+    use crate::app::request_attachments::main_draft;
+    use crate::app::{FennecWindow, Route};
+    use crate::board::{ComputerMessage, MainChannel, MainMessage, MessageForm, Project};
+    use gpui::{point, px, size, Bounds, TestAppContext};
 
     #[test]
     fn closed_browser_is_a_quiet_status_not_an_error() {
@@ -739,5 +820,132 @@ mod tests {
         assert!(page.contains(">Reconnecting…</div>"));
         assert!(!page.contains("<script"));
         assert!(waiting_page("<b>&").contains("&lt;b&gt;&amp;"));
+    }
+
+    #[test]
+    fn active_ids_only_include_live_agent_non_system_messages() {
+        let msg = |id, agent, system, cid: &str, state: &str| MainMessage {
+            id,
+            agent,
+            system,
+            computer: Some(ComputerMessage { id: cid.into(), state: state.into() }),
+            ..Default::default()
+        };
+        let list = [
+            msg(1, true, false, "live-agent", "active"),
+            msg(2, false, false, "live-user", "active"),
+            msg(3, true, true, "live-system", "active"),
+            msg(4, true, false, "done-agent", "done"),
+            msg(5, true, false, "closed-agent", "closed"),
+        ];
+        let refs: Vec<&MainMessage> = list.iter().collect();
+        assert_eq!(active_ids(&refs), vec!["live-agent".to_owned()]);
+    }
+
+    #[test]
+    fn inline_geometry_clips_strictly_inside_scroll_viewport_above_composer() {
+        let mask = Bounds::new(point(px(260.0), px(0.0)), size(px(800.0), px(620.0)));
+        let host_h = 800.0;
+
+        // Fully visible inside the scroll viewport.
+        let inside = Bounds::new(point(px(300.0), px(200.0)), size(px(640.0), px(360.0)));
+        let geo = inline_geometry(inside, mask, host_h, false);
+        assert!(!geo.hidden);
+        assert_eq!((geo.container_x, geo.container_y, geo.container_w, geo.container_h), (300.0, 240.0, 640.0, 360.0));
+        assert_eq!((geo.web_x, geo.web_y, geo.web_w, geo.web_h), (0.0, 0.0, 640.0, 360.0));
+
+        // Extending past the bottom of the scroll viewport (where the composer sits):
+        // container must clip at mask.bottom() (620) and never overlap the composer (620..800).
+        let over_composer = Bounds::new(point(px(300.0), px(420.0)), size(px(640.0), px(360.0)));
+        let geo = inline_geometry(over_composer, mask, host_h, false);
+        assert!(!geo.hidden);
+        assert_eq!(geo.container_h, 200.0);
+        // AppKit bottom-up y = host_h - mask.bottom() = 800 - 620 = 180.
+        assert_eq!(geo.container_y, 180.0);
+        assert_eq!(geo.web_y, -160.0);
+
+        // Completely scrolled below the composer: must hide.
+        let below = Bounds::new(point(px(300.0), px(650.0)), size(px(640.0), px(360.0)));
+        let geo = inline_geometry(below, mask, host_h, false);
+        assert!(geo.hidden);
+        assert_eq!(geo.container_h, 0.0);
+
+        // Completely scrolled above the top: must hide.
+        let above = Bounds::new(point(px(300.0), px(-400.0)), size(px(640.0), px(360.0)));
+        let geo = inline_geometry(above, mask, host_h, false);
+        assert!(geo.hidden);
+        assert_eq!(geo.container_h, 0.0);
+    }
+
+    #[gpui::test]
+    fn inline_computer_sits_below_text_and_above_composer_at_wide_and_narrow_widths(cx: &mut TestAppContext) {
+        let computer_id = "0123456789abcdef0123456789abcdef";
+        cx.update(gpui_base::init);
+        let (app, cx) = cx.add_window_view(|window, cx| {
+            let (_, receive) = async_channel::unbounded();
+            let mut app = FennecWindow::build(receive, window, cx, false);
+            app.board_scope = None;
+            app.projects = vec![Project { id: "alpha".into(), name: "Fennec".into(), key: "FEN".into(), ..Default::default() }];
+            app.route = Some(Route::Project("alpha".into()));
+            app.main.switch_channel(main_draft("alpha"), window, cx);
+            app.main.project = Some("alpha".into());
+            app.main.polling = Some("alpha".into());
+            let mut messages: Vec<MainMessage> = (1..=12)
+                .map(|id| MainMessage {
+                    id,
+                    agent: id % 2 == 1,
+                    author: if id % 2 == 1 { "owner agent" } else { "shiqimei" }.into(),
+                    at: "2026-12-03T04:00:00Z".into(),
+                    body: format!("Earlier message {id}"),
+                    ..Default::default()
+                })
+                .collect();
+            messages.push(MainMessage {
+                id: 2517,
+                agent: true,
+                author: "owner agent".into(),
+                at: "2026-12-03T04:43:00Z".into(),
+                body: "Please sign in directly below with email and password, then click Done when finished.".into(),
+                computer: Some(ComputerMessage { id: computer_id.into(), state: "active".into() }),
+                form: Some(MessageForm {
+                    kind: "task".into(),
+                    state: "pending".into(),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            });
+            app.show_main(MainChannel { messages, handled: Some(2517), next: 2518, ..Default::default() }, false, cx);
+            app
+        });
+
+        for width in [1200.0f32, 760.0f32] {
+            cx.simulate_resize(size(px(width), px(800.0)));
+            cx.run_until_parked();
+            app.update(cx, |app, cx| {
+                app.main.scroll.scroll_to_bottom();
+                cx.notify();
+            });
+            cx.run_until_parked();
+
+            let text_bounds = cx.debug_bounds("main-message-2517").expect("message text drawn");
+            let frame_bounds = cx.debug_bounds("computer-frame-0123456789abcdef0123456789abcdef").expect("computer frame drawn");
+            let composer_bounds = cx.debug_bounds("main-composer-box").expect("composer drawn");
+
+            assert!(
+                frame_bounds.top() >= text_bounds.bottom(),
+                "width={width}: computer frame top ({:?}) must sit below message text bottom ({:?})",
+                frame_bounds.top(),
+                text_bounds.bottom()
+            );
+            assert!(
+                frame_bounds.bottom() <= composer_bounds.top(),
+                "width={width}: computer frame bottom ({:?}) must sit above composer top ({:?})",
+                frame_bounds.bottom(),
+                composer_bounds.top()
+            );
+            assert!(frame_bounds.size.width > px(100.0) && frame_bounds.size.height > px(50.0));
+            let ratio = f32::from(frame_bounds.size.width) / f32::from(frame_bounds.size.height);
+            assert!((ratio - 16.0 / 9.0).abs() < 0.05, "width={width}: expected 16:9 ratio, got {ratio}");
+        }
     }
 }
