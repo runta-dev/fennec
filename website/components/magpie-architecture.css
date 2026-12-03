@@ -384,10 +384,58 @@
   .magpie-fennec {
     max-width: 260px;
   }
-  .magpie-wires,
   .magpie-dot {
     display: none;
   }
+  /* Stacked, the side wires become one vertical link between each pair of
+     blocks, with the beam running down it, so the flow stays visible. Each
+     link is a zero-height row whose line reaches into the grid gaps on either
+     side: from 4px below the agents to 4px above the Fennec legend,
+     and from 4px below Fennec's dashed box to 4px above the providers. */
+  .magpie-wires {
+    position: relative;
+    height: 0;
+    --link-top: -14px;
+    --link-bottom: -19px;
+    --beam-travel: 23px;
+  }
+  .magpie-hub-col + .magpie-wires {
+    --link-top: -28px;
+    --link-bottom: -14px;
+    --beam-travel: 32px;
+  }
+  .magpie-wires svg {
+    display: none;
+  }
+  .magpie-wires::before {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: var(--link-top);
+    bottom: var(--link-bottom);
+    border-left: 1.25px solid var(--border-strong, #d8d8de);
+  }
+  .magpie-wires::after {
+    content: "";
+    position: absolute;
+    left: calc(50% - 0.75px);
+    top: var(--link-top);
+    width: 2px;
+    height: 10px;
+    border-radius: 2px;
+    background: var(--primary, #f07818);
+    opacity: 0;
+    animation: magpie-beam-down 1.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  }
+  .magpie-hub-col + .magpie-wires::after {
+    animation-delay: 0.9s;
+  }
+}
+
+@keyframes magpie-beam-down {
+  0% { transform: translateY(0); opacity: 0; }
+  15%, 70% { opacity: 0.95; }
+  100% { transform: translateY(var(--beam-travel)); opacity: 0; }
 }
 
 @media (max-width: 520px) {
@@ -398,7 +446,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .magpie-wire-beam,
-  .magpie-dot {
+  .magpie-dot,
+  .magpie-wires::after {
     animation: none !important;
   }
   .magpie-wire-beam {

@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { ArrowRight, ArrowUpRight, Download, Github, Check, Smartphone, Laptop, Server, Monitor } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Download, Github, Check, Smartphone } from 'lucide-react';
 import WorkflowArchitecture from '../components/WorkflowArchitecture';
 import MagpieArchitecture from '../components/MagpieArchitecture';
 import PermissionShowcase from '../components/PermissionShowcase';
@@ -8,6 +8,7 @@ import HeroLoop from '../components/HeroLoop';
 import MobileShowcase from '../components/MobileShowcase';
 import MotionEffects from '../components/MotionEffects';
 import Comparison from '../components/Comparison';
+import WorkerShowcase from '../components/WorkerShowcase';
 import { agents } from '../components/agents';
 import { SiteHeader, SiteFooter, repo } from '../components/SiteChrome';
 import './landing.css';
@@ -56,11 +57,7 @@ export default function Home() {
         </article>
         <article className="benefit-row" data-reveal>
           <div className="benefit-copy"><h3>Idle machines become agent computers.</h3><p>Add a spare MacBook, a Mac mini, or a Linux box as a worker computer. The cloud computer sends builds and heavy jobs to whichever one is free, including iOS and macOS builds that need a Mac.</p></div>
-          <figure className="benefit-proof resume-proof worker-proof" aria-label="Worker computers"><figcaption>Worker computers</figcaption>
-            <div className="resume-session"><Monitor size={20}/><div><strong>Mac mini</strong><span>macOS · iOS build</span></div></div>
-            <div className="resume-session"><Server size={20}/><div><strong>Linux box</strong><span>Linux · Tests</span></div></div>
-            <div className="resume-session"><Laptop size={20}/><div><strong>MacBook Pro</strong><span>macOS · Free</span></div></div>
-          </figure>
+          <WorkerShowcase/>
         </article>
       </section>
 

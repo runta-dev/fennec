@@ -1,0 +1,101 @@
+/* Worker computers figure (components/WorkerShowcase.tsx). The cloud computer
+   sits on top and a tree line branches to each worker card. A 6 s loop:
+   0–40 % the next job waits in the cloud computer and the MacBook is Free;
+   40–56 % the job leaves, and the MacBook's branch and card flash green;
+   52–92 % the MacBook runs the job; then everything resets. */
+.worker-showcase { padding: 22px; --wk-line: color-mix(in srgb, var(--faint) 55%, transparent); }
+.wk-hub, .wk-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.wk-hub > svg, .wk-card > svg { flex: none; color: var(--muted); }
+.wk-hub > svg { color: var(--text); }
+.wk-hub strong, .wk-name strong { font-size: 13px; font-weight: 500; color: var(--text); }
+.wk-queued {
+  margin-left: auto;
+  padding: 3px 9px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  animation: wk-queued 6s ease-in-out infinite;
+}
+
+/* The tree: each row draws its own elbow from the trunk, and every row but
+   the last carries the trunk on down to the next one. */
+.wk-list { list-style: none; margin: 0; padding: 0 0 0 20px; }
+.wk-row { position: relative; padding: 10px 0 0 18px; }
+.wk-row::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: calc(50% + 5px);
+  width: 17px;
+  border-left: 1px solid var(--wk-line);
+  border-bottom: 1px solid var(--wk-line);
+  border-bottom-left-radius: 8px;
+}
+.wk-row:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-left: 1px solid var(--wk-line);
+}
+.wk-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.wk-name span { font: 11px var(--font-mono); color: var(--muted); }
+
+.wk-job {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.wk-spin {
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border-radius: 50%;
+  border: 1.5px solid var(--border-strong);
+  border-top-color: var(--text);
+  animation: wk-spin 0.9s linear infinite;
+}
+.wk-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--green); }
+.wk-free { color: var(--green); font-weight: 500; }
+
+/* The free worker's status swaps from Free to the job it picked up. */
+.wk-swap { margin-left: auto; display: grid; justify-items: end; }
+.wk-swap > .wk-job { grid-area: 1 / 1; margin: 0; }
+.wk-free { animation: wk-free 6s ease-in-out infinite; }
+.wk-next { opacity: 0; animation: wk-next 6s ease-in-out infinite; }
+.is-free::before { animation: wk-branch 6s ease-in-out infinite; }
+.is-free .wk-card { animation: wk-card 6s ease-in-out infinite; }
+
+@keyframes wk-spin { to { transform: rotate(360deg); } }
+@keyframes wk-queued { 0%, 40% { opacity: 1; transform: none; } 48%, 94% { opacity: 0; transform: translateY(4px); } 100% { opacity: 1; transform: none; } }
+@keyframes wk-free { 0%, 44% { opacity: 1; } 50%, 94% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes wk-next { 0%, 48% { opacity: 0; transform: translateY(3px); } 54%, 92% { opacity: 1; transform: none; } 98%, 100% { opacity: 0; } }
+@keyframes wk-branch { 0%, 40%, 62%, 100% { border-color: var(--wk-line); } 46%, 54% { border-color: var(--green); } }
+@keyframes wk-card { 0%, 42%, 66%, 100% { border-color: var(--border); } 50%, 56% { border-color: var(--green); } }
+
+@media (max-width: 760px) {
+  .worker-showcase { padding: 16px; }
+  .wk-list { padding-left: 16px; }
+  .wk-row { padding-left: 14px; }
+  .wk-row::before { width: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .worker-showcase *, .worker-showcase *::before { animation: none !important; }
+  .wk-next { opacity: 0; }
+}
