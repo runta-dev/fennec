@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -29,8 +30,8 @@ func TestCopyScriptMatches(t *testing.T) {
 	if !bytes.Equal(got, want) {
 		t.Fatalf("%s is stale; regenerate it with WRAPPED_UPDATE_COPY=1 go test -run TestCopyScriptMatches ./internal/wrapped", copyScript)
 	}
-	checks := append(ReadConsent(), strings.Split(AskPrompt, "\n")...)
-	checks = append(checks, Title, Subtitle, AskLabel, AskSub, PromptClosed, PromptOpen, OpenButton, LaterButton, AskButton,
+	checks := strings.Split(AskPrompt, "\n")
+	checks = append(checks, Title, Subtitle, IntroLine1, IntroLine2, IntroDetailsClosed, IntroDetailsOpen, IntroDetails, AskLabel, AskSub, PromptClosed, PromptOpen, OpenButton, LaterButton, AskButton,
 		GeneratingTitle, SuccessTitle, OpenAgainButton, DoneButton, RegenerateButton, RetryButton, ShowLogButton, FallbackCommand, StepFormat, AgentToken, AgentFallback)
 	for _, lines := range LoadingLines {
 		checks = append(checks, lines...)
@@ -132,6 +133,111 @@ func TestNoPreviewLabelOrAskFlagLeft(t *testing.T) {
 	for _, f := range []string{"README.md", "AGENTS.md"} {
 		if data, err := os.ReadFile(filepath.Join(root, f)); err == nil && bad.Match(data) {
 			t.Errorf("%s still says %q", f, bad.Find(data))
+		}
+	}
+}
+
+// TestIntroCopyIsExact pins Ke's final dialog intro, the Details paragraph and
+// the disclosure labels, and keeps "coding agents" out of the dialog copy.
+func TestIntroCopyIsExact(t *testing.T) {
+	if IntroLine1 != "See your year with your agents." ||
+		IntroLine2 != "Only counts from your local history. Nothing uploaded, no model calls." ||
+		IntroDetailsLabel != "Details" || IntroDetailsClosed != "\u25b8 Details" || IntroDetailsOpen != "\u25be Details" ||
+		IntroDetails != "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded." {
+		t.Fatalf("intro copy changed: %q %q %q %q %q", IntroLine1, IntroLine2, IntroDetailsClosed, IntroDetailsOpen, IntroDetails)
+	}
+	c := ConsentCopy()
+	if c.IntroLine1 != IntroLine1 || c.IntroLine2 != IntroLine2 || c.Details != IntroDetails || c.DetailsClosed != IntroDetailsClosed || c.DetailsOpen != IntroDetailsOpen {
+		t.Fatalf("copy does not carry the intro: %+v", c)
+	}
+	// The per-agent paths list follows the paragraph: one row per agent, in order.
+	if len(c.Sources) != len(Agents) {
+		t.Fatalf("sources = %+v", c.Sources)
+	}
+	for i, agent := range Agents {
+		if c.Sources[i].Name != AgentNames[agent] || c.Sources[i].Paths != AgentHistoryPath(agent, "darwin") || c.Sources[i].Paths == "" {
+			t.Errorf("source %d = %+v", i, c.Sources[i])
+		}
+	}
+	script := string(CopyScript())
+	for _, s := range []string{IntroLine1, IntroLine2, IntroDetailsClosed, IntroDetailsOpen, IntroDetails} {
+		if !strings.Contains(script, s) {
+			t.Errorf("copy file lacks %q", s)
+		}
+	}
+	if strings.Contains(script, `"read"`) || strings.Contains(script, "Fen Wrapped will run on this") {
+		t.Error("the old disclaimer-first lines are still in the dialog copy")
+	}
+	if strings.Contains(strings.ToLower(script), "coding agents") {
+		t.Error("the dialog never says coding agents")
+	}
+}
+
+func TestSourcesSummary(t *testing.T) {
+	cases := []struct {
+		names []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"Claude Code"}, "Reads local history from Claude Code"},
+		{[]string{"Claude Code", "Codex"}, "Reads local history from Claude Code and Codex"},
+		{[]string{"Claude Code", "Codex", "Cursor"}, "Reads local history from Claude Code, Codex and Cursor"},
+		{[]string{"Claude Code", "Codex", "Cursor", "Pi"}, "Reads local history from Claude Code, Codex, Cursor and 1 more"},
+		{SourceNames(), "Reads local history from Claude Code, Codex, Cursor and 5 more"},
+	}
+	for _, c := range cases {
+		if got := OpeningSources(c.names); got != c.want {
+			t.Errorf("OpeningSources(%q) = %q, want %q", c.names, got, c.want)
+		}
+		if strings.Contains(OpeningSources(c.names), "and 0 more") {
+			t.Errorf("%q says and 0 more", c.names)
+		}
+	}
+	// N comes from the real agent list, not a hard-coded 8.
+	if want := len(Agents) - 3; !strings.Contains(OpeningSources(SourceNames()), " and "+strconv.Itoa(want)+" more") {
+		t.Errorf("N is not len(Agents)-3: %q", OpeningSources(SourceNames()))
+	}
+	if len(SourceNames()) != len(Agents) || len(SourceList("")) != len(Agents) {
+		t.Errorf("source lists do not match Agents")
+	}
+}
+
+// TestNoThisMacInWrappedCopy keeps the machine's old name out of every Wrapped
+// surface; the copy says "this device".
+func TestNoThisMacInWrappedCopy(t *testing.T) {
+	root := filepath.Join("..", "..")
+	bad := regexp.MustCompile(`(?i)this ` + `mac\b`)
+	var files []string
+	_ = filepath.WalkDir(filepath.Join(root, "internal", "wrapped"), func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			files = append(files, path)
+		}
+		return nil
+	})
+	for _, glob := range []string{"internal/cli/wrapped*.go", "native/macos/UI/wrapped*", "docs/wrapped*", "scripts/tests/agents-wrapped.cjs"} {
+		m, _ := filepath.Glob(filepath.Join(root, filepath.FromSlash(glob)))
+		files = append(files, m...)
+	}
+	// Tests may quote a third-party CLI's own stderr, and wrapped_path.go's
+	// comments describe where agent CLIs are looked for; neither is Fennec copy.
+	kept := files[:0]
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") || filepath.Base(f) == "wrapped_path.go" {
+			continue
+		}
+		kept = append(kept, f)
+	}
+	files = kept
+	if len(files) < 20 {
+		t.Fatalf("only %d Wrapped files found", len(files))
+	}
+	for _, f := range files {
+		switch filepath.Ext(f) {
+		case ".png", ".webp", ".svg", ".woff", ".woff2", ".ttf", ".mp3":
+			continue
+		}
+		if data, err := os.ReadFile(f); err == nil && bad.Match(data) {
+			t.Errorf("%s says %q; use \"this device\"", f, bad.Find(data))
 		}
 	}
 }

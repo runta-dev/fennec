@@ -1,7 +1,10 @@
 // Agents Wrapped: Settings entry, header gift button, and consent page.
 // All copy comes from wrapped-copy.js, generated from
 // internal/wrapped/consent.go, so the panel and `fen wrapped` say the same.
-// The read item is plain info (local counts only). The optional ask item
+// The intro is two lines (bold line, then the local-only line with an inline
+// collapsed Details disclosure holding the stats paragraph and the per-agent
+// paths). Every state keeps its action buttons in a footer outside the
+// scrolling body, so they stay visible when a disclosure expands. The optional ask item
 // starts unchecked every time and exists only while an askable CLI is present
 // (otherwise the dialog says nothing about asking). Its prompt hides behind a
 // "See the prompt" disclosure. Opening keeps the dialog in a loading state
@@ -38,6 +41,7 @@
   let witTimer = null;
   let lastError = null;
   let lastParams = null;
+  let statusAsk = null; // ask_agents from the last wrapped.status, when it carried one
 
   const text = (tag, className, value) => {
     const node = document.createElement(tag);
@@ -56,31 +60,45 @@
   dialog.setAttribute('data-state', 'consent');
   dialog.innerHTML =
     '<div class="wrapped-pane" data-pane="consent">' +
-      '<div class="wrapped-head"><strong id="wrapped-dialog-title"></strong><p class="wrapped-sub"></p></div>' +
-      '<div class="wrapped-item wrapped-info" data-item="read"><span class="wrapped-lines"></span></div>' +
-      '<div class="wrapped-item" data-item="ask">' +
-        '<input type="checkbox" class="wrapped-ask" id="wrapped-ask">' +
-        '<span class="wrapped-lines">' +
-          '<label class="wrapped-ask-label" for="wrapped-ask"></label>' +
-          '<span class="wrapped-ask-sub"></span>' +
-          '<button type="button" class="wrapped-prompt-toggle" aria-expanded="false"></button>' +
-          '<pre class="wrapped-prompt" hidden></pre>' +
-        '</span>' +
+      '<div class="wrapped-body">' +
+        '<div class="wrapped-head"><strong id="wrapped-dialog-title"></strong><p class="wrapped-sub"></p></div>' +
+        '<div class="wrapped-intro">' +
+          '<p class="wrapped-intro-1"><strong></strong></p>' +
+          '<div class="wrapped-intro-2"><span class="wrapped-intro-text"></span> ' +
+            '<details class="wrapped-details"><summary></summary>' +
+              '<p class="wrapped-details-text"></p><ul class="wrapped-sources"></ul>' +
+            '</details></div>' +
+        '</div>' +
+        '<div class="wrapped-item" data-item="ask">' +
+          '<input type="checkbox" class="wrapped-ask" id="wrapped-ask">' +
+          '<span class="wrapped-lines">' +
+            '<label class="wrapped-ask-label" for="wrapped-ask"></label>' +
+            '<span class="wrapped-ask-sub"></span>' +
+            '<button type="button" class="wrapped-prompt-toggle" aria-expanded="false"></button>' +
+            '<pre class="wrapped-prompt" hidden></pre>' +
+          '</span>' +
+        '</div>' +
       '</div>' +
       '<div class="wrapped-actions"><button type="button" class="wrapped-later"></button><button type="button" class="wrapped-open"></button></div>' +
     '</div>' +
     '<div class="wrapped-pane" data-pane="loading" hidden>' +
-      '<div class="wrapped-head"><strong class="wrapped-generating"></strong></div>' +
-      '<div class="wrapped-loading"><span class="wrapped-spinner" aria-hidden="true"></span>' +
-        '<span class="wrapped-loading-text"><p class="wrapped-wit"></p><p class="wrapped-step"></p></span></div>' +
+      '<div class="wrapped-body">' +
+        '<div class="wrapped-head"><strong class="wrapped-generating"></strong></div>' +
+        '<div class="wrapped-loading"><span class="wrapped-spinner" aria-hidden="true"></span>' +
+          '<span class="wrapped-loading-text"><p class="wrapped-wit"></p><p class="wrapped-step"></p></span></div>' +
+      '</div>' +
     '</div>' +
     '<div class="wrapped-pane" data-pane="success" hidden>' +
-      '<div class="wrapped-head"><strong class="wrapped-success-title"></strong><p class="wrapped-success-error" hidden></p></div>' +
+      '<div class="wrapped-body">' +
+        '<div class="wrapped-head"><strong class="wrapped-success-title"></strong><p class="wrapped-success-error" hidden></p></div>' +
+      '</div>' +
       '<div class="wrapped-actions"><button type="button" class="wrapped-open-again"></button><button type="button" class="wrapped-regenerate"></button><button type="button" class="wrapped-done"></button></div>' +
     '</div>' +
     '<div class="wrapped-pane" data-pane="error" hidden>' +
-      '<div class="wrapped-head"><strong class="wrapped-error-title"></strong><p class="wrapped-error-detail"></p></div>' +
-      '<div class="wrapped-fallback"><span class="wrapped-fallback-hint"></span> <code class="wrapped-fallback-chip"></code></div>' +
+      '<div class="wrapped-body">' +
+        '<div class="wrapped-head"><strong class="wrapped-error-title"></strong><p class="wrapped-error-detail"></p></div>' +
+        '<div class="wrapped-fallback"><span class="wrapped-fallback-hint"></span> <code class="wrapped-fallback-chip"></code></div>' +
+      '</div>' +
       '<div class="wrapped-actions">' +
         '<button type="button" class="wrapped-show-log"></button>' +
         '<button type="button" class="wrapped-later wrapped-error-later"></button>' +
@@ -117,8 +135,22 @@
   dialog.querySelector('#wrapped-dialog-title').textContent = copy.title;
   dialog.querySelector('.wrapped-sub').textContent = copy.subtitle;
   dialog.querySelector('.wrapped-generating').textContent = copy.generating;
-  const readLines = dialog.querySelector('[data-item="read"] .wrapped-lines');
-  for (const line of copy.read) readLines.append(text('span', 'wrapped-line', line));
+  dialog.querySelector('.wrapped-intro-1 strong').textContent = copy.intro_line1;
+  dialog.querySelector('.wrapped-intro-text').textContent = copy.intro_line2;
+  dialog.querySelector('.wrapped-details-text').textContent = copy.details;
+  const detailsNode = dialog.querySelector('.wrapped-details');
+  const detailsSummary = detailsNode.querySelector('summary');
+  const sourcesList = dialog.querySelector('.wrapped-sources');
+  for (const source of copy.sources || []) {
+    const item = document.createElement('li');
+    item.append(text('strong', 'wrapped-source-name', source.name), text('code', 'wrapped-source-paths', source.paths));
+    sourcesList.append(item);
+  }
+  // The arrow flips with the disclosure; it starts collapsed every time.
+  const drawDetails = () => { detailsSummary.textContent = detailsNode.open ? copy.details_open : copy.details_closed; };
+  detailsNode.addEventListener('toggle', drawDetails);
+  const setDetailsOpen = open => { detailsNode.open = open; drawDetails(); };
+  drawDetails();
 
   askLabel.textContent = copy.ask_label;
   askSub.textContent = copy.ask_sub;
@@ -210,10 +242,13 @@
   }
 
   // Step n of 4 with the ask opt-in, n of 3 without (detect, collect, [ask], write).
+  // The stage is the backend's (wrapped.status), never a timer; the ask opt-in is
+  // the status's ask_agents when it carries one, else what this dialog sent, and
+  // an ask stage always counts the ask step so numbering stays contiguous.
   function stepLine() {
-    const askOn = !!(lastParams && lastParams.ask_agents);
-    const steps = askOn ? ['detect', 'collect', 'ask', 'render'] : ['detect', 'collect', 'render'];
     const key = stageKey(stage);
+    const askOn = key === 'ask' || (statusAsk !== null ? statusAsk : !!(lastParams && lastParams.ask_agents));
+    const steps = askOn ? ['detect', 'collect', 'ask', 'render'] : ['detect', 'collect', 'render'];
     const n = Math.max(1, steps.indexOf(key) + 1);
     return copy.step_format
       .replace('{n}', String(n))
@@ -290,6 +325,7 @@
     }
     askBox.checked = false;
     setPromptOpen(false);
+    setDetailsOpen(false);
     regenerating = false;
     refreshing = false;
     drawAsk();
@@ -309,6 +345,7 @@
     readConsent = true;
     const params = { read_consent: true, ask_agents: askable && askBox.checked === true };
     lastParams = params;
+    statusAsk = null;
     post('settings:' + JSON.stringify({ wrapped_read_consent: true }));
     stage = 'detect';
     askAgentName = '';
@@ -322,7 +359,7 @@
       case 'consent_required':
         return { title: 'Permission needed', message: msg || 'Agents Wrapped needs your consent to read local logs.' };
       case 'no_history':
-        return { title: 'No agent history', message: msg || 'No agent history found on this computer.' };
+        return { title: 'No agent history', message: msg || 'No agent history found on this device.' };
       case 'no_activity':
         return { title: 'Nothing this year', message: msg || 'No agent activity found this year.' };
       case 'timeout':
@@ -389,6 +426,7 @@
     refreshing = true;
     askBox.checked = false;
     setPromptOpen(false);
+    setDetailsOpen(false);
     drawAsk();
     setDialogState('consent');
     post('wrapped-refresh:');
@@ -424,7 +462,7 @@
     enabled, readConsent, open: dialog.open, ask: askBox.checked === true, askable, seen,
     gift: !!(giftBtn && !giftBtn.hidden), giftBeforeBell: !!(giftBtn && bell && giftBtn.nextElementSibling === bell),
     giftIcon: seen ? 'line' : 'emoji',
-    state, opening, stage, reopening, ready: !!ready, readyPath: ready ? ready.path : '', refreshing, regenerating, promptOpen: promptBlock.hidden === false, askDisabled: askBox.disabled === true,
+    state, opening, stage, reopening, ready: !!ready, readyPath: ready ? ready.path : '', refreshing, regenerating, promptOpen: promptBlock.hidden === false, detailsOpen: detailsNode.open === true, askDisabled: askBox.disabled === true,
     stallNormalMs: STALL_NORMAL_MS, stallAskMs: STALL_ASK_MS, safetyCapMs: SAFETY_CAP_MS
   });
   window.openAgentsWrapped = openConsent;
@@ -437,9 +475,12 @@
       if (state !== 'loading') {
         stage = 'detect';
         askAgentName = '';
+        statusAsk = null;
         setDialogState('loading');
       }
+      statusAsk = typeof status.ask_agents === 'boolean' ? status.ask_agents : statusAsk;
       setStage(status.stage, status.agent_name);
+      if (state === 'loading') drawLoading();
       return;
     }
     if (status.state === 'done') {

@@ -260,8 +260,8 @@ const (
 // SourcePaths is one agent's name and the local history paths its collector
 // reads.
 type SourcePaths struct {
-	Name  string
-	Paths string
+	Name  string `json:"name"`
+	Paths string `json:"paths"`
 }
 
 // SourceList is every agent Wrapped reads, in Agents order, with the paths

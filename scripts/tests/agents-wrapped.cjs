@@ -134,8 +134,6 @@ function find(root, selector) {
 }
 
 const askBox = makeNode('input');
-const readLines = makeNode('span');
-readLines.className = 'wrapped-lines';
 const askLines = makeNode('span');
 askLines.className = 'wrapped-lines';
 const askLabelNode = Object.assign(makeNode('label'), { className: 'wrapped-ask-label' });
@@ -143,10 +141,21 @@ const askSubNode = Object.assign(makeNode('span'), { className: 'wrapped-ask-sub
 const promptToggle = Object.assign(makeNode('button'), { className: 'wrapped-prompt-toggle' });
 const promptBlock = Object.assign(makeNode('pre'), { className: 'wrapped-prompt', hidden: true });
 askLines.append(askLabelNode, askSubNode, promptToggle, promptBlock);
-const readItem = makeNode('div');
-readItem.setAttribute('data-item', 'read');
-readItem.className = 'wrapped-item wrapped-info';
-readItem.append(readLines);
+// Intro: bold line, local-only line, and the inline Details disclosure.
+const introNode = Object.assign(makeNode('div'), { className: 'wrapped-intro' });
+const intro1Strong = Object.assign(makeNode('strong'), { className: 'wrapped-intro-1-strong' });
+const introText = Object.assign(makeNode('span'), { className: 'wrapped-intro-text' });
+const detailsSummary = Object.assign(makeNode('summary'), { className: 'wrapped-details-summary' });
+const detailsText = Object.assign(makeNode('p'), { className: 'wrapped-details-text' });
+const sourcesNode = Object.assign(makeNode('ul'), { className: 'wrapped-sources' });
+const detailsNode = Object.assign(makeNode('details'), { className: 'wrapped-details' });
+detailsNode.append(detailsSummary, detailsText, sourcesNode);
+detailsNode.querySelector = s => (s === 'summary' ? detailsSummary : null);
+detailsNode.listeners = {};
+detailsNode.addEventListener = (type, fn) => { detailsNode.listeners[type] = fn; };
+// A user click on <summary> flips open, then the browser fires toggle.
+const clickDetails = () => { detailsNode.open = !detailsNode.open; detailsNode.listeners.toggle(); };
+introNode.append(intro1Strong, introText, detailsNode);
 const askItem = makeNode('label');
 askItem.setAttribute('data-item', 'ask');
 askItem.className = 'wrapped-item';
@@ -189,9 +198,12 @@ const dialogParts = {
   '.wrapped-open-again': Object.assign(makeNode('button'), { className: 'wrapped-open-again' }),
   '.wrapped-regenerate': Object.assign(makeNode('button'), { className: 'wrapped-regenerate' }),
   '.wrapped-done': Object.assign(makeNode('button'), { className: 'wrapped-done' }),
-  '[data-item="read"]': readItem,
+  '.wrapped-intro-1 strong': intro1Strong,
+  '.wrapped-intro-text': introText,
+  '.wrapped-details': detailsNode,
+  '.wrapped-details-text': detailsText,
+  '.wrapped-sources': sourcesNode,
   '[data-item="ask"]': askItem,
-  '[data-item="read"] .wrapped-lines': readLines,
   '[data-item="ask"] .wrapped-lines': askLines,
   '.wrapped-ask': askBox,
   '.wrapped-open': makeNode('button'),
@@ -200,9 +212,8 @@ const dialogParts = {
   '.wrapped-retry': makeNode('button'),
   '.wrapped-show-log': makeNode('button')
 };
-readItem.querySelector = s => (s === '.wrapped-lines' ? readLines : null);
 
-consentPane.append(readItem, askItem, makeNode('div'));
+consentPane.append(introNode, askItem, makeNode('div'));
 loadingPane.append(dialogParts['.wrapped-generating'], dialogParts['.wrapped-wit'], dialogParts['.wrapped-step']);
 successPane.append(dialogParts['.wrapped-success-title'], dialogParts['.wrapped-success-error'], dialogParts['.wrapped-open-again'], dialogParts['.wrapped-regenerate'], dialogParts['.wrapped-done']);
 errorPane.append(dialogParts['.wrapped-error-title'], dialogParts['.wrapped-error-detail']);
@@ -319,9 +330,36 @@ assert.equal(dialog.open, true, 'consent opens without developer toggle');
 assert.equal(dialog.getAttribute('data-state'), 'consent');
 
 assert.equal(dialogParts['#wrapped-dialog-title'].textContent, copy.title);
-same(texts(readLines), copy.read);
-assert.equal(source.includes('wrapped-read'), false, 'read item is not a checkbox');
-assert.ok(readItem.className.includes('wrapped-info'));
+assert.equal('read' in copy, false, 'the old disclaimer-first lines are gone from the dialog copy');
+
+// Intro (Ke-approved, final): pinned exactly.
+assert.equal(intro1Strong.textContent, 'See your year with your agents.');
+assert.equal(introText.textContent, 'Only counts from your local history. Nothing uploaded, no model calls.');
+assert.equal(detailsSummary.textContent, '\u25b8 Details', 'Details starts collapsed');
+assert.equal(detailsText.textContent, 'Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.');
+assert.equal(detailsNode.open, false);
+assert.equal(windowObj.agentsWrappedState().detailsOpen, false);
+assert.equal(copy.intro_line1, intro1Strong.textContent);
+assert.equal(copy.intro_line2, introText.textContent);
+assert.equal(copy.details, detailsText.textContent);
+assert.equal(copy.details_closed, '\u25b8 Details');
+assert.equal(copy.details_open, '\u25be Details');
+// The paragraph comes first, then one row per agent with its paths.
+same(detailsNode.children.map(c => c.className), ['wrapped-details-summary', 'wrapped-details-text', 'wrapped-sources']);
+assert.equal(sourcesNode.children.length, copy.sources.length);
+assert.ok(copy.sources.length >= 8);
+copy.sources.forEach((src, i) => {
+  assert.equal(sourcesNode.children[i].children[0].textContent, src.name);
+  assert.equal(sourcesNode.children[i].children[1].textContent, src.paths);
+});
+assert.ok(!/coding agents/i.test(copySource + source + preview), 'the dialog never says "coding agents"');
+assert.ok(!new RegExp('this ' + 'Mac').test(copySource + source + preview), 'the dialog says this device, never the Mac');
+clickDetails();
+assert.equal(detailsSummary.textContent, '\u25be Details');
+assert.equal(windowObj.agentsWrappedState().detailsOpen, true);
+clickDetails();
+assert.equal(detailsSummary.textContent, '\u25b8 Details');
+clickDetails(); // left open: reopening the dialog collapses it again (checked below)
 
 // Desktop opt-in: short label, one muted sub-line, and a collapsed prompt disclosure.
 assert.equal(askLabelNode.textContent, 'Ask up to 3 of your agents for a short note about you');
@@ -372,6 +410,8 @@ assert.equal(windowObj.agentsWrappedState().seen, true, 'opening marks Wrapped a
 assert.equal(windowObj.agentsWrappedState().giftIcon, 'line');
 assertLineGift(giftBtn, 'after open gift uses line-style svg');
 assert.ok(sent.some(m => m === 'settings:{"wrapped_seen":true}'), 'open posts wrapped_seen');
+assert.equal(detailsNode.open, false, 'Details collapses again every time the dialog opens');
+assert.equal(detailsSummary.textContent, '\u25b8 Details');
 
 // Open keeps dialog open in loading; two rapid clicks start one run.
 askBox.checked = true;
@@ -413,6 +453,34 @@ rotation('render', ['Wrapping it up with a bow\u2026', 'Almost there, polishing 
 rotation('open', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Wrapped');
 assert.equal(copy.loading_lines.ask[1], '{agent} is choosing its words carefully\u2026');
 for (const line of Object.values(copy.loading_lines).flat()) assert.ok(!line.includes('\u2026\u2026'));
+
+// The stage and step come from wrapped.status, never from a timer: ticking the
+// rotation timer many times only alternates the two lines of the current stage.
+windowObj.renderWrappedProgress({ state: 'running', stage: 'collect', ask_agents: true });
+for (let i = 0; i < 12; i++) witTimer().fn();
+assert.equal(step.textContent, 'Step 2/4 \u00b7 Collecting history', 'timer ticks never advance the stage');
+assert.ok(copy.loading_lines.collect.includes(wit.textContent), 'timer ticks stay inside the current stage lines');
+assert.equal(windowObj.agentsWrappedState().stage, 'collect');
+// A later status moves the stage; the lines switch to that stage at once.
+windowObj.renderWrappedProgress({ state: 'running', stage: 'ask', agent_name: 'Codex', ask_agents: true });
+assert.equal(step.textContent, 'Step 3/4 \u00b7 Asking agents');
+assert.equal(windowObj.agentsWrappedState().stage, 'ask');
+assert.equal(wit.textContent, copy.loading_lines.ask[0]);
+// M follows the run's ask opt-in as the status reports it: 3 steps when off,
+// numbering contiguous (render is step 3, not 4).
+windowObj.renderWrappedProgress({ state: 'running', stage: 'collect', ask_agents: false });
+assert.equal(step.textContent, 'Step 2/3 \u00b7 Collecting history');
+windowObj.renderWrappedProgress({ state: 'running', stage: 'render', ask_agents: false });
+assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Wrapped');
+windowObj.renderWrappedProgress({ state: 'running', stage: 'render', ask_agents: true });
+assert.equal(step.textContent, 'Step 4/4 \u00b7 Writing your Wrapped');
+// An ask stage always counts the ask step, even if the opt-in was not reported.
+windowObj.renderWrappedProgress({ state: 'running', stage: 'collect' });
+windowObj.renderWrappedProgress({ state: 'running', stage: 'ask' });
+assert.match(step.textContent, /^Step 3\/4 /);
+// Back to this run's own opt-in (checked: 4 steps) for the rest of the test.
+windowObj.renderWrappedProgress({ state: 'running', stage: 'detect', ask_agents: true });
+assert.equal(step.textContent, 'Step 1/4 \u00b7 Finding history');
 
 // Success: dialog stays open with the exact headline and Open again / Done.
 const successTitleNode = dialogParts['.wrapped-success-title'];
@@ -586,6 +654,53 @@ assert.match(preview, /persisted ready/, 'preview shows the persisted ready stat
 for (const title of ['Timed out', 'No agent history', 'Fennec service is out of date, restart Fennec', 'Fennec is still starting', 'Permission needed', 'Could not open the page']) {
   assert.ok(preview.includes(title), 'preview shows error state: ' + title);
 }
+
+// Sticky footer: in every state the action buttons live in .wrapped-actions
+// beside (never inside) the scrolling .wrapped-body, so expanding Details or
+// the prompt can never push them out of the dialog.
+function footerStructure(markup, label) {
+  const stack = [];
+  const panes = {};
+  let pane = null;
+  for (const m of markup.matchAll(/<(\/?)div\b([^>]*)>/g)) {
+    if (m[1]) { const closed = stack.pop(); if (closed.pane) pane = null; continue; }
+    const cls = (m[2].match(/class="([^"]*)"/) || [, ''])[1].split(/\s+/);
+    const entry = { cls, pane: null };
+    const paneName = (m[2].match(/data-pane="([^"]+)"/) || [])[1];
+    if (paneName) { entry.pane = paneName; pane = paneName; panes[paneName] = panes[paneName] || { body: 0, actions: 0, actionsInBody: 0 }; }
+    if (pane && cls.includes('wrapped-body')) panes[pane].body++;
+    if (pane && cls.includes('wrapped-actions')) {
+      panes[pane].actions++;
+      if (stack.some(e => e.cls.includes('wrapped-body'))) panes[pane].actionsInBody++;
+    }
+    stack.push(entry);
+  }
+  assert.equal(stack.length, 0, label + ': balanced div markup');
+  return panes;
+}
+const dialogPanes = footerStructure(dialog._innerHTML, 'dialog');
+same(Object.keys(dialogPanes).sort(), ['consent', 'error', 'loading', 'success']);
+for (const [name, p] of Object.entries(dialogPanes)) {
+  assert.equal(p.body, 1, name + ' has one scrolling body');
+  assert.equal(p.actionsInBody, 0, name + ' buttons are outside the scrolling body');
+  if (name !== 'loading') assert.equal(p.actions, 1, name + ' has a footer with its buttons');
+}
+assert.equal(dialogPanes.loading.actions, 0, 'loading has no action buttons to keep visible');
+const previewPanes = footerStructure(preview, 'preview');
+for (const [name, p] of Object.entries(previewPanes)) {
+  assert.equal(p.actionsInBody, 0, 'preview ' + name + ': buttons outside the body');
+}
+assert.match(panelCss, /\.wrapped-dialog\[open\]\{[^}]*display:flex;flex-direction:column;max-height:calc\(100vh - 28px\);overflow:hidden/);
+assert.match(panelCss, /\.wrapped-pane\{[^}]*display:flex;flex-direction:column;[^}]*min-height:0/);
+assert.match(panelCss, /\.wrapped-body\{[^}]*flex:1 1 auto;min-height:0;overflow-y:auto/);
+assert.match(panelCss, /\.wrapped-actions\{flex:none;/);
+assert.match(panelCss, /\.wrapped-dialog\{width:min\(420px,calc\(100vw - 28px\)\)\}/, 'the dialog stays 420px wide');
+// Preview states for the intro, Details, and the footer.
+assert.ok(preview.includes('<details class="wrapped-details" open><summary>\u25be Details</summary>'), 'preview shows Details expanded');
+assert.ok(preview.includes('<details class="wrapped-details"><summary>\u25b8 Details</summary>'), 'preview shows Details collapsed');
+assert.ok(preview.includes(copy.intro_line1) && preview.includes(copy.intro_line2) && preview.includes(copy.details));
+assert.ok(/loading: detect/.test(preview) && /loading: ask/.test(preview) && /ready \/ success/.test(preview));
+assert.ok(!new RegExp('this ' + 'Mac|coding ' + 'agents').test(preview));
 
 assert.equal(windowObj.agentsWrappedState().stallNormalMs, 60_000);
 assert.equal(windowObj.agentsWrappedState().stallAskMs, 180_000);

@@ -35,6 +35,17 @@ const (
 	PromptClosed = "▸ See the prompt"
 	PromptOpen   = "▾ See the prompt"
 
+	// The desktop dialog's intro (Ke-approved wording; change a line here
+	// only). IntroLine1 is bold, IntroLine2 is followed inline by the
+	// collapsed Details disclosure, whose body is IntroDetails and then the
+	// per-agent paths list (SourceList). The arrow flips with the disclosure.
+	IntroLine1         = "See your year with your agents."
+	IntroLine2         = "Only counts from your local history. Nothing uploaded, no model calls."
+	IntroDetailsLabel  = "Details"
+	IntroDetailsClosed = "▸ " + IntroDetailsLabel
+	IntroDetailsOpen   = "▾ " + IntroDetailsLabel
+	IntroDetails       = "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded."
+
 	// OpenButton and LaterButton are the consent page's buttons.
 	OpenButton  = "Open my Wrapped"
 	LaterButton = "Not now"
@@ -152,7 +163,12 @@ func AskPromptFor(name string) string {
 type Copy struct {
 	Title           string              `json:"title"`
 	Subtitle        string              `json:"subtitle"`
-	Read            []string            `json:"read"`
+	IntroLine1      string              `json:"intro_line1"`
+	IntroLine2      string              `json:"intro_line2"`
+	DetailsClosed   string              `json:"details_closed"`
+	DetailsOpen     string              `json:"details_open"`
+	Details         string              `json:"details"`
+	Sources         []SourcePaths       `json:"sources"`
 	AskLabel        string              `json:"ask_label"`
 	AskSub          string              `json:"ask_sub"`
 	PromptClosed    string              `json:"prompt_closed"`
@@ -188,7 +204,9 @@ func ConsentCopy() Copy {
 		steps[stage] = name
 	}
 	return Copy{
-		Title: Title, Subtitle: Subtitle, Read: ReadConsent(),
+		Title: Title, Subtitle: Subtitle,
+		IntroLine1: IntroLine1, IntroLine2: IntroLine2, DetailsClosed: IntroDetailsClosed, DetailsOpen: IntroDetailsOpen, Details: IntroDetails,
+		Sources:  SourceList("darwin"),
 		AskLabel: AskLabel, AskSub: AskSub, PromptClosed: PromptClosed, PromptOpen: PromptOpen,
 		AskPrompt: AskPrompt,
 		Open:      OpenButton, Later: LaterButton, Ask: AskButton,

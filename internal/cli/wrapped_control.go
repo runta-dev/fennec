@@ -334,7 +334,7 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 	}
 	job.Agents = len(found)
 	if len(found) == 0 {
-		faultCode, faultMessage = "no_history", "No agent history found on this computer"
+		faultCode, faultMessage = "no_history", "No agent history found on this device"
 		r.fail(job, faultCode, faultMessage)
 		return
 	}

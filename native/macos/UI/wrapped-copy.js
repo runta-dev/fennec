@@ -2,11 +2,44 @@
 window.WRAPPED_COPY = {
   "title": "🎁 Agents Wrapped",
   "subtitle": "Your year with your agents",
-  "read": [
-    "Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.",
-    "It makes no model calls and uses 0 tokens.",
-    "It computes counts only (sessions, messages, days, tokens where available).",
-    "No session or conversation content is shown, stored, or uploaded."
+  "intro_line1": "See your year with your agents.",
+  "intro_line2": "Only counts from your local history. Nothing uploaded, no model calls.",
+  "details_closed": "▸ Details",
+  "details_open": "▾ Details",
+  "details": "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
+  "sources": [
+    {
+      "name": "Claude Code",
+      "paths": "~/.claude/{projects,transcripts}, $CLAUDE_CONFIG_DIR, ~/.local/fennec/native*/claude"
+    },
+    {
+      "name": "Codex",
+      "paths": "~/.codex/{sessions,archived_sessions}, ~/.local/fennec/native*/codex"
+    },
+    {
+      "name": "Cursor",
+      "paths": "~/Library/Application Support/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats, $CURSOR_CONFIG_DIR, ~/.local/fennec/native*/cursor"
+    },
+    {
+      "name": "Grok CLI",
+      "paths": "~/.grok/sessions, ~/.local/fennec/native*/grok"
+    },
+    {
+      "name": "Grok Bot",
+      "paths": "~/.grok/agent-host-daemon/sessions, ~/.local/fennec/native*/grok"
+    },
+    {
+      "name": "Pi",
+      "paths": "~/.pi/agent/sessions, ~/.local/fennec/native*/pi"
+    },
+    {
+      "name": "Kimi Code",
+      "paths": "~/.kimi-code/sessions, ~/.local/fennec/native*/kimi"
+    },
+    {
+      "name": "Antigravity",
+      "paths": "~/.gemini/antigravity-cli/brain"
+    }
   ],
   "ask_label": "Ask up to 3 of your agents for a short note about you",
   "ask_sub": "Uses their own quota (a few thousand tokens).",
