@@ -1,4 +1,4 @@
-use super::{FennecWindow, form_label, form_values};
+use super::{FennecWindow, form_label, form_values, shown_answer, TEXT_BOX_INSET};
 use crate::{board, app::Route};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use gpui_base::input::InputEvent;
@@ -253,4 +253,77 @@ fn task_cannot_reads_as_ignore() {
         ..Default::default()
     };
     assert_eq!(form_label(&form), crate::i18n::t("form_ignored"));
+}
+
+/// FEN-734: the boxed text field keeps its text off the rounded edge.
+#[gpui::test]
+fn text_field_has_inner_padding(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| app.update(cx, |app, cx| {
+        app.main.forms.borrow_mut().get_mut(&("forms".into(), 1)).unwrap().step = 1;
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    let row = cx.debug_bounds("form-input-1-name").unwrap();
+    let input = app.read_with(cx, |app, _| app.main.forms.borrow()[&("forms".into(), 1)].inputs["name"].clone());
+    let long = "4/0AUn6Hd__3qG3g3VEGfhHJ60v2WL1utfJ7P3RHfPmxUsglrXb7GJTkdT".repeat(3);
+    cx.update(|window, cx| input.update(cx, |input, cx| input.set_value(long, window, cx)));
+    cx.run_until_parked();
+    let text = cx.debug_bounds("form-input-1-name").unwrap();
+    assert_eq!(row, text, "a long value must not grow the box");
+    // The box's content starts and ends TEXT_BOX_INSET inside its 1 px border.
+    let edit = cx.debug_bounds("form-input-text-1-name").unwrap();
+    assert!(edit.left() - row.left() >= px(TEXT_BOX_INSET));
+    assert!(row.right() - edit.right() >= px(TEXT_BOX_INSET));
+}
+
+/// FEN-734: a submitted form keeps its answers on the card, read-only, with
+/// the Submitted badge; one-time codes show only their ends.
+#[gpui::test]
+fn submitted_form_shows_its_answers(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| app.update(cx, |app, cx| {
+        let form = app.main.channel.messages[0].form.as_mut().unwrap();
+        form.state = "submitted".into();
+        form.fields.push(board::FormField { id: "code".into(), label: "Verification code".into(), kind: "text".into(), ..Default::default() });
+        form.fields.push(board::FormField { id: "note".into(), label: "Note".into(), kind: "text".into(), ..Default::default() });
+        let values = [
+            ("region", board::FormValue { picks: vec!["b".into()], ..Default::default() }),
+            ("name", board::FormValue { text: "Shiqi".into(), ..Default::default() }),
+            ("code", board::FormValue { text: "4/0AUn6Hd__3qG3g3VEGfhHJ60v2WL1utfJ7P3RHfPmxUsglrXb7GJTkdT".into(), ..Default::default() }),
+        ];
+        form.response = Some(board::FormResponse { action: String::new(), values: values.into_iter().map(|(k, v)| (k.to_owned(), v)).collect() });
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("form-answer-1-region-b").is_some());
+    assert!(cx.debug_bounds("form-answer-1-region-a").is_none());
+    assert!(cx.debug_bounds("form-answer-1-name").is_some());
+    assert!(cx.debug_bounds("form-answer-1-code").is_some());
+    assert!(cx.debug_bounds("form-answer-1-note").is_some());
+    assert!(cx.debug_bounds("form-1-region-a").is_none(), "no live options after submission");
+    assert!(cx.debug_bounds("form-send-1").is_none());
+    let answers = cx.debug_bounds("form-answer-1-code").unwrap();
+    let actions = cx.debug_bounds("main-actions-1").unwrap();
+    assert!(answers.bottom() <= actions.bottom());
+    app.read_with(cx, |app, _| assert!(!app.main.forms.borrow().contains_key(&("forms".into(), 1))));
+}
+
+#[test]
+fn one_time_values_are_masked() {
+    let field = |label: &str| board::FormField { label: label.into(), kind: "text".into(), ..Default::default() };
+    let bullets = "\u{2022}".repeat(6);
+    // FEN-731's gcloud code, under a Chinese label (\u{9a8c}\u{8bc1}\u{7801}).
+    let code = "4/0AUn6Hd__3qG3g3VEGfhHJ60v2WL1utfJ7P3RHfPmxUsglrXb7GJTkdT";
+    assert_eq!(shown_answer(&field("\u{6388}\u{6743}\u{9875}\u{9762}\u{4e0a}\u{7684}\u{9a8c}\u{8bc1}\u{7801}"), code), format!("4/0A{bullets}TkdT"));
+    // A credential-shaped value is masked whatever its label says.
+    assert_eq!(shown_answer(&field("Paste it here"), code), format!("4/0A{bullets}TkdT"));
+    assert_eq!(shown_answer(&field("Verification code"), "123456"), format!("1{bullets}6"));
+    assert_eq!(shown_answer(&field("API token"), "abc"), bullets);
+    // Ordinary answers stay as typed.
+    assert_eq!(shown_answer(&field("Your name"), "  Shiqi Mei "), "Shiqi Mei");
+    assert_eq!(shown_answer(&field("Postal code"), "018956"), "018956");
+    assert_eq!(shown_answer(&field("Link"), "https://example.com/a1b2c3d4e5f6g7h8i9"), "https://example.com/a1b2c3d4e5f6g7h8i9");
+    assert_eq!(shown_answer(&field("Email"), "someone1234567890@example.com"), "someone1234567890@example.com");
+    assert_eq!(shown_answer(&field("Path"), "/root/repos/runta-dev/fennec2026"), "/root/repos/runta-dev/fennec2026");
 }

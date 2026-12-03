@@ -383,7 +383,7 @@ struct RoutineChannelView: View {
                             }
                             if let summary = message.reopenSummaryLayout(projectKey: projectKey) {
                                 reopenSummaryView(message.id, summary)
-                            } else if message.form?.state == "submitted" || message.form?.fields?.count != 1 || message.form?.fields?.first?.label.trimmingCharacters(in: .whitespacesAndNewlines) != message.body?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                            } else if message.form?.fields?.count != 1 || message.form?.fields?.first?.label.trimmingCharacters(in: .whitespacesAndNewlines) != message.body?.trimmingCharacters(in: .whitespacesAndNewlines) {
                                 MarkdownText(text: message.body ?? "").textSelection(.enabled)
                             }
                             ChannelMessageImages(projectID: projectID, message: message)

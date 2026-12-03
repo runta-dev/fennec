@@ -66,7 +66,7 @@ final class MessageFormUITests: XCTestCase {
     func testFormRenderingAndStepNavigation() {
         let app = XCUIApplication()
         for language in ["en-US", "zh-CN"] {
-            for kind in ["single", "multi", "other", "steps", "password", "fields", "task", "decision"] {
+            for kind in ["single", "multi", "other", "steps", "password", "fields", "task", "decision", "submitted"] {
                 app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", kind, "-appLanguage", language, "-appearance", "light"]
                 app.launch()
                 XCTAssertTrue(app.staticTexts["Please fill in the details below."].waitForExistence(timeout: 10))
@@ -123,6 +123,39 @@ final class MessageFormUITests: XCTestCase {
                 app.terminate()
             }
         }
+    }
+
+    /// FEN-734: a submitted form keeps its answers, read-only, above the
+    /// badge; a one-time code shows only its ends.
+    func testSubmittedFormShowsAnswers() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", "submitted", "-appLanguage", "en-US"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["✓ Submitted"].waitForExistence(timeout: 10))
+        let region = app.descendants(matching: .any)["form-answer-region"]
+        XCTAssertTrue(region.exists)
+        XCTAssertTrue(region.label.contains("Tokyo"))
+        XCTAssertFalse(region.label.contains("Singapore"))
+        let code = app.descendants(matching: .any)["form-answer-code"]
+        XCTAssertTrue(code.exists)
+        XCTAssertTrue(code.label.contains("4/0A\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}TkdT"), code.label)
+        XCTAssertFalse(code.label.contains("3qG3g3VEGfhHJ60"))
+        XCTAssertEqual(app.textFields.count, 1)
+    }
+
+    /// FEN-734: typed text starts inside the box, not on its outline.
+    func testTextFieldKeepsInnerPadding() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", "text", "-appLanguage", "en-US", "-appearance", "dark"]
+        app.launch()
+        let name = app.textFields["Your name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 10))
+        name.tap()
+        name.typeText(String(repeating: "4/0AUn6Hd__3qG3g3VEGfhHJ60v2WL1utfJ7P3RHfPmxUsglrXb7GJTkdT", count: 2))
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "ios-form-text-padding"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
     }
 
     func testOtherReturnAdvancesAndPreservesAnswer() {

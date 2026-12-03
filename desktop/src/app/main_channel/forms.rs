@@ -36,7 +36,16 @@ impl FennecWindow {
         if form.state != "pending" && !closed {
             self.main.forms.borrow_mut().remove(&key);
             crate::interaction::reveal(&format!("form-submitted-{id}"), true);
-            return vec![self.state_badge(true, form_label(form), None, 12.0)];
+            let badge = self.state_badge(true, form_label(form), None, 12.0);
+            // FEN-734: keep what was answered on the card, read-only, with
+            // the settled badge at the bottom right.
+            return match submitted_answers(id, form) {
+                Some(answers) => vec![v_flex().w_full().min_w_0().gap(px(10.0))
+                    .child(answers)
+                    .child(h_flex().w_full().justify_end().child(badge))
+                    .into_any_element()],
+                None => vec![badge],
+            };
         }
         if form.fields.iter().any(|field| field.kind == "password") {
             self.main.forms.borrow_mut().remove(&key);
@@ -148,9 +157,12 @@ impl FennecWindow {
                     if field.other {
                         row = row.child(form_letter(field.options.len(), focused || selected, !closed && !draft.busy));
                     } else {
-                        row = row.border_1().border_color(c("f_field"));
+                        // FEN-734: the boxed field keeps its text off the
+                        // rounded edge, also while a long value scrolls.
+                        row = row.border_1().border_color(c("f_field")).px(px(TEXT_BOX_INSET));
                     }
-                    view = view.child(row.child(div().flex_1().min_w_0().child(Input::new(input))));
+                    view = view.child(row.child(div().debug_selector({ let selector = format!("form-input-text-{id}-{}", field.id); move || selector.clone() })
+                        .flex_1().min_w_0().overflow_hidden().child(Input::new(input))));
                 }
             }
         }
@@ -298,6 +310,77 @@ impl FennecWindow {
             });
         }));
     }
+}
+
+/// FEN-734: horizontal inset of a form's boxed text field, as wide as its
+/// corner radius so the text never touches the curve.
+pub(super) const TEXT_BOX_INSET: f32 = 14.0;
+
+/// FEN-734: what a submitted form answered, field by field: the label, then
+/// the picked options (with their letters), the "Something else" text or the
+/// typed text, in the shapes the pending form used. Nothing for forms without
+/// fields (task and decision cards keep only their badge).
+fn submitted_answers(id: u64, form: &board::MessageForm) -> Option<Div> {
+    if form.fields.is_empty() { return None; }
+    let response = form.response.clone().unwrap_or_default();
+    let mut view = v_flex().w_full().min_w_0().gap(px(2.0)).text_size(px(15.0));
+    for field in &form.fields {
+        let value = response.values.get(&field.id).cloned().unwrap_or_default();
+        view = view.child(div().text_size(px(16.0)).font_weight(FontWeight::SEMIBOLD).mt(px(4.0)).mb(px(8.0)).child(field.label.clone()));
+        let row = |selector: String| h_flex().debug_selector(move || selector.clone())
+            .w_full().min_w_0().items_start().min_h(px(40.0)).py(px(8.0)).gap(px(10.0));
+        let text = |body: String| div().pt(px(2.0)).flex_1().min_w_0().whitespace_normal().child(body);
+        let mut answered = false;
+        for (index, option) in field.options.iter().enumerate() {
+            if !value.picks.contains(&option.id) { continue; }
+            answered = true;
+            view = view.child(row(format!("form-answer-{id}-{}-{}", field.id, option.id))
+                .child(form_letter(index, false, false)).child(text(option.label.clone())));
+        }
+        if !value.other.trim().is_empty() {
+            answered = true;
+            view = view.child(row(format!("form-answer-{id}-{}-other", field.id))
+                .child(form_letter(field.options.len(), false, false)).child(text(shown_answer(field, &value.other))));
+        }
+        let typed = if field.kind == "password" || !value.secret_ref.is_empty() { MASK.to_owned() } else { shown_answer(field, &value.text) };
+        if !answered && (field.kind == "text" || field.kind == "password") && !typed.trim().is_empty() {
+            answered = true;
+            view = view.child(row(format!("form-answer-{id}-{}", field.id))
+                .rounded(px(14.0)).border_1().border_color(c("f_field")).px(px(TEXT_BOX_INSET))
+                .child(text(typed)));
+        }
+        if !answered {
+            view = view.child(row(format!("form-answer-{id}-{}", field.id)).text_color(c("f_muted")).child("\u{2014}"));
+        }
+    }
+    Some(view)
+}
+
+const MASK: &str = "\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}\u{2022}";
+
+/// FEN-734: a one-time code, token or key stays in the channel only as its
+/// first and last few characters; everything else is shown as typed.
+pub(super) fn shown_answer(field: &board::FormField, text: &str) -> String {
+    let text = text.trim();
+    if !looks_secret(&field.label, text) { return text.to_owned(); }
+    let chars: Vec<char> = text.chars().collect();
+    let keep = (chars.len() / 6).min(4);
+    if keep == 0 { return MASK.to_owned(); }
+    format!("{}{MASK}{}", chars[..keep].iter().collect::<String>(), chars[chars.len() - keep..].iter().collect::<String>())
+}
+
+fn looks_secret(label: &str, text: &str) -> bool {
+    // English hints, then the Chinese words for verification code, key, token, authorization code, password and passphrase.
+    const HINTS: [&str; 17] = ["token", "secret", "password", "passcode", "api key", "apikey", "otp", "one-time", "verification code",
+        "auth code", "authorization code", "\u{9a8c}\u{8bc1}\u{7801}", "\u{5bc6}\u{94a5}", "\u{4ee4}\u{724c}",
+        "\u{6388}\u{6743}\u{7801}", "\u{5bc6}\u{7801}", "\u{53e3}\u{4ee4}"];
+    let label = label.to_lowercase();
+    if HINTS.iter().any(|hint| label.contains(hint)) { return true; }
+    // A long unbroken run of letters and digits reads as a credential; links,
+    // addresses and paths don't.
+    text.chars().count() >= 20 && !text.chars().any(char::is_whitespace)
+        && text.chars().any(|c| c.is_ascii_alphabetic()) && text.chars().any(|c| c.is_ascii_digit())
+        && !text.contains("://") && !text.contains('@') && !text.starts_with(['/', '~', '.'])
 }
 
 fn form_letter(index: usize, selected: bool, interactive: bool) -> Div {
