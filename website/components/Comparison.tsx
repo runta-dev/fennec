@@ -30,7 +30,7 @@ type Row = { label: string; cells: [fennec: Cell, cursor: Cell, codex: Cell] };
 const rows: Row[] = [
   { label: 'Keeps working when you close your laptop', cells: [['yes'], ['yes'], ['partly', 'Only while your computer stays on']] },
   { label: 'A computer in the cloud that never sleeps', cells: [['yes', 'Runta Cloud, or your own'], ['yes', 'Cursor’s computers'], ['no', 'You keep your own computer on']] },
-  { label: 'Choose models from different AI companies', cells: [['yes', 'Claude, GPT, Gemini and more'], ['yes', 'Some need a higher Cursor plan'], ['no', 'OpenAI models only']] },
+  { label: 'Choose models from any AI company', cells: [['yes', 'Claude, GPT, Gemini and more'], ['yes', 'Some need a higher Cursor plan'], ['no', 'OpenAI models only']] },
   { label: 'Run Codex, Claude Code and other coding agents', cells: [['yes', `${agents.length} coding agents to pick from`], ['no', 'Cursor’s own agent only'], ['no', 'Codex only']] },
   { label: 'Use the ChatGPT or Claude plan you already have', cells: [['yes'], ['no', 'Uses your Cursor plan'], ['partly', 'ChatGPT only']] },
   { label: 'Puts your spare computers to work', cells: [['yes', 'Each job goes to whichever computer is free'], ['partly', 'One computer per chat'], ['partly', 'One computer per chat']] },
