@@ -77,7 +77,7 @@ func TestLiveOwnerReadsIntegrationWithoutAWorker(t *testing.T) {
 	runOwner(t, ctx, Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}, IntegrationCall: func(ctx context.Context, service, action string, params map[string]any) (any, error) {
 		return integration.Call(ctx, home, service, action, params)
 	}})
-	text := `Use the integration tool now: service=discord, action=read, conversation=` + conversation + `, limit=50. Read the current history directly. Report the latest text message and describe the newest image or images in that conversation. Do not create a thread or delegate any part.`
+	text := `Use the integration tool exactly once now: service=discord, action=read, conversation=` + conversation + `, limit=50. Read the current history directly. Report the latest text message and describe the newest image or images in that conversation. The tool result is followed by a user message containing its decoded images inline; inspect those images directly and describe their visible content. Do not create a thread or delegate any part.`
 	if _, err := s.PostMain(p.ID, "shiqimei", text, false); err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +103,12 @@ func TestLiveOwnerReadsIntegrationWithoutAWorker(t *testing.T) {
 	}
 	if withImages == 0 {
 		t.Fatalf("the owner did not receive Discord images inline; replies=%q", replies)
+	}
+	answer := strings.ToLower(strings.Join(replies, "\n"))
+	for _, failure := range []string{"couldn't view", "could not view", "can't see", "can't tell", "broken format", "invalid image", "malformed", "wasn't decoded"} {
+		if strings.Contains(answer, failure) {
+			t.Fatalf("owner did not describe the supplied images: %q", replies)
+		}
 	}
 	t.Logf("owner integration calls=%d image-bearing model calls=%d replies=%q", calls, withImages, replies)
 }

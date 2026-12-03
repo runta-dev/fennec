@@ -3,10 +3,30 @@ package owner
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"image"
 	"image/png"
+	"os"
+	"strings"
 	"testing"
 )
+
+func TestIntegrationImagesLive(t *testing.T) {
+	path := os.Getenv("FENNEC_LIVE_INTEGRATION_IMAGES")
+	if path == "" {
+		t.Skip("set FENNEC_LIVE_INTEGRATION_IMAGES to a Discord web-read JSON file")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, ok := integrationImageMessage(context.Background(), string(data))
+	if !ok {
+		t.Fatal("no Discord image was decoded")
+	}
+	blocks := message.Content.([]map[string]any)
+	t.Logf("decoded %d content blocks", len(blocks))
+}
 
 func TestIntegrationReadReturnsImagesToTheSameOwnerTurn(t *testing.T) {
 	var raw bytes.Buffer
@@ -30,6 +50,15 @@ func TestIntegrationReadReturnsImagesToTheSameOwnerTurn(t *testing.T) {
 	for _, block := range blocks {
 		if block["type"] == "image_url" {
 			found = true
+			rawURL := block["image_url"].(map[string]any)["url"].(string)
+			_, encoded, _ := strings.Cut(rawURL, ",")
+			decoded, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := png.Decode(bytes.NewReader(decoded)); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	if !found {

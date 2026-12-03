@@ -187,7 +187,12 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 			}
 		}
 		r.messages = append(r.messages, done...)
-		r.messages = append(r.messages, integrationImages...)
+		if len(integrationImages) > 0 {
+			// Some Magpie routes only decode image blocks reliably at the start of
+			// a user turn, not after tool messages. Keep the same owner run and
+			// model, but present the Integration result and images together.
+			r.messages = []chatMessage{r.messages[0], integrationImages[len(integrationImages)-1]}
+		}
 		if ctx.Err() != nil {
 			return turnResult{err: ctx.Err()}
 		}
