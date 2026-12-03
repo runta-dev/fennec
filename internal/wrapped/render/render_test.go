@@ -98,10 +98,13 @@ func TestFirstPage(t *testing.T) {
 	// the opening headline and subtitle stay digit-free.
 	visible := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(noHeader(start), " "))
 	for _, want := range []string{"Your agents have", "been talking.", "About you,", "all year,", "and it's all good things...",
-		wrapped.OpeningNote, wrapped.OpeningSources, "0 tokens", "8 agents", "Start", "Sharing as"} {
+		wrapped.OpeningNote, wrapped.OpeningSources, "0 tokens", "8 agents", "Start", "Who's behind the mask?"} {
 		if !strings.Contains(visible, want) {
 			t.Errorf("first page lacks %q", want)
 		}
+	}
+	if strings.Contains(visible, "Sharing as") || strings.Contains(string(page), "Sharing as") {
+		t.Fatal("Sharing as must be removed")
 	}
 	withoutNote := regexp.MustCompile(`(?s)<div class="note">.*?</div>`).ReplaceAllString(noHeader(start), " ")
 	visibleWithoutNote := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(withoutNote, " "))
@@ -109,6 +112,7 @@ func TestFirstPage(t *testing.T) {
 		strings.Contains(string(page), `class="card c1"`) || !strings.Contains(start, `id="nm"`) || strings.Contains(start, `class="spot"`) || !strings.Contains(start, `<img class="sil"`) ||
 		!strings.Contains(start, `<section class="card first on"`) || !strings.Contains(start, `<div class="top">`) || !strings.Contains(start, `<div class="foot">`) ||
 		!strings.Contains(start, `<div class="label">Your year</div>`) ||
+		!strings.Contains(start, `placeholder="Your name (optional)"`) ||
 		strings.Contains(strings.ToLower(string(page)), "agent persona") {
 		t.Fatalf("first page %q", visible)
 	}
@@ -277,7 +281,7 @@ func TestDisplayNameFallbacks(t *testing.T) {
 }
 
 // The name goes only into the local page: the JSON report and the share
-// text the page starts from never hold it.
+// text the page starts from never hold it. Persona/cover HTML may show it.
 func TestNameStaysOutOfJSON(t *testing.T) {
 	r := report(t)
 	dir := filepath.Join(t.TempDir(), "out")
@@ -289,6 +293,12 @@ func TestNameStaysOutOfJSON(t *testing.T) {
 	if !strings.Contains(html, `id="nm" value="Fixture Sharer"`) || !strings.Contains(html, "fenWrappedName") {
 		t.Fatal("name field missing from the page")
 	}
+	if strings.Contains(html, "Sharing as") {
+		t.Fatal("Sharing as must be gone")
+	}
+	if !strings.Contains(html, `<span class="who">Fixture Sharer,</span>`) {
+		t.Fatal("name must personalize the persona lede in the story page")
+	}
 	if share := regexp.MustCompile(`data-share="[^"]*"`).FindString(html); share == "" || strings.Contains(share, "Fixture") || !strings.Contains(share, "My Agents Wrapped") {
 		t.Fatalf("share text %q", share)
 	}
@@ -296,8 +306,11 @@ func TestNameStaysOutOfJSON(t *testing.T) {
 	if err != nil || strings.Contains(string(data), "Fixture Sharer") || strings.Contains(string(data), `"name"`) {
 		t.Fatal("name in the JSON report")
 	}
-	if p, _ := Card(r, len(r.Cards)); strings.Contains(string(p), "Fixture Sharer") {
-		t.Fatal("name on a PNG card")
+	if p, _ := Card(r, pos(r, "persona")); strings.Contains(string(p), "Fixture Sharer") {
+		t.Fatal("Card without Options.Name must not bake the name")
+	}
+	if p, _ := CardOpts(r, pos(r, "persona"), Options{Name: "Fixture Sharer"}); !strings.Contains(string(p), "Fixture Sharer") {
+		t.Fatal("CardOpts with Name must bake the persona lede")
 	}
 }
 

@@ -491,10 +491,13 @@ type view struct {
 	Persona struct {
 		Art                                    template.URL
 		Label, Slot, Verdict, Lead, Name, Line string
-		Axes                                   []string
-		Bars                                   []statBar
-		Highlights                             []highlight
-		Crew                                   int
+		// Who is the dark "<Name>," prefix on the persona lede when the
+		// local display name is set; empty means no span (plain "You're the").
+		Who        string
+		Axes       []string
+		Bars       []statBar
+		Highlights []highlight
+		Crew       int
 	}
 	Notes struct {
 		Head, Sub, State string
@@ -543,14 +546,17 @@ type view struct {
 	Prompt     string
 	Pasteable  []pasteAgent
 	Name       string
+	// CoverLabel is the start-card eyebrow ("Your year" or "<Name>'s year").
+	CoverLabel string
 }
 
 // Options shape the story page: whether card PNGs and music.mp3 sit beside
 // index.html.
 type Options struct {
 	PNG, Music bool
-	// Name prefills the story page's "Sharing as" field; it stays in the
-	// local page and never reaches the JSON report.
+	// Name prefills the story page's cover name field and personalizes the
+	// eyebrow and persona lede; it stays in the local page and never reaches
+	// the JSON report.
 	Name string
 	// SharePNG is the persona card's PNG, embedded so Share to X can hand
 	// the image to the share sheet or the clipboard from a file:// page.
@@ -719,7 +725,7 @@ func footnoteWithCodeHTML(s string) template.HTML {
 
 func build(r wrapped.Report) view {
 	css, _ := assets.ReadFile("assets/style.css")
-	v := view{CSS: template.CSS(css), Tag: fmt.Sprintf("Agents Wrapped %d", r.Year), Year: r.Year}
+	v := view{CSS: template.CSS(css), Tag: fmt.Sprintf("Agents Wrapped %d", r.Year), Year: r.Year, CoverLabel: "Your year"}
 	fennec := dataURL("fennec.svg", "image/svg+xml")
 	v.Brand1 = brand{fennec, "Agents Wrapped"} // card 1 is the same for everyone: no year
 	v.Brand = brand{fennec, v.Tag}
@@ -905,7 +911,7 @@ func Deck(r wrapped.Report, opt Options) ([]byte, error) {
 	js, _ := assets.ReadFile("assets/story.js")
 	v.Story, v.HasPNG, v.HasMusic, v.ShareText, v.Segments, v.JS = true, opt.PNG, opt.Music, ShareText(r), make([]int, len(v.Order)), template.JS(js)
 	v.Prompt = PastePrompt()
-	v.Name = opt.Name
+	applyUserName(&v, opt.Name)
 	if len(opt.SharePNG) > 0 {
 		v.SharePNG = "data:image/png;base64," + base64.StdEncoding.EncodeToString(opt.SharePNG)
 	}
@@ -927,10 +933,16 @@ func Cards(r wrapped.Report) int { return len(r.Cards) }
 // Card renders card n (1-based, in the report's order) alone at 1080x1920,
 // for screenshots.
 func Card(r wrapped.Report, n int) ([]byte, error) {
+	return CardOpts(r, n, Options{})
+}
+
+// CardOpts is Card with Options (Name personalizes the persona lede for PNG export).
+func CardOpts(r wrapped.Report, n int, opt Options) ([]byte, error) {
 	if n < 1 || n > len(r.Cards) {
 		return nil, fmt.Errorf("no card %d", n)
 	}
 	v := build(r)
+	applyUserName(&v, opt.Name)
 	v.Only = r.Cards[n-1].ID
 	switch v.Only {
 	case "notes":
@@ -940,5 +952,15 @@ func Card(r wrapped.Report, n int) ([]byte, error) {
 	}
 	var b bytes.Buffer
 	err := page.ExecuteTemplate(&b, "single", v)
+	return b.Bytes(), err
+}
+
+// StartCard renders the cover/start screen alone at 1080x1920 with the name
+// already applied to the eyebrow, for chrome PNG review captures.
+func StartCard(r wrapped.Report, name string) ([]byte, error) {
+	v := build(r)
+	applyUserName(&v, name)
+	var b bytes.Buffer
+	err := page.ExecuteTemplate(&b, "start_single", v)
 	return b.Bytes(), err
 }

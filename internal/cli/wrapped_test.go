@@ -643,6 +643,45 @@ func TestWrappedAskWalksRankedAgentsWithTheOnePrompt(t *testing.T) {
 	}
 }
 
+// When ask is opted in and a display name is set, every agent gets AskPromptFor(name).
+func TestWrappedAskUsesNamedPromptWhenDisplayNameSet(t *testing.T) {
+	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
+	f := newAskFake(t, "y\ny\n", true)
+	f.io.now = func() time.Time { return now }
+	f.io.displayName = func() string { return "Ke" }
+	f.io.collect = func(string, wrapped.Options) wrapped.Report {
+		r := wrapped.Report{Year: 2026, Persona: wrapped.PersonaResult{Persona: "conductor", Title: "Conductor"},
+			Total: wrapped.Stats{Sessions: 200, ActiveDays: 40, MessagesFromMe: 900, WordsFromMe: 12000},
+			Agents: map[string]wrapped.Stats{
+				"claude": {Sessions: 40, Tokens: &wrapped.Tokens{Total: 5000}, LastUsed: now},
+				"codex":  {Sessions: 20, Tokens: &wrapped.Tokens{Total: 3000}, LastUsed: now},
+				"cursor": {Sessions: 50, Tokens: &wrapped.Tokens{Total: 9000}, LastUsed: now},
+			}}
+		_ = r.ApplyPasted(nil)
+		return r
+	}
+	if err := runWrapped([]string{"--no-open"}, f.io); err != nil {
+		t.Fatal(err)
+	}
+	want := wrapped.AskPromptFor("Ke")
+	if want == wrapped.AskPrompt {
+		t.Fatal("AskPromptFor should differ")
+	}
+	for _, p := range f.prompts {
+		if p != want {
+			t.Fatalf("prompt %q want named", p)
+		}
+	}
+	fNo := newAskFake(t, "y\nn\n", true)
+	fNo.io.displayName = func() string { return "Ke" }
+	if err := runWrapped([]string{"--no-open"}, fNo.io); err != nil {
+		t.Fatal(err)
+	}
+	if len(fNo.prompts) != 0 {
+		t.Fatalf("name must not be sent when ask is declined; got %v", fNo.prompts)
+	}
+}
+
 // Every skip prints its own reason; the card only gets friendly reasons.
 func TestWrappedAskSkipReasons(t *testing.T) {
 	f := newAskFake(t, "y\ny\n", true)

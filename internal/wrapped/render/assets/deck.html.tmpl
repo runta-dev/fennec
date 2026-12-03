@@ -46,9 +46,10 @@
  <div class="tl"><span>12 AM</span><span>12 PM</span><span>11 PM</span></div>
  <div class="row"><div><b>{{.Rhythm.Month}}</b>your biggest month</div><div><b>{{.Rhythm.Hours}}</b>of agent work you directed</div></div>{{end}}{{template "insight" index .Beats "rhythm"}}</div>
  {{template "ftr" (frame . "rhythm" "")}}</section>{{end}}
+{{define "persona-lede"}}{{if .Persona.Who}}<span class="who">{{.Persona.Who}}</span> {{end}}{{.Persona.Lead}}{{end}}
 {{define "persona"}}<section class="card c5" id="card-{{index .Pos "persona"}}"><div class="wrap">{{template "hdr" (frame . "persona" .Persona.Label)}}
  <img class="art" alt="" src="{{.Persona.Art}}" data-slot="{{.Persona.Slot}}">
- <div class="lede">{{if .Story}}<span class="pre-lede">You are&hellip;</span><span class="rev-lede">{{.Persona.Lead}}</span>{{else}}{{.Persona.Lead}}{{end}}</div>
+ <div class="lede">{{if .Story}}<span class="pre-lede">You are&hellip;</span><span class="rev-lede">{{template "persona-lede" .}}</span>{{else}}{{template "persona-lede" .}}{{end}}</div>
  <div class="hero h o persona-name{{if gt (len .Persona.Name) 14}} long{{end}}">{{.Persona.Name}}</div>
  <div class="pl">{{.Persona.Line}}</div>
  <div class="stats">{{range .Persona.Bars}}<div class="sb {{.Class}}"><div class="sp sp-{{.Axis}}"><span class="tick"></span><span class="mk" style="left:{{.Marker}}%"><span class="mw{{if .WordAt}} {{.WordAt}}{{end}}">{{.Word}}</span></span></div><div class="ends"><span{{if eq .Lean "left"}} class="lean"{{end}}>{{.Left}}</span><span{{if eq .Lean "right"}} class="lean"{{end}}>{{.Right}}</span></div></div>{{end}}</div>
@@ -109,14 +110,18 @@
 {{if .HasMusic}}<audio id="music" loop preload="none" src="music.mp3"></audio><button type="button" id="mute" aria-label="Mute music">Sound on</button>{{end}}
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <div class="stage" id="stage">{{range .Order}}{{template "slot" (slot $ .)}}{{end}}</div>
-<div id="start" class="start"><section class="card first on" aria-label="Agents Wrapped"><div class="wrap">{{template "hdr" (frame . "start" "Your year")}}
+{{template "start" .}}
+<script>{{.JS}}</script>
+</body></html>
+{{end}}
+{{define "start"}}<div id="start" class="start"><section class="card first on" aria-label="Agents Wrapped"><div class="wrap">{{template "hdr" (frame . "start" .CoverLabel)}}
  <div class="hero"><img class="sil" alt="" src="{{.Start}}"></div>
+ <label class="nmf"><span>Who&#39;s behind the mask?</span><input id="nm" value="{{.Name}}" maxlength="60" placeholder="Your name (optional)" autocomplete="off" aria-label="Who&#39;s behind the mask?"></label>
  <h1 class="st">{{range .Questions}}<span>{{.}}</span>{{end}}</h1>
  <div class="ss">{{range .Subs}}<div>{{.}}</div>{{end}}</div>
  {{if .Note}}<div class="note"><p>{{.Note}}</p>{{if .Sources}}<p class="srcs">{{.Sources}}</p>{{end}}</div>{{end}}</div>
- <div class="foot"><label class="nmf"><span>Sharing as</span><input id="nm" value="{{.Name}}" maxlength="60" placeholder="You" autocomplete="off" aria-label="Your name for sharing"></label><div class="ctl"><span class="sh">Tap or use the arrow keys</span><button type="button" id="go">Start</button></div></div></section></div>
-<script>{{.JS}}</script>
-</body></html>
+ <div class="foot"><div class="ctl"><span class="sh">Tap or use the arrow keys</span><button type="button" id="go">Start</button></div></div></section></div>{{end}}
+{{define "start_single"}}{{template "head" .}}<body class="single">{{template "start" .}}</body></html>
 {{end}}
 {{define "single"}}{{template "head" .}}<body class="single">{{template "slot" (slot . .Only)}}</body></html>
 {{end}}

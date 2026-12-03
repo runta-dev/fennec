@@ -77,7 +77,7 @@ func Write(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
 	if pngs && Cards(r) > 0 {
 		pages := make([][]byte, Cards(r))
 		for n := 1; n <= Cards(r); n++ {
-			page, err := Card(r, n)
+			page, err := CardOpts(r, n, Options{Name: name})
 			if err != nil {
 				return err
 			}

@@ -529,9 +529,10 @@ func agentCLIName(agent string) string {
 type askProgress func(index, total int, agent string)
 
 // askLocalAgents walks the ranked agents and asks up to wrapped.MaxAskAgents
-// of them, each once, with wrapped.AskPrompt and nothing else. Every agent
-// that gives no note prints its reason on stderr; the notes and the skips
-// then refresh only the greeting card.
+// of them, each once, with wrapped.AskPrompt (or AskPromptFor when a local
+// display name is set). The name is only read here because this path runs
+// after the user opted in to ask. Every agent that gives no note prints its
+// reason on stderr; the notes and the skips then refresh only the greeting card.
 func askLocalAgents(report *wrapped.Report, w wrappedIO, progress askProgress) {
 	resolve := w.resolveAgent
 	if resolve == nil {
@@ -544,6 +545,10 @@ func askLocalAgents(report *wrapped.Report, w wrappedIO, progress askProgress) {
 	timeout := w.askTimeout
 	if timeout <= 0 {
 		timeout = defaultAskAgentTimeout
+	}
+	prompt := wrapped.AskPrompt
+	if w.displayName != nil {
+		prompt = wrapped.AskPromptFor(w.displayName())
 	}
 	var candidates []string
 	for _, agent := range wrapped.RankAskCandidates(report.Agents, w.now()) {
@@ -572,7 +577,7 @@ func askLocalAgents(report *wrapped.Report, w wrappedIO, progress askProgress) {
 		}
 		fmt.Fprintf(w.stderr, "Asking %s...\n", agentDisplayName(agent))
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		raw, err := ask(ctx, agent, wrapped.AskPrompt)
+		raw, err := ask(ctx, agent, prompt)
 		cancel()
 		line, rejected := wrapped.QuoteFromReply(raw, wrapped.ProjectNamesForAsk(*report))
 		if err == nil && line != "" && !looksSignedOut(raw) {

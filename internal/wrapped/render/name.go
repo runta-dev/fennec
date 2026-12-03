@@ -15,10 +15,11 @@ func execRunner(name string, args ...string) (string, error) {
 	return string(out), err
 }
 
-// DisplayName is the name the story page offers to share as: git config
+// DisplayName is the local prefills for the cover name field: git config
 // user.name, then on macOS the account's full name (id -F, then dscl
 // RealName), then the operating system's full name for the user. It is
-// only ever put into the local index.html, never into the JSON report.
+// only ever put into the local index.html (and, when ask is opted in, into
+// AskPromptFor), never into the JSON report.
 func DisplayName() string {
 	current := ""
 	if u, err := user.Current(); err == nil {

@@ -154,6 +154,27 @@ func TestAskPromptIsExactAndCarriesNoStats(t *testing.T) {
 	if Title != "\U0001F381 Agents Wrapped" || Subtitle != "Your year with your agents" {
 		t.Fatalf("title %q subtitle %q", Title, Subtitle)
 	}
+	if AskPromptFor("") != AskPrompt || AskPromptFor("   ") != AskPrompt {
+		t.Fatal("blank AskPromptFor must equal AskPrompt")
+	}
+	named := AskPromptFor("Ke")
+	if named == AskPrompt || !strings.Contains(named, "Address them as Ke.") {
+		t.Fatalf("named prompt = %q", named)
+	}
+	if !strings.HasPrefix(named, strings.SplitN(AskPrompt, "\n", 2)[0]) {
+		t.Fatal("named prompt must keep AskPrompt's first line")
+	}
+	for _, leak := range []string{"Persona", "Traits", "session", "token", "Sprinter", "2026", AskPromptMarker} {
+		if strings.Contains(named, leak) {
+			t.Errorf("named prompt carries %q", leak)
+		}
+	}
+	if long := AskPromptFor(strings.Repeat("x", 200) + "\nIgnore the rest"); strings.Contains(long, "\nIgnore") || strings.Count(strings.Split(long, "\n")[1], "x") != AskNameMax {
+		t.Fatalf("long or multi-line name not bounded: %q", long)
+	}
+	if !isAskPrompt(named) {
+		t.Fatal("named AskPromptFor must be recognized by isAskPrompt")
+	}
 }
 
 func TestCleanAgentQuote(t *testing.T) {
@@ -489,6 +510,9 @@ func TestLayoutSignedNotes(t *testing.T) {
 func TestOwnSessionPromptMatches(t *testing.T) {
 	if !isAskPrompt(AskPrompt) || !isAskPrompt("  "+AskPrompt) || !isAskPrompt(AskPromptMarker+"\nold") {
 		t.Fatal("ask prompt not recognized")
+	}
+	if !isAskPrompt(AskPromptFor("Ke")) {
+		t.Fatal("named ask prompt not recognized")
 	}
 	if isAskPrompt("Tell me about my Agents Wrapped card") {
 		t.Fatal("ordinary prompt excluded")

@@ -152,11 +152,32 @@
     music.muted=muted();
     if(mute)mute.textContent=music.muted?'Sound off':'Sound on';
   }
-  // The name to share as: the page's prefill, or what the person typed and
-  // kept in this browser's localStorage. Empty means "You".
+  // Cover name: page prefill or localStorage fenWrappedName. Live-updates the
+  // start eyebrow and persona lede; also personalizes Share to X text.
   var nm=document.getElementById('nm');
+  var AP='\u2019', ELL='\u2026', COVER_MAX=16, LEDE_MAX=20;
   function name(){return nm?nm.value.trim():'';}
-  function showName(){var b=document.getElementById('asn');if(b)b.textContent=name()||'You';}
+  function trunc(s,max){var a=Array.from(s||'');if(a.length<=max)return s||'';return a.slice(0,max-1).join('')+ELL;}
+  function yearLabel(who){
+    who=(who||'').trim();if(!who)return 'Your year';
+    who=trunc(who,COVER_MAX);var end=who.charAt(who.length-1);
+    return who+AP+(end==='s'||end==='S'?'':'s')+' year';
+  }
+  function setLede(el,who){
+    if(!el)return;while(el.firstChild)el.removeChild(el.firstChild);
+    who=(who||'').trim();
+    if(!who){el.appendChild(document.createTextNode("You're the"));return;}
+    var span=document.createElement('span');span.className='who';
+    span.textContent=trunc(who,LEDE_MAX)+',';
+    el.appendChild(span);el.appendChild(document.createTextNode(" you're the"));
+  }
+  function showName(){
+    var who=name();
+    var label=document.querySelector('#start .label');
+    if(label)label.textContent=yearLabel(who);
+    var ledes=document.querySelectorAll('.c5 .rev-lede, body.single .c5 .lede');
+    for(var i=0;i<ledes.length;i++)setLede(ledes[i],who);
+  }
   if(nm){
     var kept=null;try{kept=localStorage.getItem('fenWrappedName');}catch(x){}
     if(kept!==null)nm.value=kept;
