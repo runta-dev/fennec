@@ -202,6 +202,9 @@
 @media (max-width: 1000px) {
   :root .site-header { gap: 24px; }
   :root .site-header nav { gap: 16px; }
+  :root .site-header:not(.fennec-header) { display: grid; grid-template-columns: minmax(0, 1fr) auto; height: auto; padding-block: 12px; gap: 12px; }
+  :root .site-header:not(.fennec-header) .header-actions { grid-column: 2; grid-row: 1; margin: 0; }
+  :root .site-header:not(.fennec-header) nav { grid-row: 2; grid-column: 1 / -1; }
   :root .benefit-row, :root .setup-grid, :root .for-agent-grid { gap: 32px; }
 }
 @media (max-width: 760px) {
