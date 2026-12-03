@@ -25,9 +25,9 @@ elif [[ "$1" == api && "$2" == repos/runta-dev/fennec/releases/latest ]]; then
   echo v0.5.32
 elif [[ "$1" == api && "$2" == 'repos/runta-dev/fennec/releases?per_page=100' ]]; then
   echo '[]'
-elif [[ "$1" == run && "$2" == list && "$6" == ci.yml ]]; then
-  if [[ -n "$TEST_CHECK_RUN" ]]; then
-    printf '%s\n' "$TEST_CHECK_RUN"
+elif [[ "$1" == run && "$2" == list && "$6" == fennec-release.yml ]]; then
+  if [[ -n "$TEST_BUILD_RUN" ]]; then
+    printf '%s\n' "$TEST_BUILD_RUN"
   fi
 elif [[ "$1" == run && "$2" == watch ]]; then
   exit 44
@@ -89,24 +89,15 @@ linuxTest('an overlapping run exits without building or reporting a false result
   assert.equal(existsSync(join(setup.dir, 'calls')), false);
 });
 
-linuxTest('a queued Check run is found and watched instead of failing the nightly', context => {
+linuxTest('a new main commit goes straight to the release build without waiting for a removed Check workflow', context => {
   const setup = fixture(context);
   // gh applies the -q filter itself; the fake stands in for its filtered output.
-  const result = setup.run({ TEST_CHECK_RUN: '4242', FENNEC_NIGHTLY_CHECK_INTERVAL: '0' });
+  const result = setup.run({ TEST_BUILD_RUN: '4242' });
   assert.equal(result.status, 44);
   const calls = readFileSync(join(setup.dir, 'calls'), 'utf8');
-  assert.doesNotMatch(calls, /--commit/);
-  assert.match(calls, /run list -R runta-dev\/fennec -w ci\.yml --limit 200 .*headSha/);
-  assert.match(calls, /run watch 4242 /);
-});
-
-linuxTest('a Check run that never appears fails with a clear report after retrying', context => {
-  const setup = fixture(context);
-  const result = setup.run({ FENNEC_NIGHTLY_CHECK_ATTEMPTS: '3', FENNEC_NIGHTLY_CHECK_INTERVAL: '0' });
-  assert.equal(result.status, 1);
-  const calls = readFileSync(join(setup.dir, 'calls'), 'utf8');
-  assert.equal(calls.match(/-w ci\.yml/g).length, 3);
+  assert.doesNotMatch(calls, /ci\.yml/);
+  assert.match(calls, /run list -R runta-dev\/errand -w fennec-release\.yml /);
+  assert.match(calls, /run watch 4242 -R runta-dev\/errand /);
   assert.match(calls, /result=failure/);
-  assert.match(calls, new RegExp(`No Check \\(ci\\.yml\\) run found for main commit ${source}`));
-  assert.doesNotMatch(calls, /fennec-release.yml/);
+  assert.equal(existsSync(join(setup.dir, 'state', 'success-sha')), false);
 });

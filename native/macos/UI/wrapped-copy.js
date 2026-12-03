@@ -1,8 +1,8 @@
 // Generated from internal/wrapped/consent.go by TestCopyScriptMatches; do not edit.
 window.WRAPPED_COPY = {
-  "title": "🎁 Agents Wrapped",
-  "subtitle": "Your year with your agents",
-  "intro_line1": "See your year with your agents.",
+  "title": "Your Agents Wrapped",
+  "subtitle": "Look back on your year with agents",
+  "intro_line1": "Here's your year in numbers.",
   "intro_line2": "Only counts from your local history. Nothing uploaded, no model calls.",
   "details_closed": "▸ Details",
   "details_open": "▾ Details",

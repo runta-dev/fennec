@@ -65,7 +65,7 @@
     '<path d="M10 6.5v10.7"/>';
   const GIFT_LINE_SVG = '<svg viewBox="0 0 20 20" aria-hidden="true">' + GIFT_LINE_PATHS + '</svg>';
 
-  if (labelNode) labelNode.textContent = (copy.title || 'Agents Wrapped').replace(/^\u{1F381}\s*/u, '');
+  if (labelNode) labelNode.textContent = copy.title;
   if (settingsIcon) settingsIcon.innerHTML = GIFT_LINE_PATHS;
   card.querySelector('#agents-wrapped-sub').textContent = copy.subtitle;
 

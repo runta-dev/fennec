@@ -12,6 +12,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -28,11 +29,15 @@ func main() {
 }
 
 func request(ctx context.Context, method, address, token, key string, body any, result any) error {
-	data, err := json.Marshal(body)
-	if err != nil {
-		return err
+	var payload io.Reader
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return err
+		}
+		payload = bytes.NewReader(data)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, address, bytes.NewReader(data))
+	req, err := http.NewRequestWithContext(ctx, method, address, payload)
 	if err != nil {
 		return err
 	}
@@ -90,15 +95,11 @@ func run() (result error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	secret, err := exec.CommandContext(ctx, "gcloud", "secrets", "versions", "access", "latest", "--project=runta-integration", "--secret=runta-integration-31c80598-api-supabase-secret-key").Output()
-	if err != nil {
-		return fmt.Errorf("Integration test authentication unavailable: %w", err)
-	}
 	var session struct {
 		AccessToken string              `json:"access_token"`
 		User        struct{ ID string } `json:"user"`
 	}
-	err = request(ctx, "POST", "https://auth.runta.xyz/auth/v1/token?grant_type=password", "", strings.TrimSpace(string(secret)), map[string]string{"email": account.Email, "password": account.Password}, &session)
+	err = request(ctx, "POST", "https://auth.runta.xyz/auth/v1/token?grant_type=password", "", "sb_publishable_Nr9eGltgOAIbrt_TwKfmrA_ZXHyBfHq", map[string]string{"email": account.Email, "password": account.Password}, &session)
 	if err != nil {
 		return err
 	}
@@ -108,7 +109,55 @@ func run() (result error) {
 	if err := request(ctx, "POST", "https://backend.runta.xyz/v1/auth/session", session.AccessToken, "", map[string]any{}, nil); err != nil {
 		return err
 	}
-	client := &runta.Client{Endpoint: "https://api.runta.xyz", Token: session.AccessToken}
+	var organizations struct {
+		Data []struct{ ID string } `json:"data"`
+	}
+	if err := request(ctx, "GET", "https://backend.runta.xyz/v1/organizations", session.AccessToken, "", nil, &organizations); err != nil {
+		return err
+	}
+	if len(organizations.Data) == 0 || organizations.Data[0].ID == "" {
+		return fmt.Errorf("test organization unavailable")
+	}
+	keysURL := "https://backend.runta.xyz/v1/organizations/" + url.PathEscape(organizations.Data[0].ID) + "/api-keys"
+	var created struct {
+		Data struct {
+			Key    string `json:"plaintext_key"`
+			APIKey struct {
+				ID string `json:"id"`
+			} `json:"api_key"`
+		} `json:"data"`
+	}
+	keyRequest := map[string]any{
+		"name":       fmt.Sprintf("FEN-792 benchmark %d", time.Now().UnixNano()),
+		"expires_at": time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
+		"scopes":     []string{"identity:self:read", "org:read", "billing:read", "runtime:read", "runtime:manage", "events:read"},
+	}
+	if err := request(ctx, "POST", keysURL, session.AccessToken, "", keyRequest, &created); err != nil {
+		return err
+	}
+	defer func() {
+		if created.Data.APIKey.ID == "" {
+			return
+		}
+		cleanup, stop := context.WithTimeout(context.Background(), 30*time.Second)
+		defer stop()
+		err := request(cleanup, "DELETE", keysURL+"/"+url.PathEscape(created.Data.APIKey.ID), session.AccessToken, "", nil, nil)
+		fmt.Printf("test_key_cleanup=%v\n", err)
+		if err != nil && result == nil {
+			result = fmt.Errorf("test key cleanup failed: %w", err)
+		}
+	}()
+	if created.Data.Key == "" || created.Data.APIKey.ID == "" {
+		return fmt.Errorf("test API key unavailable")
+	}
+	client := &runta.Client{Endpoint: "https://api.runta.xyz", Token: created.Data.Key}
+	owner, err := client.CurrentUser(ctx)
+	if err != nil {
+		return err
+	}
+	if owner != account.ID {
+		return fmt.Errorf("test API identity mismatch")
+	}
 	runtime, err := client.CreateIsolated(ctx, "FEN-792 download benchmark")
 	if err != nil {
 		return err
@@ -205,7 +254,7 @@ rm -f "$HOME/.local/bin/herdr-core" "$HOME/.local/bin/hc" "$HOME/.local/fennec/b
 		if err := runta.SaveSelectedRuntime(testHome, account.ID, runtime.ID); err != nil {
 			return err
 		}
-		input, err := json.Marshal(map[string]string{"token": session.AccessToken})
+		input, err := json.Marshal(map[string]string{"token": created.Data.Key})
 		if err != nil {
 			return err
 		}

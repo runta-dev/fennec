@@ -134,7 +134,7 @@ func TestWrappedConsentPrompt(t *testing.T) {
 			}
 			got := f.stderr.String()
 			wantLines := []string{
-				"See your year with your agents.",
+				"Here's your year in numbers.",
 				"Only counts from your local history. Nothing uploaded, no model calls.",
 				"Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
 			}

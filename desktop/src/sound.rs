@@ -262,6 +262,7 @@ mod macos {
         project: String,
         message_id: u64,
         triggered_at: Instant,
+        authorization_attempted: bool,
     }
 
     static TX: OnceLock<Sender<PlayRequest>> = OnceLock::new();
@@ -285,7 +286,7 @@ mod macos {
 
     #[cfg_attr(test, allow(dead_code))]
     pub(super) fn trigger(project: String, message_id: u64, triggered_at: Instant) {
-        let _ = ensure_worker().send(PlayRequest { project, message_id, triggered_at });
+        let _ = ensure_worker().send(PlayRequest { project, message_id, triggered_at, authorization_attempted: false });
     }
 
     /// Returns true only when running inside a `.app` bundle with a bundle
@@ -505,12 +506,13 @@ mod macos {
                 "UNUserNotificationCenter sound authorization completed"
             );
             if let Ok(mut guard) = req_slot.lock() {
-                if let Some((req, sound_name)) = guard.take() {
+                if let Some((mut req, sound_name)) = guard.take() {
                     if granted {
                         let _ = deliver_user_notification(&req, sound_name.as_deref());
                     } else {
                         // User declined notification permission: retain normal playback
                         // via direct fallback without reading DoNotDisturb DB.
+                        req.authorization_attempted = true;
                         let _ = ensure_worker().send(req);
                     }
                 }
@@ -670,7 +672,10 @@ mod macos {
             let (enabled, custom) = should_play_in_home(&home);
             let un_sound_name = system_notification_sound_name(&home, custom.as_deref());
             let has_external_custom = custom.is_some() && un_sound_name.is_none();
-            let auth = query_notification_auth();
+            let auth = match query_notification_auth() {
+                NotificationAuth::NotDetermined if req.authorization_attempted => NotificationAuth::Unavailable,
+                auth => auth,
+            };
             match plan_delivery(enabled, auth, has_external_custom) {
                 DeliveryPlan::Suppress => continue,
                 DeliveryPlan::SystemNotification => {

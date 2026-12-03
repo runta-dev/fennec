@@ -22,5 +22,10 @@ for (const file of ['ios/Fennec/Views/ChatView.swift', 'ios/Fennec/Queues/NewReq
   const source = fs.readFileSync(file, 'utf8');
   assert.match(source, /Theme\.sendShape\(\)/, `${file} keeps circular send`);
 }
+const attachments = fs.readFileSync('desktop/src/app/request_attachments.rs', 'utf8');
+assert.doesNotMatch(attachments, /control_radius/, 'intrinsic floating close and viewer controls stay circular');
+const iosComponents = fs.readFileSync('ios/Fennec/Views/Components.swift', 'utf8');
+assert.match(iosComponents, /struct GlassCircleButton/, 'intrinsic iOS glass icon buttons stay circular');
+assert.match(iosComponents, /glassEffect\(\.regular\.interactive\(\), in: Circle\(\)\)/);
 
-console.log('PASS controls use soft corners, circular send exceptions remain, and hover does not scale');
+console.log('PASS hover uses soft corners while intrinsic circular and capsule controls keep their shapes');

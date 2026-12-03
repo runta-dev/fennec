@@ -151,7 +151,7 @@ func TestAskPromptIsExactAndCarriesNoStats(t *testing.T) {
 	if AskCost != "Each agent uses a small amount of its own quota (a few thousand tokens)." {
 		t.Fatalf("cost %q", AskCost)
 	}
-	if Title != "\U0001F381 Agents Wrapped" || Subtitle != "Your year with your agents" {
+	if Title != "Your Agents Wrapped" || Subtitle != "Look back on your year with agents" {
 		t.Fatalf("title %q subtitle %q", Title, Subtitle)
 	}
 }

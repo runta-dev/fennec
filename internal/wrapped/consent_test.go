@@ -100,7 +100,7 @@ func TestDesktopOptInCopy(t *testing.T) {
 // promise and Details paragraph as the dialog, then one line per agent.
 func TestIntroConsentCopy(t *testing.T) {
 	want := []string{
-		"See your year with your agents.",
+		"Here's your year in numbers.",
 		"Only counts from your local history. Nothing uploaded, no model calls.",
 		"Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
 	}
@@ -166,7 +166,7 @@ func TestNoPreviewLabelOrAskFlagLeft(t *testing.T) {
 // TestIntroCopyIsExact pins Ke's final dialog intro, the Details paragraph and
 // the disclosure labels, and keeps "coding agents" out of the dialog copy.
 func TestIntroCopyIsExact(t *testing.T) {
-	if IntroLine1 != "See your year with your agents." ||
+	if IntroLine1 != "Here's your year in numbers." ||
 		IntroLine2 != "Only counts from your local history. Nothing uploaded, no model calls." ||
 		IntroDetailsLabel != "Details" || IntroDetailsClosed != "\u25b8 Details" || IntroDetailsOpen != "\u25be Details" ||
 		IntroDetails != "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded." {

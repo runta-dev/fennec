@@ -18,6 +18,7 @@ FENNEC_TEST_MODE=1 FENNEC_DESKTOP_PREVIEW="$root/acceptance/fixtures/FEN-814.jso
 preview_pid=$!
 trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
 capture() {
+  rm -f "$shot"
   printf '%s\n' "$1" > "$shot.request"
   for attempt in $(seq 1 100); do
     kill -0 "$preview_pid" 2>/dev/null || return 1
@@ -29,7 +30,9 @@ capture() {
 capture main:fennec
 capture column-width:460
 capture side-tab:agenda
+sleep 2
 if [ "$theme" = dark ]; then capture language:zh-CN; else capture language:en-US; fi
+capture "theme:$theme"
 if [ -z "${FENNEC_ACCEPTANCE_IOS_XCTESTRUN:-}" ] || [ -z "${FENNEC_ACCEPTANCE_IOS_DEVICE:-}" ]; then
   echo 'Provide the same-batch prebuilt iOS xctestrun and isolated simulator UDID; no per-thread build is performed.' >&2
   exit 75
