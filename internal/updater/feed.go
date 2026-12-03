@@ -18,6 +18,7 @@ import (
 const (
 	DefaultFeedURL           = "https://api.github.com/repos/runta-dev/fennec/releases/latest"
 	DefaultR2BaseURL         = "https://runfennec.com/download/fennec"
+	DefaultFallbackFeedURL   = DefaultR2BaseURL + "/latest.json"
 	githubReleaseAssetPrefix = "https://github.com/runta-dev/fennec/releases/download/"
 )
 
@@ -75,6 +76,24 @@ func FetchLatest(ctx context.Context, httpClient *http.Client, feedURL string) (
 	if httpClient == nil {
 		httpClient = &http.Client{Timeout: 30 * time.Second}
 	}
+	primaryCtx := ctx
+	if feedURL == DefaultFeedURL {
+		var cancel context.CancelFunc
+		primaryCtx, cancel = context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+	}
+	release, err := fetchLatest(primaryCtx, httpClient, feedURL)
+	if err == nil || feedURL != DefaultFeedURL || ctx.Err() != nil {
+		return release, err
+	}
+	release, fallbackErr := fetchLatest(ctx, httpClient, DefaultFallbackFeedURL)
+	if fallbackErr != nil {
+		return nil, fmt.Errorf("GitHub update feed: %v; fallback update feed: %w", err, fallbackErr)
+	}
+	return release, nil
+}
+
+func fetchLatest(ctx context.Context, httpClient *http.Client, feedURL string) (*Release, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, feedURL, nil)
 	if err != nil {
 		return nil, err

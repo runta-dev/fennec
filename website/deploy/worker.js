@@ -48,6 +48,28 @@ async function latest(env, url, product, kind, channel = 'latest') {
   return new Response(null, { status: 302, headers: { location: to.toString(), 'cache-control': 'no-store' } });
 }
 
+async function updateFeed(env, request) {
+  const obj = await env.RELEASES.get('fennec/latest.json');
+  if (!obj) return notFound();
+  const info = await obj.json();
+  if (!info || !/^\d+\.\d+\.\d+$/.test(info.version)
+    || info.files?.zip !== `Fennec-${info.version}-macos-arm64.zip`
+    || info.files?.checksums !== 'SHA256SUMS') return notFound();
+  const base = `https://runfennec.com/download/fennec/v${info.version}`;
+  const assets = {};
+  for (const name of [info.files.zip, info.files.checksums]) {
+    assets[name] = { url: `${base}/${name}` };
+  }
+  const body = JSON.stringify({
+    version: info.version,
+    url: `https://github.com/runta-dev/fennec/releases/tag/v${info.version}`,
+    assets,
+  });
+  return new Response(request.method === 'HEAD' ? null : body, {
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
 async function file(env, request, key, name) {
   const head = request.method === 'HEAD';
   const obj = head
@@ -149,6 +171,7 @@ export default {
     const parts = url.pathname.slice('/download/'.length).split('/').filter(Boolean);
     const product = parts[0];
     if (!Object.hasOwn(PRODUCTS, product)) return notFound();
+    if (product === 'fennec' && parts[1] === 'latest.json' && parts.length === 2) return updateFeed(env, request);
     if (parts[1] === 'latest' && parts.length <= 3) return latest(env, url, product, parts[2]);
     if (product === 'fennec' && parts[1] === 'nightly' && parts.length <= 3) return latest(env, url, product, parts[2], 'nightly');
     if (parts.length === 3 && VERSION.test(parts[1]) && FILE.test(parts[2])) {

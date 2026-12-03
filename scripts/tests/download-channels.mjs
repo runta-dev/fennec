@@ -2,6 +2,40 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker from '../../website/deploy/worker.js';
 
+test('update metadata uses the stable R2 pointer and version-pinned checksums', async () => {
+  const reads = [];
+  const env = { RELEASES: { async get(key) {
+    reads.push(key);
+    return { json: async () => ({ version: '0.5.38', files: { zip: 'Fennec-0.5.38-macos-arm64.zip', checksums: 'SHA256SUMS' } }) };
+  } } };
+  for (const method of ['GET', 'HEAD']) {
+    const response = await worker.fetch(new Request('https://runfennec.com/download/fennec/latest.json', { method }), env);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.match(response.headers.get('content-type'), /application\/json/);
+    if (method === 'HEAD') {
+      assert.equal(await response.text(), '');
+    } else {
+      const feed = await response.json();
+      assert.equal(feed.version, '0.5.38');
+      assert.equal(feed.assets.SHA256SUMS.url, 'https://runfennec.com/download/fennec/v0.5.38/SHA256SUMS');
+      assert.equal(feed.assets['Fennec-0.5.38-macos-arm64.zip'].url, 'https://runfennec.com/download/fennec/v0.5.38/Fennec-0.5.38-macos-arm64.zip');
+    }
+  }
+  assert.deepEqual(reads, ['fennec/latest.json', 'fennec/latest.json']);
+});
+
+test('update metadata rejects missing, nightly, and unsafe pointers', async () => {
+  for (const info of [null, { version: '0.5.38' },
+    { version: '0.5.38-nightly.20261203.123456789abc', files: { zip: 'nightly.zip', checksums: 'SHA256SUMS' } },
+    { version: '0.5.38', files: { zip: '../other.zip', checksums: 'SHA256SUMS' } },
+    { version: '0.5.38', files: { zip: 'Fennec-0.5.38-macos-arm64.zip', checksums: 'https://evil.test/sums' } }]) {
+    const env = { RELEASES: { get: async () => info && ({ json: async () => info }) } };
+    const response = await worker.fetch(new Request('https://runfennec.com/download/fennec/latest.json'), env);
+    assert.equal(response.status, 404);
+  }
+});
+
 const nightly = '0.5.27-nightly.20261202.123456789abc';
 function environment(stableVersion = '0.5.27') {
   const reads = [];
