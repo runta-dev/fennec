@@ -102,6 +102,8 @@ type webPageState struct {
 	HasQR     bool   `json:"has_qr"`
 	SelfName  string `json:"self_name"`
 	SelfID    string `json:"self_id"`
+	SelfFrom  string `json:"self_from"`
+	Panels    string `json:"panels"`
 	DMCount   int    `json:"dm_count"`
 }
 
@@ -114,19 +116,45 @@ const jsInspectState = `(() => {
 	const hasApp = !loggedOut && !!document.querySelector('nav[aria-label="Private channels"], nav[aria-label="Servers sidebar"], section[aria-label="User area"], section[aria-label="User status and settings"], div[class*="privateChannels"]');
 	let selfName = "";
 	let selfID = "";
-	const panel = document.querySelector('section[aria-label="User area"], section[aria-label="User status and settings"], section[class*="panels_"], div[class*="panels_"]');
+	let selfFrom = "";
+	// The user area is the aria-labelled section. Class-based "panels_"
+	// matches can hit other elements earlier in the DOM, so they are used
+	// only when no labelled section exists (FEN-779).
+	let panels = [...document.querySelectorAll('section[aria-label="User area"], section[aria-label="User status and settings"]')];
+	if (!panels.length) panels = [...document.querySelectorAll('section[class*="panels_"], div[class*="panels_"]')];
+	const panel = panels[0] || null;
+	for (const p of panels) {
+		for (const img of p.querySelectorAll('img[src*="/avatars/"]')) {
+			const match = (img.getAttribute("src") || "").match(/\/avatars\/(\d{17,22})\//);
+			if (match) { selfID = match[1]; selfFrom = "avatar"; break; }
+		}
+		if (selfID) break;
+	}
+	// Without a custom avatar (or while it is still loading) the image has no
+	// user ID; the panel's React props still hold the current user's public ID.
+	for (let i = 0; !selfID && i < panels.length; i++) {
+		let node = panels[i].querySelector('[class*="avatar"]') || panels[i];
+		for (let up = 0; !selfID && node && up < 4; up++, node = node.parentElement) {
+			const key = Object.keys(node).find((k) => k.startsWith("__reactFiber"));
+			let fiber = key ? node[key] : null;
+			for (let depth = 0; fiber && depth < 40; depth++, fiber = fiber.return) {
+				const props = fiber.memoizedProps || {};
+				const user = props.currentUser || props.user;
+				if (user && typeof user.id === "string" && /^\d{17,22}$/.test(user.id)) { selfID = user.id; selfFrom = "panel-props"; break; }
+			}
+		}
+	}
 	if (panel) {
-		const avatar = panel.querySelector('img[src*="/avatars/"]');
-		const match = avatar && (avatar.getAttribute("src") || "").match(/\/avatars\/(\d+)\//);
-		selfID = match ? match[1] : "";
 		const nameEl = panel.querySelector('[class*="panelTitleContainer"], [class*="title_"], [class*="subtext_"]');
 		selfName = nameEl ? (nameEl.textContent || "").trim() : ((panel.innerText || "").trim().split("\n")[0] || "").trim();
 	}
+	// Shape-only diagnostics for when the ID can't be read: never URLs or text.
+	const panelInfo = panels.map((p) => p.tagName.toLowerCase() + (p.getAttribute("aria-label") ? "[" + p.getAttribute("aria-label") + "]" : "") + " imgs=" + p.querySelectorAll("img").length + " avatars=" + p.querySelectorAll('img[src*="/avatars/"]').length).join("; ");
 	let dmCount = 0;
 	for (const a of document.querySelectorAll('a[href^="/channels/@me/"]')) {
 		if (/^\/channels\/@me\/\d{17,22}$/.test(a.getAttribute("href") || "")) dmCount++;
 	}
-	return { path, logged_out: loggedOut, has_app: hasApp, has_qr: hasQR, self_name: selfName, self_id: selfID, dm_count: dmCount };
+	return { path, logged_out: loggedOut, has_app: hasApp, has_qr: hasQR, self_name: selfName, self_id: selfID, self_from: selfFrom, panels: panelInfo, dm_count: dmCount };
 })()`
 
 type webDMChannel struct {
@@ -281,8 +309,34 @@ func WebLogin(ctx context.Context, opts WebLoginOptions, stdout io.Writer) error
 }
 
 // WebPollOptions configures one gentle keep-alive + read-only DM check.
-// webHydrateSeconds bounds how long WebPoll waits for Discord Web to render.
-const webHydrateSeconds = 45
+// WebPoll waits up to webHydrateSeconds for Discord Web to render, reloading
+// and waiting again up to webHydrateAttempts times in total.
+var (
+	webHydrateSeconds  = 40
+	webHydrateAttempts = 2
+)
+
+// waitHydrated polls the page until the DM list and the logged-in account ID
+// are readable or the login page shows. It reports whether the app is ready.
+func waitHydrated(ctx context.Context, session *cdpSession, st *webPageState) bool {
+	for i := 0; i < webHydrateSeconds; i++ {
+		if !sleep(ctx, time.Second) {
+			return false
+		}
+		var cur webPageState
+		if err := session.evalJSON(ctx, jsInspectState, &cur); err != nil {
+			continue
+		}
+		*st = cur
+		if st.LoggedOut {
+			return false
+		}
+		if st.HasApp && st.DMCount > 0 && st.SelfID != "" {
+			return true
+		}
+	}
+	return false
+}
 
 type WebPollOptions struct {
 	Home          string
@@ -326,22 +380,27 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	defer session.Close()
 
 	// Give Discord Web time to hydrate naturally until the DM list and the
-	// account avatar (our only source of the logged-in user ID) are both
-	// rendered, or the login page is. The DM list can come from cache well
-	// before the avatar loads, especially when many monitors start at once
-	// (FEN-779), so waiting for the DM list alone read an empty account ID.
+	// logged-in account ID are both readable, or the login page renders.
+	// Hydration normally takes 1-8 s but stretches far longer when many
+	// monitors and agents start at once (FEN-779: 19:49 batch restart); the
+	// old fixed 25 s wait then fell through with no DMs and no account ID.
+	// Wait, reload once, and wait again before failing. Two attempts stay
+	// well inside the 2.5 min a 5 min monitor run is allowed.
 	var st webPageState
-	for i := 0; i < webHydrateSeconds; i++ {
-		if !sleep(ctx, time.Second) {
-			return ctx.Err()
-		}
-		if err := session.evalJSON(ctx, jsInspectState, &st); err == nil {
-			if st.LoggedOut || (st.HasApp && st.DMCount > 0 && st.SelfID != "") {
-				break
+	for attempt := 1; attempt <= webHydrateAttempts; attempt++ {
+		if attempt > 1 {
+			log.Printf("discord web: page not ready after %ds (dms=%d, account id read=%t); reloading", webHydrateSeconds, st.DMCount, st.SelfID != "")
+			if err := session.navigate(ctx, webHomeURL); err != nil {
+				log.Printf("discord web: reload: %v", err)
 			}
 		}
+		if waitHydrated(ctx, session, &st) || st.LoggedOut {
+			break
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
-
 	watchersToUpdate := collectWatchers(opts.Watcher, opts.SyncWatchers)
 	if st.LoggedOut {
 		updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "reauth", "Discord Web session expired; re-login required")
@@ -356,7 +415,7 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		return fmt.Errorf("discord web: page did not finish loading (path=%s)", st.Path)
 	}
 	if st.SelfID == "" {
-		return fmt.Errorf("discord web: unable to identify logged-in account after %ds (path=%s, dms=%d); no messages forwarded", webHydrateSeconds, st.Path, st.DMCount)
+		return fmt.Errorf("discord web: unable to identify logged-in account after %d attempts of %ds (path=%s, dms=%d, panels=%q); no messages forwarded", webHydrateAttempts, webHydrateSeconds, st.Path, st.DMCount, st.Panels)
 	}
 
 	var dms []webDMChannel

@@ -23,7 +23,9 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	selfID := "111111111111111111"
 	otherID := "222222222222222222"
 	var messages []webDOMMessage
-	inspections := 0
+	inspections, reloads, neverReady := 0, 0, false
+	defer func(seconds int) { webHydrateSeconds = seconds }(webHydrateSeconds)
+	webHydrateSeconds = 2
 	upgrader := websocket.Upgrader{}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -42,10 +44,14 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 				Method string `json:"method"`
 				Params struct {
 					Expression string `json:"expression"`
+					URL        string `json:"url"`
 				} `json:"params"`
 			}
 			if err := connection.ReadJSON(&command); err != nil {
 				return
+			}
+			if command.Method == "Page.navigate" && command.Params.URL == webHomeURL {
+				reloads++
 			}
 			result := map[string]any{}
 			if command.Method == "Target.createTarget" {
@@ -55,12 +61,17 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 				var value any = true
 				switch command.Params.Expression {
 				case jsInspectState:
-					// The DM list renders before the account avatar (FEN-779):
-					// the first inspections have no account ID yet.
+					// FEN-779: under load the app shell renders long before the
+					// DM list and the account avatar. The first poll's whole
+					// first attempt sees neither, then the DM list without the
+					// account, so it has to reload and wait again.
 					inspections++
-					if inspections <= 2 {
+					switch {
+					case neverReady || inspections <= 2:
+						value = webPageState{HasApp: true}
+					case inspections == 3:
 						value = webPageState{HasApp: true, DMCount: 1}
-					} else {
+					default:
 						value = webPageState{HasApp: true, DMCount: 1, SelfID: selfID}
 					}
 				case jsListDMs:
@@ -113,6 +124,9 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	}
 	time.AfterFunc(150*time.Millisecond, releaseProfile)
 	poll(0)
+	if reloads != 1 {
+		t.Fatalf("reloads = %d, want 1 (wait, reload, wait)", reloads)
+	}
 	messages = []webDOMMessage{messageAt(time.Now().Add(-23*time.Hour), otherID)}
 	poll(0)
 	now := time.Now()
@@ -122,6 +136,15 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	messages = []webDOMMessage{messageAt(time.Now(), otherID)}
 	poll(1)
 	poll(0)
+
+	// A page that never shows the account fails after the bounded attempts,
+	// naming them, instead of forwarding anything.
+	neverReady, reloads = true, 0
+	var output bytes.Buffer
+	err = WebPoll(context.Background(), options, &output)
+	if err == nil || !strings.Contains(err.Error(), "unable to identify logged-in account after 2 attempts of 2s") || output.Len() != 0 || reloads != 1 {
+		t.Fatalf("never-ready poll: err=%v output=%q reloads=%d", err, output.String(), reloads)
+	}
 }
 
 func TestWebPollWatermarkAcrossRestarts(t *testing.T) {
