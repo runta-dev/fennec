@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"fennec/internal/board"
 )
 
 type WebReadOptions struct {
@@ -83,6 +85,9 @@ func WebRead(ctx context.Context, opts WebReadOptions) (WebReadResult, error) {
 	if err := session.evalJSON(ctx, jsListDMs, &listed); err != nil {
 		return WebReadResult{}, fmt.Errorf("discord web-read: list conversations: %w", err)
 	}
+	for i := range listed {
+		listed[i].Name = board.CleanDiscordName(listed[i].Name)
+	}
 	conversations := make([]WebConversation, 0, len(listed))
 	for _, dm := range listed {
 		conversations = append(conversations, WebConversation{ID: dm.ID, Name: dm.Name})
@@ -93,11 +98,7 @@ func WebRead(ctx context.Context, opts WebReadOptions) (WebReadResult, error) {
 	}
 	selected := WebConversation{ID: opts.ChannelID}
 	for _, dm := range conversations {
-		name := strings.TrimSpace(dm.Name)
-		if tag := strings.Index(name, " Server Tag:"); tag >= 0 {
-			name = strings.TrimSpace(name[:tag])
-		}
-		if dm.ID == opts.ChannelID || strings.EqualFold(name, opts.Conversation) {
+		if dm.ID == opts.ChannelID || strings.EqualFold(dm.Name, strings.TrimSpace(opts.Conversation)) {
 			selected = dm
 			break
 		}

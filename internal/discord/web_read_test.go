@@ -84,7 +84,7 @@ func TestWebReadListsAndReadsPersonalConversation(t *testing.T) {
 	defer cdpServer.Close()
 
 	listed, err := WebRead(context.Background(), WebReadOptions{Home: home})
-	if err != nil || len(listed.Conversations) != 1 || listed.Conversations[0].Name != "Boss Server Tag: TEST" {
+	if err != nil || len(listed.Conversations) != 1 || listed.Conversations[0].Name != "Boss" {
 		t.Fatalf("list: %+v, %v", listed, err)
 	}
 	read, err := WebRead(context.Background(), WebReadOptions{Home: home, Conversation: "Boss"})

@@ -56,12 +56,22 @@ type ExternalMessage struct {
 	// Outgoing: sent for the person (by the owner agent or by the person
 	// themselves on that account), not received.
 	Outgoing bool `json:"outgoing,omitempty"`
+	// By says who wrote an outgoing message (FEN-818): ExternalByFennec
+	// (Fennec sent it for the person) or ExternalByPerson (the person typed
+	// it by hand on their own account); "" when the source can't tell.
+	By string `json:"by,omitempty"`
 	// At is when the message was sent; zero means when it was recorded.
 	At time.Time `json:"at"`
 	// Monitor is the Monitor that saw it ("" for a reply the owner agent
 	// sent).
 	Monitor string `json:"monitor,omitempty"`
 }
+
+// Who wrote an outgoing message (ExternalMessage.By).
+const (
+	ExternalByFennec = "fennec"
+	ExternalByPerson = "person"
+)
 
 const (
 	externalMaxText  = 16000
@@ -112,11 +122,17 @@ func (m *ExternalMessage) normalize(now time.Time) bool {
 	m.Kind = clipField(m.Kind)
 	m.ConversationID = clipField(m.ConversationID)
 	m.Conversation = clipField(m.Conversation)
+	if strings.HasPrefix(strings.ToLower(m.Source), "discord") {
+		m.Conversation = CleanDiscordName(m.Conversation)
+	}
 	m.ID = clipField(m.ID)
 	m.Author = clipField(m.Author)
 	m.AuthorID = clipField(m.AuthorID)
 	m.Link = clipField(m.Link)
 	m.Monitor = clipField(m.Monitor)
+	if m.By != ExternalByFennec && m.By != ExternalByPerson {
+		m.By = ""
+	}
 	m.Text = strings.TrimSpace(strings.ToValidUTF8(m.Text, "�"))
 	if len(m.Text) > externalMaxText {
 		cut := externalMaxText
@@ -217,13 +233,10 @@ func (s Store) recordExternalDay(project, day string, add []ExternalMessage, loc
 		k := m.key()
 		if i, ok := index[k]; ok {
 			old := have[i]
-			if old.Text == m.Text && len(m.Attachments) <= len(old.Attachments) {
+			m = mergeExternal(old, m)
+			if old.Text == m.Text && len(m.Attachments) <= len(old.Attachments) && old.By == m.By && old.Conversation == m.Conversation {
 				continue
 			}
-			if m.Monitor == "" {
-				m.Monitor = old.Monitor
-			}
-			m.At = old.At
 			have[i] = m
 			replaced = true
 			continue
@@ -283,6 +296,90 @@ func (s Store) recordExternalDay(project, day string, add []ExternalMessage, loc
 		n++
 	}
 	return n, nil
+}
+
+// mergeExternal is the record kept when m comes again for old: m's text
+// and attachments, with what m can't know taken from old. Once Fennec is
+// known to have sent a message it stays marked so (FEN-818): the personal
+// DM poll that sees it later only knows it came from the person's account.
+func mergeExternal(old, m ExternalMessage) ExternalMessage {
+	if m.Monitor == "" {
+		m.Monitor = old.Monitor
+	}
+	if m.Conversation == "" {
+		m.Conversation = old.Conversation
+	}
+	if m.Author == "" {
+		m.Author = old.Author
+	}
+	if m.Link == "" {
+		m.Link = old.Link
+	}
+	if old.By == ExternalByFennec || m.By == "" {
+		m.By = old.By
+	}
+	m.Outgoing = m.Outgoing || old.Outgoing
+	m.At = old.At
+	return m
+}
+
+// CleanDiscordName drops what Discord's sidebar adds after a DM's name
+// (FEN-818): "Guanlan Server Tag: RNTARNTA" is "Guanlan".
+func CleanDiscordName(name string) string {
+	if i := strings.Index(name, "Server Tag:"); i >= 0 {
+		name = name[:i]
+	}
+	return strings.TrimSpace(name)
+}
+
+// ExternalConversationName is the latest name the external history has
+// for a conversation (FEN-818: replies sent by ID get the name too), or "".
+func (s Store) ExternalConversationName(project, source, conversationID string) string {
+	msgs, err := s.RecentExternal(project, 7)
+	if err != nil {
+		return ""
+	}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if m := msgs[i]; m.Source == source && m.ConversationID == conversationID && m.Conversation != "" && m.Conversation != conversationID {
+			return CleanDiscordName(m.Conversation)
+		}
+	}
+	return ""
+}
+
+// RecentExternal reads the records of the last days that have any (up to
+// days of them), oldest first.
+func (s Store) RecentExternal(project string, days int) ([]ExternalMessage, error) {
+	if err := checkMainProject(project); err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(s.externalRecords(project))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range entries {
+		day, ok := strings.CutSuffix(e.Name(), ".jsonl")
+		if _, err := time.Parse("2006-01-02", day); ok && err == nil && e.Type().IsRegular() {
+			names = append(names, e.Name())
+		}
+	}
+	slices.Sort(names)
+	if len(names) > days {
+		names = names[len(names)-days:]
+	}
+	var out []ExternalMessage
+	for _, name := range names {
+		msgs, err := readExternalRecords(filepath.Join(s.externalRecords(project), name))
+		if err != nil {
+			return out, err
+		}
+		out = append(out, msgs...)
+	}
+	return out, nil
 }
 
 // ExternalHistory reads one day's records (the person's day, YYYY-MM-DD).
@@ -386,7 +483,12 @@ func FormatExternalMessage(b *strings.Builder, m ExternalMessage, loc *time.Loca
 	if m.AuthorID != "" && m.AuthorID != m.Author {
 		who += " (" + m.AuthorID + ")"
 	}
-	if m.Outgoing {
+	switch {
+	case m.By == ExternalByFennec:
+		who += " [sent by Fennec for the person]"
+	case m.By == ExternalByPerson:
+		who += " [typed by the person]"
+	case m.Outgoing:
 		who += " [sent for the person]"
 	}
 	parts := []string{source}

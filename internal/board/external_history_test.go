@@ -82,3 +82,86 @@ func TestRecordExternalSkipsEmptyAndMarksOutgoing(t *testing.T) {
 		t.Fatalf("%s", text)
 	}
 }
+
+// FEN-818: the account's messages in a personal DM say who wrote them. A
+// reply Fennec sent stays Fennec's when the DM poll sees it again (edited
+// text, the account's display name); the person's own say so; sidebar
+// noise is dropped from the DM's name, and older records get both on the
+// next poll.
+func TestRecordExternalTellsFennecFromThePerson(t *testing.T) {
+	s := testStore(t)
+	s.Now = func() time.Time { return time.Date(2026, 12, 4, 1, 0, 0, 0, time.UTC) }
+	p, err := s.CreateProject(Project{Name: "Fennec", Org: "runta"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetTimeZone("Asia/Singapore"); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 3, 16, 47, 59, 0, time.UTC)
+	poll := func(id, text, by string, at time.Time) ExternalMessage {
+		return ExternalMessage{Source: "discord_web", Kind: "personal_dm", ConversationID: "152", Conversation: "Guanlan Server Tag: RNTARNTA",
+			ID: id, Author: "Shiqi Mei", AuthorID: "150", Text: text, Outgoing: true, By: by, At: at}
+	}
+	// Before FEN-818: the person's 00:52 answer, recorded without By and
+	// with the sidebar's name.
+	if _, err := s.RecordExternal(p.ID, poll("3", "还没完全驯服", "", at.Add(4*time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	// discord_reply via=web: Fennec's record, named from the history.
+	if got := s.ExternalConversationName(p.ID, "discord_web", "152"); got != "Guanlan" {
+		t.Fatalf("conversation name %q", got)
+	}
+	s.RecordExternal(p.ID, ExternalMessage{Source: "discord_web", Kind: "personal_dm", ConversationID: "152", Conversation: "Guanlan",
+		ID: "1", Author: "the person", Text: "好啊，方便的话帮忙引荐一下", Outgoing: true, By: ExternalByFennec, At: at})
+	// The next poll: the edited Fennec reply comes as the account's own
+	// (by=person if the poll didn't know), the person's lines too.
+	n, err := s.RecordExternal(p.ID,
+		poll("1", "好啊，方便的话帮忙引荐一下 ~~", ExternalByPerson, at),
+		poll("2", "agent 乱说话", ExternalByPerson, at.Add(23*time.Second)),
+		poll("3", "还没完全驯服", ExternalByPerson, at.Add(4*time.Minute)))
+	if err != nil || n == 0 {
+		t.Fatalf("recorded %d, %v", n, err)
+	}
+	day, _ := s.ExternalHistory(p.ID, "2026-12-04")
+	by := map[string]string{}
+	for _, m := range day {
+		by[m.ID] = m.By
+		if m.Conversation != "Guanlan" {
+			t.Errorf("conversation %q for %s", m.Conversation, m.ID)
+		}
+	}
+	if by["1"] != ExternalByFennec || by["2"] != ExternalByPerson || by["3"] != ExternalByPerson {
+		t.Fatalf("by %v", by)
+	}
+	text, _ := os.ReadFile(filepath.Join(s.ExternalHistoryDir(p.ID), "2026-12-04"))
+	got := string(text)
+	for _, want := range []string{
+		"› Guanlan (152) › Shiqi Mei (150) [sent by Fennec for the person]:\n> 好啊",
+		"› Guanlan (152) › Shiqi Mei (150) [typed by the person]:\n> agent 乱说话",
+		"› Guanlan (152) › Shiqi Mei (150) [typed by the person]:\n> 还没完全驯服",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "Server Tag") {
+		t.Errorf("sidebar noise kept:\n%s", got)
+	}
+	// Seen again unchanged: nothing to do.
+	if n, _ := s.RecordExternal(p.ID, poll("3", "还没完全驯服", ExternalByPerson, at.Add(4*time.Minute))); n != 0 {
+		t.Fatalf("unchanged recorded %d", n)
+	}
+}
+
+func TestCleanDiscordName(t *testing.T) {
+	for in, want := range map[string]string{
+		"Guanlan Server Tag: RNTARNTA": "Guanlan",
+		"xieydd, Qiqi":                 "xieydd, Qiqi",
+		"":                             "",
+	} {
+		if got := CleanDiscordName(in); got != want {
+			t.Errorf("CleanDiscordName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

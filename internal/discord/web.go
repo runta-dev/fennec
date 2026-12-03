@@ -589,6 +589,15 @@ func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "reauth", "Unable to read Discord personal DMs; check login state")
 		return fmt.Errorf("discord web: list DMs: %w", err)
 	}
+	for i := range dms {
+		dms[i].Name = board.CleanDiscordName(dms[i].Name)
+	}
+	// FEN-818: who wrote the account's messages, and how the person writes.
+	fennec := fennecSentIDs(opts.Home)
+	var archive []board.ExternalMessage
+	if opts.Project != "" {
+		archive, _ = board.Store{Home: opts.Home, Role: "cloud"}.RecentExternal(opts.Project, 3)
+	}
 	updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "connected", "Personal DMs connected")
 
 	// Prioritize unread DMs first, then recent DMs, capped at opts.MaxDMs.
@@ -671,38 +680,46 @@ func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		if len(msgs) == 0 {
 			unread = append(unread, dm.ID)
 		}
+		for i := range msgs {
+			msgs[i].Content = cleanWebContent(msgs[i].Content)
+		}
 		// FEN-795: every rendered message that is not forwarded below (older
 		// ones, the account's own, ones already seen) still goes to the
 		// external history, so the conversation reads in full there.
 		var history []board.ExternalMessage
-		for _, m := range msgs {
+		for i, m := range msgs {
 			if !isSnowflake(m.ID) {
 				continue
 			}
 			if m.Old || seenSet[m.ID] {
-				history = append(history, webHistoryMessage(dm, m, st.SelfID))
+				history = append(history, webHistoryMessage(dm, m, st.SelfID, fennec))
 				continue
 			}
 			seenSet[m.ID] = true
 			seenState.SeenIDs = append(seenState.SeenIDs, m.ID)
 
 			if baseline || !seenState.incoming(m, st.SelfID, time.Now()) {
-				history = append(history, webHistoryMessage(dm, m, st.SelfID))
+				history = append(history, webHistoryMessage(dm, m, st.SelfID, fennec))
 				continue
 			}
 			author := m.Author
 			if author == "" {
 				author = dm.Name
 			}
+			replied, present := personPresence(msgs, i, st.SelfID, fennec, time.Now())
 			ev := buildEvent(MessageData{
-				Source:      "discord_web",
-				Kind:        "personal_dm",
-				MessageID:   m.ID,
-				ChannelID:   dm.ID,
-				ChannelName: dm.Name,
-				AuthorName:  author,
-				Link:        webHomeURL + "/" + dm.ID + "/" + m.ID,
-				Attachments: DownloadAttachments(ctx, AttachmentDir(opts.Home), m.ID, webAttachments(m.Attachments)),
+				Source:        "discord_web",
+				Kind:          "personal_dm",
+				MessageID:     m.ID,
+				ChannelID:     dm.ID,
+				ChannelName:   dm.Name,
+				AuthorName:    author,
+				Link:          webHomeURL + "/" + dm.ID + "/" + m.ID,
+				Attachments:   DownloadAttachments(ctx, AttachmentDir(opts.Home), m.ID, webAttachments(m.Attachments)),
+				PersonReplied: replied,
+				PersonPresent: present,
+				Recent:        recentAround(msgs, dm.Name, st.SelfID, fennec),
+				StyleSamples:  styleSamples(msgs, dm.ID, st.SelfID, fennec, archive),
 			}, m.Content)
 			raw, err := json.Marshal(ev)
 			if err != nil {

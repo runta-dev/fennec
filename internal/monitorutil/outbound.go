@@ -397,7 +397,7 @@ func recordSent(b OutboundBoard, d OutboundDraft, where string) {
 		}
 	}
 	m := board.ExternalMessage{Source: d.Service, Kind: "reply", ConversationID: conv, ID: "outbound:" + d.ID,
-		Author: "the person (sent by Fennec)", Text: d.Text, Outgoing: true}
+		Author: "the person", Text: d.Text, Outgoing: true, By: board.ExternalByFennec}
 	if d.Service == "email" {
 		m.Conversation = d.Target["subject"]
 	}

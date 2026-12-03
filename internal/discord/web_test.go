@@ -433,7 +433,7 @@ func TestSessionExpiredEventAndPersonalDMDetail(t *testing.T) {
 		AuthorName:  "Guanlan",
 		Link:        "https://discord.com/channels/@me/222222222222222222/444444444444444444",
 	}, "What happens when the Mac lid is closed?")
-	if dm.Data.ReadOnly || !strings.Contains(dm.Detail, "reply directly as the user") {
+	if dm.Data.ReadOnly || !strings.Contains(dm.Detail, "Reply as the person") {
 		t.Fatalf("expected direct-reply guidance in personal DM event:\n%s", dm.Detail)
 	}
 }
