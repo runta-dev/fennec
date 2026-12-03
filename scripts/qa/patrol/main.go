@@ -99,11 +99,15 @@ func health(fen string) string {
 	}
 	var status struct {
 		Status string `json:"status"`
+		Error  string `json:"error"`
 	}
 	if json.Unmarshal(raw, &status) != nil {
 		return "unavailable"
 	}
 	if status.Status == "signed_out" {
+		if status.Error == "credentials_unavailable" {
+			return "unavailable"
+		}
 		return "reauth_required"
 	}
 	var identity struct {

@@ -51,16 +51,17 @@ func TestReauthIncidentSurvivesUnavailable(t *testing.T) {
 
 func TestHealthDoesNotAuthorizeOrLeak(t *testing.T) {
 	for _, test := range []struct {
-		name, status, profile, want string
+		name, status, fault, profile, want string
 	}{
-		{"valid", "authorized", `{"user_id":"private-identity"}`, "healthy"},
-		{"expired", "signed_out", `{}`, "reauth_required"},
-		{"network", "authorized", `{}`, "unavailable"},
-		{"pending", "authorizing", `{}`, "unavailable"},
+		{"valid", "authorized", "", `{"user_id":"private-identity"}`, "healthy"},
+		{"expired", "signed_out", "session_expired", `{}`, "reauth_required"},
+		{"network", "authorized", "", `{}`, "unavailable"},
+		{"pending", "authorizing", "", `{}`, "unavailable"},
+		{"locked-keychain", "signed_out", "credentials_unavailable", `{}`, "unavailable"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			fen := filepath.Join(t.TempDir(), "fen")
-			script := "#!/bin/sh\ncase \"$2\" in\naccount.profile) echo '" + test.profile + "';;\naccount.status) echo '{\"status\":\"" + test.status + "\"}';;\n*) exit 99;;\nesac\n"
+			script := "#!/bin/sh\ncase \"$2\" in\naccount.profile) echo '" + test.profile + "';;\naccount.status) echo '{\"status\":\"" + test.status + "\",\"error\":\"" + test.fault + "\"}';;\n*) exit 99;;\nesac\n"
 			if err := os.WriteFile(fen, []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}
