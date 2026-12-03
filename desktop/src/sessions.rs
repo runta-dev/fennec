@@ -24,8 +24,9 @@ pub struct Session {
     pub queue: String,
 	pub board_scope: String,
     pub request: Option<u64>,
-    /// A native sign-in terminal (`fennec.login`), not a working session.
-    pub login: bool,
+    /// Not a session the person works in: a native sign-in terminal
+    /// (`fennec.login`) or a run nobody is at (`fennec.background`, FEN-773).
+    pub internal: bool,
     pub state: State,
     /// What the agent says it is doing now (herdr-core's `status.msg`).
     pub activity: String,
@@ -44,13 +45,13 @@ impl Session {
 }
 
 /// FEN-749: the cloud computer's sessions that belong to no project (no
-/// thread's `fennec.queue` label, not a sign-in), as `fen sessions` lists
+/// thread's `fennec.queue` label, not a sign-in or background run), as `fen sessions` lists
 /// them: agents the person started in a terminal or with New session. Most
 /// recent activity first.
 pub fn other_sessions(sessions: &[Session]) -> Vec<&Session> {
     let mut out: Vec<&Session> = sessions
         .iter()
-        .filter(|s| s.address.starts_with("cloud:") && s.queue.is_empty() && s.request.is_none() && !s.login)
+        .filter(|s| s.address.starts_with("cloud:") && s.queue.is_empty() && s.request.is_none() && !s.internal)
         .collect();
     out.sort_by(|a, b| b.since_ms.cmp(&a.since_ms).then_with(|| a.name.cmp(&b.name)));
     out
@@ -140,7 +141,9 @@ pub fn from_terminals(terminals: &[Value]) -> Vec<Session> {
                 request: labels["fennec.request"]
                     .as_str()
                     .and_then(|n| n.parse().ok()),
-                login: labels["fennec.login"].as_str().is_some_and(|v| !v.is_empty()),
+                internal: ["fennec.login", "fennec.background"]
+                    .iter()
+                    .any(|k| labels[*k].as_str().is_some_and(|v| !v.is_empty())),
                 state,
                 activity: t["status"]["msg"]
                     .as_str()
@@ -439,6 +442,9 @@ mod other_session_tests {
             terminal("cloud:t4", "b".repeat(32).as_str(), "/", json!({"fennec.login": "1"}), "working", 60),
             terminal("t5", "local-one", "/Users/me/x", json!({}), "working", 70),
             terminal("cloud:t6", "quiet-moon", "/root", json!({}), "idle", 20),
+            // FEN-773: Codex's updater ran `codex app-server daemon restart`
+            // from the Mac every few minutes; each run lived ~0.6 s.
+            terminal("cloud:t8", "graceful-copper", "/root/.fen/graceful-copper", json!({"fennec.background": "1"}), "working", 80),
         ]);
         let mut silent = terminal("cloud:t7", "still-pond", "/root/.fen/still-pond", json!({}), "idle", 5);
         silent["status"] = Value::Null;

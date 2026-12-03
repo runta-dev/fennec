@@ -1750,7 +1750,8 @@ window.renderHerdrSessions = terminals => {
   title=title.replace(/\s*[|·]\s*(?:[a-f0-9]{24,64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9][a-f0-9-]{7,63}(?:\.{3}|…))\s*$/i,'').trim();
   return /^(?:[a-f0-9]{24,64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}|[a-f0-9][a-f0-9-]{7,63}(?:\.{3}|…))$/i.test(title)?'':title;
  };
- const rows=terminals.filter(terminal=>terminal.state==='live').map(terminal=>{
+ // FEN-773: a run nobody is at (fennec.background) is not a session.
+ const rows=terminals.filter(terminal=>terminal.state==='live' && !terminal.labels?.['fennec.background']).map(terminal=>{
    const raw=typeof terminal.status==='string'?terminal.status:terminal.status?.state;
    const group=Object.hasOwn(labels,raw)?raw:'idle';
    const displayStatus=labels[group];

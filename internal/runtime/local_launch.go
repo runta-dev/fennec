@@ -43,6 +43,10 @@ type LocalLaunch struct {
 	// no listing shows a thread's session as one outside every project
 	// before the scheduler labels it. Only LaunchLabels keys are kept.
 	Labels map[string]string `json:"labels,omitempty"`
+	// Background: no person is at this run's terminal (a program ran the
+	// agent command with no terminal attached, such as Codex's app-server
+	// updater). Clients leave it out of the sessions they list (FEN-773).
+	Background bool `json:"background,omitempty"`
 }
 
 // ShellAgent: a login shell on the cloud computer, as a session (FEN-749).
@@ -68,6 +72,10 @@ var LaunchLabels = map[string]bool{"fennec.queue": true, "fennec.request": true}
 // person works in (FEN-749: clients leave it out of Other Sessions).
 const LoginLabel = "fennec.login"
 
+// BackgroundLabel marks a run no person is at (LocalLaunch.Background);
+// clients leave it out of the sessions they list (FEN-773).
+const BackgroundLabel = "fennec.background"
+
 // launchLabels are the labels the terminal of request starts with.
 func launchLabels(request LocalLaunch) map[string]string {
 	labels := map[string]string{"fennec.session": request.ID, "fennec.agent": request.Agent}
@@ -78,6 +86,9 @@ func launchLabels(request LocalLaunch) map[string]string {
 	}
 	if request.NativeLogin {
 		labels[LoginLabel] = "1"
+	}
+	if request.Background {
+		labels[BackgroundLabel] = "1"
 	}
 	return labels
 }

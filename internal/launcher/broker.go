@@ -30,6 +30,8 @@ type LaunchIntent struct {
 	Version        string                      `json:"version,omitempty"`
 	Prepare        bool                        `json:"prepare,omitempty"`
 	Cold           bool                        `json:"cold,omitempty"`
+	// Background: started with no terminal attached (runtime.LocalLaunch.Background).
+	Background bool `json:"background,omitempty"`
 }
 type BrokerReply struct {
 	Receipt *LaunchReceipt `json:"receipt,omitempty"`

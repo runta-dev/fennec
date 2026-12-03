@@ -16,7 +16,7 @@ fn session(address: &str, name: &str, directory: &str, queue: &str, state: State
         queue: queue.into(),
         board_scope: String::new(),
         request: (!queue.is_empty()).then_some(7),
-        login: false,
+        internal: false,
         state,
         activity: String::new(),
         since_ms,

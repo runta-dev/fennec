@@ -101,3 +101,9 @@ assert.deepEqual(Array.from(rendered,x=>x.address),['tkeep']);
 context.window.renderHerdrSessions(beforeStop);
 assert.deepEqual(Array.from(rendered,x=>x.address),['tkeep']);
 console.log('PASS confirmed stop updates immediately and stale refresh cannot resurrect the row');
+context.window.renderHerdrSessions([
+ {address:'cup',agent:'codex',state:'live',status:'done',title:'Greet the user | cup-clean',labels:{'fennec.agent':'codex','fennec.session':'cup-clean'}},
+ {address:'restart',agent:'codex',state:'live',status:null,labels:{'fennec.agent':'codex','fennec.session':'graceful-copper','fennec.background':'1'}}
+]);
+assert.deepEqual(Array.from(rendered,row=>row.address),['cup']);
+console.log('PASS runs nobody is at (fennec.background) stay out of the session list (FEN-773)');

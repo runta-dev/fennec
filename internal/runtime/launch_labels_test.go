@@ -50,4 +50,7 @@ func TestLaunchPutsThreadLabelsOnTheTerminalAtStart(t *testing.T) {
 	if got := launchLabels(LocalLaunch{ID: "x", Agent: "codex", NativeLogin: true}); got[LoginLabel] != "1" {
 		t.Fatalf("sign-in labels %v", got)
 	}
+	if got := launchLabels(LocalLaunch{ID: "x", Agent: "codex", Background: true}); got[BackgroundLabel] != "1" || got[LoginLabel] != "" {
+		t.Fatalf("background labels %v", got)
+	}
 }

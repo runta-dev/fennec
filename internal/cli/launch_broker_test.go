@@ -137,3 +137,17 @@ func TestNonGitSessionUsesCloudWorkspace(t *testing.T) {
 		t.Fatal(req, err)
 	}
 }
+
+// FEN-773: a run started with no terminal attached reaches the cloud marked,
+// so session lists leave it out.
+func TestBrokerCloudLaunchCarriesBackground(t *testing.T) {
+	intent := launcher.LaunchIntent{RequestID: "graceful-copper", Agent: "codex", Arguments: []string{"exec", "hi"}, Background: true}
+	launch := brokerCloudLaunch(brokerConfiguration{Device: "5d4282fd"}, launchProjectRequest{Directory: "/Users/me"}, intent)
+	if !launch.Background || launch.ID != intent.RequestID || launch.LocalDirectory != "/Users/me" || launch.Device != "5d4282fd" || len(launch.Arguments) != 2 {
+		t.Fatalf("launch %+v", launch)
+	}
+	intent.Background = false
+	if brokerCloudLaunch(brokerConfiguration{}, launchProjectRequest{}, intent).Background {
+		t.Fatal("interactive run marked background")
+	}
+}

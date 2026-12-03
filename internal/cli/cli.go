@@ -136,7 +136,7 @@ func Run(arguments []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if enabled[arguments[1]] && !launcher.LocalQuery(arguments[3:]) && !launcher.RunLocally() {
+		if enabled[arguments[1]] && !launcher.LocalQuery(arguments[3:]) && !launcher.LocalCommand(arguments[1], arguments[3:]) && !launcher.RunLocally() {
 			return runAgentOriginal(append([]string{arguments[1]}, arguments[3:]...), arguments[2])
 		}
 		return syscall.Exec(arguments[2], append([]string{arguments[2]}, arguments[3:]...), launcher.LocalEnvironment())
@@ -187,11 +187,12 @@ func Run(arguments []string, output io.Writer) error {
 			return err
 		}
 		cloud := enabled[arguments[1]] && !launcher.RunLocally()
-		if cloud && !launcher.LocalQuery(arguments[2:]) {
+		local := launcher.LocalCommand(arguments[1], arguments[2:])
+		if cloud && !local && !launcher.LocalQuery(arguments[2:]) {
 			return runAgent(arguments[1:])
 		}
 		err = launcher.ExecLocal(arguments[1], arguments[2:], filepath.Join(home, ".local/share/fennec/shims"))
-		if cloud && errors.Is(err, launcher.ErrNotInstalled) {
+		if cloud && !local && errors.Is(err, launcher.ErrNotInstalled) {
 			// --version/--help run here only as a shortcut; with no CLI on
 			// this Mac they go to the cloud computer like any other run (FEN-27).
 			return runAgent(arguments[1:])

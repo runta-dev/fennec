@@ -44,6 +44,11 @@ type brokerConfiguration struct {
 	AutoProjects bool          `json:"auto_projects,omitempty"`
 }
 
+// brokerCloudLaunch is the cloud computer's launch for a Mac run.
+func brokerCloudLaunch(config brokerConfiguration, request launchProjectRequest, intent launcher.LaunchIntent) *cloudruntime.LocalLaunch {
+	return &cloudruntime.LocalLaunch{ID: intent.RequestID, Agent: intent.Agent, LocalDirectory: request.Directory, Device: config.Device, Arguments: intent.Arguments, Hooks: intent.Hooks, ClaudeSettings: intent.ClaudeSettings, Background: intent.Background}
+}
+
 // Roots and agent enablement arrive only from the parent-owned pipe. A local
 // CLI request cannot expand the synchronization grant or substitute credentials.
 func brokerRequest(config brokerConfiguration, intent launcher.LaunchIntent) (launchProjectRequest, error) {
@@ -217,7 +222,7 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 				if err != nil {
 					return launcher.LaunchReceipt{}, err
 				}
-				raw, err := transport.Operate(operation, cloudops.Operation{Kind: "launch", Launch: &cloudruntime.LocalLaunch{ID: intent.RequestID, Agent: intent.Agent, LocalDirectory: request.Directory, Device: config.Device, Arguments: intent.Arguments, Hooks: intent.Hooks, ClaudeSettings: intent.ClaudeSettings}})
+				raw, err := transport.Operate(operation, cloudops.Operation{Kind: "launch", Launch: brokerCloudLaunch(config, request, intent)})
 				if err != nil {
 					return launcher.LaunchReceipt{}, err
 				}
@@ -242,7 +247,7 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 		if intent, err = resumeLocalSession(operation, channel, intent); err != nil {
 			return launcher.LaunchPlan{}, err
 		}
-		native := cloudruntime.LocalLaunch{ID: intent.RequestID, Agent: intent.Agent, LocalDirectory: request.Directory, Device: config.Device, Arguments: intent.Arguments, Hooks: intent.Hooks, ClaudeSettings: intent.ClaudeSettings}
+		native := *brokerCloudLaunch(config, request, intent)
 		if err := native.Validate(); err != nil {
 			return launcher.LaunchPlan{}, err
 		}
