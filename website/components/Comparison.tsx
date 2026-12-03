@@ -83,7 +83,6 @@ export default function Comparison() {
           ))}
         </table>
       </div>
-      <p className="compare-source">Based on each product&apos;s public documentation, December 2026. Cursor&apos;s Cloud Agents documentation now appears under Grok Build.</p>
     </>
   );
 }
