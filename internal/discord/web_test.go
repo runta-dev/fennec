@@ -1,7 +1,10 @@
 package discord
 
 import (
+	"context"
 	"fennec/internal/board"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -153,5 +156,34 @@ func TestUpdateWatcherConnectionTransitions(t *testing.T) {
 	got = wf.Find("discord-personal-dm")
 	if got == nil || got.Connection != "reauth" || !strings.Contains(got.ConnectionNote, "expired") {
 		t.Fatalf("expected reauth state, got %+v", got)
+	}
+}
+
+func TestQueryCDPUnixSocketAndCollectWatchers(t *testing.T) {
+	if got := collectWatchers("a", []string{"b", "a", " ", "c"}); len(got) != 3 || got[0] != "a" || got[1] != "b" || got[2] != "c" {
+		t.Fatalf("unexpected collectWatchers: %v", got)
+	}
+
+	sockPath := filepath.Join(t.TempDir(), "service.sock")
+	ln, err := net.Listen("unix", sockPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	mux := http.NewServeMux()
+	mux.HandleFunc("/cdp", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"port":45123,"ws_url":"ws://127.0.0.1:45123/devtools/browser/test"}`))
+	})
+	srv := &http.Server{Handler: mux}
+	go func() { _ = srv.Serve(ln) }()
+	defer srv.Close()
+
+	info, err := queryCDPUnixSocket(context.Background(), sockPath)
+	if err != nil {
+		t.Fatalf("queryCDPUnixSocket failed: %v", err)
+	}
+	if info.Port != 45123 || info.WSURL != "ws://127.0.0.1:45123/devtools/browser/test" {
+		t.Fatalf("unexpected info: %+v", info)
 	}
 }

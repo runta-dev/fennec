@@ -22,9 +22,10 @@ import (
 // cdpSession is a minimal Chrome DevTools Protocol client over WebSocket.
 // It uses only gorilla/websocket and stdlib, with no external browser drivers.
 type cdpSession struct {
-	cmd    *exec.Cmd
-	conn   *websocket.Conn
-	nextID atomic.Int64
+	cmd            *exec.Cmd
+	conn           *websocket.Conn
+	closeTargetURL string
+	nextID         atomic.Int64
 }
 
 func findChrome() (string, error) {
@@ -114,7 +115,112 @@ func (s *cdpSession) Close() {
 	if s.conn != nil {
 		_ = s.conn.Close()
 	}
+	if s.closeTargetURL != "" {
+		client := &http.Client{Timeout: 3 * time.Second}
+		if resp, err := client.Get(s.closeTargetURL); err == nil {
+			_ = resp.Body.Close()
+		}
+	}
 	killProcessGroup(s.cmd)
+}
+
+type sharedCDPInfo struct {
+	Port  int    `json:"port"`
+	WSURL string `json:"ws_url"`
+}
+
+func querySharedBrowserCDP(ctx context.Context, home string) (sharedCDPInfo, error) {
+	sockPath := filepath.Join(home, ".fen", "computer", "service.sock")
+	if info, err := queryCDPUnixSocket(ctx, sockPath); err == nil && info.Port > 0 && info.WSURL != "" {
+		return info, nil
+	}
+	// Fallback: invoke fennec-terminal computer cdp to auto-start computer serve.
+	bin := filepath.Join(home, ".local", "fennec", "bin", "fennec-terminal")
+	if _, err := os.Stat(bin); err != nil {
+		bin = "fennec-terminal"
+	}
+	out, err := exec.CommandContext(ctx, bin, "computer", "cdp").Output()
+	if err != nil {
+		return sharedCDPInfo{}, fmt.Errorf("discord web: query shared browser cdp: %w", err)
+	}
+	var info sharedCDPInfo
+	if err := json.Unmarshal(out, &info); err != nil || info.Port <= 0 || info.WSURL == "" {
+		return sharedCDPInfo{}, fmt.Errorf("discord web: invalid computer cdp response")
+	}
+	return info, nil
+}
+
+func queryCDPUnixSocket(ctx context.Context, sockPath string) (sharedCDPInfo, error) {
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, "unix", sockPath)
+		},
+		DisableKeepAlives: true,
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 5 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://computer.fennec/cdp", nil)
+	if err != nil {
+		return sharedCDPInfo{}, err
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return sharedCDPInfo{}, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return sharedCDPInfo{}, fmt.Errorf("cdp socket status %d", resp.StatusCode)
+	}
+	var info sharedCDPInfo
+	if err := json.NewDecoder(resp.Body).Decode(&info); err != nil {
+		return sharedCDPInfo{}, err
+	}
+	return info, nil
+}
+
+// attachSharedBrowser opens a temporary background tab in the resident FEN-647
+// shared persistent Chrome browser over loopback CDP, avoiding SingletonLock
+// conflicts and profile duplication.
+func attachSharedBrowser(ctx context.Context, home, startURL string) (*cdpSession, error) {
+	info, err := querySharedBrowserCDP(ctx, home)
+	if err != nil {
+		return nil, err
+	}
+	bconn, _, err := websocket.DefaultDialer.DialContext(ctx, info.WSURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("discord web: dial browser cdp: %w", err)
+	}
+	browserSess := &cdpSession{conn: bconn}
+	raw, err := browserSess.call(ctx, "Target.createTarget", map[string]any{
+		"url":        startURL,
+		"background": true,
+	})
+	_ = bconn.Close()
+	if err != nil {
+		return nil, fmt.Errorf("discord web: create background tab: %w", err)
+	}
+	var created struct {
+		TargetID string `json:"targetId"`
+	}
+	if err := json.Unmarshal(raw, &created); err != nil || created.TargetID == "" {
+		return nil, errors.New("discord web: empty targetId from shared browser")
+	}
+	closeURL := fmt.Sprintf("http://127.0.0.1:%d/json/close/%s", info.Port, created.TargetID)
+	pageWS := fmt.Sprintf("ws://127.0.0.1:%d/devtools/page/%s", info.Port, created.TargetID)
+	conn, _, err := websocket.DefaultDialer.DialContext(ctx, pageWS, nil)
+	if err != nil {
+		client := &http.Client{Timeout: 3 * time.Second}
+		if resp, gerr := client.Get(closeURL); gerr == nil {
+			_ = resp.Body.Close()
+		}
+		return nil, fmt.Errorf("discord web: dial page cdp: %w", err)
+	}
+	conn.SetReadLimit(16 << 20)
+	s := &cdpSession{conn: conn, closeTargetURL: closeURL}
+	_, _ = s.call(ctx, "Page.enable", nil)
+	_, _ = s.call(ctx, "Runtime.enable", nil)
+	return s, nil
 }
 
 func waitForCDPTarget(ctx context.Context, port int) (string, error) {

@@ -76,6 +76,7 @@ type webPageState struct {
 	HasApp    bool   `json:"has_app"`
 	HasQR     bool   `json:"has_qr"`
 	SelfName  string `json:"self_name"`
+	DMCount   int    `json:"dm_count"`
 }
 
 const jsInspectState = `(() => {
@@ -84,14 +85,18 @@ const jsInspectState = `(() => {
 	const qrEl = document.querySelector('[class*="qrCode"] svg[viewBox], [class*="qrCode"] img, [class*="qrCode"] canvas');
 	const hasQR = !!(qrEl && qrEl.getBoundingClientRect().width >= 100);
 	const loggedOut = path.startsWith("/login") || path.startsWith("/register") || hasLoginForm || hasQR;
-	const hasApp = !loggedOut && !!document.querySelector('nav[aria-label="Private channels"], nav[aria-label="Servers sidebar"], section[aria-label="User area"], div[class*="privateChannels"]');
+	const hasApp = !loggedOut && !!document.querySelector('nav[aria-label="Private channels"], nav[aria-label="Servers sidebar"], section[aria-label="User area"], section[aria-label="User status and settings"], div[class*="privateChannels"]');
 	let selfName = "";
-	const panel = document.querySelector('section[aria-label="User area"], div[class*="panels_"]');
+	const panel = document.querySelector('section[aria-label="User area"], section[aria-label="User status and settings"], section[class*="panels_"], div[class*="panels_"]');
 	if (panel) {
 		const nameEl = panel.querySelector('[class*="panelTitleContainer"], [class*="title_"], [class*="subtext_"]');
-		if (nameEl) selfName = (nameEl.textContent || "").trim();
+		selfName = nameEl ? (nameEl.textContent || "").trim() : ((panel.innerText || "").trim().split("\n")[0] || "").trim();
 	}
-	return { path, logged_out: loggedOut, has_app: hasApp, has_qr: hasQR, self_name: selfName };
+	let dmCount = 0;
+	for (const a of document.querySelectorAll('a[href^="/channels/@me/"]')) {
+		if (/^\/channels\/@me\/\d{17,22}$/.test(a.getAttribute("href") || "")) dmCount++;
+	}
+	return { path, logged_out: loggedOut, has_app: hasApp, has_qr: hasQR, self_name: selfName, dm_count: dmCount };
 })()`
 
 type webDMChannel struct {
@@ -233,19 +238,25 @@ func WebLogin(ctx context.Context, opts WebLoginOptions, stdout io.Writer) error
 
 // WebPollOptions configures one gentle keep-alive + read-only DM check.
 type WebPollOptions struct {
-	Home       string
-	ProfileDir string
-	StatePath  string
-	Project    string
-	Watcher    string
-	MaxDMs     int
+	Home          string
+	ProfileDir    string
+	SharedBrowser bool
+	StatePath     string
+	Project       string
+	Watcher       string
+	SyncWatchers  []string
+	MaxDMs        int
 }
 
 // WebPoll opens Discord Web in the persistent Chromium profile, keeps the
 // session alive, detects session expiry without retrying login, and emits one
 // RoutineEvent JSON line per new incoming personal DM.
 func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
-	unlock, err := lockProfile(opts.ProfileDir)
+	lockTarget := opts.ProfileDir
+	if opts.SharedBrowser {
+		lockTarget = filepath.Join(opts.Home, ".fen", "discord", "shared-web-poll")
+	}
+	unlock, err := lockProfile(lockTarget)
 	if err != nil {
 		return err
 	}
@@ -255,28 +266,34 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		opts.MaxDMs = maxDMsPerPoll
 	}
 
-	session, err := launchChrome(ctx, opts.ProfileDir, webHomeURL)
+	var session *cdpSession
+	if opts.SharedBrowser {
+		session, err = attachSharedBrowser(ctx, opts.Home, webHomeURL)
+	} else {
+		session, err = launchChrome(ctx, opts.ProfileDir, webHomeURL)
+	}
 	if err != nil {
 		return err
 	}
 	defer session.Close()
 
-	// Give Discord Web time to hydrate naturally until either the app shell or
-	// the login page is rendered.
+	// Give Discord Web time to hydrate naturally until either the DM list is
+	// populated or the login page is rendered.
 	var st webPageState
 	for i := 0; i < 25; i++ {
 		if !sleep(ctx, time.Second) {
 			return ctx.Err()
 		}
 		if err := session.evalJSON(ctx, jsInspectState, &st); err == nil {
-			if st.LoggedOut || st.HasApp {
+			if st.LoggedOut || (st.HasApp && st.DMCount > 0) {
 				break
 			}
 		}
 	}
 
+	watchersToUpdate := collectWatchers(opts.Watcher, opts.SyncWatchers)
 	if st.LoggedOut {
-		updateWatcherConnection(opts.Home, opts.Project, opts.Watcher, "reauth", "Discord Web session expired; re-login required")
+		updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "reauth", "Discord Web session expired; re-login required")
 		ev := sessionExpiredEvent(time.Now().UTC())
 		raw, _ := json.Marshal(ev)
 		_, _ = stdout.Write(append(raw, '\n'))
@@ -284,16 +301,16 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		return nil
 	}
 	if !st.HasApp {
-		updateWatcherConnection(opts.Home, opts.Project, opts.Watcher, "reauth", "Unable to read Discord personal DMs; check login state")
+		updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "reauth", "Unable to read Discord personal DMs; check login state")
 		return fmt.Errorf("discord web: page did not finish loading (path=%s)", st.Path)
 	}
 
 	var dms []webDMChannel
 	if err := session.evalJSON(ctx, jsListDMs, &dms); err != nil {
-		updateWatcherConnection(opts.Home, opts.Project, opts.Watcher, "reauth", "Unable to read Discord personal DMs; check login state")
+		updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "reauth", "Unable to read Discord personal DMs; check login state")
 		return fmt.Errorf("discord web: list DMs: %w", err)
 	}
-	updateWatcherConnection(opts.Home, opts.Project, opts.Watcher, "connected", "Personal DMs connected")
+	updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "connected", "Personal DMs connected")
 
 	// Prioritize unread DMs first, then recent DMs, capped at opts.MaxDMs.
 	var candidates []webDMChannel
@@ -394,6 +411,26 @@ func sessionExpiredEvent(now time.Time) RoutineEvent {
 			Kind:   "session_expired",
 			Link:   webLoginURL,
 		},
+	}
+}
+
+func collectWatchers(primary string, extra []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, name := range append([]string{primary}, extra...) {
+		name = strings.TrimSpace(name)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		out = append(out, name)
+	}
+	return out
+}
+
+func updateWatchersConnection(home, project string, watchers []string, state, note string) {
+	for _, watcher := range watchers {
+		updateWatcherConnection(home, project, watcher, state, note)
 	}
 }
 
