@@ -8,12 +8,28 @@ use super::*;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
+/// One derived review-list or daily-summary section (FEN-338, FEN-688, FEN-698).
+#[derive(Clone)]
+pub(crate) enum DerivedSection {
+    Review {
+        text: SharedString,
+        number: u64,
+    },
+    Reopen {
+        /// Optional intro paragraph preceding the first item (separated by `\n\n`).
+        lead: Option<SharedString>,
+        number: u64,
+        reference: SharedString,
+        summary: SharedString,
+    },
+}
+
 /// A message's text as the list draws it.
 pub(crate) struct Derived {
     stamp: u64,
     /// The review list's items with their thread and whether it is a reopenable
-    /// self-accepted summary item (FEN-338, FEN-688), links made.
-    pub sections: Vec<(SharedString, u64, bool)>,
+    /// self-accepted summary item (FEN-338, FEN-688, FEN-698), links made.
+    pub sections: Vec<DerivedSection>,
     /// The text after the last item, links made.
     pub body: SharedString,
     /// The threads whose Mark done follows an item (the rest go under the
@@ -25,6 +41,86 @@ pub(crate) struct Derived {
     /// state whenever the message was a spacer (FEN-452), so each notify of
     /// the window, which builds every message, parsed them all again.
     texts: Option<Vec<Option<Entity<gpui_base::text::TextViewState>>>>,
+}
+
+/// Splits a reopen section's text into an optional leading intro block (before
+/// the last blank line `\n\n`) and the item's own summary text (FEN-698).
+pub(crate) fn split_reopen_lead(text: &str) -> (&str, &str) {
+    let trimmed = text.trim();
+    if let Some(pos) = trimmed.rfind("\n\n") {
+        (trimmed[..pos].trim(), trimmed[pos + 2..].trim())
+    } else {
+        ("", trimmed)
+    }
+}
+
+/// Formats a reopen summary item into `(reference, one_line_summary)` by
+/// collapsing whitespace/newlines, stripping Markdown markers and any leading
+/// bullet or duplicate thread reference (FEN-698).
+pub(crate) fn compact_reopen_line(raw: &str, key: &str, number: u64) -> (String, String) {
+    let reference = if key.is_empty() { format!("#{number}") } else { format!("{key}-{number}") };
+    let mut single = raw
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    for bullet in ["- ", "* ", "• "] {
+        if let Some(rest) = single.strip_prefix(bullet) {
+            single = rest.trim_start().to_owned();
+            break;
+        }
+    }
+    let cleaned = strip_inline_markdown(&single);
+    let summary = strip_leading_ref(&cleaned, &reference);
+    (reference, summary)
+}
+
+fn strip_inline_markdown(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let bytes = input.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'[' {
+            if let Some(close_bracket) = input[i + 1..].find(']') {
+                let label_end = i + 1 + close_bracket;
+                if bytes.get(label_end + 1) == Some(&b'(')
+                    && let Some(close_paren) = input[label_end + 2..].find(')')
+                {
+                    out.push_str(&strip_inline_markdown(&input[i + 1..label_end]));
+                    i = label_end + 2 + close_paren + 1;
+                    continue;
+                }
+            }
+        }
+        if input[i..].starts_with("**") || input[i..].starts_with("__") {
+            i += 2;
+            continue;
+        }
+        if bytes[i] == b'`' {
+            i += 1;
+            continue;
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out.trim().to_owned()
+}
+
+fn strip_leading_ref(text: &str, reference: &str) -> String {
+    let trimmed = text.trim();
+    if trimmed.len() >= reference.len() && trimmed[..reference.len()].eq_ignore_ascii_case(reference) {
+        let rest = &trimmed[reference.len()..];
+        let boundary = rest.chars().next().is_none_or(|c| !c.is_ascii_alphanumeric() && c != '-');
+        if boundary {
+            return rest
+                .trim_start_matches(|c: char| c.is_whitespace() || matches!(c, ':' | '：' | '·' | '—' | '–' | '-' | '|' | '•'))
+                .trim()
+                .to_owned();
+        }
+    }
+    trimmed.to_owned()
 }
 
 #[derive(Default)]
@@ -94,10 +190,27 @@ impl DerivedCache {
                     None => SharedString::from(text.to_owned()),
                 }
             };
-            // FEN-338 / FEN-688: a review list's items, each with its Mark done (or Reopen) after it.
+            // FEN-338 / FEN-688 / FEN-698: a review list's items, each with its Mark done
+            // after it, or compact single-line Reopen items for the daily summary.
             let (parts, rest) = split_items(m, mine);
             let anchored = parts.iter().map(|(_, n, _)| *n).collect();
-            let sections = parts.into_iter().map(|(text, n, reopen)| (link(text), n, reopen)).collect();
+            let sections = parts
+                .into_iter()
+                .map(|(text, n, reopen)| {
+                    if reopen {
+                        let (lead, item_raw) = split_reopen_lead(text);
+                        let (reference, summary) = compact_reopen_line(item_raw, key, n);
+                        DerivedSection::Reopen {
+                            lead: (!lead.is_empty()).then(|| link(lead)),
+                            number: n,
+                            reference: SharedString::from(reference),
+                            summary: SharedString::from(summary),
+                        }
+                    } else {
+                        DerivedSection::Review { text: link(text), number: n }
+                    }
+                })
+                .collect();
             let body = if m.agent && m.author == "owner" && matches!(m.notice.as_str(), "reply_failed" | "reply_retrying") {
                 crate::i18n::t(&m.notice).into()
             } else if !m.agent {
@@ -111,9 +224,9 @@ impl DerivedCache {
         &self.rows[&m.id]
     }
 
-    /// FEN-667: the parsed text of message `id`'s sections and then its
-    /// body, for `bubbles::Row::texts`; made once per entry (`row` makes a
-    /// new entry when the text changes). Call after `row` for the message.
+    /// FEN-667: the parsed text of message `id`'s sections (or reopen lead) and
+    /// then its body; made once per entry (`row` makes a new entry when the text
+    /// changes). Call after `row` for the message.
     pub(crate) fn texts(&mut self, id: u64, cx: &mut App) -> Vec<Option<Entity<gpui_base::text::TextViewState>>> {
         let Some(d) = self.rows.get_mut(&id) else { return Vec::new() };
         d.texts
@@ -121,7 +234,14 @@ impl DerivedCache {
                 let parse = |text: &SharedString, cx: &mut App| {
                     (!text.trim().is_empty()).then(|| cx.new(|cx| gpui_base::text::TextViewState::markdown(text, cx)))
                 };
-                let mut texts: Vec<_> = d.sections.iter().map(|(text, _, _)| parse(text, cx)).collect();
+                let mut texts: Vec<_> = d
+                    .sections
+                    .iter()
+                    .map(|section| match section {
+                        DerivedSection::Review { text, .. } => parse(text, cx),
+                        DerivedSection::Reopen { lead, .. } => lead.as_ref().and_then(|l| parse(l, cx)),
+                    })
+                    .collect();
                 texts.push(parse(&d.body, cx));
                 texts
             })
@@ -142,5 +262,37 @@ impl DerivedCache {
             let ids: HashSet<u64> = messages.iter().map(|m| m.id).collect();
             self.rows.retain(|id, _| ids.contains(id));
         }
+    }
+}
+
+#[cfg(test)]
+mod reopen_compact_tests {
+    use super::{compact_reopen_line, split_reopen_lead};
+
+    #[test]
+    fn splits_intro_paragraph_from_first_reopen_item() {
+        let raw = "Today's self-accepted work is live on main.\n\n**BLO-11** · Performance guard";
+        assert_eq!(split_reopen_lead(raw), ("Today's self-accepted work is live on main.", "**BLO-11** · Performance guard"));
+        assert_eq!(split_reopen_lead("BLO-12 JSON-LD metadata"), ("", "BLO-12 JSON-LD metadata"));
+    }
+
+    #[test]
+    fn compacts_reopen_item_and_strips_duplicate_ref_and_markdown() {
+        assert_eq!(
+            compact_reopen_line("**BLO-11** · 首屏性能退步防护：CI 加了检查", "BLO", 11),
+            ("BLO-11".into(), "首屏性能退步防护：CI 加了检查".into())
+        );
+        assert_eq!(
+            compact_reopen_line("- [BLO-12](fennec://thread/12): 文章 `JSON-LD` 结构化数据", "BLO", 12),
+            ("BLO-12".into(), "文章 JSON-LD 结构化数据".into())
+        );
+        assert_eq!(
+            compact_reopen_line("Line one\nLine two", "FEN", 6),
+            ("FEN-6".into(), "Line one Line two".into())
+        );
+        assert_eq!(
+            compact_reopen_line("BLO-11", "BLO", 11),
+            ("BLO-11".into(), String::new())
+        );
     }
 }

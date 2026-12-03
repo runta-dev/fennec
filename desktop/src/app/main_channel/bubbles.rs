@@ -16,6 +16,23 @@ pub(super) const ROW_GROUP: &str = "main-row";
 /// FEN-366: opens a message's menu on a right-click.
 pub(in crate::app) type MenuOpen = Box<dyn Fn(&MouseDownEvent, &mut Window, &mut App)>;
 
+/// One section of a channel reply (FEN-338, FEN-698).
+pub(in crate::app) enum Section {
+    /// Review-checklist item: Markdown body followed by its Mark done row.
+    Review {
+        text: SharedString,
+        parsed: Option<Entity<gpui_base::text::TextViewState>>,
+        actions: Vec<AnyElement>,
+    },
+    /// Compact pre-built block (e.g. daily self-accepted reopen rows) with an
+    /// optional leading intro paragraph.
+    Compact {
+        lead: Option<SharedString>,
+        parsed: Option<Entity<gpui_base::text::TextViewState>>,
+        element: AnyElement,
+    },
+}
+
 /// One message of the list, sent or on its way.
 #[derive(Default)]
 pub(in crate::app) struct Row {
@@ -35,13 +52,11 @@ pub(in crate::app) struct Row {
     pub on_link: Option<LinkClick>,
     /// FEN-316: buttons under the message (an owner-agent reply's Mark done).
     pub actions: Vec<AnyElement>,
-    /// FEN-338: the message's first parts, each followed by its buttons
-    /// (a review list's items); `body` is what comes after the last one.
-    pub sections: Vec<(SharedString, Vec<AnyElement>)>,
-    /// FEN-667: the parsed text of each section and then of `body`, kept
-    /// between builds (`DerivedCache::texts`). Empty, or None for a part:
-    /// that part is parsed by a view of its own, kept only while it's drawn.
-    pub texts: Vec<Option<Entity<gpui_base::text::TextViewState>>>,
+    /// FEN-338 / FEN-698: review items (each with its Mark done row) or
+    /// compact daily-summary reopen rows; `body` is what comes after the last one.
+    pub sections: Vec<Section>,
+    /// FEN-667: the parsed Markdown of `body`, kept between builds (`DerivedCache::texts`).
+    pub body_text: Option<Entity<gpui_base::text::TextViewState>>,
     /// FEN-344: how far below its place it is drawn while it rises in (px).
     pub rise: f32,
     /// FEN-366: the quote of the message it replies to, above it.
@@ -378,11 +393,10 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
             } else { ui::bubble_surface(d, c("f_text").opacity(fill), agent) })
             .map(|d| {
                 let key = row.key.clone();
-                let texts = row.texts;
-                let markdown = |id: String, body: SharedString, part: usize| {
+                let markdown = |id: String, body: SharedString, parsed: Option<Entity<gpui_base::text::TextViewState>>| {
                     // FEN-667: the part's kept parse, else a view of its own.
-                    let text = match texts.get(part).and_then(Option::as_ref) {
-                        Some(state) => gpui_base::text::TextView::new(state),
+                    let text = match parsed {
+                        Some(state) => gpui_base::text::TextView::new(&state),
                         None => gpui_base::text::TextView::markdown(SharedString::from(id), body),
                     };
                     let text = text
@@ -398,28 +412,49 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
                 };
                 let mut parts: Vec<AnyElement> = Vec::new();
                 let count = row.sections.len();
-                for (i, (text, actions)) in row.sections.into_iter().enumerate() {
-                    parts.push(markdown(format!("main:{key}:{i}"), text, i).into_any_element());
-                    // FEN-338: an item's Mark done right after the item.
-                    let key = key.clone();
+                for (i, section) in row.sections.into_iter().enumerate() {
+                    match section {
+                        Section::Review { text, parsed, actions } => {
+                            parts.push(markdown(format!("main:{key}:{i}"), text, parsed).into_any_element());
+                            // FEN-338: an item's Mark done right after the item.
+                            let key = key.clone();
+                            parts.push(
+                                h_flex()
+                                    .debug_selector(move || format!("main-item-actions-{key}-{i}"))
+                                    .w_full()
+                                    .justify_end()
+                                    .flex_wrap()
+                                    .gap(px(6.0))
+                                    .mt(px(4.0))
+                                    .mb(px(6.0))
+                                    .children(actions)
+                                    .into_any_element(),
+                            );
+                        }
+                        Section::Compact { lead, parsed, element } => {
+                            if let Some(lead) = lead {
+                                parts.push(
+                                    div()
+                                        .mb(px(6.0))
+                                        .child(markdown(format!("main:{key}:{i}"), lead, parsed))
+                                        .into_any_element(),
+                                );
+                            }
+                            parts.push(element);
+                        }
+                    }
+                }
+                if !row.body.trim().is_empty() {
+                    let body_el = markdown(format!("main:{key}:{count}"), row.body, row.body_text);
                     parts.push(
-                        h_flex()
-                            .debug_selector(move || format!("main-item-actions-{key}-{i}"))
-                            .w_full()
-                            .justify_end()
-                            .flex_wrap()
-                            .gap(px(6.0))
-                            .mt(px(4.0))
-                            .mb(px(6.0))
-                            .children(actions)
+                        div()
+                            .when(count > 0, |d| d.mt(px(6.0)))
+                            .child(body_el)
                             .into_any_element(),
                     );
                 }
-                if !row.body.trim().is_empty() {
-                    parts.push(markdown(format!("main:{key}:{count}"), row.body, count).into_any_element());
-                }
                 let selector = key.clone();
-                d.child(v_flex().debug_selector(move || format!("main-message-{selector}")).children(parts))
+                d.child(v_flex().w_full().min_w_0().debug_selector(move || format!("main-message-{selector}")).children(parts))
             })
             .when_some(row.content, |d, content| d.child(div().min_w_0().max_w_full().mt(px(if has_text { 8.0 } else { 0.0 })).child(content)))
             .when(!bubble_actions.is_empty(), |d| d.child(actions_row(row.key.clone(), bubble_actions, action_top)))

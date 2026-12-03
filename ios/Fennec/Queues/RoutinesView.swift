@@ -230,6 +230,7 @@ struct RoutineChannelView: View {
     @State private var busy = false
     @State private var hasOlder = false
     @State private var loadingOlder = false
+    @State private var expandedReopenMessages: Set<Int> = []
     @AppStorage(QueueSettings.notifyKey) private var notifyRequest = true
 
     var body: some View {
@@ -249,7 +250,9 @@ struct RoutineChannelView: View {
                             if let proposal = message.proposal, proposal.isRoutine, let routine = proposal.watcher {
                                 Text(routine.displayTitle).fontWeight(.medium)
                             }
-                            if message.form?.state == "submitted" || message.form?.fields?.count != 1 || message.form?.fields?.first?.label.trimmingCharacters(in: .whitespacesAndNewlines) != message.body?.trimmingCharacters(in: .whitespacesAndNewlines) {
+                            if let summary = message.reopenSummaryLayout(projectKey: projectKey) {
+                                reopenSummaryView(message.id, summary)
+                            } else if message.form?.state == "submitted" || message.form?.fields?.count != 1 || message.form?.fields?.first?.label.trimmingCharacters(in: .whitespacesAndNewlines) != message.body?.trimmingCharacters(in: .whitespacesAndNewlines) {
                                 MarkdownText(text: message.body ?? "").textSelection(.enabled)
                             }
                             ChannelMessageImages(projectID: projectID, message: message)
@@ -327,6 +330,80 @@ struct RoutineChannelView: View {
                     do { try await Task.sleep(for: .seconds(4)) } catch { return }
                 } while !Task.isCancelled
             }
+        }
+    }
+
+    private var projectKey: String {
+        queues.projects.first(where: { $0.id == projectID })?.key ?? ""
+    }
+
+    @ViewBuilder private func reopenSummaryView(_ messageID: Int, _ summary: ReopenSummaryLayout) -> some View {
+        let expanded = expandedReopenMessages.contains(messageID)
+        let toggleLabel: String = if expanded {
+            L10n.text("desktop.reopen_summary_less")
+        } else if summary.rows.count == 1 {
+            L10n.text("desktop.reopen_summary_one")
+        } else {
+            L10n.text("desktop.reopen_summary_more", values: ["n": "\(summary.rows.count)"])
+        }
+
+        if !summary.lead.isEmpty {
+            MarkdownText(text: summary.lead).textSelection(.enabled)
+        }
+        VStack(alignment: .leading, spacing: 4) {
+            if expanded {
+                ForEach(summary.rows) { row in
+                    let status = queues.requests[projectID]?.first(where: { $0.number == row.number })?.status
+                    HStack(spacing: 8) {
+                        HStack(spacing: 6) {
+                            Text(row.reference)
+                                .font(.subheadline.weight(.medium))
+                                .underline()
+                                .fixedSize(horizontal: true, vertical: false)
+                            if !row.summary.isEmpty {
+                                Text(row.summary)
+                                    .font(.subheadline)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        if status == nil || status == "resolved" {
+                            Button(L10n.text("desktop.reopen")) {
+                                Task { await queues.reopen(projectID, row.number) }
+                            }
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .contentShape(Capsule())
+                            .buttonStyle(.plain)
+                            .disabled(busy)
+                        } else {
+                            Text(L10n.text("desktop.ingestion_a_reopen"))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(minHeight: 24)
+                }
+            }
+            Button(toggleLabel) {
+                withAnimation(.easeInOut(duration: 0.15)) {
+                    if expandedReopenMessages.contains(messageID) {
+                        expandedReopenMessages.remove(messageID)
+                    } else {
+                        expandedReopenMessages.insert(messageID)
+                    }
+                }
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.secondary)
+            .padding(.top, expanded ? 2 : 0)
+            .buttonStyle(.plain)
+        }
+        if !summary.tail.isEmpty {
+            MarkdownText(text: summary.tail).textSelection(.enabled)
         }
     }
 

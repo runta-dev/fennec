@@ -318,11 +318,11 @@ var toolList = []map[string]any{
 				"review": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message (\"✓ Done\" once it is done, also when it already is). Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only and give no items, all review events no earlier post covered; [] for none."},
 				"items": map[string]any{"type": "array",
-					"description": "A list of threads, one item per thread, shown after text, each with its own button right after the item. For human review checklists (action=\"review\", default), each item gets Mark done (or \"✓ Done\" once done). For the daily summary of self-accepted threads, set action=\"reopen\" so each resolved item gets a one-click Reopen button.",
+					"description": "A list of threads, one item per thread, shown after text, each with its own button right after the item. For human review checklists (action=\"review\", default), each item gets Mark done (or \"✓ Done\" once done). For the daily summary of self-accepted threads, put the 2–3 sentence user-facing summary in text and pass the covered threads here with action=\"reopen\" (clients collapse them behind \"View all N items\" with one-click Reopen when expanded).",
 					"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ref", "text"},
 						"properties": map[string]any{
 							"ref":    map[string]any{"type": "string", "description": "The thread, e.g. FEN-12."},
-							"text":   map[string]any{"type": "string", "description": "The item, Markdown: the thread and its title, the background, what was done, how to verify it (or one-line result for a daily self-accepted summary)."},
+							"text":   map[string]any{"type": "string", "description": "The item, Markdown: for action=\"review\", the thread and its title, background, what was done, and how to verify it; for action=\"reopen\" (daily self-accepted summary), only a single short result line with the thread ref and outcome — no background, no verification steps."},
 							"action": map[string]any{"type": "string", "enum": []string{"review", "reopen"}, "description": "Button action: \"review\" (default, Mark done) or \"reopen\" (one-click Reopen for self-accepted threads in the daily summary)."},
 						}}},
 				"after":       map[string]any{"type": "string", "description": "Text after the items, if any."},

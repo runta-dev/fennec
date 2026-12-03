@@ -141,6 +141,8 @@ pub(crate) struct MainState {
     /// the waiting state stays, and the last one is kept for `reveal`.
     pub(super) preview_hold: bool,
     pub(super) preview_held: Option<board::MainChannel>,
+    /// FEN-698: daily-summary messages whose collapsed reopen list is expanded.
+    pub(super) reopen_expanded: std::collections::HashSet<(String, u64)>,
 }
 
 /// FEN-358: an earlier page is read when the view's top is this close to
@@ -280,6 +282,7 @@ impl MainState {
             reveal: None,
             preview_hold: false,
             preview_held: None,
+            reopen_expanded: Default::default(),
         }
     }
 
@@ -1582,6 +1585,7 @@ impl FennecWindow {
                     m.reviews.len(),
                     m.review_items.len(),
                     m.quote.is_some(),
+                    self.main.reopen_expanded.contains(&(project.clone(), m.id)),
                 )
                     .hash(&mut h);
                 if let Some(f) = &m.form {
@@ -1696,21 +1700,12 @@ impl FennecWindow {
             // FEN-316/338/368: links and review items, as last worked out.
             let d = cache.row(m, &mine, &key, known_stamp, &mut known);
             let anchored = d.anchored.clone();
-            let sections = d
-                .sections
-                .iter()
-                .map(|(text, n, reopen)| {
-                    let button = if *reopen {
-                        self.reply_reopen(&project, &key, m.id, *n, window, cx)
-                    } else {
-                        self.reply_mark_done(&project, &key, m.id, *n, window, cx)
-                    };
-                    (text.clone(), button.into_iter().collect())
-                })
-                .collect();
+            let raw_sections = d.sections.clone();
             let body = d.body.clone();
             // FEN-667: parsed once per message, not on every full build.
-            let texts = cache.texts(m.id, cx);
+            let mut texts = cache.texts(m.id, cx);
+            let body_text = texts.pop().flatten();
+            let sections = self.build_channel_sections(&project, &key, m.id, raw_sections, texts, window, cx);
             // FEN-366: the quote it replies to, and its hover tray and menu.
             let quote = m.quote.as_ref().map(|q| self.message_quote(&row_key, q, cx));
             let tray = Some(self.message_tray(m.id, m.agent, &m.body, cx));
@@ -1732,7 +1727,7 @@ impl FennecWindow {
                     .filter_map(|&n| self.reply_mark_done(&project, &key, m.id, n, window, cx))
                     .collect(),
                 sections,
-                texts,
+                body_text,
                 rise: 0.0,
                 quote,
                 tray,
@@ -2320,6 +2315,182 @@ fn channel_message_about(messages: &[board::MainMessage], key: &str, number: u64
 }
 
 impl FennecWindow {
+    /// FEN-338 / FEN-698: turns derived review/reopen sections into bubble
+    /// sections, grouping consecutive reopen summary items into a compact
+    /// single-line list that collapses when there are more than 8 items.
+    fn build_channel_sections(
+        &self,
+        project: &str,
+        key: &str,
+        message: u64,
+        raw_sections: Vec<derived::DerivedSection>,
+        texts: Vec<Option<Entity<gpui_base::text::TextViewState>>>,
+        window: &mut Window,
+        cx: &Context<Self>,
+    ) -> Vec<bubbles::Section> {
+        let mut out = Vec::new();
+        let mut parsed_iter = texts.into_iter();
+        let mut reopen_lead: Option<(SharedString, Option<Entity<gpui_base::text::TextViewState>>)> = None;
+        let mut reopen_group: Vec<(u64, SharedString, SharedString)> = Vec::new();
+
+        let flush_reopen = |out: &mut Vec<bubbles::Section>,
+                            lead: &mut Option<(SharedString, Option<Entity<gpui_base::text::TextViewState>>)>,
+                            group: &mut Vec<(u64, SharedString, SharedString)>,
+                            window: &mut Window| {
+            if group.is_empty() {
+                return;
+            }
+            let items = std::mem::take(group);
+            let (lead_text, lead_parsed) = match lead.take() {
+                Some((t, p)) => (Some(t), p),
+                None => (None, None),
+            };
+            let element = self.compact_reopen_list(project, message, items, window, cx);
+            out.push(bubbles::Section::Compact { lead: lead_text, parsed: lead_parsed, element });
+        };
+
+        for section in raw_sections {
+            let parsed = parsed_iter.next().flatten();
+            match section {
+                derived::DerivedSection::Review { text, number } => {
+                    flush_reopen(&mut out, &mut reopen_lead, &mut reopen_group, window);
+                    let button = self.reply_mark_done(project, key, message, number, window, cx);
+                    out.push(bubbles::Section::Review {
+                        text,
+                        parsed,
+                        actions: button.into_iter().collect(),
+                    });
+                }
+                derived::DerivedSection::Reopen { lead, number, reference, summary } => {
+                    if let Some(lead_text) = lead {
+                        if !reopen_group.is_empty() {
+                            flush_reopen(&mut out, &mut reopen_lead, &mut reopen_group, window);
+                        }
+                        reopen_lead = Some((lead_text, parsed));
+                    }
+                    reopen_group.push((number, reference, summary));
+                }
+            }
+        }
+        flush_reopen(&mut out, &mut reopen_lead, &mut reopen_group, window);
+        out
+    }
+
+    /// FEN-698 (#2433): daily self-accepted reopen items are collapsed by
+    /// default behind a quiet "View all N items" toggle so the message reads
+    /// as a short summary; expanding shows compact single-line rows (thread
+    /// ref + truncated title on the left, quiet Reopen button or Reopened
+    /// status label on the right).
+    fn compact_reopen_list(
+        &self,
+        project: &str,
+        message: u64,
+        items: Vec<(u64, SharedString, SharedString)>,
+        window: &mut Window,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let total = items.len();
+        let expanded = self.main.reopen_expanded.contains(&(project.to_owned(), message));
+
+        let mut list = v_flex()
+            .debug_selector(move || format!("reopen-list-{message}"))
+            .w_full()
+            .min_w_0()
+            .gap(px(2.0));
+
+        if expanded {
+            for (number, reference, summary) in items {
+                let project_for_ref = project.to_owned();
+                let ref_el = ui::key_stop(
+                    div()
+                        .id(SharedString::from(format!("reopen-ref-{message}-{number}")))
+                        .flex_none()
+                        .text_size(px(13.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(c("f_text"))
+                        .underline()
+                        .rounded(px(4.0))
+                        .px(px(2.0))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(c("f_text").opacity(0.10)))
+                        .active(|s| s.bg(c("f_text").opacity(0.20)))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.open_thread(project_for_ref.clone(), number, window, cx);
+                        }))
+                        .child(reference),
+                    ui::tab_tier::CHANNEL,
+                    false,
+                );
+                let left = h_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap(px(6.0))
+                    .child(ref_el)
+                    .when(!summary.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_size(px(13.0))
+                                .text_color(c("f_text"))
+                                .child(summary),
+                        )
+                    });
+                let action = self.reply_reopen(project, message, number, window, cx);
+                list = list.child(
+                    h_flex()
+                        .debug_selector(move || format!("reopen-row-{message}-{number}"))
+                        .w_full()
+                        .min_w_0()
+                        .h(px(24.0))
+                        .gap(px(8.0))
+                        .items_center()
+                        .child(left)
+                        .children(action),
+                );
+            }
+        }
+
+        let project_key = project.to_owned();
+        let (id, selector, label) = if expanded {
+            (
+                SharedString::from(format!("reopen-summary-less-{message}")),
+                format!("reopen-summary-less-{message}"),
+                t("reopen_summary_less"),
+            )
+        } else {
+            let label = if total == 1 {
+                t("reopen_summary_one")
+            } else {
+                tf("reopen_summary_more", &[("n", &total.to_string())])
+            };
+            (
+                SharedString::from(format!("reopen-summary-more-{message}")),
+                format!("reopen-summary-more-{message}"),
+                label,
+            )
+        };
+        let forget = id.clone();
+        let toggle = ui::key_stop(super::mark_done::compact_quiet_button(id, label, window), ui::tab_tier::CHANNEL, false)
+            .debug_selector(move || selector.clone())
+            .on_click(cx.listener(move |this, _, _, cx| {
+                cx.stop_propagation();
+                hover_fade::forget(&forget);
+                let key = (project_key.clone(), message);
+                if !this.main.reopen_expanded.remove(&key) {
+                    this.main.reopen_expanded.insert(key);
+                }
+                cx.notify();
+            }));
+        list = list.child(h_flex().w_full().when(expanded, |d| d.mt(px(2.0))).child(toggle));
+
+        list.into_any_element()
+    }
+
     /// FEN-312: a thread event as a centred line: status, reference and
     /// title; a click opens the thread (FEN-316: its session modal). Mark
     /// done is under the owner agent's reply, not here (one hover per row).

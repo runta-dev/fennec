@@ -268,6 +268,25 @@ struct RoutineChannel: Decodable {
     }
 }
 
+struct RoutineReviewItem: Decodable, Equatable {
+    var number: Int
+    var end: Int
+    var reopen: Bool?
+}
+
+struct ReopenSummaryRow: Identifiable, Equatable {
+    var number: Int
+    var reference: String
+    var summary: String
+    var id: Int { number }
+}
+
+struct ReopenSummaryLayout: Equatable {
+    var lead: String
+    var rows: [ReopenSummaryRow]
+    var tail: String
+}
+
 struct RoutineMessage: Decodable, Identifiable {
     var id: Int
     var body: String?
@@ -278,6 +297,8 @@ struct RoutineMessage: Decodable, Identifiable {
     var editedAt: String?
     var system: Bool?
     var at: String?
+    var reviews: [Int]?
+    var reviewItems: [RoutineReviewItem]?
     var proposal: RoutineProposal?
     var form: MessageForm?
     var attachments: [BoardAttachment]?
@@ -285,9 +306,101 @@ struct RoutineMessage: Decodable, Identifiable {
     var quote: ChannelQuote?
 
     private enum CodingKeys: String, CodingKey {
-        case id, body, author, agent, notify, system, at, proposal, form, attachments, event, quote
+        case id, body, author, agent, notify, system, at, reviews, proposal, form, attachments, event, quote
         case notifyRev = "notify_rev"
         case editedAt = "edited_at"
+        case reviewItems = "review_items"
+    }
+
+    /// FEN-698: splits a daily self-accepted reopen summary message into its
+    /// optional intro paragraph, compact single-line rows, and trailing text.
+    func reopenSummaryLayout(projectKey: String) -> ReopenSummaryLayout? {
+        guard agent == true, let items = reviewItems, !items.isEmpty, items.allSatisfy({ $0.reopen == true }),
+              let body, !body.isEmpty else { return nil }
+        let utf8 = body.utf8
+        let totalBytes = utf8.count
+        var from = 0
+        var lead = ""
+        var rows: [ReopenSummaryRow] = []
+        for item in items {
+            guard item.end > from, item.end <= totalBytes,
+                  let startIndex = utf8.index(utf8.startIndex, offsetBy: from, limitedBy: utf8.endIndex),
+                  let endIndex = utf8.index(utf8.startIndex, offsetBy: item.end, limitedBy: utf8.endIndex),
+                  let slice = String(utf8[startIndex..<endIndex]) else { continue }
+            var raw = slice.trimmingCharacters(in: .whitespacesAndNewlines)
+            if rows.isEmpty, let range = raw.range(of: "\n\n", options: .backwards) {
+                lead = String(raw[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+                raw = String(raw[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let (reference, summary) = Self.compactReopenLine(raw, projectKey: projectKey, number: item.number)
+            rows.append(ReopenSummaryRow(number: item.number, reference: reference, summary: summary))
+            from = item.end
+        }
+        guard !rows.isEmpty else { return nil }
+        let tail: String
+        if from < totalBytes, let tailIndex = utf8.index(utf8.startIndex, offsetBy: from, limitedBy: utf8.endIndex) {
+            tail = (String(utf8[tailIndex...]) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            tail = ""
+        }
+        return ReopenSummaryLayout(lead: lead, rows: rows, tail: tail)
+    }
+
+    static func compactReopenLine(_ raw: String, projectKey: String, number: Int) -> (String, String) {
+        let reference = projectKey.isEmpty ? "#\(number)" : "\(projectKey)-\(number)"
+        var single = raw
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        for bullet in ["- ", "* ", "• "] where single.hasPrefix(bullet) {
+            single = String(single.dropFirst(bullet.count)).trimmingCharacters(in: .whitespaces)
+            break
+        }
+        let cleaned = stripInlineMarkdown(single)
+        let summary = stripLeadingReference(cleaned, reference: reference)
+        return (reference, summary)
+    }
+
+    private static func stripInlineMarkdown(_ input: String) -> String {
+        var out = ""
+        var i = input.startIndex
+        while i < input.endIndex {
+            if input[i] == "[",
+               let closeBracket = input[input.index(after: i)...].firstIndex(of: "]") {
+                let afterBracket = input.index(after: closeBracket)
+                if afterBracket < input.endIndex, input[afterBracket] == "(",
+                   let closeParen = input[input.index(after: afterBracket)...].firstIndex(of: ")") {
+                    out += stripInlineMarkdown(String(input[input.index(after: i)..<closeBracket]))
+                    i = input.index(after: closeParen)
+                    continue
+                }
+            }
+            if input[i...].hasPrefix("**") || input[i...].hasPrefix("__") {
+                i = input.index(i, offsetBy: 2)
+                continue
+            }
+            if input[i] == "`" {
+                i = input.index(after: i)
+                continue
+            }
+            out.append(input[i])
+            i = input.index(after: i)
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func stripLeadingReference(_ text: String, reference: String) -> String {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= reference.count else { return trimmed }
+        let prefixEnd = trimmed.index(trimmed.startIndex, offsetBy: reference.count)
+        guard String(trimmed[..<prefixEnd]).lowercased() == reference.lowercased() else { return trimmed }
+        let rest = trimmed[prefixEnd...]
+        if let first = rest.first, first.isLetter || first.isNumber || first == "-" {
+            return trimmed
+        }
+        let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ":：·—–-|•"))
+        return String(rest).trimmingCharacters(in: separators)
     }
 
     var isAgendaUpdate: Bool {

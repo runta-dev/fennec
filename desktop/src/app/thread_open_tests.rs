@@ -425,7 +425,7 @@ fn each_review_item_gets_its_mark_done_right_after_it(cx: &mut TestAppContext) {
 #[gpui::test]
 fn daily_summary_reopen_item_renders_reopen_button(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    let a = "Daily self-accepted summary:\n\n**FEN-6** · Auto accepted";
+    let a = "Daily self-accepted summary.\n\n**FEN-6** · Auto accepted";
     app.update(cx, |app, cx| {
         app.requests.get_mut("fennec").unwrap().push(request(6, "resolved", ""));
         let mut m = review_reply(12, a, &[6]);
@@ -434,7 +434,77 @@ fn daily_summary_reopen_item_renders_reopen_button(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("reply-reopen-12-6").is_some(), "resolved summary item shows Reopen button");
+    // Collapsed by default: only the summary text and "View 1 item" toggle show.
+    assert!(cx.debug_bounds("reopen-row-12-6").is_none(), "reopen rows collapsed by default");
+    assert!(cx.debug_bounds("reply-reopen-12-6").is_none());
+    assert!(cx.debug_bounds("reopen-summary-more-12").is_some(), "collapsed toggle shown");
+
+    // Expanding shows the compact single-line row with Reopen on the right.
+    app.update(cx, |app, cx| {
+        app.main.reopen_expanded.insert(("fennec".into(), 12));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let row = cx.debug_bounds("reopen-row-12-6").expect("compact reopen row");
+    let button = cx.debug_bounds("reply-reopen-12-6").expect("resolved summary item shows Reopen button");
+    assert!(row.contains(&button.center()), "Reopen button sits on the same line as the title: row={row:?} button={button:?}");
+    assert!(f32::from(row.size.height) <= 28.0, "compact reopen row height should be single-line, got {:?}", row.size.height);
+    assert!(button.right() <= row.right() && button.left() > row.left(), "Reopen button sits on the right");
+
+    // Once reopened, the right side switches to the Reopened status label on the same row.
+    app.update(cx, |app, cx| {
+        app.requests.get_mut("fennec").unwrap().iter_mut().find(|r| r.number == 6).unwrap().status = "you".into();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("reply-reopen-12-6").is_none(), "Reopen button disappears once reopened");
+    let reopened = cx.debug_bounds("reply-reopened-12-6").expect("Reopened label shown on right");
+    let row = cx.debug_bounds("reopen-row-12-6").expect("compact reopen row");
+    assert!(row.contains(&reopened.center()), "Reopened label stays on the same compact row");
+}
+
+#[gpui::test]
+fn daily_summary_reopen_list_collapses_by_default_and_expands(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let intro = "Bilingual /zh/ pages and social preview images are live on main.";
+    let mut body = intro.to_owned();
+    let mut numbers = Vec::new();
+    let mut items = Vec::new();
+    for n in 10..=21 {
+        let line = format!("FEN-{n} Compact result line number {n} with extra details to test single-line truncation");
+        body.push_str("\n\n");
+        body.push_str(&line);
+        numbers.push(n);
+        items.push(crate::board::ReviewItem { number: n, end: body.len(), reopen: true });
+    }
+    app.update(cx, |app, cx| {
+        let reqs = app.requests.get_mut("fennec").unwrap();
+        for &n in &numbers {
+            reqs.push(request(n, "resolved", ""));
+        }
+        let mut m = review_reply(13, &body, &numbers);
+        m.review_items = items;
+        app.main.channel.messages.push(m);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    for n in 10..=21 {
+        assert!(cx.debug_bounds(sel(format!("reopen-row-13-{n}"))).is_none(), "all rows collapsed by default: {n}");
+    }
+    assert!(cx.debug_bounds("reopen-summary-more-13").is_some(), "shows 'View all N items' toggle");
+    assert!(cx.debug_bounds("reopen-summary-less-13").is_none());
+
+    // Expand all rows.
+    app.update(cx, |app, cx| {
+        app.main.reopen_expanded.insert(("fennec".into(), 13));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    for n in 10..=21 {
+        assert!(cx.debug_bounds(sel(format!("reopen-row-13-{n}"))).is_some(), "all 12 rows visible after expand: {n}");
+    }
+    assert!(cx.debug_bounds("reopen-summary-more-13").is_none());
+    assert!(cx.debug_bounds("reopen-summary-less-13").is_some(), "shows 'Show less' toggle when expanded");
 }
 
 /// FEN-412: the user's report. A review list (#348) whose item is a thread

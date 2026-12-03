@@ -831,6 +831,13 @@ impl FennecWindow {
                     self.open_all_agenda_items(&project, cx);
                 }
             }
+            // FEN-698 (#2433): expand a daily-summary reopen list for preview shots.
+            (Some("reopen-expand"), Some(id), _) if crate::preview::active() => {
+                if let (Some(project), Ok(msg_id)) = (self.project_id(), id.parse::<u64>()) {
+                    self.main.reopen_expanded.insert((project, msg_id));
+                    cx.notify();
+                }
+            }
             // FEN-410: that watcher's card lights up as if it just acted.
             (Some("watcher-flash"), Some(name), _) => {
                 if let Some(project) = self.project_id() {

@@ -582,6 +582,9 @@
     "desktop.queued_starting": {"en-US": "Starting…", "zh-CN": "正在启动…"},
     "desktop.remove": {"en-US": "Remove", "zh-CN": "移除"},
     "desktop.reopen": {"en-US": "Reopen", "zh-CN": "重新打开"},
+    "desktop.reopen_summary_one": {"en-US": "View 1 item", "zh-CN": "查看全部 1 条", "zh-TW": "查看全部 1 條", "ja": "1 件を表示", "ko": "1개 보기"},
+    "desktop.reopen_summary_more": {"en-US": "View all {n} items", "zh-CN": "查看全部 {n} 条", "zh-TW": "查看全部 {n} 條", "ja": "すべて表示（{n} 件）", "ko": "전체 {n}개 보기"},
+    "desktop.reopen_summary_less": {"en-US": "Show less", "zh-CN": "收起", "zh-TW": "收起", "ja": "折りたたむ", "ko": "접기"},
     "desktop.closed_this_request": {"en-US": "closed this request", "zh-CN": "关闭了这个请求"},
     "desktop.close_reason": {"en-US": "Reason: ", "zh-CN": "理由："},
     "desktop.reply": {

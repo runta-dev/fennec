@@ -158,39 +158,45 @@ impl FennecWindow {
         })
     }
 
-    /// FEN-688: one-click Reopen button for a self-accepted item in the daily
-    /// summary, reusing the exact Mark done button style.
+    /// FEN-688 / FEN-698: compact one-click Reopen secondary button for a
+    /// self-accepted item in the daily summary: borderless and backgroundless
+    /// at rest, hover fade and press feedback, label only ("Reopen" without
+    /// repeating the thread ref), or the right-side Reopened status label.
     pub(super) fn reply_reopen(
         &self,
         project: &str,
-        key: &str,
         message: u64,
         number: u64,
         window: &mut Window,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
         let status = self.requests.get(project)?.iter().find(|r| r.number == number)?.status.as_str();
-        let reference = if key.is_empty() { format!("#{number}") } else { format!("{key}-{number}") };
         if status == "resolved" {
             let project = project.to_owned();
             let id = SharedString::from(format!("reply-reopen-{message}-{number}"));
             let forget = id.clone();
             return Some(
-                ui::key_stop(message_button(id, None, t("reopen"), window), ui::tab_tier::CHANNEL, false)
+                ui::key_stop(compact_quiet_button(id, t("reopen"), window), ui::tab_tier::CHANNEL, false)
                     .debug_selector(move || format!("reply-reopen-{message}-{number}"))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         cx.stop_propagation();
                         hover_fade::forget(&forget);
                         this.reopen_thread(project.clone(), number, window, cx);
                     }))
-                    .child(div().text_color(c("f_muted")).child(reference))
                     .into_any_element(),
             );
         }
         Some(
-            div()
+            h_flex()
+                .flex_none()
+                .h(px(22.0))
+                .px(px(6.0))
+                .items_center()
+                .text_size(px(12.0))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(c("f_muted"))
                 .debug_selector(move || format!("reply-reopened-{message}-{number}"))
-                .child(self.state_badge(false, t("ingestion_a_reopen"), Some(reference), 12.0))
+                .child(t("ingestion_a_reopen"))
                 .into_any_element(),
         )
     }
@@ -303,6 +309,28 @@ pub(super) fn message_button(
 /// fades in the same way and it darkens on press.
 pub(super) fn quiet_message_button(id: SharedString, label: impl Into<SharedString>, window: &mut Window) -> Stateful<Div> {
     message_button_face(id, None, label, true, window)
+}
+
+/// FEN-698: compact inline quiet secondary button (daily summary Reopen and
+/// collapse/expand toggle): 22 px high so the row matches normal text line
+/// height, no border and no fill at rest, pill-rounded hover fade and press
+/// feedback.
+pub(super) fn compact_quiet_button(id: SharedString, label: impl Into<SharedString>, window: &mut Window) -> Stateful<Div> {
+    let button = h_flex()
+        .id(id.clone())
+        .flex_none()
+        .h(px(22.0))
+        .px(px(8.0))
+        .items_center()
+        .rounded_full()
+        .text_size(px(12.0))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(c("f_muted"))
+        .cursor_pointer();
+    hover_fade::fill(button, id, window, |hover| c("f_text").opacity(0.08 * hover))
+        .active(|s| s.bg(c("f_text").opacity(0.14)))
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(label.into())
 }
 
 fn message_button_face(

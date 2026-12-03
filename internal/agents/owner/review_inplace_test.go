@@ -108,8 +108,10 @@ func TestSelfAcceptedRecordedForDailySummaryWithReopen(t *testing.T) {
 		t.Fatalf("expected self_accepted event in daily summary activity, got %+v", activity)
 	}
 	digest := digestSection(activity, time.UTC)
-	if !strings.Contains(digest, `action="reopen"`) {
-		t.Fatalf("digest section should instruct action=reopen: %q", digest)
+	for _, want := range []string{`action="reopen"`, "2–3 sentence", "Omit CI fixes", "View all N items"} {
+		if !strings.Contains(digest, want) {
+			t.Fatalf("digest section missing %q: %q", want, digest)
+		}
 	}
 
 	// Posting the daily summary with action="reopen" anchors Reopen: true on the resolved thread.
@@ -140,6 +142,8 @@ func TestSystemPromptIncludesSelfAcceptanceAndInPlaceChecklistRules(t *testing.T
 		`replace="review_list"`,
 		"Do not resend unanswered questions",
 		`action="reopen"`,
+		"2–3 sentence",
+		"View all N items",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("system prompt missing %q", want)

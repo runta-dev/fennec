@@ -281,4 +281,42 @@ final class RoutineTests: XCTestCase {
         XCTAssertFalse(approveProposal.isActionDecision)
         XCTAssertEqual(approveProposal.decision?.ref, "PRI-10")
     }
+
+    func testReopenSummaryLayoutParsesCompactRowsWithUTF8Offsets() throws {
+        let intro = "今天自己验收关掉的线程都已上 main。"
+        let item1 = "**BLO-11** · 首屏性能退步防护：CI 加了检查"
+        let item2 = "- [BLO-12](fennec://thread/12): 文章 `JSON-LD` 结构化数据"
+        let tail = "其余例行巡检无异常。"
+        let firstBlock = "\(intro)\n\n\(item1)"
+        let secondBlock = "\(firstBlock)\n\n\(item2)"
+        let body = "\(secondBlock)\n\n\(tail)"
+        let end1 = firstBlock.utf8.count
+        let end2 = secondBlock.utf8.count
+        let json = """
+        {
+          "messages": [
+            {
+              "id": 42,
+              "agent": true,
+              "body": \(String(data: try JSONEncoder().encode(body), encoding: .utf8)!),
+              "reviews": [11, 12],
+              "review_items": [
+                {"number": 11, "end": \(end1), "reopen": true},
+                {"number": 12, "end": \(end2), "reopen": true}
+              ]
+            }
+          ],
+          "working": false
+        }
+        """
+        let channel = try JSONDecoder().decode(RoutineChannel.self, from: Data(json.utf8))
+        let message = try XCTUnwrap(channel.messages?.first)
+        let layout = try XCTUnwrap(message.reopenSummaryLayout(projectKey: "BLO"))
+        XCTAssertEqual(layout.lead, intro)
+        XCTAssertEqual(layout.tail, tail)
+        XCTAssertEqual(layout.rows, [
+            ReopenSummaryRow(number: 11, reference: "BLO-11", summary: "首屏性能退步防护：CI 加了检查"),
+            ReopenSummaryRow(number: 12, reference: "BLO-12", summary: "文章 JSON-LD 结构化数据"),
+        ])
+    }
 }
