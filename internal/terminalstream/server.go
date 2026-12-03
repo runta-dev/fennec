@@ -147,6 +147,7 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 	}
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 4096), 262144)
+	scanner.Split(scanFrameLines)
 	packets := packetDecoder{maximum: 262143}
 	for scanner.Scan() {
 		frame, complete, err := packets.decode(scanner.Bytes())

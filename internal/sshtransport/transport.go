@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -16,6 +17,46 @@ import (
 )
 
 const HandshakeTimeout = 10 * time.Second
+
+// httpsPreferredFor is how long auto mode dials the HTTPS tunnel first after a
+// direct SSH handshake stalled and HTTPS then connected. Without it every
+// reconnect on a network that accepts TCP but never forwards the SSH banner
+// wastes a full HandshakeTimeout before the tunnel is tried.
+const httpsPreferredFor = 5 * time.Minute
+
+// now is replaced in tests to advance the preference clock.
+var now = time.Now
+
+var httpsPreference = struct {
+	mu    sync.Mutex
+	until map[string]time.Time
+}{until: map[string]time.Time{}}
+
+func httpsPreferred(address string) bool {
+	httpsPreference.mu.Lock()
+	defer httpsPreference.mu.Unlock()
+	until, ok := httpsPreference.until[address]
+	if ok && !now().Before(until) {
+		delete(httpsPreference.until, address)
+		return false
+	}
+	return ok
+}
+
+// preferHTTPS records the preference and reports whether it was new.
+func preferHTTPS(address string) bool {
+	httpsPreference.mu.Lock()
+	defer httpsPreference.mu.Unlock()
+	until, ok := httpsPreference.until[address]
+	httpsPreference.until[address] = now().Add(httpsPreferredFor)
+	return !ok || !now().Before(until)
+}
+
+func clearHTTPSPreference(address string) {
+	httpsPreference.mu.Lock()
+	delete(httpsPreference.until, address)
+	httpsPreference.mu.Unlock()
+}
 
 func Mode() string {
 	mode := strings.ToLower(strings.TrimSpace(os.Getenv("FEN_SSH_TRANSPORT")))
@@ -101,6 +142,23 @@ func dialTransport(ctx context.Context, address, mode string, config *ssh.Client
 		}
 		return client, err
 	}
+	sticky := mode == "auto" && proxyHost == "" && endpoint != ""
+	if sticky && httpsPreferred(address) {
+		client, httpsErr := handshake(ctx, endpoint, address, config, noDelay, timeout, tunnel)
+		if httpsErr == nil {
+			log.Printf("SSH transport: HTTPS connected to %s (preferred)", address)
+			return client, nil
+		}
+		if ctx.Err() != nil {
+			return nil, httpsErr
+		}
+		client, err := handshake(ctx, address, address, config, noDelay, timeout, direct)
+		if err != nil {
+			return nil, fmt.Errorf("SSH connection failed (%v); HTTPS fallback failed (%w). Check your internet connection and allow HTTPS to runfennec.com", err, httpsErr)
+		}
+		clearHTTPSPreference(address)
+		return client, nil
+	}
 	client, err := handshake(ctx, address, address, config, noDelay, timeout, direct)
 	if err != nil && proxyHost != "" && isTimeoutError(err) {
 		err = fmt.Errorf("SSH handshake via proxy %s timed out (transport=%s, try FEN_SSH_TRANSPORT=https): %w", proxyHost, mode, err)
@@ -116,6 +174,9 @@ func dialTransport(ctx context.Context, address, mode string, config *ssh.Client
 		log.Printf("SSH transport: HTTPS connected to %s after proxied SSH failed", address)
 	} else {
 		log.Printf("SSH transport: HTTPS connected to %s after direct SSH failed", address)
+	}
+	if sticky && preferHTTPS(address) {
+		log.Printf("SSH transport: preferring HTTPS to %s for %s (direct SSH stalled)", address, httpsPreferredFor)
 	}
 	return client, nil
 }

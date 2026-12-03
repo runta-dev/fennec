@@ -62,7 +62,22 @@ func sshFixture(t *testing.T) (*ssh.ClientConfig, dialFunc) {
 	}
 }
 
+func resetHTTPSPreference(t *testing.T) {
+	t.Helper()
+	clear := func() {
+		httpsPreference.mu.Lock()
+		httpsPreference.until = map[string]time.Time{}
+		httpsPreference.mu.Unlock()
+	}
+	clear()
+	t.Cleanup(func() {
+		clear()
+		now = time.Now
+	})
+}
+
 func TestHandshakeTimeoutFallsBackAndPreservesConnection(t *testing.T) {
+	resetHTTPSPreference(t)
 	config, working := sshFixture(t)
 	var fallback atomic.Int32
 	stalled := func(context.Context, string) (net.Conn, error) {
@@ -310,5 +325,154 @@ func TestProxyHandshakeTimeoutBudget(t *testing.T) {
 	}
 	if got := proxyHandshakeTimeout("ssh", &ssh.ClientConfig{Timeout: 20 * time.Second}); got != 20*time.Second {
 		t.Fatalf("ssh with 20s config timeout = %v, want 20s", got)
+	}
+}
+
+type preferenceCalls struct{ direct, tunnel int }
+
+func countingDialers(working dialFunc, directErr, tunnelErr error) (*preferenceCalls, dialFunc, dialFunc) {
+	calls := &preferenceCalls{}
+	direct := func(ctx context.Context, address string) (net.Conn, error) {
+		calls.direct++
+		if directErr != nil {
+			return nil, directErr
+		}
+		return working(ctx, address)
+	}
+	tunnel := func(ctx context.Context, address string) (net.Conn, error) {
+		calls.tunnel++
+		if tunnelErr != nil {
+			return nil, tunnelErr
+		}
+		return working(ctx, address)
+	}
+	return calls, direct, tunnel
+}
+
+func preferenceDial(t *testing.T, mode string, direct, tunnel dialFunc) (*ssh.Client, error) {
+	t.Helper()
+	config, _ := sshFixture(t)
+	return dial(context.Background(), "ssh.runta.com:22", mode, config, true, time.Second, direct, tunnel)
+}
+
+func TestHTTPSPreferredAfterDirectFailureAndExpires(t *testing.T) {
+	resetHTTPSPreference(t)
+	clock := time.Now()
+	now = func() time.Time { return clock }
+	config, working := sshFixture(t)
+	calls, direct, tunnel := countingDialers(working, io.EOF, nil)
+	run := func() {
+		t.Helper()
+		client, err := dial(context.Background(), "ssh.runta.com:22", "auto", config, true, time.Second, direct, tunnel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		client.Close()
+	}
+	run()
+	if calls.direct != 1 || calls.tunnel != 1 {
+		t.Fatalf("first dial direct=%d tunnel=%d", calls.direct, calls.tunnel)
+	}
+	clock = clock.Add(httpsPreferredFor - time.Second)
+	run()
+	if calls.direct != 1 || calls.tunnel != 2 {
+		t.Fatalf("preferred dial direct=%d tunnel=%d", calls.direct, calls.tunnel)
+	}
+	clock = clock.Add(2 * time.Second)
+	run()
+	if calls.direct != 2 || calls.tunnel != 3 {
+		t.Fatalf("expired dial direct=%d tunnel=%d", calls.direct, calls.tunnel)
+	}
+	run()
+	if calls.direct != 2 || calls.tunnel != 4 {
+		t.Fatalf("renewed preference direct=%d tunnel=%d", calls.direct, calls.tunnel)
+	}
+}
+
+func TestPreferredHTTPSFailureFallsBackToDirectAndClearsPreference(t *testing.T) {
+	resetHTTPSPreference(t)
+	config, working := sshFixture(t)
+	failTunnel := false
+	calls, direct, _ := countingDialers(working, nil, nil)
+	tunnel := func(ctx context.Context, address string) (net.Conn, error) {
+		calls.tunnel++
+		if failTunnel {
+			return nil, errors.New("tunnel down")
+		}
+		return working(ctx, address)
+	}
+	preferHTTPS("ssh.runta.com:22")
+	failTunnel = true
+	client, err := dial(context.Background(), "ssh.runta.com:22", "auto", config, true, time.Second, direct, tunnel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Close()
+	if calls.tunnel != 1 || calls.direct != 1 || httpsPreferred("ssh.runta.com:22") {
+		t.Fatalf("tunnel=%d direct=%d preferred=%v", calls.tunnel, calls.direct, httpsPreferred("ssh.runta.com:22"))
+	}
+	client, err = dial(context.Background(), "ssh.runta.com:22", "auto", config, true, time.Second, direct, tunnel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Close()
+	if calls.tunnel != 1 || calls.direct != 2 {
+		t.Fatalf("direct should be first again: tunnel=%d direct=%d", calls.tunnel, calls.direct)
+	}
+}
+
+func TestPreferredHTTPSAndDirectBothFailingReportsBoth(t *testing.T) {
+	resetHTTPSPreference(t)
+	_, direct, tunnel := countingDialers(nil, io.EOF, errors.New("tunnel down"))
+	preferHTTPS("ssh.runta.com:22")
+	client, err := preferenceDial(t, "auto", direct, tunnel)
+	if client != nil || err == nil || !strings.Contains(err.Error(), "SSH connection failed") || !strings.Contains(err.Error(), "tunnel down") {
+		t.Fatalf("client=%v err=%v", client, err)
+	}
+	if !httpsPreferred("ssh.runta.com:22") {
+		t.Fatal("preference dropped although neither path worked")
+	}
+}
+
+func TestSSHAndHTTPSModesIgnoreHTTPSPreference(t *testing.T) {
+	for _, mode := range []string{"ssh", "https"} {
+		t.Run(mode, func(t *testing.T) {
+			resetHTTPSPreference(t)
+			config, working := sshFixture(t)
+			calls, direct, tunnel := countingDialers(working, io.EOF, nil)
+			if mode == "https" {
+				direct = func(context.Context, string) (net.Conn, error) {
+					t.Error("direct dial in https mode")
+					return nil, io.EOF
+				}
+			}
+			if mode == "ssh" {
+				if _, err := dial(context.Background(), "ssh.runta.com:22", mode, config, true, time.Second, direct, tunnel); err == nil {
+					t.Fatal("expected direct failure")
+				}
+				if httpsPreferred("ssh.runta.com:22") || calls.tunnel != 0 {
+					t.Fatalf("ssh mode recorded or used the tunnel: tunnel=%d", calls.tunnel)
+				}
+				calls, direct, tunnel = countingDialers(working, nil, nil)
+				preferHTTPS("ssh.runta.com:22")
+				client, err := dial(context.Background(), "ssh.runta.com:22", mode, config, true, time.Second, direct, tunnel)
+				if err != nil {
+					t.Fatal(err)
+				}
+				client.Close()
+				if calls.direct != 1 || calls.tunnel != 0 {
+					t.Fatalf("ssh mode consulted the preference: direct=%d tunnel=%d", calls.direct, calls.tunnel)
+				}
+				return
+			}
+			client, err := dial(context.Background(), "ssh.runta.com:22", mode, config, true, time.Second, direct, tunnel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			client.Close()
+			if httpsPreferred("ssh.runta.com:22") || calls.tunnel != 1 {
+				t.Fatalf("https mode recorded a preference: tunnel=%d", calls.tunnel)
+			}
+		})
 	}
 }

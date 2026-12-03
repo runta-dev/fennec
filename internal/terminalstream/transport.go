@@ -228,6 +228,7 @@ func startTransport(input io.WriteCloser, output io.ReadCloser, wait func() erro
 		defer close(transport.done)
 		scanner := bufio.NewScanner(observedReader{output, &transport.lastRead})
 		scanner.Buffer(make([]byte, 4096), (4<<20)+65536)
+		scanner.Split(scanFrameLines)
 		packets := packetDecoder{}
 		initialized := false
 		for scanner.Scan() {

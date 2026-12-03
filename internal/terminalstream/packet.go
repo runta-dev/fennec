@@ -200,6 +200,27 @@ func (s *writeScheduler) sendPacket(output io.Writer, flow string, class traffic
 	})
 }
 
+// scanFrameLines splits newline-terminated frames like bufio.ScanLines, but at
+// EOF it drops a final token that has no terminating newline. Every sender
+// newline-terminates each frame (json.Encoder.Encode in sendFrames and the
+// trailing '\n' that sendPacket appends), so an unterminated tail only exists
+// when the connection was cut mid-frame. Decoding that fragment would report
+// "invalid terminal frame" instead of the real disconnect. A complete line
+// that is not valid JSON still fails to decode as before.
+func scanFrameLines(data []byte, atEOF bool) (int, []byte, error) {
+	if i := bytes.IndexByte(data, '\n'); i >= 0 {
+		line := data[:i]
+		if len(line) > 0 && line[len(line)-1] == '\r' {
+			line = line[:len(line)-1]
+		}
+		return i + 1, line, nil
+	}
+	if atEOF {
+		return len(data), nil, nil
+	}
+	return 0, nil, nil
+}
+
 type packetAssembly struct {
 	total int
 	data  []byte
