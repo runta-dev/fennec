@@ -485,14 +485,29 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 				continue
 			}
 		}
-		var msgs []webDOMMessage
-		for attempt := 0; attempt < 6; attempt++ {
-			if !sleep(ctx, time.Second) {
-				return ctx.Err()
+		readRendered := func() ([]webDOMMessage, error) {
+			for attempt := 0; attempt < 6; attempt++ {
+				if !sleep(ctx, time.Second) {
+					return nil, ctx.Err()
+				}
+				var got []webDOMMessage
+				if err := session.evalJSON(ctx, jsReadMessages, &got); err == nil && len(got) > 0 {
+					return got, nil
+				}
 			}
-			msgs = nil
-			if err := session.evalJSON(ctx, jsReadMessages, &msgs); err == nil && len(msgs) > 0 {
-				break
+			return nil, nil
+		}
+		msgs, err := readRendered()
+		if err != nil {
+			return err
+		}
+		if len(msgs) == 0 {
+			// A slow render in the background tab: open the conversation by
+			// URL and give it one more window before counting it unread.
+			if err := session.navigate(ctx, webHomeURL+"/"+dm.ID); err == nil {
+				if msgs, err = readRendered(); err != nil {
+					return err
+				}
 			}
 		}
 		if len(msgs) == 0 {
