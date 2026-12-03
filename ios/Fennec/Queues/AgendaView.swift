@@ -258,21 +258,7 @@ struct AgendaView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                         .contextMenu {
-                            Button {
-                                quoting = RoadmapQuoteSheet(text: channelPlainText(text))
-                            } label: {
-                                Label(L10n.text("desktop.main_quote_reply"), systemImage: "arrowshape.turn.up.left")
-                            }
-                            Button {
-                                UIPasteboard.general.string = channelPlainText(text)
-                            } label: {
-                                Label(L10n.text("desktop.context_copy_text"), systemImage: "doc.on.doc")
-                            }
-                            ForEach(channelLinks(text), id: \.self) { link in
-                                Button { UIPasteboard.general.url = link } label: {
-                                    Label(L10n.text("desktop.context_copy_link"), systemImage: "link")
-                                }
-                            }
+                            AgendaItemMenu(text: text) { quoting = RoadmapQuoteSheet(text: $0) }
                         }
                     case .text(let text):
                         MarkdownText(text: text)
@@ -294,6 +280,31 @@ struct AgendaView: View {
                 .fill(.secondary)
                 .frame(width: 4, height: 4)
                 .frame(width: 16, height: 20)
+        }
+    }
+}
+
+/// A Roadmap row's menu. Its own view so link detection runs when the menu is
+/// built, not for every row each time the Roadmap renders (FEN-835).
+private struct AgendaItemMenu: View {
+    let text: String
+    let quote: (String) -> Void
+
+    var body: some View {
+        Button {
+            quote(channelPlainText(text))
+        } label: {
+            Label(L10n.text("desktop.main_quote_reply"), systemImage: "arrowshape.turn.up.left")
+        }
+        Button {
+            UIPasteboard.general.string = channelPlainText(text)
+        } label: {
+            Label(L10n.text("desktop.context_copy_text"), systemImage: "doc.on.doc")
+        }
+        ForEach(channelLinks(text), id: \.self) { link in
+            Button { UIPasteboard.general.url = link } label: {
+                Label(L10n.text("desktop.context_copy_link"), systemImage: "link")
+            }
         }
     }
 }

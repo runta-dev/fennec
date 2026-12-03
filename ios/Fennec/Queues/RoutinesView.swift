@@ -733,9 +733,12 @@ struct RoutineChannelView: View {
     }.filter { !$0.isEmpty }.joined(separator: "\n")
 }
 
+/// Building an NSDataDetector costs far more than a scan, and menus call this
+/// once per row; NSDataDetector is immutable and safe to share (FEN-835).
+private let channelLinkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
 func channelLinks(_ source: String) -> [URL] {
-    let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
-    let links = detector?.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap(\.url) ?? []
+    let links = channelLinkDetector?.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap(\.url) ?? []
     var seen = Set<URL>()
     return links.filter { seen.insert($0).inserted }
 }
