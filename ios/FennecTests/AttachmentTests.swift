@@ -18,7 +18,9 @@ final class AttachmentTests: XCTestCase {
             return BoardAttachment(id: name, name: name + ".wav", media_type: "audio/wav", size: Int64(size))
         }
         let store = QueueStore(core: nil)
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 852)
         defer { window.isHidden = true }
         for scheme in [ColorScheme.light, .dark] {
             window.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
