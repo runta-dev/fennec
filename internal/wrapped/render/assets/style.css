@@ -289,13 +289,24 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .start h1.st{margin-top:24px;font-size:96px;font-weight:600;letter-spacing:-3px;line-height:1.05}
 .start h1.st span{display:block}.start h1.st span+span{color:var(--primary)}
 .start .ss{margin-top:32px;font-size:48px;line-height:1.45;color:#2a2a30;font-weight:600;letter-spacing:-.5px}
-.start .note{position:absolute;left:96px;right:96px;bottom:164px;border-top:1px solid var(--border);padding-top:20px;font-size:21px;line-height:1.42;color:var(--muted)}
-.start .note .srcs{margin-top:10px;font-size:18px;line-height:1.42;color:var(--gray)}
+.start .unwrap{display:block;width:100%;margin-top:30px;border:0;border-radius:28px;padding:30px 24px;background:var(--primary);color:#fff;font-family:inherit;font-size:40px;font-weight:600;line-height:1.1;letter-spacing:-.5px;text-align:center;cursor:pointer;box-shadow:none;background-image:none}
+.start .cnote{margin-top:26px;font-size:21px;line-height:1.42;color:var(--gray)}
+.start .cnote p{margin:0}.start .cnote .srcs{margin-top:4px;font-size:20px}
+.start .cnote .srcd{margin-top:8px;font-size:20px;line-height:1.42}
+.start .cnote .srcd summary{display:inline-block;cursor:pointer;list-style:none;color:var(--muted)}
+.start .cnote .srcd summary::-webkit-details-marker{display:none}
+.start .cnote .srcd .dtx{margin-top:10px;color:var(--muted)}
+.start .cnote .srcd ul{margin:8px 0 0;padding:0;list-style:none;max-height:300px;overflow-y:auto;font-size:18px}
+.start .cnote .srcd li{margin:0 0 6px;word-break:break-word}.start .cnote .srcd b{font-weight:600;color:var(--muted)}
+.start .foot{bottom:44px;height:auto;justify-content:center}
+/* Details open: the fox shrinks so the paragraph and the paths fit above the hint without scrolling the frame. */
+.start.cv-open .first .hero{height:240px;margin-top:0}
+.start.cv-open .first .sil{width:240px;height:240px}
+.start.cv-open .hero::after{display:none}
 .start .nmf{display:flex;flex-direction:column;align-items:center;gap:12px;margin:28px auto 0;max-width:640px;font-size:28px;font-weight:500;color:var(--muted);text-align:center}
 .start .nmf input{width:100%;max-width:520px;display:block;margin:0;text-align:center;font-weight:500;font-size:34px;font-family:inherit;border:0;border-bottom:2px solid var(--border);border-radius:0;background:transparent;color:#202020;padding:8px 0}
 .start .nmf input:focus{outline:none;border-bottom-color:var(--primary)}
-.start .ctl .sh{font-size:22px;color:var(--faint)}
-.start .ctl button#go{background:var(--primary);color:#fff;font-size:28px;padding:18px 48px}
+.start .foot .sh{font-size:20px;color:var(--faint)}
 body.single .start{position:static;width:1080px;height:1920px;inset:auto}
 /* data cards show data only: the number, one comparison, the insight */
 .ct .sig .shr{display:block;height:12px;border-radius:6px;background:#eee;overflow:hidden;margin-top:10px}

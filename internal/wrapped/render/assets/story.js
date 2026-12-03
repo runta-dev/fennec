@@ -193,6 +193,14 @@
     show(0,true);
   }
   document.getElementById('go').addEventListener('click',function(e){e.stopPropagation();start();});
+  // Cover: Details opens in place, flips its arrow, and neither a tap nor
+  // Enter/Space on it moves the story on.
+  [].forEach.call(document.querySelectorAll('.srcd'),function(d){
+    var s=d.querySelector('summary');
+    d.addEventListener('click',function(e){e.stopPropagation();});
+    d.addEventListener('keydown',function(e){if(e.key==='Enter'||e.key===' ')e.stopPropagation();});
+    d.addEventListener('toggle',function(){s.textContent=(d.open?'\u25BE ':'\u25B8 ')+s.textContent.slice(2);document.getElementById('start').classList.toggle('cv-open',d.open);});
+  });
   if(mute)mute.addEventListener('click',function(e){e.stopPropagation();localStorage.setItem('fenWrappedMuted',muted()?'0':'1');sound();if(music&&music.paused)music.play().catch(function(){});});
   // The only network action: opening the X post page, and only on this click.
   var share=document.getElementById('share');

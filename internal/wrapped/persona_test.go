@@ -302,13 +302,13 @@ func TestBeatsHaveNoDigits(t *testing.T) {
 		}
 	}
 	// Card one's headline and subtitle hold no digits; the disclaimer uses digits
-	// (0 tokens, 8 agents) and avoids AI, favorite, and em-dashes.
+	// (5 more) and avoids AI, favorite, and em-dashes.
 	for _, l := range append(append([]string{}, OpeningTitle...), OpeningLines...) {
 		if anyDigit.MatchString(l) {
 			t.Errorf("opening line %q", l)
 		}
 	}
-	disclaimer := OpeningNote + " " + OpeningSources
+	disclaimer := OpeningPrivacy + " " + OpeningSources(SourceNames()) + " " + OpeningDetails
 	if !anyDigit.MatchString(disclaimer) || regexp.MustCompile(`(?i)\bAI\b|(?i)favou?rite|\x{2014}`).MatchString(disclaimer) {
 		t.Errorf("opening disclaimer violates copy rules: %q", disclaimer)
 	}

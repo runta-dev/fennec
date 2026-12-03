@@ -174,15 +174,17 @@ func TestAgentsParsed(t *testing.T) {
 		last["agent"] != "cursor" || last["untracked"] != true || last["line"] != "not tracked locally" || len(rows) != 4 || rows[0]["part_pct"] == nil || last["part_pct"] != nil {
 		t.Fatalf("lower bound %q %+v", tc.Lines, tc.Vars)
 	}
-	if cardByID(r, "opening").ID != "" || !strings.Contains(OpeningNote, "0 tokens") || !strings.Contains(OpeningSources, "8 agents") {
-		t.Fatalf("opening is a card, or its disclaimer changed: %q %q", OpeningNote, OpeningSources)
+	if cardByID(r, "opening").ID != "" || OpeningButton != "Unwrap my year \u2192" || OpeningPrivacy != "Only counts from your local history. Nothing uploaded, no model calls." ||
+		OpeningDetailsLabel != "\u25b8 Details" || OpeningDetails != "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded." ||
+		OpeningSources(SourceNames()) != "Reads local history from Claude Code, Codex, Cursor and 5 more" {
+		t.Fatalf("opening is a card, or its cover copy changed: %q %q %q", OpeningButton, OpeningPrivacy, OpeningSources(SourceNames()))
 	}
 	for _, agent := range Agents {
 		if AgentHistoryPath(agent, "darwin") == "" || AgentHistoryPath(agent, "linux") == "" {
 			t.Fatalf("missing history path for %s", agent)
 		}
-		if !strings.Contains(OpeningSources, AgentNames[agent]) {
-			t.Fatalf("OpeningSources lacks %s: %q", AgentNames[agent], OpeningSources)
+		if !slices.Contains(SourceNames(), AgentNames[agent]) {
+			t.Fatalf("SourceNames lacks %s: %q", AgentNames[agent], SourceNames())
 		}
 	}
 	// Models: split by tokens per model; Cursor's fixture records none and is named on the by-agent card.
@@ -955,5 +957,38 @@ func TestTokensCardOrderingCapAndUntrackedLast(t *testing.T) {
 	}
 	if c2.Vars["at_least"] != true || c2.Footnote != TokensFootnoteAtLeast {
 		t.Fatalf("capped-out untracked agents must still mark total as lower bound: at_least=%v footnote=%q", c2.Vars["at_least"], c2.Footnote)
+	}
+}
+
+// TestOpeningSourcesSummary covers N for the real agent list and the edge
+// cases: no "and 0 more", and fewer than three agents listed whole.
+func TestOpeningSourcesSummary(t *testing.T) {
+	cases := []struct {
+		names []string
+		want  string
+	}{
+		{nil, ""},
+		{[]string{"Claude Code"}, "Reads local history from Claude Code"},
+		{[]string{"Claude Code", "Codex"}, "Reads local history from Claude Code and Codex"},
+		{[]string{"Claude Code", "Codex", "Cursor"}, "Reads local history from Claude Code, Codex and Cursor"},
+		{[]string{"Claude Code", "Codex", "Cursor", "Pi"}, "Reads local history from Claude Code, Codex, Cursor and 1 more"},
+		{SourceNames(), "Reads local history from Claude Code, Codex, Cursor and 5 more"},
+	}
+	for _, c := range cases {
+		got := OpeningSources(c.names)
+		if got != c.want || strings.Contains(got, "and 0 more") {
+			t.Errorf("OpeningSources(%q) = %q, want %q", c.names, got, c.want)
+		}
+	}
+	if len(SourceNames()) != len(Agents) || len(SourceList("")) != len(Agents) {
+		t.Error("source lists do not match Agents")
+	}
+	if want := " and " + strconv.Itoa(len(Agents)-3) + " more"; !strings.HasSuffix(OpeningSources(SourceNames()), want) {
+		t.Errorf("N is not len(Agents)-3: %q", OpeningSources(SourceNames()))
+	}
+	for _, s := range []string{OpeningButton, OpeningPrivacy, OpeningDetails, OpeningSources(SourceNames())} {
+		if strings.Contains(strings.ToLower(s), "coding agents") || strings.Contains(strings.ToLower(s), "this mac") {
+			t.Errorf("cover copy %q", s)
+		}
 	}
 }

@@ -119,8 +119,9 @@
  <label class="nmf"><span>Who&#39;s behind the mask?</span><input id="nm" value="{{.Name}}" maxlength="60" placeholder="Your name (optional)" autocomplete="off" aria-label="Who&#39;s behind the mask?"></label>
  <h1 class="st">{{range .Questions}}<span>{{.}}</span>{{end}}</h1>
  <div class="ss">{{range .Subs}}<div>{{.}}</div>{{end}}</div>
- {{if .Note}}<div class="note"><p>{{.Note}}</p>{{if .Sources}}<p class="srcs">{{.Sources}}</p>{{end}}</div>{{end}}</div>
- <div class="foot"><div class="ctl"><span class="sh">Tap or use the arrow keys</span><button type="button" id="go">Start</button></div></div></section></div>{{end}}
+ <button type="button" id="go" class="unwrap">{{.CoverButton}}</button>
+ <div class="cnote"><p class="priv">{{.CoverPrivacy}}</p>{{if .Sources}}<p class="srcs">{{.Sources}}</p>{{end}}{{if .SourceList}}<details class="srcd"><summary>{{.CoverDetailsLabel}}</summary><p class="dtx">{{.CoverDetails}}</p><ul>{{range .SourceList}}<li><b>{{.Name}}</b> {{.Paths}}</li>{{end}}</ul></details>{{end}}</div></div>
+ <div class="foot"><span class="sh">{{.CoverHint}}</span></div></section></div>{{end}}
 {{define "start_single"}}{{template "head" .}}<body class="single">{{template "start" .}}</body></html>
 {{end}}
 {{define "single"}}{{template "head" .}}<body class="single">{{template "slot" (slot . .Only)}}</body></html>

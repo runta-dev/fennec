@@ -458,16 +458,20 @@ func tokenRefTitleFor(refID, text string) string {
 }
 
 type view struct {
-	CSS        template.CSS
-	Brand1     brand
-	Brand      brand
-	Tag        string
-	Opening    template.URL
-	Start      template.URL
-	Questions  []string
-	Subs       []string
-	Note       string
-	Sources    string
+	CSS       template.CSS
+	Brand1    brand
+	Brand     brand
+	Tag       string
+	Opening   template.URL
+	Start     template.URL
+	Questions []string
+	Subs      []string
+	// The cover's button, privacy line, Details disclosure and bottom hint.
+	CoverButton, CoverPrivacy, CoverDetailsLabel, CoverDetails, CoverHint string
+	Sources                                                               string
+	// SourceList holds the cover's per-agent paths for the collapsed Details
+	// disclosure; empty (a static export) leaves only the one-line Sources.
+	SourceList []wrapped.SourcePaths
 	Beats      map[string]*wrapped.Beat
 	PersonaIDs string
 	Words      struct {
@@ -729,7 +733,9 @@ func build(r wrapped.Report) view {
 	fennec := dataURL("fennec.svg", "image/svg+xml")
 	v.Brand1 = brand{fennec, "Agents Wrapped"} // card 1 is the same for everyone: no year
 	v.Brand = brand{fennec, v.Tag}
-	v.Questions, v.Subs, v.Note, v.Sources = wrapped.OpeningTitle, wrapped.OpeningLines, wrapped.OpeningNote, wrapped.OpeningSources
+	v.Questions, v.Subs, v.Sources = wrapped.OpeningTitle, wrapped.OpeningLines, wrapped.OpeningSources(wrapped.SourceNames())
+	v.CoverButton, v.CoverPrivacy, v.CoverDetailsLabel, v.CoverDetails, v.CoverHint = wrapped.OpeningButton, wrapped.OpeningPrivacy, wrapped.OpeningDetailsLabel, wrapped.OpeningDetails, wrapped.OpeningHint
+	v.SourceList = wrapped.SourceList("")
 	v.Opening = art("silhouette", dataURL(PersonaArtSlot("silhouette"), "image/svg+xml"))
 	v.Start = art(StartArt, v.Opening)
 	v.Pos = map[string]int{}
@@ -960,6 +966,7 @@ func CardOpts(r wrapped.Report, n int, opt Options) ([]byte, error) {
 func StartCard(r wrapped.Report, name string) ([]byte, error) {
 	v := build(r)
 	applyUserName(&v, name)
+	v.SourceList = nil // a static cover keeps the one-line summary only
 	var b bytes.Buffer
 	err := page.ExecuteTemplate(&b, "start_single", v)
 	return b.Bytes(), err

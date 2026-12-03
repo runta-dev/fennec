@@ -241,12 +241,63 @@ var (
 	OpeningLines = []string{"About you,", "all year,", "and it's all good things..."}
 )
 
-// OpeningNote is the first page's plain privacy and cost disclaimer.
-const OpeningNote = "Everything runs locally and costs 0 tokens because there are no model calls. Wrapped computes counts and numbers only (sessions, messages, days, and tokens where available), and no session or conversation content is shown, stored, or uploaded."
+// The cover's copy. Change a line here only; the cover and its tests read
+// these constants.
+const (
+	// OpeningButton starts the story (#go).
+	OpeningButton = "Unwrap my year \u2192"
+	// OpeningPrivacy is the short privacy line under the button.
+	OpeningPrivacy = "Only counts from your local history. Nothing uploaded, no model calls."
+	// OpeningDetailsLabel is the collapsed disclosure's summary; the arrow
+	// flips to "\u25be" while it is open.
+	OpeningDetailsLabel = "\u25b8 Details"
+	// OpeningDetails opens the disclosure, before the per-agent paths.
+	OpeningDetails = "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded."
+	// OpeningHint is the small line at the very bottom of the cover.
+	OpeningHint = "Tap or use the arrow keys"
+)
 
-// OpeningSources lists the 8 agents and the local history paths the collectors
-// read.
-const OpeningSources = "Reads local history for 8 agents: Claude Code (~/.claude/{projects,transcripts}, $CLAUDE_CONFIG_DIR), Codex (~/.codex/{sessions,archived_sessions}), Cursor (~/Library/Application Support/Cursor/User/globalStorage/state.vscdb or ~/.config/Cursor/User/globalStorage/state.vscdb, ~/.cursor/chats, $CURSOR_CONFIG_DIR), Grok CLI (~/.grok/sessions), Grok Bot (~/.grok/agent-host-daemon/sessions), Pi (~/.pi/agent/sessions), Kimi Code (~/.kimi-code/sessions), Antigravity (~/.gemini/antigravity-cli/brain), and Fennec native folders (~/.local/fennec/native*)."
+// SourcePaths is one agent's name and the local history paths its collector
+// reads.
+type SourcePaths struct {
+	Name  string
+	Paths string
+}
+
+// SourceList is every agent Wrapped reads, in Agents order, with the paths
+// AgentHistoryPath reports for goos ("" lists both Cursor locations).
+func SourceList(goos string) []SourcePaths {
+	out := make([]SourcePaths, 0, len(Agents))
+	for _, agent := range Agents {
+		out = append(out, SourcePaths{Name: AgentNames[agent], Paths: AgentHistoryPath(agent, goos)})
+	}
+	return out
+}
+
+// SourceNames are the display names of every agent Wrapped reads, in Agents
+// order.
+func SourceNames() []string {
+	out := make([]string, 0, len(Agents))
+	for _, agent := range Agents {
+		out = append(out, AgentNames[agent])
+	}
+	return out
+}
+
+// OpeningSources is the cover's one-line summary of names, for example
+// "Reads local history from Claude Code, Codex, Cursor and 5 more". It names
+// at most three agents, then counts the rest; fewer are listed whole, and
+// there is no "and 0 more". No names gives "".
+func OpeningSources(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	const shown = 3
+	if len(names) <= shown {
+		return "Reads local history from " + joinAnd(names)
+	}
+	return fmt.Sprintf("Reads local history from %s and %d more", strings.Join(names[:shown], ", "), len(names)-shown)
+}
 
 // AgentHistoryPath describes the local history paths that the collector for
 // agent reads on goos.

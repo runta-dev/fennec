@@ -94,11 +94,12 @@ func TestFirstPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := regexp.MustCompile(`(?s)<div id="start".*?<script>`).FindString(string(page))
-	// The shared header carries the year and the disclaimer uses digits (0 tokens, 8 agents);
+	// The shared header carries the year and the disclaimer uses digits (5 more);
 	// the opening headline and subtitle stay digit-free.
 	visible := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(noHeader(start), " "))
 	for _, want := range []string{"Your agents have", "been talking.", "About you,", "all year,", "and it's all good things...",
-		wrapped.OpeningNote, wrapped.OpeningSources, "0 tokens", "8 agents", "Start", "Who's behind the mask?"} {
+		"Unwrap my year →", "Only counts from your local history. Nothing uploaded, no model calls.",
+		"Reads local history from Claude Code, Codex, Cursor and 5 more", "▸ Details", "Who's behind the mask?"} {
 		if !strings.Contains(visible, want) {
 			t.Errorf("first page lacks %q", want)
 		}
@@ -106,7 +107,7 @@ func TestFirstPage(t *testing.T) {
 	if strings.Contains(visible, "Sharing as") || strings.Contains(string(page), "Sharing as") {
 		t.Fatal("Sharing as must be removed")
 	}
-	withoutNote := regexp.MustCompile(`(?s)<div class="note">.*?</div>`).ReplaceAllString(noHeader(start), " ")
+	withoutNote := regexp.MustCompile(`(?s)<div class="cnote">.*?</div>`).ReplaceAllString(noHeader(start), " ")
 	visibleWithoutNote := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(withoutNote, " "))
 	if regexp.MustCompile(`[0-9]`).MatchString(visibleWithoutNote) || strings.Contains(string(page), "Add a line") || strings.Contains(string(page), `class="paste"`) ||
 		strings.Contains(string(page), `class="card c1"`) || !strings.Contains(start, `id="nm"`) || strings.Contains(start, `class="spot"`) || !strings.Contains(start, `<img class="sil"`) ||
@@ -515,14 +516,118 @@ func TestStartArt(t *testing.T) {
 	}
 }
 
-func TestOpeningSaysLocal(t *testing.T) {
-	p, err := Deck(report(t), Options{})
+// startPage is the first page of a deck: the part before its script.
+func startPage(t *testing.T, r wrapped.Report) string {
+	t.Helper()
+	p, err := Deck(r, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `<div class="note"><p>` + html.EscapeString(wrapped.OpeningNote) + `</p><p class="srcs">` + html.EscapeString(wrapped.OpeningSources) + `</p></div>`
-	if !strings.Contains(string(p), want) {
-		t.Fatalf("opening lacks the local-records disclaimer %q", want)
+	return regexp.MustCompile(`(?s)<div id="start".*?<script>`).FindString(string(p))
+}
+
+// The cover pins its exact strings: the full-width button that starts the
+// story, the short privacy line, the one-line sources summary, and the
+// collapsed Details whose body starts with the stats paragraph and then lists
+// every agent's paths. The old run-on sources block, the old disclaimer and
+// the old Start button are gone.
+func TestCoverButtonPrivacyAndDetails(t *testing.T) {
+	start := startPage(t, report(t))
+	for _, want := range []string{
+		`<button type="button" id="go" class="unwrap">Unwrap my year →</button>`,
+		`<p class="priv">Only counts from your local history. Nothing uploaded, no model calls.</p>`,
+		`<p class="srcs">Reads local history from Claude Code, Codex, Cursor and 5 more</p>`,
+		`<details class="srcd"><summary>▸ Details</summary><p class="dtx">Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.</p><ul>`,
+	} {
+		if !strings.Contains(start, want) {
+			t.Errorf("cover lacks %q", want)
+		}
+	}
+	for _, gone := range []string{"Everything runs locally", "0 tokens", "8 agents", "Reads local history for", ">Start<", "coding agents"} {
+		if strings.Contains(start, gone) {
+			t.Errorf("cover still has %q", gone)
+		}
+	}
+	// Order: headline, then the button, then the privacy line, summary and Details; the hint comes last.
+	order := []string{`<h1 class="st">`, `<div class="ss">`, `id="go"`, `class="priv"`, `class="srcs"`, `<details`, `class="foot"`, "Tap or use the arrow keys"}
+	last := -1
+	for _, mark := range order {
+		i := strings.Index(start, mark)
+		if i < 0 || i <= last {
+			t.Fatalf("cover order: %q at %d after %d", mark, i, last)
+		}
+		last = i
+	}
+	// The disclosure starts closed and holds every agent's paths after the paragraph.
+	d := regexp.MustCompile(`(?s)<details class="srcd"[^>]*>.*?</details>`).FindString(start)
+	if d == "" || strings.Contains(strings.SplitN(d, ">", 2)[0], "open") {
+		t.Fatalf("Details missing or open by default: %q", d)
+	}
+	un := html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(d, ""))
+	prev := strings.Index(un, wrapped.OpeningDetails)
+	if prev < 0 {
+		t.Fatal("Details paragraph missing")
+	}
+	for _, w := range wrapped.SourceList("") {
+		i := strings.Index(un, w.Name+" "+w.Paths)
+		if i < prev {
+			t.Errorf("Details lacks %s after the paragraph: %q", w.Name, un)
+		}
+		prev = i
+	}
+	if strings.Contains(strings.SplitN(start, "<details", 2)[0], "~/.claude") {
+		t.Error("paths show outside the disclosure")
+	}
+	// Restrained: the button has no glow, gradient or shadow.
+	css, _ := assets.ReadFile("assets/style.css")
+	rule := regexp.MustCompile(`\.start \.unwrap\{[^}]*\}`).FindString(string(css))
+	if rule == "" || strings.Contains(rule, "radial") || strings.Contains(rule, "linear-gradient") || regexp.MustCompile(`box-shadow:[^;}]*[1-9]`).MatchString(rule) || strings.Contains(rule, "filter") {
+		t.Errorf("unwrap button style %q", rule)
+	}
+}
+
+// Exported (static) covers and PNG cards never carry the disclosure or paths:
+// only the one-line summary stays.
+func TestExportedCoverAndCardsHaveNoDetailsOrPaths(t *testing.T) {
+	r := report(t)
+	static, err := StartCard(r, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(static)
+	if !strings.Contains(s, `<p class="srcs">Reads local history from Claude Code, Codex, Cursor and 5 more</p>`) {
+		t.Error("static cover lacks the summary line")
+	}
+	for _, bad := range []string{"<details", `class="srcd"`, "▸ Details", "~/.claude", "~/.codex", "Only stats are used"} {
+		if strings.Contains(s, bad) {
+			t.Errorf("static cover carries %q", bad)
+		}
+	}
+	for n := 1; n <= Cards(r); n++ {
+		page, err := Card(r, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, bad := range []string{"<details", `class="srcd"`, "~/.claude", "Reads local history", "Unwrap my year"} {
+			if strings.Contains(string(page), bad) {
+				t.Errorf("card %d carries %q", n, bad)
+			}
+		}
+	}
+	deck, _ := Deck(r, Options{})
+	if stage := strings.SplitN(string(deck), `<div id="start"`, 2)[0]; strings.Contains(stage, `class="srcd"`) || strings.Contains(stage, "Reads local history") {
+		t.Error("the stage frames carry the sources block")
+	}
+}
+
+// The cover story.js starts from #go and the Details toggle flips its arrow
+// without moving the story on.
+func TestCoverScriptStartsFromGoAndFlipsDetails(t *testing.T) {
+	js, _ := assets.ReadFile("assets/story.js")
+	for _, want := range []string{`getElementById('go').addEventListener('click'`, `.srcd`, `'toggle'`, `e.stopPropagation()`} {
+		if !strings.Contains(string(js), want) {
+			t.Errorf("story.js lacks %q", want)
+		}
 	}
 }
 
@@ -709,7 +814,7 @@ func TestAdviceRender(t *testing.T) {
 // rows, the footnote, and the equivalence lines.
 func TestDigitWhitelist(t *testing.T) {
 	r := report(t, `{"type":"assistant","uuid":"r1","timestamp":"2026-09-01T14:30:00Z","message":{"id":"m1","model":"claude-fixture-1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1200000,"output_tokens":300000,"cache_read_input_tokens":900000000,"cache_creation_input_tokens":1000000}}}`)
-	allowed := regexp.MustCompile(`(?s)<div class="label">.*?</div>|<div class="n">.*?</div>|<div class="big[^"]*">.*?</div>|<div class="bk eq[^"]*">.*?</div></div>|<div class="bk eq[^"]*">.*?</div>|<div class="stk">.*?</div>|<div class="panel">.*?</div>\s*</div>\s*</div>\s*</div>|<div class="note">.*?</div>|<div class="top">.*?</div></div>`)
+	allowed := regexp.MustCompile(`(?s)<div class="label">.*?</div>|<div class="n">.*?</div>|<div class="big[^"]*">.*?</div>|<div class="bk eq[^"]*">.*?</div></div>|<div class="bk eq[^"]*">.*?</div>|<div class="stk">.*?</div>|<div class="panel">.*?</div>\s*</div>\s*</div>\s*</div>|<div class="cnote">.*?</div>|<div class="top">.*?</div></div>`)
 	for _, id := range []string{"words", "tokens"} {
 		p, _ := Card(r, pos(r, id))
 		rest := stripTags(allowed.ReplaceAllString(string(p), ""))
