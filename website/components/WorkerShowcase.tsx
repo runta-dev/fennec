@@ -7,7 +7,7 @@ import './worker-showcase.css';
 // (worker-showcase.css), so the picture tells the story without a caption.
 const workers = [
   { name: 'Mac mini', icon: Monitor, job: 'iOS build' },
-  { name: 'Linux box', icon: Server, job: 'Tests' },
+  { name: 'Spare machine', icon: Server, job: 'Tests' },
 ];
 
 export default function WorkerShowcase() {
