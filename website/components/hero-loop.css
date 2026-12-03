@@ -1,219 +1,114 @@
-/* Hero loop (components/HeroLoop.tsx). Every animation runs on one 5 s clock;
-   percentages below are positions within that loop:
-   2–6.5 type codex, hand off 7–23 · 10–15 type claude, hand off 16–32 ·
-   20–24 type agy, hand off 25–41 · 42–48 status · 50–57 lid closes ·
-   57–80 Mac asleep, every lane keeps streaming · 80–88 lid opens ·
-   85–97 reattached. Claude Code and Antigravity reuse Codex's handoff
-   keyframes, shifted by animation-delay (.hl-fly-2, .hl-fly-3). */
+/* Hero loop (components/HeroLoop.tsx): Fennec Cloud in the center, six
+   machines around it, each on a two-lane link. Every link runs the same 6 s
+   cycle, offset by its node's --d (0 to -5 s), so traffic never stops.
+   Percentages are positions within one cycle:
+   0–16 work travels cloud → device (out lane) · 0–4 cloud dock flashes ·
+   14–42 device works (badge spins, progress fills, LEDs blink) ·
+   40–56 result travels device → cloud (back lane) · 42–72 device shows done ·
+   56–66 cloud dock flashes green on arrival. */
 .hero-loop { display:block; width:100%; max-width:760px; height:auto; margin:-4px auto 32px; overflow:visible; }
 .hero-loop text { font-family:var(--font-sans); }
-.hero-loop .hl-mono { font-family:var(--font-mono); font-size:11px; fill:var(--text); }
-.hero-loop .hl-line { font-size:10.5px; opacity:0; }
-.hero-loop .hl-line-handoff { fill:var(--primary); }
-.hero-loop .hl-line-close { fill:var(--muted); }
-.hero-loop .hl-line-return { fill:var(--green); }
-.hero-loop .hl-label { font-size:13px; fill:var(--muted); }
+.hero-loop .hl-label { font-size:12.5px; font-weight:500; fill:var(--text); }
+.hero-loop .hl-label-muted { font-weight:400; fill:var(--muted); }
+.hero-loop .hl-role { font-size:10.5px; fill:var(--muted); }
 .hero-loop .hl-title { font-size:13px; font-weight:500; fill:var(--text); }
 .hero-loop .hl-meta { font-size:11px; fill:var(--muted); }
 .hero-loop .hl-row { font-size:12px; fill:var(--text); }
-.hero-loop .hl-caption { font-size:11px; fill:var(--muted); }
-.hero-loop .hl-zz { font-size:12px; font-weight:500; fill:var(--faint); opacity:0; }
+.hero-loop .hl-dev-mono { font-family:var(--font-mono); font-size:7.5px; fill:var(--text); }
 
-.hero-loop :is(.hl-bezel,.hl-base,.hl-panel,.hl-card,.hl-arc,.hl-arc-trail,.hl-cloud-icon,.hl-capsule rect) { vector-effect:non-scaling-stroke; }
-.hero-loop .hl-bezel { fill:var(--surface); stroke:var(--border); }
-.hero-loop .hl-term { fill:var(--bg); }
-.hero-loop .hl-dot { fill:#e2e2e2; }
-.hero-loop .hl-type-cover { fill:var(--bg); }
-.hero-loop .hl-cursor { fill:var(--primary); }
-.hero-loop .hl-base { fill:#f1f1f1; stroke:var(--border); }
-.hero-loop .hl-notch { fill:#e0e0e0; }
-.hero-loop .hl-arc { fill:none; stroke:#d2d2d2; stroke-width:1.2; stroke-dasharray:3 5; stroke-linecap:round; }
-.hero-loop .hl-arc-trail { fill:none; stroke:var(--primary); stroke-width:1.6; stroke-linecap:round; stroke-dasharray:1 1; stroke-dashoffset:1; opacity:0; }
-.hero-loop .hl-panel { fill:#fafafa; stroke:var(--border); }
-.hero-loop .hl-cloud-icon { fill:none; stroke:var(--text); stroke-width:1.4; stroke-linejoin:round; }
-.hero-loop .hl-live { fill:var(--green); }
-.hero-loop .hl-live-ring { transform-box:fill-box; transform-origin:center; }
-.hero-loop .hl-card { fill:#fff; stroke:var(--border); }
+.hero-loop :is(.hl-panel,.hl-card,.hl-dev-body,.hl-dev-line,.hl-lane,.hl-badge-ring) { vector-effect:non-scaling-stroke; }
+
+/* Cloud */
+.hero-loop .hl-panel { fill:var(--surface-subtle); stroke:var(--border-strong); }
+.hero-loop .hl-card { fill:var(--hl-card-bg, var(--surface)); stroke:var(--border-strong); }
 .hero-loop .hl-horizon-stop { stop-color:var(--hl-card-bg, #fff); }
-.hero-loop .hl-row-flash { fill:var(--primary); opacity:0; }
-.hero-loop .hl-running-dot { fill:var(--green); }
-.hero-loop .hl-block { fill:#ebebeb; }
+.hero-loop .hl-live, .hero-loop .hl-running-dot { fill:var(--green); }
+.hero-loop .hl-live-ring { transform-box:fill-box; transform-origin:center; animation:hl-ping 1.25s ease-out infinite; }
+.hero-loop .hl-block { fill:var(--border-strong); }
 .hero-loop .hl-block-accent { fill:var(--primary); }
-.hero-loop .hl-now { fill:var(--primary); opacity:.6; }
-.hero-loop .hl-caption-away { opacity:0; }
-.hero-loop .hl-capsule { opacity:0; transform-box:fill-box; transform-origin:center; filter:drop-shadow(0 4px 10px rgb(240 120 24 / .22)); }
-.hero-loop .hl-capsule rect { fill:var(--surface); stroke:var(--primary); stroke-width:1.5; }
-.hero-loop .hl-lid { transform-box:view-box; transform-origin:120px 149px; }
-.hero-loop :is(.hl-cmd-2,.hl-cmd-3) { opacity:0; }
+.hero-loop .hl-stream { animation:hl-stream 4s linear infinite; }
 
-.hero-loop .hl-lid { animation:hl-lid 5s infinite; }
-.hero-loop .hl-cmd-1 { animation:hl-cmd-1 5s infinite; }
-.hero-loop .hl-cmd-2 { animation:hl-cmd-2 5s infinite; }
-.hero-loop .hl-cmd-3 { animation:hl-cmd-3 5s infinite; }
-.hero-loop .hl-cmd-1 .hl-type-cover { animation:hl-type-1 5s infinite; }
-.hero-loop .hl-cmd-2 .hl-type-cover { animation:hl-type-2 5s infinite; }
-.hero-loop .hl-cmd-3 .hl-type-cover { animation:hl-type-3 5s infinite; }
-.hero-loop .hl-cursor-move { animation:hl-cursor-move 5s infinite; }
-.hero-loop .hl-cursor { animation:hl-blink 1s step-end infinite; }
-.hero-loop .hl-line-handoff { animation:hl-handoff 5s infinite; }
-.hero-loop .hl-line-close { animation:hl-close 5s infinite; }
-.hero-loop .hl-line-return { animation:hl-return 5s infinite; }
-.hero-loop .hl-z1 { animation:hl-z 5s infinite; }
-.hero-loop .hl-z2 { animation:hl-z 5s -.2s infinite; }
-.hero-loop .hl-arc-trail { animation:hl-trail 5s infinite; }
-.hero-loop .hl-fly-x { animation:hl-fly-x 5s infinite; }
-.hero-loop .hl-fly-y { animation:hl-fly-y 5s infinite; }
-.hero-loop .hl-capsule { animation:hl-capsule 5s infinite; }
-.hero-loop .hl-row-flash { animation:hl-row-flash 5s infinite; }
-.hero-loop .hl-fly-2 { animation-delay:.45s; }
-.hero-loop .hl-fly-3 { animation-delay:.9s; }
-.hero-loop .hl-stream { animation:hl-stream 5s linear infinite; }
-.hero-loop .hl-live-ring { animation:hl-ping 1.25s ease-out infinite; }
-.hero-loop .hl-caption-live { animation:hl-caption-live 5s infinite; }
-.hero-loop .hl-caption-away { animation:hl-caption-away 5s infinite; }
+/* Devices */
+.hero-loop .hl-dev-body { fill:var(--surface); stroke:var(--border-strong); }
+.hero-loop .hl-dev-screen { fill:var(--bg); }
+.hero-loop .hl-dev-line { fill:none; stroke:var(--border-strong); stroke-linecap:round; }
+.hero-loop .hl-dev-detail, .hero-loop .hl-led { fill:var(--border-strong); }
+.hero-loop .hl-dev-mark { fill:var(--muted); }
+.hero-loop .hl-dev-cursor { fill:var(--text); animation:hl-blink 1s step-end infinite; }
+.hero-loop .hl-island { fill:#0b0b0d; }
+.hero-loop .hl-bubble-out { fill:var(--text); opacity:.72; }
+.hero-loop .hl-row-hi { fill:var(--text); opacity:0; }
+.hero-loop .hl-led-on { fill:var(--green); opacity:0; }
+.hero-loop .hl-progress { fill:var(--text); transform-box:fill-box; transform-origin:left center; transform:scaleX(0); }
 
-/* Typing: one character is 6.6px at 11px monospace. */
-@keyframes hl-type-1 {
-  0% { transform:translateX(0); }
-  2% { transform:translateX(0); animation-timing-function:steps(5, end); }
-  6.5% { transform:translateX(33px); }
-  58% { transform:translateX(33px); animation-timing-function:step-end; }
-  60%, 100% { transform:translateX(0); }
+/* Links: two hairline lanes, each with one pulse. Dashes are 10 of 100
+   path units with a gap longer than the path, so a pulse is hidden before
+   it starts (offset 10) and after it ends (offset -100). */
+.hero-loop .hl-lane { fill:none; stroke:var(--border-strong); stroke-width:1; }
+.hero-loop .hl-pulse { fill:none; stroke-width:2; stroke-linecap:round; stroke-dasharray:10 200; stroke-dashoffset:10; }
+.hero-loop .hl-pulse-out { stroke:var(--text); }
+.hero-loop .hl-pulse-back { stroke:var(--green); }
+.hero-loop .hl-dock { opacity:0; }
+.hero-loop .hl-dock-out { fill:var(--text); }
+.hero-loop .hl-dock-back { fill:var(--green); }
+
+/* Badges: a spinner while the device works, then a green check. */
+.hero-loop :is(.hl-badge-work,.hl-badge-done) { opacity:0; transform-box:fill-box; transform-origin:center; }
+.hero-loop .hl-badge-ring { fill:var(--surface); stroke:var(--border-strong); }
+.hero-loop .hl-badge-spin { fill:none; stroke:var(--text); stroke-width:1.3; stroke-linecap:round; stroke-dasharray:30 70; transform-box:fill-box; transform-origin:center; animation:hl-spin .9s linear infinite; }
+.hero-loop .hl-badge-ok { fill:var(--green); }
+.hero-loop .hl-badge-check { fill:none; stroke:#fff; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
+
+.hero-loop :is(.hl-pulse-out,.hl-pulse-back,.hl-dock-out,.hl-dock-back,.hl-badge-work,.hl-badge-done,.hl-progress,.hl-work,.hl-blink) { animation-duration:6s; animation-iteration-count:infinite; animation-delay:var(--d, 0s); }
+.hero-loop .hl-pulse-out { animation-name:hl-pulse-out; }
+.hero-loop .hl-pulse-back { animation-name:hl-pulse-back; }
+.hero-loop .hl-dock-out { animation-name:hl-dock-out; }
+.hero-loop .hl-dock-back { animation-name:hl-dock-back; }
+.hero-loop .hl-badge-work { animation-name:hl-badge-work; }
+.hero-loop .hl-badge-done { animation-name:hl-badge-done; }
+.hero-loop .hl-progress { animation-name:hl-progress; }
+.hero-loop .hl-progress-late { animation-name:hl-progress-late; }
+.hero-loop .hl-work { animation-name:hl-work; }
+.hero-loop .hl-work-late { animation-name:hl-work-late; }
+.hero-loop .hl-row-hi.hl-work { animation-name:hl-row-hi; }
+.hero-loop .hl-blink { animation-name:hl-led; }
+.hero-loop .hl-blink-late { animation-name:hl-led-late; }
+
+@keyframes hl-pulse-out {
+  0% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
+  16%, 100% { stroke-dashoffset:-100; }
 }
-@keyframes hl-type-2 {
-  0% { transform:translateX(0); }
-  10% { transform:translateX(0); animation-timing-function:steps(6, end); }
-  15% { transform:translateX(39.6px); }
-  58% { transform:translateX(39.6px); animation-timing-function:step-end; }
-  60%, 100% { transform:translateX(0); }
+@keyframes hl-pulse-back {
+  0%, 40% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
+  56%, 100% { stroke-dashoffset:-100; }
 }
-@keyframes hl-type-3 {
-  0% { transform:translateX(0); }
-  20% { transform:translateX(0); animation-timing-function:steps(3, end); }
-  24% { transform:translateX(19.8px); }
-  58% { transform:translateX(19.8px); animation-timing-function:step-end; }
-  60%, 100% { transform:translateX(0); }
+@keyframes hl-dock-out { 0% { opacity:1; } 5%, 100% { opacity:0; } }
+@keyframes hl-dock-back { 0%, 55% { opacity:0; } 57% { opacity:1; } 66%, 100% { opacity:0; } }
+@keyframes hl-badge-work { 0%, 14% { opacity:0; transform:scale(.6); } 17%, 39% { opacity:1; transform:scale(1); } 42%, 100% { opacity:0; transform:scale(.6); } }
+@keyframes hl-badge-done { 0%, 40% { opacity:0; transform:scale(.6); } 44% { opacity:1; transform:scale(1.1); } 47%, 69% { opacity:1; transform:scale(1); } 73%, 100% { opacity:0; transform:scale(.8); } }
+@keyframes hl-progress {
+  0%, 15% { transform:scaleX(0); animation-timing-function:cubic-bezier(.3,.1,.5,1); }
+  40%, 72% { transform:scaleX(1); }
+  76%, 100% { transform:scaleX(0); }
 }
-@keyframes hl-cursor-move {
-  0% { transform:translate(0, 0); }
-  2% { transform:translate(0, 0); animation-timing-function:steps(5, end); }
-  6.5% { transform:translate(33px, 0); animation-timing-function:step-end; }
-  9.5% { transform:translate(0, 16px); }
-  10% { transform:translate(0, 16px); animation-timing-function:steps(6, end); }
-  15% { transform:translate(39.6px, 16px); animation-timing-function:step-end; }
-  19.5% { transform:translate(0, 32px); }
-  20% { transform:translate(0, 32px); animation-timing-function:steps(3, end); }
-  24% { transform:translate(19.8px, 32px); }
-  58% { transform:translate(19.8px, 32px); animation-timing-function:step-end; }
-  60%, 100% { transform:translate(0, 0); }
+@keyframes hl-progress-late {
+  0%, 22% { transform:scaleX(0); animation-timing-function:cubic-bezier(.3,.1,.5,1); }
+  40%, 72% { transform:scaleX(1); }
+  76%, 100% { transform:scaleX(0); }
 }
+@keyframes hl-work { 0%, 17% { opacity:0; } 20%, 72% { opacity:1; } 76%, 100% { opacity:0; } }
+@keyframes hl-work-late { 0%, 27% { opacity:0; } 30%, 72% { opacity:1; } 76%, 100% { opacity:0; } }
+@keyframes hl-row-hi { 0%, 17% { opacity:0; } 20%, 72% { opacity:.08; } 76%, 100% { opacity:0; } }
+@keyframes hl-led { 0%, 15% { opacity:0; } 16%, 19% { opacity:1; } 20%, 23% { opacity:0; } 24%, 30% { opacity:1; } 31%, 33% { opacity:0; } 34%, 41% { opacity:1; } 42%, 100% { opacity:0; } }
+@keyframes hl-led-late { 0%, 18% { opacity:0; } 19%, 25% { opacity:1; } 26%, 28% { opacity:0; } 29%, 35% { opacity:1; } 36%, 37% { opacity:0; } 38%, 41% { opacity:1; } 42%, 100% { opacity:0; } }
+@keyframes hl-spin { to { transform:rotate(360deg); } }
 @keyframes hl-blink { 50% { opacity:0; } }
-@keyframes hl-cmd-1 { 0%, 58% { opacity:1; } 60%, 96% { opacity:0; } 99%, 100% { opacity:1; } }
-@keyframes hl-cmd-2 { 0%, 9.4% { opacity:0; } 9.5%, 58% { opacity:1; } 60%, 100% { opacity:0; } }
-@keyframes hl-cmd-3 { 0%, 19.4% { opacity:0; } 19.5%, 58% { opacity:1; } 60%, 100% { opacity:0; } }
-@keyframes hl-handoff { 0%, 41% { opacity:0; } 44%, 58% { opacity:1; } 60%, 100% { opacity:0; } }
-@keyframes hl-close { 0%, 45% { opacity:0; } 48%, 58% { opacity:1; } 60%, 100% { opacity:0; } }
-@keyframes hl-return { 0%, 85% { opacity:0; } 88%, 94% { opacity:1; } 97%, 100% { opacity:0; } }
-@keyframes hl-lid {
-  0%, 50% { transform:scaleY(1); animation-timing-function:cubic-bezier(.55,0,.8,.4); }
-  57%, 80% { transform:scaleY(.035); animation-timing-function:cubic-bezier(.2,.7,.3,1); }
-  88%, 100% { transform:scaleY(1); }
-}
-@keyframes hl-z {
-  0%, 60% { opacity:0; transform:translateY(0); }
-  64% { opacity:1; }
-  76% { opacity:1; transform:translateY(-6px); }
-  80%, 100% { opacity:0; transform:translateY(-8px); }
-}
-@keyframes hl-trail {
-  0%, 6.5% { opacity:0; stroke-dashoffset:1; }
-  7% { opacity:1; stroke-dashoffset:1; animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
-  41%, 44% { opacity:1; stroke-dashoffset:0; }
-  56% { opacity:0; stroke-dashoffset:0; }
-  57%, 100% { opacity:0; stroke-dashoffset:1; }
-}
-/* Codex's handoff: launch at 7%, land on its row at 23% (wide layout: the Cloud row icon is 143 right of the laptop). */
-@keyframes hl-fly-x {
-  0%, 7% { transform:translateX(0); animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
-  23%, 26% { transform:translateX(143px); }
-  27%, 100% { transform:translateX(0); }
-}
-@keyframes hl-fly-y {
-  0%, 7% { transform:translateY(0); animation-timing-function:cubic-bezier(.3,.8,.6,1); }
-  15% { transform:translateY(-42px); animation-timing-function:cubic-bezier(.4,0,.7,.2); }
-  23%, 26% { transform:translateY(var(--hl-dy, 0px)); }
-  27%, 100% { transform:translateY(0); }
-}
-@keyframes hl-capsule {
-  0%, 6.5% { opacity:0; transform:scale(.5); }
-  9%, 22% { opacity:1; transform:scale(1); }
-  26%, 100% { opacity:0; transform:scale(.35); }
-}
-@keyframes hl-row-flash { 0%, 22% { opacity:0; } 24% { opacity:.14; } 34%, 100% { opacity:0; } }
 @keyframes hl-stream { from { transform:translateX(-120px); } to { transform:translateX(0); } }
 @keyframes hl-ping { 0% { opacity:.45; transform:scale(1); } 100% { opacity:0; transform:scale(2.6); } }
-@keyframes hl-caption-live { 0%, 50% { opacity:1; } 53%, 86% { opacity:0; } 90%, 100% { opacity:1; } }
-@keyframes hl-caption-away { 0%, 53% { opacity:0; } 56%, 83% { opacity:1; } 86%, 100% { opacity:0; } }
 
-/* iPhone: asleep on a light lock screen until the Mac sleeps (57%), then wakes on the cloud link,
-   shows the three running agents and a finished-check notice (64%), and
-   sleeps again as the Mac reopens (84%). */
-.hero-loop :is(.hl-phone-body,.hl-phone-link,.hl-phone-arrow) { vector-effect:non-scaling-stroke; }
-.hero-loop .hl-phone-arrow { fill:none; stroke:#c4c4c4; stroke-width:1.2; stroke-linecap:round; stroke-linejoin:round; }
-.hero-loop .hl-phone-pulse-in { animation-delay:.3s; }
-/* Wide layout: Laptop, Cloud, then iPhone on the right. */
-.hero-loop.is-wide .hl-cloud { transform:translateX(-132px); }
-.hero-loop.is-wide .hl-phone { transform:translate(322px, -31px); }
-.hero-loop .hl-phone-body { fill:var(--surface); stroke:var(--border); }
-.hero-loop .hl-phone-screen { fill:var(--bg); }
-.hero-loop .hl-phone-clock { font-size:15px; font-weight:300; fill:var(--muted); letter-spacing:-.02em; }
-.hero-loop .hl-phone-date { font-size:5.5px; fill:var(--faint); }
-.hero-loop .hl-phone-home { fill:var(--border-strong, #d4d4da); }
-.hero-loop .hl-phone-island { fill:#0b0b0d; }
-.hero-loop .hl-phone-lit { fill:var(--surface); }
-.hero-loop .hl-phone-on { opacity:0; animation:hl-phone-on 5s infinite; }
-.hero-loop .hl-phone-lock { animation:hl-phone-lock 5s infinite; }
-.hero-loop .hl-phone-head { font-size:7.5px; font-weight:500; fill:var(--muted); }
-.hero-loop .hl-phone-bar { fill:var(--border); }
-.hero-loop .hl-phone-toast { opacity:0; animation:hl-phone-toast 5s infinite; }
-.hero-loop .hl-phone-toast rect { fill:var(--green); fill-opacity:.14; }
-.hero-loop .hl-phone-toast text { font-size:6px; font-weight:500; fill:var(--green); }
-.hero-loop .hl-phone-link { fill:none; stroke:#d2d2d2; stroke-width:1.2; stroke-dasharray:3 5; stroke-linecap:round; }
-.hero-loop .hl-phone-pulse { fill:none; stroke:var(--primary); stroke-width:1.6; stroke-linecap:round; stroke-dasharray:10 90; stroke-dashoffset:100; opacity:0; animation:hl-phone-pulse 5s infinite; }
-@keyframes hl-phone-on { 0%, 57% { opacity:0; } 60%, 82% { opacity:1; } 85%, 100% { opacity:0; } }
-/* The lock screen hands over to the sessions view instead of showing through it. */
-@keyframes hl-phone-lock { 0%, 56% { opacity:1; } 58%, 83% { opacity:0; } 86%, 100% { opacity:1; } }
-@keyframes hl-phone-toast { 0%, 64% { opacity:0; transform:translateY(4px); } 67%, 82% { opacity:1; transform:translateY(0); } 85%, 100% { opacity:0; } }
-@keyframes hl-phone-pulse {
-  0%, 57% { opacity:0; stroke-dashoffset:100; }
-  58% { opacity:1; stroke-dashoffset:100; animation-timing-function:linear; }
-  70% { opacity:1; stroke-dashoffset:0; }
-  70.01% { stroke-dashoffset:100; animation-timing-function:linear; }
-  82% { opacity:1; stroke-dashoffset:0; }
-  84%, 100% { opacity:0; stroke-dashoffset:0; }
-}
-
-/* Tall layout for phones (HeroLoop.tsx, layouts.tall): the Mac and iPhone sit
-   above the Cloud, so the 380-wide scene renders near its design size. Whole
-   groups move here; capsules curve down into the Cloud rows instead. */
+/* Tall layout for phones (HeroLoop.tsx, layouts.tall): workers above the
+   cloud, screens below, so the 380-wide scene renders near its design size. */
 .hero-loop.is-tall { display:none; max-width:400px; }
-.hero-loop.is-tall :is(.hl-mac,.hl-flights) { transform:translate(-10px, -10px); }
-.hero-loop.is-tall .hl-phone { transform:translate(-40px, -50px); }
-.hero-loop.is-tall .hl-cloud { transform:translate(-407px, 186px); }
-.hero-loop.is-tall .hl-fly-x { animation-name:hl-fly-x-tall; }
-.hero-loop.is-tall .hl-fly-y { animation-name:hl-fly-y-tall; }
-@keyframes hl-fly-x-tall {
-  0%, 7% { transform:translateX(0); animation-timing-function:cubic-bezier(.3,.6,.5,1); }
-  15% { transform:translateX(58px); animation-timing-function:cubic-bezier(.5,0,.5,1); }
-  23%, 26% { transform:translateX(-122px); }
-  27%, 100% { transform:translateX(0); }
-}
-@keyframes hl-fly-y-tall {
-  0%, 7% { transform:translateY(0); animation-timing-function:cubic-bezier(.4,0,.6,1); }
-  15% { transform:translateY(80px); animation-timing-function:cubic-bezier(.4,0,.6,1); }
-  23%, 26% { transform:translateY(var(--hl-dy-tall, 0px)); }
-  27%, 100% { transform:translateY(0); }
-}
 
 @media (max-width:760px) { .hero-loop { margin:-6px auto 22px; } }
 @media (max-width:560px) {
@@ -222,8 +117,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .hero-loop *, .hero-loop { animation:none !important; }
-  .hero-loop :is(.hl-type-cover,.hl-cursor-move) { display:none; }
-  .hero-loop :is(.hl-cmd-2,.hl-cmd-3,.hl-line-handoff,.hl-line-close) { opacity:1; }
-  .hero-loop .hl-arc-trail { opacity:1; stroke-dashoffset:0; }
   .hero-loop .hl-live-ring { opacity:0; }
+  .hero-loop .hl-progress { transform:scaleX(.6); }
 }
