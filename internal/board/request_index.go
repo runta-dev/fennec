@@ -87,7 +87,19 @@ func (s Store) RequestIndex(project string, offset int, revision string, since i
 		}
 		return requestBefore(list[left].Summary, list[right].Summary)
 	})
-	encoded, err := json.Marshal(list)
+	// FEN-693: the revision names the order (which request is at which
+	// offset), so paging stays consistent; not the rows' content. Running
+	// requests rewrite theirs with every bit of output, which made a client
+	// reading ~25 pages hit a conflict and start over again and again.
+	// What changed in a row comes with the next `changes` read.
+	order := make([]struct {
+		Number int    `json:"n"`
+		Status string `json:"s"`
+	}, len(list))
+	for index, row := range list {
+		order[index].Number, order[index].Status = row.Number, row.Status
+	}
+	encoded, err := json.Marshal(order)
 	if err != nil {
 		return RequestPage{}, err
 	}

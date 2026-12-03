@@ -75,6 +75,56 @@ func TestRequestIndexPagesAreSmallAndComplete(t *testing.T) {
 	}
 }
 
+// FEN-693: running requests rewrite their Updated with every bit of output.
+// That must neither move them in the list nor invalidate a paged read that
+// is under way, or a client reading many pages starts over forever.
+func TestRequestIndexRunningOutputKeepsOrderAndRevision(t *testing.T) {
+	store := requestIndexStore(t, 25)
+	for _, number := range []int{3, 4, 5} {
+		request, _ := store.Request("fennec", number)
+		request.Status = Working
+		request.Created = time.Now().Add(time.Duration(number) * time.Hour)
+		if err := store.commit(store.requestPath("fennec", number), request); err != nil {
+			t.Fatal(err)
+		}
+	}
+	running := func(page RequestPage) []int {
+		var numbers []int
+		for _, item := range page.Items {
+			if item.Number >= 3 && item.Number <= 5 {
+				numbers = append(numbers, item.Number)
+			}
+		}
+		return numbers
+	}
+	first, err := store.RequestIndex("fennec", 0, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(running(first)); got != "[5 4 3]" {
+		t.Fatalf("running newest filed first, got %s", got)
+	}
+	// The oldest running request reports output.
+	request, _ := store.Request("fennec", 3)
+	request.Updated = time.Now().Add(time.Minute)
+	if err := store.commit(store.requestPath("fennec", 3), request); err != nil {
+		t.Fatal(err)
+	}
+	again, err := store.RequestIndex("fennec", 0, "", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(running(again)); got != "[5 4 3]" {
+		t.Fatalf("output moved a running request: %s", got)
+	}
+	if again.Revision != first.Revision {
+		t.Fatal("output changed the paging revision")
+	}
+	if _, err := store.RequestIndex("fennec", first.Next, first.Revision, 0); err != nil {
+		t.Fatal("a paged read failed over output:", err)
+	}
+}
+
 func TestRequestIndexChangesDeletionAndPaginationConflict(t *testing.T) {
 	store := requestIndexStore(t, 25)
 	first, err := store.RequestIndex("fennec", 0, "", 0)

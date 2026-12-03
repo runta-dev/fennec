@@ -66,7 +66,9 @@ func sortRequests(list []Summary) {
 }
 
 // requestBefore is the list order: needs you, failed, review, working, the
-// rest; newest first within a group, then by number.
+// rest; newest first within a group, then by number. FEN-693: Running is
+// newest filed first: a running request's Updated moves with each bit of
+// output, and ordering by it swapped the running rows every few seconds.
 func requestBefore(a, b Summary) bool {
 	group := func(status string) int {
 		switch status {
@@ -84,6 +86,9 @@ func requestBefore(a, b Summary) bool {
 	}
 	if group(a.Status) != group(b.Status) {
 		return group(a.Status) < group(b.Status)
+	}
+	if a.Status == Working && b.Status == Working && !a.Created.Equal(b.Created) {
+		return a.Created.After(b.Created)
 	}
 	if !a.Updated.Equal(b.Updated) {
 		return a.Updated.After(b.Updated)
