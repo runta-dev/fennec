@@ -76,7 +76,7 @@ type ThreadBoard interface {
 	SearchThreads(project string, q board.ThreadQuery) ([]board.ThreadHit, int, error)
 
 	CreateRequestFrom(project, author, title string, body string, images []board.Attachment, choice board.Choice, origin *board.Origin) (board.Request, error)
-	CreateRequestDispatched(project, author, title, body string, images []board.Attachment, origin *board.Origin, choose func(board.Project, map[string]board.AgentLoad) string) (board.Request, error)
+	CreateRequestDispatched(project, author, title, body string, images []board.Attachment, origin *board.Origin, asked board.Choice, choose func(board.Project, map[string]board.AgentLoad) string) (board.Request, error)
 	// SetRequestTrigger records which trigger opened a thread (#570).
 	SetRequestTrigger(project string, n int, trigger string) error
 	Change(project string, n int, status string) (board.Request, error)

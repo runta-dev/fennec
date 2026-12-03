@@ -344,7 +344,7 @@ var toolList = []map[string]any{
 	},
 	{
 		"name": "thread",
-		"description": "Act on this project's Fennec threads (requests) for the person. action=create files a new thread in the project, and an agent starts working on it (needs title, body; optional agent). " +
+		"description": "Act on this project's Fennec threads (requests) for the person. action=create files a new thread in the project, and an agent starts working on it (needs title, body; optional agent, and model with it). " +
 			"action=status changes a thread's status (needs ref and status: done = mark it done, stopping its session first if it is still running; stop = stop a running thread's session without closing it (it then needs the person); reopen = reopen a done thread; retry = start it again at once, stopping a running session first). " +
 			"action=follow_up sends a message to the agent working on a thread, as the person's reply (needs ref and text); a thread awaiting review or done goes back to work. " +
 			"action=answer answers the question or permission prompt a thread's agent is waiting on in its session, for the person (needs ref; answers: one entry per question, an option label or free text; for a permission prompt allow, plus text when denying). " +
@@ -364,6 +364,7 @@ var toolList = []map[string]any{
 					"description": "create: ids (the #N after the person's name) of the person's channel messages this thread comes from; the thread keeps their exact words and images to show the person. Default: the person's messages you were started for. Name them when only some of those messages are about this thread, or when the request was made earlier."},
 				"body":        map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
 				"agent":       map[string]any{"type": "string", "description": "create: explicit agent to take it (claude, codex, ...), overriding project defaults and load balancing. Set when the person named one or when recovering from an unavailable agent; empty lets the project's setting pick."},
+				"model":       map[string]any{"type": "string", "description": "create: the model the agent runs, only with agent (claude, codex and kimi take one; e.g. codex gpt-6.2-sol, kimi kimi-code/k3). Set when the person named one, or to give a simple task a cheaper model and a hard one a stronger model. Empty uses the agent's default. A model the agent doesn't have is refused with the list it has; never retry with a different model than the one meant without saying so."},
 				"ref":         map[string]any{"type": "string", "description": "status, follow_up, answer, ask: the thread, e.g. FEN-12."},
 				"status":      map[string]any{"type": "string", "enum": []string{"done", "stop", "reopen", "retry"}},
 				"text":        map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
@@ -519,9 +520,9 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.outbound(raw)
 	case "thread":
 		var in struct {
-			Action, Title, Body, Agent, Ref, Status, Text string
-			Kind, Question, Approve                       string
-			Entry                                         *board.ActionEntry
+			Action, Title, Body, Agent, Model, Ref, Status, Text string
+			Kind, Question, Approve                              string
+			Entry                                                *board.ActionEntry
 			// Project is not in the schema; an agent that still names
 			// another project is told it can't file there.
 			Project                      string
@@ -577,47 +578,66 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 				}
 			}
 		}
+		if in.Action == "create" {
+			return t.create(in.Title, in.Body, strings.TrimSpace(in.Agent), strings.TrimSpace(in.Model), images, origin)
+		}
+		if strings.TrimSpace(in.Model) != "" {
+			return "", errors.New("model applies only to action=create")
+		}
 		return t.thread(in.Action, in.Title, in.Body, in.Agent, in.Ref, in.Status, in.Text, images, origin)
 	}
 	return "", fmt.Errorf("unknown tool %q", name)
 }
 
+// create files a thread (action=create); model, with its agent, is what
+// that agent runs (FEN-743).
+func (t Tools) create(title, body, agent, model string, images []board.Attachment, origin *board.Origin) (string, error) {
+	p, err := t.Store.Project(t.Project)
+	if err != nil {
+		return "", fmt.Errorf("no project %q", t.Project)
+	}
+	title, body = strings.TrimSpace(title), strings.TrimSpace(body)
+	if title == "" || body == "" {
+		return "", errors.New("create needs a title and a body")
+	}
+	if agent != "" && !board.Agents[agent] {
+		return "", fmt.Errorf("unknown agent %q", agent)
+	}
+	if model != "" && agent == "" {
+		return "", errors.New("model needs agent: name the agent that should run it")
+	}
+	var usage *Usage
+	if t.Usage != nil {
+		usage = t.Usage()
+	}
+	r, err := t.Store.CreateRequestDispatched(p.ID, t.Author, title, body, images, origin, board.Choice{Agent: agent, Model: model}, func(current board.Project, loads map[string]board.AgentLoad) string {
+		return pickAgent(current, agent, usage, time.Now(), loads)
+	})
+	var refused *board.ChoiceError
+	if errors.As(err, &refused) {
+		return "", fmt.Errorf("could not file the thread: %s", refused.Reason)
+	}
+	if err != nil {
+		return "", fmt.Errorf("could not file the thread: %w", err)
+	}
+	ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
+	if t.inAgendaWake() {
+		t.recordAgendaAction(ref, r.Number, "create", "filed", oneLine(r.Title, 160), ref+" started: "+oneLine(r.Title, 120))
+	}
+	// #570: a thread filed while acting on triggers alone is the
+	// trigger's, not the person's: closed without their acceptance.
+	if t.Watchers != nil && len(*t.Watchers) > 0 {
+		if err := t.Store.SetRequestTrigger(p.ID, r.Number, (*t.Watchers)[0]); err == nil {
+			return fmt.Sprintf("Filed %s-%d %q in %s%s; it is %s. Opened by the trigger %s: when it is finished, mark it done yourself.", p.Key, r.Number, r.Title, p.Name, takenBy(r), r.Status, (*t.Watchers)[0]), nil
+		}
+	}
+	return fmt.Sprintf("Filed %s-%d %q in %s%s; it is %s.", p.Key, r.Number, r.Title, p.Name, takenBy(r), r.Status), nil
+}
+
 func (t Tools) thread(action, title, body, agent, ref, status, text string, images []board.Attachment, origin *board.Origin) (string, error) {
 	switch action {
 	case "create":
-		p, err := t.Store.Project(t.Project)
-		if err != nil {
-			return "", fmt.Errorf("no project %q", t.Project)
-		}
-		title, body = strings.TrimSpace(title), strings.TrimSpace(body)
-		if title == "" || body == "" {
-			return "", errors.New("create needs a title and a body")
-		}
-		if agent != "" && !board.Agents[agent] {
-			return "", fmt.Errorf("unknown agent %q", agent)
-		}
-		var usage *Usage
-		if t.Usage != nil {
-			usage = t.Usage()
-		}
-		r, err := t.Store.CreateRequestDispatched(p.ID, t.Author, title, body, images, origin, func(current board.Project, loads map[string]board.AgentLoad) string {
-			return pickAgent(current, agent, usage, time.Now(), loads)
-		})
-		if err != nil {
-			return "", fmt.Errorf("could not file the thread: %w", err)
-		}
-		ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
-		if t.inAgendaWake() {
-			t.recordAgendaAction(ref, r.Number, "create", "filed", oneLine(r.Title, 160), ref+" started: "+oneLine(r.Title, 120))
-		}
-		// #570: a thread filed while acting on triggers alone is the
-		// trigger's, not the person's: closed without their acceptance.
-		if t.Watchers != nil && len(*t.Watchers) > 0 {
-			if err := t.Store.SetRequestTrigger(p.ID, r.Number, (*t.Watchers)[0]); err == nil {
-				return fmt.Sprintf("Filed %s-%d %q in %s%s; it is %s. Opened by the trigger %s: when it is finished, mark it done yourself.", p.Key, r.Number, r.Title, p.Name, takenBy(r), r.Status, (*t.Watchers)[0]), nil
-			}
-		}
-		return fmt.Sprintf("Filed %s-%d %q in %s%s; it is %s.", p.Key, r.Number, r.Title, p.Name, takenBy(r), r.Status), nil
+		return t.create(title, body, agent, "", images, origin)
 	case "status":
 		p, n, err := t.find(ref)
 		if err != nil {
@@ -904,6 +924,9 @@ func (t Tools) image(id string) (board.Attachment, error) {
 func takenBy(r board.Request) string {
 	if r.Agent == "" {
 		return ""
+	}
+	if r.Model != "" {
+		return " for " + r.Agent + " on " + r.Model
 	}
 	return " for " + r.Agent
 }

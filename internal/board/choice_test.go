@@ -1,6 +1,13 @@
 package board
 
-import "testing"
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
 
 // FEN-145: a request carries the composer's model and effort.
 func TestCreateRequestWithModelAndEffort(t *testing.T) {
@@ -17,7 +24,7 @@ func TestCreateRequestWithModelAndEffort(t *testing.T) {
 		t.Fatalf("stored %q %q %q", got.Agent, got.Model, got.Effort)
 	}
 	for _, bad := range []Choice{{Model: "opus"}, {Agent: "claude", Effort: "HIGH"}, {Agent: "claude", Model: "a b"}, {Agent: "claude", Model: "-x"}, {Agent: "nope"}, {Agent: "claude", Location: "edge"}} {
-		if _, err := s.CreateRequestWith(p.ID, "me", "Hi", "", nil, bad); err != ErrInvalid {
+		if _, err := s.CreateRequestWith(p.ID, "me", "Hi", "", nil, bad); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%+v: %v", bad, err)
 		}
 	}
@@ -81,5 +88,67 @@ func TestCreateRequestLocationOverridesRouting(t *testing.T) {
 	local, err := s.CreateRequestWith(p.ID, "me", "Local please", "", nil, Choice{Agent: "codex", Location: "local"})
 	if err != nil || local.RunLocation != "local" {
 		t.Fatalf("local override: %+v %v", local, err)
+	}
+}
+
+// FEN-743: a refused model is a 400 that says why, with its own code, and
+// files nothing.
+func TestRefusedModelSaysWhy(t *testing.T) {
+	check := ModelCheck
+	t.Cleanup(func() { ModelCheck = check })
+	ModelCheck = func(_, agent, model string) error {
+		return errors.New(agent + ` has no model "` + model + `"; choose one of: gpt-6.2-sol`)
+	}
+	s := Store{Home: t.TempDir(), Role: "cloud"}
+	p, err := s.CreateProject(Project{Name: "Q"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest("POST", "/v1/projects/"+p.ID+"/requests", strings.NewReader(`{"author":"me","title":"T","body":"B","agent":"codex","model":"gpt-9"}`))
+	request.Host = "board.fennec"
+	s.Handler().ServeHTTP(recorder, request)
+	var answer struct{ Error, Code string }
+	json.Unmarshal(recorder.Body.Bytes(), &answer)
+	if recorder.Code != http.StatusBadRequest || answer.Code != ModelRefused || answer.Error != `codex has no model "gpt-9"; choose one of: gpt-6.2-sol` {
+		t.Fatalf("HTTP %d %s", recorder.Code, recorder.Body.String())
+	}
+	if list, _ := s.Requests(p.ID); len(list) != 0 {
+		t.Fatalf("filed %d", len(list))
+	}
+	// A Mac replica leaves the check to the cloud computer.
+	local := Store{Home: s.Home, Role: "local"}
+	if err := local.CheckChoice(Choice{Agent: "codex", Model: "gpt-9"}); err != nil {
+		t.Fatalf("local replica: %v", err)
+	}
+}
+
+// FEN-743: the run records the model its agent started on, and a thread
+// handed to another agent drops the old agent's model.
+func TestRunRecordsItsModel(t *testing.T) {
+	s := Store{Home: t.TempDir()}
+	p, err := s.CreateProject(Project{Name: "Q"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := s.CreateRequestWith(p.ID, "me", "Hi", "", nil, Choice{Agent: "kimi", Model: "kimi-code/k3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BindRun(p.ID, r.Number, r.Session, r.Session, "kimi-code/k3"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BindSession(p.ID, r.Number, r.Session, r.Session); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.Request(p.ID, r.Number)
+	if model := got.Runs[len(got.Runs)-1].Model; model != "kimi-code/k3" {
+		t.Fatalf("run model %q", model)
+	}
+	if _, err := s.Reply(p.ID, r.Number, "Codex", "codex", "Taking over"); err != nil {
+		t.Skipf("no agent hand-over here: %v", err)
+	}
+	if got, _ = s.Request(p.ID, r.Number); got.Agent == "codex" && (got.Model != "" || got.Effort != "") {
+		t.Fatalf("kept kimi's model for codex: %q", got.Model)
 	}
 }

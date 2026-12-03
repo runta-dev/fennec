@@ -3,6 +3,7 @@ package owner
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -237,5 +238,46 @@ func TestThreadDispatchRotatesAfterCompletion(t *testing.T) {
 		if _, err := store.Complete(project.ID, request.Number, request.Session, request.Agent, "Done", board.Resolved); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+// FEN-743: create takes a model with its agent; the thread asks for it, and a
+// model the agent lacks is refused with the board's reason, filing nothing.
+func TestThreadCreateCarriesTheModel(t *testing.T) {
+	store, project := setup(t)
+	check := board.ModelCheck
+	t.Cleanup(func() { board.ModelCheck = check })
+	board.ModelCheck = func(_, agent, model string) error {
+		if agent == "kimi" && model == "kimi-code/k3" {
+			return nil
+		}
+		return fmt.Errorf("%s has no model %q; choose one of: kimi-code/k3", agent, model)
+	}
+	tools := Tools{Store: store, Author: "me", Project: project.ID}
+	out, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Copy fix","body":"Fix the label","agent":"kimi","model":"kimi-code/k3"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var number int
+	fmt.Sscanf(out, "Filed NR-%d", &number)
+	request, err := store.Request(project.ID, number)
+	if err != nil || request.Agent != "kimi" || request.Model != "kimi-code/k3" || request.Runs[0].Agent != "kimi" {
+		t.Fatalf("model lost: %+v %v", request, err)
+	}
+	if want := "for kimi on kimi-code/k3"; !strings.Contains(out, want) {
+		t.Fatalf("answer %q lacks %q", out, want)
+	}
+	before, _ := store.Requests(project.ID)
+	for _, in := range []struct{ args, want string }{
+		{`{"action":"create","title":"T","body":"B","agent":"kimi","model":"k9"}`, `no model "k9"; choose one of: kimi-code/k3`},
+		{`{"action":"create","title":"T","body":"B","model":"kimi-code/k3"}`, "model needs agent"},
+		{`{"action":"follow_up","ref":"NR-1","text":"x","model":"kimi-code/k3"}`, "only to action=create"},
+	} {
+		if _, err := tools.Call("thread", json.RawMessage(in.args)); err == nil || !strings.Contains(err.Error(), in.want) {
+			t.Fatalf("%s: %v, want %q", in.args, err, in.want)
+		}
+	}
+	if after, _ := store.Requests(project.ID); len(after) != len(before) {
+		t.Fatalf("a refused model filed a thread: %d → %d", len(before), len(after))
 	}
 }

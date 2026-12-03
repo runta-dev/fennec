@@ -776,6 +776,14 @@ func (s Store) Handler() http.Handler {
 
 func writeError(w http.ResponseWriter, err error) {
 	code, message := http.StatusInternalServerError, "board unavailable"
+	var choice *ChoiceError
+	if errors.As(err, &choice) {
+		// FEN-743: say why the model was refused, never "invalid".
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": choice.Reason, "code": ModelRefused})
+		return
+	}
 	switch {
 	case errors.Is(err, ErrNotFound):
 		code, message = http.StatusNotFound, "not found"
@@ -842,6 +850,9 @@ type pipeAddr struct{}
 
 func (pipeAddr) Network() string { return "pipe" }
 func (pipeAddr) String() string  { return "board" }
+
+// ModelRefused is the error code of a refused agent and model choice.
+const ModelRefused = "unsupported_model"
 
 // AgentModels lists the agents requests can ask for on this computer, with
 // their models and efforts (FEN-145). The program sets it; the board has no

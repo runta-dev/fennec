@@ -29,6 +29,12 @@ const MissingImagesFailure = "Its images did not reach the computer that runs it
 // MissingMessagesFailure: a run arrived by replication without its thread.
 const MissingMessagesFailure = "Its messages did not reach the computer that runs it"
 
+// ModelAgentFailure is shown on a thread that asks for a model of an agent
+// that can't start here (FEN-743).
+func ModelAgentFailure(agent, model, why string) string {
+	return fmt.Sprintf("%s can't start (%s), and this thread asks for its model %s: retry once it can, or file it again without the model", agent, why, model)
+}
+
 // StartRun starts the agent session of a run that was just given out (state
 // "starting") and records how it went: running, or failed for the person to
 // retry. Its caller holds the run's start lock.
@@ -52,6 +58,12 @@ func StartRun(ctx context.Context, store board.Store, executor Executor, command
 	if failure := readinessFailure(store.Home, request.Agent, request.RunLocation); failure != "" {
 		if request.RunLocation == "local" {
 			_, err := store.ReassignStart(p.ID, request.Number, request.Session, request.Agent, "cloud")
+			return err
+		}
+		if request.Model != "" {
+			// FEN-743: another agent can't run the model this thread asks
+			// for; say so instead of quietly starting it on another model.
+			_, err := store.FailStart(p.ID, request.Number, request.Session, ModelAgentFailure(request.Agent, request.Model, failure))
 			return err
 		}
 		replacement := ""

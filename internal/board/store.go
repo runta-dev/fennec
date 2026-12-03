@@ -1062,6 +1062,44 @@ func (c Choice) Valid() bool {
 	return Agents[c.Agent] && (c.Model == "" || modelPattern.MatchString(c.Model)) && (c.Effort == "" || effortPattern.MatchString(c.Effort))
 }
 
+// ModelCheck reports why agent can't run model on this computer (FEN-743),
+// naming the models it can. queuescheduler sets it from the agents' own
+// model lists; where it is nil (tests) only the name's shape is checked.
+var ModelCheck func(home, agent, model string) error
+
+// ChoiceError is a refused agent and model choice, with the reason to show
+// whoever asked. It counts as ErrInvalid.
+type ChoiceError struct{ Reason string }
+
+func (e *ChoiceError) Error() string        { return e.Reason }
+func (e *ChoiceError) Is(target error) bool { return target == ErrInvalid }
+
+// CheckChoice explains why a requested model can't be honoured: never run a
+// thread on another model than the one asked for (FEN-743). A choice without
+// a model is left to Valid.
+func (s Store) CheckChoice(c Choice) error {
+	if c.Model == "" {
+		return nil
+	}
+	if c.Agent == "" {
+		return &ChoiceError{"a model needs an agent: name the agent that should run " + strconv.Quote(c.Model)}
+	}
+	if !Agents[c.Agent] {
+		return &ChoiceError{fmt.Sprintf("unknown agent %q", c.Agent)}
+	}
+	if !modelPattern.MatchString(c.Model) {
+		return &ChoiceError{fmt.Sprintf("invalid model name %q", c.Model)}
+	}
+	// A Mac replica passes new requests on to the cloud computer, whose
+	// agents run them; its own model lists don't apply.
+	if ModelCheck != nil && s.Role != "local" {
+		if err := ModelCheck(s.Home, c.Agent, c.Model); err != nil {
+			return &ChoiceError{err.Error()}
+		}
+	}
+	return nil
+}
+
 // CreateRequestWith posts a request for the chosen agent, model and effort.
 func (s Store) CreateRequestWith(project, author, title string, body string, images []Attachment, choice Choice) (Request, error) {
 	return s.createRequest(project, author, title, body, images, choice, nil, nil, nil)
@@ -1073,14 +1111,20 @@ func (s Store) CreateRequestFrom(project, author, title string, body string, ima
 	return s.createRequest(project, author, title, body, images, choice, nil, origin, nil)
 }
 
-func (s Store) CreateRequestDispatched(project, author, title, body string, images []Attachment, origin *Origin, choose func(Project, map[string]AgentLoad) string) (Request, error) {
-	return s.createRequest(project, author, title, body, images, Choice{}, nil, origin, choose)
+// CreateRequestDispatched files a thread whose agent choose picks; asked is
+// the agent and model the caller named (FEN-743: a model needs its agent,
+// and the thread is refused rather than started on another agent).
+func (s Store) CreateRequestDispatched(project, author, title, body string, images []Attachment, origin *Origin, asked Choice, choose func(Project, map[string]AgentLoad) string) (Request, error) {
+	return s.createRequest(project, author, title, body, images, Choice{Agent: asked.Agent, Model: asked.Model}, nil, origin, choose)
 }
 
 // createRequest posts a request; from, when set, is the external author of
 // Feedback (FEN-222).
 func (s Store) createRequest(project, author, title string, body string, images []Attachment, choice Choice, from *External, origin *Origin, choose func(Project, map[string]AgentLoad) string) (Request, error) {
 	agent := choice.Agent
+	if err := s.CheckChoice(choice); err != nil {
+		return Request{}, err
+	}
 	if !choice.Valid() {
 		return Request{}, ErrInvalid
 	}
@@ -1129,6 +1173,9 @@ func (s Store) createRequest(project, author, title string, body string, images 
 		agent = choose(p, loads)
 		if agent != "" && !Agents[agent] {
 			return Request{}, ErrInvalid
+		}
+		if choice.Model != "" && agent != choice.Agent {
+			return Request{}, &ChoiceError{fmt.Sprintf("this project sends threads to %s, which can't run %s's model %q", agent, choice.Agent, choice.Model)}
 		}
 	}
 	now := s.now()
@@ -1202,6 +1249,11 @@ func (s Store) Reply(project string, n int, author, agent, body string) (Request
 		r.Status = NeedsYou
 		r.Reclaim = false
 		r.Closed = nil
+		if r.Agent != agent {
+			// A model belongs to its agent (FEN-743): the new one starts on
+			// its own default.
+			r.Model, r.Effort = "", ""
+		}
 		r.Agent = agent
 		r.Delivered = id
 		recordRun(&r, NeedsYou, now)

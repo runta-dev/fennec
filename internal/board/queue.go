@@ -7,8 +7,11 @@ import (
 )
 
 type Run struct {
-	ID         string     `json:"id"`
-	Agent      string     `json:"agent,omitempty"`
+	ID    string `json:"id"`
+	Agent string `json:"agent,omitempty"`
+	// Model is what the agent started on (FEN-743): the thread's own
+	// model, else the agent's default when it could be read.
+	Model      string     `json:"model,omitempty"`
 	InputAfter int        `json:"input_after,omitempty"`
 	InputUIDs  []string   `json:"input_uids,omitempty"`
 	Session    string     `json:"session"`
@@ -27,6 +30,13 @@ func (r Request) ExecutionSession() string {
 }
 
 func (s Store) BindSession(project string, n int, run, session string) error {
+	return s.BindRun(project, n, run, session, "")
+}
+
+// BindRun is BindSession that also records the model the run's agent
+// started on (FEN-743), so the thread shows what it really runs; "" keeps
+// what is recorded.
+func (s Store) BindRun(project string, n int, run, session, model string) error {
 	unlock, err := s.lock()
 	if err != nil {
 		return err
@@ -42,10 +52,17 @@ func (s Store) BindSession(project string, n int, run, session string) error {
 	if r.Session != run || len(r.Runs) == 0 {
 		return ErrConflict
 	}
-	if r.Runs[len(r.Runs)-1].Session == session {
+	last := &r.Runs[len(r.Runs)-1]
+	if model != "" && !modelPattern.MatchString(model) {
+		model = ""
+	}
+	if last.Session == session && (model == "" || last.Model == model) {
 		return nil
 	}
-	r.Runs[len(r.Runs)-1].Session = session
+	last.Session = session
+	if model != "" {
+		last.Model = model
+	}
 	r.Updated = s.now()
 	return s.commit(s.requestPath(project, n), r)
 }

@@ -229,12 +229,25 @@ func (b boardClient) call(ctx context.Context, method, path string, body any) (j
 		return nil, &control.Fault{Code: "not_found", Message: "Not found"}
 	case status == http.StatusConflict:
 		return nil, &control.Fault{Code: "conflict", Message: "Changed elsewhere; refresh"}
+	case status == http.StatusBadRequest && refusedModel(data) != "":
+		// FEN-743: why the model can't run, not a generic "invalid".
+		return nil, &control.Fault{Code: board.ModelRefused, Message: refusedModel(data)}
 	case status >= 400 && status < 500:
 		return nil, &control.Fault{Code: "invalid_params", Message: "Check the values and try again"}
 	case status >= 500:
 		return nil, &control.Fault{Code: "board_failed", Message: "Could not save this", Retryable: true}
 	}
 	return data, nil
+}
+
+// refusedModel is the board's reason for refusing an agent and model
+// choice, or "" for any other answer.
+func refusedModel(data []byte) string {
+	var answer struct{ Error, Code string }
+	if json.Unmarshal(data, &answer) != nil || answer.Code != board.ModelRefused {
+		return ""
+	}
+	return strings.Join(strings.Fields(answer.Error), " ")
 }
 
 func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Controller) {

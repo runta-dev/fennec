@@ -20,7 +20,7 @@ import (
 )
 
 const sessionHelp = `Usage: fen session <command> --project <id> [--number <n>] [--json]
-  create  --title <title> (--body <text|-> | --body-file <path>) [--attach <file>...] [--agent <agent>] [--cloud|--local]
+  create  --title <title> (--body <text|-> | --body-file <path>) [--attach <file>...] [--agent <agent> [--model <model>]] [--cloud|--local]
   steer   --number <n> (--body <text|-> | --body-file <path>) [--attach <file>...]  (waits until the agent has submitted it, else fails with "queued, not submitted: <reason>")
   download --number <n> <remote-path> [-o <local>] [--max-bytes N] [--force]  (copy one file from the session's workspace; sha256 verified end to end)
   status  --number <n>  (state, waiting question, messages and reports; for a working/running execution session also input_pending / input_pending_kind / input_pending_preview when the TUI still holds an unsubmitted paste or follow-ups queue — preview is the placeholder only, never the draft body)
@@ -33,6 +33,8 @@ All commands return JSON. Use --body - or --text - to read stdin; --body-file to
 --attach <file> (repeatable on create/steer) stages up to 8 regular files of 8 MiB each outside the 64 KiB body cap; each is put next to the session and named in the prompt so the agent can read it. Example: fen session create --project starter --title "Review PR" --body - --attach pr.diff < prompt.md
 download <remote-path> is relative to the session workspace (~/.fen/<session>); an absolute path must lie inside it. '..' and symlinks leaving the workspace are refused; only regular files are sent. The file is streamed to a temp file next to -o (default: its base name in the current directory), its sha256 is computed on the session and re-verified here, and only then is it renamed into place; a mismatch or truncated stream exits 1 and leaves nothing. An existing local file is never replaced unless --force. --max-bytes caps the size (default 64 MiB, at most 512 MiB; over the cap exits 2). Result: {project, number, session, path, bytes, sha256, remote_sha256, verified, local_path}. Example: fen session download --project starter --number 12 out/0001.mbox -o /tmp/p.mbox --json
 Optional: --author <name> (default: me), --timeout <duration> (default: 60s; steer waits up to 2m30s for the agent to confirm; download waits 10m, longer for a larger --max-bytes).
+create --model runs the agent on that model (Claude Code, Codex and Kimi Code take one);
+a model the agent lacks is refused with the models it has, never swapped for another.
 create --cloud / --local overrides automatic routing for that session only
 and does not rewrite shared agent routing.
 Exit codes: 0 success, 1 operation failed, 2 invalid input, 3 sign-in required,
@@ -129,6 +131,8 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 				failure.code, failure.message, failure.exit = "not_found", "Project, thread or session not found", 4
 			case "invalid_params":
 				failure.code, failure.message, failure.exit = "invalid_input", "Check the supplied values", 2
+			case board.ModelRefused:
+				failure.code, failure.message, failure.exit = board.ModelRefused, fault.Message, 2
 			case "conflict", "board_changed":
 				failure.code, failure.message, failure.exit = "conflict", "State changed or action is unavailable; read status again", 6
 			default:
@@ -153,7 +157,7 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	allowed := map[string]bool{"project": true, "json": true, "timeout": true}
 	switch action {
 	case "create":
-		for _, name := range []string{"title", "body", "body-file", "attach", "agent", "author", "cloud", "local"} {
+		for _, name := range []string{"title", "body", "body-file", "attach", "agent", "model", "author", "cloud", "local"} {
 			allowed[name] = true
 		}
 	case "steer":
@@ -181,6 +185,7 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	var attachFiles stringList
 	flags.Var(&attachFiles, "attach", "")
 	agent := flags.String("agent", "", "")
+	model := flags.String("model", "", "")
 	author := flags.String("author", "me", "")
 	question := flags.String("question", "", "")
 	text := flags.String("text", "", "")
@@ -329,7 +334,16 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 			if *agent != "" && !board.Agents[*agent] {
 				return invalid("Unknown agent; run fen agents for available agents")
 			}
+			if *model != "" && *agent == "" {
+				return invalid("--model needs --agent: name the agent that runs it")
+			}
+			if *model != "" && !(board.Choice{Agent: *agent, Model: *model}).Valid() {
+				return invalid("Invalid --model name")
+			}
 			create := map[string]any{"author": *author, "title": *title, "body": value, "agent": *agent}
+			if *model != "" {
+				create["model"] = *model
+			}
 			location := ""
 			switch {
 			case *cloud:

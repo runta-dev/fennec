@@ -122,7 +122,7 @@ func TestUnavailableCloudAgentFallsBackWithinProject(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	request, err := store.CreateRequestWith(project.ID, "me", "Work", "Do it", nil, board.Choice{Agent: "agy", Model: "agy-model", Effort: "high"})
+	request, err := store.CreateRequestWith(project.ID, "me", "Work", "Do it", nil, board.Choice{Agent: "agy", Effort: "high"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,5 +136,36 @@ func TestUnavailableCloudAgentFallsBackWithinProject(t *testing.T) {
 	}
 	if _, err := store.ReassignStart(project.ID, request.Number, request.Session, "agy", "local"); err != board.ErrConflict {
 		t.Fatalf("reassigned a running session: %v", err)
+	}
+}
+
+// FEN-743: a thread that names a model is never moved to another agent (and
+// so another model) when its own can't start; it fails and says why.
+func TestUnavailableAgentWithAModelFailsInsteadOfSwitching(t *testing.T) {
+	previous, check := AgentReadyAt, board.ModelCheck
+	t.Cleanup(func() { AgentReadyAt, board.ModelCheck = previous, check })
+	board.ModelCheck = nil
+	AgentReadyAt = func(home, agent, location string) agentReadiness {
+		return agentReadiness{Installed: agent == "codex", SignedIn: agent == "codex", Ready: agent == "codex"}
+	}
+	store := board.Store{Home: t.TempDir(), Role: "cloud"}
+	project, err := store.CreateProject(board.Project{Name: "Fallback", Agents: []string{"kimi", "codex"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := store.CreateRequestWith(project.ID, "me", "Work", "Do it", nil, board.Choice{Agent: "kimi", Model: "kimi-code/k3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	executor := &executorFixture{}
+	if err := StartRun(context.Background(), store, executor, "fen", project, request); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.Request(project.ID, request.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if executor.starts != 0 || got.Status != board.Failed || got.Agent != "kimi" || got.Model != "kimi-code/k3" || !strings.Contains(got.Failure, "kimi-code/k3") {
+		t.Fatalf("starts=%d request=%+v", executor.starts, got)
 	}
 }

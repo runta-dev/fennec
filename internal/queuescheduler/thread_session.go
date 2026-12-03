@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fennec/internal/board"
 	r "fennec/internal/runtime"
+	"fennec/internal/setup"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -119,12 +120,23 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 			break
 		}
 	}
+	launchedModel := ""
 	if terminal.Address == "" {
 		p, err := store.Project(project)
 		if err != nil {
 			return r.LocalTerminal{}, false, false, err
 		}
-		args := LaunchArguments(p, request, agent)
+		args, model, err := LaunchArguments(p, request, agent)
+		if err != nil {
+			return r.LocalTerminal{}, false, false, err
+		}
+		if model == "" && modelAgents[agent] {
+			// The agent's own default, to show what the thread runs.
+			if state, err := setup.NativeModels(ctx, store.Home, agent, false); err == nil {
+				model = state.Model
+			}
+		}
+		launchedModel = model
 		id := request.Session
 		if latest.State != "starting" || id == "" || latest.Session != latest.ID {
 			id = fmt.Sprintf("%x", sha256.Sum256([]byte(previous+"/resume")))[:32]
@@ -183,7 +195,7 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		return r.LocalTerminal{}, false, false, err
 	}
 	mark(ctx, "label")
-	if err = store.BindSession(project, number, request.Session, id); err != nil {
+	if err = store.BindRun(project, number, request.Session, id, launchedModel); err != nil {
 		return r.LocalTerminal{}, false, false, err
 	}
 	mark(ctx, "bind")
@@ -193,15 +205,30 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 }
 
 // LaunchArguments are the model and reasoning-effort flags for the agent of a
-// thread: what the person picked in the composer (FEN-145), else the model of
-// the queue's worker entry. Only Claude Code and Codex take them.
-func LaunchArguments(p board.Project, request board.Request, agent string) []string {
-	if agent != "claude" && agent != "codex" {
-		return nil
+// thread, and the model they name: what the thread asked for (FEN-145 in the
+// composer, FEN-743 when filed with a model), else the model of the queue's
+// worker entry. Claude Code and Codex take a model and effort, Kimi Code a
+// model. A thread whose model is for another agent is an error, never
+// started on some other model.
+func LaunchArguments(p board.Project, request board.Request, agent string) ([]string, string, error) {
+	if request.Model != "" && request.Agent != agent {
+		return nil, "", fmt.Errorf("this thread asks for %s's model %q but would start on %s", request.Agent, request.Model, agent)
+	}
+	if !modelAgents[agent] {
+		if request.Model != "" {
+			return nil, "", fmt.Errorf("%s doesn't take a model, so it can't run %q", agent, request.Model)
+		}
+		return nil, "", nil
 	}
 	model, effort := "", ""
-	if request.Agent == agent && (board.Choice{Agent: agent, Model: request.Model, Effort: request.Effort}).Valid() {
-		model, effort = request.Model, request.Effort
+	if request.Agent == agent {
+		if !(board.Choice{Agent: agent, Model: request.Model, Effort: request.Effort}).Valid() {
+			if request.Model != "" {
+				return nil, "", fmt.Errorf("invalid model %q", request.Model)
+			}
+		} else {
+			model, effort = request.Model, request.Effort
+		}
 	}
 	if model == "" {
 		for _, worker := range p.Workers {
@@ -216,13 +243,14 @@ func LaunchArguments(p board.Project, request board.Request, agent string) []str
 		args = append(args, "--model", model)
 	}
 	if effort != "" {
-		if agent == "claude" {
+		switch agent {
+		case "claude":
 			args = append(args, "--effort", effort)
-		} else {
+		case "codex":
 			args = append(args, "-c", "model_reasoning_effort="+effort)
 		}
 	}
-	return args
+	return args, model, nil
 }
 
 // launchPrompt is the prompt to give a fresh agent on its command line, or

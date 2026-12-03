@@ -185,6 +185,8 @@ func TestSessionCommandRejectsInputBeforeConnecting(t *testing.T) {
 		{"create", "--project", "p", "--title", "Title", "--body", "-"},
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "invalid"},
 		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--cloud", "--local"},
+		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--model", "gpt-6.2-sol"},
+		{"create", "--project", "p", "--title", "Title", "--body", "Text", "--agent", "codex", "--model", "gpt 6; rm"},
 		{"answer", "--project", "p", "--number", "1", "--allow"},
 		{"answer", "--project", "p", "--number", "1", "--question", "q", "--allow", "--deny"},
 		{"answer", "--project", "p", "--number", "1", "--question", "q", "--picks", "[1]"},
@@ -346,5 +348,31 @@ func TestSessionBodyFileRejectsBeforeConnecting(t *testing.T) {
 		if ExitCode(err) != 2 || !json.Valid([]byte(err.Error())) {
 			t.Fatalf("%v: %v", args, err)
 		}
+	}
+}
+
+// FEN-743: --model goes to the board with its agent, and the board's reason
+// for refusing a model reaches the person, as invalid input.
+func TestSessionCreateSendsTheModelAndShowsWhyItWasRefused(t *testing.T) {
+	var sent map[string]any
+	call := func(_ context.Context, method string, params map[string]any, into any) error {
+		if method != "board.call" {
+			return nil
+		}
+		sent, _ = params["body"].(map[string]any)
+		return &control.Fault{Code: board.ModelRefused, Message: `kimi has no model "k9"; choose one of: kimi-code/k3`}
+	}
+	err := runSessionCommand([]string{"create", "--project", "p", "--title", "T", "--body", "B", "--agent", "kimi", "--model", "k9", "--cloud", "--json"}, strings.NewReader(""), io.Discard, call)
+	if sent["agent"] != "kimi" || sent["model"] != "k9" {
+		t.Fatalf("sent %v", sent)
+	}
+	if ExitCode(err) != 2 || !strings.Contains(err.Error(), "choose one of: kimi-code/k3") || !strings.Contains(err.Error(), board.ModelRefused) {
+		t.Fatalf("refusal: %v", err)
+	}
+	if got := refusedModel([]byte(`{"error":"kimi has no model \"k9\"","code":"unsupported_model"}`)); got != `kimi has no model "k9"` {
+		t.Fatalf("refusedModel: %q", got)
+	}
+	if got := refusedModel([]byte(`{"error":"invalid"}`)); got != "" {
+		t.Fatalf("other 400: %q", got)
 	}
 }

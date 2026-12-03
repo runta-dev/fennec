@@ -691,6 +691,12 @@ impl FennecWindow {
             .filter(|a| !a.is_empty())
             .or_else(|| summary.as_ref().map(|r| r.agent.clone()))
             .unwrap_or_default();
+        // FEN-743: the model beside the agent, what the thread really runs.
+        let model = detail
+            .as_ref()
+            .or(summary.as_ref())
+            .map(|r| r.running_model().to_owned())
+            .filter(|m| !agent.is_empty() && !m.is_empty());
         let activity = session
             .as_ref()
             .map(|s| s.activity.clone())
@@ -770,6 +776,16 @@ impl FennecWindow {
                         sessions::agent_name(&agent).to_owned()
                     }),
             )
+            .when_some(model, |d, model| {
+                d.child(
+                    div()
+                        .debug_selector(|| "session-modal-model".into())
+                        .flex_none()
+                        .text_size(px(12.5))
+                        .text_color(c("f_muted"))
+                        .child(model),
+                )
+            })
             .when_some(reference, |d, reference| {
                 d.child(
                     h_flex()

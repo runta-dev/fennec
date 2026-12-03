@@ -18,6 +18,13 @@ fen session status --project my-project --number 12 --json
 fen session output --project my-project --number 12 --json
 ```
 
+`--model` (with `--agent`) runs that agent on a model: Claude Code, Codex and
+Kimi Code take one, e.g. `--agent kimi --model kimi-code/k3` or
+`--agent codex --model gpt-6.2-sol`. A model the agent doesn't have on the
+computer that runs it is refused (exit 2, code `unsupported_model`) with the
+models it does have; the thread is never started on another model. The model a
+run started on is in its `runs[].model`.
+
 All successful commands emit JSON, even without `--json`. `status` returns the
 complete thread, including `status`, `session`, `runs`, `messages`, and any current
 `question`. Agent reports are messages; a missing report does not imply completion.

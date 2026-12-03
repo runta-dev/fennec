@@ -1,0 +1,73 @@
+package queuescheduler
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"fennec/internal/board"
+)
+
+// kimiHome is a home whose cloud Kimi Code knows two models.
+func kimiHome(t *testing.T) string {
+	t.Helper()
+	home := t.TempDir()
+	dir := filepath.Join(home, ".local/fennec/native/kimi")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{filepath.Join(home, ".local"), filepath.Join(home, ".local/fennec"), filepath.Join(home, ".local/fennec/native")} {
+		os.Chmod(d, 0o700)
+	}
+	config := "[models.'kimi-code/k3']\ndisplay_name = 'K3'\nmodel = 'k3'\nprovider = 'managed:kimi-code'\n\n" +
+		"[models.'kimi-code/kimi-for-coding']\ndisplay_name = 'K2.8'\nmodel = 'kimi-for-coding'\nprovider = 'managed:kimi-code'\n"
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(config), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return home
+}
+
+// FEN-743: a model is checked against the agent's own list, and a refusal
+// says which models there are instead of starting on another one.
+func TestModelCheckUsesTheAgentsOwnModels(t *testing.T) {
+	home := kimiHome(t)
+	if err := checkModel(home, "kimi", "kimi-code/k3"); err != nil {
+		t.Fatalf("listed Kimi model refused: %v", err)
+	}
+	err := checkModel(home, "kimi", "kimi-code/k9")
+	if err == nil || !strings.Contains(err.Error(), "kimi-code/k3") || !strings.Contains(err.Error(), "kimi-code/kimi-for-coding") {
+		t.Fatalf("unknown Kimi model: %v", err)
+	}
+	if err := checkModel(home, "cursor", "anything"); err == nil || !strings.Contains(err.Error(), "doesn't take a model") {
+		t.Fatalf("agent without models: %v", err)
+	}
+	// The cloud's list for /v1/agents offers Kimi's models too.
+	item, ok := agentModels(t.Context(), home, "kimi")
+	if !ok || len(item.Models) != 3 || item.Models[1].ID != "kimi-code/k3" {
+		t.Fatalf("kimi models %+v ok=%v", item.Models, ok)
+	}
+}
+
+// FEN-743: the board refuses a thread whose model its agent can't run, with
+// the reason, and files one it can with that model.
+func TestBoardRefusesAModelItsAgentLacks(t *testing.T) {
+	store := board.Store{Home: kimiHome(t), Role: "cloud"}
+	project, err := store.CreateProject(board.Project{Name: "Models", Agents: []string{"kimi"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.CreateRequestWith(project.ID, "me", "Work", "Do it", nil, board.Choice{Agent: "kimi", Model: "kimi-code/k9"})
+	var refused *board.ChoiceError
+	if !errors.As(err, &refused) || !errors.Is(err, board.ErrInvalid) || !strings.Contains(refused.Reason, "no model \"kimi-code/k9\"") {
+		t.Fatalf("unknown model: %v", err)
+	}
+	if _, err = store.CreateRequestWith(project.ID, "me", "Work", "Do it", nil, board.Choice{Model: "kimi-code/k3"}); !errors.As(err, &refused) || !strings.Contains(refused.Reason, "needs an agent") {
+		t.Fatalf("model without agent: %v", err)
+	}
+	r, err := store.CreateRequestWith(project.ID, "me", "Work", "Do it", nil, board.Choice{Agent: "kimi", Model: "kimi-code/k3"})
+	if err != nil || r.Agent != "kimi" || r.Model != "kimi-code/k3" {
+		t.Fatalf("listed model: %+v %v", r, err)
+	}
+}

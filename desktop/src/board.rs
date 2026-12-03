@@ -362,6 +362,9 @@ pub struct Request {
     pub updated: String,
     pub running_since: String,
     pub agent: String,
+    /// FEN-743: the model the thread asked for, with its agent (board
+    /// Request.Model); empty for the agent's default.
+    pub model: String,
     pub session: String,
     pub run_location: String,
     pub failure: String,
@@ -517,9 +520,20 @@ pub struct Run {
     pub session: String,
     pub location: String,
     pub state: String,
+    /// FEN-743: what the run's agent started on, when the computer knew.
+    pub model: String,
 }
 
 impl Request {
+    /// FEN-743: the model the thread really runs: its latest run's, else
+    /// the one it asked for; empty when neither is known.
+    pub fn running_model(&self) -> &str {
+        match self.runs.last() {
+            Some(run) if !run.model.is_empty() => &run.model,
+            _ => &self.model,
+        }
+    }
+
     pub fn age_timestamp(&self) -> &str {
         if self.status == "working" || self.status == "queued" {
             if is_set(&self.running_since) { &self.running_since } else { &self.created }
@@ -549,6 +563,23 @@ impl Request {
             .rev()
             .find_map(|run| sessions.iter().find(|s| s.name == run.session))
             .or_else(|| sessions.iter().find(|s| s.name == self.session))
+    }
+}
+
+#[cfg(test)]
+mod running_model_tests {
+    use super::Request;
+
+    // FEN-743: the thread shows what its latest run started on, else the
+    // model it asked for.
+    #[test]
+    fn the_latest_run_names_the_model() {
+        let asked: Request = serde_json::from_str(r#"{"agent":"kimi","model":"kimi-code/k3","runs":[{"id":"a"}]}"#).unwrap();
+        assert_eq!(asked.running_model(), "kimi-code/k3");
+        let started: Request =
+            serde_json::from_str(r#"{"agent":"codex","runs":[{"id":"a","model":"gpt-6"},{"id":"b","model":"gpt-6.2-sol"}]}"#).unwrap();
+        assert_eq!(started.running_model(), "gpt-6.2-sol");
+        assert_eq!(Request::default().running_model(), "");
     }
 }
 
