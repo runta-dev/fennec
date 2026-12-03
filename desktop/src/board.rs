@@ -5,6 +5,7 @@
 use anyhow::{Context as _, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
+#[cfg(not(test))]
 use std::io::Write;
 use std::process::Stdio;
 
@@ -651,17 +652,23 @@ mod running_time_tests {
 #[cfg(test)]
 pub(crate) mod test_board {
     use serde_json::Value;
+    use std::cell::RefCell;
     use std::collections::HashMap;
-    use std::sync::Mutex;
 
-    static ANSWERS: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
+    thread_local! {
+        /// FEN-806: each test's own answers. libtest runs every test on its
+        /// own thread, and a gpui test runs its tasks on that thread too.
+        /// Shared answers let one test's `/v1/projects` replace another's
+        /// projects mid-test whenever they ran at the same time.
+        static ANSWERS: RefCell<HashMap<String, Value>> = RefCell::new(HashMap::new());
+    }
 
     pub(crate) fn set(path: &str, value: Value) {
-        ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().insert(path.to_owned(), value);
+        ANSWERS.with(|answers| answers.borrow_mut().insert(path.to_owned(), value));
     }
 
     pub(super) fn get(path: &str) -> Option<Value> {
-        ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(path).cloned()
+        ANSWERS.with(|answers| answers.borrow().get(path).cloned())
     }
 }
 
@@ -829,6 +836,7 @@ mod thread_tests {
     }
 }
 
+#[cfg(not(test))]
 fn command() -> Option<String> {
     if let Some(c) = std::env::var_os("FENNEC_BOARD_CMD") {
         return Some(c.to_string_lossy().into_owned());
@@ -874,6 +882,24 @@ pub fn call(method: &str, path: &str, body: Option<Value>) -> Result<Value> {
         }
         return Ok(value);
     }
+    // FEN-806: a test never reaches a real board. On a computer running
+    // Fennec (Jarvis, which also runs the macOS CI) an unstubbed read went
+    // to the person's live board: its project list replaced the test's and
+    // the Integrations page drew nothing. Unstubbed reads fail as when
+    // Fennec isn't running.
+    #[cfg(test)]
+    {
+        let _ = body;
+        bail!("no test answer for {method} {path}")
+    }
+    #[cfg(not(test))]
+    live_call(method, path, body)
+}
+
+/// A board call through the running Fennec: its control socket, else its
+/// `board-call` command.
+#[cfg(not(test))]
+fn live_call(method: &str, path: &str, body: Option<Value>) -> Result<Value> {
     if crate::control::available() {
         return control_call(
             if crate::core_bin::cloud() {
