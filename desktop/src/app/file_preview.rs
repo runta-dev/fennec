@@ -56,7 +56,8 @@ pub(super) fn snapshot() {
 #[cfg(target_os = "macos")]
 mod native {
     use gpui::Window;
-    use objc2::{class, msg_send};
+    use objc2::{class, msg_send, sel};
+    use objc2::runtime::{AnyClass, ClassBuilder, Sel};
     use objc2::rc::{Allocated, Retained};
     use objc2::runtime::{AnyObject, Bool};
     use objc2_foundation::{NSRect, NSPoint, NSSize, NSString};
@@ -68,15 +69,33 @@ mod native {
     #[link(name = "Quartz", kind = "framework")]
     unsafe extern "C" {}
 
-    struct Panel { generation: u64, alert: Retained<AnyObject>, container: Retained<AnyObject>, label: Retained<AnyObject>, content: Option<Retained<AnyObject>> }
+    struct Panel { generation: u64, window: Retained<AnyObject>, container: Retained<AnyObject>, label: Retained<AnyObject>, _handler: Retained<AnyObject>, content: Option<Retained<AnyObject>> }
     thread_local! { static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) }; }
+
+    unsafe extern "C-unwind" fn close_preview(_: &AnyObject, _: Sel, sender: &AnyObject) {
+        unsafe {
+            let sheet: Retained<AnyObject> = msg_send![sender, window];
+            let parent: Option<Retained<AnyObject>> = msg_send![&*sheet, sheetParent];
+            if let Some(parent) = parent { let _: () = msg_send![&*parent, endSheet: &*sheet]; }
+            let _: () = msg_send![&*sheet, orderOut: std::ptr::null::<AnyObject>()];
+        }
+    }
+
+    fn handler_class() -> &'static AnyClass {
+        static CLASS: std::sync::OnceLock<&'static AnyClass> = std::sync::OnceLock::new();
+        CLASS.get_or_init(|| {
+            let mut builder = ClassBuilder::new(c"FennecFilePreviewActions", class!(NSObject)).unwrap();
+            unsafe { builder.add_method(sel!(closePreview:), close_preview as unsafe extern "C-unwind" fn(_, _, _)); }
+            builder.register()
+        })
+    }
 
     pub(super) fn open(window: &Window) -> u64 {
         PANEL.with(|slot| unsafe {
             let mut slot = slot.borrow_mut();
             let generation = slot.as_ref().map_or(1, |panel| panel.generation + 1);
             if let Some(previous) = slot.as_ref() {
-                let sheet: Retained<AnyObject> = msg_send![&*previous.alert, window];
+                let sheet = previous.window.clone();
                 let parent: Option<Retained<AnyObject>> = msg_send![&*sheet, sheetParent];
                 if let Some(parent) = parent { let _: () = msg_send![&*parent, endSheet: &*sheet]; }
                 let _: () = msg_send![&*sheet, orderOut: std::ptr::null::<AnyObject>()];
@@ -85,19 +104,26 @@ mod native {
             let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return generation; };
             let view = &*(handle.ns_view.as_ptr() as *const AnyObject);
             let parent: Retained<AnyObject> = msg_send![view, window];
-            let alert: Retained<AnyObject> = msg_send![class!(NSAlert), new];
-            let _: () = msg_send![&*alert, setMessageText: &*NSString::from_str("Fennec")];
-            let _: Retained<AnyObject> = msg_send![&*alert, addButtonWithTitle: &*NSString::from_str(&crate::i18n::t("preview_close"))];
+            let panel_frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(720.0, 570.0));
+            let allocated: Allocated<AnyObject> = msg_send![class!(NSPanel), alloc];
+            let sheet: Retained<AnyObject> = msg_send![allocated, initWithContentRect: panel_frame styleMask: 1usize backing: 2usize defer: Bool::NO];
+            let _: () = msg_send![&*sheet, setTitle: &*NSString::from_str("Fennec")];
+            let _: () = msg_send![&*sheet, setReleasedWhenClosed: Bool::NO];
             let label: Retained<AnyObject> = msg_send![class!(NSTextField), labelWithString: &*NSString::from_str("0%")];
-            let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(640.0, 24.0));
+            let frame = NSRect::new(NSPoint::new(16.0, 280.0), NSSize::new(688.0, 24.0));
             let _: () = msg_send![&*label, setFrame: frame];
             let allocated: Allocated<AnyObject> = msg_send![class!(NSView), alloc];
-            let container: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame];
+            let container: Retained<AnyObject> = msg_send![allocated, initWithFrame: panel_frame];
             let _: () = msg_send![&*container, setWantsLayer: Bool::YES];
             let _: () = msg_send![&*container, addSubview: &*label];
-            let _: () = msg_send![&*alert, setAccessoryView: &*container];
-            let _: () = msg_send![&*alert, beginSheetModalForWindow: &*parent completionHandler: std::ptr::null::<AnyObject>()];
-            *slot = Some(Panel { generation, alert, container, label, content: None });
+            let handler: Retained<AnyObject> = msg_send![handler_class(), new];
+            let button: Retained<AnyObject> = msg_send![class!(NSButton), buttonWithTitle: &*NSString::from_str(&crate::i18n::t("preview_close")) target: &*handler action: sel!(closePreview:)];
+            let _: () = msg_send![&*button, setFrame: NSRect::new(NSPoint::new(604.0, 10.0), NSSize::new(100.0, 30.0))];
+            let _: () = msg_send![&*button, setKeyEquivalent: &*NSString::from_str("\u{1b}")];
+            let _: () = msg_send![&*container, addSubview: &*button];
+            let _: () = msg_send![&*sheet, setContentView: &*container];
+            let _: () = msg_send![&*parent, beginSheet: &*sheet completionHandler: std::ptr::null::<AnyObject>()];
+            *slot = Some(Panel { generation, window: sheet, container, label, _handler: handler, content: None });
             generation
         })
     }
@@ -106,8 +132,7 @@ mod native {
         PANEL.with(|slot| unsafe {
             let mut slot = slot.borrow_mut();
             let Some(panel) = slot.as_mut().filter(|panel| panel.generation == generation) else { return false; };
-            let sheet: Retained<AnyObject> = msg_send![&*panel.alert, window];
-            let visible: Bool = msg_send![&*sheet, isVisible];
+            let visible: Bool = msg_send![&*panel.window, isVisible];
             if !visible.as_bool() { return false; }
             let state = state.unwrap_or_else(|| serde_json::json!({"failed": true}));
             if state["failed"] == true {
@@ -121,7 +146,7 @@ mod native {
             if state["ready"] != true { return true; }
             let Some(path) = state["path"].as_str() else { return false; };
             let url: Retained<AnyObject> = msg_send![class!(NSURL), fileURLWithPath: &*NSString::from_str(path)];
-            let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(720.0, 520.0));
+            let frame = NSRect::new(NSPoint::new(0.0, 50.0), NSSize::new(720.0, 520.0));
             let content: Retained<AnyObject> = if state["metadata"]["kind"] == "web" {
                 let config: Retained<AnyObject> = msg_send![class!(WKWebViewConfiguration), new];
                 let store: Retained<AnyObject> = msg_send![class!(WKWebsiteDataStore), nonPersistentDataStore];
@@ -155,16 +180,9 @@ mod native {
                 quick
             };
             let title = state["metadata"]["title"].as_str().filter(|title| !title.is_empty()).or(state["metadata"]["name"].as_str()).unwrap_or("Fennec");
-            let parent: Option<Retained<AnyObject>> = msg_send![&*sheet, sheetParent];
-            let Some(parent) = parent else { return false; };
-            let alert: Retained<AnyObject> = msg_send![class!(NSAlert), new];
-            let _: () = msg_send![&*alert, setMessageText: &*NSString::from_str(title)];
-            let _: Retained<AnyObject> = msg_send![&*alert, addButtonWithTitle: &*NSString::from_str(&crate::i18n::t("preview_close"))];
-            let _: () = msg_send![&*alert, setAccessoryView: &*content];
-            let _: () = msg_send![&*parent, endSheet: &*sheet];
-            let _: () = msg_send![&*sheet, orderOut: std::ptr::null::<AnyObject>()];
-            let _: () = msg_send![&*alert, beginSheetModalForWindow: &*parent completionHandler: std::ptr::null::<AnyObject>()];
-            panel.alert = alert;
+            let _: () = msg_send![&*panel.window, setTitle: &*NSString::from_str(title)];
+            let _: () = msg_send![&*panel.label, removeFromSuperview];
+            let _: () = msg_send![&*panel.container, addSubview: &*content];
             panel.content = Some(content);
             true
         })
@@ -189,8 +207,7 @@ mod native {
                     let _: () = msg_send![&**content, evaluateJavaScript: &*NSString::from_str("JSON.stringify({text:document.body.innerText,width:innerWidth,height:innerHeight,visibility:document.visibilityState})") completionHandler: &*completion];
                 }
             }
-            let window: Retained<AnyObject> = msg_send![&*panel.alert, window];
-            let view: Retained<AnyObject> = msg_send![&*window, contentView];
+            let view: Retained<AnyObject> = msg_send![&*panel.window, contentView];
             let bounds: NSRect = msg_send![&*view, bounds];
             let bitmap: Option<Retained<AnyObject>> = msg_send![&*view, bitmapImageRepForCachingDisplayInRect: bounds];
             let Some(bitmap) = bitmap else { return; };
