@@ -6,7 +6,7 @@
 
 **Any agent, long-horizon.**
 
-Run Codex, Claude Code, Antigravity, and other CLI agents in a persistent cloud computer connected to your Mac. Close your laptop—your agents keep working, and your iPhone stays in the loop.
+Run Codex, Claude Code, Antigravity and other coding agents on a cloud computer connected to your Mac. Close your laptop and they keep working; check in from your iPhone anytime.
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -18,8 +18,8 @@ Run Codex, Claude Code, Antigravity, and other CLI agents in a persistent cloud 
 
 <p align="center">
   <a href="https://runfennec.com/download/fennec/latest"><b>Download for macOS</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/self-hosted/"><b>Self-hosted →</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/"><b>Website →</b></a>
+  <a href="https://runfennec.com/self-hosted/"><b>Self-hosted</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>Website</b></a>
 </p>
 
 <p align="center">
@@ -51,9 +51,9 @@ Run Codex, Claude Code, Antigravity, and other CLI agents in a persistent cloud 
 
 ### Keep Your Terminal
 
-Launch agents the way you already do—in your own terminal with **tmux**, **cmux**, **Herdr**, or **Rex**—and monitor live sessions from the macOS menu bar.
+Start agents the way you already do, in your own terminal with **tmux**, **cmux**, **Herdr** or **Rex**. The macOS menu bar shows every live session.
 
-[Get started →](#install)
+[Get started](#install)
 
 </td>
 <td width="54%">
@@ -63,11 +63,11 @@ Launch agents the way you already do—in your own terminal with **tmux**, **cmu
 <tr>
 <td width="46%" valign="middle">
 
-### 24/7 Cloud Execution
+### Runs While You're Away
 
-Brain in the cloud, hands on your Mac. Close your terminal or sleep your laptop without stopping long-running work—on Runta Cloud or your own Linux server.
+Agents run on a cloud computer, so closing the terminal or putting your Mac to sleep doesn't stop them. Use Runta Cloud or your own Linux server.
 
-[Self-hosted guide →](deploy/byoc/README.md)
+[Self-hosting guide](https://runfennec.com/self-hosted/)
 
 </td>
 <td width="54%">
@@ -77,9 +77,9 @@ Brain in the cloud, hands on your Mac. Close your terminal or sleep your laptop 
 <tr>
 <td width="46%" valign="middle">
 
-### Detach &amp; Reattach with `fen`
+### Pick Up Where You Left Off
 
-Press `Ctrl+C` to detach your terminal without ending the cloud session. Run `fen` anytime to jump straight back into any live session.
+Press `Ctrl+C` to leave a session while the agent keeps working in the cloud. Run `fen` to jump back in.
 
 ```sh
 fen                    # Pick a live session
@@ -95,9 +95,9 @@ fen stop <name>        # Stop a session
 <tr>
 <td width="46%" valign="middle">
 
-### Governance &amp; Sandbox
+### Your Mac, Your Permission
 
-Your Mac's files and tools stay behind explicit approval boundaries. Pick **Ask for approval**, **Approve for me**, or **Full access** per workflow.
+Agents use the files and tools on your Mac only as far as you allow: **Ask for approval**, **Approve for me** or **Full access**.
 
 </td>
 <td width="54%">
@@ -107,11 +107,11 @@ Your Mac's files and tools stay behind explicit approval boundaries. Pick **Ask 
 <tr>
 <td width="46%" valign="middle">
 
-### iPhone Companion
+### iPhone App
 
-Check every running session, follow replies and tool runs, and reply or stop agents from your iPhone when you're away from your desk.
+See every running session, follow replies and commands, and reply to or stop an agent when you're away from your desk.
 
-[Join iOS TestFlight →](https://testflight.apple.com/join/D7rsJRPs)
+[Join the TestFlight beta](https://testflight.apple.com/join/D7rsJRPs)
 
 </td>
 <td width="54%" align="center">
@@ -121,11 +121,11 @@ Check every running session, follow replies and tool runs, and reply or stop age
 <tr>
 <td width="46%" valign="middle">
 
-### Optional Model Routing
+### Choose Your Models
 
-Use your agents' native accounts by default, or enable **Magpie** (`fen settings magpie on`) to route across API keys, subscriptions, and local models.
+Agents use their own accounts by default. Turn on **Magpie** in **Settings** to use API keys, other subscriptions or local models.
 
-[Magpie docs →](https://usemagpie.ai)
+[About Magpie](https://usemagpie.ai)
 
 </td>
 <td width="54%">
@@ -138,7 +138,7 @@ Use your agents' native accounts by default, or enable **Magpie** (`fen settings
 
 ## Supported Agents
 
-Cloud execution is built in for the following agents, with native credential sync into an isolated cloud sandbox:
+Fennec works with these agents:
 
 <p>
   <a href="https://github.com/openai/codex"><kbd><img src="native/macos/UI/icons/codex-color.svg" alt="Codex" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
@@ -153,7 +153,7 @@ Cloud execution is built in for the following agents, with native credential syn
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
 </p>
 
-<sub>Also bridges <a href="docs/codex-desktop-cloud.md">Codex Desktop</a> to the cloud. See <a href="docs/agent-shims.md">agent shims</a> and <a href="docs/native-agent-credentials.md">credential sync</a> for per-agent details.</sub>
+<sub>Codex in the ChatGPT desktop app can run in the cloud too.</sub>
 
 ---
 
@@ -163,12 +163,14 @@ Cloud execution is built in for the following agents, with native credential syn
 
 ### macOS (Apple Silicon)
 
-- **[Download Fennec (Latest Stable)](https://runfennec.com/download/fennec/latest)** · [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)
-- Open Fennec from your menu bar, sign in with Runta (or pair your own server below), switch an agent to **Cloud computer**, and launch it in your terminal (`codex`, `claude`, `agy`, etc.).
+1. [**Download Fennec**](https://runfennec.com/download/fennec/latest) and open it from the menu bar. Also on [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest).
+2. Sign in with Runta, or use your own server (see Self-hosted below).
+3. In **Agents**, set your agent to **Cloud computer**. It keeps the account you already use with it.
+4. Run the agent in your terminal as usual: `codex`, `claude`, `agy` and so on.
 
-### iOS Companion
+### iPhone
 
-- **[Join TestFlight](https://testflight.apple.com/join/D7rsJRPs)** to monitor and steer your cloud sessions from your iPhone.
+[Join the TestFlight beta](https://testflight.apple.com/join/D7rsJRPs) to follow and steer your cloud sessions from your iPhone.
 
 ### `fen` CLI (Linux &amp; macOS)
 
@@ -176,11 +178,14 @@ Cloud execution is built in for the following agents, with native credential syn
 curl -fsSL https://runfennec.com/install.sh | sh
 ```
 
-Installs the latest stable `fen` for your OS and CPU into `~/.local/bin` after checking its SHA256. No sudo, no Go. Direct downloads: `https://runfennec.com/download/fen/latest/<os>-<arch>` (`linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`) and [`checksums`](https://runfennec.com/download/fen/latest/checksums). macOS builds are Developer ID signed and notarized.
+No sudo needed. Then run `fen login` to sign in.
 
 ### For Agent (Grok Bot, Muse, Dots &amp; other personal agents)
 
-Send this prompt to your personal agent (Grok Bot, Muse, Dots) or any shell-capable agent to install `fen` and complete device sign-in:
+Send the prompt below to your personal agent (Grok Bot, Muse, Dots) or any agent that can run shell commands. It installs `fen` and sends you a sign-in link to approve.
+
+<details>
+<summary>Show the prompt</summary>
 
 ```text
 Install and sign in to Fennec (`fen` CLI):
@@ -194,20 +199,22 @@ Install and sign in to Fennec (`fen` CLI):
 8. Use `fen session stop|retry|done --project <project-id> --number <number> --json`. Poll status after stopping. Run `fen session --help` for details. Errors go to stderr: exit 2 invalid input, 3 sign-in required, 4 not found, 5 unavailable/timeout, 6 conflict, 1 other failure. Inspect status after a timeout before repeating a mutation.
 ```
 
+</details>
+
 ### Self-hosted (Bring Your Own Server)
 
-Run the cloud computer on any Linux server (`amd64` or `arm64`) with Docker and SSH—no Runta account required:
+Run the cloud computer on your own Linux server with Docker and SSH. No Runta account needed.
 
 ```sh
 fen cloud byoc deploy you@your-server
 ```
 
-See [deploy/byoc/README.md](deploy/byoc/README.md) for manual Docker deployment and options.
+See the [self-hosting guide](https://runfennec.com/self-hosted/) for details.
 
 ---
 
-## Developing &amp; Feedback
+## Feedback
 
-- **Contribute:** See [DEVELOP.md](DEVELOP.md) for architecture, builds, signing, and checks.
-- **Docs:** Browse [docs/](docs/README.md) for setup, CLI, and runtime guides.
-- **Issues:** [Report a bug or share feedback](https://github.com/runta-dev/fennec/issues). Third-party notices are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[Report a bug or share an idea](https://github.com/runta-dev/fennec/issues).
+
+<sub>For developers: <a href="DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="docs/README.md">Docs</a> &nbsp;·&nbsp; <a href="THIRD_PARTY_NOTICES.md">Third-party notices</a></sub>

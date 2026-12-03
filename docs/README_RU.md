@@ -6,7 +6,7 @@
 
 **Любой агент — для долгих задач.**
 
-Запускайте Codex, Claude Code, Antigravity и другие CLI-агенты на постоянном облачном компьютере, подключённом к вашему Mac. Закройте ноутбук — агенты продолжат работу, а iPhone будет держать вас в курсе.
+Запускайте Codex, Claude Code, Antigravity и других агентов для программирования на облачном компьютере, подключённом к вашему Mac. Закройте ноутбук — они продолжат работу, а следить за ними можно с iPhone.
 
 <p align="center">
   <a href="https://github.com/runta-dev/fennec"><img src="https://img.shields.io/github/stars/runta-dev/fennec?style=flat&amp;label=%E2%98%85&amp;color=F38D25" alt="GitHub stars" /></a>
@@ -18,8 +18,8 @@
 
 <p align="center">
   <a href="https://runfennec.com/download/fennec/latest"><b>Скачать для macOS</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/self-hosted/"><b>Свой сервер →</b></a> &nbsp;·&nbsp;
-  <a href="https://runfennec.com/"><b>Сайт →</b></a>
+  <a href="https://runfennec.com/self-hosted/"><b>Свой сервер</b></a> &nbsp;·&nbsp;
+  <a href="https://runfennec.com/"><b>Сайт</b></a>
 </p>
 
 <p align="center">
@@ -51,9 +51,9 @@
 
 ### Привычный терминал остаётся с вами
 
-Запускайте агентов так, как привыкли — в своём терминале с **tmux**, **cmux**, **Herdr** или **Rex** — и следите за активными сессиями из строки меню macOS.
+Запускайте агентов как обычно, в своём терминале с **tmux**, **cmux**, **Herdr** или **Rex**. Все активные сессии видны в строке меню macOS.
 
-[Быстрый старт →](#install)
+[Быстрый старт](#install)
 
 </td>
 <td width="54%">
@@ -63,11 +63,11 @@
 <tr>
 <td width="46%" valign="middle">
 
-### Облачное выполнение 24/7
+### Работает, пока вас нет
 
-Мозг в облаке, руки на вашем Mac. Закрывайте терминал или отправляйте ноутбук в сон, не прерывая долгую работу — в Runta Cloud или на собственном Linux-сервере.
+Агенты работают на облачном компьютере, поэтому закрытый терминал или спящий Mac их не останавливает. Используйте Runta Cloud или свой Linux-сервер.
 
-[Руководство по self-hosted →](../deploy/byoc/README.md)
+[Руководство по своему серверу](https://runfennec.com/self-hosted/)
 
 </td>
 <td width="54%">
@@ -77,9 +77,9 @@
 <tr>
 <td width="46%" valign="middle">
 
-### Отключение и переподключение через `fen`
+### Продолжайте с того же места
 
-Нажмите `Ctrl+C`, чтобы отключить терминал, не останавливая облачную сессию. Выполните `fen` в любой момент, чтобы сразу вернуться в нужную активную сессию.
+Нажмите `Ctrl+C`, чтобы выйти из сессии: агент продолжит работу в облаке. Запустите `fen`, чтобы вернуться.
 
 ```sh
 fen                    # Выбрать активную сессию
@@ -95,9 +95,9 @@ fen stop <name>        # Остановить сессию
 <tr>
 <td width="46%" valign="middle">
 
-### Контроль доступа и песочница
+### Ваш Mac — ваши правила
 
-Файлы и инструменты на вашем Mac защищены явными границами подтверждения. Выбирайте **Ask for approval**, **Approve for me** или **Full access** под каждый сценарий.
+Вы решаете, насколько агенты могут пользоваться файлами и инструментами на вашем Mac: **Ask for approval**, **Approve for me** или **Full access**.
 
 </td>
 <td width="54%">
@@ -109,9 +109,9 @@ fen stop <name>        # Остановить сессию
 
 ### Приложение для iPhone
 
-Проверяйте все запущенные сессии, следите за ответами и вызовами инструментов, а также отвечайте агентам или останавливайте их с iPhone, когда вы не за рабочим столом.
+Смотрите все активные сессии, следите за ответами и командами, отвечайте агенту или останавливайте его, когда вы не за компьютером.
 
-[Присоединиться к iOS TestFlight →](https://testflight.apple.com/join/D7rsJRPs)
+[Присоединиться к бете в TestFlight](https://testflight.apple.com/join/D7rsJRPs)
 
 </td>
 <td width="54%" align="center">
@@ -121,11 +121,11 @@ fen stop <name>        # Остановить сессию
 <tr>
 <td width="46%" valign="middle">
 
-### Опциональная маршрутизация моделей
+### Выбирайте модели
 
-По умолчанию используйте родные аккаунты агентов или включите **Magpie** (`fen settings magpie on`) для маршрутизации между API-ключами, подписками и локальными моделями.
+По умолчанию каждый агент использует свой аккаунт. Включите **Magpie** в **Settings**, чтобы использовать API-ключи, другие подписки или локальные модели.
 
-[Документация Magpie →](https://usemagpie.ai)
+[О Magpie](https://usemagpie.ai)
 
 </td>
 <td width="54%">
@@ -138,7 +138,7 @@ fen stop <name>        # Остановить сессию
 
 ## Поддерживаемые агенты
 
-Облачное выполнение встроено для следующих агентов с нативной синхронизацией учётных данных в изолированную облачную песочницу:
+Fennec работает с этими агентами:
 
 <p>
   <a href="https://github.com/openai/codex"><kbd><img src="../native/macos/UI/icons/codex-color.svg" alt="Codex" width="16" valign="middle" /> Codex</kbd></a> &nbsp;
@@ -153,7 +153,7 @@ fen stop <name>        # Остановить сессию
   <a href="https://github.com/shiqimei/inkwell"><kbd><img src="../native/macos/UI/icons/inkwell.svg" alt="inkwell" width="16" valign="middle" /> inkwell</kbd></a>
 </p>
 
-<sub>Также подключает <a href="codex-desktop-cloud.md">Codex Desktop</a> к облаку. Подробности по каждому агенту см. в разделах <a href="agent-shims.md">agent shims</a> и <a href="native-agent-credentials.md">синхронизация учётных данных</a>.</sub>
+<sub>Codex в настольном приложении ChatGPT тоже может работать в облаке.</sub>
 
 ---
 
@@ -163,12 +163,14 @@ fen stop <name>        # Остановить сессию
 
 ### macOS (Apple Silicon)
 
-- **[Скачать Fennec (последняя стабильная версия)](https://runfennec.com/download/fennec/latest)** · [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest)
-- Откройте Fennec в строке меню, войдите через Runta (или подключите свой сервер ниже), переключите агента на **Cloud computer** и запустите его в терминале (`codex`, `claude`, `agy` и т. д.).
+1. [**Скачайте Fennec**](https://runfennec.com/download/fennec/latest) и откройте его из строки меню. Также доступен на [GitHub Releases](https://github.com/runta-dev/fennec/releases/latest).
+2. Войдите через Runta или используйте свой сервер (см. «Свой сервер» ниже).
+3. В разделе **Agents** переключите агента на **Cloud computer**. Он продолжит пользоваться вашим текущим аккаунтом.
+4. Запускайте агента в терминале как обычно: `codex`, `claude`, `agy` и т. д.
 
-### Приложение для iOS
+### iPhone
 
-- **[Присоединиться к TestFlight](https://testflight.apple.com/join/D7rsJRPs)**, чтобы отслеживать и направлять облачные сессии с iPhone.
+[Присоединяйтесь к бете в TestFlight](https://testflight.apple.com/join/D7rsJRPs), чтобы следить за облачными сессиями и управлять ими с iPhone.
 
 ### CLI `fen` (Linux и macOS)
 
@@ -176,11 +178,14 @@ fen stop <name>        # Остановить сессию
 curl -fsSL https://runfennec.com/install.sh | sh
 ```
 
-Устанавливает последнюю стабильную версию `fen` для вашей ОС и архитектуры в `~/.local/bin` с проверкой SHA256. Без sudo и без Go. Прямые ссылки: `https://runfennec.com/download/fen/latest/<os>-<arch>` (`linux-amd64`, `linux-arm64`, `darwin-amd64`, `darwin-arm64`) и [`checksums`](https://runfennec.com/download/fen/latest/checksums). Сборки для macOS подписаны Developer ID и нотаризованы.
+sudo не нужен. Затем выполните `fen login`, чтобы войти.
 
 ### Для агентов (Grok Bot, Muse, Dots и другие персональные агенты)
 
-Отправьте этот промпт вашему персональному агенту (Grok Bot, Muse, Dots) или любому агенту с доступом к shell, чтобы установить `fen` и выполнить вход устройства:
+Отправьте промпт ниже своему персональному агенту (Grok Bot, Muse, Dots) или любому агенту, который умеет выполнять команды shell. Он установит `fen` и пришлёт вам ссылку для подтверждения входа.
+
+<details>
+<summary>Показать промпт</summary>
 
 ```text
 Install and sign in to Fennec (`fen` CLI):
@@ -194,20 +199,22 @@ Install and sign in to Fennec (`fen` CLI):
 8. Use `fen session stop|retry|done --project <project-id> --number <number> --json`. Poll status after stopping. Run `fen session --help` for details. Errors go to stderr: exit 2 invalid input, 3 sign-in required, 4 not found, 5 unavailable/timeout, 6 conflict, 1 other failure. Inspect status after a timeout before repeating a mutation.
 ```
 
-### Self-hosted (Собственный сервер)
+</details>
 
-Запустите облачный компьютер на любом Linux-сервере (`amd64` или `arm64`) с Docker и SSH — аккаунт Runta не требуется:
+### Свой сервер
+
+Запускайте облачный компьютер на своём Linux-сервере с Docker и SSH. Аккаунт Runta не нужен.
 
 ```sh
 fen cloud byoc deploy you@your-server
 ```
 
-Ручное развёртывание через Docker и параметры описаны в [deploy/byoc/README.md](../deploy/byoc/README.md).
+Подробнее — в [руководстве по своему серверу](https://runfennec.com/self-hosted/).
 
 ---
 
-## Разработка и обратная связь
+## Обратная связь
 
-- **Участие в разработке:** См. [DEVELOP.md](../DEVELOP.md) — архитектура, сборка, подпись и проверки.
-- **Документация:** Руководства по настройке, CLI и среде выполнения собраны в [docs/](README.md).
-- **Issues:** [Сообщить об ошибке или оставить отзыв](https://github.com/runta-dev/fennec/issues). Уведомления о стороннем ПО находятся в [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).
+[Сообщить об ошибке или предложить идею](https://github.com/runta-dev/fennec/issues).
+
+<sub>Для разработчиков: <a href="../DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="README.md">Документация</a> &nbsp;·&nbsp; <a href="../THIRD_PARTY_NOTICES.md">Уведомления о стороннем ПО</a></sub>

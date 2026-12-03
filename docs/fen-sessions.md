@@ -1,5 +1,17 @@
 # Agent session commands
 
+## Installing `fen`
+
+`curl -fsSL https://runfennec.com/install.sh | sh` installs the latest stable
+`fen` for the current OS and CPU into `~/.local/bin` after checking its SHA256;
+it needs no sudo and no Go. Direct downloads are
+`https://runfennec.com/download/fen/latest/<os>-<arch>` (`linux-amd64`,
+`linux-arm64`, `darwin-amd64`, `darwin-arm64`), with
+[`checksums`](https://runfennec.com/download/fen/latest/checksums) alongside.
+macOS builds are Developer ID signed and notarized.
+
+## Sessions
+
 `fen session` operates project threads through the same authenticated daemon and
 cloud board API as Desktop. A thread is identified by its project ID and positive
 `number`; its current run ID (`session`) can change after retry or follow-up.
