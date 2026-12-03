@@ -29,7 +29,7 @@ func ResumeArguments(agentHome, agent, directory, launchID, executable string) (
 	return bundle, args, nil
 }
 
-func (runtime *LocalRuntime) resumeArguments(request LocalLaunch, executable string) ([]string, string, error) {
+func (runtime *LocalRuntime) resumeArguments(request *LocalLaunch, executable string) ([]string, string, error) {
 	id := request.ResumeFrom
 	seen := map[string]bool{}
 	for {
@@ -46,8 +46,16 @@ func (runtime *LocalRuntime) resumeArguments(request LocalLaunch, executable str
 			return nil, "", err
 		}
 		var previous LocalLaunch
-		if json.Unmarshal(data, &previous) != nil || previous.Agent != request.Agent || previous.Device != request.Device {
-			return nil, "", fmt.Errorf("previous session does not match this agent and device")
+		if err := json.Unmarshal(data, &previous); err != nil {
+			return nil, "", fmt.Errorf("previous session launch record is invalid: %w", err)
+		}
+		if previous.Agent != request.Agent {
+			return nil, "", fmt.Errorf("previous session does not match this agent")
+		}
+		// Device is the Mac SSH alias from the original launch, not a check
+		// against the board's current routing.Device (which peers overwrite).
+		if previous.Device != "" {
+			request.Device = previous.Device
 		}
 		if previous.ResumeFrom == "" {
 			break
