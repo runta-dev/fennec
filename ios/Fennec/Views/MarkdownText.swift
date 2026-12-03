@@ -55,21 +55,58 @@ enum MarkdownBlock: Equatable {
         return value
     }
 
+    /// Fast check for characters that can trigger inline Markdown parsing,
+    /// autolinks, or Codex private-use markers. Plain strings (such as numeric
+    /// table cells and plain labels) skip CommonMark parsing completely.
+    static func needsInlineMarkdownParsing(_ text: String) -> Bool {
+        for scalar in text.unicodeScalars {
+            switch scalar.value {
+            case 0x2A, // *
+                 0x5F, // _
+                 0x60, // `
+                 0x5B, // [
+                 0x5D, // ]
+                 0x7E, // ~
+                 0x5C, // \
+                 0x3C, // <
+                 0x3A, // : (for http://, https://, etc.)
+                 0xE200...0xE2FF:
+                return true
+            default:
+                break
+            }
+        }
+        return false
+    }
+
     /// Inline Markdown as Text, with `**bold**` drawn at semibold like the rest of
     /// Fennec (THI-187); SwiftUI would draw the strong intent at full bold.
     @MainActor static func inlineText(_ text: String) -> Text {
         if let cached = textCache[text] { return cached }
+        if !needsInlineMarkdownParsing(text) {
+            let out = Text(verbatim: text)
+            if textCache.count > 4000 { textCache.removeAll() }
+            textCache[text] = out
+            return out
+        }
         let value = inline(text)
-        var out = Text(verbatim: "")
-        for run in value.runs {
-            var piece = AttributedString(value[run.range])
-            guard var intent = run.inlinePresentationIntent, intent.contains(.stronglyEmphasized) else {
-                out = Text("\(out)\(Text(piece))")
-                continue
+        let hasStrong = value.runs.contains { $0.inlinePresentationIntent?.contains(.stronglyEmphasized) == true }
+        let out: Text
+        if !hasStrong {
+            out = Text(value)
+        } else {
+            var built = Text(verbatim: "")
+            for run in value.runs {
+                var piece = AttributedString(value[run.range])
+                guard var intent = run.inlinePresentationIntent, intent.contains(.stronglyEmphasized) else {
+                    built = Text("\(built)\(Text(piece))")
+                    continue
+                }
+                intent.remove(.stronglyEmphasized)
+                piece.inlinePresentationIntent = intent.isEmpty ? nil : intent
+                built = Text("\(built)\(Text(piece).fontWeight(.semibold))")
             }
-            intent.remove(.stronglyEmphasized)
-            piece.inlinePresentationIntent = intent.isEmpty ? nil : intent
-            out = Text("\(out)\(Text(piece).fontWeight(.semibold))")
+            out = built
         }
         if textCache.count > 4000 { textCache.removeAll() }
         textCache[text] = out

@@ -14,6 +14,15 @@ final class MessageEnterMotionTests: XCTestCase {
         XCTAssertEqual(MessageEnterMotion.initialOffset(reduceMotion: true), 0)
     }
 
+    func testPlainTextSkipsInlineMarkdownParsingWhileMarkdownSyntaxDoesNot() {
+        XCTAssertFalse(MarkdownBlock.needsInlineMarkdownParsing("16.7 ms"))
+        XCTAssertFalse(MarkdownBlock.needsInlineMarkdownParsing("OK"))
+        XCTAssertTrue(MarkdownBlock.needsInlineMarkdownParsing("**bold**"))
+        XCTAssertTrue(MarkdownBlock.needsInlineMarkdownParsing("`code`"))
+        XCTAssertTrue(MarkdownBlock.needsInlineMarkdownParsing("https://runfennec.com"))
+        XCTAssertTrue(MarkdownBlock.needsInlineMarkdownParsing("prefix \u{E200}cite\u{E201}"))
+    }
+
     @MainActor
     func testNotificationSoundAsyncPrewarmCompletes() async {
         let sound = NotificationSound.shared
