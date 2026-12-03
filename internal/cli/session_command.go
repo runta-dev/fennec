@@ -18,7 +18,7 @@ import (
 
 const sessionHelp = `Usage: fen session <command> --project <id> [--number <n>] [--json]
   create  --title <title> --body <text|-> [--agent <agent>] [--cloud|--local]
-  steer   --number <n> --body <text|->
+  steer   --number <n> --body <text|->  (waits until the agent has submitted it, else fails with "queued, not submitted: <reason>")
   status  --number <n>  (state, waiting question, messages and reports)
   output  --number <n>  (thread plus current terminal output)
   answer  --number <n> --question <id> [--text <text|-> | --picks '[[0]]' | --allow | --deny]
@@ -26,7 +26,7 @@ const sessionHelp = `Usage: fen session <command> --project <id> [--number <n>] 
   retry   --number <n>  (retry failed, unknown or needs-you threads)
   done    --number <n>  (mark a review, needs-you, failed or unknown thread done)
 All commands return JSON. Use --body - or --text - to read stdin.
-Optional: --author <name> (default: me), --timeout <duration> (default: 60s).
+Optional: --author <name> (default: me), --timeout <duration> (default: 60s; steer waits up to 2m30s for the agent to confirm).
 create --cloud / --local overrides automatic routing for that session only
 and does not rewrite shared agent routing.
 Exit codes: 0 success, 1 operation failed, 2 invalid input, 3 sign-in required,
@@ -207,6 +207,13 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 		}
 		return value, nil
 	}
+	if action == "steer" {
+		explicit := false
+		flags.Visit(func(value *flag.Flag) { explicit = explicit || value.Name == "timeout" })
+		if !explicit {
+			*timeout = steerConfirmTimeout
+		}
+	}
 	path := "/v1/projects/" + *project + "/requests"
 	if action != "create" {
 		path += fmt.Sprintf("/%d", *number)
@@ -290,6 +297,9 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	var raw json.RawMessage
 	if err := call(ctx, "board.call", map[string]any{"method": verb, "path": path, "body": payload}, &raw); err != nil {
 		return err
+	}
+	if action == "steer" {
+		return confirmSteer(ctx, call, path, raw, output)
 	}
 	if action == "stop" || action == "output" {
 		var request board.Request

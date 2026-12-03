@@ -335,6 +335,21 @@ func (s Store) FailInput(project string, n int, session string) (Request, error)
 	return s.fail(project, n, session, true, "")
 }
 
+// NotSubmittedPrefix starts the failure of a run whose typed input Cursor
+// never submitted or ingested: the text may sit in its input box or follow-ups
+// queue, so it is not delivered. `fen session steer` reports the same words.
+const NotSubmittedPrefix = "queued, not submitted: "
+
+// FailInputWith is FailInput with the reason the input was not confirmed,
+// shown on the request as "queued, not submitted: <reason>".
+func (s Store) FailInputWith(project string, n int, session, reason string) (Request, error) {
+	reason = strings.TrimSpace(reason)
+	if reason == "" {
+		return s.FailInput(project, n, session)
+	}
+	return s.fail(project, n, session, true, NotSubmittedPrefix+reason)
+}
+
 // UnconfirmedFailure is shown on a run whose outcome is not known.
 const UnconfirmedFailure = "Execution could not be confirmed"
 

@@ -232,3 +232,18 @@ func TestUnconfirmedInputKeepsTheGenericFailure(t *testing.T) {
 		t.Fatal(got.Status, got.Failure, state)
 	}
 }
+
+func TestUnsubmittedReasonIsWhatFollowsTheSentinel(t *testing.T) {
+	for _, test := range []struct {
+		err  error
+		want string
+	}{
+		{fmt.Errorf("typing: %w", ErrInputUnconfirmed), ""},
+		{fmt.Errorf("%w: still queued in the agent's follow-ups", ErrInputUnconfirmed), "still queued in the agent's follow-ups"},
+		{fmt.Errorf("%w: %v", ErrInputUnconfirmed, fmt.Errorf("%w: [Pasted text #1 +36 lines]\nis visible", ErrInputUnconfirmed)), "[Pasted text #1 +36 lines] is visible"},
+	} {
+		if got := unsubmittedReason(test.err); got != test.want {
+			t.Errorf("%v: got %q, want %q", test.err, got, test.want)
+		}
+	}
+}
