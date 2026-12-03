@@ -3,10 +3,24 @@ package queuescheduler
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
+
+var kimiMissingModel = regexp.MustCompile(`(?m)^\s*Error:\s+Failed to start a session:\s+Model "([A-Za-z0-9][A-Za-z0-9._:@/-]{0,255})" is not configured in config\.toml\.`)
+
+func kimiStartFailure(text string) string {
+	if !strings.Contains(text, "No session yet") || !kimiInputReady(text) {
+		return ""
+	}
+	if match := kimiMissingModel.FindStringSubmatch(text); match != nil {
+		return fmt.Sprintf("Kimi cannot start: model %q is not configured for this session; choose a model available in the current launch mode", match[1])
+	}
+	return ""
+}
 
 func kimiInputReady(text string) bool {
 	lines := strings.Split(text, "\n")
@@ -38,6 +52,7 @@ func waitForKimiInput(ctx context.Context, query func(context.Context, string, a
 		}
 		var state struct {
 			State string `json:"state"`
+			Turn  uint64 `json:"turn"`
 		}
 		if json.Unmarshal(raw, &state) != nil || state.State == "" {
 			return fmt.Errorf("invalid terminal state while waiting for Kimi input")
@@ -54,6 +69,9 @@ func waitForKimiInput(ctx context.Context, query func(context.Context, string, a
 		}
 		if err = json.Unmarshal(raw, &screen); err != nil {
 			return err
+		}
+		if failure := kimiStartFailure(screen.Text); state.Turn == 0 && failure != "" {
+			return errors.New(failure)
 		}
 		if kimiInputReady(screen.Text) {
 			return nil

@@ -192,6 +192,7 @@ var (
 // screenState is what the terminal's current screen says about a typed prompt.
 type screenState struct {
 	readable bool // the screen could be read at all
+	failure  string
 	// placeholder: a pasted draft is still in the input box.
 	placeholder bool
 	// queued: the prompt waits in Cursor's follow-ups box. enter is true when
@@ -223,6 +224,7 @@ func readScreen(ctx context.Context, query func(context.Context, string, any) (j
 	detected := agentinput.Detect(screen.Text)
 	return screenState{
 		readable:    true,
+		failure:     kimiStartFailure(screen.Text),
 		placeholder: detected.Placeholder,
 		queued:      detected.Queued,
 		enter:       detected.Enter,
@@ -299,6 +301,7 @@ func confirmSubmitted(ctx context.Context, query func(context.Context, string, a
 			Turn   *uint64 `json:"turn"`
 			Status *struct {
 				State string `json:"state"`
+				App   string `json:"app"`
 			} `json:"status"`
 		}
 		if json.Unmarshal(raw, &t) != nil || t.Turn == nil {
@@ -315,6 +318,9 @@ func confirmSubmitted(ctx context.Context, query func(context.Context, string, a
 			reported, word = true, t.Status.State
 		}
 		screen := readScreen(ctx, query, terminal)
+		if t.Status != nil && t.Status.App == "kimi-code" && word == "idle" && *t.Turn == 0 && screen.failure != "" {
+			return errors.New(screen.failure)
+		}
 		now := time.Now()
 		switch {
 		case screen.pending():

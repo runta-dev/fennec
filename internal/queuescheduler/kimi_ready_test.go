@@ -14,6 +14,41 @@ import (
 
 const kimiReadyScreen = "Welcome to Kimi Code!\nNo session yet — one will be created on your first message.\n ╭──────────────╮\n │ >            │\n ╰──────────────╯\n Never Ask  model thinking: high\n context: 0% (0/977k)\n"
 
+func TestKimiMissingModelReportedWithoutEnterRetries(t *testing.T) {
+	fastConfirm(t)
+	screen := strings.Replace(kimiReadyScreen, "\n ╭", "\n Error: Failed to start a session: Model \"kimi-code/k3\" is not configured in config.toml.\n ╭", 1)
+	reads := 0
+	query := func(_ context.Context, method string, _ any) (json.RawMessage, error) {
+		switch method {
+		case "terminal.get":
+			return json.RawMessage(`{"state":"live","turn":0,"status":{"app":"kimi-code","state":"idle"}}`), nil
+		case "terminal.read":
+			reads++
+			return json.Marshal(map[string]any{"text": screen})
+		default:
+			t.Fatal("must not type or retry Enter after a model failure", method)
+			return nil, nil
+		}
+	}
+	err := confirmReceipt(context.Background(), query, "t1", json.RawMessage(`{"started":false,"turn":0}`), true)
+	if err == nil || !strings.Contains(err.Error(), `model "kimi-code/k3" is not configured`) || reads != 1 {
+		t.Fatalf("expected immediate model failure, got reads=%d err=%v", reads, err)
+	}
+	err = waitForKimiInput(context.Background(), query, "t1")
+	if err == nil || !strings.Contains(err.Error(), `model "kimi-code/k3" is not configured`) || reads != 2 {
+		t.Fatalf("accepted a composer already showing a model failure: reads=%d err=%v", reads, err)
+	}
+}
+
+func TestKimiStartFailureRequiresFreshComposerAndSpecificError(t *testing.T) {
+	errorLine := `Error: Failed to start a session: Model "kimi-code/k3" is not configured in config.toml.`
+	for _, screen := range []string{errorLine, kimiReadyScreen, strings.Replace(kimiReadyScreen, "No session yet", "A completed conversation", 1) + errorLine, kimiReadyScreen + "Error: an unrelated tool failed"} {
+		if failure := kimiStartFailure(screen); failure != "" {
+			t.Fatalf("misclassified screen: %q", failure)
+		}
+	}
+}
+
 func TestKimiInputReady(t *testing.T) {
 	for _, screen := range []string{"", "Preparing Kimi Code…", "Handle request FEN-745\n", "Welcome to Kimi Code!\nNo session yet", "╭────╮\n│ >  │\n╰────╯", strings.ReplaceAll(kimiReadyScreen, "Never Ask", "Trust this folder?")} {
 		if kimiInputReady(screen) {
