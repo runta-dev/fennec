@@ -18,7 +18,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"fennec/internal/launcher"
 	"fennec/internal/wrapped"
 	"fennec/internal/wrapped/render"
 )
@@ -58,6 +57,8 @@ func wrappedCommand(arguments []string, output io.Writer) error {
 	}
 	cache, _ := os.UserCacheDir()
 	host, _ := os.Hostname()
+	// One lookup for this whole run: the login shell is probed once, at most.
+	run := newWrappedPathResolver(home, os.Getenv)
 	return runWrapped(arguments, wrappedIO{
 		stdin: os.Stdin, stdout: output, stderr: os.Stderr,
 		stdinTTY: isTerminal(os.Stdin), outTTY: isTerminal(os.Stdout) || isTerminal(os.Stderr),
@@ -65,8 +66,8 @@ func wrappedCommand(arguments []string, output io.Writer) error {
 		open: openInBrowser, now: time.Now, chrome: render.FindChrome, writeDeck: render.Write,
 		collect: wrapped.Collect, detect: wrapped.Detect, displayName: render.DisplayName,
 		askTimeout:   defaultAskAgentTimeout,
-		resolveAgent: func(agent string) bool { return localAgentAvailable(agent, home, os.Getenv) },
-		askAgent:     runLocalAgentAsk,
+		resolveAgent: run.available,
+		askAgent:     run.ask,
 	})
 }
 
@@ -185,6 +186,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	if err != nil {
 		return err
 	}
+	w = withWrappedRunLookup(w)
 	found := w.detect(w.home)
 	if len(found) == 0 {
 		return errors.New("No agent history found on this machine, so there is nothing to wrap yet.\n" + supportedAgents)
@@ -209,9 +211,6 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	// CLI on this machine the question is skipped and the greeting card is
 	// omitted from the deck.
 	resolve := w.resolveAgent
-	if resolve == nil {
-		resolve = func(agent string) bool { return localAgentAvailable(agent, w.home, w.getenv) }
-	}
 	askAgents := !f.yes && !f.json && w.stdinTTY && anyAskableCLI(resolve) && confirmAskAgents(in, w.stderr)
 	report := w.collect(w.home, wrapped.Options{Year: f.year, Location: time.Local})
 	if f.lines != nil {
@@ -480,21 +479,10 @@ func (q quietLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// localAgentAvailable is a standalone check: it builds a fresh resolver, so
+// each call probes the login shell again and sees what is installed now.
 func localAgentAvailable(agent, home string, getenv func(string) string) bool {
-	if !launcher.Supported[agent] {
-		return false
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return false
-	}
-	path := ""
-	if getenv != nil {
-		path = getenv("PATH")
-	}
-	shimDir := filepath.Join(home, ".local", "share", "fennec", "shims")
-	_, err = launcher.ResolveOriginal(agent, path, shimDir, self)
-	return err == nil
+	return newWrappedPathResolver(home, getenv).available(agent)
 }
 
 // anyAskableCLI reports whether at least one agent with an ask mode has its
@@ -534,14 +522,8 @@ type askProgress func(index, total int, agent string)
 // after the user opted in to ask. Every agent that gives no note prints its
 // reason on stderr; the notes and the skips then refresh only the greeting card.
 func askLocalAgents(report *wrapped.Report, w wrappedIO, progress askProgress) {
-	resolve := w.resolveAgent
-	if resolve == nil {
-		resolve = func(agent string) bool { return localAgentAvailable(agent, w.home, w.getenv) }
-	}
-	ask := w.askAgent
-	if ask == nil {
-		ask = runLocalAgentAsk
-	}
+	w = withWrappedRunLookup(w)
+	resolve, ask := w.resolveAgent, w.askAgent
 	timeout := w.askTimeout
 	if timeout <= 0 {
 		timeout = defaultAskAgentTimeout
@@ -601,12 +583,20 @@ type askRunError struct {
 func (e *askRunError) Error() string { return e.err.Error() }
 func (e *askRunError) Unwrap() error { return e.err }
 
-func runLocalAgentAsk(ctx context.Context, agent, prompt string) (string, error) {
-	exe, err := os.Executable()
-	if err != nil {
-		return "", err
+// withWrappedRunLookup fills in the agent lookup and the ask runner when the
+// caller gave none, with one resolver, so the run probes the login shell once.
+func withWrappedRunLookup(w wrappedIO) wrappedIO {
+	if w.resolveAgent != nil && w.askAgent != nil {
+		return w
 	}
-	return runLocalAgentAskWithExe(ctx, exe, agent, prompt)
+	run := newWrappedPathResolver(w.home, w.getenv)
+	if w.resolveAgent == nil {
+		w.resolveAgent = run.available
+	}
+	if w.askAgent == nil {
+		w.askAgent = run.ask
+	}
+	return w
 }
 
 // runLocalAgentAskWithExe runs "exe local-agent <agent> <args>" in a fresh
@@ -617,6 +607,13 @@ func runLocalAgentAsk(ctx context.Context, agent, prompt string) (string, error)
 // SIGTTIN and sit there until the timeout. The whole group is killed on
 // timeout.
 func runLocalAgentAskWithExe(ctx context.Context, exe, agent, prompt string) (string, error) {
+	home, _ := os.UserHomeDir()
+	return runLocalAgentAskEnv(ctx, exe, agent, prompt, newWrappedPathResolver(home, os.Getenv).askEnv())
+}
+
+// runLocalAgentAskEnv is runLocalAgentAskWithExe with the child environment
+// given: a run passes the one built from its own resolver.
+func runLocalAgentAskEnv(ctx context.Context, exe, agent, prompt string, env []string) (string, error) {
 	tmpDir, err := os.MkdirTemp("", wrapped.AskTempDirPrefix)
 	if err != nil {
 		return "", err
@@ -628,6 +625,9 @@ func runLocalAgentAskWithExe(ctx context.Context, exe, agent, prompt string) (st
 	}
 	cmd := exec.CommandContext(ctx, exe, append([]string{"local-agent", agent}, args...)...)
 	cmd.Dir = tmpDir
+	// The service may run with launchd's minimal PATH; local-agent resolves the
+	// CLI from its own PATH, so it gets the same augmented one as detection.
+	cmd.Env = env
 	cmd.Stdin = nil
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

@@ -41,6 +41,12 @@ type wrappedRunner struct {
 	saveRecord func(path, at string)
 	reopening  *wrappedReopen
 	now        func() time.Time
+	// newRun builds the agent lookup of one run: its login-shell probe is shared
+	// by that run's detection, ask environment and launch log, and by nothing
+	// else. Nil keeps r.io's own lookup (tests).
+	newRun func() *wrappedPathResolver
+	// runIO is r.io as the last finished run used it; wrapped.ask reuses it.
+	runIO *wrappedIO
 }
 
 type wrappedJob struct {
@@ -61,6 +67,9 @@ type wrappedJob struct {
 	LogPath    string         `json:"log_path"`
 
 	collectMs, askMs, renderMs, openMs int64
+
+	// paths is what the run found for the agent CLIs; it goes to the launch log.
+	paths *wrappedAgentResolution
 }
 
 func newWrappedRunner(home string) *wrappedRunner {
@@ -72,10 +81,13 @@ func newWrappedRunner(home string) *wrappedRunner {
 			collect: wrapped.Collect, detect: wrapped.Detect, displayName: render.DisplayName,
 			askTimeout:   defaultAskAgentTimeout,
 			resolveAgent: func(agent string) bool { return localAgentAvailable(agent, home, os.Getenv) },
-			askAgent:     runLocalAgentAsk,
+			askAgent: func(ctx context.Context, agent, prompt string) (string, error) {
+				return newWrappedPathResolver(home, os.Getenv).ask(ctx, agent, prompt)
+			},
 		},
 		logPath: wrappedLaunchLogPath(home),
 		now:     time.Now,
+		newRun:  func() *wrappedPathResolver { return newWrappedPathResolver(home, os.Getenv) },
 	}
 }
 
@@ -297,9 +309,22 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 		log.Printf("wrapped.open finished state=%s stage=%s code=%s", job.State, job.Stage, faultCode)
 	}()
 
+	// Every run starts with a fresh lookup: the service is long-lived and the
+	// user may have installed or removed a CLI since the last one.
+	runIO := r.io
+	var run *wrappedPathResolver
+	if r.newRun != nil {
+		run = r.newRun()
+		runIO.resolveAgent, runIO.askAgent = run.available, run.ask
+	}
+
 	r.setStage(job, wrapped.StageDetect, 0, 0, "")
 	stop := make(chan struct{})
 	go r.pulse(job, stop)
+	if run != nil {
+		res := run.resolveAll()
+		job.paths = &res
+	}
 	found := r.io.detect(r.io.home)
 	close(stop)
 	if ctx.Err() != nil {
@@ -338,7 +363,7 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 		askStart := r.clock()
 		stop = make(chan struct{})
 		go r.pulse(job, stop)
-		askLocalAgents(&report, r.io, func(index, total int, agent string) {
+		askLocalAgents(&report, runIO, func(index, total int, agent string) {
 			r.setStage(job, wrapped.StageAsk, index, total, agent)
 			log.Printf("wrapped.open asking agent=%s %d/%d", agent, index, total)
 		})
@@ -353,6 +378,9 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 
 	r.mu.Lock()
 	r.report, r.flags = &report, f
+	if run != nil {
+		r.runIO = &runIO
+	}
 	r.mu.Unlock()
 
 	r.setStage(job, wrapped.StageRender, 0, 0, "")
@@ -395,7 +423,11 @@ func (r *wrappedRunner) ask(ctx context.Context, _ json.RawMessage) (any, error)
 	if r.report == nil {
 		return nil, &control.Fault{Code: "not_open", Message: "Open your Agents Wrapped first"}
 	}
-	askLocalAgents(r.report, r.io, nil)
+	io := r.io
+	if r.runIO != nil {
+		io = *r.runIO
+	}
+	askLocalAgents(r.report, io, nil)
 	return r.write(ctx)
 }
 
@@ -463,9 +495,14 @@ type wrappedRefreshView struct {
 // last generated page when its file still exists. A record whose file is gone
 // is cleared so the dialog falls back to the first page.
 func (r *wrappedRunner) refresh(context.Context, json.RawMessage) (any, error) {
-	resolve := r.io.resolveAgent
-	if resolve == nil {
-		resolve = func(agent string) bool { return localAgentAvailable(agent, r.io.home, r.io.getenv) }
+	var resolve func(agent string) bool
+	if r.newRun != nil {
+		resolve = r.newRun().available
+	} else {
+		resolve = r.io.resolveAgent
+		if resolve == nil {
+			resolve = func(agent string) bool { return localAgentAvailable(agent, r.io.home, r.io.getenv) }
+		}
 	}
 	view := wrappedRefreshView{AskableAgents: anyAskableCLI(resolve)}
 	if path, at := r.output(); path != "" {
@@ -546,6 +583,13 @@ type wrappedLaunchRecord struct {
 	AskMs     int64  `json:"ask_ms"`
 	RenderMs  int64  `json:"render_ms"`
 	OpenMs    int64  `json:"open_ms"`
+
+	// PathSource says where the agent PATH came from; ResolvedAgents maps each
+	// resolved CLI name to its absolute path and NotFound lists the others.
+	// Paths only, never environment values.
+	PathSource     string            `json:"path_source,omitempty"`
+	ResolvedAgents map[string]string `json:"resolved_agents,omitempty"`
+	NotFound       []string          `json:"not_found,omitempty"`
 }
 
 func (r *wrappedRunner) appendLaunchLog(job *wrappedJob, ask bool, code, message string) {
@@ -564,6 +608,9 @@ func (r *wrappedRunner) appendLaunchLog(job *wrappedJob, ask bool, code, message
 	}
 	if message != "" && code == "" {
 		rec.Code = message
+	}
+	if p := job.paths; p != nil {
+		rec.PathSource, rec.ResolvedAgents, rec.NotFound = p.Source, p.Found, p.NotFound
 	}
 	line, err := json.Marshal(rec)
 	if err != nil {

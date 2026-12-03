@@ -28,7 +28,7 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		// askable_agents is live: hide the optional ask item when no CLI is here.
 		// wrapped_ready is the last generated page, only while its file exists.
 		"wrapped_ready":  wrappedReadyView(prefs.WrappedLastOutput, prefs.WrappedGeneratedAt),
-		"askable_agents": anyAskableCLI(func(agent string) bool { return localAgentAvailable(agent, home, os.Getenv) }),
+		"askable_agents": anyAskableCLI(newWrappedPathResolver(home, os.Getenv).available),
 	}
 }
 
