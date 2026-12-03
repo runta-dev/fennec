@@ -21,8 +21,10 @@ cleanup() {
 trap cleanup EXIT
 # Both Tart VMs are shared with agents' own test runs (fennec-test-slot), which
 # often hold them for tens of minutes. A 60 s wait left the nightly with no
-# input metric whenever both were busy (FEN-681), so wait for one to free.
-"$slot_tool" acquire --holder "$holder" --slot vm --timeout "${PERF_INPUT_SLOT_TIMEOUT:-3600}" >"$work/slot.env"
+# input metric whenever both were busy (FEN-681). --priority keeps new agent
+# leases off both VMs while this waits, so it gets the next one to free up;
+# stale holders are reclaimed by fennec-test-slot. The timeout is the fallback.
+"$slot_tool" acquire --holder "$holder" --slot vm --priority --timeout "${PERF_INPUT_SLOT_TIMEOUT:-3600}" >"$work/slot.env"
 source "$work/slot.env"
 slot=$SLOT
 "$slot_tool" copy-app "$slot" "$app" >/dev/null

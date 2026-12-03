@@ -16,6 +16,12 @@ VM_USER="admin"
 PERSISTENT_VM="fennec-patrol"
 PERSISTENT_LOCK="$STATE_DIR/patrol.lock"
 SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o BatchMode=yes)
+# A lease is stale after this long without a heartbeat (FEN-681). Every command
+# that uses a slot renews it; long holds without such commands must run
+# `heartbeat <slot> --holder <ID>`.
+STALE_AFTER="${FENNEC_TEST_SLOT_STALE_AFTER:-7200}"
+PRIORITY_DIR="$STATE_DIR/priority"
+RECLAIM_LOG="$STATE_DIR/reclaim.log"
 
 mkdir -p "$STATE_DIR"
 
@@ -29,6 +35,149 @@ lock_dir() {
 
 meta_file() {
   echo "$STATE_DIR/$1.lock/meta.env"
+}
+
+now_epoch() {
+  date +%s
+}
+
+mtime_epoch() {
+  stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null || echo 0
+}
+
+fmt_dur() {
+  local s="$1"
+  if [ "$s" -lt 0 ]; then s=0; fi
+  if [ "$s" -ge 3600 ]; then
+    printf '%dh%02dm' $((s / 3600)) $((s % 3600 / 60))
+  else
+    printf '%dm' $((s / 60))
+  fi
+}
+
+# lease_line <slot>: "slot<TAB>holder<TAB>acquired_epoch<TAB>heartbeat_epoch<TAB>acquired_at"
+# for a held slot. Leases written before FEN-681 have no ACQUIRED_EPOCH; their
+# meta.env mtime is the acquire time. The heartbeat is never older than the acquire.
+lease_line() {
+  local slot="$1" ld mf
+  ld=$(lock_dir "$slot")
+  mf="$ld/meta.env"
+  [ -d "$ld" ] || return 1
+  (
+    HOLDER="" ACQUIRED_AT="" ACQUIRED_EPOCH=""
+    # shellcheck disable=SC1090
+    if [ -f "$mf" ]; then source "$mf"; fi
+    acq="${ACQUIRED_EPOCH:-}"
+    if [ -z "$acq" ]; then
+      if [ -f "$mf" ]; then acq=$(mtime_epoch "$mf"); else acq=$(mtime_epoch "$ld"); fi
+    fi
+    beat="$acq"
+    b=$(cat "$ld/heartbeat" 2>/dev/null || true)
+    case "$b" in ''|*[!0-9]*) ;; *) if [ "$b" -gt "$beat" ]; then beat="$b"; fi ;; esac
+    printf '%s\t%s\t%s\t%s\t%s\n' "$slot" "${HOLDER:-?}" "$acq" "$beat" "${ACQUIRED_AT:-?}"
+  )
+}
+
+# stale_reason <slot>: prints why the holder of a held slot is stale, or fails
+# when it is live. A slot still booting (no meta.env yet) is never stale.
+stale_reason() {
+  local slot="$1" line holder acq beat idle
+  [ -f "$(meta_file "$slot")" ] || return 1
+  line=$(lease_line "$slot") || return 1
+  IFS=$'\t' read -r _ holder acq beat _ <<<"$line"
+  idle=$(( $(now_epoch) - beat ))
+  if [ "$idle" -gt "$STALE_AFTER" ]; then
+    echo "no heartbeat for $(fmt_dur "$idle") (limit $(fmt_dur "$STALE_AFTER"))"
+    return 0
+  fi
+  if is_vm_slot "$slot"; then
+    local pid
+    pid=$(sed -n 's/^TART_PID=//p' "$(meta_file "$slot")")
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+      echo "its VM process $pid exited"
+      return 0
+    fi
+  fi
+  return 1
+}
+
+touch_heartbeat() {
+  local ld
+  ld=$(lock_dir "$1")
+  if [ -d "$ld" ]; then now_epoch > "$ld/heartbeat" 2>/dev/null || true; fi
+}
+
+# drop_lease <slot>: stop the slot's VM (keeping fennec-patrol's disk) and free it.
+drop_lease() {
+  local slot="$1" ld
+  ld=$(lock_dir "$slot")
+  local TART_PID="" VM_NAME="" meta=""
+  if [ -f "$(meta_file "$slot")" ]; then
+    meta=$(cat "$(meta_file "$slot")")
+    # shellcheck disable=SC1090
+    source "$(meta_file "$slot")"
+  fi
+  # Without meta.env a lease is "still booting" to stale_reason, so a
+  # concurrent acquire does not mistake this release for a dead VM.
+  rm -f "$(meta_file "$slot")"
+  if is_vm_slot "$slot"; then
+    if ! cleanup_vm "${VM_NAME:-$(vm_name_for_slot "$slot")}" "$TART_PID"; then
+      if [ -n "$meta" ]; then printf '%s\n' "$meta" > "$(meta_file "$slot")"; fi
+      return 1
+    fi
+    if [ "$VM_NAME" = "$PERSISTENT_VM" ]; then rm -rf "$PERSISTENT_LOCK"; fi
+  fi
+  rm -rf "$ld"
+}
+
+# reclaim_slot <slot> stale|ended [holder acquired_epoch reason]
+#   stale: take back the slot when stale_reason still holds.
+#   ended: take back the lease <holder>/<acquired_epoch> because its thread's
+#          session is no longer running (decided by the cloud sweeper, which
+#          can read the board). A changed lease is left alone.
+# Every reclaim is appended to reclaim.log with the holder and how long it held.
+reclaim_slot() {
+  local slot="$1" kind="$2" want_holder="${3:-}" want_acq="${4:-}" reason="${5:-}"
+  local guard="$STATE_DIR/$slot.reclaiming"
+  if [ -d "$guard" ] && [ $(( $(now_epoch) - $(mtime_epoch "$guard") )) -gt 600 ]; then rmdir "$guard" 2>/dev/null || true; fi
+  mkdir "$guard" 2>/dev/null || return 1
+  local line holder acq beat acquired_at rc=1
+  if line=$(lease_line "$slot"); then
+    IFS=$'\t' read -r _ holder acq beat acquired_at <<<"$line"
+    if [ "$kind" = stale ]; then
+      reason=$(stale_reason "$slot") || reason=""
+    elif [ "$holder" != "$want_holder" ] || [ "$acq" != "$want_acq" ]; then
+      reason=""
+    fi
+    if [ -n "$reason" ]; then
+      local now msg
+      now=$(now_epoch)
+      msg="$(now_sg) reclaimed $slot from $holder: $reason; held $(fmt_dur $((now - acq))) since $acquired_at, last heartbeat $(fmt_dur $((now - beat))) ago"
+      printf '%s\n' "$msg" >> "$RECLAIM_LOG"
+      echo "$msg" >&2
+      if drop_lease "$slot"; then rc=0; fi
+    fi
+  fi
+  rmdir "$guard" 2>/dev/null || true
+  return "$rc"
+}
+
+# priority_blocks <slot>: true while a live --priority acquire (the nightly
+# perf-guard) is waiting for <slot>, so no ordinary acquire may take it.
+priority_blocks() {
+  local f
+  for f in "$PRIORITY_DIR"/*.env; do
+    [ -f "$f" ] || continue
+    local PRIO_PID="" PRIO_SLOTS=""
+    # shellcheck disable=SC1090
+    source "$f"
+    if [ -z "$PRIO_PID" ] || ! ps -p "$PRIO_PID" >/dev/null 2>&1; then
+      rm -f "$f"
+      continue
+    fi
+    case " $PRIO_SLOTS " in *" $1 "*) return 0 ;; esac
+  done
+  return 1
 }
 
 is_vm_slot() {
@@ -47,12 +196,31 @@ Commands:
   status
       Show all 3 slots (vm1, vm2, jarvis), holders, VM IPs/VNC, and disk free space.
 
-  acquire --holder <ID> [--slot any|vm|vm1|vm2|jarvis] [--timeout <sec>] [--persistent]
+  acquire --holder <ID> [--slot any|vm|vm1|vm2|jarvis] [--timeout <sec>] [--persistent] [--priority]
       Atomically acquire a free slot. For vm1/vm2, clones fennec-base (APFS CoW),
       boots headless with --vnc-experimental, waits for IP + SSH + VNC, and prints
       KEY=VALUE metadata. Default --slot is "any" (tries vm1, vm2, jarvis).
       --persistent leases fennec-patrol through a VM slot. Its disk and keychain
       survive release. Never reset, clone, or sign out of this inspection VM.
+      --priority (nightly perf-guard only): while it waits, no other acquire may
+      take its candidate slots, so it gets the next one that frees up.
+      Every acquire first reclaims stale holders (see reclaim-stale).
+
+  heartbeat <slot> [--holder <ID>]
+      Renew the lease. Every command that uses a slot (ssh, scp-*, copy-app,
+      open-app, screenshot, input, info) renews it too. A lease with no
+      heartbeat for 2 h (FENNEC_TEST_SLOT_STALE_AFTER) is reclaimed.
+
+  reclaim-stale
+      Reclaim every slot whose holder is stale: no heartbeat for 2 h, or its
+      VM process exited. Each reclaim is logged to reclaim.log.
+
+  reclaim <slot> --holder <ID> --acquired <epoch> --reason <text>
+      Reclaim that exact lease (used by the cloud sweeper when the holder's
+      thread no longer has a running session). Logged to reclaim.log.
+
+  holders
+      Print "slot holder acquired_epoch heartbeat_epoch acquired_at" (tab-separated).
 
   release <slot> [--holder <ID>] [--force]
       Release a slot. For vm1/vm2, stops and deletes the ephemeral VM so disk
@@ -86,13 +254,18 @@ EOF
 }
 
 cmd_status() {
-  printf "%-8s %-8s %-14s %-25s %-18s %s\n" "SLOT" "STATE" "HOLDER" "ACQUIRED_AT" "VNC_ADDR" "DETAIL"
+  printf "%-8s %-8s %-14s %-28s %-10s %-18s %s\n" "SLOT" "STATE" "HOLDER" "ACQUIRED_AT" "HEARTBEAT" "VNC_ADDR" "DETAIL"
   for s in vm1 vm2 jarvis; do
     local ld
     ld=$(lock_dir "$s")
     if [ ! -d "$ld" ]; then
-      printf "%-8s %-8s %-14s %-25s %-18s %s\n" "$s" "free" "-" "-" "-" "-"
+      printf "%-8s %-8s %-14s %-28s %-10s %-18s %s\n" "$s" "free" "-" "-" "-" "-" "-"
       continue
+    fi
+    local line beat beat_age="?"
+    if line=$(lease_line "$s"); then
+      IFS=$'\t' read -r _ _ _ beat _ <<<"$line"
+      beat_age="$(fmt_dur $(( $(now_epoch) - beat ))) ago"
     fi
     local HOLDER="" ACQUIRED_AT="" TART_PID="" VM_IP="" VNC_ADDR=""
     if [ -f "$(meta_file "$s")" ]; then
@@ -111,9 +284,29 @@ cmd_status() {
     else
       detail="host fennecqa"
     fi
-    printf "%-8s %-8s %-14s %-25s %-18s %s\n" \
-      "$s" "$state" "${HOLDER:-?}" "${ACQUIRED_AT:-?}" "${VNC_ADDR:-?}" "$detail"
+    local why
+    if why=$(stale_reason "$s"); then
+      state="stale"
+      detail="$detail; reclaimable: $why"
+    fi
+    printf "%-8s %-8s %-14s %-28s %-10s %-18s %s\n" \
+      "$s" "$state" "${HOLDER:-?}" "${ACQUIRED_AT:-?}" "$beat_age" "${VNC_ADDR:-?}" "$detail"
   done
+  local f
+  for f in "$PRIORITY_DIR"/*.env; do
+    [ -f "$f" ] || continue
+    local PRIO_PID="" PRIO_SLOTS="" PRIO_HOLDER="" PRIO_SINCE=""
+    # shellcheck disable=SC1090
+    source "$f"
+    if [ -n "$PRIO_PID" ] && ps -p "$PRIO_PID" >/dev/null 2>&1; then
+      echo "priority: $PRIO_HOLDER waiting for $PRIO_SLOTS since $PRIO_SINCE; no other acquire may take them"
+    fi
+  done
+  if [ -s "$RECLAIM_LOG" ]; then
+    echo ""
+    echo "Recent reclaims ($RECLAIM_LOG):"
+    tail -n 5 "$RECLAIM_LOG"
+  fi
   echo ""
   df -h /System/Volumes/Data | awk 'NR==1 || NR==2'
 }
@@ -211,6 +404,7 @@ boot_vm_slot() {
 SLOT=$slot
 HOLDER=$holder
 ACQUIRED_AT="$acquired_at"
+ACQUIRED_EPOCH=$(now_epoch)
 TART_PID=$tart_pid
 VM_NAME=$vm_name
 VM_IP=$ip
@@ -231,12 +425,14 @@ cmd_acquire() {
   local want="any"
   local timeout=0
   local persistent=0
+  local priority=0
   while [ $# -gt 0 ]; do
     case "$1" in
       --holder) holder="${2:-}"; shift 2 ;;
       --slot) want="${2:-}"; shift 2 ;;
       --timeout) timeout="${2:-0}"; shift 2 ;;
       --persistent) persistent=1; shift ;;
+      --priority) priority=1; shift ;;
       *) echo "Unknown option: $1" >&2; exit 2 ;;
     esac
   done
@@ -262,10 +458,31 @@ cmd_acquire() {
     printf '%s\n' "$holder" > "$PERSISTENT_LOCK/holder"
   fi
 
+  # A --priority acquire registers itself while it waits; ordinary acquires
+  # then leave its candidate slots alone, so it gets the next one to free up.
+  local prio_file=""
+  if [ "$priority" = 1 ]; then
+    mkdir -p "$PRIORITY_DIR"
+    prio_file="$PRIORITY_DIR/$$.env"
+    printf 'PRIO_PID=%s\nPRIO_HOLDER=%q\nPRIO_SLOTS="%s"\nPRIO_SINCE="%s"\n' \
+      "$$" "$holder" "${candidates[*]}" "$(now_sg)" > "$prio_file"
+    # shellcheck disable=SC2064
+    trap "rm -f '$prio_file'" EXIT
+  fi
+
   local deadline=$((SECONDS + timeout))
   local claimed=""
+  local blocked=0
   while true; do
+    blocked=0
     for s in "${candidates[@]}"; do
+      if [ -d "$(lock_dir "$s")" ] && stale_reason "$s" >/dev/null; then
+        reclaim_slot "$s" stale || true
+      fi
+      if [ "$priority" != 1 ] && priority_blocks "$s"; then
+        blocked=1
+        continue
+      fi
       if mkdir "$(lock_dir "$s")" 2>/dev/null; then
         claimed="$s"
         break
@@ -276,12 +493,17 @@ cmd_acquire() {
     fi
     if [ "$SECONDS" -ge "$deadline" ]; then
       if [ "$persistent" = 1 ]; then rm -rf "$PERSISTENT_LOCK"; fi
-      echo "ERROR: no free slot available for --slot=$want" >&2
+      if [ "$blocked" = 1 ]; then
+        echo "ERROR: no slot available for --slot=$want; a priority request (nightly perf-guard) is waiting for the next free VM" >&2
+      else
+        echo "ERROR: no free slot available for --slot=$want" >&2
+      fi
       cmd_status >&2
       exit 1
     fi
     sleep 2
   done
+  if [ -n "$prio_file" ]; then rm -f "$prio_file"; fi
 
   if is_vm_slot "$claimed"; then
     if ! boot_vm_slot "$claimed" "$holder"; then
@@ -295,6 +517,7 @@ cmd_acquire() {
 SLOT=jarvis
 HOLDER=$holder
 ACQUIRED_AT="$acquired_at"
+ACQUIRED_EPOCH=$(now_epoch)
 VNC_ADDR=127.0.0.1:5900
 VNC_USER=fennecqa
 EOF
@@ -325,21 +548,85 @@ cmd_release() {
     echo "Slot $slot is already free."
     return 0
   fi
-  local HOLDER="" TART_PID="" VM_NAME=""
+  local HOLDER=""
   if [ -f "$(meta_file "$slot")" ]; then
-    # shellcheck disable=SC1090
-    source "$(meta_file "$slot")"
+    HOLDER=$(sed -n 's/^HOLDER=//p' "$(meta_file "$slot")")
   fi
   if [ "$force" -eq 0 ] && [ -n "$holder" ] && [ -n "$HOLDER" ] && [ "$holder" != "$HOLDER" ]; then
     echo "ERROR: slot $slot is held by '$HOLDER', not '$holder' (use --force to override)" >&2
     exit 1
   fi
-  if is_vm_slot "$slot"; then
-    cleanup_vm "${VM_NAME:-$(vm_name_for_slot "$slot")}" "$TART_PID" || return 1
-    if [ "$VM_NAME" = "$PERSISTENT_VM" ]; then rm -rf "$PERSISTENT_LOCK"; fi
-  fi
-  rm -rf "$ld"
+  drop_lease "$slot" || return 1
   echo "Released slot $slot (was held by ${HOLDER:-unknown})."
+}
+
+# heartbeat <slot> [--holder <ID>]: renew the lease. Fails when the slot is no
+# longer held by <ID> (for example after a reclaim; see reclaim.log).
+cmd_heartbeat() {
+  local slot="${1:-}"
+  shift || true
+  local holder=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --holder) holder="${2:-}"; shift 2 ;;
+      *) echo "Unknown option: $1" >&2; exit 2 ;;
+    esac
+  done
+  local mf
+  mf=$(meta_file "$slot")
+  if [ ! -f "$mf" ]; then
+    echo "ERROR: slot $slot is not held (reclaimed? see $RECLAIM_LOG)" >&2
+    exit 1
+  fi
+  local current
+  current=$(sed -n 's/^HOLDER=//p' "$mf")
+  if [ -n "$holder" ] && [ "$holder" != "$current" ]; then
+    echo "ERROR: slot $slot is held by '$current', not '$holder' (reclaimed? see $RECLAIM_LOG)" >&2
+    exit 1
+  fi
+  touch_heartbeat "$slot"
+}
+
+# holders: one lease_line per held slot, for the cloud sweeper.
+cmd_holders() {
+  local s
+  for s in vm1 vm2 jarvis; do
+    lease_line "$s" || true
+  done
+}
+
+# reclaim <slot> --holder <ID> --acquired <epoch> --reason <text>: take back a
+# lease whose thread's session is no longer running (the cloud sweeper decides).
+cmd_reclaim() {
+  local slot="${1:-}"
+  shift || true
+  local holder="" acquired="" reason=""
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --holder) holder="${2:-}"; shift 2 ;;
+      --acquired) acquired="${2:-}"; shift 2 ;;
+      --reason) reason="${2:-}"; shift 2 ;;
+      *) echo "Unknown option: $1" >&2; exit 2 ;;
+    esac
+  done
+  if [ -z "$slot" ] || [ -z "$holder" ] || [ -z "$acquired" ] || [ -z "$reason" ]; then
+    echo "ERROR: reclaim needs <slot> --holder --acquired --reason" >&2
+    exit 2
+  fi
+  if ! reclaim_slot "$slot" ended "$holder" "$acquired" "$reason"; then
+    echo "Slot $slot was not reclaimed (lease changed or already free)." >&2
+    exit 1
+  fi
+}
+
+# reclaim-stale: take back every slot whose holder is stale (see stale_reason).
+cmd_reclaim_stale() {
+  local s
+  for s in vm1 vm2 jarvis; do
+    if [ -d "$(lock_dir "$s")" ] && stale_reason "$s" >/dev/null; then
+      reclaim_slot "$s" stale || true
+    fi
+  done
 }
 
 load_vm_slot() {
@@ -356,6 +643,7 @@ load_vm_slot() {
   fi
   # shellcheck disable=SC1090
   source "$mf"
+  touch_heartbeat "$slot"
   if [ -z "${VM_IP:-}" ]; then
     echo "ERROR: no VM_IP recorded for $slot" >&2
     exit 1
@@ -370,6 +658,7 @@ cmd_info() {
     echo "ERROR: slot $slot is free" >&2
     exit 1
   fi
+  touch_heartbeat "$slot"
   cat "$mf"
 }
 
@@ -430,6 +719,10 @@ case "${1:-}" in
   status) shift; cmd_status "$@" ;;
   acquire) shift; cmd_acquire "$@" ;;
   release) shift; cmd_release "$@" ;;
+  heartbeat) shift; cmd_heartbeat "$@" ;;
+  holders) shift; cmd_holders "$@" ;;
+  reclaim) shift; cmd_reclaim "$@" ;;
+  reclaim-stale) shift; cmd_reclaim_stale "$@" ;;
   info) shift; cmd_info "$@" ;;
   ssh) shift; cmd_ssh "$@" ;;
   scp-to) shift; cmd_scp_to "$@" ;;

@@ -41,8 +41,11 @@ history. It needs no interactive account and wakes no owner agent.
    guest, prepares its main composer, and injects RFB key-down/key-up events
    through Virtualization.Framework's virtual keyboard. It never activates or
    types into a host window. The guest is released even on failure. Both VMs are
-   shared with agents' `fennec-test-slot` runs, so it waits up to
-   `PERF_INPUT_SLOT_TIMEOUT` (default 3600 s) for one to free (FEN-681).
+   shared with agents' `fennec-test-slot` runs. It acquires with `--priority`:
+   while it waits, no new agent lease may take either VM, so it gets the next
+   one to free up. Stale holders (thread session ended, or no heartbeat for
+   2 h) are reclaimed and logged (see `scripts/qa/README.md`). It still gives
+   up after `PERF_INPUT_SLOT_TIMEOUT` (default 3600 s) (FEN-681).
 
 ## First visits and system input (FEN-669)
 

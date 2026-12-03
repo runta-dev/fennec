@@ -1,0 +1,11 @@
+[Unit]
+Description=Reclaim Jarvis test slots whose holder is stale (FEN-681, scripts/qa/README.md)
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+# Runs origin/main's sweeper, so changes ship with main.
+ExecStart=/bin/bash -c 'git -C /root/repos/runta-dev/fennec fetch -q origin main && git -C /root/repos/runta-dev/fennec-slot-sweep checkout -q --detach --force origin/main && cd /root/repos/runta-dev/fennec-slot-sweep && exec /usr/local/go/bin/go run ./scripts/qa/slotsweep'
+TimeoutStartSec=5min
+Nice=5
