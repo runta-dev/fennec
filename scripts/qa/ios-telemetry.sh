@@ -18,7 +18,7 @@ if [ -z "$device" ]; then
 fi
 export SIMCTL_CHILD_FENNEC_TELEMETRY_LIVE_TEST="${FENNEC_TELEMETRY_LIVE_TEST:-0}"
 export TEST_RUNNER_FENNEC_TELEMETRY_LIVE_TEST="${FENNEC_TELEMETRY_LIVE_TEST:-0}"
-if scripts/with-ios-simulator.sh "$device" xcodebuild \
+if bash scripts/with-ios-simulator.sh "$device" xcodebuild \
     -project ios/Fennec.xcodeproj -scheme Fennec \
     -destination "platform=iOS Simulator,id=$device" \
     -derivedDataPath "$output/DerivedData" -resultBundlePath "$result" \
