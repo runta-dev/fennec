@@ -84,6 +84,8 @@ pub(crate) struct MainState {
     agent_readiness_polling: bool,
     /// FEN-344: the messages rising into place now (`enter`).
     entering: std::cell::RefCell<enter::Entering>,
+    #[cfg(test)]
+    motion_time: Option<std::time::Instant>,
     /// FEN-382: the list gliding down to a new message (`follow`).
     follow: std::cell::Cell<Option<follow::Follow>>,
     /// FEN-404: the scroll-to-bottom button, shared with the canvas that
@@ -225,6 +227,14 @@ const PENDING_OPACITY: f32 = 0.55;
 static PENDING_TOKEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl MainState {
+    fn motion_now(&self) -> std::time::Instant {
+        #[cfg(test)]
+        if let Some(now) = self.motion_time {
+            return now;
+        }
+        std::time::Instant::now()
+    }
+
     pub(super) fn new(window: &mut Window, cx: &mut Context<FennecWindow>) -> Self {
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
@@ -261,6 +271,8 @@ impl MainState {
             agent_readiness: readiness::AgentReadiness::ReadyOrUnknown,
             agent_readiness_polling: false,
             entering: Default::default(),
+            #[cfg(test)]
+            motion_time: None,
             follow: std::cell::Cell::new(None),
             jump: Default::default(),
             grow: Default::default(),
@@ -975,7 +987,7 @@ impl FennecWindow {
             && self.main.live
             && !self.main.load_failed
             && channel == self.main.channel;
-        let now = std::time::Instant::now();
+        let now = self.main.motion_now();
         let entering = self.main.entering.get_mut();
         // A message on its way shows until the channel has it.
         for m in channel.messages.iter().filter(|m| !m.agent) {
@@ -1262,7 +1274,8 @@ impl FennecWindow {
         crate::interaction::sent(p.row_key());
         // FEN-344: the bubble rises into place while the list jumps to it.
         if !ui::reduce_motion() {
-            self.main.entering.get_mut().start(p.row_key(), std::time::Instant::now());
+            let now = self.main.motion_now();
+            self.main.entering.get_mut().start(p.row_key(), now);
         }
         self.main.pending.push(p);
         self.request_images.by_queue.remove(&key);
@@ -1784,15 +1797,15 @@ impl FennecWindow {
             window.request_animation_frame();
         }
         // FEN-344: rising messages are drawn below their place, until done.
-        let frame = std::time::Instant::now();
+        let motion_frame = self.main.motion_now();
         let entering = self.main.entering.borrow();
         for row in &mut rows {
-            row.rise = entering.offset(&row.key, frame);
+            row.rise = entering.offset(&row.key, motion_frame);
         }
         drop(entering);
         // The typing bubble under the last message moves with it.
         let last_rise = rows.last().map_or(0.0, |r| r.rise);
-        if self.main.entering.borrow_mut().prune(frame) {
+        if self.main.entering.borrow_mut().prune(motion_frame) {
             window.request_animation_frame();
         }
         // FEN-428: the composer grew or shrank (it eases a frame at a time):
@@ -1808,13 +1821,14 @@ impl FennecWindow {
         }
         // FEN-382: the list gliding down to a new message, a frame at a time.
         if let Some(f) = self.main.follow.get() {
-            if f.apply(&self.main.scroll, frame) {
+            if f.apply(&self.main.scroll, motion_frame) {
                 window.request_animation_frame();
             } else {
                 self.main.follow.set(None);
             }
         }
         // FEN-404: the scroll-to-bottom button as it is this frame.
+        let frame = std::time::Instant::now();
         let (jump_look, jump_fading) = self.main.jump.get().look(frame, ui::reduce_motion());
         if jump_fading {
             window.request_animation_frame();
@@ -2128,7 +2142,7 @@ impl FennecWindow {
             self.main.scroll.scroll_to_bottom();
         } else {
             let from = self.main.scroll.offset().y;
-            self.main.follow.set(Some(follow::Follow::new(from, std::time::Instant::now())));
+            self.main.follow.set(Some(follow::Follow::new(from, self.main.motion_now())));
         }
     }
 }

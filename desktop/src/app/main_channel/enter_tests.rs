@@ -28,6 +28,7 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
     let (app, cx) = cx.add_window_view(|window, cx| {
         let (_, receive) = async_channel::unbounded();
         let mut app = FennecWindow::build(receive, window, cx, false);
+        app.main.motion_time = Some(Instant::now());
         app.board_scope = None;
         app.projects = vec![Project { id: "alpha".into(), name: "alpha".into(), key: "AL".into(), ..Default::default() }];
         app.route = Some(Route::Project("alpha".into()));
@@ -67,7 +68,13 @@ fn scroll(app: &Entity<FennecWindow>, cx: &mut VisualTestContext) -> (Pixels, Pi
 }
 
 fn settle(app: &Entity<FennecWindow>, cx: &mut VisualTestContext) {
-    std::thread::sleep(Duration::from_millis(300));
+    advance(app, cx, super::super::motion::FOLLOW);
+}
+
+fn advance(app: &Entity<FennecWindow>, cx: &mut VisualTestContext, duration: Duration) {
+    app.update(cx, |app, _| {
+        app.main.motion_time = Some(app.main.motion_now() + duration);
+    });
     redraw(app, cx);
 }
 
@@ -98,15 +105,22 @@ fn a_reply_rises_into_place_while_the_list_glides_down(cx: &mut TestAppContext) 
     assert!(gliding.0 > -gliding.1, "not at the new bottom at once: {gliding:?}");
     app.read_with(cx, |app, _| assert!(app.main.follow.get().is_some(), "gliding"));
     let rising = top(cx, "main-message-41") + (before.0 - gliding.0);
-    std::thread::sleep(super::super::motion::FOLLOW);
+    advance(&app, cx, super::enter::DURATION / 2);
     redraw(&app, cx);
+    let midway = scroll(&app, cx);
+    assert!(midway.0 < gliding.0 && midway.0 > -midway.1, "partway down: {gliding:?} → {midway:?}");
+    let middle = top(cx, "main-message-41") + (before.0 - midway.0);
+    assert!(middle < rising, "the reply rises before the glide finishes");
+    advance(&app, cx, super::super::motion::FOLLOW - super::enter::DURATION / 2);
     redraw(&app, cx);
     let landed = scroll(&app, cx);
     assert_eq!(landed.0, -landed.1, "it lands at the bottom");
     app.read_with(cx, |app, _| assert!(app.main.follow.get().is_none(), "and stops asking for frames"));
     // In list coordinates (scroll taken out), the row came up by its rise.
     let drop = f32::from(rising - (top(cx, "main-message-41") + (before.0 - landed.0)));
-    assert!(drop > RISE / 2.0 && drop <= RISE + 0.01, "drawn up to 12 px low at first: {drop}");
+    assert!((drop - RISE).abs() < 0.01, "drawn exactly 12 px low at first: {drop}");
+    let remaining = f32::from(middle - (top(cx, "main-message-41") + (before.0 - landed.0)));
+    assert!(remaining > 0.0 && remaining < RISE / 2.0, "partway through the rise: {remaining}");
 }
 
 /// FEN-382: scrolled up reading history, a new message doesn't pull the
@@ -127,7 +141,7 @@ fn scrolled_up_a_reply_leaves_the_list_alone(cx: &mut TestAppContext) {
     redraw(&app, cx);
     app.read_with(cx, |app, _| {
         assert!(app.main.follow.get().is_none());
-        assert_eq!(app.main.entering.borrow().offset("41", Instant::now()), 0.0);
+        assert_eq!(app.main.entering.borrow().offset("41", app.main.motion_now()), 0.0);
     });
     assert_eq!(scroll(&app, cx).0, before.0, "the list stays where it was read");
 }
@@ -140,7 +154,8 @@ fn the_stored_copy_takes_over_without_a_jump(cx: &mut TestAppContext) {
     let key = app.update(cx, |app, cx| {
         let p = PendingMain { token: 7, body: "Message 41".into(), images: Vec::new(), floor: 41, sent: None, failed: None, confirmed: None, quote: None };
         let key = p.row_key();
-        app.main.entering.get_mut().start(key.clone(), Instant::now());
+        let now = app.main.motion_now();
+        app.main.entering.get_mut().start(key.clone(), now);
         app.main.pending.push(p);
         app.main.scroll.scroll_to_bottom();
         cx.notify();
@@ -168,19 +183,21 @@ fn a_swap_mid_rise_carries_on(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     app.update(cx, |app, cx| {
         let p = PendingMain { token: 8, body: "Message 41".into(), images: Vec::new(), floor: 41, sent: None, failed: None, confirmed: None, quote: None };
-        app.main.entering.get_mut().start(p.row_key(), Instant::now());
+        let now = app.main.motion_now();
+        app.main.entering.get_mut().start(p.row_key(), now);
         app.main.pending.push(p);
         app.main.scroll.scroll_to_bottom();
         cx.notify();
     });
     cx.run_until_parked();
+    advance(&app, cx, super::enter::DURATION / 4);
     let rising = top(cx, "main-message-pending-8");
     let delta = MainChannel { messages: vec![message(41, false)], handled: Some(40), next: 42, ..Default::default() };
     cx.update(|_, cx| app.update(cx, |app, cx| app.show_main(delta, true, cx)));
     cx.run_until_parked();
     let swapped = top(cx, "main-message-41");
     // No restart: never drawn lower than before the swap.
-    assert!(swapped <= rising, "{swapped:?} vs {rising:?}");
+    assert_eq!(swapped, rising, "the swap preserves the exact animation progress");
     settle(&app, cx);
     assert!(top(cx, "main-message-41") < swapped, "the rise went on after the swap");
 }
