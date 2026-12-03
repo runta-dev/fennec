@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import schema from './telemetry-schema.json' with { type: 'json' };
+import { handleTelemetry, sanitizeEvent, dataPoint, MAX_TELEMETRY_EVENTS } from './telemetry.js';
+
+const INSTALL = '3f1c2b9e-8a4d-4c1e-9f2a-6b7c8d9e0f1a';
+const SESSION = '7e0f4a51-2b6c-4d8e-a1f3-0c9b8a7d6e5f';
+const base = { schema: 1, session_id: SESSION, client: 'menubar', version: '0.5.38', channel: 'stable', os: 'darwin', arch: 'arm64', install_id: INSTALL };
+
+function post(body) {
+  return new Request('https://runfennec.com/api/telemetry', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.7' },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+}
+
+function recorder() {
+  const points = [];
+  return { points, env: { TELEMETRY: { writeDataPoint: p => points.push(p) } } };
+}
+
+test('stores only schema fields in the documented columns', async () => {
+  const { points, env } = recorder();
+  const res = await handleTelemetry(post({
+    events: [{
+      ...base,
+      event: 'preparation_failed',
+      step: 'install_agents',
+      error: 'remote_command',
+      exit_code: 1,
+      retrying: true,
+      attempts: 3,
+      stderr: '/Users/alice/secret: permission denied',
+      email: 'alice@example.com',
+      runtime_id: '01a239a6-aec3-7df2-8b14-ebd2023b3047',
+    }],
+  }), env);
+  assert.equal(res.status, 202);
+  assert.deepEqual(await res.json(), { accepted: 1, dropped: 0 });
+  assert.equal(points.length, 1);
+  const [p] = points;
+  assert.deepEqual(p.indexes, [INSTALL]);
+  assert.deepEqual(p.blobs, ['preparation_failed', 'menubar', '0.5.38', 'stable', 'darwin', 'arm64', SESSION, '', '', 'remote_command', 'install_agents', '', '', '']);
+  assert.deepEqual(p.doubles, [1, -1, -1, 1, 3, -1, 1]);
+  const stored = JSON.stringify(p);
+  for (const leak of ['alice', '203.0.113.7', '01a239a6', 'secret']) assert.equal(stored.includes(leak), false, leak);
+});
+
+test('free text cannot pass through an enum or version field', () => {
+  const e = sanitizeEvent({ ...base, version: '0.5.38 /Users/bob', event: 'operation_finished', op: 'alice@example.com', outcome: 'ok', error: 'EOF at /tmp/x' });
+  assert.equal(e.version, undefined);
+  assert.equal(e.op, undefined);
+  assert.equal(e.outcome, 'ok');
+  assert.equal(e.error, undefined);
+  assert.deepEqual(Object.keys(e).sort(), ['arch', 'channel', 'client', 'event', 'install_id', 'os', 'outcome', 'schema', 'session_id']);
+});
+
+test('drops unknown events and events without an install ID or client', async () => {
+  const { points, env } = recorder();
+  const res = await handleTelemetry(post({
+    events: [
+      { ...base, event: 'file_opened', path: '/etc/passwd' },
+      { ...base, event: 'app_started', install_id: 'shiqi@example.com' },
+      { ...base, event: 'app_started', client: 'browser' },
+      { ...base, event: 'app_started' },
+    ],
+  }), env);
+  assert.deepEqual(await res.json(), { accepted: 1, dropped: 3 });
+  assert.equal(points.length, 1);
+  assert.equal(points[0].blobs[0], 'app_started');
+});
+
+test('accepts a single event object', async () => {
+  const { points, env } = recorder();
+  const res = await handleTelemetry(post({ ...base, event: 'operation_finished', op: 'project_create', outcome: 'ok', first: true, duration_ms: 812.4 }), env);
+  assert.equal(res.status, 202);
+  assert.deepEqual(points[0].blobs.slice(7, 9), ['project_create', 'ok']);
+  assert.deepEqual(points[0].doubles, [1, 812, -1, -1, -1, 1, -1]);
+});
+
+test('rejects wrong methods, bad JSON and oversized batches', async () => {
+  assert.equal((await handleTelemetry(new Request('https://runfennec.com/api/telemetry'), {})).status, 405);
+  assert.equal((await handleTelemetry(post('{'), {})).status, 400);
+  const many = Array.from({ length: MAX_TELEMETRY_EVENTS + 1 }, () => ({ ...base, event: 'app_started' }));
+  assert.equal((await handleTelemetry(post({ events: many }), {})).status, 413);
+  assert.equal((await handleTelemetry(post('x'.repeat(20000)), {})).status, 413);
+});
+
+test('schema columns cover every event field exactly once', () => {
+  const stored = new Set([schema.columns.index1, ...schema.columns.blobs, ...schema.columns.doubles]);
+  assert.equal(stored.size, 1 + schema.columns.blobs.length + schema.columns.doubles.length);
+  for (const field of Object.keys(schema.common)) assert.ok(stored.has(field), field);
+  for (const [field, values] of Object.entries(schema.enums)) {
+    for (const v of values) assert.match(v, /^[a-z0-9_]{1,32}$/, `${field}=${v}`);
+  }
+  for (const name of Object.keys(schema.events)) assert.match(name, /^[a-z]+(_[a-z]+)+$/, name);
+  for (const [name, spec] of Object.entries(schema.events)) {
+    for (const [field, kind] of Object.entries(spec.fields)) {
+      assert.ok(stored.has(field), `${name}.${field}`);
+      const column = schema.columns.doubles.includes(field) ? 'double' : 'blob';
+      assert.equal(column, kind === 'number' || kind === 'bool' ? 'double' : 'blob', `${name}.${field}`);
+      if (kind.startsWith('enum:')) assert.ok(schema.enums[kind.slice(5)], kind);
+    }
+  }
+  assert.ok(schema.columns.blobs.length <= 20 && schema.columns.doubles.length <= 20);
+  assert.equal(dataPoint({ event: 'app_started', install_id: INSTALL }).blobs.length, schema.columns.blobs.length);
+});

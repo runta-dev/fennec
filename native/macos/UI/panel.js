@@ -892,6 +892,7 @@ window.renderPreferences = value => {
  window.renderMagpiePreference(value.magpie === true);
  window.renderMagpieAgents(value.magpie_off_agents);
  window.renderUpdatePreferences?.(value);
+ window.renderTelemetryPreference(value);
  window.renderDeveloperPreferences?.(value);
  window.renderAgentsWrapped?.(value);
  window.renderSandboxPreferences?.(value);
@@ -939,6 +940,22 @@ window.toggleFennecDesktop = () => {
   const toggle = document.querySelector('#fennec-desktop');
   if (toggle) toggle.disabled = true;
   send('settings:' + JSON.stringify({fennec_desktop: !fennecDesktopEnabled}));
+};
+
+// FEN-785: anonymous telemetry, on by default (docs/telemetry.md). The
+// switch is the only setting; turning it off stops all sending at once.
+const telemetrySwitch = document.querySelector('#telemetry');
+let telemetryEnabled = true;
+window.renderTelemetryPreference = value => {
+  if (!telemetrySwitch || !value) return;
+  telemetryEnabled = value.telemetry !== false;
+  telemetrySwitch.setAttribute('aria-checked', String(telemetryEnabled));
+  telemetrySwitch.disabled = value.telemetry_forced_off === true;
+};
+if (telemetrySwitch) telemetrySwitch.onclick = () => {
+  telemetryEnabled = !telemetryEnabled;
+  telemetrySwitch.setAttribute('aria-checked', String(telemetryEnabled));
+  send('settings:' + JSON.stringify({telemetry: telemetryEnabled}));
 };
 
 const loginItemSwitch = document.querySelector('#launch-at-login');

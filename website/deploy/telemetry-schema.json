@@ -1,0 +1,56 @@
+{
+  "$comment": "Every anonymous telemetry event Fennec can send, and every field the receiver keeps. The Worker (telemetry.js) drops events and fields that are not listed here. docs/telemetry.md explains each one and the naming and versioning rules. Change all three together.",
+  "schema": 1,
+  "common": {
+    "event": "Event name, one of the keys of events.",
+    "schema": "Version of this schema the client was built with.",
+    "client": "Which part of Fennec sent it.",
+    "version": "Fennec version, for example 0.5.38.",
+    "channel": "Release channel.",
+    "os": "Operating system family.",
+    "arch": "CPU architecture.",
+    "install_id": "A random ID made on this device for telemetry only. It is not linked to your account, and it is replaced when you turn telemetry off and on again.",
+    "session_id": "A random ID made each time the app starts, so events from one run can be put in order. Not linked to your account."
+  },
+  "columns": {
+    "$comment": "Where each field is stored in Workers Analytics Engine. A field an event does not have is stored as an empty string or -1. Columns are only ever appended, never reused.",
+    "index1": "install_id",
+    "blobs": ["event", "client", "version", "channel", "os", "arch", "session_id", "op", "outcome", "error", "step", "route", "surface", "method"],
+    "doubles": ["schema", "duration_ms", "status", "exit_code", "attempts", "first", "retrying"]
+  },
+  "enums": {
+    "client": ["menubar", "desktop", "ios", "cli", "cloud"],
+    "channel": ["stable", "nightly", "dev"],
+    "os": ["darwin", "linux", "ios"],
+    "arch": ["arm64", "amd64"],
+    "op": ["login", "preparation", "project_create", "project_switch", "channel_open", "message_send", "projects_load", "threads_load", "messages_load", "reconnect", "request"],
+    "outcome": ["ok", "failed", "timeout", "canceled"],
+    "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown"],
+    "step": ["resolve", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown"],
+    "route": ["sign_in", "account", "runtime", "projects", "threads", "messages", "send", "computer"],
+    "method": ["apple", "google", "github", "email", "browser"],
+    "surface": ["panel", "channel", "thread", "terminal", "settings", "onboarding", "other"]
+  },
+  "events": {
+    "app_started": {
+      "description": "Fennec started. The denominator for everything else.",
+      "fields": {}
+    },
+    "operation_finished": {
+      "description": "A user-facing operation finished: how long it took and whether it worked. Only the kind of error is sent, never its message.",
+      "fields": { "op": "enum:op", "outcome": "enum:outcome", "duration_ms": "number", "error": "enum:error", "status": "number", "route": "enum:route", "first": "bool", "attempts": "number", "method": "enum:method" }
+    },
+    "preparation_failed": {
+      "description": "A cloud computer preparation pass failed at a step. The detailed reason stays in the logs on your device and your cloud computer.",
+      "fields": { "step": "enum:step", "error": "enum:error", "exit_code": "number", "retrying": "bool", "attempts": "number" }
+    },
+    "preparation_slow": {
+      "description": "Preparation has not finished after 3 minutes. Sent once per preparation, with the stage it is on.",
+      "fields": { "step": "enum:step", "duration_ms": "number", "attempts": "number" }
+    },
+    "ui_hang": {
+      "description": "The app's interface did not respond for at least 1 second.",
+      "fields": { "surface": "enum:surface", "duration_ms": "number" }
+    }
+  }
+}

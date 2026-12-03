@@ -82,6 +82,7 @@ func serveControl(arguments []string) error {
 	logs := applog.Install(home)
 	defer logs.Close()
 	log.Printf("fennec daemon starting: pid=%d build=%.12s version=%s executable=%s os=%s/%s", os.Getpid(), control.BuildID(), updater.BundleVersion(updater.BundlePath(executable)), executable, runtime.GOOS, runtime.GOARCH)
+	startTelemetry(home, executable)
 	// SIGUSR1 writes every goroutine's stack to logs/ for hangs that log nothing.
 	stackdump.Install(ctx, filepath.Join(home, ".config/fennec/logs"))
 	manager, services, controller := newControlApplication(ctx, home, executable)
@@ -309,6 +310,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 		return controller.Settings(), nil
 	}
 	controller.Additional["settings.import"] = settings.set(true)
+	controller.Additional["telemetry.record"] = recordTelemetry
 	for _, operation := range []string{"status", "on", "off", "settings"} {
 		controller.Additional["login-item."+operation] = func(ctx context.Context, _ json.RawMessage) (any, error) { return platformLoginItem(ctx, operation) }
 	}

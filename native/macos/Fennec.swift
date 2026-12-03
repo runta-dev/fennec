@@ -40,6 +40,7 @@ final class PermissionScroller: NSScroller {
 
 final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate {
     private let control = ControlClient()
+    private var hangWatch: HangWatch?
     private var stateTimer: Timer?
     // FEN-275: while the popup is hidden the timer polls state every 2 s, not
     // every 0.5 s; explicit refreshes still poll at once.
@@ -171,6 +172,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             && launch?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
         launchedByUser = !atLogin && !CommandLine.arguments.contains("--background")
         installEditingCommands()
+        hangWatch = HangWatch { [weak self] ms in
+            self?.control.call("telemetry.record", ["client": "menubar", "event": "ui_hang", "fields": ["surface": "panel", "duration_ms": ms]], timeout: 5) { _ in }
+        }
+        hangWatch?.start()
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let icon = foxIcon()
         restingFoxIcon = icon

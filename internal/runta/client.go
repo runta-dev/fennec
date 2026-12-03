@@ -125,6 +125,9 @@ func (e *APIError) retiredCreation() bool {
 
 func (e *APIError) Error() string { return fmt.Sprintf("Runta HTTP %d", e.Status) }
 
+// HTTPStatus lets telemetry report the status code without the message.
+func (e *APIError) HTTPStatus() int { return e.Status }
+
 // BillingRestricted reports whether err means the account cannot run a cloud
 // computer until it adds credits: a refused create/start (HTTP 402 or a
 // billing error code) or a runtime that stopped because the balance ran out.
@@ -160,6 +163,13 @@ func (c *Client) request(ctx context.Context, method, path string, body any, key
 		stage = "api.runtime"
 	}
 	defer launchprofile.Begin(stage)()
+	started := time.Now()
+	err := c.send(ctx, method, path, body, key, out)
+	recordRequest(stage, started, err)
+	return err
+}
+
+func (c *Client) send(ctx context.Context, method, path string, body any, key string, out any) error {
 	endpoint := strings.TrimRight(c.Endpoint, "/")
 	u, err := url.Parse(endpoint)
 	if err != nil || u.Host == "" {

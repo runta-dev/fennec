@@ -56,6 +56,8 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		return true, fenQueueCommand(args[1:], output)
 	case "update":
 		return true, fenUpdateCommand(args[1:], output)
+	case "telemetry":
+		return true, fenTelemetryCommand(args[1:], output)
 	case "sandbox":
 		return true, fenSandboxCommand(args[1:], output)
 	case "audit":
@@ -401,6 +403,7 @@ Usage: fen [attach [session-id]]
 	fen start
 	fen install [--check] [--replace] [--destination <app-path>]
 	fen update [status | check | auto [on|off]]
+	fen telemetry [on|off]
   fen daemon start|stop|status|run
   fen login [--reauth] [--wait] [--timeout <duration>]
   fen status | logout | agents | account | billing

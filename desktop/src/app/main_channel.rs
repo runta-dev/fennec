@@ -133,6 +133,9 @@ pub(crate) struct MainState {
     /// FEN-384: this wait for a first read; a new one replays the waiting
     /// state's fade in (`waiting.rs`).
     pub(super) wait_episode: u64,
+    /// FEN-785: a channel being opened or switched to, timed until its
+    /// messages show (telemetry's channel_open and project_switch).
+    opening: Option<(std::time::Instant, &'static str)>,
     /// FEN-384: the waiting state was drawn during this wait.
     wait_shown: std::cell::Cell<bool>,
     /// FEN-384: the first read came in after a wait: when, how visible the
@@ -290,6 +293,7 @@ impl MainState {
             seek: std::cell::Cell::new(None),
             seeking: None,
             wait_episode: 0,
+            opening: None,
             wait_shown: std::cell::Cell::new(false),
             reveal: None,
             preview_hold: false,
@@ -317,6 +321,8 @@ impl MainState {
         if self.project.is_some() {
             super::screen_motion::project_switched();
         }
+        let op = if self.project.is_some() { "project_switch" } else { "channel_open" };
+        self.opening = Some((std::time::Instant::now(), op));
         self.switch_channel(main_draft(project), window, cx);
         if let Some(old) = self.project.take().filter(|_| self.loaded) {
             self.cull.borrow_mut().capture(&self.scroll);
@@ -400,6 +406,16 @@ impl MainState {
             }
         }
         self.project = Some(project.to_owned());
+        if self.loaded {
+            self.opened(true);
+        }
+    }
+
+    /// FEN-785: the channel being opened shows (or failed to load).
+    pub(super) fn opened(&mut self, ok: bool) {
+        if let Some((started, op)) = self.opening.take() {
+            crate::telemetry::telemetry_op(op, started, ok);
+        }
     }
 
     /// FEN-384: a new wait for a first read starts.
@@ -724,6 +740,7 @@ impl FennecWindow {
                             this.main.loaded = true;
                             this.main.from_disk = true;
                             this.main.load_failed = false;
+                            this.main.opened(true);
                             this.main.hold_scroll = false;
                             this.main.scroll.scroll_to_bottom();
                             changed = true;
@@ -923,6 +940,7 @@ impl FennecWindow {
                                 tracing::warn!("main channel: {e:#}");
                                 if !this.main.loaded && !this.main.load_failed {
                                     this.main.load_failed = true;
+                                    this.main.opened(false);
                                     cx.notify();
                                 }
                             }
@@ -1091,6 +1109,7 @@ impl FennecWindow {
         }
         self.main.channel = channel;
         self.main.loaded = true;
+        self.main.opened(true);
         self.main.from_disk = false;
         self.main.load_failed = false;
         self.main.live = true;

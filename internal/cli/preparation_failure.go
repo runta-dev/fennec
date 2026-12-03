@@ -9,19 +9,14 @@ import (
 	"fennec/internal/setup"
 	"fmt"
 	"log"
-	"net/http"
-	"os"
 	"runtime"
 	"strings"
-	"testing"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 )
 
-const defaultPreparationDiagnosticsURL = "https://runfennec.com/api/preparation-failure"
-
-// PreparationFailure is the sanitized diagnostic payload emitted when a cloud
+// PreparationFailure is the sanitized diagnostic record kept when a cloud
 // computer preparation pass fails. It never carries credentials, emails, or
 // local usernames.
 type PreparationFailure struct {
@@ -71,45 +66,19 @@ func buildPreparationFailure(home, step, runtimeID string, err error) Preparatio
 	return failure
 }
 
-func preparationDiagnosticsURL() string {
-	if v, ok := os.LookupEnv("FENNEC_DIAGNOSTICS_URL"); ok {
-		v = strings.TrimSpace(v)
-		if v == "" || strings.EqualFold(v, "off") || strings.EqualFold(v, "none") {
-			return ""
-		}
-		return v
-	}
-	if testing.Testing() {
-		return ""
-	}
-	return defaultPreparationDiagnosticsURL
-}
-
 func reportPreparationFailure(ctx context.Context, home string, conn *ssh.Client, failure PreparationFailure) {
 	exitText := "none"
 	if failure.ExitCode != nil {
 		exitText = fmt.Sprintf("%d", *failure.ExitCode)
 	}
 	log.Printf("preparation failure: step=%s runtime=%s exit=%s reason=%q stderr=%q", failure.Step, failure.RuntimeID, exitText, failure.Reason, failure.Stderr)
+	// The details stay on this device's log and the cloud computer's
+	// preparation-failures.jsonl. Only the anonymous preparation_failed
+	// telemetry event (step, kind of error, exit code) leaves them (FEN-785);
+	// v0.5.36 and v0.5.37 also posted this payload to /api/preparation-failure.
 	payload, err := json.Marshal(failure)
 	if err != nil {
 		return
-	}
-	if endpoint := preparationDiagnosticsURL(); endpoint != "" {
-		postCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 4*time.Second)
-		go func() {
-			defer cancel()
-			req, reqErr := http.NewRequestWithContext(postCtx, http.MethodPost, endpoint, bytes.NewReader(payload))
-			if reqErr != nil {
-				return
-			}
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("User-Agent", "fennec")
-			resp, doErr := (&http.Client{Timeout: 4 * time.Second}).Do(req)
-			if doErr == nil && resp != nil && resp.Body != nil {
-				resp.Body.Close()
-			}
-		}()
 	}
 	if conn != nil {
 		sshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)

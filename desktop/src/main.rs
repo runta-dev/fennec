@@ -64,6 +64,7 @@ mod interaction;
 mod scrollbar;
 mod sessions;
 mod sound;
+mod telemetry;
 mod ui;
 
 use gpui::*;

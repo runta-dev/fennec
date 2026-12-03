@@ -545,7 +545,14 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 				s.boardCloudWrites.Add(1)
 				defer s.boardCloudWrites.Add(1)
 			}
-			return remote.call(ctx, params.Method, params.Path, body)
+			op := boardOperation(params.Method, params.Path)
+			if op == "" || method == "board.agent.call" {
+				return remote.call(ctx, params.Method, params.Path, body)
+			}
+			started := time.Now()
+			result, err := remote.call(ctx, params.Method, params.Path, body)
+			recordBoardOperation(s.home, op, started, err)
+			return result, err
 		}
 	}
 	c.Additional["account.organizations"] = func(ctx context.Context, _ json.RawMessage) (any, error) {
