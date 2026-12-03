@@ -27,6 +27,9 @@ trap cleanup EXIT
 "$slot_tool" acquire --holder "$holder" --slot vm --priority --timeout "${PERF_INPUT_SLOT_TIMEOUT:-3600}" >"$work/slot.env"
 source "$work/slot.env"
 slot=$SLOT
+# acquire leaves the VNC password out of its output (FEN-686); info has it.
+"$slot_tool" info "$slot" >"$work/slot.env"
+source "$work/slot.env"
 "$slot_tool" copy-app "$slot" "$app" >/dev/null
 guest_work=/tmp/perf-input
 "$slot_tool" ssh "$slot" "umask 077; mkdir -p $guest_work"

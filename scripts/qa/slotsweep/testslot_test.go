@@ -278,3 +278,25 @@ test -d "$STATE_DIR/vm1.lock" && test ! -d "$STATE_DIR/vm2.lock"
 		t.Fatalf("reclaim.log = %q", log)
 	}
 }
+
+// vm-input.sh needs the VNC password, which acquire leaves out of its output
+// (FEN-686) and info provides.
+func TestInfoProvidesVNCPasswordForPerfGuard(t *testing.T) {
+	home := slotEnv(t)
+	out, err := slotScript(t, home, `
+cmd_acquire --holder perf-input-1 --slot vm1 --timeout 0 > "$QA_DIR/acquire.out"
+if grep -q '^VNC_PASS=' "$QA_DIR/acquire.out"; then exit 90; fi
+cmd_info vm1 | grep -qx 'VNC_PASS=private-test-password'
+cmd_release vm1 --holder perf-input-1
+`)
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	raw, err := os.ReadFile("../../perf-guard/vm-input.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(raw), `"$slot_tool" info "$slot" >"$work/slot.env"`) {
+		t.Fatal("vm-input.sh must read VNC_PASS from fennec-test-slot info")
+	}
+}
