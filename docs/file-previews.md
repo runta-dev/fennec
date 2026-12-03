@@ -9,16 +9,24 @@ fen preview --session amber-cedar --title "Sales chart" ~/.fen/amber-cedar/chart
 `fennec-terminal preview` accepts the same arguments. Registration snapshots the
 file and returns an immutable reference:
 
-```md
-[Sales chart](fennec-preview://amber-cedar/pv_0123456789abcdef0123456789abcdef)
+```json
+{"session":"amber-cedar","ref":"pv_0123456789abcdef0123456789abcdef","title":"Sales chart"}
 ```
 
-Include the returned reference unchanged on its own line, outside code blocks.
-Register changed content again. Ordinary file paths do not register previews.
+Pass that object in the `previews` array of the owner agent's `post`, `form`, or
+`thread` with `action: "ask"`. A queue reply accepts structured JSON on stdin:
+
+```json
+{"body":"The chart is ready.","previews":[{"session":"amber-cedar","ref":"pv_0123456789abcdef0123456789abcdef","title":"Sales chart"}]}
+```
+
+Keep preview URLs and Markdown links out of the question/report text. The clients
+render attachments as cards. Forms validate the question independently of its
+attachments. Register changed content again; ordinary paths do not register previews.
 
 ## Local viewing
 
-Desktop recognizes these links in the channel and reuses
+Desktop opens the channel's preview cards using
 `request_attachments::Viewer` / `image_viewer_view`: its full-window overlay,
 entrance and exit animation, top-right close button, Escape and backdrop dismissal.
 Images use the existing image renderer; files and HTML embed Quick Look or
@@ -48,6 +56,24 @@ The budget is conservative: hard-linked filenames count towards its accounting.
 An evicted reference is downloaded again when opened. This is a disposable private
 cache, not an export directory or `/tmp`.
 
+## Audio and ordinary files
+
+Audio cards have an inline play/pause control and elapsed/total duration. Selecting
+another card stops the previous player, including a pending download. Switching
+accounts stops Desktop playback; iOS stops when its queue watch leaves the foreground.
+Both clients finish the private cache download before starting native playback.
+Ordinary documents and videos use the existing in-app viewer rather than an external app.
+
+iOS board attachments use `Fennec/Attachments/<account>/` under the application's
+caches directory, with digest verification and a 512 MiB LRU budget. Desktop reads
+its private board attachment store and can pull a requested file before the initial
+board sync finishes. The six original FEN-796 WAVs are regression fixtures.
+
+Ogg/Vorbis is decoded locally by the shared Go implementation into PCM WAV, leaving
+the source intact. Derived playback files have a separate 128 MiB LRU budget and
+decoded output is limited to 64 MiB per file. WAV, MP3, M4A and AAC use native decoding.
+Ogg containers with other codecs are not covered by the Vorbis decoder.
+
 ## Offline HTML
 
 Registration embeds workspace-relative HTML `src`/`href` resources as data URLs.
@@ -64,18 +90,20 @@ remain immutable; re-register older pages to embed the newer offline policy.
 
 ## Compatibility
 
-Existing Markdown links using `http://localhost:47823/p/<session>/<ref>` or
+Existing custom-scheme links and Markdown links using `http://localhost:47823/p/<session>/<ref>` or
 `http://127.0.0.1:47823/p/<session>/<ref>` are interpreted as resource references
 inside the apps. Their original session ID is retained, including when shown in
-a project channel or another thread. No message history rewrite is required.
+a project channel or another thread. Board UI projections extract legacy links
+into cards and hide their raw addresses. No message history rewrite is required.
 The legacy `![title](fennec-preview:pv_...)` marker remains supported on iOS in
 its containing session. Opening an old localhost URL in an external browser is
 no longer supported; open the message in Fennec.
 
-The registration command and flags are unchanged. New session instructions describe
-the new link format and offline resource requirements. Existing session instruction
-files may still describe localhost links, but agents should always return the
-registration command's actual output.
+The registration command and flags are unchanged; its output is now a structured
+reference, never a custom-protocol URL. Updated session and owner instructions
+describe the attachment fields. Deploy the updated board/CLI and both clients
+together: older clients do not understand the new `attachment.preview` field.
+Previously written instructions describing links are obsolete.
 
 ## Transport
 

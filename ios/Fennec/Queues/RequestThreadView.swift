@@ -527,7 +527,7 @@ struct AttachmentThumbnails: View {
             VStack(alignment: trailing ? .trailing : .leading, spacing: 6) {
                 ForEach(attachments.filter { $0.preview != nil || !$0.isImage }) { a in
                     if let preview = a.preview {
-                        WorkspaceFileCard(ref: preview.ref, sourceSession: preview.session)
+                        WorkspaceFileCard(ref: preview.ref, sourceSession: preview.session, initialTitle: preview.title ?? a.name)
                     } else { BoardFileCard(attachment: a) }
                 }
                 HStack(spacing: 6) {

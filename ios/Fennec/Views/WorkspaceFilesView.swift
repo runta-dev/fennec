@@ -24,6 +24,7 @@ struct WorkspaceFileCard: View {
     @Environment(\.workspaceSessionID) private var sessionID
     var ref: String
     var sourceSession: String? = nil
+    var initialTitle: String? = nil
     @State private var file: WorkspaceFile?
     @State private var localURL: URL?
     @State private var previewURL: URL?
@@ -128,7 +129,7 @@ struct WorkspaceFileCard: View {
     }
 
     private var caption: String {
-        guard let file = shownFile else { return L10n.text("ios.attachments") }
+        guard let file = shownFile else { return initialTitle ?? L10n.text("ios.attachments") }
         return file.title.isEmpty ? file.name : file.title
     }
 

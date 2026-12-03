@@ -23,7 +23,7 @@ func TestAttachmentCacheVerifiesAndReusesContent(t *testing.T) {
 	if err != nil || first != second || calls != 1 {
 		t.Fatalf("warm cache fetched: %q %v %d", second, err, calls)
 	}
-	if err = os.WriteFile(first, []byte("truncated"), 0600); err != nil {
+	if err = os.WriteFile(first, []byte("wrong payload"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = CachedAttachment(root, id, "clip.wav", int64(len(data)), fetch); err != nil || calls != 2 {

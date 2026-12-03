@@ -29,9 +29,14 @@ func CachedAttachment(root, id, name string, size int64, fetch func() ([]byte, e
 	}
 	path := filepath.Join(root, id+ext)
 	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() == size {
-		now := time.Now()
-		_ = os.Chtimes(path, now, now)
-		return path, nil
+		if data, err := os.ReadFile(path); err == nil {
+			digest := sha256.Sum256(data)
+			if hex.EncodeToString(digest[:]) == id {
+				now := time.Now()
+				_ = os.Chtimes(path, now, now)
+				return path, nil
+			}
+		}
 	}
 	data, err := fetch()
 	if err != nil {

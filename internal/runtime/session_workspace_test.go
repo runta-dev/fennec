@@ -112,9 +112,9 @@ func TestPromptPrimaryWorkerSection(t *testing.T) {
 			t.Fatalf("missing build placement rule %q", want)
 		}
 	}
-	// The example preview link carries the bare ID; JSON quotes broke it.
+	// The attachment example carries the unquoted session ID inside its JSON field.
 	if !strings.Contains(prompt, `"session":"sunny-spicy","ref":"pv_`) {
-		t.Fatal("preview example link is not the bare session ID")
+		t.Fatal("preview attachment example has the wrong session ID")
 	}
 }
 
