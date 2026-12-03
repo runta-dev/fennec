@@ -1,0 +1,14 @@
+[Unit]
+Description=Fennec shared main macOS batch pipeline
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/root/repos/runta-dev/fennec-batch-runtime
+ExecStart=/bin/sh /root/repos/runta-dev/fennec-batch-runtime/scripts/run-macos-batch-cloud.sh
+Environment=PATH=/root/.local/fennec/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+SuccessExitStatus=75
+TimeoutStartSec=infinity
+KillMode=control-group
+Nice=10

@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for newly registered main batch requests
+
+[Timer]
+OnBootSec=1m
+OnUnitInactiveSec=1m
+Unit=fennec-macos-batch.service
+
+[Install]
+WantedBy=timers.target

@@ -79,3 +79,16 @@ Missing measurements are null, not zero. A queue peak is a sampled lower
 bound, not proof of continuous coverage. `metrics.json` is a startup snapshot;
 monitoring should rerun the prebuilt command for current data. The ready
 boundary is signed artifact publication, not installation or acceptance.
+
+`deploy/ci/fennec-macos-batch.{service,timer}` runs on the existing cloud
+computer, using a dedicated clean checkout at
+`/root/repos/runta-dev/fennec-batch-runtime`. The service updates that checkout
+to main and admits the pipeline through `build-exec --platform macos`.
+The controller releases its worker reservation after one idle minute, and
+the timer checks again one minute after service completion. This bounds
+idle resource retention and adds at most one timer interval before a new
+admission attempt, excluding resource and network waits. Exit 75 retries
+on the next timer tick. The controller's machine-local lock prevents two
+instances from building the same queue. Installation and acceptance are
+separate from a successful package record; never report either as complete
+merely because this service exits successfully.
