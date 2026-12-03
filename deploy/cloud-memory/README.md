@@ -37,11 +37,12 @@ clippy-driver, go and its compile/link, make, cc/ld, zig and so on) into
 Services, the browser and the control plane are never moved.
 
 Sizes come from the machine (`internal/cpusched/builds_linux.go`): all compilers
-together may hold a third of RAM (`memory.max`) and a quarter of swap; past
-that the kernel kills one compiler inside the group. One build's default jobs
-fit a quarter of RAM at a heavy rustc's 2 GiB or a Go compile's 512 MiB, at
-most half the CPUs. On the 8-CPU, 16 GiB cloud computer: 2 Cargo jobs, 4 Go
-jobs, 5.2 GiB max, 1 GiB swap. A build that needs more loses a compiler
+together may hold a quarter of RAM (`memory.max`) and a quarter of swap; past
+that the kernel kills one compiler inside the group (a third of RAM let a
+contained build take available memory below 1 GiB next to 11 GiB of agents).
+Default jobs fit that quarter at a heavy rustc's 2 GiB or a Go compile's
+512 MiB, at most half the CPUs. On the 8-CPU, 16 GiB cloud computer: 2 Cargo jobs, 4 Go
+jobs, 3.9 GiB max, 1 GiB swap. A build that needs more loses a compiler
 (Cargo reports `signal: 9, SIGKILL`; retry with fewer jobs) instead of the
 machine killing Chrome or an agent. The group sets no `memory.high`: once its
 swap allowance was used, throttling stalled eight clippy-drivers at almost no

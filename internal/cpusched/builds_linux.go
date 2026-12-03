@@ -65,10 +65,13 @@ const (
 	goPeak    = 512 * mib
 )
 
-// buildLimits sizes the budget: all compilers together may hold a third of
-// RAM and a quarter of swap. One build's default jobs fit a quarter of RAM
-// at each compiler's peak (rounded to the nearest job) and never take more
-// than half the CPUs; rustc and Go's compiler also use several threads each.
+// buildLimits sizes the budget: all compilers together may hold a quarter of
+// RAM and a quarter of swap. Agents, Magpie and the browser already use 9-11
+// GiB of the 16 GiB cloud computer (FEN-747), and a third of RAM let a
+// contained build take available memory below 1 GiB. Default jobs fit that
+// quarter at each compiler's peak (rounded to the nearest job) and never
+// take more than half the CPUs; rustc and Go's compiler also use several
+// threads each.
 func buildLimits(cpus int, memory, swap int64) BuildLimits {
 	budget := memory / 4
 	jobs := func(peak int64) int {
@@ -81,7 +84,7 @@ func buildLimits(cpus int, memory, swap int64) BuildLimits {
 		}
 		return n
 	}
-	return BuildLimits{CargoJobs: jobs(rustcPeak), GoJobs: jobs(goPeak), Max: memory / 3, Swap: swap / 4}
+	return BuildLimits{CargoJobs: jobs(rustcPeak), GoJobs: jobs(goPeak), Max: budget, Swap: swap / 4}
 }
 
 // HostBuildLimits reads this machine's limits; the zero value when memory

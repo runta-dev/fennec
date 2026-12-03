@@ -7,7 +7,8 @@
 //	build-pressure -workers 8 -mib 2048                  # synthetic clippy-drivers
 //	build-pressure -- cargo clippy --workspace           # sample a real build
 //
-// Synthetic workers are named clippy-driver and grow to -mib each, like the
+// The synthetic build is a process named cargo that, once moved, starts
+// -workers processes named clippy-driver growing to -mib each, like the
 // eight 2 GiB clippy-drivers of the 2026-12-03 incident. They are stopped
 // early if the build group does not take them within -contain (no guard
 // running) or if available memory falls below -floor. The report records
@@ -36,6 +37,10 @@ const buildGroup = "/sys/fs/cgroup/fennec/build"
 func main() {
 	if len(os.Args) == 4 && os.Args[1] == "worker" {
 		worker(os.Args[2], os.Args[3])
+		return
+	}
+	if len(os.Args) == 4 && os.Args[1] == "driver" {
+		driver(os.Args[2], os.Args[3])
 		return
 	}
 	workers := flag.Int("workers", 8, "synthetic compilers (ignored with a command)")
@@ -72,7 +77,7 @@ func main() {
 		done = ch
 		cmds = append(cmds, cmd)
 	} else {
-		r.Workload = fmt.Sprintf("%d synthetic clippy-driver workers × %d MiB, held %s", *workers, *size, *hold)
+		r.Workload = fmt.Sprintf("a synthetic cargo starting %d clippy-drivers × %d MiB (64 MiB per 250 ms), held %s", *workers, *size, *hold)
 		self, err := os.Executable()
 		if err != nil {
 			fail(err)
@@ -82,19 +87,20 @@ func main() {
 			fail(err)
 		}
 		defer os.RemoveAll(dir)
-		link := filepath.Join(dir, "clippy-driver")
-		if err := os.Symlink(self, link); err != nil {
-			fail(err)
-		}
-		for i := 0; i < *workers; i++ {
-			cmd := exec.Command(link, "worker", strconv.Itoa(*size), "64")
-			cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
-			cmd.Stderr = os.Stderr
-			if err := cmd.Start(); err != nil {
+		// Like Cargo: the driver is caught first, then starts its
+		// compilers, which are born in its group.
+		for _, name := range []string{"cargo", "clippy-driver"} {
+			if err := os.Symlink(self, filepath.Join(dir, name)); err != nil {
 				fail(err)
 			}
-			cmds = append(cmds, cmd)
 		}
+		cmd := exec.Command(filepath.Join(dir, "cargo"), "driver", strconv.Itoa(*workers), strconv.Itoa(*size))
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true, Pdeathsig: syscall.SIGKILL}
+		cmd.Stderr = os.Stderr
+		if err := cmd.Start(); err != nil {
+			fail(err)
+		}
+		cmds = append(cmds, cmd)
 		ch := make(chan error, 1)
 		time.AfterFunc(*hold, func() { ch <- nil })
 		done = ch
@@ -106,6 +112,9 @@ func main() {
 	sample := func() {
 		s := sampleNow(begin, cmds)
 		r.Samples = append(r.Samples, s)
+		if s.Alive > r.MaxWorkers {
+			r.MaxWorkers = s.Alive
+		}
 		if s.AvailableMiB < r.MinAvailableMiB || r.MinAvailableMiB == 0 {
 			r.MinAvailableMiB = s.AvailableMiB
 		}
@@ -142,8 +151,8 @@ loop:
 					r.Stopped = fmt.Sprintf("MemAvailable %d MiB below the %d MiB floor", last.AvailableMiB, *floor)
 					break loop
 				}
-				if time.Since(begin) > *contain && last.Alive > 0 && last.InBuild < last.Alive {
-					r.Stopped = fmt.Sprintf("%d of %d compilers outside the build group after %s: no guard", last.Alive-last.InBuild, last.Alive, *contain)
+				if time.Since(begin) > *contain && last.InBuild < last.Alive+1 {
+					r.Stopped = fmt.Sprintf("%d of %d compiler processes outside the build group after %s: no guard", last.Alive+1-last.InBuild, last.Alive+1, *contain)
 					break loop
 				}
 			}
@@ -152,11 +161,9 @@ loop:
 	sample()
 	if synthetic {
 		// Workers gone before the run ended were killed by the kernel.
-		r.WorkersKilled = len(cmds) - r.Samples[len(r.Samples)-1].Alive
-		for _, cmd := range cmds {
-			cmd.Process.Kill()
-			cmd.Wait()
-		}
+		r.WorkersKilled = r.MaxWorkers - r.Samples[len(r.Samples)-1].Alive
+		syscall.Kill(-cmds[0].Process.Pid, syscall.SIGKILL)
+		cmds[0].Wait()
 	}
 	r.Ended = time.Now().UTC()
 	r.OOMAfter = vmstat("oom_kill")
@@ -191,6 +198,7 @@ type run struct {
 	PeakBuildMiB      int64
 	PeakBuildSwapMiB  int64
 	PeakCompilersMiB  int64
+	MaxWorkers        int
 	WorkersKilled     int
 	CommandError      string `json:",omitempty"`
 	Stopped           string `json:",omitempty"`
@@ -198,14 +206,16 @@ type run struct {
 }
 
 type sample struct {
-	At             string
-	AvailableMiB   int64
-	SwapUsedMiB    int64
-	BuildMiB       int64
-	BuildSwapMiB   int64
-	CompilersMiB   int64 // RSS of every process in the build group
-	Compilers      int
-	Alive, InBuild int // synthetic workers
+	At           string
+	AvailableMiB int64
+	SwapUsedMiB  int64
+	BuildMiB     int64
+	BuildSwapMiB int64
+	CompilersMiB int64 // RSS of every process in the build group
+	Compilers    int
+	// Synthetic compilers running, and how many of them and their driver
+	// are in the build group.
+	Alive, InBuild int
 }
 
 type protectedProcess struct {
@@ -213,6 +223,23 @@ type protectedProcess struct {
 	Name  string
 	Start string
 	Alive bool
+}
+
+// driver stands in for Cargo: it waits to be moved, then starts compilers.
+func driver(workers, mib string) {
+	n, _ := strconv.Atoi(workers)
+	time.Sleep(2 * time.Second)
+	link := filepath.Join(filepath.Dir(os.Args[0]), "clippy-driver")
+	for i := 0; i < n; i++ {
+		cmd := exec.Command(link, "worker", mib, "64")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+		cmd.Stderr = os.Stderr
+		if err := cmd.Start(); err != nil {
+			fail(err)
+		}
+		go cmd.Wait()
+	}
+	select {}
 }
 
 func worker(mib, step string) {
@@ -225,7 +252,7 @@ func worker(mib, step string) {
 			b[i] = 1
 		}
 		held = append(held, b)
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(250 * time.Millisecond)
 	}
 	runtime.KeepAlive(held)
 	select {}
@@ -245,17 +272,31 @@ func sampleNow(begin time.Time, cmds []*exec.Cmd) sample {
 		s.Compilers++
 		s.CompilersMiB += rss(pid) >> 10
 	}
-	for _, cmd := range cmds {
-		if cmd.Process == nil || cmd.ProcessState != nil {
+	if len(cmds) != 1 || cmds[0].Process == nil {
+		return s
+	}
+	inBuild := func(pid string) bool {
+		group, _ := os.ReadFile("/proc/" + pid + "/cgroup")
+		return strings.Contains(string(group), "/fennec/build")
+	}
+	driver := strconv.Itoa(cmds[0].Process.Pid)
+	if inBuild(driver) {
+		s.InBuild++
+	}
+	entries, _ := os.ReadDir("/proc")
+	for _, e := range entries {
+		stat, err := os.ReadFile("/proc/" + e.Name() + "/stat")
+		if err != nil {
 			continue
 		}
-		pid := strconv.Itoa(cmd.Process.Pid)
-		state, err := os.ReadFile("/proc/" + pid + "/stat")
-		if err != nil || strings.Contains(string(state), ") Z ") {
+		end := strings.LastIndexByte(string(stat), ')')
+		fields := strings.Fields(string(stat[end+1:]))
+		// A killed worker stays a zombie until the driver reaps it.
+		if len(fields) < 2 || fields[1] != driver || fields[0] == "Z" {
 			continue
 		}
 		s.Alive++
-		if group, _ := os.ReadFile("/proc/" + pid + "/cgroup"); strings.Contains(string(group), "/fennec/build") {
+		if inBuild(e.Name()) {
 			s.InBuild++
 		}
 	}

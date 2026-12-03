@@ -12,14 +12,14 @@ import (
 )
 
 // TestBuildLimits: the cloud computer (8 CPUs, 16,002 MiB, 4 GiB swap) gets
-// two Cargo jobs, four Go jobs, and compilers capped together at a third of
-// RAM.
+// two Cargo jobs, four Go jobs, and compilers capped together at a quarter
+// of RAM.
 func TestBuildLimits(t *testing.T) {
 	cloud := buildLimits(8, 16002*mib, 4*gib)
 	if cloud.CargoJobs != 2 || cloud.GoJobs != 4 {
 		t.Fatalf("jobs %+v", cloud)
 	}
-	if cloud.Max != 16002*mib/3 || cloud.Swap != gib {
+	if cloud.Max != 16002*mib/4 || cloud.Swap != gib {
 		t.Fatalf("memory %+v", cloud)
 	}
 	for _, c := range []struct {
