@@ -250,6 +250,7 @@ func readGrokBotSession(dbPath string, times []int64, workspacePaths []string) (
 				s.words += w
 				s.userWords = append(s.userWords, w)
 				s.userUnits = append(s.userUnits, Units(text))
+				s.addTypedText(text)
 			case "assistant":
 				s.replies++
 			}

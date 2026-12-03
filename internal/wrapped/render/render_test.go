@@ -3,6 +3,7 @@ package render
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"html"
 	"html/template"
@@ -11,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +23,9 @@ import (
 // report builds a report from a synthetic Claude Code log.
 func report(t *testing.T, extra ...string) wrapped.Report {
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	// Keep the fixture hermetic: other agents read their config dir from the environment.
+	t.Setenv("GROK_HOME", "")
+	t.Setenv("CURSOR_CONFIG_DIR", "")
 	home := t.TempDir()
 	file := filepath.Join(home, ".claude/projects/fixture/s.jsonl")
 	os.MkdirAll(filepath.Dir(file), 0700)
@@ -1113,5 +1118,89 @@ func TestTokensCardGridAndCap(t *testing.T) {
 	}
 	if !strings.Contains(string(p3), `<div class="panel cols-3">`) {
 		t.Fatalf("expected 3-column grid panel for 3 agents")
+	}
+}
+
+// longFormReport collects a Claude log whose typed messages each hold the
+// given text, so the Long-form writer card shows or not by their median.
+func longFormReport(t *testing.T, texts ...string) wrapped.Report {
+	t.Helper()
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("GROK_HOME", "")
+	t.Setenv("CURSOR_CONFIG_DIR", "")
+	home := t.TempDir()
+	var lines []string
+	for i, text := range texts {
+		when := time.Date(2026, 9, 1+i%4, 14, i, 0, 0, time.UTC).Format(time.RFC3339)
+		b, _ := json.Marshal(text)
+		lines = append(lines, `{"type":"user","uuid":"u`+strconv.Itoa(i)+`","timestamp":"`+when+`","message":{"role":"user","content":`+string(b)+`}}`)
+	}
+	file := filepath.Join(home, ".claude/projects/fixture/s.jsonl")
+	os.MkdirAll(filepath.Dir(file), 0700)
+	os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0600)
+	return wrapped.Collect(home, wrapped.Options{Year: 2026, Location: time.UTC})
+}
+
+func TestLongFormCardRenders(t *testing.T) {
+	typed := "sentinelrender " + strings.Repeat("plain ", 41) // 42 units
+	r := longFormReport(t, typed, typed, typed)
+	if pos(r, "long_form") != pos(r, "words")+1 {
+		t.Fatalf("card order %v", r.Cards)
+	}
+	deck, err := Deck(r, Options{PNG: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(deck)
+	card, err := Card(r, pos(r, "long_form"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(card)
+	for _, want := range []string{
+		`</b> / Long-form writer</div>`, `<div class="q">You write in full thoughts.</div>`,
+		`<span class="o">42</span>`, `<div class="t">words or characters in a typical message.</div>`,
+		`<span class="r" lang="zh-Hans">长文派</span>`, `<div class="in">Your agents get the whole story.</div>`,
+		wrapped.LongFormFootnote,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("card lacks %q", want)
+		}
+	}
+	if strings.Contains(body, `class="tk"`) || strings.Contains(body, html.EscapeString(wrapped.LongFormTakeaway)) {
+		t.Error("card shows its takeaway")
+	}
+	if strings.Count(page, `<span class="seg">`) != Cards(r) {
+		t.Errorf("segments %d, cards %d", strings.Count(page, `<span class="seg">`), Cards(r))
+	}
+	// No message text anywhere in the deck or the card.
+	for _, out := range []string{page, body} {
+		if strings.Contains(out, "sentinelrender") || strings.Contains(out, "plain plain") {
+			t.Error("rendered output contains message text")
+		}
+	}
+	// Restrained: the card adds no glow, gradient or shadow.
+	css, _ := assets.ReadFile("assets/style.css")
+	for _, rule := range regexp.MustCompile(`[^}]*\.cl[ .{][^}]*\}`).FindAllString(string(css), -1) {
+		if regexp.MustCompile(`(?i)gradient|shadow|glow|blur`).MatchString(rule) {
+			t.Errorf("long-form rule is not restrained: %s", rule)
+		}
+	}
+}
+
+func TestLongFormCardLeftOutAtForty(t *testing.T) {
+	forty := strings.TrimSpace(strings.Repeat("plain ", 40))
+	r := longFormReport(t, forty, forty, forty)
+	for _, c := range r.Cards {
+		if c.ID == "long_form" {
+			t.Fatal("a median of 40 must not show the card")
+		}
+	}
+	deck, err := Deck(r, Options{PNG: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(deck), `class="card ct cl"`) || strings.Contains(string(deck), `/ Long-form writer</div>`) || strings.Contains(string(deck), `lang="zh-Hans"`) {
+		t.Error("deck shows the card at a median of 40")
 	}
 }

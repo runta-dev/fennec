@@ -428,6 +428,9 @@ type view struct {
 		Quote, Count, CountRest, Footnote string
 		Book                              citedText
 	}
+	LongForm struct {
+		Lead, Count, Unit, Name, Footnote string
+	}
 	Crew struct {
 		Speaker         who
 		Quote, Footnote string
@@ -675,6 +678,9 @@ func build(r wrapped.Report) view {
 			v.Words.Count, v.Words.CountRest, _ = strings.Cut(line(c, 1), " ") // "106,232" / "words to me."
 			bookLine := line(c, 2)                                             // "That's more than The Hobbit."
 			v.Words.Book = splitTitle(bookLine, bookTitleFor(bookLine, str(c.Vars["book"])))
+		case "long_form":
+			v.LongForm.Lead, v.LongForm.Footnote, v.LongForm.Name = line(c, 0), c.Footnote, str(c.Vars["title_zh"])
+			v.LongForm.Count, v.LongForm.Unit, _ = strings.Cut(line(c, 1), " ") // "52" / "words or characters in a typical message."
 		case "crew":
 			v.Crew.Speaker, v.Crew.Quote, v.Crew.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			rows, _ := c.Vars["rows"].([]map[string]any)

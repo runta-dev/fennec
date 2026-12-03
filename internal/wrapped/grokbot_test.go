@@ -335,6 +335,7 @@ func TestGrokBotHomesEnvAndDetect(t *testing.T) {
 	home := t.TempDir()
 	envGrokHome := t.TempDir()
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	t.Setenv("CURSOR_CONFIG_DIR", "")
 	t.Setenv("GROK_HOME", envGrokHome)
 
 	// Session in Fennec native grok home.

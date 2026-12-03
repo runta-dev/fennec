@@ -131,6 +131,7 @@ func transcriptSession(file string, inYear func(int64) bool, skip func(line []by
 				s.userWords = append(s.userWords, words(item.Text))
 				s.userTimes = append(s.userTimes, item.Time)
 				s.userUnits = append(s.userUnits, Units(item.Text))
+				s.addTypedText(item.Text)
 				s.events = append(s.events, event{item.Time, 'u', item.Steer})
 			case "agent":
 				s.replies++
@@ -527,6 +528,7 @@ func collectGrok(home string, inYear func(int64) bool) agentData {
 					s.words += words(text)
 					s.userWords = append(s.userWords, words(text))
 					s.userUnits = append(s.userUnits, Units(text))
+					s.addTypedText(text)
 				case "assistant":
 					s.replies++
 				}
@@ -883,6 +885,7 @@ func cursorCLISession(store *runtime.CursorStore, sidecar runtime.CursorSidecarM
 				s.words += w
 				s.userWords = append(s.userWords, w)
 				s.userUnits = append(s.userUnits, Units(text))
+				s.addTypedText(text)
 				lastKind = "user"
 				if msgMS > 0 {
 					s.times = append(s.times, msgMS)
@@ -1116,6 +1119,7 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]cursorCandid
 		key   string
 		words int
 		units int
+		typed typedMsg
 		model string
 		toks  Tokens
 	}
@@ -1252,6 +1256,7 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]cursorCandid
 		switch {
 		case b.Type == 1:
 			e.kind, e.words, e.units = 'u', words(b.Text), Units(b.Text)
+			e.typed = classifyTyped(b.Text)
 		case b.Tool != nil:
 			e.kind = 't'
 		}
@@ -1295,6 +1300,7 @@ func cursorSessions(db *sql.DB, inYear func(int64) bool) map[string]cursorCandid
 				s.userWords = append(s.userWords, e.words)
 				s.userTimes = append(s.userTimes, e.ms)
 				s.userUnits = append(s.userUnits, e.units)
+				s.addTyped(e.typed)
 			}
 			if e.model != "" {
 				lastModel = e.model
