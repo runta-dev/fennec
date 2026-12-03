@@ -19,6 +19,7 @@ struct WorkspaceFile: Decodable, Hashable, Identifiable {
     var kind: String
     /// Missing from older cloud computers.
     var mime: String?
+    var size: Int64? = nil
     var id: String { ref }
     /// An HTML page; older cloud computers call it "download".
     var isWebPage: Bool { kind == "web" || mime?.hasPrefix("text/html") == true }
@@ -32,6 +33,7 @@ struct UploadedAttachment: Decodable, Hashable {
 struct PreviewPart: Decodable {
     var text: String?
     var ref: String?
+    var session: String?
 
     static func parse(_ text: String) -> [PreviewPart] {
         let json = FennecmobilePreviewParts(text)
@@ -129,30 +131,36 @@ extension SessionStore {
         try? FileManager.default.removeItem(at: attachment.url.deletingLastPathComponent())
     }
 
-    func preview(_ file: WorkspaceFile, sessionID: String) async throws -> URL {
+    func preview(_ file: WorkspaceFile, sessionID: String, progress: @escaping (Double) -> Void = { _ in }) async throws -> URL {
         guard let core else { return try DemoPreviews.file(file.ref) }
-        let key = sessionID + "\n" + file.ref
-        if let task = previewDownloads[key] { return try await task.value }
-        let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
-        let directory = URL.cachesDirectory.appending(path: "workspace-previews/" + digest + "/" + UUID().uuidString, directoryHint: .isDirectory)
-        let destination = directory.appending(path: file.name)
-        let task = Task<URL, Error> {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            // A new view reloads the file; concurrent requests share this transfer.
-            try await Task.detached {
-                try core.downloadPreview(sessionID, ref: file.ref, destination: destination.path)
-            }.value
-            return destination
+        while !Task.isCancelled {
+            let state = try await cachedPreview(core, session: sessionID, ref: file.ref, foreground: true)
+            if state.failed { throw AttachmentError.unavailable }
+            let size = state.metadata.size ?? 0
+            progress(size > 0 ? Double(state.received) / Double(size) : 0)
+            if state.ready, let path = state.path { return URL(fileURLWithPath: path) }
+            try await Task.sleep(for: .milliseconds(100))
         }
-        previewDownloads[key] = task
-        defer { previewDownloads[key] = nil }
-        return try await task.value
+        throw CancellationError()
     }
 
     func previewMetadata(_ ref: String, sessionID: String) async throws -> WorkspaceFile {
         guard let core else { return try DemoPreviews.metadata(ref) }
-        let json = try await Task.detached { try goCall { core.previewMetadata(sessionID, ref: ref, error: $0) } }.value
-        return try JSONDecoder().decode(WorkspaceFile.self, from: Data(json.utf8))
+        while !Task.isCancelled {
+            let state = try await cachedPreview(core, session: sessionID, ref: ref, foreground: false)
+            if state.failed { throw AttachmentError.unavailable }
+            if !state.metadata.ref.isEmpty { return state.metadata }
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        throw CancellationError()
+    }
+
+    private func cachedPreview(_ core: FennecmobileSessions, session: String, ref: String, foreground: Bool) async throws -> CachedPreviewState {
+        let root = URL.cachesDirectory.appending(path: "workspace-previews-v2").path
+        let json = try await Task.detached {
+            try goCall { core.cachedPreview(session, ref: ref, root: root, foreground: foreground, error: $0) }
+        }.value
+        return try JSONDecoder().decode(CachedPreviewState.self, from: Data(json.utf8))
     }
 
     /// The composer is already empty when this runs (FEN-24); `onUnsent`
@@ -229,6 +237,14 @@ extension SessionStore {
         for attachment in attachments { try? FileManager.default.removeItem(at: attachment.url.deletingLastPathComponent()) }
         playDemoReply(id)
     }
+}
+
+private struct CachedPreviewState: Decodable {
+    var metadata: WorkspaceFile
+    var path: String?
+    var received: Int64
+    var ready: Bool
+    var failed: Bool
 }
 
 private struct WorkspaceSessionKey: EnvironmentKey { static let defaultValue = "" }

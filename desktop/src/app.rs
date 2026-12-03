@@ -6,6 +6,7 @@
 mod activity;
 mod agenda;
 mod card_preview;
+mod file_preview;
 mod cloud;
 mod computer;
 mod context_menu;

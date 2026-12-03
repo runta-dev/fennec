@@ -1,0 +1,149 @@
+use super::*;
+
+fn reference(url: &str) -> Option<(String, String)> {
+    let path = url.strip_prefix("fennec-preview://")
+        .or_else(|| url.strip_prefix("http://localhost:47823/p/"))
+        .or_else(|| url.strip_prefix("http://127.0.0.1:47823/p/"))?;
+    let (session, reference) = path.split_once('/')?;
+    if !(3..=40).contains(&session.len()) || !session.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        || reference.len() != 35 || !reference.starts_with("pv_") || !reference[3..].bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)) { return None; }
+    Some((session.to_owned(), reference.to_owned()))
+}
+
+impl FennecWindow {
+    pub(super) fn open_file_preview(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some((session, reference)) = reference(url) else { return false; };
+        #[cfg(target_os = "macos")]
+        {
+            let generation = native::open(window);
+            self._tasks.push(cx.spawn(async move |this, cx| {
+                loop {
+                    let params = serde_json::json!({"session": session, "ref": reference, "foreground": true});
+                    let result = cx.background_spawn(async move { crate::control::call("preview.cache", params) }).await;
+                    let done = result.as_ref().map_or(true, |state| state["ready"] == true || state["failed"] == true);
+                    let active = this.update(cx, |_, _| native::update(generation, result.ok())).unwrap_or(false);
+                    if done || !active { break; }
+                    cx.background_executor().timer(Duration::from_millis(100)).await;
+                }
+            }));
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = (session, reference, window, cx);
+        true
+    }
+}
+
+pub(super) fn prefetch(text: &str) {
+    if crate::preview::active() { return; }
+    let requests: Vec<_> = text.split(|character: char| character.is_whitespace() || matches!(character, '(' | ')' | '<' | '>'))
+        .filter_map(reference).collect();
+    if requests.is_empty() { return; }
+    std::thread::spawn(move || {
+        for (session, reference) in requests.into_iter().take(32) {
+            let _ = crate::control::call("preview.cache", serde_json::json!({"session": session, "ref": reference, "foreground": false}));
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+mod native {
+    use gpui::Window;
+    use objc2::{class, msg_send};
+    use objc2::rc::{Allocated, Retained};
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2_foundation::{NSRect, NSPoint, NSSize, NSString};
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use std::cell::RefCell;
+
+    #[link(name = "WebKit", kind = "framework")]
+    unsafe extern "C" {}
+    #[link(name = "Quartz", kind = "framework")]
+    unsafe extern "C" {}
+
+    struct Panel { generation: u64, alert: Retained<AnyObject>, label: Retained<AnyObject>, content: Option<Retained<AnyObject>> }
+    thread_local! { static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) }; }
+
+    pub(super) fn open(window: &Window) -> u64 {
+        PANEL.with(|slot| unsafe {
+            let mut slot = slot.borrow_mut();
+            let generation = slot.as_ref().map_or(1, |panel| panel.generation + 1);
+            if let Some(previous) = slot.as_ref() {
+                let sheet: Retained<AnyObject> = msg_send![&*previous.alert, window];
+                let parent: Option<Retained<AnyObject>> = msg_send![&*sheet, sheetParent];
+                if let Some(parent) = parent { let _: () = msg_send![&*parent, endSheet: &*sheet]; }
+                let _: () = msg_send![&*sheet, orderOut: std::ptr::null::<AnyObject>()];
+            }
+            let RawWindowHandle::AppKit(handle) = window.window_handle().unwrap().as_raw() else { return generation; };
+            let view = &*(handle.ns_view.as_ptr() as *const AnyObject);
+            let parent: Retained<AnyObject> = msg_send![view, window];
+            let alert: Retained<AnyObject> = msg_send![class!(NSAlert), new];
+            let _: () = msg_send![&*alert, setMessageText: &*NSString::from_str("Fennec")];
+            let _: Retained<AnyObject> = msg_send![&*alert, addButtonWithTitle: &*NSString::from_str(&crate::i18n::t("close"))];
+            let label: Retained<AnyObject> = msg_send![class!(NSTextField), labelWithString: &*NSString::from_str("0%")];
+            let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(640.0, 24.0));
+            let _: () = msg_send![&*label, setFrame: frame];
+            let _: () = msg_send![&*alert, setAccessoryView: &*label];
+            let _: () = msg_send![&*alert, beginSheetModalForWindow: &*parent completionHandler: std::ptr::null::<AnyObject>()];
+            *slot = Some(Panel { generation, alert, label, content: None });
+            generation
+        })
+    }
+
+    pub(super) fn update(generation: u64, state: Option<serde_json::Value>) -> bool {
+        PANEL.with(|slot| unsafe {
+            let mut slot = slot.borrow_mut();
+            let Some(panel) = slot.as_mut().filter(|panel| panel.generation == generation) else { return false; };
+            let sheet: Retained<AnyObject> = msg_send![&*panel.alert, window];
+            let visible: Bool = msg_send![&*sheet, isVisible];
+            if !visible.as_bool() { return false; }
+            let state = state.unwrap_or_else(|| serde_json::json!({"failed": true}));
+            if state["failed"] == true {
+                let _: () = msg_send![&*panel.label, setStringValue: &*NSString::from_str(&crate::i18n::t("unavailable"))];
+                return false;
+            }
+            let size = state["metadata"]["size"].as_u64().unwrap_or(0);
+            let received = state["received"].as_u64().unwrap_or(0);
+            let percent = if size > 0 { received.saturating_mul(100) / size } else { 0 };
+            let _: () = msg_send![&*panel.label, setStringValue: &*NSString::from_str(&format!("{percent}%"))];
+            if state["ready"] != true { return true; }
+            let Some(path) = state["path"].as_str() else { return false; };
+            let url: Retained<AnyObject> = msg_send![class!(NSURL), fileURLWithPath: &*NSString::from_str(path)];
+            let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(720.0, 520.0));
+            let content: Retained<AnyObject> = if state["metadata"]["kind"] == "web" {
+                let config: Retained<AnyObject> = msg_send![class!(WKWebViewConfiguration), new];
+                let store: Retained<AnyObject> = msg_send![class!(WKWebsiteDataStore), nonPersistentDataStore];
+                let _: () = msg_send![&*config, setWebsiteDataStore: &*store];
+                let allocated: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
+                let web: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame configuration: &*config];
+                let _: *mut AnyObject = msg_send![&*web, loadFileURL: &*url allowingReadAccessToURL: &*url];
+                web
+            } else {
+                let allocated: Allocated<AnyObject> = msg_send![class!(QLPreviewView), alloc];
+                let quick: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame style: 0isize];
+                let _: () = msg_send![&*quick, setPreviewItem: &*url];
+                quick
+            };
+            let title = state["metadata"]["title"].as_str().filter(|title| !title.is_empty()).or(state["metadata"]["name"].as_str()).unwrap_or("Fennec");
+            let _: () = msg_send![&*panel.alert, setMessageText: &*NSString::from_str(title)];
+            let _: () = msg_send![&*panel.alert, setAccessoryView: &*content];
+            let _: () = msg_send![&*panel.alert, layout];
+            panel.content = Some(content);
+            true
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reference;
+    #[test]
+    fn resolves_new_and_old_links_without_a_local_server() {
+        let reference_id = format!("pv_{}", "a".repeat(32));
+        for prefix in ["fennec-preview://", "http://localhost:47823/p/", "http://127.0.0.1:47823/p/"] {
+            assert_eq!(reference(&format!("{prefix}amber-cedar/{reference_id}")), Some(("amber-cedar".into(), reference_id.clone())));
+        }
+        for prefix in ["http://evil.example/p/", "file://", "fennec-preview://../"] {
+            assert!(reference(&format!("{prefix}amber-cedar/{reference_id}")).is_none());
+        }
+    }
+}

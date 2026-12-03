@@ -250,7 +250,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	}
 	installBrowserTerminal(ctx, services, controller)
 	installMagpiePanel(ctx, services, controller, settings)
-	installPreviewServer(ctx, services)
+	installPreviewCache(ctx, services, controller)
 	installPlanResize(ctx, services)
 	installBoard(ctx, services, controller)
 	installSessionsWait(services, controller)

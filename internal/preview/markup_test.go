@@ -29,7 +29,7 @@ func TestExplicitPreviewReferences(t *testing.T) {
 func TestPreviewLinkAndLegacyMarker(t *testing.T) {
 	ref := "pv_" + strings.Repeat("b", 32)
 	link := Markup("amber-cedar", ref, "Chart")
-	if link != "[Chart](http://localhost:47823/p/amber-cedar/"+ref+")" {
+	if link != "[Chart](fennec-preview://amber-cedar/"+ref+")" {
 		t.Fatal(link)
 	}
 	for _, line := range []string{link, "![Chart](fennec-preview:" + ref + ")", "![Chart](http://127.0.0.1:47823/p/amber-cedar/" + ref + ")"} {

@@ -1084,6 +1084,7 @@ impl FennecWindow {
                 None
             }
         });
+        for message in &channel.messages { file_preview::prefetch(&message.body); }
         self.main.channel = channel;
         self.main.loaded = true;
         self.main.from_disk = false;
@@ -1558,7 +1559,10 @@ impl FennecWindow {
                     let project = project.clone();
                     let _ = this.update(cx, |this, cx| this.open_thread(project, n, window, cx));
                 }
-                None => cx.open_url(url),
+                None => {
+                    let handled = this.update(cx, |this, cx| this.open_file_preview(url, window, cx)).unwrap_or(false);
+                    if !handled { cx.open_url(url); }
+                },
             })
         };
         // FEN-316: the owner agent's reply on a thread just in review carries

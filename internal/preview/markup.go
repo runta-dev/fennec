@@ -6,8 +6,9 @@ import (
 )
 
 type Part struct {
-	Text string `json:"text,omitempty"`
-	Ref  string `json:"ref,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Ref     string `json:"ref,omitempty"`
+	Session string `json:"session,omitempty"`
 }
 
 // Parse only recognizes a complete, standalone marker outside Markdown code.
@@ -47,7 +48,11 @@ func Parse(text string) []Part {
 		if !indented && inlineTicks == 0 {
 			if ref := parseMarker(trimmed); ref != "" {
 				flush()
-				parts = append(parts, Part{Ref: ref})
+				session := ""
+				if match := scopedMarker.FindStringSubmatch(trimmed); len(match) == 3 {
+					session = match[1]
+				}
+				parts = append(parts, Part{Ref: ref, Session: session})
 				continue
 			}
 		}
@@ -78,9 +83,14 @@ func Parse(text string) []Part {
 // Mac's preview server), or the older image form with fennec-preview:.
 var marker = regexp.MustCompile(`^(?:!\[(?:\\.|[^\]\\])*\]\(fennec-preview:|!?\[(?:\\.|[^\]\\])*\]\(http://(?:localhost|127\.0\.0\.1):47823/p/[a-z0-9-]{3,40}/)(pv_[a-f0-9]{32})\)$`)
 
+var scopedMarker = regexp.MustCompile(`^!?\[(?:\\.|[^\]\\])*\]\((?:fennec-preview://|http://(?:localhost|127\.0\.0\.1):47823/p/)([a-z0-9-]{3,40})/(pv_[a-f0-9]{32})\)$`)
+
 func parseMarker(value string) string {
 	if len(value) > 2048 {
 		return ""
+	}
+	if match := scopedMarker.FindStringSubmatch(value); len(match) == 3 {
+		return match[2]
 	}
 	match := marker.FindStringSubmatch(value)
 	if len(match) != 2 {

@@ -684,7 +684,7 @@ struct MessageView: View {
             VStack(alignment: .trailing, spacing: 6) {
                 if !message.images.isEmpty || !message.imageRefs.isEmpty { PastedImages(images: message.images, refs: message.imageRefs) }
                 ForEach(Array(PreviewPart.parse(text).enumerated()), id: \.offset) { _, part in
-                if let ref = part.ref { WorkspaceFileCard(ref: ref) }
+                if let ref = part.ref { WorkspaceFileCard(ref: ref, sourceSession: part.session) }
                 else if let text = part.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     HStack {
                         Spacer(minLength: 48)

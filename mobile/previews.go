@@ -27,6 +27,16 @@ func PreviewParts(text string) string {
 	return string(data)
 }
 
+func (s *Sessions) CachedPreview(session, ref, root string, foreground bool) (string, error) {
+	value, _ := s.previewCaches.LoadOrStore(root, &preview.Cache{Root: root, Client: s.previewClient})
+	state, err := value.(*preview.Cache).Request(context.Background(), session, ref, foreground)
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(state)
+	return string(data), err
+}
+
 func (s *Sessions) previewClient(ctx context.Context) (*http.Client, func(), error) {
 	client, _, err := s.connect(ctx)
 	if err != nil {

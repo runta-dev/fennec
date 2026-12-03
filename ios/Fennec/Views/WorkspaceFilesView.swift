@@ -6,11 +6,11 @@ import ImageIO
 /// resource references in a message become native cards in this presentation.
 struct PreviewMessageText: View {
     var text: String
-    var lineLimit: Int?
+    var lineLimit: Int? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(PreviewPart.parse(text).enumerated()), id: \.offset) { _, part in
-                if let ref = part.ref { WorkspaceFileCard(ref: ref) }
+                if let ref = part.ref { WorkspaceFileCard(ref: ref, sourceSession: part.session) }
                 else if let text = part.text {
                     MarkdownText(text: text, lineLimit: lineLimit).font(.system(size: 15.5)).textSelection(.enabled)
                 }
@@ -23,6 +23,7 @@ struct WorkspaceFileCard: View {
     @Environment(SessionStore.self) private var store
     @Environment(\.workspaceSessionID) private var sessionID
     var ref: String
+    var sourceSession: String? = nil
     @State private var file: WorkspaceFile?
     @State private var localURL: URL?
     @State private var previewURL: URL?
@@ -31,6 +32,7 @@ struct WorkspaceFileCard: View {
     @State private var thumbnail: UIImage?
     @State private var loading = false
     @State private var failed = false
+    @State private var progress: Double = 0
 
     /// Images and web pages show what they look like; other files their name.
     private var visual: Bool { shownFile?.kind == "image" || shownFile?.isWebPage == true }
@@ -51,7 +53,6 @@ struct WorkspaceFileCard: View {
                 await load(download: true)
                 guard let localURL else { return }
                 if file?.isWebPage == true { webURL = localURL }
-                else if file?.kind == "download" { showShare = true }
                 else { previewURL = localURL }
             }
         } label: {
@@ -80,6 +81,7 @@ struct WorkspaceFileCard: View {
                     .frame(maxWidth: .infinity)
                     .overlay(alignment: .trailing) { if loading && !visual { ProgressView().controlSize(.small) } }
                 if failed { Text(L10n.text("ios.preview_retry")).font(.caption).foregroundStyle(Theme.fg2) }
+                if loading { ProgressView(value: progress).accessibilityValue("\(Int(progress * 100))%") }
             }
             .padding(10)
             .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14))
@@ -111,7 +113,8 @@ struct WorkspaceFileCard: View {
         return file.title.isEmpty ? file.name : file.title
     }
 
-    private var cacheKey: String { sessionID + "\n" + ref }
+    private var resolvedSession: String { sourceSession ?? sessionID }
+    private var cacheKey: String { resolvedSession + "\n" + ref }
 
     private func remember() {
         guard let file else { return }
@@ -129,15 +132,16 @@ struct WorkspaceFileCard: View {
         }
         do {
             if file == nil {
-                file = try await store.previewMetadata(ref, sessionID: sessionID)
+                file = try await store.previewMetadata(ref, sessionID: resolvedSession)
                 // Known now, not only when the thumbnail is done (a web page
                 // takes seconds): a card rebuilt meanwhile keeps its height.
                 remember()
             }
             guard let file else { return }
             let visual = file.kind == "image" || file.isWebPage
+            if let url = localURL, !FileManager.default.fileExists(atPath: url.path) { localURL = nil }
             if localURL == nil && (download || visual) {
-                localURL = try await store.preview(file, sessionID: sessionID)
+                localURL = try await store.preview(file, sessionID: resolvedSession) { progress = $0 }
             }
             // Also when an earlier card's thumbnail was cut short (scrolled away).
             if visual, thumbnail == nil, let url = localURL, !Task.isCancelled {

@@ -49,8 +49,8 @@ func TestDesktopServesPreviewsFromTheCloud(t *testing.T) {
 		t.Fatal(response.Code, response.Header(), response.Body.String())
 	}
 	// The link in Markup is what the Mac serves.
-	if !strings.Contains(Markup("amber-cedar", image.Ref, "Chart"), base+image.Ref) {
-		t.Fatal("Markup does not point at the desktop server")
+	if !strings.Contains(Markup("amber-cedar", image.Ref, "Chart"), "fennec-preview://amber-cedar/"+image.Ref) {
+		t.Fatal("Markup does not identify the private preview")
 	}
 }
 

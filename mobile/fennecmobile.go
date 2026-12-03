@@ -247,8 +247,9 @@ func (a *Auth) Billing() (string, error) {
 // Sessions talks to the user's shared Fennec cloud computer over SSH, using a
 // device key kept under dataDir, exactly like the Mac daemon.
 type Sessions struct {
-	auth      *Auth
-	directory string
+	previewCaches sync.Map
+	auth          *Auth
+	directory     string
 
 	mu             sync.Mutex
 	client         *ssh.Client

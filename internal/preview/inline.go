@@ -19,6 +19,7 @@ import (
 // though a snapshot is one file. Only files inside the workspace are read
 // (through its os.Root); remote URLs, absolute paths and anchors are left alone.
 var pageReference = regexp.MustCompile(`(?i)\b(src|href)(\s*=\s*)("([^"]*)"|'([^']*)')`)
+var cssReference = regexp.MustCompile(`(?i)url\(\s*["']?([^\s"')]+)["']?\s*\)`)
 
 const maxInlinedFile = 16 << 20
 
@@ -31,9 +32,16 @@ func isPage(name string) bool {
 }
 
 func inlinePage(workspace *os.Root, page string, source []byte) []byte {
+	return inlinePageDepth(workspace, page, source, 0)
+}
+
+func inlinePageDepth(workspace *os.Root, page string, source []byte, depth int) []byte {
+	if depth > 8 {
+		return source
+	}
 	directory := filepath.Dir(page)
 	total := len(source)
-	return pageReference.ReplaceAllFunc(source, func(match []byte) []byte {
+	result := pageReference.ReplaceAllFunc(source, func(match []byte) []byte {
 		parts := pageReference.FindSubmatch(match)
 		attribute, equals := string(parts[1]), string(parts[2])
 		value := string(parts[4])
@@ -68,6 +76,12 @@ func inlinePage(workspace *os.Root, page string, source []byte) []byte {
 		if kind == "" {
 			kind = http.DetectContentType(data)
 		}
+		if strings.HasPrefix(kind, "text/css") {
+			data = inlineCSS(workspace, target, data, depth+1)
+		}
+		if int64(total)+int64(len(data))*4/3 > MaxBytes {
+			return match
+		}
 		total += len(data) * 4 / 3
 		replaced := fmt.Sprintf(`%s%s"data:%s;base64,%s"`, attribute, equals, kind, base64.StdEncoding.EncodeToString(data))
 		// A link to a file (a CSV) downloads it under its own name.
@@ -75,5 +89,25 @@ func inlinePage(workspace *os.Root, page string, source []byte) []byte {
 			replaced += fmt.Sprintf(` download="%s"`, html.EscapeString(filepath.Base(target)))
 		}
 		return []byte(replaced)
+	})
+	return inlineCSS(workspace, page, result, depth+1)
+}
+
+func inlineCSS(workspace *os.Root, page string, source []byte, depth int) []byte {
+	if depth > 8 {
+		return source
+	}
+	return cssReference.ReplaceAllFunc(source, func(match []byte) []byte {
+		parts := cssReference.FindSubmatch(match)
+		value := string(parts[1])
+		if strings.ContainsAny(value, ":#") || strings.HasPrefix(value, "/") {
+			return match
+		}
+		attribute := []byte(`src="` + html.EscapeString(value) + `"`)
+		embedded := string(inlinePageDepth(workspace, page, attribute, depth+1))
+		if !strings.HasPrefix(embedded, `src="data:`) {
+			return match
+		}
+		return []byte(`url(` + strings.TrimPrefix(embedded, "src=") + `)`)
 	})
 }

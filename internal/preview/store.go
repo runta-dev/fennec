@@ -386,12 +386,10 @@ func (s Store) UploadFile(session, id, name string, source io.Reader) (Upload, e
 	return result, nil
 }
 
-// Markup is the reference an agent puts in its reply: an ordinary Markdown
-// link to the preview on the Mac (Fennec serves it on DesktopPort), so any
-// terminal shows a link to open, and Fennec iOS shows the preview inline.
+// Markup identifies an immutable snapshot for the app's local preview cache.
 func Markup(session, ref, title string) string {
 	title = strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]", "*", "\\*", "_", "\\_", "`", "\\`").Replace(title)
-	return fmt.Sprintf(`[%s](%s)`, title, DesktopURL(session, ref))
+	return fmt.Sprintf(`[%s](fennec-preview://%s/%s)`, title, session, ref)
 }
 
 // DesktopPort is where Fennec on the Mac serves previews from the cloud

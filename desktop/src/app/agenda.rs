@@ -260,7 +260,10 @@ impl FennecWindow {
                         let project = project.clone();
                         let _ = this.update(cx, |this, cx| this.open_thread(project, n, window, cx));
                     }
-                    None => cx.open_url(url),
+                    None => {
+                        let handled = this.update(cx, |this, cx| this.open_file_preview(url, window, cx)).unwrap_or(false);
+                        if !handled { cx.open_url(url); }
+                    },
                 }
             };
             let mut text = |i: usize, md: &str, color: Hsla, cx: &mut Context<Self>| {
