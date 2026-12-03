@@ -55,6 +55,28 @@ func TestOfficialFeedFallback(t *testing.T) {
 	}
 }
 
+func TestPrimaryR2FeedWithGitHubForbidden(t *testing.T) {
+	githubCalls := 0
+	client := &http.Client{Transport: feedTransport(func(request *http.Request) (*http.Response, error) {
+		if request.URL.Host == "api.github.com" || request.URL.Host == "github.com" {
+			githubCalls++
+			return feedResponse(403, "GitHub forbidden"), nil
+		}
+		if request.URL.String() != DefaultFeedURL {
+			t.Fatalf("unexpected request: %s", request.URL)
+		}
+		return feedResponse(200, `{"version":"0.5.38","assets":{"Fennec-0.5.38-macos-arm64.zip":{"url":"https://runfennec.com/download/fennec/v0.5.38/Fennec-0.5.38-macos-arm64.zip","sha256":"`+strings.Repeat("a", 64)+`"}}}`), nil
+	})}
+	service := NewService(Config{
+		Current: "0.5.35", Arch: "arm64", HTTPClient: client,
+		Feed: func() string { return DefaultFeedURL },
+	})
+	snapshot := service.Check(context.Background(), false)
+	if snapshot.Latest != "0.5.38" || snapshot.Error != "" || githubCalls != 0 {
+		t.Fatalf("snapshot=%+v GitHub requests=%d", snapshot, githubCalls)
+	}
+}
+
 func TestFeedFallbackBoundaries(t *testing.T) {
 	for _, scenario := range []string{"success", "custom", "cancelled", "both fail"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -83,7 +105,7 @@ func TestFeedFallbackBoundaries(t *testing.T) {
 			wantCalls := 1
 			if scenario == "both fail" {
 				wantCalls = 2
-				if !strings.Contains(err.Error(), "GitHub update feed") || !strings.Contains(err.Error(), "fallback update feed") {
+				if !strings.Contains(err.Error(), "R2 update feed") || !strings.Contains(err.Error(), "fallback update feed") {
 					t.Fatal(err)
 				}
 			}
@@ -129,16 +151,16 @@ func TestLiveFeedFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	asset := release.Assets[AppAssetName(release.Version, "arm64")]
-	if githubCalls != 1 || !Newer(release.Version, "0.5.35") || asset.SHA256 == "" {
+	if githubCalls != 0 || !Newer(release.Version, "0.5.35") || asset.SHA256 == "" {
 		t.Fatalf("GitHub calls=%d release=%+v asset=%+v", githubCalls, release, asset)
 	}
-	t.Logf("GitHub HTTP 403 -> live R2 release %s, archive %s, SHA256 %s", release.Version, asset.URL, asset.SHA256)
+	t.Logf("GitHub blocked; live R2 release %s, archive %s, SHA256 %s", release.Version, asset.URL, asset.SHA256)
 	service := NewService(Config{
 		Current: "0.5.35", Arch: "arm64", HTTPClient: client,
 		Feed: func() string { return DefaultFeedURL },
 	})
 	snapshot := service.Check(context.Background(), false)
-	if !Newer(snapshot.Latest, "0.5.35") || snapshot.Error != "" {
+	if !Newer(snapshot.Latest, "0.5.35") || snapshot.Error != "" || githubCalls != 0 {
 		t.Fatalf("update check failed: %+v", snapshot)
 	}
 	t.Logf("update.check(download=false): %+v", snapshot)

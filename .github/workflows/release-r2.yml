@@ -53,8 +53,7 @@ jobs:
           if [ "$EVENT" = workflow_dispatch ]; then latest="$WANTED"
           elif [ "$PRERELEASE" = true ]; then latest=false
           elif [[ "$TAG" == v* ]]; then
-            # The app's latest download follows GitHub's Latest release, which
-            # the updater reads too; dependency or older tags never move it.
+            # Only the newest stable app release advances the R2 pointer.
             current=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)
             if [ "$current" = "$TAG" ]; then latest=true; else latest=false; fi
           else latest=true
@@ -86,6 +85,18 @@ jobs:
             curl -fsSI "$location" >/dev/null
           done
           echo "Downloads: https://fennec.runta.com/download/$product/$channel -> v$version" >> "$GITHUB_STEP_SUMMARY"
+      - name: Check the primary app update feed
+        if: steps.latest.outputs.latest == 'true' && startsWith(env.TAG, 'v') && !contains(env.TAG, '-nightly.')
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          base="https://runfennec.com/download/fennec/v$version"
+          archive="Fennec-$version-macos-arm64.zip"
+          curl -fsS --retry 3 https://runfennec.com/download/fennec/latest.json > update-feed.json
+          jq -e --arg version "$version" --arg base "$base" --arg archive "$archive" \
+            '.version == $version and .assets[$archive].url == ($base + "/" + $archive) and .assets.SHA256SUMS.url == ($base + "/SHA256SUMS")' update-feed.json
+          curl -fsSI --retry 3 "$base/$archive" >/dev/null
+          curl -fsS --retry 3 "$base/SHA256SUMS" | grep -E "^[0-9a-fA-F]{64}  $archive$"
       - name: Check the fen CLI download
         if: steps.latest.outputs.latest == 'true' && startsWith(env.TAG, 'v') && !contains(env.TAG, '-nightly.')
         run: |

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
-function publish(context, version, prerelease, args = [], { fen = false, tamperFen = false } = {}) {
+function publish(context, version, prerelease, args = [], { fen = false, tamperFen = false, tamperApp = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'fennec-r2-test-'));
   context.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'bin'));
@@ -18,6 +18,7 @@ function publish(context, version, prerelease, args = [], { fen = false, tamperF
     return `${createHash('sha256').update(data).digest('hex')}  ${name}\n`;
   }).join('');
   writeFileSync(join(dir, 'assets', 'SHA256SUMS'), sums);
+  if (tamperApp) writeFileSync(join(dir, 'assets', `Fennec-${version}-macos-arm64.zip`), 'tampered');
   if (fen) {
     const archives = ['linux-amd64', 'linux-arm64', 'darwin-amd64', 'darwin-arm64'].map(target => `fen-${version}-${target}.tar.gz`);
     const fenSums = archives.map(name => {
@@ -62,6 +63,17 @@ test('stable release still updates only the stable pointer', context => {
   assert.equal(result.status, 0, result.stderr);
   assert.match(puts, /s3:\/\/fennec-releases\/fennec\/latest.json/);
   assert.doesNotMatch(puts, /nightly.json/);
+  const pointer = puts.indexOf('s3://fennec-releases/fennec/latest.json');
+  for (const file of ['Fennec-0.5.27-macos-arm64.zip', 'Fennec-0.5.27-macos-arm64.dmg', 'SHA256SUMS']) {
+    const upload = puts.indexOf(`s3://fennec-releases/fennec/v0.5.27/${file}`);
+    assert.ok(upload >= 0 && upload < pointer, `${file} must be uploaded before latest.json`);
+  }
+});
+
+test('an app archive with a bad checksum cannot advance the R2 pointer', context => {
+  const { result, puts } = publish(context, '0.5.27', false, [], { tamperApp: true });
+  assert.notEqual(result.status, 0);
+  assert.equal(puts, '');
 });
 
 test('prerelease cannot be forced into the stable download', context => {
