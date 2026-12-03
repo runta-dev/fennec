@@ -1016,6 +1016,17 @@ impl FennecWindow {
                     self.open_message_menu(id, text, at, window, cx);
                 }
             }
+            // FEN-749: an Other Sessions row's menu (by session name), at the point.
+            (Some("other-menu"), Some(name), xy) => {
+                let at = xy
+                    .and_then(|xy| xy.split_once(','))
+                    .and_then(|(x, y)| Some(point(px(x.parse::<f32>().ok()?), px(y.parse::<f32>().ok()?))))
+                    .unwrap_or(point(px(160.0), px(480.0)));
+                if let Some(s) = sessions::other_sessions(&self.sessions).into_iter().find(|s| s.name == name) {
+                    let target = context_menu::Target::OtherSession(s.address.clone());
+                    self.open_context_menu(target, at, window, cx);
+                }
+            }
             // FEN-728: open a Roadmap item's quote/copy menu, or quote it into the composer (preview only).
             (Some("agenda-menu"), Some(index), xy) if crate::preview::active() => {
                 let at = xy

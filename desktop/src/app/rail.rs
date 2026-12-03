@@ -981,19 +981,24 @@ impl FennecWindow {
                     }
                     _ => None,
                 };
-                self.rail_item_sized(
-                    SharedString::from(format!("rail-other-{}", s.name)),
-                    true,
-                    title.into(),
-                    None,
-                    selected,
-                    icon,
-                    status,
-                    None,
+                // FEN-749: right-click (or Ctrl+click): Open, Stop session.
+                self.context_row(
+                    self.rail_item_sized(
+                        SharedString::from(format!("rail-other-{}", s.name)),
+                        true,
+                        title.into(),
+                        None,
+                        selected,
+                        icon,
+                        status,
+                        None,
+                        cx,
+                    ),
+                    context_menu::Target::OtherSession(address.clone()),
                     cx,
                 )
                 .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
-                    if !event.is_right_click() {
+                    if !event.is_right_click() && !event.modifiers().control {
                         this.go(Route::Session(address.clone()), window, cx);
                     }
                 }))

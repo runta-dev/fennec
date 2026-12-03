@@ -16,6 +16,8 @@
 //! `ingestion:<name>[:events|health]` (FEN-334: that ingestion's modal on a
 //! tab, Overview by default), `watcher-flash:<name>` (its
 //! card's 1 s highlight, as when it acts),
+//! `other-menu:<session name>[:<x>,<y>]` (FEN-749: an Other Sessions row's
+//! menu at the point),
 //! `main-reply:<id>` (FEN-366: Reply on that channel message, its quote above
 //! the box), `main-menu:<id>[:<x>,<y>]` (that message's menu at the point),
 //! `compose:<text>` (FEN-428: the channel's draft, `\n` for new lines; preview

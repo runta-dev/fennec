@@ -101,3 +101,18 @@ fn a_wrapper_program_does_not_hide_the_agent(cx: &mut TestAppContext) {
         assert_eq!(agent("cloud:t3"), "zsh");
     });
 }
+
+// FEN-749 (#2934): a row's right-click menu offers Open terminal and, apart
+// below a divider, Stop session; a right-click does not open the session.
+#[gpui::test]
+fn right_click_offers_stop_session(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx, vec![session("cloud:t1", "thorn-hill", "/root/.fen/thorn-hill", "", State::Idle, 10)]);
+    let row = cx.debug_bounds("rail-other-thorn-hill").expect("row");
+    cx.simulate_mouse_down(row.center(), gpui::MouseButton::Right, Modifiers::default());
+    cx.simulate_mouse_up(row.center(), gpui::MouseButton::Right, Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.context_menu_labels(), vec!["context_open_terminal", "context_stop_session"]);
+        assert!(app.route == Some(Route::Project("fennec".into())), "the menu, not the session");
+    });
+}

@@ -58,6 +58,9 @@ pub(super) enum Target {
     Message { id: u64, text: String },
     /// FEN-728: a Roadmap item (right-click to quote into main composer or copy).
     RoadmapItem { text: String },
+    /// FEN-749: a sidebar Other Sessions row (a cloud session outside every
+    /// project), by its address.
+    OtherSession(String),
     /// FEN-491: Settings' Agent button: the agents to pick from.
     Agents { project: String, current: String, agents: Vec<String> },
 }
@@ -81,10 +84,12 @@ enum Action {
     QuoteText(String),
     /// FEN-491: the project's single agent, picked in Settings.
     ProjectAgent(String, String),
+    /// FEN-749: ends a cloud session outside every project.
+    StopSession(String),
 }
 impl Action {
     fn destructive(&self) -> bool {
-        matches!(self, Action::DeleteRequest(..))
+        matches!(self, Action::DeleteRequest(..) | Action::StopSession(_))
     }
     /// Closing, archiving and deleting sit below a divider, apart from the other items.
     fn separated(&self) -> bool {
@@ -345,6 +350,18 @@ impl FennecWindow {
                     .collect()
                 }
             }
+            Target::OtherSession(address) => vec![
+                Item {
+                    label: "context_open_terminal",
+                    icon: "term",
+                    action: Action::OpenTerminal(address.clone(), address.clone()),
+                },
+                Item {
+                    label: "context_stop_session",
+                    icon: "stop",
+                    action: Action::StopSession(address),
+                },
+            ],
             Target::Terminal { session, tab } => {
                 let mut items = vec![Item {
                     label: "context_open_terminal",
@@ -474,6 +491,10 @@ impl FennecWindow {
             Some(Action::CopyImage(id)) => self.copy_message_image(id, cx),
             Some(Action::CloseTab(key)) if !crate::preview::active() => {
                 self.close_tab_key(key, window, cx)
+            }
+            // The listing drops the row at once; the cloud stops it.
+            Some(Action::StopSession(key)) if !crate::preview::active() => {
+                self.close_cloud_session(key, window, cx)
             }
             Some(Action::Reply(id)) => self.start_reply(id, window, cx),
             Some(Action::QuoteText(text)) => self.start_quote_text(text, window, cx),
