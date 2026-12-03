@@ -19,7 +19,7 @@ const (
 // shows as one restrained badge.
 const (
 	LongFormTitle     = "Long-form writer"
-	LongFormTitleZH   = "长文派"
+	LongFormTitleZH   = "\u957f\u6587\u6d3e"
 	LongFormLead      = "You write in full thoughts."
 	LongFormUnit      = "words or characters in a typical message."
 	LongFormInsight   = "Your agents get the whole story."

@@ -1160,7 +1160,7 @@ func TestLongFormCardRenders(t *testing.T) {
 	for _, want := range []string{
 		`</b> / Long-form writer</div>`, `<div class="q">You write in full thoughts.</div>`,
 		`<span class="o">42</span>`, `<div class="t">words or characters in a typical message.</div>`,
-		`<span class="r" lang="zh-Hans">长文派</span>`, `<div class="in">Your agents get the whole story.</div>`,
+		"<span class=\"r\" lang=\"zh-Hans\">\u957f\u6587\u6d3e</span>", `<div class="in">Your agents get the whole story.</div>`,
 		wrapped.LongFormFootnote,
 	} {
 		if !strings.Contains(body, want) {
