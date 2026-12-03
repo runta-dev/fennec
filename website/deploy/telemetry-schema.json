@@ -13,9 +13,9 @@
     "session_id": "A random ID made each time the app starts, so events from one run can be put in order. Not linked to your account."
   },
   "columns": {
-    "$comment": "Where each field is stored in Workers Analytics Engine. A field an event does not have is stored as an empty string or -1. Columns are only ever appended, never reused.",
-    "index1": "install_id",
-    "blobs": ["event", "client", "version", "channel", "os", "arch", "session_id", "op", "outcome", "error", "step", "route", "surface", "method"],
+    "$comment": "Where each field is stored in Workers Analytics Engine. A field an event does not have is stored as an empty string or -1. Columns are only ever appended, never reused. index1 is a random value made by the receiver for each event, not a field: Analytics Engine thins out writes that share an index, and a random one keeps every event. Queries still weight rows by _sample_interval.",
+    "index1": "random",
+    "blobs": ["event", "client", "version", "channel", "os", "arch", "install_id", "session_id", "op", "outcome", "error", "step", "route", "surface", "method"],
     "doubles": ["schema", "duration_ms", "status", "exit_code", "attempts", "first", "retrying"]
   },
   "enums": {

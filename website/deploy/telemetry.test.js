@@ -40,8 +40,10 @@ test('stores only schema fields in the documented columns', async () => {
   assert.deepEqual(await res.json(), { accepted: 1, dropped: 0 });
   assert.equal(points.length, 1);
   const [p] = points;
-  assert.deepEqual(p.indexes, [INSTALL]);
-  assert.deepEqual(p.blobs, ['preparation_failed', 'menubar', '0.5.38', 'stable', 'darwin', 'arm64', SESSION, '', '', 'remote_command', 'install_agents', '', '', '']);
+  assert.equal(p.indexes.length, 1);
+  assert.match(p.indexes[0], /^[0-9a-f-]{36}$/);
+  assert.notEqual(p.indexes[0], INSTALL);
+  assert.deepEqual(p.blobs, ['preparation_failed', 'menubar', '0.5.38', 'stable', 'darwin', 'arm64', INSTALL, SESSION, '', '', 'remote_command', 'install_agents', '', '', '']);
   assert.deepEqual(p.doubles, [1, -1, -1, 1, 3, -1, 1]);
   const stored = JSON.stringify(p);
   for (const leak of ['alice', '203.0.113.7', '01a239a6', 'secret']) assert.equal(stored.includes(leak), false, leak);
@@ -75,7 +77,7 @@ test('accepts a single event object', async () => {
   const { points, env } = recorder();
   const res = await handleTelemetry(post({ ...base, event: 'operation_finished', op: 'project_create', outcome: 'ok', first: true, duration_ms: 812.4 }), env);
   assert.equal(res.status, 202);
-  assert.deepEqual(points[0].blobs.slice(7, 9), ['project_create', 'ok']);
+  assert.deepEqual(points[0].blobs.slice(8, 10), ['project_create', 'ok']);
   assert.deepEqual(points[0].doubles, [1, 812, -1, -1, -1, 1, -1]);
 });
 
@@ -88,8 +90,9 @@ test('rejects wrong methods, bad JSON and oversized batches', async () => {
 });
 
 test('schema columns cover every event field exactly once', () => {
-  const stored = new Set([schema.columns.index1, ...schema.columns.blobs, ...schema.columns.doubles]);
-  assert.equal(stored.size, 1 + schema.columns.blobs.length + schema.columns.doubles.length);
+  const stored = new Set([...schema.columns.blobs, ...schema.columns.doubles]);
+  assert.equal(stored.size, schema.columns.blobs.length + schema.columns.doubles.length);
+  assert.equal(schema.columns.index1, 'random');
   for (const field of Object.keys(schema.common)) assert.ok(stored.has(field), field);
   for (const [field, values] of Object.entries(schema.enums)) {
     for (const v of values) assert.match(v, /^[a-z0-9_]{1,32}$/, `${field}=${v}`);
