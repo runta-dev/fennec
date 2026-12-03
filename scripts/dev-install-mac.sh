@@ -31,6 +31,7 @@
 set -eu
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/macos-build-pool.sh"
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/macos-build-artifact.sh"
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/macos-install-identity.sh"
 # A step that fails under set -e (a compile error, say) would end the log
 # without a result line, and dev-install-wait.sh would wait out its timeout.
 trap 'rc=$?; if [ "${record_active:-0}" = 1 ]; then record_build finish --exit-code "$rc" --failure "build exited before publishing artifact" || true; fi; if [ -n "${pool_slot:-}" ] && [ "${pool_released:-0}" != 1 ]; then pool_event "finished:$rc"; fi; if [ -n "${recorder:-}" ]; then rm -f "$recorder"; fi; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
@@ -141,6 +142,13 @@ main() {
     exit 0
   fi
   pool_install_lock
+  if [ "$force" = 0 ] && installed_bundle_identical "$app" "$installed_app"; then
+    check_bundle_signatures "$installed_app"
+    printf '%s\n' "$sha" > "$state_dir/installed-commit"
+    cat "$installed_app/Contents/Resources/control-build-id" > "$state_dir/installed-build-id"
+    echo "SKIP: installed bundle is identical to $sha; preserving running processes"
+    exit 0
+  fi
   installed_sha=$(cat "$state_dir/installed-commit" 2>/dev/null || true)
   installed_id=$(cat "$state_dir/installed-build-id" 2>/dev/null || true)
   current_id=$(cat "$installed_app/Contents/Resources/control-build-id" 2>/dev/null || true)

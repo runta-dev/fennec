@@ -1,5 +1,57 @@
 # Mac relay reconnection measurement (FEN-824)
 
+## Unattended cloud collection (FEN-834)
+
+Run `bash scripts/mac-relay-daily.sh` from the cloud checkout. Dependencies are
+Bash, GNU date/coreutils (including timeout), jq, configured noninteractive SSH,
+and the existing installed `fennec-terminal mac-relay-report`. No build is needed.
+The default SSH alias is the authorized real MacBook `Shiqis-MacBook-Pro.local`;
+the device ID is checked remotely before collecting daily daemon logs. The script
+reads three calendar days (including pre-window context), exports all retained
+Sleep/Wake/DarkWake events from read-only `pmset -g log` (including pre-window
+state), and snapshots the matching local cloud relay log.
+It does not restart processes, probe network health, change networks, or use UI.
+
+Stdout is exactly one JSON object. `status` is `unknown` and `reconnections` is
+null when coverage is incomplete; otherwise `reconnections` counts all observed
+recovered episodes, including offline episodes. Use `online_reconnections` for
+the separately classified online count. `outages` and `outage_reason_counts`
+retain the underlying report detail. Collection failures also emit unknown and
+exit nonzero; incomplete but successfully collected reports exit zero. Empty
+failure arrays mean unavailable evidence, not an absence of outages.
+
+Private evidence directories default to
+`~/.local/state/fennec/mac-relay-reports/sample-*`. The output's `evidence` field
+identifies retained raw logs and JSON. Configure `FENNEC_RELAY_EVIDENCE` for a
+managed archive; the monitor owner manages retention. Optional environment
+variables are `FENNEC_RELAY_HOST`, `FENNEC_RELAY_DEVICE`,
+`FENNEC_RELAY_CLOUD_LOG`, `FENNEC_RELAY_REPORTER`, and `FENNEC_RELAY_END`.
+Use the machine's Asia/Singapore daemon-log calendar for the default deployment.
+Cloud log rotation or unavailable old Mac logs can invalidate coverage; retain
+the evidence and do not substitute a partial count for the KR.
+
+The first fixed window is **2026-12-04 02:57:58 through
+2026-12-05 02:57:58 (UTC+8)**. After its end, run:
+
+```sh
+FENNEC_RELAY_END=2026-12-05T02:57:58+08:00 \
+  bash scripts/mac-relay-daily.sh
+```
+
+A future end is rejected with `status: unknown` and `window_not_finished`.
+The rolling daily command does not replace or reset this first fixed window.
+This script does not install a schedule; the owner agent installs daily monitoring.
+
+The development installer now compares the complete artifact with the actual
+installed bundle under its installation lock before trusting ancestry markers.
+Identical content skips replacement and restart even when installation markers
+are missing/stale, and repairs those markers. Both bundle signature checks still
+apply. Backend, UI, resource, or optional-component differences require a real
+installation; `--force` continues to force one. This prevents redundant restarts,
+but does not preserve active SSH streams across an actual daemon replacement or
+replay commands after they have started. Regression coverage runs in nightly;
+installed-bundle identity acceptance belongs to the shared batch lane.
+
 ## Definition and command
 
 An observed reconnection is one episode of failed end-to-end Mac SSH health

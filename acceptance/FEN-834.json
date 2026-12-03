@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "thread": "FEN-834",
+  "session": "18d72ab10f08f06ccfca2f3331bfda24",
+  "ui": false,
+  "human_review": true,
+  "steps": [
+    "Verify the installed signed bundle and confirm an identical private copy qualifies for the no-restart installation path.",
+    "Change only a resource in the private copy and confirm it no longer qualifies, even with an unchanged control build ID.",
+    "Review the separate real MacBook 24-hour report starting December 4 at 02:57:58 (UTC+8); partial evidence is unknown."
+  ],
+  "command": ["sh", "acceptance/scripts/FEN-834.sh"],
+  "screenshots": [],
+  "timeout_seconds": 180
+}
