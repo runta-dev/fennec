@@ -40,6 +40,11 @@
   --radius: 8px;
   --site-width: 1152px;
   --site-gutter: 24px;
+  --site-rule: #efeff1;
+  --frost-base: #f3f3f4;
+  --frost-light: rgb(255 255 255 / 0.92);
+  --frost-shade: rgb(113 113 122 / 0.16);
+  --frost-blend: multiply;
 }
 
 :root[data-theme='dark'] {
@@ -62,6 +67,11 @@
   --interactive-selected: #303035;
   --hl-card-bg: var(--card);
   --shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  --site-rule: #242427;
+  --frost-base: #202023;
+  --frost-light: rgb(113 113 122 / 0.16);
+  --frost-shade: rgb(0 0 0 / 0.3);
+  --frost-blend: soft-light;
 }
 
 :root body { font-size: 16px; line-height: 1.5; }
@@ -70,9 +80,10 @@
   height: 72px;
   gap: 40px;
   padding-inline: max(var(--site-gutter), calc((100% - var(--site-width)) / 2));
-  background: color-mix(in srgb, var(--bg) 94%, transparent);
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
-  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 :root .site-header nav { font-size: 14px; gap: 24px; }
 :root .wordmark { font-weight: 500; letter-spacing: -0.04em; }
@@ -137,7 +148,7 @@
 :root .fennec-landing .supported-agents li { padding: 9px 13px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 13px; font-weight: 400; }
 :root .fennec-landing .supported-agents li:hover { transform: none; border-color: var(--border-strong); }
 :root .fennec-landing .supported-agents li img { width: 20px; height: 20px; }
-:root :is(.benefit-proof, .setup-costs, .agent-prompt-card, .mobile-stage, .perm-showcase, .magpie-architecture) { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-subtle); box-shadow: none; }
+:root :is(.benefit-proof, .setup-costs, .agent-prompt-card, .mobile-stage, .permission-showcase, .magpie-architecture) { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-subtle); box-shadow: none; }
 :root :is(.benefit-proof, .setup-costs):hover { border-color: var(--border-strong); box-shadow: none; }
 :root .resume-session > div { min-width: 0; }
 :root .resume-session strong { font-size: 13px; overflow-wrap: anywhere; }
@@ -154,7 +165,7 @@
 :root .faq-section details { border: 1px solid var(--border); background: var(--surface); border-radius: 8px; margin-top: 8px; padding-inline: 16px; }
 :root .faq-section details summary { padding-block: 16px; }
 :root .faq-section details p { font-size: 14px; line-height: 1.6; }
-:root .final-cta { background: var(--surface-subtle); border-block: 1px solid var(--border); }
+:root .final-cta { background: var(--bg); border-block: 1px solid var(--site-rule); }
 :root .final-cta h2 { font-size: clamp(40px, 5vw, 64px); font-weight: 400; line-height: 1; letter-spacing: -0.03em; }
 :root .final-cta-fox { animation: none; filter: none; }
 :root footer { max-width: calc(var(--site-width) + 2 * var(--site-gutter)); margin-inline: auto; padding-inline: var(--site-gutter); }
@@ -198,6 +209,41 @@
 :root .hero-loop .hl-capsule { filter: none; }
 :root .hero-loop .hl-panel { rx: 12px; }
 :root .hero-loop .hl-card { rx: 6px; }
+
+:root[data-theme] .fennec-landing {
+  background: var(--bg);
+}
+:root[data-theme] .fennec-landing :is(.benefit-proof, .permission-showcase, .mobile-stage, .magpie-architecture, .architecture-side) {
+  background-color: var(--frost-base);
+  background-image:
+    url('/textures/frost-noise.svg'),
+    radial-gradient(ellipse at 12% 8%, var(--frost-light), transparent 65%),
+    radial-gradient(ellipse at 92% 85%, var(--frost-shade), transparent 70%);
+  background-size: 128px 128px, 100% 100%, 100% 100%;
+  background-blend-mode: var(--frost-blend), normal, normal;
+}
+:root .fennec-landing :is(.landing-benefits, .landing-mobile, .landing-setup, .landing-for-agent, .computer-use-aside, .landing-routing, .faq-section) {
+  position: relative;
+  border-color: var(--site-rule);
+}
+:root .fennec-landing :is(.landing-benefits, .landing-mobile, .landing-setup, .landing-for-agent, .computer-use-aside, .landing-routing, .faq-section)::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline: calc(var(--site-gutter) / -2);
+  border-inline: 1px solid var(--site-rule);
+  pointer-events: none;
+}
+:root .fennec-landing :is(.landing-benefits, .landing-mobile, .landing-setup, .landing-for-agent, .computer-use-aside, .landing-routing, .faq-section)::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  inset-inline: calc(var(--site-gutter) / -2 - 2px);
+  height: 5px;
+  background: linear-gradient(var(--border-strong), var(--border-strong)) left / 5px 5px no-repeat,
+    linear-gradient(var(--border-strong), var(--border-strong)) right / 5px 5px no-repeat;
+  pointer-events: none;
+}
 
 @media (max-width: 1000px) {
   :root .site-header { gap: 24px; }

@@ -46,8 +46,15 @@ Existing reduced-motion behavior remains available.
 
 Run `npm run typecheck` and `npm run build` in `website` through `build-exec`.
 The FEN-826 request explicitly requires these website checks and preview
-verification; it does not authorize deployment. Do not run `npm run deploy`
-until the owner approves the comparison attachments.
+verification. Follow-up #3400 approves deployment after aligning the backgrounds;
+the earlier preview-only deployment restriction is superseded.
+
+The background layer follows the reference's near-white canvas, continuous
+section rails and small junction marks, and frosted grayscale illustration
+backdrops. `public/textures/frost-noise.svg` generates original grayscale noise;
+layered CSS radial gradients provide the soft light/shade treatment. No reference
+image assets are copied. Dark mode uses the same layers with neutral dark values.
+The header and final CTA share the page canvas rather than separate color bands.
 
 `acceptance/scripts/FEN-826.cjs` verifies a locally served production export.
 Set `FENNEC_WEBSITE_PREVIEW_URL`, `FENNEC_BROWSER_CDP`, and
