@@ -1,4 +1,5 @@
 use super::*;
+#[cfg(target_os = "macos")]
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -129,6 +130,7 @@ pub(super) fn prefetch(text: &str) {
 #[cfg(target_os = "macos")]
 mod native {
     use super::*;
+    use std::time::Instant;
     use objc2::{class, msg_send};
     use objc2::rc::{Allocated, Retained};
     use objc2::runtime::{AnyObject, Bool};
