@@ -237,17 +237,19 @@ func highlightHeadline(id, display string) string {
 
 // highlightEmoji pairs each highlight ID with one small ASCII-encoded emoji.
 var highlightEmoji = map[string]template.HTML{
-	"total_tokens":           "&#x26A1;",
-	"messages":               "&#x1F4AC;",
-	"sessions":               "&#x1F680;",
-	"longest_back_and_forth": "&#x1F3D3;",
-	"longest_focus":          "&#x23F1;&#xFE0F;",
-	"busiest_day":            "&#x2728;",
-	"longest_streak":         "&#x1F525;",
-	"active_days":            "&#x1F4C5;",
-	"peak_concurrent_agents": "&#x1F916;",
-	"agents_used":            "&#x1F916;",
-	"models_used":            "&#x1F9ED;",
+	"total_tokens":            "&#x26A1;",
+	"messages":                "&#x1F4AC;",
+	"sessions":                "&#x1F680;",
+	"longest_back_and_forth":  "&#x1F3D3;",
+	"longest_focus":           "&#x23F1;&#xFE0F;",
+	"busiest_day":             "&#x2728;",
+	"longest_streak":          "&#x1F525;",
+	"active_days":             "&#x1F4C5;",
+	"busiest_day_sessions":    "&#x1F31F;",
+	"max_concurrent_sessions": "&#x1F4DA;",
+	"agents_used_min_5":       "&#x1F3C6;",
+	"agents_used":             "&#x1F916;",
+	"models_used":             "&#x1F9ED;",
 }
 
 type modelSeg struct {

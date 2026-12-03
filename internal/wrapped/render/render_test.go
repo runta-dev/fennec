@@ -730,7 +730,7 @@ func TestSharedHeaderFooter(t *testing.T) {
 	}
 	for n := 1; n <= Cards(r); n++ {
 		p, _ := Card(r, n)
-		if strings.Contains(string(p), `class="ctl"`) || !strings.Contains(string(p), `<span class="url">fennec.runta.com</span>`) || strings.Count(regexp.MustCompile(`(?s)<div class="dots".*?</div>`).FindString(string(p)), `<i class="on">`) != 1 {
+		if strings.Contains(string(p), `class="ctl"`) || !strings.Contains(string(p), `<span class="url">runfennec.com</span>`) || strings.Count(regexp.MustCompile(`(?s)<div class="dots".*?</div>`).FindString(string(p)), `<i class="on">`) != 1 {
 			t.Fatalf("PNG card %d footer", n)
 		}
 	}

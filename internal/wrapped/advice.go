@@ -45,6 +45,36 @@ func reexplains(r Report) bool {
 	return x.Continuations >= ReexplainMinSessions && x.ContinuationLongOpening*100 >= ReexplainPercent*x.Continuations
 }
 
+// soloTips and squadTips replace a tip's line when the person's persona sits
+// on that side of the crew axis, so the advice never contradicts the persona:
+// a Solo persona gets no crew, commander or second-agent advice, and a Squad
+// persona is never told to try another agent as if it had one. A tip with no
+// entry reads the same for everyone.
+var soloTips = map[string]string{
+	"one_agent_tokens":  "Point your agent at the files that matter. Less to read, sharper answers.",
+	"parallel_sessions": "Give each session its own task so they never step on each other.",
+}
+
+var squadTips = map[string]string{
+	"one_agent_tokens": "Hand your next long job to another agent on your crew and compare the bill.",
+}
+
+// TextFor is the tip's line for persona p. A zero Persona (none chosen
+// yet) keeps the tip's default line.
+func (t Tip) TextFor(p Persona) string {
+	if p.ID == "" {
+		return t.Text
+	}
+	lines := soloTips
+	if p.Squad {
+		lines = squadTips
+	}
+	if s, ok := lines[t.ID]; ok {
+		return s
+	}
+	return t.Text
+}
+
 func fixed(s string) func(Report) string { return func(Report) string { return s } }
 
 // Tips is the advice card's list, in the order shown.
@@ -109,13 +139,15 @@ const AdviceMaxTips = 4
 func adviceCard(r Report) Card {
 	tips := []map[string]any{}
 	lines := []string{"Your playbook for next year"}
+	who := persona(r.Persona.Persona)
 	for _, t := range Tips {
 		if !t.Fires(r) {
 			continue
 		}
 		because := t.Because(r)
-		tips = append(tips, map[string]any{"id": t.ID, "card": t.Card, "because": because, "takeaway": t.Text})
-		lines = append(lines, t.Text)
+		text := t.TextFor(who)
+		tips = append(tips, map[string]any{"id": t.ID, "card": t.Card, "because": because, "takeaway": text})
+		lines = append(lines, text)
 		if len(tips) == AdviceMaxTips {
 			break
 		}

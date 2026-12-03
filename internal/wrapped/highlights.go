@@ -33,17 +33,19 @@ type Highlight struct {
 // HighlightLines maps every candidate highlight ID to its fixed playful line
 // (short, 6-8 words, no digits, no forbidden terms).
 var HighlightLines = map[string]string{
-	"total_tokens":           "Tokens spun through your whole agent crew.",
-	"messages":               "Prompts fired off to your coding crew.",
-	"sessions":               "Sessions kicked off when inspiration struck.",
-	"longest_back_and_forth": "Turns traded deep inside one rabbit hole.",
-	"longest_focus":          "Locked in without breaking your coding flow.",
-	"busiest_day":            "Prompts sent on your wildest shipping day.",
-	"longest_streak":         "Days straight with your agents on deck.",
-	"active_days":            "Days you showed up and built together.",
-	"peak_concurrent_agents": "Agents running side by side for you.",
-	"agents_used":            "Different agents drafted onto your squad.",
-	"models_used":            "Different models put through their paces.",
+	"total_tokens":            "Tokens spun through your whole agent crew.",
+	"messages":                "Prompts fired off to your coding crew.",
+	"sessions":                "Sessions kicked off when inspiration struck.",
+	"longest_back_and_forth":  "Turns traded deep inside one rabbit hole.",
+	"longest_focus":           "Locked in without breaking your coding flow.",
+	"busiest_day":             "Prompts sent on your wildest shipping day.",
+	"longest_streak":          "Days straight with your agents on deck.",
+	"active_days":             "Days you showed up and built together.",
+	"busiest_day_sessions":    "Sessions opened on your wildest day.",
+	"max_concurrent_sessions": "Sessions stacked and running at once.",
+	"agents_used_min_5":       "Different agents that earned a real roster spot.",
+	"agents_used":             "Different agents drafted onto your squad.",
+	"models_used":             "Different models put through their paces.",
 }
 
 const (
@@ -58,6 +60,10 @@ const (
 // kept off the JSON output.
 type highlightInput struct {
 	busiestDayMessages int
+	// busiestDaySessions is the most sessions whose first timestamped record
+	// falls on one local calendar day (a session belongs to the day of its
+	// first record, as it belongs to the month in the story).
+	busiestDaySessions int
 	longestStreak      int
 }
 
@@ -73,8 +79,18 @@ func highlightInputs(tagged []taggedSession, loc *time.Location) highlightInput 
 	}
 	daySet := map[int]bool{}
 	dayMsgs := map[string]int{}
+	daySessions := map[string]int{}
 	for _, t := range tagged {
 		s := t.s
+		first := int64(0)
+		for _, ms := range s.times {
+			if ms > 0 && (first == 0 || ms < first) {
+				first = ms
+			}
+		}
+		if first > 0 {
+			daySessions[time.UnixMilli(first).In(loc).Format(time.DateOnly)]++
+		}
 		for _, ms := range s.times {
 			if ms <= 0 {
 				continue
@@ -101,6 +117,9 @@ func highlightInputs(tagged []taggedSession, loc *time.Location) highlightInput 
 	var in highlightInput
 	for _, n := range dayMsgs {
 		in.busiestDayMessages = max(in.busiestDayMessages, n)
+	}
+	for _, n := range daySessions {
+		in.busiestDaySessions = max(in.busiestDaySessions, n)
 	}
 	if len(daySet) > 0 {
 		days := make([]int, 0, len(daySet))
@@ -291,12 +310,56 @@ func daysHighlight(r Report) (Highlight, bool) {
 	return best, true
 }
 
+// minBigCountForHighlight is the least a concurrency or roster count must
+// reach to be shown.
+const minBigCountForHighlight = 2
+
+// biggestCountHighlight is the one fun highlight that takes whichever of
+// its candidates is largest, so a person sees their most impressive count:
+//  1. busiest_day_sessions: most sessions opened on one local day
+//  2. max_concurrent_sessions: most sessions running at once (FocusGap)
+//  3. agents_used_min_5: distinct agents with at least 5 sessions
+//
+// Only values of minBigCountForHighlight or more qualify; the higher value
+// wins and a tie goes to the earlier item. Messages are never mixed in, and
+// max_concurrent_agents is not a candidate.
+func biggestCountHighlight(r Report) (Highlight, bool) {
+	rosterSpots := 0
+	for _, s := range r.Agents {
+		if s.Sessions >= 5 {
+			rosterSpots++
+		}
+	}
+	maxSessions := 0
+	if r.Overlap != nil {
+		maxSessions = r.Overlap.MaxSessions
+	}
+	var best Highlight
+	for _, c := range []Highlight{
+		{ID: "busiest_day_sessions", Unit: "sessions", Value: int64(r.highlightIn.busiestDaySessions)},
+		{ID: "max_concurrent_sessions", Unit: "sessions", Value: int64(maxSessions)},
+		{ID: "agents_used_min_5", Unit: "agents", Value: int64(rosterSpots)},
+	} {
+		if c.Value >= minBigCountForHighlight && c.Value > best.Value {
+			best = c
+		}
+	}
+	if best.ID == "" {
+		return Highlight{}, false
+	}
+	best.Category = CategoryConsistency
+	best.Line = HighlightLines[best.ID]
+	best.Display = fmtCount(best.Value, strings.TrimSuffix(best.Unit, "s"), best.Unit)
+	return best, true
+}
+
 // computeHighlights selects up to 3 qualifying highlights in strict priority:
 //  1. volume (total_tokens > messages > sessions > longest_back_and_forth)
 //  2. agents_used (agents with Sessions >= 3 or ActiveDays >= 2; qualifies at >= 4)
 //  3. models_used (distinct user models in Total.Models.ByModel with >= 3 uses; qualifies at >= 5)
 //  4. days (active_days / longest_streak >= 2) only when neither agents_used nor models_used qualifies
-//  5. peak_concurrent_agents (>= 2)
+//  5. the biggest count (busiest_day_sessions, max_concurrent_sessions or
+//     agents_used_min_5, whichever is largest; see biggestCountHighlight)
 //  6. time (longest_focus, then busiest_day)
 //
 // Fewer than 2 qualifying highlights hides the section (returns nil).
@@ -340,12 +403,8 @@ func computeHighlights(r Report) []Highlight {
 		}
 	}
 
-	if r.Overlap != nil && r.Overlap.MaxAgents >= 2 {
-		v := int64(r.Overlap.MaxAgents)
-		add(Highlight{
-			ID: "peak_concurrent_agents", Category: CategoryConsistency, Unit: "agents",
-			Value: v, Display: fmtCount(v, "agent", "agents"), Line: HighlightLines["peak_concurrent_agents"],
-		})
+	if h, ok := biggestCountHighlight(r); ok {
+		add(h)
 	}
 
 	for _, h := range timeCandidates(r) {

@@ -14,9 +14,12 @@ import (
 //	Time  Night when NightShareCutoff percent or more of the person's
 //	      timestamped messages were sent from NightFrom to NightTo local
 //	      time (19:00 up to 06:00); else Day.
-//	Crew  Squad when at least SquadMinAgents (3) agents each hold
-//	      SquadAgentSharePercent (20) percent or more of total user
-//	      messages (MessagesFromMe) with total > 0; else Solo.
+//	Crew  Squad when ANY of these holds: (a) cross-agent overlapping
+//	      sessions are SquadCrossAgentPercent (15) percent or more of
+//	      sessions_with_windows, (b) max_concurrent_sessions is
+//	      SquadMinConcurrent (3) or more, or (c) at least SquadMinAgents
+//	      (3) agents each hold SquadAgentSharePercent (20) percent or more
+//	      of total user messages (MessagesFromMe) with total > 0; else Solo.
 //	Talk  Chatty when the median message is ChattyMedianUnits (20) units or
 //	      more (see Units); else Brief.
 const (
@@ -25,6 +28,8 @@ const (
 	NightShareCutoff       = 30
 	SquadMinAgents         = 3
 	SquadAgentSharePercent = 20
+	SquadCrossAgentPercent = 15
+	SquadMinConcurrent     = 3
 	ChattyMedianUnits      = 20
 )
 
@@ -136,6 +141,10 @@ type PersonaInput struct {
 	Messages, TimedMessages, NightMessages int
 	AgentMessages                          map[string]int
 	MedianUnits                            int
+	// SessionsWithWindows, CrossAgentSessions and MaxConcurrentSessions
+	// come from Overlap (sessions_with_windows, cross_agent_overlapping_sessions,
+	// max_concurrent_sessions) and drive the crew OR rule.
+	SessionsWithWindows, CrossAgentSessions, MaxConcurrentSessions int
 }
 
 func pct(part, whole int) float64 {
@@ -159,6 +168,17 @@ type Axes struct {
 		MinAgents           int                `json:"min_agents"`
 		CutoffPercent       int                `json:"cutoff_percent"`
 		AgentMessagePercent map[string]float64 `json:"agent_message_percent,omitempty"`
+		// MessageShare, CrossAgentOverlap and ConcurrentSessions name which
+		// OR conditions put the person on Squad (any true means Squad).
+		MessageShare          bool    `json:"message_share"`
+		CrossAgentOverlap     bool    `json:"cross_agent_overlap"`
+		ConcurrentSessions    bool    `json:"concurrent_sessions"`
+		CrossAgentPercent     float64 `json:"cross_agent_percent"`
+		CrossAgentCutoff      int     `json:"cross_agent_cutoff_percent"`
+		MaxConcurrentSessions int     `json:"max_concurrent_sessions"`
+		ConcurrentCutoff      int     `json:"concurrent_cutoff"`
+		SessionsWithWindows   int     `json:"sessions_with_windows"`
+		CrossAgentSessions    int     `json:"cross_agent_sessions"`
 	} `json:"crew"`
 	Talk struct {
 		Value       string `json:"value"`
@@ -168,27 +188,44 @@ type Axes struct {
 	} `json:"talk"`
 }
 
+// crewFlags is the crew OR breakdown: message-share count, cross-agent
+// overlap ratio, and which of the three conditions fire.
+type crewFlags struct {
+	total, qualifying                int
+	shares                           map[string]float64
+	crossPct                         float64
+	byMessage, byCross, byConcurrent bool
+}
+
 // crewSummary counts total user messages, agents meeting SquadAgentSharePercent
-// in exact integer math, and each agent's rounded share percent.
-func (in PersonaInput) crewSummary() (total, qualifying int, shares map[string]float64) {
+// in exact integer math, each agent's rounded share percent, the cross-agent
+// overlap percent of sessions_with_windows, and which OR conditions fire.
+func (in PersonaInput) crewSummary() crewFlags {
+	var f crewFlags
 	for _, m := range in.AgentMessages {
 		if m > 0 {
-			total += m
+			f.total += m
 		}
 	}
 	if len(in.AgentMessages) > 0 {
-		shares = make(map[string]float64, len(in.AgentMessages))
+		f.shares = make(map[string]float64, len(in.AgentMessages))
 		for id, m := range in.AgentMessages {
 			if m < 0 {
 				m = 0
 			}
-			if total > 0 && m*100 >= SquadAgentSharePercent*total {
-				qualifying++
+			if f.total > 0 && m*100 >= SquadAgentSharePercent*f.total {
+				f.qualifying++
 			}
-			shares[id] = pct(m, total)
+			f.shares[id] = pct(m, f.total)
 		}
 	}
-	return total, qualifying, shares
+	f.byMessage = f.total > 0 && f.qualifying >= SquadMinAgents
+	if in.SessionsWithWindows > 0 {
+		f.crossPct = pct(in.CrossAgentSessions, in.SessionsWithWindows)
+		f.byCross = in.CrossAgentSessions*100 >= SquadCrossAgentPercent*in.SessionsWithWindows
+	}
+	f.byConcurrent = in.MaxConcurrentSessions >= SquadMinConcurrent
+	return f
 }
 
 // isNightAxis, isSquad and isChatty apply the cutoffs in integers.
@@ -197,8 +234,8 @@ func (in PersonaInput) isNightAxis() bool {
 }
 
 func (in PersonaInput) isSquad() bool {
-	total, qualifying, _ := in.crewSummary()
-	return total > 0 && qualifying >= SquadMinAgents
+	f := in.crewSummary()
+	return f.byMessage || f.byCross || f.byConcurrent
 }
 
 func (in PersonaInput) isChatty() bool { return in.Messages > 0 && in.MedianUnits >= ChattyMedianUnits }
@@ -211,15 +248,24 @@ func axesOf(in PersonaInput) *Axes {
 		}
 		return n
 	}
-	total, qualifying, shares := in.crewSummary()
-	squad := total > 0 && qualifying >= SquadMinAgents
+	f := in.crewSummary()
+	squad := f.byMessage || f.byCross || f.byConcurrent
 	a.Time.Value = pick(in.isNightAxis(), "night", "day")
 	a.Time.NightPercent, a.Time.Cutoff, a.Time.TimedMessages = pct(in.NightMessages, in.TimedMessages), NightShareCutoff, in.TimedMessages
 	a.Crew.Value = pick(squad, "squad", "solo")
-	a.Crew.QualifyingAgents = qualifying
+	a.Crew.QualifyingAgents = f.qualifying
 	a.Crew.MinAgents = SquadMinAgents
 	a.Crew.CutoffPercent = SquadAgentSharePercent
-	a.Crew.AgentMessagePercent = shares
+	a.Crew.AgentMessagePercent = f.shares
+	a.Crew.MessageShare = f.byMessage
+	a.Crew.CrossAgentOverlap = f.byCross
+	a.Crew.ConcurrentSessions = f.byConcurrent
+	a.Crew.CrossAgentPercent = f.crossPct
+	a.Crew.CrossAgentCutoff = SquadCrossAgentPercent
+	a.Crew.MaxConcurrentSessions = in.MaxConcurrentSessions
+	a.Crew.ConcurrentCutoff = SquadMinConcurrent
+	a.Crew.SessionsWithWindows = in.SessionsWithWindows
+	a.Crew.CrossAgentSessions = in.CrossAgentSessions
 	a.Talk.Value = pick(in.isChatty(), "chatty", "brief")
 	a.Talk.MedianUnits, a.Talk.Cutoff, a.Talk.Messages = in.MedianUnits, ChattyMedianUnits, in.Messages
 	return a
@@ -242,6 +288,11 @@ func PersonaInputFrom(r Report) PersonaInput {
 		}
 	} else {
 		in.AgentMessages = nil
+	}
+	if o := r.Overlap; o != nil {
+		in.SessionsWithWindows = o.Sessions
+		in.CrossAgentSessions = o.CrossAgent
+		in.MaxConcurrentSessions = o.MaxSessions
 	}
 	return in
 }
@@ -312,11 +363,10 @@ func clamp01(x float64) float64 { return math.Max(0, math.Min(1, x)) }
 
 // StatBars turns the axes into three bars. Each bar is how far past its
 // cutoff the winning side is: Night by the night share above the cutoff,
-// Day by how far below it; Squad by the stronger of how many agents pass the
-// share cutoff past MinAgents (up to 100/cutoff) and how far the MinAgents-th
-// agent's share rises above the cutoff toward an even split (100/MinAgents),
-// Solo by how far slots 2..MinAgents fall short of the share cutoff; Chatty
-// by the median above its cutoff up to ChattyFullUnits, Brief by how far below.
+// Day by how far below it; Squad by the strongest of the OR conditions that
+// fired (message share, cross-agent overlap, or concurrent sessions); Solo
+// by how far all three stay below their cutoffs; Chatty by the median above
+// its cutoff up to ChattyFullUnits, Brief by how far below.
 func StatBars(a *Axes, night, squad, chatty bool) []StatBar {
 	strength := [3]float64{.5, .5, .5}
 	if a != nil {
@@ -332,6 +382,14 @@ func StatBars(a *Axes, night, squad, chatty bool) []StatBar {
 		}
 		if sc <= 0 {
 			sc = SquadAgentSharePercent
+		}
+		crossCut := float64(a.Crew.CrossAgentCutoff)
+		if crossCut <= 0 {
+			crossCut = SquadCrossAgentPercent
+		}
+		concCut := float64(a.Crew.ConcurrentCutoff)
+		if concCut <= 0 {
+			concCut = SquadMinConcurrent
 		}
 		sorted := make([]float64, 0, len(a.Crew.AgentMessagePercent))
 		for _, sh := range a.Crew.AgentMessagePercent {
@@ -355,21 +413,49 @@ func StatBars(a *Axes, night, squad, chatty bool) []StatBar {
 			}
 			return 0
 		}
+		var msgStr, crossStr, concStr float64
+		if maxAgents := 100.0 / sc; maxAgents > float64(minA) {
+			msgStr = (float64(a.Crew.QualifyingAgents) - float64(minA)) / (maxAgents - float64(minA))
+		}
+		if evenSplit := 100.0 / float64(minA); evenSplit > sc {
+			msgStr = math.Max(msgStr, (shareAt(minA-1)-sc)/(evenSplit-sc))
+		}
+		if a.Crew.SessionsWithWindows > 0 && crossCut < 100 {
+			crossStr = (a.Crew.CrossAgentPercent - crossCut) / (100 - crossCut)
+		}
+		// Concurrent strength fills from the cutoff up to ten stacked sessions.
+		if concFull := 10.0; concFull > concCut {
+			concStr = (float64(a.Crew.MaxConcurrentSessions) - concCut) / (concFull - concCut)
+		}
 		if squad {
-			var extraAgents, thirdDepth float64
-			if maxAgents := 100.0 / sc; maxAgents > float64(minA) {
-				extraAgents = (float64(a.Crew.QualifyingAgents) - float64(minA)) / (maxAgents - float64(minA))
+			best := 0.0
+			any := a.Crew.MessageShare || a.Crew.CrossAgentOverlap || a.Crew.ConcurrentSessions
+			// Hand-built Axes in tests may set Squad without the OR flags;
+			// fall back to the message-share strength in that case.
+			if a.Crew.MessageShare || !any {
+				best = math.Max(best, msgStr)
 			}
-			if evenSplit := 100.0 / float64(minA); evenSplit > sc {
-				thirdDepth = (shareAt(minA-1) - sc) / (evenSplit - sc)
+			if a.Crew.CrossAgentOverlap {
+				best = math.Max(best, crossStr)
 			}
-			strength[1] = math.Max(extraAgents, thirdDepth)
+			if a.Crew.ConcurrentSessions {
+				best = math.Max(best, concStr)
+			}
+			strength[1] = best
 		} else if minA > 1 {
 			var progress float64
 			for i := 1; i < minA; i++ {
 				progress += math.Min(shareAt(i), sc)
 			}
-			strength[1] = 1 - progress/(float64(minA-1)*sc)
+			msgSolo := 1 - progress/(float64(minA-1)*sc)
+			crossSolo, concSolo := 1.0, 1.0
+			if a.Crew.SessionsWithWindows > 0 && crossCut > 0 {
+				crossSolo = 1 - a.Crew.CrossAgentPercent/crossCut
+			}
+			if concCut > 0 {
+				concSolo = 1 - float64(a.Crew.MaxConcurrentSessions)/concCut
+			}
+			strength[1] = math.Min(msgSolo, math.Min(crossSolo, concSolo))
 		}
 		u, tc := float64(a.Talk.MedianUnits), float64(a.Talk.Cutoff)
 		if chatty {
