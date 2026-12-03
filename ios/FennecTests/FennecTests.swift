@@ -25,7 +25,7 @@ final class FennecTests: XCTestCase {
 
     func testVerificationWaitStaysRunningAndShowsProgress() throws {
         let progress = "Code is pushed. Waiting for a macOS build slot; a scheduled wakeup will retry."
-        let request = try JSONDecoder().decode(BoardRequest.self, from: Data(#"{"number":767,"title":"Verify the fix","status":"working","latest":{"body":"Code is pushed. Waiting for a macOS build slot; a scheduled wakeup will retry."}}"#.utf8))
+        let request = try JSONDecoder().decode(BoardRequest.self, from: Data(#"{"number":767,"title":"Verify the fix","status":"working","latest":{"id":2,"body":"Code is pushed. Waiting for a macOS build slot; a scheduled wakeup will retry."}}"#.utf8))
         XCTAssertEqual(request.status_, .working)
         XCTAssertTrue(request.status_.running)
         XCTAssertFalse(request.status_.needsYou)
