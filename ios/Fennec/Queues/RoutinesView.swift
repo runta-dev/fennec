@@ -718,11 +718,13 @@ private struct ConnectionStatusBadge: View {
 
     private var pill: some View {
         let style = badgeStyle(state: badge.state, failed: failed)
+        // FEN-730: Connected is quiet secondary text with no fill, border or
+        // padding; only states that need the person are drawn as a badge.
         return Text(failed ? L10n.text("desktop.connection_login_failed") : badge.text)
-            .font(.system(size: size, weight: .medium))
+            .font(.system(size: size, weight: style.quiet ? .regular : .medium))
             .foregroundStyle(style.foreground)
             .lineLimit(size < 13 ? 1 : nil)
-            .padding(.horizontal, 7)
+            .padding(.horizontal, style.quiet ? 0 : 7)
             .padding(.vertical, size < 13 ? 2.5 : 4)
             .background(style.background, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
             .overlay(
@@ -759,18 +761,16 @@ private struct ConnectionStatusBadge: View {
     }
 }
 
-private func badgeStyle(state: String, failed: Bool) -> (foreground: Color, background: Color, border: Color) {
+func badgeStyle(state: String, failed: Bool) -> (foreground: Color, background: Color, border: Color, quiet: Bool) {
     if failed {
-        return (.secondary, Color.secondary.opacity(0.12), Color.secondary.opacity(0.35))
+        return (.secondary, Color.secondary.opacity(0.12), Color.secondary.opacity(0.35), false)
     }
     switch state {
     case "connected":
-        return (.secondary, Color.secondary.opacity(0.12), .clear)
-    case "reauth":
-        return (.orange, Color.orange.opacity(0.12), Color.orange.opacity(0.35))
+        return (.secondary, .clear, .clear, true)
     case "error":
-        return (.red, Color.red.opacity(0.10), Color.red.opacity(0.5))
+        return (.red, Color.red.opacity(0.10), Color.red.opacity(0.5), false)
     default:
-        return (.secondary, .clear, Color.secondary.opacity(0.35))
+        return (.orange, Color.orange.opacity(0.12), Color.orange.opacity(0.35), false)
     }
 }

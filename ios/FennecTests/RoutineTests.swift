@@ -15,6 +15,15 @@ final class RoutineTests: XCTestCase {
         XCTAssertTrue(badge.actionable)
         XCTAssertNil(try JSONDecoder().decode(RoutineFeed.self, from: Data(#"{"ingestions":[]}"#.utf8)).integrations)
     }
+    func testConnectedStatusIsQuietAndAttentionStatesAreBadges() {
+        XCTAssertTrue(badgeStyle(state: "connected", failed: false).quiet)
+        XCTAssertEqual(badgeStyle(state: "connected", failed: false).background, .clear)
+        XCTAssertFalse(badgeStyle(state: "connected", failed: true).quiet)
+        for state in ["reauth", "disconnected", "error"] {
+            XCTAssertFalse(badgeStyle(state: state, failed: false).quiet)
+            XCTAssertNotEqual(badgeStyle(state: state, failed: false).border, .clear)
+        }
+    }
     @MainActor func testChannelCopyUsesPlainMessageContent() {
         XCTAssertEqual(channelPlainText("## Heading\n\n**Bold** and `code`\n\n- [Read](https://example.com)\n- Second"), "Heading\nBold and code\nRead\nSecond")
         XCTAssertEqual(channelLinks("[Read](https://example.com)"), [URL(string: "https://example.com")!])

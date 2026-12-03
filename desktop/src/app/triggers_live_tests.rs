@@ -278,6 +278,13 @@ fn connection_status_names_each_part() {
     let mut none = discord_feed(json!([]));
     none.faces.get_mut("discord").unwrap().connection.clear();
     assert!(connection_badge(&none.faces["discord"]).is_none());
+    // FEN-730: Connected is quiet text; states needing the person stay badges.
+    use super::ingestions::connection_badge_quiet;
+    assert!(connection_badge_quiet(online_badge.state, false), "connected is plain text");
+    assert!(!connection_badge_quiet(online_badge.state, true), "a failed login request is a badge");
+    for state in ["reauth", "disconnected", "error"] {
+        assert!(!connection_badge_quiet(state, false), "{state} stays a badge");
+    }
 }
 
 /// FEN-722: integration rows show their connection status as a right-aligned

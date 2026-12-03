@@ -777,14 +777,17 @@ impl FennecWindow {
         let failed = state.is_some_and(|l| l.failed);
         let pending = state.is_some_and(|l| !l.failed);
         let label = if failed { t("connection_login_failed") } else { badge.label };
+        // FEN-730: a healthy connection is quiet muted text (no fill,
+        // border or padding), lighter than the service name; only states
+        // that need the person (re-login, disconnected, error) get a badge.
+        let quiet = connection_badge_quiet(badge.state, failed);
         let (fg, bg, border) = if failed {
             (c("f_muted"), c("f_line"), c("f_field"))
         } else {
             match badge.state {
-                "connected" => (c("f_muted"), c("f_line"), gpui::transparent_black()),
-                "reauth" => (c("accent_text"), c("tint"), c("orange").opacity(0.35)),
+                "connected" => (c("f_muted"), gpui::transparent_black(), gpui::transparent_black()),
                 "error" => (c("bug"), gpui::transparent_black(), c("bug").opacity(0.6)),
-                _ => (c("f_muted"), gpui::transparent_black(), c("f_field")),
+                _ => (c("accent_text"), c("tint"), c("orange").opacity(0.35)),
             }
         };
         let (project, name) = (project.to_owned(), name.to_owned());
@@ -794,17 +797,19 @@ impl FennecWindow {
             .debug_selector(move || selector.clone())
             .when(compact, |d| d.flex_shrink(1.0).min_w_0().max_w(relative(0.65)))
             .when(!compact, |d| d.flex_none())
-            .px(px(7.0))
             .h(px(if compact { 19.0 } else { 22.0 }))
-            .rounded(px(5.0))
             .flex()
             .items_center()
             .text_size(px(if compact { 11.0 } else { 12.0 }))
-            .font_weight(FontWeight::MEDIUM)
             .text_color(fg)
-            .bg(bg)
-            .border_1()
-            .border_color(border)
+            .when(!quiet, |d| {
+                d.px(px(7.0))
+                    .rounded(px(5.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .bg(bg)
+                    .border_1()
+                    .border_color(border)
+            })
             .when(pending, |d| d.opacity(0.6))
             .child(div().min_w_0().when(compact, |d| d.truncate()).child(label));
         if badge.actionable {
@@ -1668,6 +1673,12 @@ pub(super) struct ConnectionBadge {
 /// FEN-689 / FEN-722: connection status shown as a right-aligned badge.
 /// Connected shows a quiet badge; actionable states (reauth, disconnected,
 /// error) show each part when a service splits its login, else the state copy.
+/// FEN-730: whether a connection status is drawn as plain muted text
+/// rather than a badge: only a healthy connection, never a failed login.
+pub(super) fn connection_badge_quiet(state: &str, failed: bool) -> bool {
+    state == "connected" && !failed
+}
+
 pub(super) fn connection_badge(face: &board::WatcherFace) -> Option<ConnectionBadge> {
     if face.connection == "connected" {
         return Some(ConnectionBadge {
