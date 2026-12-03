@@ -1,0 +1,45 @@
+FEN-792 live acceptance. All unqualified log timestamps use Asia/Singapore (UTC+8).
+Provenance and measurement boundaries: docs/design/cloud-binary-download.md
+Installed app source: 73f7761b72f8b50803b1f9f06d30e624bd0cd24c
+Original shared bundle: 0.3.12040111-dev; isolated test bundle version stamped and re-signed, Linux bytes unchanged.
+
+fennec: the cloud computer and worker computers are busy; waiting for room
+fennec: running on shiqis-jarvis
+benchmark_source=c2dffd1ac4a9146fb5f33247aaa9f73bd8d067f0 app_version=0.0.0-nightly.20261204.73f7761b72f8 time=2026-12-04T01:37:56+0800
+Darwin arm64
+27.0.1
+ 27361543 /Users/shiqi/Applications/Fennec-FEN792.app/Contents/Resources/fennec-terminal-linux-amd64
+16291a2c131f81baf7d36a21258cd7bec49486ce1e24d996d6c946ef349555f1  /Users/shiqi/Applications/Fennec-FEN792.app/Contents/Resources/fennec-terminal-linux-amd64
+ 25035015 /Users/shiqi/Applications/Fennec-FEN792.app/Contents/Resources/fennec-terminal-linux-arm64
+9d77bdd1cf3781d4dc97ffade240d882d821fb526d842672b7ef19c806c6fa80  /Users/shiqi/Applications/Fennec-FEN792.app/Contents/Resources/fennec-terminal-linux-arm64
+runtime=01a23cfc-124e-7191-9962-b4078111d1a2 owner=a8d1240e-b747-43f5-90a0-7af6373ec827 purpose=isolated-v1 version=0.0.0-nightly.20261204.73f7761b72f8 time=2026-12-04T01:38:04+08:00
+guest_metadata="Linux x86_64\n8\nMemTotal:       16386704 kB\n" error=<nil>
+sample=1 mode=upload core_preparation_ms=4011 terminal_ms=4011 herdr_ms=900 terminal_error=<nil> herdr_error=<nil> time=2026-12-04T01:38:23+08:00
+2026/12/04 01:38:23 terminal service install: whole, 13398925 bytes sent (resident stream false) in 4011 ms, err=<nil>
+2026/12/04 01:38:26 terminal service download verified: source=runfennec.com version=0.0.0-nightly.20261204.73f7761b72f8 arch=amd64 sha256=16291a2c131f81baf7d36a21258cd7bec49486ce1e24d996d6c946ef349555f1
+sample=1 mode=download core_preparation_ms=2131 terminal_ms=2131 herdr_ms=976 terminal_error=<nil> herdr_error=<nil> time=2026-12-04T01:38:26+08:00
+2026/12/04 01:38:26 terminal service install: download, 0 bytes sent (resident stream false) in 2131 ms, err=<nil>
+sample=2 mode=upload core_preparation_ms=6789 terminal_ms=6789 herdr_ms=803 terminal_error=<nil> herdr_error=<nil> time=2026-12-04T01:38:33+08:00
+2026/12/04 01:38:33 terminal service install: whole, 13398925 bytes sent (resident stream false) in 6789 ms, err=<nil>
+sample=2 mode=download core_preparation_ms=2507 terminal_ms=2507 herdr_ms=969 terminal_error=<nil> herdr_error=<nil> time=2026-12-04T01:38:36+08:00
+2026/12/04 01:38:36 terminal service download verified: source=runfennec.com version=0.0.0-nightly.20261204.73f7761b72f8 arch=amd64 sha256=16291a2c131f81baf7d36a21258cd7bec49486ce1e24d996d6c946ef349555f1
+2026/12/04 01:38:36 terminal service install: download, 0 bytes sent (resident stream false) in 2507 ms, err=<nil>
+sample=3 mode=upload core_preparation_ms=4736 terminal_ms=4736 herdr_ms=776 terminal_error=<nil> herdr_error=<nil> time=2026-12-04T01:38:42+08:00
+2026/12/04 01:38:42 terminal service install: whole, 13398925 bytes sent (resident stream false) in 4736 ms, err=<nil>
+2026/12/04 01:38:44 terminal service download verified: source=runfennec.com version=0.0.0-nightly.20261204.73f7761b72f8 arch=amd64 sha256=16291a2c131f81baf7d36a21258cd7bec49486ce1e24d996d6c946ef349555f1
+sample=3 mode=download core_preparation_ms=1968 terminal_ms=1968 herdr_ms=982 terminal_error=<nil> herdr_error=<nil> time=2026-12-04T01:38:44+08:00
+2026/12/04 01:38:44 terminal service install: download, 0 bytes sent (resident stream false) in 1968 ms, err=<nil>
+2026/12/04 01:38:48 session preparation stage=local_inputs elapsed_ms=0 total_ms=18
+2026/12/04 01:38:49 session preparation stage=allocating elapsed_ms=806 total_ms=824
+2026/12/04 01:38:53 session preparation stage=connecting elapsed_ms=4200 total_ms=5024
+2026/12/04 01:38:55 terminal service download verified: source=runfennec.com version=0.0.0-nightly.20261204.73f7761b72f8 arch=amd64 sha256=16291a2c131f81baf7d36a21258cd7bec49486ce1e24d996d6c946ef349555f1
+2026/12/04 01:38:55 terminal service install: download, 0 bytes sent (resident stream false) in 2065 ms, err=<nil>
+2026/12/04 01:38:55 session preparation stage=installing_session_service elapsed_ms=2066 total_ms=7090
+2026/12/04 01:38:59 session preparation stage=installing_magpie elapsed_ms=3436 total_ms=10527
+2026/12/04 01:39:00 session preparation stage=starting_magpie elapsed_ms=1599 total_ms=12126
+2026/12/04 01:39:01 session preparation stage=migrating_credentials elapsed_ms=487 total_ms=12614
+2026/12/04 01:39:53 session preparation stage=configuring_routes elapsed_ms=52666 total_ms=65281
+2026/12/04 01:39:53 session preparation stage=agents_installed elapsed_ms=0 total_ms=65281
+installed_client_preparation_ms=68860 error=<nil> time=2026-12-04T01:39:53+08:00
+runtime_cleanup=<nil>
+test_key_cleanup=<nil>
