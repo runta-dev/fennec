@@ -5,6 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
+User=root
+Environment=HOME=/root
 WorkingDirectory=/root/repos/runta-dev/fennec-batch-runtime
 ExecStart=/bin/sh /root/repos/runta-dev/fennec-batch-runtime/scripts/run-macos-batch-cloud.sh
 Environment=PATH=/root/.local/fennec/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
