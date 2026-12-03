@@ -446,3 +446,76 @@ func TestWrappedRunnerReadyRecordPersistsInDesktopSettings(t *testing.T) {
 		t.Fatal("wrapped.reopen is not registered")
 	}
 }
+
+func TestWrappedClearForgetsReadyRecordWhilePageFileStays(t *testing.T) {
+	f := newAskFake(t, "", false)
+	home := t.TempDir()
+	settings := newDesktopSettingsWithMagpie(home, func() bool { return false })
+	handlers := map[string]control.Handler{}
+	registerWrappedControl(handlers, home, settings)
+	clear, ok := handlers["wrapped.clear"]
+	if !ok {
+		t.Fatal("wrapped.clear is not registered")
+	}
+	r := &wrappedRunner{io: f.io, logPath: filepath.Join(home, "wrapped-launch.log"), now: time.Now}
+	r.loadRecord = settings.wrappedOutput
+	r.saveRecord = func(path, at string) { _ = settings.setWrappedOutput(path, at) }
+
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	view := waitWrappedJob(r, 5*time.Second)
+	if view.State != "done" {
+		t.Fatalf("setup: %+v", view)
+	}
+	refresh := func() wrappedRefreshView {
+		t.Helper()
+		v, err := r.refresh(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(wrappedRefreshView)
+	}
+	if refresh().Ready == nil {
+		t.Fatal("setup: no ready record after a run")
+	}
+
+	// Both the fake-IO runner and the registered handler write the same
+	// settings file; clearing through either forgets the record.
+	if _, err := r.clear(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := clear(context.Background(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(view.Result.Path); err != nil {
+		t.Fatalf("clearing the record must keep the page file: %v", err)
+	}
+	if got := refresh(); got.Ready != nil {
+		t.Fatalf("wrapped.refresh still reports a ready record: %+v", got.Ready)
+	}
+	if got := desktopSettingsResponse(home, settings.value, audit.Summary{})["wrapped_ready"]; got != nil {
+		t.Fatalf("settings wrapped_ready after clear: %v", got)
+	}
+	restarted := newDesktopSettingsWithMagpie(home, func() bool { return false })
+	if path, at := restarted.wrappedOutput(); path != "" || at != "" {
+		t.Fatalf("record after restart: %q %q", path, at)
+	}
+	if got := desktopSettingsResponse(home, restarted.value, audit.Summary{})["wrapped_ready"]; got != nil {
+		t.Fatalf("settings wrapped_ready after restart: %v", got)
+	}
+	if _, err := r.reopen(context.Background(), nil); errFaultCode(err) != "not_open" {
+		t.Fatalf("reopen after clear: %v", err)
+	}
+
+	// A later generate writes a new record as before.
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if waitWrappedJob(r, 5*time.Second).State != "done" {
+		t.Fatal("run after clear")
+	}
+	if got := refresh(); got.Ready == nil || got.Ready.Path == "" {
+		t.Fatalf("a new run must write a record again: %+v", got.Ready)
+	}
+}

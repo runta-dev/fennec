@@ -260,6 +260,8 @@ const document = {
       };
       n.setAttribute = (k, v) => { n.attrs[k] = v; };
       n.getAttribute = k => n.attrs[k] ?? null;
+      n.listeners = {};
+      n.addEventListener = (type, fn) => { n.listeners[type] = fn; };
     }
     if (tag === 'button') {
       const origAppend = n.append.bind(n);
@@ -610,6 +612,89 @@ windowObj.renderWrappedRefresh({ askable_agents: false, ready: { path: '/tmp/y/i
 assert.equal(windowObj.agentsWrappedState().readyPath, '/tmp/y/index.html');
 done.onclick();
 assert.equal(dialog.open, false);
+
+// Regenerate then Not now forgets the old result (TASK-98).
+const readyY = { path: '/tmp/y/index.html', generated_at: '2026-12-03T10:00:00Z' };
+const laterBtnNode = dialogParts['.wrapped-later'];
+const escapeDialog = () => { dialog.open = false; dialog.listeners.close(); };
+const clears = () => sent.filter(m => m === 'wrapped-clear:').length;
+const assertFreshFlow = label => {
+  assert.equal(dialog.open, true, label + ': dialog opens');
+  assert.equal(dialog.getAttribute('data-state'), 'consent', label + ': fresh generate flow');
+  assert.equal(consentPane.hidden, false, label + ': consent page shows');
+  assert.equal(successPane.hidden, true, label + ': no Open again / Regenerate / Done');
+  assert.equal(windowObj.agentsWrappedState().ready, false, label + ': ready is false');
+  assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).length, 0, label + ': nothing runs by itself');
+};
+const regenerateThenBackOut = backOut => {
+  entry.onclick();
+  assert.equal(dialog.getAttribute('data-state'), 'success', 'setup: ready screen');
+  assert.deepEqual(successPane.children.filter(c => c.tag === 'button').map(c => c.textContent), ['Open again', 'Regenerate', 'Done']);
+  regenerate.onclick();
+  assert.equal(dialog.getAttribute('data-state'), 'consent');
+  // The lookup answer still names the old page: ignored while regenerating.
+  windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
+  assert.equal(dialog.getAttribute('data-state'), 'consent');
+  sent.length = 0;
+  backOut();
+  assert.equal(dialog.open, false);
+  assert.deepEqual(sent, ['wrapped-clear:'], 'backing out of Regenerate posts exactly one wrapped-clear:');
+  assert.equal(windowObj.agentsWrappedState().ready, false, 'in-memory ready stays null');
+  sent.length = 0;
+  entry.onclick();
+  assertFreshFlow('after backing out');
+  assert.equal(clears(), 0, 'opening the entry does not clear again');
+  // Late or repeated answers that still report the old path (the page file still exists) do not revive it.
+  windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
+  assertFreshFlow('refresh with the old path');
+  windowObj.renderAgentsWrapped({ askable_agents: true, wrapped_seen: true, wrapped_ready: readyY });
+  assertFreshFlow('settings view with the old path');
+  // A refresh with no record (what the service answers after wrapped.clear) is the same.
+  windowObj.renderWrappedRefresh({ askable_agents: true, ready: null });
+  assertFreshFlow('refresh after wrapped.clear');
+  // A later successful generate works as today, even to the same page path, and is ready again.
+  dialogParts['.wrapped-open'].onclick();
+  windowObj.renderWrappedProgress({ state: 'done', result: { path: readyY.path } });
+  assert.equal(dialog.getAttribute('data-state'), 'success');
+  assert.equal(windowObj.agentsWrappedState().readyPath, readyY.path);
+  windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
+  assert.equal(windowObj.agentsWrappedState().readyPath, readyY.path, 'a new run to the same path is accepted again');
+  done.onclick();
+  assert.equal(dialog.open, false);
+};
+sent.length = 0;
+regenerateThenBackOut(() => laterBtnNode.onclick());
+regenerateThenBackOut(escapeDialog);
+
+// Plain path, no Regenerate: Done or closing never forgets the result.
+sent.length = 0;
+entry.onclick();
+assert.equal(dialog.getAttribute('data-state'), 'success');
+done.onclick();
+assert.equal(dialog.open, false);
+entry.onclick();
+assert.equal(dialog.getAttribute('data-state'), 'success', 'Done then the entry again: still ready');
+assert.equal(windowObj.agentsWrappedState().ready, true);
+assert.deepEqual(successPane.children.filter(c => c.tag === 'button').map(c => c.textContent), ['Open again', 'Regenerate', 'Done']);
+windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
+assert.equal(dialog.getAttribute('data-state'), 'success');
+escapeDialog();
+entry.onclick();
+assert.equal(dialog.getAttribute('data-state'), 'success', 'closing the ready screen then the entry again: still ready');
+openAgain.onclick();
+assert.ok(sent.includes('wrapped-reopen:'), 'Open again still reopens the page');
+windowObj.renderWrappedReopen({ ok: true });
+assert.equal(clears(), 0, 'no wrapped-clear: without Regenerate');
+// Regenerate then a real run (no Not now) clears nothing either.
+regenerate.onclick();
+dialogParts['.wrapped-open'].onclick();
+windowObj.renderWrappedProgress({ state: 'done', result: { path: '/tmp/z/index.html' } });
+escapeDialog();
+assert.equal(clears(), 0, 'a started run is not a back-out');
+windowObj.renderWrappedProgress({ state: 'done', result: { path: readyY.path } });
+windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
+entry.onclick();
+done.onclick();
 
 // Askable again: the block is back, unchecked, with the exact copy.
 

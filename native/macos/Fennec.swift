@@ -1417,6 +1417,14 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         }
     }
+    // Not now after Regenerate: the service forgets the ready record (the page
+    // file stays), so the next entry click starts a fresh generate.
+    private func clearAgentsWrapped() {
+        guard controlReady else { return }
+        control.call("wrapped.clear", [:], timeout: 10) { result in
+            if case .failure(let error) = result { NSLog("Fennec wrapped.clear failed: %@", error.localizedDescription) }
+        }
+    }
     // The page is opened by the control service (so open errors reach the
     // dialog); the app then brings the default browser for that page to the
     // front, because a new tab in a background browser is easy to miss.
@@ -1516,6 +1524,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if action.hasPrefix("wrapped-ask:"),let data=String(action.dropFirst(12)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("wrapped.ask",params,timeout:Int(wrappedSafetyCap));return}
         if action == "wrapped-reopen:" {reopenAgentsWrapped();return}
         if action == "wrapped-refresh:" {refreshAgentsWrapped();return}
+        if action == "wrapped-clear:" {clearAgentsWrapped();return}
         if action == "wrapped-show-log:" || action.hasPrefix("wrapped-show-log:") {revealWrappedLaunchLog();return}
         if action.hasPrefix("tailnet-add:"), let data = String(action.dropFirst(12)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
             tailnetCall("tailnet.add", params, render: "renderTailnetAdded")

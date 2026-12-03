@@ -37,11 +37,15 @@
   let ready = null; // { path, generated_at } of the last generated page, or null
   let regenerating = false; // consent shown by Regenerate: ignore the old ready record
   let refreshing = false; // waiting for a fresh wrapped.refresh answer after Regenerate
+  let regeneratedPath = ''; // page path Regenerate dropped from memory, until a new run or Not now
+  let forgottenPath = ''; // that path after Not now: refresh answers naming it are ignored until a new run
   let witIndex = 0;
   let witTimer = null;
   let lastError = null;
   let lastParams = null;
   let statusAsk = null; // ask_agents from the last wrapped.status, when it carried one
+
+  const readyOf = record => (record && record.path && record.path !== forgottenPath ? record : null);
 
   const text = (tag, className, value) => {
     const node = document.createElement(tag);
@@ -342,6 +346,8 @@
     if (!enabled) return;
     opening = true;
     regenerating = false;
+    regeneratedPath = '';
+    forgottenPath = '';
     readConsent = true;
     const params = { read_consent: true, ask_agents: askable && askBox.checked === true };
     lastParams = params;
@@ -385,12 +391,27 @@
     }
   }
 
+  // Backing out of a Regenerate consent (Not now or Escape) without a new run
+  // forgets the old result here and in settings.json (the page file stays), so
+  // the next entry click starts a fresh generate. Done on the ready screen
+  // never gets here: regenerating is only true after Regenerate.
+  function forgetRegenerated() {
+    if (!regenerating || opening) return;
+    forgottenPath = regeneratedPath;
+    regeneratedPath = '';
+    regenerating = false;
+    ready = null;
+    post('wrapped-clear:');
+  }
+
   openBtn.onclick = beginOpen;
   laterBtn.onclick = () => {
     if (opening) return;
     askBox.checked = false;
+    forgetRegenerated();
     dialog.close();
   };
+  if (typeof dialog.addEventListener === 'function') dialog.addEventListener('close', forgetRegenerated);
   errorLaterBtn.onclick = () => {
     opening = false;
     askBox.checked = false;
@@ -421,6 +442,7 @@
   // cached). Open stays off until that answer lands.
   regenerateBtn.onclick = () => {
     if (state !== 'success' || reopening) return;
+    regeneratedPath = ready && ready.path ? ready.path : '';
     ready = null;
     regenerating = true;
     refreshing = true;
@@ -453,7 +475,7 @@
     readConsent = prefs.wrapped_read_consent === true;
     seen = prefs.wrapped_seen === true || readConsent;
     if ('askable_agents' in prefs) askable = prefs.askable_agents === true;
-    if ('wrapped_ready' in prefs && !regenerating) ready = prefs.wrapped_ready && prefs.wrapped_ready.path ? prefs.wrapped_ready : null;
+    if ('wrapped_ready' in prefs && !regenerating) ready = readyOf(prefs.wrapped_ready);
     draw();
   };
   window.setAgentsWrappedEnabled = on => { enabled = on !== false; draw(); };
@@ -489,6 +511,8 @@
       askBox.checked = false;
       ready = (status.result && status.result.path) ? { path: status.result.path, generated_at: new Date().toISOString() } : { path: '', generated_at: '' };
       regenerating = false;
+      regeneratedPath = '';
+      forgottenPath = '';
       setDialogState('success');
       return;
     }
@@ -511,7 +535,7 @@
     refreshing = false;
     if (result && result.ok !== false) {
       if ('askable_agents' in result) askable = result.askable_agents === true;
-      if (!regenerating && 'ready' in result) ready = result.ready && result.ready.path ? result.ready : null;
+      if (!regenerating && 'ready' in result) ready = readyOf(result.ready);
     }
     drawAsk();
     if (!opening && dialog.open && !reopening) {

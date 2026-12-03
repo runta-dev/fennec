@@ -116,6 +116,7 @@ func registerWrappedControl(handlers map[string]control.Handler, home string, se
 	handlers["wrapped.ask"] = r.ask
 	handlers["wrapped.reopen"] = r.reopen
 	handlers["wrapped.refresh"] = r.refresh
+	handlers["wrapped.clear"] = r.clear
 	handlers["wrapped.status"] = r.status
 	handlers["wrapped.log"] = r.logInfo
 }
@@ -500,6 +501,20 @@ func (r *wrappedRunner) clearOutput() {
 	if r.saveRecord != nil {
 		r.saveRecord("", "")
 	}
+}
+
+// clear forgets the ready record on purpose (the user backed out of a
+// Regenerate with Not now). The page file stays on disk; only the record goes,
+// so the next entry click starts a fresh generate. A run in flight is left
+// alone: it writes its own record when it finishes.
+func (r *wrappedRunner) clear(context.Context, json.RawMessage) (any, error) {
+	r.jobMu.Lock()
+	running := r.job != nil && r.job.State == "running"
+	r.jobMu.Unlock()
+	if !running {
+		r.clearOutput()
+	}
+	return map[string]bool{"ok": true}, nil
 }
 
 // output is the last generated page and its time: the persisted record when
