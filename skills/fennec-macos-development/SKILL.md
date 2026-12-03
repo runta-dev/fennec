@@ -34,10 +34,15 @@ local development testing is authorized. Release completion requires publication
 and update-feed verification, not installation on the user's Mac.
 
 To build and install a development build, use `scripts/dev-install-mac.sh <commit>`
-(run it detached; see the comment at its top). It builds in one fixed worktree
-(`~/repos/runta-dev/fennec-build`) so Cargo rebuilds only what changed, holds a
-lock so only one build runs at a time, and does the signature check, backup,
-install, restart and daemon verification below. Don't build in a fresh worktree
+(run it detached; see the comment at its top). It leases a persistent build slot
+(`~/repos/runta-dev/fennec-build`, `fennec-build-2`, `fennec-build-3`) so Cargo
+keeps its cache. Each slot has its own kernel lock, source snapshot and daemon
+output. Slot 1 retains the old path and lock for compatibility. Capacity is
+limited by cores and memory (maximum three); disk and memory pressure defer
+new work. `FENNEC_DEV_SLOTS` or `~/.cache/fennec-dev-install/slots` can lower
+capacity. `FENNEC_DEV_PERSONAL_MAC=1` also requires 70% idle CPU. Installation
+still serializes per machine and rechecks commit ancestry under its lock.
+Build-only work never opens or restarts an app. Don't build in a fresh worktree
 or with a separate `CARGO_TARGET_DIR`: the vendored path dependencies under
 `desktop/vendor/` are fingerprinted by absolute path and rebuild from scratch.
 

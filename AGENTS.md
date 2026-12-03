@@ -51,6 +51,8 @@
 
 ## macOS build acceptance
 
+- Use `scripts/check-macos.sh package`, `platform`, and `desktop` for the same checks as CI on our macOS workers. Run heavy checks through `fennec-terminal build-exec --platform macos`; run Linux-compatible checks on the cloud with `--platform linux`. A successful exact-source worker check is the thread acceptance gate; do not keep a completed thread waiting for a GitHub-hosted macOS runner. Record the source commit, command, result and pending GitHub run. Do not substitute Linux checks for macOS-specific behavior.
+- Shut down only the iOS simulators your task booted in an EXIT cleanup handler. Use dedicated devices and retain their data for reuse; never shut down another active task's simulator.
 - Follow `skills/fennec-macos-development/SKILL.md` for builds, signing, and restarts. Reuse the fixed development certificate and stable credential helper.
 - Build and verify signatures in staging, then stop the old UI, install the complete bundle, and restart. Never overwrite running signed binaries in place.
 - Native UI and Go artifacts must come from the same source snapshot and pass control-contract checks. Use the installed `fen start` to verify that the matching backend is ready; restarting only the UI while leaving an old daemon is insufficient.

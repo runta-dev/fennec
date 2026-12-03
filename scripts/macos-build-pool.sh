@@ -1,0 +1,95 @@
+#!/bin/sh
+
+pool_init() {
+  pool_dir=${FENNEC_DEV_STATE_DIR:-$HOME/.cache/fennec-dev-install}
+  mkdir -p "$pool_dir"
+  pool_lock_dir=${FENNEC_DEV_LOCK_DIR:-$(cat "$pool_dir/lock-dir" 2>/dev/null || printf '%s' "$pool_dir")}
+  pool_started=$(date +%s)
+  pool_slots=${FENNEC_DEV_SLOTS:-$(cat "$pool_dir/slots" 2>/dev/null || true)}
+  if [ -z "$pool_slots" ]; then
+    pool_cores=$(sysctl -n hw.ncpu)
+    pool_memory=$(sysctl -n hw.memsize)
+    pool_slots=$((pool_cores / 6))
+    pool_by_memory=$((pool_memory / 25769803776))
+    [ "$pool_slots" -le "$pool_by_memory" ] || pool_slots=$pool_by_memory
+    [ "$pool_slots" -ge 1 ] || pool_slots=1
+    [ "$pool_slots" -le 3 ] || pool_slots=3
+  fi
+  case "$pool_slots" in 1|2|3) ;; *) echo 'FENNEC_DEV_SLOTS must be 1, 2 or 3' >&2; return 2 ;; esac
+  if [ -n "${FENNEC_DEV_BUILD_DIR:-}" ]; then pool_slots=1; fi
+}
+
+pool_lock_path() {
+  if [ "$1" = 1 ]; then printf '%s/build.lock\n' "$pool_lock_dir"; else printf '%s/build-%s.lock\n' "$pool_lock_dir" "$1"; fi
+}
+
+pool_event() {
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date +%s)" "$1" "${pool_slot:-0}" "$(( $(date +%s) - pool_started ))" "$$" "${tag:-ci}" "${sha:-${want:-unknown}}" >> "$pool_dir/pool.tsv"
+}
+
+pool_has_room() {
+  pool_free=$(df -Pk "$pool_dir" | awk 'NR==2 {print $4}')
+  [ "$pool_free" -ge "${FENNEC_DEV_MIN_FREE_KIB:-31457280}" ] || return 1
+  pool_memory_free=$(memory_pressure -Q | awk '/System-wide memory free percentage:/ {gsub(/%/, "", $NF); print $NF}')
+  [ "${pool_memory_free:-0}" -ge "${FENNEC_DEV_MIN_MEMORY_PERCENT:-20}" ] || return 1
+  if [ "${FENNEC_DEV_PERSONAL_MAC:-0}" = 1 ]; then
+    pool_idle=$(top -l 2 -n 0 -s 1 | awk '/CPU usage:/ {idle=$(NF-1)} END {sub(/%/, "", idle); print int(idle)}')
+    [ "${pool_idle:-0}" -ge 70 ] || return 1
+  fi
+}
+
+pool_acquire() {
+  pool_init
+  pool_event requested
+  while :; do
+    if pool_has_room; then
+      pool_slot=1
+      while [ "$pool_slot" -le "$pool_slots" ]; do
+        pool_lock=$(pool_lock_path "$pool_slot")
+        exec 9>>"$pool_lock"
+        if perl -MFcntl=:flock -e 'open(my $handle, ">&=", 9) or die "$!"; flock($handle, LOCK_EX | LOCK_NB) or exit 1'; then
+          pool_wait=$(( $(date +%s) - pool_started ))
+          pool_base=${FENNEC_DEV_BUILD_DIR:-$HOME/repos/runta-dev/fennec-build}
+          build_dir=$pool_base
+          [ "$pool_slot" = 1 ] || build_dir="$pool_base-$pool_slot"
+          printf 'pid %s, %s, %s, slot %s, since %s\n' "$$" "${tag:-ci}" "${want:-unknown}" "$pool_slot" "$(date '+%F %T')" > "$pool_dir/slot-$pool_slot.owner"
+          pool_event acquired
+          printf '[%s] build slot %s/%s held (waited %ss), directory %s\n' "$(date +%T)" "$pool_slot" "$pool_slots" "$pool_wait" "$build_dir"
+          export FENNEC_DEV_SLOT="$pool_slot"
+          export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-4}
+          export GOMAXPROCS=${GOMAXPROCS:-4}
+          return 0
+        fi
+        exec 9>&-
+        pool_slot=$((pool_slot + 1))
+      done
+    fi
+    pool_slot=0
+    if [ "$(( $(date +%s) - pool_started ))" -ge "${FENNEC_DEV_LOCK_TIMEOUT:-5400}" ]; then
+      pool_event deferred
+      echo 'No macOS build slot with enough disk, memory and CPU headroom' >&2
+      return 75
+    fi
+    sleep 2
+  done
+}
+
+pool_seed() {
+  [ "$pool_slot" != 1 ] || return 0
+  [ ! -e "$build_dir/desktop/target" ] || return 0
+  [ -d "$pool_base/desktop/target" ] || return 0
+  (
+    exec 7>>"$(pool_lock_path 1)"
+    perl -MFcntl=:flock -e 'open(my $handle, ">&=", 7) or die "$!"; flock($handle, LOCK_EX | LOCK_NB) or exit 1' || exit 0
+    cp -cRp "$pool_base/desktop/target" "$build_dir/desktop/target"
+  )
+}
+
+pool_install_lock() {
+  if [ "$pool_slot" != 1 ]; then
+    exec 7>>"$(pool_lock_path 1)"
+    perl -MFcntl=:flock -e 'open(my $handle, ">&=", 7) or die "$!"; flock($handle, LOCK_EX) or die "$!"'
+  fi
+  exec 8>>"$pool_dir/install.lock"
+  perl -MFcntl=:flock -e 'open(my $handle, ">&=", 8) or die "$!"; flock($handle, LOCK_EX) or die "$!"'
+}

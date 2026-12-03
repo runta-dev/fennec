@@ -113,6 +113,7 @@ ssh "${SSH_OPTS[@]}" "$WORKER" "set -euo pipefail
     base=\$(xcrun simctl list devices available | grep -m1 '^[[:space:]]*iPhone 18 Pro (' | sed -E 's/.*\\(([0-9A-F-]+)\\).*/\\1/')
     udid=\$(xcrun simctl clone \"\$base\" \"$SIM_NAME\")
   fi
+  trap 'xcrun simctl shutdown \"\$udid\" >/dev/null 2>&1 || true' EXIT
   xcrun simctl boot \"\$udid\" 2>/dev/null || true
   xcrun simctl bootstatus \"\$udid\" -b
 

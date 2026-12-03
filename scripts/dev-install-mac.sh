@@ -7,17 +7,15 @@
 # build lock is taken, so a request that waited behind another build installs
 # the newest main at that moment.
 #
-# Every build runs in one fixed worktree (FENNEC_DEV_BUILD_DIR, default
-# ~/repos/runta-dev/fennec-build) checked out with `git checkout --detach`.
+# Every build leases a fixed worktree (fennec-build, fennec-build-2, ...).
 # Cargo path dependencies (desktop/vendor/*) fingerprint their absolute path
 # and file mtimes, so a fresh worktree per build recompiles all of them,
 # ghostty's zig build included; a fixed path rebuilds only what changed.
 # Don't set CARGO_TARGET_DIR.
 #
-# Only one build runs at a time: the script holds an flock(2) lock (released by
-# the kernel when the script dies, so it never goes stale) and waits for it.
-# When the installed build already contains <commit>, it stops without
-# rebuilding or restarting the app (--force rebuilds anyway). --build-only
+# Each slot holds an flock(2) lock; installation has a separate machine lock.
+# When the installed build already contains <commit>, it skips installation
+# and restart (--force installs anyway). --build-only
 # builds and checks the signature but leaves the installed app alone (for
 # compile checks on the Mac); the bundle is in ~/repos/runta-dev/fennec-build/build.
 #
@@ -32,9 +30,10 @@
 # the log is final), not by polling `tail` over ssh: every ssh command runs
 # through the Fennec daemon's relay (FEN-468).
 set -eu
+. "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/macos-build-pool.sh"
 # A step that fails under set -e (a compile error, say) would end the log
 # without a result line, and dev-install-wait.sh would wait out its timeout.
-trap 'rc=$?; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
+trap 'rc=$?; if [ -n "${pool_slot:-}" ]; then pool_event "finished:$rc"; fi; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
 
 main() {
   force=0
@@ -61,13 +60,22 @@ main() {
   mkdir -p "$state_dir"
   started=$(date +%s)
 
-  acquire_lock
-  step "lock held (waited $(( $(date +%s) - started ))s)"
+  pool_acquire
 
   git -C "$source_repo" fetch --quiet origin
   sha=$(git -C "$source_repo" rev-parse --verify "$want^{commit}") || fail "unknown commit $want"
   step "commit $(git -C "$source_repo" log -1 --format='%h %s' "$sha")"
 
+  checkout_build_dir
+  pool_seed
+  build
+  check_signature
+  if [ "$build_only" = 1 ]; then
+    printf '%s %s %s build-only slot=%s wait=%ss build=%ss\n' "$(date '+%F %T')" "$sha" "$tag" "$pool_slot" "$pool_wait" "$build_seconds" >> "$state_dir/history.log"
+    echo "BUILD_ONLY_OK $sha $version (slot $pool_slot, wait ${pool_wait}s, build ${build_seconds}s, bundle $app)"
+    exit 0
+  fi
+  pool_install_lock
   installed_sha=$(cat "$state_dir/installed-commit" 2>/dev/null || true)
   installed_id=$(cat "$state_dir/installed-build-id" 2>/dev/null || true)
   current_id=$(cat "$installed_app/Contents/Resources/control-build-id" 2>/dev/null || true)
@@ -82,14 +90,6 @@ main() {
     fi
   fi
 
-  checkout_build_dir
-  build
-  check_signature
-  if [ "$build_only" = 1 ]; then
-    printf '%s %s %s build-only build=%ss\n' "$(date '+%F %T')" "$sha" "$tag" "$build_seconds" >> "$state_dir/history.log"
-    echo "BUILD_ONLY_OK $sha $version (build ${build_seconds}s)"
-    exit 0
-  fi
   install_app
   verify
   printf '%s\n' "$sha" > "$state_dir/installed-commit"
@@ -101,24 +101,6 @@ main() {
 
 step() { printf '[%s] %s\n' "$(date +%T)" "$*"; }
 fail() { echo "FAILED: $*" >&2; trap - EXIT; exit 1; }
-
-acquire_lock() {
-  lock="$state_dir/build.lock"
-  # fd 9 stays open for the script's lifetime; perl takes flock(2) on the
-  # shared open file description, so the lock outlives perl and is dropped
-  # by the kernel when this script exits or is killed.
-  exec 9>>"$lock"
-  waited=0
-  until perl -MFcntl=:flock -e 'open(my $f, ">&=", 9) or die "$!"; flock($f, LOCK_EX | LOCK_NB) or exit 1'; do
-    if [ $((waited % 60)) = 0 ]; then
-      step "waiting for another build: $(cat "$lock.owner" 2>/dev/null || echo unknown)"
-    fi
-    sleep 10
-    waited=$((waited + 10))
-    [ "$waited" -lt "${FENNEC_DEV_LOCK_TIMEOUT:-5400}" ] || fail "gave up waiting for the build lock after ${waited}s"
-  done
-  printf 'pid %s, %s, %s, since %s\n' "$$" "$tag" "$want" "$(date '+%F %T')" > "$lock.owner"
-}
 
 checkout_build_dir() {
   if [ ! -e "$build_dir/.git" ]; then
@@ -150,10 +132,11 @@ build() {
   step "building (FENNEC_BUILD_DESKTOP=$desktop)"
   build_started=$(date +%s)
   cd "$build_dir"
+  mkdir -p build
   # A leftover bundle must never pass for a fresh build.
   rm -rf build/Fennec.app
-  go build -trimpath -o "$state_dir/fennec-daemon" . 9>&-
-  FENNEC_BUILD_DESKTOP=$desktop FENNEC_DAEMON_BINARY="$state_dir/fennec-daemon" ./scripts/build-macos.sh 9>&-
+  go build -trimpath -o "$build_dir/build/fennec-daemon" .
+  FENNEC_BUILD_DESKTOP=$desktop FENNEC_DAEMON_BINARY="$build_dir/build/fennec-daemon" ./scripts/build-macos.sh
   build_seconds=$(( $(date +%s) - build_started ))
   step "BUILD_OK in ${build_seconds}s"
 }
@@ -192,7 +175,7 @@ check_signature() {
 
 install_app() {
   step "preparing session service while the installed app remains available"
-  "$app/Contents/MacOS/fen" prepare-session-update "$app/Contents/Resources" 9>&- ||
+  "$app/Contents/MacOS/fen" prepare-session-update "$app/Contents/Resources" 7>&- 8>&- 9>&- ||
     step "session service prewarm unavailable; startup will prepare it"
   if [ -d "$installed_app" ]; then
     backup="/Applications/Fennec.before-$tag-$(date +%m%d).app"
@@ -226,9 +209,9 @@ install_app() {
   rm -rf "$installed_app"
   ditto "$app" "$installed_app"
   if [ "${FENNEC_DEV_BACKGROUND:-0}" = 1 ]; then
-    open -g "$installed_app" --args --background 9>&-
+    open -g "$installed_app" --args --background 7>&- 8>&- 9>&-
   else
-    open "$installed_app" 9>&-
+    open "$installed_app" 7>&- 8>&- 9>&-
   fi
   step "installed and opened"
 }
