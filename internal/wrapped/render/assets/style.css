@@ -274,14 +274,31 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 /* shared header and footer: same spot, font and content on every card */
 .top{position:absolute;left:96px;right:96px;top:96px}
 .card .label{margin-top:170px}
-.story .c5 .foot,.foot{position:absolute;left:96px;right:96px;bottom:72px;height:60px;display:flex;align-items:center;justify-content:space-between;gap:24px;font-size:24px;color:var(--faint)}
+.story .c5 .foot,.foot{position:absolute;left:96px;right:96px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:24px;color:var(--faint)}
 .foot .dots{display:flex;gap:10px;align-items:center}
 .foot .dots i{display:block;width:12px;height:12px;border-radius:6px;background:#e0e0e0}
 .foot .dots i.on{width:40px;background:var(--primary)}
-.foot .ctl{display:flex;gap:14px;align-items:center}
-.story .foot .url{display:none}
-.foot .ctl button{font:600 24px -apple-system,BlinkMacSystemFont,sans-serif;border:0;border-radius:30px;padding:14px 26px;background:#f2f2f2;color:#202020;cursor:pointer}
+.foot .ctl{display:flex;gap:10px;align-items:center;margin-left:auto}
+/* Footer QR: the 29-module box (25 modules plus a 2-module quiet zone) is 72px
+   on exports (2.48px/module) and 58px live (exactly 2px/module), on a light
+   rounded card; the optional export caption sits to its left. Exports sit
+   lower and live sits higher so the row clears the notes above it. Live, an
+   over-full row (dots plus four buttons) wraps the controls and QR to a
+   second line that grows upward; the buttons themselves never wrap. */
+.foot{bottom:46px;height:86px}
+.story .foot,.story .c5 .foot{bottom:72px;height:auto;min-height:70px;flex-wrap:wrap;row-gap:14px}
+.foot .qrb{flex:none;display:flex;align-items:center;gap:16px}
+.foot .qcap{font-size:22px;font-weight:500;letter-spacing:.2px;color:var(--muted);white-space:nowrap}
+.foot .qrc{flex:none;display:flex;padding:6px;background:#fffaf5;border:1px solid #eadfd6;border-radius:16px}
+.story .foot .qrc{padding:5px;border-radius:14px}
+.foot .qr{display:block;flex:none;width:72px;height:72px;color:#3c2f28}
+.story .foot .qr{width:58px;height:58px}
+.foot .ctl button{font:600 24px -apple-system,BlinkMacSystemFont,sans-serif;border:0;border-radius:30px;padding:14px 26px;white-space:nowrap;background:#f2f2f2;color:#202020;cursor:pointer}
 .foot .ctl .sx{background:#202020;color:#fff}
+.foot .ctl .pz,.foot .ctl .sv{display:flex;align-items:center;justify-content:center;width:42px;height:42px;padding:0;border-radius:50%}
+.foot .ctl svg{width:22px;height:22px;fill:currentColor}
+.foot .ctl .il,.foot .ctl .pz[aria-pressed=true] .ip{display:none}
+.foot .ctl .pz[aria-pressed=true] .il{display:block}
 .paused .foot .ctl .pz{background:#f07818;color:#fff}
 /* first page: the silhouette fox with speech bubbles (no glow) on a white card in the same card, header and footer system as
    the deck; Start hides it and the deck opens on the tokens card. */
@@ -301,7 +318,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .start .cnote .srcd .dtx{margin-top:10px;color:var(--muted)}
 .start .cnote .srcd ul{margin:8px 0 0;padding:0;list-style:none;max-height:300px;overflow-y:auto;font-size:18px}
 .start .cnote .srcd li{margin:0 0 6px;word-break:break-word}.start .cnote .srcd b{font-weight:600;color:var(--muted)}
-.start .foot{bottom:44px;height:auto;justify-content:center}
+.start .foot{bottom:44px;height:auto;min-height:0;flex-wrap:nowrap;justify-content:center}
 /* Details open: the fox shrinks so the paragraph and the paths fit above the hint without scrolling the frame. */
 .start.cv-open .first .hero{height:240px;margin-top:0}
 .start.cv-open .first .sil{width:240px;height:240px}
@@ -366,7 +383,6 @@ body.single .start{position:static;width:1080px;height:1920px;inset:auto}
 .c5 .hn{font-family:var(--persona-font);font-size:60px;font-weight:700;letter-spacing:-2.2px;line-height:1.02;color:var(--primary);font-variant-numeric:tabular-nums;white-space:nowrap}
 .c5 .ht{margin-top:20px;font-size:28px;line-height:1.35;color:#202020;text-wrap:balance}
 .c5 .ht b{font-weight:700}
-.c5 .foot .url{font-size:26px;color:var(--muted)}
 
 /* greeting card the agents signed: rounded tinted cards (tints/tabs/geometry in wrapped/notes.go) */
 .cn{--note-font:"Caveat","Bradley Hand","Segoe Print","Chalkboard SE","Marker Felt","Comic Sans MS",cursive;--note-shadow:0 0 0 1px rgba(32,32,32,.07),0 1px 2px rgba(32,32,32,.04),0 8px 20px rgba(32,32,32,.06),0 22px 44px rgba(32,32,32,.08),inset 0 1px 0 rgba(255,255,255,.72)}

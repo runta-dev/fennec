@@ -24,6 +24,11 @@ var assets embed.FS
 // shares the By Agent `.excl` style. Edit the wording here only.
 const personaTotalsNote = "Based on available local agent history. Retention varies by agent; totals are lower bounds."
 
+// qrExportCaption puts the "Get your Wrapped" caption beside the footer QR on
+// exported cards. The story page never shows it. Set it to false to drop the
+// caption; the QR and the footer layout stay as they are.
+var qrExportCaption = true
+
 var page = template.Must(template.New("deck.html.tmpl").Funcs(template.FuncMap{
 	"slot":       func(v view, id string) slotOf { return slotOf{v, id} },
 	"frame":      frameFor,
@@ -129,6 +134,7 @@ type frame struct {
 	ID, Title       string
 	Dots            []bool
 	Story, Share    bool
+	Caption         bool
 	PNG             template.URL
 	File, ShareText string
 	// Zip names the archive of every card's PNG, offered on the last card
@@ -150,7 +156,7 @@ func zipExportName(year int) string {
 
 func frameFor(v view, id, title string) frame {
 	f := frame{Fennec: v.Brand.Fennec, Year: v.Year, Num: v.Pos[id], ID: id, Title: title, Story: v.Story,
-		Share: id == "persona" || v.ShareEvery, File: cardExportName(v.Year, v.Pos[id], id), ShareText: v.ShareText, Crew: v.Persona.Crew}
+		Share: id == "persona" || v.ShareEvery, Caption: qrExportCaption && !v.Story, File: cardExportName(v.Year, v.Pos[id], id), ShareText: v.ShareText, Crew: v.Persona.Crew}
 	for i := range v.Order {
 		f.Dots = append(f.Dots, i+1 == f.Num)
 	}

@@ -15,7 +15,7 @@
   function freeze(){
     if(timer){clearTimeout(timer);timer=null;left=Math.max(0,left-(Date.now()-since));}
     document.body.classList.toggle('paused',frozen());
-    pbs.forEach(function(pb){pb.setAttribute('aria-pressed',paused?'true':'false');pb.setAttribute('aria-label',paused?'Play':'Pause');pb.innerHTML=paused?'&#x25B6;&#xFE0E; Play':'&#x275A;&#x275A; Pause';});
+    pbs.forEach(function(pb){pb.setAttribute('aria-pressed',paused?'true':'false');pb.setAttribute('aria-label',paused?'Play':'Pause');pb.title=paused?'Play':'Pause';});
     if(!frozen())arm();
   }
   function toggle(){paused=!paused;freeze();}

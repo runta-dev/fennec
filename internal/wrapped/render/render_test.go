@@ -373,7 +373,7 @@ func TestModelsCardRender(t *testing.T) {
 		t.Fatalf("models at %d by-agent at %d persona at %d", n, pos(r, "models_by_agent"), pos(r, "persona"))
 	}
 	p, _ := Card(r, n)
-	html := string(p)
+	html := beforeFoot(string(p))
 	if !strings.Contains(html, "Your most-used model") || !strings.Contains(html, ">Claude Fixture 1<") ||
 		strings.Contains(html, `<svg`) || strings.Contains(html, `class="sbar"`) || strings.Contains(stripTags(html), "%") {
 		t.Fatal("models card")
@@ -408,7 +408,7 @@ func TestModelsCardTimeRender(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	html := string(page)
+	html := beforeFoot(string(page))
 	for _, want := range []string{"Sep you mostly used GPT 5.3; by Dec it was Claude Opus 4.5", "Sep", "GPT 5.3", "Oct", "not in local history", "Nov", "Claude Opus 4.5", "Dec so far",
 		wrapped.ClaudeCleanupNote, `<svg class="cols"`, `fill="#f07818"`, `fill="#7b4dff"`, `<rect class="gap"`, `fill="` + lighten("#7b4dff", 0.5) + `"`} {
 		if !strings.Contains(html, want) {
@@ -430,7 +430,7 @@ func TestPauseControl(t *testing.T) {
 	r := report(t)
 	deck, _ := Deck(r, Options{PNG: true})
 	page := string(deck)
-	if !strings.Contains(page, `<button type="button" class="pz" aria-pressed="false" aria-label="Pause">`) ||
+	if !strings.Contains(page, `<button type="button" class="pz" aria-pressed="false" aria-label="Pause" title="Pause">`) ||
 		!strings.Contains(page, ".paused .seg.now i{animation-play-state:paused}") || !strings.Contains(page, "e.key===' '") ||
 		!strings.Contains(page, "pointerdown") {
 		t.Fatal("deck lacks the pause control")
@@ -856,7 +856,7 @@ func TestSharedHeaderFooter(t *testing.T) {
 	}
 	for n := 1; n <= Cards(r); n++ {
 		p, _ := Card(r, n)
-		if strings.Contains(string(p), `class="ctl"`) || !strings.Contains(string(p), `<span class="url">runfennec.com</span>`) || strings.Count(regexp.MustCompile(`(?s)<div class="dots".*?</div>`).FindString(string(p)), `<i class="on">`) != 1 {
+		if strings.Contains(string(p), `class="ctl"`) || strings.Contains(string(p), `class="url"`) || strings.Count(regexp.MustCompile(`(?s)<div class="dots".*?</div>`).FindString(string(p)), `<i class="on">`) != 1 {
 			t.Fatalf("PNG card %d footer", n)
 		}
 	}
@@ -1416,7 +1416,7 @@ func TestHeaderSiteUnderLogo(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s := string(page); !strings.Contains(s, logo) || !strings.Contains(s, site) || strings.Count(s, `class="site"`) != 1 || !strings.Contains(s, `<span class="url">runfennec.com</span>`) {
+		if s := string(page); !strings.Contains(s, logo) || !strings.Contains(s, site) || strings.Count(s, `class="site"`) != 1 || strings.Contains(s, `class="url"`) {
 			t.Errorf("card %q: header lacks the site line under the logo", c.ID)
 		}
 	}
