@@ -434,6 +434,10 @@ func (s Store) Stall(project string, n int, session string) (Request, error) {
 	return s.pause(project, n, session, "stalled", StalledFailure)
 }
 
+func (s Store) StallWithReason(project string, n int, session, reason string) (Request, error) {
+	return s.pause(project, n, session, "stalled", reason)
+}
+
 // Ask moves a running request whose agent is waiting for an answer in its
 // session to needs-you (THI-163). It stays there until the agent works again
 // (see ConfirmStarted) or replies.

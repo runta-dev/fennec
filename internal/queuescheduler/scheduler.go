@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/board"
+	"fennec/internal/chatlog"
 	"fennec/internal/setup"
 	"fmt"
 	"log"
@@ -165,6 +166,9 @@ type Scheduler struct {
 	// Typed, when set, copies what the person types straight into a
 	// request's session into its thread (FEN-279).
 	Typed *TypedMirror
+	Waits interface {
+		LocalWait(address, session string, started time.Time) (chatlog.WaitState, error)
+	}
 }
 
 func (s Scheduler) report(err error) {
@@ -410,7 +414,26 @@ func (s Scheduler) step(ctx context.Context) (quiet bool, err error) {
 					idle = at
 				}
 				if now.Sub(idle) >= stallAfter(apps[r.ExecutionSession()]) {
-					_, err := s.Store.Stall(q.Project, r.Number, r.Session)
+					reason := board.StalledFailure
+					if s.Waits != nil && (apps[r.ExecutionSession()] == "kimi-code" || apps[r.ExecutionSession()] == "claude-code") {
+						wait, err := s.Waits.LocalWait(sessions[r.ExecutionSession()].Address, r.ExecutionSession(), r.Runs[len(r.Runs)-1].Started)
+						if err != nil {
+							s.report(fmt.Errorf("inspect pending work for %s: %w", r.Session, err))
+							if now.Sub(idle) < 2*stallAfter(apps[r.ExecutionSession()]) {
+								continue
+							}
+							reason = "The agent ended its turn without reporting; its pending work could not be verified from the session log"
+						}
+						if now.Before(wait.Until) {
+							continue
+						}
+						if wait.Reason != "" {
+							reason = wait.Reason
+						} else if err == nil {
+							reason = "The agent ended its turn without reporting; no pending background task or scheduled wakeup was found"
+						}
+					}
+					_, err := s.Store.StallWithReason(q.Project, r.Number, r.Session, reason)
 					s.report(err)
 				}
 				continue

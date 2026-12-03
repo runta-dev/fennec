@@ -329,6 +329,7 @@ func run() (int, error) {
 		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: queueCommand, OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}
 		// Prompts typed straight into a request's session join its thread (FEN-279).
 		scheduler.Typed = queuescheduler.NewTypedMirror(chatlog.Local(), filepath.Join(home, ".fen/board/typed"))
+		scheduler.Waits = chatlog.Local()
 		// Fennec's node and agent CLIs, for what the service starts.
 		os.Setenv("PATH", toolpath.Join(home, os.Getenv("PATH")))
 		// Ingestions (FEN-334): a supervisor runs each project's board

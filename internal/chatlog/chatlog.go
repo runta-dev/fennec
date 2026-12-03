@@ -66,6 +66,7 @@ type Reader struct {
 	mu      sync.Mutex
 	paths   map[string]string    // address/session -> conversation log
 	pathsAt map[string]time.Time // when each was resolved
+	waits   map[string]waitCache
 }
 
 func ShellQuote(value string) string {
@@ -116,6 +117,7 @@ func (r *Reader) path(address, sessionID string) (string, error) {
 	info, table, _ := bytes.Cut(raw, []byte("\n@ps\n"))
 	var terminal struct {
 		PID    int               `json:"pid"`
+		Cwd    string            `json:"cwd"`
 		Labels map[string]string `json:"labels"`
 	}
 	if json.Unmarshal(info, &terminal) != nil || terminal.Labels["fennec.session"] != sessionID || terminal.PID <= 1 {
@@ -125,7 +127,7 @@ func (r *Reader) path(address, sessionID string) (string, error) {
 	var script strings.Builder
 	if terminal.Labels["fennec.agent"] == "kimi" {
 		p := strconv.Itoa(pids[len(pids)-1])
-		fmt.Fprintf(&script, `c=$(readlink /proc/%s/cwd); h=$(tr '\0' '\n' < /proc/%s/environ 2>/dev/null | sed -n 's/^KIMI_CODE_HOME=//p'); h=${h:-$HOME/.kimi-code}; grep -F "\"workDir\":\"$c\"" "$h/session_index.jsonl" 2>/dev/null | tail -n 1 | sed -n 's/.*"sessionDir":"\([^"]*\)".*/kimi \1/p'; `, p, p)
+		fmt.Fprintf(&script, `c=%s; [ -n "$c" ] || c=$(readlink /proc/%s/cwd); h=$(tr '\0' '\n' < /proc/%s/environ 2>/dev/null | sed -n 's/^KIMI_CODE_HOME=//p'); h=${h:-$HOME/.kimi-code}; grep -F "\"workDir\":\"$c\"" "$h/session_index.jsonl" 2>/dev/null | tail -n 1 | sed -n 's/.*"sessionDir":"\([^"]*\)".*/kimi \1/p'; `, ShellQuote(terminal.Cwd), p, p)
 	}
 	if terminal.Labels["fennec.agent"] == "agy" {
 		// agy's own index names the newest conversation of its folder.
