@@ -72,6 +72,10 @@ struct RoutinesView: View {
                         }.accessibilityIdentifier("routine-builtins")
                     }
                 }.listStyle(.plain)
+                    .listSectionSpacing(0)
+                    .contentMargins(.top, 0, for: .scrollContent)
+                    .environment(\.defaultMinListHeaderHeight, 0)
+                    .environment(\.defaultMinListRowHeight, 0)
             } else if failed {
                 VStack(spacing: 12) {
                     Text(L10n.text("desktop.routine_failed"))
