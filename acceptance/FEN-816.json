@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "thread": "FEN-816",
+  "session": "008c1249dc41d5df21f343d33122fb44",
+  "ui": false,
+  "human_review": true,
+  "steps": [
+    "Use the batch-built acceptance binary to audit a completed real batch report and its PNG evidence",
+    "Inspect originating thread attachments, selective retry, and the JSON coverage line before approving the first production batch"
+  ],
+  "command": ["sh", "acceptance/scripts/FEN-816.sh"],
+  "screenshots": [],
+  "timeout_seconds": 60
+}
