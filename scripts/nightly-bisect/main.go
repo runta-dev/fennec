@@ -358,7 +358,7 @@ func route(c config, st *State, r Run, findings []finding) error {
 			_, message := CommitMessage(c.repo, f.Res.FirstBad)
 			thread := ThreadOfMessage(message, c.key)
 			if thread == 0 {
-				thread = ThreadOfMirror(c.threads, f.Res.FirstBad, c.key, c.author)
+				thread = ThreadOfMirror(c.threads, f.Res.FirstBad, c.key, c.author, CommitTime(c.repo, f.Res.FirstBad), c.origin)
 			}
 			key := f.Unit.Sig() + "@" + f.Res.FirstBad
 			switch {

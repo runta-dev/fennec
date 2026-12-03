@@ -28,20 +28,26 @@ func ThreadOfMessage(message, key string) int {
 	return 0
 }
 
+// pushWindow: how long after the commit its thread reports it.
+const pushWindow = 12 * time.Hour
+
 var mirrorHeading = regexp.MustCompile(`^## (.+), (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) \(UTC([+-]\d+)\)\s*$`)
 
-// ThreadOfMirror finds the thread that first mentioned the commit in the
-// queue's thread mirror (FEN-<n>.md files): most commits carry no key, but
-// the agent that pushed one reports its hash in its thread ("pushed main:
-// ff7491f2…"). Linked-request quotes and this tool's own messages do not
-// count. 0 = none.
-func ThreadOfMirror(dir, sha, key, self string) int {
+// ThreadOfMirror finds the thread that reported pushing the commit, from
+// the queue's thread mirror (FEN-<n>.md files): most commits carry no key,
+// but the agent that pushed one reports its hash in its thread ("pushed
+// main: ff7491f2…"). A mention counts only when its line reads like a push
+// report and it was written within pushWindow after the commit, so threads
+// that later diagnose the commit ("root cause: bb5f128c") do not get it.
+// Linked-request quotes, this tool's own messages and the skip thread do not
+// count either. 0 = none.
+func ThreadOfMirror(dir, sha, key, self string, committed time.Time, skip int) int {
 	files, _ := filepath.Glob(filepath.Join(dir, key+"-*.md"))
 	best, bestAt := 0, time.Time{}
 	full, abbrev := strings.ToLower(sha), strings.ToLower(short(sha))
 	for _, f := range files {
 		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), key+"-"), ".md"))
-		if err != nil {
+		if err != nil || n == skip {
 			continue
 		}
 		data, err := os.ReadFile(f)
@@ -61,7 +67,10 @@ func ThreadOfMirror(dir, sha, key, self string) int {
 				continue // before the first message: title and linked requests
 			}
 			l := strings.ToLower(line)
-			if !strings.Contains(l, full) && !hasWord(l, abbrev) {
+			if !strings.Contains(l, full) && !hasWord(l, abbrev) || !pushWords.MatchString(l) {
+				continue
+			}
+			if !committed.IsZero() && (at.Before(committed.Add(-time.Hour)) || at.After(committed.Add(pushWindow))) {
 				continue
 			}
 			if best == 0 || at.Before(bestAt) {
@@ -106,6 +115,16 @@ func CommitMessage(repo, sha string) (subject, message string) {
 		message += "\n" + string(more)
 	}
 	return subject, message
+}
+
+// CommitTime is when the commit was made (committer date).
+func CommitTime(repo, sha string) time.Time {
+	out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%cI", sha).Output()
+	if err != nil {
+		return time.Time{}
+	}
+	t, _ := time.Parse(time.RFC3339, strings.TrimSpace(string(out)))
+	return t
 }
 
 // Board writes to the queue the way `fennec-terminal queue` does on the

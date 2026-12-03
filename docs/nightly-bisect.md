@@ -42,16 +42,19 @@ threads that each investigate it.
    - the verification probes disagree.
 
    No commit thread hears about a flaky failure. Instead, flaky failures are
-   listed in one thread, "nightly flaky 测试汇总". A narrow repro might pass
+   listed in one thread, the flaky summary thread (`flakyTitle`). A narrow repro might pass
    because the test depends on the job's environment. For jobs marked
    `retry_wide`, the whole job is bisected before the failure is called flaky.
 6. **Send it back.**
    - For a located failure, the tool reads the thread key from the commit
      message (`FEN-n`, subject first, then the body). For a merge commit, it
      also reads the messages of the commits the merge brought in. If no key is
-     found, it uses the thread that first reported the hash in the queue's
-     thread mirror, because agents report every push. It skips linked-request
-     quotes and its own messages there. The message is a follow-up from
+     found, it uses the thread that first reported pushing the hash in the
+     queue's thread mirror, because agents report every push. A mention counts
+     only when its line reads like a push report (push, merged, the Chinese words for push,
+     landed…) and was written within 12 hours after the commit. This way,
+     threads that later diagnose the commit ("root cause: bb5f128c") do not
+     get it. Linked-request quotes, its own messages and FEN-817 do not count. The message is a follow-up from
      `nightly-bisect`, which starts a new run on a done thread or is typed into
      a working one. It contains:
      - the failing tests;

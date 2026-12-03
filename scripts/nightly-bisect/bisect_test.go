@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func line(n int) []string {
@@ -186,10 +187,20 @@ func TestThreadOfMirrorPicksTheEarliestMention(t *testing.T) {
 	write("FEN-900.md", "# FEN-900\n\n## nightly-bisect, 2026-12-03 20:00 (UTC+8)\n\nff7491f2 broke it\n")
 	// Hash inside another word.
 	write("FEN-901.md", "# FEN-901\n\n## x, 2026-12-03 19:00 (UTC+8)\n\nabcff7491f2\n")
-	if got := ThreadOfMirror(dir, sha, "FEN", "nightly-bisect"); got != 812 {
+	committed := time.Date(2026, 12, 3, 16, 30, 0, 0, time.UTC) // 00:30 (UTC+8)
+	if got := ThreadOfMirror(dir, sha, "FEN", "nightly-bisect", committed, 0); got != 812 {
 		t.Fatalf("got FEN-%d, want FEN-812", got)
 	}
-	if got := ThreadOfMirror(dir, "0123456789abcdef", "FEN", "nightly-bisect"); got != 0 {
+	if got := ThreadOfMirror(dir, sha, "FEN", "nightly-bisect", committed, 812); got != 0 {
+		t.Fatalf("skipped thread: FEN-%d", got)
+	}
+	// Mentioned only by threads that diagnose it (no push words), or long after: no thread.
+	write("FEN-902.md", "# FEN-902\n\n## a (agent), 2026-12-04 00:24 (UTC+8)\n\n- root cause: 1234abcd5678 slowed every wait\n")
+	write("FEN-903.md", "# FEN-903\n\n## a (agent), 2026-12-05 09:00 (UTC+8)\n\npushed main: 1234abcd5678\n")
+	if got := ThreadOfMirror(dir, "1234abcd5678", "FEN", "nightly-bisect", committed, 0); got != 0 {
+		t.Fatalf("diagnosis or late mention: FEN-%d", got)
+	}
+	if got := ThreadOfMirror(dir, "0123456789abcdef", "FEN", "nightly-bisect", committed, 0); got != 0 {
 		t.Fatalf("unknown commit: FEN-%d", got)
 	}
 }

@@ -5,9 +5,14 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 )
+
+// pushWords: the line reports a push or merge, in English or Chinese
+// (ThreadOfMirror).
+var pushWords = regexp.MustCompile(`push|推|合入|并入|merged|landed|on main|到 main|commit `)
 
 type finding struct {
 	Run     Run
