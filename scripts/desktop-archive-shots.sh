@@ -12,7 +12,7 @@ for theme in dark light; do
     shot="$output/frame.png"
     rm -f "$shot" "$shot.request"
     launchctl submit -l "$label" -o "$output/$theme-$language.log" -e "$output/$theme-$language.err" -- /usr/bin/env FENNEC_TEST_MODE=1 FENNEC_DESKTOP_PREVIEW="$fixture" FENNEC_PREVIEW_THEME="$theme" FENNEC_LANGUAGE="$language" FENNEC_PREVIEW_SIZE=900x600 FENNEC_DESKTOP_SHOT_BACKGROUND=1 FENNEC_DESKTOP_SHOT="$shot" "$binary"
-    for state in default hover expanded expanded-hover; do
+    for state in default hover expanded expanded-hover pressed; do
       rm -f "$shot"
       case "$state" in
         default) request=main:fennec ;;
@@ -22,6 +22,8 @@ for theme in dark light; do
           if [ "$layout" = row ]; then request=click:260,524; else request=click:254,572; fi ;;
         expanded-hover)
           if [ "$layout" = row ]; then request=hover:260,462; else request=hover:254,572; fi ;;
+        pressed)
+          if [ "$layout" = row ]; then request=press:260,462; else request=press:254,572; fi ;;
       esac
       printf '%s\n' "$request" > "$shot.request"
       for attempt in $(seq 1 60); do

@@ -125,13 +125,13 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("rail-archived-list").is_some());
 
     // Open archived project: shows read-only bar with Unarchive button.
-    app.update_in(cx, |app, window, cx| {
-        app.route = Some(Route::Project("beta".into()));
-        app.main.project = Some("beta".into());
-        cx.notify();
-        let _ = window;
-    });
+    let archived_project = cx.debug_bounds("rail-archived-queue-beta").unwrap();
+    cx.simulate_click(archived_project.center(), Modifiers::none());
     cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.main.project.as_deref(), Some("beta"));
+        assert!(app.route == Some(Route::Project("beta".into())));
+    });
     assert!(cx.debug_bounds("archived-project-bar").is_some());
     assert!(cx.debug_bounds("archived-unarchive-btn").is_some());
 
