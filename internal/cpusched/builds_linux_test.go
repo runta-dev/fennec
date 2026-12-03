@@ -150,6 +150,14 @@ func TestContainBuilds(t *testing.T) {
 		return cmd
 	}
 	compiler, agent := start("clippy-driver"), start("claude")
+	score := func(cmd *exec.Cmd) string {
+		data, err := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/oom_score_adj")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(string(data))
+	}
+	agentScore := score(agent)
 	for _, g := range []string{"workload/seal-holder", sharedGroup, "build"} {
 		os.MkdirAll(root+"/"+g, 0755)
 	}
@@ -161,14 +169,10 @@ func TestContainBuilds(t *testing.T) {
 	if data, _ := os.ReadFile(root + "/build/cgroup.procs"); string(data) != strconv.Itoa(compiler.Process.Pid) {
 		t.Fatalf("build group procs %q", data)
 	}
-	score := func(cmd *exec.Cmd) string {
-		data, _ := os.ReadFile("/proc/" + strconv.Itoa(cmd.Process.Pid) + "/oom_score_adj")
-		return strings.TrimSpace(string(data))
-	}
 	if score(compiler) != compilerOOMScore {
 		t.Fatalf("compiler oom_score_adj %s", score(compiler))
 	}
-	if score(agent) == compilerOOMScore {
-		t.Fatal("an agent was made an OOM victim")
+	if got := score(agent); got != agentScore {
+		t.Fatalf("agent oom_score_adj changed from %s to %s", agentScore, got)
 	}
 }
