@@ -5,11 +5,7 @@ export PATH="/opt/homebrew/bin:$HOME/go/bin:$PATH"
 export FENNEC_TEST_MODE=1
 export GOMAXPROCS="${GOMAXPROCS:-2}"
 export GOFLAGS="${GOFLAGS:--p=2}"
-cache_root="$HOME/.cache/fennec-ci"
-if [ -L "$cache_root" ] && [ ! -d "$cache_root" ]; then
-  cache_root="$HOME/.cache/fennec-ci-internal"
-  export FENNEC_DEV_SLOTS=1
-fi
+. ./scripts/macos-ci-cache.sh
 output="$cache_root/ios"
 mkdir -p "$output"
 export FENNEC_DEV_STORAGE_DIR="$output"

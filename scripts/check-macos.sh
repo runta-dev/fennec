@@ -7,11 +7,7 @@ test "$(uname -sm)" = 'Darwin arm64'
 mode=${1:?usage: check-macos.sh package|platform|desktop}
 case "$mode" in package|platform|desktop) ;; *) exit 2 ;; esac
 if [ "$mode" = desktop ] && [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then
-  cache_root="$HOME/.cache/fennec-ci"
-  if [ -L "$cache_root" ] && [ ! -d "$cache_root" ]; then
-    cache_root="$HOME/.cache/fennec-ci-internal"
-    export FENNEC_DEV_SLOTS=1
-  fi
+  . ./scripts/macos-ci-cache.sh
   export CARGO_TARGET_DIR="$cache_root/${RUNNER_NAME:?}/target"
   mkdir -p "$CARGO_TARGET_DIR"
   export FENNEC_DEV_STORAGE_DIR="$CARGO_TARGET_DIR"
