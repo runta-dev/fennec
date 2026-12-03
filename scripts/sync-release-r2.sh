@@ -88,7 +88,7 @@ type_of() {
   case "$1" in
     *.dmg) echo application/x-apple-diskimage ;;
     *.zip) echo application/zip ;;
-    *.tar.gz) echo application/gzip ;;
+    *.gz) echo application/gzip ;;
     *.json) echo application/json ;;
     *) echo text/plain ;;
   esac

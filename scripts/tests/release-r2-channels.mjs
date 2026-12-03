@@ -86,6 +86,10 @@ test('Linux terminal artifacts and checksums precede the release pointer', conte
   for (const file of ['fennec-terminal-linux-amd64.gz', 'fennec-terminal-linux-arm64.gz', 'SHA256SUMS']) {
     const upload = puts.indexOf(`s3://fennec-releases/fennec/v0.5.38/${file}`);
     assert.ok(upload >= 0 && upload < pointer, file);
+    if (file.endsWith('.gz')) {
+      const command = puts.split('\n').find(line => line.includes(`/v0.5.38/${file} `));
+      assert.ok(command.includes('--content-type application/gzip'), command);
+    }
   }
 });
 
