@@ -320,3 +320,205 @@ fn unfocused_visible_spinner_keeps_running_and_hidden_pauses(cx: &mut TestAppCon
         "switching away from the spinner's panel must stop scheduling spinner frames"
     );
 }
+
+/// FEN-735: a thread's Session modal terminal must repaint promptly when new
+/// output arrives with no mouse/keyboard input, and must not repaint while no
+/// output arrives.
+#[gpui::test]
+fn session_modal_terminal_output_redraws_without_input_and_stays_idle_without_output(
+    cx: &mut TestAppContext,
+) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::atomic::Ordering::Relaxed;
+    use std::time::Duration;
+
+    let (app, cx) = window(cx);
+    let term = cx.update(|_, cx| {
+        cx.new(|cx| crate::terminal::TerminalView::attach(crate::hc::offline(), "t1".into(), (80, 24), cx))
+    });
+    let term_notifies = Rc::new(Cell::new(0usize));
+    let count = term_notifies.clone();
+    let _observer = cx.update(|_, cx| cx.observe(&term, move |_, _| count.set(count.get() + 1)));
+
+    app.update(cx, |app, _cx| {
+        app.terms.insert("t1".into(), term.clone());
+        // Use "review" so no unrelated sidebar spinner keeps repainting the
+        // window underneath the modal while we assert 0 idle GRID paints.
+        app.requests.insert(
+            "alpha".into(),
+            vec![Request {
+                number: 1,
+                title: "Running".into(),
+                status: "review".into(),
+                runs: vec![crate::board::Run {
+                    session: "s1".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        );
+        app.sessions = vec![crate::sessions::Session {
+            address: "t1".into(),
+            name: "s1".into(),
+            agent: "codex".into(),
+            title: String::new(),
+            directory: String::new(),
+            queue: "alpha".into(),
+            board_scope: String::new(),
+            request: Some(1),
+            state: crate::sessions::State::Idle,
+            activity: String::new(),
+            since_ms: 0,
+        }];
+    });
+    cx.update(|window, cx| {
+        app.update(cx, |app, cx| {
+            app.open_thread("alpha".into(), 1, window, cx);
+            app.pick_modal_tab(super::session_modal::ModalTab::Session, window, cx);
+        });
+    });
+    cx.run_until_parked();
+    // Let the modal entrance animation finish so the window is completely idle.
+    cx.executor().advance_clock(Duration::from_millis(300));
+    cx.run_until_parked();
+
+    assert!(
+        term.read_with(cx, |t, _| t.on_screen_this_frame()),
+        "terminal in Session modal must be marked shown"
+    );
+
+    // No output, no input: terminal and grid must not redraw.
+    term_notifies.set(0);
+    let idle_before = crate::bench::GRID.load(Relaxed);
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    assert_eq!(term_notifies.get(), 0, "idle terminal must not notify");
+    assert_eq!(
+        crate::bench::GRID.load(Relaxed),
+        idle_before,
+        "idle terminal with no new output must not redraw"
+    );
+
+    // Codex-style synchronized output with no user input must paint within the 33ms output clock.
+    let before_1 = crate::bench::GRID.load(Relaxed);
+    term.update(cx, |t, cx| {
+        assert!(t.ingest(
+            [crate::hc::Stream::Data(
+                b"\x1b[?2026h\x1b[1;1HCreating the install script (13m 16s)\x1b[K\x1b[?2026l".to_vec(),
+            )],
+            cx,
+        ));
+    });
+    cx.executor().advance_clock(Duration::from_millis(40));
+    cx.run_until_parked();
+    let after_1 = crate::bench::GRID.load(Relaxed);
+    assert_eq!(term_notifies.get(), 1, "first output batch must notify terminal once");
+    assert!(
+        after_1 > before_1,
+        "first terminal output batch must repaint grid without input ({before_1} -> {after_1})"
+    );
+
+    // Second output update with no user input must also paint promptly.
+    term.update(cx, |t, cx| {
+        assert!(t.ingest(
+            [crate::hc::Stream::Data(
+                b"\x1b[?2026h\x1b[1;1HCreating the install script (13m 17s)\x1b[K\x1b[?2026l".to_vec(),
+            )],
+            cx,
+        ));
+    });
+    cx.executor().advance_clock(Duration::from_millis(40));
+    cx.run_until_parked();
+    let after_2 = crate::bench::GRID.load(Relaxed);
+    assert_eq!(term_notifies.get(), 2, "second output batch must notify terminal once");
+    assert!(
+        after_2 > after_1,
+        "second terminal output batch must repaint grid without input ({after_1} -> {after_2})"
+    );
+
+    // Once output stops, no further grid paints occur.
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    assert_eq!(term_notifies.get(), 2, "terminal must stop notifying once output stops");
+    assert_eq!(
+        crate::bench::GRID.load(Relaxed),
+        after_2,
+        "terminal must return to idle with 0 redraws once output stops"
+    );
+}
+
+/// FEN-735: cloud view hold state follows window visibility (matching FEN-634),
+/// not window focus: an unfocused but visible window keeps streaming live output,
+/// while an occluded/hidden window or Overview tab holds output to save CPU.
+#[gpui::test]
+fn cloud_view_state_follows_visibility_not_focus(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, _cx| {
+        app.requests.insert(
+            "alpha".into(),
+            vec![Request {
+                number: 1,
+                title: "Running".into(),
+                status: "working".into(),
+                runs: vec![crate::board::Run {
+                    session: "s1".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        );
+        app.sessions = vec![crate::sessions::Session {
+            address: "cloud:t1".into(),
+            name: "s1".into(),
+            agent: "codex".into(),
+            title: String::new(),
+            directory: String::new(),
+            queue: "alpha".into(),
+            board_scope: String::new(),
+            request: Some(1),
+            state: crate::sessions::State::Working,
+            activity: String::new(),
+            since_ms: 0,
+        }];
+    });
+    cx.update(|window, cx| {
+        assert!(!window.is_window_active(), "window starts unfocused");
+        assert!(window.is_visible(), "window starts visible");
+        app.update(cx, |app, cx| {
+            app.open_thread("alpha".into(), 1, window, cx);
+        });
+    });
+    cx.run_until_parked();
+
+    // Unfocused + visible + Session tab open -> must NOT be held hidden.
+    let hidden_when_visible = cx.update(|window, cx| {
+        app.read(cx).is_cloud_view_hidden("cloud:t1", window)
+    });
+    assert!(
+        !hidden_when_visible,
+        "visible unfocused window showing Session tab must not hold cloud terminal output"
+    );
+
+    // Occluded / minimized -> must be held hidden to preserve FEN-468 idle CPU savings.
+    cx.simulate_visibility_change(WindowVisibility::Hidden);
+    cx.run_until_parked();
+    let hidden_when_occluded = cx.update(|window, cx| {
+        app.read(cx).is_cloud_view_hidden("cloud:t1", window)
+    });
+    assert!(
+        hidden_when_occluded,
+        "hidden/occluded window must hold cloud terminal output"
+    );
+
+    // Revealed again -> immediately shown.
+    cx.simulate_visibility_change(WindowVisibility::Visible);
+    cx.run_until_parked();
+    let hidden_after_reveal = cx.update(|window, cx| {
+        app.read(cx).is_cloud_view_hidden("cloud:t1", window)
+    });
+    assert!(
+        !hidden_after_reveal,
+        "revealed window showing Session tab must resume cloud terminal output"
+    );
+}

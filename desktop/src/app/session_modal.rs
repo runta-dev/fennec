@@ -202,7 +202,7 @@ impl FennecWindow {
         }
     }
 
-    fn pick_modal_tab(&mut self, tab: ModalTab, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn pick_modal_tab(&mut self, tab: ModalTab, window: &mut Window, cx: &mut Context<Self>) {
         let Some(m) = self.session_modal.as_mut() else {
             return;
         };

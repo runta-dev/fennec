@@ -334,10 +334,13 @@ impl FennecWindow {
                 }
             }
         }));
-        // FEN-468: cloud views of an inactive window are hidden at once.
+        // FEN-468 / FEN-735: keep cloud views live whenever the window is
+        // visible (even when unfocused, matching FEN-634); hold output only
+        // when occluded, minimized, in a hidden Space, or not the shown tab.
         subs.push(cx.observe_window_activation(window, |this, window, _| this.sync_view_states(window)));
         // FEN-634: pause motion animations when occluded/minimized/hidden and resume immediately on reveal.
-        subs.push(cx.observe_window_visibility(window, |_, visibility, window, cx| {
+        subs.push(cx.observe_window_visibility(window, |this, visibility, window, cx| {
+            this.sync_view_states(window);
             motion_layer::on_visibility_change(window, visibility, cx);
         }));
         subs.push(cx.observe_window_appearance(window, |this, window, cx| {
@@ -1756,17 +1759,36 @@ impl FennecWindow {
             .unwrap_or_else(|| session.to_owned())
     }
 
-    /// FEN-468: tells each cloud view's `fen attach` whether the view is on
-    /// screen (the shown session tab, or the session modal's Session tab, in
-    /// the active window). The cloud merges a hidden view's output into one
-    /// frame every few seconds, so a busy agent in a background tab costs
-    /// next to nothing here; shown again, its latest screen comes at once.
-    /// Files are written only when a view's state changes.
+    /// Whether cloud view `key` should currently be held by the cloud (`hidden`)
+    /// because the window is not visible or `key` is not the shown session/modal.
+    pub(super) fn is_cloud_view_hidden(&self, key: &str, window: &Window) -> bool {
+        if !window.is_visible() {
+            return true;
+        }
+        if let Some(Route::Session(id)) = &self.route {
+            if self.shown_tab(id) == key {
+                return false;
+            }
+        }
+        if let Some(m) = self.session_modal.as_ref().filter(|m| m.tab == session_modal::ModalTab::Session) {
+            if m.address.as_deref() == Some(key) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// FEN-468 / FEN-735: tells each cloud view's `fen attach` whether the view
+    /// is on screen (the shown session tab, or the session modal's Session tab,
+    /// in a visible window). The cloud merges a hidden view's output into one
+    /// frame every few seconds, so a busy agent in a background tab or occluded
+    /// window costs next to nothing here; shown again, its latest screen comes
+    /// at once. Files are written only when a view's state changes.
     fn sync_view_states(&mut self, window: &Window) {
         if self.view_states.is_empty() {
             return;
         }
-        let active = window.is_window_active();
+        let visible = window.is_visible();
         let mut shown = Vec::new();
         if let Some(Route::Session(id)) = &self.route {
             shown.push(self.shown_tab(id));
@@ -1777,7 +1799,7 @@ impl FennecWindow {
             }
         }
         for (key, (path, last)) in self.view_states.iter_mut() {
-            let hidden = !(active && shown.iter().any(|k| k == key));
+            let hidden = !(visible && shown.iter().any(|k| k == key));
             if *last == Some(hidden) {
                 continue;
             }

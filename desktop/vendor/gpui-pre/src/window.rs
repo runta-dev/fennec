@@ -180,9 +180,15 @@ impl WindowInvalidator {
         if inner.draw_phase == DrawPhase::None {
             #[cfg(feature = "profiler")]
             let dirty_at = Self::record_frame_dirty(&mut inner);
+            #[cfg(feature = "profiler")]
             let became_dirty = !inner.dirty;
             inner.dirty = true;
-            let waker = became_dirty.then(|| inner.platform_waker.clone()).flatten();
+            // FEN-735: always wake the platform frame source on view invalidation,
+            // not only on the false->true transition. If `dirty` was already true
+            // while a demand-driven display link stopped, gating on `became_dirty`
+            // left subsequent view notifies (such as terminal output) unable to
+            // restart the display link until an unrelated `window.refresh()`.
+            let waker = inner.platform_waker.clone();
             #[cfg(feature = "profiler")]
             let window_id = inner.window_id;
             drop(inner);
@@ -244,6 +250,10 @@ impl WindowInvalidator {
         if let Some(waker) = waker {
             waker();
         }
+    }
+
+    pub fn has_dirty_views(&self) -> bool {
+        !self.inner.borrow().dirty_views.is_empty()
     }
 
     pub fn set_phase(&self, phase: DrawPhase) {
@@ -3522,6 +3532,12 @@ impl Window {
         self.reset_cursor_style(cx);
         self.refreshing = false;
         self.invalidator.set_phase(DrawPhase::None);
+        // FEN-735: if a view was invalidated during draw (when `invalidate_view`
+        // recorded it in `dirty_views` without setting `dirty`), arm the next
+        // frame now so the pending invalidation is never stranded until input.
+        if self.invalidator.has_dirty_views() {
+            self.invalidator.set_dirty(true);
+        }
         // Focus listeners may move focus (e.g. a dock forwarding focus to its active
         // panel). `Window::focus` suppresses `refresh` while a draw is in progress, so
         // schedule another frame here to render the new focus state and dispatch the
@@ -8430,6 +8446,64 @@ mod tests {
         assert!(
             test_window.frame_wake_count() > baseline,
             "scheduling a next-frame callback in an idle window must wake the frame source"
+        );
+
+        // FEN-735: a subsequent view notify while `dirty` is already true must
+        // still wake the platform frame source (if a display link stopped while
+        // dirty, gating on `!dirty` stranded all later notifies until input).
+        test_window.simulate_frame_request(RequestFrameOptions::default());
+        window.update(cx, |_, _, cx| cx.notify()).unwrap();
+        let after_first_notify = test_window.frame_wake_count();
+        window.update(cx, |_, _, cx| cx.notify()).unwrap();
+        assert!(
+            test_window.frame_wake_count() > after_first_notify,
+            "repeated view notifies while dirty must still wake the platform frame source"
+        );
+    }
+
+    /// FEN-735: a view invalidated during draw must arm the next frame when draw
+    /// finishes rather than leaving its entry in `dirty_views` with `dirty == false`.
+    #[gpui::test]
+    fn test_mid_draw_view_invalidation_arms_next_frame(cx: &mut TestAppContext) {
+        struct NotifyOnceDuringRender {
+            renders: usize,
+            notified: bool,
+        }
+        impl Render for NotifyOnceDuringRender {
+            fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                self.renders += 1;
+                if !self.notified {
+                    self.notified = true;
+                    cx.notify();
+                }
+                Empty
+            }
+        }
+        let window = cx.add_window(|_, _| NotifyOnceDuringRender {
+            renders: 0,
+            notified: false,
+        });
+        let test_window = cx.test_window(window.into());
+
+        test_window.simulate_frame_request(RequestFrameOptions::default());
+        let renders_after_first = window.read_with(cx, |v, _| v.renders).unwrap();
+        let wakes_after_first = test_window.frame_wake_count();
+        assert!(
+            window.update(cx, |_, window, _| window.invalidator.is_dirty()).unwrap(),
+            "mid-draw cx.notify() must leave the window dirty for the next frame"
+        );
+        test_window.simulate_frame_request(RequestFrameOptions::default());
+        let renders_after_second = window.read_with(cx, |v, _| v.renders).unwrap();
+        assert!(
+            renders_after_second > renders_after_first,
+            "the follow-up frame must render the mid-draw invalidation"
+        );
+        assert!(wakes_after_first >= 1);
+
+        // Once rendered without another notify, the window returns to idle.
+        assert!(
+            !window.update(cx, |_, window, _| window.invalidator.is_dirty()).unwrap(),
+            "after serving the mid-draw notify, the window must return to clean"
         );
     }
 

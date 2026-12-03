@@ -203,9 +203,12 @@ impl FennecWindow {
         if let Some(dir) = state.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        // Hidden until a draw says otherwise (sync_view_states).
-        let _ = std::fs::write(&state, "hidden\n");
-        self.view_states.insert(key.to_owned(), (state.clone(), Some(true)));
+        // FEN-735: initialize view state from actual visibility/shown status so
+        // an already-visible Session modal/tab starts "shown" immediately rather
+        // than racing with the next render + filewatch rename.
+        let hidden = self.is_cloud_view_hidden(key, window);
+        let _ = std::fs::write(&state, if hidden { "hidden\n" } else { "shown\n" });
+        self.view_states.insert(key.to_owned(), (state.clone(), Some(hidden)));
         let state = state.to_string_lossy().into_owned();
         let key = key.to_owned();
         let display = crate::terminal::initial_display(window);

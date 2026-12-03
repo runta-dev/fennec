@@ -606,7 +606,7 @@ impl TerminalView {
     }
 
     /// Feeds relayed bytes in; returns false once the stream is over.
-    fn ingest(&mut self, batch: impl IntoIterator<Item = Stream>, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn ingest(&mut self, batch: impl IntoIterator<Item = Stream>, cx: &mut Context<Self>) -> bool {
         let mut open = true;
         let title = {
             let mut g = self.grid.borrow_mut();
@@ -688,10 +688,11 @@ impl TerminalView {
         let me = cx.entity().downgrade();
         let start = OUTPUT_CLOCK.with(|c| {
             let mut c = c.borrow_mut();
+            let was_empty = c.is_empty();
             if !c.iter().any(|w| w.entity_id() == me.entity_id()) {
                 c.push(me);
             }
-            c.len() == 1
+            was_empty
         });
         if start {
             cx.spawn(async |_, cx| {
