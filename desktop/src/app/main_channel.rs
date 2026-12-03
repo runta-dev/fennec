@@ -1659,6 +1659,7 @@ impl FennecWindow {
                     body: SharedString::from(if duplicate_title { String::new() } else { m.body.clone() }),
                     images,
                     actions: self.form_actions(&project, m.id, form, window, cx),
+                    content: m.computer.as_ref().filter(|_| m.agent).map(|computer| self.computer_message(computer, window)),
                     on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
                     divider_spacer,
                     ..Default::default()
@@ -1672,6 +1673,7 @@ impl FennecWindow {
                     at: m.at.clone(),
                     body: if computer.state == "done" { SharedString::default() } else { SharedString::from(m.body.clone()) },
                     content: Some(self.computer_message(computer, window)),
+                    actions: m.proposal.as_ref().map(|proposal| self.proposal_actions(&project, &key, m.id, proposal, window, cx)).unwrap_or_default(),
                     on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
                     divider_spacer,
                     ..Default::default()

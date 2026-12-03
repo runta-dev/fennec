@@ -181,11 +181,11 @@ func TestDecisionSupersededAndClosed(t *testing.T) {
 func TestFormEditsPendingInPlace(t *testing.T) {
 	store := testStore(t)
 	project, request := needsYouRequest(t, store, "Please sign in")
-	first, err := store.PostForm(project.ID, "Please sign in to service A.", MessageForm{Kind: "task", Number: request.Number})
+	first, err := store.PostForm(project.ID, "Please sign in to service A: https://example.com/login", MessageForm{Kind: "task", Number: request.Number})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := store.PostForm(project.ID, "Please sign in to service A (updated link).", MessageForm{Kind: "task", Number: request.Number})
+	second, err := store.PostForm(project.ID, "Please sign in to service A: https://example.com/login/new", MessageForm{Kind: "task", Number: request.Number})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +193,7 @@ func TestFormEditsPendingInPlace(t *testing.T) {
 		t.Fatalf("expected in-place form edit of #%d, got #%d edited=%v", first.ID, second.ID, second.EditedAt)
 	}
 	ch, _ := store.Main(project.ID)
-	if len(ch.Messages) != 1 || ch.Messages[0].Body != "Please sign in to service A (updated link)." {
+	if len(ch.Messages) != 1 || ch.Messages[0].Body != "Please sign in to service A: https://example.com/login/new" {
 		t.Fatalf("expected 1 edited form message, got %+v", ch.Messages)
 	}
 }

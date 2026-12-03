@@ -468,6 +468,11 @@ func (r Runner) writeTurn(b *strings.Builder, project string, c board.MainChanne
 
 func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainChannel, taken []board.MainMessage, prevNeedsYou string, recordReview bool) {
 	loc := r.zone(project)
+	for _, message := range c.Messages {
+		if message.Computer != nil && message.Computer.State == "active" {
+			fmt.Fprintf(b, "\nActive login screen: entry.computer_message=%d, title=%q. Attach the request here only if it is the relevant service; never ask the person to find this message.\n", message.ID, oneLine(message.Body, 160))
+		}
+	}
 	b.WriteString(r.routineConnectionContext(project, taken))
 	if needs, err := r.Store.NeedsYouContextIn(project, c, r.now()); err == nil && needs != "" {
 		if prevNeedsYou == "" || hasNeedsYouWake(taken) || normalizeNeedsYou(needs) != prevNeedsYou {

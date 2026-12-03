@@ -69,16 +69,20 @@ func (s Store) FinishComputer(project, id, state string) error {
 		return errors.New("invalid computer state")
 	}
 	_, err := s.changeMain(project, func(channel *MainChannel) error {
+		found := false
 		for index := range channel.Messages {
 			message := &channel.Messages[index]
 			if message.Computer != nil && message.Computer.ID == id {
+				found = true
 				if message.Computer.State == state {
-					return nil
+					continue
 				}
 				message.Computer.State = state
 				channel.Next++
-				return nil
 			}
+		}
+		if found {
+			return nil
 		}
 		return errors.New("computer message not found")
 	})

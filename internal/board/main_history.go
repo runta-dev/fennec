@@ -226,6 +226,9 @@ func FormatMainMessage(b *strings.Builder, m MainMessage, who string, loc *time.
 		}
 	}
 	b.WriteString(m.Body + "\n")
+	if m.Computer != nil {
+		fmt.Fprintf(b, "[computer screen: %s; entry.computer_message=%d; attach the login confirmation to this screen, do not refer the person to another message]\n", m.Computer.State, m.ID)
+	}
 	if p := m.Proposal; p != nil && p.Demand != nil {
 		refs := make([]string, 0, len(p.Demand.Evidence))
 		for _, e := range p.Demand.Evidence {

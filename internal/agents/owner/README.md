@@ -5,6 +5,19 @@ files and steers threads, and acts on thread events and ingestion findings.
 Its model calls go through Magpie only (FEN-314). It is a module of its own
 (FEN-443); the queue service hosts it but doesn't reach into it.
 
+Login requests use `form.entry` or `thread action=ask entry`, with exactly one
+`computer_message` (an active message in this project) or authorization `url`.
+The board validates entries before writing, joins confirmation to the worker's
+screen, and presents an older screen again at the end while retiring its previous
+presentation and pending request. Updated authorization links likewise replace
+older requests at the end. Repeating an unchanged request stays in place.
+The owner receives active screen IDs and states in its context and translates
+worker instructions into the person's language. Login wording without an entry
+or an inline HTTP(S) link is rejected for manual action requests; ordinary manual
+steps and approval decisions retain their existing contract. Desktop renders
+the screen and form or decision actions together. Language selection remains
+model policy; the entry and screen checks run on the server for every caller.
+
 Completion timestamps come from `board.Request.DoneAt`, recorded when Mark done,
 Stop and mark done, or an authorized agent closure transitions the request to
 done. Worker reports only enter review. Reopening clears this timestamp; later

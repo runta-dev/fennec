@@ -38,6 +38,7 @@ const (
 // Decision is a decision message's content; the message Body is the
 // question with the recommendation, in the person's language.
 type Decision struct {
+	Entry *ActionEntry `json:"entry,omitempty"`
 	// Number and Ref name the thread the answer goes to.
 	Number int    `json:"number"`
 	Ref    string `json:"ref,omitempty"`
@@ -98,17 +99,40 @@ func (s Store) PostDecision(project string, n int, body string, d Decision, seen
 	if r.Status != NeedsYou {
 		return MainMessage{}, fmt.Errorf("%w: %s-%d is %s, not waiting on the person", ErrConflict, proj.Key, n, r.Status)
 	}
+	if d.IsAction() || d.Entry != nil {
+		body, err = prepareActionEntry(body, d.Entry)
+		if err != nil {
+			return MainMessage{}, err
+		}
+	}
 	d.Number, d.Ref, d.Sent = n, fmt.Sprintf("%s-%d", proj.Key, n), false
 	now := s.now()
 	var m MainMessage
 	edited := false
-	_, err = s.changeMain(project, func(c *MainChannel) error {
+	changed, err := s.changeMain(project, func(c *MainChannel) error {
 		dc := d
+		target, err := attachActionComputer(c, d.Entry, n, now)
+		if err != nil {
+			return err
+		}
+		if target != nil {
+			retireOtherActionRequests(c, target.ID, n, now)
+			target.Body, target.Notify = body, true
+			target.Form = nil
+			target.Proposal = &WatcherProposal{Action: ProposeDecision, State: ProposalPending, Decision: &dc}
+			m, edited = *target, true
+		}
 		// FEN-688: edit an existing unanswered decision for the same thread in
 		// place (silently) instead of posting a duplicate message.
 		for i := len(c.Messages) - 1; i >= 0; i-- {
+			if target != nil {
+				break
+			}
 			if p := c.Messages[i].Proposal; p != nil && p.Decision != nil && p.Decision.Number == n && p.State == ProposalPending {
 				existing := &c.Messages[i]
+				if d.Entry != nil && existing.Body != body && i < len(c.Messages)-1 {
+					break
+				}
 				pCopy := *p
 				pCopy.Decision = &dc
 				existing.Body = body
@@ -121,6 +145,7 @@ func (s Store) PostDecision(project string, n int, body string, d Decision, seen
 			}
 		}
 		if !edited {
+			retireOtherActionRequests(c, 0, n, now)
 			m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Notify: true, Body: body, At: now,
 				Proposal: &WatcherProposal{Action: ProposeDecision, State: ProposalPending, Decision: &dc}}
 			c.Next++
@@ -134,8 +159,8 @@ func (s Store) PostDecision(project string, n int, body string, d Decision, seen
 	if err != nil {
 		return m, err
 	}
-	if edited {
-		logArchive(project, s.upsertArchive(project, []MainMessage{m}))
+	if edited || d.Entry != nil {
+		logArchive(project, s.upsertArchive(project, actionEntryChanges(changed, m, n)))
 	}
 	if err := s.setAsk(project, n, &Ask{Text: oneLine(body, DecisionMaxRunes), Message: m.ID, At: now}); err != nil {
 		return m, err

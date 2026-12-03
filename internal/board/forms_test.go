@@ -203,7 +203,7 @@ func TestFormSubmissionExactlyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	message, err := store.PostForm(project.ID, "Sign in", MessageForm{Kind: "task"})
+	message, err := store.PostForm(project.ID, "Sign in: https://example.com/login", MessageForm{Kind: "task"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +242,7 @@ func TestFormSubmissionExactlyOnce(t *testing.T) {
 func TestFormDeliveryRecoveryDoesNotDuplicateThreadReply(t *testing.T) {
 	store := testStore(t)
 	project, request := needsYouRequest(t, store, "Finish signing in")
-	message, err := store.PostForm(project.ID, "Finish signing in", MessageForm{Kind: "task", Number: request.Number})
+	message, err := store.PostForm(project.ID, "Finish signing in: https://example.com/login", MessageForm{Kind: "task", Number: request.Number})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestFormDeliveryRecoveryDoesNotDuplicateThreadReply(t *testing.T) {
 func TestFormRejectsAnswerFromReplacedSession(t *testing.T) {
 	store := testStore(t)
 	project, request := needsYouRequest(t, store, "Finish signing in")
-	message, err := store.PostForm(project.ID, "Finish signing in", MessageForm{Kind: "task", Number: request.Number})
+	message, err := store.PostForm(project.ID, "Finish signing in: https://example.com/login", MessageForm{Kind: "task", Number: request.Number})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestFormRejectsAnswerFromReplacedSession(t *testing.T) {
 func TestFormCannotReopenResolvedThread(t *testing.T) {
 	store := testStore(t)
 	project, request := needsYouRequest(t, store, "Sign in")
-	message, err := store.PostForm(project.ID, "Sign in", MessageForm{Kind: "task", Number: request.Number})
+	message, err := store.PostForm(project.ID, "Sign in: https://example.com/login", MessageForm{Kind: "task", Number: request.Number})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +317,7 @@ func TestFormCannotReopenResolvedThread(t *testing.T) {
 	if _, err := store.SubmitForm(project.ID, message.ID, FormSubmission{Author: "person", Action: "done"}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("resolved thread accepted answer: %v", err)
 	}
-	if _, err := store.PostForm(project.ID, "Sign in", MessageForm{Kind: "task", Number: request.Number}); !errors.Is(err, ErrConflict) {
+	if _, err := store.PostForm(project.ID, "Sign in: https://example.com/login", MessageForm{Kind: "task", Number: request.Number}); !errors.Is(err, ErrConflict) {
 		t.Fatal("created form for resolved thread")
 	}
 }

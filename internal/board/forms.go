@@ -44,6 +44,7 @@ type FormResponse struct {
 }
 
 type MessageForm struct {
+	Entry      *ActionEntry  `json:"entry,omitempty"`
 	Kind       string        `json:"kind"`
 	Fields     []FormField   `json:"fields,omitempty"`
 	Stepwise   bool          `json:"stepwise,omitempty"`
@@ -114,6 +115,13 @@ func (form MessageForm) validate() error {
 }
 
 func (s Store) PostForm(project, question string, form MessageForm) (MainMessage, error) {
+	if form.Kind == "task" || form.Entry != nil {
+		var err error
+		question, err = prepareActionEntry(question, form.Entry)
+		if err != nil {
+			return MainMessage{}, err
+		}
+	}
 	if _, err := s.Project(project); err != nil {
 		return MainMessage{}, err
 	}
@@ -161,15 +169,30 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
 	form.State, form.Response, form.Delivered = "pending", nil, false
 	var out MainMessage
 	edited := false
-	_, err := s.changeMain(project, func(channel *MainChannel) error {
+	changed, err := s.changeMain(project, func(channel *MainChannel) error {
 		now := s.now()
+		target, err := attachActionComputer(channel, form.Entry, form.Number, now)
+		if err != nil {
+			return err
+		}
+		if target != nil {
+			retireOtherActionRequests(channel, target.ID, form.Number, now)
+			formCopy := form
+			target.Body, target.Notify = strings.TrimSpace(question), true
+			target.Proposal = nil
+			target.Form = &formCopy
+			out, edited = *target, true
+		}
 		// FEN-688: when a thread already has a pending unanswered form, edit it
 		// in place silently instead of posting a duplicate form message.
-		if form.Number > 0 {
+		if form.Number > 0 && target == nil {
 			for i := len(channel.Messages) - 1; i >= 0; i-- {
 				f := channel.Messages[i].Form
 				if f != nil && f.Number == form.Number && f.State == "pending" {
 					existing := &channel.Messages[i]
+					if form.Entry != nil && existing.Body != strings.TrimSpace(question) && i < len(channel.Messages)-1 {
+						break
+					}
 					formCopy := form
 					existing.Body = strings.TrimSpace(question)
 					existing.Form = &formCopy
@@ -182,6 +205,7 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
 			}
 		}
 		if !edited {
+			retireOtherActionRequests(channel, 0, form.Number, now)
 			formCopy := form
 			out = MainMessage{ID: channel.Next, Author: "owner", Agent: true, Notify: true, Body: strings.TrimSpace(question), At: now, Form: &formCopy}
 			channel.Next++
@@ -189,8 +213,8 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
 		}
 		return nil
 	})
-	if err == nil && edited {
-		logArchive(project, s.upsertArchive(project, []MainMessage{out}))
+	if err == nil && (edited || form.Entry != nil) {
+		logArchive(project, s.upsertArchive(project, actionEntryChanges(changed, out, form.Number)))
 	}
 	return out, err
 }
