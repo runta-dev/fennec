@@ -252,3 +252,11 @@
   .hero-loop .hl-chip-ask.hl-chip-a { opacity:1; }
   .hero-loop .hl-story-laptop .hl-sleep { opacity:0; }
 }
+
+/* Worker computers are optional: a dashed box marked "Optional" around them
+   (OptionalGroup in HeroLoop.tsx), and dashed links to Fennec. The label sits
+   on a patch of page background that breaks the box's top edge. */
+.hero-loop .hl-optional-box { fill:none; stroke:var(--border-strong); stroke-dasharray:4 4; vector-effect:non-scaling-stroke; }
+.hero-loop .hl-optional-gap { fill:var(--bg); }
+.hero-loop .hl-optional-label { font-size:11px; font-weight:500; fill:var(--muted); }
+.hero-loop :is(.hl-story-mini, .hl-story-spare) .hl-lane { stroke-dasharray:3 3; }

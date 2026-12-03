@@ -4,8 +4,9 @@ import './hero-loop.css';
 // Landing hero: Fennec sits in the center, running every agent around the
 // clock, with four machines around it. Your screens (laptop, iPhone) sit on
 // one side and your worker computers (Mac mini, a spare machine) on the
-// other. Each machine has a two-lane link to Fennec: work goes out on one
-// lane and results come back on the other. Two stories take turns, one
+// other, in a dashed box marked Optional, since Fennec runs without them.
+// Each machine has a two-lane link to Fennec: work goes out on one lane and
+// results come back on the other. Two stories take turns, one
 // 8-second round each: the laptop asks Fennec to build the iPhone app, gets
 // an answer at once, and Fennec hands the build to the Mac mini, which
 // reports back when it is done; then the laptop asks Fennec to compile the
@@ -117,7 +118,11 @@ const devices: Device[] = [
 // and where the link docks on the cloud panel.
 type Side = 'left' | 'right' | 'top' | 'bottom';
 type Place = { at: Pt; side: Side; dock: Pt };
-type Layout = { viewBox: string; cloud: Pt; cloudLabel: boolean; place: Record<string, Place> };
+// optional: the dashed box around the worker computers, which marks them as
+// optional: Fennec runs without them. It wraps the workers, their chips and
+// their names.
+type Box = { x: number; y: number; w: number; h: number };
+type Layout = { viewBox: string; cloud: Pt; cloudLabel: boolean; place: Record<string, Place>; optional: Box };
 
 const PANEL_W = 236;
 const PANEL_H = 154;
@@ -132,6 +137,7 @@ const layouts: Record<'wide' | 'tall', Layout> = {
       mini: { at: [670, 95], side: 'right', dock: [498, 135] },
       spare: { at: [670, 225], side: 'right', dock: [498, 175] },
     },
+    optional: { x: 590, y: 30, w: 160, h: 248 },
   },
   tall: {
     viewBox: '0 0 380 462', cloud: [190, 230], cloudLabel: false,
@@ -141,6 +147,7 @@ const layouts: Record<'wide' | 'tall', Layout> = {
       mini: { at: [110, 400], side: 'bottom', dock: [150, 307] },
       spare: { at: [270, 400], side: 'bottom', dock: [230, 307] },
     },
+    optional: { x: 36, y: 340, w: 308, h: 112 },
   },
 };
 
@@ -241,6 +248,19 @@ function Chip({ at, text, cls, round, ok }: { at: Pt; text: string; cls: string;
   );
 }
 
+// The dashed box around the worker computers, with "Optional" set into its top
+// edge on a patch of page background.
+function OptionalGroup({ box: { x, y, w, h } }: { box: Box }) {
+  const lw = 58;
+  return (
+    <g className="hl-optional">
+      <rect className="hl-optional-box" x={x} y={y} width={w} height={h} rx="14"/>
+      <rect className="hl-optional-gap" x={x + w / 2 - lw / 2} y={y - 7} width={lw} height="14"/>
+      <text className="hl-optional-label" x={x + w / 2} y={y + 3.5} textAnchor="middle">Optional</text>
+    </g>
+  );
+}
+
 function LanePeriod({ offset, blocks }: { offset: number; blocks: Block[] }) {
   return (
     <g transform={`translate(${offset} 0)`}>
@@ -290,10 +310,10 @@ function Cloud({ at, label, id }: { at: Pt; label: boolean; id: (n: string) => s
 }
 
 function Scene({ layout }: { layout: 'wide' | 'tall' }) {
-  const { viewBox, cloud, cloudLabel, place } = layouts[layout];
+  const { viewBox, cloud, cloudLabel, place, optional } = layouts[layout];
   const id = (name: string) => `hl-${name}-${layout}`;
   return (
-    <svg className={`hero-loop is-${layout}`} viewBox={viewBox} role="img" aria-label="Fennec in the center runs your agents around the clock. Your laptop asks Fennec to build the iPhone app and hears back at once; Fennec hands the build to your Mac mini, which reports back when it succeeds, and Fennec tells your laptop and iPhone. Next, your laptop asks Fennec to compile the project; Fennec hands it to your spare machine and tells your laptop and iPhone when it is compiled.">
+    <svg className={`hero-loop is-${layout}`} viewBox={viewBox} role="img" aria-label="Fennec in the center runs your agents around the clock. Your laptop asks Fennec to build the iPhone app and hears back at once; Fennec hands the build to your Mac mini, which reports back when it succeeds, and Fennec tells your laptop and iPhone. Next, your laptop asks Fennec to compile the project; Fennec hands it to your spare machine and tells your laptop and iPhone when it is compiled. The Mac mini and spare machine are optional.">
       <defs>
         <clipPath id={id('lane-clip')}><rect x={LANE_X} y="-40" width={LANE_VIEW} height="96"/></clipPath>
         <linearGradient id={id('horizon')} x1="0" x2="1">
@@ -301,6 +321,7 @@ function Scene({ layout }: { layout: 'wide' | 'tall' }) {
           <stop className="hl-horizon-stop" offset="1"/>
         </linearGradient>
       </defs>
+      <OptionalGroup box={optional}/>
       {devices.map(d => <Node key={d.key} d={d} p={place[d.key]}/>)}
       <Cloud at={cloud} label={cloudLabel} id={id}/>
       {devices.map(d => <Docks key={d.key} d={d} p={place[d.key]}/>)}
