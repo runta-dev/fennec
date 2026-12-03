@@ -28,14 +28,6 @@ export default function Home() {
         <HeroLoop/>
         <div className="hero-actions hero-enter hero-delay-2">
           <Start/>
-          <a className="button secondary connect-agent-btn" href="#for-agent">
-            <span className="agent-icon-stack" aria-hidden="true">
-              <span className="agent-icon-badge agent-icon-muse"><img src="/icons/muse.svg" width="18" height="18" alt=""/></span>
-              <span className="agent-icon-badge agent-icon-grok"><img src="/icons/grok-bot.svg" width="18" height="18" alt=""/></span>
-              <span className="agent-icon-badge agent-icon-dots"><img src="/icons/dots.svg" width="18" height="18" alt=""/></span>
-            </span>
-            Connect your agent
-          </a>
           <a className="button secondary" href={repo}><Github size={18}/>GitHub</a>
         </div>
         <span className="platform-note hero-enter hero-delay-3">macOS · Apple Silicon</span>
