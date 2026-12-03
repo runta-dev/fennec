@@ -1,4 +1,4 @@
-use super::{FennecWindow, form_label, form_values, shown_answer, TEXT_BOX_INSET};
+use super::{FennecWindow, form_label, form_values, shown_answer, ROW_INSET, TEXT_BOX_INSET};
 use crate::{board, app::Route};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px, size};
 use gpui_base::input::InputEvent;
@@ -326,4 +326,22 @@ fn one_time_values_are_masked() {
     assert_eq!(shown_answer(&field("Link"), "https://example.com/a1b2c3d4e5f6g7h8i9"), "https://example.com/a1b2c3d4e5f6g7h8i9");
     assert_eq!(shown_answer(&field("Email"), "someone1234567890@example.com"), "someone1234567890@example.com");
     assert_eq!(shown_answer(&field("Path"), "/root/repos/runta-dev/fennec2026"), "/root/repos/runta-dev/fennec2026");
+}
+
+/// FEN-734 #2856: choice rows and the "Something else" row share one inset:
+/// letters line up with each other, the typed text starts where option text
+/// does, and the hover/focus fill reaches ROW_INSET past the letter.
+#[gpui::test]
+fn other_row_lines_up_with_options_and_has_inset(cx: &mut TestAppContext) {
+    let (_app, cx) = window(cx);
+    let option = cx.debug_bounds("form-1-region-a").unwrap();
+    let letter = cx.debug_bounds("form-letter-1-region-a").unwrap();
+    let label = cx.debug_bounds("form-label-1-region-a").unwrap();
+    let other = cx.debug_bounds("form-input-1-region").unwrap();
+    let other_text = cx.debug_bounds("form-input-text-1-region").unwrap();
+    assert_eq!(letter.left() - option.left(), px(ROW_INSET));
+    assert_eq!(other.left(), option.left());
+    assert_eq!(other.right(), option.right());
+    assert_eq!(other_text.left(), label.left());
+    assert!(other.right() - other_text.right() >= px(ROW_INSET));
 }

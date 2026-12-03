@@ -112,6 +112,8 @@ final class MessageFormUITests: XCTestCase {
                 XCTAssertGreaterThan(long.frame.height, short.frame.height * 2)
                 XCTAssertEqual(long.frame.minX, short.frame.minX, accuracy: 1)
                 XCTAssertLessThanOrEqual(long.frame.maxX, app.frame.maxX)
+                // FEN-734 #2856: typed text starts where option text does.
+                XCTAssertEqual(other.frame.minX, short.frame.minX, accuracy: 1)
                 other.tap()
                 other.typeText("Another recovery method")
                 XCTAssertFalse(app.buttons["form-submit"].exists)

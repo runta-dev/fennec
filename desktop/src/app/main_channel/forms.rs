@@ -118,7 +118,10 @@ impl FennecWindow {
                     .id(SharedString::from(format!("form-{id}-{}-{}", field.id, option.id)))
                     .debug_selector({ let selector = format!("form-{id}-{}-{}", field.id, option.id); move || selector.clone() })
                     .group("form-choice")
-                    .w_full().min_w_0().items_start().min_h(px(40.0)).py(px(8.0)).gap(px(10.0)).rounded(px(14.0))
+                    // FEN-734 #2856: the hover fill reaches past the letter;
+                    // the letter itself stays in line with the title.
+                    .mx(px(-ROW_INSET)).px(px(ROW_INSET))
+                    .min_w_0().items_start().min_h(px(40.0)).py(px(8.0)).gap(px(10.0)).rounded(px(14.0))
                     .when(!closed && !draft.busy, |row| row.cursor_pointer().hover(|style| style.bg(c("f_field"))).active(|style| style.bg(ui::secondary_press())))
                     .on_click(cx.listener(move |this, _, window, cx| {
                         {
@@ -151,15 +154,17 @@ impl FennecWindow {
                     let focus = input.read(cx).focus_handle(cx);
                     let mut row = h_flex().id(SharedString::from(format!("form-input-{id}-{}", field.id)))
                         .debug_selector({ let selector = format!("form-input-{id}-{}", field.id); move || selector.clone() })
-                        .group("form-choice").min_h(px(40.0)).w_full().min_w_0().py(px(8.0)).gap(px(10.0)).rounded(px(14.0))
+                        .group("form-choice").min_h(px(40.0)).min_w_0().py(px(8.0)).gap(px(10.0)).rounded(px(14.0))
                         .when(focused && !closed, |row| row.bg(c("f_field")))
                         .when(!closed && !draft.busy, |row| row.cursor_text().hover(|row| row.bg(c("f_field"))).on_click(move |_, window, cx| focus.focus(window, cx)));
                     if field.other {
-                        row = row.child(form_letter(field.options.len(), focused || selected, !closed && !draft.busy));
+                        // FEN-734 #2856: inset like the option rows, so the
+                        // focus fill doesn't start under the letter.
+                        row = row.mx(px(-ROW_INSET)).px(px(ROW_INSET)).child(form_letter(field.options.len(), focused || selected, !closed && !draft.busy));
                     } else {
                         // FEN-734: the boxed field keeps its text off the
                         // rounded edge, also while a long value scrolls.
-                        row = row.border_1().border_color(c("f_field")).px(px(TEXT_BOX_INSET));
+                        row = row.w_full().border_1().border_color(c("f_field")).px(px(TEXT_BOX_INSET));
                     }
                     view = view.child(row.child(div().debug_selector({ let selector = format!("form-input-text-{id}-{}", field.id); move || selector.clone() })
                         .flex_1().min_w_0().overflow_hidden().child(Input::new(input))));
@@ -315,6 +320,10 @@ impl FennecWindow {
 /// FEN-734: horizontal inset of a form's boxed text field, as wide as its
 /// corner radius so the text never touches the curve.
 pub(super) const TEXT_BOX_INSET: f32 = 14.0;
+
+/// FEN-734 #2856: inner inset of a choice row (options and "Something else"),
+/// paid back as a negative margin so letters stay in line with the title.
+pub(super) const ROW_INSET: f32 = 10.0;
 
 /// FEN-734: what a submitted form answered, field by field: the label, then
 /// the picked options (with their letters), the "Something else" text or the

@@ -112,8 +112,8 @@ struct MessageFormView: View {
                                     HStack(alignment: .top, spacing: 10) {
                                         letter(index, selected: values[field.id]?.picks?.contains(option.id) == true || hovered == field.id + option.id)
                                         Text(option.label).font(.system(size: 15)).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 2)
-                                    }.padding(.vertical, 8).frame(minHeight: 40).contentShape(Rectangle())
-                                }.buttonStyle(FormRowStyle())
+                                    }.padding(.vertical, 8).frame(minHeight: 40).padding(.horizontal, Self.rowInset).contentShape(Rectangle())
+                                }.buttonStyle(FormRowStyle()).padding(.horizontal, -Self.rowInset)
                                 .onHover { hovered = $0 ? field.id + option.id : nil }
                             }
                             if field.other == true {
@@ -126,9 +126,10 @@ struct MessageFormView: View {
                                     values[field.id] = current
                                     error = ""
                                     })).textFieldStyle(.plain).focused($focused, equals: field.id).accessibilityIdentifier("form-other-input-" + field.id)
-                                }.padding(.vertical, 8).frame(minHeight: 40)
+                                }.padding(.vertical, 8).frame(minHeight: 40).padding(.horizontal, Self.rowInset)
                                     .background(focused == field.id ? Color.primary.opacity(0.06) : .clear, in: RoundedRectangle(cornerRadius: 14))
                                     .contentShape(Rectangle()).onTapGesture { if !closed && !busy { focused = field.id } }
+                                    .padding(.horizontal, -Self.rowInset)
                             }
                         } else if field.kind == "password" {
                             if let target = field.use {
@@ -186,6 +187,11 @@ struct MessageFormView: View {
         .onDisappear { secrets.removeAll() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { secrets.removeAll() } }
     }
+
+    /// FEN-734 #2856: choice rows' inner inset, paid back outside so the
+    /// letters stay in line with the title while the pressed/focused fill
+    /// reaches past them.
+    static let rowInset: CGFloat = 10
 
     private func letter(_ index: Int, selected: Bool) -> some View {
         Text(String(UnicodeScalar(65 + index)!)).font(.system(size: 13, weight: .medium))
