@@ -256,6 +256,15 @@ func runScenario(repo, output string, installed installation, thread string) res
 		err = command.Run()
 		cancel()
 		log.Close()
+		missingImage := ""
+		for _, name := range spec.Screenshots {
+			relative := filepath.Join(thread, theme, name)
+			if imageErr := validatePNG(output, relative); imageErr != nil {
+				missingImage = relative
+				continue
+			}
+			entry.Screenshots = append(entry.Screenshots, relative)
+		}
 		if err != nil {
 			entry.Acceptance.Status = "failed"
 			var exit *exec.ExitError
@@ -265,13 +274,9 @@ func runScenario(repo, output string, installed installation, thread string) res
 			entry.Acceptance.Body = fmt.Sprintf("%s acceptance %s: %v; see %s/run.log", theme, entry.Acceptance.Status, err, filepath.Join(thread, theme))
 			return entry
 		}
-		for _, name := range spec.Screenshots {
-			relative := filepath.Join(thread, theme, name)
-			if err := validatePNG(output, relative); err != nil {
-				entry.Acceptance.Body = "Missing or invalid screenshot: " + relative
-				return entry
-			}
-			entry.Screenshots = append(entry.Screenshots, relative)
+		if missingImage != "" {
+			entry.Acceptance.Body = "Missing or invalid screenshot: " + missingImage
+			return entry
 		}
 	}
 	entry.Acceptance.Status = "passed"
