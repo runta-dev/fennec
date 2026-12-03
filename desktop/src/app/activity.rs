@@ -154,7 +154,13 @@ impl FennecWindow {
     pub(super) fn apply_activity(&mut self) {
         for s in &mut self.sessions {
             let p = &self.activity[s.address.strip_prefix("local:").unwrap_or(&s.address)];
-            if let Some(name) = p["program"]["name"].as_str() {
+            // FEN-749: the program's name names the agent only when it is
+            // one (or nothing better is known): a Codex that never reported
+            // a status runs under `fennec-terminal`, and that name replaced
+            // its `fennec.agent` label, drawing a plain terminal icon.
+            if let Some(name) = p["program"]["name"].as_str()
+                && (sessions::agent_icon(name).is_some() || sessions::agent_icon(&s.agent).is_none())
+            {
                 s.agent = name.to_owned();
             }
             if p.is_object() {

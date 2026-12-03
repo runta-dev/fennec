@@ -57,6 +57,8 @@ fn other_sessions_sit_under_the_projects_and_open_their_terminal(cx: &mut TestAp
     let newest = cx.debug_bounds("rail-other-heart-left").expect("working session row");
     let older = cx.debug_bounds("rail-other-thorn-hill").expect("idle session row");
     assert!(newest.bottom() <= older.top(), "most recent activity first");
+    // As dense as the early Sessions list (e0b8a066): 30 pt rows.
+    assert_eq!(older.size.height, px(30.0));
     assert!(cx.debug_bounds("rail-other-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").is_none(), "a thread's session stays in its project");
     cx.simulate_click(older.center(), Modifiers::default());
     cx.run_until_parked();
@@ -68,4 +70,34 @@ fn no_other_sessions_no_group(cx: &mut TestAppContext) {
     let (_app, cx) = window(cx, vec![session("cloud:t3", &"a".repeat(32), "/root/.fen/x", "fennec", State::Working, 50)]);
     assert!(cx.debug_bounds("rail-other-sessions").is_none());
     assert!(cx.debug_bounds("rail-queue-fennec").is_some());
+}
+
+// FEN-749: a Codex that never reported a status runs under `fennec-terminal`;
+// the activity service names that program, which must not replace the agent
+// its launch label gave (the row would draw a plain terminal icon). A name
+// that is an agent still wins, and anything names an unknown agent.
+#[gpui::test]
+fn a_wrapper_program_does_not_hide_the_agent(cx: &mut TestAppContext) {
+    let mut unknown = session("cloud:t3", "pale-sun", "/root/.fen/pale-sun", "", State::Idle, 5);
+    unknown.agent = "fennec-terminal".into();
+    let (app, cx) = window(
+        cx,
+        vec![
+            session("cloud:t1", "heart-left", "/root/.fen/heart-left", "", State::Idle, 10),
+            session("cloud:t2", "thorn-hill", "/root/.fen/thorn-hill", "", State::Idle, 20),
+            unknown,
+        ],
+    );
+    app.update(cx, |app, _| {
+        app.activity = serde_json::json!({
+            "cloud:t1": {"program": {"name": "fennec-terminal"}, "group_state": "idle"},
+            "cloud:t2": {"program": {"name": "Claude Code"}, "group_state": "idle"},
+            "cloud:t3": {"program": {"name": "zsh"}, "group_state": "idle"},
+        });
+        app.apply_activity();
+        let agent = |a: &str| app.sessions.iter().find(|s| s.address == a).unwrap().agent.clone();
+        assert_eq!(agent("cloud:t1"), "codex");
+        assert_eq!(agent("cloud:t2"), "Claude Code");
+        assert_eq!(agent("cloud:t3"), "zsh");
+    });
 }

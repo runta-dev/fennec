@@ -36,9 +36,33 @@ const ROW_INSET: f32 = 12.0;
 /// finding the slot under a dragged queue (FEN-281).
 const QUEUES_PAD: f32 = 4.0;
 const QUEUES_GAP: f32 = 2.0;
-/// FEN-749: an Other Sessions row (agent icon, title, status) and its icon.
-const OTHER_ROW_HEIGHT: f32 = 40.0;
-const OTHER_ICON: f32 = 22.0;
+/// FEN-749: an Other Sessions row (agent icon, title, status) and its icon,
+/// as dense as Fennec's early Sessions list (e0b8a066: 30 pt rows, 16 pt
+/// agent icons, 13 pt titles); the user found 40 / 22 too loose.
+const OTHER_ROW_HEIGHT: f32 = 30.0;
+const OTHER_ICON: f32 = 16.0;
+
+/// FEN-749: a one-line sidebar row, the early Sessions list's: the icon
+/// at the row's padding, then the title.
+fn rail_compact_row(icon: impl IntoElement, name: SharedString, bright: bool) -> Div {
+    h_flex()
+        .h(px(OTHER_ROW_HEIGHT))
+        .px(px(8.0))
+        .border_1()
+        .border_color(transparent_black())
+        .gap(px(9.0))
+        .rounded(px(7.0))
+        .child(div().size(px(OTHER_ICON)).flex_none().flex().items_center().justify_center().child(icon))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .text_size(px(13.0))
+                .text_color(if bright { c("f_text") } else { c("f_muted") })
+                .child(name),
+        )
+}
 
 /// FEN-749: a sidebar group's label and count, styled as the Sessions and
 /// Monitors groups' (`group_label`), its text in line with the rows' names'
@@ -617,16 +641,17 @@ impl FennecWindow {
         stop: Option<RowStop>,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.rail_item_sized(id, ROW_HEIGHT, name, detail, selected, content, None, stop, cx)
+        self.rail_item_sized(id, false, name, detail, selected, content, None, stop, cx)
     }
 
-    /// `rail_item` at `height`, with `trailing` (a status mark) at the
-    /// row's right (FEN-749's Other Sessions rows).
+    /// `rail_item`, or with `compact` a one-line `rail_compact_row`, with
+    /// `trailing` (a status mark) at the row's right (FEN-749's Other
+    /// Sessions rows).
     #[allow(clippy::too_many_arguments)]
     fn rail_item_sized(
         &self,
         id: SharedString,
-        height: f32,
+        compact: bool,
         name: SharedString,
         detail: Option<SharedString>,
         selected: bool,
@@ -659,9 +684,13 @@ impl FennecWindow {
             }))
             .when_some(stop.map(|s| s.focus), |d, focus| d.track_focus(&focus))
             .child(
-                rail_row(height, content, name, detail, selected || hovered || picked)
+                if compact {
+                    rail_compact_row(content, name, selected || hovered || picked)
+                } else {
+                    rail_row(ROW_HEIGHT, content, name, detail, selected || hovered || picked)
+                }
                     .when_some(trailing, |d, t| {
-                        d.child(div().flex_none().pr(px(6.0)).flex().items_center().child(t))
+                        d.child(div().flex_none().pr(px(if compact { 2.0 } else { 6.0 })).flex().items_center().child(t))
                     })
                     .id(SharedString::from(format!("{id}-row")))
                     .when(selected, |d| d.bg(c("f_field")))
@@ -942,13 +971,7 @@ impl FennecWindow {
             .map(|(s, title)| {
                 let address = s.address.clone();
                 let selected = matches!(route, Some(Route::Session(a)) if a == &address);
-                let icon = div()
-                    .size(px(RAIL_ITEM))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(ui::agent_icon(&s.agent, OTHER_ICON))
-                    .into_any_element();
+                let icon = ui::agent_icon(&s.agent, OTHER_ICON);
                 let status = match s.state {
                     sessions::State::Working => {
                         Some(ui::activity_spinner(SharedString::from(format!("rail-other-spinner-{}", s.name))))
@@ -960,7 +983,7 @@ impl FennecWindow {
                 };
                 self.rail_item_sized(
                     SharedString::from(format!("rail-other-{}", s.name)),
-                    OTHER_ROW_HEIGHT,
+                    true,
                     title.into(),
                     None,
                     selected,
