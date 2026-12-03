@@ -20,7 +20,7 @@ Register changed content again. Ordinary file paths do not register previews.
 
 Desktop recognizes these links in the channel and opens an application sheet:
 Quick Look for images and files, or a nonpersistent WebKit view for HTML. iOS
-renders a preview card and opens Quick Look or its in-app web viewer. Neither
+renders a preview card and opens its local text reader, Quick Look, or its in-app web viewer. Neither
 client delegates preview content to an external browser. Downloads show progress.
 
 Both clients fetch directly through their authenticated cloud resident connection.
