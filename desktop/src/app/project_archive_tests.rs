@@ -80,7 +80,13 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     assert_eq!(chevron.origin.x - label.right(), px(6.0));
     assert_eq!(chevron.size.width, chevron.size.height);
     assert_eq!(chevron.size.width, px(18.0));
-    assert!((chevron.center().y - label.center().y).abs() <= px(1.0));
+    let optical_offset = app.update_in(cx, |_, window, _| {
+        super::rail::archived_label_optical_offset(crate::i18n::t("archived_projects").into(), window)
+    });
+    assert!((chevron.center().y - label.center().y - optical_offset).abs() <= px(0.01));
+    cx.simulate_mouse_move(toggle_bounds.center(), None, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("rail-archived-chevron").unwrap(), chevron);
     assert!(toggle_bounds.size.height >= px(28.0), "archived toggle row height kept: {:?}", toggle_bounds.size);
     assert!(
         toggle_bounds.size.width >= section_bounds.size.width - px(24.0),
@@ -114,6 +120,9 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("rail-archived-list").is_some());
     assert!(cx.debug_bounds("rail-archived-queue-beta").is_some());
+    let expanded_label = cx.debug_bounds("rail-archived-label").unwrap();
+    let expanded_chevron = cx.debug_bounds("rail-archived-chevron").unwrap();
+    assert!((expanded_chevron.center().y - expanded_label.center().y - optical_offset).abs() <= px(0.01));
     let expanded_toggle = cx.debug_bounds("rail-archived-toggle").unwrap();
     cx.simulate_click(expanded_toggle.center(), Modifiers::none());
     cx.run_until_parked();
@@ -164,4 +173,26 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     });
     assert!(cx.debug_bounds("archived-project-bar").is_none());
     assert!(cx.debug_bounds("rail-archived-section").is_some());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn archived_arrow_uses_native_x_height_instead_of_line_box_center() {
+    let mut test_cx = TestAppContext::build_with_text_system(
+        gpui::TestDispatcher::new(0),
+        Some("archived_arrow_uses_native_x_height_instead_of_line_box_center"),
+        gpui_platform::current_platform(true).text_system(),
+    );
+    let (app, cx) = test_window(&mut test_cx);
+    app.update_in(cx, |_, window, _| {
+        let text_system = window.text_system();
+        let font_id = text_system.resolve_font(&gpui::font(crate::settings::get().ui_font_family.clone()));
+        let font_size = px(13.0);
+        let expected = (text_system.ascent(font_id, font_size)
+            + text_system.descent(font_id, font_size)
+            - text_system.x_height(font_id, font_size)) / 2.0;
+        let offset = super::rail::archived_label_optical_offset("Archived".into(), window);
+        assert!(expected > px(0.25), "the native lowercase centre is below the line centre");
+        assert!((offset - expected).abs() < px(0.01));
+    });
 }

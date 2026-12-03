@@ -37,6 +37,36 @@ const ROW_INSET: f32 = 12.0;
 const QUEUES_PAD: f32 = 4.0;
 const QUEUES_GAP: f32 = 2.0;
 
+pub(super) fn archived_label_optical_offset(label: SharedString, window: &Window) -> Pixels {
+    let font_size = px(13.0);
+    let font = gpui::font(crate::settings::get().ui_font_family.clone());
+    let text_system = window.text_system();
+    let line = text_system.shape_line(label.clone(), font_size, &[TextRun {
+        len: label.len(),
+        font: font.clone(),
+        color: c("f_muted"),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    }], None);
+    let font_id = text_system.resolve_font(&font);
+    let mut ink_center = text_system.x_height(font_id, font_size) / 2.0;
+    if !label.is_ascii() {
+        let centers: Vec<Pixels> = line.runs.iter().flat_map(|run| {
+            run.glyphs.iter().filter_map(|glyph| {
+                let character = label[glyph.index..].chars().next()?;
+                text_system.typographic_bounds(run.font_id, font_size, character)
+                    .ok().map(|bounds| bounds.center().y)
+            })
+        }).collect();
+        if !centers.is_empty() {
+            ink_center = centers.iter().copied().fold(px(0.0), |total, center| total + center)
+                / centers.len() as f32;
+        }
+    }
+    (line.ascent - line.descent) / 2.0 - ink_center
+}
+
 /// A queue being dragged to a new place in the rail (FEN-281).
 #[derive(Clone)]
 pub(crate) struct ProjectDrag {
@@ -393,6 +423,7 @@ impl FennecWindow {
     fn rail_archived_section(
         &self,
         route: &Option<Route>,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let archived = self.archived_projects();
@@ -400,7 +431,9 @@ impl FennecWindow {
             return None;
         }
         let open = self.archived_projects_open;
-        let chevron = ui::icon("chevron", 10.0, c("f_muted"));
+        let label: SharedString = t("archived_projects").into();
+        let optical_offset = archived_label_optical_offset(label.clone(), window);
+        let chevron = ui::icon("chevron-centered", 10.0, c("f_muted"));
         let chevron = if open {
             chevron
         } else {
@@ -489,11 +522,13 @@ impl FennecWindow {
                                 div()
                                     .debug_selector(|| "rail-archived-label".into())
                                     .min_w_0()
-                                    .child(t("archived_projects")),
+                                    .child(label),
                             )
                             .child(
                                 ui::round_shape("rail-archived-chevron", 18.0)
                                     .debug_selector(|| "rail-archived-chevron".into())
+                                    .relative()
+                                    .top(optical_offset)
                                     .opacity(0.6)
                                     .group_hover("rail-archived-toggle", |style| {
                                         style.opacity(1.0).bg(c("f_line"))
@@ -842,7 +877,7 @@ impl FennecWindow {
                     }))
                     .children(queues),
             )
-            .children(self.rail_archived_section(&route, cx))
+            .children(self.rail_archived_section(&route, window, cx))
             .child(self.rail_footer(cx))
             // FEN-304: drag the right edge to resize, double-click for the default.
             .child(self.rail_resize_handle(cx))
