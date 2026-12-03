@@ -70,6 +70,7 @@ func (s Store) Handler() http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		json.NewEncoder(w).Encode(value)
 	}
+	s.registerIOSUsageRoutes(mux, reply)
 	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
 		projects, err := s.Projects()
 		type row struct {

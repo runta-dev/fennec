@@ -97,6 +97,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var authorizationRendered = false
     private var isOnline = true
     private var profileLoaded = false
+    private var iosUsageLoading = false
+    private var hasUsedIOS = false
+    private var lastIOSUsagePoll = Date.distantPast
     private var activeDashboardURL = "https://dashboard.runta.com"
     private var updateState: [String:Any] = [:]
     private var preparationState: [String:String] = [:]
@@ -943,6 +946,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
     private func pollState() {
         guard controlReady,!stateLoading else { return }
+        if popup.isVisible { loadIOSUsage() }
         if popup.isVisible, authorized, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
         if popup.isVisible, authorized, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
             loadMetrics()
@@ -1000,7 +1004,12 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         let account = state["account"] as? [String:Any] ?? [:]
         let epoch = account["epoch"] as? Int ?? 0
         let epochChanged = epoch != accountEpoch
-        if epochChanged { render("renderIOSDownload") }
+        if epochChanged {
+            iosUsageLoading = false
+            hasUsedIOS = false
+            lastIOSUsagePoll = .distantPast
+            render("renderIOSDownload")
+        }
         if epoch != accountEpoch { accountEpoch = epoch; lastSessionsData = nil; render("resetSessionList"); profileLoaded = false; openedLoginURL = nil; launchRequests.removeAll(); closeTerminal(); render("resetAgentLogin");render("resetNativeAccountViews") }
         let online = state["online"] as? Bool ?? true
         let reconnected = online && !isOnline
@@ -1122,7 +1131,21 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             self.desktopAccountName = name ?? ""
             self.desktop.update(["account": ["signedIn": self.authorized, "name": self.desktopAccountName]])
             self.render("renderProfile", [name ?? "", name == nil])
-            self.render("renderIOSDownload", [(profile["has_used_fennec_ios"] as? Bool) ?? false])
+        }
+    }
+    private func loadIOSUsage() {
+        guard authorized, !selfHosted, isOnline, !hasUsedIOS, !iosUsageLoading,
+              Date().timeIntervalSince(lastIOSUsagePoll) >= 5 else { return }
+        let epoch = accountEpoch
+        iosUsageLoading = true
+        lastIOSUsagePoll = .now
+        control.call("board.call", ["method": "GET", "path": "/v1/client_usage/ios"], timeout: 5) { [weak self] result in
+            guard let self, self.accountEpoch == epoch else { return }
+            self.iosUsageLoading = false
+            guard case .success(let value) = result, let usage = value as? [String: Any],
+                  let used = usage["used"] as? Bool else { return }
+            self.hasUsedIOS = used
+            self.render("renderIOSDownload", [used])
         }
     }
     @objc private func refreshAgents() {

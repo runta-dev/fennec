@@ -52,7 +52,8 @@ assert.equal(element('#logout span').attributes['data-i18n'],'ui.sign_out');
 assert.equal(element('#app-footer').hidden,true);
 context.window.renderAuthorized();
 assert.equal(element('.header-login').attributes['data-i18n'],'ui.account');
-assert.equal(element('#app-footer').hidden,true,'wait for the current account profile');
+context.window.renderProfile('someone@example.com');
+assert.equal(element('#app-footer').hidden,true,'wait for the current account’s Fennec usage state');
 context.window.renderIOSDownload(false);
 assert.equal(element('#app-footer').hidden,false);
 context.window.renderIOSDownload(true);
@@ -62,7 +63,7 @@ context.window.renderIOSDownload();
 assert.equal(element('#app-footer').hidden,true,'an account change clears the prior state');
 context.window.renderSignedOut();
 context.window.renderIOSDownload(false);
-assert.equal(element('#app-footer').hidden,true,'profile data cannot show the footer after sign-out');
+assert.equal(element('#app-footer').hidden,true,'usage data cannot show the footer after sign-out');
 console.log('PASS self-hosted principal header, unpair menu and Runta-only entries');
 
 // Background rerenders must preserve the in-flight native login control state.

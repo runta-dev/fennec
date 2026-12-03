@@ -44,9 +44,6 @@ func (m *Manager) get(ctx context.Context, token, address string, epoch uint64) 
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	if m.profileUserAgent != "" && req.URL.Path == "/v2/me" {
-		req.Header.Set("User-Agent", m.profileUserAgent)
-	}
 	response, err := m.http.Do(req)
 	if err != nil {
 		return nil, err
@@ -97,9 +94,6 @@ func (m *Manager) Profile(parent context.Context) (map[string]any, error) {
 		if value, ok := result[field].(string); ok && value != "" {
 			public[field] = value
 		}
-	}
-	if used, ok := result["has_used_fennec_ios"].(bool); ok {
-		public["has_used_fennec_ios"] = used
 	}
 	// FEN-447: the sign-in provider's picture; absent when Runta has none.
 	if avatar := AvatarURL(result); avatar != "" {

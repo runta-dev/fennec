@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"fennec/internal/account"
+	"fennec/internal/board"
 	"fennec/internal/chatlog"
 	"fennec/internal/cli"
 	"fennec/internal/commandstream"
@@ -75,7 +76,7 @@ func NewAuth(environment string, store TokenStore) (*Auth, error) {
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	manager := account.NewIOS(ctx, credentials{store}, env.API)
+	manager := account.New(ctx, credentials{store}, env.API)
 	if err := manager.SetEndpoint(ctx, env.API, env.Dashboard); err != nil {
 		cancel()
 		return nil, err
@@ -553,7 +554,16 @@ func (s *Sessions) Warm() {
 	defer cancel()
 	if client, _, err := s.connect(ctx); err == nil {
 		s.warmResident(client)
+		s.recordIOSUsage(ctx)
 	}
+}
+
+func (s *Sessions) recordIOSUsage(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, _, _ = s.runOnContext(ctx, func(string) (string, error) {
+		return boardScript(http.MethodPost, board.IOSUsagePath)
+	}, nil, false)
 }
 
 // warmResident starts the resident command server in the background. Until it
