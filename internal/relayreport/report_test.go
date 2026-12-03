@@ -1,9 +1,34 @@
 package relayreport
 
 import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
+
+func TestCopiedLogsPreserveSameTimestampRecordMultiplicity(t *testing.T) {
+	directory := t.TempDir()
+	line := "2026/12/03 12:00:00.123456 device relay retry: phase=bridge_wait error=EOF\n"
+	for _, name := range []string{"mac.log", "mac-copy.log"} {
+		if err := os.WriteFile(filepath.Join(directory, name), []byte(line+line), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var output bytes.Buffer
+	if err := Command([]string{"--mac-log", filepath.Join(directory, "mac*.log"), "--device", "device", "--end", "2026-12-04T01:35:00+08:00"}, &output); err != nil {
+		t.Fatal(err)
+	}
+	var result report
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Legacy["bridge_failures"] != 2 {
+		t.Fatalf("lost repeated workers or doubled copied logs: %+v", result.Legacy)
+	}
+}
 
 func fixtureReport(start time.Time, duration time.Duration) report {
 	return report{Start: start, End: start.Add(duration), Reasons: map[string]int{}, Outages: []outage{}}

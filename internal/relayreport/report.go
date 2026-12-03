@@ -102,14 +102,15 @@ func Command(args []string, output io.Writer) error {
 		paths = append(paths, *cloud)
 	}
 	var samples []sample
-	seen := map[string]bool{}
+	seen := map[string]int{}
 	for _, path := range paths {
 		result.Sources = append(result.Sources, path)
+		occurrences := map[string]int{}
 		err = scanFile(path, func(line string) error {
-			if seen[line] {
+			occurrences[line]++
+			if occurrences[line] <= seen[line] {
 				return nil
 			}
-			seen[line] = true
 			if index := strings.Index(line, samplePrefix); index >= 0 {
 				var entry sample
 				if err := json.Unmarshal([]byte(line[index+len(samplePrefix):]), &entry); err != nil {
@@ -145,6 +146,9 @@ func Command(args []string, output io.Writer) error {
 		})
 		if err != nil {
 			return err
+		}
+		for line, count := range occurrences {
+			seen[line] = max(seen[line], count)
 		}
 	}
 	var powerEvents []powerEvent
