@@ -13,8 +13,9 @@ import { SiteHeader, SiteFooter, repo } from '../components/SiteChrome';
 import './landing.css';
 
 const download = '/download/fennec/latest';
+// The build is for Apple Silicon Macs, so every Download button says so.
 function Start() {
-  return <a className="button primary" href={download}><Download size={17}/>Download for macOS</a>;
+  return <a className="button primary download-button" href={download}><Download size={17}/><span className="download-label">Download for macOS<small>Apple Silicon</small></span></a>;
 }
 
 export default function Home() {
@@ -30,7 +31,6 @@ export default function Home() {
           <Start/>
           <a className="button secondary" href={repo}><Github size={18}/>GitHub</a>
         </div>
-        <span className="platform-note hero-enter hero-delay-3">macOS · Apple Silicon</span>
       </section>
 
       <div className="demo-wrap hero-enter hero-delay-5"><Demo/></div>

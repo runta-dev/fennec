@@ -56,10 +56,6 @@
 .open-links{flex-wrap:wrap}
 @media(max-width:760px){.supported-agents{margin-bottom:28px}.supported-agents ul{gap:16px 22px}.supported-agents li{font-size:12px}}
 
-/* The compact header keeps only the wordmark, theme toggle and Download. */
-@media(max-width:760px) {
-  .fennec-header nav { display:none; }
-}
 @media(max-width:360px) {
   .fennec-header { padding-inline:12px; gap:8px; }
   .fennec-header .wordmark { font-size:20px; gap:5px; }
