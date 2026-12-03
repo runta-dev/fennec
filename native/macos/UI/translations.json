@@ -3601,6 +3601,41 @@
       "zh-CN": "暂时无法完成准备，请重试。",
       "zh-TW": "暫時無法完成準備，請重試。"
     },
+    "ui.setup_failed_connecting": {
+      "en-US": "Could not connect to the cloud computer. Please retry.",
+      "ja": "クラウドコンピュータに接続できませんでした。再試行してください。",
+      "ko": "클라우드 컴퓨터에 연결할 수 없습니다. 다시 시도하세요.",
+      "zh-CN": "无法连接到云电脑，请重试。",
+      "zh-TW": "無法連線到雲端電腦，請重試。"
+    },
+    "ui.setup_failed_resources": {
+      "en-US": "Cloud computer resources are not ready yet. Please retry.",
+      "ja": "クラウドコンピュータのリソースがまだ準備できていません。再試行してください。",
+      "ko": "클라우드 컴퓨터 리소스가 아직 준비되지 않았습니다. 다시 시도하세요.",
+      "zh-CN": "云电脑资源尚未就绪，请重试。",
+      "zh-TW": "雲端電腦資源尚未就緒，請重試。"
+    },
+    "ui.setup_failed_session_service": {
+      "en-US": "Could not start the session service on the cloud computer. Please retry.",
+      "ja": "クラウドコンピュータでセッションサービスを開始できませんでした。再試行してください。",
+      "ko": "클라우드 컴퓨터에서 세션 서비스를 시작할 수 없습니다. 다시 시도하세요.",
+      "zh-CN": "云电脑上的会话服务启动失败，请重试。",
+      "zh-TW": "雲端電腦上的工作階段服務啟動失敗，請重試。"
+    },
+    "ui.setup_failed_tools": {
+      "en-US": "Could not finish installing tools on the cloud computer. Please retry.",
+      "ja": "クラウドコンピュータへのツールインストールを完了できませんでした。再試行してください。",
+      "ko": "클라우드 컴퓨터에 도구 설치를 완료할 수 없습니다. 다시 시도하세요.",
+      "zh-CN": "云电脑上的工具安装未完成，请重试。",
+      "zh-TW": "雲端電腦上的工具安裝未完成，請重試。"
+    },
+    "ui.setup_failed_accounts": {
+      "en-US": "Could not finish configuring agent accounts on the cloud computer. Please retry.",
+      "ja": "クラウドコンピュータでのエージェントアカウント設定を完了できませんでした。再試行してください。",
+      "ko": "클라우드 컴퓨터에서 에이전트 계정 설정을 완료할 수 없습니다. 다시 시도하세요.",
+      "zh-CN": "云电脑上的 Agent 账号配置未完成，请重试。",
+      "zh-TW": "雲端電腦上的 Agent 帳號設定未完成，請重試。"
+    },
     "ui.unable_to_load_account_usage": {
       "en-US": "Unable to load account usage.",
       "ja": "使用量を取得できません。再試行してください",

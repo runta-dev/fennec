@@ -47,7 +47,15 @@ func installTerminalBinary(ctx context.Context, artifacts string, open func(cont
 		if stdin != nil {
 			session.Stdin = bytes.NewReader(stdin)
 		}
-		return session.Output(command)
+		stderr := &setupOutput{}
+		session.Stderr = stderr
+		out, err := session.Output(command)
+		if err != nil {
+			if tail := strings.TrimSpace(stderr.String()); tail != "" {
+				return out, fmt.Errorf("%w: %s", err, tail)
+			}
+		}
+		return out, err
 	}
 	architecture, err := run("uname -m", nil)
 	if err != nil {

@@ -136,6 +136,22 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		stageStarted, previousStage = time.Now(), stage
 		json.NewEncoder(output).Encode(map[string]string{"type": "runtime_progress", "stage": stage, "runtime_id": id, "status": status})
 	}
+	failStep := func(step, id, status string, conn *ssh.Client, err error) error {
+		if err == nil {
+			return nil
+		}
+		reportPreparationFailure(ctx, home, conn, buildPreparationFailure(home, step, id, err))
+		finishStage()
+		stageStarted, previousStage = time.Now(), "failed"
+		json.NewEncoder(output).Encode(map[string]string{
+			"type":         "runtime_progress",
+			"stage":        "failed",
+			"runtime_id":   id,
+			"status":       status,
+			"failure_step": step,
+		})
+		return &setup.StepError{Step: step, Err: err}
+	}
 	emit("allocating", "", "")
 	var inputs preparationInputs
 	inputsReady := make(chan struct{})
@@ -176,8 +192,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		if runta.BillingRestricted(err) {
 			reason = "billing_restricted"
 		}
-		emit("failed", runtime.ID, reason)
-		return err
+		return failStep("resolve", runtime.ID, reason, nil, err)
 	}
 	connectDone()
 	retained := false
@@ -316,7 +331,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	}
 	if !installationReady {
 		if err := setup.Exec(ctx, connection, "test -d / && command -v sh >/dev/null"); err != nil {
-			return err
+			return failStep("shell_check", runtime.ID, "shell check failed", connection, err)
 		}
 	}
 	json.NewEncoder(output).Encode(map[string]string{"type": "connector_ready", "runtime_id": runtime.ID})
@@ -364,6 +379,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		var stepMu sync.Mutex
 		var firstErr error
 		var firstReason string
+		var firstStep string
 		for _, step := range coreSteps {
 			stepWG.Add(1)
 			go func(st setupStep) {
@@ -378,6 +394,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 					if firstErr == nil {
 						firstErr = runErr
 						firstReason = st.reason
+						firstStep = st.stage
 						cancelSteps()
 					}
 					stepMu.Unlock()
@@ -388,8 +405,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		installDone()
 		cancelSteps()
 		if firstErr != nil {
-			emit("failed", runtime.ID, firstReason)
-			return firstErr
+			return failStep(firstStep, runtime.ID, firstReason, connection, firstErr)
 		}
 	}
 	if retained && retain[0].Terminal != nil && resident == nil {
@@ -397,7 +413,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		err := startResident(start, fmt.Sprintf(`"$HOME/.local/fennec/bin/fennec-terminal" serve --protocol=%d`, terminalstream.ProtocolVersion))
 		cancel()
 		if err != nil {
-			return err
+			return failStep("start_resident", runtime.ID, "session service startup failed", connection, err)
 		}
 	}
 	if resident != nil {
@@ -438,11 +454,11 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		if !gatewayReady {
 			emit("installing_magpie", runtime.ID, "")
 			if err = setup.Exec(ctx, connection, setup.MagpieSetupScript); err != nil {
-				return err
+				return failStep("install_magpie", runtime.ID, "model gateway setup failed", connection, err)
 			}
 			emit("starting_magpie", runtime.ID, "")
 			if err = setup.Exec(ctx, connection, setup.MagpieServiceScript); err != nil {
-				return err
+				return failStep("start_magpie", runtime.ID, "model gateway startup failed", connection, err)
 			}
 		} else {
 			launchprofile.Record("prepare.gateway_reused", time.Now(), 0)
@@ -487,8 +503,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	}()
 	accountsDone()
 	if err != nil {
-		emit("failed", runtime.ID, err.Error())
-		return err
+		return failStep("sync_accounts", runtime.ID, err.Error(), connection, err)
 	}
 	emit("configuring_routes", runtime.ID, "")
 	// A credential changed on both computers that neither side could confirm
@@ -551,8 +566,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		err = setup.Exec(ctx, connection, setup.NodeSetupScript)
 		nodeDone()
 		if err != nil {
-			emit("failed", runtime.ID, "Node setup failed")
-			return err
+			return failStep("install_node", runtime.ID, "Node setup failed", connection, err)
 		}
 		if installationErr == nil && setup.ExecPublicCheck(ctx, connection, installationMarkerScript(installation)) == nil {
 			_ = writePublicJSON(installationCheckpointPath(home), map[string]string{"fingerprint": installation})
@@ -591,8 +605,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			json.NewEncoder(output).Encode(map[string]string{"type": "route_results", "runtime_id": runtime.ID, "results": string(encodedResults)})
 		})
 	if err != nil {
-		emit("failed", runtime.ID, err.Error())
-		return err
+		return failStep("install_agents", runtime.ID, err.Error(), connection, err)
 	}
 
 	if magpie {
@@ -604,7 +617,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 				json.NewEncoder(output).Encode(map[string]string{"type": "route_results", "runtime_id": runtime.ID, "results": string(encoded)})
 			})
 		if err != nil {
-			return err
+			return failStep("recover_routes", runtime.ID, err.Error(), connection, err)
 		}
 	}
 	status := "routes_configured_inference_pending"

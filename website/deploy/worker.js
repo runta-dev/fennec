@@ -76,9 +76,59 @@ async function file(env, request, key, name) {
   return new Response(obj.body, { status, headers });
 }
 
+const MAX_DIAGNOSTIC_BYTES = 4096;
+
+function clipString(value, limit) {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  return trimmed.length > limit ? trimmed.slice(0, limit) : trimmed;
+}
+
+export async function handlePreparationFailure(request, logFn = console.log) {
+  if (request.method !== 'POST') {
+    return new Response('Method not allowed\n', { status: 405, headers: { allow: 'POST', 'cache-control': 'no-store' } });
+  }
+  const raw = await request.text();
+  if (raw.length > MAX_DIAGNOSTIC_BYTES) {
+    return new Response('Payload too large\n', { status: 413, headers: { 'cache-control': 'no-store' } });
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return new Response('Invalid JSON\n', { status: 400, headers: { 'cache-control': 'no-store' } });
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return new Response('Invalid payload\n', { status: 400, headers: { 'cache-control': 'no-store' } });
+  }
+  const step = clipString(parsed.step, 64);
+  if (!step) {
+    return new Response('Missing step\n', { status: 400, headers: { 'cache-control': 'no-store' } });
+  }
+  const entry = {
+    event: 'preparation_failure',
+    step,
+    runtime_id: clipString(parsed.runtime_id, 64),
+    exit_code: Number.isInteger(parsed.exit_code) ? parsed.exit_code : undefined,
+    reason: clipString(parsed.reason, 256),
+    stderr: clipString(parsed.stderr, 540),
+    os: clipString(parsed.os, 32),
+    arch: clipString(parsed.arch, 32),
+    env: clipString(parsed.env, 32),
+    timestamp: clipString(parsed.timestamp, 40),
+    cf_ray: clipString(request.headers.get('cf-ray') || '', 64),
+  };
+  logFn(JSON.stringify(entry));
+  return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/api/preparation-failure') {
+      return handlePreparationFailure(request);
+    }
     if (url.pathname.startsWith('/connect/ssh')) {
       const { connect } = await import('cloudflare:sockets');
       return sshTunnel(request, connect);

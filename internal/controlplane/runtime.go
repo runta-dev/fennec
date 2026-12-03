@@ -8,11 +8,15 @@ import (
 	"fennec/internal/account"
 	"fennec/internal/byoc"
 	"fennec/internal/cloudstate"
+	"fennec/internal/commandstream"
 	"fennec/internal/connectivity"
 	"fennec/internal/control"
 	"fennec/internal/runta"
+	"fennec/internal/setup"
 	"fmt"
+	"io"
 	"log"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -227,17 +231,41 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 			return
 		}
 		if err != nil || ctx.Err() != nil {
-			c.runtimeRetry = lifecycle.Err() == nil && transientPreparationFailure(err)
+			retryable := lifecycle.Err() == nil && transientPreparationFailure(err)
 			if offline && lifecycle.Err() == nil && !c.maintenance && !(c.cloudPaused && c.cloudPausedEpoch == epoch) {
+				c.runtimeRetry = retryable
 				c.runtime.Offline = true
 				c.runtime.Stage = "offline"
 				c.runtime.Error = ""
 			} else {
+				if retryable {
+					if key := deterministicFailureKey(err); key != "" {
+						if key == c.lastFailureKey {
+							c.consecutiveFailures++
+						} else {
+							c.lastFailureKey = key
+							c.consecutiveFailures = 1
+						}
+						if c.consecutiveFailures >= maxDeterministicFailureRetries {
+							retryable = false
+							log.Printf("cloud computer preparation %d: stopping automatic retries after %d consecutive deterministic failures (%s)", generation, c.consecutiveFailures, key)
+						}
+					} else {
+						c.lastFailureKey = ""
+						c.consecutiveFailures = 0
+					}
+				} else {
+					c.lastFailureKey = ""
+					c.consecutiveFailures = 0
+				}
+				c.runtimeRetry = retryable
 				c.runtime.Offline = false
 				c.runtime.Stage = "failed"
 				c.runtime.Error = "runtime_preparation_failed"
 			}
 		} else {
+			c.lastFailureKey = ""
+			c.consecutiveFailures = 0
 			c.runtime.Offline = false
 			c.runtime.Error = ""
 			c.runtime.Stage = "ready"
@@ -316,6 +344,8 @@ func (c *Controller) retryRuntime(ctx context.Context, raw json.RawMessage) (any
 		c.mu.Unlock()
 		return nil, &control.Fault{Code: "busy", Message: "Runtime preparation is already running", Retryable: true}
 	}
+	c.lastFailureKey = ""
+	c.consecutiveFailures = 0
 	c.runtime.Stage = "retrying"
 	c.mu.Unlock()
 	return c.ensureRuntime(ctx, raw)
@@ -365,6 +395,10 @@ func (c *Controller) Start(ctx context.Context) {
 					if reconnected || epochChanged {
 						retryDelay = 2 * time.Second
 						failureDelay = 2 * time.Second
+						c.mu.Lock()
+						c.lastFailureKey = ""
+						c.consecutiveFailures = 0
+						c.mu.Unlock()
 					}
 					c.mu.Lock()
 					needsReconcile := c.runtime.Epoch == account.Epoch && c.runtimeAgain && !c.runtime.Running
@@ -423,6 +457,40 @@ func (c *Controller) Start(ctx context.Context) {
 // maxFailureRetryDelay caps the backoff between automatic retries of a
 // failed preparation.
 const maxFailureRetryDelay = time.Minute
+
+// maxDeterministicFailureRetries caps consecutive automatic retries when the
+// same deterministic setup failure repeats, so the UI surfaces the failing
+// step and a Retry button instead of looping every minute forever (FEN-702).
+const maxDeterministicFailureRetries = 5
+
+func deterministicFailureKey(err error) string {
+	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return ""
+	}
+	if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+		return ""
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return ""
+	}
+	var api *runta.APIError
+	if errors.As(err, &api) {
+		return ""
+	}
+	var stepErr *setup.StepError
+	step := ""
+	if errors.As(err, &stepErr) {
+		step = stepErr.Step
+	}
+	if code, ok := commandstream.RemoteExitStatus(err); ok {
+		return fmt.Sprintf("%s:exit:%d", step, code)
+	}
+	if step != "" {
+		return fmt.Sprintf("%s:%s", step, setup.SanitizeFailureText(err.Error(), 120))
+	}
+	return ""
+}
 
 // A failed preparation is retried automatically unless only the user can fix
 // it (FEN-97). Preparation is finite and idempotent, and a manual Retry runs

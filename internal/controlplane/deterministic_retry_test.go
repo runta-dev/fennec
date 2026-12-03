@@ -1,0 +1,91 @@
+package controlplane
+
+import (
+	"context"
+	"encoding/json"
+	"fennec/internal/account"
+	"fennec/internal/commandstream"
+	"fennec/internal/runta"
+	"fennec/internal/setup"
+	"fmt"
+	"io"
+	"testing"
+	"time"
+)
+
+func TestDeterministicFailureStopsRetryingAndPreservesStep(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	mgr := account.New(ctx, &testCredentials{token: "tok"}, "")
+	if err := mgr.Restore(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ctrl := &Controller{Account: mgr}
+	calls := 0
+	ctrl.Prepare = func(ctx context.Context, _ account.Principal, out io.Writer) error {
+		calls++
+		_ = json.NewEncoder(out).Encode(map[string]string{
+			"type":         "runtime_progress",
+			"stage":        "failed",
+			"runtime_id":   "rt-det",
+			"status":       "Go terminal service installation failed",
+			"failure_step": "terminal_binary",
+		})
+		return &setup.StepError{
+			Step: "terminal_binary",
+			Err:  fmt.Errorf("terminal service upload verification failed: %w", &commandstream.ExitError{Code: 1}),
+		}
+	}
+
+	waitDone := func() RuntimeState {
+		deadline := time.Now().Add(3 * time.Second)
+		for time.Now().Before(deadline) {
+			st := ctrl.runtimeSnapshot()
+			if !st.Running && st.Stage == "failed" {
+				return st
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Fatal("timed out waiting for failed preparation")
+		return RuntimeState{}
+	}
+
+	var st RuntimeState
+	for i := 1; i <= maxDeterministicFailureRetries; i++ {
+		if _, err := ctrl.ensureRuntime(context.Background(), nil); err != nil {
+			t.Fatalf("attempt %d ensureRuntime: %v", i, err)
+		}
+		st = waitDone()
+		wantRetrying := i < maxDeterministicFailureRetries
+		if st.Retrying != wantRetrying {
+			t.Fatalf("attempt %d: Retrying=%v, want %v (stage=%s)", i, st.Retrying, wantRetrying, st.Stage)
+		}
+		if st.Preparation["failure_step"] != "terminal_binary" {
+			t.Fatalf("attempt %d: failure_step=%q, want terminal_binary", i, st.Preparation["failure_step"])
+		}
+	}
+	if st.Preparation["stage"] != "failed" {
+		t.Fatalf("after cap: preparation stage=%q, want failed", st.Preparation["stage"])
+	}
+
+	// Manual Retry resets the consecutive failure counter.
+	if _, err := ctrl.retryRuntime(context.Background(), nil); err != nil {
+		t.Fatalf("manual retryRuntime: %v", err)
+	}
+	st = waitDone()
+	if !st.Retrying {
+		t.Fatalf("after manual retry: Retrying=%v, want true", st.Retrying)
+	}
+}
+
+func TestTransientFailureNeverHitsDeterministicCap(t *testing.T) {
+	if key := deterministicFailureKey(io.EOF); key != "" {
+		t.Fatalf("io.EOF should not have deterministic key, got %q", key)
+	}
+	if key := deterministicFailureKey(&runta.APIError{Status: 520}); key != "" {
+		t.Fatalf("Runta 520 should not have deterministic key, got %q", key)
+	}
+	if key := deterministicFailureKey(&setup.StepError{Step: "herdr", Err: &commandstream.ExitError{Code: 69}}); key != "herdr:exit:69" {
+		t.Fatalf("unexpected deterministic key: %q", key)
+	}
+}

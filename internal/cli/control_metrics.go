@@ -262,6 +262,9 @@ func (s *daemonServices) runtimeMetrics(ctx context.Context, _ json.RawMessage, 
 						if rt.Stage == "preparing" || rt.Stage == "retrying" {
 							status = "connecting"
 						}
+						if rt.Stage == "failed" && !rt.Retrying && rt.Preparation["status"] != "billing_restricted" {
+							status = "setup_failed"
+						}
 						if rt.Stage == "offline" {
 							status = "offline"
 						}

@@ -7,6 +7,62 @@ import (
 	"unicode"
 )
 
+// StepError records which preparation step failed so callers can report the
+// failing stage and stop repeating deterministic failures.
+type StepError struct {
+	Step string
+	Err  error
+}
+
+func (e *StepError) Error() string {
+	if e == nil || e.Err == nil {
+		return ""
+	}
+	return e.Err.Error()
+}
+
+func (e *StepError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
+}
+
+// SanitizeFailureText redacts credentials, emails, local home paths, and
+// control characters from diagnostic output, keeping at most maxRunes runes
+// from the tail when maxRunes > 0.
+func SanitizeFailureText(raw string, maxRunes int, accounts ...string) string {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return ""
+	}
+	for _, account := range accounts {
+		if account = strings.TrimSpace(account); account != "" {
+			text = strings.ReplaceAll(text, account, "<account>")
+		}
+	}
+	text = secretAssignment.ReplaceAllString(text, "$1<redacted>")
+	text = emailPattern.ReplaceAllString(text, "<email>")
+	text = homePathPattern.ReplaceAllString(text, "${1}<user>")
+	text = secretShaped.ReplaceAllString(text, "<redacted>")
+	text = strings.Map(func(r rune) rune {
+		if r == '\n' {
+			return '\n'
+		}
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, text)
+	text = strings.TrimSpace(text)
+	if maxRunes > 0 {
+		if runes := []rune(text); len(runes) > maxRunes {
+			text = "…" + string(runes[len(runes)-maxRunes:])
+		}
+	}
+	return text
+}
+
 // failureReason turns a command's stderr into one short line that is safe to
 // log and to show in status: the last line that is not a log-prefixed trace,
 // with the given account names replaced and anything shaped like a credential
@@ -26,6 +82,8 @@ func failureReason(stderr []byte, accounts ...string) string {
 		}
 	}
 	reason = secretAssignment.ReplaceAllString(reason, "$1<redacted>")
+	reason = emailPattern.ReplaceAllString(reason, "<email>")
+	reason = homePathPattern.ReplaceAllString(reason, "${1}<user>")
 	reason = secretShaped.ReplaceAllString(reason, "<redacted>")
 	reason = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -42,6 +100,8 @@ func failureReason(stderr []byte, accounts ...string) string {
 var (
 	logPrefix        = regexp.MustCompile(`^\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2} `)
 	secretAssignment = regexp.MustCompile(`(?i)\b((?:access_token|refresh_token|id_token|token|api[_-]?key|secret|password)["']?\s*[:=]\s*["']?|bearer\s+)[^\s"',]+`)
+	emailPattern     = regexp.MustCompile(`\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b`)
+	homePathPattern  = regexp.MustCompile(`(/(?:Users|home)/)[A-Za-z0-9._\-]+`)
 	secretShaped     = regexp.MustCompile(`[A-Za-z0-9_\-+/=.]{32,}`)
 )
 

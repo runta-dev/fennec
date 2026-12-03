@@ -1047,8 +1047,23 @@ window.renderPreparation = state => {
   }
   const billing = state.stage === 'failed' && state.status === 'billing_restricted';
   if (state.stage === 'failed' && !billing) {
+    const failureStepMessages = {
+      resolve: "[[i18n:ui.setup_failed_connecting]]",
+      shell_check: "[[i18n:ui.setup_failed_connecting]]",
+      capacity: "[[i18n:ui.setup_failed_resources]]",
+      terminal_binary: "[[i18n:ui.setup_failed_session_service]]",
+      herdr: "[[i18n:ui.setup_failed_session_service]]",
+      start_resident: "[[i18n:ui.setup_failed_session_service]]",
+      manifest: "[[i18n:ui.setup_failed_tools]]",
+      install_node: "[[i18n:ui.setup_failed_tools]]",
+      install_agents: "[[i18n:ui.setup_failed_tools]]",
+      sync_accounts: "[[i18n:ui.setup_failed_accounts]]",
+      install_magpie: "[[i18n:ui.setup_failed_accounts]]",
+      start_magpie: "[[i18n:ui.setup_failed_accounts]]",
+      recover_routes: "[[i18n:ui.setup_failed_accounts]]"
+    };
     const detail = document.createElement('p');
-    detail.textContent = "[[i18n:ui.unable_to_finish_setup_please_retry]]";
+    detail.textContent = failureStepMessages[state.failure_step] || "[[i18n:ui.unable_to_finish_setup_please_retry]]";
     panel.append(detail);
   }
   if (billing) {
@@ -1356,6 +1371,7 @@ function drawRuntimeMetrics() {
     : st === 'not_created' ? t('[[i18n:ui.not_created]]')
     : (st === 'checking' || st === 'unknown') ? t('[[i18n:ui.checking]]')
     : st === 'connecting' ? t('[[i18n:ui.connecting]]')
+    : st === 'setup_failed' ? t('[[i18n:ui.environment_preparation_failed]]')
     : t('[[i18n:ui.cloud_temporarily_unavailable]]');
   head.append(titleWrap, spec);
   const emptyRow = document.createElement('div');
@@ -1370,15 +1386,23 @@ function drawRuntimeMetrics() {
      : st === 'not_created' ? t('[[i18n:ui.no_cloud_computer_created_yet]]')
      : (st === 'checking' || st === 'unknown') ? t('[[i18n:ui.cloud_status_checking]]')
      : st === 'connecting' ? t('[[i18n:ui.connecting_to_cloud_computer]]')
+     : st === 'setup_failed' ? t('[[i18n:ui.unable_to_finish_setup_please_retry]]')
      : t('[[i18n:ui.cloud_waiting_for_recovery]]');
   emptyRow.append(msg);
-  if (st === 'not_created' || st === 'billing_restricted') {
+  if (st === 'not_created' || st === 'billing_restricted' || st === 'setup_failed') {
    const btn = document.createElement('button');
    btn.type = 'button';
    btn.className = 'version-action';
    if (st === 'billing_restricted') {
     btn.textContent = lastBillingPayload && lastBillingPayload.plan ? t('[[i18n:ui.add_credits]]') : t('[[i18n:ui.choose_a_plan]]');
     btn.onclick = () => send('open-billing');
+   } else if (st === 'setup_failed') {
+    btn.textContent = t('[[i18n:ui.retry]]');
+    btn.onclick = () => {
+     lastMetricsPayload = { ready: false, status: 'connecting' };
+     drawRuntimeMetrics();
+     send('retry-runtime');
+    };
    } else {
     btn.textContent = t('[[i18n:ui.create]]');
     btn.onclick = () => {
