@@ -1,16 +1,16 @@
 import type { CSSProperties, ReactNode } from 'react';
 import './hero-loop.css';
 
-// Landing hero: Fennec Cloud sits in the center, running every agent around
-// the clock, with six machines around it. Worker computers (Mac mini, Windows
-// PC, Linux build box) sit on one side and your screens (laptop, iPad, iPhone)
-// on the other. Each machine has a two-lane link to the cloud: work goes out
-// on one lane and results come back on the other. Each link runs the same
-// 6-second cycle, offset by one second per machine, so traffic never stops.
+// Landing hero: Fennec sits in the center, running every agent around the
+// clock, with four machines around it. Your screens (laptop, iPhone) sit on
+// one side and your worker computers (Mac mini, a spare machine) on the
+// other. Each machine has a two-lane link to Fennec: work goes out on one
+// lane and results come back on the other. Each link runs the same 6-second
+// cycle, offset by 1.5 seconds per machine, so traffic never stops.
 // Pure SVG + CSS keyframes (hero-loop.css).
 //
-// The scene is drawn twice from the same parts: a wide layout (workers left,
-// screens right) and a tall one for phones (workers above, screens below), so
+// The scene is drawn twice from the same parts: a wide layout (screens left,
+// workers right) and a tall one for phones (screens above, workers below), so
 // text stays near its design size on a narrow screen.
 
 type Pt = [x: number, y: number];
@@ -34,25 +34,13 @@ type Device = {
 };
 
 const devices: Device[] = [
-  { key: 'mini', name: 'Your Mac mini', role: 'iOS & macOS builds', delay: 0, hw: 30, top: -11, bottom: 11, badge: [30, -11], shape: <>
+  { key: 'mini', name: 'Your Mac mini', role: 'iOS & macOS builds', delay: -1.5, hw: 30, top: -11, bottom: 11, badge: [30, -11], shape: <>
     <rect className="hl-dev-body" x="-30" y="-11" width="60" height="22" rx="7"/>
     <path className="hl-dev-line" d="M-25 5H25"/>
     <circle className="hl-led" cx="22" cy="-2" r="1.6"/>
     <circle className="hl-led hl-led-on hl-blink" cx="22" cy="-2" r="1.6"/>
   </> },
-  { key: 'pc', name: 'Your PC', role: 'Windows', delay: -2, hw: 32, top: -26, bottom: 25, badge: [32, -26], shape: <>
-    <rect className="hl-dev-body" x="-32" y="-26" width="64" height="40" rx="4"/>
-    <rect className="hl-dev-screen" x="-28" y="-22" width="56" height="32" rx="2"/>
-    <g className="hl-dev-mark">
-      <rect x="-6" y="-16" width="5.5" height="5.5" rx=".6"/><rect x=".5" y="-16" width="5.5" height="5.5" rx=".6"/>
-      <rect x="-6" y="-9.5" width="5.5" height="5.5" rx=".6"/><rect x=".5" y="-9.5" width="5.5" height="5.5" rx=".6"/>
-    </g>
-    <rect className="hl-dev-detail" x="-17" y="1" width="34" height="2.5" rx="1.25"/>
-    <rect className="hl-progress" x="-17" y="1" width="34" height="2.5" rx="1.25"/>
-    <path className="hl-dev-body" d="M-5 14L-7 21H7L5 14Z"/>
-    <rect className="hl-dev-body" x="-14" y="21" width="28" height="3.5" rx="1.75"/>
-  </> },
-  { key: 'linux', name: 'Your Linux box', role: 'Compiling', delay: -4, hw: 32, top: -21, bottom: 20, badge: [32, -21], shape: <>
+  { key: 'spare', name: 'Your spare machine', role: 'Builds & tests', delay: -4.5, hw: 32, top: -21, bottom: 20, badge: [32, -21], shape: <>
     <rect className="hl-dev-body" x="-32" y="-21" width="64" height="18" rx="3"/>
     <rect className="hl-dev-body" x="-32" y="2" width="64" height="18" rx="3"/>
     <path className="hl-dev-line" d="M-26-16V-8M-22-16V-8M-18-16V-8M-26 7V15M-22 7V15M-18 7V15"/>
@@ -64,7 +52,7 @@ const devices: Device[] = [
     <circle className="hl-led hl-led-on hl-blink" cx="24" cy="-12" r="1.6"/>
     <circle className="hl-led hl-led-on hl-blink hl-blink-late" cx="24" cy="11" r="1.6"/>
   </> },
-  { key: 'laptop', name: 'Your laptop', role: 'Terminal & editor', delay: -1, hw: 38, top: -26, bottom: 20, badge: [30, -26], shape: <>
+  { key: 'laptop', name: 'Your laptop', role: 'Terminal & editor', delay: 0, hw: 38, top: -26, bottom: 20, badge: [30, -26], shape: <>
     <rect className="hl-dev-body" x="-30" y="-26" width="60" height="39" rx="4"/>
     <rect className="hl-dev-screen" x="-26" y="-22" width="52" height="31" rx="2"/>
     <text className="hl-dev-mono" x="-21" y="-11">› fen</text>
@@ -74,16 +62,7 @@ const devices: Device[] = [
     <path className="hl-dev-body" d="M-38 13H38L35 18Q34 20 31 20H-31Q-34 20-35 18Z"/>
     <rect className="hl-dev-detail" x="-7" y="13" width="14" height="2" rx="1"/>
   </> },
-  { key: 'ipad', name: 'Your iPad', role: 'Every session at a glance', delay: -3, hw: 31, top: -22, bottom: 22, badge: [31, -22], shape: <>
-    <rect className="hl-dev-body" x="-31" y="-22" width="62" height="44" rx="6"/>
-    <rect className="hl-dev-screen" x="-27" y="-18" width="54" height="36" rx="3"/>
-    <rect className="hl-row-hi hl-work" x="-25" y="-15.5" width="50" height="8" rx="2"/>
-    {[-11.5, -1.5, 8.5].map((y, i) => <g key={y}>
-      <circle className="hl-running-dot" cx="-20" cy={y} r="1.8"/>
-      <rect className="hl-dev-detail" x="-15" y={y - 1.5} width={[32, 24, 28][i]} height="3" rx="1.5"/>
-    </g>)}
-  </> },
-  { key: 'iphone', name: 'Your iPhone', role: 'Reply anywhere', delay: -5, hw: 14, top: -27, bottom: 27, badge: [14, -27], shape: <>
+  { key: 'iphone', name: 'Your iPhone', role: 'Reply anywhere', delay: -3, hw: 14, top: -27, bottom: 27, badge: [14, -27], shape: <>
     <rect className="hl-dev-body" x="-14" y="-27" width="28" height="54" rx="7"/>
     <rect className="hl-dev-screen" x="-11" y="-24" width="22" height="48" rx="5"/>
     <rect className="hl-island" x="-4" y="-21.5" width="8" height="2.6" rx="1.3"/>
@@ -107,23 +86,19 @@ const layouts: Record<'wide' | 'tall', Layout> = {
   wide: {
     viewBox: '0 0 760 320', cloud: [380, 155], cloudLabel: true,
     place: {
-      mini: { at: [90, 48], side: 'left', dock: [262, 125] },
-      pc: { at: [90, 150], side: 'left', dock: [262, 155] },
-      linux: { at: [90, 258], side: 'left', dock: [262, 185] },
-      laptop: { at: [670, 48], side: 'right', dock: [498, 125] },
-      ipad: { at: [670, 150], side: 'right', dock: [498, 155] },
-      iphone: { at: [670, 258], side: 'right', dock: [498, 185] },
+      laptop: { at: [90, 95], side: 'left', dock: [262, 135] },
+      iphone: { at: [90, 225], side: 'left', dock: [262, 175] },
+      mini: { at: [670, 95], side: 'right', dock: [498, 135] },
+      spare: { at: [670, 225], side: 'right', dock: [498, 175] },
     },
   },
   tall: {
     viewBox: '0 0 380 462', cloud: [190, 230], cloudLabel: false,
     place: {
-      mini: { at: [66, 60], side: 'top', dock: [130, 153] },
-      pc: { at: [190, 60], side: 'top', dock: [190, 153] },
-      linux: { at: [314, 60], side: 'top', dock: [250, 153] },
-      laptop: { at: [66, 400], side: 'bottom', dock: [130, 307] },
-      ipad: { at: [190, 400], side: 'bottom', dock: [190, 307] },
-      iphone: { at: [314, 400], side: 'bottom', dock: [250, 307] },
+      laptop: { at: [110, 60], side: 'top', dock: [150, 153] },
+      iphone: { at: [270, 60], side: 'top', dock: [230, 153] },
+      mini: { at: [110, 400], side: 'bottom', dock: [150, 307] },
+      spare: { at: [270, 400], side: 'bottom', dock: [230, 307] },
     },
   },
 };
@@ -173,8 +148,8 @@ function Node({ d, p }: { d: Device; p: Place }) {
   // Wide layout: badges on the left column sit on the outer edge, away from the link.
   const badge: Pt = p.side === 'left' ? [-d.badge[0], d.badge[1]] : d.badge;
   const above = p.side === 'top';
-  // The bottom row of the tall layout shares one label line; the iPhone is the tallest.
-  const below = y + (p.side === 'bottom' ? 27 : d.bottom);
+  // The bottom row of the tall layout shares one label line; the spare machine is the tallest.
+  const below = y + (p.side === 'bottom' ? 20 : d.bottom);
   return (
     <g className={`hl-node hl-node-${d.key}`} style={{ '--d': `${d.delay}s` } as CSSProperties}>
       <path className="hl-lane" d={out}/>
@@ -220,7 +195,7 @@ function Cloud({ at, label, id }: { at: Pt; label: boolean; id: (n: string) => s
       {/* Nudge the contents down so the margins above the title and below the card match. */}
       <g transform="translate(0 7)">
         <image href="/fennec.svg" x="-104" y="-71" width="18" height="18"/>
-        <text className="hl-title" x="-80" y="-57.5">Fennec Cloud</text>
+        <text className="hl-title" x="-80" y="-57.5">Fennec</text>
         <circle className="hl-live hl-live-ring" cx="70" cy="-62" r="3.5"/>
         <circle className="hl-live" cx="70" cy="-62" r="3.5"/>
         <text className="hl-meta" x="105" y="-58" textAnchor="end">24/7</text>
@@ -254,7 +229,7 @@ function Scene({ layout }: { layout: 'wide' | 'tall' }) {
   const { viewBox, cloud, cloudLabel, place } = layouts[layout];
   const id = (name: string) => `hl-${name}-${layout}`;
   return (
-    <svg className={`hero-loop is-${layout}`} viewBox={viewBox} role="img" aria-label="Fennec Cloud in the center runs your agents around the clock. Your Mac mini, Windows PC and Linux build box take work from it and send results back; your laptop, iPad and iPhone stay in sync with the same sessions, in both directions.">
+    <svg className={`hero-loop is-${layout}`} viewBox={viewBox} role="img" aria-label="Fennec in the center runs your agents around the clock. Your laptop and iPhone stay in sync with the same sessions, in both directions; your Mac mini and spare machine take work from it and send results back.">
       <defs>
         <clipPath id={id('lane-clip')}><rect x={LANE_X} y="-40" width={LANE_VIEW} height="96"/></clipPath>
         <linearGradient id={id('horizon')} x1="0" x2="1">

@@ -1,6 +1,6 @@
-/* Hero loop (components/HeroLoop.tsx): Fennec Cloud in the center, six
+/* Hero loop (components/HeroLoop.tsx): Fennec in the center, four
    machines around it, each on a two-lane link. Every link runs the same 6 s
-   cycle, offset by its node's --d (0 to -5 s), so traffic never stops.
+   cycle, offset by its node's --d (0 to -4.5 s), so traffic never stops.
    Percentages are positions within one cycle:
    0–16 work travels cloud → device (out lane) · 0–4 cloud dock flashes ·
    14–42 device works (badge spins, progress fills, LEDs blink) ·
@@ -106,8 +106,8 @@
 @keyframes hl-stream { from { transform:translateX(-120px); } to { transform:translateX(0); } }
 @keyframes hl-ping { 0% { opacity:.45; transform:scale(1); } 100% { opacity:0; transform:scale(2.6); } }
 
-/* Tall layout for phones (HeroLoop.tsx, layouts.tall): workers above the
-   cloud, screens below, so the 380-wide scene renders near its design size. */
+/* Tall layout for phones (HeroLoop.tsx, layouts.tall): screens above the
+   center, workers below, so the 380-wide scene renders near its design size. */
 .hero-loop.is-tall { display:none; max-width:400px; }
 
 @media (max-width:760px) { .hero-loop { margin:-6px auto 22px; } }
