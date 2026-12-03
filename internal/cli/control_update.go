@@ -10,7 +10,6 @@ import (
 	"fennec/internal/launchprofile"
 	"fennec/internal/updater"
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -67,11 +66,13 @@ func installUpdateControl(home, executable string, settings *desktopSettings, ne
 				}
 				return nil
 			}
-			ops.PrepareServices = func(ctx context.Context, candidate string) error {
+			ops.PrepareServices = func(_ context.Context, candidate string) error {
 				defer launchprofile.Begin("update.prewarm_sessions")()
-				if err := prepareSessionUpdate(ctx, home, filepath.Join(candidate, "Contents/Resources")); err != nil {
-					log.Printf("session service update prewarm deferred: %v", err)
-				}
+				// The upload runs in the background from a private copy; staging
+				// neither waits on it nor exposes the staged tree to it.
+				startSessionPrewarm(filepath.Join(candidate, "Contents/Resources"), func(ctx context.Context, artifacts string) error {
+					return prepareSessionUpdate(ctx, home, artifacts)
+				})
 				return nil
 			}
 			baseOpenUI := ops.OpenUI
