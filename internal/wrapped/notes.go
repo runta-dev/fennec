@@ -69,19 +69,21 @@ type noteSlot struct{ x, y, w, h float64 }
 func noteSlots(n int) []noteSlot {
 	switch n {
 	case 1:
-		w, h := 720.0, 420.0
-		return []noteSlot{{(noteCardW - w) / 2, 640, w, h}}
+		w, h := 760.0, 520.0
+		return []noteSlot{{(noteCardW - w) / 2, 600, w, h}}
 	case 2:
-		w, h := 420.0, 480.0
+		// Taller patches so a 120-character line at the n2 font stays inside.
+		w, h := 460.0, 580.0
 		x0 := (noteCardW - 2*w - noteGap) / 2
-		return []noteSlot{{x0, 600, w, h}, {x0 + w + noteGap, 660, w, h}}
+		return []noteSlot{{x0, 540, w, h}, {x0 + w + noteGap, 600, w, h}}
 	}
-	w, h := 420.0, 440.0
+	// Start below the headline so rotated notes never cover "Your agents signed…".
+	w, h := 400.0, 380.0
 	x0 := (noteCardW - 2*w - noteGap) / 2
 	return []noteSlot{
-		{x0, 470, w, h},
-		{x0 + w + noteGap, 500, w, h},
-		{(noteCardW-w)/2 + 24, 500 + h + noteGap, w, h},
+		{x0, 560, w, h},
+		{x0 + w + noteGap, 590, w, h},
+		{(noteCardW-w)/2 + 24, 590 + h + noteGap, w, h},
 	}
 }
 

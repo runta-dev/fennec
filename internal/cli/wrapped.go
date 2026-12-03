@@ -205,8 +205,14 @@ func runWrapped(arguments []string, w wrappedIO) error {
 		}
 	}
 	// Asking agents costs their quota, so it needs its own yes every time:
-	// --yes and --json never ask and never start an agent.
-	askAgents := !f.yes && !f.json && w.stdinTTY && confirmAskAgents(in, w.stderr)
+	// --yes and --json never ask and never start an agent. With no askable
+	// CLI on this machine the question is skipped and the greeting card is
+	// declined card stays.
+	resolve := w.resolveAgent
+	if resolve == nil {
+		resolve = func(agent string) bool { return localAgentAvailable(agent, w.home, w.getenv) }
+	}
+	askAgents := !f.yes && !f.json && w.stdinTTY && anyAskableCLI(resolve) && confirmAskAgents(in, w.stderr)
 	report := w.collect(w.home, wrapped.Options{Year: f.year, Location: time.Local})
 	if f.lines != nil {
 		if err := report.ApplyPasted(f.lines); err != nil {
@@ -491,6 +497,20 @@ func localAgentAvailable(agent, home string, getenv func(string) string) bool {
 	return err == nil
 }
 
+// anyAskableCLI reports whether at least one agent with an ask mode has its
+// CLI on this machine. Desktop-only installs do not count.
+func anyAskableCLI(resolve func(agent string) bool) bool {
+	if resolve == nil {
+		return false
+	}
+	for _, agent := range []string{"claude", "codex", "cursor", "pi"} {
+		if wrapped.Askable(agent) && resolve(agent) {
+			return true
+		}
+	}
+	return false
+}
+
 func agentDisplayName(agent string) string {
 	if name := wrapped.AgentName(agent); name != "" {
 		return name
@@ -537,7 +557,8 @@ func askLocalAgents(report *wrapped.Report, w wrappedIO) {
 			continue
 		}
 		if !resolve(agent) {
-			skip(agent, wrapped.SkipNotFound, agentCLIName(agent)+" CLI not found")
+			// Missing CLI / desktop-only: do not ask and leave no card hint.
+			fmt.Fprintf(w.stderr, "%s skipped: %s CLI not found\n", agentDisplayName(agent), agentCLIName(agent))
 			continue
 		}
 		asked++
