@@ -133,9 +133,9 @@ mod native {
                     let _: () = msg_send![&*controller, addContentRuleList: rules];
                     let _: *mut AnyObject = msg_send![&*load_web, loadFileURL: &*load_url allowingReadAccessToURL: &*load_url];
                 });
-                let rules = NSString::from_str(r#"[{"trigger":{"url-filter":"^(https?|wss?|ftp)://"},"action":{"type":"block"}}]"#);
+                let rules = NSString::from_str(r#"[{"trigger":{"url-filter":"^https?:"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?:"},"action":{"type":"block"}},{"trigger":{"url-filter":"^ftp:"},"action":{"type":"block"}}]"#);
                 let store: Retained<AnyObject> = msg_send![class!(WKContentRuleListStore), defaultStore];
-                let _: () = msg_send![&*store, compileContentRuleListForIdentifier: &*NSString::from_str("fennec-offline-preview-v1") encodedContentRuleList: &*rules completionHandler: &*completion];
+                let _: () = msg_send![&*store, compileContentRuleListForIdentifier: &*NSString::from_str("fennec-offline-preview-v2") encodedContentRuleList: &*rules completionHandler: &*completion];
                 web
             } else {
                 let allocated: Allocated<AnyObject> = msg_send![class!(QLPreviewView), alloc];

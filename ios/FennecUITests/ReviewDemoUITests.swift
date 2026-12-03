@@ -83,7 +83,7 @@ final class ReviewDemoUITests: XCTestCase {
 
         page.tap()
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 10), "the web page didn't open")
-        sleep(1)
+        XCTAssertTrue(app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS '200 round trips'")).firstMatch.waitForExistence(timeout: 10), "the offline page body did not load")
         attach(app, "06-web-page")
         app.buttons["Close"].tap()
 

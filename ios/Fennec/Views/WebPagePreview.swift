@@ -60,8 +60,9 @@ private struct WebPageView: UIViewRepresentable {
     }
 
     static func load(_ view: WKWebView, url: URL) {
-        let rules = #"[{"trigger":{"url-filter":"^(https?|wss?|ftp)://"},"action":{"type":"block"}}]"#
-        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "fennec-offline-preview-v1", encodedContentRuleList: rules) { list, _ in
+        let rules = #"[{"trigger":{"url-filter":"^https?:"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?:"},"action":{"type":"block"}},{"trigger":{"url-filter":"^ftp:"},"action":{"type":"block"}}]"#
+        WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "fennec-offline-preview-v2", encodedContentRuleList: rules) { list, error in
+            if let error { NSLog("Offline preview rules: %@", error.localizedDescription) }
             guard let list else { return }
             view.configuration.userContentController.add(list)
             view.loadFileURL(url, allowingReadAccessTo: url)
