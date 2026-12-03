@@ -6,8 +6,8 @@ import './worker-showcase.css';
 // the job waiting in the cloud computer moves to the one worker that is free
 // (worker-showcase.css), so the picture tells the story without a caption.
 const workers = [
-  { name: 'Mac mini', os: 'macOS', icon: Monitor, job: 'iOS build' },
-  { name: 'Linux box', os: 'Linux', icon: Server, job: 'Tests' },
+  { name: 'Mac mini', icon: Monitor, job: 'iOS build' },
+  { name: 'Linux box', icon: Server, job: 'Tests' },
 ];
 
 export default function WorkerShowcase() {
@@ -23,7 +23,7 @@ export default function WorkerShowcase() {
           <li key={w.name} className="wk-row">
             <div className="wk-card">
               <w.icon size={18} strokeWidth={1.75} aria-hidden="true"/>
-              <div className="wk-name"><strong>{w.name}</strong><span>{w.os}</span></div>
+              <strong className="wk-name">{w.name}</strong>
               <span className="wk-job"><i className="wk-spin" aria-hidden="true"/>{w.job}</span>
             </div>
           </li>
@@ -31,7 +31,7 @@ export default function WorkerShowcase() {
         <li className="wk-row is-free">
           <div className="wk-card">
             <Laptop size={18} strokeWidth={1.75} aria-hidden="true"/>
-            <div className="wk-name"><strong>MacBook Pro</strong><span>macOS</span></div>
+            <strong className="wk-name">MacBook Pro</strong>
             <span className="wk-swap">
               <span className="wk-job wk-free"><i className="wk-dot" aria-hidden="true"/>Free</span>
               <span className="wk-job wk-next" aria-hidden="true"><i className="wk-spin"/>Release build</span>

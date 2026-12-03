@@ -15,7 +15,7 @@
 }
 .wk-hub > svg, .wk-card > svg { flex: none; color: var(--muted); }
 .wk-hub > svg { color: var(--text); }
-.wk-hub strong, .wk-name strong { font-size: 13px; font-weight: 500; color: var(--text); }
+.wk-hub strong, .wk-name { font-size: 13px; font-weight: 500; color: var(--text); }
 .wk-queued {
   margin-left: auto;
   padding: 3px 9px;
@@ -50,8 +50,7 @@
   bottom: 0;
   border-left: 1px solid var(--wk-line);
 }
-.wk-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.wk-name span { font: 11px var(--font-mono); color: var(--muted); }
+.wk-name { min-width: 0; }
 
 .wk-job {
   margin-left: auto;
