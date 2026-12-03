@@ -279,12 +279,12 @@ mod reopen_compact_tests {
     #[test]
     fn compacts_reopen_item_and_strips_duplicate_ref_and_markdown() {
         assert_eq!(
-            compact_reopen_line("**BLO-11** · 首屏性能退步防护：CI 加了检查", "BLO", 11),
-            ("BLO-11".into(), "首屏性能退步防护：CI 加了检查".into())
+            compact_reopen_line("**BLO-11** · First-paint guard: CI budget check", "BLO", 11),
+            ("BLO-11".into(), "First-paint guard: CI budget check".into())
         );
         assert_eq!(
-            compact_reopen_line("- [BLO-12](fennec://thread/12): 文章 `JSON-LD` 结构化数据", "BLO", 12),
-            ("BLO-12".into(), "文章 JSON-LD 结构化数据".into())
+            compact_reopen_line("- [BLO-12](fennec://thread/12): Article `JSON-LD` metadata", "BLO", 12),
+            ("BLO-12".into(), "Article JSON-LD metadata".into())
         );
         assert_eq!(
             compact_reopen_line("Line one\nLine two", "FEN", 6),

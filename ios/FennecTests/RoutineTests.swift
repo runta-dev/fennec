@@ -283,10 +283,10 @@ final class RoutineTests: XCTestCase {
     }
 
     func testReopenSummaryLayoutParsesCompactRowsWithUTF8Offsets() throws {
-        let intro = "今天自己验收关掉的线程都已上 main。"
-        let item1 = "**BLO-11** · 首屏性能退步防护：CI 加了检查"
-        let item2 = "- [BLO-12](fennec://thread/12): 文章 `JSON-LD` 结构化数据"
-        let tail = "其余例行巡检无异常。"
+        let intro = "Today's self-accepted updates are live on main — café ready."
+        let item1 = "**BLO-11** · First-paint guard — CI budget check"
+        let item2 = "- [BLO-12](fennec://thread/12): Article `JSON-LD` résumé metadata"
+        let tail = "No other routine issues."
         let firstBlock = "\(intro)\n\n\(item1)"
         let secondBlock = "\(firstBlock)\n\n\(item2)"
         let body = "\(secondBlock)\n\n\(tail)"
@@ -315,8 +315,8 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(layout.lead, intro)
         XCTAssertEqual(layout.tail, tail)
         XCTAssertEqual(layout.rows, [
-            ReopenSummaryRow(number: 11, reference: "BLO-11", summary: "首屏性能退步防护：CI 加了检查"),
-            ReopenSummaryRow(number: 12, reference: "BLO-12", summary: "文章 JSON-LD 结构化数据"),
+            ReopenSummaryRow(number: 11, reference: "BLO-11", summary: "First-paint guard — CI budget check"),
+            ReopenSummaryRow(number: 12, reference: "BLO-12", summary: "Article JSON-LD résumé metadata"),
         ])
     }
 }
