@@ -75,7 +75,7 @@ func reportPreparationFailure(ctx context.Context, home string, conn *ssh.Client
 	// The details stay on this device's log and the cloud computer's
 	// preparation-failures.jsonl. Only the anonymous preparation_failed
 	// telemetry event (step, kind of error, exit code) leaves them (FEN-785);
-	// v0.5.36 and v0.5.37 also posted this payload to /api/preparation-failure.
+	// v0.5.36 to v0.5.38 also posted this payload to /api/preparation-failure.
 	payload, err := json.Marshal(failure)
 	if err != nil {
 		return

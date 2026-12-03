@@ -12,7 +12,7 @@
 //
 // /api/telemetry takes Fennec's anonymous usage events (telemetry.js,
 // docs/telemetry.md). /api/preparation-failure is the older diagnostic report
-// that v0.5.36 and v0.5.37 send; later versions send preparation_failed to
+// that v0.5.36 to v0.5.38 send; later versions send preparation_failed to
 // /api/telemetry instead.
 
 import { sshTunnel } from './ssh-tunnel.js';
