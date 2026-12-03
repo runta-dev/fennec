@@ -316,7 +316,7 @@ cleanup_vm() {
     tart stop --timeout 30 "$vm_name" >/dev/null 2>&1 || return 1
     return 0
   fi
-  if tart list -q 2>/dev/null | grep -qx "$vm_name"; then
+  if tart list -q 2>/dev/null | grep -x "$vm_name" >/dev/null; then
     tart stop --timeout 15 "$vm_name" >/dev/null 2>&1 || true
   fi
   if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
@@ -324,7 +324,7 @@ cleanup_vm() {
     sleep 2
     kill -9 "$pid" 2>/dev/null || true
   fi
-  if tart list -q 2>/dev/null | grep -qx "$vm_name"; then
+  if tart list -q 2>/dev/null | grep -x "$vm_name" >/dev/null; then
     tart delete "$vm_name" >/dev/null 2>&1 || true
   fi
 }
@@ -337,13 +337,13 @@ boot_vm_slot() {
   if [ "${persistent:-0}" = 1 ]; then vm_name="$PERSISTENT_VM"; fi
   local log_file="$STATE_DIR/$slot.tart.log"
 
-  if ! tart list -q 2>/dev/null | grep -qx "$BASE_VM"; then
+  if ! tart list -q 2>/dev/null | grep -x "$BASE_VM" >/dev/null; then
     echo "ERROR: base VM '$BASE_VM' does not exist" >&2
     return 1
   fi
 
   if [ "${persistent:-0}" = 1 ]; then
-    if ! tart list -q | grep -qx "$vm_name"; then
+    if ! tart list -q | grep -x "$vm_name" >/dev/null; then
       TART_NO_AUTO_PRUNE=1 tart clone "$BASE_VM" "$vm_name" >/dev/null || return 1
     fi
   else
