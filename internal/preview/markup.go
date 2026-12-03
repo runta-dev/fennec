@@ -51,6 +51,8 @@ func Parse(text string) []Part {
 				session := ""
 				if match := scopedMarker.FindStringSubmatch(trimmed); len(match) == 3 {
 					session = match[1]
+				} else if match := scopedURL.FindStringSubmatch(trimmed); len(match) == 3 {
+					session = match[1]
 				}
 				parts = append(parts, Part{Ref: ref, Session: session})
 				continue
@@ -84,12 +86,16 @@ func Parse(text string) []Part {
 var marker = regexp.MustCompile(`^(?:!\[(?:\\.|[^\]\\])*\]\(fennec-preview:|!?\[(?:\\.|[^\]\\])*\]\(http://(?:localhost|127\.0\.0\.1):47823/p/[a-z0-9-]{3,40}/)(pv_[a-f0-9]{32})\)$`)
 
 var scopedMarker = regexp.MustCompile(`^!?\[(?:\\.|[^\]\\])*\]\((?:fennec-preview://|http://(?:localhost|127\.0\.0\.1):47823/p/)([a-z0-9-]{3,40})/(pv_[a-f0-9]{32})\)$`)
+var scopedURL = regexp.MustCompile(`^(?:fennec-preview://|http://(?:localhost|127\.0\.0\.1):47823/p/)([a-z0-9-]{3,40})/(pv_[a-f0-9]{32})$`)
 
 func parseMarker(value string) string {
 	if len(value) > 2048 {
 		return ""
 	}
 	if match := scopedMarker.FindStringSubmatch(value); len(match) == 3 {
+		return match[2]
+	}
+	if match := scopedURL.FindStringSubmatch(value); len(match) == 3 {
 		return match[2]
 	}
 	match := marker.FindStringSubmatch(value)

@@ -32,7 +32,7 @@ func TestPreviewLinkAndLegacyMarker(t *testing.T) {
 	if link != "[Chart](fennec-preview://amber-cedar/"+ref+")" {
 		t.Fatal(link)
 	}
-	for _, line := range []string{link, "![Chart](fennec-preview:" + ref + ")", "![Chart](http://127.0.0.1:47823/p/amber-cedar/" + ref + ")"} {
+	for _, line := range []string{link, "![Chart](fennec-preview:" + ref + ")", "![Chart](http://127.0.0.1:47823/p/amber-cedar/" + ref + ")", "http://localhost:47823/p/amber-cedar/" + ref, "fennec-preview://amber-cedar/" + ref} {
 		if parts := Parse(line); len(parts) != 1 || parts[0].Ref != ref {
 			t.Fatalf("%q: %v", line, parts)
 		}
