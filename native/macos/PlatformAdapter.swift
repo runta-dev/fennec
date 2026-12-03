@@ -64,14 +64,28 @@ func prepareApplicationInstallation(_ completion: @escaping (String?) -> Void) {
         panel.prompt = text("installation.install_here")
         selected(panel.runModal() == .OK ? panel.url?.appendingPathComponent("Fennec.app").path : nil)
     }
-    func openInstalled(_ path: String) {
+    func finishInstallation(_ path: String) {
+        let cleanup = Process()
+        cleanup.executableURL = URL(fileURLWithPath:path).appendingPathComponent("Contents/MacOS/fen")
+        cleanup.arguments = ["install", "--eject-source", Bundle.main.bundlePath, "--installer-pid", String(ProcessInfo.processInfo.processIdentifier)]
+        cleanup.currentDirectoryURL = URL(fileURLWithPath:"/")
+        cleanup.standardInput = FileHandle.nullDevice
+        cleanup.standardOutput = FileHandle.nullDevice
+        cleanup.standardError = FileHandle.nullDevice
+        try? cleanup.run()
+        NSApp.terminate(nil)
+    }
+    func openInstalled(_ path: String, cleanupSource: Bool = false) {
         // Go stops only the replaced installation, preserving other app copies.
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
         configuration.arguments = ["--installed-application",path]
         NSWorkspace.shared.openApplication(at:URL(fileURLWithPath:path),configuration:configuration) { _, error in
             DispatchQueue.main.async {
-                if error == nil { NSApp.terminate(nil) }
+                if error == nil {
+                    if cleanupSource { finishInstallation(path) }
+                    else { NSApp.terminate(nil) }
+                }
                 else {
                 let alert = NSAlert()
                 alert.messageText = text("installation.fennec_is_installed")
@@ -113,8 +127,8 @@ func prepareApplicationInstallation(_ completion: @escaping (String?) -> Void) {
                 } else { NSApp.terminate(nil) }
                 return
             }
-            if result?["ui_restarted"] as? Bool == true {NSApp.terminate(nil)}
-            else {openInstalled(path)}
+            if result?["ui_restarted"] as? Bool == true {finishInstallation(path)}
+            else {openInstalled(path,cleanupSource:true)}
         }
     }
     var inspection = ["install", "--check"]

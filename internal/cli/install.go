@@ -21,11 +21,21 @@ func installCommand(args []string, output io.Writer) error {
 	replace := flags.Bool("replace", false, "Replace an existing Fennec installation")
 	destination := flags.String("destination", "", "Destination application path")
 	installed := flags.String("installed-application", "", "Verify a known installed copy (inspection only)")
+	ejectSource := flags.String("eject-source", "", "Best-effort cleanup after installation")
+	installerPID := flags.Int("installer-pid", 0, "Installer process to wait for before cleanup")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected install arguments")
+	}
+	if *ejectSource != "" {
+		if runtime.GOOS == "darwin" && !*check && !*replace && *destination == "" && *installed == "" {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			installation.EjectInstallationSource(ctx, *ejectSource, *installerPID)
+		}
+		return nil
 	}
 	executable, err := os.Executable()
 	if err != nil {
