@@ -195,3 +195,16 @@ func TestSessionSteerToAFinishedThreadFailsWhenTheRunInputIsUnconfirmed(t *testi
 		t.Fatal(err)
 	}
 }
+
+func TestSessionSteerToAFinishedSessionSaysToCreateANewOne(t *testing.T) {
+	f := newSteerFixture(t)
+	f.continue_ = func(board.Request) {
+		if _, err := f.store.FailInputWith(f.project.ID, 1, f.request.Session, board.SessionFinishedFailure); err != nil {
+			t.Error(err)
+		}
+	}
+	_, err := f.steer()
+	if err == nil || ExitCode(err) != 6 || !strings.Contains(err.Error(), `"code":"session_finished"`) || !strings.Contains(err.Error(), board.SessionFinishedFailure) || strings.Contains(err.Error(), "not submitted") {
+		t.Fatal(err)
+	}
+}

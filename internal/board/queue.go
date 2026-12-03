@@ -368,6 +368,10 @@ func (s Store) FailInput(project string, n int, session string) (Request, error)
 // queue, so it is not delivered. `fen session steer` reports the same words.
 const NotSubmittedPrefix = "queued, not submitted: "
 
+// SessionFinishedFailure is the reason when the agent's run has already ended,
+// so no input can reach it.
+const SessionFinishedFailure = "session is finished; start a new one with fen session create"
+
 // FailInputWith is FailInput with the reason the input was not confirmed,
 // shown on the request as "queued, not submitted: <reason>".
 func (s Store) FailInputWith(project string, n int, session, reason string) (Request, error) {

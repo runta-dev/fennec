@@ -38,7 +38,7 @@ func PasteRequestImages(ctx context.Context, store board.Store, query func(conte
 func SendRequest(ctx context.Context, store board.Store, query func(context.Context, string, any) (json.RawMessage, error), terminal string, request board.Request, prompt string) (err error) {
 	defer func() {
 		if err != nil {
-			err = fmt.Errorf("%w: %v", ErrInputUnconfirmed, err)
+			err = fmt.Errorf("%w: %w", ErrInputUnconfirmed, err)
 		}
 	}()
 	if len(request.Runs) > 0 {

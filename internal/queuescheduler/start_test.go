@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"fennec/internal/board"
+	r "fennec/internal/runtime"
 )
 
 // FEN-332: runs are given out when a request is filed. With no Launcher (as
@@ -246,5 +247,22 @@ func TestUnsubmittedReasonIsWhatFollowsTheSentinel(t *testing.T) {
 		if got := unsubmittedReason(test.err); got != test.want {
 			t.Errorf("%v: got %q, want %q", test.err, got, test.want)
 		}
+	}
+}
+
+// A session whose run already ended refuses input as "finished"; the request
+// must say to start a new session, not leak the runtime's refusal.
+func TestFinishedSessionRefusalSaysToStartANewSession(t *testing.T) {
+	store := board.Store{Home: t.TempDir(), Role: "cloud", RunID: board.RunIDs("calm-fox")}
+	p, req := startingRequest(t, store)
+	if err := startFailed(store, p.ID, req.Number, req.Session, fmt.Errorf("%w: %w", ErrInputUnconfirmed, r.HerdrRefusal("finished"))); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := lastRunState(t, store, p, req.Number)
+	if want := board.NotSubmittedPrefix + board.SessionFinishedFailure; got.Failure != want {
+		t.Fatalf("failure %q, want %q", got.Failure, want)
+	}
+	if got := unsubmittedReason(fmt.Errorf("%w: %w", ErrInputUnconfirmed, r.HerdrRefusal("blocked"))); got != "Herdr refused input: blocked" {
+		t.Fatalf("other refusals changed: %q", got)
 	}
 }

@@ -146,6 +146,9 @@ func startFailed(store board.Store, project string, number int, session string, 
 // in the error, on one line, credential-like text redacted, bounded like
 // StartFailure. It is empty when the error gives no reason.
 func unsubmittedReason(err error) string {
+	if r.HerdrRefusalKind(err) == "finished" {
+		return board.SessionFinishedFailure
+	}
 	text := err.Error()
 	if i := strings.LastIndex(text, ErrInputUnconfirmed.Error()); i >= 0 {
 		text = text[i+len(ErrInputUnconfirmed.Error()):]

@@ -23,6 +23,9 @@ func notSubmitted(reason string) error {
 	if !strings.HasPrefix(reason, board.NotSubmittedPrefix) {
 		reason = board.NotSubmittedPrefix + reason
 	}
+	if strings.Contains(reason, board.SessionFinishedFailure) {
+		return &sessionCommandError{code: "session_finished", message: board.SessionFinishedFailure, exit: 6}
+	}
 	return &sessionCommandError{code: "not_submitted", message: reason, exit: 1}
 }
 
