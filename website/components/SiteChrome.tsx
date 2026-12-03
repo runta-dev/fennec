@@ -21,6 +21,6 @@ export function SiteHeader({ brand = fennecBrand, cta = { label: 'Get started', 
   return <header className={'site-header' + (brand === fennecBrand ? ' fennec-header' : '')}><Wordmark brand={brand} size={34}/><nav aria-label="Main navigation">{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}</a>)}<a href={repo}>GitHub <ArrowUpRight size={12}/></a></nav><div className="header-actions"><ThemeToggle/><a className="nav-download" href={cta.href}>{cta.label} <ArrowDown size={14}/></a></div></header>;
 }
 
-export function SiteFooter({ brand = fennecBrand, tagline = 'Any agent, long-horizon.' }: { brand?: Brand; tagline?: string }) {
+export function SiteFooter({ brand = fennecBrand, tagline = 'Always-on home for your agents.' }: { brand?: Brand; tagline?: string }) {
   return <footer><Wordmark brand={brand} size={28}/><p className="footer-attribution">{tagline} Built by <a href={runta}>Runta</a>.</p><div>{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}</a>)}<a href={repo}>GitHub</a><a href={runta}>Runta</a><a href="/privacy/">Privacy</a></div><small>© {new Date().getFullYear()} Runta</small></footer>;
 }

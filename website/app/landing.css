@@ -337,3 +337,8 @@ html.motion-enabled .supported-agents[data-revealed="true"] li {
   .landing-mobile { grid-template-columns:1.1fr 1fr; }
   .landing-mobile > .mobile-copy { order:2; }
 }
+
+/* Worker computers figure (FEN-787) */
+.worker-proof > figcaption { font:12px var(--font-mono); color:var(--muted); margin:0 0 12px; }
+.worker-proof > .resume-session + .resume-session { border-top:0; }
+.worker-proof > .resume-session > svg { margin-left:0; flex-shrink:0; }

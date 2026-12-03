@@ -7,11 +7,11 @@ import './theme.css';
 export const metadata = {
   metadataBase: new URL('https://fennec.runta.com'),
   alternates: { canonical: '/' },
-  title: 'Fennec — Any agent, long-horizon',
-  description: 'Your coding agents, running in the cloud. Connected to your Mac.',
+  title: 'Fennec — Always-on home for your agents',
+  description: 'Fennec runs your agents on a cloud computer that stays on. Machines you already own take the heavy work, and you keep the terminal you already use.',
   icons: { icon: '/fennec.svg', apple: '/og-image.png' },
-  openGraph: { url: 'https://fennec.runta.com/', title: 'Fennec — Any agent, long-horizon', description: 'Your coding agents, running in the cloud. Connected to your Mac.', type: 'website', siteName: 'Fennec', images: [{ url: '/og-image.png', width: 1024, height: 1024, alt: 'Fennec' }] },
-  twitter: { card: 'summary', title: 'Fennec — Any agent, long-horizon', description: 'Your coding agents, running in the cloud. Connected to your Mac.', images: ['/og-image.png'] },
+  openGraph: { url: 'https://fennec.runta.com/', title: 'Fennec — Always-on home for your agents', description: 'Fennec runs your agents on a cloud computer that stays on. Machines you already own take the heavy work, and you keep the terminal you already use.', type: 'website', siteName: 'Fennec', images: [{ url: '/og-image.png', width: 1024, height: 1024, alt: 'Fennec' }] },
+  twitter: { card: 'summary', title: 'Fennec — Always-on home for your agents', description: 'Fennec runs your agents on a cloud computer that stays on. Machines you already own take the heavy work, and you keep the terminal you already use.', images: ['/og-image.png'] },
 };
 
 const themeScript = `(function(){try{var s=localStorage.getItem('fennec-theme');var t=(s==='dark'||s==='light')?s:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}catch(e){}})();`;

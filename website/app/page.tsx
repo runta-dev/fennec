@@ -1,5 +1,5 @@
 import type { CSSProperties } from 'react';
-import { ArrowRight, ArrowUpRight, Download, Github, Check, Smartphone } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Download, Github, Check, Smartphone, Laptop, Server, Monitor } from 'lucide-react';
 import WorkflowArchitecture from '../components/WorkflowArchitecture';
 import MagpieArchitecture from '../components/MagpieArchitecture';
 import PermissionShowcase from '../components/PermissionShowcase';
@@ -23,8 +23,8 @@ export default function Home() {
     <SiteHeader cta={{ label: 'Download', href: download }}/>
     <main className="fennec-landing">
       <section className="hero">
-        <h1 className="hero-enter">Any agent, <span>long-horizon.</span></h1>
-        <p className="hero-enter hero-delay-1">Hand Codex, Claude Code, or Antigravity a task that runs for hours. <br/>Fennec keeps it going in the cloud and brings you back to the same session.</p>
+        <h1 className="hero-enter">Always-on home <span>for your agents.</span></h1>
+        <p className="hero-enter hero-delay-1">Fennec runs Codex, Claude Code, and Antigravity on a cloud computer that stays on. <br/>Machines you already own take the heavy work, and you keep the terminal you already use.</p>
         <HeroLoop/>
         <div className="hero-actions hero-enter hero-delay-2">
           <Start/>
@@ -35,15 +35,15 @@ export default function Home() {
 
       <div className="demo-wrap hero-enter hero-delay-5"><Demo/></div>
       <section className="supported-agents" aria-labelledby="supported-agents-title" data-reveal>
-        <h2 id="supported-agents-title">Your agent. Your familiar workflow.</h2>
+        <h2 id="supported-agents-title">Run the usual command. Nothing to migrate.</h2>
         <ul>{agents.map((a, i) => <li key={a.cmd} style={{ '--i': i } as CSSProperties}><img src={'/icons/' + a.icon} width="24" height="24" alt=""/>{a.name}</li>)}</ul>
         <p className="terminal-tools">Keep your terminal <span className="terminal-tool"><img src="/icons/tmux.svg" width="18" height="18" alt=""/>tmux</span> <span className="terminal-tool"><img src="/icons/cmux.png" width="20" height="20" alt=""/>cmux</span> <span className="terminal-tool"><img src="/icons/herdr.png" width="20" height="20" alt=""/>Herdr</span> <span className="terminal-tool"><img src="/icons/rex.png" width="20" height="20" alt=""/>Rex</span> and your editor.</p>
       </section>
 
       <section className="landing-benefits" id="how-it-works" aria-labelledby="benefits-title">
-        <div className="landing-section-heading" data-reveal><h2 id="benefits-title">Run in the cloud.<br/><span>Keep your way of working.</span></h2></div>
+        <div className="landing-section-heading" data-reveal><h2 id="benefits-title">A home that never sleeps.<br/><span>Built from machines you own.</span></h2></div>
         <article className="benefit-row" data-reveal>
-          <div className="benefit-copy"><h3>Your work keeps running.</h3><p>Close your terminal or your Mac without stopping your agent. Scale your cloud computer up or down as your workload changes.</p></div>
+          <div className="benefit-copy"><h3>Always on.</h3><p>Close your laptop and the session is still there. The cloud computer keeps the work going and scales up or down with your workload.</p></div>
           <WorkflowArchitecture/>
         </article>
         <article className="benefit-row" data-reveal>
@@ -51,8 +51,16 @@ export default function Home() {
           <figure className="benefit-proof resume-proof"><code><span>›</span> fen<i className="terminal-cursor" aria-hidden="true"/></code><div className="resume-session"><img src="/icons/codex-color.svg" width="22" height="22" alt=""/><div><strong>Fix duplicate webhook deliveries</strong><span>Codex · maple-river</span></div><ArrowRight size={16}/></div></figure>
         </article>
         <article className="benefit-row" data-reveal>
-          <div className="benefit-copy"><h3>Your Mac’s tools.<br/>Your permission.</h3><p>Set Ask for approval, Approve for me, or Full access for local files and tools.</p></div>
+          <div className="benefit-copy"><h3>Your Mac, on your terms.</h3><p>Agents reach local files and tools only as far as you allow: Ask for approval, Approve for me, or Full access.</p></div>
           <PermissionShowcase/>
+        </article>
+        <article className="benefit-row" data-reveal>
+          <div className="benefit-copy"><h3>Idle machines become agent computers.</h3><p>Add a spare MacBook, a Mac mini, or a Linux box as a worker computer. The cloud computer sends builds and heavy jobs to whichever one is free, including iOS and macOS builds that need a Mac.</p></div>
+          <figure className="benefit-proof resume-proof worker-proof" aria-label="Worker computers"><figcaption>Worker computers</figcaption>
+            <div className="resume-session"><Monitor size={20}/><div><strong>Mac mini</strong><span>macOS · iOS build</span></div></div>
+            <div className="resume-session"><Server size={20}/><div><strong>Linux box</strong><span>Linux · Tests</span></div></div>
+            <div className="resume-session"><Laptop size={20}/><div><strong>MacBook Pro</strong><span>macOS · Free</span></div></div>
+          </figure>
         </article>
       </section>
 
@@ -95,7 +103,7 @@ export default function Home() {
         </div>
       </section>
 
-      <aside className="computer-use-aside" data-reveal><div><strong>Prefer a self-hosted deployment?</strong><p>Pair Fennec with a Linux server you control, in one command.</p></div><a className="text-link" href="/self-hosted/">Explore Self-hosted <ArrowUpRight size={15}/></a></aside>
+      <aside className="computer-use-aside" data-reveal><div><strong>Every layer can be yours.</strong><p>Run Fennec on Runta Cloud or on a Linux server you host. Fully self-hosted needs no Runta account.</p></div><a className="text-link" href="/self-hosted/">Explore Self-hosted <ArrowUpRight size={15}/></a></aside>
 
       <section className="landing-routing" id="model-routing" aria-labelledby="routing-title" data-reveal>
         <div className="landing-section-heading"><h2 id="routing-title">Any agent. Any provider.<br/><span>Optional routing with Magpie.</span></h2></div>
