@@ -68,7 +68,7 @@ func resolveCommand(name, path, shimDir, self string) (string, error) {
 		}
 		return original, err
 	}
-	return "", fmt.Errorf("original %s executable not found outside Fennec shims", name)
+	return "", originalNotFound{name}
 }
 
 func ExecLocal(agent string, args []string, shimDir string) error {
@@ -76,19 +76,12 @@ func ExecLocal(agent string, args []string, shimDir string) error {
 	if err != nil {
 		return err
 	}
-	original, err := ResolveOriginal(agent, os.Getenv("PATH"), shimDir, self)
+	original, env, err := PrepareLocal(agent, userHome(), shimDir, self)
 	if err != nil {
-		if Supported[agent] {
-			return notInstalled(agent)
-		}
 		return err
 	}
 	// exec replaces the launcher: terminal, signal behavior, cwd and exit code
 	// remain the original CLI's rather than being reimplemented in a wrapper.
-	env, err := LocalAgentEnvironment(agent)
-	if err != nil {
-		return err
-	}
 	return syscall.Exec(original, append([]string{original}, args...), env)
 }
 

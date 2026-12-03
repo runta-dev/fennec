@@ -20,8 +20,9 @@ func TestCursorAliasCommand(t *testing.T) {
 	if name, err := cursorAliasCommand(home, nil); err != nil || name != "cursor-agent" || agentForCommand(name) != "cursor" {
 		t.Fatal(name, err)
 	}
+	// Nothing on the PATH and nothing in this home's install dirs.
 	t.Setenv("PATH", t.TempDir())
-	if _, err := cursorAliasCommand(home, nil); err == nil {
+	if _, err := cursorAliasCommand(t.TempDir(), nil); err == nil {
 		t.Fatal("dispatched a missing agent")
 	}
 }

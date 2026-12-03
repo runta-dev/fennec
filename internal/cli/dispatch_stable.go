@@ -27,12 +27,12 @@ func cursorAliasCommand(home string, args []string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	original, cursor, err := launcher.ResolveCursorAlias(os.Getenv("PATH"), filepath.Join(home, ".local/share/fennec/shims"), self)
+	resolved, err := launcher.ResolveCursorAliasFallback(home, filepath.Join(home, ".local/share/fennec/shims"), self)
 	if err != nil {
 		return "", fmt.Errorf("%s: command not found", agentcmd.CursorAlias)
 	}
-	if !cursor {
-		return "", syscall.Exec(original, append([]string{original}, args...), os.Environ())
+	if !resolved.Cursor {
+		return "", syscall.Exec(resolved.Original, append([]string{resolved.Original}, args...), resolved.Env(os.Environ()))
 	}
 	return agentcmd.BinaryName("cursor"), nil
 }

@@ -45,7 +45,7 @@ func runAgentOriginal(arguments []string, original string) error {
 		return err
 	}
 	if original == "" {
-		original, err = launcher.ResolveOriginal(arguments[0], os.Getenv("PATH"), filepath.Join(home, ".local/share/fennec/shims"), self)
+		original, err = resolveRunAgentOriginal(arguments[0], home, self)
 	}
 	if err != nil {
 		return err
@@ -88,6 +88,13 @@ func runAgentOriginal(arguments []string, original string) error {
 		fmt.Fprintf(os.Stderr, "\nTo resume: fen resume %s\n", intent.RequestID)
 	}
 	return err
+}
+
+// resolveRunAgentOriginal finds the local CLI run-agent checks for. The cloud
+// computer runs the agent, so only the path matters, not a child environment.
+func resolveRunAgentOriginal(agent, home, self string) (string, error) {
+	resolved, err := launcher.ResolveOriginalFallback(launcher.CallerRunAgent, agent, home, filepath.Join(home, ".local/share/fennec/shims"), self)
+	return resolved.Original, err
 }
 
 var brokerLaunchRequest = launcher.RequestLaunch

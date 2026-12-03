@@ -7,6 +7,7 @@ import (
 )
 
 func TestExecLocalExplainsMissingCLI(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("PATH", t.TempDir())
 	err := ExecLocal("codex", nil, "/nonexistent-shims")
 	if !errors.Is(err, ErrNotInstalled) {

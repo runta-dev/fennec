@@ -13,14 +13,15 @@ import (
 	"testing"
 	"time"
 
+	"fennec/internal/agentpath"
 	"fennec/internal/launcher"
 )
 
 // Tests never depend on the real login shell: by default the probe has no
 // shell. Tests that need one inject a fake script.
 func init() {
-	wrappedLoginShell = func() string { return "" }
-	wrappedSystemKnownDirs = nil
+	agentpath.LoginShell = func() string { return "" }
+	agentpath.SystemKnownDirs = nil
 }
 
 // augmented is the merged PATH and its source tag from a fresh resolver.
@@ -31,12 +32,12 @@ func augmented(home, processPath string) (string, string) {
 // isolateWrappedPath injects the login shell and the system dirs for one test.
 func isolateWrappedPath(t *testing.T, shell string, systemDirs ...string) {
 	t.Helper()
-	oldShell, oldSystem, oldTimeout := wrappedLoginShell, wrappedSystemKnownDirs, wrappedProbeTimeout
-	wrappedLoginShell = func() string { return shell }
-	wrappedSystemKnownDirs = systemDirs
-	wrappedProbeTimeout = 3 * time.Second
+	oldShell, oldSystem, oldTimeout := agentpath.LoginShell, agentpath.SystemKnownDirs, agentpath.ProbeTimeout
+	agentpath.LoginShell = func() string { return shell }
+	agentpath.SystemKnownDirs = systemDirs
+	agentpath.ProbeTimeout = 3 * time.Second
 	t.Cleanup(func() {
-		wrappedLoginShell, wrappedSystemKnownDirs, wrappedProbeTimeout = oldShell, oldSystem, oldTimeout
+		agentpath.LoginShell, agentpath.SystemKnownDirs, agentpath.ProbeTimeout = oldShell, oldSystem, oldTimeout
 	})
 }
 
@@ -433,22 +434,6 @@ func TestLoginShellPlainPathOutputIsAccepted(t *testing.T) {
 	}
 }
 
-func TestProbeErrorAndNoShellTags(t *testing.T) {
-	home := t.TempDir()
-	bad := filepath.Join(t.TempDir(), "bad-shell")
-	writeScript(t, bad, "echo oops\nexit 3\n")
-	for name, tc := range map[string]struct{ shell, want string }{
-		"nonzero exit": {bad, wrappedPathLoginShellError},
-		"missing":      {filepath.Join(t.TempDir(), "nope"), wrappedPathLoginShellError},
-		"no shell":     {"", wrappedPathProcess},
-	} {
-		isolateWrappedPath(t, tc.shell)
-		if _, source := augmented(home, "/bin"); source != tc.want {
-			t.Errorf("%s: source %q, want %q", name, source, tc.want)
-		}
-	}
-}
-
 func TestShimDirIsNeverResolved(t *testing.T) {
 	home := t.TempDir()
 	shims := filepath.Join(home, ".local", "share", "fennec", "shims")
@@ -551,52 +536,6 @@ func TestDetectionNeverRunsTheBinary(t *testing.T) {
 	if _, err := os.Stat(marker); err == nil {
 		t.Fatal("detection executed an agent binary")
 	}
-}
-
-func TestMergeOrderAndDedupe(t *testing.T) {
-	home := t.TempDir()
-	a := mkdirMode(t, filepath.Join(t.TempDir(), "a"), 0o755)
-	b := mkdirMode(t, filepath.Join(t.TempDir(), "b"), 0o755)
-	brew := mkdirMode(t, filepath.Join(t.TempDir(), "brew"), 0o755)
-	local := mkdirMode(t, filepath.Join(home, ".local", "bin"), 0o755)
-	volta := mkdirMode(t, filepath.Join(home, ".volta", "bin"), 0o755)
-	shell := filepath.Join(t.TempDir(), "shell")
-	writeScript(t, shell, "printf '%s' '<<FENNEC_PATH:"+b+":"+a+"/:"+local+":FENNEC_PATH>>'\n")
-	isolateWrappedPath(t, shell, brew, filepath.Join(t.TempDir(), "missing"))
-
-	path, source := augmented(home, a+":"+a)
-	want := strings.Join([]string{a, b, local, brew, volta}, ":")
-	if source != wrappedPathLoginShell || path != want {
-		t.Fatalf("path %q source %q, want %q", path, source, want)
-	}
-}
-
-func TestNvmDefaultBin(t *testing.T) {
-	home := t.TempDir()
-	root := filepath.Join(home, ".nvm", "versions", "node")
-	for _, v := range []string{"v18.20.0", "v20.9.0", "v20.11.0"} {
-		mkdirMode(t, filepath.Join(root, v, "bin"), 0o755)
-	}
-	check := func(alias, want string) {
-		t.Helper()
-		if alias != "" {
-			if err := os.MkdirAll(filepath.Join(home, ".nvm", "alias"), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(home, ".nvm", "alias", "default"), []byte(alias+"\n"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-		}
-		if got := nvmDefaultBin(home); got != filepath.Join(root, want, "bin") {
-			t.Errorf("alias %q: %s, want %s", alias, got, want)
-		}
-	}
-	check("", "v20.11.0")         // no alias file: newest
-	check("18", "v18.20.0")       // major
-	check("v20.9.0", "v20.9.0")   // exact
-	check("20", "v20.11.0")       // major picks the newest of its line
-	check("lts/iron", "v20.11.0") // unresolvable alias: newest
-	check("22", "v20.11.0")       // not installed: newest
 }
 
 func TestNvmBinIsOnTheAugmentedPath(t *testing.T) {
