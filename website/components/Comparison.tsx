@@ -20,12 +20,13 @@ type Cell = [mark: Mark, note?: string];
 type Row = { label: string; cells: [fennec: Cell, cursor: Cell, codex: Cell] };
 
 // Only rows where the products differ: a row every product checks says
-// nothing.
+// nothing. Labels and notes are plain words for people who do not live in a
+// terminal; the competitor facts behind them are in the sources above.
 const rows: Row[] = [
-  { label: 'Durable, persistent sessions', cells: [['yes', 'Keep running with your laptop closed'], ['yes'], ['partly', 'Only if the host stays on']] },
-  { label: 'Always-on cloud computer', cells: [['yes', 'Runta Cloud or your own server'], ['yes', 'Cursor-hosted Ubuntu VMs'], ['no', 'Runs on a computer you keep awake']] },
-  { label: 'Your existing model plan', cells: [['yes', 'Provider plan or API key'], ['no', 'Uses Cursor plan usage'], ['partly', 'ChatGPT plan']] },
-  { label: 'Spreads one session across your spare machines', cells: [['yes', 'Jobs go to whichever machine is free'], ['no', 'One worker per chat'], ['no', 'One host per chat']] },
+  { label: 'Keeps working when you close your laptop', cells: [['yes'], ['yes'], ['partly', 'Only while your computer stays on']] },
+  { label: 'A computer in the cloud that never sleeps', cells: [['yes', 'Runta Cloud, or your own'], ['yes', 'Cursor’s computers'], ['no', 'You keep your own computer on']] },
+  { label: 'Use the ChatGPT or Claude plan you already have', cells: [['yes'], ['no', 'Uses your Cursor plan'], ['partly', 'ChatGPT only']] },
+  { label: 'Puts your spare computers to work on one task', cells: [['yes', 'Each job goes to whichever computer is free'], ['no', 'One computer per chat'], ['no', 'One computer per chat']] },
 ];
 
 // Most checks first, then partial, then none; ties keep the order above.

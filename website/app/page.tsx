@@ -92,7 +92,7 @@ export default function Home() {
       </section>
 
       <section className="landing-compare" id="compare" aria-labelledby="compare-title" data-reveal>
-        <div className="landing-section-heading"><h2 id="compare-title">Every machine you own.<br/><span>How Fennec compares.</span></h2></div>
+        <div className="landing-section-heading"><h2 id="compare-title">All your computers, working for you.<br/><span>How Fennec compares.</span></h2></div>
         <Comparison/>
       </section>
 
