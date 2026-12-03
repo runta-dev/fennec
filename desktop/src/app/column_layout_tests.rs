@@ -634,14 +634,22 @@ fn external_service_shows_connection_status_in_list_and_detail(cx: &mut TestAppC
     });
     cx.run_until_parked();
     assert!(cx.debug_bounds("ingestion-detail-connection").is_some(), "connection status in detail modal");
-    for connection in ["connected", "disconnected", "error", ""] {
+    for connection in ["connected", "disconnected", "error"] {
         app.update(cx, |app, cx| {
             let face = app.ingestion_feeds.get_mut("fennec").unwrap().faces.get_mut("discord-server-monitor").unwrap();
             face.connection = connection.into();
             cx.notify();
         });
         cx.run_until_parked();
-        assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_none(), "hide {connection} in list row");
-        assert!(cx.debug_bounds("ingestion-detail-connection").is_none(), "hide {connection} in detail modal");
+        assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_some(), "show {connection} badge in list row");
+        assert!(cx.debug_bounds("ingestion-detail-connection").is_some(), "show {connection} badge in detail modal");
     }
+    app.update(cx, |app, cx| {
+        let face = app.ingestion_feeds.get_mut("fennec").unwrap().faces.get_mut("discord-server-monitor").unwrap();
+        face.connection.clear();
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_none(), "hide empty connection in list row");
+    assert!(cx.debug_bounds("ingestion-detail-connection").is_none(), "hide empty connection in detail modal");
 }
