@@ -75,6 +75,11 @@ english_source="$(dirname "$app")/FennecEnglish.swift"
 go run ./cmd/build-locales native/macos/UI/translations.json "$app/Contents/Resources/UI/locale-data.js" "$english_source"
 swiftc -target "$swift_target" native/macos/Fennec.swift native/macos/MenubarBench.swift native/macos/ControlClient.swift native/macos/PlatformAdapter.swift native/macos/TerminalPTY.swift native/macos/DesktopWindow.swift native/macos/PopupPlacement.swift native/macos/Localization.swift native/macos/LicenseWindow.swift native/macos/HostMetrics.swift native/macos/HangWatch.swift "$english_source" -o "$app/Contents/MacOS/Fennec" -framework AppKit -framework WebKit -framework Security -framework SystemConfiguration
 cp native/macos/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
+# FEN-804: Assets.car is native/macos/AppIcon.icon compiled by actool (Xcode 26+),
+# with the iOS dark icon as its dark appearance. macOS 26+ reads it through
+# CFBundleIconName, so Finder, Launchpad and a pinned Dock item follow the system
+# appearance; older macOS keeps CFBundleIconFile's AppIcon.icns.
+cp native/macos/Assets.car "$app/Contents/Resources/Assets.car"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -82,6 +87,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 <key>CFBundleIdentifier</key><string>com.runta.fennec</string>
 <key>CFBundleName</key><string>Fennec</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
+<key>CFBundleIconName</key><string>AppIcon</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>$deployment_target</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>

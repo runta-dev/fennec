@@ -393,6 +393,8 @@ pub fn set(s: Settings) -> bool {
         OptionAsAlt::Left => Some(gpui_macos::OptionAsAlt::Left),
         OptionAsAlt::Right => Some(gpui_macos::OptionAsAlt::Right),
     });
+    // FEN-804: the Dock icon follows the resolved theme too.
+    crate::dock_icon::show(s.dark);
     // FEN-436: a dark/light switch after launch blends from what is shown.
     let switching = get().dark != s.dark
         && FADE_ARMED.with(Cell::get)
