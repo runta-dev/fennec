@@ -43,10 +43,9 @@ func TestSessionExpiredEventAndPersonalDMDetail(t *testing.T) {
 		ChannelName: "Guanlan",
 		AuthorName:  "Guanlan",
 		Link:        "https://discord.com/channels/@me/222222222222222222/444444444444444444",
-		ReadOnly:    true,
 	}, "What happens when the Mac lid is closed?")
-	if !dm.Data.ReadOnly || !strings.Contains(dm.Detail, "read-only; do not auto-reply without user confirmation") {
-		t.Fatalf("expected read-only warning in personal DM event:\n%s", dm.Detail)
+	if dm.Data.ReadOnly || !strings.Contains(dm.Detail, "confirm with the user before replying") {
+		t.Fatalf("expected confirmation guidance in personal DM event:\n%s", dm.Detail)
 	}
 }
 
@@ -185,5 +184,23 @@ func TestQueryCDPUnixSocketAndCollectWatchers(t *testing.T) {
 	}
 	if info.Port != 45123 || info.WSURL != "ws://127.0.0.1:45123/devtools/browser/test" {
 		t.Fatalf("unexpected info: %+v", info)
+	}
+}
+
+func TestWebSendValidationAndURL(t *testing.T) {
+	if got := webChannelURL("", "1576185850260226080"); got != "https://discord.com/channels/@me/1576185850260226080" {
+		t.Fatalf("unexpected DM url: %s", got)
+	}
+	if got := webChannelURL("1501412015074312242", "1576185850260226080"); got != "https://discord.com/channels/1501412015074312242/1576185850260226080" {
+		t.Fatalf("unexpected guild url: %s", got)
+	}
+	if _, err := WebSend(context.Background(), WebSendOptions{ChannelID: "bad", Text: "hi"}, nil); err == nil {
+		t.Fatal("expected error for invalid channel_id")
+	}
+	if _, err := WebSend(context.Background(), WebSendOptions{ChannelID: "1576185850260226080", Text: "   "}, nil); err == nil {
+		t.Fatal("expected error for empty text")
+	}
+	if _, err := WebSend(context.Background(), WebSendOptions{ChannelID: "1576185850260226080", ReplyTo: "bad", Text: "hi"}, nil); err == nil {
+		t.Fatal("expected error for invalid reply_to")
 	}
 }

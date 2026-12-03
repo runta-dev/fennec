@@ -147,7 +147,7 @@ const jsReadMessages = `(() => {
 		const authorEl = li.querySelector('span[class*="username_"], h3 span[role="button"]');
 		let author = authorEl ? (authorEl.textContent || "").trim() : lastAuthor;
 		if (author) lastAuthor = author;
-		const contentEl = li.querySelector('div[id^="message-content-"]');
+		const contentEl = li.querySelector('#message-content-' + msgID) || li.querySelector('div[id^="message-content-"]');
 		const content = contentEl ? (contentEl.innerText || "").trim() : "";
 		const attachments = [];
 		for (const img of li.querySelectorAll('a[href*="cdn.discordapp.com/attachments"], img[src*="media.discordapp.net/attachments"]')) {
@@ -383,7 +383,6 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 				ChannelName: dm.Name,
 				AuthorName:  author,
 				Link:        webHomeURL + "/" + dm.ID + "/" + m.ID,
-				ReadOnly:    true,
 				Attachments: m.Attachments,
 			}, m.Content)
 			raw, err := json.Marshal(ev)

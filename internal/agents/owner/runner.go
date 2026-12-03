@@ -56,6 +56,8 @@ type Runner struct {
 	ModelUsage func() *Usage
 	// DiscordReply sends replies back to Discord channels/DMs (FEN-554).
 	DiscordReply DiscordReplyFunc
+	// DiscordWebSend sends Discord messages as the logged-in web user (FEN-554).
+	DiscordWebSend DiscordWebSendFunc
 	// review is the watcher review's state in memory.
 	review *watchReview
 	// FinishFlushAfter and FinishReuseLimit tune the pre-timeout flush and

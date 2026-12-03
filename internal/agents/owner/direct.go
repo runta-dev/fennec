@@ -313,7 +313,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	r.noteModel(choice)
 	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, history: history, taken: taken, take: startBackground, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
-			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply}}
+			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply, DiscordWebSend: r.DiscordWebSend}}
 	a.tools.Model = &a.model
 	// Off the critical path as well (FEN-511): the watcher and demand
 	// bookkeeping writes board files under the board lock and compares the

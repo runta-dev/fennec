@@ -18,6 +18,8 @@ type Deps struct {
 	// DiscordReply sends replies back to Discord channels, threads, or DMs
 	// monitored by a Routine (FEN-554).
 	DiscordReply DiscordReplyFunc
+	// DiscordWebSend sends Discord messages as the logged-in web user (FEN-554).
+	DiscordWebSend DiscordWebSendFunc
 }
 
 // Start runs the projects' owner agents beside the queue service until ctx
@@ -25,7 +27,7 @@ type Deps struct {
 // (FENNEC_OWNER_*, see ReuseConfigFromEnv; the watcher review's, see
 // WatchReviewConfigFromEnv).
 func Start(ctx context.Context, d Deps) {
-	r := Runner{Store: d.Board, Ingestions: d.Ingestions, DiscordReply: d.DiscordReply, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Demand: DemandConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
+	r := Runner{Store: d.Board, Ingestions: d.Ingestions, DiscordReply: d.DiscordReply, DiscordWebSend: d.DiscordWebSend, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Demand: DemandConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
 	go func() {
 		if err := r.Run(ctx); err != nil {
 			log.Printf("main channel: %v", err)
