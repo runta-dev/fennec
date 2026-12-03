@@ -20,6 +20,9 @@ type State struct {
 	Sent map[string]time.Time `json:"sent"`
 	// Flaky: per-test signature → how often it was found flaky.
 	Flaky map[string]*FlakyState `json:"flaky"`
+	// RunThreads: nightly run id → the one thread that covers the run's
+	// failures that were not sent to a commit's thread.
+	RunThreads map[string]int `json:"run_threads,omitempty"`
 	// FlakyThread: the one thread that collects flaky failures.
 	FlakyThread int `json:"flaky_thread,omitempty"`
 }
@@ -58,6 +61,9 @@ func LoadState(path string) (*State, error) {
 	}
 	if s.Sent == nil {
 		s.Sent = map[string]time.Time{}
+	}
+	if s.RunThreads == nil {
+		s.RunThreads = map[string]int{}
 	}
 	if s.Flaky == nil {
 		s.Flaky = map[string]*FlakyState{}

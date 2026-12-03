@@ -9,7 +9,9 @@ COPY go.mod go.sum ./
 # go.mod replaces modules with local copies under third_party (x/crypto,
 # oksvg, ...); copy all of it so a new replace does not break this build.
 COPY third_party ./third_party
-RUN go mod download
+RUN --mount=type=bind,source=deploy/byoc/with-build-ca.sh,target=/tmp/with-build-ca.sh \
+    --mount=type=secret,id=extra_ca,required=false \
+    sh /tmp/with-build-ca.sh go mod download
 COPY cmd/fennec-cloud ./cmd/fennec-cloud
 COPY internal/cloudimage ./internal/cloudimage
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
@@ -25,13 +27,15 @@ ARG NODE_VERSION=22.22.0
 ARG NODE_SHA256_AMD64=c33c39ed9c80deddde77c960d00119918b9e352426fd604ba41638d6526a4744
 ARG NODE_SHA256_ARM64=25ba95dfb96871fa2ef977f11f95ea90818c8fa15c0f2110771db08d4ba423be
 RUN --mount=type=bind,source=deploy/byoc/apt-install.sh,target=/tmp/apt-install.sh \
+    --mount=type=bind,source=deploy/byoc/with-build-ca.sh,target=/tmp/with-build-ca.sh \
+    --mount=type=secret,id=extra_ca,required=false \
     sh /tmp/apt-install.sh ca-certificates curl \
  && case "$TARGETARCH" in \
       amd64) arch=x64; sum=$NODE_SHA256_AMD64 ;; \
       arm64) arch=arm64; sum=$NODE_SHA256_ARM64 ;; \
       *) echo "unsupported architecture $TARGETARCH" >&2; exit 1 ;; \
     esac \
- && curl --fail --silent --show-error --location --retry 3 \
+ && sh /tmp/with-build-ca.sh curl --fail --silent --show-error --location --retry 3 \
       "https://nodejs.org/dist/v$NODE_VERSION/node-v$NODE_VERSION-linux-$arch.tar.gz" -o /node.tar.gz \
  && printf '%s  %s\n' "$sum" /node.tar.gz | sha256sum -c - \
  && mkdir -p /seed \

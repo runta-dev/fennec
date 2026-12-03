@@ -117,6 +117,48 @@ func CommitMessage(repo, sha string) (subject, message string) {
 	return subject, message
 }
 
+// ThreadOfRun finds a thread opened for the nightly run: one whose opening
+// message links it (the CI failure monitor's thread, or one filed earlier).
+// Threads that only mention the run later, and the skip thread (FEN-817
+// itself), do not count. The lowest number wins. 0 = none.
+func ThreadOfRun(dir, key string, run int64, skip int) int {
+	files, _ := filepath.Glob(filepath.Join(dir, key+"-*.md"))
+	needle := fmt.Sprintf("/runs/%d", run)
+	best := 0
+	for _, f := range files {
+		n, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(filepath.Base(f), key+"-"), ".md"))
+		if err != nil || n == skip || best != 0 && n > best {
+			continue
+		}
+		data, err := os.ReadFile(f)
+		if err != nil || !strings.Contains(string(data), needle) {
+			continue
+		}
+		if strings.Contains(openingMessage(string(data)), needle) {
+			best = n
+		}
+	}
+	return best
+}
+
+// openingMessage is the first message of a mirrored thread.
+func openingMessage(text string) string {
+	lines := strings.Split(text, "\n")
+	for i, l := range lines {
+		if mirrorHeading.MatchString(l) {
+			end := len(lines)
+			for j := i + 1; j < len(lines); j++ {
+				if strings.HasPrefix(lines[j], "## ") {
+					end = j
+					break
+				}
+			}
+			return strings.Join(lines[i+1:end], "\n")
+		}
+	}
+	return ""
+}
+
 // CommitTime is when the commit was made (committer date).
 func CommitTime(repo, sha string) time.Time {
 	out, err := exec.Command("git", "-C", repo, "log", "-1", "--format=%cI", sha).Output()

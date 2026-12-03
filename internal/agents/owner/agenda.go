@@ -504,7 +504,15 @@ func (r Runner) agendaFocus(project string) ([]string, string) {
 			}
 		}
 	}
-	if len(objectives) == 0 {
+	legacy := true
+	for _, line := range strings.Split(c.Body, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			if role, old := board.AgendaRole(strings.TrimPrefix(line, "## ")); role == board.AgendaNow && !old {
+				legacy = false
+			}
+		}
+	}
+	if len(objectives) == 0 && legacy {
 		focus = agendaSection(c.Body, board.AgendaNow, board.AgendaWorking)
 	}
 	return focus, c.Body
@@ -523,11 +531,14 @@ func focusWatcher(f board.WatcherFile, entry string) *board.Watcher {
 		}
 		fw := norm(w.Focus)
 		if key := board.AgendaKRRef(entry); key != "" {
-			if board.AgendaKRRef(w.Focus) == key {
+			watcherKey := board.AgendaKRRef(w.Focus)
+			if watcherKey == key {
 				copy := w
 				return &copy
 			}
-			continue
+			if watcherKey != "" {
+				continue
+			}
 		}
 		if fw == e || strings.Contains(e, fw) || strings.Contains(fw, e) || (len([]rune(fw)) >= 12 && len([]rune(e)) >= 12 && string([]rune(fw)[:12]) == string([]rune(e)[:12])) {
 			w := w
@@ -835,7 +846,7 @@ Work sessions run around the clock after changes, demand evidence or unused capa
 - On "## Agenda format", migrate legacy content losslessly as the format rules specify. Preserve existing approved intent, dependencies and thread links. Ask for approval of new O/KR drafts; do not silently turn agent execution tasks into human-approved targets. Read the final agenda and acknowledge its review_revision with agenda action=reviewed after actually reviewing it.
 - Before creating a thread, use thread_search and choose the approved KR it serves. Unmatched initiatives require agenda action=align. Maintenance goes under the related KR, never a separate upkeep bucket.
 - Execute Working initiatives by their contribution to approved KRs. Follow up or retry stalled threads; never restart work already moving. Update initiative tasks and merge delivered outcomes into Shipped grouped by KR, including measurement deltas, without duplicates. The human alone changes objectives, targets and acceptance criteria or closes KRs.
-- Every numeric KR needs a monitor: watcher action=create, focus = the full O·KR identifier and its KR line. Use a cheap measurement and key findings by value. On a finding update only the current value in that KR, preserving target, baseline and units, with evidence in the edit reason. Do not fabricate readings. Qualitative KRs use checkable completion criteria and do not need a numeric monitor.
+- Every numeric KR needs a monitor, including a numeric target awaiting its first reading. Retarget an existing relevant monitor to its KR rather than duplicating it; otherwise watcher action=create, focus = the full O·KR identifier and its KR line. Use a cheap measurement and key findings by value. On a finding update only the current value in that KR, preserving target, baseline and units, with evidence in the edit reason. Do not fabricate readings. Qualitative KRs use checkable completion criteria and do not need a numeric monitor.
 - Weekly card (agenda action=week): done = KR measurement changes this week, plan = next week's KR-linked initiatives. No thread-by-thread report. Archive Shipped after human alignment and remove entries older than seven days.
 - Cycle-end card (agenda action=cycle): score each KR from 0 to 1 with measurement evidence or a checkable completion assessment, and propose next cycle's objectives with two or three KRs each. Default cycle is two weeks. The person can edit the draft before confirmation; do not replace the current OKR until confirmed. Explicit cycle dates take precedence over the default.
 - A KR unchanged for two weeks requires agenda action=align: state the unchanged measurement/criterion and propose a specific intervention. Until answered continue approved independent work. A weekly card does not reset the cycle or count as a measurement change.

@@ -39,6 +39,16 @@ jobs:
             memory=4g
             cpu-period=100000
             cpu-quota=400000
+      # The Fennec runner sits behind an egress gateway that re-signs TLS with
+      # its own CA. Containers that docker runs get that CA, but the
+      # docker-container builder's RUN steps do not, so the Dockerfile's
+      # downloads trust it through the extra_ca secret (FEN-820). It does not
+      # end up in the image.
+      - name: Egress CA for the build
+        id: egress
+        run: |
+          ca=/usr/local/share/ca-certificates/runta-egress.crt
+          if [ -s "$ca" ]; then echo "secret=extra_ca=$ca" >> "$GITHUB_OUTPUT"; fi
       - name: Build for this runner
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -46,6 +56,7 @@ jobs:
           file: deploy/byoc/Dockerfile
           load: true
           tags: fennec-cloud:verify
+          secret-files: ${{ steps.egress.outputs.secret }}
       - name: Browser login with its namespace sandbox enabled
         if: inputs.run_tests
         run: |

@@ -71,6 +71,21 @@ threads that each investigate it.
      instead of a new one. The same finding (failure and first bad commit) is
      never sent twice.
 
+## One thread per run for what cannot be bisected
+
+- **Environment failures:** a job whose log names no test is treated as an
+  environment failure when its log shows permission, disk, network or
+  runner errors (`envWords`, for example "Operation not permitted" on the
+  runner's cache). All such failures in a run go into one environment thread
+  and are not bisected. The same happens when the workflow has no green run
+  yet: there is nothing to bisect from, so the whole run becomes one
+  environment thread instead of one thread per job.
+- **Same-run dedup:** before filing anything for a run, the tool looks for a
+  thread whose opening message links the run. That can be the CI failure
+  monitor's thread, or one filed earlier; the lowest number wins. If it
+  finds one, it sends its findings there instead of filing a new thread.
+  `state.json` (`run_threads`) remembers the thread it filed for each run.
+
 ## The record
 
 Each handled run prints one JSON line and appends it to
@@ -124,5 +139,20 @@ systemctl daemon-reload && systemctl enable --now nightly-bisect.timer
   otherwise. It can still be bisected per test, but without a whole-job
   command.
 - The `ci-main-standing-fix` monitor fires on failures of every workflow on
-  `main`. It should skip the nightly workflow, so that a nightly failure gets
-  only the thread chosen here.
+  `main`. It has to skip the nightly workflows. On 2026-12-04 01:01 (UTC+8)
+  it opened FEN-819 for `Nightly tests` run 47155043756, and this tool opened
+  FEN-820 and FEN-821 for the same run 15 seconds later. The change for its
+  `ci_main.py`, in the loop over `latest`, is:
+
+  ```python
+  NIGHTLY = re.compile(r"(?i)nightly")  # scripts/nightly-bisect owns these (FEN-817)
+  ...
+  for wf, r in latest.items():
+      if NIGHTLY.search(wf) and wf != "macOS nightly":
+          print(f"{wf}: handled by nightly-bisect ({r['headSha'][:8]})")
+          continue
+  ```
+
+  Until the monitor changes, same-run dedup keeps this tool from filing a
+  second thread when the monitor got there first. It cannot stop the
+  monitor from filing after this tool does.

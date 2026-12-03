@@ -1,8 +1,10 @@
 package board
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAgendaKeyResultMeasurements(t *testing.T) {
@@ -56,5 +58,46 @@ func TestAgendaOKRPreservesUnparsedContent(t *testing.T) {
 func TestAgendaOKRDoesNotParseCodeExamples(t *testing.T) {
 	body := "```markdown\n- [ ] O1 Example only\n  - [ ] KR1 Example: 3 → 1\n```"
 	objectives, remainder := AgendaObjectives(body)
-	if len(objectives) != 0 || remainder != body { t.Fatalf("code became approved OKR: %+v %s", objectives, remainder) }
+	if len(objectives) != 0 || remainder != body {
+		t.Fatalf("code became approved OKR: %+v %s", objectives, remainder)
+	}
+}
+
+func TestCycleCardScoresAllKRsAndOnlyCycleApprovalResetsPeriod(t *testing.T) {
+	store := testStore(t)
+	project, err := store.CreateProject(Project{Name: "Cycle check"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := store.now().Add(-14 * 24 * time.Hour)
+	store.ChangeAgenda(project.ID, func(book *AgendaBook) error { book.CycleStarted = started; return nil })
+	week := AgendaWeek{Kind: AgendaCardWeek, Week: ISOWeek(store.now(), time.UTC), Done: []string{"O1·KR1: 5 → 3"}, Plan: []string{"[O1·KR1] Retry stalled work"}}
+	card, _, err := store.ProposeAgendaWeek(project.ID, "Weekly update", "KR changes and initiatives", week, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.DecideWatcher(project.ID, card.ID, DecideApprove, "person", ""); err != nil {
+		t.Fatal(err)
+	}
+	book, err := store.WatcherBook(project.ID)
+	if err != nil || !book.Agenda.CycleStarted.Equal(started) {
+		t.Fatalf("weekly approval reset cycle: %+v %v", book.Agenda, err)
+	}
+	week.Kind, week.Topic = AgendaCardAlign, "cycle"
+	week.Done = nil
+	for index := 1; index <= 12; index++ {
+		week.Done = append(week.Done, fmt.Sprintf("KR%d: 0.5, measured evidence", index))
+	}
+	week.Plan = []string{"O1 Reliable work", "KR1 Rescues: 3 → 1", "KR2 Recovery verified"}
+	card, _, err = store.ProposeAgendaWeek(project.ID, "Cycle review", "Scores and next cycle draft", week, 0)
+	if err != nil || len(card.Proposal.Agenda.Done) != 12 {
+		t.Fatalf("scores lost: %+v %v", card.Proposal, err)
+	}
+	if _, err = store.DecideWatcher(project.ID, card.ID, DecideApprove, "person", ""); err != nil {
+		t.Fatal(err)
+	}
+	book, err = store.WatcherBook(project.ID)
+	if err != nil || !book.Agenda.CycleStarted.After(started) {
+		t.Fatalf("approved cycle did not restart: %+v %v", book.Agenda, err)
+	}
 }
