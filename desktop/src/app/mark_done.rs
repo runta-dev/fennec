@@ -313,8 +313,7 @@ pub(super) fn quiet_message_button(id: SharedString, label: impl Into<SharedStri
 
 /// FEN-698: compact inline quiet secondary button (daily summary Reopen and
 /// collapse/expand toggle): 22 px high so the row matches normal text line
-/// height, no border and no fill at rest, pill-rounded hover fade and press
-/// feedback.
+/// height, no border and no fill at rest, rounded hover fade and press feedback.
 pub(super) fn compact_quiet_button(id: SharedString, label: impl Into<SharedString>, window: &mut Window) -> Stateful<Div> {
     let button = h_flex()
         .id(id.clone())
@@ -322,7 +321,7 @@ pub(super) fn compact_quiet_button(id: SharedString, label: impl Into<SharedStri
         .h(px(22.0))
         .px(px(8.0))
         .items_center()
-        .rounded_full()
+        .rounded(px(ui::control_radius(22.0)))
         .text_size(px(12.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(c("f_muted"))

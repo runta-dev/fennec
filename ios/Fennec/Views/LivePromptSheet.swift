@@ -107,7 +107,7 @@ struct PromptWaitingPill: View {
                 Image(systemName: "chevron.up").regularIconWeight().font(.system(size: 10, weight: .semibold))
             }
             .padding(.horizontal, 14).frame(height: 32)
-            .glassEffect(.regular.interactive(), in: Capsule())
+            .glassEffect(.regular.interactive(), in: Theme.controlShape(size: 32))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("prompt-waiting")

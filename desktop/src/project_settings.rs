@@ -791,7 +791,7 @@ impl FennecWindow {
                 let toggle = div()
                     .id(SharedString::from(format!("dispatch-pool-{agent}")))
                     .p(px(6.0))
-                    .rounded_full()
+                    .rounded(px(ui::control_radius(27.0)))
                     .opacity(if locked { 0.45 } else { 1.0 })
                     .when(!locked, |d| {
                         d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())).on_click(cx.listener(

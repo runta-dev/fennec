@@ -1,5 +1,5 @@
 //! FEN-318: the channel's message box, a rounded capsule: + (attach images)
-//! at its left, the text in the middle, a round send button at its right.
+//! at its left, the text in the middle, a send button at its right.
 //! Enter sends and Shift-Enter starts a new line, as before (FEN-294);
 //! pasting or dropping images still adds them to the draft, shown inside the
 //! capsule above the text.
@@ -11,7 +11,7 @@
 use super::*;
 use crate::ui::{self, c};
 
-/// The capsule's buttons: a circle this wide.
+/// The capsule's square icon buttons.
 const BUTTON: f32 = 30.0;
 
 impl FennecWindow {
@@ -25,15 +25,8 @@ impl FennecWindow {
     ) -> impl IntoElement {
         let pick_key = key.to_owned();
         let round = |id: &'static str| {
-            div()
-                .id(id)
+            ui::round_shape(id, BUTTON)
                 .debug_selector(move || id.into())
-                .size(px(BUTTON))
-                .flex_none()
-                .rounded_full()
-                .flex()
-                .items_center()
-                .justify_center()
                 // The capsule focuses its box on press; the buttons don't.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         };

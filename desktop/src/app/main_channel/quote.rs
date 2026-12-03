@@ -221,7 +221,7 @@ impl FennecWindow {
     }
 
     /// FEN-366: the reply being written, above the text in the box: the
-    /// quoted message's start, with a × (Grok Bot's composer reply pill).
+    /// quoted message's start, with a ×.
     pub(crate) fn composer_quote(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let q = self.main.replying.as_ref()?;
         let id = q.id;
@@ -234,7 +234,7 @@ impl FennecWindow {
             .bottom(px(0.0))
             .my_auto()
             .size(px(20.0))
-            .rounded_full()
+            .rounded(px(ui::control_radius(20.0)))
             .flex()
             .items_center()
             .justify_center()
@@ -251,7 +251,7 @@ impl FennecWindow {
                 .w_full()
                 .min_w_0()
                 .flex()
-                // The capsule focuses its box on press; the pill doesn't.
+                // The capsule focuses its box on press; the quote doesn't.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(
                     pill(quote_text(q))
@@ -275,8 +275,8 @@ impl FennecWindow {
     }
 }
 
-/// Grok Bot's reply pill (`sand-reply-quote-pill`): one line of muted text
-/// in a round pill with a hairline ring, filled on hover.
+/// Grok Bot's reply quote: one line of muted text in a rounded rectangle
+/// with a hairline ring, filled on hover.
 fn pill(text: String) -> Div {
     div()
         .flex()
@@ -284,7 +284,7 @@ fn pill(text: String) -> Div {
         .min_w_0()
         .px(px(10.0))
         .py(px(6.0))
-        .rounded_full()
+        .rounded(px(ui::control_radius(30.0)))
         .border_1()
         .border_color(c("f_text").opacity(0.12))
         .text_size(px(12.0))

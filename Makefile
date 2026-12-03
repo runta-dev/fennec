@@ -60,6 +60,7 @@ check-ui:
 	node scripts/tests/session-status.cjs
 	node scripts/tests/session-detail.cjs
 	node scripts/tests/session-row.cjs
+	node scripts/tests/control-shape.cjs
 	node scripts/tests/preparation-state.cjs
 	node scripts/tests/login-state.cjs
 	node scripts/tests/appearance-state.cjs

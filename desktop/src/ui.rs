@@ -806,8 +806,8 @@ pub fn press_bg() -> Hsla {
     c("f_text").opacity(0.12)
 }
 
-/// FEN-402: the fill of a secondary button (an `f_card` pill with an
-/// `f_field` edge: `secondary_button`, Mark done), `hover` 0 at rest to 1
+/// FEN-402: the fill of a secondary button (an `f_card` rounded rectangle
+/// with an `f_field` edge: `secondary_button`, Mark done), `hover` 0 at rest to 1
 /// hovered. Only the fill changes; the edge stays put. The steps are Grok
 /// Bot 1.4.0's secondary button (`--cursor-bg-secondary` 8% → `-hover` 14%
 /// → `-active` 20% of its text color, and light `--sand-bg-hover` 6% of
@@ -838,8 +838,8 @@ pub mod tab_tier {
 }
 
 /// FEN-677: the keyboard focus ring: a quiet 1 px edge in the text color,
-/// following the element's own rounding (a circle on round buttons), no
-/// shadow. Drawn only while the keyboard moves focus (`focus_visible`),
+/// following the element's own rounding, no shadow. Drawn only while the
+/// keyboard moves focus (`focus_visible`),
 /// never after a click.
 pub fn focus_ring() -> Hsla {
     c("f_text").opacity(0.55)
@@ -867,11 +867,15 @@ pub fn compact_icon_button(id: impl Into<ElementId>, name: &str) -> Stateful<Div
     icon_button_sized(id, name, 14.0)
 }
 
-/// FEN-424: the one shell every icon-only button uses: a `size`-square
-/// circle ("make every hover the same full circle") that hovers `f_line` and presses
-/// `press_bg()`. Text and segmented controls stay pills; only buttons whose
-/// whole face is a glyph go through here, so their hover can't drift back to
-/// a rounded square.
+pub const CONTROL_RADIUS: f32 = 8.0;
+
+pub fn control_radius(size: f32) -> f32 {
+    CONTROL_RADIUS.min(size / 4.0)
+}
+
+/// The one shell every icon-only button uses: a fixed `size`-square rounded
+/// rectangle that hovers `f_line` and presses `press_bg()`. Compact controls
+/// use a quarter of their side length, capped at the shared 8 pt radius.
 pub fn round_button(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
     round_shape(id, size).hover(|s| s.bg(c("f_line"))).active(|s| s.bg(press_bg()))
 }
@@ -884,7 +888,7 @@ pub fn round_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
         .id(id)
         .size(px(size))
         .flex_none()
-        .rounded_full()
+        .rounded(px(control_radius(size)))
         .flex()
         .items_center()
         .justify_center()
@@ -939,6 +943,22 @@ pub fn drag_titlebar(event: &MouseDownEvent, window: &mut Window, _: &mut App) {
         window.zoom_window();
     } else {
         window.start_window_move();
+    }
+}
+
+#[cfg(test)]
+mod control_shape_tests {
+    use super::control_radius;
+
+    #[test]
+    fn control_corners_are_soft_without_becoming_circles() {
+        assert_eq!(control_radius(20.0), 5.0);
+        assert_eq!(control_radius(28.0), 7.0);
+        assert_eq!(control_radius(36.0), 8.0);
+        assert_eq!(control_radius(50.0), 8.0);
+        for size in [15.0, 20.0, 28.0, 36.0, 50.0] {
+            assert!(control_radius(size) < size / 2.0);
+        }
     }
 }
 

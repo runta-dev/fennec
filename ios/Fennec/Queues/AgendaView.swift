@@ -193,8 +193,8 @@ struct AgendaView: View {
 private struct AgendaArchiveButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(configuration.isPressed ? Color.primary.opacity(0.12) : .clear, in: Circle())
-            .contentShape(Circle())
+            .background(configuration.isPressed ? Color.primary.opacity(0.12) : .clear, in: Theme.controlShape(size: 32))
+            .contentShape(Theme.controlShape(size: 32))
             .hoverEffect(.highlight)
     }
 }

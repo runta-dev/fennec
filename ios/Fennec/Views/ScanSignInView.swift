@@ -117,7 +117,7 @@ struct ScanSignInView: View {
                     Image(systemName: "photo.on.rectangle").regularIconWeight().font(.system(size: 17, weight: .medium))
                         .frame(width: 44, height: 44)
                 }
-                .glassEffect(.regular.interactive(), in: Circle())
+                .glassEffect(.regular.interactive(), in: Theme.controlShape())
                 .accessibilityLabel(L10n.text("ios.choose_photo"))
                 }
             }
