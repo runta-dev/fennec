@@ -295,6 +295,14 @@ type OwnerWake struct {
 // message in its channel that starts a run like a thread event does, but
 // that the person never sees.
 func (s Store) WakeOwner(project string, w OwnerWake, body string) (MainMessage, error) {
+	return s.WakeOwnerWith(project, w, body, nil)
+}
+
+// WakeOwnerWith is WakeOwner with files on the message (FEN-711: what a
+// routine fetched, such as a Discord message's attachments): the owner
+// agent sees its images and can post them by ID. They must already be in
+// the store (ImportExternalFile).
+func (s Store) WakeOwnerWith(project string, w OwnerWake, body string, attachments []Attachment) (MainMessage, error) {
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return MainMessage{}, ErrInvalid
@@ -317,7 +325,7 @@ func (s Store) WakeOwner(project string, w OwnerWake, body string) (MainMessage,
 	}
 	var m MainMessage
 	_, err := s.changeMain(project, func(c *MainChannel) error {
-		m = MainMessage{ID: c.Next, Author: MainEventAuthor, System: true, Quiet: true, Wake: &w, Body: body, At: s.now()}
+		m = MainMessage{ID: c.Next, Author: MainEventAuthor, System: true, Quiet: true, Wake: &w, Body: body, Attachments: attachments, At: s.now()}
 		c.Next++
 		c.Messages = append(c.Messages, m)
 		return nil

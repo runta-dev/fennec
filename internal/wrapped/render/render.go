@@ -228,6 +228,7 @@ type signedNote struct {
 	Who             who
 	X, Y, W, H, Z   int
 	Rotate          float64
+	FontPx          int
 }
 
 // highlightHeadline keeps the rendered highlight figure concise so every
@@ -577,6 +578,7 @@ func cardSignedNotes(v any) []signedNote {
 				Rotate: floatNum(m["rotate"]),
 				Color:  str(m["color"]),
 				Z:      int(floatNum(m["z"])),
+				FontPx: int(floatNum(m["font_px"])),
 			})
 		}
 	}
@@ -593,11 +595,15 @@ func cardSignedNotes(v any) []signedNote {
 		if z == 0 {
 			z = 1
 		}
+		fontPx := n.FontPx
+		if fontPx <= 0 {
+			fontPx = wrapped.FitNoteFontPx(len(layouts), n.W, n.H, len([]rune(line)))
+		}
 		out = append(out, signedNote{
 			ID: n.Agent, Who: agent(n.Agent), Text: line, Color: n.Color,
 			X: int(math.Round(n.X)), Y: int(math.Round(n.Y)),
 			W: int(math.Round(n.W)), H: int(math.Round(n.H)),
-			Z: z, Rotate: n.Rotate,
+			Z: z, Rotate: n.Rotate, FontPx: fontPx,
 		})
 		if len(out) >= wrapped.MaxAskAgents {
 			break

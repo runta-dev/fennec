@@ -170,6 +170,16 @@ func TestGreetingCardCSSRoundedTintedCards(t *testing.T) {
 	if !strings.Contains(block, ".nacc{") {
 		t.Fatal("missing accent tab .nacc")
 	}
+	ntext := block[strings.Index(block, ".ntext{"):]
+	if i := strings.Index(ntext, "}"); i > 0 {
+		ntext = ntext[:i]
+	}
+	if strings.Contains(ntext, "overflow:hidden") {
+		t.Fatal(".ntext must not use overflow:hidden to hide overflowing handwriting")
+	}
+	if !strings.Contains(block, "gap:12px") {
+		t.Fatal("signature row must keep icon-to-name gap >= 10px")
+	}
 }
 
 // TestGreetingCardNoteFontStepsDownByCount asserts the handwritten note
@@ -202,8 +212,8 @@ func TestGreetingCardNoteFontStepsDownByCount(t *testing.T) {
 	if !(n1 > n2 && n2 > n3) {
 		t.Fatalf("font step-down want n1>n2>n3, got %d %d %d", n1, n2, n3)
 	}
-	if n1 != 76 || n2 != 60 || n3 != 50 {
-		t.Fatalf("font sizes want 76/60/50, got %d %d %d", n1, n2, n3)
+	if n1 != wrapped.NoteFontMax1 || n2 != wrapped.NoteFontMax2 || n3 != wrapped.NoteFontMax3 {
+		t.Fatalf("CSS start sizes want %d/%d/%d, got %d %d %d", wrapped.NoteFontMax1, wrapped.NoteFontMax2, wrapped.NoteFontMax3, n1, n2, n3)
 	}
 	long := maxNoteLine()
 	quotes := []wrapped.AgentQuote{
@@ -233,16 +243,22 @@ type noteBox struct {
 
 // maxNoteLine is a 120-rune note with word breaks, matching a real card at the cap.
 func maxNoteLine() string {
-	line := "Working with you feels calm and clear, and every late fix still lands with a good laugh along the way somehow tonight!"
+	line := "Wonderful steady work, Wonderful steady work, Wonderful steady work, Wonderful steady work, Wonderful steady work, Wonderful"
 	for utf8.RuneCountInString(line) < wrapped.MaxAgentQuoteRunes {
 		line += "x"
 	}
 	return string([]rune(line)[:wrapped.MaxAgentQuoteRunes])
 }
 
-// TestGreetingCardMaxNotesStayInsidePatches uses real Chrome layout boxes so
-// a 120-character note's card, rotated AABB, and signature stay inside
-// 1080x1920, clear the headline, and signatures do not sit under another note.
+// maxNoteToken is a 120-rune note with no spaces (unbroken token) at the cap.
+func maxNoteToken() string {
+	return strings.Repeat("W", wrapped.MaxAgentQuoteRunes)
+}
+
+// TestGreetingCardMaxNotesStayInsidePatches uses real Chrome layout boxes so a
+// 120-character note (worded and unbroken) is not clipped, does not run over
+// the signature, and every card/signature stays inside 1080x1920 clear of the
+// headline and of other notes' rotated boxes.
 func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 	chrome := FindChrome(os.Getenv("HOME"), "")
 	if chrome == "" {
@@ -253,25 +269,62 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 		t.Fatalf("chrome: %v", err)
 	}
 	defer browser.Close()
-	_ = browser.setDeadline(time.Minute)
+	_ = browser.setDeadline(2 * time.Minute)
 
-	long := maxNoteLine()
-	quotes := []wrapped.AgentQuote{
-		{Agent: "claude", Line: long},
-		{Agent: "codex", Line: long},
-		{Agent: "cursor", Line: long},
-	}
+	agents := []string{"claude", "codex", "cursor"}
 	expr := `(function(){
+  if (typeof window.fitWrappedNotes === 'function') window.fitWrappedNotes();
   const card=document.querySelector('.cn');
   const q=document.querySelector('.cn .q');
   const cr=card.getBoundingClientRect();
-  const patches=[...document.querySelectorAll('.npatch')].map(p=>{
-    const pr=p.getBoundingClientRect(), tr=p.querySelector('.ntext').getBoundingClientRect(), sr=p.querySelector('.nsig').getBoundingClientRect();
-    return {patch:{x:pr.left-cr.left,y:pr.top-cr.top,w:pr.width,h:pr.height},
-      text:{x:tr.left-cr.left,y:tr.top-cr.top,w:tr.width,h:tr.height},
-      sig:{x:sr.left-cr.left,y:sr.top-cr.top,w:sr.width,h:sr.height}};
-  });
   const qr=q.getBoundingClientRect();
+  const patches=[...document.querySelectorAll('.npatch')].map(p=>{
+    const textEl=p.querySelector('.ntext');
+    const sigEl=p.querySelector('.nsig');
+    const iconEl=sigEl.querySelector('.ic');
+    const nameEl=sigEl.querySelector('.nname');
+    const tabEl=p.querySelector('.nacc');
+    const pr=p.getBoundingClientRect();
+    const sr=sigEl.getBoundingClientRect();
+    const tr=textEl.getBoundingClientRect();
+    const ir=iconEl.getBoundingClientRect();
+    const nr=nameEl.getBoundingClientRect();
+    const tab=tabEl?tabEl.getBoundingClientRect():null;
+    const range=document.createRange();
+    range.selectNodeContents(textEl);
+    const trs=[...range.getClientRects()];
+    let ink={x:0,y:0,w:0,h:0};
+    if(trs.length){
+      let L=Infinity,T=Infinity,R=-Infinity,B=-Infinity;
+      for(const r of trs){L=Math.min(L,r.left);T=Math.min(T,r.top);R=Math.max(R,r.right);B=Math.max(B,r.bottom);}
+      ink={x:L-cr.left,y:T-cr.top,w:R-L,h:B-T};
+    }
+    const textBottom=textEl.offsetTop+textEl.offsetHeight;
+    const sigTop=sigEl.offsetTop;
+    const cs=getComputedStyle(p);
+    const padTop=parseFloat(cs.paddingTop)||0;
+    const tabH=tabEl?tabEl.offsetHeight:0;
+    return {
+      patch:{x:pr.left-cr.left,y:pr.top-cr.top,w:pr.width,h:pr.height},
+      text:{x:tr.left-cr.left,y:tr.top-cr.top,w:tr.width,h:tr.height},
+      ink,
+      sig:{x:sr.left-cr.left,y:sr.top-cr.top,w:sr.width,h:sr.height},
+      icon:{x:ir.left-cr.left,y:ir.top-cr.top,w:ir.width,h:ir.height},
+      name:{x:nr.left-cr.left,y:nr.top-cr.top,w:nr.width,h:nr.height},
+      tab:tab?{x:tab.left-cr.left,y:tab.top-cr.top,w:tab.width,h:tab.height}:null,
+      scrollH:textEl.scrollHeight,
+      clientH:textEl.clientHeight,
+      scrollW:textEl.scrollWidth,
+      clientW:textEl.clientWidth,
+      textBottom,
+      sigTop,
+      overlapsSig:textBottom>sigTop+0.5,
+      padTop,
+      tabH,
+      iconNameGap:nr.left-ir.right,
+      fontPx:parseFloat(getComputedStyle(textEl).fontSize)||0
+    };
+  });
   return {card:{w:cr.width,h:cr.height},
     headline:{x:qr.left-cr.left,y:qr.top-cr.top,w:qr.width,h:qr.height}, patches};
 })()`
@@ -279,15 +332,46 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 	boxHit := func(a, b noteBox) bool {
 		return a.X < b.X+b.W && a.X+a.W > b.X && a.Y < b.Y+b.H && a.Y+a.H > b.Y
 	}
+	inside := func(inner, outer noteBox, slack float64) bool {
+		return inner.X >= outer.X-slack && inner.Y >= outer.Y-slack &&
+			inner.X+inner.W <= outer.X+outer.W+slack &&
+			inner.Y+inner.H <= outer.Y+outer.H+slack
+	}
 
-	for n := 1; n <= 3; n++ {
+	type chromePatch struct {
+		Patch        noteBox  `json:"patch"`
+		Text         noteBox  `json:"text"`
+		Ink          noteBox  `json:"ink"`
+		Sig          noteBox  `json:"sig"`
+		Icon         noteBox  `json:"icon"`
+		Name         noteBox  `json:"name"`
+		Tab          *noteBox `json:"tab"`
+		ScrollH      float64  `json:"scrollH"`
+		ClientH      float64  `json:"clientH"`
+		ScrollW      float64  `json:"scrollW"`
+		ClientW      float64  `json:"clientW"`
+		TextBottom   float64  `json:"textBottom"`
+		SigTop       float64  `json:"sigTop"`
+		OverlapsSig  bool     `json:"overlapsSig"`
+		PadTop       float64  `json:"padTop"`
+		TabH         float64  `json:"tabH"`
+		IconNameGap  float64  `json:"iconNameGap"`
+		FontPx       float64  `json:"fontPx"`
+	}
+
+	assertLayout := func(t *testing.T, label string, n int, line string) {
+		t.Helper()
+		quotes := make([]wrapped.AgentQuote, n)
+		for i := 0; i < n; i++ {
+			quotes[i] = wrapped.AgentQuote{Agent: agents[i], Line: line}
+		}
 		r := notesReport()
-		r.ApplyAskResults(quotes[:n], nil)
+		r.ApplyAskResults(quotes, nil)
 		page, err := Card(r, pos(r, "notes"))
 		if err != nil {
 			t.Fatal(err)
 		}
-		file := filepath.Join(t.TempDir(), fmt.Sprintf("notes-%d.html", n))
+		file := filepath.Join(t.TempDir(), fmt.Sprintf("notes-%s-%d.html", label, n))
 		if err := os.WriteFile(file, page, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -306,16 +390,16 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 			}
 		}
 		if err := browser.call("Page.navigate", map[string]any{"url": fileURL}, &nav, onEvent); err != nil {
-			t.Fatalf("n=%d navigate: %v", n, err)
+			t.Fatalf("%s n=%d navigate: %v", label, n, err)
 		}
 		if nav.ErrorText != "" {
-			t.Fatalf("n=%d navigate: %s", n, nav.ErrorText)
+			t.Fatalf("%s n=%d navigate: %s", label, n, nav.ErrorText)
 		}
 		if !hasLoadEvent(loadEvents, nav.LoaderID) {
 			for {
 				ev, err := browser.readMessage()
 				if err != nil {
-					t.Fatalf("n=%d load: %v", n, err)
+					t.Fatalf("%s n=%d load: %v", label, n, err)
 				}
 				if ev.ID != 0 || (ev.SessionID != "" && ev.SessionID != browser.session) {
 					continue
@@ -326,10 +410,14 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 			}
 		}
 		if err := browser.call("Runtime.evaluate", map[string]any{
-			"expression":   "(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));})()",
+			"expression": `(async()=>{
+  await document.fonts.ready;
+  if (typeof window.fitWrappedNotes === 'function') window.fitWrappedNotes();
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+})()`,
 			"awaitPromise": true,
 		}, nil, nil); err != nil {
-			t.Fatalf("n=%d fonts: %v", n, err)
+			t.Fatalf("%s n=%d fonts: %v", label, n, err)
 		}
 		var eval struct {
 			Result struct {
@@ -340,63 +428,103 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 			"expression":    expr,
 			"returnByValue": true,
 		}, &eval, nil); err != nil {
-			t.Fatalf("n=%d evaluate: %v", n, err)
+			t.Fatalf("%s n=%d evaluate: %v", label, n, err)
 		}
 		var raw struct {
-			Card     noteBox `json:"card"`
-			Headline noteBox `json:"headline"`
-			Patches  []struct {
-				Patch noteBox `json:"patch"`
-				Text  noteBox `json:"text"`
-				Sig   noteBox `json:"sig"`
-			} `json:"patches"`
+			Card     noteBox       `json:"card"`
+			Headline noteBox       `json:"headline"`
+			Patches  []chromePatch `json:"patches"`
 		}
 		if err := json.Unmarshal(eval.Result.Value, &raw); err != nil {
-			t.Fatalf("n=%d decode %s: %v", n, eval.Result.Value, err)
+			t.Fatalf("%s n=%d decode %s: %v", label, n, eval.Result.Value, err)
 		}
 		if len(raw.Patches) != n {
-			t.Fatalf("n=%d: %d patches", n, len(raw.Patches))
+			t.Fatalf("%s n=%d: %d patches", label, n, len(raw.Patches))
 		}
 		if raw.Card.W < 1079 || raw.Card.H < 1919 {
-			t.Fatalf("n=%d: card size %+v", n, raw.Card)
+			t.Fatalf("%s n=%d: card size %+v", label, n, raw.Card)
 		}
 		headBottom := raw.Headline.Y + raw.Headline.H
-		layouts := wrapped.LayoutSignedNotes(quotes[:n])
+		layouts := wrapped.LayoutSignedNotes(quotes)
 		slack := 1.5
+		margin := wrapped.NoteMargin
+		_, minFont := wrapped.NoteFontRange(n)
 		for i, p := range raw.Patches {
 			if p.Patch.X < -slack || p.Patch.Y < -slack ||
 				p.Patch.X+p.Patch.W > raw.Card.W+slack ||
 				p.Patch.Y+p.Patch.H > raw.Card.H+slack {
-				t.Fatalf("n=%d note %d AABB outside card: %+v", n, i, p.Patch)
+				t.Fatalf("%s n=%d note %d AABB outside frame: %+v", label, n, i, p.Patch)
 			}
 			x0, y0, x1, y1 := wrapped.NoteBounds(layouts[i])
-			if x0 < -slack || y0 < -slack || x1 > wrapped.NoteCardW+slack || y1 > wrapped.NoteCardH+slack {
-				t.Fatalf("n=%d note %d rotated bounds outside card: %v %v %v %v", n, i, x0, y0, x1, y1)
+			minX, maxX := 0.0, wrapped.NoteCardW
+			if n == 2 {
+				minX, maxX = margin, wrapped.NoteCardW-margin
 			}
-			if p.Text.X < p.Patch.X-slack || p.Text.Y < p.Patch.Y-slack ||
-				p.Text.X+p.Text.W > p.Patch.X+p.Patch.W+slack ||
-				p.Text.Y+p.Text.H > p.Patch.Y+p.Patch.H+slack {
-				t.Fatalf("n=%d note %d text outside patch: text=%+v patch=%+v", n, i, p.Text, p.Patch)
-			}
-			if p.Sig.X < p.Patch.X-slack || p.Sig.Y < p.Patch.Y-slack ||
-				p.Sig.X+p.Sig.W > p.Patch.X+p.Patch.W+slack ||
-				p.Sig.Y+p.Sig.H > p.Patch.Y+p.Patch.H+slack {
-				t.Fatalf("n=%d note %d signature outside patch: sig=%+v patch=%+v", n, i, p.Sig, p.Patch)
+			if x0 < minX-0.5 || y0 < -slack || x1 > maxX+0.5 || y1 > wrapped.NoteCardH+slack {
+				t.Fatalf("%s n=%d note %d rotated bounds outside frame/margins: %v %v %v %v", label, n, i, x0, y0, x1, y1)
 			}
 			if p.Patch.Y < headBottom-slack {
-				t.Fatalf("n=%d note %d overlaps headline: patch.y=%.1f headBottom=%.1f", n, i, p.Patch.Y, headBottom)
+				t.Fatalf("%s n=%d note %d covers headline: patch.y=%.1f headBottom=%.1f", label, n, i, p.Patch.Y, headBottom)
+			}
+			if p.ScrollH > p.ClientH+slack || p.ScrollW > p.ClientW+slack {
+				t.Fatalf("%s n=%d note %d text clipped: scroll=%.1fx%.1f client=%.1fx%.1f font=%.0f",
+					label, n, i, p.ScrollW, p.ScrollH, p.ClientW, p.ClientH, p.FontPx)
+			}
+			if p.Ink.W <= 0 || p.Ink.H <= 0 {
+				t.Fatalf("%s n=%d note %d missing ink rect", label, n, i)
+			}
+			if !inside(p.Ink, p.Text, 8) {
+				t.Fatalf("%s n=%d note %d ink outside text box: ink=%+v text=%+v", label, n, i, p.Ink, p.Text)
+			}
+			if !inside(p.Text, p.Patch, slack) {
+				t.Fatalf("%s n=%d note %d text box outside card: text=%+v patch=%+v", label, n, i, p.Text, p.Patch)
+			}
+			// Layout-space check: rotated screen AABBs of ink vs sig false-positive.
+			if p.OverlapsSig {
+				t.Fatalf("%s n=%d note %d text intersects signature: textBottom=%.1f sigTop=%.1f",
+					label, n, i, p.TextBottom, p.SigTop)
+			}
+			if !inside(p.Sig, p.Patch, slack) {
+				t.Fatalf("%s n=%d note %d signature outside card: sig=%+v patch=%+v", label, n, i, p.Sig, p.Patch)
+			}
+			if boxHit(p.Icon, p.Name) {
+				t.Fatalf("%s n=%d note %d icon covers name: icon=%+v name=%+v", label, n, i, p.Icon, p.Name)
+			}
+			if p.IconNameGap < 10-slack {
+				t.Fatalf("%s n=%d note %d icon-name gap %.1f, want >=10", label, n, i, p.IconNameGap)
+			}
+			if p.PadTop+0.5 < p.TabH+12 {
+				t.Fatalf("%s n=%d note %d top padding %.1f must clear tab+12 (tabH=%.1f)", label, n, i, p.PadTop, p.TabH)
+			}
+			if p.FontPx+0.5 < float64(minFont) {
+				t.Fatalf("%s n=%d note %d font %.1f below minimum %d", label, n, i, p.FontPx, minFont)
 			}
 			for j, other := range raw.Patches {
 				if i == j {
 					continue
 				}
 				if boxHit(p.Sig, other.Patch) {
-					t.Fatalf("n=%d note %d signature intersects note %d: sig=%+v other=%+v", n, i, j, p.Sig, other.Patch)
+					t.Fatalf("%s n=%d note %d signature intersects note %d: sig=%+v other=%+v", label, n, i, j, p.Sig, other.Patch)
 				}
 			}
 		}
-		if !strings.Contains(string(page), `<i class="nacc"`) {
-			t.Fatal("missing accent tab markup")
+		if !strings.Contains(string(page), `<i class="nacc"`) || !strings.Contains(string(page), "fitWrappedNotes") {
+			t.Fatal("missing accent tab or measured-fit script")
+		}
+	}
+
+	for _, tc := range []struct {
+		label string
+		line  string
+	}{
+		{"words", maxNoteLine()},
+		{"token", maxNoteToken()},
+	} {
+		if utf8.RuneCountInString(tc.line) != wrapped.MaxAgentQuoteRunes {
+			t.Fatalf("%s: len %d", tc.label, utf8.RuneCountInString(tc.line))
+		}
+		for n := 1; n <= 3; n++ {
+			assertLayout(t, tc.label, n, tc.line)
 		}
 	}
 }

@@ -87,6 +87,9 @@ type scriptLine struct {
 	Data     json.RawMessage `json:"data"`
 	Next     string          `json:"next"`
 	Retire   json.RawMessage `json:"retire"`
+	// Attachments are files the script fetched into its state folder for
+	// the owner agent (FEN-711), or ones it could not fetch (Skipped).
+	Attachments []scriptAttachment `json:"attachments"`
 
 	// Read from the line.
 	fire, retire bool
@@ -539,7 +542,8 @@ func (w Watcher) wakeFire(d board.Watcher, ev scriptLine) error {
 		}
 	}
 	finding := d.Title + ": " + firstLine(ev.summary)
-	if _, err := w.Store.WakeOwner(w.Project, board.OwnerWake{Ingestion: d.Name, Kind: "watcher", Ref: ref, Number: n, Finding: finding}, b.String()); err != nil {
+	attachments := w.wakeAttachments(d, ev.Attachments, &b)
+	if _, err := w.Store.WakeOwnerWith(w.Project, board.OwnerWake{Ingestion: d.Name, Kind: "watcher", Ref: ref, Number: n, Finding: finding}, b.String(), attachments); err != nil {
 		return err
 	}
 	// FEN-466: the activity's row says what fired it; the trigger is the

@@ -55,6 +55,7 @@ func listenCommand(ctx context.Context, home string, args []string, stdout io.Wr
 	if err != nil {
 		return err
 	}
+	client.AttachmentDir = AttachmentDir(home)
 	return client.Listen(ctx, stdout)
 }
 

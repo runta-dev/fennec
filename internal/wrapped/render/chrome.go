@@ -404,7 +404,12 @@ func (b *chromeBrowser) Screenshot(page []byte, png string) error {
 		}
 	}
 	if err := b.call("Runtime.evaluate", map[string]any{
-		"expression":   "(async()=>{await document.fonts.ready;await Promise.all(Array.from(document.images,i=>i.decode().catch(()=>{})));await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));})()",
+		"expression": `(async()=>{
+  await document.fonts.ready;
+  await Promise.all(Array.from(document.images,i=>i.decode().catch(()=>{})));
+  if (typeof window.fitWrappedNotes === 'function') window.fitWrappedNotes();
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+})()`,
 		"awaitPromise": true,
 	}, nil, nil); err != nil {
 		return fmt.Errorf("chrome screenshot failed: %w", err)

@@ -420,16 +420,24 @@ func TestLayoutSignedNotes(t *testing.T) {
 			}
 		}
 		if n == 2 {
-			if w := NoteOverlapWidth(got[0], got[1]); w <= 0 || w > NoteOverlapMax+0.01 {
-				t.Errorf("two-up overlap width %v, want (0,%v]", w, NoteOverlapMax)
+			if w := NoteOverlapWidth(got[0], got[1]); w > NoteOverlapMax+0.01 {
+				t.Errorf("two-up overlap width %v, want <=%v", w, NoteOverlapMax)
 			}
-			// Left card inset so its signature strip clears the overlap.
-			if got[0].X < 100 || got[0].X > 110 {
-				t.Errorf("two-up left inset %v, want ~104", got[0].X)
+			for i, a := range got {
+				x0, _, x1, _ := NoteBounds(a)
+				if x0 < NoteMargin-0.5 || x1 > NoteCardW-NoteMargin+0.5 {
+					t.Errorf("two-up note %d AABB outside %vpx margin: %v..%v", i, NoteMargin, x0, x1)
+				}
+			}
+			if got[0].FontPx < NoteFontMin2 || got[0].FontPx > NoteFontMax2 {
+				t.Errorf("two-up font %d outside %d..%d", got[0].FontPx, NoteFontMin2, NoteFontMax2)
 			}
 		}
-		if n == 1 && (got[0].X != 220 || got[0].W != 640 || got[0].H != 768) {
+		if n == 1 && (got[0].X != 220 || got[0].W != 640 || got[0].H != 820) {
 			t.Errorf("one-up geometry %+v", got[0])
+		}
+		if got[0].FontPx < 1 {
+			t.Errorf("n=%d: missing fitted font", n)
 		}
 	}
 	if LayoutSignedNotes(nil) != nil || len(LayoutSignedNotes([]AgentQuote{{"a", "1"}, {"b", "2"}, {"c", "3"}, {"d", "4"}})) != 3 {
