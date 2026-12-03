@@ -452,7 +452,8 @@ type view struct {
 	}
 	Notes struct {
 		Head, Sub, Footnote, State string
-		Blank                      string // empty sticky paper color when skipped
+		FootnoteHTML               template.HTML // backtick commands → escaped <code>; never raw agent text
+		Blank                      string        // empty sticky paper color when skipped
 		Notes                      []signedNote
 		Ask                        wrapped.Copy
 		AskPrompt                  []string
@@ -641,6 +642,36 @@ func personaFontCSS() template.CSS {
 	return template.CSS(`@font-face{font-family:"Bricolage Grotesque";src:url("` + string(u) + `") format("woff2");font-weight:700;font-style:normal;font-display:block}` + "\n")
 }
 
+func noteFontCSS() template.CSS {
+	u := dataURL("fonts/Caveat-500-Latin.woff", "font/woff")
+	if u == "" {
+		return ""
+	}
+	return template.CSS(`@font-face{font-family:"Caveat";src:url("` + string(u) + `") format("woff");font-weight:500;font-style:normal;font-display:block}` + "\n")
+}
+
+// footnoteWithCodeHTML splits SkipFootnote-style text on backticks into plain
+// and <code> segments. Every segment is HTML-escaped; the result is safe to
+// inject as template.HTML. CLI plain text keeps its backticks unchanged.
+func footnoteWithCodeHTML(s string) template.HTML {
+	if s == "" {
+		return ""
+	}
+	var b strings.Builder
+	parts := strings.Split(s, "`")
+	for i, part := range parts {
+		esc := template.HTMLEscapeString(part)
+		if i%2 == 1 {
+			b.WriteString("<code>")
+			b.WriteString(esc)
+			b.WriteString("</code>")
+			continue
+		}
+		b.WriteString(esc)
+	}
+	return template.HTML(b.String())
+}
+
 func build(r wrapped.Report) view {
 	css, _ := assets.ReadFile("assets/style.css")
 	v := view{CSS: template.CSS(css), Tag: fmt.Sprintf("Agents Wrapped %d", r.Year), Year: r.Year}
@@ -761,6 +792,7 @@ func build(r wrapped.Report) view {
 			v.Persona.Crew = num(c.Vars["agents_with_data"])
 		case "notes":
 			v.Notes.Head, v.Notes.Sub, v.Notes.Footnote, v.Notes.State = line(c, 0), line(c, 1), c.Footnote, str(c.Vars["state"])
+			v.Notes.FootnoteHTML = footnoteWithCodeHTML(c.Footnote)
 			if v.Notes.State == "notes" {
 				v.Notes.Notes = cardSignedNotes(c.Vars["notes"])
 			}
@@ -827,7 +859,7 @@ func ShareText(r wrapped.Report) string {
 // post page opens only when the person clicks Share.
 func Deck(r wrapped.Report, opt Options) ([]byte, error) {
 	v := build(r)
-	v.CSS = personaFontCSS() + v.CSS
+	v.CSS = noteFontCSS() + personaFontCSS() + v.CSS
 	js, _ := assets.ReadFile("assets/story.js")
 	v.Story, v.HasPNG, v.HasMusic, v.ShareText, v.Segments, v.JS = true, opt.PNG, opt.Music, ShareText(r), make([]int, len(v.Order)), template.JS(js)
 	v.Prompt = PastePrompt()
@@ -858,7 +890,10 @@ func Card(r wrapped.Report, n int) ([]byte, error) {
 	}
 	v := build(r)
 	v.Only = r.Cards[n-1].ID
-	if v.Only == "persona" {
+	switch v.Only {
+	case "notes":
+		v.CSS = noteFontCSS() + v.CSS
+	case "persona":
 		v.CSS = personaFontCSS() + v.CSS
 	}
 	var b bytes.Buffer

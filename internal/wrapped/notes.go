@@ -36,15 +36,16 @@ const (
 	NoteSigGap     = 12.0 // icon-to-name gap
 	NoteSigRow     = 56.0 // reserved signature row height inside the card
 	NoteLineHeight = 1.2
-	// Handwritten glyph width ≈ this fraction of the font size (Bradley Hand).
-	NoteGlyphFactor = 0.68
+	// Handwritten glyph width ≈ this fraction of the font size (bundled Caveat).
+	NoteGlyphFactor = 0.58
 
-	NoteFontMax1 = 52
-	NoteFontMin1 = 28
-	NoteFontMax2 = 38
-	NoteFontMin2 = 22
-	NoteFontMax3 = 30
-	NoteFontMin3 = 18
+	// Caps are larger than the old system-font stack: Caveat reads small per CSS px.
+	NoteFontMax1 = 64
+	NoteFontMin1 = 30
+	NoteFontMax2 = 48
+	NoteFontMin2 = 24
+	NoteFontMax3 = 38
+	NoteFontMin3 = 20
 
 	// Padding mirrors style.css (.nN .npatch). Top must clear tab + 12px.
 	NotePadTop1, NotePadX1, NotePadBot1 = 36.0, 48.0, 24.0

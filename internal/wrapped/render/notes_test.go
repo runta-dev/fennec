@@ -108,22 +108,26 @@ func TestGreetingCardStatesRender(t *testing.T) {
 	}
 	s := notesPage(t, all)
 	allFoot := wrapped.SkipFootnote(allSkips)
+	wantHints := `<div class="note nsub nhints">` + string(footnoteWithCodeHTML(allFoot)) + `</div>`
 	if !strings.Contains(s, html.EscapeString(wrapped.AllSkippedHeadline)) ||
 		!strings.Contains(s, html.EscapeString(wrapped.AllSkippedSubline)) ||
 		!strings.Contains(s, `nblank`) ||
 		!strings.Contains(s, `class="npencil"`) ||
 		!strings.Contains(s, `class="nellip"`) ||
-		!strings.Contains(s, `<div class="note nsub nhints">`+html.EscapeString(allFoot)+`</div>`) {
+		!strings.Contains(s, wantHints) {
 		t.Fatalf("all-skipped card:\n%s", s)
 	}
-	// Empty card must follow the hints in the markup (below headline + subline + hints).
 	hi := strings.Index(s, `class="note nsub nhints"`)
 	ei := strings.Index(s, `class="nempty"`)
 	if hi < 0 || ei < hi {
 		t.Fatalf("empty card must come after hints in markup (hints=%d empty=%d)", hi, ei)
 	}
+	hintBlock := s[hi:ei]
+	if !strings.Contains(hintBlock, "<code>") || strings.Contains(hintBlock, "`") {
+		t.Fatalf("nhints must use <code> and no backticks:\n%s", hintBlock)
+	}
 	if !strings.Contains(allFoot, "Then rerun `fen wrapped`.") {
-		t.Fatal("all-skipped footnote missing rerun hint")
+		t.Fatal("CLI SkipFootnote must still keep backticks")
 	}
 	if regexp.MustCompile(`(?i)ribbon|\bbow\b|tape strip|nstamp|Your year, stamped|P\.S\. from`).MatchString(s) {
 		t.Fatal("all-skipped card has forbidden decoration")
@@ -144,8 +148,68 @@ func TestGreetingCardStatesRender(t *testing.T) {
 	}
 	s = notesPage(t, part)
 	partFoot := wrapped.SkipFootnote(partSkips)
-	if strings.Count(s, `class="npatch"`) != 1 || !strings.Contains(s, `<div class="note nfoot">`+html.EscapeString(partFoot)+`</div>`) || strings.Contains(s, "Claude isn") {
+	wantFoot := `<div class="note nfoot">` + string(footnoteWithCodeHTML(partFoot)) + `</div>`
+	if strings.Count(s, `class="npatch"`) != 1 || !strings.Contains(s, wantFoot) || strings.Contains(s, "Claude isn") {
 		t.Fatalf("partial card:\n%s", s)
+	}
+}
+
+func TestNotesFontsAreOfflineDataURLs(t *testing.T) {
+	r := notesReport()
+	r.ApplyAskResults([]wrapped.AgentQuote{{Agent: "claude", Line: "You keep things calm."}}, nil)
+	pages := []string{notesPage(t, r)}
+	deck, err := Deck(r, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pages = append(pages, string(deck))
+	faceSrc := regexp.MustCompile(`@font-face\s*\{[^}]*src:\s*url\(([^)]+)\)`)
+	linkFont := regexp.MustCompile(`(?i)<link[^>]+href=["'][^"']*font`)
+	for i, s := range pages {
+		if strings.Contains(s, "@import") {
+			t.Fatalf("page %d has @import", i)
+		}
+		if linkFont.MatchString(s) {
+			t.Fatalf("page %d has remote font <link>", i)
+		}
+		for _, m := range faceSrc.FindAllStringSubmatch(s, -1) {
+			src := strings.Trim(m[1], `"'`)
+			if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
+				t.Fatalf("page %d remote @font-face src %s", i, src)
+			}
+			if !strings.HasPrefix(src, "data:") {
+				t.Fatalf("page %d @font-face src must be data: URI, got %s", i, src)
+			}
+		}
+		if !strings.Contains(s, `font-family:"Caveat"`) || !strings.Contains(s, `data:font/woff;base64,`) {
+			t.Fatalf("page %d missing Caveat data URL @font-face", i)
+		}
+		if !strings.Contains(s, `--note-font:"Caveat"`) {
+			t.Fatalf("page %d --note-font must lead with Caveat", i)
+		}
+	}
+}
+
+func TestSkipFootnoteHTMLEscapesCommands(t *testing.T) {
+	raw := `Agent isn't signed in, try ` + "`" + `evil<script>alert(1)</script> & "x"` + "`" + `. Then rerun ` + "`" + `fen wrapped` + "`" + `.`
+	got := string(footnoteWithCodeHTML(raw))
+	if strings.Contains(got, "`") {
+		t.Fatalf("HTML still has backticks: %s", got)
+	}
+	if strings.Contains(got, "<script>") || !strings.Contains(got, "&lt;script&gt;") {
+		t.Fatalf("script not escaped: %s", got)
+	}
+	if !strings.Contains(got, "&amp;") || !strings.Contains(got, "&#34;") && !strings.Contains(got, "&quot;") {
+		t.Fatalf("amp/quote not escaped: %s", got)
+	}
+	if !strings.Contains(got, "<code>") || !strings.Contains(got, "</code>") {
+		t.Fatalf("missing code tags: %s", got)
+	}
+	// CLI plain text unchanged.
+	skips := []wrapped.AskSkip{{Agent: "claude", Reason: wrapped.SkipNotSignedIn}}
+	cli := wrapped.SkipFootnote(skips)
+	if !strings.Contains(cli, "`") || strings.Contains(cli, "<code>") {
+		t.Fatalf("CLI footnote must keep backticks, no HTML: %q", cli)
 	}
 }
 
@@ -419,6 +483,9 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 		}
 		if err := browser.call("Runtime.evaluate", map[string]any{
 			"expression": `(async()=>{
+  if (document.fonts && document.fonts.load) {
+    try { await document.fonts.load('28px "Caveat"'); } catch (e) {}
+  }
   await document.fonts.ready;
   if (typeof window.fitWrappedNotes === 'function') window.fitWrappedNotes();
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
@@ -534,6 +601,129 @@ func TestGreetingCardMaxNotesStayInsidePatches(t *testing.T) {
 		for n := 1; n <= 3; n++ {
 			assertLayout(t, tc.label, n, tc.line)
 		}
+	}
+}
+
+// TestGreetingCardUsesBundledCaveatFont checks that .ntext resolves to Caveat
+// (not the Times-like cursive fallback) once the embedded WOFF loads.
+func TestGreetingCardUsesBundledCaveatFont(t *testing.T) {
+	chrome := FindChrome(os.Getenv("HOME"), "")
+	if chrome == "" {
+		t.Skip("no local Chrome for font assertion")
+	}
+	browser, err := startChrome(chrome)
+	if err != nil {
+		t.Fatalf("chrome: %v", err)
+	}
+	defer browser.Close()
+	_ = browser.setDeadline(time.Minute)
+
+	r := notesReport()
+	r.ApplyAskResults([]wrapped.AgentQuote{{Agent: "claude", Line: "You keep things calm."}}, nil)
+	page, err := Card(r, pos(r, "notes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "notes-caveat.html")
+	if err := os.WriteFile(file, page, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fileURL := (&url.URL{Scheme: "file", Path: file}).String()
+	var nav struct {
+		LoaderID  string `json:"loaderId"`
+		ErrorText string `json:"errorText"`
+	}
+	var loadEvents []cdpMessage
+	onEvent := func(ev cdpMessage) {
+		if ev.SessionID != "" && ev.SessionID != browser.session {
+			return
+		}
+		if ev.Method == "Page.lifecycleEvent" || ev.Method == "Page.loadEventFired" {
+			loadEvents = append(loadEvents, ev)
+		}
+	}
+	if err := browser.call("Page.navigate", map[string]any{"url": fileURL}, &nav, onEvent); err != nil {
+		t.Fatalf("navigate: %v", err)
+	}
+	if nav.ErrorText != "" {
+		t.Fatalf("navigate: %s", nav.ErrorText)
+	}
+	if !hasLoadEvent(loadEvents, nav.LoaderID) {
+		for {
+			ev, err := browser.readMessage()
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			if ev.ID != 0 || (ev.SessionID != "" && ev.SessionID != browser.session) {
+				continue
+			}
+			if isLoadEvent(ev, nav.LoaderID) {
+				break
+			}
+		}
+	}
+	if err := browser.call("Runtime.evaluate", map[string]any{
+		"expression": `(async()=>{
+  if (document.fonts && document.fonts.load) {
+    try { await document.fonts.load('28px "Caveat"'); } catch (e) {}
+  }
+  await document.fonts.ready;
+  if (typeof window.fitWrappedNotes === 'function') window.fitWrappedNotes();
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+})()`,
+		"awaitPromise": true,
+	}, nil, nil); err != nil {
+		t.Fatalf("fonts: %v", err)
+	}
+	var eval struct {
+		Result struct {
+			Value json.RawMessage `json:"value"`
+		} `json:"result"`
+	}
+	expr := `(function(){
+  const el=document.querySelector('.cn .ntext');
+  if(!el) return {ok:false, reason:'no .ntext'};
+  const family=getComputedStyle(el).fontFamily || '';
+  const check=document.fonts.check('28px "Caveat"');
+  const probe=document.createElement('span');
+  probe.textContent='Handwriting Mm Ww 123';
+  probe.style.cssText='position:absolute;left:-9999px;top:0;font-size:28px;font-weight:500;white-space:nowrap';
+  document.body.appendChild(probe);
+  probe.style.fontFamily='"Caveat"';
+  const caveatW=probe.getBoundingClientRect().width;
+  probe.style.fontFamily='serif';
+  const serifW=probe.getBoundingClientRect().width;
+  probe.remove();
+  return {ok:true, family, check, caveatW, serifW};
+})()`
+	if err := browser.call("Runtime.evaluate", map[string]any{
+		"expression": expr, "returnByValue": true,
+	}, &eval, nil); err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	var got struct {
+		OK      bool    `json:"ok"`
+		Reason  string  `json:"reason"`
+		Family  string  `json:"family"`
+		Check   bool    `json:"check"`
+		CaveatW float64 `json:"caveatW"`
+		SerifW  float64 `json:"serifW"`
+	}
+	if err := json.Unmarshal(eval.Result.Value, &got); err != nil {
+		t.Fatalf("decode %s: %v", eval.Result.Value, err)
+	}
+	if !got.OK {
+		t.Fatalf("probe failed: %s", got.Reason)
+	}
+	fam := strings.TrimSpace(got.Family)
+	if !strings.HasPrefix(strings.ToLower(fam), "caveat") && !strings.HasPrefix(fam, `"Caveat"`) && !strings.HasPrefix(fam, "Caveat") {
+		t.Fatalf("fontFamily=%q want Caveat first", got.Family)
+	}
+	if !got.Check {
+		t.Fatal(`document.fonts.check('28px "Caveat"') is false`)
+	}
+	if got.CaveatW == 0 || got.SerifW == 0 || got.CaveatW == got.SerifW {
+		t.Fatalf("Caveat glyphs look like serif fallback: caveatW=%v serifW=%v", got.CaveatW, got.SerifW)
 	}
 }
 

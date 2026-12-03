@@ -405,6 +405,9 @@ func (b *chromeBrowser) Screenshot(page []byte, png string) error {
 	}
 	if err := b.call("Runtime.evaluate", map[string]any{
 		"expression": `(async()=>{
+  if (document.fonts && document.fonts.load) {
+    try { await document.fonts.load('28px "Caveat"'); } catch (e) {}
+  }
   await document.fonts.ready;
   await Promise.all(Array.from(document.images,i=>i.decode().catch(()=>{})));
   if (typeof window.fitWrappedNotes === 'function') window.fitWrappedNotes();

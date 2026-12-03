@@ -352,11 +352,12 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .c5 .foot .url{font-size:26px;color:var(--muted)}
 
 /* greeting card the agents signed: rounded tinted cards (tints/tabs/geometry in wrapped/notes.go) */
-.cn{--note-font:"Bradley Hand","Segoe Print","Chalkboard SE","Marker Felt","Comic Sans MS",cursive;--note-shadow:0 0 0 1px rgba(32,32,32,.07),0 1px 2px rgba(32,32,32,.04),0 8px 20px rgba(32,32,32,.06),0 22px 44px rgba(32,32,32,.08),inset 0 1px 0 rgba(255,255,255,.72)}
+.cn{--note-font:"Caveat","Bradley Hand","Segoe Print","Chalkboard SE","Marker Felt","Comic Sans MS",cursive;--note-shadow:0 0 0 1px rgba(32,32,32,.07),0 1px 2px rgba(32,32,32,.04),0 8px 20px rgba(32,32,32,.06),0 22px 44px rgba(32,32,32,.08),inset 0 1px 0 rgba(255,255,255,.72)}
 .cn .q{font-size:72px;letter-spacing:-3px;line-height:1.05;margin-top:36px;text-wrap:balance}
 .cn .nlead{margin-top:28px;font-size:36px;line-height:1.35;color:var(--muted);text-wrap:balance}
 .cn .nsub{position:static;left:auto;right:auto;bottom:auto;margin-top:28px;line-height:1.4;max-width:860px}
 .cn .nhints{font-size:26px;color:var(--muted)}
+.cn .nhints code,.cn .nfoot code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.92em;background:#f4f4f5;border-radius:4px;padding:1px 6px}
 .cn .nboard{position:absolute;inset:0;overflow:visible;pointer-events:none}
 /* All-failed empty card sits in flow below headline + subline + hints. */
 .cn .nempty{position:static;display:flex;justify-content:center;margin:48px auto 0;pointer-events:none}
@@ -378,14 +379,14 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .cn .n3 .npatch[data-agent-quote="cursor"] .nacc{right:28px}
 .cn .nblank .nacc{left:50%;right:auto;transform:translateX(-50%);background:#2F2F2F}
 /* Text area ends above the reserved signature row; fit step sizes the hand so nothing clips (no overflow:hidden on text). */
-.cn .ntext{font-family:var(--note-font);font-size:28px;line-height:1.2;color:#202020;text-align:center;overflow-wrap:anywhere;word-break:break-word;flex:1 1 auto;display:flex;align-items:center;justify-content:center;min-height:0;overflow:visible;position:relative;z-index:1}
-.cn .n1 .ntext{font-size:52px}
-.cn .n2 .ntext{font-size:38px}
-.cn .n3 .ntext{font-size:30px}
+.cn .ntext{font-family:var(--note-font);font-weight:500;font-size:28px;line-height:1.2;color:#202020;text-align:center;overflow-wrap:anywhere;word-break:break-word;flex:1 1 auto;display:flex;align-items:center;justify-content:center;min-height:0;overflow:visible;position:relative;z-index:1}
+.cn .n1 .ntext{font-size:64px}
+.cn .n2 .ntext{font-size:48px}
+.cn .n3 .ntext{font-size:38px}
 .cn .nsig{display:inline-flex;flex-direction:row;align-items:center;justify-content:flex-end;gap:12px;margin-top:12px;flex:none;align-self:flex-end;max-width:calc(100% - 40px);min-height:48px;padding:0;position:relative;z-index:2}
 .cn .nsig .ic{width:40px;height:40px;border-radius:10px;font-size:18px;flex:none}
 .cn .nsig .ic img{width:24px;height:24px}
-.cn .nname{font-family:var(--note-font);font-size:24px;color:#3a3a3a;flex:none}
+.cn .nname{font-family:var(--note-font);font-weight:500;font-size:24px;color:#3a3a3a;flex:none}
 .cn .n1 .nname{font-size:28px}
 .cn .n2 .nname{font-size:24px}
 .cn .n3 .nname{font-size:22px}
