@@ -8,6 +8,8 @@ body.single{width:1080px;height:1920px;overflow:hidden}
 .top{display:flex;justify-content:space-between;align-items:center}
 .brand{display:flex;align-items:center;gap:16px;font-size:40px;font-weight:600;letter-spacing:-1px}
 .brand img{width:56px;height:56px}
+.site{margin-top:8px;font-size:30px;font-weight:500;letter-spacing:-.3px;color:var(--faint)}
+.top .tag{align-self:flex-start;line-height:56px}
 .tag{font-size:24px;letter-spacing:2px;text-transform:uppercase;color:var(--faint)}
 .label{margin-top:170px;font-size:26px;letter-spacing:3px;text-transform:uppercase;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .label b{color:var(--primary);font-weight:500}
@@ -140,7 +142,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .ca .persona{font-size:120px;font-weight:600;letter-spacing:-4.5px;line-height:1.02;margin-top:0}
 .ca .sty{margin-top:18px;font-size:42px;font-weight:500;letter-spacing:-.6px;line-height:1.35;color:#3a3a3a}
 .ca .kpi{margin-top:36px;font-size:80px;font-weight:600;letter-spacing:-2.5px;line-height:1.1;color:#202020}
-.ca .excl{margin-top:16px;font-size:28px;font-weight:500;letter-spacing:-.3px;line-height:1.35;color:var(--muted)}
+.ca .excl,.c5 .excl{margin-top:16px;font-size:28px;font-weight:500;letter-spacing:-.3px;line-height:1.35;color:var(--muted)}
 .ca .panel{margin-top:44px;border:1px solid var(--border);border-radius:28px;background:var(--soft);padding:8px 32px}
 .ca .ag{display:flex;gap:20px;align-items:flex-start;padding:18px 0;border-top:1px solid var(--border)}
 .ca .ag:first-child{border-top:0}

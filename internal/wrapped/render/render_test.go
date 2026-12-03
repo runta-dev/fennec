@@ -806,7 +806,7 @@ func TestAdviceRender(t *testing.T) {
 // rows, the footnote, and the equivalence lines.
 func TestDigitWhitelist(t *testing.T) {
 	r := report(t, `{"type":"assistant","uuid":"r1","timestamp":"2026-09-01T14:30:00Z","message":{"id":"m1","model":"claude-fixture-1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":1200000,"output_tokens":300000,"cache_read_input_tokens":900000000,"cache_creation_input_tokens":1000000}}}`)
-	allowed := regexp.MustCompile(`(?s)<div class="label">.*?</div>|<div class="n">.*?</div>|<div class="big[^"]*">.*?</div>|<div class="bk eq[^"]*">.*?</div></div>|<div class="bk eq[^"]*">.*?</div>|<div class="stk">.*?</div>|<div class="panel">.*?</div>\s*</div>\s*</div>\s*</div>|<div class="cnote">.*?</div>|<div class="top">.*?</div></div>`)
+	allowed := regexp.MustCompile(`(?s)<div class="label">.*?</div>|<div class="n">.*?</div>|<div class="big[^"]*">.*?</div>|<div class="bk eq[^"]*">.*?</div></div>|<div class="bk eq[^"]*">.*?</div>|<div class="stk">.*?</div>|<div class="panel">.*?</div>\s*</div>\s*</div>\s*</div>|<div class="cnote">.*?</div>|<div class="top">.*?<div class="tag">.*?</div></div>`)
 	for _, id := range []string{"words", "tokens"} {
 		p, _ := Card(r, pos(r, id))
 		rest := stripTags(allowed.ReplaceAllString(string(p), ""))
@@ -818,7 +818,7 @@ func TestDigitWhitelist(t *testing.T) {
 
 // noHeader drops the shared header (year and card number are labels).
 func noHeader(page string) string {
-	return regexp.MustCompile(`(?s)<div class="top">.*?</div></div>\s*<div class="label">.*?</div>`).ReplaceAllString(page, "")
+	return regexp.MustCompile(`(?s)<div class="top">.*?<div class="tag">.*?</div></div>\s*<div class="label">.*?</div>`).ReplaceAllString(page, "")
 }
 
 // Every card has the same header and footer; the story footer saves that
@@ -1356,5 +1356,70 @@ func TestHighlightCaptionBold(t *testing.T) {
 	}
 	if got := wrapped.CaptionFor(wrapped.Highlight{ID: "messages", Line: "Say <hi>."}).HTML(); got != "Say &lt;hi&gt;." {
 		t.Errorf("caption without its unit word = %q", got)
+	}
+}
+
+// The persona totals note is one named constant, always shown on the persona
+// card (story deck and exported card, with or without highlights) and on no
+// other card.
+func TestPersonaTotalsNoteOnlyOnPersona(t *testing.T) {
+	var extra []string
+	for i := 1; i <= 3; i++ {
+		extra = append(extra, `{"type":"assistant","uuid":"r`+strconv.Itoa(i)+`","timestamp":"2026-09-0`+strconv.Itoa(i)+`T14:30:00Z","message":{"id":"m`+strconv.Itoa(i)+`","model":"claude-fixture-1","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"output_tokens":5}}}`)
+	}
+	r := report(t, extra...)
+	if pos(r, "models_by_agent") == 0 || pos(r, "persona") == 0 {
+		t.Fatal("fixture lacks a By Agent or persona card")
+	}
+	deck, err := Deck(r, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(deck), `<div class="excl">`+personaTotalsNote+`</div>`) {
+		t.Error("story deck lacks the persona totals note")
+	}
+	bare := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "persona", Lines: []string{"You're the Conductor", "x"}, Vars: map[string]any{"persona": "conductor"}}}}
+	if p, _ := Card(bare, 1); !strings.Contains(string(p), personaTotalsNote) {
+		t.Error("persona card without highlights lacks the note")
+	}
+	for n, c := range r.Cards {
+		page, err := Card(r, n+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := strings.Contains(string(page), personaTotalsNote), c.ID == "persona"; got != want {
+			t.Errorf("card %q: note present = %v, want %v", c.ID, got, want)
+		}
+	}
+}
+
+// Every card header (story deck, exported card, start cover) carries
+// runfennec.com under the logo; the footer URL stays as it was.
+func TestHeaderSiteUnderLogo(t *testing.T) {
+	const logo = `<div class="bw"><div class="brand"><img alt="" src="data:`
+	const site = `Fennec</div><div class="site">runfennec.com</div></div>`
+	r := report(t)
+	for n, c := range r.Cards {
+		page, err := Card(r, n+1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := string(page); !strings.Contains(s, logo) || !strings.Contains(s, site) || strings.Count(s, `class="site"`) != 1 || !strings.Contains(s, `<span class="url">runfennec.com</span>`) {
+			t.Errorf("card %q: header lacks the site line under the logo", c.ID)
+		}
+	}
+	deck, err := Deck(r, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := strings.Count(string(deck), `class="site"`), Cards(r)+1; got != want {
+		t.Errorf("deck has %d site lines, want %d (every card and the cover)", got, want)
+	}
+	cover, err := StartCard(r, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(cover), site) {
+		t.Error("exported cover lacks the site line under the logo")
 	}
 }

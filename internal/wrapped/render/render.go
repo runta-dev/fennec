@@ -20,6 +20,10 @@ import (
 //go:embed assets/*
 var assets embed.FS
 
+// personaTotalsNote is the muted subline under the persona headline; it
+// shares the By Agent `.excl` style. Edit the wording here only.
+const personaTotalsNote = "Based on available local agent history. Retention varies by agent; totals are lower bounds."
+
 var page = template.Must(template.New("deck.html.tmpl").Funcs(template.FuncMap{
 	"slot":       func(v view, id string) slotOf { return slotOf{v, id} },
 	"frame":      frameFor,
@@ -504,6 +508,7 @@ type view struct {
 		Axes       []string
 		Bars       []statBar
 		Highlights []highlight
+		Note       string
 		Crew       int
 	}
 	Notes struct {
@@ -858,6 +863,7 @@ func build(r wrapped.Report) view {
 					v.Persona.Highlights = append(v.Persona.Highlights, highlight{ID: h.ID, Display: highlightHeadline(h.ID, h.Display), Line: h.Line, LineHTML: template.HTML(wrapped.CaptionFor(h).HTML()), Emoji: highlightEmoji[h.ID]})
 				}
 			}
+			v.Persona.Note = personaTotalsNote
 			v.Persona.Crew = num(c.Vars["agents_with_data"])
 		case "notes":
 			v.Notes.Head, v.Notes.Sub, v.Notes.State = line(c, 0), line(c, 1), str(c.Vars["state"])

@@ -1,8 +1,9 @@
 {{define "head"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: 'self' file:; font-src data:; media-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'"><title>Agents Wrapped</title><style>{{.CSS}}</style></head>{{end}}
-{{define "hdr"}}<div class="top"><div class="brand"><img alt="" src="{{.Fennec}}">Fennec</div><div class="tag">Agents Wrapped {{.Year}}</div></div>
+{{define "logo"}}<div class="bw"><div class="brand"><img alt="" src="{{.Fennec}}">Fennec</div><div class="site">runfennec.com</div></div>{{end}}
+{{define "hdr"}}<div class="top">{{template "logo" .}}<div class="tag">Agents Wrapped {{.Year}}</div></div>
 <div class="label">{{if .Num}}<b>{{printf "%02d" .Num}}</b> / {{end}}{{.Title}}</div>{{end}}
 {{define "ftr"}}<div class="foot"><div class="dots" aria-hidden="true">{{range .Dots}}<i{{if .}} class="on"{{end}}></i>{{end}}</div><span class="url">runfennec.com</span>{{if .Story}}<div class="ctl"><button type="button" class="pz" aria-pressed="false" aria-label="Pause">&#x275A;&#x275A; Pause</button>{{if .PNG}}<button type="button" class="sv" data-png="{{.PNG}}" data-file="{{.File}}">Save image</button>{{end}}{{if .Share}}<button type="button" class="sx"{{if eq .ID "persona"}} id="share"{{end}} data-share="{{.ShareText}}" data-crew="{{.Crew}}"{{if .PNG}} data-png="{{.PNG}}"{{end}}>Share</button>{{end}}{{with .Zip}}<button type="button" class="sa" data-zip="{{.}}">Save all images</button>{{end}}</div>{{end}}</div>{{end}}
-{{define "brand"}}<div class="top"><div class="brand"><img alt="" src="{{.Fennec}}">Fennec</div><div class="tag">{{.Tag}}</div></div>{{end}}
+{{define "brand"}}<div class="top">{{template "logo" .}}<div class="tag">{{.Tag}}</div></div>{{end}}
 {{define "icon"}}<div class="ic{{if .Full}} full{{end}}{{if .Fit}} fit{{end}}">{{if .Icon}}<img alt="" src="{{.Icon}}">{{else}}{{.Initial}}{{end}}</div>{{end}}
 {{define "speaker"}}<div class="spk">{{template "icon" .}}<span class="nm">{{.Name}}</span><span class="says">says&hellip;</span></div>{{end}}
 {{define "cited"}}{{.Before}}{{if .Title}}<cite>{{.Title}}</cite>{{end}}{{.After}}{{end}}
@@ -52,7 +53,7 @@
  <img class="art" alt="" src="{{.Persona.Art}}" data-slot="{{.Persona.Slot}}">
  <div class="lede">{{if or .Story .PreReveal}}{{template "persona-pre" .}}<span class="rev-lede">{{template "persona-lede" .}}</span>{{else}}{{template "persona-lede" .}}{{end}}</div>
  <div class="hero h o persona-name{{if gt (len .Persona.Name) 14}} long{{end}}">{{.Persona.Name}}</div>
- <div class="pl">{{.Persona.Line}}</div>
+ <div class="pl">{{.Persona.Line}}<div class="excl">{{.Persona.Note}}</div></div>
  <div class="stats">{{range .Persona.Bars}}<div class="sb {{.Class}}"><div class="sp sp-{{.Axis}}"><span class="tick"></span><span class="mk" style="left:{{.Marker}}%"><span class="mw{{if .WordAt}} {{.WordAt}}{{end}}">{{.Word}}</span></span></div><div class="ends"><span{{if eq .Lean "left"}} class="lean"{{end}}>{{.Left}}</span><span{{if eq .Lean "right"}} class="lean"{{end}}>{{.Right}}</span></div></div>{{end}}</div>
  {{if .Persona.Highlights}}<div class="hl"><div class="hh">Highlights</div><div class="hlist">{{range .Persona.Highlights}}<div class="hi" data-highlight="{{.ID}}"><div class="hv">{{if .Emoji}}<span class="he" aria-hidden="true">{{.Emoji}}</span>{{end}}<span class="hn">{{.Display}}</span></div><div class="ht">{{.LineHTML}}</div></div>{{end}}</div></div>{{end}}
 </div>
