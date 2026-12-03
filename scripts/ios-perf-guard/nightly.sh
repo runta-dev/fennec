@@ -120,6 +120,10 @@ ssh "${SSH_OPTS[@]}" "$WORKER" "set -euo pipefail
   rm -f /tmp/fennec-ios-perf/unit-bench.json /tmp/fennec-ios-perf/launch-bench.json /tmp/fennec-ios-perf/input-bench.json
   dd=$remote_dir/DerivedData
   mkdir -p \"\$dd\"
+  # FennecCore headers are copied in fresh for each commit; a precompiled
+  # module from the previous commit then fails the build with: has been
+  # modified since the module file was built (FEN-835).
+  rm -rf \"\$dd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules\"
 
   xcodebuild -project \"\$wt/ios/Fennec.xcodeproj\" -scheme Fennec \
     -destination \"id=\$udid\" -derivedDataPath \"\$dd\" \
