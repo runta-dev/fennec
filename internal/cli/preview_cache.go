@@ -54,7 +54,7 @@ func installPreviewCache(ctx context.Context, services *daemonServices, controll
 		}})
 		state, err := value.(*preview.Cache).Request(ctx, params.Session, params.Ref, params.Foreground)
 		if err == nil && state.Ready && state.Metadata.Kind == "audio" {
-			state.Path, err = preview.AudioPlaybackPath(state.Path)
+			state.Path, err = preview.AudioPlaybackPath(state.Path, root)
 		}
 		return state, err
 	}

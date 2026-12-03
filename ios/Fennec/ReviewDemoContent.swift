@@ -224,11 +224,11 @@ enum DemoPreviews {
                     .init(kind: .agent("""
                     The report is ready. Tap a card to open it.
 
-                    [SSH latency by office](http://localhost:47823/p/review-demo/\(pageRef))
+                    {"session":"review-demo","ref":"\(pageRef)","title":"SSH latency by office"}
 
-                    ![p95 latency by office](fennec-preview:\(chartRef))
+                    {"session":"review-demo","ref":"\(chartRef)","title":"p95 latency by office"}
 
-                    [Latency data](fennec-preview://review-demo/\(documentRef))
+                    {"session":"review-demo","ref":"\(documentRef)","title":"Latency data"}
 
                     San Francisco is fastest at 21 ms median. Singapore and Berlin are both over 150 ms.
                     """)),

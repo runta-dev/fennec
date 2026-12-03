@@ -4,7 +4,7 @@
 //! preserved, never assigned to a new computer. FEN-316 removed the New
 //! Request box and the thread reply box, and with them their saved drafts
 //! and agent picks; older files still load (unknown keys are ignored).
-use super::{FennecWindow, Route};
+use super::{attachment_audio, FennecWindow, Route};
 use gpui::*;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};

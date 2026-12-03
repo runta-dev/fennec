@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"encoding/json"
 	"regexp"
 	"strings"
 )
@@ -46,6 +47,12 @@ func Parse(text string) []Part {
 			continue
 		}
 		if !indented && inlineTicks == 0 {
+			var attachment Reference
+			if strings.HasPrefix(trimmed, "{") && json.Unmarshal([]byte(trimmed), &attachment) == nil && attachment.Valid() {
+				flush()
+				parts = append(parts, Part{Ref: attachment.Ref, Session: attachment.Session})
+				continue
+			}
 			if ref := parseMarker(trimmed); ref != "" {
 				flush()
 				session := ""

@@ -16,7 +16,7 @@ import (
 
 var audioCacheMu sync.Mutex
 
-func AudioPlaybackPath(path string) (string, error) {
+func AudioPlaybackPath(path, cacheRoot string) (string, error) {
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext != ".ogg" && ext != ".oga" {
 		return path, nil
@@ -36,7 +36,7 @@ func AudioPlaybackPath(path string) (string, error) {
 	if count > MaxBytes {
 		return "", ErrTooLarge
 	}
-	root := filepath.Join(filepath.Dir(path), ".audio")
+	root := filepath.Join(cacheRoot, ".audio")
 	destination := filepath.Join(root, hex.EncodeToString(digest.Sum(nil))+".wav")
 	if info, err := os.Stat(destination); err == nil && info.Mode().IsRegular() && info.Size() > 44 {
 		now := time.Now()

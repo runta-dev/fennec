@@ -16,7 +16,7 @@ func TestOggPlaybackUsesCachedPCM(t *testing.T) {
 	if err = os.WriteFile(source, data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	path, err := AudioPlaybackPath(source)
+	path, err := AudioPlaybackPath(source, filepath.Dir(source))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestOggPlaybackUsesCachedPCM(t *testing.T) {
 	if duration < 0.50 || duration > 0.54 {
 		t.Fatalf("duration changed: %f", duration)
 	}
-	if again, err := AudioPlaybackPath(source); err != nil || again != path {
+	if again, err := AudioPlaybackPath(source, filepath.Dir(source)); err != nil || again != path {
 		t.Fatalf("cache miss: %q %v", again, err)
 	}
 	if original, err := os.ReadFile(source); err != nil || string(original) != string(data) {
@@ -45,7 +45,7 @@ func TestOggPlaybackUsesCachedPCM(t *testing.T) {
 	if err = os.WriteFile(source, []byte("invalid Ogg"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = AudioPlaybackPath(source); err == nil {
+	if _, err = AudioPlaybackPath(source, filepath.Dir(source)); err == nil {
 		t.Fatal("accepted invalid Ogg")
 	}
 }

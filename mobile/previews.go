@@ -27,6 +27,15 @@ func PreviewParts(text string) string {
 	return string(data)
 }
 
+func PreviewAttachment(session, ref, title string) string {
+	attachment := preview.Reference{Session: session, Ref: ref, Title: title}
+	if !attachment.Valid() {
+		return ""
+	}
+	data, _ := json.Marshal(attachment)
+	return string(data)
+}
+
 func (s *Sessions) CachedPreview(session, ref, root string, foreground bool) (string, error) {
 	lifecycle, principal, _, signedIn := s.auth.manager.Session()
 	token, valid := principal.RuntaToken()
@@ -41,7 +50,7 @@ func (s *Sessions) CachedPreview(session, ref, root string, foreground bool) (st
 		return "", err
 	}
 	if state.Ready && state.Metadata.Kind == "audio" {
-		state.Path, err = preview.AudioPlaybackPath(state.Path)
+		state.Path, err = preview.AudioPlaybackPath(state.Path, root)
 		if err != nil {
 			return "", err
 		}
@@ -62,7 +71,7 @@ func (s *Sessions) CachedAttachment(id, name string, size int64, root string) (s
 	if err != nil {
 		return "", err
 	}
-	return preview.AudioPlaybackPath(path)
+	return preview.AudioPlaybackPath(path, root)
 }
 
 func (s *Sessions) previewClient(ctx context.Context) (*http.Client, func(), error) {

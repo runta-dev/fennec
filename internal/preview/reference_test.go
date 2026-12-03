@@ -37,3 +37,16 @@ func TestDecodeReplyReferences(t *testing.T) {
 		t.Fatal("accepted invalid reference")
 	}
 }
+
+func TestSessionLogTypedReferenceRendersAsCard(t *testing.T) {
+	ref := Reference{Session: "amber-cedar", Ref: "pv_" + strings.Repeat("b", 32), Title: "File"}
+	data, _ := json.Marshal(ref)
+	parts := Parse("Before\n" + string(data) + "\nAfter")
+	if len(parts) != 3 || parts[1].Ref != ref.Ref || parts[1].Session != ref.Session {
+		t.Fatalf("%+v", parts)
+	}
+	parts = Parse("```json\n" + string(data) + "\n```")
+	if len(parts) != 1 || parts[0].Ref != "" {
+		t.Fatal("converted a code example", parts)
+	}
+}

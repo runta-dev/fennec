@@ -411,7 +411,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			if parseErr != nil {
 				return nil, parseErr
 			}
-			path, decodeErr := preview.AudioPlaybackPath(location.Path)
+			path, decodeErr := preview.AudioPlaybackPath(location.Path, filepath.Dir(location.Path))
 			if decodeErr != nil {
 				return nil, decodeErr
 			}
