@@ -21,11 +21,38 @@ final class NotificationSound: NSObject, AVAudioPlayerDelegate {
     /// Test hook: when set, intercepts playback instead of driving AVAudioPlayer.
     var onPlayForTesting: ((String, Int, Double) -> Void)?
 
-    /// Preloads `done.mp3` and prepares the audio player at startup so the
+    private var prewarmingTask: Task<Void, Never>?
+
+    /// Preloads `done.mp3` and prepares the audio player off the main actor so
+    /// cold launch is not blocked by AVAudioSession/CoreAudio initialization.
+    func prewarmAsync() {
+        guard !isPrewarmed, prewarmingTask == nil else { return }
+        prewarmingTask = Task.detached(priority: .utility) { [weak self] in
+            let prepared = Self.prepareAudioPlayer()
+            await MainActor.run {
+                guard let self else { return }
+                if self.player == nil, let prepared {
+                    prepared.delegate = self
+                    self.player = prepared
+                }
+                self.isPrewarmed = true
+                self.prewarmingTask = nil
+            }
+        }
+    }
+
+    /// Preloads `done.mp3` and prepares the audio player synchronously so the
     /// first notifying message plays without cold-start decode latency.
     func prewarm() {
         guard !isPrewarmed else { return }
         isPrewarmed = true
+        if let prepared = Self.prepareAudioPlayer() {
+            prepared.delegate = self
+            player = prepared
+        }
+    }
+
+    private nonisolated static func prepareAudioPlayer() -> AVAudioPlayer? {
         let start = DispatchTime.now()
         do {
             try AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
@@ -34,18 +61,18 @@ final class NotificationSound: NSObject, AVAudioPlayerDelegate {
         }
         guard let url = Bundle.main.url(forResource: "done", withExtension: "mp3") else {
             Self.logger.debug("bundled done.mp3 not found")
-            return
+            return nil
         }
         do {
             let p = try AVAudioPlayer(contentsOf: url)
-            p.delegate = self
             p.currentTime = Self.defaultStartTime
             p.prepareToPlay()
-            player = p
             let ms = Double(DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000.0
             Self.logger.info("notification sound prewarmed in \(ms, format: .fixed(precision: 2)) ms")
+            return p
         } catch {
             Self.logger.debug("AVAudioPlayer init failed: \(error.localizedDescription)")
+            return nil
         }
     }
 

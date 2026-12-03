@@ -46,19 +46,39 @@ final class PerfFixtureBoard {
     let secondaryProject: String
     let openThreadNumbers: [Int]
     let projectCount: Int
-    let channelMessageCount: Int
+    var channelMessageCount: Int {
+        ensureChannelMessagesLoaded()
+        return channelMessages[primaryProject]?.count ?? 0
+    }
     let threadCount: Int
-    let formMessageID: Int
+    var formMessageID: Int {
+        ensureChannelMessagesLoaded()
+        return resolvedFormMessageID
+    }
     let sourceKind: String
-    var fixtureSHA256 = "synthetic"
+    var fixtureSHA256: String {
+        if let cachedSHA256 { return cachedSHA256 }
+        if let rawFileData {
+            let digest = SHA256.hash(data: rawFileData).map { String(format: "%02x", $0) }.joined()
+            cachedSHA256 = digest
+            return digest
+        }
+        return "synthetic"
+    }
 
     var networkProfile: PerfNetworkProfile = .normal
     var endpointDelaysMs: [String: Double] = [:]
     private(set) var transferSamples: [[String: Any]] = []
 
     private var responses: [String: Data]
+    private var rawResponses: [String: Any]
     private var prefixes: [String: Data]
+    private var rawPrefixes: [String: Any]
     private var channelMessages: [String: [[String: Any]]]
+    private var channelMessagesLoaded: Bool
+    private var rawFileData: Data?
+    private var cachedSHA256: String?
+    private var resolvedFormMessageID: Int
     private var nextMessageID: Int
     private var nextRequestNumber: Int
     private var callSequence = 0
@@ -66,12 +86,13 @@ final class PerfFixtureBoard {
 
     var largestThreadNumber: Int {
         openThreadNumbers.max {
-            (responses["/v1/projects/\(primaryProject)/requests/\($0)"]?.count ?? 0) <
-            (responses["/v1/projects/\(primaryProject)/requests/\($1)"]?.count ?? 0)
+            (responseData(for: "/v1/projects/\(primaryProject)/requests/\($0)")?.count ?? 0) <
+            (responseData(for: "/v1/projects/\(primaryProject)/requests/\($1)")?.count ?? 0)
         } ?? 1
     }
 
     func keyboardMessages() -> [ChatMessage] {
+        ensureChannelMessagesLoaded()
         let messages = channelMessages[primaryProject] ?? []
         return messages.compactMap { message in
             guard let text = message["text"] as? String ?? message["body"] as? String, !text.isEmpty else { return nil }
@@ -79,18 +100,70 @@ final class PerfFixtureBoard {
         }
     }
 
+    private func responseData(for path: String) -> Data? {
+        if let cached = responses[path] { return cached }
+        guard let raw = rawResponses[path], JSONSerialization.isValidJSONObject(raw),
+              let encoded = try? JSONSerialization.data(withJSONObject: raw) else {
+            return nil
+        }
+        responses[path] = encoded
+        return encoded
+    }
+
+    private func prefixData(for path: String) -> Data? {
+        for (prefix, data) in prefixes where path.hasPrefix(prefix) {
+            return data
+        }
+        for (prefix, raw) in rawPrefixes where path.hasPrefix(prefix) {
+            if JSONSerialization.isValidJSONObject(raw),
+               let encoded = try? JSONSerialization.data(withJSONObject: raw) {
+                prefixes[prefix] = encoded
+                return encoded
+            }
+        }
+        return nil
+    }
+
+    private func ensureChannelMessagesLoaded() {
+        guard !channelMessagesLoaded else { return }
+        channelMessagesLoaded = true
+        var byProject: [String: [Int: [String: Any]]] = [:]
+        var maxMsgID = 1000
+        for (key, value) in rawResponses where key.contains("/main/bare/") {
+            let parts = key.split(separator: "/")
+            guard parts.count >= 3, parts[0] == "v1", parts[1] == "projects" else { continue }
+            let proj = String(parts[2])
+            guard let dict = value as? [String: Any],
+                  let msgs = dict["messages"] as? [[String: Any]] else { continue }
+            for msg in msgs {
+                if let id = msg["id"] as? Int {
+                    byProject[proj, default: [:]][id] = msg
+                    if id > maxMsgID { maxMsgID = id }
+                }
+            }
+        }
+        for (proj, map) in byProject {
+            channelMessages[proj] = map.values.sorted { ($0["id"] as? Int ?? 0) < ($1["id"] as? Int ?? 0) }
+        }
+        resolvedFormMessageID = maxMsgID + 10
+        nextMessageID = maxMsgID + 100
+    }
+
     init(
         primaryProject: String,
         secondaryProject: String,
         openThreadNumbers: [Int],
         projectCount: Int,
-        channelMessageCount: Int,
         threadCount: Int,
         formMessageID: Int,
         sourceKind: String,
         responses: [String: Data],
+        rawResponses: [String: Any] = [:],
         prefixes: [String: Data],
+        rawPrefixes: [String: Any] = [:],
         channelMessages: [String: [[String: Any]]],
+        channelMessagesLoaded: Bool = true,
+        rawFileData: Data? = nil,
         nextMessageID: Int,
         nextRequestNumber: Int
     ) {
@@ -98,13 +171,16 @@ final class PerfFixtureBoard {
         self.secondaryProject = secondaryProject
         self.openThreadNumbers = openThreadNumbers
         self.projectCount = projectCount
-        self.channelMessageCount = channelMessageCount
         self.threadCount = threadCount
-        self.formMessageID = formMessageID
+        self.resolvedFormMessageID = formMessageID
         self.sourceKind = sourceKind
         self.responses = responses
+        self.rawResponses = rawResponses
         self.prefixes = prefixes
+        self.rawPrefixes = rawPrefixes
         self.channelMessages = channelMessages
+        self.channelMessagesLoaded = channelMessagesLoaded
+        self.rawFileData = rawFileData
         self.nextMessageID = nextMessageID
         self.nextRequestNumber = nextRequestNumber
     }
@@ -163,7 +239,14 @@ final class PerfFixtureBoard {
         if method == "GET", path.hasSuffix("?view=mobile") {
             if let cached = mobileResponses[path] { return cached }
             let base = String(path.split(separator: "?")[0])
-            guard let data = responses[base] else { throw URLError(.fileDoesNotExist) }
+            let object: Any
+            if let rawObj = rawResponses[base] {
+                object = rawObj
+            } else if let data = responseData(for: base) {
+                object = try JSONSerialization.jsonObject(with: data)
+            } else {
+                throw URLError(.fileDoesNotExist)
+            }
             func project(_ request: [String: Any]) -> [String: Any] {
                 var request = request
                 if let runs = request["runs"] as? [[String: Any]] {
@@ -174,7 +257,6 @@ final class PerfFixtureBoard {
                 }
                 return request
             }
-            let object = try JSONSerialization.jsonObject(with: data)
             if let list = object as? [[String: Any]] {
                 let encoded = try JSONSerialization.data(withJSONObject: list.map(project))
                 mobileResponses[path] = encoded
@@ -189,7 +271,7 @@ final class PerfFixtureBoard {
         }
         if (path.hasSuffix("/actions") || path.hasSuffix("/actions?receipt=1") || (method == "PATCH" && path.contains("/requests/"))), method == "POST" || method == "PATCH" {
             let base = String(path.split(separator: "?")[0]).replacingOccurrences(of: "/actions", with: "")
-            guard let data = responses[base],
+            guard let data = responseData(for: base),
                   var request = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 throw URLError(.fileDoesNotExist)
             }
@@ -197,6 +279,7 @@ final class PerfFixtureBoard {
             request["status"] = method == "POST" ? "resolved" : payload["status"]
             request["updated"] = ISO8601DateFormatter().string(from: .now)
             responses[base] = try JSONSerialization.data(withJSONObject: request)
+            rawResponses[base] = request
             mobileResponses[base + "?view=mobile"] = nil
             if !path.hasSuffix("?receipt=1") { return responses[base]! }
             let fields: Set<String> = ["number", "title", "status", "author", "created", "updated", "failure", "closed"]
@@ -207,6 +290,7 @@ final class PerfFixtureBoard {
                 return Data("{}".utf8)
             }
             if path.hasSuffix("/main/messages") {
+                ensureChannelMessagesLoaded()
                 let project = extractProjectID(from: path) ?? primaryProject
                 let payload = body as? [String: Any] ?? [:]
                 let text = payload["body"] as? String ?? "perf-bench message"
@@ -260,7 +344,7 @@ final class PerfFixtureBoard {
             }
             if path.hasSuffix("/agenda/archive") {
                 if let project = extractProjectID(from: path),
-                   let data = responses["/v1/projects/\(project)/agenda"] {
+                   let data = responseData(for: "/v1/projects/\(project)/agenda") {
                     return data
                 }
                 return Data("{\"id\":\"AGENDA\",\"title\":\"Roadmap\",\"body\":\"\"}".utf8)
@@ -277,11 +361,11 @@ final class PerfFixtureBoard {
             return pageData
         }
 
-        if let exact = responses[path] {
+        if let exact = responseData(for: path) {
             return exact
         }
-        for (prefix, data) in prefixes where path.hasPrefix(prefix) {
-            return data
+        if let pref = prefixData(for: path) {
+            return pref
         }
         throw URLError(.fileDoesNotExist)
     }
@@ -289,6 +373,7 @@ final class PerfFixtureBoard {
     private func resolveChannelPage(path: String) -> Data? {
         guard path.contains("/main/bare/") || path.contains("/main/last/") else { return nil }
         guard let project = extractProjectID(from: path) else { return nil }
+        ensureChannelMessagesLoaded()
         let all = channelMessages[project] ?? []
         guard !all.isEmpty else { return nil }
 
@@ -329,6 +414,9 @@ final class PerfFixtureBoard {
     }
 
     /// Loads a fixture JSON produced by `perf-guard fixture` or `ios-perf-guard fixture`.
+    /// Serializes individual endpoint responses, stitches channel pages, and computes
+    /// the SHA-256 digest lazily on first access so cold launch does not pay for
+    /// unused fixture data on the main thread.
     static func load(fromFile path: String) -> PerfFixtureBoard? {
         guard let raw = try? Data(contentsOf: URL(fileURLWithPath: path)),
               let root = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
@@ -336,55 +424,12 @@ final class PerfFixtureBoard {
             return nil
         }
 
-        var responses: [String: Data] = [:]
-        for (k, v) in rawResponses {
-            if JSONSerialization.isValidJSONObject(v),
-               let encoded = try? JSONSerialization.data(withJSONObject: v) {
-                responses[k] = encoded
-            }
-        }
-        var prefixes: [String: Data] = [:]
-        if let rawPrefixes = root["prefixes"] as? [String: Any] {
-            for (k, v) in rawPrefixes {
-                if JSONSerialization.isValidJSONObject(v),
-                   let encoded = try? JSONSerialization.data(withJSONObject: v) {
-                    prefixes[k] = encoded
-                }
-            }
-        }
-
+        let rawPrefixes = root["prefixes"] as? [String: Any] ?? [:]
         let meta = root["perf_guard"] as? [String: Any] ?? [:]
         let primary = meta["project"] as? String ?? "fennec"
         let secondary = meta["other_project"] as? String ?? "errand"
         let openThreads = (meta["threads"] as? [Int]) ?? []
         let projectCount = meta["projects"] as? Int ?? 1
-
-        // Stitch all channel pages per project into a sorted full message array so
-        // iOS's /last/80 and /before/<id>/last/80 pagination works on any fixture.
-        var byProject: [String: [Int: [String: Any]]] = [:]
-        var maxMsgID = 1000
-        for (key, value) in rawResponses where key.contains("/main/bare/") {
-            let parts = key.split(separator: "/")
-            guard parts.count >= 3, parts[0] == "v1", parts[1] == "projects" else { continue }
-            let proj = String(parts[2])
-            guard let dict = value as? [String: Any],
-                  let msgs = dict["messages"] as? [[String: Any]] else { continue }
-            for msg in msgs {
-                if let id = msg["id"] as? Int {
-                    byProject[proj, default: [:]][id] = msg
-                    if id > maxMsgID { maxMsgID = id }
-                }
-            }
-        }
-
-        var channelMessages: [String: [[String: Any]]] = [:]
-        for (proj, map) in byProject {
-            channelMessages[proj] = map.values.sorted { ($0["id"] as? Int ?? 0) < ($1["id"] as? Int ?? 0) }
-        }
-
-        // Ensure primary project has a benchmark inline form message if none exists.
-        let formMessageID = maxMsgID + 10
-        let primaryMessages = channelMessages[primary] ?? []
         let threadCount: Int
         if let reqs = rawResponses["/v1/projects/\(primary)/requests"] as? [[String: Any]] {
             threadCount = reqs.count
@@ -392,23 +437,24 @@ final class PerfFixtureBoard {
             threadCount = openThreads.count
         }
 
-        let board = PerfFixtureBoard(
+        return PerfFixtureBoard(
             primaryProject: primary,
             secondaryProject: secondary,
             openThreadNumbers: openThreads,
             projectCount: projectCount,
-            channelMessageCount: primaryMessages.count,
             threadCount: threadCount,
-            formMessageID: formMessageID,
+            formMessageID: 1010,
             sourceKind: "file:\(URL(fileURLWithPath: path).lastPathComponent)",
-            responses: responses,
-            prefixes: prefixes,
-            channelMessages: channelMessages,
-            nextMessageID: maxMsgID + 100,
+            responses: [:],
+            rawResponses: rawResponses,
+            prefixes: [:],
+            rawPrefixes: rawPrefixes,
+            channelMessages: [:],
+            channelMessagesLoaded: false,
+            rawFileData: raw,
+            nextMessageID: 1100,
             nextRequestNumber: 10_000
         )
-        board.fixtureSHA256 = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
-        return board
     }
 
     /// Generates a deterministic fixture matching a real heavy Fennec account:
@@ -589,7 +635,6 @@ final class PerfFixtureBoard {
             secondaryProject: secondary,
             openThreadNumbers: openNumbers,
             projectCount: projectCount,
-            channelMessageCount: messageCount,
             threadCount: primaryThreads,
             formMessageID: messageCount,
             sourceKind: "synthetic-account-scale",
@@ -782,6 +827,48 @@ final class PerfHomeReadyProbe: NSObject {
         let report: [String: Any] = ["pid": getpid(), "process_start": started, "home_ready": ready, "duration_ms": (ready - started) * 1000]
         if let data = try? JSONSerialization.data(withJSONObject: report) {
             try? data.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/home-ready.json"), options: .atomic)
+        }
+    }
+}
+
+/// Records the second display-link tick after the app returns from background
+/// to an active, rendered home screen (FEN-679). Mirrors `PerfHomeReadyProbe`
+/// so warm-start measurements exclude XCTest's ~1 s `waitForExistence`
+/// first-poll delay while keeping the exact `app.activate()` start boundary.
+@MainActor
+final class PerfWarmReadyProbe: NSObject {
+    static let shared = PerfWarmReadyProbe()
+    private var armed = false
+    private var link: CADisplayLink?
+    private var frames = 0
+
+    func didEnterBackground() {
+        guard PerfLaunchConfig.enabled else { return }
+        link?.invalidate()
+        link = nil
+        frames = 0
+        armed = true
+    }
+
+    func didBecomeActive(homeReady: Bool) {
+        guard PerfLaunchConfig.enabled, armed, homeReady, link == nil else { return }
+        frames = 0
+        let displayLink = CADisplayLink(target: self, selector: #selector(frame))
+        link = displayLink
+        CATransaction.flush()
+        displayLink.add(to: .main, forMode: .common)
+    }
+
+    @objc private func frame() {
+        frames += 1
+        guard frames >= 2 else { return }
+        link?.invalidate()
+        link = nil
+        armed = false
+        let ready = Date().timeIntervalSince1970
+        let report: [String: Any] = ["pid": getpid(), "warm_ready": ready]
+        if let data = try? JSONSerialization.data(withJSONObject: report) {
+            try? data.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/warm-ready.json"), options: .atomic)
         }
     }
 }

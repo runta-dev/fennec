@@ -12,7 +12,7 @@ struct FennecApp: App {
         let app = AppModel()
         _app = State(initialValue: app)
         BackgroundRefresh.app = app
-        Task { @MainActor in NotificationSound.shared.prewarm() }
+        NotificationSound.shared.prewarmAsync()
     }
     @AppStorage("appearance") private var appearance = "system"
 

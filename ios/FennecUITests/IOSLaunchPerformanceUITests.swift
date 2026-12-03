@@ -8,6 +8,7 @@ import XCTest
 /// (default: /tmp/fennec-ios-perf/launch-bench.json).
 final class IOSLaunchPerformanceUITests: XCTestCase {
     private var coldStartWallSamples: [Double] = []
+    private var warmStartWallSamples: [Double] = []
     private static let defaultFixturePath = "/tmp/fennec-ios-perf/fixture.json"
     private static let defaultOutputPath = "/tmp/fennec-ios-perf/launch-bench.json"
 
@@ -22,6 +23,7 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
         metrics["ios.cold_start_ms"] = try measureColdStart(iterations: iterations)
         metrics["ios.cold_start_xctest_wall_ms"] = coldStartWallSamples
         metrics["ios.warm_start_ms"] = try measureWarmStart(iterations: iterations)
+        metrics["ios.warm_start_xctest_wall_ms"] = warmStartWallSamples
         metrics["ios.post_login_first_screen_ms"] = try measurePostLoginFirstScreen(iterations: iterations)
 
         try writeReport(metrics: metrics)
@@ -173,17 +175,28 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["search-requests"].waitForExistence(timeout: 20))
 
         var samples: [Double] = []
+        let markerURL = URL(fileURLWithPath: "/tmp/fennec-ios-perf/warm-ready.json")
         for i in 0..<(iterations + 1) {
             XCUIDevice.shared.press(.home)
-            // Wait briefly until app is backgrounded
+            // Wait until app is backgrounded so PerfWarmReadyProbe is armed.
             _ = app.wait(for: .runningBackground, timeout: 5)
+            try? FileManager.default.removeItem(at: markerURL)
             let start = CFAbsoluteTimeGetCurrent()
             app.activate()
             let active = app.wait(for: .runningForeground, timeout: 10)
             let ready = app.buttons["search-requests"].waitForExistence(timeout: 10)
             let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
             XCTAssertTrue(active && ready, "warm start did not return to interactive home screen")
-            if i > 0 { samples.append(elapsedMs) }
+            let marker = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: markerURL)) as? [String: Any])
+            let warmReady = try XCTUnwrap(marker["warm_ready"] as? Double)
+            let duration = (warmReady - (start + kCFAbsoluteTimeIntervalSince1970)) * 1000.0
+            XCTAssertGreaterThan(duration, 0)
+            XCTAssertLessThanOrEqual(duration, elapsedMs)
+            print("FEN-679 warm start: activate-to-ready=\(duration)ms XCTest-wall=\(elapsedMs)ms")
+            if i > 0 {
+                samples.append(duration)
+                warmStartWallSamples.append(elapsedMs)
+            }
         }
         app.terminate()
         return samples
@@ -234,7 +247,7 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
             "at": ISO8601DateFormatter().string(from: .now),
             "provenance": [
                 "platform": "ios-simulator",
-                "measurement_boundary": "Cold: XCUIApplication launch dispatch to two display-link ticks after loaded home search button (kernel process start checked); legacy XCTest wall samples retained. Warm/login: XCUIApplication activate/login tap to search button visible.",
+                "measurement_boundary": "Cold: XCUIApplication launch dispatch to two display-link ticks after loaded home search button (kernel process start checked); legacy XCTest wall samples retained. Warm: XCUIApplication activate dispatch to two display-link ticks after active loaded home (stale markers rejected); legacy XCTest wall samples retained. Login: login tap to search button visible.",
             ],
             "metrics": encodedMetrics,
         ]

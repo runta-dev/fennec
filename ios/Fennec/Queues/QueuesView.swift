@@ -120,6 +120,13 @@ struct QueuesView: View {
                 // The stream closes a little after the app leaves the screen
                 // (BackgroundGrace in FennecApp, FEN-234), not here.
                 if phase == .active { refreshTick += 1 }
+                #if DEBUG
+                if phase == .background {
+                    PerfWarmReadyProbe.shared.didEnterBackground()
+                } else if phase == .active {
+                    PerfWarmReadyProbe.shared.didBecomeActive(homeReady: homeReadyForPerformance)
+                }
+                #endif
             }
             .onChange(of: path.isEmpty) { _, onList in if onList { refreshTick += 1 } }
             // FEN-631: sign new writes and show the person's messages with the account's name.
@@ -145,7 +152,12 @@ struct QueuesView: View {
                         .accessibilityIdentifier("search-requests")
                         #if DEBUG
                         .task(id: homeReadyForPerformance) {
-                            if homeReadyForPerformance { PerfHomeReadyProbe.shared.start() }
+                            if homeReadyForPerformance {
+                                PerfHomeReadyProbe.shared.start()
+                                if scenePhase == .active {
+                                    PerfWarmReadyProbe.shared.didBecomeActive(homeReady: true)
+                                }
+                            }
                         }
                         #endif
                 }

@@ -125,7 +125,8 @@ struct ChatView: View {
                         }
                         .frame(maxWidth: .infinity, alignment: .trailing)
                         .id(pending.message.id)
-                        .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .identity))
+                        .transition(.identity)
+                        .modifier(MessageEnterModifier())
                         if pending.delivery == .sent {
                             // Delivered: the agent is starting; its turn header appears now.
                             StartingHeader().transition(.opacity)
@@ -191,7 +192,10 @@ struct ChatView: View {
             }
             .onChange(of: store.pendingSends[session.id]?.message.id) {
                 followBottom = true
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { proxy.scrollTo("bottom", anchor: .bottom) }
+                // Match Grok Bot submit behavior: jump straight to the bottom so
+                // the pending bubble is immediately visible on the next frame
+                // while MessageEnterModifier plays its 12 pt rise.
+                proxy.scrollTo("bottom", anchor: .bottom)
             }
             .onScrollPhaseChange { _, phase, context in
                 scrollFacts.phase = phase
@@ -470,19 +474,20 @@ struct ChatView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard canSend else { return }
         followBottom = true
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
-            // Empty the composer at once, as for a text-only message; it
-            // used to wait for the uploads and then stayed full if the
-            // text changed meanwhile, e.g. a pinyin commit (FEN-24).
-            clearDraft()
-            if !(store.attachmentDrafts[sessionID] ?? []).isEmpty {
-                store.sendAttachments(text, to: session.id) {
-                    guard draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-                    draftBinding.wrappedValue = text
-                    composerResetRevision += 1
-                }
-            } else { store.send(text, to: session.id) }
-        }
+        // Empty the composer at once, as for a text-only message; it
+        // used to wait for the uploads and then stayed full if the
+        // text changed meanwhile, e.g. a pinyin commit (FEN-24).
+        // Do not wrap insertion in a layout/opacity animation: the pending
+        // bubble appears at full opacity on the next frame and rises 12 pt
+        // into place via MessageEnterModifier (Grok Bot enter motion).
+        clearDraft()
+        if !(store.attachmentDrafts[sessionID] ?? []).isEmpty {
+            store.sendAttachments(text, to: session.id) {
+                guard draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+                draftBinding.wrappedValue = text
+                composerResetRevision += 1
+            }
+        } else { store.send(text, to: session.id) }
     }
 
     private func clearDraft() {
@@ -1235,6 +1240,49 @@ struct ZoomableImage: View {
 
     private func reset() {
         scale = 1; settled = 1; offset = .zero; dragged = .zero
+    }
+}
+
+/// New message rise motion matching Grok Bot 1.4.0 and Fennec Desktop
+/// (`desktop/src/app/main_channel/enter.rs`): 12 pt vertical rise over 240 ms
+/// with `cubic-bezier(0.23, 1, 0.32, 1)`, no opacity fade, no scale.
+/// The bubble is drawn at full opacity on its first frame so submission never
+/// waits for a fade-in before becoming readable.
+enum MessageEnterMotion {
+    static let riseOffset: CGFloat = 12
+    static let duration: Double = 0.24
+    static let controlPoint1 = (x: 0.23, y: 1.0)
+    static let controlPoint2 = (x: 0.32, y: 1.0)
+    static let initialOpacity: Double = 1.0
+
+    static var animation: Animation {
+        .timingCurve(controlPoint1.x, controlPoint1.y, controlPoint2.x, controlPoint2.y, duration: duration)
+    }
+
+    static func initialOffset(reduceMotion: Bool) -> CGFloat {
+        reduceMotion ? 0 : riseOffset
+    }
+}
+
+/// Applies `MessageEnterMotion` to a newly inserted message bubble without
+/// delaying first-frame visibility or animating surrounding scroll layout.
+struct MessageEnterModifier: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var entered = false
+
+    func body(content: Content) -> some View {
+        content
+            .offset(y: entered ? 0 : MessageEnterMotion.initialOffset(reduceMotion: reduceMotion))
+            .onAppear {
+                guard !entered else { return }
+                if reduceMotion {
+                    entered = true
+                } else {
+                    withAnimation(MessageEnterMotion.animation) {
+                        entered = true
+                    }
+                }
+            }
     }
 }
 

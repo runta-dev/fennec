@@ -17,7 +17,8 @@ All benchmarks run against a real-account-scale fixture generated from a copy of
 - **Launch & Sign-In** (out-of-process `XCUIApplication` on iOS Simulator, 5 iterations after 1 warmup):
   - `ios.cold_start_ms`: launch dispatch to the second display-link tick after the loaded home search button appears. The app records the ready timestamp; the runner checks the kernel process-start timestamp to reject stale markers. This includes launch dispatch, process creation, fixture loading, data decoding and initial layout. It excludes XCTest work after the home is already ready.
   - `ios.cold_start_xctest_wall_ms`: retained diagnostic of the original launch-to-accessibility-poll wall time, including automation session setup, XCTest idle waits and polling delays. It has no separate budget.
-  - `ios.warm_start_ms`: backgrounded app reactivation (`press(.home)` -> `activate()`) to interactive home screen.
+  - `ios.warm_start_ms`: backgrounded app reactivation (`press(.home)` -> `activate()`) to the second display-link tick after the active loaded home screen commits (`PerfWarmReadyProbe`, rejecting stale markers).
+  - `ios.warm_start_xctest_wall_ms`: retained diagnostic of the original `activate()` + `waitForExistence` accessibility-poll wall time (~1.07 s mandatory first-poll sleep). It has no separate budget.
   - `ios.post_login_first_screen_ms`: sign-in completion tap to interactive home screen with real-scale projects loaded.
 - **Interactive Views & Scroll** (in-process `UIHostingController` + `CATransaction.flush()` + `CADisplayLink` frame commit inside `Fennec.app` on iOS Simulator, 7 iterations after 1 warmup):
   - `ios.open_channel_cold_ms` / `ios.open_channel_warm_ms`: opening `RoutineChannelView` uncached vs warm cache.
@@ -144,6 +145,12 @@ The native-framework cache key includes `mobile`, shared `internal` packages,
 `third_party`, `go.mod` and `go.sum`; changing shared Go code cannot silently
 reuse a framework built from an older source snapshot. The archived
 `build-provenance.log` records these source trees, the framework digest and tools.
+
+## FEN-679 send-to-screen motion & launch audit
+
+- **Send-to-screen (`ios.return_to_pixel_ms`)**: `ChatView` previously wrapped `sendMessage` in a 250 ms `withAnimation(.easeOut(duration: 0.25))` with `.transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .opacity), removal: .identity))` plus a 250 ms animated `scrollTo("bottom")`. Because the bubble faded from opacity 0 to 1, compositor pixels did not settle until ~250 ms after dispatch (~332 ms p50 / ~354 ms p95). `ChatView` now uses `MessageEnterMotion` / `MessageEnterModifier` aligned with Grok Bot 1.4.0 and Fennec Desktop (`desktop/src/app/main_channel/enter.rs`): instant scroll to bottom on submit, full opacity (`1.0`) on frame 1 at `+12 pt` vertical offset, rising smoothly to `0 pt` over `240 ms` with `cubic-bezier(0.23, 1, 0.32, 1)` (zero offset under Reduce Motion).
+- **Cold start (`ios.cold_start_ms`)**: same-fixture A/B on Jarvis showed no code regression between `0292f119` (p95 3460.1 ms) and `57e7cee2` (p95 3461.4 ms); the ~550 ms increase relative to FEN-655's idle 04:21 run came from Jarvis load. To add real headroom on the startup path, `NotificationSound.prewarmAsync()` moves `AVAudioSession`/`AVAudioPlayer` initialization off `@MainActor`, and `PerfFixtureBoard.load(fromFile:)` serializes unused fixture endpoints, stitches channel pages, and hashes the file lazily instead of synchronously in `AppModel.init()`.
+- **Warm start (`ios.warm_start_ms`)**: same-fixture A/B showed `0292f119` (p95 1583.4 ms) and `57e7cee2` (p95 1590.9 ms) were identical. Launch logs showed `app.activate()` + `runningForeground` took ~410 ms while `waitForExistence` slept ~1070 ms before its first accessibility check (the same XCTest polling artifact FEN-655 audited in cold start). `PerfWarmReadyProbe` now records the second display-link tick after returning to `.active` on a loaded home screen, keeping the `app.activate()` start boundary and retaining the old XCTest poll wall time as `ios.warm_start_xctest_wall_ms`. Budgets are unchanged.
 
 ## 3. Thresholds & Regression Policy
 
