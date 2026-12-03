@@ -217,4 +217,4 @@ Voir le [guide d'auto-hébergement](https://runfennec.com/self-hosted/) pour les
 
 [Signaler un bug ou proposer une idée](https://github.com/runta-dev/fennec/issues).
 
-<sub>Pour les développeurs: <a href="../DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="README.md">Documentation</a> &nbsp;·&nbsp; <a href="../THIRD_PARTY_NOTICES.md">Mentions tierces</a></sub>
+<sub>Pour les développeurs : <a href="../DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="README.md">Documentation</a> &nbsp;·&nbsp; <a href="../THIRD_PARTY_NOTICES.md">Mentions tierces</a></sub>
