@@ -19,9 +19,19 @@ type preparationInputs struct {
 	err                      error
 }
 
+// withGitIdentity adds a known git identity to fingerprint inputs, so a changed
+// identity prepares the runtime again. Without one the inputs, and so existing
+// checkpoints, stay exactly as they were.
+func withGitIdentity(inputs any, identity setup.GitIdentity) any {
+	if !identity.Valid() {
+		return inputs
+	}
+	return []any{inputs, identity}
+}
+
 // This runs only after EnsureShared has authenticated the runtime's owner, but
 // overlaps its remaining SSH/API work. No credentials are sent to the cloud here.
-func gatherPreparationInputs(ctx context.Context, home, token, owner, runtimeID, artifacts string, prefs desktopPreferences, ids []string, versions []setup.Agent, localRoutes []setup.AgentRoute) (inputs preparationInputs) {
+func gatherPreparationInputs(ctx context.Context, home, token, owner, runtimeID, artifacts string, prefs desktopPreferences, ids []string, versions []setup.Agent, localRoutes []setup.AgentRoute, gitIdentity setup.GitIdentity) (inputs preparationInputs) {
 	inputs.routes = localRoutes
 	magpie := prefs.Magpie
 	nativeAgents := prefs.nativeAgents(ids)
@@ -63,13 +73,16 @@ func gatherPreparationInputs(ctx context.Context, home, token, owner, runtimeID,
 			return
 		}
 		parts := []any{versions, inputs.routes, inputs.plugins, inputs.native}
+		if gitIdentity.Valid() {
+			parts = append(parts, gitIdentity)
+		}
 		if len(nativeAgents) > 0 {
 			// Only a per-agent choice changes existing fingerprints.
 			parts = append(parts, nativeAgents)
 		}
 		inputs.fingerprint, inputs.configurationFingerprint, inputs.fingerprintErr = preparationFingerprints(home, token, runtimeID, parts, artifacts, true)
 	} else {
-		inputs.fingerprint, inputs.configurationFingerprint, inputs.fingerprintErr = preparationFingerprints(home, token, runtimeID, []any{versions, inputs.native}, artifacts, false)
+		inputs.fingerprint, inputs.configurationFingerprint, inputs.fingerprintErr = preparationFingerprints(home, token, runtimeID, withGitIdentity([]any{versions, inputs.native}, gitIdentity), artifacts, false)
 	}
 	inputs.changedInputs, inputs.hasPreviousInputs = recordPreparationInputs(home, token, runtimeID, magpie, nativeAgents, versions, inputs.routes, inputs.plugins, inputs.native)
 	return

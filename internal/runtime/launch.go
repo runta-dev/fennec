@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	agents "fennec/internal/agentcmd"
+	"fennec/internal/toolpath"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -97,7 +98,7 @@ func launchScript(id, agent, cwd string, arguments []string, version string, att
 	}
 	payload, _ := json.Marshal(request)
 	script := `set -eu
-export PATH="$HOME/.local/fennec/node/bin:$HOME/.local/fennec/agents/bin:$HOME/.local/bin:$PATH"
+` + toolpath.ShellExport + `
 python3 - '` + base64.StdEncoding.EncodeToString(payload) + `' <<'LAUNCH'
 import base64,json,pathlib,subprocess,sys,fcntl,os,time
 timings={}
@@ -196,6 +197,10 @@ with open(root/(request['id']+'.lock'),'a') as lock:
  # dbus clients run dbus-launch, and every such daemon outlives its agent and
  # holds an inotify instance until the user's limit is exhausted.
  if not os.environ.get('DBUS_SESSION_BUS_ADDRESS'):command=['env','` + noSessionBus + `']+command
+ # A running Herdr server keeps the environment it started with, so hand the
+ # session the PATH computed above (Fennec bins plus Go and Rust toolchains).
+ if command[0]=='env':command.insert(1,'PATH='+os.environ['PATH'])
+ else:command=['env','PATH='+os.environ['PATH']]+command
  args=['herdr-core','run','--bg','--no-parent','--outlive-parent','--json','--cwd',request['cwd'],'--label','fennec.session='+request['id'],'--label','fennec.agent='+request['agent'],'--']+command
  launched=subprocess.run(args,capture_output=True,text=True,timeout=80)
  if launched.returncode:raise SystemExit('Herdr launch failed; inspect before retrying')
