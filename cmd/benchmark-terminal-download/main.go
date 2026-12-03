@@ -9,6 +9,8 @@ import (
 	"fennec/internal/updater"
 	"flag"
 	"fmt"
+	"io"
+	"log"
 	"net/http"
 	"os"
 	"os/exec"
@@ -130,6 +132,15 @@ func run() (result error) {
 		return err
 	}
 	defer connection.Close()
+	probe, err := connection.NewSession()
+	if err != nil {
+		return err
+	}
+	metadata, probeErr := probe.CombinedOutput(`uname -sm; getconf _NPROCESSORS_ONLN; sed -n '/^MemTotal:/p' /proc/meminfo`)
+	probe.Close()
+	fmt.Printf("guest_metadata=%q error=%v\n", metadata, probeErr)
+	logger := log.Writer()
+	defer log.SetOutput(logger)
 	for sample := 0; sample < *samples; sample++ {
 		for _, mode := range []string{"upload", "download"} {
 			if err := setup.Exec(ctx, connection, `"$HOME/.local/bin/herdr-core" server stop >/dev/null 2>&1 || true
@@ -143,6 +154,8 @@ rm -f "$HOME/.local/bin/herdr-core" "$HOME/.local/bin/hc" "$HOME/.local/fennec/b
 			}
 			var terminalErr, herdrErr error
 			var terminalTime, herdrTime time.Duration
+			var installLog bytes.Buffer
+			log.SetOutput(io.MultiWriter(logger, &installLog))
 			started := time.Now()
 			var group sync.WaitGroup
 			group.Add(2)
@@ -160,6 +173,13 @@ rm -f "$HOME/.local/bin/herdr-core" "$HOME/.local/bin/hc" "$HOME/.local/fennec/b
 			fmt.Printf("sample=%d mode=%s core_preparation_ms=%d terminal_ms=%d herdr_ms=%d terminal_error=%v herdr_error=%v time=%s\n", sample+1, mode, time.Since(started).Milliseconds(), terminalTime.Milliseconds(), herdrTime.Milliseconds(), terminalErr, herdrErr, time.Now().Format(time.RFC3339))
 			if terminalErr != nil || herdrErr != nil {
 				return fmt.Errorf("core preparation failed")
+			}
+			actual := "whole"
+			if mode == "download" {
+				actual = "download"
+			}
+			if !strings.Contains(installLog.String(), "terminal service install: "+actual+",") {
+				return fmt.Errorf("requested %s path was not exercised", mode)
 			}
 		}
 	}
