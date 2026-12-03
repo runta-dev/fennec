@@ -135,9 +135,12 @@ event for **three months** and then deletes it. Only the Fennec team can query
 it. Nothing is sold or shared.
 
 How each field is stored (for anyone reading queries or the receiver):
-`index1` is `install_id`; `blob1`… are the text fields and `double1`… the
-numbers, in the order listed under `columns` in the schema. A field an event
-does not have is stored as an empty string or `-1`.
+`blob1`… are the text fields and `double1`… the numbers, in the order listed
+under `columns` in the schema. A field an event does not have is stored as an
+empty string or `-1`. `index1` is a random value the receiver makes for each
+event; it is not a field and links nothing. Analytics Engine may still store
+only a sample of events when there are very many, so queries count with
+`SUM(_sample_interval)` rather than `count()`.
 
 ## Turning it off
 

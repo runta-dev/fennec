@@ -66,7 +66,9 @@ export function dataPoint(event) {
   const { columns } = schema;
   const double = value => (value === undefined ? -1 : typeof value === 'boolean' ? Number(value) : value);
   return {
-    indexes: [event[columns.index1]],
+    // A fresh index per event: Analytics Engine samples writes that share an
+    // index, which would drop some of one install's events.
+    indexes: [crypto.randomUUID()],
     blobs: columns.blobs.map(field => event[field] ?? ''),
     doubles: columns.doubles.map(field => double(event[field])),
   };
