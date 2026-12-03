@@ -100,7 +100,14 @@ pool_acquire() {
       case "${tag:-}" in
         ci-*) pool_slot=$pool_slots ;;
       esac
-      while [ "$pool_slot" -le "$pool_slots" ]; do
+      pool_last_slot=$pool_slots
+      if [ -n "${FENNEC_DEV_SLOT_ONLY:-}" ]; then
+        case "$FENNEC_DEV_SLOT_ONLY" in 1|2|3|4|5) ;; *) return 2 ;; esac
+        [ "$FENNEC_DEV_SLOT_ONLY" -le "$pool_slots" ] || return 2
+        pool_slot=$FENNEC_DEV_SLOT_ONLY
+        pool_last_slot=$pool_slot
+      fi
+      while [ "$pool_slot" -le "$pool_last_slot" ]; do
         pool_lock=$(pool_lock_path "$pool_slot")
         exec 9>>"$pool_lock"
         if perl -MFcntl=:flock -e 'open(my $handle, ">&=", 9) or die "$!"; flock($handle, LOCK_EX | LOCK_NB) or exit 1'; then
@@ -136,15 +143,24 @@ pool_acquire() {
 pool_seed() {
   [ "$pool_slot" != 1 ] || return 0
   [ ! -e "$build_dir/desktop/target" ] || return 0
-  [ -d "$pool_base/desktop/target" ] || return 0
+  if [ ! -d "$pool_base/desktop/target" ]; then
+    [ "${FENNEC_DEV_REQUIRE_CLONE:-0}" != 1 ] || return 75
+    return 0
+  fi
   (
     exec 7>>"$(pool_lock_path 1)"
-    perl -MFcntl=:flock -e 'open(my $handle, ">&=", 7) or die "$!"; flock($handle, LOCK_EX | LOCK_NB) or exit 1' || exit 0
+    pool_seed_started=$(date +%s)
+    until perl -MFcntl=:flock -e 'open(my $handle, ">&=", 7) or die "$!"; flock($handle, LOCK_EX | LOCK_NB) or exit 1'; do
+      [ "${FENNEC_DEV_REQUIRE_CLONE:-0}" = 1 ] || exit 0
+      [ "$(( $(date +%s) - pool_seed_started ))" -lt 600 ] || exit 75
+      sleep 2
+    done
     pool_clone="$build_dir/desktop/target.clone-$$"
     trap 'rm -rf "$pool_clone"' EXIT
     if cp -cRp "$pool_base/desktop/target" "$pool_clone"; then
       mv "$pool_clone" "$build_dir/desktop/target"
     else
+      [ "${FENNEC_DEV_REQUIRE_CLONE:-0}" != 1 ] || exit 75
       echo 'APFS cache clone unavailable; this slot will populate its own cache' >&2
     fi
   )

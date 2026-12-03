@@ -205,6 +205,9 @@ build() {
   build_started=$(date +%s)
   cd "$build_dir"
   mkdir -p build
+  if [ "${FENNEC_DEV_BENCHMARK_TOUCH:-0}" = 1 ]; then
+    touch desktop/src/main.rs
+  fi
   # A leftover bundle must never pass for a fresh build.
   rm -rf build/Fennec.app
   go build -trimpath -o "$build_dir/build/fennec-daemon" .
