@@ -31,6 +31,7 @@ type fakeAgent struct {
 	chrome        string // other screen text, such as a Working spinner, shown with the placeholder
 	queued        string // Cursor queues the typed prompt in its follow-ups box; this is the footer hint
 	startScreen   bool   // the screen is Cursor's empty chat, whatever was typed
+	busy          bool   // Cursor generates: its empty input shows "ctrl+c to stop" and a queued paste shows its placeholder
 }
 
 func (a *fakeAgent) query(_ context.Context, method string, params any) (json.RawMessage, error) {
@@ -75,12 +76,16 @@ func (a *fakeAgent) query(_ context.Context, method string, params any) (json.Ra
 		if !a.readable {
 			return nil, errors.New("unexpected core operation terminal.read")
 		}
-		text := a.chrome + "→ \n"
+		input, row := "→ \n", "fix it                "
+		if a.busy {
+			input, row = "→ Add a follow-up                ctrl+c to stop\n", "[Pasted text #1 +36 lines]"
+		}
+		text := a.chrome + input
 		if a.startScreen {
 			text = "Plan, search, build anything\n" + text
 		}
 		if a.pending && a.queued != "" {
-			text = a.chrome + "┌─ follow-ups ─────────────┐\n│ ○ fix it                 │\n│ " + a.queued + " │\n└──────────────────────────┘\n→ \n"
+			text = a.chrome + "┌─ follow-ups ─────────────┐\n│ ○ " + row + " │\n│ " + a.queued + " │\n└──────────────────────────┘\n" + input
 		} else if a.pending {
 			text = a.chrome + "→ [Pasted text #1 +35 lines]\n"
 		}

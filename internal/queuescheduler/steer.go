@@ -2,6 +2,7 @@ package queuescheduler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -41,6 +42,13 @@ func (s Scheduler) steer(ctx context.Context, p board.Project, request board.Req
 	marker := filepath.Join(root, request.Session+"-steer-"+uids[len(uids)-1]+".json")
 	file, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if errors.Is(err, os.ErrExist) {
+		if data, _ := os.ReadFile(marker); string(data) == "busy" {
+			submitted, err := submitWhenIdle(ctx, querier.Query, terminal)
+			if err != nil || !submitted {
+				return err
+			}
+			os.WriteFile(marker, []byte("done"), 0600)
+		}
 		// Typed before; only recording it failed or was interrupted.
 		_, err = s.Store.Steer(p.ID, request.Number, request.Session, uids)
 		return err
@@ -86,6 +94,10 @@ func (s Scheduler) steer(ctx context.Context, p board.Project, request board.Req
 	confirm, stop := context.WithTimeout(ctx, confirmWindow+30*time.Second)
 	defer stop()
 	if err = confirmReceipt(confirm, querier.Query, terminal, raw, true); err != nil {
+		if errors.Is(err, errAgentBusy) {
+			// A later pass finishes it once the agent is idle.
+			return os.WriteFile(marker, []byte("busy"), 0600)
+		}
 		err = fmt.Errorf("%w: %v", ErrInputUnconfirmed, err)
 		if _, failed := s.Store.FailInputWith(p.ID, request.Number, request.Session, unsubmittedReason(err)); failed != nil && !errors.Is(failed, board.ErrConflict) {
 			return errors.Join(err, failed)
@@ -95,4 +107,21 @@ func (s Scheduler) steer(ctx context.Context, p board.Project, request board.Req
 	os.WriteFile(marker, []byte("done"), 0600)
 	_, err = s.Store.Steer(p.ID, request.Number, request.Session, uids)
 	return err
+}
+
+// submitWhenIdle finishes a steer Cursor held in its follow-ups while it
+// worked. Nothing is pressed while it still works (Enter would steer or
+// interrupt it) or its screen cannot be read; once it is idle, a prompt that
+// is still waiting gets one Enter.
+func submitWhenIdle(ctx context.Context, query func(context.Context, string, any) (json.RawMessage, error), terminal string) (bool, error) {
+	screen := readScreen(ctx, query, terminal)
+	if !screen.readable || screen.busy {
+		return false, nil
+	}
+	if screen.placeholder || screen.queued && screen.enter {
+		if _, err := query(ctx, "terminal.keys", map[string]any{"terminal": terminal, "keys": []string{"enter"}}); err != nil {
+			return false, err
+		}
+	}
+	return true, nil
 }

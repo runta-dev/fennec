@@ -161,6 +161,35 @@ func TestSteerStuckInFollowUpsReportsNotSubmittedAndKeepsDelivered(t *testing.T)
 	}
 }
 
+// Cursor queues a steer typed while it works in its follow-ups box, shown
+// under the paste's placeholder, and sends it itself when the turn ends. It
+// is neither a draft for more Enters nor a failed steer: a later pass finishes
+// it once Cursor is idle, with one Enter only if it is still waiting.
+func TestSteerQueuedWhileCursorWorksIsFinishedOnceIdle(t *testing.T) {
+	for name, cursorSendsIt := range map[string]bool{"Enter once idle": false, "Cursor sent it": true} {
+		agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, persist: true, readable: true, busy: true, queued: "enter steer · ↑ select/edit · esc cancel"}
+		s, store, p, request := steerFixture(t, agent)
+		step(t, s)
+		step(t, s)
+		current, _ := store.Request(p.ID, request.Number)
+		if current.Status != board.Working || current.Failure != "" || !current.HasPendingFollowUp() || agent.presses != 1 {
+			t.Fatalf("%s: busy steer: %s %q pending=%v presses=%d", name, current.Status, current.Failure, current.HasPendingFollowUp(), agent.presses)
+		}
+		agent.busy, agent.persist, agent.queued = false, false, "enter send now · ↑ select/edit · esc cancel"
+		want := 2
+		if cursorSendsIt {
+			agent.submit()
+			want = 1
+		}
+		step(t, s)
+		step(t, s)
+		current, _ = store.Request(p.ID, request.Number)
+		if !agent.sent || current.Status != board.Working || current.HasPendingFollowUp() || agent.presses != want {
+			t.Fatalf("%s: idle steer: sent=%v %s pending=%v presses=%d want %d", name, agent.sent, current.Status, current.HasPendingFollowUp(), agent.presses, want)
+		}
+	}
+}
+
 func TestSteerRetriesEnterOnlyWhenItWouldNotInterrupt(t *testing.T) {
 	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, persist: true, readable: true, queued: "enter interrupt and send · esc cancel"}
 	s, store, p, request := steerFixture(t, agent)

@@ -20,6 +20,10 @@ import (
 
 var ErrInputUnconfirmed = errors.New("input delivery was not confirmed")
 
+// errAgentBusy: Cursor holds the prompt in its follow-ups while it works and
+// sends it when the turn ends. It is neither delivered nor lost yet.
+var errAgentBusy = errors.New("the prompt waits in the agent's follow-ups while it works")
+
 // PasteRequestImages uses the same herdr-core terminal.put path as Desktop's
 // hc put, followed by its mode-aware bracketed paste/submit operation. Agent
 // CLI flags and the user's system clipboard are never involved.
@@ -202,6 +206,8 @@ type screenState struct {
 	queued, enter bool
 	// fresh: nothing was submitted yet (an empty chat or sign-in screen).
 	fresh bool
+	// busy: Cursor is generating and its input box is empty.
+	busy bool
 }
 
 // pending reports whether the screen shows a prompt that is typed but not
@@ -234,6 +240,7 @@ func readScreen(ctx context.Context, query func(context.Context, string, any) (j
 		queued:      detected.Queued,
 		enter:       detected.Enter,
 		fresh:       detected.Fresh,
+		busy:        detected.Busy,
 	}
 }
 
@@ -281,7 +288,8 @@ func confirmReceipt(ctx context.Context, query func(context.Context, string, any
 // cannot submit text the person is typing; fen session status surfaces it.
 // A prompt waiting in Cursor's follow-ups box gets one Enter when its footer
 // says Enter sends it into the turn (never one that interrupts the agent, and
-// not a second, which would interrupt a delivery already under way). Enter is
+// not a second, which would interrupt a delivery already under way); one still
+// queued while Cursor works when the window ends gives errAgentBusy. Enter is
 // never pressed for an agent that shows no draft and is not idle (a dialog
 // would take it as an answer).
 func confirmSubmitted(ctx context.Context, query func(context.Context, string, any) (json.RawMessage, error), terminal string, turn uint64, owned bool) error {
@@ -357,6 +365,8 @@ func confirmSubmitted(ctx context.Context, query func(context.Context, string, a
 			switch {
 			case screen.placeholder:
 				return fmt.Errorf("the pasted prompt was still in the agent's input box after %s", confirmWindow)
+			case screen.queued && screen.busy:
+				return errAgentBusy
 			case screen.queued:
 				return fmt.Errorf("the prompt was still queued in the agent's follow-ups after %s, not taken into its turn", confirmWindow)
 			case screen.fresh && !reported:

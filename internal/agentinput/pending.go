@@ -23,6 +23,9 @@ var (
 	// startScreen is what Cursor shows while nothing has been submitted: the
 	// empty chat's input hint, its sign-in welcome art, or the sign-in notices.
 	startScreen = regexp.MustCompile(`Plan, search, build anything|░█▀▀░█░█░█▀▄░█▀▀░█▀█░█▀▄|Signing in with the browser|Login failed or timed out`)
+	// busyHint is the hint Cursor's input bar shows while it generates. It is
+	// drawn only while the input box is empty.
+	busyHint = regexp.MustCompile(`ctrl\+c to stop`)
 )
 
 // Kind names a waiting prompt on the screen.
@@ -44,15 +47,21 @@ type State struct {
 	Enter bool
 	// Fresh is an empty chat or sign-in screen (nothing submitted yet).
 	Fresh bool
+	// Busy: Cursor is generating with an empty input box. A pasted
+	// placeholder on screen then is a follow-ups row or a transcript message
+	// (Cursor shows a submitted paste under its placeholder), not a draft.
+	Busy bool
 }
 
 // Detect inspects screen text from terminal.read / sessions.read. An empty
 // string is a clean, readable screen (nothing pending), not "unreadable".
 func Detect(text string) State {
+	busy := busyHint.MatchString(text)
 	state := State{
-		Placeholder: pastedDraft.MatchString(text),
+		Placeholder: !busy && pastedDraft.MatchString(text),
 		Queued:      queuedFollowUps.MatchString(text),
 		Fresh:       startScreen.MatchString(text),
+		Busy:        busy,
 	}
 	if hint := queueEnterHint.FindStringSubmatch(text); hint != nil {
 		state.Enter = hint[1] != "interrupt and send"
