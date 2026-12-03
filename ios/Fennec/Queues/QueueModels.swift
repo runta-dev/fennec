@@ -192,6 +192,33 @@ struct BoardRelated: Codable, Hashable, Identifiable {
     }
 }
 
+/// FEN-687: the catalog key for a request's `failure`, the same table as
+/// Desktop's `board::failure_key`. The board keeps English reasons, some
+/// followed by the raw start or delivery error, for the agents that read it;
+/// the person sees fixed, translated copy, never the raw text.
+enum BoardFailure {
+    static let prefixes: [(String, String)] = [
+        ("The agent stopped without reporting back", "desktop.stalled"),
+        ("Stopped before the agent reported back", "desktop.failure_stopped"),
+        ("The session ended without a result", "desktop.failure_session_ended"),
+        ("The agent could not start", "desktop.failure_could_not_start"),
+        ("The session could not start", "desktop.failure_could_not_start"),
+        ("Execution could not be confirmed", "desktop.failure_unconfirmed"),
+        ("queued, not submitted", "desktop.failure_not_submitted"),
+        ("No agent to work on it", "desktop.failure_no_agent"),
+        ("Its images did not reach", "desktop.failure_images_missing"),
+        ("Its messages did not reach", "desktop.failure_messages_missing"),
+    ]
+
+    /// An empty failure is the stalled one (the agent never said why).
+    static func key(_ failure: String) -> String {
+        if failure.isEmpty { return "desktop.stalled" }
+        return prefixes.first { failure.hasPrefix($0.0) }?.1 ?? "desktop.failure_other"
+    }
+
+    static func text(_ failure: String) -> String { L10n.text(key(failure)) }
+}
+
 struct BoardRequest: Codable, Hashable, Identifiable {
     var number: Int
     var title: String

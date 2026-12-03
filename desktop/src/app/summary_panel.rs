@@ -94,9 +94,8 @@ impl FennecWindow {
         let reason = match r.failure.as_str() {
             _ if r.resolved() => None,
             "" => None,
-            board::STALLED_FAILURE => Some(t("stalled")),
             board::ASKING_FAILURE => Some(super::card_preview::question_preview(r.asking())),
-            failure => Some(failure.to_owned()),
+            failure => Some(t(board::failure_key(failure))),
         };
         if body.is_none() && reason.is_none() {
             return None;

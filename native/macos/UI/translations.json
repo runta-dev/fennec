@@ -109,6 +109,15 @@
     "desktop.offline": {"en-GB":"Offline","en-US":"Offline","zh-CN":"离线"},
     "desktop.offline_since": {"en-GB":"Offline · {age} ago","en-US":"Offline · {age} ago","zh-CN":"离线 · {age}前"},
     "desktop.stalled": {"en-GB":"The agent stopped before finishing · reply to continue","en-US":"The agent stopped before finishing · reply to continue","zh-CN":"Agent 中途停下，没有汇报结果 · 回复即可继续"},
+    "desktop.failure_stopped": {"en-GB":"Stopped before the agent reported back","en-US":"Stopped before the agent reported back","zh-CN":"已停止，Agent 还没汇报结果"},
+    "desktop.failure_session_ended": {"en-GB":"The session ended without a result","en-US":"The session ended without a result","zh-CN":"会话已结束，没有结果"},
+    "desktop.failure_could_not_start": {"en-GB":"The agent couldn't start · retry it","en-US":"The agent couldn't start · retry it","zh-CN":"Agent 没能启动 · 可以重试"},
+    "desktop.failure_unconfirmed": {"en-GB":"Couldn't confirm that it ran","en-US":"Couldn't confirm that it ran","zh-CN":"无法确认是否已执行"},
+    "desktop.failure_not_submitted": {"en-GB":"The message didn't reach the agent","en-US":"The message didn't reach the agent","zh-CN":"消息没有送达 Agent"},
+    "desktop.failure_no_agent": {"en-GB":"No agent is turned on in this project","en-US":"No agent is turned on in this project","zh-CN":"这个项目没有启用 Agent"},
+    "desktop.failure_images_missing": {"en-GB":"Its images didn't reach the computer running it · retry it","en-US":"Its images didn't reach the computer running it · retry it","zh-CN":"图片没有传到运行它的电脑 · 可以重试"},
+    "desktop.failure_messages_missing": {"en-GB":"Its messages didn't reach the computer running it · retry it","en-US":"Its messages didn't reach the computer running it · retry it","zh-CN":"消息没有传到运行它的电脑 · 可以重试"},
+    "desktop.failure_other": {"en-GB":"This run stopped unexpectedly","en-US":"This run stopped unexpectedly","zh-CN":"这次运行意外中断"},
     "desktop.owner_badge": {"en-GB":"Owner","en-US":"Owner","zh-CN":"Owner"},
     "desktop.asking": {"en-GB":"The agent is asking you a question · answer it in its session","en-US":"The agent is asking you a question · answer it in its session","zh-CN":"Agent 在会话里向你提问 · 去会话里回答"},
     "desktop.asking_question_preview": {"en-GB":"The agent asks: {question}","en-US":"The agent asks: {question}","zh-CN":"Agent 问你：{question}"},
@@ -572,7 +581,7 @@
     "desktop.reply": {
       "en-GB": "Message the agent",
       "en-US": "Message the agent",
-      "zh-CN": "给 agent 发消息"
+      "zh-CN": "给 Agent 发消息"
     },
     "desktop.repository": {"en-US": "Repository", "zh-CN": "仓库"},
     "desktop.resolve": {

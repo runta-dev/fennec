@@ -327,6 +327,30 @@ pub const STALLED_FAILURE: &str = "The agent stopped without reporting back";
 /// (board.AskingFailure, THI-163); shown localized.
 pub const ASKING_FAILURE: &str = "The agent is asking a question in its session";
 
+/// FEN-687: the catalog key (without `desktop.`) for a request's `failure`.
+/// The board keeps English reasons, some with the raw start or delivery
+/// error after them, for the agents that read it; the person sees fixed,
+/// translated copy instead. Values this client doesn't know get a generic
+/// line, never the raw text. iOS has the same table (`BoardRequest.failureKey`).
+pub fn failure_key(failure: &str) -> &'static str {
+    const PREFIXES: &[(&str, &str)] = &[
+        (STALLED_FAILURE, "stalled"),
+        ("Stopped before the agent reported back", "failure_stopped"),
+        ("The session ended without a result", "failure_session_ended"),
+        ("The agent could not start", "failure_could_not_start"),
+        ("The session could not start", "failure_could_not_start"),
+        ("Execution could not be confirmed", "failure_unconfirmed"),
+        ("queued, not submitted", "failure_not_submitted"),
+        ("No agent to work on it", "failure_no_agent"),
+        ("Its images did not reach", "failure_images_missing"),
+        ("Its messages did not reach", "failure_messages_missing"),
+    ];
+    PREFIXES
+        .iter()
+        .find(|(prefix, _)| failure.starts_with(prefix))
+        .map_or("failure_other", |(_, key)| key)
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Request {
@@ -536,6 +560,43 @@ pub(crate) mod test_board {
 
     pub(super) fn get(path: &str) -> Option<Value> {
         ANSWERS.lock().unwrap_or_else(|e| e.into_inner()).as_ref()?.get(path).cloned()
+    }
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::failure_key;
+    use crate::i18n::text_in;
+
+    /// FEN-687: every reason the board writes (internal/board, queuescheduler)
+    /// reads as fixed, translated copy; the raw error after a prefix never
+    /// reaches the person.
+    #[test]
+    fn board_failures_are_translated_and_hide_the_raw_error() {
+        let cases = [
+            ("The agent stopped without reporting back", "stalled"),
+            ("Stopped before the agent reported back", "failure_stopped"),
+            ("The session ended without a result", "failure_session_ended"),
+            ("The agent could not start", "failure_could_not_start"),
+            ("The session could not start: exec: \"claude\": executable file not found in $PATH", "failure_could_not_start"),
+            ("Execution could not be confirmed", "failure_unconfirmed"),
+            ("queued, not submitted: tmux: pane %3 not found", "failure_not_submitted"),
+            ("No agent to work on it: pick one in the New Request box", "failure_no_agent"),
+            ("Its images did not reach the computer that runs it", "failure_images_missing"),
+            ("Its messages did not reach the computer that runs it", "failure_messages_missing"),
+            ("dial tcp 10.0.0.4:22: i/o timeout", "failure_other"),
+        ];
+        for (failure, key) in cases {
+            assert_eq!(failure_key(failure), key, "{failure}");
+            for language in ["en-US", "zh-CN"] {
+                let shown = text_in(key, language);
+                assert_ne!(shown, key, "{key} has no {language} copy");
+                for raw in ["exec:", "tmux", "New Request box", "dial tcp"] {
+                    assert!(!shown.contains(raw), "{language} {key}: {shown}");
+                }
+            }
+        }
+        assert!(text_in("failure_stopped", "zh-CN").chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)));
     }
 }
 

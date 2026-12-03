@@ -379,7 +379,7 @@ struct FailureCard: View {
         let failure = request.failure ?? ""
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.circle").regularIconWeight().foregroundStyle(Theme.danger)
-            Text(failure.isEmpty || failure == "The agent stopped without reporting back" ? L10n.text("desktop.stalled") : failure)
+            Text(BoardFailure.text(failure))
                 .font(.system(size: 13.5)).foregroundStyle(Theme.fg)
             Spacer(minLength: 0)
         }
