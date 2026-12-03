@@ -151,6 +151,7 @@ mod native {
             };
             let title = state["metadata"]["title"].as_str().filter(|title| !title.is_empty()).or(state["metadata"]["name"].as_str()).unwrap_or("Fennec");
             let _: () = msg_send![&*panel.alert, setMessageText: &*NSString::from_str(title)];
+            let _: () = msg_send![&*panel.label, removeFromSuperview];
             let _: () = msg_send![&*panel.alert, setAccessoryView: &*content];
             let _: () = msg_send![&*panel.alert, layout];
             panel.content = Some(content);
@@ -174,7 +175,7 @@ mod native {
                             }
                         }
                     });
-                    let _: () = msg_send![&**content, evaluateJavaScript: &*NSString::from_str("document.documentElement.outerHTML") completionHandler: &*completion];
+                    let _: () = msg_send![&**content, evaluateJavaScript: &*NSString::from_str("JSON.stringify({text:document.body.innerText,width:innerWidth,height:innerHeight,visibility:document.visibilityState})") completionHandler: &*completion];
                 }
             }
             let window: Retained<AnyObject> = msg_send![&*panel.alert, window];
