@@ -7,8 +7,9 @@
 //! (the home project's channel with that card's session modal open, as a
 //! click on the card does),
 //! `integrations:<project>` (the project's Integrations page),
-//! `side-tab:<sessions|ingestions>` (the column's tab beside a channel,
-//! drawn in the title bar), `column-width:<pt>` (preview only),
+//! `side-tab:<sessions|agenda|ingestions|usage>` (the column's tab beside a channel),
+//! `side-scroll:<px>` (its list scrolled down; preview/background only),
+//! `column-width:<pt>` (preview only),
 //! `mark-done:<n>` (Mark done on the shown project's card, with its Undo toast),
 //! `rail-width:<pt>` (the sidebar, 0 for the default width; preview only),
 //! `hover:<x>,<y>` (a mouse move to that point, for hover states; preview only),

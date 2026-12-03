@@ -493,9 +493,7 @@ impl FennecWindow {
         } else {
             Vec::new()
         };
-        // FEN-386: same top gap under the tabs as Sessions' first group label.
         v_flex()
-            .when(builtins, |view| view.pt(px(super::SIDE_LIST_TOP)))
             .when(builtins, |view| view.child(
                 self.routine_navigation(project, true, cx)
             ))
@@ -503,7 +501,7 @@ impl FennecWindow {
                 div().px(px(11.0)).py(px(14.0)).text_size(px(13.0))
                     .text_color(c("f_muted")).child(t("ingestions_none"))
             ))
-            .when(!builtins && active_count > 0, |view| view.child(Self::group_label("routines", active_count, None)))
+            .when(!builtins && active_count > 0, |view| view.child(Self::group_label("routines", active_count, None, 0.0)))
             .children(cards)
             .when(!builtins && archived_count > 0, |view| {
                 view.child(self.routine_archived_header(project, archived_count, archived_open, cx))

@@ -87,7 +87,7 @@ fn rail_group_label(key: &str, count: usize) -> Div {
             key => key,
         }))
     } else {
-        FennecWindow::group_label(key, count, None)
+        FennecWindow::group_label(key, count, None, super::SIDE_LIST_TOP)
     };
     label.px(px(ROW_INSET + 10.0)).pt(px(14.0)).pb(px(4.0))
 }

@@ -245,7 +245,6 @@ impl FennecWindow {
             .debug_selector(|| "agenda".into())
             .w_full()
             .cursor_default()
-            .pt(px(super::SIDE_LIST_TOP))
             .px(px(6.0))
             .gap(px(14.0));
         let page = if body.is_empty() {
@@ -1060,7 +1059,6 @@ pub(crate) fn split_refs(text: &str) -> (String, Vec<String>) {
 fn agenda_bars() -> Div {
     v_flex()
         .w_full()
-        .pt(px(super::SIDE_LIST_TOP))
         .px(px(6.0))
         .gap(px(18.0))
         .child(skeleton::section(13.5, 3, 0))

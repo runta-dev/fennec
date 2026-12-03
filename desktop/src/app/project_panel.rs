@@ -82,6 +82,7 @@ impl FennecWindow {
             .w_full()
             .flex_none()
             .items_center()
+            .pb(px(super::SIDE_LIST_TOP))
             .child(self.side_tabs(slide, cx))
     }
 

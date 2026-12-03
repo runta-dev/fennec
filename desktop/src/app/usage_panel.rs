@@ -549,7 +549,7 @@ fn reset_count_label(n: u32, language: &str) -> String {
 /// Rows under the tabs, hairlines between them (no cards).
 fn usage_list(rows: Vec<AnyElement>) -> Div {
     let n = rows.len();
-    v_flex().w_full().pt(px(SIDE_LIST_TOP)).children(rows.into_iter().enumerate().flat_map(move |(i, row)| {
+    v_flex().w_full().children(rows.into_iter().enumerate().flat_map(move |(i, row)| {
         let rule = (i + 1 < n).then(|| div().mx(px(PAD)).h(px(ui::HAIRLINE)).bg(c("f_sep")).into_any_element());
         std::iter::once(row).chain(rule)
     }))

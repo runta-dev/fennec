@@ -922,6 +922,12 @@ impl FennecWindow {
                     }
                 }
             }
+            (Some("side-scroll"), Some(offset), _) if crate::preview::active() || crate::shot::background() => {
+                if let Ok(offset) = offset.parse::<f32>() {
+                    self.queue_scroll.set_offset(point(px(0.0), px(-offset)));
+                    cx.notify();
+                }
+            }
             // FEN-418 (preview only): the segment's pill held at a position
             // between the tabs (0 Sessions, 1 Agenda, 2 Triggers, 3 Usages); `side-slide:off` lets go.
             (Some("side-slide"), Some(pos), _) if crate::preview::active() => {
@@ -2637,11 +2643,15 @@ impl FennecWindow {
                 let count = shown[index..].iter().take_while(|s| s.status == r.status).count();
                 let roll = self.queue_glide.borrow_mut().count(&glide_scope, &header_key, count, frame_at);
                 live.insert(header_key.clone());
-                snapshots.insert(header_key.clone(), QueueGhost::Label { status: r.status.clone(), count });
+                snapshots.insert(header_key.clone(), QueueGhost::Label {
+                    status: r.status.clone(),
+                    count,
+                    top: if index == 0 { 0.0 } else { SIDE_LIST_TOP },
+                });
                 glide::glided(
                     &self.queue_glide,
                     header_key.clone(),
-                    Self::group_label(&r.status, count, roll).opacity(appear(&header_key)),
+                    Self::group_label(&r.status, count, roll, if index == 0 { 0.0 } else { SIDE_LIST_TOP }).opacity(appear(&header_key)),
                 )
                 .into_any_element()
             });
@@ -2687,7 +2697,7 @@ impl FennecWindow {
                         QueueGhost::Card { request, done: false } => {
                             self.session_card(p, request, 1.0, false, false, now, cx)
                         }
-                        QueueGhost::Label { status, count } => Self::group_label(status, *count, None).into_any_element(),
+                        QueueGhost::Label { status, count, top } => Self::group_label(status, *count, None, *top).into_any_element(),
                     };
                     Some(
                         div()
@@ -3018,7 +3028,7 @@ impl FennecWindow {
     /// `roll` runs, the old number leaves upward (downward when the count
     /// fell) as the new one comes in from the other side, both fading
     /// (FEN-430). Only paint offsets and opacity move.
-    pub(super) fn group_label(status: &str, count: usize, roll: Option<glide::Roll>) -> Div {
+    pub(super) fn group_label(status: &str, count: usize, roll: Option<glide::Roll>, top: f32) -> Div {
         let header_key = format!("group-{status}");
         let (head_sel, count_sel) = (format!("side-{header_key}"), format!("side-{header_key}-count"));
         let number = div()
@@ -3053,7 +3063,7 @@ impl FennecWindow {
             .debug_selector(move || head_sel)
             .gap(px(6.0))
             .px(px(14.0))
-            .pt(px(SIDE_LIST_TOP))
+            .pt(px(top))
             .pb(px(7.0))
             .text_size(px(12.0))
             .text_color(c("f_muted"))
@@ -3627,10 +3637,8 @@ impl Render for FennecWindow {
     }
 }
 
-/// The terminal view's tab row.
-/// FEN-386: gap between the Sessions / Ingestions tabs and the first thing
-/// under them (Sessions' first group label, Ingestions' first card), so
-/// switching tabs doesn't move the content.
+/// The fixed gap below the right pane's tabs, shared by all four tabs. It is
+/// part of `side_head`, not the scrolling list, so it stays visible on scroll.
 const SIDE_LIST_TOP: f32 = 18.0;
 
 /// FEN-444: a Sessions card's status slot (left of the title), the title's
@@ -3647,8 +3655,8 @@ const CARD_INSET: f32 = 4.0;
 enum QueueGhost {
     /// A card; `done` is the one-line "✓ Done" row (FEN-338).
     Card { request: Request, done: bool },
-    /// A group's label and its count.
-    Label { status: String, count: usize },
+    /// A group's label and its count, with its original spacing above.
+    Label { status: String, count: usize, top: f32 },
 }
 
 const TAB_ROW_HEIGHT: f32 = 46.0;

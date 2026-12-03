@@ -263,7 +263,7 @@ pub(crate) fn sessions() -> Div {
     };
     let group = |first: usize, count: usize| {
         v_flex()
-            .child(div().px(px(14.0)).pt(px(SIDE_LIST_TOP)).pb(px(7.0)).child(line(12.0, px(64.0))))
+            .child(div().px(px(14.0)).pt(px(if first == 0 { 0.0 } else { SIDE_LIST_TOP })).pb(px(7.0)).child(line(12.0, px(64.0))))
             .child(v_flex().w_full().p(px(4.0)).children((0..count).flat_map(move |i| {
                 let rule = (i + 1 < count).then(|| div().mx(px(11.0)).h(px(ui::HAIRLINE)).bg(c("f_sep")));
                 std::iter::once(card(first + i).into_any_element()).chain(rule.map(IntoElement::into_any_element))
@@ -276,7 +276,7 @@ pub(crate) fn sessions() -> Div {
 pub(crate) fn ingestions() -> Div {
     // FEN-445: the watcher rows' shape: an icon in the 16 px slot, centred
     // on the title and its one-line description.
-    v_flex().pt(px(SIDE_LIST_TOP)).children((0..3).map(|i| {
+    v_flex().children((0..3).map(|i| {
         h_flex()
             .px(px(11.0))
             .py(px(7.0))

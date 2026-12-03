@@ -7,7 +7,7 @@
 
 use super::{FennecWindow, Route, rail::RAIL_WIDTH};
 use crate::board::{Project, Request};
-use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext, px, size};
+use gpui::{Entity, Focusable as _, Modifiers, TestAppContext, VisualTestContext, point, px, size};
 
 fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestContext) {
     cx.update(gpui_base::init);
@@ -511,9 +511,13 @@ fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     let head = cx.debug_bounds("side-head").expect("tabs");
+    let pane = cx.debug_bounds("side-scroll").expect("scroll viewport");
     let first = cx.debug_bounds("usage-row-0").expect("Claude's row");
     let second = cx.debug_bounds("usage-row-1").expect("Codex's row");
-    assert!(head.bottom() <= first.top() && first.bottom() <= second.top(), "rows under the tabs");
+    assert_eq!(tab.bottom() + px(super::SIDE_LIST_TOP), head.bottom());
+    assert_eq!(head.bottom(), pane.top());
+    assert_eq!(first.top(), pane.top(), "the fixed head owns the gap above Usages");
+    assert!(first.bottom() <= second.top(), "rows under the tabs");
     // #719: a signed-out account is a row of its own, after the others.
     let grok = cx.debug_bounds("usage-row-2").expect("Grok's row");
     assert!(second.bottom() <= grok.top());
@@ -561,6 +565,33 @@ fn the_pane_opens_on_sessions_first_of_its_tabs(cx: &mut TestAppContext) {
     for tab in tabs {
         assert!((tab.size.height - px(26.0)).abs() < px(1.0), "tab height stays 26 px");
     }
+}
+
+/// The gap below the tabs belongs to the fixed head, not Sessions' scrolling
+/// first group, and later groups keep their original spacing.
+#[gpui::test]
+fn sessions_keep_the_tab_gap_when_scrolled(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.requests.insert("fennec".into(), (1..=40).map(request).collect());
+        cx.notify();
+    });
+    cx.run_until_parked();
+    let head = cx.debug_bounds("side-head").expect("fixed head");
+    let pane = cx.debug_bounds("side-scroll").expect("scroll viewport");
+    let tab = cx.debug_bounds("tab-sessions").expect("Threads tab");
+    let first = cx.debug_bounds("side-group-working").expect("first group");
+    assert_eq!(tab.bottom() + px(super::SIDE_LIST_TOP), head.bottom());
+    assert_eq!(head.bottom(), pane.top());
+    assert_eq!(first.top(), pane.top());
+    app.update(cx, |app, cx| {
+        app.queue_scroll.set_offset(point(px(0.0), px(-120.0)));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert_eq!(cx.debug_bounds("side-head").unwrap(), head);
+    assert_eq!(cx.debug_bounds("side-scroll").unwrap(), pane);
+    assert_eq!(cx.debug_bounds("side-group-working").unwrap().top(), first.top() - px(120.0));
 }
 
 /// FEN-489: the pick is kept under a new key, so a window saved while
@@ -618,6 +649,13 @@ fn ungrouped_external_service_shows_connection_status_in_list_and_detail(cx: &mu
         cx.notify();
     });
     cx.run_until_parked();
+    let tab = cx.debug_bounds("tab-ingestions").expect("Monitors tab");
+    let head = cx.debug_bounds("side-head").expect("fixed head");
+    let pane = cx.debug_bounds("side-scroll").expect("scroll viewport");
+    let group = cx.debug_bounds("side-group-routines").expect("Monitors group");
+    assert_eq!(tab.bottom() + px(super::SIDE_LIST_TOP), head.bottom());
+    assert_eq!(head.bottom(), pane.top());
+    assert_eq!(group.top(), pane.top(), "the fixed head owns the gap above Monitors");
     assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_some(), "connection status in list row");
     let card = cx.debug_bounds("ingestion-card-discord-server-monitor").expect("Discord card");
     cx.simulate_click(card.center(), Modifiers::default());

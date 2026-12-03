@@ -352,13 +352,17 @@ fn only_the_content_scrolls(cx: &mut TestAppContext) {
     let (app, cx) = window_with(cx, "fen482-scroll", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
     let (head, doc) = (cx.debug_bounds("side-head").expect("tabs"), cx.debug_bounds("agenda").expect("agenda"));
     let pane = cx.debug_bounds("side-scroll").expect("the scrolled part");
-    assert!(head.bottom() <= pane.top(), "the tabs are above the scrolled part");
+    let tab = cx.debug_bounds("tab-agenda").expect("Roadmap tab");
+    assert_eq!(head.bottom(), pane.top(), "the fixed gap is above the scrolled part");
+    assert_eq!(tab.bottom() + px(super::SIDE_LIST_TOP), head.bottom());
+    assert_eq!(doc.top(), pane.top(), "the document has no scrolling top gap of its own");
     app.update(cx, |app, cx| {
         app.queue_scroll.set_offset(point(px(0.0), px(-300.0)));
         cx.notify();
     });
     cx.run_until_parked();
-    assert_eq!(cx.debug_bounds("side-head").unwrap(), head, "the tabs didn't move");
+    assert_eq!(cx.debug_bounds("side-head").unwrap(), head, "the tabs and their bottom gap didn't move");
+    assert_eq!(cx.debug_bounds("side-scroll").unwrap(), pane, "the scroll viewport stays below the gap");
     assert_eq!(cx.debug_bounds("agenda").unwrap().top(), doc.top() - px(300.0), "the agenda did");
 }
 
