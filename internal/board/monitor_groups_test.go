@@ -1,0 +1,60 @@
+package board
+
+import (
+	"fennec/internal/ingestion"
+	"testing"
+)
+
+func TestMonitorGroupsUseMetadataAndExcludeArchived(t *testing.T) {
+	declarations := WatcherFile{Watchers: []Watcher{
+		{Name: "one", Service: "chat", ServiceTitle: "Team chat", ConnectionParts: []ConnectionPart{{Name: "Bot", State: "connected"}}},
+		{Name: "two", Service: "chat", ServiceTitle: "Team chat", ConnectionParts: []ConnectionPart{{Name: "Personal messages", State: "reauth"}}},
+		{Name: "archived", Service: "chat", State: WatcherRetired, Connection: "error"},
+		{Name: "other", Title: "Storage", Connection: "connected"},
+		{Name: "nightly", Title: "Nightly build"},
+		{Name: "pending", Service: "calendar", ServiceTitle: "Calendar"},
+	}}
+	feed := IngestionFeed{}
+	for _, declaration := range declarations.Watchers {
+		feed.Ingestions = append(feed.Ingestions, ingestion.Status{Name: declaration.Name, Title: declaration.Title})
+	}
+	feed.Ingestions = append(feed.Ingestions, ingestion.Status{Name: "system"})
+	list := feed.List().WithFaces(declarations)
+	if len(list.Integrations) != 3 {
+		t.Fatalf("groups: %+v", list.Integrations)
+	}
+	group := list.Integrations[0]
+	if group.ID != "chat" || group.Title != "Team chat" || len(group.Members) != 2 || group.Face.Connection != "reauth" || len(group.Face.ConnectionParts) != 2 {
+		t.Fatalf("group: %+v", group)
+	}
+	if len(list.Ingestions) != 7 {
+		t.Fatal("grouping removed individual monitor details")
+	}
+	if len((IngestionList{}).WithFaces(WatcherFile{}).Integrations) != 0 {
+		t.Fatal("empty group")
+	}
+}
+
+func TestMonitorServiceMigrationAndExplicitOverride(t *testing.T) {
+	for name, want := range map[string]string{"discord-server-monitor": "discord", "discord-personal-dm": "discord", "google-docs": "google-docs", "browser-keepalive-google": "google-account", "nightly": ""} {
+		service, _ := monitorService(Watcher{Name: name})
+		if service != want {
+			t.Fatalf("%s: %s != %s", name, service, want)
+		}
+	}
+	service, title := monitorService(Watcher{Name: "discord-personal-dm", Service: "work-chat", ServiceTitle: "Work chat"})
+	if service != "work-chat" || title != "Work chat" {
+		t.Fatal(service, title)
+	}
+}
+
+func TestIntegrationPartsMergeConservatively(t *testing.T) {
+	list := IngestionList{Ingestions: []ingestion.Status{{Name: "one"}, {Name: "two"}}, Faces: map[string]WatcherFace{
+		"one": {Service: "chat", ConnectionParts: []ConnectionPart{{Name: "Bot", State: "connected"}}},
+		"two": {Service: "chat", ConnectionParts: []ConnectionPart{{Name: "Bot", State: "reauth"}}},
+	}}.groupIntegrations()
+	parts := list.Integrations[0].Face.ConnectionParts
+	if len(parts) != 1 || parts[0].State != "reauth" {
+		t.Fatalf("parts: %+v", parts)
+	}
+}

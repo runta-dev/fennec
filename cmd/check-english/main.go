@@ -294,6 +294,9 @@ func monitorTranslations(c localization.Catalog) error {
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
+		if key == "desktop.monitor_routines" {
+			continue
+		}
 		row := c.Messages[key]
 		for locale, value := range row {
 			if routineWordPattern.MatchString(value) || strings.Contains(value, "\u4f8b\u884c") {

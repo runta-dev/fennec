@@ -501,7 +501,8 @@ func (s Store) TakeIngestionRequests(project string) ([]IngestionRequest, error)
 // Nothing is probed or checked to answer it; logs, runs and events come
 // with IngestionDetail when one is opened.
 type IngestionList struct {
-	Ingestions []ingestion.Status `json:"ingestions"`
+	Integrations []MonitorIntegration `json:"integrations,omitempty"`
+	Ingestions   []ingestion.Status   `json:"ingestions"`
 	// Caught is each ingestion's latest finding and what was done about it
 	// (FEN-388), so its card can say "FEN-362 was stuck; sent a follow-up"
 	// without reading the whole feed. Absent when it never found anything.
@@ -518,8 +519,10 @@ type IngestionList struct {
 
 // WatcherFace is a declared watcher's description and icon for its row.
 type WatcherFace struct {
-	What string `json:"what,omitempty"`
-	Icon string `json:"icon,omitempty"`
+	Service      string `json:"service,omitempty"`
+	ServiceTitle string `json:"service_title,omitempty"`
+	What         string `json:"what,omitempty"`
+	Icon         string `json:"icon,omitempty"`
 	// State is the declaration's (active, retired, …): the detail page
 	// offers Stop only while it is active (FEN-456).
 	State string `json:"state,omitempty"`
@@ -580,7 +583,8 @@ func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 		if err != nil {
 			icon = ""
 		}
-		face := WatcherFace{What: w.What, Icon: icon, State: w.State, Connection: w.Connection, ConnectionNote: w.ConnectionNote, ConnectionParts: w.ConnectionParts}
+		service, serviceTitle := monitorService(*w)
+		face := WatcherFace{Service: service, ServiceTitle: serviceTitle, What: w.What, Icon: icon, State: w.State, Connection: w.Connection, ConnectionNote: w.ConnectionNote, ConnectionParts: w.ConnectionParts}
 		switch w.Watch.Kind {
 		case WatchCommand:
 			face.Script = w.Watch.Run
@@ -589,7 +593,7 @@ func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 		}
 		l.Faces[st.Name] = face
 	}
-	return l
+	return l.groupIntegrations()
 }
 
 // Declared makes the feed follow the project's declared watchers

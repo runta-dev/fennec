@@ -80,6 +80,7 @@ pub(crate) struct IngestionModal {
     /// Read when the modal opens (and every 3 s while it is open); the tab
     /// list never carries it.
     pub detail: Option<IngestionDetail>,
+    pub group_details: Option<Vec<(String, Option<IngestionDetail>)>>,
     pub loading_older: bool,
     /// FEN-374: the Events row opened to its full text (`EventRow::key`).
     pub expanded: Option<String>,
@@ -213,6 +214,27 @@ impl FennecWindow {
             return;
         };
         let (project, name) = (m.project.clone(), m.name.clone());
+        if let Some(id) = name.strip_prefix("integration:") {
+            let members = self.ingestion_feeds.get(&project)
+                .and_then(|feed| feed.integrations.iter().find(|group| group.id == id))
+                .map(|group| group.members.clone()).unwrap_or_default();
+            self._tasks.push(cx.spawn(async move |this, cx| {
+                let project_copy = project.clone();
+                let results = cx.background_spawn(async move {
+                    scope.run(|| members.into_iter().map(|member| {
+                        let detail = board::ingestion_detail(&project_copy, &member, 0).ok();
+                        (member, detail)
+                    }).collect())
+                }).await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(modal) = this.ingestion_modal.as_mut().filter(|modal| modal.project == project && modal.name == name) {
+                        modal.group_details = Some(results);
+                        cx.notify();
+                    }
+                });
+            }));
+            return;
+        }
         self._tasks.push(cx.spawn(async move |this, cx| {
             let started = std::time::Instant::now();
             let (p, n) = (project.clone(), name.clone());
@@ -441,6 +463,8 @@ impl FennecWindow {
                 active.push((st, face));
             }
         }
+        let integrations = if builtins { &[][..] } else { feed.integrations.as_slice() };
+        active.retain(|(status, _)| !integrations.iter().any(|group| group.members.contains(&status.name)));
         let active_count = active.len();
         let archived_count = archived.len();
         let archived_open = !builtins && self.routine_archived_open.contains(project);
@@ -449,6 +473,15 @@ impl FennecWindow {
             .enumerate()
             .map(|(index, (st, face))| self.routine_card(project, st, face, false, index + 1 < active_count, cx))
             .collect();
+        let integration_cards: Vec<_> = integrations.iter().enumerate().filter_map(|(index, group)| {
+            let mut status = feed.ingestions.iter().find(|status| group.members.first() == Some(&status.name))?.clone();
+            status.title = group.title.clone();
+            status.name = format!("integration:{}", group.id);
+            let mut face = group.face.clone();
+            face.what = integration_summary(&face);
+            face.connection.clear();
+            Some(self.routine_card(project, &status, Some(&face), false, index + 1 < integrations.len(), cx))
+        }).collect();
         let archived_cards: Vec<_> = if archived_open {
             archived
                 .into_iter()
@@ -460,14 +493,17 @@ impl FennecWindow {
         };
         // FEN-386: same top gap under the tabs as Sessions' first group label.
         v_flex()
-            .pt(px(super::SIDE_LIST_TOP))
+            .when(builtins, |view| view.pt(px(super::SIDE_LIST_TOP)))
             .when(builtins, |view| view.child(
                 self.routine_navigation(project, true, cx)
             ))
-            .when(active_count == 0 && archived_count == 0, |view| view.child(
+            .when(active_count == 0 && archived_count == 0 && integrations.is_empty(), |view| view.child(
                 div().px(px(11.0)).py(px(14.0)).text_size(px(13.0))
                     .text_color(c("f_muted")).child(t("ingestions_none"))
             ))
+            .when(!integrations.is_empty(), |view| view.child(Self::group_label("integrations", integrations.len(), None)))
+            .children(integration_cards)
+            .when(!builtins && active_count > 0, |view| view.child(Self::group_label("routines", active_count, None)))
             .children(cards)
             .when(!builtins && archived_count > 0, |view| {
                 view.child(self.routine_archived_header(project, archived_count, archived_open, cx))
@@ -544,6 +580,7 @@ impl FennecWindow {
             backdrop: None,
             asked: None,
             detail: None,
+            group_details: None,
             loading_older: false,
             expanded: None,
             advanced: false,
@@ -821,6 +858,26 @@ impl FennecWindow {
         let (advanced, show_all) = (m.advanced, m.show_all);
         let expanded = m.expanded.clone();
         let detail = m.detail.clone();
+        let integration = m.name.strip_prefix("integration:").and_then(|id| self.ingestion_feeds.get(&m.project)?.integrations.iter().find(|group| group.id == id)).cloned();
+        let group_body = integration.as_ref().and_then(|_| m.group_details.as_ref()).map(|details| {
+            let mut body = v_flex().gap(px(22.0));
+            for (name, detail) in details {
+                let Some(feed) = self.ingestion_feeds.get(&m.project) else { continue };
+                let Some(status) = feed.ingestions.iter().find(|status| &status.name == name) else { continue };
+                let mut member = v_flex().child(self.routine_card(&m.project, status, feed.faces.get(name), false, false, cx));
+                if let Some(detail) = detail {
+                    let rows = event_rows(&detail.status, &detail.events);
+                    if rows.is_empty() { member = member.child(para(t("ingestion_woke_none"))); }
+                    for (index, row) in rows.iter().take(3).enumerate() {
+                        member = member.child(self.catch_row(index, row, index + 1 == rows.len().min(3), sessions::now_ms(), cx));
+                    }
+                } else {
+                    member = member.child(para(t("routine_failed")));
+                }
+                body = body.child(member);
+            }
+            body.into_any_element()
+        });
         // The header shows at once from the tab's list; the body waits for
         // the details (logs, runs, events).
         let listed = self
@@ -832,21 +889,21 @@ impl FennecWindow {
         // FEN-434: the skeleton crossfades into the body when it is read.
         let body = super::skeleton::reveal(
             format!("sense-body-{}", m.name),
-            match (&detail, tab) {
+            group_body.or_else(|| match (&detail, tab) {
                 (None, _) => None,
                 (Some(d), IngestionTab::Overview) => Some(self.ingestion_overview(d, advanced, asked, now, cx)),
                 (Some(d), IngestionTab::Events) => Some(self.ingestion_events(d, older, expanded.as_deref(), show_all, now, cx)),
-            },
+            }),
             self.load_failed.contains(&format!("ingestion:{}/{}", m.project, m.name)),
             || ingestion_body_bars(tab, true),
             move || ingestion_body_bars(tab, false),
         );
         // FEN-388: the header names it; how it is doing is the Overview's
         // first line, in words.
-        let title = st
+        let title = integration.as_ref().map(|group| group.title.clone()).unwrap_or_else(|| st
             .as_ref()
             .map(title_of)
-            .unwrap_or_else(|| builtin_title(&m.name).unwrap_or_else(|| m.name.clone()));
+            .unwrap_or_else(|| builtin_title(&m.name).unwrap_or_else(|| m.name.clone())));
         let header = h_flex()
             .h(px(44.0))
             .flex_none()
@@ -857,7 +914,7 @@ impl FennecWindow {
             .bg(c("f_bg"))
             .sep_b()
             .child(div().min_w_0().flex_1().truncate().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(title))
-            .child(self.ingestion_tabs(tab, cx))
+            .when(integration.is_none(), |header| header.child(self.ingestion_tabs(tab, cx)))
             .child(
                 ui::icon_button("ingestion-modal-close", "close")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1573,6 +1630,20 @@ fn is_retired(st: &IngestionStatus, face: Option<&board::WatcherFace>) -> bool {
 /// person (FEN-563: only then; connected shows nothing). FEN-689: a service
 /// whose parts connect separately says which part works and which waits,
 /// e.g. "Bot online, Personal DMs awaiting login".
+fn integration_summary(face: &board::WatcherFace) -> String {
+    let parts: Vec<_> = face.connection_parts.iter().filter_map(|part| {
+        let key = match part.state.as_str() {
+            "connected" => "connection_part_connected",
+            "reauth" => "connection_part_reauth",
+            "disconnected" => "connection_part_disconnected",
+            "error" => "connection_part_error",
+            _ => return None,
+        };
+        Some(tf(key, &[("name", part.name.as_str())]))
+    }).collect();
+    if parts.is_empty() { face.what.clone() } else { parts.join(&t("connection_part_separator")) }
+}
+
 pub(super) fn connection_badge(face: &board::WatcherFace) -> Option<(String, &'static str)> {
     let color = match face.connection.as_str() {
         "reauth" => "working",

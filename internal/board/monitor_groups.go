@@ -1,0 +1,78 @@
+package board
+
+import "strings"
+
+type MonitorIntegration struct {
+	ID      string      `json:"id"`
+	Title   string      `json:"title"`
+	Members []string    `json:"members"`
+	Face    WatcherFace `json:"face"`
+}
+
+func monitorService(w Watcher) (string, string) {
+	if service := strings.TrimSpace(w.Service); service != "" {
+		title := strings.TrimSpace(w.ServiceTitle)
+		if title == "" {
+			title = service
+		}
+		return service, title
+	}
+	switch w.Name {
+	case "discord-server-monitor", "discord-personal-dm":
+		return "discord", "Discord"
+	case "google-docs":
+		return "google-docs", "Google Docs"
+	case "browser-keepalive-google":
+		return "google-account", "Google Account"
+	}
+	if w.Connection != "" || len(w.ConnectionParts) > 0 {
+		return w.Name, w.Title
+	}
+	return "", ""
+}
+
+func (list IngestionList) groupIntegrations() IngestionList {
+	list.Integrations = nil
+	indices := map[string]int{}
+	for _, status := range list.Ingestions {
+		face, exists := list.Faces[status.Name]
+		if !exists || status.Builtin || face.State == "retired" || status.Health == "retired" || face.Service == "" {
+			continue
+		}
+		index, exists := indices[face.Service]
+		if !exists {
+			index = len(list.Integrations)
+			indices[face.Service] = index
+			summary := face
+			summary.ConnectionParts = nil
+			summary.Connection = ""
+			list.Integrations = append(list.Integrations, MonitorIntegration{ID: face.Service, Title: face.ServiceTitle, Face: summary})
+		}
+		group := &list.Integrations[index]
+		group.Members = append(group.Members, status.Name)
+		if group.Face.Icon == "" {
+			group.Face.Icon = face.Icon
+		}
+		parts := face.ConnectionParts
+		if len(parts) == 0 && face.Connection != "" {
+			parts = []ConnectionPart{{Name: status.Title, State: face.Connection}}
+		}
+		for _, part := range parts {
+			found := false
+			for partIndex, existing := range group.Face.ConnectionParts {
+				if existing.Name == part.Name {
+					group.Face.ConnectionParts[partIndex].State = overallConnection([]ConnectionPart{existing, part})
+					found = true
+					break
+				}
+			}
+			if !found {
+				group.Face.ConnectionParts = append(group.Face.ConnectionParts, part)
+			}
+		}
+		if len(group.Face.ConnectionParts) > 0 {
+			group.Face.Connection = overallConnection(group.Face.ConnectionParts)
+		}
+	}
+	return list
+}

@@ -11,14 +11,40 @@ struct RoutinesView: View {
     var body: some View {
         Group {
             if let feed {
-                let active = feed.activeRoutines(builtins: builtins)
+                let integrations = builtins ? [] : (feed.integrations ?? [])
+                let members = Set(integrations.flatMap(\.members))
+                let active = feed.activeRoutines(builtins: builtins).filter { !members.contains($0.name) }
                 let archived = builtins ? [] : feed.archivedRoutines()
                 List {
-                    if active.isEmpty && archived.isEmpty {
+                    if active.isEmpty && archived.isEmpty && integrations.isEmpty {
                         Text(L10n.text("desktop.ingestions_none")).foregroundStyle(.secondary)
                     }
-                    ForEach(active) { routine in
-                        routineRow(routine, feed: feed, archived: false)
+                    if !integrations.isEmpty {
+                        Section {
+                            ForEach(integrations) { integration in
+                                NavigationLink {
+                                    IntegrationDetailView(projectID: projectID, integration: integration, feed: feed)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        RoutineIcon(source: integration.face.icon ?? "").frame(width: 20)
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(integration.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                                            Text(integration.face.integrationSummary).font(.system(size: 13))
+                                                .foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                    }.padding(.vertical, 4)
+                                }
+                            }
+                        } header: { groupHeader("desktop.monitor_integrations", count: integrations.count) }
+                    }
+                    if !active.isEmpty {
+                        Section {
+                            ForEach(active) { routine in
+                                routineRow(routine, feed: feed, archived: false)
+                            }
+                        } header: {
+                            if !builtins { groupHeader("desktop.monitor_routines", count: active.count) }
+                        }
                     }
                     if !builtins && !archived.isEmpty {
                         DisclosureGroup(isExpanded: $archivedExpanded) {
@@ -61,6 +87,11 @@ struct RoutinesView: View {
     }
 
     @ViewBuilder
+    private func groupHeader(_ key: String, count: Int) -> some View {
+        GroupHeader(title: L10n.text(key), count: count).padding(.horizontal, -18).textCase(nil)
+    }
+
+    @ViewBuilder
     private func routineRow(_ routine: RoutineStatus, feed: RoutineFeed, archived: Bool) -> some View {
         NavigationLink {
             RoutineDetailView(projectID: projectID, routine: routine, face: feed.faces?[routine.name])
@@ -89,6 +120,66 @@ struct RoutinesView: View {
 
     private func load() async {
         do { feed = try await queues.routines(projectID); failed = false }
+        catch { failed = true }
+    }
+}
+
+struct IntegrationDetailView: View {
+    var projectID: String
+    var integration: MonitorIntegration
+    var feed: RoutineFeed
+
+    var body: some View {
+        List {
+            ForEach((feed.ingestions ?? []).filter { integration.members.contains($0.name) }) { routine in
+                IntegrationMemberView(projectID: projectID, routine: routine, face: feed.faces?[routine.name])
+            }
+        }.listStyle(.plain).navigationTitle(integration.title)
+    }
+}
+
+private struct IntegrationMemberView: View {
+    var projectID: String
+    var routine: RoutineStatus
+    var face: RoutineFace?
+    @Environment(QueueStore.self) private var queues
+    @State private var detail: RoutineDetail?
+    @State private var failed = false
+
+    var body: some View {
+        Section {
+            NavigationLink {
+                RoutineDetailView(projectID: projectID, routine: routine, face: face)
+            } label: {
+                HStack(spacing: 10) {
+                    RoutineIcon(source: routine.icon(face)).frame(width: 20)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                        Text(face?.integrationSummary ?? routine.summary(face))
+                            .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            if let detail {
+                if detail.results.isEmpty {
+                    Text(L10n.text("desktop.ingestion_woke_none")).foregroundStyle(.secondary)
+                }
+                ForEach(Array(detail.results.prefix(3))) { event in
+                    VStack(alignment: .leading, spacing: 5) {
+                        MarkdownText(text: event.text)
+                        Text(RoutineTime.relative(event.at)).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            } else if failed {
+                Button(L10n.text("desktop.k_retry")) { Task { await load() } }
+            } else {
+                ProgressView()
+            }
+        }.task { await load() }
+    }
+
+    private func load() async {
+        do { detail = try await queues.routine(projectID, name: routine.name); failed = false }
         catch { failed = true }
     }
 }

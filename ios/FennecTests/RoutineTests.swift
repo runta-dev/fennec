@@ -2,6 +2,16 @@ import XCTest
 @testable import Fennec
 
 final class RoutineTests: XCTestCase {
+    func testIntegrationFeedPreservesMembersAndPartialConnection() throws {
+        let data = Data(#"{"ingestions":[{"name":"bot","builtin":false},{"name":"dm","builtin":false}],"integrations":[{"id":"chat","title":"Team chat","members":["bot","dm"],"face":{"connection":"reauth","connection_parts":[{"name":"Bot","state":"connected"},{"name":"Messages","state":"reauth"}]}}]}"#.utf8)
+        let feed = try JSONDecoder().decode(RoutineFeed.self, from: data)
+        let integration = try XCTUnwrap(feed.integrations?.first)
+        XCTAssertEqual(integration.members, ["bot", "dm"])
+        XCTAssertEqual(integration.face.connection, "reauth")
+        XCTAssertEqual(feed.activeRoutines(builtins: false).count, 2)
+        XCTAssertTrue(integration.face.integrationSummary.contains("Bot"))
+        XCTAssertNil(try JSONDecoder().decode(RoutineFeed.self, from: Data(#"{"ingestions":[]}"#.utf8)).integrations)
+    }
     @MainActor func testChannelCopyUsesPlainMessageContent() {
         XCTAssertEqual(channelPlainText("## Heading\n\n**Bold** and `code`\n\n- [Read](https://example.com)\n- Second"), "Heading\nBold and code\nRead\nSecond")
         XCTAssertEqual(channelLinks("[Read](https://example.com)"), [URL(string: "https://example.com")!])

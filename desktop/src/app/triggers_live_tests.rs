@@ -12,6 +12,43 @@ use serde_json::json;
 const PROJECT: &str = "fen457-live";
 const NEW: &str = "ingestion-card-ci-main-standing-fix";
 
+#[gpui::test]
+fn integrations_share_session_headers_and_open_member_results(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let feed: IngestionFeed = serde_json::from_value(json!({
+        "ingestions": [
+            {"name":"bot", "title":"Bot", "builtin":false},
+            {"name":"dm", "title":"Messages", "builtin":false},
+            {"name":"nightly", "title":"Nightly", "builtin":false}
+        ],
+        "faces":{"bot":{},"dm":{},"nightly":{}},
+        "integrations":[{"id":"chat", "title":"Team chat", "members":["bot","dm"], "face":{"what":"Messages"}}]
+    })).unwrap();
+    for name in ["bot", "dm"] {
+        test_board::set(&format!("/v1/projects/{PROJECT}/ingestions/{name}"), json!({"status":{"name":name,"title":name},"events":[]}));
+    }
+    cx.update(|_, cx| app.update(cx, |app, cx| {
+        app.ingestion_feeds.insert(PROJECT.into(), feed);
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("side-group-integrations").is_some());
+    assert!(cx.debug_bounds("side-group-routines").is_some());
+    assert!(cx.debug_bounds("ingestion-card-bot").is_none());
+    assert!(cx.debug_bounds("ingestion-card-dm").is_none());
+    assert!(cx.debug_bounds("ingestion-card-nightly").is_some());
+    let card = cx.debug_bounds("ingestion-card-integration:chat").unwrap();
+    cx.simulate_click(card.center(), Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let modal = app.ingestion_modal.as_ref().unwrap();
+        assert_eq!(modal.name, "integration:chat");
+        assert_eq!(modal.group_details.as_ref().unwrap().len(), 2);
+    });
+    assert!(cx.debug_bounds("ingestion-card-bot").is_some());
+    assert!(cx.debug_bounds("ingestion-card-dm").is_some());
+}
+
 fn list(with_new: bool) -> serde_json::Value {
     let mut rows = vec![json!({"name": "board-patrol", "health": "ok"}), json!({"name": "watcher-review", "health": "ok"})];
     if with_new {

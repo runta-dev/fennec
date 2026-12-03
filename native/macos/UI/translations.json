@@ -1,5 +1,7 @@
 {
   "messages": {
+    "desktop.monitor_integrations": {"en-US": "Integrations", "zh-CN": "服务连接"},
+    "desktop.monitor_routines": {"en-US": "Routines", "zh-CN": "例行任务"},
     "desktop.form_something_else": {"en-US": "Something else", "zh-CN": "其他想法"},
     "desktop.form_closed": {"en-US": "No longer needs an answer.", "zh-CN": "已无需回答。"},
     "desktop.form_send": {"en-US": "Send answers", "zh-CN": "发送答案"},

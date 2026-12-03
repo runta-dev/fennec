@@ -2956,6 +2956,8 @@ impl FennecWindow {
                 "working" => "working",
                 "failed" => "failed",
                 "unknown" => "unknown",
+                "integrations" => "monitor_integrations",
+                "routines" => "monitor_routines",
                 _ => "resolved",
             }))
             .child(number)

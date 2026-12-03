@@ -33,6 +33,8 @@ var watcherTool = map[string]any{
 			"proposal":        map[string]any{"type": "integer", "description": "reason: the rejected card's message id (#N)."},
 			"text":            map[string]any{"type": "string", "description": "reason: the person's reason, in their words. login_blocked: what keeps the login entry unavailable."},
 			"name":            map[string]any{"type": "string", "description": "show, create, update, retire: the trigger's id, lowercase with dashes, e.g. ci-main or fen-12-recheck."},
+			"service":         map[string]any{"type": "string", "description": "External service ID. All monitors for the same service share this ID and appear as one integration. Omit for ordinary monitoring."},
+			"service_title":   map[string]any{"type": "string", "description": "Short service display name, e.g. Discord or Google Account."},
 			"title":           map[string]any{"type": "string", "description": "create: a short name for people, in the person's language, e.g. \"Recheck FEN-12 tomorrow\"."},
 			"what":            map[string]any{"type": "string", "description": "create: when it fires, one plain phrase in the person's language, e.g. \"When CI fails on main\". The Monitors list shows it under the title."},
 			"icon":            map[string]any{"type": "string", "description": "create (update to redraw): the trigger's icon, an SVG you draw for it, shown beside its title. " + iconRules},
@@ -71,6 +73,8 @@ var watcherTool = map[string]any{
 }
 
 type watcherInput struct {
+	Service                                                                                  string                  `json:"service"`
+	ServiceTitle                                                                             string                  `json:"service_title"`
 	ConnectionParts                                                                          *[]board.ConnectionPart `json:"connection_parts"`
 	BlockedOn                                                                                []int                   `json:"blocked_on"`
 	Action, Name, Title, What, Icon, Connection, Every, Why, Expect, Text, From, Note, Focus string
@@ -223,6 +227,8 @@ func (in watcherInput) apply(w *board.Watcher) error {
 		}
 	}
 	set(&w.Title, in.Title)
+	set(&w.Service, in.Service)
+	set(&w.ServiceTitle, in.ServiceTitle)
 	set(&w.What, in.What)
 	if state := strings.TrimSpace(in.Connection); state != "" && in.ConnectionParts == nil {
 		w.SetConnection(strings.ToLower(state))

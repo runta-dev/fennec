@@ -1652,6 +1652,7 @@ pub fn decide_proposal(project: &str, id: u64, decision: &str, author: &str, rea
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct IngestionFeed {
+    pub integrations: Vec<MonitorIntegration>,
     pub ingestions: Vec<IngestionStatus>,
     /// FEN-388: each ingestion's latest finding and what was done about it,
     /// by name (absent from older clouds and when nothing was found).
@@ -1668,6 +1669,8 @@ pub struct IngestionFeed {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct WatcherFace {
+    pub service: String,
+    pub service_title: String,
     pub what: String,
     pub icon: String,
     /// FEN-456: the declaration's state (active, retired, …); the detail
@@ -1683,6 +1686,15 @@ pub struct WatcherFace {
     /// FEN-689: the parts of a service that connect separately (Discord's
     /// bot online, personal DMs awaiting login), each with its own state.
     pub connection_parts: Vec<ConnectionPart>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct MonitorIntegration {
+    pub id: String,
+    pub title: String,
+    pub members: Vec<String>,
+    pub face: WatcherFace,
 }
 
 /// FEN-689: one separately connected part of a service; `name` is in the

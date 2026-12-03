@@ -324,6 +324,8 @@ func (w *Watcher) SetConnection(state string) {
 
 // Watcher is one declaration.
 type Watcher struct {
+	Service      string `json:"service,omitempty"`
+	ServiceTitle string `json:"service_title,omitempty"`
 	// Name identifies it in the project: lowercase letters, digits, dashes.
 	Name string `json:"name"`
 	// Title and What are for people, in their language: its name, and what
@@ -492,6 +494,14 @@ func (w *Watcher) Normalize() error {
 	w.Name = strings.TrimSpace(strings.ToLower(w.Name))
 	w.Title = strings.TrimSpace(w.Title)
 	w.What = strings.TrimSpace(w.What)
+	w.Service = strings.ToLower(strings.TrimSpace(w.Service))
+	w.ServiceTitle = strings.TrimSpace(w.ServiceTitle)
+	if len(w.Service) > 80 || strings.ContainsAny(w.Service, " /\\\n\r\t") {
+		return errors.New("service: use a short stable ID without spaces or slashes")
+	}
+	if utf8.RuneCountInString(w.ServiceTitle) > 80 {
+		return errors.New("service_title: at most 80 characters")
+	}
 	w.Connection = strings.TrimSpace(strings.ToLower(w.Connection))
 	w.ConnectionNote = strings.TrimSpace(w.ConnectionNote)
 	switch w.Connection {
@@ -742,7 +752,16 @@ func (s Store) Watchers(project string) (WatcherFile, error) {
 	if err != nil {
 		return f, err
 	}
-	return f, json.Unmarshal(data, &f)
+	if err := json.Unmarshal(data, &f); err != nil {
+		return f, err
+	}
+	for index := range f.Watchers {
+		watcher := &f.Watchers[index]
+		if watcher.Service == "" {
+			watcher.Service, watcher.ServiceTitle = monitorService(*watcher)
+		}
+	}
+	return f, nil
 }
 
 // WatchersStamp changes whenever a project's watchers.json does (size and

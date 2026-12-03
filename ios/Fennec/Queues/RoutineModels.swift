@@ -1,6 +1,7 @@
 import Foundation
 
 struct RoutineFeed: Decodable {
+    var integrations: [MonitorIntegration]?
     var ingestions: [RoutineStatus]?
     var faces: [String: RoutineFace]?
 
@@ -21,7 +22,16 @@ struct RoutineFeed: Decodable {
     }
 }
 
+struct MonitorIntegration: Decodable, Identifiable {
+    var id: String
+    var title: String
+    var members: [String]
+    var face: RoutineFace
+}
+
 struct RoutineFace: Decodable {
+    var service: String?
+    var service_title: String?
     var what: String?
     var icon: String?
     var state: String?
@@ -40,6 +50,15 @@ struct RoutineFace: Decodable {
     }
 
     var connectionText: String? { connectionText(language: nil) }
+
+    var integrationSummary: String {
+        let parts = (connection_parts ?? []).compactMap { part -> String? in
+            guard let name = part.name, let state = part.state,
+                  ["connected", "reauth", "disconnected", "error"].contains(state) else { return nil }
+            return L10n.text("desktop.connection_part_\(state)", values: ["name": name])
+        }
+        return parts.isEmpty ? (what ?? "") : parts.joined(separator: L10n.text("desktop.connection_part_separator"))
+    }
 
     /// The status shown while the service needs the person; with parts it
     /// says which works and which waits ("Bot online, Personal DMs awaiting
