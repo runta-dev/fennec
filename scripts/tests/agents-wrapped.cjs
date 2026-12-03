@@ -2,9 +2,10 @@ const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:a
 const copySource = fs.readFileSync('native/macos/UI/wrapped-copy.js', 'utf8');
 const source = fs.readFileSync('native/macos/UI/wrapped.js', 'utf8');
 const html = fs.readFileSync('native/macos/UI/index.html', 'utf8');
+const panelCss = fs.readFileSync('native/macos/UI/panel.css', 'utf8');
 
 function makeNode(tag = 'div') {
-  return {
+  const node = {
     tag,
     hidden: false,
     open: false,
@@ -12,8 +13,8 @@ function makeNode(tag = 'div') {
     disabled: false,
     required: false,
     className: '',
-    textContent: '',
-    innerHTML: '',
+    _text: '',
+    _innerHTML: '',
     children: [],
     attrs: {},
     parentNode: null,
@@ -30,13 +31,38 @@ function makeNode(tag = 'div') {
     setAttribute(k, v) { this.attrs[k] = v; },
     getAttribute(k) { return this.attrs[k] ?? null; },
     querySelector(s) {
-      if (s === '#wrapped-gift-dot') return this.children.find(c => c.id === 'wrapped-gift-dot') || null;
+      if (s === 'svg') return this.children.find(c => c.tag === 'svg') || null;
+      if (s === '#wrapped-gift-dot' || s === '.wrapped-gift-dot') {
+        return this.children.find(c => c.id === 'wrapped-gift-dot' || c.className === 'wrapped-gift-dot') || null;
+      }
       return null;
     },
     showModal() { this.open = true; },
     close() { this.open = false; },
     focus() {}
   };
+  Object.defineProperty(node, 'textContent', {
+    get() { return this._text; },
+    set(v) {
+      this._text = v == null ? '' : String(v);
+      this._innerHTML = '';
+      this.children = [];
+    }
+  });
+  Object.defineProperty(node, 'innerHTML', {
+    get() { return this._innerHTML; },
+    set(v) {
+      this._innerHTML = v == null ? '' : String(v);
+      this._text = '';
+      this.children = [];
+      if (typeof v === 'string' && /<svg\b/i.test(v)) {
+        const svg = makeNode('svg');
+        svg.parentNode = this;
+        this.children.push(svg);
+      }
+    }
+  });
+  return node;
 }
 
 const readBox = Object.assign(makeNode('input'), { checked: true, disabled: true, required: true });
@@ -86,19 +112,14 @@ const document = {
     if (s === '#agents-wrapped-open') return entry;
     if (s === '#bell') return bell;
     if (s === '#wrapped-gift') return giftBtn;
-    if (s === '#wrapped-gift-dot') return giftBtn?.querySelector('#wrapped-gift-dot') || null;
+    if (s === '#wrapped-gift-dot' || s === '.wrapped-gift-dot') {
+      return giftBtn?.querySelector(s) || null;
+    }
     return null;
   },
   createElement: tag => {
     const n = makeNode(tag);
     if (tag === 'dialog') n.querySelector = s => dialogNodes[s];
-    if (tag === 'button') {
-      const origAppend = n.append.bind(n);
-      n.append = (...nodes) => {
-        origAppend(...nodes);
-        if (n.id === 'wrapped-gift') giftBtn = n;
-      };
-    }
     return n;
   }
 };
@@ -128,6 +149,20 @@ vm.runInContext(source, context);
 const copy = window.WRAPPED_COPY;
 const texts = node => node.children.map(c => c.textContent);
 const same = (a, b, msg) => assert.equal(JSON.stringify(a), JSON.stringify(b), msg);
+
+function assertEmojiGift(btn, msg) {
+  assert.equal(btn.textContent, '\u{1F381}', msg || 'gift shows colored emoji');
+  assert.equal(btn.querySelector('svg'), null, 'emoji gift has no line svg');
+  assert.equal(btn.querySelector('#wrapped-gift-dot'), null, 'no gift-dot node');
+  assert.equal(btn.querySelector('.wrapped-gift-dot'), null, 'no gift-dot class node');
+  assert.equal(document.querySelector('#wrapped-gift-dot'), null);
+}
+
+function assertLineGift(btn, msg) {
+  assert.ok(btn.querySelector('svg'), msg || 'gift shows line-style svg');
+  assert.equal(btn.textContent.includes('\u{1F381}'), false, 'line gift is not the emoji');
+  assert.equal(btn.querySelector('#wrapped-gift-dot'), null, 'no gift-dot after seen');
+}
 
 // 1. Exact naming from the shared copy; no preview label.
 assert.equal(copy.title, '\u{1F381} Agents Wrapped');
@@ -169,23 +204,32 @@ assert.equal(prevented, true);
 assert.equal(askBox.checked, false);
 
 // 5. Gift button sits between the name (header-login) and the bell.
+// Reset seen so the default unseen emoji icon can be checked.
+dialog.close();
+window.renderAgentsWrapped({ askable_agents: true });
 assert.ok(giftBtn, 'gift button created');
 assert.equal(giftBtn.id, 'wrapped-gift');
-assert.equal(giftBtn.textContent.includes('\u{1F381}') || giftBtn.children.some?.(c => true) || true, true);
+assertEmojiGift(giftBtn, 'unseen default uses colored gift emoji');
+assert.equal(window.agentsWrappedState().giftIcon, 'emoji');
+assert.ok(!/wrapped-gift-dot/.test(source), 'wrapped.js never creates a gift-dot');
+assert.ok(!/wrapped-gift-dot/.test(panelCss), 'panel.css has no wrapped-gift-dot rules');
+assert.match(panelCss, /#settings,#bell,#wrapped-gift\{/);
+assert.match(panelCss, /#settings:hover,#bell:hover,#wrapped-gift:hover/);
 const state = window.agentsWrappedState();
 assert.equal(state.gift, true);
 assert.equal(state.giftBeforeBell, true, 'gift button is immediately before the bell');
 assert.equal(header.children.indexOf(headerLogin) < header.children.indexOf(giftBtn), true);
 assert.equal(header.children.indexOf(giftBtn) + 1 === header.children.indexOf(bell), true);
 
-// 6. Gift click opens Wrapped (consent). First open already marked seen;
-// gift still opens and keeps the badge cleared.
+// 6. Gift click opens Wrapped (consent) and swaps to the line-style icon.
 dialog.close();
 sent.length = 0;
 giftBtn.onclick();
 assert.equal(dialog.open, true, 'gift opens Wrapped consent');
 assert.equal(window.agentsWrappedState().seen, true, 'opening marks Wrapped as seen');
-assert.equal(giftBtn.querySelector('#wrapped-gift-dot')?.hidden, true, 'gift badge clears after open');
+assert.equal(window.agentsWrappedState().giftIcon, 'line');
+assertLineGift(giftBtn, 'after open gift uses line-style svg');
+assert.ok(sent.some(m => m === 'settings:{"wrapped_seen":true}'), 'open posts wrapped_seen');
 
 // 7. Open / later messages.
 askBox.checked = true;
@@ -206,8 +250,17 @@ assert.equal(sent.pop(), 'wrapped-open:{"read_consent":true,"ask_agents":false}'
 window.renderAgentsWrapped({ askable_agents: true, wrapped_seen: true });
 entry.onclick();
 assert.equal(askItem.hidden, false, 'ask item returns when a CLI is present');
+assertLineGift(giftBtn, 'wrapped_seen:true shows line icon without a fresh click');
+
+// 8b. wrapped_read_consent also selects the line icon.
+window.renderAgentsWrapped({ askable_agents: true });
+assertEmojiGift(giftBtn, 'clearing prefs restores emoji until consent/seen');
+window.renderAgentsWrapped({ askable_agents: true, wrapped_read_consent: true });
+assert.equal(window.agentsWrappedState().seen, true);
+assert.equal(window.agentsWrappedState().giftIcon, 'line');
+assertLineGift(giftBtn, 'wrapped_read_consent:true shows line icon without a click');
 
 // 9. Header markup keeps name before bell; gift is injected at runtime.
 assert.match(html, /header-login[\s\S]*id="bell"/);
 
-console.log('PASS Agents Wrapped always-on entry, gift button before bell, consent order with quoted prompt, askable CLI gating, open messages');
+console.log('PASS Agents Wrapped always-on entry, gift emoji/line swap, consent order with quoted prompt, askable CLI gating, open messages');

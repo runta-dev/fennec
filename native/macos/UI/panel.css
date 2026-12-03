@@ -134,19 +134,17 @@ html,body,body *{cursor:default!important;-webkit-user-select:none;user-select:n
 input,textarea,[data-copyable],[data-copyable] *,#session-output,#session-output *{-webkit-user-select:text;user-select:text}
 img,svg{-webkit-user-drag:none}
 #refresh{display:none!important}
-#settings,#bell{width:28px;height:28px;border-radius:6px;transition:background-color .12s ease,color .12s ease}
+#settings,#bell,#wrapped-gift{width:28px;height:28px;border-radius:6px;transition:background-color .12s ease,color .12s ease}
 #bell{position:relative}
 #bell .notification-dot{position:absolute;top:5px;right:5px;width:7px;height:7px;border-radius:50%;background:var(--orange);box-shadow:0 0 0 1.5px var(--bg)}
 #bell .notification-dot[hidden]{display:none}
-#wrapped-gift{position:relative;font-size:18px;line-height:1}
-#wrapped-gift .wrapped-gift-dot{position:absolute;top:5px;right:4px;width:7px;height:7px;border-radius:50%;background:var(--orange)}
-#wrapped-gift .wrapped-gift-dot[hidden]{display:none}
-#settings:hover,#bell:hover,.header-login.account-link:hover{background:var(--line);color:var(--text);filter:none}
+#wrapped-gift{font-size:18px;line-height:1}
+#settings:hover,#bell:hover,#wrapped-gift:hover,.header-login.account-link:hover{background:var(--line);color:var(--text);filter:none}
 nav{position:relative;isolation:isolate}
 nav button{position:relative;z-index:1;transition:color .18s cubic-bezier(.2,.8,.2,1)}
 nav button.selected,nav button:hover{background:transparent;border-color:transparent;box-shadow:none;filter:none}
 nav .tab-indicator{position:absolute;left:0;top:0;z-index:0;border:1px solid var(--line);border-radius:7px;background:var(--card);box-shadow:0 1px 3px #00000012;pointer-events:none;transition:transform .24s cubic-bezier(.23,1,.32,1),width .24s cubic-bezier(.23,1,.32,1),height .24s cubic-bezier(.23,1,.32,1);will-change:transform}
-@media(prefers-reduced-motion:reduce){nav .tab-indicator,nav button,#settings,#bell{transition:none}}
+@media(prefers-reduced-motion:reduce){nav .tab-indicator,nav button,#settings,#bell,#wrapped-gift{transition:none}}
 .agent-head:hover,.agent:has(.detail:not([hidden])) .agent-head{background:transparent;filter:none}
 #preferences{display:flex;flex-direction:column;min-height:100%}
 #preferences > *{flex-shrink:0}
@@ -788,7 +786,7 @@ nav button{padding:3px 7px}
 .agent-add .agent-name{color:var(--muted)}
 .agent-add .agent-head:hover .agent-name,.agent-add .agent-head:hover .agent-add-icon{color:var(--text)}
 /* FEN-424: icon-only buttons hover and press as a circle, like Fennec Desktop's ui::round_button. Text and segmented controls stay pills. */
-#settings,#bell,.icon.active,.session-actions button,#session-back,.developer-close{border-radius:50%}
+#settings,#bell,#wrapped-gift,.icon.active,.session-actions button,#session-back,.developer-close{border-radius:50%}
 /* FEN-588: Sign out under the Account card, a secondary action: no border or fill, a soft fill on hover, pressed feedback. */
 .account-sign-out{display:flex;align-items:center;gap:7px;height:28px;margin:8px 0 0 2px;padding:0 9px;border:0;border-radius:7px;background:transparent;box-shadow:none;color:var(--muted);font-size:12px}.account-sign-out:hover:not(:disabled){filter:none;background:var(--expanded);color:var(--text)}.account-sign-out:active:not(:disabled){background:var(--line)}.account-sign-out svg{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 /* FEN-602: a quiet stage label after a setting name (Fennec Desktop · Alpha): small, muted, no fill. */

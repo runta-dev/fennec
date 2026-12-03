@@ -63,6 +63,16 @@
   readBox.onclick = event => { event.preventDefault?.(); readBox.checked = true; };
 
   // Header gift button: name · 🎁 · 🔔 · ⚙️. Self-contained for the season.
+  // Unseen = colored emoji; seen = line-style SVG matching #bell/#settings.
+  const GIFT_EMOJI = '\u{1F381}';
+  const GIFT_LINE_SVG =
+    '<svg viewBox="0 0 20 20" aria-hidden="true">' +
+    '<path d="M10 7.8s-2.7-3.3-4.1-2.3c-1 .7-.2 2.3 2.1 2.3"/>' +
+    '<path d="M10 7.8s2.7-3.3 4.1-2.3c1 .7.2 2.3-2.1 2.3"/>' +
+    '<path d="M3.5 7.8h13v2.3H3.5z"/>' +
+    '<path d="M4.5 10.1h11v6.4H4.5z"/>' +
+    '<path d="M10 7.8v8.7"/>' +
+    '</svg>';
   const bell = document.querySelector('#bell');
   let giftBtn = document.querySelector('#wrapped-gift');
   if (!giftBtn && bell?.parentNode) {
@@ -71,14 +81,9 @@
     giftBtn.className = 'icon';
     giftBtn.id = 'wrapped-gift';
     giftBtn.setAttribute('aria-label', copy.title || 'Agents Wrapped');
-    giftBtn.textContent = '\u{1F381}';
-    const dot = document.createElement('span');
-    dot.className = 'wrapped-gift-dot';
-    dot.id = 'wrapped-gift-dot';
-    giftBtn.append(dot);
+    giftBtn.textContent = GIFT_EMOJI;
     bell.parentNode.insertBefore(giftBtn, bell);
   }
-  const giftDot = giftBtn?.querySelector('#wrapped-gift-dot') || document.querySelector('#wrapped-gift-dot');
 
   function markSeen() {
     if (seen) return;
@@ -95,7 +100,14 @@
   function drawGift() {
     if (!giftBtn) return;
     giftBtn.hidden = !enabled;
-    if (giftDot) giftDot.hidden = !enabled || seen;
+    if (seen) {
+      if (!giftBtn.querySelector('svg')) {
+        giftBtn.textContent = '';
+        giftBtn.innerHTML = GIFT_LINE_SVG;
+      }
+    } else {
+      giftBtn.textContent = GIFT_EMOJI;
+    }
   }
 
   function openConsent() {
@@ -139,7 +151,8 @@
   window.setAgentsWrappedAskable = on => { askable = on === true; drawAsk(); };
   window.agentsWrappedState = () => ({
     enabled, readConsent, open: dialog.open, ask: askBox.checked === true, askable, seen,
-    gift: !!(giftBtn && !giftBtn.hidden), giftBeforeBell: !!(giftBtn && bell && giftBtn.nextElementSibling === bell)
+    gift: !!(giftBtn && !giftBtn.hidden), giftBeforeBell: !!(giftBtn && bell && giftBtn.nextElementSibling === bell),
+    giftIcon: seen ? 'line' : 'emoji'
   });
   window.openAgentsWrapped = openConsent;
   draw();
