@@ -3,6 +3,7 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -192,5 +193,29 @@ func TestCodexConfigFromDesktopIsNotTheCLI(t *testing.T) {
 	}
 	if codex() {
 		t.Fatal("Codex Desktop's config counted as Codex CLI")
+	}
+}
+
+// The menu-bar panel inverts agent icons in the dark theme unless the file
+// name carries "-color" (panel.css), so a full-color brand mark under any
+// other name renders in its inverse colors (FEN-766: Antigravity).
+func TestColorAgentIconsAreNamedColor(t *testing.T) {
+	brandColor := regexp.MustCompile(`(?i)(?:fill|stop-color|stroke)="(#[0-9a-f]{3,8})"`)
+	for _, d := range append(catalog, definition{icon: "chatgpt.svg"}) {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "native", "macos", "UI", "icons", d.icon))
+		if err != nil {
+			t.Fatal(err)
+		}
+		colored := false
+		for _, match := range brandColor.FindAllStringSubmatch(string(raw), -1) {
+			switch strings.ToLower(match[1]) {
+			case "#000", "#000000", "#fff", "#ffffff":
+			default:
+				colored = true
+			}
+		}
+		if named := strings.Contains(d.icon, "-color"); colored != named {
+			t.Errorf("%s: full color %v, but named -color %v", d.icon, colored, named)
+		}
 	}
 }

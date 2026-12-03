@@ -37,7 +37,7 @@ var catalog = []definition{
 	{"cursor", "Cursor CLI", "cursor.svg", []string{"cursor-agent"}, []string{".cursor/cli-config.json"}, nil, true},
 	{"copilot", "Copilot CLI", "copilot-color.svg", []string{"copilot"}, []string{".copilot/config.json"}, nil, false},
 	// Antigravity CLI keeps its files in ~/.gemini/antigravity-cli; ~/.gemini alone is also Gemini CLI's.
-	{"agy", "Antigravity CLI", "antigravity.svg", []string{"agy"}, []string{".gemini/antigravity-cli/settings.json"}, nil, true},
+	{"agy", "Antigravity CLI", "antigravity-color.svg", []string{"agy"}, []string{".gemini/antigravity-cli/settings.json"}, nil, true},
 	// inkwell (github.com/shiqimei/inkwell) runs on a local model through the Magpie gateway.
 	{"inkwell", "inkwell", "inkwell.svg", []string{"inkwell"}, []string{".inkwell/config.json"}, nil, true},
 }
