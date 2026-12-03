@@ -239,13 +239,17 @@ func driver(workers, mib string) {
 		}
 		go cmd.Wait()
 	}
-	select {}
+	for {
+		time.Sleep(time.Hour)
+	}
 }
+
+// held keeps a worker's memory reachable while it sleeps.
+var held [][]byte
 
 func worker(mib, step string) {
 	total, _ := strconv.Atoi(mib)
 	chunk, _ := strconv.Atoi(step)
-	var held [][]byte
 	for got := 0; got < total; got += chunk {
 		b := make([]byte, chunk<<20)
 		for i := 0; i < len(b); i += 4096 {
@@ -254,8 +258,9 @@ func worker(mib, step string) {
 		held = append(held, b)
 		time.Sleep(250 * time.Millisecond)
 	}
-	runtime.KeepAlive(held)
-	select {}
+	for {
+		time.Sleep(time.Hour)
+	}
 }
 
 func sampleNow(begin time.Time, cmds []*exec.Cmd) sample {
