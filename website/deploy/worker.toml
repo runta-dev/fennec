@@ -28,7 +28,7 @@ bucket_name = "fennec-releases"
 # wrangler dev reads the real bucket, which holds only published releases.
 remote = true
 
-# Anonymous telemetry (telemetry.js, docs/telemetry.md). Analytics Engine
+# Usage telemetry (telemetry.js, docs/telemetry.md). Analytics Engine
 # keeps each data point for three months.
 [[analytics_engine_datasets]]
 binding = "TELEMETRY"

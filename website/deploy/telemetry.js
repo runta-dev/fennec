@@ -1,11 +1,14 @@
-// POST /api/telemetry: Fennec's anonymous usage events (FEN-785).
+// POST /api/telemetry: Fennec's usage events (FEN-785).
 //
 // This file is public on purpose, so anyone can check what is collected.
 // Only the events and fields listed in telemetry-schema.json are kept;
 // everything else in a request is dropped before it is stored. Every string
-// must be one of the listed values (no free text, so no file paths, prompts,
-// emails or error messages can get through), and the request's IP address,
-// headers and location are never stored. docs/telemetry.md explains each field.
+// must be one of the listed values or a checked ID (no free text, so no file
+// paths, prompts, emails, names or error messages can get through), and the
+// request's IP address, headers and location are never stored. Since schema 2,
+// events sent while signed in carry the Fennec account ID (user_id, a UUID);
+// signed-out events carry only the random install ID. docs/telemetry.md
+// explains each field.
 //
 // Events are written to Workers Analytics Engine (binding TELEMETRY), which
 // keeps them for three months.

@@ -1,7 +1,7 @@
 import Foundation
 
 // HangWatch notices when the main thread stops responding for at least a
-// second and reports it as the anonymous ui_hang telemetry event (FEN-785,
+// second and reports it as the ui_hang telemetry event (FEN-785,
 // docs/telemetry.md). Only the length of the hang is sent, at most once a
 // minute; the daemon drops it while telemetry is off. DispatchTime is uptime,
 // so time the Mac spends asleep is not counted as a hang.
