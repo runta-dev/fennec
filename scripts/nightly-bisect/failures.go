@@ -82,15 +82,16 @@ const modulePrefix = "fennec/"
 
 var (
 	// "job<TAB>step<TAB>2026-12-03T15:39:55.1234567Z text" (gh run view --log-failed)
-	logPrefix  = regexp.MustCompile(`^([^\t]*)\t[^\t]*\t\S+Z ?(.*)$`)
+	logPrefix  = regexp.MustCompile(`^([^\t]*)\t([^\t]*)\t\S+Z ?(.*)$`)
 	goFailTest = regexp.MustCompile(`--- FAIL: (\S+)`)
 	goFailPkg  = regexp.MustCompile(`^FAIL\s+(\S+)\s`)
 	cargoFail  = regexp.MustCompile(`^test (\S+) \.\.\. FAILED`)
-	notable    = regexp.MustCompile(`--- FAIL|^FAIL\s|panic: |\.\.\. FAILED|^##\[error\]|^[\w./-]+\.\w+:\d+(:\d+)?: `)
+	notable    = regexp.MustCompile(`--- FAIL|^FAIL\s|panic: |\.\.\. FAILED|^##\[error\]|^[\w./-]+\.\w+:\d+(:\d+)?: |^error: |^mkdir: |(?i)operation not permitted|permission denied|no space left`)
 )
 
 // ParseUnits turns a failed run's jobs and its --log-failed output into the
-// units to bisect. failedJobs maps job name → job URL.
+// units to bisect. failedJobs maps job name → job URL. A job with several
+// steps that checks.json lists as "job / step" is split per failed step.
 func ParseUnits(log string, failedJobs map[string]string, checks map[string]Check) []Unit {
 	type jobState struct {
 		pending []string // go tests seen, waiting for their FAIL pkg line
@@ -101,6 +102,7 @@ func ParseUnits(log string, failedJobs map[string]string, checks map[string]Chec
 	}
 	jobs := map[string]*jobState{}
 	order := []string{}
+	realJob := map[string]string{} // unit key → the job's name
 	get := func(job string) *jobState {
 		if jobs[job] == nil {
 			jobs[job] = &jobState{pkgs: map[string][]string{}}
@@ -113,8 +115,13 @@ func ParseUnits(log string, failedJobs map[string]string, checks map[string]Chec
 		if m == nil {
 			continue
 		}
-		job, text := m[1], strings.TrimSpace(m[2])
-		st := get(job)
+		job, step, text := m[1], strings.TrimPrefix(m[2], "\ufeff"), strings.TrimSpace(m[3])
+		key := job
+		if _, ok := checks[job+" / "+step]; ok {
+			key = job + " / " + step
+		}
+		realJob[key] = job
+		st := get(key)
 		if notable.MatchString(text) && len(st.lines) < 40 {
 			st.lines = append(st.lines, clip(text, 300))
 		}
@@ -136,17 +143,23 @@ func ParseUnits(log string, failedJobs map[string]string, checks map[string]Chec
 	}
 	// Jobs that failed without a log line still need a unit.
 	for job := range failedJobs {
-		get(job)
+		if !slices.ContainsFunc(order, func(k string) bool { return realJob[k] == job }) {
+			realJob[job] = job
+			get(job)
+		}
 	}
 	slices.Sort(order)
 	var units []Unit
 	for _, job := range order {
-		if _, failed := failedJobs[job]; !failed && len(failedJobs) > 0 {
+		if _, failed := failedJobs[realJob[job]]; !failed && len(failedJobs) > 0 {
 			continue
 		}
 		st := jobs[job]
+		if job != realJob[job] && len(st.lines) == 0 && len(st.pkgOrd) == 0 && len(st.cargo) == 0 {
+			continue // a step that only printed its header
+		}
 		check := checkFor(job, checks)
-		base := Unit{Job: job, JobURL: failedJobs[job], Platform: check.Platform, Submodules: check.Submodules, Log: st.lines}
+		base := Unit{Job: job, JobURL: failedJobs[realJob[job]], Platform: check.Platform, Submodules: check.Submodules, Log: st.lines}
 		if check.RetryWide {
 			base.Wide = check.Command
 		}
@@ -175,6 +188,19 @@ func ParseUnits(log string, failedJobs map[string]string, checks map[string]Chec
 		}
 	}
 	return units
+}
+
+// Env: the unit names no test and its log shows an environment failure.
+func (u Unit) Env() bool {
+	if u.Kind != "job" {
+		return false
+	}
+	for _, l := range u.Log {
+		if envWords.MatchString(l) {
+			return true
+		}
+	}
+	return false
 }
 
 func checkFor(job string, checks map[string]Check) Check {

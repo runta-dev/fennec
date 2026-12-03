@@ -229,3 +229,43 @@ func TestFinishRates(t *testing.T) {
 		t.Fatalf("%+v", rec)
 	}
 }
+
+func TestThreadOfRunTakesTheThreadOpenedForIt(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	url := "https://github.com/runta-dev/fennec/actions/runs/47155043756"
+	// A thread that mentions it later, while doing something else.
+	write("FEN-784.md", "# FEN-784\n\n## a, 2026-12-03 20:00 (UTC+8)\n\nrelease\n\n## kimi, 2026-12-04 00:54 (UTC+8)\n\nsee "+url+"\n")
+	// The CI failure monitor's thread for the run.
+	write("FEN-819.md", "# FEN-819\n\n## Linked requests\n\n- quote\n\n## shiqimei, 2026-12-04 01:01 (UTC+8)\n\nRun: "+url+"\n")
+	write("FEN-821.md", "# FEN-821\n\n## Shiqi Mei, 2026-12-04 01:01 (UTC+8)\n\nnightly: "+url+"\n")
+	if got := ThreadOfRun(dir, "FEN", 47155043756, 817); got != 819 {
+		t.Fatalf("got FEN-%d, want FEN-819", got)
+	}
+	if got := ThreadOfRun(dir, "FEN", 1, 817); got != 0 {
+		t.Fatalf("other run: FEN-%d", got)
+	}
+}
+
+func TestEnvFailure(t *testing.T) {
+	log := "macos\tDesktop tests\t2026-12-03T16:54:30.4784730Z error: failed to open: /Users/x/.cache/fennec-ci/target/debug/.cargo-build-lock\n" +
+		"macos\tDesktop tests\t2026-12-03T16:54:30.4785260Z   Operation not permitted (os error 1)\n" +
+		"macos\tiOS tests\t2026-12-03T16:54:30.5623330Z mkdir: /Users/x/.cache/fennec-ci/ios: Operation not permitted\n"
+	checks := map[string]Check{"macos / Desktop tests": {Platform: "macos", Command: "sh scripts/check-macos.sh desktop"}, "macos / iOS tests": {Platform: "macos", Command: "bash scripts/check-ios.sh"}}
+	units := ParseUnits(log, map[string]string{"macos": "u"}, checks)
+	if len(units) != 2 || units[0].Job != "macos / Desktop tests" || units[1].Job != "macos / iOS tests" {
+		t.Fatalf("per step: %+v", units)
+	}
+	for _, u := range units {
+		if !u.Env() || u.JobURL != "u" {
+			t.Fatalf("not an environment failure: %+v", u)
+		}
+	}
+	if (Unit{Kind: "go", Log: []string{"permission denied"}}).Env() {
+		t.Fatal("a failing test is never an environment failure")
+	}
+}

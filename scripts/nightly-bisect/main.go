@@ -302,6 +302,15 @@ func handle(ctx context.Context, c config, st *State, gh GitHub, r Run, good str
 	var wg sync.WaitGroup
 	for i, u := range units {
 		findings[i] = finding{Run: r, Good: good, Commits: len(commits), Unit: u, Command: u.Repro, Reason: reason}
+		if reason == reasonNoGreen || u.Env() {
+			// Nothing to bisect from, or the runner broke, not the code:
+			// the run gets one environment thread (route).
+			findings[i].Env = true
+			if reason == "" {
+				findings[i].Reason = reasonEnv
+			}
+			continue
+		}
 		if reason != "" || len(commits) == 0 {
 			if reason == "" {
 				findings[i].Reason = reasonNotAnc
@@ -347,9 +356,32 @@ func route(c config, st *State, r Run, findings []finding) error {
 	}
 	defer waitLaunches()
 	rec := Record{Kind: "nightly_bisect", Run: r.ID, Workflow: r.Workflow, URL: r.URL, Bad: r.SHA, FailedAt: r.Updated.Format(time.RFC3339), DryRun: c.dryRun}
-	var flaky []finding
+	var flaky, env []finding
 	var errs []error
+	runID := strconv.FormatInt(r.ID, 10)
+	// The one thread for this run's failures that do not go to a commit's
+	// thread: one this tool filed, else one that already links the run (the
+	// CI failure monitor's), so the same run never gets a second thread.
+	runThread := st.RunThreads[runID]
+	if runThread == 0 {
+		runThread = ThreadOfRun(c.threads, c.key, r.ID, c.origin)
+	}
+	toRun := func(title, body string) (int, bool, error) {
+		if runThread != 0 {
+			return runThread, false, board.SendBack(runThread, runAgainBody(r)+body)
+		}
+		n, err := board.File(c.origin, title, body)
+		if err == nil && !c.dryRun {
+			runThread = n
+			st.RunThreads[runID] = n
+		}
+		return n, true, err
+	}
 	for _, f := range findings {
+		if f.Env {
+			env = append(env, f)
+			continue
+		}
 		rec.Good, rec.Commits = f.Good, f.Commits
 		u := UnitReport{Sig: f.Unit.Sig(), Probes: len(f.Res.Probes), Seconds: math.Round(f.Res.Seconds), Reason: f.Reason, Wide: f.Command != f.Unit.Repro}
 		switch f.Res.Status {
@@ -372,7 +404,7 @@ func route(c config, st *State, r Run, findings []finding) error {
 				}
 				u.Sent = true
 			default:
-				n, isNew, err := fileOrHand(board, st, c, f)
+				n, isNew, err := fileOrHand(board, st, c, f, toRun)
 				if err != nil {
 					errs = append(errs, err)
 					break
@@ -406,7 +438,7 @@ func route(c config, st *State, r Run, findings []finding) error {
 			}
 		default:
 			u.Status = "unlocated"
-			n, isNew, err := fileOrHand(board, st, c, f)
+			n, isNew, err := fileOrHand(board, st, c, f, toRun)
 			if err != nil {
 				errs = append(errs, err)
 				break
@@ -420,6 +452,22 @@ func route(c config, st *State, r Run, findings []finding) error {
 			u.RoutedAt = time.Now().UTC().Format(time.RFC3339)
 		}
 		rec.Units = append(rec.Units, u)
+	}
+	if len(env) > 0 {
+		noGreen := env[0].Reason == reasonNoGreen
+		n, isNew, err := toRun(envTitle(r), envBody(r, env, noGreen, c.key))
+		at := time.Now().UTC().Format(time.RFC3339)
+		for _, f := range env {
+			u := UnitReport{Sig: f.Unit.Sig(), Status: "unlocated", Reason: f.Reason}
+			if err == nil {
+				u.Thread, u.NewThread, u.Sent, u.RoutedAt = n, isNew, true, at
+				isNew = false // one thread, counted once
+			}
+			rec.Units = append(rec.Units, u)
+		}
+		if err != nil {
+			errs = append(errs, err)
+		}
 	}
 	if len(flaky) > 0 {
 		counts := map[string]int{}
@@ -466,14 +514,13 @@ func route(c config, st *State, r Run, findings []finding) error {
 
 // fileOrHand gives a failure to the thread that already owns it (one
 // thread per failure), or files one.
-func fileOrHand(board Board, st *State, c config, f finding) (int, bool, error) {
+func fileOrHand(board Board, st *State, c config, f finding, toRun func(title, body string) (int, bool, error)) (int, bool, error) {
 	for _, s := range f.Unit.TestSigs() {
 		if n := st.Threads[s]; n != 0 {
 			return n, false, board.SendBack(n, againBody(f, c.key))
 		}
 	}
-	n, err := board.File(c.origin, fileTitle(f), fileBody(f, c.key))
-	return n, true, err
+	return toRun(fileTitle(f), fileBody(f, c.key))
 }
 
 func finish(rec *Record, r Run) {

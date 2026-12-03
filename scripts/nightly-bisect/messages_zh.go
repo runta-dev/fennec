@@ -24,9 +24,16 @@ type finding struct {
 	Subject string // the first bad commit's subject
 	LogDir  string
 	Reason  string // why it could not be located
+	Env     bool   // an environment failure, or no green run to start from
 }
 
+// envWords: a job failed because of where it ran, not the code under test.
+var envWords = regexp.MustCompile(`(?i)operation not permitted|permission denied|no space left|read-only file system|could not resolve host|runner (has|was|is) (lost|offline|shutdown)|the operation was canceled|failed to open: .*lock`)
+
 func reproBlock(f finding, sha string) string {
+	if f.Command == "" {
+		return "没有复现命令：日志里没有测试名，checks.json 也没有这个任务，按上面的任务日志排查。"
+	}
 	where := "云电脑或 Linux worker"
 	if f.Unit.Platform == "macos" {
 		where = "Jarvis（macOS）"
@@ -121,6 +128,42 @@ const (
 	reasonNoCommand = "日志里没有测试名，也没有这个任务的复现命令"
 	reasonInfra     = "探测没能跑起来（没有空闲机器或源码同步失败）"
 	reasonTimeout   = "一小时内没有二分完"
+	reasonEnv       = "日志是环境或 runner 问题，不是代码回归"
 )
 
 const flakyTitle = "nightly flaky 测试汇总"
+
+func envTitle(r Run) string {
+	return clip(fmt.Sprintf("nightly 环境修复：%s（run %d）", r.Workflow, r.ID), 78)
+}
+
+// envBody: one message for a run whose failures come from the environment
+// or that has no green run to bisect from.
+func envBody(r Run, fs []finding, noGreen bool, key string) string {
+	b := &strings.Builder{}
+	if noGreen {
+		fmt.Fprintf(b, "%s 还没有通过过的记录，没有二分起点；下面的失败按环境或 runner 问题处理，合成这一单，不按任务拆开。\n\n", r.Workflow)
+	} else {
+		b.WriteString("下面的失败日志是环境或 runner 问题（权限、磁盘、网络、runner 掉线），不是代码回归，没有二分，合成这一单。\n\n")
+	}
+	fmt.Fprintf(b, "nightly：%s（main %s）\n", r.URL, short(r.SHA))
+	for _, f := range fs {
+		fmt.Fprintf(b, "\n- %s", f.Unit.Title())
+		if f.Unit.JobURL != "" {
+			fmt.Fprintf(b, "：%s", f.Unit.JobURL)
+		}
+		lines := f.Unit.Log
+		if len(lines) > 6 {
+			lines = lines[len(lines)-6:]
+		}
+		if len(lines) > 0 {
+			fmt.Fprintf(b, "\n```\n%s\n```", strings.Join(lines, "\n"))
+		}
+	}
+	fmt.Fprintf(b, "\n\n修好环境后手动触发一次 %s，通过后二分就有起点了。（%s-817 nightly 自动二分）", r.Workflow, key)
+	return b.String()
+}
+
+func runAgainBody(r Run) string {
+	return fmt.Sprintf("nightly 自动二分：这个 run（%s）已经由本单跟进，二分不再另开单。下面是它的判断：\n\n", r.URL)
+}

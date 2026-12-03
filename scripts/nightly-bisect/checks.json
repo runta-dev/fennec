@@ -20,5 +20,37 @@
     "platform": "macos",
     "command": "sh scripts/check-macos.sh desktop",
     "submodules": true
+  },
+  "linux": {
+    "platform": "linux",
+    "command": "sh scripts/check-linux.sh",
+    "go_flags": "-race",
+    "env": "FENNEC_BOARD_PERF=1 FENNEC_OWNER_PERF=1"
+  },
+  "macos / Package and native checks": {
+    "platform": "macos",
+    "command": "FENNEC_SIGN_IDENTITY=- FENNEC_VERSION=0.2.0 sh scripts/check-macos.sh package",
+    "go_flags": "-race",
+    "retry_wide": true
+  },
+  "macos / Platform tests": {
+    "platform": "macos",
+    "command": "sh scripts/check-macos.sh platform",
+    "retry_wide": true
+  },
+  "macos / Desktop tests": {
+    "platform": "macos",
+    "command": "sh scripts/check-macos.sh desktop",
+    "submodules": true
+  },
+  "macos / iOS tests": {
+    "platform": "macos",
+    "command": "bash scripts/check-ios.sh",
+    "submodules": true
+  },
+  "byoc / verify": {
+    "platform": "linux",
+    "command": "go test -race ./internal/cloudimage ./cmd/fennec-cloud ./internal/byoc/... && go test -count=1 -v ./deploy/byoc",
+    "go_flags": "-count=1"
   }
 }
