@@ -74,7 +74,10 @@ func TestPollBaselinePaginationAndDedup(t *testing.T) {
 			}
 			return pageData("issues", []issue{}, "")
 		case strings.Contains(request.Query, "comments(first:"):
-			return pageData("comments", []comment{{ID: "comment", Body: "new comment", CreatedAt: created, Issue: issue{ID: testIssue, Title: "Fennec feedback"}}}, "")
+			return pageData("comments", []comment{
+				{ID: "comment", Body: "new comment", User: person{ID: "reporter"}, CreatedAt: created, Issue: issue{ID: testIssue, Title: "Fennec feedback"}},
+				{ID: "own-comment", Body: "our approved reply", User: person{ID: "person"}, CreatedAt: created, Issue: issue{ID: testIssue, Title: "Fennec feedback"}},
+			}, "")
 		default:
 			t.Errorf("unexpected query: %s", request.Query)
 			return nil
@@ -93,6 +96,9 @@ func TestPollBaselinePaginationAndDedup(t *testing.T) {
 	}
 	if strings.Count(strings.TrimSpace(output.String()), "\n") != 1 || !strings.Contains(output.String(), "original body") || issueCalls != 2 {
 		t.Fatalf("incomplete events: %s (%d pages)", output.String(), issueCalls)
+	}
+	if strings.Contains(output.String(), "our approved reply") || !strings.Contains(output.String(), "new comment") {
+		t.Fatal("forwarded own reply")
 	}
 	output.Reset()
 	if err := client.Poll(context.Background(), options, &output); err != nil {
@@ -356,10 +362,32 @@ func TestSetupUsesExistingMonitorRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	monitor := watchers.Find("linear-feedback")
+	if monitor != nil && !strings.Contains(monitor.Watch.Run, shellQuote(filepath.Join(home, ".fen", "linear", "bin", "fennec-terminal"))) {
+		t.Fatalf("monitor uses a mutable installation path: %s", monitor.Watch.Run)
+	}
 	if monitor == nil || monitor.Connection != "connected" || monitor.Service != "linear" || monitor.State != board.WatcherActive || !strings.Contains(monitor.Watch.Run, "--title-contains 'Fennec'") {
 		t.Fatalf("invalid monitor: %+v", monitor)
 	}
 	if err := client.Setup(context.Background(), home, project.ID, "linear-feedback", ConfigPath(home), testTeam, "", "", "Fennec", io.Discard); err == nil {
 		t.Fatal("silently replaced existing monitor")
+	}
+}
+
+func TestPinnedExecutableSurvivesInstallReplacement(t *testing.T) {
+	home := t.TempDir()
+	source := filepath.Join(home, "installed")
+	if err := os.WriteFile(source, []byte("current linear implementation"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	pinned, err := pinExecutable(home, source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("older terminal without linear"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(pinned)
+	if err != nil || string(content) != "current linear implementation" {
+		t.Fatalf("pinned executable changed: %q, %v", content, err)
 	}
 }

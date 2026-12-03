@@ -179,6 +179,9 @@ func (client *Client) Poll(ctx context.Context, options PollOptions, output io.W
 		events = append(events, incoming{At: item.CreatedAt, Event: buildEvent(MessageData{Source: "linear", Kind: "issue", MessageID: item.ID, ChannelID: options.Team, AuthorID: item.Creator.ID, AuthorName: item.Creator.Name, Link: item.URL, ReplyTo: item.ID}, item.Identifier+" · "+item.Title, item.Description)})
 	}
 	for _, item := range comments {
+		if identity.ID != "" && item.User.ID == identity.ID {
+			continue
+		}
 		events = append(events, incoming{At: item.CreatedAt, Event: buildEvent(MessageData{Source: "linear", Kind: "comment", MessageID: item.ID, ChannelID: options.Team, AuthorID: item.User.ID, AuthorName: item.User.Name, Link: item.URL, ReplyTo: item.Issue.ID}, item.Issue.Identifier+" · "+item.Issue.Title, item.Body)})
 	}
 	sort.SliceStable(events, func(left, right int) bool { return events[left].At.Before(events[right].At) })
@@ -386,9 +389,9 @@ func (client *Client) Setup(ctx context.Context, home, project, monitor, config,
 	if err != nil {
 		return err
 	}
-	installed := filepath.Join(home, ".local", "fennec", "bin", "fennec-terminal")
-	if resolved, err := filepath.EvalSymlinks(installed); err == nil && resolved == executable {
-		executable = installed
+	executable, err = pinExecutable(home, executable)
+	if err != nil {
+		return err
 	}
 	command := shellQuote(executable) + " linear poll --project " + shellQuote(project) + " --monitor " + shellQuote(monitor) + " --config " + shellQuote(config) + " --team " + shellQuote(team)
 	if label != "" {
@@ -414,4 +417,33 @@ func (client *Client) Setup(ctx context.Context, home, project, monitor, config,
 		return err
 	}
 	return json.NewEncoder(output).Encode(map[string]any{"monitor": monitor, "message": message.ID, "connection": "connected"})
+}
+
+func pinExecutable(home, source string) (string, error) {
+	path := filepath.Join(home, ".fen", "linear", "bin", "fennec-terminal")
+	input, err := os.Open(source)
+	if err != nil {
+		return "", err
+	}
+	defer input.Close()
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return "", err
+	}
+	output, err := os.CreateTemp(filepath.Dir(path), ".terminal-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(output.Name())
+	if _, err := io.Copy(output, input); err != nil {
+		output.Close()
+		return "", err
+	}
+	if err := output.Chmod(0700); err != nil {
+		output.Close()
+		return "", err
+	}
+	if err := output.Close(); err != nil {
+		return "", err
+	}
+	return path, os.Rename(output.Name(), path)
 }

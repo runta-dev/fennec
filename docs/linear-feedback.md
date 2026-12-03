@@ -32,16 +32,20 @@ fennec-terminal linear setup --project PROJECT --monitor linear-feedback \
 
 Optional `--label LABEL` and `--linear-project UUID` restrict the same team;
 multiple filters are combined with AND. The title filter applies to an issue and
-all of its comments. One Monitor belongs to one Fennec project. The setup records
-the current executable path, so install the executable in a stable location
-before creating the Monitor. Monitor changes use Fennec's existing update flow.
+all of its comments. One Monitor belongs to one Fennec project. Setup pins a
+private executable at `~/.fen/linear/bin/fennec-terminal`, outside the general CLI
+installer and pruning directory. Installing an older desktop CLI cannot replace
+the Monitor implementation. Upgrade this copy when deploying Linear changes.
+Monitor changes use Fennec's existing update flow.
 
 The Monitor checks once a minute, a bounded delay suitable for feedback without
 holding an open connection or requiring a public webhook. First successful
 connection creates a baseline without replaying old issues/comments. Account or
 filter changes create a new baseline. Every subsequent check paginates issues
-and comments independently, with a two-minute overlap and deduplication. Failed
-reads or output writes never advance the checkpoint. Corrupt state fails closed.
+and comments independently, with a two-minute overlap and deduplication.
+Comments authored by the connected account are excluded, including approved
+Fennec replies and comments written directly in Linear. Issues remain eligible.
+Failed reads or output writes never advance the checkpoint. Corrupt state fails closed.
 
 Events use `internal/monitorutil`, shared with Notion, and the FEN-711 top-level
 attachment protocol. Original text and source links are preserved and marked as
