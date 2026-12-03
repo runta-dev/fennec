@@ -245,11 +245,13 @@ func TestReplacementUsesPreviouslyOpenedChannelWithoutRunningIdleCommands(t *tes
 	if err := runCommand(first, "first"); err != nil {
 		t.Fatal(err)
 	}
+	// The command, two pooled idle channels and the health echo channel, which
+	// opens as soon as the first command does (FEN-783); only one command runs.
 	deadline := time.Now().Add(time.Second)
-	for f.channels.Load() < 3 && time.Now().Before(deadline) {
+	for f.channels.Load() < 4 && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
-	if f.channels.Load() != 3 || f.commands.Load() != 1 {
+	if f.channels.Load() != 4 || f.commands.Load() != 1 {
 		t.Fatal("idle transport channels were not prepared independently", f.channels.Load(), f.commands.Load())
 	}
 	// A fresh channel open cannot finish until released. The replacement's
@@ -547,6 +549,75 @@ func TestRuntimeOutputKeepsBusyConnectionAliveWhileEchoIsDelayed(t *testing.T) {
 	}
 	if f.dials.Load() != 1 {
 		t.Fatal("busy healthy connection was replaced")
+	}
+}
+
+// FEN-783: uploading a binary sends stdin for seconds while the runtime prints
+// nothing, and the echo queues behind the upload. Accepted stdin is progress;
+// before, the carrier retired the connection mid-upload on every attempt.
+func TestUploadKeepsBusyConnectionAliveWhileEchoIsDelayed(t *testing.T) {
+	f := newFixture(t, time.Minute, healthPolicy{interval: 10 * time.Millisecond, timeout: 100 * time.Millisecond})
+	release := sync.OnceFunc(func() { close(f.healthGate) })
+	defer release()
+	client := f.lease(t)
+	if err := runCommand(client, "initial"); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(time.Second)
+	for f.probes.Load() == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if f.probes.Load() == 0 {
+		t.Fatal("runtime echo service did not start")
+	}
+	f.holdHealth.Store(true)
+	reader, writer := io.Pipe()
+	chunk := bytes.Repeat([]byte("binary"), 1024)
+	go func() {
+		for i := 0; i < 16; i++ {
+			if _, err := writer.Write(chunk); err != nil {
+				return
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		writer.Close()
+	}()
+	session, err := client.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	session.Stdin = reader
+	output, err := session.Output("read-stdin")
+	if exit, ok := err.(*ssh.ExitError); !ok || exit.ExitStatus() != 7 || len(output) != 16*len(chunk) {
+		t.Fatalf("upload was cut off: bytes=%d err=%v", len(output), err)
+	}
+	release()
+	if f.dials.Load() != 1 {
+		t.Fatal("busy uploading connection was replaced", f.dials.Load())
+	}
+}
+
+// FEN-783: the first probe opens its channel and starts cat through the
+// gateway before it can echo; a slow open must not count as a dead runtime.
+func TestSlowOpeningProbeDoesNotRetireNewConnection(t *testing.T) {
+	f := newFixture(t, time.Minute, healthPolicy{interval: 10 * time.Millisecond, timeout: 100 * time.Millisecond})
+	client := f.lease(t)
+	f.blockChannels.Store(true)
+	done := make(chan error, 1)
+	go func() { done <- runCommand(client, "slow gateway") }()
+	time.Sleep(250 * time.Millisecond)
+	close(f.channelGate)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("command never finished")
+	}
+	if f.dials.Load() != 1 {
+		t.Fatal("slow but healthy connection was replaced", f.dials.Load())
 	}
 }
 

@@ -321,6 +321,19 @@ func (r runtimeReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+type runtimeWriter struct {
+	io.Writer
+	activity *atomic.Int64
+}
+
+func (w runtimeWriter) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if n > 0 {
+		w.activity.Store(time.Now().UnixNano())
+	}
+	return n, err
+}
+
 func bridge(a ssh.Channel, ar <-chan *ssh.Request, b ssh.Channel, br <-chan *ssh.Request, activity *atomic.Int64) {
 	var requestReply sync.Mutex
 	var workers sync.WaitGroup
@@ -340,7 +353,10 @@ func bridge(a ssh.Channel, ar <-chan *ssh.Request, b ssh.Channel, br <-chan *ssh
 		b.Close()
 	})
 	run(func() { io.Copy(b.Stderr(), a.Stderr()) })
-	run(func() { io.Copy(b, a); b.CloseWrite() })
+	// Uploads count too: a runtime that keeps accepting stdin (Write only
+	// returns once the remote grants SSH window) is making progress even
+	// though it prints nothing until the end (FEN-783).
+	run(func() { io.Copy(runtimeWriter{b, activity}, a); b.CloseWrite() })
 	var output sync.WaitGroup
 	output.Add(2)
 	go func() { defer output.Done(); io.Copy(a, runtimeReader{b, activity}) }()
