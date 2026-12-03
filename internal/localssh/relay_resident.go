@@ -117,12 +117,25 @@ func serveResidentRelay(ctx context.Context, dial func(context.Context) (net.Con
 					}
 					continue
 				}
-				if marker[0] != 'F' {
+				if marker[0] != 'F' && marker[0] != 'H' {
 					remote.Close()
+					if marker[0] == 'R' {
+						delay = 100 * time.Millisecond
+						continue
+					}
 					if !retry("bridge_marker", fmt.Errorf("invalid bridge marker")) {
 						return
 					}
 					continue
+				}
+				if marker[0] == 'H' {
+					if err := acknowledgeRelayClaim(ctx, remote); err != nil {
+						remote.Close()
+						if !retry("bridge_ack", err) {
+							return
+						}
+						continue
+					}
 				}
 				delay = 100 * time.Millisecond
 				select {

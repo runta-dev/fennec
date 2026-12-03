@@ -1,0 +1,141 @@
+# Mac relay reconnection measurement (FEN-824)
+
+## Definition and command
+
+An observed reconnection is one episode of failed end-to-end Mac SSH health
+probes followed by a successful probe. Count it in the window containing the
+successful recovery. Repeated failed probes and simultaneous retries of the
+eight parked bridges do not multiply an episode. An unfinished episode remains
+open. The report separately exposes command-path failures, because probes can
+miss short interruptions between samples.
+
+The installed Mac `fen` and cloud `fennec-terminal` expose a read-only command:
+
+```sh
+fennec-terminal mac-relay-report \
+  --device 5d4282fd9e41e0dc1f42f5ee126e6eb7 \
+  --mac-log '/path/to/mac-logs/fennec-*.log' \
+  --cloud-log "$HOME/.local/fennec/relay-5d4282fd9e41e0dc1f42f5ee126e6eb7/log" \
+  --power-log /path/to/mac-power.log
+```
+
+The standalone equivalent is `mac-relay-report` (`cmd/mac-relay-report`, built
+by the batch/nightly workflow, not in development threads). Default window is
+24 hours; `--window 2h` supports post-deployment observation and `--end
+2026-12-04T01:35:00+08:00` makes an archived baseline reproducible. Legacy Mac
+timestamps default to Asia/Singapore; set `--mac-zone` for a different machine.
+JSON health samples carry their own timezone. Supply files from exactly one Mac
+and its device-specific cloud log; legacy text does not carry a device ID.
+
+For the real MacBook, collect only its daily daemon logs using the authorized
+`Shiqis-MacBook-Pro.local` SSH alias, plus a read-only `pmset -g log` export.
+Keep the last Sleep/Wake event preceding the window. Do not substitute the old
+`grok-bot-vm-401711937` device. Reading archived copies requires no network,
+authentication, daemon calls, active probes, or changes to machine settings.
+The command scans each input once, deduplicates copied lines, caps individual
+files at 256 MiB, and emits one JSON line. Missing files and malformed structured
+samples fail instead of silently lowering the count. Select recent daily logs
+for cheap recurring runs.
+
+New daemon builds write a structured sample after each existing health probe;
+no additional health probe is introduced. The steady interval is ten seconds.
+`online_reconnections` is null when observation is incomplete or unclassified;
+`observed_online_reconnections`, `observed_offline_reconnections` and
+`observed_unknown_reconnections` retain the known partial counts. The report
+never substitutes a retry-line count for a reconnection count.
+
+Durations measure failed-probe completion to successful-probe completion.
+They are sampled recovery intervals, not exact physical outage durations.
+A gap exceeding one minute censors an episode and leaves its duration null.
+Coverage permits at most one sample interval allowance at each window boundary
+(conservatively bounded by one minute); internal gaps invalidate coverage.
+An unmeasured daemon restart, empty-pool failure, handshake retry/exhaustion, or
+missing cloud command log also prevents a definitive zero. Intentional installs
+remain online interruptions; they are not exempted from the KR.
+
+Classification uses the Mac's network-path flag and power events overlapping
+the failed probe. A known sleep or offline network path is `offline`; an awake
+Mac with an available network path is `online`; missing/conflicting evidence
+is `unknown`. Network-path availability does not establish Internet reachability.
+Power logs can be incomplete: retain the source files and investigate unknowns.
+
+## Historical baseline and attribution
+
+Window: **2026-12-03 01:35 to 2026-12-04 01:35 (UTC+8)**.
+Device: real MacBook `5d4282fd9e41e0dc1f42f5ee126e6eb7`.
+Cloud session evidence: `/root/.fen/50f0cbd7876b75aea2cf9003dacf7d80/`, files
+`mac-daemon.log`, `cloud-relay.log`, `mac-power.log`.
+
+| Historical record | Count |
+| --- | ---: |
+| Mac daemon starts | 49 |
+| Mac bridge failure records | 235 |
+| Mac health probe failures | 116 |
+| Cloud empty-pool failures | 73 |
+| Cloud handshake retry records | 13 |
+| Cloud exhausted dial records | 3 |
+| Cloud relay process starts | 10 |
+
+Bridge failure signatures: EOF 102; context deadline exceeded 88; HTTP/2
+connection lost 16; context canceled 8; local address unavailable 8; unexpected
+SSH channel-open response 8; resident channel disconnected 5. These categories
+sum to 235 records, not 235 reconnects. Cloud retries: EOF 12, reset 1.
+
+All three exhausted dials fall immediately after real daemon restarts:
+20:40:40 on December 3 (22 seconds after restart), and two at 23:06:43
+(10 seconds after restart). Shutdown logs show existing executions losing their
+client, followed by a new daemon build/start. Repeated installations are a
+confirmed source of disruptions, not Mac sleep. The retained power history's
+last full wake is December 1 at 19:01:47 (UTC+8); no Sleep event appears in this
+baseline window. Network failures must still be distinguished from sleep:
+HTTP/2 loss and a local address becoming unavailable are recorded, but do not
+identify a specific Wi-Fi switch, access provider, or upstream deployment.
+
+The old logs do not record every successful probe/recovery. Consequently the
+exact 24-hour reconnect count and individual outage durations are **unknown**.
+The baseline must retain null values, not pretend the 73 failed commands or
+13 retry messages are unique incidents. Historical client locations/providers,
+cloud provider/region, and clock skew were not independently verified. Times
+are log wall clocks; the restart correlation is not a network latency measure.
+
+## Protocol repair
+
+The previous resident bridge had a 60-second Mac-side idle timer. The cloud
+tested only its local socket for EOF, wrote `F`, then immediately forwarded the
+agent's SSH bytes. A timer could close the Mac endpoint while the cloud claimed
+that socket; a locally writable socket did not prove the Mac had accepted it.
+This is a code-level race, not proof that it caused every historical EOF.
+
+Revision `go-relay-v2` retires unused cloud bridges one at a time after thirty
+seconds, under the same mutex used for claims, preserving the final reserve.
+It sends `R` for planned retirement. The Mac replenishes that slot without
+reporting a transport failure. The 60-second Mac watchdog remains as protection
+against resident streams whose close/claim frames stop arriving.
+
+A v2 claim sends `H` and requires the Mac's `A` acknowledgement after the Mac
+has stopped its idle timer. Until then **no agent bytes are forwarded**. A dead
+candidate is discarded within the existing five-second claim budget. The
+cloud may claim a replacement without replaying a command because it has not
+sent any SSH bytes yet. Once forwarding starts, neither commands nor active
+connections are replayed. Both resident and standalone Mac relay paths support
+the acknowledgement; new Mac binaries still accept legacy `F` from a v1 cloud.
+Cold connection setup adds one bridge handshake round trip; warm existing
+connections are unchanged.
+
+The protocol revision triggers replacement of an old cloud service during
+setup. This initial v1-to-v2 migration is an interruption, not a seamless
+handover, and must precede the post-deployment observation window. The shared
+batch installation policy reduces redundant application restarts; this patch
+does not keep an active connection alive across stopping its owning Mac daemon.
+
+Regression cases cover safe cloud retirement, preserving claimed/final-reserve
+bridges, withholding agent bytes until acknowledgement, rejecting an expired
+candidate, legacy/v2 interoperability, and report handling of gaps, sleep,
+unknown evidence, and cross-window recovery. Tests belong to nightly; do not
+claim they ran in the development thread.
+
+The installed acceptance script requires two hours of complete observations and
+the matching cloud log; missing evidence exits 75. Isolated batch acceptance
+does not replace the requested several-hour observation on the real MacBook.
+Record the actual installed source/build ID and observation window before
+claiming deployment or a before/after improvement.

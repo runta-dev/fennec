@@ -47,8 +47,18 @@ func TestResidentRelayReplenishesParkedStreamsAndCancels(t *testing.T) {
 		}
 		conns = append(conns, conn)
 		conn.SetDeadline(time.Now().Add(time.Second))
-		if _, err := conn.Write([]byte{'F'}); err != nil {
+		marker := byte('F')
+		if i%2 == 0 {
+			marker = 'H'
+		}
+		if _, err := conn.Write([]byte{marker}); err != nil {
 			t.Fatal(err)
+		}
+		if marker == 'H' {
+			var ack [1]byte
+			if _, err := io.ReadFull(conn, ack[:]); err != nil || ack[0] != 'A' {
+				t.Fatalf("missing claim acknowledgement: %q %v", ack, err)
+			}
 		}
 		data := []byte(fmt.Sprintf("reverse-%d", i))
 		if _, err := conn.Write(data); err != nil {
