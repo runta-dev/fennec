@@ -52,11 +52,15 @@ final class TelemetryTests: XCTestCase {
 
     override func tearDown() async throws {
         telemetry.setEnabled(false)
+        for _ in 0..<500 {
+            if TelemetryProtocol.stopCount() >= TelemetryProtocol.requests().count { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         defaults.removePersistentDomain(forName: suite)
     }
 
     private func capturedEvents() async throws -> [[String: Any]] {
-        for _ in 0..<100 {
+        for _ in 0..<500 {
             if !TelemetryProtocol.requests().isEmpty { break }
             try await Task.sleep(for: .milliseconds(10))
         }
@@ -94,7 +98,10 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(events.count, 1)
         XCTAssertEqual(events.first?["install_id"] as? String, telemetry.installID)
         telemetry.setEnabled(false)
-        try await Task.sleep(for: .milliseconds(100))
+        for _ in 0..<500 {
+            if TelemetryProtocol.stopCount() > 0 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
         XCTAssertGreaterThan(TelemetryProtocol.stopCount(), 0)
         telemetry.start()
         telemetry.flush()
