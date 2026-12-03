@@ -5,6 +5,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -135,12 +136,10 @@ func (r Runner) confirmed(project string, a board.AgendaBook) time.Time {
 // measurable reports whether a Focus entry carries a number (a measure to
 // read and a target), as opposed to a done criterion or milestone judged by
 // the threads done and the person's word (#697).
+var focusIdentifier = regexp.MustCompile(`\b(?:O[0-9]+[·.])?KR[0-9]+\b`)
+
 func measurable(focus string) bool {
-	if strings.Contains(focus, "KR") {
-		_, reading, arrow := strings.Cut(focus, "→")
-		return arrow && strings.ContainsFunc(reading, unicode.IsDigit)
-	}
-	return strings.ContainsFunc(focus, unicode.IsDigit)
+	return strings.ContainsFunc(focusIdentifier.ReplaceAllString(focus, ""), unicode.IsDigit)
 }
 
 func agendaOKRLines(body string) []string {

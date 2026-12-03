@@ -75,7 +75,7 @@ func TestAgendaOutcomeReviewMigration(t *testing.T) {
 	if _, err := tools.agenda(json.RawMessage(`{"action":"reviewed","revision":"stale"}`)); err == nil {
 		t.Fatal("stale content acknowledged")
 	}
-	repaired := "## OKR\n- [ ] O1 Remote TV access\n  - [ ] KR1 Tailnet access verified\n  - [ ] KR2 Repository synchronized\n## Working\n- [ ] [O1·KR1] The TV connects remotely through the tailnet\n  - [ ] Connect the TV to the tailnet (TV-9)\n## Next\n## Backlog\n## Shipped\n- [x] [O1·KR2] The repository matches upstream\n  - [x] Fast-forward the repository (TV-8)\n"
+	repaired := "## OKR\n- [ ] Draft O: Watch TV at home (awaiting confirmation)\n- [ ] O1 TV tools and playback stay usable\n  - [ ] KR1 Tailnet access verified\n  - [ ] KR2 Repository synchronized\n## Working\n- [ ] [O1·KR1] The TV connects remotely through the tailnet\n  - [ ] Connect the TV to the tailnet (TV-9)\n## Next\n## Backlog\n## Shipped\n- [x] [O1·KR2] The repository matches upstream\n  - [x] Fast-forward the repository (TV-8)\n"
 	withAgenda(t, store, project, repaired)
 	acknowledge, _ := json.Marshal(map[string]string{"action": "reviewed", "revision": board.AgendaReviewRevision(repaired)})
 	if _, err := tools.agenda(acknowledge); err != nil {
