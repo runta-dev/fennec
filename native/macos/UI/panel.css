@@ -327,7 +327,7 @@ main{min-height:0}
 @media(prefers-reduced-motion:reduce){#appearance-segments::before,.location-segments::before,.location-segments>button{transition:none;animation:none!important}}
 .session-agent-icon{width:18px;height:18px;flex:0 0 18px;object-fit:contain}
 .session-agent-identity{position:relative;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:0 0 18px;overflow:visible}
-.session-agent-identity>.session-state-dot{position:absolute;right:0;top:0;margin:0;width:4px;height:4px;min-width:0;padding:0;border:0;box-shadow:0 0 0 1.5px var(--card);background:var(--muted);animation:none}
+.session-agent-identity>.session-state-dot{position:absolute;right:-2px;bottom:-2px;margin:0;width:4px;height:4px;min-width:0;padding:0;border:0;box-shadow:0 0 0 1.5px var(--card);background:var(--muted);animation:none}
 .session-agent-identity>.session-state-dot[data-state=working],.session-agent-identity>.session-state-dot[data-state=blocked]{background:var(--orange)}
 .session-agent-identity>.session-state-dot[data-state=error]{background:#cf5555}
 .session-group .runtime-row{gap:8px}
