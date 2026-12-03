@@ -63,6 +63,7 @@ func main() {
 		r.Workload = strings.Join(args, " ")
 		cmd := exec.Command(args[0], args[1:]...)
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 		if err := cmd.Start(); err != nil {
 			fail(err)
 		}
@@ -128,6 +129,10 @@ loop:
 			break loop
 		case <-stop:
 			r.Stopped = "interrupted"
+			if !synthetic {
+				syscall.Kill(-cmds[0].Process.Pid, syscall.SIGKILL)
+				<-done
+			}
 			break loop
 		case <-ticker.C:
 			sample()

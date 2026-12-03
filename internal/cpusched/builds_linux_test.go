@@ -12,14 +12,14 @@ import (
 )
 
 // TestBuildLimits: the cloud computer (8 CPUs, 16,002 MiB, 4 GiB swap) gets
-// two Cargo jobs, four Go jobs, and compilers capped together at a quarter
-// (throttled) and a third (killed) of RAM.
+// two Cargo jobs, four Go jobs, and compilers capped together at a third of
+// RAM.
 func TestBuildLimits(t *testing.T) {
 	cloud := buildLimits(8, 16002*mib, 4*gib)
 	if cloud.CargoJobs != 2 || cloud.GoJobs != 4 {
 		t.Fatalf("jobs %+v", cloud)
 	}
-	if cloud.High != 16002*mib/4 || cloud.Max != 16002*mib/3 || cloud.Swap != gib {
+	if cloud.Max != 16002*mib/3 || cloud.Swap != gib {
 		t.Fatalf("memory %+v", cloud)
 	}
 	for _, c := range []struct {
@@ -105,12 +105,14 @@ func TestEnsureBuildGroup(t *testing.T) {
 	defer func() { groupRoot = saved }()
 	os.WriteFile(root+"/cgroup.controllers", []byte("cpuset cpu io memory pids\n"), 0644)
 	limits := buildLimits(8, 16002*mib, 4*gib)
+	os.MkdirAll(root+"/build", 0755)
+	os.WriteFile(root+"/build/memory.high", []byte("4194996224"), 0644) // set by the first deployment
 	if err := ensureBuildGroup(limits); err != nil {
 		t.Fatal(err)
 	}
 	for file, want := range map[string]string{
 		"cgroup.subtree_control": "+memory",
-		"build/memory.high":      strconv.FormatInt(limits.High, 10),
+		"build/memory.high":      "max",
 		"build/memory.max":       strconv.FormatInt(limits.Max, 10),
 		"build/memory.swap.max":  strconv.FormatInt(limits.Swap, 10),
 		"build/cpu.weight":       buildWeight,

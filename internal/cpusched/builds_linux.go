@@ -14,9 +14,12 @@ import (
 )
 
 // buildGroup holds the compilers agents start. Sessions share one machine,
-// so one group caps them together: under memory pressure the kernel throttles
-// and reclaims compilers here (memory.high) and, at memory.max, kills one of
-// them, before a global OOM picks a browser or an agent. FEN-754: eight
+// so one group caps them together: at memory.max the kernel kills one
+// compiler here, before a global OOM picks a browser or an agent. There is
+// no memory.high: once the group's swap allowance is used, throttling at
+// memory.high cannot reclaim and stalls every compiler in it indefinitely
+// (measured: eight clippy-drivers at 0.04 CPU for minutes), which hangs an
+// agent instead of failing its build. FEN-754: eight
 // parallel clippy-driver processes (about 2 GiB each) took the 16 GiB cloud
 // computer into eleven global OOM kills, ten of them Chrome.
 const buildGroup = "build"
@@ -47,9 +50,8 @@ type BuildLimits struct {
 	// CargoJobs and GoJobs are the default parallelism agents get.
 	CargoJobs int `json:"cargo_jobs"`
 	GoJobs    int `json:"go_jobs"`
-	// High, Max and Swap are the build group's memory.high, memory.max and
-	// memory.swap.max in bytes.
-	High int64 `json:"memory_high"`
+	// Max and Swap are the build group's memory.max and memory.swap.max in
+	// bytes.
 	Max  int64 `json:"memory_max"`
 	Swap int64 `json:"memory_swap_max"`
 }
@@ -63,15 +65,14 @@ const (
 	goPeak    = 512 * mib
 )
 
-// buildLimits sizes the budget: a quarter of RAM before compilers are
-// throttled, a third before one is killed, a quarter of swap. Jobs fit
-// that quarter at each compiler's peak (rounded to the nearest job) and
-// never take more than half the CPUs; rustc and Go's compiler also use
-// several threads each.
+// buildLimits sizes the budget: all compilers together may hold a third of
+// RAM and a quarter of swap. One build's default jobs fit a quarter of RAM
+// at each compiler's peak (rounded to the nearest job) and never take more
+// than half the CPUs; rustc and Go's compiler also use several threads each.
 func buildLimits(cpus int, memory, swap int64) BuildLimits {
-	high := memory / 4
+	budget := memory / 4
 	jobs := func(peak int64) int {
-		n := int((high + peak/2) / peak)
+		n := int((budget + peak/2) / peak)
 		if half := cpus / 2; n > half {
 			n = half
 		}
@@ -80,7 +81,7 @@ func buildLimits(cpus int, memory, swap int64) BuildLimits {
 		}
 		return n
 	}
-	return BuildLimits{CargoJobs: jobs(rustcPeak), GoJobs: jobs(goPeak), High: high, Max: memory / 3, Swap: swap / 4}
+	return BuildLimits{CargoJobs: jobs(rustcPeak), GoJobs: jobs(goPeak), Max: memory / 3, Swap: swap / 4}
 }
 
 // HostBuildLimits reads this machine's limits; the zero value when memory
@@ -212,11 +213,12 @@ func ensureBuildGroup(limits BuildLimits) error {
 		return err
 	}
 	_ = os.WriteFile(dir+"/cpu.weight", []byte(buildWeight), 0644)
-	if limits.High <= 0 {
+	if limits.Max <= 0 {
 		return nil
 	}
-	for name, value := range map[string]int64{"memory.high": limits.High, "memory.max": limits.Max, "memory.swap.max": limits.Swap} {
-		if err := os.WriteFile(dir+"/"+name, []byte(strconv.FormatInt(value, 10)), 0644); err != nil {
+	// "max" also clears a memory.high an earlier version set.
+	for name, value := range map[string]string{"memory.high": "max", "memory.max": strconv.FormatInt(limits.Max, 10), "memory.swap.max": strconv.FormatInt(limits.Swap, 10)} {
+		if err := os.WriteFile(dir+"/"+name, []byte(value), 0644); err != nil {
 			return err
 		}
 	}

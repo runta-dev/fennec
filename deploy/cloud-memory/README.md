@@ -36,15 +36,18 @@ clippy-driver, go and its compile/link, make, cc/ld, zig and so on) into
 `oom_score_adj` to 1000; a driver caught early starts its workers there.
 Services, the browser and the control plane are never moved.
 
-Sizes come from the machine (`internal/cpusched/builds_linux.go`): the group
-is throttled above a quarter of RAM (`memory.high`), one compiler is killed
-inside it above a third (`memory.max`), and it may use a quarter of swap.
-Jobs fit that quarter at a heavy rustc's 2 GiB or a Go compile's 512 MiB,
-at most half the CPUs. On the 8-CPU, 16 GiB cloud computer: 2 Cargo jobs,
-4 Go jobs, about 3.9 GiB high, 5.2 GiB max, 1 GiB swap. A build that needs
-more is slowed or loses a compiler instead of the machine killing Chrome or
-an agent. Make stays serial by default; an explicit `-j` is not limited but
-is still confined. Sessions started before the change keep their old
+Sizes come from the machine (`internal/cpusched/builds_linux.go`): all compilers
+together may hold a third of RAM (`memory.max`) and a quarter of swap; past
+that the kernel kills one compiler inside the group. One build's default jobs
+fit a quarter of RAM at a heavy rustc's 2 GiB or a Go compile's 512 MiB, at
+most half the CPUs. On the 8-CPU, 16 GiB cloud computer: 2 Cargo jobs, 4 Go
+jobs, 5.2 GiB max, 1 GiB swap. A build that needs more loses a compiler
+(Cargo reports `signal: 9, SIGKILL`; retry with fewer jobs) instead of the
+machine killing Chrome or an agent. The group sets no `memory.high`: once its
+swap allowance was used, throttling stalled eight clippy-drivers at almost no
+CPU for minutes, which would hang an agent rather than fail its build.
+Make stays serial by default; an explicit `-j` is not limited but is still
+confined. Sessions started before the change keep their old
 environment, but their compiles are still confined.
 
 `go run ./cmd/build-pressure` checks this from an agent session: with no
@@ -52,5 +55,5 @@ command it starts eight 2 GiB synthetic `clippy-driver`s (stopping them if
 the guard does not take them within 5 s or available memory falls below
 768 MiB); `build-pressure -out report.json -- cargo clippy ...` samples a
 real build. It reports peak build-group memory, lowest `MemAvailable`, the
-group's throttle/OOM events, global OOM kills in the kernel log, and whether
+group's OOM events, global OOM kills in the kernel log, and whether
 the browser, agents and model gateway survived.
