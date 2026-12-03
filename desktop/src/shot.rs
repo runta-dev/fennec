@@ -28,6 +28,8 @@
 //! `language:<en-US|zh-CN>` (window-only language; preview/background shots),
 //! `main-wait:<loading|connecting|reveal>` (FEN-384: the shown channel
 //! waiting for its first read, or that read coming in; preview only),
+//! `churn:<secs>` (FEN-693: a busy board's updates to the shown channel and
+//! its Sessions list, logging the list's offset; preview only),
 //! `keys:<key key …>` (FEN-677: those keys pressed and let go, in gpui's
 //! notation, e.g. `keys:tab tab enter`; preview/background shots),
 //! or nothing) and save its next frame to the PNG, then delete the request.

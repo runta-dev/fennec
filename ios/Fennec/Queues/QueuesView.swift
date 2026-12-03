@@ -322,7 +322,7 @@ struct QueuesView: View {
     private func list(_ project: BoardProject) -> some View {
         let all = queues.list(project.id)
         let needs = all.filter { $0.status_.needsYou }.sorted { $0.updatedDate > $1.updatedDate }
-        let running = all.filter { $0.status_.running }.sorted { $0.updatedDate > $1.updatedDate }
+        let running = all.filter { $0.status_.running }.sorted { ($0.createdDate, $0.number) > ($1.createdDate, $1.number) }
         let done = all.filter { $0.status_ == .resolved }
         return List {
             if needs.isEmpty && running.isEmpty {

@@ -62,6 +62,13 @@ fn window_gen() -> u64 {
     WINDOW_GEN.with(|g| g.get())
 }
 
+/// FEN-693: how many notifies of the window the channel has seen, for tests
+/// that check something redraws without building every message again.
+#[cfg(test)]
+pub(in crate::app) fn window_generation() -> u64 {
+    window_gen()
+}
+
 /// The list's item key of the time divider shown before row `key`.
 pub(super) fn divider_key(key: &str) -> String {
     format!("t:{key}")

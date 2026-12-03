@@ -4,7 +4,7 @@ use gpui::{AppContext, Context};
 
 #[derive(Default)]
 pub(super) struct State {
-    at: Option<i64>,
+    pub(super) at: Option<i64>,
     busy: bool,
     again: bool,
     generation: u64,
@@ -35,12 +35,40 @@ fn merge(list: &mut Vec<Request>, page: &mut Page, replace: bool, delta: bool) {
             list.push(request);
         }
     }
+    sort(list);
+}
+
+/// The Sessions list's order: by group (Needs you, Failed, In review,
+/// Running), then newest first.
+pub(super) fn sort(list: &mut [Request]) {
     let group = |status: &str| match status {
         "you" => 0, "failed" => 1, "review" => 2, "unknown" => 3, "working" => 4, _ => 5,
     };
     list.sort_by_cached_key(|request| (group(&request.status),
-        std::cmp::Reverse(chrono::DateTime::parse_from_rfc3339(&request.updated).ok()),
+        std::cmp::Reverse(chrono::DateTime::parse_from_rfc3339(order_time(request)).ok()),
         std::cmp::Reverse(request.number)));
+}
+
+/// FEN-693: what orders a request within its group. A running thread's
+/// `updated` moves with every bit of output it reports, so ordering Running
+/// by it swapped the cards every few seconds; Running keeps the order the
+/// threads were filed in. The other groups change only when a thread enters
+/// them, so the newest change comes first there.
+fn order_time(request: &Request) -> &str {
+    if request.status == "working" && !request.created.is_empty() { &request.created } else { &request.updated }
+}
+
+enum Notify { None, Queue, Window }
+
+/// FEN-693: what the channel takes from the request list: which threads
+/// exist (links), their status (event lines, Mark done, Done) and which a
+/// Routine opened (their event lines are hidden). Not their order, titles,
+/// times or latest output, which only the Sessions list shows.
+fn channel_view(list: &[Request]) -> Vec<(u64, &str, &str)> {
+    let mut view: Vec<(u64, &str, &str)> =
+        list.iter().map(|r| (r.number, r.status.as_str(), r.trigger.as_str())).collect();
+    view.sort_unstable();
+    view
 }
 
 impl FennecWindow {
@@ -98,6 +126,12 @@ impl FennecWindow {
             let mut delta = since.is_some();
             let mut checkpoint = 0;
             let mut restarts = 0;
+            // FEN-693: a whole read (first load, a reset or a conflict) comes
+            // a page at a time. Its pages go over what is shown, and only the
+            // last one replaces it, so the list never shrinks to one page and
+            // grows back while it reads (with ~25 pages and running threads
+            // changing the order, it used to do that again and again).
+            let mut whole: Option<Vec<Request>> = None;
             loop {
                 let worker_scope = scope.clone();
                 let read_path = path.clone();
@@ -137,8 +171,24 @@ impl FennecWindow {
                     }
                 };
                 if first { checkpoint = page.at; }
-                merge(&mut list, &mut page, first && !delta, first && delta);
                 let next = page.next;
+                if (first && !delta) || page.reset {
+                    whole = Some(Vec::new());
+                }
+                match whole.as_mut() {
+                    Some(read) => {
+                        let mut copy = Page { items: page.items.clone(), ..Page::default() };
+                        merge(read, &mut copy, false, false);
+                        if next == 0 {
+                            list = std::mem::take(read);
+                            whole = None;
+                        } else {
+                            page.reset = false;
+                            merge(&mut list, &mut page, false, false);
+                        }
+                    }
+                    None => merge(&mut list, &mut page, false, first && delta),
+                }
                 let shown = list.clone();
                 let keep_reading = this.update(cx, |this, cx| {
                     if this.board_scope.as_ref() != Some(&scope) || this.request_lists.get(&project).is_none_or(|state| state.generation != generation) { return false; }
@@ -151,9 +201,23 @@ impl FennecWindow {
                     }
                     let mut shown = shown;
                     for request in &mut shown { this.apply_status_override(&project, request); }
+                    // FEN-693: a read that changes nothing redraws nothing,
+                    // and one that changes only what the Sessions list shows
+                    // (a running thread's latest output and time) redraws only
+                    // that pane. A notify of the window builds every message
+                    // of the channel again, several times a second while
+                    // threads run.
+                    // A list measured for perf-guard waits for a paint, and a
+                    // read after a failure clears "Unavailable".
+                    let recovered = this.load_failed.remove(&format!("requests:{project}"));
+                    let notify = match this.requests.get(&project) {
+                        _ if recovered => Notify::Window,
+                        Some(old) if *old == shown && !crate::shot::measuring_list() => Notify::None,
+                        Some(old) if !this.covers_panes() && channel_view(old) == channel_view(&shown) => Notify::Queue,
+                        _ => Notify::Window,
+                    };
                     this.requests.insert(project.clone(), shown);
                     crate::shot::measure_list_confirmed(&project, requested_at);
-                    this.load_failed.remove(&format!("requests:{project}"));
                     let Some(state) = this.request_lists.get_mut(&project) else { return false; };
                     if next > 0 { state.at = None; }
                     if next == 0 {
@@ -163,7 +227,11 @@ impl FennecWindow {
                         let again = std::mem::take(&mut state.again);
                         if again { this.refresh_request_list(project.clone(), cx); }
                     }
-                    cx.notify();
+                    match notify {
+                        Notify::None => {}
+                        Notify::Queue => this.notify_queue_pane(cx),
+                        Notify::Window => cx.notify(),
+                    }
                     true
                 }).unwrap_or(false);
                 if !keep_reading || next == 0 { break; }

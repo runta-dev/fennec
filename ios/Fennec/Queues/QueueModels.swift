@@ -244,6 +244,9 @@ struct BoardRequest: Codable, Hashable, Identifiable {
     var id: Int { number }
     var status_: RequestStatus { RequestStatus(board: status) }
     var updatedDate: Date { updated.flatMap(boardDate) ?? created.flatMap(boardDate) ?? .distantPast }
+    /// FEN-693: when the thread was filed. A running thread's `updated` moves
+    /// with each bit of output, so Running is ordered by this and keeps still.
+    var createdDate: Date { created.flatMap(boardDate) ?? updated.flatMap(boardDate) ?? .distantPast }
     var agentKind: AgentKind? { agent.flatMap(AgentKind.init(launcherID:)) }
     /// The newest run's sessions first: the one to show live output from.
     var runSessions: [String] {

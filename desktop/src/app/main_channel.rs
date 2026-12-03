@@ -1882,7 +1882,11 @@ impl FennecWindow {
         if trailing && !self.main.typing_shown.get() {
             // The last frame's offset: at the bottom, it stays there with the
             // bubble below the last message in view, not under the box.
-            let at_bottom = self.main.scroll.offset().y <= -self.main.scroll.max_offset().y + px(2.0);
+            // FEN-693: "at the bottom" is FEN-382's following range, as for a
+            // new message. A list a few px short of the bottom was left there,
+            // the bubble pushed it past `NEAR`, and the scroll-to-bottom button
+            // flashed each time the owner agent started and stopped.
+            let at_bottom = follow::near_bottom(&self.main.scroll);
             // A glide on its way already ends at the bottom, bubble included;
             // FEN-432: a jump to a message keeps going there.
             if at_bottom && self.main.follow.get().is_none() && !self.main.seek_moving() {
@@ -2156,6 +2160,7 @@ mod quote_tests;
 pub(super) mod scrollbar;
 mod seek;
 pub(super) mod sweep;
+pub(super) mod churn;
 pub(in crate::app) mod cull;
 pub(crate) use seek::set_preview_clock as set_seek_clock;
 #[cfg(test)]
@@ -2164,6 +2169,8 @@ mod seek_tests;
 mod scrollbar_tests;
 #[cfg(test)]
 mod cull_tests;
+#[cfg(test)]
+mod scroll_hold_tests;
 #[cfg(test)]
 mod enter_tests;
 mod images;

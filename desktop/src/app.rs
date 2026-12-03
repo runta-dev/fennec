@@ -723,6 +723,13 @@ impl FennecWindow {
                     self._tasks.push(main_channel::sweep::run(self.main.scroll.clone(), secs, window, cx));
                 }
             }
+            // FEN-693: `secs` of a busy board's updates to the shown channel
+            // and its Sessions list (`main_channel::churn`). Preview only.
+            (Some("churn"), Some(secs), _) if crate::preview::active() => {
+                if let Ok(secs) = secs.parse::<f32>() {
+                    self._tasks.push(main_channel::churn::run(secs, window, cx));
+                }
+            }
             // FEN-428: the channel's draft set to `text` (`\n` starts a new
             // line; empty clears it), to shoot the composer growing and
             // shrinking. Preview only.
@@ -1340,6 +1347,9 @@ impl FennecWindow {
                 for r in &mut list {
                     self.apply_status_override(&id, r);
                 }
+                // FEN-693: the same order as the index's reads, so Running
+                // doesn't follow each thread's latest output here either.
+                request_list::sort(&mut list);
                 if self.load_failed.remove(&format!("requests:{id}")) {
                     changed = true;
                 }
