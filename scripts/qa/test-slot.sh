@@ -349,6 +349,9 @@ boot_vm_slot() {
   else
     cleanup_vm "$vm_name"
     TART_NO_AUTO_PRUNE=1 tart clone "$BASE_VM" "$vm_name" >/dev/null
+    if [ -n "${FENNEC_TEST_VM_CPUS:-}" ] && [ -n "${FENNEC_TEST_VM_MEMORY:-}" ]; then
+      tart set "$vm_name" --cpu "$FENNEC_TEST_VM_CPUS" --memory "$FENNEC_TEST_VM_MEMORY" || return 1
+    fi
   fi
 
   : > "$log_file"

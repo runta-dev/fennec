@@ -115,6 +115,7 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 	portable := flags.Bool("portable", false, "same as --platform any")
 	submodules := flags.Bool("submodules", false, "check out submodules on the worker")
 	wait := flags.Duration("wait", 10*time.Minute, "how long to wait for a computer with room")
+	workerAlias := flags.String("worker", "", "restrict execution to this already-configured worker alias")
 	flags.String("worker-dir", "", "ignored: the source is synced automatically")
 	if err := flags.Parse(args); err != nil {
 		return 1, err
@@ -143,7 +144,24 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 	var plan placement.Plan
 	for {
 		cloud, workers := placement.Survey(ctx, home, executor.device, executor.sample)
+		if *workerAlias != "" {
+			var selected []placement.Worker
+			for _, worker := range workers {
+				if worker.Alias == *workerAlias {
+					selected = append(selected, worker)
+				}
+			}
+			if len(selected) == 0 {
+				return 1, fmt.Errorf("worker %q is not configured or enabled", *workerAlias)
+			}
+			workers = selected
+			cloud = nil
+		}
 		plan = placement.Decide(cloud, executor.cloudOS, workers, need)
+		if *workerAlias != "" && (plan.Destination == placement.Cloud || plan.Destination == placement.Unavailable) {
+			plan.Destination = placement.Deferred
+			plan.Reason = placement.ReasonWorkersBusy
+		}
 		record.Cloud, record.Workers = cloud, placement.Rank(workers, need.Prefer)
 		record.Destination, record.Reason = plan.Destination, plan.Reason
 		left := begin.Add(*wait).Sub(executor.now())
@@ -197,7 +215,7 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 		record.Tried = append(record.Tried, worker.Alias)
 		fmt.Fprintf(stderr, "fennec: %s could not start it\n", name)
 	}
-	if need.Platform != placement.PlatformAny && need.Platform != executor.cloudOS {
+	if *workerAlias != "" || (need.Platform != placement.PlatformAny && need.Platform != executor.cloudOS) {
 		record.Destination = placement.Unavailable
 		return ExitDeferred, fmt.Errorf("no %s worker computer could start the command; nothing ran, retry later", need.Platform)
 	}

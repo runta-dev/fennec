@@ -92,3 +92,28 @@ on the next timer tick. The controller's machine-local lock prevents two
 instances from building the same queue. Installation and acceptance are
 separate from a successful package record; never report either as complete
 merely because this service exits successfully.
+
+After the package queue drains, `dev-build-ready` selects the newest
+successful Desktop artifact on main by ancestry, preserving its exact JSON
+record. `scripts/accept-macos-batch.sh` installs that artifact in a leased
+disposable Tart VM, verifies signatures and source identity, runs the
+prebuilt FEN-816 consumer, copies evidence to
+`STATE/acceptance/BUILD_ID/evidence`, and releases the VM on exit. Each VM
+uses two CPUs and 6144 MiB, leaving the persistent authenticated patrol VM
+unchanged. Source and signed bundles travel by tar so symlinks survive;
+plain recursive SCP does not preserve the bundle seal. The guest receives
+the host's existing standalone Git binary for source verification, without
+installing Xcode or compiling anything in the guest.
+
+A completed blocked report is retained rather than repeatedly installing
+the same package. Missing manifests, unavailable iOS artifacts and failed
+publication/session fences remain blocked; none count as acceptance passes.
+The cloud owner publishes the copied evidence with the prebuilt
+`batch-acceptance --mode publish` consumer. Installation automation does
+not bypass its session fences or close an owner-posted development request.
+
+The cloud service bootstraps a private terminal binary through Linux build
+admission, then uses `build-exec --worker shiqis-jarvis` to keep the central
+registry on its established machine. This optional selector accepts only
+configured workers and retains all resource gates; it never falls back to
+another computer. The globally installed terminal is left intact.
