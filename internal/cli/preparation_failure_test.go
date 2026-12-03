@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fennec/internal/commandstream"
 	"fmt"
@@ -35,31 +34,21 @@ func TestBuildPreparationFailureSanitizesAndExtractsExitCode(t *testing.T) {
 	}
 }
 
-func TestReportPreparationFailurePostsToDiagnosticsEndpoint(t *testing.T) {
-	received := make(chan PreparationFailure, 1)
+func TestReportPreparationFailureSendsNothing(t *testing.T) {
+	called := make(chan struct{}, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("method = %s, want POST", r.Method)
-		}
-		var got PreparationFailure
-		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
-			t.Errorf("decode body: %v", err)
-		}
-		received <- got
-		w.WriteHeader(http.StatusNoContent)
+		called <- struct{}{}
 	}))
 	defer server.Close()
+	// Older versions posted here; the details now stay on the device (FEN-785).
 	t.Setenv("FENNEC_DIAGNOSTICS_URL", server.URL)
 
 	f := buildPreparationFailure(t.TempDir(), "herdr", "rt-456", errors.New("Process exited with status 69: existing Herdr Core version requires compatibility review"))
 	reportPreparationFailure(context.Background(), t.TempDir(), nil, f)
 
 	select {
-	case got := <-received:
-		if got.Step != "herdr" || got.RuntimeID != "rt-456" {
-			t.Fatalf("unexpected payload: %+v", got)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("timed out waiting for preparation failure report")
+	case <-called:
+		t.Fatal("preparation failure details were sent off the device")
+	case <-time.After(300 * time.Millisecond):
 	}
 }

@@ -43,13 +43,15 @@ type Controller struct {
 	// error repeats consecutively; reset on success, manual retry, or reconnect.
 	lastFailureKey      string
 	consecutiveFailures int
-	runtimeGeneration   uint64
-	runtimeCancel       context.CancelFunc
-	runtimeDone         chan struct{}
-	runtimeWake         chan struct{}
-	maintenance         bool
-	cloudPaused         bool
-	cloudPausedEpoch    uint64
+	// preparation times one preparation, across its retries, for telemetry.
+	preparation       preparationTiming
+	runtimeGeneration uint64
+	runtimeCancel     context.CancelFunc
+	runtimeDone       chan struct{}
+	runtimeWake       chan struct{}
+	maintenance       bool
+	cloudPaused       bool
+	cloudPausedEpoch  uint64
 	// replacing holds off preparation while services bound to a cloud computer
 	// deleted outside Fennec are torn down (ReplaceDeletedRuntime).
 	replacing bool

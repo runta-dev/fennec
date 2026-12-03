@@ -33,6 +33,7 @@ macos-run: macos
 check-ui:
 	node --test website/deploy/ssh-tunnel.test.js
 	node --test website/deploy/preparation-failure.test.js
+	node --test website/deploy/telemetry.test.js
 	node --test scripts/tests/download-channels.mjs
 	node --test scripts/tests/nightly-release.mjs
 	node --test scripts/tests/release-r2-channels.mjs

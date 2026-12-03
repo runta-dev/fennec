@@ -130,6 +130,7 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 		return c.runtimeSnapshot(), nil
 	}
 	if !online {
+		c.preparation.offline()
 		if c.runtime.Epoch != epoch {
 			c.runtimeAgain = false
 			c.runtime = RuntimeState{Epoch: epoch, Offline: true, Stage: "offline", Events: map[string]map[string]string{}}
@@ -163,6 +164,7 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 	c.runtimeCancel = cancel
 	c.runtimeDone = done
 	generation := c.runtimeGeneration
+	c.beginPreparationLocked(epoch)
 	c.mu.Unlock()
 	go func() {
 		defer close(done)
@@ -224,6 +226,7 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 		if errors.Is(err, cloudstate.ErrDisabled) {
 			c.cloudPaused, c.cloudPausedEpoch = true, epoch
 			c.runtimeAgain = false
+			c.preparation.end()
 			c.runtime.Offline = false
 			c.runtime.Stage = "disabled"
 			c.runtime.Error = ""
@@ -234,6 +237,7 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 			retryable := lifecycle.Err() == nil && transientPreparationFailure(err)
 			if offline && lifecycle.Err() == nil && !c.maintenance && !(c.cloudPaused && c.cloudPausedEpoch == epoch) {
 				c.runtimeRetry = retryable
+				c.preparation.offline()
 				c.runtime.Offline = true
 				c.runtime.Stage = "offline"
 				c.runtime.Error = ""
@@ -259,6 +263,7 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 					c.consecutiveFailures = 0
 				}
 				c.runtimeRetry = retryable
+				c.preparation.failed(err, ctx.Err(), retryable)
 				c.runtime.Offline = false
 				c.runtime.Stage = "failed"
 				c.runtime.Error = "runtime_preparation_failed"
@@ -269,6 +274,7 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 			c.runtime.Offline = false
 			c.runtime.Error = ""
 			c.runtime.Stage = "ready"
+			c.preparation.ready()
 		}
 	}()
 	return c.runtimeSnapshot(), nil

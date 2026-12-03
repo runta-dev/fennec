@@ -9,8 +9,14 @@
 //   computer-use  dmg (default), full, core, checksums
 //   fen           linux-amd64, linux-arm64, darwin-amd64, darwin-arm64,
 //                 checksums (no default; stable only, /install.sh reads it)
+//
+// /api/telemetry takes Fennec's anonymous usage events (telemetry.js,
+// docs/telemetry.md). /api/preparation-failure is the older diagnostic report
+// that v0.5.36 and v0.5.37 send; later versions send preparation_failed to
+// /api/telemetry instead.
 
 import { sshTunnel } from './ssh-tunnel.js';
+import { handleTelemetry } from './telemetry.js';
 
 const PRODUCTS = {
   fennec: { '': 'dmg', dmg: 'dmg', zip: 'zip', checksums: 'checksums' },
@@ -126,6 +132,9 @@ export async function handlePreparationFailure(request, logFn = console.log) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname === '/api/telemetry') {
+      return handleTelemetry(request, env);
+    }
     if (url.pathname === '/api/preparation-failure') {
       return handlePreparationFailure(request);
     }

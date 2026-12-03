@@ -37,12 +37,15 @@ type desktopPreferences struct {
 	MagpieOffAgents []string `json:"magpie_off_agents,omitempty"`
 	NoAutoUpdate    bool     `json:"no_auto_update,omitempty"`
 	UpdateSkip      string   `json:"update_skip,omitempty"`
-	Environment     string   `json:"environment,omitempty"`
-	NoSSHNoDelay    bool     `json:"no_ssh_nodelay,omitempty"`
-	PermissionMode  string   `json:"permission_mode,omitempty"`
-	SandboxMode     string   `json:"sandbox_mode,omitempty"`
-	SandboxNetwork  bool     `json:"sandbox_network,omitempty"`
-	SandboxRoots    []string `json:"sandbox_roots,omitempty"`
+	// NoTelemetry turns off anonymous telemetry (internal/telemetry reads it
+	// straight from settings.json; docs/telemetry.md). On by default.
+	NoTelemetry    bool     `json:"no_telemetry,omitempty"`
+	Environment    string   `json:"environment,omitempty"`
+	NoSSHNoDelay   bool     `json:"no_ssh_nodelay,omitempty"`
+	PermissionMode string   `json:"permission_mode,omitempty"`
+	SandboxMode    string   `json:"sandbox_mode,omitempty"`
+	SandboxNetwork bool     `json:"sandbox_network,omitempty"`
+	SandboxRoots   []string `json:"sandbox_roots,omitempty"`
 	// Theme and Language are the app's one Appearance and Language setting,
 	// shared by the menu bar panel and the Desktop window (FEN-588). Language
 	// is "system" (follow the Mac) or one of the panel's languages.
@@ -345,6 +348,7 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			AutoUpdate       *bool           `json:"auto_update"`
 			NoAutoUpdate     *bool           `json:"no_auto_update"`
 			UpdateSkip       *string         `json:"update_skip"`
+			Telemetry        *bool           `json:"telemetry"`
 			Environment      *string         `json:"environment"`
 			SSHNoDelay       *bool           `json:"ssh_nodelay"`
 			NoSSHNoDelay     *bool           `json:"no_ssh_nodelay"`
@@ -400,6 +404,9 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 		}
 		if request.NoAutoUpdate != nil && !importing {
 			next.NoAutoUpdate = *request.NoAutoUpdate
+		}
+		if request.Telemetry != nil && !importing {
+			next.NoTelemetry = !*request.Telemetry
 		}
 		if request.UpdateSkip != nil && !importing {
 			next.UpdateSkip = strings.TrimSpace(*request.UpdateSkip)

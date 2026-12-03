@@ -1,0 +1,287 @@
+package telemetry
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"syscall"
+	"testing"
+	"time"
+)
+
+type schemaFile struct {
+	Schema int                 `json:"schema"`
+	Common map[string]string   `json:"common"`
+	Enums  map[string][]string `json:"enums"`
+	Events map[string]struct {
+		Fields map[string]string `json:"fields"`
+	} `json:"events"`
+}
+
+func loadSchema(t *testing.T) schemaFile {
+	t.Helper()
+	raw, err := os.ReadFile("../../website/deploy/telemetry-schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s schemaFile
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// checkEvent fails when e has anything the receiver would drop.
+func checkEvent(t *testing.T, s schemaFile, e map[string]any) {
+	t.Helper()
+	name, _ := e["event"].(string)
+	spec, ok := s.Events[name]
+	if !ok {
+		t.Fatalf("event %q is not in the schema", name)
+	}
+	for field, value := range e {
+		if _, common := s.Common[field]; common {
+			if values, isEnum := s.Enums[field]; isEnum && !slices.Contains(values, value.(string)) {
+				t.Fatalf("%s.%s = %v is not a schema value", name, field, value)
+			}
+			continue
+		}
+		kind, ok := spec.Fields[field]
+		if !ok {
+			t.Fatalf("%s.%s is not in the schema", name, field)
+		}
+		switch {
+		case kind == "number":
+			if _, ok := value.(float64); !ok {
+				t.Fatalf("%s.%s = %v is not a number", name, field, value)
+			}
+		case kind == "bool":
+			if _, ok := value.(bool); !ok {
+				t.Fatalf("%s.%s = %v is not a bool", name, field, value)
+			}
+		case strings.HasPrefix(kind, "enum:"):
+			if v, _ := value.(string); !slices.Contains(s.Enums[strings.TrimPrefix(kind, "enum:")], v) {
+				t.Fatalf("%s.%s = %v is not a schema value", name, field, value)
+			}
+		}
+	}
+}
+
+type receiver struct {
+	mu     sync.Mutex
+	events []map[string]any
+}
+
+func (r *receiver) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	var body struct {
+		Events []map[string]any `json:"events"`
+	}
+	raw, _ := io.ReadAll(req.Body)
+	_ = json.Unmarshal(raw, &body)
+	r.mu.Lock()
+	r.events = append(r.events, body.Events...)
+	r.mu.Unlock()
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (r *receiver) take() []map[string]any {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := r.events
+	r.events = nil
+	return out
+}
+
+func setup(t *testing.T) (*receiver, string) {
+	t.Helper()
+	t.Setenv("FENNEC_TELEMETRY", "")
+	t.Setenv("DO_NOT_TRACK", "")
+	r := &receiver{}
+	server := httptest.NewServer(r)
+	t.Cleanup(server.Close)
+	home := t.TempDir()
+	Configure(Options{Home: home, Client: "menubar", Version: "0.5.38", URL: server.URL})
+	t.Cleanup(func() { Configure(Options{}) })
+	return r, home
+}
+
+func TestEventsMatchSchema(t *testing.T) {
+	s := loadSchema(t)
+	if s.Schema != Schema {
+		t.Fatalf("schema version %d, client built for %d", s.Schema, Schema)
+	}
+	r, home := setup(t)
+	Record("app_started", nil)
+	Operation("login", time.Now().Add(-time.Second), nil, nil)
+	Operation("request", time.Now(), &statusError{503}, Fields{"route": "runtime", "status": 503})
+	Operation("project_create", time.Now(), nil, Fields{"first": true})
+	Operation("preparation", time.Now(), context.DeadlineExceeded, Fields{"attempts": 2})
+	RecordFrom("desktop", "operation_finished", Fields{"op": "channel_open", "outcome": "ok", "duration_ms": 120})
+	Record("preparation_failed", Fields{"step": "install_agents", "error": "remote_command", "exit_code": 1, "retrying": true, "attempts": 1, "reason": "exit 1 at /Users/alice/repo"})
+	Flush(context.Background())
+	events := r.take()
+	if len(events) != 7 {
+		t.Fatalf("got %d events", len(events))
+	}
+	id, _ := os.ReadFile(filepath.Join(home, ".config/fennec/telemetry-id"))
+	for _, e := range events {
+		checkEvent(t, s, e)
+		if e["install_id"] != strings.TrimSpace(string(id)) || !validID(e["session_id"].(string)) {
+			t.Fatalf("ids: %v", e)
+		}
+	}
+	if events[1]["duration_ms"].(float64) < 1000 || events[1]["outcome"] != "ok" {
+		t.Fatalf("login: %v", events[1])
+	}
+	if _, leaked := events[6]["reason"]; leaked {
+		t.Fatalf("free text sent: %v", events[6])
+	}
+	if events[2]["error"] != "http_5xx" || events[4]["outcome"] != "timeout" || events[5]["client"] != "desktop" {
+		t.Fatalf("kinds: %v %v %v", events[2], events[4], events[5])
+	}
+}
+
+func TestOffSendsNothingAndForgetsTheInstallID(t *testing.T) {
+	r, home := setup(t)
+	Record("app_started", nil)
+	idFile := filepath.Join(home, ".config/fennec/telemetry-id")
+	if _, err := os.Stat(idFile); err != nil {
+		t.Fatal("install ID not made")
+	}
+	if err := os.WriteFile(filepath.Join(home, ".config/fennec/settings.json"), []byte(`{"no_telemetry":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	global.mu.Lock()
+	global.checkedAt = time.Time{}
+	global.mu.Unlock()
+	Record("app_started", nil)
+	Flush(context.Background())
+	if got := r.take(); len(got) != 0 {
+		t.Fatalf("sent while off: %v", got)
+	}
+	if _, err := os.Stat(idFile); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("install ID kept while off")
+	}
+
+	for _, env := range [][2]string{{"FENNEC_TELEMETRY", "off"}, {"DO_NOT_TRACK", "1"}} {
+		_ = os.Remove(filepath.Join(home, ".config/fennec/settings.json"))
+		t.Setenv(env[0], env[1])
+		if SettingEnabled(home) {
+			t.Fatalf("%s=%s left telemetry on", env[0], env[1])
+		}
+		t.Setenv(env[0], "")
+	}
+	if !SettingEnabled(home) {
+		t.Fatal("telemetry should be on by default")
+	}
+}
+
+type statusError struct{ status int }
+
+func (e *statusError) Error() string   { return "HTTP" }
+func (e *statusError) HTTPStatus() int { return e.status }
+
+func TestErrorKind(t *testing.T) {
+	for _, c := range []struct {
+		err  error
+		want string
+	}{
+		{nil, ""},
+		{context.DeadlineExceeded, "timeout"},
+		{context.Canceled, "canceled"},
+		{&statusError{401}, "auth"},
+		{&statusError{402}, "billing"},
+		{&statusError{429}, "rate_limited"},
+		{&statusError{502}, "http_5xx"},
+		{io.EOF, "network"},
+		{syscall.ECONNRESET, "network"},
+		{syscall.ENOSPC, "disk"},
+		{errors.New("exit status 1: /Users/alice/x"), "remote_command"},
+		{errors.New("something odd"), "unknown"},
+	} {
+		if got := ErrorKind(c.err); got != c.want {
+			t.Errorf("ErrorKind(%v) = %q, want %q", c.err, got, c.want)
+		}
+	}
+	s := loadSchema(t)
+	for _, status := range []int{400, 401, 402, 404, 408, 409, 429, 500} {
+		if !slices.Contains(s.Enums["error"], StatusKind(status)) {
+			t.Errorf("StatusKind(%d) not in schema", status)
+		}
+	}
+}
+
+func TestChannel(t *testing.T) {
+	for v, want := range map[string]string{"0.5.38": "stable", "0.5.38-nightly.20261203.abcdef012345": "nightly", "0.3.12032004-dev": "dev", "dev": "dev", "": "dev"} {
+		if got := Channel(v); got != want {
+			t.Errorf("Channel(%q) = %q, want %q", v, got, want)
+		}
+	}
+}
+
+// TestCallSitesUseSchemaValues scans the Go, Swift, JavaScript and Rust
+// sources for the event names and operations they pass, so a typo cannot
+// quietly send events the receiver drops.
+func TestCallSitesUseSchemaValues(t *testing.T) {
+	s := loadSchema(t)
+	patterns := map[string]*regexp.Regexp{
+		"op":    regexp.MustCompile(`telemetry\.Operation\("([a-z_]+)"|telemetryOp\('([a-z_]+)'|telemetry_op\(\s*"([a-z_]+)"|Telemetry\.operation\("([a-z_]+)"`),
+		"event": regexp.MustCompile(`telemetry\.Record(?:From)?\((?:[a-zA-Z.]+, )?"([a-z_]+)"`),
+		"route": regexp.MustCompile(`"route":\s*"([a-z_]+)"`),
+	}
+	found := map[string]int{}
+	_ = filepath.WalkDir("../..", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			switch d.Name() {
+			case "node_modules", "vendor", "Vendor", "target", ".git", "third_party", "dist", "build":
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		ext := filepath.Ext(path)
+		if (ext != ".go" && ext != ".swift" && ext != ".js" && ext != ".rs") || strings.HasSuffix(path, "_test.go") || strings.Contains(path, "website/deploy") {
+			return nil
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil || !strings.Contains(string(raw), "telemetry") {
+			return nil
+		}
+		for kind, re := range patterns {
+			for _, m := range re.FindAllStringSubmatch(string(raw), -1) {
+				value := ""
+				for _, g := range m[1:] {
+					if g != "" {
+						value = g
+					}
+				}
+				var ok bool
+				if kind == "event" {
+					_, ok = s.Events[value]
+				} else {
+					ok = slices.Contains(s.Enums[kind], value)
+				}
+				if !ok {
+					t.Errorf("%s: %s %q is not in telemetry-schema.json", path, kind, value)
+				}
+				found[kind]++
+			}
+		}
+		return nil
+	})
+	if found["op"] == 0 || found["event"] == 0 {
+		t.Fatalf("found no telemetry call sites: %v", found)
+	}
+}

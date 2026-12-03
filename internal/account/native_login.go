@@ -146,6 +146,7 @@ func (m *Manager) loginNativeWith(provider string, config NativeOAuthConfig, ema
 		return m.state, nil
 	}
 	ctx, epoch := m.resetLocked("authorizing")
+	m.beginLoginLocked(epoch, provider)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	oldCancel := m.cancel
 	m.cancel = func() { cancel(); oldCancel() }
@@ -398,6 +399,7 @@ func (m *Manager) registerNative(ctx context.Context, epoch uint64, a *nativeAtt
 	m.token = created.Data.Key
 	m.native = nil
 	m.state = Snapshot{Epoch: epoch, Status: "authorized"}
+	m.endLoginLocked(epoch, "")
 	m.notifyLocked()
 	m.mu.Unlock()
 	saved = true

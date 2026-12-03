@@ -38,7 +38,9 @@ type Snapshot struct {
 }
 
 type Manager struct {
-	native        *nativeAttempt
+	native *nativeAttempt
+	// login is the sign-in in progress, timed for telemetry (FEN-785).
+	login         loginTiming
 	mu            sync.Mutex
 	credentialsMu sync.Mutex
 	// Credential operations are serialized with epoch changes to prevent stale
@@ -262,6 +264,7 @@ func (m *Manager) LoginMethod(method string) (Snapshot, error) {
 		return m.state, nil
 	}
 	ctx, epoch := m.resetLocked("authorizing")
+	m.beginLoginLocked(epoch, method)
 	go m.authorizeMethod(ctx, epoch, method)
 	return m.state, nil
 }
@@ -357,6 +360,7 @@ func (m *Manager) CancelAuthorization(ctx context.Context) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.state.Status == "authorizing" {
+		m.endLoginLocked(m.state.Epoch, "canceled")
 		m.resetLocked("signed_out")
 	}
 	return nil
@@ -385,6 +389,7 @@ func (m *Manager) failDetail(epoch uint64, code, detail string) {
 	if m.state.Epoch != epoch {
 		return
 	}
+	m.endLoginLocked(epoch, code)
 	m.state.Status = "signed_out"
 	m.native = nil
 	m.state.Error = code
@@ -560,6 +565,7 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
 			m.mu.Lock()
 			m.token = response.Token
 			m.state = Snapshot{Epoch: epoch, Status: "authorized"}
+			m.endLoginLocked(epoch, "")
 			m.notifyLocked()
 			m.mu.Unlock()
 			return

@@ -214,6 +214,15 @@ See the [self-hosting guide](https://runfennec.com/self-hosted/) for details.
 
 ---
 
+## Privacy
+
+Fennec sends anonymous usage data (how long sign-in, cloud computer
+preparation and other key steps take, and whether they fail) so we can find
+where it is slow or gets stuck. It never includes your code, files, prompts,
+messages or account. [docs/telemetry.md](docs/telemetry.md) lists every event
+and field and how long they are kept; turn it off in Settings or with
+`fen telemetry off`.
+
 ## Feedback
 
 [Report a bug or share an idea](https://github.com/runta-dev/fennec/issues).

@@ -9,13 +9,19 @@ binding = "ASSETS"
 directory = "../dist/client"
 not_found_handling = "404-page"
 # Release downloads come from R2 (worker.js); everything else is static.
-run_worker_first = ["/download/*", "/connect/ssh", "/connect/ssh/*", "/api/preparation-failure"]
+run_worker_first = ["/download/*", "/connect/ssh", "/connect/ssh/*", "/api/preparation-failure", "/api/telemetry"]
 
 [[r2_buckets]]
 binding = "RELEASES"
 bucket_name = "fennec-releases"
 # wrangler dev reads the real bucket, which holds only published releases.
 remote = true
+
+# Anonymous telemetry (telemetry.js, docs/telemetry.md). Analytics Engine
+# keeps each data point for three months.
+[[analytics_engine_datasets]]
+binding = "TELEMETRY"
+dataset = "fennec_telemetry"
 
 [[routes]]
 pattern = "fennec.runta.com"
@@ -25,3 +31,20 @@ custom_domain = true
 [[routes]]
 pattern = "runfennec.com"
 custom_domain = true
+
+# Test deployment for telemetry: `wrangler deploy --config deploy/worker.toml
+# --env test` publishes fennec-website-test on workers.dev only, writing to its
+# own dataset, so test events never mix with real ones.
+[env.test]
+name = "fennec-website-test"
+workers_dev = true
+routes = []
+
+[[env.test.r2_buckets]]
+binding = "RELEASES"
+bucket_name = "fennec-releases"
+remote = true
+
+[[env.test.analytics_engine_datasets]]
+binding = "TELEMETRY"
+dataset = "fennec_telemetry_test"

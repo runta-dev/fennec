@@ -1,0 +1,187 @@
+# Telemetry
+
+Fennec sends a small set of anonymous events so we can see where people get
+stuck (signing in, preparing the cloud computer, creating the first project)
+and which everyday actions are slow (opening a channel, switching projects,
+sending a message, loading lists, reconnecting). This page lists everything
+that is sent. The code that sends and receives it is in this repository, so
+you can check it:
+
+| Part | Where |
+| --- | --- |
+| Event and field list (the schema) | [`website/deploy/telemetry-schema.json`](../website/deploy/telemetry-schema.json) |
+| Receiver (Cloudflare Worker) | [`website/deploy/telemetry.js`](../website/deploy/telemetry.js), routed from [`worker.js`](../website/deploy/worker.js) |
+| Sender on Mac, Linux and the cloud computer | [`internal/telemetry`](../internal/telemetry) |
+| Menu bar app and Fennec Desktop | hand their events to the sender above through the local Fennec service; they never send anything themselves |
+
+Telemetry is **on by default**, and you can turn it off at any time (see
+[Turning it off](#turning-it-off)). When it is off, nothing is sent.
+
+## What is never collected
+
+- Your account, email address, name or user name.
+- Code, file names or paths, terminal output, prompts, messages, project or
+  thread names and contents.
+- Error messages or logs. Only the *kind* of error is sent, from a fixed list
+  (for example `network` or `timeout`).
+- URLs or request bodies. Only the kind of request is sent, from a fixed list.
+- Your IP address and location. The receiver does not store the request's IP
+  address, headers or country.
+- Crash reports. They stay on your device, with personal details removed, and
+  are only sent when you choose to send one. On iOS, crash reports come from
+  Apple's own crash reporting.
+
+The receiver enforces this, whatever a client sends: it keeps only the events
+and fields listed in the schema, and every text field must be one of the
+values listed there, so free text such as a path or an email address cannot
+be stored. Anything else in a request is dropped.
+
+## Common fields
+
+Every event carries these:
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `event` | Event name | see [Events](#events) |
+| `schema` | Schema version the client was built with | integer, currently `1` |
+| `client` | Which part of Fennec sent it | `menubar`, `desktop`, `ios`, `cli`, `cloud` |
+| `version` | Fennec version | for example `0.5.38`, `0.5.38-nightly.20261203.abcdef012345` |
+| `channel` | Release channel | `stable`, `nightly`, `dev` |
+| `os` | Operating system family | `darwin`, `linux`, `ios` |
+| `arch` | CPU architecture | `arm64`, `amd64` |
+| `install_id` | A random ID made on this device only for telemetry. It is not linked to your account. Turning telemetry off deletes it; turning it back on makes a new one. | random UUID |
+| `session_id` | A random ID made each time the app starts, so the events of one run can be put in order | random UUID |
+
+## Events
+
+### `app_started`
+
+Fennec started. Used to count how many installs reach each later step. No
+other fields.
+
+### `operation_finished`
+
+A user-facing operation finished: how long it took and whether it worked.
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `op` | Which operation | see below |
+| `outcome` | How it ended | `ok`, `failed`, `timeout`, `canceled` |
+| `duration_ms` | How long it took, in milliseconds | number |
+| `error` | Kind of error, when it did not work | `timeout`, `network`, `canceled`, `auth`, `billing`, `rate_limited`, `http_4xx`, `http_5xx`, `remote_command`, `disk`, `not_found`, `conflict`, `unknown` |
+| `status` | HTTP status code, when the operation is a single request | number |
+| `route` | Kind of request, for `op` = `request` | `sign_in`, `account`, `runtime`, `projects`, `threads`, `messages`, `send`, `computer` |
+| `first` | For `project_create`: whether this was the first project created on this install | `true`, `false` |
+| `attempts` | For `preparation`: how many passes it took | number |
+| `method` | For `login`: how you signed in | `apple`, `google`, `github`, `email`, `browser` |
+
+Operations (`op`):
+
+| `op` | Measured from … to … |
+| --- | --- |
+| `login` | starting sign-in to signed in (or the failure) |
+| `preparation` | starting to prepare the cloud computer to ready (or giving up) |
+| `project_create` | asking for a new project to it existing |
+| `project_switch` | choosing another project to its content showing |
+| `channel_open` | opening a channel to its messages showing |
+| `message_send` | sending a message to the cloud computer accepting it |
+| `projects_load`, `threads_load`, `messages_load` | asking for the list to receiving it |
+| `reconnect` | losing the connection to the cloud computer to being connected again |
+| `request` | one request to Fennec's cloud service, of the kind in `route` |
+
+Who measures what today:
+
+| Client | Operations and events |
+| --- | --- |
+| Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang` |
+| Fennec Desktop | `project_switch`, `channel_open`, and the service's operations above for the requests it makes |
+| `fen` command line | the same service operations, as `client` = `cli` |
+| iOS | nothing yet |
+
+### `preparation_failed`
+
+One pass of preparing the cloud computer failed. Fennec usually retries by
+itself. The detailed reason stays in the logs on your device and on your cloud
+computer; only these fields are sent:
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `step` | The step that failed | `resolve`, `shell_check`, `start_resident`, `install_magpie`, `start_magpie`, `sync_accounts`, `install_node`, `install_agents`, `recover_routes`, `unknown` |
+| `error` | Kind of error | as above |
+| `exit_code` | Exit code of the command that failed on the cloud computer | number |
+| `retrying` | Whether Fennec will retry by itself | `true`, `false` |
+| `attempts` | Which pass this was | number |
+
+### `preparation_slow`
+
+Preparation has not finished 3 minutes after it started. Sent once per
+preparation, with `step` (the stage it is on: `allocating`,
+`migrating_credentials`, `installing_session_service`, `installing_magpie`,
+`starting_magpie`, `configuring_routes`, `agents_installed`, or one of the
+steps above), `duration_ms` and `attempts`.
+
+### `ui_hang`
+
+The app's interface did not respond for at least 1 second, with `surface`
+(`panel`, `channel`, `thread`, `terminal`, `settings`, `onboarding`, `other`)
+and `duration_ms`.
+
+## Where it goes and how long it is kept
+
+Clients send events in small batches over HTTPS to
+`https://runfennec.com/api/telemetry`, a Cloudflare Worker run by the Fennec
+team. It writes them to Cloudflare Workers Analytics Engine, which keeps each
+event for **three months** and then deletes it. Only the Fennec team can query
+it. Nothing is sold or shared.
+
+How each field is stored (for anyone reading queries or the receiver):
+`index1` is `install_id`; `blob1`… are the text fields and `double1`… the
+numbers, in the order listed under `columns` in the schema. A field an event
+does not have is stored as an empty string or `-1`.
+
+## Turning it off
+
+Any of these turns it off; when it is off nothing is sent and the
+`install_id` is deleted:
+
+- **Menu bar app:** Settings → *Share anonymous usage data*.
+- **Fennec Desktop:** uses the same setting as the menu bar app.
+- **`fen` command line and the cloud computer:** `fen telemetry off`
+  (`fen telemetry on` to turn it back on, `fen telemetry` to see the state).
+- **Environment:** `FENNEC_TELEMETRY=off` or `DO_NOT_TRACK=1` in the
+  environment Fennec runs in.
+
+## The older preparation failure report
+
+Fennec 0.5.36 and 0.5.37 sent a more detailed report when preparing the cloud
+computer failed, to `https://runfennec.com/api/preparation-failure`: the step,
+exit code, a shortened error message with emails, home folder names and
+anything shaped like a secret removed, and the cloud computer's ID. The
+receiver only writes it to the Worker's log, which Cloudflare keeps for a few
+days at most; it is not stored in Analytics Engine. Later versions no longer
+send it; they send the anonymous `preparation_failed` event instead, and the
+detailed reason stays in the logs on your device and your cloud computer.
+
+## Rules for changing telemetry
+
+These keep the data comparable over time and keep this page true.
+
+- **Names.** Events are `snake_case`, a noun then a past-tense verb
+  (`operation_finished`, `preparation_failed`). Field names and values are
+  `snake_case` too. Timings are always `duration_ms`. A new timed action is a
+  new `op` value, not a new event.
+- **Fixed fields.** Every client sends all the common fields. Text fields only
+  take values from the lists in the schema; adding a value means adding it to
+  the schema.
+- **One change, three places.** Any change touches the schema, the receiver
+  (which reads the schema), and this page in the same pull request.
+  `website/deploy/telemetry.test.js` and `internal/telemetry` tests check that
+  they agree.
+- **Versions.** Adding an event, a field or a value is backwards compatible
+  and keeps `schema` the same. Changing what an existing field or value means,
+  or removing one, raises `schema`, so queries can tell old and new events
+  apart. Storage columns are only ever appended, never reused for another
+  field.
+- **Nothing personal.** No new field may hold free text, identifiers of a
+  person or their data, or anything listed under
+  [What is never collected](#what-is-never-collected).
