@@ -96,12 +96,12 @@ export default function Home() {
         <Comparison/>
       </section>
 
-      <aside className="computer-use-aside" data-reveal><div><strong>Every layer can be yours.</strong><p>Run Fennec on Runta Cloud or on a Linux server you host. Fully self-hosted needs no Runta account.</p></div><a className="text-link" href="/self-hosted/">Explore Self-hosted <ArrowUpRight size={15}/></a></aside>
-
       <section className="landing-routing" id="model-routing" aria-labelledby="routing-title" data-reveal>
         <div className="landing-section-heading"><h2 id="routing-title">Any agent. Any provider.<br/><span>Optional routing with Magpie.</span></h2></div>
         <MagpieArchitecture/>
       </section>
+
+      <aside className="computer-use-aside" data-reveal><div><strong>Every layer can be yours.</strong><p>Run Fennec on Runta Cloud or on a Linux server you host. Fully self-hosted needs no Runta account.</p></div><a className="text-link" href="/self-hosted/">Explore Self-hosted <ArrowUpRight size={15}/></a></aside>
 
       <section className="faq-section" id="faq" data-reveal><h2>A few things to know.</h2><div>{[
         ['Which agents does it support?', 'Cloud execution is available for ' + agents.map(a => a.name).join(', ') + '. Other discovered agents are marked Coming soon in the app. Cursor CLI uses cursor-agent; your Cursor editor command stays unchanged.'],

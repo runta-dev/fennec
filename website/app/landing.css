@@ -69,7 +69,7 @@
 .computer-use-aside strong { font-size:14px; font-weight:500; }
 .computer-use-aside p { font-size:12px; color:var(--muted); margin:7px 0 0; }
 .computer-use-aside > a { flex-shrink:0; }
-.landing-routing { padding:72px 0 0; }
+.landing-routing { padding:72px 0; }
 .landing-routing .landing-section-heading { margin-bottom:32px; }
 .fennec-landing .faq-section { padding-block:80px; }
 .final-setup-link { display:block; width:fit-content; margin:14px auto 0; color:var(--muted); font-size:11px; text-decoration:underline; text-underline-offset:3px; }
@@ -88,7 +88,7 @@
   .fennec-landing .supported-agents { margin-top:32px; padding-bottom:40px; }
   .fennec-landing .supported-agents ul { gap:14px 20px; }
   .landing-benefits, .landing-setup, .landing-compare, .landing-routing, .computer-use-aside { margin-inline:24px; }
-  .landing-routing { padding-top:48px; }
+  .landing-routing { padding-block:48px 44px; }
   .landing-benefits { padding-top:42px; }
   .landing-section-heading h2 { font-size:31px; letter-spacing:-1px; }
   .benefit-row { padding-block:36px; }
