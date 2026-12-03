@@ -7,6 +7,7 @@ import (
 	"fennec/internal/control"
 	"fennec/internal/controlplane"
 	"fennec/internal/setup"
+	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -41,7 +42,7 @@ func (s *daemonServices) setCloudMagpieModel(ctx context.Context, controller *co
 		if transport == nil {
 			transport, _ = channel.get(opCtx)
 		}
-		if transport != nil && transport.Supports("reconcile_routes") {
+		if transport != nil && transport.Supports("reconcile_routes") && (transport.Supports("reconcile_routes_sync") || transport.Supports("magpie_credentials_sync")) {
 			files, gatherErr := setup.GatherMagpieCredentials(s.home)
 			if gatherErr != nil {
 				stop()
@@ -50,7 +51,7 @@ func (s *daemonServices) setCloudMagpieModel(ctx context.Context, controller *co
 			}
 			rttStart := time.Now()
 			desired := []setup.AgentRoute{{Agent: agent, Model: model}}
-			raw, opErr := transport.Operate(opCtx, cloudops.Operation{Kind: "reconcile_routes", Routes: desired, MagpieCredentials: files})
+			raw, opErr := reconcileCloudMagpieModel(opCtx, transport, desired, files)
 			rttMS := float64(time.Since(rttStart).Microseconds()) / 1000
 			stop()
 			cancel()
@@ -94,6 +95,31 @@ func (s *daemonServices) setCloudMagpieModel(ctx context.Context, controller *co
 		return nil, err
 	}
 	return map[string]any{"saved": true, "agent": agent, "model": model, "location": "cloud", "preparation": state}, nil
+}
+
+type magpieModelTransport interface {
+	Supports(string) bool
+	Operate(context.Context, cloudops.Operation) (json.RawMessage, error)
+}
+
+func reconcileCloudMagpieModel(ctx context.Context, transport magpieModelTransport, routes []setup.AgentRoute, files map[string]string) (json.RawMessage, error) {
+	operation := cloudops.Operation{Kind: "reconcile_routes", Routes: routes}
+	if transport.Supports("reconcile_routes_sync") {
+		operation.MagpieCredentials = files
+	} else if len(files) > 0 {
+		if !transport.Supports("magpie_credentials_sync") {
+			return nil, fmt.Errorf("cloud model synchronization unavailable")
+		}
+		raw, err := transport.Operate(ctx, cloudops.Operation{Kind: "magpie_credentials_sync", MagpieCredentials: files})
+		if err != nil {
+			return nil, err
+		}
+		var report setup.CredentialMigrationReport
+		if json.Unmarshal(raw, &report) != nil || report.Received != len(files) {
+			return nil, fmt.Errorf("cloud model synchronization was not confirmed")
+		}
+	}
+	return transport.Operate(ctx, operation)
 }
 
 func (s *daemonServices) mergeAndPublishRouteResult(epoch uint64, runtimeID string, controller *controlplane.Controller, updated setup.RouteResult) []setup.RouteResult {

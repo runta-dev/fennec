@@ -21,6 +21,8 @@ func configurationCapability(kind string) string {
 		return "model_accounts_gzip"
 	case "magpie_credentials_sync":
 		return "magpie_credentials_sync"
+	case "reconcile_routes":
+		return "reconcile_routes_sync"
 	default:
 		return ""
 	}

@@ -134,6 +134,9 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 			// The agent's own default, to show what the thread runs.
 			if state, err := setup.LaunchModels(ctx, store.Home, agent); err == nil {
 				model = state.Model
+				if agent == "kimi" && model != "" {
+					args = append(args, "--model", model)
+				}
 			}
 		}
 		launchedModel = model

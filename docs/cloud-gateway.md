@@ -93,6 +93,9 @@ stores in its resident-channel request. The cloud merges them before applying
 and verifying the route, so a newly selected local model does not depend on the
 file watcher winning a race. No gateway restart or inference probe is involved.
 Older clients may omit these stores and retain the existing reconciliation path.
+The `reconcile_routes_sync` capability negotiates the combined, compressible
+request. For older servers, clients confirm the existing credential-sync
+operation before sending the route; they never rely on an ignored extra field.
 
 Kimi Code selects a `magpie/provider/model` table, whose provider must point to
 the loopback gateway. Existing tables switch under the shared configuration lock
@@ -101,6 +104,13 @@ That fallback explicitly passes the `magpie/` prefix, because the same unprefixe
 name can be a native Kimi model. A native model readback never confirms a Magpie
 route. Missing gateway models report `model_unavailable`; configuration failures
 log the agent and failing stage without recording credential contents.
+
+New Kimi queue threads resolve their default from the active configuration and
+pin that exact model table with `--model`. The run records the same identifier,
+including `magpie/` in gateway mode. An explicit thread or queue-worker model
+still takes precedence. Native selections use `native_model_set` to update the
+isolated cloud account configuration; gateway selections update the Magpie
+configuration instead.
 
 `TestMagpieCredentialWatcherSyncsModelEditsAfterOutage` exercises actual atomic
 file replacements, a failed upload, recovery without another local edit, model

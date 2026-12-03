@@ -66,6 +66,9 @@ func TestRoutesReuseResidentProtocol(t *testing.T) {
 	if !transport.Supports("reconcile_routes") {
 		t.Fatal("route capability missing")
 	}
+	if !transport.Supports("reconcile_routes_sync") {
+		t.Fatal("synchronized route capability missing")
+	}
 	if !transport.Supports("model_accounts") {
 		t.Fatal("account capability missing")
 	}

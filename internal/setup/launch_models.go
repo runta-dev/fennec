@@ -38,7 +38,8 @@ func magpieKimiModels(home string) (NativeModelState, error) {
 		return state, err
 	}
 	var cfg struct {
-		Models map[string]struct {
+		DefaultModel string `toml:"default_model"`
+		Models       map[string]struct {
 			Name     string `toml:"display_name"`
 			Provider string `toml:"provider"`
 		} `toml:"models"`
@@ -61,6 +62,8 @@ func magpieKimiModels(home string) (NativeModelState, error) {
 		}
 		state.Models = append(state.Models, NativeModelChoice{ID: name, Name: m.Name, Provider: m.Provider})
 	}
-	state.Model, _ = readConfiguredMagpieModel(home, "kimi")
+	if _, exists := cfg.Models[cfg.DefaultModel]; exists {
+		state.Model = cfg.DefaultModel
+	}
 	return state, nil
 }

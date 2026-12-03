@@ -143,7 +143,7 @@ func TestCompressedConfigurationReusesResidentProtocol(t *testing.T) {
 }
 
 func TestCredentialCompressionRequiresMatchingCapability(t *testing.T) {
-	for _, kind := range []string{"magpie_credentials_sync"} {
+	for _, kind := range []string{"magpie_credentials_sync", "reconcile_routes"} {
 		for _, supported := range []bool{false, true} {
 			op := cloudops.Operation{Kind: kind, MagpieCredentials: map[string]string{"providers.json": strings.Repeat("synthetic", 2000)}}
 			var wire Frame

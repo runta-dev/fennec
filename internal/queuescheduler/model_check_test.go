@@ -108,7 +108,7 @@ func TestKimiThroughMagpieUsesTheGatewayModels(t *testing.T) {
 		t.Fatalf("gateway model refused: %v", err)
 	}
 	item, ok := agentModels(t.Context(), home, "kimi")
-	if !ok || item.Model != "group/never-stuck" || len(item.Models) != 3 {
+	if !ok || item.Model != "magpie/group/never-stuck" || len(item.Models) != 3 {
 		t.Fatalf("kimi list %+v ok=%v", item, ok)
 	}
 }
