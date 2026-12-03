@@ -84,7 +84,7 @@ final class ReviewDemoUITests: XCTestCase {
         page.tap()
         XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 10), "the web page didn't open")
         XCTAssertTrue(app.webViews.staticTexts.containing(NSPredicate(format: "label CONTAINS '200 round trips'")).firstMatch.waitForExistence(timeout: 10), "the offline page body did not load")
-        attach(app, "06-web-page")
+        attach(app, "06-web-page", screen: true)
         app.buttons["Close"].tap()
 
         for _ in 0..<3 { if chart.isHittable { break }; app.swipeUp() }
