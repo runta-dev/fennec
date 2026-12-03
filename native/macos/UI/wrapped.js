@@ -15,8 +15,10 @@
 (() => {
   const copy = window.WRAPPED_COPY;
   const card = document.querySelector('#agents-wrapped-card');
-  const entry = document.querySelector('#agents-wrapped-open');
-  if (!copy || !card || !entry) return;
+  const toggle = document.querySelector('#agents-wrapped-toggle');
+  const settingsIcon = document.querySelector('#agents-wrapped-icon');
+  const labelNode = card?.querySelector('#agents-wrapped-label');
+  if (!copy || !card || !toggle) return;
   const post = message => (typeof send === 'function' ? send(message) : window.webkit?.messageHandlers?.fennec?.postMessage(message));
 
   // Stall windows mirror internal/wrapped/liveness.go (ms).
@@ -54,7 +56,17 @@
     return node;
   };
 
-  entry.querySelector('#agents-wrapped-label').textContent = copy.title;
+  const GIFT_EMOJI = '\u{1F381}';
+  const GIFT_LINE_PATHS =
+    '<path d="M10 6.5c0-1.5-1.3-3.7-3.2-3.7a1.85 1.85 0 1 0 0 3.7"/>' +
+    '<path d="M10 6.5c0-1.5 1.3-3.7 3.2-3.7a1.85 1.85 0 1 1 0 3.7"/>' +
+    '<rect x="3" y="6.5" width="14" height="3.5" rx="1"/>' +
+    '<path d="M4.2 10v6.2a1 1 0 0 0 1 1h9.6a1 1 0 0 0 1-1V10"/>' +
+    '<path d="M10 6.5v10.7"/>';
+  const GIFT_LINE_SVG = '<svg viewBox="0 0 20 20" aria-hidden="true">' + GIFT_LINE_PATHS + '</svg>';
+
+  if (labelNode) labelNode.textContent = (copy.title || 'Agents Wrapped').replace(/^\u{1F381}\s*/u, '');
+  if (settingsIcon) settingsIcon.innerHTML = GIFT_LINE_PATHS;
   card.querySelector('#agents-wrapped-sub').textContent = copy.subtitle;
 
   const dialog = document.createElement('dialog');
@@ -180,15 +192,6 @@
 
   // Header gift button: name · 🎁 · 🔔 · ⚙️. Self-contained for the season.
   // Unseen = colored emoji; seen = line-style SVG matching #bell/#settings.
-  const GIFT_EMOJI = '\u{1F381}';
-  const GIFT_LINE_SVG =
-    '<svg viewBox="0 0 20 20" aria-hidden="true">' +
-    '<path d="M10 6.5c0-1.5-1.3-3.7-3.2-3.7a1.85 1.85 0 1 0 0 3.7"/>' +
-    '<path d="M10 6.5c0-1.5 1.3-3.7 3.2-3.7a1.85 1.85 0 1 1 0 3.7"/>' +
-    '<rect x="3" y="6.5" width="14" height="3.5" rx="1"/>' +
-    '<path d="M4.2 10v6.2a1 1 0 0 0 1 1h9.6a1 1 0 0 0 1-1V10"/>' +
-    '<path d="M10 6.5v10.7"/>' +
-    '</svg>';
   const bell = document.querySelector('#bell');
   let giftBtn = document.querySelector('#wrapped-gift');
   if (!giftBtn && bell?.parentNode) {
@@ -459,11 +462,16 @@
     setDialogState(ready ? 'success' : 'consent');
     if (dialog.open) dialog.close();
   };
-  entry.onclick = openConsent;
+  toggle.onclick = () => {
+    enabled = !enabled;
+    draw();
+    post('settings:' + JSON.stringify({ agents_wrapped: enabled }));
+  };
   if (giftBtn) giftBtn.onclick = openConsent;
 
   function draw() {
-    card.hidden = !enabled;
+    card.hidden = false;
+    toggle.setAttribute('aria-checked', String(enabled));
     drawAsk();
     drawGift();
     if (!enabled && dialog.open) dialog.close();
@@ -471,7 +479,7 @@
 
   window.renderAgentsWrapped = prefs => {
     if (!prefs || typeof prefs !== 'object') return;
-    enabled = true;
+    if ('agents_wrapped' in prefs) enabled = prefs.agents_wrapped !== false;
     readConsent = prefs.wrapped_read_consent === true;
     seen = prefs.wrapped_seen === true || readConsent;
     if ('askable_agents' in prefs) askable = prefs.askable_agents === true;

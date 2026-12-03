@@ -218,12 +218,12 @@ loadingPane.append(dialogParts['.wrapped-generating'], dialogParts['.wrapped-wit
 successPane.append(dialogParts['.wrapped-success-title'], dialogParts['.wrapped-success-error'], dialogParts['.wrapped-open-again'], dialogParts['.wrapped-regenerate'], dialogParts['.wrapped-done']);
 errorPane.append(dialogParts['.wrapped-error-title'], dialogParts['.wrapped-error-detail']);
 
-const label = makeNode('span');
+const label = makeNode('label');
 const sub = makeNode('span');
-const entry = makeNode('button');
-entry.querySelector = s => (s === '#agents-wrapped-label' ? label : null);
+const toggle = makeNode('button');
+const settingsIcon = makeNode('svg');
 const card = makeNode('div');
-card.querySelector = s => (s === '#agents-wrapped-sub' ? sub : null);
+card.querySelector = s => (s === '#agents-wrapped-sub' ? sub : s === '#agents-wrapped-label' ? label : null);
 
 const headerLogin = makeNode('button');
 headerLogin.className = 'header-login';
@@ -243,7 +243,8 @@ const document = {
   body: { append(d) { dialog = d; } },
   querySelector: s => {
     if (s === '#agents-wrapped-card') return card;
-    if (s === '#agents-wrapped-open') return entry;
+    if (s === '#agents-wrapped-toggle') return toggle;
+    if (s === '#agents-wrapped-icon') return settingsIcon;
     if (s === '#bell') return bell;
     if (s === '#wrapped-gift') return giftBtn;
     if (s === '#wrapped-gift-dot' || s === '.wrapped-gift-dot') {
@@ -320,15 +321,40 @@ function assertLineGift(btn, msg) {
 
 assert.equal(copy.title, '\u{1F381} Agents Wrapped');
 assert.equal(copy.subtitle, 'Your year with your agents');
-assert.equal(label.textContent, copy.title);
+assert.equal(label.textContent, 'Agents Wrapped', 'settings row omits emoji and uses line SVG icon');
+assert.equal(label.textContent.includes('\u{1F381}'), false, 'no emoji in settings row label');
+assert.match(settingsIcon._innerHTML, /<rect x="3" y="6\.5" width="14" height="3\.5" rx="1"\/>/, 'settings row uses the same gift SVG asset');
 assert.equal(sub.textContent, copy.subtitle);
 assert.ok(!/Wrapped \(preview\)/i.test(source + copySource), 'no preview label');
 
+// Settings switch defaults on; toggling hides/restores header gift button and persists.
+assert.equal(card.hidden, false, 'settings card visible');
+assert.equal(toggle.getAttribute('aria-checked'), 'true', 'settings switch defaults on');
+assert.equal(giftBtn.hidden, false, 'header gift button visible by default');
+sent.length = 0;
+toggle.onclick();
+assert.equal(toggle.getAttribute('aria-checked'), 'false', 'switch turns off');
+assert.equal(card.hidden, false, 'settings card stays visible so user can re-enable');
+assert.equal(giftBtn.hidden, true, 'header gift button hides when switched off');
+assert.deepEqual(sent, ['settings:{"agents_wrapped":false}'], 'turning off persists agents_wrapped:false');
+sent.length = 0;
+toggle.onclick();
+assert.equal(toggle.getAttribute('aria-checked'), 'true', 'switch turns back on');
+assert.equal(giftBtn.hidden, false, 'header gift button reappears when switched on');
+assert.deepEqual(sent, ['settings:{"agents_wrapped":true}'], 'turning on persists agents_wrapped:true');
+
+// Persisted off/on state from daemon settings view.
 windowObj.renderAgentsWrapped({ agents_wrapped: false, askable_agents: true });
-assert.equal(card.hidden, false, 'settings entry visible without developer toggle');
+assert.equal(card.hidden, false, 'settings card stays visible when persisted off');
+assert.equal(toggle.getAttribute('aria-checked'), 'false', 'switch reflects persisted off');
+assert.equal(giftBtn.hidden, true, 'header gift hidden when persisted off');
+windowObj.renderAgentsWrapped({ agents_wrapped: true, askable_agents: true });
+assert.equal(toggle.getAttribute('aria-checked'), 'true', 'switch reflects persisted on');
+assert.equal(giftBtn.hidden, false, 'header gift visible when persisted on');
 assert.equal(windowObj.agentsWrappedState().enabled, true);
-entry.onclick();
-assert.equal(dialog.open, true, 'consent opens without developer toggle');
+const entry = giftBtn;
+windowObj.openAgentsWrapped();
+assert.equal(dialog.open, true, 'consent opens from Wrapped entry');
 assert.equal(dialog.getAttribute('data-state'), 'consent');
 
 assert.equal(dialogParts['#wrapped-dialog-title'].textContent, copy.title);
@@ -400,7 +426,7 @@ assert.ok(!/wrapped-gift-dot/.test(source), 'wrapped.js never creates a gift-dot
 assert.ok(!/wrapped-gift-dot/.test(panelCss), 'panel.css has no wrapped-gift-dot rules');
 assert.match(panelCss, /#settings,#bell,#wrapped-gift\{[^}]*width:28px;height:28px;flex:none;border-radius:var\(--control-radius\)/);
 assert.match(panelCss, /#settings:hover,#bell:hover,#wrapped-gift:hover/);
-assert.match(source, /<svg viewBox="0 0 20 20" aria-hidden="true">[\s\S]*<rect x="3" y="6\.5" width="14" height="3\.5" rx="1"\/>/, 'gift SVG matches bell/settings optical size and vertical center');
+assert.match(source, /GIFT_LINE_PATHS[\s\S]*<rect x="3" y="6\.5" width="14" height="3\.5" rx="1"\/>/, 'gift SVG matches bell/settings optical size and vertical center');
 
 assert.ok(giftBtn, 'gift button created');
 assert.equal(windowObj.agentsWrappedState().giftBeforeBell, true);

@@ -16,6 +16,11 @@ func TestDesktopSettingsResponseGatesAgentsWrappedToDarwin(t *testing.T) {
 			t.Fatalf("agents_wrapped on %s = %v, want %v", goos, got, want)
 		}
 	}
+	wrappedGOOS = "darwin"
+	viewOff := desktopSettingsResponse(t.TempDir(), desktopPreferences{NoAgentsWrapped: true}, audit.Summary{})
+	if got := viewOff["agents_wrapped"]; got != false {
+		t.Fatalf("agents_wrapped on darwin with NoAgentsWrapped = %v, want false", got)
+	}
 }
 
 func TestDesktopSettingsResponseWrappedNeighborsIgnoreOS(t *testing.T) {

@@ -67,13 +67,13 @@ type desktopPreferences struct {
 	// upgrades from pre-FEN-171 configs that explicitly set fennec_terminal=true
 	// preserve that opt-in until fennec_desktop is explicitly saved.
 	FennecDesktop bool `json:"fennec_desktop,omitempty"`
-	// AgentsWrapped is retained for older preference files and ignored for
-	// gating: the settings view reports Wrapped on only when the OS is darwin
-	// (see wrappedGOOS).
+	// AgentsWrapped is retained for older preference files; NoAgentsWrapped
+	// persists turning the menu bar entry off in Settings (on by default).
 	// WrappedReadConsent remembers its required consent to read local logs.
 	// WrappedSeen clears the header gift badge after the person opens Wrapped.
 	// Asking agents is never remembered.
 	AgentsWrapped      bool `json:"agents_wrapped,omitempty"`
+	NoAgentsWrapped    bool `json:"no_agents_wrapped,omitempty"`
 	WrappedReadConsent bool `json:"wrapped_read_consent,omitempty"`
 	WrappedSeen        bool `json:"wrapped_seen,omitempty"`
 	// WrappedLastOutput is the page of the last Wrapped that was generated and
@@ -442,8 +442,8 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			next.GetStartedDone = next.GetStartedDone || *request.GetStartedDone
 		}
 		if request.AgentsWrapped != nil && !importing {
-			// Ignored for gating; kept so older clients can still POST the key.
 			next.AgentsWrapped = *request.AgentsWrapped
+			next.NoAgentsWrapped = !*request.AgentsWrapped
 		}
 		if request.WrappedConsent != nil && !importing {
 			next.WrappedReadConsent = *request.WrappedConsent
