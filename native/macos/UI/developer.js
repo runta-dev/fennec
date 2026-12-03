@@ -1,5 +1,6 @@
 // Developer debug modal: Ctrl + 5 clicks on the Fennec avatar switches Runta
-// environment (production / integration / custom HTTPS) and SSH TCP_NODELAY.
+// environment (production / integration / custom HTTPS), SSH TCP_NODELAY and
+// the Agents Wrapped entry in Settings.
 (() => {
   const brand = document.querySelector('.brand');
   const badge = document.querySelector('#env-badge');
@@ -12,8 +13,10 @@
     api_endpoint: 'https://api.runta.com',
     dashboard_url: 'https://dashboard.runta.com',
     ssh_host: 'ssh.runta.com',
-    ssh_nodelay: true
+    ssh_nodelay: true,
+    agents_wrapped: false
   };
+  const wrappedCopy = window.WRAPPED_COPY || {};
 
   const t = token => (typeof translate === 'function' ? translate(token) : token);
 
@@ -43,6 +46,10 @@
     '<div class="developer-toggle-row">' +
     '<span id="developer-nodelay-label">SSH TCP_NODELAY</span>' +
     '<button type="button" class="switch" id="developer-nodelay" role="switch" aria-checked="true" aria-labelledby="developer-nodelay-label"></button>' +
+    '</div>' +
+    '<div class="developer-toggle-row">' +
+    '<span class="developer-toggle-text"><span id="developer-wrapped-label"></span><span class="developer-toggle-sub" id="developer-wrapped-sub"></span></span>' +
+    '<button type="button" class="switch" id="developer-wrapped" role="switch" aria-checked="false" aria-labelledby="developer-wrapped-label" aria-describedby="developer-wrapped-sub"></button>' +
     '</div>';
   document.body?.append(dialog);
 
@@ -58,6 +65,9 @@
   const apiValue = dialog.querySelector('#developer-api-value');
   const sshValue = dialog.querySelector('#developer-ssh-value');
   const nodelayBtn = dialog.querySelector('#developer-nodelay');
+  const wrappedLabel = dialog.querySelector('#developer-wrapped-label');
+  const wrappedSub = dialog.querySelector('#developer-wrapped-sub');
+  const wrappedBtn = dialog.querySelector('#developer-wrapped');
 
   let customExpanded = false;
 
@@ -114,6 +124,9 @@
     apiValue.textContent = state.api_endpoint || 'https://api.runta.com';
     sshValue.textContent = state.ssh_host || 'ssh.runta.com';
     nodelayBtn.setAttribute('aria-checked', String(state.ssh_nodelay !== false));
+    wrappedLabel.textContent = wrappedCopy.title || '';
+    wrappedSub.textContent = wrappedCopy.subtitle || '';
+    wrappedBtn.setAttribute('aria-checked', String(state.agents_wrapped === true));
 
     if (badge) {
       const nonProd = state.environment && state.environment !== 'production';
@@ -163,6 +176,13 @@
     draw();
     send('settings:' + JSON.stringify({ ssh_nodelay: next }));
   };
+  wrappedBtn.onclick = () => {
+    const next = state.agents_wrapped !== true;
+    state = { ...state, agents_wrapped: next };
+    draw();
+    window.setAgentsWrappedEnabled?.(next);
+    send('settings:' + JSON.stringify({ agents_wrapped: next }));
+  };
 
   function recordCtrlClick(event) {
     if (!event.ctrlKey) {
@@ -204,7 +224,8 @@
       api_endpoint: prefs.api_endpoint || derived.api,
       dashboard_url: prefs.dashboard_url || state.dashboard_url,
       ssh_host: prefs.ssh_host || derived.ssh,
-      ssh_nodelay: prefs.ssh_nodelay !== undefined ? prefs.ssh_nodelay !== false : prefs.no_ssh_nodelay !== true
+      ssh_nodelay: prefs.ssh_nodelay !== undefined ? prefs.ssh_nodelay !== false : prefs.no_ssh_nodelay !== true,
+      agents_wrapped: prefs.agents_wrapped === true
     };
     draw();
   };

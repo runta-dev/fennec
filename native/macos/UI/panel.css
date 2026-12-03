@@ -795,3 +795,14 @@ nav button{padding:3px 7px}
 :root[data-theme=dark] .onboarding-cta:disabled{background:var(--orange);border-color:var(--orange);color:#fff;opacity:.5}
 :root[data-theme=dark] .onboarding-login-hint{color:var(--muted)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .onboarding-cta:disabled{background:var(--orange);border-color:var(--orange);color:#fff;opacity:.5}:root:not([data-theme=light]) .onboarding-login-hint{color:var(--muted)}}
+/* Agents Wrapped (developer options): toggle subtitle and consent page; flat, no glows, gradients or shadows beyond the shared dialog. */
+.developer-toggle-text{display:flex;flex-direction:column;gap:2px}.developer-toggle-sub{font-size:11px;color:var(--muted)}
+.wrapped-dialog{width:min(420px,calc(100vw - 28px))}
+.wrapped-head{margin-bottom:12px}.wrapped-head strong{font-size:13.5px;font-weight:500}.wrapped-head .wrapped-sub{margin:2px 0 0;font-size:11px;color:var(--muted)}
+.wrapped-item{display:flex;gap:9px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--line);font-size:12px;line-height:1.5}
+.wrapped-item input{margin:3px 0 0;flex:none;accent-color:var(--orange)}
+.wrapped-lines{display:flex;flex-direction:column;gap:2px;min-width:0}
+.wrapped-question{font-weight:500}.wrapped-line{color:var(--text)}
+.wrapped-prompt{margin:4px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--expanded);font:11px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;user-select:text}
+.wrapped-actions{display:flex;justify-content:flex-end;gap:7px;margin-top:6px}
+.wrapped-actions .wrapped-open{background:var(--orange);border-color:var(--orange);color:#fff}

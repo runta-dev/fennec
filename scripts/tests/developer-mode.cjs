@@ -39,13 +39,17 @@ const dialogNodes = {
   '.developer-custom-apply': makeNode('button'),
   '#developer-api-value': makeNode('code'),
   '#developer-ssh-value': makeNode('code'),
-  '#developer-nodelay': makeNode('button')
+  '#developer-nodelay': makeNode('button'),
+  '#developer-wrapped-label': makeNode('span'),
+  '#developer-wrapped-sub': makeNode('span'),
+  '#developer-wrapped': makeNode('button')
 };
 let createdDialog = null;
 const sent = [];
 
+const wrappedEnabled = [];
 const context = vm.createContext({
-  window: {},
+  window: { setAgentsWrappedEnabled: on => wrappedEnabled.push(on) },
   Date,
   URL,
   document: {
@@ -61,6 +65,7 @@ const context = vm.createContext({
   send: msg => sent.push(msg)
 });
 
+vm.runInContext(fs.readFileSync('native/macos/UI/wrapped-copy.js', 'utf8'), context);
 vm.runInContext(source, context);
 
 // 1. Plain clicks without Ctrl never open the developer modal.
@@ -89,4 +94,17 @@ dialogNodes['#developer-nodelay'].onclick();
 assert.equal(sent.pop(), 'settings:{"ssh_nodelay":false}');
 assert.equal(dialogNodes['#developer-nodelay'].attrs['aria-checked'], 'false');
 
-console.log('PASS developer modal Ctrl+5-click gesture, integration endpoint switch, and SSH TCP_NODELAY toggle');
+// 5. The Agents Wrapped toggle uses the shared copy, starts off, and persists.
+assert.equal(dialogNodes['#developer-wrapped-label'].textContent, '\u{1F381} Agents Wrapped');
+assert.equal(dialogNodes['#developer-wrapped-sub'].textContent, 'Your year with your agents');
+assert.equal(dialogNodes['#developer-wrapped'].attrs['aria-checked'], 'false');
+dialogNodes['#developer-wrapped'].onclick();
+assert.equal(sent.pop(), 'settings:{"agents_wrapped":true}');
+assert.equal(dialogNodes['#developer-wrapped'].attrs['aria-checked'], 'true');
+assert.deepEqual(wrappedEnabled, [true]);
+dialogNodes['#developer-wrapped'].onclick();
+assert.equal(sent.pop(), 'settings:{"agents_wrapped":false}');
+assert.deepEqual(wrappedEnabled, [true, false]);
+assert.ok(!/Wrapped \(preview\)/i.test(source), 'no preview label');
+
+console.log('PASS developer modal Ctrl+5-click gesture, integration endpoint switch, SSH TCP_NODELAY and Agents Wrapped toggles');
