@@ -5,10 +5,11 @@ import (
 	"strings"
 )
 
-// Greeting-card note style: tints, tabs, and geometry live here so the card
-// is restyled in one place. CSS under .cn in render/assets/style.css mirrors
-// the visual tokens (radius, shadow, padding, tab size); layout numbers are
-// applied as inline left/top/width/height/rotate/z-index from LayoutSignedNotes.
+// Greeting-card note style: tints, tabs, geometry, and fit live here so the
+// card is restyled in one place. CSS under .cn in render/assets/style.css
+// mirrors the visual tokens; layout numbers are applied as inline styles
+// from LayoutSignedNotes. A measured-fit step in the page then trims the
+// handwriting to the real glyph box so nothing is clipped.
 const (
 	NoteTintCodex  = "#E6EAF7"
 	NoteTintClaude = "#F5E6E0"
@@ -27,10 +28,28 @@ const (
 	NoteTabW1      = 104
 	NoteTabH2      = 14
 	NoteTabW2      = 92
-	NoteTabH3      = 12
-	NoteTabW3      = 80
-	NoteOverlapMax = 16.0 // two-up horizontal overlap stays this narrow
-	NoteSigInset   = 40.0 // signature stays this far from the right / overlap edge
+	NoteTabH3      = 10
+	NoteTabW3      = 72
+	NoteOverlapMax = 16.0
+	NoteSigInset   = 40.0
+	NoteMargin     = 48.0 // canvas breathing room after rotation
+	NoteSigGap     = 12.0 // icon-to-name gap
+	NoteSigRow     = 56.0 // reserved signature row height inside the card
+	NoteLineHeight = 1.2
+	// Handwritten glyph width ≈ this fraction of the font size (Bradley Hand).
+	NoteGlyphFactor = 0.68
+
+	NoteFontMax1 = 52
+	NoteFontMin1 = 28
+	NoteFontMax2 = 38
+	NoteFontMin2 = 22
+	NoteFontMax3 = 30
+	NoteFontMin3 = 18
+
+	// Padding mirrors style.css (.nN .npatch). Top must clear tab + 12px.
+	NotePadTop1, NotePadX1, NotePadBot1 = 36.0, 48.0, 24.0
+	NotePadTop2, NotePadX2, NotePadBot2 = 32.0, 44.0, 20.0
+	NotePadTop3, NotePadX3, NotePadBot3 = 28.0, 36.0, 18.0
 )
 
 // NotePalette lists every allowed note fill. Render falls back to the first
@@ -48,6 +67,7 @@ type NoteLayout struct {
 	Rotate float64 `json:"rotate"` // degrees
 	Color  string  `json:"color"`
 	Z      int     `json:"z"`
+	FontPx int     `json:"font_px"` // fitted handwriting size for this card
 }
 
 // NoteTint returns the approved fill for an agent note (or the empty card).
@@ -82,8 +102,64 @@ func normalizeNoteAgent(agent string) string {
 	return strings.ToLower(strings.TrimSpace(agent))
 }
 
+// NoteFontRange is the start (max) and floor (min) handwriting size for a
+// greeting card with n notes.
+func NoteFontRange(n int) (max, min int) {
+	switch {
+	case n <= 1:
+		return NoteFontMax1, NoteFontMin1
+	case n == 2:
+		return NoteFontMax2, NoteFontMin2
+	default:
+		return NoteFontMax3, NoteFontMin3
+	}
+}
+
+func notePadding(n int) (top, x, bot float64) {
+	switch {
+	case n <= 1:
+		return NotePadTop1, NotePadX1, NotePadBot1
+	case n == 2:
+		return NotePadTop2, NotePadX2, NotePadBot2
+	default:
+		return NotePadTop3, NotePadX3, NotePadBot3
+	}
+}
+
+// FitNoteFontPx picks a handwriting size so runes of text fit the note's
+// text area at the given card count. Line count comes from inner width /
+// glyph width; the size never drops below the per-count minimum.
+func FitNoteFontPx(noteCount int, cardW, cardH float64, runes int) int {
+	max, min := NoteFontRange(noteCount)
+	if runes <= 0 {
+		runes = MaxAgentQuoteRunes
+	}
+	top, padX, bot := notePadding(noteCount)
+	innerW := cardW - 2*padX
+	if innerW < 40 {
+		innerW = 40
+	}
+	textH := cardH - top - bot - NoteSigRow
+	if textH < float64(min)*NoteLineHeight {
+		textH = float64(min) * NoteLineHeight
+	}
+	for fs := max; fs >= min; fs-- {
+		gw := float64(fs) * NoteGlyphFactor
+		cpl := math.Floor(innerW / gw)
+		if cpl < 1 {
+			cpl = 1
+		}
+		lines := math.Ceil(float64(runes) / cpl)
+		if lines*float64(fs)*NoteLineHeight <= textH+0.5 {
+			return fs
+		}
+	}
+	return min
+}
+
 // LayoutSignedNotes places 1 to 3 notes from the approved mock geometry.
-// Tint and tab follow the note's agent; tilt and z-index are fixed per slot.
+// Tint and tab follow the note's agent; tilt, z-index, and fitted font size
+// are fixed per slot / count.
 func LayoutSignedNotes(quotes []AgentQuote) []NoteLayout {
 	if len(quotes) == 0 {
 		return nil
@@ -95,10 +171,15 @@ func LayoutSignedNotes(quotes []AgentQuote) []NoteLayout {
 	out := make([]NoteLayout, 0, len(quotes))
 	for i, q := range quotes {
 		s := slots[i]
+		runes := len([]rune(strings.TrimSpace(q.Line)))
+		if runes == 0 {
+			runes = MaxAgentQuoteRunes
+		}
 		out = append(out, NoteLayout{
 			Agent: q.Agent, Line: q.Line,
 			X: s.x, Y: s.y, W: s.w, H: s.h,
 			Rotate: s.rotate, Color: NoteTint(q.Agent), Z: s.z,
+			FontPx: FitNoteFontPx(len(quotes), s.w, s.h, runes),
 		})
 	}
 	return out
@@ -112,30 +193,40 @@ type noteSlot struct {
 func noteSlots(n int) []noteSlot {
 	switch n {
 	case 1:
-		// Centered Codex-sized card, no tilt.
-		return []noteSlot{{220, 540, 640, 768, 0, 2}}
+		// Centered, no tilt.
+		return []noteSlot{{220, 520, 640, 820, 0, 2}}
 	case 2:
-		// Slight offset + narrow overlap. Left card is inset (~104) so its
-		// bottom-right signature stays clear of the overlapping card even
-		// after the outward tilts expand both AABBs toward the middle.
-		const w, h = 470.0, 564.0
-		left := 104.0
-		overlap := 8.0 // well under NoteOverlapMax; keeps sig clear of right AABB
-		right := left + w - overlap
+		// Breathing room (>= NoteMargin) from each canvas edge after rotation.
+		// Right card (often Codex) sits inward; a small gap keeps signatures
+		// clear of the neighboring rotated AABB.
+		const h, rot, gap = 600.0, 4.0, 28.0
+		rotPad := noteRotPad(440, h, rot)
+		left := NoteMargin + rotPad
+		maxRight := NoteCardW - NoteMargin - rotPad
+		w := math.Floor((maxRight - left - gap) / 2)
+		if w > 440 {
+			w = 440
+		}
+		right := left + w + gap
 		return []noteSlot{
-			{left, 590, w, h, -4, 2},
-			{right, 635, w, h, 4, 3},
+			{left, 560, w, h, -rot, 2},
+			{right, 600, w, h, rot, 3},
 		}
 	}
-	// Two up, one below; slight overlap only; headline stays uncovered.
-	// Top pair kept just under NoteOverlapMax so rotated AABBs leave each
-	// signature clear of the neighboring card.
+	// Two up, one below; tall enough for a fitted 120-char note.
+	const w, h = 380.0, 520.0
 	return []noteSlot{
-		{145, 540, 390, 468, -5, 2},
-		{528, 558, 390, 468, 3, 3},
-		// Below the top row so top-right signatures clear this card's AABB.
-		{345, 1040, 390, 468, -2, 4},
+		{140, 520, w, h, -5, 2},
+		{560, 540, w, h, 3, 3},
+		{350, 1060, w, h, -2, 4},
 	}
+}
+
+// noteRotPad is how far a rotated note's AABB grows past its unrotated box
+// on each side (enough slack for NoteMargin checks).
+func noteRotPad(w, h, deg float64) float64 {
+	rad := deg * math.Pi / 180
+	return 0.5*(w*math.Abs(math.Sin(rad))+h*(1-math.Abs(math.Cos(rad)))) + 8
 }
 
 // NoteBounds returns the axis-aligned bounding box of a rotated note.
