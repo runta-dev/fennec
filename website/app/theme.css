@@ -95,7 +95,6 @@ body {
 
 :root[data-theme="dark"] .hero h1 span,
 :root[data-theme="dark"] .landing-section-heading h2 > span,
-:root[data-theme="dark"] .for-agent-copy h2 > span,
 :root[data-theme="dark"] .intro-section h2 span,
 :root[data-theme="dark"] .cu-bench h2 span {
   color: #8b8f9c;
@@ -107,7 +106,6 @@ body {
 
 :root[data-theme="dark"] .benefit-proof,
 :root[data-theme="dark"] .setup-costs,
-:root[data-theme="dark"] .agent-prompt-card,
 :root[data-theme="dark"] .mobile-stage,
 :root[data-theme="dark"] .cli-card,
 :root[data-theme="dark"] .cu-table-card {

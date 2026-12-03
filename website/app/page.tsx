@@ -7,7 +7,6 @@ import Demo from '../components/Demo';
 import HeroLoop from '../components/HeroLoop';
 import MobileShowcase from '../components/MobileShowcase';
 import MotionEffects from '../components/MotionEffects';
-import AgentPrompt from '../components/AgentPrompt';
 import Comparison from '../components/Comparison';
 import { agents } from '../components/agents';
 import { SiteHeader, SiteFooter, repo } from '../components/SiteChrome';
@@ -95,18 +94,6 @@ export default function Home() {
       <section className="landing-compare" id="compare" aria-labelledby="compare-title" data-reveal>
         <div className="landing-section-heading"><h2 id="compare-title">Every machine you own.<br/><span>How Fennec compares.</span></h2></div>
         <Comparison/>
-      </section>
-
-      <section className="landing-for-agent" id="for-agent" aria-labelledby="for-agent-title" data-reveal>
-        <div className="for-agent-grid">
-          <div className="for-agent-copy">
-            <span className="for-agent-label">For agents</span>
-            <h2 id="for-agent-title">Connect your agent.<br/><span>Delegate coding to Fennec.</span></h2>
-            <p>Once connected, your personal agent — Muse, Grok Bot, or Dots — can hand coding tasks to Fennec to run on a cloud computer. You assign work, check progress, and review results right in chat.</p>
-            <p>Send this prompt to your agent to get started. It installs <code>fen</code> and sends you a link to approve sign-in.</p>
-          </div>
-          <AgentPrompt/>
-        </div>
       </section>
 
       <aside className="computer-use-aside" data-reveal><div><strong>Every layer can be yours.</strong><p>Run Fennec on Runta Cloud or on a Linux server you host. Fully self-hosted needs no Runta account.</p></div><a className="text-link" href="/self-hosted/">Explore Self-hosted <ArrowUpRight size={15}/></a></aside>

@@ -127,21 +127,21 @@
 :root[data-theme='dark'] .mac-menubar-item img { filter: brightness(0) invert(1); }
 :root .fennec-window { border-radius: 12px; border-color: var(--border-strong); box-shadow: var(--shadow); }
 :root .product-demo { border-color: var(--border-strong); border-radius: 12px; box-shadow: var(--shadow); }
-:root .fennec-landing :is(.landing-benefits, .landing-setup, .landing-compare, .landing-for-agent, .landing-routing, .computer-use-aside, .landing-mobile, .faq-section) {
+:root .fennec-landing :is(.landing-benefits, .landing-setup, .landing-compare, .landing-routing, .computer-use-aside, .landing-mobile, .faq-section) {
   width: calc(100% - 2 * var(--site-gutter));
   max-width: var(--site-width);
   margin-inline: auto;
 }
 :root .fennec-landing :is(.landing-benefits, .landing-routing) { padding-top: 80px; }
-:root .fennec-landing :is(.landing-section-heading h2, .for-agent-copy h2, .mobile-copy h2, .faq-section h2) {
+:root .fennec-landing :is(.landing-section-heading h2, .mobile-copy h2, .faq-section h2) {
   font-size: clamp(30px, 2.4vw + 23px, 40px);
   line-height: 1.05;
   font-weight: 400;
   letter-spacing: -0.03em;
 }
-:root .fennec-landing :is(.landing-section-heading h2, .for-agent-copy h2, .mobile-copy h2) > span { color: var(--muted); }
+:root .fennec-landing :is(.landing-section-heading h2, .mobile-copy h2) > span { color: var(--muted); }
 :root .fennec-landing .benefit-copy h3 { font-size: 24px; font-weight: 400; letter-spacing: -0.025em; line-height: 1.2; }
-:root .fennec-landing :is(.benefit-copy p, .for-agent-copy p, .mobile-copy p) { font-size: 16px; line-height: 1.6; }
+:root .fennec-landing :is(.benefit-copy p, .mobile-copy p) { font-size: 16px; line-height: 1.6; }
 :root .benefit-row { gap: 64px; padding-block: 56px; }
 :root .supported-agents { max-width: var(--site-width); padding-inline: var(--site-gutter); }
 :root .fennec-landing .supported-agents h2 { font-weight: 400; color: var(--muted); }
@@ -149,13 +149,13 @@
 :root .fennec-landing .supported-agents li { padding: 9px 13px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 13px; font-weight: 400; }
 :root .fennec-landing .supported-agents li:hover { transform: none; border-color: var(--border-strong); }
 :root .fennec-landing .supported-agents li img { width: 20px; height: 20px; }
-:root :is(.benefit-proof, .setup-costs, .agent-prompt-card, .mobile-stage, .permission-showcase, .magpie-architecture) { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-subtle); box-shadow: none; }
+:root :is(.benefit-proof, .setup-costs, .mobile-stage, .permission-showcase, .magpie-architecture) { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-subtle); box-shadow: none; }
 :root :is(.benefit-proof, .setup-costs):hover { border-color: var(--border-strong); box-shadow: none; }
 :root .resume-session > div { min-width: 0; }
 :root .resume-session strong { font-size: 13px; overflow-wrap: anywhere; }
 :root .resume-session span { font-size: 11px; }
 :root .resume-proof > code > span { color: var(--muted); }
-:root .setup-grid, :root .for-agent-grid { gap: 64px; }
+:root .setup-grid { gap: 64px; }
 :root .setup-steps p, :root .setup-costs dl > div { font-size: 14px; }
 :root .setup-steps li:hover > span { background: var(--surface-hover); transform: none; }
 :root .agent-icon-badge { border-color: var(--surface); }
@@ -220,11 +220,11 @@
   background-size: 128px 128px, 100% 100%, 100% 100%;
   background-blend-mode: var(--frost-blend), normal, normal;
 }
-:root .fennec-landing :is(.landing-benefits, .landing-mobile, .landing-setup, .landing-compare, .landing-for-agent, .computer-use-aside, .landing-routing, .faq-section) {
+:root .fennec-landing :is(.landing-benefits, .landing-mobile, .landing-setup, .landing-compare, .computer-use-aside, .landing-routing, .faq-section) {
   position: relative;
   border-color: var(--site-rule);
 }
-:root .fennec-landing :is(.landing-benefits, .landing-mobile, .landing-setup, .landing-compare, .landing-for-agent, .computer-use-aside, .landing-routing, .faq-section)::before {
+:root .fennec-landing :is(.landing-benefits, .landing-mobile, .landing-setup, .landing-compare, .computer-use-aside, .landing-routing, .faq-section)::before {
   content: '';
   position: absolute;
   inset-block: 0;
@@ -232,7 +232,7 @@
   border-inline: 1px solid var(--site-rule);
   pointer-events: none;
 }
-:root .fennec-landing :is(.landing-benefits, .landing-mobile, .landing-setup, .landing-compare, .landing-for-agent, .computer-use-aside, .landing-routing, .faq-section)::after {
+:root .fennec-landing :is(.landing-benefits, .landing-mobile, .landing-setup, .landing-compare, .computer-use-aside, .landing-routing, .faq-section)::after {
   content: '';
   position: absolute;
   top: -2px;
@@ -249,7 +249,7 @@
   :root .site-header:not(.fennec-header) { display: grid; grid-template-columns: minmax(0, 1fr) auto; height: auto; padding-block: 12px; gap: 12px; }
   :root .site-header:not(.fennec-header) .header-actions { grid-column: 2; grid-row: 1; margin: 0; }
   :root .site-header:not(.fennec-header) nav { grid-row: 2; grid-column: 1 / -1; }
-  :root .benefit-row, :root .setup-grid, :root .for-agent-grid { gap: 32px; }
+  :root .benefit-row, :root .setup-grid { gap: 32px; }
 }
 @media (max-width: 760px) {
   :root { --site-gutter: 20px; }
