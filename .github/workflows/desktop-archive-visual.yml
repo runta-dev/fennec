@@ -1,4 +1,4 @@
-name: Desktop archived disclosure visuals
+name: Desktop archived footer visuals
 on:
   push:
     branches: [main]
@@ -14,7 +14,7 @@ on:
       before:
         description: Baseline commit for the native comparison
         required: true
-        default: 6a79edb8c7f54203032ad528fccb02bd10423515
+        default: 0f29a473
 permissions:
   contents: read
 jobs:
@@ -43,7 +43,7 @@ jobs:
           cache-on-failure: true
       - name: Capture both revisions with native fonts and renderer
         env:
-          BEFORE_REF: ${{ inputs.before || '6a79edb8c7f54203032ad528fccb02bd10423515' }}
+          BEFORE_REF: ${{ inputs.before || '0f29a473' }}
           AFTER_REF: ${{ github.sha }}
         run: |
           set -euo pipefail
@@ -52,10 +52,11 @@ jobs:
           jq '(.responses["/v1/projects"][] | select(.id == "website")).archived = true' desktop/fixtures/design.json > "$RUNNER_TEMP/archive.json"
           for revision in before after; do
             source_ref="$BEFORE_REF"
-            if [ "$revision" = after ]; then source_ref="$AFTER_REF"; fi
+            layout=row
+            if [ "$revision" = after ]; then source_ref="$AFTER_REF"; layout=footer; fi
             git checkout --detach "$source_ref"
             cargo build --manifest-path desktop/Cargo.toml --bin fennec-desktop --locked
-            bash "$RUNNER_TEMP/shots.sh" "$PWD/desktop/target/debug/fennec-desktop" "$RUNNER_TEMP/archive-shots/$revision" "$RUNNER_TEMP/archive.json"
+            bash "$RUNNER_TEMP/shots.sh" "$PWD/desktop/target/debug/fennec-desktop" "$RUNNER_TEMP/archive-shots/$revision" "$RUNNER_TEMP/archive.json" "$layout"
           done
           for language in en-US zh-CN; do
             FENNEC_LANGUAGE="$language" cargo test --manifest-path desktop/Cargo.toml --bin fennec-desktop --locked -- project_archive_tests --test-threads=1
@@ -63,6 +64,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: archived-disclosure-screenshots
+          name: archived-footer-screenshots
           path: ${{ runner.temp }}/archive-shots
           if-no-files-found: error

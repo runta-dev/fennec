@@ -1,5 +1,5 @@
 //! FEN-619: project archiving from the sidebar context menu, the collapsible
-//! Archived section above the sidebar footer, read-only channel view, and
+//! Archived footer button, read-only channel view, and
 //! unarchiving back to the sidebar.
 
 use super::context_menu::Target;
@@ -41,8 +41,12 @@ fn test_window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTes
 fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     let (app, cx) = test_window(cx);
 
-    // No archived section when 0 projects are archived.
+
     assert!(cx.debug_bounds("rail-archived-section").is_none());
+    let empty_toggle = cx.debug_bounds("rail-archived-toggle").expect("archive button remains visible");
+    cx.simulate_click(empty_toggle.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("rail-archived-list").is_none());
     assert!(cx.debug_bounds("rail-queue-alpha").is_some());
     assert!(cx.debug_bounds("rail-queue-beta").is_some());
 
@@ -57,7 +61,7 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
         assert!(!labels.contains(&"delete_queue"), "delete_queue must be removed: {labels:?}");
     });
 
-    // Archive Beta: leaves main list, Archived section appears above footer.
+
     test_board::set("/v1/projects/beta", json!({"id": "beta", "name": "Beta", "key": "BET", "archived": true}));
     test_board::set("/v1/projects", json!([
         {"id": "alpha", "name": "Alpha", "key": "ALP", "archived": false},
@@ -69,35 +73,24 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("rail-queue-alpha").is_some());
     assert!(cx.debug_bounds("rail-queue-beta").is_none());
-    assert!(cx.debug_bounds("rail-archived-section").is_some());
-    let toggle_bounds = cx.debug_bounds("rail-archived-toggle").expect("archived toggle rendered");
-    let section_bounds = cx.debug_bounds("rail-archived-section").expect("archived section rendered");
-    // FEN-699: sidebar Archived row omits the archived count while keeping its
-    // full-width clickable row and height intact.
+    assert!(cx.debug_bounds("rail-archived-section").is_none());
+    assert!(cx.debug_bounds("rail-archived-label").is_none());
+    assert!(cx.debug_bounds("rail-archived-chevron").is_none());
     assert!(cx.debug_bounds("rail-archived-count").is_none());
-    let label = cx.debug_bounds("rail-archived-label").expect("archived label rendered");
-    let chevron = cx.debug_bounds("rail-archived-chevron").expect("archived chevron rendered");
-    assert_eq!(chevron.origin.x - label.right(), px(6.0));
-    assert_eq!(chevron.size.width, chevron.size.height);
-    assert_eq!(chevron.size.width, px(18.0));
-    let (optical_offset, pixel_tolerance) = app.update_in(cx, |_, window, _| {
-        (
-            super::rail::archived_label_optical_offset(crate::i18n::t("archived_projects").into(), window),
-            px(0.5 / window.scale_factor() + 0.001),
-        )
-    });
-    assert!((chevron.center().y - label.center().y - optical_offset).abs() <= pixel_tolerance);
-    cx.simulate_mouse_move(toggle_bounds.center(), None, Modifiers::none());
+    let toggle = cx.debug_bounds("rail-archived-toggle").expect("archive button rendered");
+    let settings = cx.debug_bounds("rail-settings").expect("settings button rendered");
+    let footer = cx.debug_bounds("rail-footer").expect("footer rendered");
+    assert_eq!(toggle.size, settings.size);
+    assert_eq!(toggle.size.width, px(28.0));
+    assert_eq!(toggle.size.width, toggle.size.height);
+    assert_eq!(toggle.center().y, settings.center().y);
+    assert_eq!(toggle.center().y, footer.center().y);
+    assert_eq!(settings.origin.x - toggle.right(), px(10.0));
+    assert_eq!(toggle, empty_toggle);
+    cx.simulate_mouse_move(toggle.center(), None, Modifiers::none());
     cx.run_until_parked();
-    assert_eq!(cx.debug_bounds("rail-archived-chevron").unwrap(), chevron);
-    assert!(toggle_bounds.size.height >= px(28.0), "archived toggle row height kept: {:?}", toggle_bounds.size);
-    assert!(
-        toggle_bounds.size.width >= section_bounds.size.width - px(24.0),
-        "archived toggle spans sidebar row width: {:?} vs {:?}",
-        toggle_bounds.size,
-        section_bounds.size
-    );
-    assert!(cx.debug_bounds("rail-archived-list").is_none(), "collapsed by default");
+    assert_eq!(cx.debug_bounds("rail-archived-toggle").unwrap(), toggle);
+    assert!(cx.debug_bounds("rail-archived-list").is_none());
 
     // Last active project (Alpha) cannot be archived and hides Archive in menu.
     app.update_in(cx, |app, window, cx| {
@@ -123,15 +116,11 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("rail-archived-list").is_some());
     assert!(cx.debug_bounds("rail-archived-queue-beta").is_some());
-    let expanded_label = cx.debug_bounds("rail-archived-label").unwrap();
-    let expanded_chevron = cx.debug_bounds("rail-archived-chevron").unwrap();
-    assert!((expanded_chevron.center().y - expanded_label.center().y - optical_offset).abs() <= pixel_tolerance);
-    let expanded_toggle = cx.debug_bounds("rail-archived-toggle").unwrap();
-    cx.simulate_click(expanded_toggle.center(), Modifiers::none());
+    assert_eq!(cx.debug_bounds("rail-archived-toggle").unwrap(), toggle);
+    cx.simulate_click(toggle.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(cx.debug_bounds("rail-archived-list").is_none());
-    let collapsed_chevron = cx.debug_bounds("rail-archived-chevron").unwrap();
-    cx.simulate_click(collapsed_chevron.center(), Modifiers::none());
+    cx.simulate_click(toggle.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(cx.debug_bounds("rail-archived-list").is_some());
 
@@ -175,27 +164,6 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
         assert_eq!(app.main.project.as_deref(), Some("alpha"));
     });
     assert!(cx.debug_bounds("archived-project-bar").is_none());
-    assert!(cx.debug_bounds("rail-archived-section").is_some());
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn archived_arrow_uses_native_x_height_instead_of_line_box_center() {
-    let mut test_cx = TestAppContext::build_with_text_system(
-        gpui::TestDispatcher::new(0),
-        Some("archived_arrow_uses_native_x_height_instead_of_line_box_center"),
-        std::sync::Arc::new(gpui_macos::MacTextSystem::new()),
-    );
-    let (app, cx) = test_window(&mut test_cx);
-    app.update_in(cx, |_, window, _| {
-        let text_system = window.text_system();
-        let font_id = text_system.resolve_font(&gpui::font(crate::settings::get().ui_font_family.clone()));
-        let font_size = px(13.0);
-        let expected = (text_system.ascent(font_id, font_size)
-            + text_system.descent(font_id, font_size)
-            - text_system.x_height(font_id, font_size)) / 2.0;
-        let offset = super::rail::archived_label_optical_offset("Archived".into(), window);
-        assert!(expected > px(0.25), "the native lowercase centre is below the line centre");
-        assert!((offset - expected).abs() < px(0.01));
-    });
+    assert!(cx.debug_bounds("rail-archived-section").is_none());
+    assert!(cx.debug_bounds("rail-archived-toggle").is_some());
 }

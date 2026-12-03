@@ -80,34 +80,21 @@ fn rail_group_label(key: &str, count: usize) -> Div {
     label.px(px(ROW_INSET + 10.0)).pt(px(14.0)).pb(px(4.0))
 }
 
-pub(super) fn archived_label_optical_offset(label: SharedString, window: &Window) -> Pixels {
-    let font_size = px(13.0);
-    let font = gpui::font(crate::settings::get().ui_font_family.clone());
-    let text_system = window.text_system();
-    let line = text_system.shape_line(label.clone(), font_size, &[TextRun {
-        len: label.len(),
-        font: font.clone(),
-        color: c("f_muted"),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    }], None);
-    let font_id = text_system.resolve_font(&font);
-    let mut ink_center = text_system.x_height(font_id, font_size) / 2.0;
-    if !label.is_ascii() {
-        let centers: Vec<Pixels> = line.runs.iter().flat_map(|run| {
-            run.glyphs.iter().filter_map(|glyph| {
-                let character = label[glyph.index..].chars().next()?;
-                text_system.typographic_bounds(run.font_id, font_size, character)
-                    .ok().map(|bounds| bounds.center().y)
-            })
-        }).collect();
-        if !centers.is_empty() {
-            ink_center = centers.iter().copied().fold(px(0.0), |total, center| total + center)
-                / centers.len() as f32;
-        }
+struct ArchivedTip;
+
+impl Render for ArchivedTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.0))
+            .py(px(4.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(c("f_line"))
+            .bg(c("f_card"))
+            .text_size(px(11.5))
+            .text_color(c("f_text"))
+            .child(t("archived_projects"))
     }
-    (line.ascent - line.descent) / 2.0 - ink_center
 }
 
 /// A queue being dragged to a new place in the rail (FEN-281).
@@ -461,29 +448,16 @@ impl FennecWindow {
             .child(div().text_size(px(11.0)).text_color(c("f_muted")).child("⌘K"))
     }
 
-    /// FEN-619: collapsible Archived projects group right above the sidebar
-    /// footer, aligned with Routines' Archived group (FEN-599) and Grok Bot's
-    /// Hidden Bots row. Hidden when no projects are archived.
     fn rail_archived_section(
         &self,
         route: &Option<Route>,
-        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let archived = self.archived_projects();
-        if archived.is_empty() {
+        if archived.is_empty() || !self.archived_projects_open {
             return None;
         }
-        let open = self.archived_projects_open;
-        let label: SharedString = t("archived_projects").into();
-        let optical_offset = archived_label_optical_offset(label.clone(), window);
-        let chevron = ui::icon("chevron-centered", 10.0, c("f_muted"));
-        let chevron = if open {
-            chevron
-        } else {
-            chevron.with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2)))
-        };
-        let rows: Vec<AnyElement> = if open {
+        let rows: Vec<AnyElement> =
             archived
                 .iter()
                 .map(|p| {
@@ -536,10 +510,7 @@ impl FennecWindow {
                     }))
                     .into_any_element()
                 })
-                .collect()
-        } else {
-            Vec::new()
-        };
+                .collect();
         Some(
             v_flex()
                 .id("rail-archived-section")
@@ -548,48 +519,6 @@ impl FennecWindow {
                 .flex_none()
                 .pb(px(2.0))
                 .child(
-                    div().w_full().px(px(ROW_INSET)).child(
-                        h_flex()
-                            .id("rail-archived-toggle")
-                            .group("rail-archived-toggle")
-                            .debug_selector(|| "rail-archived-toggle".into())
-                            .w_full()
-                            .items_center()
-                            .gap(px(6.0))
-                            .px(px(10.0))
-                            .py(px(8.0))
-                            .rounded(px(8.0))
-                            .text_size(px(13.0))
-                            .text_color(c("f_muted"))
-                            .cursor_pointer()
-                            .child(
-                                div()
-                                    .debug_selector(|| "rail-archived-label".into())
-                                    .min_w_0()
-                                    .child(label),
-                            )
-                            .child(
-                                ui::round_shape("rail-archived-chevron", 18.0)
-                                    .debug_selector(|| "rail-archived-chevron".into())
-                                    .relative()
-                                    .top(optical_offset)
-                                    .opacity(0.6)
-                                    .group_hover("rail-archived-toggle", |style| {
-                                        style.opacity(1.0).bg(c("f_line"))
-                                    })
-                                    .group_active("rail-archived-toggle", |style| {
-                                        style.opacity(1.0).bg(ui::press_bg())
-                                    })
-                                    .child(chevron),
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.archived_projects_open = !this.archived_projects_open;
-                                cx.notify();
-                            })),
-                    ),
-                )
-                .when(open, |d| {
-                    d.child(
                         v_flex()
                             .id("rail-archived-list")
                             .debug_selector(|| "rail-archived-list".into())
@@ -600,8 +529,7 @@ impl FennecWindow {
                             .pt(px(2.0))
                             .pb(px(4.0))
                             .children(rows),
-                    )
-                })
+                )
                 .into_any_element(),
         )
     }
@@ -629,6 +557,18 @@ impl FennecWindow {
                     .text_size(px(13.5))
                     .font_weight(FontWeight::MEDIUM)
                     .child(name),
+            )
+            .child(
+                ui::key_stop(ui::icon_button("rail-archived-toggle", "archive"), ui::tab_tier::RAIL_FOOT, true)
+                    .debug_selector(|| "rail-archived-toggle".into())
+                    .tooltip(|_, cx| cx.new(|_| ArchivedTip).into())
+                    .when(self.archived_projects_open && !self.archived_projects().is_empty(), |d| d.bg(c("f_line")))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if !this.archived_projects().is_empty() {
+                            this.archived_projects_open = !this.archived_projects_open;
+                            cx.notify();
+                        }
+                    })),
             )
             .child(
                 ui::key_stop(ui::icon_button("rail-settings", "gear"), ui::tab_tier::RAIL_FOOT, true)
@@ -959,7 +899,7 @@ impl FennecWindow {
                     )
                     .children(other),
             )
-            .children(self.rail_archived_section(&route, window, cx))
+            .children(self.rail_archived_section(&route, cx))
             .child(self.rail_footer(cx))
             // FEN-304: drag the right edge to resize, double-click for the default.
             .child(self.rail_resize_handle(cx))
