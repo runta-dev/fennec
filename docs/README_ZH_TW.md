@@ -71,7 +71,7 @@ Agent 在雲端電腦上執行，關掉終端機或讓 Mac 進入睡眠都不會
 
 </td>
 <td width="54%">
-  <img src="images/feature-cloud.png" alt="Mac 透過 SSH 連線至 Runta Cloud 或自架 Linux 伺服器執行持久 Agent 工作階段的架構圖" width="100%" />
+  <img src="images/feature-cloud.png" alt="Mac 把 Agent 工作階段交給 Runta Cloud 或你自己的 Linux 伺服器，在那裡持續執行" width="100%" />
 </td>
 </tr>
 <tr>

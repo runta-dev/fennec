@@ -71,7 +71,7 @@ Los agentes se ejecutan en una computadora en la nube, así que cerrar la termin
 
 </td>
 <td width="54%">
-  <img src="images/feature-cloud.png" alt="Diagrama de arquitectura que muestra tu portátil conectado por SSH a Runta Cloud o a un servidor Linux autoalojado ejecutando sesiones persistentes de agentes" width="100%" />
+  <img src="images/feature-cloud.png" alt="Tu Mac pasa las sesiones de agentes a Runta Cloud o a tu propio servidor Linux, donde siguen funcionando" width="100%" />
 </td>
 </tr>
 <tr>

@@ -71,7 +71,7 @@
 
 </td>
 <td width="54%">
-  <img src="images/feature-cloud.png" alt="Схема архитектуры: ваш Mac подключён по SSH к Runta Cloud или собственному Linux-серверу с постоянными сессиями агентов" width="100%" />
+  <img src="images/feature-cloud.png" alt="Ваш Mac передаёт сессии агентов в Runta Cloud или на ваш собственный Linux-сервер, где они продолжают работать" width="100%" />
 </td>
 </tr>
 <tr>

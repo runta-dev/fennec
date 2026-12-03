@@ -71,7 +71,7 @@ Les agents tournent sur un ordinateur cloud : fermer le terminal ou mettre votre
 
 </td>
 <td width="54%">
-  <img src="images/feature-cloud.png" alt="Schéma d'architecture montrant votre Mac connecté en SSH à Runta Cloud ou à un serveur Linux auto-hébergé exécutant des sessions d'agents persistantes" width="100%" />
+  <img src="images/feature-cloud.png" alt="Votre Mac confie les sessions d'agents à Runta Cloud ou à votre propre serveur Linux, où elles continuent de tourner" width="100%" />
 </td>
 </tr>
 <tr>

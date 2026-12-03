@@ -71,7 +71,7 @@ Codex, Claude Code, Antigravity 같은 코딩 에이전트를 Mac과 연결된 �
 
 </td>
 <td width="54%">
-  <img src="images/feature-cloud.png" alt="Mac이 SSH로 Runta Cloud 또는 셀프 호스팅 Linux 서버에 연결되어 상시 에이전트 세션을 실행하는 아키텍처 다이어그램" width="100%" />
+  <img src="images/feature-cloud.png" alt="Mac의 에이전트 세션을 Runta Cloud 또는 직접 운영하는 Linux 서버로 넘겨 계속 실행하는 그림" width="100%" />
 </td>
 </tr>
 <tr>

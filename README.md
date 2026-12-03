@@ -71,7 +71,7 @@ Agents run on a cloud computer, so closing the terminal or putting your Mac to s
 
 </td>
 <td width="54%">
-  <img src="docs/images/feature-cloud.png" alt="Architecture diagram showing Your Laptop connected over SSH to Runta Cloud or a self-hosted Linux server running persistent agent sessions" width="100%" />
+  <img src="docs/images/feature-cloud.png" alt="Your Mac hands agent sessions to Runta Cloud or your own Linux server, where they keep running" width="100%" />
 </td>
 </tr>
 <tr>
