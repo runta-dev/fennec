@@ -1399,9 +1399,9 @@ impl FennecWindow {
         let viewer = self.image_viewer.as_ref()?;
         let count = viewer.ids.len();
         let (index, path, failed) = (viewer.index, viewer.path.clone(), viewer.failed);
-        let has_image = path.is_some();
+        let has_image = path.is_some() || viewer.local.as_ref().is_some_and(|local| local.is_image());
         let has_document = viewer.local.as_ref().is_some_and(|local| local.is_document());
-        let size = viewer.sizes.get(index).copied().unwrap_or_default();
+        let size = viewer.local.as_ref().map(|local| local.size).unwrap_or_else(|| viewer.sizes.get(index).copied().unwrap_or_default());
         let stage = viewer.stage.clone();
         let measured = viewer.stage.clone();
         let on_dark = hsla(0.0, 0.0, 1.0, 0.92);

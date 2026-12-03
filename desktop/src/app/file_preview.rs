@@ -17,6 +17,7 @@ pub(super) struct LocalPreview {
     token: Rc<()>,
     path: Option<PathBuf>,
     kind: String,
+    pub(super) size: (u32, u32),
     progress: u64,
     failed: bool,
     #[cfg(target_os = "macos")]
@@ -24,7 +25,8 @@ pub(super) struct LocalPreview {
 }
 
 impl LocalPreview {
-    pub(super) fn is_document(&self) -> bool { self.path.is_some() }
+    pub(super) fn is_document(&self) -> bool { self.path.is_some() && self.kind != "image" }
+    pub(super) fn is_image(&self) -> bool { self.path.is_some() && self.kind == "image" }
 
     pub(super) fn close(&self) {
         #[cfg(target_os = "macos")]
@@ -60,7 +62,7 @@ impl FennecWindow {
         let Some((session, reference)) = reference(url) else { return false; };
         let token = Rc::new(());
         let local = LocalPreview {
-            token: token.clone(), path: None, kind: String::new(), progress: 0, failed: false,
+            token: token.clone(), path: None, kind: String::new(), size: (0, 0), progress: 0, failed: false,
             #[cfg(target_os = "macos")]
             surface: Rc::default(),
         };
@@ -73,8 +75,11 @@ impl FennecWindow {
                 let result = if finished { None } else {
                     let params = serde_json::json!({"session": session, "ref": reference, "foreground": true});
                     Some(cx.background_spawn(async move {
-                        crate::preview::call("GET", &format!("/previews/{}/{}", params["session"].as_str().unwrap_or_default(), params["ref"].as_str().unwrap_or_default()))
-                            .unwrap_or_else(|| crate::control::call("preview.cache", params))
+                        let result = crate::preview::call("GET", &format!("/previews/{}/{}", params["session"].as_str().unwrap_or_default(), params["ref"].as_str().unwrap_or_default()))
+                            .unwrap_or_else(|| crate::control::call("preview.cache", params));
+                        let size = result.as_ref().ok().filter(|state| state["ready"] == true && state["metadata"]["kind"] == "image")
+                            .and_then(|state| state["path"].as_str()).and_then(|path| image::image_dimensions(path).ok()).unwrap_or_default();
+                        (result, size)
                     }).await)
                 };
                 let active = this.update(cx, |this, cx| {
@@ -85,7 +90,8 @@ impl FennecWindow {
                     #[cfg(not(target_os = "macos"))]
                     let close = false;
                     if close { this.close_image_viewer(cx); return false; }
-                    if let Some(result) = result {
+                    if let Some((result, size)) = result {
+                        local.size = size;
                         let state = result.unwrap_or_else(|_| serde_json::json!({"failed": true}));
                         local.failed = state["failed"] == true;
                         let size = state["metadata"]["size"].as_u64().unwrap_or(0);
