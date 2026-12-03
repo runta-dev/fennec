@@ -337,7 +337,8 @@ func ExecWorkload(command []string) error {
 	// Never fail an agent launch because the host does not delegate cgroups.
 	_ = groups()
 	_ = placeWorkload(os.Getpid(), session)
-	return unix.Exec(path, command, os.Environ())
+	env := os.Environ()
+	return unix.Exec(path, command, buildEnv(env, HostBuildLimits(), goEnvFile(env)))
 }
 
 // pruneSessions removes session groups with no process left, except those

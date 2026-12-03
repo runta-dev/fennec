@@ -300,6 +300,9 @@ func run() (int, error) {
 		if err := setup.PruneTerminalBinaries(home); err != nil {
 			log.Printf("terminal build cleanup: %v", err)
 		}
+		// The always-on, single resident: it confines every session's
+		// compilers, also while no Mac is connected.
+		go cpusched.ContainBuilds(ctx, time.Second)
 		store := board.Store{Home: home, Role: "cloud", FormSecrets: board.ConfiguredFormSecrets()}
 		executor := queuescheduler.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
 		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: queueCommand, OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}

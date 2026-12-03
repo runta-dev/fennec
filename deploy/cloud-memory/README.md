@@ -23,3 +23,34 @@ To remove the swap buffer, first ensure enough available RAM to read its used
 pages back, then stop and disable `var-lib-fennec-swapfile.swap`, remove its
 unit and `/var/lib/fennec/swapfile`, and run `systemctl daemon-reload`.
 Never run swapoff while memory is under pressure.
+
+## Compiles
+
+Agents share one machine, so their compiles are capped together (FEN-754).
+`fennec-terminal workload-exec`, which starts every agent and command
+stream, sets `CARGO_BUILD_JOBS` and adds Go's `-p` to `GOFLAGS` unless they
+are already set (also in `go env -w`'s file). The queue service moves
+compilers started under `/sys/fs/cgroup/fennec/workload` (cargo, rustc,
+clippy-driver, go and its compile/link, make, cc/ld, zig and so on) into
+`/sys/fs/cgroup/fennec/build` within a second and sets their
+`oom_score_adj` to 1000; a driver caught early starts its workers there.
+Services, the browser and the control plane are never moved.
+
+Sizes come from the machine (`internal/cpusched/builds_linux.go`): the group
+is throttled above a quarter of RAM (`memory.high`), one compiler is killed
+inside it above a third (`memory.max`), and it may use a quarter of swap.
+Jobs fit that quarter at a heavy rustc's 2 GiB or a Go compile's 512 MiB,
+at most half the CPUs. On the 8-CPU, 16 GiB cloud computer: 2 Cargo jobs,
+4 Go jobs, about 3.9 GiB high, 5.2 GiB max, 1 GiB swap. A build that needs
+more is slowed or loses a compiler instead of the machine killing Chrome or
+an agent. Make stays serial by default; an explicit `-j` is not limited but
+is still confined. Sessions started before the change keep their old
+environment, but their compiles are still confined.
+
+`go run ./cmd/build-pressure` checks this from an agent session: with no
+command it starts eight 2 GiB synthetic `clippy-driver`s (stopping them if
+the guard does not take them within 5 s or available memory falls below
+768 MiB); `build-pressure -out report.json -- cargo clippy ...` samples a
+real build. It reports peak build-group memory, lowest `MemAvailable`, the
+group's throttle/OOM events, global OOM kills in the kernel log, and whether
+the browser, agents and model gateway survived.

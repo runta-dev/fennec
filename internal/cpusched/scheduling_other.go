@@ -3,10 +3,12 @@
 package cpusched
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
 	"syscall"
+	"time"
 )
 
 func Interactive(home string) Report {
@@ -27,5 +29,8 @@ func ExecWorkload(command []string) error {
 }
 
 func setFocus(id string, on bool) bool { return false }
+
+// ContainBuilds needs Linux cgroup v2; elsewhere it only waits for ctx.
+func ContainBuilds(ctx context.Context, every time.Duration) { <-ctx.Done() }
 
 func prune() {}
