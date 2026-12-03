@@ -57,10 +57,15 @@ Settings tests on the persistent machine must not include sign-out.
 
 ## Routine deployment and recovery
 
-Deploy the Linux `fennec-patrol` binary and `patrol.sh` together into the existing
-routine's `src` directory. Keep its `state/idx` and routine identity. The wrapper
-replaces the old embedded Python implementation. Do not advance the real index
-while smoke-testing; use a temporary `FENNEC_TRIGGER_STATE` directory.
+From the cloud repository root run `go run ./scripts/qa/install -project <ID>`.
+This updates the existing Routine declaration under the store lock, preserving
+its schedule, history and `state/idx`. Optional `-what` and `-expect` arguments
+update the localized description. The supervisor writes `patrol.sh` and `patrol.go`
+from that declaration; editing only `src/` is overwritten on its next run.
+The wrapper builds its cached binary in the routine state directory when missing
+or when its source changes, replacing the old embedded Python implementation.
+Do not advance the real index while smoke-testing; use a temporary
+`FENNEC_TRIGGER_STATE` directory.
 
 Slot metadata and VNC logs are private (umask 077); acquire output omits VNC secrets.
 If boot fails, persistent leases deliberately remain locked for manual inspection.
