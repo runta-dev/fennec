@@ -52,6 +52,7 @@ struct RoutineFace: Decodable {
     var connectionText: String? { connectionText(language: nil) }
 
     var integrationSummary: String {
+        if connection == "connected" { return L10n.text("desktop.connection_connected") }
         let parts = (connection_parts ?? []).compactMap { part -> String? in
             guard let name = part.name, let state = part.state,
                   ["connected", "reauth", "disconnected", "error"].contains(state) else { return nil }
@@ -515,7 +516,14 @@ enum RoutineDemo {
             next: formatter.string(from: now.addingTimeInterval(180)),
             runs: [RoutineRun(at: formatter.string(from: now.addingTimeInterval(-120)), ok: true)])
         let project = RoutineStatus(name: "ci", builtin: false, title: "Keep CI healthy", health: "ok")
-        return RoutineFeed(ingestions: [project, routine], faces: ["ci": RoutineFace(what: "Check failing builds")])
+        let bot = RoutineStatus(name: "chat-bot", builtin: false, title: "Server messages", health: "ok")
+        let personal = RoutineStatus(name: "chat-personal", builtin: false, title: "Personal messages", health: "ok")
+        let connection = RoutineFace(what: "Messages", connection: "reauth", connection_parts: [
+            RoutineConnectionPart(name: "Bot", state: "connected"),
+            RoutineConnectionPart(name: "Personal messages", state: "reauth")
+        ])
+        return RoutineFeed(integrations: [MonitorIntegration(id: "chat", title: "Discord", members: [bot.name, personal.name], face: connection)],
+            ingestions: [project, routine, bot, personal], faces: ["ci": RoutineFace(what: "Check failing builds"), bot.name: connection, personal.name: connection])
     }
 }
 

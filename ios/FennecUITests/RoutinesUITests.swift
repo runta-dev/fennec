@@ -1,6 +1,23 @@
 import XCTest
 
 final class RoutinesUITests: XCTestCase {
+    func testIntegrationGroupingAndMemberNavigation() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-appearance", "light"]
+        app.launch()
+        XCTAssertTrue(app.buttons["queue-menu"].waitForExistence(timeout: 10))
+        app.buttons["queue-menu"].tap()
+        app.buttons["Monitors"].tap()
+        XCTAssertTrue(app.staticTexts["Integrations"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Routines"].exists)
+        XCTAssertFalse(app.staticTexts["Server messages"].exists)
+        app.staticTexts["Discord"].tap()
+        XCTAssertTrue(app.staticTexts["Server messages"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Personal messages"].exists)
+        shot(app, "monitors-ios-integration-members")
+        app.staticTexts["Server messages"].tap()
+        XCTAssertTrue(app.staticTexts["Latest results"].waitForExistence(timeout: 5))
+    }
     override func setUp() { continueAfterFailure = false }
 
     func testRoutineNavigationAndChannelEditing() {

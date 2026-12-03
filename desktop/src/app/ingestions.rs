@@ -1631,6 +1631,7 @@ fn is_retired(st: &IngestionStatus, face: Option<&board::WatcherFace>) -> bool {
 /// whose parts connect separately says which part works and which waits,
 /// e.g. "Bot online, Personal DMs awaiting login".
 fn integration_summary(face: &board::WatcherFace) -> String {
+    if face.connection == "connected" { return t("connection_connected"); }
     let parts: Vec<_> = face.connection_parts.iter().filter_map(|part| {
         let key = match part.state.as_str() {
             "connected" => "connection_part_connected",
