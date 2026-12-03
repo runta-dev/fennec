@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -206,19 +207,20 @@ func eventually(t *testing.T, what string, check func() bool) {
 func TestCredentialSyncRespectsCloudOptIn(t *testing.T) {
 	first := claudeGrant("a1", "r1", 1)
 	h := startSyncHarness(t, map[string][]byte{claudeName: first}, setup.NativeCredentialSyncState{}, true)
-	allowed := false
-	h.sync.allowPush = func(agent string) bool { return allowed && agent == "claude" }
+	// The push loop reads the opt-in on its own goroutine.
+	var allowed atomic.Bool
+	h.sync.allowPush = func(agent string) bool { return allowed.Load() && agent == "claude" }
 	h.changes <- []string{claudeName}
 	time.Sleep(80 * time.Millisecond)
 	if n := len(h.cloud.pushed()); n != 0 {
 		t.Fatalf("pushed %d without opt-in", n)
 	}
-	allowed = true
+	allowed.Store(true)
 	second := claudeGrant("a2", "r2", 2)
 	h.mac.set(claudeName, second)
 	h.changes <- []string{claudeName}
 	eventually(t, "push after opt-in", func() bool { return len(h.cloud.pushed()) == 1 })
-	allowed = false
+	allowed.Store(false)
 	third := claudeGrant("a3", "r3", 3)
 	h.mac.set(claudeName, third)
 	h.changes <- []string{claudeName}
