@@ -23,7 +23,7 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	selfID := "111111111111111111"
 	otherID := "222222222222222222"
 	var messages []webDOMMessage
-	inspections, reloads, neverReady := 0, 0, false
+	inspections, tabs, neverReady, readFails := 0, 0, false, false
 	defer func(seconds int) { webHydrateSeconds = seconds }(webHydrateSeconds)
 	webHydrateSeconds = 2
 	upgrader := websocket.Upgrader{}
@@ -50,8 +50,8 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 			if err := connection.ReadJSON(&command); err != nil {
 				return
 			}
-			if command.Method == "Page.navigate" && command.Params.URL == webHomeURL {
-				reloads++
+			if command.Method == "Target.createTarget" {
+				tabs++
 			}
 			result := map[string]any{}
 			if command.Method == "Target.createTarget" {
@@ -80,6 +80,9 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 					value = messages
 				}
 				result["result"] = map[string]any{"value": value}
+				if readFails && command.Params.Expression == jsReadMessages {
+					result["exceptionDetails"] = map[string]any{"text": "read timed out"}
+				}
 			}
 			if err := connection.WriteJSON(map[string]any{"id": command.ID, "result": result}); err != nil {
 				return
@@ -124,8 +127,8 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	}
 	time.AfterFunc(150*time.Millisecond, releaseProfile)
 	poll(0)
-	if reloads != 1 {
-		t.Fatalf("reloads = %d, want 1 (wait, reload, wait)", reloads)
+	if tabs != 2 {
+		t.Fatalf("tabs = %d, want 2 (wait, fresh tab, wait)", tabs)
 	}
 	messages = []webDOMMessage{messageAt(time.Now().Add(-23*time.Hour), otherID)}
 	poll(0)
@@ -137,13 +140,25 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	poll(1)
 	poll(0)
 
+	// FEN-779: a run that can't read a DM must not advance the watermark,
+	// or a message that arrived before it would never be forwarded.
+	readFails = true
+	messages = []webDOMMessage{messageAt(time.Now(), otherID)}
+	var failed bytes.Buffer
+	if err := WebPoll(context.Background(), options, &failed); err == nil || !strings.Contains(err.Error(), "could not read 1 of 1 DMs") || failed.Len() != 0 {
+		t.Fatalf("unreadable DM poll: err=%v output=%q", err, failed.String())
+	}
+	readFails = false
+	poll(1)
+	poll(0)
+
 	// A page that never shows the account fails after the bounded attempts,
 	// naming them, instead of forwarding anything.
-	neverReady, reloads = true, 0
+	neverReady, tabs = true, 0
 	var output bytes.Buffer
 	err = WebPoll(context.Background(), options, &output)
-	if err == nil || !strings.Contains(err.Error(), "unable to identify logged-in account after 2 attempts of 2s") || output.Len() != 0 || reloads != 1 {
-		t.Fatalf("never-ready poll: err=%v output=%q reloads=%d", err, output.String(), reloads)
+	if err == nil || !strings.Contains(err.Error(), "unable to identify logged-in account after 2 attempts of 2s") || output.Len() != 0 || tabs != 2 {
+		t.Fatalf("never-ready poll: err=%v output=%q tabs=%d", err, output.String(), tabs)
 	}
 }
 

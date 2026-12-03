@@ -377,7 +377,8 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	defer session.Close()
+	// The hydration retry may replace the session with a fresh tab.
+	defer func() { session.Close() }()
 
 	// Give Discord Web time to hydrate naturally until the DM list and the
 	// logged-in account ID are both readable, or the login page renders.
@@ -389,10 +390,22 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	var st webPageState
 	for attempt := 1; attempt <= webHydrateAttempts; attempt++ {
 		if attempt > 1 {
-			log.Printf("discord web: page not ready after %ds (dms=%d, account id read=%t); reloading", webHydrateSeconds, st.DMCount, st.SelfID != "")
-			if err := session.navigate(ctx, webHomeURL); err != nil {
+			log.Printf("discord web: page not ready after %ds (dms=%d, account id read=%t); retrying in a fresh tab", webHydrateSeconds, st.DMCount, st.SelfID != "")
+			// Don't navigate the stuck tab: on a loaded page Page.navigate can
+			// outlast the CDP read deadline, and a timed-out websocket can't
+			// be used again. A fresh background tab starts clean.
+			if opts.SharedBrowser {
+				session.Close()
+				fresh, err := attachSharedBrowser(ctx, opts.Home, webHomeURL)
+				if err != nil {
+					session = &cdpSession{}
+					return fmt.Errorf("discord web: reopen tab: %w", err)
+				}
+				session = fresh
+			} else if err := session.navigate(ctx, webHomeURL); err != nil {
 				log.Printf("discord web: reload: %v", err)
 			}
+			st = webPageState{}
 		}
 		if waitHydrated(ctx, session, &st) || st.LoggedOut {
 			break
@@ -454,6 +467,9 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	}
 
 	emitted := 0
+	// DMs this run could not read at all (CDP errors, e.g. a timed-out
+	// connection on a loaded browser). An empty conversation is not a failure.
+	var unread []string
 	for _, dm := range candidates {
 		// Prefer client-side SPA click on the sidebar link so Discord switches
 		// conversations without reloading the full React app and Gateway.
@@ -462,18 +478,26 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		if err := session.evalJSON(ctx, clickJS, &clicked); err != nil || !clicked {
 			if err := session.navigate(ctx, webHomeURL+"/"+dm.ID); err != nil {
 				log.Printf("discord web: navigate DM %s: %v", dm.ID, err)
+				unread = append(unread, dm.ID)
 				continue
 			}
 		}
 		var msgs []webDOMMessage
+		readOK := false
 		for attempt := 0; attempt < 6; attempt++ {
 			if !sleep(ctx, time.Second) {
 				return ctx.Err()
 			}
 			msgs = nil
-			if err := session.evalJSON(ctx, jsReadMessages, &msgs); err == nil && len(msgs) > 0 {
-				break
+			if err := session.evalJSON(ctx, jsReadMessages, &msgs); err == nil {
+				readOK = true
+				if len(msgs) > 0 {
+					break
+				}
 			}
+		}
+		if !readOK {
+			unread = append(unread, dm.ID)
 		}
 		for _, m := range msgs {
 			if !isSnowflake(m.ID) || seenSet[m.ID] {
@@ -510,14 +534,23 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		}
 	}
 
+	slices.Sort(seenState.SeenIDs)
+	seenState.SeenIDs = slices.Compact(seenState.SeenIDs)
+	if len(unread) > 0 && !baseline {
+		// Advancing the watermark now would hide every message that arrived
+		// before this run in the DMs it couldn't read (FEN-779). Keep it, so
+		// the next run still forwards them; seen IDs prevent duplicates.
+		if err := saveWebSeen(opts.StatePath, seenState); err != nil {
+			return err
+		}
+		return fmt.Errorf("discord web: could not read %d of %d DMs (%s); emitted %d, kept the watermark so the next run retries them", len(unread), len(candidates), strings.Join(unread, ","), emitted)
+	}
 	if baseline {
 		log.Printf("discord web: keep-alive ok; initialized DM baseline (%d messages across %d DMs)", len(seenState.SeenIDs), len(candidates))
 	} else {
 		log.Printf("discord web: keep-alive ok; checked %d DMs, emitted %d new message(s)", len(candidates), emitted)
 	}
 	seenState.CheckedAt = started.UnixMilli()
-	slices.Sort(seenState.SeenIDs)
-	seenState.SeenIDs = slices.Compact(seenState.SeenIDs)
 	return saveWebSeen(opts.StatePath, seenState)
 }
 
