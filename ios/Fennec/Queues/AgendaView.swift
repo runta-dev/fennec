@@ -161,7 +161,7 @@ struct AgendaView: View {
                                 Spacer(minLength: 0)
                                 if let progress = result.progress {
                                     Text(progress, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-                                } else if result.current == nil {
+                                } else {
                                     Text(L10n.text(result.done ? "desktop.agenda_kr_done" : "desktop.agenda_kr_pending"))
                                 }
                             }

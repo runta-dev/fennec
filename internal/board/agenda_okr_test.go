@@ -52,3 +52,9 @@ func TestAgendaOKRPreservesUnparsedContent(t *testing.T) {
 		t.Fatalf("API: %+v", sections)
 	}
 }
+
+func TestAgendaOKRDoesNotParseCodeExamples(t *testing.T) {
+	body := "```markdown\n- [ ] O1 Example only\n  - [ ] KR1 Example: 3 → 1\n```"
+	objectives, remainder := AgendaObjectives(body)
+	if len(objectives) != 0 || remainder != body { t.Fatalf("code became approved OKR: %+v %s", objectives, remainder) }
+}

@@ -99,7 +99,7 @@ impl FennecWindow {
                 }
                 if let Some(progress) = result.progress {
                     values = values.child(div().ml_auto().child(format!("{:.0}%", progress * 100.0)));
-                } else if result.current.is_empty() {
+                } else {
                     values = values.child(div().ml_auto().child(t(if result.done { "agenda_kr_done" } else { "agenda_kr_pending" })));
                 }
                 row = row.child(values);
