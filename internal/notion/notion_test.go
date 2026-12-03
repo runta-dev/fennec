@@ -409,3 +409,26 @@ func TestMCPOAuthFlowAndTokenRefresh(t *testing.T) {
 		t.Fatalf("expected persisted refreshed token, got %+v (err=%v)", reloaded, err)
 	}
 }
+
+func TestParseHostedMCPFormats(t *testing.T) {
+	recentJSON := `{"results":[{"type":"database","url":"https://app.notion.com/p/2e951b1c255a80f88eaac9bb9673c2bc?pvs=204","title":"Runta MVP"},{"type":"page","url":"https://app.notion.com/p/39751b1c255a80e49212e2045b72d6f9?pvs=204","title":"Spec"}]}`
+	pages, dbs := parseMCPSearchResultsSplit(recentJSON, 10, 10)
+	if len(pages) != 1 || pages[0].ID != "39751b1c-255a-80e4-9212-e2045b72d6f9" {
+		t.Fatalf("unexpected pages: %+v", pages)
+	}
+	if len(dbs) != 1 || dbs[0].ID != "2e951b1c-255a-80f8-8eaa-c9bb9673c2bc" || dbs[0].Title != "Runta MVP" {
+		t.Fatalf("unexpected dbs: %+v", dbs)
+	}
+
+	rowsJSON := `{"results":[{"Status":"Open","Task":"Fix sync","url":"https://app.notion.com/p/3c951b1c255a804ab711e035e12617d1"}]}`
+	entries := parseMCPDatabaseEntries(rowsJSON, 10)
+	if len(entries) != 1 || entries[0].Title != "Fix sync" || entries[0].Properties["Status"] != "Open" {
+		t.Fatalf("unexpected db rows: %+v", entries)
+	}
+
+	commentsJSON := `{"suggested_edits_status":"included","text":"<discussions total-count=\"1\"><discussion id=\"discussion://p/b/d1\" resolved=\"false\"><comment id=\"c1\" url=\"https://app.notion.com/p/42b51b1c255a81ef8c64fc83605699b2?d=d1\" user-url=\"user://u-123/alice@example.com\" datetime=\"2026-12-03T07:29:09.057Z\" by-you=\"false\">Looks great!</comment></discussion></discussions>"}`
+	comments := parseMCPComments("42b51b1c-255a-81ef-8c64-fc83605699b2", commentsJSON)
+	if len(comments) != 1 || comments[0].ID != "c1" || comments[0].DiscussionID != "discussion://p/b/d1" || comments[0].AuthorID != "u-123" || comments[0].AuthorName != "alice@example.com" || comments[0].Text != "Looks great!" {
+		t.Fatalf("unexpected comments: %+v", comments)
+	}
+}

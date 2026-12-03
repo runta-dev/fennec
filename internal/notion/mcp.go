@@ -5,15 +5,20 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
+
+var collectionURLPattern = regexp.MustCompile(`collection://[0-9a-fA-F-]+`)
 
 // MCPClient talks to Notion's official hosted MCP server (https://mcp.notion.com/mcp)
 // over Streamable HTTP JSON-RPC 2.0 using OAuth 2.1 bearer tokens with automatic refresh.
@@ -298,7 +303,8 @@ func (c *MCPClient) callToolText(ctx context.Context, name string, args map[stri
 	}
 	joined := strings.TrimSpace(strings.Join(parts, "\n"))
 	if resp.IsError {
-		if strings.Contains(strings.ToLower(joined), "unauthorized") || strings.Contains(strings.ToLower(joined), "token") {
+		lower := strings.ToLower(joined)
+		if strings.Contains(lower, "unauthorized") || strings.Contains(lower, "invalid_token") {
 			return "", &AuthError{Reason: joined}
 		}
 		return "", fmt.Errorf("notion mcp tool %s error: %s", name, joined)
@@ -306,7 +312,7 @@ func (c *MCPClient) callToolText(ctx context.Context, name string, args map[stri
 	return joined, nil
 }
 
-// Verify initializes the MCP session and identifies the authenticated user.
+// Verify initializes the MCP session and identifies the authenticated user and workspace.
 func (c *MCPClient) Verify(ctx context.Context) (Identity, error) {
 	if err := c.ensureInitialized(ctx); err != nil {
 		return Identity{}, err
@@ -320,9 +326,18 @@ func (c *MCPClient) Verify(ctx context.Context) (Identity, error) {
 	if tool := c.pickTool("notion-get-self", "API-get-self"); tool != "" {
 		if text, err := c.callToolText(ctx, tool, map[string]any{}); err == nil {
 			var parsed struct {
-				ID   string `json:"id"`
-				Name string `json:"name"`
-				Bot  *struct {
+				ID        string `json:"id"`
+				Name      string `json:"name"`
+				Workspace *struct {
+					ID   string `json:"id"`
+					Name string `json:"name"`
+				} `json:"workspace"`
+				User *struct {
+					ID    string `json:"id"`
+					Name  string `json:"name"`
+					Email string `json:"email"`
+				} `json:"user"`
+				Bot *struct {
 					WorkspaceName string `json:"workspace_name"`
 				} `json:"bot"`
 			}
@@ -333,6 +348,17 @@ func (c *MCPClient) Verify(ctx context.Context) (Identity, error) {
 				if parsed.Name != "" {
 					id.UserName = parsed.Name
 				}
+				if parsed.User != nil {
+					if parsed.User.ID != "" {
+						id.UserID = parsed.User.ID
+					}
+					if parsed.User.Name != "" {
+						id.UserName = parsed.User.Name
+					}
+				}
+				if parsed.Workspace != nil && parsed.Workspace.Name != "" {
+					id.WorkspaceName = parsed.Workspace.Name
+				}
 				if parsed.Bot != nil && parsed.Bot.WorkspaceName != "" {
 					id.WorkspaceName = parsed.Bot.WorkspaceName
 				}
@@ -342,42 +368,95 @@ func (c *MCPClient) Verify(ctx context.Context) (Identity, error) {
 	return id, nil
 }
 
-// Discover searches pages and databases via Notion MCP's search tool.
+// Discover lists recently accessed pages and databases via Notion MCP.
 func (c *MCPClient) Discover(ctx context.Context, maxPages, maxDatabases int) ([]PageSummary, []DatabaseSummary, error) {
 	if err := c.ensureInitialized(ctx); err != nil {
 		return nil, nil, err
 	}
+	if maxPages <= 0 {
+		maxPages = DefaultMaxPages
+	}
+	if maxDatabases <= 0 {
+		maxDatabases = DefaultMaxDatabases
+	}
+	if tool := c.pickTool("notion-list-recent-pages"); tool != "" {
+		limit := maxPages + maxDatabases
+		if limit > 100 {
+			limit = 100
+		}
+		text, err := c.callToolText(ctx, tool, map[string]any{"limit": limit})
+		if err == nil {
+			pages, dbs := parseMCPSearchResults(text, maxPages, maxDatabases)
+			return pages, dbs, nil
+		}
+	}
 	tool := c.pickTool("notion-search", "search", "API-post-search")
 	if tool == "" {
-		return nil, nil, errors.New("notion mcp: search tool not advertised")
+		return nil, nil, errors.New("notion mcp: no page discovery tool advertised")
 	}
 	text, err := c.callToolText(ctx, tool, map[string]any{"query": ""})
 	if err != nil {
 		return nil, nil, err
 	}
-	pages, dbs := parseMCPSearchResults(text, maxPages, maxDatabases)
+	pages, dbs := parseMCPSearchResultsSplit(text, maxPages, maxDatabases)
 	return pages, dbs, nil
 }
 
-// QueryDatabase fetches entries from a Notion database/data source via MCP.
+func parseMCPSearchResults(text string, maxPages, maxDBs int) ([]PageSummary, []DatabaseSummary) {
+	return parseMCPSearchResultsSplit(text, maxPages, maxDBs)
+}
+
+// QueryDatabase fetches entries from a Notion database or collection data source via MCP.
 func (c *MCPClient) QueryDatabase(ctx context.Context, dbID string, limit int) ([]PageSummary, error) {
 	if err := c.ensureInitialized(ctx); err != nil {
 		return nil, err
 	}
-	dbID = NormalizeID(dbID)
-	tool := c.pickTool("notion-fetch", "fetch", "API-post-database-query")
-	if tool == "" {
-		return nil, errors.New("notion mcp: fetch tool not advertised")
+	if limit <= 0 || limit > 100 {
+		limit = 25
 	}
-	args := map[string]any{"id": dbID}
-	if tool == "API-post-database-query" {
-		args = map[string]any{"database_id": dbID, "page_size": limit}
+	dataSourceURL := ""
+	if strings.HasPrefix(strings.TrimSpace(dbID), "collection://") {
+		dataSourceURL = strings.TrimSpace(dbID)
+	} else {
+		normID := NormalizeID(dbID)
+		if fetchTool := c.pickTool("notion-fetch", "fetch"); fetchTool != "" {
+			text, err := c.callToolText(ctx, fetchTool, map[string]any{"id": normID})
+			if err != nil {
+				return nil, err
+			}
+			if m := collectionURLPattern.FindString(text); m != "" {
+				dataSourceURL = m
+			} else if entries := parseMCPDatabaseEntries(text, limit); len(entries) > 0 {
+				return entries, nil
+			}
+		}
 	}
-	text, err := c.callToolText(ctx, tool, args)
-	if err != nil {
-		return nil, err
+	if dataSourceURL != "" {
+		if qtool := c.pickTool("notion-query-data-sources"); qtool != "" {
+			text, err := c.callToolText(ctx, qtool, map[string]any{
+				"data": map[string]any{
+					"mode":            "rows",
+					"data_source_url": dataSourceURL,
+					"limit":           limit,
+				},
+			})
+			if err != nil {
+				return nil, err
+			}
+			return parseMCPDatabaseEntries(text, limit), nil
+		}
 	}
-	return parseMCPDatabaseEntries(text, limit), nil
+	if qtool := c.pickTool("API-post-database-query"); qtool != "" {
+		text, err := c.callToolText(ctx, qtool, map[string]any{
+			"database_id": NormalizeID(dbID),
+			"page_size":   limit,
+		})
+		if err != nil {
+			return nil, err
+		}
+		return parseMCPDatabaseEntries(text, limit), nil
+	}
+	return nil, nil
 }
 
 // GetPage fetches a single Notion page via MCP.
@@ -398,11 +477,10 @@ func (c *MCPClient) GetPage(ctx context.Context, pageID string) (PageSummary, er
 	if err != nil {
 		return PageSummary{}, err
 	}
-	p := parseMCPPage(pageID, text)
-	return p, nil
+	return parseMCPPage(pageID, text), nil
 }
 
-// ListComments lists comments on a Notion page via MCP.
+// ListComments lists unresolved comments on a Notion page via MCP.
 func (c *MCPClient) ListComments(ctx context.Context, pageID string) ([]Comment, error) {
 	if err := c.ensureInitialized(ctx); err != nil {
 		return nil, err
@@ -459,7 +537,7 @@ func (c *MCPClient) CreateComment(ctx context.Context, pageID, discussionID, tex
 		if discussionID != "" {
 			args["discussion_id"] = discussionID
 		} else {
-			args["parent"] = map[string]string{"page_id": pageID}
+			args["page_id"] = pageID
 		}
 	}
 	out, err := c.callToolText(ctx, tool, args)
@@ -469,17 +547,31 @@ func (c *MCPClient) CreateComment(ctx context.Context, pageID, discussionID, tex
 	var parsed struct {
 		ID           string `json:"id"`
 		DiscussionID string `json:"discussion_id"`
+		Result       *struct {
+			ID           string `json:"id"`
+			DiscussionID string `json:"discussion_id"`
+		} `json:"result"`
 	}
 	_ = json.Unmarshal([]byte(out), &parsed)
+	cid := parsed.ID
+	did := parsed.DiscussionID
+	if parsed.Result != nil {
+		if cid == "" {
+			cid = parsed.Result.ID
+		}
+		if did == "" {
+			did = parsed.Result.DiscussionID
+		}
+	}
 	return ReplyResult{
-		CommentID:    parsed.ID,
-		DiscussionID: parsed.DiscussionID,
+		CommentID:    cid,
+		DiscussionID: did,
 		PageID:       pageID,
 		Link:         PageURL(pageID),
 	}, nil
 }
 
-func parseMCPSearchResults(text string, maxPages, maxDBs int) ([]PageSummary, []DatabaseSummary) {
+func parseMCPSearchResultsSplit(text string, maxPages, maxDBs int) ([]PageSummary, []DatabaseSummary) {
 	var parsed struct {
 		Results []struct {
 			ID        string `json:"id"`
@@ -498,6 +590,9 @@ func parseMCPSearchResults(text string, maxPages, maxDBs int) ([]PageSummary, []
 	var dbs []DatabaseSummary
 	for _, r := range parsed.Results {
 		id := NormalizeID(r.ID)
+		if id == "" {
+			id = NormalizeID(r.URL)
+		}
 		if id == "" {
 			continue
 		}
@@ -530,19 +625,75 @@ func parseMCPDatabaseEntries(text string, limit int) []PageSummary {
 	var parsed struct {
 		Results []json.RawMessage `json:"results"`
 	}
-	if err := json.Unmarshal([]byte(text), &parsed); err == nil && len(parsed.Results) > 0 {
-		out := make([]PageSummary, 0, len(parsed.Results))
-		for _, raw := range parsed.Results {
-			if p, ok := decodeRESTPage(raw); ok {
-				out = append(out, p)
-				if limit > 0 && len(out) >= limit {
-					break
-				}
-			}
-		}
-		return out
+	if err := json.Unmarshal([]byte(text), &parsed); err != nil || len(parsed.Results) == 0 {
+		return nil
 	}
-	return nil
+	out := make([]PageSummary, 0, len(parsed.Results))
+	for _, raw := range parsed.Results {
+		if p, ok := decodeRESTPage(raw); ok {
+			out = append(out, p)
+		} else if p, ok := decodeFlatMCPRow(raw); ok {
+			out = append(out, p)
+		}
+		if limit > 0 && len(out) >= limit {
+			break
+		}
+	}
+	return out
+}
+
+func decodeFlatMCPRow(raw json.RawMessage) (PageSummary, bool) {
+	var row map[string]any
+	if err := json.Unmarshal(raw, &row); err != nil {
+		return PageSummary{}, false
+	}
+	rowURL, _ := row["url"].(string)
+	rowID, _ := row["id"].(string)
+	id := NormalizeID(rowID)
+	if id == "" {
+		id = NormalizeID(rowURL)
+	}
+	if id == "" {
+		return PageSummary{}, false
+	}
+	if rowURL == "" {
+		rowURL = PageURL(id)
+	}
+	title := ""
+	for _, key := range []string{"Name", "Title", "Task", "Summary", "Subject", "name", "title"} {
+		if v, ok := row[key].(string); ok && strings.TrimSpace(v) != "" {
+			title = strings.TrimSpace(v)
+			break
+		}
+	}
+	props := map[string]string{}
+	keys := make([]string, 0, len(row))
+	for k := range row {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if k == "url" || k == "id" {
+			continue
+		}
+		v := strings.TrimSpace(fmt.Sprintf("%v", row[k]))
+		if v == "" || v == "<nil>" || v == "[]" {
+			continue
+		}
+		if title == "" && !strings.HasPrefix(v, "[\"user://") {
+			title = v
+		}
+		props[k] = v
+	}
+	if title == "" {
+		title = "Untitled"
+	}
+	return PageSummary{
+		ID:         id,
+		Title:      title,
+		URL:        rowURL,
+		Properties: props,
+	}, true
 }
 
 func parseMCPPage(pageID, text string) PageSummary {
@@ -558,6 +709,9 @@ func parseMCPPage(pageID, text string) PageSummary {
 	if json.Unmarshal([]byte(text), &parsed) == nil && (parsed.ID != "" || parsed.Title != "") {
 		id := NormalizeID(parsed.ID)
 		if id == "" {
+			id = NormalizeID(parsed.URL)
+		}
+		if id == "" {
 			id = pageID
 		}
 		link := parsed.URL
@@ -570,7 +724,8 @@ func parseMCPPage(pageID, text string) PageSummary {
 }
 
 func parseMCPComments(pageID, text string) []Comment {
-	var parsed struct {
+	var env struct {
+		Text    string `json:"text"`
 		Results []struct {
 			ID           string `json:"id"`
 			DiscussionID string `json:"discussion_id"`
@@ -583,28 +738,97 @@ func parseMCPComments(pageID, text string) []Comment {
 			Text     string         `json:"text"`
 		} `json:"results"`
 	}
-	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+	if err := json.Unmarshal([]byte(text), &env); err != nil {
 		return nil
 	}
-	out := make([]Comment, 0, len(parsed.Results))
-	for _, item := range parsed.Results {
-		body := joinRichText(item.RichText)
-		if body == "" {
-			body = strings.TrimSpace(item.Text)
+	if len(env.Results) > 0 {
+		out := make([]Comment, 0, len(env.Results))
+		for _, item := range env.Results {
+			body := joinRichText(item.RichText)
+			if body == "" {
+				body = strings.TrimSpace(item.Text)
+			}
+			if item.ID == "" || body == "" {
+				continue
+			}
+			out = append(out, Comment{
+				ID:           item.ID,
+				DiscussionID: item.DiscussionID,
+				PageID:       pageID,
+				PageURL:      PageURL(pageID),
+				AuthorID:     item.CreatedBy.ID,
+				AuthorName:   item.CreatedBy.Name,
+				Text:         body,
+				CreatedTime:  item.CreatedTime,
+			})
 		}
-		if item.ID == "" || body == "" {
+		return out
+	}
+	if strings.Contains(env.Text, "<discussions") {
+		return parseMCPDiscussionsXML(pageID, env.Text)
+	}
+	return nil
+}
+
+func parseMCPDiscussionsXML(pageID, xmlText string) []Comment {
+	var doc struct {
+		Discussions []struct {
+			ID       string `xml:"id,attr"`
+			Resolved string `xml:"resolved,attr"`
+			Comments []struct {
+				ID       string `xml:"id,attr"`
+				URL      string `xml:"url,attr"`
+				UserURL  string `xml:"user-url,attr"`
+				Datetime string `xml:"datetime,attr"`
+				ByYou    string `xml:"by-you,attr"`
+				Body     string `xml:",chardata"`
+			} `xml:"comment"`
+		} `xml:"discussion"`
+	}
+	if err := xml.Unmarshal([]byte(xmlText), &doc); err != nil {
+		return nil
+	}
+	var out []Comment
+	for _, disc := range doc.Discussions {
+		if strings.EqualFold(disc.Resolved, "true") {
 			continue
 		}
-		out = append(out, Comment{
-			ID:           item.ID,
-			DiscussionID: item.DiscussionID,
-			PageID:       pageID,
-			PageURL:      PageURL(pageID),
-			AuthorID:     item.CreatedBy.ID,
-			AuthorName:   item.CreatedBy.Name,
-			Text:         body,
-			CreatedTime:  item.CreatedTime,
-		})
+		discID := strings.TrimSpace(disc.ID)
+		for _, c := range disc.Comments {
+			body := strings.TrimSpace(c.Body)
+			if c.ID == "" || body == "" {
+				continue
+			}
+			authorID, authorName := parseNotionUserURL(c.UserURL)
+			link := strings.TrimSpace(c.URL)
+			if link == "" {
+				link = PageURL(pageID)
+			}
+			out = append(out, Comment{
+				ID:           c.ID,
+				DiscussionID: discID,
+				PageID:       pageID,
+				PageURL:      link,
+				AuthorID:     authorID,
+				AuthorName:   authorName,
+				Text:         body,
+				CreatedTime:  c.Datetime,
+			})
+		}
 	}
 	return out
+}
+
+func parseNotionUserURL(u string) (id, name string) {
+	u = strings.TrimSpace(u)
+	u = strings.TrimPrefix(u, "user://")
+	if u == "" {
+		return "", ""
+	}
+	parts := strings.SplitN(u, "/", 2)
+	id = strings.TrimSpace(parts[0])
+	if len(parts) == 2 {
+		name = strings.TrimSpace(parts[1])
+	}
+	return id, name
 }
