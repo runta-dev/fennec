@@ -403,3 +403,53 @@ func TestCapacityPublishesOneCompletedBatch(t *testing.T) {
 		t.Fatalf("calls=%d updates=%d", calls.Load(), updates)
 	}
 }
+
+func TestSustainedEgressRaisesAContendedProbeBudget(t *testing.T) {
+	cfg := DefaultCapacityConfig()
+	m := NewCapacityMonitor()
+	var applied []Config
+	m.SetTarget(func(c Config) error { applied = append(applied, c); return nil })
+	// A probe that raced agents' uploads measured 110 KB/s.
+	m.mu.Lock()
+	m.bps, m.budget = 110_000, ConfigForCapacity(110_000).BytesPerSecond
+	m.mu.Unlock()
+	var h capacityHistory
+	start := time.Now()
+	for i := 0; i < sustainedSamples-1; i++ {
+		h.record(start.Add(time.Duration(i)*time.Second), 500_000, true, cfg.IdleWindow)
+	}
+	if h.sustained(sustainedSamples) != 0 {
+		t.Fatal("fewer than ten samples are not sustained")
+	}
+	h.record(start.Add(9*time.Second), 500_000, true, cfg.IdleWindow)
+	m.observe(h.sustained(sustainedSamples), cfg)
+	if len(applied) != 1 || applied[0].BytesPerSecond != cfg.MaxBudget || applied[0].BulkBytesPerSecond != bulkBudget(cfg.MaxBudget) {
+		t.Fatalf("budget not raised to the ceiling: %+v", applied)
+	}
+	// Lower or equal observations never lower or re-apply it.
+	m.observe(200_000, cfg)
+	m.observe(600_000, cfg)
+	if len(applied) != 1 {
+		t.Fatalf("budget changed again: %+v", applied)
+	}
+}
+
+func TestSustainedEgressIgnoresBurstsAndUnknownSamples(t *testing.T) {
+	cfg := DefaultCapacityConfig()
+	var h capacityHistory
+	start := time.Now()
+	for i := 0; i < sustainedSamples; i++ {
+		bps := uint64(60_000)
+		if i == 3 {
+			bps = 2_000_000 // one burst into the host's queue
+		}
+		h.record(start.Add(time.Duration(i)*time.Second), bps, true, cfg.IdleWindow)
+	}
+	if got := h.sustained(sustainedSamples); got != 60_000 {
+		t.Fatalf("sustained = %d, want the median 60000", got)
+	}
+	h.record(start.Add(10*time.Second), 0, false, cfg.IdleWindow)
+	if h.sustained(sustainedSamples) != 0 {
+		t.Fatal("an unknown sample must not count as sustained egress")
+	}
+}

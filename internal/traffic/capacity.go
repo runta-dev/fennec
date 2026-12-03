@@ -174,6 +174,69 @@ func (h *capacityHistory) record(now time.Time, bps uint64, valid bool, window t
 	*h = (*h)[first:]
 }
 
+// sustainedSamples one-second egress samples make a sustained rate.
+const sustainedSamples = 10
+
+// sustained is the median of the last n egress samples, or 0 when any of them
+// is unknown. A single burst into the host's queue is not evidence of
+// capacity; ten seconds of it is, because the link carried it.
+func (h capacityHistory) sustained(n int) int {
+	if len(h) < n {
+		return 0
+	}
+	values := make([]uint64, 0, n)
+	for _, s := range h[len(h)-n:] {
+		if !s.valid {
+			return 0
+		}
+		values = append(values, s.bps)
+	}
+	slices.Sort(values)
+	return int(values[n/2])
+}
+
+// observe raises the budget when the machine's own sustained egress shows
+// the link carries more than the last upload probe measured (FEN-708). The
+// probe is a short upload that races every other sender; while agents keep
+// the 4 Mbit/s egress full it measured ~110 KB/s and pinned the resident
+// stream (and the browser screen in it) at ~54 KB/s of payload for hours,
+// though the link was moving ~500 KB/s. Observed egress only raises the
+// budget, never lowers it, and stays under MaxBudget.
+func (m *CapacityMonitor) observe(observed int, cfg CapacityConfig) {
+	if observed <= 0 {
+		return
+	}
+	m.mu.Lock()
+	if observed <= m.bps+m.bps/10 {
+		m.mu.Unlock()
+		return
+	}
+	config := ConfigForCapacity(observed)
+	if config.BytesPerSecond > cfg.MaxBudget {
+		config.BytesPerSecond = cfg.MaxBudget
+		config.BulkBytesPerSecond = bulkBudget(cfg.MaxBudget)
+	}
+	if m.budget > 0 && config.BytesPerSecond <= m.budget {
+		m.mu.Unlock()
+		return
+	}
+	target := m.target
+	callbacks := append([]func(Config){}, m.onChange...)
+	m.mu.Unlock()
+	if target != nil {
+		if err := target(config); err != nil {
+			return
+		}
+	}
+	m.mu.Lock()
+	m.bps = observed
+	m.budget = config.BytesPerSecond
+	m.mu.Unlock()
+	for _, fn := range callbacks {
+		fn(config)
+	}
+}
+
 func (h capacityHistory) idle(now time.Time, cfg CapacityConfig, known int) bool {
 	if known <= 0 || len(h) < 2 || now.Sub(h[len(h)-1].at) > cfg.SampleInterval*2 {
 		return false
@@ -268,6 +331,7 @@ func (m *CapacityMonitor) Watch(ctx context.Context, cfg CapacityConfig) {
 		case now := <-tick.C:
 			bps, valid := m.sample()
 			history.record(now, bps, valid, cfg.IdleWindow)
+			m.observe(history.sustained(sustainedSamples), cfg)
 		case <-timer.C:
 			if ctx.Err() != nil {
 				return
