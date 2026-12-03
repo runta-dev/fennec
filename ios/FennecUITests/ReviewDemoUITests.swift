@@ -118,11 +118,10 @@ final class ReviewDemoUITests: XCTestCase {
         for sample in 1...2 {
             let started = Date()
             document.tap()
-            wait(for: [expectation(for: NSPredicate(format: "isHittable == false"), evaluatedWith: menu)], timeout: 10)
+            XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Office,Median,P95'")).firstMatch.waitForExistence(timeout: 10))
             print("FEN761 local-render document sample=\(sample) elapsed_ms=\(Date().timeIntervalSince(started) * 1000)")
             attach(app, "fen761-document-\(sample)", screen: true)
-            let close = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.098))
-            for _ in 0..<3 where !menu.isHittable { close.tap(); sleep(1) }
+            app.buttons["Close"].tap()
             XCTAssertTrue(menu.isHittable)
         }
     }
