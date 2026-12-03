@@ -57,6 +57,17 @@ jobs:
           load: true
           tags: fennec-cloud:verify
           secret-files: ${{ steps.egress.outputs.secret }}
+      # The test containers download herdr and agents through the same
+      # gateway: add its CA to this verify image only (system bundle, and
+      # NODE_EXTRA_CA_CERTS for npm through sshd, which runs without PAM).
+      - name: Trust the egress CA in the test image
+        if: inputs.run_tests && steps.egress.outputs.secret != ''
+        run: |
+          printf '%s\n' \
+            'FROM fennec-cloud:verify' \
+            'COPY runta-egress.crt /usr/local/share/ca-certificates/fennec-ci-egress.crt' \
+            'RUN update-ca-certificates && sed -i "s|^SetEnv |SetEnv NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt |" /etc/ssh/sshd_config && grep -q "^SetEnv NODE_EXTRA_CA_CERTS=" /etc/ssh/sshd_config' |
+            docker buildx build --builder default --load -t fennec-cloud:verify -f - /usr/local/share/ca-certificates
       - name: Browser login with its namespace sandbox enabled
         if: inputs.run_tests
         run: |
