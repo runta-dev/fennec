@@ -1,0 +1,3767 @@
+{
+  "responses": {
+    "/v1/model_order": {
+      "models": [
+        {
+          "provider": "claude",
+          "provider_name": "Claude Code",
+          "model": "claude/claude-opus-5-5",
+          "model_name": "Claude Opus 5.5"
+        },
+        {
+          "provider": "codex",
+          "provider_name": "Codex",
+          "model": "codex/gpt-6-astra",
+          "model_name": "GPT-6-Astra"
+        },
+        {
+          "provider": "cursor",
+          "provider_name": "Cursor",
+          "model": "cursor/auto-smart",
+          "model_name": "Auto"
+        },
+        {
+          "provider": "kimi-code",
+          "provider_name": "Kimi Code",
+          "model": "kimi-code/k3.1-pro-highspeed",
+          "model_name": "Kimi K3.1 Pro Highspeed"
+        },
+        {
+          "provider": "google",
+          "provider_name": "Google Gemini",
+          "model": "google/gemini-4-neon",
+          "model_name": "Gemini 4 Neon"
+        },
+        {
+          "provider": "zai",
+          "provider_name": "Z.ai",
+          "model": "zai/glm-5.3-flashx",
+          "model_name": "GLM-5.3-FlashX"
+        },
+        {
+          "provider": "devin",
+          "provider_name": "Devin",
+          "model": "devin/claude-opus-5-5",
+          "model_name": "Claude Opus 5.5"
+        },
+        {
+          "provider": "jarvis",
+          "provider_name": "Jarvis",
+          "model": "jarvis/Inkling-2-Mini-oQ4e-mtp",
+          "model_name": "Inkling-2-Mini-oQ4e-mtp"
+        }
+      ],
+      "in_use": {
+        "model": "claude/claude-opus-5-5",
+        "why": "first in the model order",
+        "at": "2026-12-02T18:30:00Z"
+      },
+      "custom": false
+    },
+    "/v1/usage": {
+      "providers": [
+        {
+          "provider": "fixture-1",
+          "name": "Subscription 1",
+          "plan": "team",
+          "windows": [
+            {
+              "name": "5 hours",
+              "used": 3,
+              "left": 97,
+              "resets_at": "2026-12-01T19:40:00Z"
+            },
+            {
+              "name": "7 days",
+              "used": 83,
+              "left": 17,
+              "resets_at": "2026-12-03T10:00:00Z"
+            }
+          ]
+        },
+        {
+          "provider": "fixture-2",
+          "name": "Subscription 2",
+          "plan": "team",
+          "windows": [
+            {
+              "name": "5 hours",
+              "used": 3,
+              "left": 97,
+              "resets_at": "2026-12-01T19:40:00Z"
+            },
+            {
+              "name": "7 days",
+              "used": 83,
+              "left": 17,
+              "resets_at": "2026-12-03T10:00:00Z"
+            }
+          ]
+        },
+        {
+          "provider": "fixture-3",
+          "name": "Subscription 3",
+          "plan": "team",
+          "windows": [
+            {
+              "name": "5 hours",
+              "used": 3,
+              "left": 97,
+              "resets_at": "2026-12-01T19:40:00Z"
+            },
+            {
+              "name": "7 days",
+              "used": 83,
+              "left": 17,
+              "resets_at": "2026-12-03T10:00:00Z"
+            }
+          ]
+        },
+        {
+          "provider": "fixture-4",
+          "name": "Subscription 4",
+          "plan": "team",
+          "windows": [
+            {
+              "name": "5 hours",
+              "used": 3,
+              "left": 97,
+              "resets_at": "2026-12-01T19:40:00Z"
+            },
+            {
+              "name": "7 days",
+              "used": 83,
+              "left": 17,
+              "resets_at": "2026-12-03T10:00:00Z"
+            }
+          ]
+        },
+        {
+          "provider": "fixture-5",
+          "name": "Subscription 5",
+          "plan": "team",
+          "windows": [
+            {
+              "name": "5 hours",
+              "used": 3,
+              "left": 97,
+              "resets_at": "2026-12-01T19:40:00Z"
+            },
+            {
+              "name": "7 days",
+              "used": 83,
+              "left": 17,
+              "resets_at": "2026-12-03T10:00:00Z"
+            }
+          ]
+        },
+        {
+          "provider": "fixture-6",
+          "name": "Subscription 6",
+          "plan": "team",
+          "windows": [
+            {
+              "name": "5 hours",
+              "used": 3,
+              "left": 97,
+              "resets_at": "2026-12-01T19:40:00Z"
+            },
+            {
+              "name": "7 days",
+              "used": 83,
+              "left": 17,
+              "resets_at": "2026-12-03T10:00:00Z"
+            }
+          ]
+        },
+        {
+          "provider": "fixture-7",
+          "name": "Subscription 7",
+          "plan": "team",
+          "windows": [
+            {
+              "name": "5 hours",
+              "used": 3,
+              "left": 97,
+              "resets_at": "2026-12-01T19:40:00Z"
+            },
+            {
+              "name": "7 days",
+              "used": 83,
+              "left": 17,
+              "resets_at": "2026-12-03T10:00:00Z"
+            }
+          ]
+        },
+        {
+          "provider": "fixture-8",
+          "name": "Subscription 8",
+          "plan": "team",
+          "windows": [
+            {
+              "name": "5 hours",
+              "used": 3,
+              "left": 97,
+              "resets_at": "2026-12-01T19:40:00Z"
+            },
+            {
+              "name": "7 days",
+              "used": 83,
+              "left": 17,
+              "resets_at": "2026-12-03T10:00:00Z"
+            }
+          ]
+        },
+        {
+          "provider": "fixture-9",
+          "name": "Subscription 9",
+          "plan": "team",
+          "windows": [
+            {
+              "name": "5 hours",
+              "used": 3,
+              "left": 97,
+              "resets_at": "2026-12-01T19:40:00Z"
+            },
+            {
+              "name": "7 days",
+              "used": 83,
+              "left": 17,
+              "resets_at": "2026-12-03T10:00:00Z"
+            }
+          ]
+        },
+        {
+          "provider": "fixture-10",
+          "name": "Subscription 10",
+          "plan": "team",
+          "windows": [
+            {
+              "name": "5 hours",
+              "used": 3,
+              "left": 97,
+              "resets_at": "2026-12-01T19:40:00Z"
+            },
+            {
+              "name": "7 days",
+              "used": 83,
+              "left": 17,
+              "resets_at": "2026-12-03T10:00:00Z"
+            }
+          ]
+        },
+        {
+          "provider": "fixture-11",
+          "name": "Subscription 11",
+          "plan": "team",
+          "windows": [
+            {
+              "name": "5 hours",
+              "used": 3,
+              "left": 97,
+              "resets_at": "2026-12-01T19:40:00Z"
+            },
+            {
+              "name": "7 days",
+              "used": 83,
+              "left": 17,
+              "resets_at": "2026-12-03T10:00:00Z"
+            }
+          ]
+        },
+        {
+          "provider": "fixture-12",
+          "name": "Subscription 12",
+          "plan": "team",
+          "windows": [
+            {
+              "name": "5 hours",
+              "used": 3,
+              "left": 97,
+              "resets_at": "2026-12-01T19:40:00Z"
+            },
+            {
+              "name": "7 days",
+              "used": 83,
+              "left": 17,
+              "resets_at": "2026-12-03T10:00:00Z"
+            }
+          ]
+        }
+      ],
+      "read_at": "2026-12-01T14:47:38Z"
+    },
+    "/v1/projects": [
+      {
+        "color": "#f38d25",
+        "description": "Mac menu bar app, fen CLI and iOS client",
+        "id": "fennec",
+        "key": "FEN",
+        "name": "Fennec",
+        "needs_you": 2,
+        "open": 4,
+        "queue": 3,
+        "repository": "runta-dev/fennec",
+        "workers": [
+          {
+            "agent": "claude",
+            "model": "Opus 5.5",
+            "on": true
+          },
+          {
+            "agent": "codex",
+            "model": "GPT-5",
+            "on": true
+          },
+          {
+            "agent": "kimi",
+            "model": "K2",
+            "on": false
+          }
+        ],
+        "channels": [
+          {
+            "id": "discord",
+            "kind": "discord",
+            "source": "Fennec Community · #bug-report, /feedback",
+            "on": true
+          },
+          {
+            "id": "widget",
+            "kind": "widget",
+            "source": "fennec.app · help.fennec.app",
+            "on": true
+          },
+          {
+            "id": "slack",
+            "kind": "slack",
+            "source": "Runta · #eng-requests",
+            "on": false
+          }
+        ]
+      },
+      {
+        "color": "#6f8fd9",
+        "description": "Runta website and docs",
+        "id": "website",
+        "key": "WEB",
+        "name": "runta.com",
+        "queue": 3
+      }
+    ],
+    "/v1/projects/fennec": {
+      "color": "#f38d25",
+      "description": "Mac menu bar app, fen CLI and iOS client",
+      "id": "fennec",
+      "key": "FEN",
+      "name": "Fennec",
+      "needs_you": 2,
+      "open": 4,
+      "queue": 3,
+      "repository": "runta-dev/fennec",
+      "workers": [
+        {
+          "agent": "claude",
+          "model": "Opus 5.5",
+          "on": true
+        },
+        {
+          "agent": "codex",
+          "model": "GPT-5",
+          "on": true
+        },
+        {
+          "agent": "kimi",
+          "model": "K2",
+          "on": false
+        }
+      ],
+      "channels": [
+        {
+          "id": "discord",
+          "kind": "discord",
+          "source": "Fennec Community · #bug-report, /feedback",
+          "on": true
+        },
+        {
+          "id": "widget",
+          "kind": "widget",
+          "source": "fennec.app · help.fennec.app",
+          "on": true
+        },
+        {
+          "id": "slack",
+          "kind": "slack",
+          "source": "Runta · #eng-requests",
+          "on": false
+        }
+      ]
+    },
+    "/v1/projects/website/agenda": {
+      "id": "AGENDA",
+      "type": "Agenda",
+      "title": "AGENDA.md",
+      "fixed": true,
+      "body": "\n# Agenda\n\n## Direction\n\n## Focus\n\n## Routines\n\n## Dirty work\n\n## Not now\n"
+    },
+    "/v1/projects/fennec/agenda": {
+      "id": "AGENDA",
+      "type": "Agenda",
+      "title": "AGENDA.md",
+      "fixed": true,
+      "body": "\n# Agenda\n\n## Goals\n\n- [ ] Roadmap item 1\n- [ ] Roadmap item 2\n- [ ] Roadmap item 3\n- [ ] Roadmap item 4\n- [ ] Roadmap item 5\n- [ ] Roadmap item 6\n- [ ] Roadmap item 7\n- [ ] Roadmap item 8\n- [ ] Roadmap item 9\n- [ ] Roadmap item 10\n- [ ] Roadmap item 11\n- [ ] Roadmap item 12\n- [ ] Roadmap item 13\n- [ ] Roadmap item 14\n- [ ] Roadmap item 15\n- [ ] Roadmap item 16\n- [ ] Roadmap item 17\n- [ ] Roadmap item 18\n- [ ] Roadmap item 19\n- [ ] Roadmap item 20\n- [ ] Roadmap item 21\n- [ ] Roadmap item 22\n- [ ] Roadmap item 23\n- [ ] Roadmap item 24\n- [ ] Roadmap item 25\n- [ ] Roadmap item 26\n- [ ] Roadmap item 27\n- [ ] Roadmap item 28\n- [ ] Roadmap item 29\n- [ ] Roadmap item 30\n- [ ] Roadmap item 31\n- [ ] Roadmap item 32\n- [ ] Roadmap item 33\n- [ ] Roadmap item 34\n- [ ] Roadmap item 35\n- [ ] Roadmap item 36\n- [ ] Roadmap item 37\n- [ ] Roadmap item 38\n- [ ] Roadmap item 39\n- [ ] Roadmap item 40"
+    },
+    "/v1/projects/fennec/knowledge": [],
+    "/v1/projects/fennec/requests": [
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 1,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 1",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 2,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 2",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 3,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 3",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 4,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 4",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 5,
+        "replies": 1,
+        "status": "failed",
+        "title": "Sidebar spacing fixture 5",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 6,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 6",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 7,
+        "replies": 1,
+        "status": "you",
+        "title": "Sidebar spacing fixture 7",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 8,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 8",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 9,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 9",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 10,
+        "replies": 1,
+        "status": "failed",
+        "title": "Sidebar spacing fixture 10",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 11,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 11",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 12,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 12",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 13,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 13",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 14,
+        "replies": 1,
+        "status": "you",
+        "title": "Sidebar spacing fixture 14",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 15,
+        "replies": 1,
+        "status": "failed",
+        "title": "Sidebar spacing fixture 15",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 16,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 16",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 17,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 17",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 18,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 18",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 19,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 19",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 20,
+        "replies": 1,
+        "status": "failed",
+        "title": "Sidebar spacing fixture 20",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 21,
+        "replies": 1,
+        "status": "you",
+        "title": "Sidebar spacing fixture 21",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 22,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 22",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 23,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 23",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 24,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 24",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 25,
+        "replies": 1,
+        "status": "failed",
+        "title": "Sidebar spacing fixture 25",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 26,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 26",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 27,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 27",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 28,
+        "replies": 1,
+        "status": "you",
+        "title": "Sidebar spacing fixture 28",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 29,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 29",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 30,
+        "replies": 1,
+        "status": "failed",
+        "title": "Sidebar spacing fixture 30",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 31,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 31",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 32,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 32",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 33,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 33",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 34,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 34",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 35,
+        "replies": 1,
+        "status": "you",
+        "title": "Sidebar spacing fixture 35",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 36,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 36",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 37,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 37",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 38,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 38",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 39,
+        "replies": 1,
+        "status": "working",
+        "title": "Sidebar spacing fixture 39",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      },
+      {
+        "agent": "claude",
+        "latest": {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        },
+        "messages": [
+          {
+            "at": "2026-11-19T09:12:29Z",
+            "author": "shiqi",
+            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "id": 1
+          },
+          {
+            "agent": "claude",
+            "at": "2026-11-19T09:24:29Z",
+            "author": "Claude Code",
+            "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+            "id": 2
+          }
+        ],
+        "number": 40,
+        "replies": 1,
+        "status": "failed",
+        "title": "Sidebar spacing fixture 40",
+        "updated": "2026-11-19T09:24:29Z",
+        "snippet": "Scrollable thread content for fixed tab spacing"
+      }
+    ],
+    "/v1/projects/fennec/requests/38": {
+      "agent": "claude",
+      "latest": {
+        "at": "2026-11-19T09:12:29Z",
+        "author": "shiqi",
+        "body": "Changed it to Choose models with Magpie in both languages",
+        "id": 1
+      },
+      "messages": [
+        {
+          "at": "2026-11-19T09:12:29Z",
+          "author": "shiqi",
+          "body": "Changed it to Choose models with Magpie in both languages",
+          "id": 1
+        }
+      ],
+      "number": 38,
+      "replies": 0,
+      "status": "resolved",
+      "title": "Magpie toggle label in Settings is too long",
+      "updated": "2026-11-18T09:27:29Z"
+    },
+    "/v1/projects/fennec/requests/39": {
+      "agent": "",
+      "latest": {
+        "at": "2026-11-19T09:12:29Z",
+        "author": "shiqi",
+        "body": "If I don’t use it for a week, are my sessions and worktrees still on the cloud computer? Is anything cleaned up automatically?",
+        "id": 1
+      },
+      "messages": [
+        {
+          "at": "2026-11-19T09:12:29Z",
+          "author": "shiqi",
+          "body": "If I don’t use it for a week, are my sessions and worktrees still on the cloud computer? Is anything cleaned up automatically?",
+          "id": 1
+        }
+      ],
+      "number": 39,
+      "replies": 0,
+      "status": "working",
+      "title": "How long do sessions survive after the cloud computer shuts down?",
+      "updated": "2026-11-19T08:27:29Z"
+    },
+    "/v1/projects/fennec/requests/40": {
+      "agent": "claude",
+      "latest": {
+        "agent": "claude",
+        "at": "2026-11-19T09:31:10Z",
+        "author": "Claude Code",
+        "id": 2,
+        "body": "The hang is the relay closing idle SSH handshakes after 10 s; on a slow first connect the key exchange takes longer.\n\n**Changed**\n- `fen attach` retries the handshake itself (3 tries, 1 s apart) and says so.\n- The relay's handshake timeout "
+      },
+      "messages": [
+        {
+          "at": "2026-11-19T09:12:29Z",
+          "author": "shiqi",
+          "body": "`fen attach cone-leaf` sometimes hangs at `ssh: handshake failed: EOF`; it takes three retries to connect.",
+          "id": 1
+        },
+        {
+          "agent": "claude",
+          "at": "2026-11-19T09:31:10Z",
+          "author": "Claude Code",
+          "id": 2,
+          "body": "The hang is the relay closing idle SSH handshakes after 10 s; on a slow first connect the key exchange takes longer.\n\n**Changed**\n- `fen attach` retries the handshake itself (3 tries, 1 s apart) and says so.\n- The relay's handshake timeout is now 30 s.\n\n**To check**: run `fen attach cone-leaf` a few times; it should connect on the first try. Commit `4f2c9e1`, installed as 0.3.11191731-dev.\n\nOne question before I push the relay change: keep 30 s, or make it configurable?"
+        },
+        {
+          "at": "2026-11-19T09:40:02Z",
+          "author": "shiqi",
+          "body": "Keep 30 s, no setting. Please push the relay change too.",
+          "id": 3
+        },
+        {
+          "agent": "claude",
+          "at": "2026-11-19T09:58:44Z",
+          "author": "Claude Code",
+          "id": 4,
+          "body": "Pushed the relay change (`9b1d0c2`) with the 30 s timeout, no setting.\n\n```mermaid\nflowchart LR\n  A[fen attach] -->|handshake| B(relay)\n  B -->|30 s timeout| C[cloud computer]\n```\n\n**To check**: `fen attach cone-leaf` connects on the first try, installed as 0.3.11191758-dev."
+        }
+      ],
+      "number": 40,
+      "replies": 1,
+      "session": "a3",
+      "status": "you",
+      "title": "fen attach sometimes hangs at handshake",
+      "updated": "2026-11-19T09:01:29Z",
+      "origin": {
+        "author": "shiqi",
+        "body": "`fen attach` on my laptop hangs again, see the screenshot. It usually works after three tries.\n\nCan you find out why?",
+        "channel": "main",
+        "messages": [
+          7
+        ],
+        "at": "2026-11-19T09:11:02Z"
+      }
+    },
+    "/v1/projects/fennec/requests/41": {
+      "agent": "codex",
+      "latest": {
+        "at": "2026-11-19T09:12:29Z",
+        "author": "shiqi",
+        "body": "+1. It would also help if the agent’s reply showed who +1’d it.",
+        "id": 1
+      },
+      "messages": [
+        {
+          "at": "2026-11-19T09:12:29Z",
+          "author": "shiqi",
+          "body": "People should be able to +1 each other’s requests in a queue.\n\n- A +1 button on each thread, counted next to its title.\n- The agent’s reply shows who +1’d it.\n- Votes sync to the iPhone app.",
+          "id": 1
+        },
+        {
+          "at": "2026-11-19T09:14:03Z",
+          "author": "shiqi",
+          "body": "+1. It would also help if the agent’s reply showed who +1’d it.",
+          "id": 2
+        }
+      ],
+      "origin": {
+        "author": "shiqi",
+        "body": "Do all of it",
+        "channel": "main",
+        "messages": [
+          12
+        ],
+        "at": "2026-11-19T09:11:40Z"
+      },
+      "number": 41,
+      "replies": 1,
+      "session": "a2",
+      "status": "working",
+      "title": "Let people +1 other people’s requests",
+      "updated": "2026-11-19T09:15:29Z",
+      "votes": 4
+    },
+    "/v1/projects/fennec/requests/42": {
+      "agent": "claude",
+      "latest": {
+        "agent": "claude",
+        "at": "2026-11-19T09:24:29Z",
+        "author": "Claude Code",
+        "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+        "id": 2
+      },
+      "messages": [
+        {
+          "at": "2026-11-19T09:12:29Z",
+          "author": "shiqi",
+          "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+          "id": 1
+        },
+        {
+          "agent": "claude",
+          "at": "2026-11-19T09:24:29Z",
+          "author": "Claude Code",
+          "body": "Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:",
+          "id": 2
+        }
+      ],
+      "number": 42,
+      "replies": 1,
+      "status": "you",
+      "title": "Queues page overflows sideways in iPhone Safari",
+      "updated": "2026-11-19T09:24:29Z"
+    },
+    "/v1/projects/website": {
+      "color": "#6f8fd9",
+      "description": "Runta website and docs",
+      "id": "website",
+      "key": "WEB",
+      "name": "runta.com",
+      "queue": 3
+    },
+    "/v1/projects/website/requests": [],
+    "/v1/projects/website/main": {
+      "working": false,
+      "next": 1,
+      "messages": []
+    },
+    "/v1/projects/website/main/last/30": {
+      "working": false,
+      "next": 1,
+      "messages": []
+    },
+    "/v1/projects/fennec/ingestions": {
+      "ingestions": [
+        {
+          "name": "monitor-1",
+          "project": "fennec",
+          "title": "Monitor 1",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-2",
+          "project": "fennec",
+          "title": "Monitor 2",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-3",
+          "project": "fennec",
+          "title": "Monitor 3",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-4",
+          "project": "fennec",
+          "title": "Monitor 4",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-5",
+          "project": "fennec",
+          "title": "Monitor 5",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-6",
+          "project": "fennec",
+          "title": "Monitor 6",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-7",
+          "project": "fennec",
+          "title": "Monitor 7",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-8",
+          "project": "fennec",
+          "title": "Monitor 8",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-9",
+          "project": "fennec",
+          "title": "Monitor 9",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-10",
+          "project": "fennec",
+          "title": "Monitor 10",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-11",
+          "project": "fennec",
+          "title": "Monitor 11",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-12",
+          "project": "fennec",
+          "title": "Monitor 12",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-13",
+          "project": "fennec",
+          "title": "Monitor 13",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-14",
+          "project": "fennec",
+          "title": "Monitor 14",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-15",
+          "project": "fennec",
+          "title": "Monitor 15",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-16",
+          "project": "fennec",
+          "title": "Monitor 16",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-17",
+          "project": "fennec",
+          "title": "Monitor 17",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-18",
+          "project": "fennec",
+          "title": "Monitor 18",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-19",
+          "project": "fennec",
+          "title": "Monitor 19",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-20",
+          "project": "fennec",
+          "title": "Monitor 20",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-21",
+          "project": "fennec",
+          "title": "Monitor 21",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-22",
+          "project": "fennec",
+          "title": "Monitor 22",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-23",
+          "project": "fennec",
+          "title": "Monitor 23",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-24",
+          "project": "fennec",
+          "title": "Monitor 24",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-25",
+          "project": "fennec",
+          "title": "Monitor 25",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-26",
+          "project": "fennec",
+          "title": "Monitor 26",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-27",
+          "project": "fennec",
+          "title": "Monitor 27",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-28",
+          "project": "fennec",
+          "title": "Monitor 28",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-29",
+          "project": "fennec",
+          "title": "Monitor 29",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-30",
+          "project": "fennec",
+          "title": "Monitor 30",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        }
+      ],
+      "caught": {
+        "board-patrol": {
+          "finding": {
+            "id": 1,
+            "at": "2026-12-01T06:25:00Z",
+            "ingestion": "board-patrol",
+            "kind": "finding",
+            "ref": "FEN-41",
+            "number": 41,
+            "code": "stuck",
+            "minutes": 24
+          },
+          "action": {
+            "id": 2,
+            "at": "2026-12-01T06:26:00Z",
+            "ingestion": "owner-agent",
+            "kind": "action",
+            "ref": "FEN-41",
+            "number": 41,
+            "code": "stuck",
+            "verb": "follow_up"
+          }
+        }
+      },
+      "ledger": {
+        "board-patrol": {
+          "fired": 14,
+          "acted": 11,
+          "accepted": 0,
+          "rejected": 0,
+          "ignored": 0,
+          "since": "2026-11-30T09:00:00Z"
+        },
+        "watcher-review": {
+          "fired": 6,
+          "acted": 2,
+          "accepted": 2,
+          "rejected": 1,
+          "ignored": 0,
+          "since": "2026-11-30T09:00:00Z"
+        }
+      }
+    },
+    "/v1/projects/fennec/ingestions/board-patrol": {
+      "status": {
+        "name": "board-patrol",
+        "project": "fennec",
+        "title": "Board patrol",
+        "cadence": 300000000000,
+        "max_run": 120000000000,
+        "idle_after": 3600000000000,
+        "health": "ok",
+        "since": "2026-12-01T06:00:00Z",
+        "running": "0001-01-01T00:00:00Z",
+        "last": {
+          "started": "2026-12-01T06:35:00Z",
+          "at": "2026-12-01T06:35:00Z",
+          "ok": true,
+          "items": 188,
+          "duration": 100000000,
+          "counts": {
+            "threads": 188,
+            "running": 6,
+            "abnormal": 0,
+            "reported": 0
+          }
+        },
+        "probe": {
+          "at": "2026-12-01T06:35:00Z",
+          "ok": true
+        },
+        "usual": 188,
+        "output": "188 threads, 6 running, 0 abnormal",
+        "logs": [
+          "2026-12-01 06:25:00 run ok in 100ms: 188 items",
+          "2026-12-01 06:30:00 run ok in 100ms: 188 items",
+          "2026-12-01 06:35:00 run ok in 100ms: 188 items"
+        ],
+        "runs": [
+          {
+            "started": "2026-12-01T06:00:00Z",
+            "at": "2026-12-01T06:00:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          {
+            "started": "2026-12-01T06:05:00Z",
+            "at": "2026-12-01T06:05:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          {
+            "started": "2026-12-01T06:10:00Z",
+            "at": "2026-12-01T06:10:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          {
+            "started": "2026-12-01T06:15:00Z",
+            "at": "2026-12-01T06:15:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          {
+            "started": "2026-12-01T06:20:00Z",
+            "at": "2026-12-01T06:20:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          {
+            "started": "2026-12-01T06:25:00Z",
+            "at": "2026-12-01T06:25:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 1,
+              "reported": 1
+            }
+          },
+          {
+            "started": "2026-12-01T06:30:00Z",
+            "at": "2026-12-01T06:30:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          }
+        ]
+      },
+      "events": [
+        {
+          "id": 1,
+          "at": "2026-12-01T06:25:00Z",
+          "ingestion": "board-patrol",
+          "kind": "finding",
+          "ref": "FEN-41",
+          "number": 41,
+          "text": "FEN-41 stuck 24 min",
+          "code": "stuck",
+          "minutes": 24
+        },
+        {
+          "id": 2,
+          "at": "2026-12-01T06:26:00Z",
+          "ingestion": "owner-agent",
+          "kind": "action",
+          "ref": "FEN-41",
+          "number": 41,
+          "text": "FEN-41 stuck 24 min, follow-up sent",
+          "code": "stuck",
+          "minutes": 24,
+          "verb": "follow_up",
+          "detail": "Where are you? Carry on, or report what blocks you."
+        },
+        {
+          "id": 3,
+          "at": "2026-12-01T06:31:00Z",
+          "ingestion": "board-patrol",
+          "kind": "review",
+          "text": "3 threads waiting for review",
+          "code": "review_list",
+          "count": 3
+        }
+      ],
+      "ledger": {
+        "fired": 14,
+        "acted": 11,
+        "accepted": 0,
+        "rejected": 0,
+        "ignored": 0,
+        "since": "2026-11-30T09:00:00Z",
+        "weight": 0.43,
+        "level": "quiet",
+        "positive": 1,
+        "negative": 4,
+        "held": 0
+      },
+      "logic": {
+        "active": 2,
+        "describe": "stuck after 20m without output; 1h30m while a command is still running",
+        "tally": {
+          "1": {
+            "positive": 2,
+            "negative": 6,
+            "unclear": 1,
+            "pending": 0
+          },
+          "2": {
+            "positive": 5,
+            "negative": 1,
+            "unclear": 1,
+            "pending": 1
+          }
+        }
+      }
+    },
+    "/v1/projects/fennec/ingestions/watcher-review": {
+      "status": {
+        "name": "watcher-review",
+        "project": "fennec",
+        "title": "Watcher review",
+        "cadence": 14400000000000,
+        "max_run": 0,
+        "health": "ok",
+        "since": "2026-12-01T06:00:00Z",
+        "last": {
+          "started": "2026-12-01T06:28:00Z",
+          "at": "2026-12-01T06:28:00Z",
+          "ok": true,
+          "items": 2,
+          "duration": 0
+        }
+      },
+      "events": [],
+      "more": false,
+      "ledger": {
+        "fired": 6,
+        "acted": 2,
+        "accepted": 2,
+        "rejected": 1,
+        "ignored": 0,
+        "since": "2026-11-30T09:00:00Z"
+      },
+      "reviews": [
+        {
+          "at": "2026-12-01T06:28:00Z",
+          "triggers": [
+            "thread_nudged",
+            "thread_stuck"
+          ],
+          "outcome": "proposed"
+        },
+        {
+          "at": "2026-12-01T05:40:00Z",
+          "triggers": [
+            "thread_done"
+          ],
+          "outcome": "silent"
+        },
+        {
+          "at": "2026-12-01T01:40:00Z",
+          "triggers": [
+            "timer"
+          ],
+          "outcome": "skipped"
+        },
+        {
+          "at": "2026-11-30T21:12:00Z",
+          "triggers": [
+            "outcomes_negative"
+          ],
+          "outcome": "proposed"
+        },
+        {
+          "at": "2026-11-30T17:02:00Z",
+          "triggers": [
+            "repeat_question"
+          ],
+          "outcome": "silent"
+        }
+      ]
+    },
+    "/v1/projects/fennec/main": {
+      "working": false,
+      "next": 8,
+      "messages": [
+        {
+          "id": 1,
+          "author": "shiqimei",
+          "body": "The iPhone app logs me out after a day. Can you look into it? Also the website pricing page still says $15.",
+          "at": "2026-11-30T09:12:00Z"
+        },
+        {
+          "id": 2,
+          "author": "owner",
+          "agent": true,
+          "body": "Filed two threads in Fennec:\n\n- **FEN-301** iPhone app signs out after a day: check token refresh in the background\n- **FEN-302** Pricing page shows $15 instead of $20",
+          "at": "2026-11-30T09:12:20Z"
+        },
+        {
+          "id": 3,
+          "author": "shiqimei",
+          "body": "FEN-302 is done, close it. And tell the FEN-301 agent to check the keychain access group too.",
+          "at": "2026-11-30T09:20:00Z"
+        },
+        {
+          "id": 4,
+          "author": "owner",
+          "agent": true,
+          "body": "Got it: marking FEN-302 done and passing the keychain note to FEN-301's agent.",
+          "at": "2026-11-30T09:20:05Z"
+        },
+        {
+          "id": 5,
+          "author": "system",
+          "system": true,
+          "body": "FEN-301 → review · iPhone app signs out after a day",
+          "event": {
+            "ref": "FEN-301",
+            "number": 301,
+            "status": "review",
+            "title": "iPhone app signs out after a day"
+          },
+          "at": "2026-11-30T10:41:00Z"
+        },
+        {
+          "id": 6,
+          "author": "owner",
+          "agent": true,
+          "body": "**FEN-301** is ready for review: the background token refresh now keeps you signed in, and the keychain access group was fixed too.\n\n- Commit `4be81c2` on main\n- Installed on your MacBook as 0.5.30-dev; iPhone build 0.1.50 is on TestFlight\n\nNothing to decide; mark it done once you stay signed in overnight.",
+          "at": "2026-11-30T10:41:30Z",
+          "reviews": [
+            301
+          ],
+          "reply_to": [
+            5
+          ]
+        },
+        {
+          "id": 7,
+          "author": "shiqimei",
+          "body": "Why overnight? Can't I check it sooner?",
+          "at": "2026-11-30T10:44:00Z",
+          "quote": {
+            "id": 6,
+            "author": "owner",
+            "agent": true,
+            "body": "**FEN-301** is ready for review: the background token refresh now keeps you signed in, and the keychain access group was fixed too."
+          }
+        }
+      ]
+    },
+    "/v1/projects/fennec/ingestions?include_retired=1": {
+      "ingestions": [
+        {
+          "name": "monitor-1",
+          "project": "fennec",
+          "title": "Monitor 1",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-2",
+          "project": "fennec",
+          "title": "Monitor 2",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-3",
+          "project": "fennec",
+          "title": "Monitor 3",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-4",
+          "project": "fennec",
+          "title": "Monitor 4",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-5",
+          "project": "fennec",
+          "title": "Monitor 5",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-6",
+          "project": "fennec",
+          "title": "Monitor 6",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-7",
+          "project": "fennec",
+          "title": "Monitor 7",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-8",
+          "project": "fennec",
+          "title": "Monitor 8",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-9",
+          "project": "fennec",
+          "title": "Monitor 9",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-10",
+          "project": "fennec",
+          "title": "Monitor 10",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-11",
+          "project": "fennec",
+          "title": "Monitor 11",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-12",
+          "project": "fennec",
+          "title": "Monitor 12",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-13",
+          "project": "fennec",
+          "title": "Monitor 13",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-14",
+          "project": "fennec",
+          "title": "Monitor 14",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-15",
+          "project": "fennec",
+          "title": "Monitor 15",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-16",
+          "project": "fennec",
+          "title": "Monitor 16",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-17",
+          "project": "fennec",
+          "title": "Monitor 17",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-18",
+          "project": "fennec",
+          "title": "Monitor 18",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-19",
+          "project": "fennec",
+          "title": "Monitor 19",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-20",
+          "project": "fennec",
+          "title": "Monitor 20",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-21",
+          "project": "fennec",
+          "title": "Monitor 21",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-22",
+          "project": "fennec",
+          "title": "Monitor 22",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-23",
+          "project": "fennec",
+          "title": "Monitor 23",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-24",
+          "project": "fennec",
+          "title": "Monitor 24",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-25",
+          "project": "fennec",
+          "title": "Monitor 25",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-26",
+          "project": "fennec",
+          "title": "Monitor 26",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-27",
+          "project": "fennec",
+          "title": "Monitor 27",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-28",
+          "project": "fennec",
+          "title": "Monitor 28",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-29",
+          "project": "fennec",
+          "title": "Monitor 29",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        },
+        {
+          "name": "monitor-30",
+          "project": "fennec",
+          "title": "Monitor 30",
+          "cadence": 300000000000,
+          "max_run": 120000000000,
+          "health": "ok",
+          "since": "2026-12-01T06:00:00Z",
+          "last": {
+            "started": "2026-12-01T06:35:00Z",
+            "at": "2026-12-01T06:35:00Z",
+            "ok": true,
+            "items": 188,
+            "duration": 100000000,
+            "counts": {
+              "threads": 188,
+              "running": 6,
+              "abnormal": 0,
+              "reported": 0
+            }
+          },
+          "builtin": false
+        }
+      ],
+      "caught": {
+        "board-patrol": {
+          "finding": {
+            "id": 1,
+            "at": "2026-12-01T06:25:00Z",
+            "ingestion": "board-patrol",
+            "kind": "finding",
+            "ref": "FEN-41",
+            "number": 41,
+            "code": "stuck",
+            "minutes": 24
+          },
+          "action": {
+            "id": 2,
+            "at": "2026-12-01T06:26:00Z",
+            "ingestion": "owner-agent",
+            "kind": "action",
+            "ref": "FEN-41",
+            "number": 41,
+            "code": "stuck",
+            "verb": "follow_up"
+          }
+        }
+      },
+      "ledger": {
+        "board-patrol": {
+          "fired": 14,
+          "acted": 11,
+          "accepted": 0,
+          "rejected": 0,
+          "ignored": 0,
+          "since": "2026-11-30T09:00:00Z"
+        },
+        "watcher-review": {
+          "fired": 6,
+          "acted": 2,
+          "accepted": 2,
+          "rejected": 1,
+          "ignored": 0,
+          "since": "2026-11-30T09:00:00Z"
+        }
+      }
+    }
+  },
+  "terminals": [
+    {
+      "address": "a3",
+      "labels": {
+        "fennec.agent": "claude",
+        "fennec.session": "a3"
+      },
+      "state": "live",
+      "status": {
+        "state": "blocked"
+      },
+      "status_ms": 1795078889539,
+      "title": "fen attach handshake"
+    },
+    {
+      "address": "a2",
+      "labels": {
+        "fennec.agent": "codex",
+        "fennec.session": "a2"
+      },
+      "state": "live",
+      "status": {
+        "state": "working"
+      },
+      "status_ms": 1795079909539,
+      "title": "Sort requests by +1"
+    },
+    {
+      "address": "a4",
+      "labels": {
+        "fennec.agent": "claude",
+        "fennec.session": "a4"
+      },
+      "state": "live",
+      "status": {
+        "state": "working"
+      },
+      "status_ms": 1795078169539,
+      "title": "iPhone demo dark frame"
+    },
+    {
+      "address": "a1",
+      "labels": {
+        "fennec.agent": "claude",
+        "fennec.session": "a1"
+      },
+      "state": "live",
+      "status": {
+        "state": "idle"
+      },
+      "status_ms": 1795080269539,
+      "title": "Queues overflow in Safari"
+    },
+    {
+      "address": "a5",
+      "labels": {
+        "fennec.agent": "claude",
+        "fennec.session": "a5"
+      },
+      "state": "live",
+      "status": {
+        "state": "idle"
+      },
+      "status_ms": 1795076849539,
+      "title": "Website social card icon"
+    },
+    {
+      "address": "a6",
+      "labels": {
+        "fennec.agent": "kimi",
+        "fennec.session": "a6"
+      },
+      "state": "live",
+      "status": {
+        "state": "idle"
+      },
+      "status_ms": 1795069649539,
+      "title": "Weekly report data"
+    }
+  ],
+  "billing": {
+    "balance": 3240,
+    "plan": "pro",
+    "plan_next": null,
+    "plan_cancel_at_period_end": false,
+    "plan_period_end": "2026-12-28T00:00:00Z",
+    "plan_allowances": [
+      {
+        "resource": "cpu",
+        "unit": "vCPU-h",
+        "included": "12000",
+        "remaining": "8412.5"
+      },
+      {
+        "resource": "memory",
+        "unit": "GiB-h",
+        "included": "24000",
+        "remaining": "17320"
+      },
+      {
+        "resource": "storage",
+        "unit": "GiB-h",
+        "included": "150000",
+        "remaining": "104210"
+      }
+    ]
+  }
+}

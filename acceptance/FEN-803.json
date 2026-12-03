@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "thread": "FEN-803",
+  "session": "1ab6f81b6a2c2791593b27b0fcb4441a",
+  "ui": true,
+  "human_review": true,
+  "steps": [
+    "Open the installed Desktop app in an isolated background preview and widen the right column to 460 pt.",
+    "Select Threads, Roadmap, Monitors and Usages in turn.",
+    "Capture each tab before scrolling and after scrolling its content by 120 pt; the tab bar's 18 pt bottom gap must remain fixed in both themes."
+  ],
+  "command": ["bash", "acceptance/scripts/FEN-803.sh"],
+  "screenshots": [
+    "threads-before.png",
+    "threads-after.png",
+    "roadmap-before.png",
+    "roadmap-after.png",
+    "monitors-before.png",
+    "monitors-after.png",
+    "usages-before.png",
+    "usages-after.png"
+  ],
+  "timeout_seconds": 120
+}
