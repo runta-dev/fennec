@@ -1,0 +1,62 @@
+[
+  {
+    "id": "01-ear-perk",
+    "name": "Ear Perk",
+    "description": "Two clear wooden notes, with a quick upward hop.",
+    "method": "Additive wooden-bar modes at 1, 2.76 and 5.4 times the fundamental; F5 to C6, 135 ms apart.",
+    "duration_seconds": 0.52,
+    "peak_dbfs": -10.80955881323298,
+    "rms_dbfs": -23.00025476425317,
+    "sha256": "3fc6a910d0a26a375e557726d0562359b6ee5dce44cfaf6a26135d62dd89cba9"
+  },
+  {
+    "id": "02-amber-bell",
+    "name": "Amber Bell",
+    "description": "A soft, warm bell with a gently fading halo.",
+    "method": "Low-brightness additive bell; E5 with a quiet B5 response, fast-decaying upper partials.",
+    "duration_seconds": 0.78,
+    "peak_dbfs": -12.403863636296466,
+    "rms_dbfs": -23.000257888601844,
+    "sha256": "d4f44a497fb91eb57551f3cb7974d24b3deeb93ec9d28a5408b35ef7485e592a"
+  },
+  {
+    "id": "03-fox-call",
+    "name": "Fox Call",
+    "description": "A tiny rising chirp: alert, rounded and playful.",
+    "method": "Continuous exponential pitch rise from 540 toward 820 Hz, soft second harmonic and decaying amplitude; no animal recording.",
+    "duration_seconds": 0.46,
+    "peak_dbfs": -11.789356692652294,
+    "rms_dbfs": -23.00026099233461,
+    "sha256": "5129f71817960833b9e493bdab36775e8cb056a687b0819ae72576ec9fe00c98"
+  },
+  {
+    "id": "04-sand-step",
+    "name": "Sand Step",
+    "description": "Two muted ceramic taps, dry and understated.",
+    "method": "Short inharmonic modal synthesis at 1, 1.51 and 3.03 ratios; A4 to D5, 140 ms apart.",
+    "duration_seconds": 0.58,
+    "peak_dbfs": -10.148072576027351,
+    "rms_dbfs": -23.000261577270432,
+    "sha256": "e7d494dd843b718570f3ed64216605919f652090b3e693d5e9bd33c04a428a89"
+  },
+  {
+    "id": "05-dune-glow",
+    "name": "Dune Glow",
+    "description": "A small, warm chord that opens and disappears.",
+    "method": "Staggered C5, E5 and G5 sine-based voices, 65 ms apart, soft attacks and restrained second harmonics.",
+    "duration_seconds": 0.68,
+    "peak_dbfs": -11.957838282685636,
+    "rms_dbfs": -23.00025477613893,
+    "sha256": "4f8e91faf7cf16b39bd817219aaeafdd575eb6882fd29da68b1e8f87da3e5d70"
+  },
+  {
+    "id": "06-tail-flick",
+    "name": "Tail Flick",
+    "description": "One compact, springy pluck with almost no tail.",
+    "method": "Damped sine pluck settling from 975 to 880 Hz with a brief phase-modulated second harmonic.",
+    "duration_seconds": 0.4,
+    "peak_dbfs": -9.11924501370542,
+    "rms_dbfs": -23.066019777551947,
+    "sha256": "9b562e0c0bf7c018c69b8f102acf50501e247a41f4a5af62748538c03f3b0f0b"
+  }
+]
