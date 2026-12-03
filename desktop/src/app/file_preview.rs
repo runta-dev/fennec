@@ -155,11 +155,16 @@ mod native {
                 quick
             };
             let title = state["metadata"]["title"].as_str().filter(|title| !title.is_empty()).or(state["metadata"]["name"].as_str()).unwrap_or("Fennec");
-            let _: () = msg_send![&*panel.alert, setMessageText: &*NSString::from_str(title)];
-            let _: () = msg_send![&*panel.label, removeFromSuperview];
-            let _: () = msg_send![&*panel.container, setFrame: frame];
-            let _: () = msg_send![&*panel.container, addSubview: &*content];
-            let _: () = msg_send![&*panel.alert, layout];
+            let parent: Option<Retained<AnyObject>> = msg_send![&*sheet, sheetParent];
+            let Some(parent) = parent else { return false; };
+            let alert: Retained<AnyObject> = msg_send![class!(NSAlert), new];
+            let _: () = msg_send![&*alert, setMessageText: &*NSString::from_str(title)];
+            let _: Retained<AnyObject> = msg_send![&*alert, addButtonWithTitle: &*NSString::from_str(&crate::i18n::t("preview_close"))];
+            let _: () = msg_send![&*alert, setAccessoryView: &*content];
+            let _: () = msg_send![&*parent, endSheet: &*sheet];
+            let _: () = msg_send![&*sheet, orderOut: std::ptr::null::<AnyObject>()];
+            let _: () = msg_send![&*alert, beginSheetModalForWindow: &*parent completionHandler: std::ptr::null::<AnyObject>()];
+            panel.alert = alert;
             panel.content = Some(content);
             true
         })
