@@ -1343,6 +1343,14 @@
       "ja": "匿名の利用データを送信",
       "ko": "익명 사용 데이터 공유"
     },
+    "ui.anonymous_id": {
+      "en-US": "Anonymous ID",
+      "en-GB": "Anonymous ID",
+      "zh-CN": "匿名 ID",
+      "zh-TW": "匿名 ID",
+      "ja": "匿名 ID",
+      "ko": "익명 ID"
+    },
     "ui.share_usage_data_description": {
       "en-US": "Helps us see where Fennec is slow or gets stuck. Never includes your code, files, prompts or account",
       "en-GB": "Helps us see where Fennec is slow or gets stuck. Never includes your code, files, prompts or account",

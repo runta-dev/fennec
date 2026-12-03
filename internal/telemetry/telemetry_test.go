@@ -285,3 +285,18 @@ func TestCallSitesUseSchemaValues(t *testing.T) {
 		t.Fatalf("found no telemetry call sites: %v", found)
 	}
 }
+
+func TestCurrentIdentity(t *testing.T) {
+	_, home := setup(t)
+	id := Current()
+	if !id.Enabled || !validID(id.InstallID) || !validID(id.SessionID) || InstallID(home) != id.InstallID {
+		t.Fatalf("identity: %+v (stored %q)", id, InstallID(home))
+	}
+	t.Setenv("FENNEC_TELEMETRY", "off")
+	global.mu.Lock()
+	global.checkedAt = time.Time{}
+	global.mu.Unlock()
+	if off := Current(); off.Enabled || off.InstallID != "" || off.SessionID != "" || InstallID(home) != "" {
+		t.Fatalf("identity while off: %+v", off)
+	}
+}

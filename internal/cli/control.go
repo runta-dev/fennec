@@ -311,6 +311,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	}
 	controller.Additional["settings.import"] = settings.set(true)
 	controller.Additional["telemetry.record"] = recordTelemetry
+	controller.Additional["telemetry.status"] = telemetryStatus
 	for _, operation := range []string{"status", "on", "off", "settings"} {
 		controller.Additional["login-item."+operation] = func(ctx context.Context, _ json.RawMessage) (any, error) { return platformLoginItem(ctx, operation) }
 	}

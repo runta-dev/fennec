@@ -128,6 +128,38 @@ The app's interface did not respond for at least 1 second, with `surface`
 (`panel`, `channel`, `thread`, `terminal`, `settings`, `onboarding`, `other`)
 and `duration_ms`.
 
+## Matching a bug report to its events
+
+We never link `install_id` to your account, so we cannot tell which events
+are yours. If you report a problem and want us to look at them, you can give
+us the ID yourself:
+
+- **Settings → Export logs** puts it in `telemetry.txt` inside the zip, with
+  the current `session_id` (or says that telemetry is off).
+- **Settings** shows it under *Share anonymous usage data*, with a Copy
+  button.
+- **`fen telemetry status`** prints it.
+
+Only then do we know that those events are yours, and only for that report.
+We look them up like this (counts use `_sample_interval`, see below):
+
+```sql
+SELECT timestamp, blob1 AS event, blob2 AS client, blob3 AS version,
+       blob9 AS op, blob10 AS outcome, blob11 AS error, blob12 AS step,
+       double2 AS duration_ms, _sample_interval AS weight
+FROM fennec_telemetry
+WHERE blob7 = '<install_id>' AND timestamp > NOW() - INTERVAL '7' DAY
+ORDER BY timestamp
+```
+
+```sql
+SELECT blob9 AS op, blob10 AS outcome, SUM(_sample_interval) AS events,
+       SUM(_sample_interval * double2) / SUM(_sample_interval) AS avg_ms
+FROM fennec_telemetry
+WHERE blob7 = '<install_id>' AND blob1 = 'operation_finished'
+GROUP BY op, outcome
+```
+
 ## Where it goes and how long it is kept
 
 Clients send events in small batches over HTTPS to
@@ -152,7 +184,7 @@ Any of these turns it off; when it is off nothing is sent and the
 - **Menu bar app:** Settings → *Share anonymous usage data*.
 - **Fennec Desktop:** uses the same setting as the menu bar app.
 - **`fen` command line and the cloud computer:** `fen telemetry off`
-  (`fen telemetry on` to turn it back on, `fen telemetry` to see the state).
+  (`fen telemetry on` to turn it back on, `fen telemetry status` to see the state and your `install_id`).
 - **Environment:** `FENNEC_TELEMETRY=off` or `DO_NOT_TRACK=1` in the
   environment Fennec runs in.
 
