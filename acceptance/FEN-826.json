@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "thread": "FEN-826",
+  "session": "7147da944a3b9b10a99a00bc4ae02361",
+  "ui": true,
+  "human_review": true,
+  "steps": [
+    "Open the locally served website production export in the selected theme",
+    "Check 320, 375, 768 and 1280px widths and the complete hero animation cycle",
+    "Toggle the theme, reload, open an FAQ answer and verify local fonts",
+    "Capture the desktop homepage, phone homepage and workflow architecture"
+  ],
+  "command": ["node", "acceptance/scripts/FEN-826.cjs"],
+  "screenshots": ["desktop.png", "phone.png", "architecture.png"],
+  "timeout_seconds": 180
+}
