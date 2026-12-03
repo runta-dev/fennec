@@ -60,7 +60,7 @@ objc2 = "0.6"
 block2 = "0.6"
 raw-window-handle = "0.6"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSDockTile", "NSResponder"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSString"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["NSString", "NSGeometry", "objc2-core-foundation"] }
 
 
 [patch.crates-io]

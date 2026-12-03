@@ -31,6 +31,7 @@ type cacheJob struct {
 	state      CachedPreview
 	foreground bool
 	promote    chan struct{}
+	failedAt   time.Time
 }
 
 type Cache struct {
@@ -50,6 +51,11 @@ func (c *Cache) Request(ctx context.Context, session, ref string, foreground boo
 	if c.jobs == nil {
 		c.jobs = make(map[string]*cacheJob)
 		c.background = make(chan struct{}, 1)
+	}
+	for key, job := range c.jobs {
+		if job.state.Failed && time.Since(job.failedAt) > time.Minute {
+			delete(c.jobs, key)
+		}
 	}
 	key := session + "-" + ref
 	if job := c.jobs[key]; job != nil {
@@ -99,6 +105,7 @@ func (c *Cache) fetch(ctx context.Context, key, session, ref string, job *cacheJ
 	defer c.mu.Unlock()
 	if err != nil {
 		job.state.Failed = true
+		job.failedAt = time.Now()
 		return
 	}
 	data, err := json.Marshal(job.state.Metadata)
@@ -107,6 +114,7 @@ func (c *Cache) fetch(ctx context.Context, key, session, ref string, job *cacheJ
 	}
 	if err != nil {
 		job.state.Failed = true
+		job.failedAt = time.Now()
 		return
 	}
 	c.prune(job.state.Metadata.SHA256)
@@ -133,6 +141,9 @@ func (c *Cache) download(ctx context.Context, session, ref string, job *cacheJob
 		return err
 	}
 	defer closeClient()
+	boundedClient := *client
+	boundedClient.Timeout = 0
+	client = &boundedClient
 	endpoint := "http://preview.fennec/v1/sessions/" + session + "/previews/" + ref
 	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	response, err := client.Do(request)

@@ -31,6 +31,7 @@ struct WorkspaceFileCard: View {
     @State private var showShare = false
     @State private var thumbnail: UIImage?
     @State private var loading = false
+    @State private var opening = false
     @State private var failed = false
     @State private var progress: Double = 0
 
@@ -50,6 +51,9 @@ struct WorkspaceFileCard: View {
     var body: some View {
         Button {
             Task {
+                guard !opening else { return }
+                opening = true
+                defer { opening = false }
                 await load(download: true)
                 guard let localURL else { return }
                 if file?.isWebPage == true { webURL = localURL }
@@ -89,7 +93,6 @@ struct WorkspaceFileCard: View {
             .contentShape(RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
-        .disabled(loading)
         .accessibilityLabel(L10n.text("ios.preview_file", values: ["name": caption]))
         .accessibilityIdentifier("workspace-file-preview")
         .task(id: ref + String(PreviewNetwork.shared.allowsPrefetch)) {
@@ -124,7 +127,7 @@ struct WorkspaceFileCard: View {
     }
 
     private func load(download: Bool) async {
-        guard !loading else { return }
+        guard !loading || download else { return }
         loading = true
         defer {
             loading = false
