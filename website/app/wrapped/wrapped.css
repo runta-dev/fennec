@@ -1,0 +1,21 @@
+/* Agents Wrapped page (app/wrapped). Hero, buttons and footer use the shared styles. */
+.wrapped-cards, .wrapped-steps, .wrapped-made { width:calc(100% - 2 * var(--site-gutter)); margin-inline:auto; }
+.wrapped-cards { max-width:960px; padding:0; margin-block:8px 72px; list-style:none; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:24px; }
+.wrapped-cards img { display:block; width:100%; height:auto; aspect-ratio:9 / 16; border-radius:20px; border:1px solid var(--border); background:var(--surface-subtle); box-shadow:0 12px 40px rgb(0 0 0 / .1); }
+.wrapped-steps, .wrapped-made { max-width:var(--site-width); border-top:1px solid var(--border); }
+.wrapped-steps ol { list-style:none; margin:0; padding:56px 0; display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:32px; }
+.wrapped-steps li { display:flex; align-items:center; gap:14px; }
+.wrapped-steps li > span { display:grid; place-items:center; width:27px; height:27px; flex-shrink:0; border:1px solid var(--border); border-radius:50%; font-size:12px; }
+.wrapped-steps h2 { font-size:16px; font-weight:500; margin:0; }
+.wrapped-made { padding:72px 0 40px; text-align:center; }
+.wrapped-made h2 { max-width:760px; margin:0 auto; font-size:clamp(28px, 3vw + 14px, 40px); font-weight:400; line-height:1.1; letter-spacing:-.03em; }
+.wrapped-made p { max-width:520px; margin:16px auto 24px; color:var(--muted); }
+:root .wrapped-privacy.platform-note { text-align:center; font-size:13px; margin:0 auto; padding:0 var(--site-gutter) 56px; }
+@media (max-width:760px) {
+  /* The cards scroll sideways, one and a bit in view, so the row never shrinks them. */
+  .wrapped-cards { display:flex; width:100%; margin-block:0 48px; padding-inline:var(--site-gutter); gap:14px; overflow-x:auto; scroll-snap-type:x mandatory; scroll-padding-inline:var(--site-gutter); scrollbar-width:none; }
+  .wrapped-cards::-webkit-scrollbar { display:none; }
+  .wrapped-cards li { flex:0 0 68%; max-width:280px; scroll-snap-align:center; }
+  .wrapped-steps ol { grid-template-columns:1fr; gap:20px; padding-block:40px; }
+  .wrapped-made { padding-top:48px; }
+}

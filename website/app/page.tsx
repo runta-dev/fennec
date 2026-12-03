@@ -33,6 +33,7 @@ export default function Home() {
           <a className="button secondary" href={repo}><Github size={18}/>GitHub</a>
         </div>
       </section>
+      <a className="wrapped-banner" href="/wrapped/"><b>New:</b> See your 2026 Agents Wrapped <ArrowRight size={14}/></a>
 
       <div className="demo-wrap hero-enter hero-delay-5"><Demo/></div>
       <section className="supported-agents" aria-labelledby="supported-agents-title" data-reveal>

@@ -324,3 +324,8 @@ html.motion-enabled .supported-agents[data-revealed="true"] li {
   .benefit-row:nth-of-type(even) > .benefit-copy { order:2; }
 }
 
+/* Slim link to the Wrapped page, centered under the hero. */
+.wrapped-banner { display:flex; align-items:center; gap:6px; width:fit-content; max-width:calc(100% - 40px); margin:0 auto 32px; padding:6px 14px; border:1px solid var(--border); border-radius:999px; background:var(--surface); font-size:13px; }
+.wrapped-banner b { font-weight:500; color:color-mix(in srgb, var(--amber) 55%, var(--text)); }
+.wrapped-banner svg { flex-shrink:0; color:var(--muted); }
+.wrapped-banner:hover { border-color:var(--border-strong); background:var(--surface-hover); }

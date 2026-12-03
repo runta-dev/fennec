@@ -84,3 +84,5 @@ body { overflow-x:clip; }
 @media(max-width:760px) {
   footer > div { flex-wrap:wrap; gap:12px 20px; }
 }
+/* "New" pill after a header nav label (SiteChrome nav item `tag`). */
+.nav-tag { font-size:10px; font-weight:500; line-height:1; padding:3px 6px; border-radius:999px; color:color-mix(in srgb, var(--amber) 55%, var(--text)); background:color-mix(in srgb, var(--amber) 16%, transparent); }
