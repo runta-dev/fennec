@@ -6,7 +6,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,12 +21,15 @@ import (
 
 const CacheLimit int64 = 512 << 20
 
+var errContentInterrupted = errors.New("preview content interrupted")
+
 type CachedPreview struct {
 	Metadata Metadata `json:"metadata"`
 	Path     string   `json:"path,omitempty"`
 	Received int64    `json:"received"`
 	Ready    bool     `json:"ready"`
 	Failed   bool     `json:"failed"`
+	Failure  string   `json:"failure,omitempty"`
 }
 
 type cacheJob struct {
@@ -105,6 +110,7 @@ func (c *Cache) fetch(ctx context.Context, key, session, ref string, job *cacheJ
 	defer c.mu.Unlock()
 	if err != nil {
 		job.state.Failed = true
+		job.state.Failure = cacheFailure(err)
 		job.failedAt = time.Now()
 		return
 	}
@@ -114,6 +120,7 @@ func (c *Cache) fetch(ctx context.Context, key, session, ref string, job *cacheJ
 	}
 	if err != nil {
 		job.state.Failed = true
+		job.state.Failure = "cache_write"
 		job.failedAt = time.Now()
 		return
 	}
@@ -182,46 +189,49 @@ func (c *Cache) download(ctx context.Context, session, ref string, job *cacheJob
 	}
 	defer os.Remove(file.Name())
 	defer file.Close()
-	request, _ = http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/content", nil)
-	response, err = client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK || response.ContentLength != metadata.Size {
-		return ErrInvalid
-	}
 	digest := sha256.New()
-	buffer := make([]byte, 64<<10)
-	reader := io.LimitReader(response.Body, metadata.Size+1)
 	var received int64
-	for {
-		count, readErr := reader.Read(buffer)
-		if count > 0 {
-			if _, err = io.MultiWriter(file, digest).Write(buffer[:count]); err != nil {
-				return err
-			}
-			received += int64(count)
-			c.mu.Lock()
-			job.state.Received = received
-			foreground = job.foreground
-			c.mu.Unlock()
-			if !foreground {
-				timer := time.NewTimer(time.Duration(count) * time.Second / (256 << 10))
-				select {
-				case <-timer.C:
-				case <-ctx.Done():
-					timer.Stop()
-					return ctx.Err()
-				}
+	for attempt := 0; attempt < 4; attempt++ {
+		if attempt > 0 {
+			timer := time.NewTimer(time.Duration(attempt) * 100 * time.Millisecond)
+			select {
+			case <-timer.C:
+			case <-ctx.Done():
+				timer.Stop()
+				return ctx.Err()
 			}
 		}
-		if errors.Is(readErr, io.EOF) {
+		request, _ = http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/content", nil)
+		request.Header.Set("If-Match", `"`+metadata.SHA256+`"`)
+		if received > 0 {
+			request.Header.Set("Range", fmt.Sprintf("bytes=%d-", received))
+		}
+		response, err = client.Do(request)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			continue
+		}
+		valid := response.StatusCode == http.StatusOK
+		if received > 0 {
+			valid = response.StatusCode == http.StatusPartialContent && response.Header.Get("Content-Range") == fmt.Sprintf("bytes %d-%d/%d", received, metadata.Size-1, metadata.Size)
+		}
+		if !valid || response.ContentLength != metadata.Size-received || response.Header.Get("ETag") != `"`+metadata.SHA256+`"` {
+			response.Body.Close()
+			return ErrInvalid
+		}
+		err = c.receiveContent(ctx, response.Body, io.MultiWriter(file, digest), metadata.Size, &received, job)
+		response.Body.Close()
+		if err == nil {
 			break
 		}
-		if readErr != nil {
-			return readErr
+		if !errors.Is(err, errContentInterrupted) || ctx.Err() != nil {
+			return err
 		}
+	}
+	if err != nil {
+		return err
 	}
 	if received != metadata.Size || hex.EncodeToString(digest.Sum(nil)) != metadata.SHA256 {
 		return errors.New("preview content verification failed")
@@ -239,6 +249,71 @@ func (c *Cache) download(ctx context.Context, session, ref string, job *cacheJob
 	job.state.Path = path
 	c.mu.Unlock()
 	return nil
+}
+
+func (c *Cache) receiveContent(ctx context.Context, body io.Reader, destination io.Writer, size int64, received *int64, job *cacheJob) error {
+	buffer := make([]byte, 64<<10)
+	reader := io.LimitReader(body, size-*received+1)
+	for {
+		count, readErr := reader.Read(buffer)
+		if count > 0 {
+			if *received+int64(count) > size {
+				return ErrInvalid
+			}
+			if _, err := destination.Write(buffer[:count]); err != nil {
+				return err
+			}
+			*received += int64(count)
+			c.mu.Lock()
+			job.state.Received = *received
+			foreground := job.foreground
+			c.mu.Unlock()
+			if !foreground {
+				timer := time.NewTimer(time.Duration(count) * time.Second / (256 << 10))
+				select {
+				case <-timer.C:
+				case <-job.promote:
+					timer.Stop()
+				case <-ctx.Done():
+					timer.Stop()
+					return ctx.Err()
+				}
+			}
+		}
+		if errors.Is(readErr, io.EOF) {
+			if *received != size {
+				return fmt.Errorf("%w: %w", errContentInterrupted, io.ErrUnexpectedEOF)
+			}
+			return nil
+		}
+		if readErr != nil {
+			if retryContent(readErr) {
+				return fmt.Errorf("%w: %w", errContentInterrupted, readErr)
+			}
+			return readErr
+		}
+	}
+}
+
+func retryContent(err error) bool {
+	var networkError net.Error
+	return errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, net.ErrClosed) || errors.As(err, &networkError)
+}
+
+func cacheFailure(err error) string {
+	var networkError net.Error
+	switch {
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &networkError) && networkError.Timeout():
+		return "timeout"
+	case retryContent(err):
+		return "interrupted"
+	case errors.Is(err, ErrInvalid):
+		return "invalid_response"
+	default:
+		return "verification_or_storage"
+	}
 }
 
 func (c *Cache) prune(keep string) {

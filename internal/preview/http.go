@@ -51,7 +51,7 @@ func (s Store) Handler() http.Handler {
 		}
 		w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": metadata.Name}))
 		w.Header().Set("ETag", `"`+metadata.SHA256+`"`)
-		http.ServeContent(w, r, metadata.Name, metadata.CreatedAt, file)
+		http.ServeContent(previewContentWriter{ResponseWriter: w, idle: 3 * time.Minute}, r, metadata.Name, metadata.CreatedAt, file)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
@@ -71,6 +71,20 @@ func (s Store) Handler() http.Handler {
 		mux.ServeHTTP(w, r)
 	})
 }
+
+type previewContentWriter struct {
+	http.ResponseWriter
+	idle time.Duration
+}
+
+func (writer previewContentWriter) Write(data []byte) (int, error) {
+	err := http.NewResponseController(writer.ResponseWriter).SetWriteDeadline(time.Now().Add(writer.idle))
+	if err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return 0, err
+	}
+	return writer.ResponseWriter.Write(data)
+}
+
 func writeJSON(w http.ResponseWriter, value any) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(value)
