@@ -268,7 +268,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 		return queryAudit(home, auditStore, opts)
 	}
 	controller.Additional["audit.allow"] = allowAudit(home, auditStore)
-	registerWrappedControl(controller.Additional, home)
+	registerWrappedControl(controller.Additional, home, settings)
 	controller.Additional["audit.clear"] = func(context.Context, json.RawMessage) (any, error) {
 		if err := auditStore.Clear(); err != nil {
 			return nil, err

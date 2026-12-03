@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"fennec/internal/audit"
 	"fennec/internal/control"
 	"fennec/internal/wrapped"
 )
@@ -33,7 +34,15 @@ func TestWrappedOpenSurfacesFaultsAndLaunchLog(t *testing.T) {
 	if view.State != "error" || view.Code != "no_history" {
 		t.Fatalf("no history: %+v", view)
 	}
-	if data, err := os.ReadFile(logPath); err != nil || !strings.Contains(string(data), `"code":"no_history"`) {
+	// The run writes its launch-log line just after it publishes the error.
+	var data []byte
+	var err error
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if data, err = os.ReadFile(logPath); err == nil && strings.Contains(string(data), `"code":"no_history"`) {
+			break
+		}
+	}
+	if err != nil || !strings.Contains(string(data), `"code":"no_history"`) {
 		t.Fatalf("launch log: %s err=%v", data, err)
 	}
 
@@ -62,7 +71,13 @@ func TestWrappedOpenSurfacesBrowserError(t *testing.T) {
 	if view.State != "error" || view.Code != "open_failed" {
 		t.Fatalf("open failed: %+v", view)
 	}
-	if data, _ := os.ReadFile(r.logPath); !strings.Contains(string(data), `"code":"open_failed"`) {
+	var data []byte
+	for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		if data, _ = os.ReadFile(r.logPath); strings.Contains(string(data), `"code":"open_failed"`) {
+			break
+		}
+	}
+	if !strings.Contains(string(data), `"code":"open_failed"`) {
 		t.Fatalf("launch log missing open_failed: %s", data)
 	}
 }
@@ -172,5 +187,259 @@ func TestWrappedAskWriteSurfacesOpenError(t *testing.T) {
 	var fault *control.Fault
 	if !errors.As(err, &fault) || fault.Message == "" {
 		t.Fatalf("want fault message, got %v", err)
+	}
+}
+
+func TestWrappedRunnerReopenReusesLastPageWithoutRerun(t *testing.T) {
+	f := newAskFake(t, "", false)
+	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
+
+	if _, err := r.reopen(context.Background(), nil); errFaultCode(err) != "not_open" {
+		t.Fatalf("reopen before any run: %v", err)
+	}
+
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	view := waitWrappedJob(r, 5*time.Second)
+	if view.State != "done" || view.Result == nil {
+		t.Fatalf("setup open: %+v", view)
+	}
+	collected, asked, decks, opened := f.collected, len(f.asked), len(f.decks), len(f.opened)
+
+	res, err := r.reopen(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := res.(wrappedResult).Path; got != view.Result.Path || filepath.Base(got) != "index.html" {
+		t.Fatalf("reopen path %q, want %q", got, view.Result.Path)
+	}
+	if f.collected != collected || len(f.asked) != asked || len(f.decks) != decks {
+		t.Fatalf("reopen re-ran: collect %d->%d ask %d->%d decks %d->%d", collected, f.collected, asked, len(f.asked), decks, len(f.decks))
+	}
+	if len(f.opened) != opened+1 || f.opened[len(f.opened)-1] != view.Result.Path {
+		t.Fatalf("opened %v", f.opened)
+	}
+	if after := r.snapshot(); after.State != "done" || after.Result == nil || after.Result.Path != view.Result.Path {
+		t.Fatalf("reopen changed the job: %+v", after)
+	}
+}
+
+func TestWrappedRunnerReopenSurfacesOpenErrors(t *testing.T) {
+	f := newAskFake(t, "", false)
+	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	view := waitWrappedJob(r, 5*time.Second)
+	if view.State != "done" {
+		t.Fatalf("setup open: %+v", view)
+	}
+
+	r.io.open = func(string) error { return errors.New("no browser") }
+	_, err := r.reopen(context.Background(), nil)
+	var fault *control.Fault
+	if !errors.As(err, &fault) || fault.Code != "open_failed" || fault.Message == "" {
+		t.Fatalf("want open_failed fault, got %v", err)
+	}
+
+	// The page is kept: once the opener works again, reopen works.
+	r.io.open = func(string) error { return nil }
+	if _, err := r.reopen(context.Background(), nil); err != nil {
+		t.Fatalf("reopen after a failed open: %v", err)
+	}
+
+	if err := os.Remove(view.Result.Path); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.reopen(context.Background(), nil); errFaultCode(err) != "page_missing" {
+		t.Fatalf("want page_missing, got %v", err)
+	}
+}
+
+func TestWrappedRunnerReopenIsIdempotentInFlight(t *testing.T) {
+	f := newAskFake(t, "", false)
+	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if waitWrappedJob(r, 5*time.Second).State != "done" {
+		t.Fatal("setup open")
+	}
+	var opens atomic.Int32
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	r.io.open = func(string) error {
+		opens.Add(1)
+		close(entered)
+		<-release
+		return nil
+	}
+	results := make(chan error, 2)
+	go func() { _, err := r.reopen(context.Background(), nil); results <- err }()
+	<-entered
+	go func() { _, err := r.reopen(context.Background(), nil); results <- err }()
+	time.Sleep(50 * time.Millisecond)
+	close(release)
+	for i := 0; i < 2; i++ {
+		if err := <-results; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if opens.Load() != 1 {
+		t.Fatalf("want one open for two overlapping reopens, got %d", opens.Load())
+	}
+}
+
+func TestWrappedRunnerAskStageReportsAgentName(t *testing.T) {
+	f := newAskFake(t, "", false)
+	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: time.Now}
+	names := make(chan string, 8)
+	f.io.askAgent = func(_ context.Context, agent, prompt string) (string, error) {
+		names <- r.snapshot().AgentName
+		return "Working with you feels easy and kind.\n", nil
+	}
+	r.io = f.io
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true,"ask_agents":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if view := waitWrappedJob(r, 5*time.Second); view.State != "done" {
+		t.Fatalf("view=%+v", view)
+	}
+	close(names)
+	var got []string
+	for n := range names {
+		got = append(got, n)
+	}
+	if len(got) == 0 {
+		t.Fatal("no agent was asked")
+	}
+	for _, n := range got {
+		if n == "" {
+			t.Fatalf("agent_name empty while asking: %v", got)
+		}
+	}
+	if after := r.snapshot(); after.AgentName != "" {
+		t.Fatalf("agent_name should clear after the ask stage, got %q", after.AgentName)
+	}
+}
+
+func TestWrappedRunnerRefreshLooksUpAskableAnewAndReportsReady(t *testing.T) {
+	f := newAskFake(t, "", false)
+	var lookups atomic.Int32
+	askable := true
+	f.io.resolveAgent = func(string) bool { lookups.Add(1); return askable }
+	now := time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC)
+	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped-launch.log"), now: func() time.Time { return now }}
+
+	refresh := func() wrappedRefreshView {
+		t.Helper()
+		v, err := r.refresh(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v.(wrappedRefreshView)
+	}
+	first := refresh()
+	if !first.AskableAgents || first.Ready != nil {
+		t.Fatalf("before any run: %+v", first)
+	}
+	askable = false
+	before := lookups.Load()
+	if got := refresh(); got.AskableAgents || lookups.Load() == before {
+		t.Fatalf("askable must be looked up on every refresh, not cached: %+v lookups %d->%d", got, before, lookups.Load())
+	}
+
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	view := waitWrappedJob(r, 5*time.Second)
+	if view.State != "done" {
+		t.Fatalf("setup: %+v", view)
+	}
+	got := refresh()
+	if got.Ready == nil || got.Ready.Path != view.Result.Path || got.Ready.GeneratedAt != "2026-12-03T09:00:00Z" {
+		t.Fatalf("ready after a run: %+v", got.Ready)
+	}
+
+	// A second run (Regenerate) replaces the record.
+	now = now.Add(time.Hour)
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	if waitWrappedJob(r, 5*time.Second).State != "done" {
+		t.Fatal("second run")
+	}
+	if got := refresh(); got.Ready == nil || got.Ready.GeneratedAt != "2026-12-03T10:00:00Z" {
+		t.Fatalf("second run should replace the record: %+v", got.Ready)
+	}
+	if f.collected != 2 {
+		t.Fatalf("regenerate must collect again, collected %d", f.collected)
+	}
+
+	// The file is gone: initial screen data, and the stale record is cleared.
+	if err := os.Remove(view.Result.Path); err != nil {
+		t.Fatal(err)
+	}
+	if got := refresh(); got.Ready != nil {
+		t.Fatalf("ready for a missing file: %+v", got.Ready)
+	}
+	if path, at := r.output(); path != "" || at != "" {
+		t.Fatalf("stale record not cleared: %q %q", path, at)
+	}
+	if _, err := r.reopen(context.Background(), nil); errFaultCode(err) != "not_open" {
+		t.Fatalf("reopen after clearing: %v", err)
+	}
+}
+
+func TestWrappedRunnerReadyRecordPersistsInDesktopSettings(t *testing.T) {
+	f := newAskFake(t, "", false)
+	home := t.TempDir()
+	settings := newDesktopSettingsWithMagpie(home, func() bool { return false })
+	handlers := map[string]control.Handler{}
+	registerWrappedControl(handlers, home, settings)
+	// Swap in the fake IO of this test on the runner behind the handlers.
+	r := &wrappedRunner{io: f.io, logPath: filepath.Join(home, "wrapped-launch.log"), now: time.Now}
+	r.loadRecord = settings.wrappedOutput
+	r.saveRecord = func(path, at string) { _ = settings.setWrappedOutput(path, at) }
+
+	if _, err := r.open(context.Background(), json.RawMessage(`{"read_consent":true}`)); err != nil {
+		t.Fatal(err)
+	}
+	view := waitWrappedJob(r, 5*time.Second)
+	if view.State != "done" {
+		t.Fatalf("setup: %+v", view)
+	}
+
+	// An app restart: a fresh settings object reads the record from disk and
+	// the panel's settings view reports the page as ready.
+	restarted := newDesktopSettingsWithMagpie(home, func() bool { return false })
+	path, at := restarted.wrappedOutput()
+	if path != view.Result.Path || at == "" {
+		t.Fatalf("record after restart: %q %q", path, at)
+	}
+	ready, _ := desktopSettingsResponse(home, restarted.value, audit.Summary{})["wrapped_ready"].(map[string]string)
+	if ready["path"] != view.Result.Path || ready["generated_at"] != at {
+		t.Fatalf("settings view ready: %v", ready)
+	}
+	r2 := &wrappedRunner{io: f.io, logPath: filepath.Join(home, "wrapped-launch.log"), now: time.Now}
+	r2.loadRecord = restarted.wrappedOutput
+	opens := len(f.opened)
+	if _, err := r2.reopen(context.Background(), nil); err != nil || len(f.opened) != opens+1 || f.opened[opens] != view.Result.Path {
+		t.Fatalf("reopen after restart: %v opened=%v", err, f.opened)
+	}
+
+	// A missing file hides the ready state in the view too.
+	if err := os.Remove(view.Result.Path); err != nil {
+		t.Fatal(err)
+	}
+	if got := desktopSettingsResponse(home, restarted.value, audit.Summary{})["wrapped_ready"]; got != nil {
+		t.Fatalf("settings view ready for a missing file: %v", got)
+	}
+	if _, ok := handlers["wrapped.refresh"]; !ok {
+		t.Fatal("wrapped.refresh is not registered")
+	}
+	if _, ok := handlers["wrapped.reopen"]; !ok {
+		t.Fatal("wrapped.reopen is not registered")
 	}
 }

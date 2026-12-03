@@ -21,13 +21,18 @@ const (
 		"Keep it general: no dates, numbers, project names, or code. Don't run tools or read files.\n" +
 		"Plain text, one line, no quotes or markdown. Say \"agent\", never \"AI\"."
 
-	// AskQuestion is the optional item's checkbox label in the panel and its
-	// question line in the terminal. It carries the [y/N] default itself.
+	// AskQuestion is the optional item's question line in the terminal (`fen
+	// wrapped`), with the [y/N] default itself. The desktop dialog uses AskLabel.
 	AskQuestion = "Ask your agents to write you a note? Uses your installed agent CLIs and makes model calls. [y/N]"
-	// AskCost is the last line of the optional item.
+	// AskCost is the last line of the terminal's optional item.
 	AskCost = "Each agent uses a small amount of its own quota (a few thousand tokens)."
-	// AskUnavailable is shown when the opt-in is disabled (no askable CLI).
-	AskUnavailable = "No askable agent CLI found on this Mac."
+	// AskLabel, AskSub, PromptClosed and PromptOpen are the desktop dialog's
+	// opt-in: a short checkbox label, one muted line and a disclosure for the
+	// prompt. AskQuestion and AskCost stay for the terminal flow only.
+	AskLabel     = "Ask up to 3 of your agents for a short note about you"
+	AskSub       = "Uses their own quota (a few thousand tokens)."
+	PromptClosed = "▸ See the prompt"
+	PromptOpen   = "▾ See the prompt"
 
 	// OpenButton and LaterButton are the consent page's buttons.
 	OpenButton  = "Open my Wrapped"
@@ -37,6 +42,13 @@ const (
 
 	// GeneratingTitle is the loading-state heading.
 	GeneratingTitle = "Generating…"
+	// SuccessTitle is the success state's headline; OpenAgainButton reopens the
+	// same page without a new run; DoneButton closes the dialog.
+	SuccessTitle    = "Your Wrapped is ready — opened in your browser"
+	OpenAgainButton = "Open again"
+	DoneButton      = "Done"
+	// RegenerateButton starts a fully fresh run from the consent page.
+	RegenerateButton = "Regenerate"
 	// RetryButton is the error-state primary action.
 	RetryButton = "Retry"
 	// ShowLogButton reveals the Wrapped launch log.
@@ -46,14 +58,46 @@ const (
 	FallbackCommand = "fen wrapped"
 )
 
-// LoadingLines rotate under the stage label while Wrapped is generating.
-var LoadingLines = []string{
-	"Your agents are digging through the year…",
-	"Counting your late-night sessions…",
-	"Tallying tokens…",
-	"Sorting the plot twists…",
-	"Checking who stayed up past midnight…",
-	"Warming up the yearbook page…",
+// AgentToken stands for the display name of the agent being asked inside
+// loading lines; AgentFallback replaces it when the name is unknown.
+const (
+	AgentToken    = "{agent}"
+	AgentFallback = "Your agent"
+)
+
+// StepFormat is the small line under the loading copy. {n} is the current
+// step, {total} is 4 with the ask opt-in and 3 without (detect, collect,
+// [ask], write), {name} is the stage's LoadingSteps entry.
+const StepFormat = "Step {n}/{total} · {name}"
+
+// LoadingLines rotate (about every 3s) under the Generating title, keyed by the
+// current stage: StageDetect, StageCollect, StageAsk, StageRender. The open
+// stage shows the StageRender lines. The ask lines carry AgentToken.
+var LoadingLines = map[string][]string{
+	StageDetect: {
+		"Sniffing around for your agent history…",
+		"Counting every \"just one more fix\"…",
+	},
+	StageCollect: {
+		"Tallying tokens. This may take a while, you were busy.",
+		"Figuring out which agent you secretly like best…",
+	},
+	StageAsk: {
+		"Asking your agents what they really think of you…",
+		AgentToken + " is choosing its words carefully…",
+	},
+	StageRender: {
+		"Wrapping it up with a bow…",
+		"Almost there, polishing the cards…",
+	},
+}
+
+// LoadingSteps are the short stage names after the middot in the step line.
+var LoadingSteps = map[string]string{
+	StageDetect:  "Finding history",
+	StageCollect: "Collecting history",
+	StageAsk:     "Asking agents",
+	StageRender:  "Writing your Wrapped",
 }
 
 var readConsent = []string{
@@ -84,34 +128,53 @@ func AskIntro() []string { return append([]string(nil), askIntro...) }
 
 // Copy is everything the panel's consent page shows, as JSON.
 type Copy struct {
-	Title           string   `json:"title"`
-	Subtitle        string   `json:"subtitle"`
-	Read            []string `json:"read"`
-	AskQuestion     string   `json:"ask_question"`
-	AskIntro        []string `json:"ask_intro"`
-	AskPrompt       string   `json:"ask_prompt"`
-	AskCost         string   `json:"ask_cost"`
-	AskUnavailable  string   `json:"ask_unavailable"`
-	Open            string   `json:"open"`
-	Later           string   `json:"later"`
-	Ask             string   `json:"ask"`
-	Generating      string   `json:"generating"`
-	Retry           string   `json:"retry"`
-	ShowLog         string   `json:"show_log"`
-	FallbackHint    string   `json:"fallback_hint"`
-	FallbackCommand string   `json:"fallback_command"`
-	LoadingLines    []string `json:"loading_lines"`
+	Title           string              `json:"title"`
+	Subtitle        string              `json:"subtitle"`
+	Read            []string            `json:"read"`
+	AskLabel        string              `json:"ask_label"`
+	AskSub          string              `json:"ask_sub"`
+	PromptClosed    string              `json:"prompt_closed"`
+	PromptOpen      string              `json:"prompt_open"`
+	AskPrompt       string              `json:"ask_prompt"`
+	Open            string              `json:"open"`
+	Later           string              `json:"later"`
+	Ask             string              `json:"ask"`
+	Generating      string              `json:"generating"`
+	Success         string              `json:"success"`
+	OpenAgain       string              `json:"open_again"`
+	Done            string              `json:"done"`
+	Regenerate      string              `json:"regenerate"`
+	Retry           string              `json:"retry"`
+	ShowLog         string              `json:"show_log"`
+	FallbackHint    string              `json:"fallback_hint"`
+	FallbackCommand string              `json:"fallback_command"`
+	LoadingLines    map[string][]string `json:"loading_lines"`
+	LoadingSteps    map[string]string   `json:"loading_steps"`
+	StepFormat      string              `json:"step_format"`
+	AgentToken      string              `json:"agent_token"`
+	AgentFallback   string              `json:"agent_fallback"`
 }
 
 // ConsentCopy is the shared copy for the UI.
 func ConsentCopy() Copy {
+	lines := make(map[string][]string, len(LoadingLines))
+	for stage, l := range LoadingLines {
+		lines[stage] = append([]string(nil), l...)
+	}
+	steps := make(map[string]string, len(LoadingSteps))
+	for stage, name := range LoadingSteps {
+		steps[stage] = name
+	}
 	return Copy{
-		Title: Title, Subtitle: Subtitle, Read: ReadConsent(), AskQuestion: AskQuestion, AskIntro: AskIntro(),
-		AskPrompt: AskPrompt, AskCost: AskCost, AskUnavailable: AskUnavailable,
-		Open: OpenButton, Later: LaterButton, Ask: AskButton,
-		Generating: GeneratingTitle, Retry: RetryButton, ShowLog: ShowLogButton,
+		Title: Title, Subtitle: Subtitle, Read: ReadConsent(),
+		AskLabel: AskLabel, AskSub: AskSub, PromptClosed: PromptClosed, PromptOpen: PromptOpen,
+		AskPrompt: AskPrompt,
+		Open:      OpenButton, Later: LaterButton, Ask: AskButton,
+		Generating: GeneratingTitle, Success: SuccessTitle, OpenAgain: OpenAgainButton, Done: DoneButton, Regenerate: RegenerateButton,
+		Retry: RetryButton, ShowLog: ShowLogButton,
 		FallbackHint: FallbackHint, FallbackCommand: FallbackCommand,
-		LoadingLines: append([]string(nil), LoadingLines...),
+		LoadingLines: lines, LoadingSteps: steps, StepFormat: StepFormat,
+		AgentToken: AgentToken, AgentFallback: AgentFallback,
 	}
 }
 

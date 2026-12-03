@@ -76,7 +76,7 @@ jobs:
             ./internal/terminalstate \
             ./internal/updater \
             ./internal/launcher \
-            ./internal/wrapped -run 'Liveness|CopyScript|ReadConsent|StageLabel'
+            ./internal/wrapped -run 'Liveness|CopyScript|ReadConsent|StageLabel|LoadingCopy|DesktopOptIn'
           go test -count=1 ./internal/cli -run 'Wrapped(Open|Runner|AskConsent|Status)'
       - name: Agents Wrapped dialog (JS)
         run: node scripts/tests/agents-wrapped.cjs

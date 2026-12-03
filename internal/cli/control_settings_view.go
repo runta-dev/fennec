@@ -26,6 +26,8 @@ func desktopSettingsResponse(home string, prefs desktopPreferences, summary audi
 		"fennec_desktop": prefs.FennecDesktop, "agents_wrapped": true, "wrapped_read_consent": prefs.WrappedReadConsent,
 		"wrapped_seen": prefs.WrappedSeen || prefs.WrappedReadConsent,
 		// askable_agents is live: hide the optional ask item when no CLI is here.
+		// wrapped_ready is the last generated page, only while its file exists.
+		"wrapped_ready":  wrappedReadyView(prefs.WrappedLastOutput, prefs.WrappedGeneratedAt),
 		"askable_agents": anyAskableCLI(func(agent string) bool { return localAgentAvailable(agent, home, os.Getenv) }),
 	}
 }
@@ -35,4 +37,16 @@ func magpieOffAgents(prefs desktopPreferences) []string {
 		return []string{}
 	}
 	return prefs.MagpieOffAgents
+}
+
+// wrappedReadyView is the persisted ready record, or nil when there is none
+// or its page is gone (the stale record is cleared by wrapped.refresh).
+func wrappedReadyView(path, generatedAt string) any {
+	if path == "" {
+		return nil
+	}
+	if _, err := os.Stat(path); err != nil {
+		return nil
+	}
+	return map[string]string{"path": path, "generated_at": generatedAt}
 }

@@ -2,9 +2,13 @@
 // All copy comes from wrapped-copy.js, generated from
 // internal/wrapped/consent.go, so the panel and `fen wrapped` say the same.
 // The read item is plain info (local counts only). The optional ask item
-// starts unchecked every time; when no askable CLI is present it stays
-// visible but disabled. Opening keeps the dialog in a loading state until
-// the page opens or an error lands.
+// starts unchecked every time and exists only while an askable CLI is present
+// (otherwise the dialog says nothing about asking). Its prompt hides behind a
+// "See the prompt" disclosure. Opening keeps the dialog in a loading state
+// (stage copy plus a Step line) until the page opens or an error lands.
+// Success (and a persisted ready record) shows Open again / Regenerate / Done;
+// every time the dialog opens it asks native for a fresh askable lookup and
+// the ready record (wrapped.refresh).
 (() => {
   const copy = window.WRAPPED_COPY;
   const card = document.querySelector('#agents-wrapped-card');
@@ -16,15 +20,20 @@
   const STALL_NORMAL_MS = 60 * 1000;
   const STALL_ASK_MS = 180 * 1000;
   const SAFETY_CAP_MS = 15 * 60 * 1000;
-  const WIT_MS = 2500;
+  const WIT_MS = 3000;
 
   let enabled = true;
   let readConsent = false;
   let askable = true;
   let seen = false;
   let opening = false;
-  let state = 'consent'; // consent | loading | error
-  let stageLabel = '';
+  let state = 'consent'; // consent | loading | success | error
+  let stage = 'detect';
+  let askAgentName = '';
+  let reopening = false;
+  let ready = null; // { path, generated_at } of the last generated page, or null
+  let regenerating = false; // consent shown by Regenerate: ignore the old ready record
+  let refreshing = false; // waiting for a fresh wrapped.refresh answer after Regenerate
   let witIndex = 0;
   let witTimer = null;
   let lastError = null;
@@ -49,13 +58,25 @@
     '<div class="wrapped-pane" data-pane="consent">' +
       '<div class="wrapped-head"><strong id="wrapped-dialog-title"></strong><p class="wrapped-sub"></p></div>' +
       '<div class="wrapped-item wrapped-info" data-item="read"><span class="wrapped-lines"></span></div>' +
-      '<label class="wrapped-item" data-item="ask"><input type="checkbox" class="wrapped-ask"><span class="wrapped-lines"></span></label>' +
-      '<p class="wrapped-ask-unavailable" hidden></p>' +
+      '<div class="wrapped-item" data-item="ask">' +
+        '<input type="checkbox" class="wrapped-ask" id="wrapped-ask">' +
+        '<span class="wrapped-lines">' +
+          '<label class="wrapped-ask-label" for="wrapped-ask"></label>' +
+          '<span class="wrapped-ask-sub"></span>' +
+          '<button type="button" class="wrapped-prompt-toggle" aria-expanded="false"></button>' +
+          '<pre class="wrapped-prompt" hidden></pre>' +
+        '</span>' +
+      '</div>' +
       '<div class="wrapped-actions"><button type="button" class="wrapped-later"></button><button type="button" class="wrapped-open"></button></div>' +
     '</div>' +
     '<div class="wrapped-pane" data-pane="loading" hidden>' +
-      '<div class="wrapped-head"><strong class="wrapped-generating"></strong><p class="wrapped-stage"></p></div>' +
-      '<div class="wrapped-loading"><span class="wrapped-spinner" aria-hidden="true"></span><p class="wrapped-wit"></p></div>' +
+      '<div class="wrapped-head"><strong class="wrapped-generating"></strong></div>' +
+      '<div class="wrapped-loading"><span class="wrapped-spinner" aria-hidden="true"></span>' +
+        '<span class="wrapped-loading-text"><p class="wrapped-wit"></p><p class="wrapped-step"></p></span></div>' +
+    '</div>' +
+    '<div class="wrapped-pane" data-pane="success" hidden>' +
+      '<div class="wrapped-head"><strong class="wrapped-success-title"></strong><p class="wrapped-success-error" hidden></p></div>' +
+      '<div class="wrapped-actions"><button type="button" class="wrapped-open-again"></button><button type="button" class="wrapped-regenerate"></button><button type="button" class="wrapped-done"></button></div>' +
     '</div>' +
     '<div class="wrapped-pane" data-pane="error" hidden>' +
       '<div class="wrapped-head"><strong class="wrapped-error-title"></strong><p class="wrapped-error-detail"></p></div>' +
@@ -70,17 +91,26 @@
 
   const consentPane = dialog.querySelector('[data-pane="consent"]');
   const loadingPane = dialog.querySelector('[data-pane="loading"]');
+  const successPane = dialog.querySelector('[data-pane="success"]');
   const errorPane = dialog.querySelector('[data-pane="error"]');
   const askItem = dialog.querySelector('[data-item="ask"]');
   const askBox = dialog.querySelector('.wrapped-ask');
-  const askUnavailable = dialog.querySelector('.wrapped-ask-unavailable');
   const openBtn = dialog.querySelector('.wrapped-open');
   const laterBtn = dialog.querySelector('.wrapped-later');
   const errorLaterBtn = dialog.querySelector('.wrapped-error-later');
   const retryBtn = dialog.querySelector('.wrapped-retry');
   const showLogBtn = dialog.querySelector('.wrapped-show-log');
-  const stageNode = dialog.querySelector('.wrapped-stage');
+  const askLabel = dialog.querySelector('.wrapped-ask-label');
+  const askSub = dialog.querySelector('.wrapped-ask-sub');
+  const promptToggle = dialog.querySelector('.wrapped-prompt-toggle');
+  const promptBlock = dialog.querySelector('.wrapped-prompt');
+  const stepNode = dialog.querySelector('.wrapped-step');
   const witNode = dialog.querySelector('.wrapped-wit');
+  const openAgainBtn = dialog.querySelector('.wrapped-open-again');
+  const regenerateBtn = dialog.querySelector('.wrapped-regenerate');
+  const doneBtn = dialog.querySelector('.wrapped-done');
+  const successTitle = dialog.querySelector('.wrapped-success-title');
+  const successError = dialog.querySelector('.wrapped-success-error');
   const errorTitle = dialog.querySelector('.wrapped-error-title');
   const errorDetail = dialog.querySelector('.wrapped-error-detail');
 
@@ -90,12 +120,13 @@
   const readLines = dialog.querySelector('[data-item="read"] .wrapped-lines');
   for (const line of copy.read) readLines.append(text('span', 'wrapped-line', line));
 
-  const askLines = askItem.querySelector('.wrapped-lines');
-  for (const line of copy.ask_intro) askLines.append(text('span', 'wrapped-line', line));
-  askLines.append(text('pre', 'wrapped-prompt', '"' + copy.ask_prompt + '"'));
-  askLines.append(text('span', 'wrapped-line', copy.ask_cost));
-  askLines.append(text('span', 'wrapped-question', copy.ask_question));
-  askUnavailable.textContent = copy.ask_unavailable;
+  askLabel.textContent = copy.ask_label;
+  askSub.textContent = copy.ask_sub;
+  promptBlock.textContent = '"' + copy.ask_prompt + '"';
+  successTitle.textContent = copy.success;
+  openAgainBtn.textContent = copy.open_again;
+  regenerateBtn.textContent = copy.regenerate;
+  doneBtn.textContent = copy.done;
   openBtn.textContent = copy.open;
   laterBtn.textContent = copy.later;
   errorLaterBtn.textContent = copy.later;
@@ -104,7 +135,12 @@
   dialog.querySelector('.wrapped-fallback-hint').textContent = copy.fallback_hint;
   dialog.querySelector('.wrapped-fallback-chip').textContent = copy.fallback_command;
 
-  const witLines = Array.isArray(copy.loading_lines) && copy.loading_lines.length ? copy.loading_lines : ['Generating your Wrapped…'];
+  // Loading copy is keyed by stage; the open step shows the render lines.
+  const stageKey = value => (value === 'open' ? 'render' : value);
+  const stageLines = value => {
+    const lines = copy.loading_lines && copy.loading_lines[stageKey(value)];
+    return Array.isArray(lines) && lines.length ? lines : [copy.generating];
+  };
 
   // Header gift button: name · 🎁 · 🔔 · ⚙️. Self-contained for the season.
   // Unseen = colored emoji; seen = line-style SVG matching #bell/#settings.
@@ -136,11 +172,15 @@
     drawGift();
   }
 
+  // The whole ask block exists only when an askable CLI is here; otherwise
+  // nothing about asking shows, and Open sends ask_agents:false.
   function drawAsk() {
-    askItem.hidden = false;
-    askUnavailable.hidden = askable;
+    askItem.hidden = !askable;
     askBox.disabled = !askable;
-    if (!askable) askBox.checked = false;
+    if (!askable) {
+      askBox.checked = false;
+      setPromptOpen(false);
+    }
   }
 
   function drawGift() {
@@ -163,14 +203,55 @@
     }
   }
 
+  // The ask line names the agent being asked; unknown falls back so the
+  // literal token never shows.
+  function fill(line) {
+    return line.split(copy.agent_token).join(askAgentName || copy.agent_fallback);
+  }
+
+  // Step n of 4 with the ask opt-in, n of 3 without (detect, collect, [ask], write).
+  function stepLine() {
+    const askOn = !!(lastParams && lastParams.ask_agents);
+    const steps = askOn ? ['detect', 'collect', 'ask', 'render'] : ['detect', 'collect', 'render'];
+    const key = stageKey(stage);
+    const n = Math.max(1, steps.indexOf(key) + 1);
+    return copy.step_format
+      .replace('{n}', String(n))
+      .replace('{total}', String(steps.length))
+      .replace('{name}', (copy.loading_steps && copy.loading_steps[key]) || '');
+  }
+
+  function drawLoading() {
+    const lines = stageLines(stage);
+    witNode.textContent = fill(lines[witIndex % lines.length]);
+    stepNode.textContent = stepLine();
+  }
+
   function startWit() {
     stopWit();
     witIndex = 0;
-    witNode.textContent = witLines[0];
+    drawLoading();
     witTimer = setInterval(() => {
-      witIndex = (witIndex + 1) % witLines.length;
-      witNode.textContent = witLines[witIndex];
+      witIndex += 1;
+      drawLoading();
     }, WIT_MS);
+  }
+
+  // A new stage or agent starts its own two lines from the first.
+  function setStage(next, agentName) {
+    const value = next || stage;
+    const name = agentName || '';
+    if (value === stage && name === askAgentName) return;
+    stage = value;
+    askAgentName = name;
+    witIndex = 0;
+    if (state === 'loading') drawLoading();
+  }
+
+  function setPromptOpen(open) {
+    promptBlock.hidden = !open;
+    promptToggle.textContent = open ? copy.prompt_open : copy.prompt_closed;
+    promptToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
   }
 
   function setDialogState(next, detail) {
@@ -178,15 +259,20 @@
     dialog.setAttribute('data-state', next);
     consentPane.hidden = next !== 'consent';
     loadingPane.hidden = next !== 'loading';
+    successPane.hidden = next !== 'success';
     errorPane.hidden = next !== 'error';
     if (next === 'loading') {
-      stageLabel = (detail && detail.stage_label) || stageLabel || 'Generating your Wrapped…';
-      stageNode.textContent = stageLabel;
       openBtn.disabled = true;
       startWit();
     } else {
       stopWit();
-      openBtn.disabled = false;
+      openBtn.disabled = refreshing;
+    }
+    if (next === 'success') {
+      reopening = false;
+      openAgainBtn.disabled = false;
+      successError.hidden = true;
+      successError.textContent = '';
     }
     if (next === 'error' && detail) {
       lastError = detail;
@@ -203,21 +289,30 @@
       return;
     }
     askBox.checked = false;
+    setPromptOpen(false);
+    regenerating = false;
+    refreshing = false;
     drawAsk();
-    setDialogState('consent');
+    // A persisted ready record goes straight to the ready state, never the
+    // first page. Native then answers with a fresh lookup (renderWrappedRefresh).
+    setDialogState(ready ? 'success' : 'consent');
     if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
-    openBtn.focus?.();
+    if (state === 'consent') openBtn.focus?.();
+    post('wrapped-refresh:');
   }
 
   function beginOpen() {
     if (opening) return;
     if (!enabled) return;
     opening = true;
+    regenerating = false;
     readConsent = true;
     const params = { read_consent: true, ask_agents: askable && askBox.checked === true };
     lastParams = params;
     post('settings:' + JSON.stringify({ wrapped_read_consent: true }));
-    setDialogState('loading', { stage_label: 'Looking for your agents…' });
+    stage = 'detect';
+    askAgentName = '';
+    setDialogState('loading');
     post('wrapped-open:' + JSON.stringify(params));
   }
 
@@ -242,6 +337,10 @@
       case 'not_connected':
       case 'daemon_unavailable':
         return { title: 'Fennec is still starting', message: msg || 'The background service is not connected yet. Try again in a moment.' };
+      case 'not_open':
+        return { title: 'Nothing to open yet', message: msg || 'Open your Agents Wrapped first.' };
+      case 'page_missing':
+        return { title: 'Your Wrapped page is gone', message: msg || 'Your Wrapped page is gone; open it again from the start.' };
       case 'render_failed':
         return { title: 'Could not draw your Wrapped', message: msg || 'The page could not be written.' };
       default:
@@ -269,6 +368,37 @@
     beginOpen();
   };
   showLogBtn.onclick = () => post('wrapped-show-log:');
+  promptToggle.onclick = () => setPromptOpen(promptBlock.hidden === true);
+  // Open again re-opens the same page: no new run, so no wrapped-open post.
+  // One reopen at a time until native answers with renderWrappedReopen.
+  openAgainBtn.onclick = () => {
+    if (state !== 'success' || reopening) return;
+    reopening = true;
+    openAgainBtn.disabled = true;
+    successError.hidden = true;
+    successError.textContent = '';
+    post('wrapped-reopen:');
+  };
+  // Regenerate is a fully fresh run: back to the consent page, the old ready
+  // record forgotten here, and a new askable lookup asked of native (nothing
+  // cached). Open stays off until that answer lands.
+  regenerateBtn.onclick = () => {
+    if (state !== 'success' || reopening) return;
+    ready = null;
+    regenerating = true;
+    refreshing = true;
+    askBox.checked = false;
+    setPromptOpen(false);
+    drawAsk();
+    setDialogState('consent');
+    post('wrapped-refresh:');
+  };
+  doneBtn.onclick = () => {
+    reopening = false;
+    askBox.checked = false;
+    setDialogState(ready ? 'success' : 'consent');
+    if (dialog.open) dialog.close();
+  };
   entry.onclick = openConsent;
   if (giftBtn) giftBtn.onclick = openConsent;
 
@@ -285,6 +415,7 @@
     readConsent = prefs.wrapped_read_consent === true;
     seen = prefs.wrapped_seen === true || readConsent;
     if ('askable_agents' in prefs) askable = prefs.askable_agents === true;
+    if ('wrapped_ready' in prefs && !regenerating) ready = prefs.wrapped_ready && prefs.wrapped_ready.path ? prefs.wrapped_ready : null;
     draw();
   };
   window.setAgentsWrappedEnabled = on => { enabled = on !== false; draw(); };
@@ -293,7 +424,7 @@
     enabled, readConsent, open: dialog.open, ask: askBox.checked === true, askable, seen,
     gift: !!(giftBtn && !giftBtn.hidden), giftBeforeBell: !!(giftBtn && bell && giftBtn.nextElementSibling === bell),
     giftIcon: seen ? 'line' : 'emoji',
-    state, opening, stageLabel, askDisabled: askBox.disabled === true,
+    state, opening, stage, reopening, ready: !!ready, readyPath: ready ? ready.path : '', refreshing, regenerating, promptOpen: promptBlock.hidden === false, askDisabled: askBox.disabled === true,
     stallNormalMs: STALL_NORMAL_MS, stallAskMs: STALL_ASK_MS, safetyCapMs: SAFETY_CAP_MS
   });
   window.openAgentsWrapped = openConsent;
@@ -301,22 +432,23 @@
   // Native posts progress and terminal faults here.
   window.renderWrappedProgress = status => {
     if (!status || typeof status !== 'object') return;
-    if (status.stage_label) {
-      stageLabel = status.stage_label;
-      stageNode.textContent = stageLabel;
-    }
     if (status.state === 'running' || status.state === 'loading') {
       opening = true;
-      if (state !== 'loading') setDialogState('loading', status);
-      else if (status.stage_label) stageNode.textContent = status.stage_label;
+      if (state !== 'loading') {
+        stage = 'detect';
+        askAgentName = '';
+        setDialogState('loading');
+      }
+      setStage(status.stage, status.agent_name);
       return;
     }
     if (status.state === 'done') {
       opening = false;
       stopWit();
       askBox.checked = false;
-      if (dialog.open) dialog.close();
-      setDialogState('consent');
+      ready = (status.result && status.result.path) ? { path: status.result.path, generated_at: new Date().toISOString() } : { path: '', generated_at: '' };
+      regenerating = false;
+      setDialogState('success');
       return;
     }
     if (status.state === 'error') {
@@ -330,6 +462,37 @@
     opening = false;
     if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
     setDialogState('error', mapFault(code, message));
+  };
+
+  // Native answers the fresh lookup here: { askable_agents, ready } from
+  // wrapped.refresh, or { ok: false } when the service could not be asked.
+  window.renderWrappedRefresh = result => {
+    refreshing = false;
+    if (result && result.ok !== false) {
+      if ('askable_agents' in result) askable = result.askable_agents === true;
+      if (!regenerating && 'ready' in result) ready = result.ready && result.ready.path ? result.ready : null;
+    }
+    drawAsk();
+    if (!opening && dialog.open && !reopening) {
+      if (state === 'success' && !ready) setDialogState('consent');
+      else if (state === 'consent' && ready && !regenerating) setDialogState('success');
+    }
+    openBtn.disabled = state === 'loading';
+  };
+
+  // Native answers a reopen here: { ok: true } or { ok: false, code, message }.
+  // A failed open stays in the success state with the error shown.
+  window.renderWrappedReopen = result => {
+    reopening = false;
+    openAgainBtn.disabled = false;
+    if (result && result.ok === false) {
+      const mapped = mapFault(result.code, result.message);
+      successError.textContent = mapped.title + '. ' + mapped.message;
+      successError.hidden = false;
+    } else {
+      successError.hidden = true;
+      successError.textContent = '';
+    }
   };
 
   // Expose mapping for tests.

@@ -69,6 +69,12 @@ type desktopPreferences struct {
 	AgentsWrapped      bool `json:"agents_wrapped,omitempty"`
 	WrappedReadConsent bool `json:"wrapped_read_consent,omitempty"`
 	WrappedSeen        bool `json:"wrapped_seen,omitempty"`
+	// WrappedLastOutput is the page of the last Wrapped that was generated and
+	// opened, and WrappedGeneratedAt (RFC 3339) when. The panel shows "ready"
+	// from them. Only the Wrapped runner writes them (setWrappedOutput); they
+	// are not settings.set keys.
+	WrappedLastOutput  string `json:"wrapped_last_output,omitempty"`
+	WrappedGeneratedAt string `json:"wrapped_generated_at,omitempty"`
 }
 
 // magpieFor reports whether Magpie serves agent: on in Settings, not turned off
@@ -258,6 +264,34 @@ func (s *desktopSettings) shareAppearance(home string) error {
 	s.value = next
 	s.notifyLocked()
 	return nil
+}
+
+// setWrappedOutput records the last generated Wrapped page and when it was
+// made; an empty path clears the record.
+func (s *desktopSettings) setWrappedOutput(path, generatedAt string) error {
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.value.WrappedLastOutput == path && s.value.WrappedGeneratedAt == generatedAt {
+		return nil
+	}
+	next := s.value
+	next.WrappedLastOutput, next.WrappedGeneratedAt = path, generatedAt
+	next.Revision++
+	if err := writePublicJSON(s.path, next); err != nil {
+		return err
+	}
+	s.value = next
+	s.notifyLocked()
+	return nil
+}
+
+// wrappedOutput is the recorded last Wrapped page and its time.
+func (s *desktopSettings) wrappedOutput() (path, generatedAt string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.value.WrappedLastOutput, s.value.WrappedGeneratedAt
 }
 
 // notifyLocked wakes everyone waiting in changes. Callers hold s.mu.

@@ -54,6 +54,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	private var viewRevision = 0
 	// Agents Wrapped desktop open: one run at a time, polled via wrapped.status.
 	private var wrappedOpening = false
+	private var wrappedReopening = false
 	private var wrappedPoll: Timer?
 	private var wrappedStartedAt = Date.distantPast
 	private var wrappedLastBeat = Date.distantPast
@@ -1369,6 +1370,63 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         }
     }
+    // Open again: wrapped.reopen opens the last page through the same opener as
+    // wrapped.open, with no new run. One at a time; errors go back to the dialog.
+    private func reopenAgentsWrapped() {
+        if wrappedReopening { return }
+        guard controlReady else {
+            render("renderWrappedReopen", [["ok":false,"code":"not_connected","message":"The background service is not connected yet. Try again in a moment."]])
+            return
+        }
+        wrappedReopening = true
+        let epoch = accountEpoch
+        control.call("wrapped.reopen", [:], timeout: 30) { [weak self] result in
+            guard let self, self.accountEpoch == epoch else { return }
+            self.wrappedReopening = false
+            switch result {
+            case .success(let value):
+                self.activateWrappedBrowser(((value as? [String:Any])?["path"]) as? String)
+                self.render("renderWrappedReopen", [["ok":true]])
+            case .failure(let error):
+                let code = (error as NSError).userInfo["FennecCode"] as? String ?? ""
+                let mapped = code == "method_not_found" || code == "version_mismatch" ? "service_out_of_date" : (code.isEmpty ? "internal" : code)
+                NSLog("Fennec wrapped.reopen failed: %@ %@", mapped, error.localizedDescription)
+                self.render("renderWrappedReopen", [["ok":false,"code":mapped,"message":error.localizedDescription]])
+            }
+        }
+    }
+    // Every time the dialog opens (and on Regenerate) the service is asked
+    // anew for the askable agents and the last generated page; nothing is
+    // cached here. A failure answers { ok: false } and the dialog keeps what
+    // it knew.
+    private func refreshAgentsWrapped() {
+        guard controlReady else {
+            render("renderWrappedRefresh", [["ok":false]])
+            return
+        }
+        let epoch = accountEpoch
+        control.call("wrapped.refresh", [:], timeout: 10) { [weak self] result in
+            guard let self, self.accountEpoch == epoch else { return }
+            switch result {
+            case .success(let value):
+                self.render("renderWrappedRefresh", [value])
+            case .failure(let error):
+                NSLog("Fennec wrapped.refresh failed: %@", error.localizedDescription)
+                self.render("renderWrappedRefresh", [["ok":false]])
+            }
+        }
+    }
+    // The page is opened by the control service (so open errors reach the
+    // dialog); the app then brings the default browser for that page to the
+    // front, because a new tab in a background browser is easy to miss.
+    private func activateWrappedBrowser(_ path: String?) {
+        guard let path = path, !path.isEmpty else { return }
+        guard let browser = NSWorkspace.shared.urlForApplication(toOpen: URL(fileURLWithPath: path)) else { return }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        configuration.addsToRecentItems = false
+        NSWorkspace.shared.openApplication(at: browser, configuration: configuration, completionHandler: nil)
+    }
     private func startWrappedStatusPoll() {
         wrappedPoll?.invalidate()
         wrappedPoll = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
@@ -1413,6 +1471,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if state == "done" || state == "error" {
             finishWrappedOpen()
         }
+        if state == "done" {
+            activateWrappedBrowser((status["result"] as? [String:Any])?["path"] as? String)
+        }
     }
     private func finishWrappedOpen() {
         wrappedOpening = false
@@ -1452,6 +1513,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         // page posts wrapped-ask. Open stays in-dialog until wrapped.status is done.
         if action.hasPrefix("wrapped-open:"),let data=String(action.dropFirst(13)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {openAgentsWrapped(params);return}
         if action.hasPrefix("wrapped-ask:"),let data=String(action.dropFirst(12)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("wrapped.ask",params,timeout:Int(wrappedSafetyCap));return}
+        if action == "wrapped-reopen:" {reopenAgentsWrapped();return}
+        if action == "wrapped-refresh:" {refreshAgentsWrapped();return}
         if action == "wrapped-show-log:" || action.hasPrefix("wrapped-show-log:") {revealWrappedLaunchLog();return}
         if action.hasPrefix("tailnet-add:"), let data = String(action.dropFirst(12)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
             tailnetCall("tailnet.add", params, render: "renderTailnetAdded")

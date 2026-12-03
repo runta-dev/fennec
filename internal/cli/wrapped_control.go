@@ -30,7 +30,17 @@ type wrappedRunner struct {
 	jobMu   sync.Mutex
 	job     *wrappedJob
 	logPath string
-	now     func() time.Time
+	// lastPage and lastAt are the last page a run or an ask wrote and opened,
+	// and when. reopen opens it again without a new run. loadRecord and
+	// saveRecord (set by registerWrappedControl) keep them in the desktop
+	// settings so they survive a restart; without them they live here.
+	// reopening is the open in flight.
+	lastPage   string
+	lastAt     string
+	loadRecord func() (path, at string)
+	saveRecord func(path, at string)
+	reopening  *wrappedReopen
+	now        func() time.Time
 }
 
 type wrappedJob struct {
@@ -40,6 +50,7 @@ type wrappedJob struct {
 	AskIndex   int    `json:"ask_index,omitempty"`
 	AskTotal   int    `json:"ask_total,omitempty"`
 	AskAgents  bool   `json:"ask_agents"`
+	AgentName  string `json:"agent_name,omitempty"`
 	Agents     int    `json:"agents,omitempty"`
 	StartedAt  time.Time
 	BeatAt     time.Time
@@ -72,11 +83,21 @@ func wrappedLaunchLogPath(home string) string {
 	return filepath.Join(home, ".config", "fennec", "logs", "wrapped-launch.log")
 }
 
-func registerWrappedControl(handlers map[string]control.Handler, home string) {
+func registerWrappedControl(handlers map[string]control.Handler, home string, settings *desktopSettings) {
 	r := newWrappedRunner(home)
+	if settings != nil {
+		r.loadRecord = settings.wrappedOutput
+		r.saveRecord = func(path, at string) {
+			if err := settings.setWrappedOutput(path, at); err != nil {
+				log.Printf("wrapped record: %v", err)
+			}
+		}
+	}
 	handlers["wrapped.copy"] = func(context.Context, json.RawMessage) (any, error) { return wrapped.ConsentCopy(), nil }
 	handlers["wrapped.open"] = r.open
 	handlers["wrapped.ask"] = r.ask
+	handlers["wrapped.reopen"] = r.reopen
+	handlers["wrapped.refresh"] = r.refresh
 	handlers["wrapped.status"] = r.status
 	handlers["wrapped.log"] = r.logInfo
 }
@@ -93,6 +114,7 @@ type wrappedStatusView struct {
 	AskIndex   int            `json:"ask_index,omitempty"`
 	AskTotal   int            `json:"ask_total,omitempty"`
 	AskAgents  bool           `json:"ask_agents,omitempty"`
+	AgentName  string         `json:"agent_name,omitempty"`
 	Code       string         `json:"code,omitempty"`
 	Message    string         `json:"message,omitempty"`
 	Result     *wrappedResult `json:"result,omitempty"`
@@ -123,6 +145,7 @@ func (r *wrappedRunner) snapshot() wrappedStatusView {
 	view.AskIndex = j.AskIndex
 	view.AskTotal = j.AskTotal
 	view.AskAgents = j.AskAgents
+	view.AgentName = j.AgentName
 	view.Code = j.Code
 	view.Message = j.Message
 	view.Result = j.Result
@@ -178,7 +201,7 @@ func (r *wrappedRunner) viewOf(j *wrappedJob) wrappedStatusView {
 	defer r.jobMu.Unlock()
 	view := wrappedStatusView{
 		State: j.State, Stage: j.Stage, StageLabel: j.StageLabel,
-		AskIndex: j.AskIndex, AskTotal: j.AskTotal, AskAgents: j.AskAgents,
+		AskIndex: j.AskIndex, AskTotal: j.AskTotal, AskAgents: j.AskAgents, AgentName: j.AgentName,
 		Code: j.Code, Message: j.Message, Result: j.Result, LogPath: j.LogPath,
 	}
 	if !j.StartedAt.IsZero() {
@@ -197,7 +220,9 @@ func (r *wrappedRunner) clock() time.Time {
 	return time.Now()
 }
 
-func (r *wrappedRunner) setStage(job *wrappedJob, stage string, askIndex, askTotal int) {
+// setStage moves the job to stage. agent is the agent id being asked (ask
+// stage only); its display name goes out as agent_name, empty when unknown.
+func (r *wrappedRunner) setStage(job *wrappedJob, stage string, askIndex, askTotal int, agent string) {
 	r.jobMu.Lock()
 	defer r.jobMu.Unlock()
 	if r.job != job {
@@ -207,6 +232,7 @@ func (r *wrappedRunner) setStage(job *wrappedJob, stage string, askIndex, askTot
 	job.AskIndex = askIndex
 	job.AskTotal = askTotal
 	job.StageLabel = wrapped.StageLabel(stage, askIndex, askTotal)
+	job.AgentName = wrapped.AgentName(agent)
 	job.BeatAt = r.clock()
 }
 
@@ -271,7 +297,7 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 		log.Printf("wrapped.open finished state=%s stage=%s code=%s", job.State, job.Stage, faultCode)
 	}()
 
-	r.setStage(job, wrapped.StageDetect, 0, 0)
+	r.setStage(job, wrapped.StageDetect, 0, 0, "")
 	stop := make(chan struct{})
 	go r.pulse(job, stop)
 	found := r.io.detect(r.io.home)
@@ -288,7 +314,7 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 		return
 	}
 
-	r.setStage(job, wrapped.StageCollect, 0, 0)
+	r.setStage(job, wrapped.StageCollect, 0, 0, "")
 	stop = make(chan struct{})
 	go r.pulse(job, stop)
 	collectStart := r.clock()
@@ -308,12 +334,12 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 	}
 
 	if askAgents {
-		r.setStage(job, wrapped.StageAsk, 0, 0)
+		r.setStage(job, wrapped.StageAsk, 0, 0, "")
 		askStart := r.clock()
 		stop = make(chan struct{})
 		go r.pulse(job, stop)
 		askLocalAgents(&report, r.io, func(index, total int, agent string) {
-			r.setStage(job, wrapped.StageAsk, index, total)
+			r.setStage(job, wrapped.StageAsk, index, total, agent)
 			log.Printf("wrapped.open asking agent=%s %d/%d", agent, index, total)
 		})
 		close(stop)
@@ -329,7 +355,7 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 	r.report, r.flags = &report, f
 	r.mu.Unlock()
 
-	r.setStage(job, wrapped.StageRender, 0, 0)
+	r.setStage(job, wrapped.StageRender, 0, 0, "")
 	stop = make(chan struct{})
 	go r.pulse(job, stop)
 	renderStart := r.clock()
@@ -349,7 +375,7 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 	}
 
 	page := filepath.Join(dir, "index.html")
-	r.setStage(job, wrapped.StageOpen, 0, 0)
+	r.setStage(job, wrapped.StageOpen, 0, 0, "")
 	openStart := r.clock()
 	if err := r.io.open(page); err != nil {
 		job.openMs = r.clock().Sub(openStart).Milliseconds()
@@ -359,6 +385,7 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 		return
 	}
 	job.openMs = r.clock().Sub(openStart).Milliseconds()
+	r.setOutput(page)
 	r.succeed(job, wrappedResult{Path: page, Notes: notesState(report)})
 }
 
@@ -385,7 +412,117 @@ func (r *wrappedRunner) write(ctx context.Context) (any, error) {
 		log.Printf("wrapped.ask browser error: %v", err)
 		return nil, &control.Fault{Code: "open_failed", Message: "Could not open your Wrapped page in a browser", Cause: err}
 	}
+	r.setOutput(page)
 	return wrappedResult{Path: page, Notes: notesState(*r.report)}, nil
+}
+
+// setOutput records page as the last generated Wrapped, made now.
+func (r *wrappedRunner) setOutput(page string) {
+	at := r.clock().UTC().Format(time.RFC3339)
+	r.jobMu.Lock()
+	r.lastPage, r.lastAt = page, at
+	r.jobMu.Unlock()
+	if r.saveRecord != nil {
+		r.saveRecord(page, at)
+	}
+}
+
+// clearOutput drops the record of a page that no longer exists.
+func (r *wrappedRunner) clearOutput() {
+	r.jobMu.Lock()
+	r.lastPage, r.lastAt = "", ""
+	r.jobMu.Unlock()
+	if r.saveRecord != nil {
+		r.saveRecord("", "")
+	}
+}
+
+// output is the last generated page and its time: the persisted record when
+// there is one store, else the runner's own memory.
+func (r *wrappedRunner) output() (path, at string) {
+	if r.loadRecord != nil {
+		return r.loadRecord()
+	}
+	r.jobMu.Lock()
+	defer r.jobMu.Unlock()
+	return r.lastPage, r.lastAt
+}
+
+type wrappedReady struct {
+	Path        string `json:"path"`
+	GeneratedAt string `json:"generated_at"`
+}
+
+type wrappedRefreshView struct {
+	AskableAgents bool          `json:"askable_agents"`
+	Ready         *wrappedReady `json:"ready"`
+}
+
+// refresh answers the dialog every time it opens or regenerates: whether an
+// askable agent CLI is here right now (looked up anew, nothing kept) and the
+// last generated page when its file still exists. A record whose file is gone
+// is cleared so the dialog falls back to the first page.
+func (r *wrappedRunner) refresh(context.Context, json.RawMessage) (any, error) {
+	resolve := r.io.resolveAgent
+	if resolve == nil {
+		resolve = func(agent string) bool { return localAgentAvailable(agent, r.io.home, r.io.getenv) }
+	}
+	view := wrappedRefreshView{AskableAgents: anyAskableCLI(resolve)}
+	if path, at := r.output(); path != "" {
+		if _, err := os.Stat(path); err != nil {
+			r.clearOutput()
+		} else {
+			view.Ready = &wrappedReady{Path: path, GeneratedAt: at}
+		}
+	}
+	return view, nil
+}
+
+// wrappedReopen is one reopen in flight; callers arriving meanwhile wait for
+// its outcome instead of opening the page again.
+type wrappedReopen struct {
+	done chan struct{}
+	res  wrappedResult
+	err  error
+}
+
+// reopen opens the last page again through the same opener as wrapped.open.
+// It never collects, asks or renders, and open errors come back as the same
+// open_failed fault. A second call while one open is in flight joins it, so
+// the browser is opened once.
+func (r *wrappedRunner) reopen(context.Context, json.RawMessage) (any, error) {
+	page, _ := r.output()
+	r.jobMu.Lock()
+	if call := r.reopening; call != nil {
+		r.jobMu.Unlock()
+		<-call.done
+		return call.res, call.err
+	}
+	if page == "" {
+		r.jobMu.Unlock()
+		return nil, &control.Fault{Code: "not_open", Message: "Open your Agents Wrapped first"}
+	}
+	call := &wrappedReopen{done: make(chan struct{})}
+	r.reopening = call
+	r.jobMu.Unlock()
+
+	call.res, call.err = r.reopenPage(page)
+	r.jobMu.Lock()
+	r.reopening = nil
+	r.jobMu.Unlock()
+	close(call.done)
+	return call.res, call.err
+}
+
+func (r *wrappedRunner) reopenPage(page string) (wrappedResult, error) {
+	if _, err := os.Stat(page); err != nil {
+		return wrappedResult{}, &control.Fault{Code: "page_missing", Message: "Your Wrapped page is gone; open it again from the start", Cause: err}
+	}
+	if err := r.io.open(page); err != nil {
+		log.Printf("wrapped.reopen browser error: %v", err)
+		return wrappedResult{}, &control.Fault{Code: "open_failed", Message: "Could not open your Wrapped page in a browser", Cause: err}
+	}
+	return wrappedResult{Path: page}, nil
 }
 
 func notesState(r wrapped.Report) string {
