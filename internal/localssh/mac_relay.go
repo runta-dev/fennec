@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -59,13 +60,31 @@ type MacRelayOptions struct {
 	Identity   gossh.Signer    // this cloud computer's identity on the Mac
 	MacHostKey gossh.PublicKey // the paired Mac's host key
 	Report     func(phase string, err error)
+	// Wait, when set, is told that the Mac stayed unreachable past
+	// macWaitGrace (true) or was reached again (false), so the request that
+	// needs it can show it is waiting (FEN-830). Only the relay's first
+	// connection reports: a ControlMaster relay outlives the command that
+	// started it and is shared by other sessions.
+	Wait func(waiting bool)
 }
 
 var (
 	relayDialTimeout  = 15 * time.Second
 	relayDialBackoff  = 250 * time.Millisecond
 	relayDialAttempts = 3
+	// A Mac that is still unreachable this long after the dial attempts gave
+	// up is asleep or offline, not reconnecting: a relay blip must not tell
+	// the person their Mac is needed (FEN-830). The command still starts if
+	// the Mac comes back within it.
+	macWaitGrace = 45 * time.Second
+	macWaitProbe = 2 * time.Second
 )
+
+// macUnreachable is a dial that gave up on a transient error: the Mac or its
+// tunnel is not there, rather than refusing the relay.
+type macUnreachable struct{ error }
+
+func (e macUnreachable) Unwrap() error { return e.error }
 
 // ServeMacRelay runs the relay for one ssh client on its ProxyCommand stdio.
 func ServeMacRelay(ctx context.Context, home, device, port string, input io.Reader, output io.WriteCloser) error {
@@ -110,6 +129,7 @@ func ServeMacRelay(ctx context.Context, home, device, port string, input io.Read
 	options.Report = func(phase string, err error) {
 		appendRelayLog(filepath.Join(home, ".local/fennec/relay-"+device), fmt.Sprintf("mac relay %s: %v", phase, err))
 	}
+	options.Wait = macWaitReporter(home, device)
 	return RunMacRelay(ctx, stdioConn{Reader: input, WriteCloser: output}, options)
 }
 
@@ -208,6 +228,7 @@ type macUpstream struct {
 	forwardUsed bool        // a lost Mac connection must not leave a successful -R alive
 	health      sync.Map    // data client -> independent authenticated health connection
 	lanes       *relayLanes // the relay's upstream only: sessions spread over lanes
+	reached     atomic.Bool // some dial reached the Mac; later waits are not this session's
 }
 
 // connect returns the live connection to the Mac, dialing once for all
@@ -258,7 +279,46 @@ func (u *macUpstream) connect() (*gossh.Client, error) {
 	return client, nil
 }
 
+// dial reaches the Mac. A first connection that cannot reach it keeps trying
+// for macWaitGrace, then reports the wait and gives up.
 func (u *macUpstream) dial() (*gossh.Client, error) {
+	client, err := u.dialRound()
+	wait := u.options.Wait
+	if err == nil {
+		if !u.reached.Swap(true) && wait != nil {
+			wait(false)
+		}
+		return client, nil
+	}
+	var unreachable macUnreachable
+	if wait == nil || u.reached.Load() || !errors.As(err, &unreachable) {
+		return nil, err
+	}
+	deadline := time.Now().Add(macWaitGrace)
+	for time.Now().Before(deadline) {
+		timer := time.NewTimer(macWaitProbe)
+		select {
+		case <-u.ctx.Done():
+			timer.Stop()
+			return nil, err
+		case <-timer.C:
+		}
+		next, nextErr := u.dialRound()
+		if nextErr == nil {
+			u.reached.Store(true)
+			wait(false)
+			return next, nil
+		}
+		if !errors.As(nextErr, &unreachable) {
+			return nil, nextErr
+		}
+		err = nextErr
+	}
+	wait(true)
+	return nil, fmt.Errorf("the Mac is asleep or offline, so this command was not started; the request now shows it is waiting for this Mac. Keep the request working (queue progress), retry this command every few minutes, and continue once the Mac is back (last error: %w)", err)
+}
+
+func (u *macUpstream) dialRound() (*gossh.Client, error) {
 	ctx, cancel := context.WithTimeout(u.ctx, relayDialTimeout)
 	defer cancel()
 	exhausted := func(attempt int, err error) error {
@@ -266,7 +326,7 @@ func (u *macUpstream) dial() (*gossh.Client, error) {
 		if u.options.Report != nil {
 			u.options.Report("dial failed", failure)
 		}
-		return failure
+		return macUnreachable{failure}
 	}
 	delay := relayDialBackoff
 	for attempt := 1; ; attempt++ {

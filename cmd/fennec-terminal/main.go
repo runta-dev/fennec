@@ -448,6 +448,11 @@ func run() (int, error) {
 		signal.Ignore(syscall.SIGHUP, syscall.SIGINT, syscall.SIGPIPE)
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 		defer stop()
+		// The request that needs a sleeping Mac shows it is waiting (FEN-830).
+		localssh.MacWaitHook = func(home, session, device, name string, waiting bool) error {
+			_, err := board.Store{Home: home, Role: "cloud"}.SetMacWait(session, device, name, waiting)
+			return err
+		}
 		return 0, localssh.ServeMacRelay(ctx, home, os.Args[2], os.Args[3], os.Stdin, os.Stdout)
 	}
 	if len(os.Args) == 4 && os.Args[1] == "hook" {

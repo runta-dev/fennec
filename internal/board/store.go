@@ -265,6 +265,9 @@ type Request struct {
 	// Stop is a stop someone asked for that the scheduler has not carried
 	// out yet (FEN-615, stop.go): it ends the session even mid-turn.
 	Stop *Stopping `json:"stop,omitempty"`
+	// MacWait is the person's Mac this working request is waiting for
+	// (FEN-830, mac_wait.go).
+	MacWait *MacWait `json:"mac_wait,omitempty"`
 }
 
 // Summary is a request without its thread, for lists.
@@ -991,6 +994,9 @@ func summarize(r Request) Summary {
 	sum := Summary{Request: r, Replies: max(0, len(r.Messages)-1), Snippet: requestSnippet(r), Waiting: Waiting(r)}
 	// Lists carry the snippet; the whole origin comes with the request.
 	sum.Origin = nil
+	if r.Status != Working {
+		sum.MacWait = nil
+	}
 	if len(r.Messages) > 0 {
 		latest := r.Messages[len(r.Messages)-1]
 		if utf8.RuneCountInString(latest.Body) > 240 {
