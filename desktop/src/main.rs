@@ -48,6 +48,7 @@ mod commands;
 mod control;
 mod cursor;
 mod dispatch_env;
+mod dock_icon;
 #[cfg(target_os = "macos")]
 mod fullscreen_log;
 mod i18n;

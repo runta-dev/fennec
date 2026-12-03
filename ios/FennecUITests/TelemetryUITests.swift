@@ -18,6 +18,9 @@ final class TelemetryUITests: XCTestCase {
         let identity = app.buttons["telemetry-install-id"]
         if !identity.isHittable { app.swipeUp() }
         XCTAssertTrue(identity.waitForExistence(timeout: 5))
+        app.swipeUp()
+        XCTAssertTrue(toggle.isHittable)
+        XCTAssertLessThan(identity.frame.maxY, app.frame.maxY)
         let before = identity.value as? String
         XCTAssertNotNil(before)
         let screenshot = XCTAttachment(screenshot: app.screenshot())

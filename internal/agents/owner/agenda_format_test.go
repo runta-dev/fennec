@@ -17,12 +17,7 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 	if !strings.Contains(sys, board.AgendaFormat()) {
 		t.Fatal("the system prompt lacks the agenda's format")
 	}
-	for _, want := range []string{"Six sections, each a nested task tree", `"## Agenda format"`, "rewrite AGENDA.md into the format first",
-		"Direction → Goals", "Not now and Parking lot → Backlog", "merge it into Shipped",
-		"Before opening a thread or adding an agenda item", "human requests and any work beyond small repairs",
-		"Review Routines, Dirty work and existing upkeep children individually", "move completed upkeep children",
-		"Bad grouping:", "agenda action=reviewed", "Their verification, blockers and follow-up measurements stay with that outcome",
-		"open items in Priorities first, then Working", "never self-accept or close outcomes in Priorities"} {
+	for _, want := range []string{"Five sections", `"## Agenda format"`, "migrate legacy content losslessly", "approved KR", "agenda action=reviewed", "no separate maintenance bucket", "Only human confirmation", "legacy Goals", "two weeks"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}
@@ -49,12 +44,12 @@ func TestAgendaOutcomeReviewMigration(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if why := board.AgendaOldFormat(body); why != "" {
+	if why := board.AgendaOldFormat(body); why == "" {
 		t.Fatalf("fixture must pass the old structural check: %s", why)
 	}
 	tick(runner, project, *now)
 	wakes := agendaWakes(t, store, project)
-	if len(wakes) != 1 || !strings.Contains(wakes[0].Body, "review outcome grouping and completed upkeep") {
+	if len(wakes) != 1 || !strings.Contains(wakes[0].Body, "review OKR ownership and KR-linked initiatives") {
 		t.Fatalf("existing project did not get a semantic review: %+v", wakes)
 	}
 	if book(t, store, project).Reviewed != "" {
@@ -80,8 +75,7 @@ func TestAgendaOutcomeReviewMigration(t *testing.T) {
 	if _, err := tools.agenda(json.RawMessage(`{"action":"reviewed","revision":"stale"}`)); err == nil {
 		t.Fatal("stale content acknowledged")
 	}
-	repaired := strings.Replace(body, "- [ ] TV tools and playback stay usable\n  - [ ] Connect the TV to the tailnet (TV-9)\n  - [x] Fast-forward the repository (TV-8)", "- [ ] The TV connects remotely through the tailnet\n  - [ ] Connect the TV to the tailnet (TV-9)", 1)
-	repaired += "- [x] The repository matches upstream\n  - [x] Fast-forward the repository (TV-8)\n"
+	repaired := "## OKR\n- [ ] O1 Remote TV access\n  - [ ] KR1 Tailnet access verified\n  - [ ] KR2 Repository synchronized\n## Working\n- [ ] [O1·KR1] The TV connects remotely through the tailnet\n  - [ ] Connect the TV to the tailnet (TV-9)\n## Next\n## Backlog\n## Shipped\n- [x] [O1·KR2] The repository matches upstream\n  - [x] Fast-forward the repository (TV-8)\n"
 	withAgenda(t, store, project, repaired)
 	acknowledge, _ := json.Marshal(map[string]string{"action": "reviewed", "revision": board.AgendaReviewRevision(repaired)})
 	if _, err := tools.agenda(acknowledge); err != nil {
@@ -137,7 +131,7 @@ func TestAgendaFormatSession(t *testing.T) {
 	}
 	drain(t, s, p)
 	// Rewritten: no more.
-	withAgenda(t, s, p, "# Agenda\n\n## Goal\n- Tiles for the delivery app, fast and cheap\n- Our own servers, not the vendor's API\n\n## Recently done\n\n## Now\n- [ ] p95 tile latency under 50 ms\n  - [ ] Cache headers on 404s (TIL-9)\n\n## Next\n\n## Later\n")
+	withAgenda(t, s, p, "# Agenda\n\n## OKR\n- [ ] O1 Fast tiles\n  - [ ] KR1 Latency: 60 ms → 50 ms\n  - [ ] KR2 Cache headers verified\n## Working\n- [ ] [O1·KR2] Cache headers\n  - [ ] Verify 404s (TIL-9)\n## Next\n## Backlog\n## Shipped\n")
 	*now = now.Add(48 * time.Hour)
 	tick(r, p, *now)
 	for _, m := range agendaWakes(t, s, p) {

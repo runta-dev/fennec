@@ -38,7 +38,7 @@ const (
 )
 
 // agendaRoles are the sections in display order (FEN-557, FEN-628).
-var agendaRoles = []string{AgendaGoal, AgendaNow, AgendaWorking, AgendaNext, AgendaLater, AgendaDone}
+var agendaRoles = []string{AgendaNow, AgendaWorking, AgendaNext, AgendaLater, AgendaDone}
 
 // agendaRolesFEN484 is the prior section order accepted without forcing a
 // rewrite of existing AGENDA.md files (FEN-557, FEN-628).
@@ -50,8 +50,8 @@ var agendaTitles = map[string]struct {
 	sections    []string
 	maintenance string
 }{
-	"en": {[]string{"Goals", "Priorities", "Working", "Next", "Backlog", "Shipped"}, "Maintenance"},
-	"zh": {[]string{"目标", "当前优先级", "进行中", "接下来", "暂缓", "已交付"}, "维护"},
+	"en": {[]string{"OKR", "Working", "Next", "Backlog", "Shipped"}, "Maintenance"},
+	"zh": {[]string{"OKR", "进行中", "接下来", "暂缓", "已交付"}, "维护"},
 }
 
 // agendaCompat maps earlier section titles to their role without marking
@@ -75,6 +75,7 @@ var agendaCompat = map[string]string{
 // agendaLegacy maps the titles of agendas written before FEN-484 (and
 // GOAL.md's, FEN-449) to the role they become.
 var agendaLegacy = map[string]string{
+	"goals": AgendaGoal, "目标": AgendaGoal, "priorities": AgendaNow, "当前优先级": AgendaNow,
 	"direction": AgendaGoal, "方向": AgendaGoal, "what the project is for": AgendaGoal,
 	"focus": AgendaNow, "重点": AgendaNow, "焦点": AgendaNow, "current priorities": AgendaNow,
 	"routines": AgendaWorking, "dirty work": AgendaWorking,
@@ -93,6 +94,12 @@ func AgendaTitles(lang string) []string {
 
 // AgendaTitle is a section's title in a language.
 func AgendaTitle(lang, role string) string {
+	if role == AgendaGoal {
+		if lang == "zh" {
+			return "目标草案"
+		}
+		return "Objective drafts"
+	}
 	for i, r := range agendaRoles {
 		if r == role {
 			return AgendaTitles(lang)[i]
@@ -107,6 +114,9 @@ func AgendaTitle(lang, role string) string {
 // any other heading. legacy reports a pre-FEN-484 title.
 func AgendaRole(heading string) (role string, legacy bool) {
 	h := strings.ToLower(strings.TrimSpace(heading))
+	if h == "okr" || strings.HasPrefix(h, "okr (") || strings.HasPrefix(h, "okr（") {
+		return AgendaNow, false
+	}
 	for _, t := range agendaTitles {
 		for i, s := range t.sections {
 			if h == strings.ToLower(s) {
@@ -115,7 +125,7 @@ func AgendaRole(heading string) (role string, legacy bool) {
 		}
 	}
 	if r, ok := agendaCompat[h]; ok {
-		return r, false
+		return r, r == AgendaGoal || r == AgendaNow
 	}
 	if r, ok := agendaLegacy[h]; ok {
 		return r, true
@@ -220,36 +230,30 @@ func AgendaText(s string) string {
 func AgendaFormat() string { return AgendaText("{AGENDA_FORMAT}") }
 
 // agendaFormat is the format rules, with placeholders AgendaText fills.
-const agendaFormat = `How AGENDA.md (shown to the person as Roadmap / 路线图) is written, in every project: six sections, {SECTIONS}, in that order, titled in the person's language ("## {SECTIONS_ZH}" for a person who writes Chinese; rename the headings when they are in the other language), each a nested list (a tree), not prose and not flat sentences.
-- Top-level items carry the meaning: the person sees only them, the items under them are folded away. So each top-level item reads on its own: one sentence of the outcome or the goal ("Thread states and buttons in the channel are accurate and consistent", "Mac daemon idle CPU from about 5% to near 0"), never a bare area, label or internal term ("Channel", "Sidebar", "Maintenance", "owner agent").
-- Thread keys: in {DONE}, {NOW} and {WORKING}, each second-level item ends with the thread it is, in parentheses: "  - [x] Load the list in pages, it shows in under a second (FEN-483)". Top-level items carry none. A thing with only one thread is still a top-level outcome with that one second-level item under it. {GOAL}, {NEXT} and {LATER} carry no thread keys, and no section carries message numbers (#N): where something came from goes into the edit's why.
-- {GOAL}: only the directions, two or three plain "- " lines, no checkboxes. No metric line and no placeholders ("to be confirmed").
-- {NOW}: only outcomes the person explicitly named as priorities. Only close or move a {NOW} outcome to {DONE} when the person explicitly says it is done; never self-accept or close it on your own. Each is "- [ ] " with its metric in its own title or its done criterion, and the concrete items for it under it (ending with their thread keys).
-- {WORKING}: active outcomes the owner agent drives on its own, including upkeep (CI/test repairs, upgrades, small bugs and small loose ends from agent reports). Same format as {NOW}: each top-level item is "- [ ] " with its metric in its own title ("Idle CPU 18% → under 1%"; write the new number in when you measure it; no metric yet, none written) or its done criterion, and concrete second-level items ending with their threads under it. Work beyond small repairs that the person did not explicitly name as a priority gets its own top-level outcome in {WORKING} (or {NEXT}); related work may share an outcome when it delivers the same result. Before opening a thread or adding an agenda item, decide which outcome it serves; create one if none fits. Being user feedback, a blocker, or a single thread does not make it upkeep.
-- Upkeep is only CI/test repairs, upgrades, small bugs and small loose ends from agent reports, under one top-level outcome in {WORKING} ("Builds stay green and small bugs get fixed"). Classify by the work's scope, not who reported it or which old heading contains it. Never use upkeep as a catch-all for human requests, independent features or major projects. At every work session, move completed upkeep children into {DONE}, grouped by outcome and merged with existing results; remove their duplicates from {WORKING}, even while the upkeep parent stays open. When all of a {WORKING} milestone is done, move it whole into {DONE} (as its outcome); don't leave a pile of ticks in {WORKING}.
-- Good grouping: "Remote services can be signed into inside messages" and "The CLI installs with one command" are separate top-level outcomes, with their own tasks beneath them; a flaky CI test belongs under upkeep. Bad grouping: putting embedded VNC, a launch brief, message forms and CLI publication together under "User feedback is handled and small bugs get fixed". Split such existing catch-alls into outcomes, preserving work, dependencies and thread links.
-- Performance goals, integrations, deliverables and releases are outcomes. Their verification, blockers and follow-up measurements stay with that outcome, even when an agent report calls them loose ends; reopen an outcome when it still has unfinished work. For example, cold-start timing checks and playback handoff fixes belong to the fast-playback outcome, not "TV tools and playback stay usable" upkeep. Do not duplicate the same open work under upkeep and a queued milestone.
-- {NEXT}: the milestones queued after it, most important first, "- [ ] " lines. {LATER}: what is put off, plain "- " lines.
-- {DONE}: what got done since the person last aligned with you, as outcomes in plain words, grouped under the milestone or direction they served: "- [x] the outcome", its threads' results under it. When a thread is done, merge it in here in your work session (and tick its item in {NOW} or {WORKING}; keep {NOW} priorities open until the person explicitly confirms them done). When the person approves a roadmap card or answers an alignment, clear this section (the edit history keeps it) and start the next batch; never keep a line longer than 7 days.
-- A child is indented two spaces per level ("  - [ ] …"); go no deeper than three levels. One thing per line, short: a phrase, not a sentence with its reasons. Tick an item ("- [x] ") when it is done; don't delete it then.
-These rules hold in every language. Example:
-## {NOW}
-- [ ] Apple sign-in works end to end on integration
-  - [x] Desktop sign-in verified on integration (FEN-12)
-  - [ ] Fix iOS email claim and retest on TestFlight (FEN-13)
+const agendaFormat = `Roadmap is OKR + Initiatives for every project and person. Five sections: {SECTIONS}, localized as {SECTIONS_ZH}. OKR is always first. There is no Goals or Direction section.
+- {NOW}: human-owned objectives and key results for a cycle, two weeks by default. Heading: "## OKR (2026-12-04 → 2026-12-17)". Each objective: "- [ ] O1 A meaningful outcome", with two or three children: "  - [ ] KR1 Response time: 600 ms → 200 ms (baseline: 1000 ms)". Keep stable O/KR identifiers. Numeric KR lines carry current → target, plus an explicit baseline when known. Without a trustworthy baseline show current/target, not an invented percentage. Qualitative KRs have checkable completion criteria. Only human confirmation authorizes changing objectives, targets, criteria or closing them. Agents propose drafts in cards. Monitors may update current measured values with evidence, preserving the approved target and baseline.
+- {WORKING}: initiatives the owner agent executes. Every initiative begins with its approved KR label, e.g. "- [ ] [O1·KR1] Reduce cold start latency". Concrete second-level tasks end with thread keys: "  - [ ] Cache downloads (FEN-14)" and are folded by default. Before opening a thread or adding an initiative, decide which approved KR it serves. If none fits, ask on an alignment card; retain unmatched work pending that decision, never invent an approved KR. CI, small bugs and loose ends belong under their related KR; no separate maintenance bucket.
+- {NEXT} and {LATER}: queued and deferred initiatives, each with a KR label and no thread keys. Preserve dependencies. Each piece of work appears once.
+- {DONE}: outcomes grouped by KR with the change in KR numbers; second-level delivered results may carry thread keys. Move completed initiative work here and remove duplicates from Working. Leave human-owned KRs open until human confirmation. Clear after human alignment; retain at most seven days, with older content preserved in history.
+- Top-level initiatives read on their own as outcomes, never area labels. Nested "- [ ]" tasks, two spaces per level, one short item per line. No message numbers (#N). No thread keys in Direction or OKR or at the top level.
+- Migration next work session: retain every goal, priority, open/deferred task, dependency and thread link. Represent already approved priorities as objectives without changing meaning; propose any new KR targets or criteria for confirmation before adopting them. Redistribute maintenance under related KRs. Retain unmatched legacy content visibly pending alignment until the person decides; never drop it for format compliance.
+Example:
+## {NOW} (2026-12-04 → 2026-12-17)
+- [ ] O1 Work finishes reliably
+  - [ ] KR1 Human rescues per week: 3 → 1 (baseline: 5)
+  - [ ] KR2 Recovery works after a disconnected session
 ## {WORKING}
-- [ ] First run takes under 2 min (6 min now)
-  - [x] Cache the toolchain download (FEN-14)
-  - [ ] Skip sign-in for local projects (FEN-31)
-- [ ] Builds stay green and small bugs get fixed
-  - [ ] Flaky upload test (FEN-17)
+- [ ] [O1·KR1] Recover stalled work automatically
+  - [ ] Retry interrupted dispatch (FEN-14)
+## {NEXT}
+- [ ] [O1·KR2] Verify recovery on mobile
+## {LATER}
 ## {DONE}
-- [x] Sign-in works offline and remembers the last account
-  - [x] Sign in without a network (FEN-9)
-  - [x] Remember the last account (FEN-11)
+- [x] [O1·KR1] Human rescues fell from 5 to 3
+  - [x] Resume after reconnect (FEN-11)
 `
 
-const AgendaReviewVersion = "outcomes-v2:"
+const AgendaReviewVersion = "okr-v1:"
 
 func AgendaReviewRevision(body string) string {
 	return fmt.Sprintf("%s%x", AgendaReviewVersion, sha256.Sum256([]byte(strings.TrimSpace(body))))
@@ -279,7 +283,8 @@ func AgendaOldFormat(body string) string {
 				var old bool
 				if role, old = AgendaRole(m[2]); old {
 					legacy = append(legacy, strings.TrimSpace(m[2]))
-				} else if role != "" {
+				}
+				if role != "" {
 					seen = append(seen, role)
 				}
 			}
@@ -294,7 +299,7 @@ func AgendaOldFormat(body string) string {
 		if (role == AgendaNow || role == AgendaWorking || role == AgendaNext) && (!item || !task) {
 			plain++
 		}
-		if (role == AgendaGoal || role == AgendaLater) && task {
+		if role == AgendaGoal && task {
 			goalTasks++
 		}
 		if item && top && IsAgendaMaintenance(text) {
@@ -302,7 +307,7 @@ func AgendaOldFormat(body string) string {
 		}
 		// #790 & FEN-628: thread keys only at the end of Shipped's, Priorities'
 		// and Working's second-level items; message numbers nowhere.
-		if agendaMessageRef.MatchString(t) || (agendaThreadRef.MatchString(t) && (top || (role != AgendaDone && role != AgendaNow && role != AgendaWorking))) {
+		if agendaMessageRef.MatchString(t) || (agendaThreadRef.MatchString(t) && (top || (role != AgendaDone && role != AgendaWorking))) {
 			refs++
 		}
 		if utf8.RuneCountInString(text) > agendaLongItem {
@@ -310,6 +315,34 @@ func AgendaOldFormat(body string) string {
 		}
 	}
 	var why []string
+	validKR := map[string]bool{}
+	for _, section := range agendaSections(body) {
+		for _, objective := range section.Objectives {
+			if len(objective.Results) < 2 || len(objective.Results) > 3 {
+				why = append(why, objective.ID+" needs two or three KRs")
+			}
+			for _, result := range objective.Results {
+				if validKR[result.ID] {
+					why = append(why, "duplicate KR: "+result.ID)
+				}
+				validKR[result.ID] = true
+			}
+		}
+	}
+	for _, section := range agendaSections(body) {
+		if section.Role != AgendaWorking && section.Role != AgendaNext && section.Role != AgendaLater {
+			continue
+		}
+		for _, line := range strings.Split(section.Body, "\n") {
+			if line != strings.TrimLeft(line, " \t") {
+				continue
+			}
+			text, _, _, item := AgendaItem(line)
+			if item && !validKR[AgendaKRRef(text)] {
+				why = append(why, "initiative needs an approved KR: "+text)
+			}
+		}
+	}
 	if !agendaOrderOK(seen) {
 		why = append(why, "sections out of order")
 	}
@@ -317,16 +350,16 @@ func AgendaOldFormat(body string) string {
 		why = append(why, "older section titles ("+strings.Join(legacy, ", ")+")")
 	}
 	if plain > 0 {
-		why = append(why, strconv.Itoa(plain)+" lines in Priorities, Working or Next that aren't \"- [ ]\" tasks")
+		why = append(why, strconv.Itoa(plain)+" lines in OKR, Working or Next that aren't \"- [ ]\" tasks")
 	}
 	if goalTasks > 0 {
-		why = append(why, strconv.Itoa(goalTasks)+" checkboxes in Goal or Later")
+		why = append(why, strconv.Itoa(goalTasks)+" checkboxes in legacy Goals")
 	}
 	if labels > 0 {
 		why = append(why, strconv.Itoa(labels)+" top-level items that are bare labels (Maintenance)")
 	}
 	if refs > 0 {
-		why = append(why, strconv.Itoa(refs)+" lines with #N, or a thread key outside Priorities', Working's and Shipped's items")
+		why = append(why, strconv.Itoa(refs)+" lines with #N, or a thread key outside Working's and Shipped's second-level items")
 	}
 	if long > 0 {
 		why = append(why, strconv.Itoa(long)+" items written as long sentences")
@@ -349,7 +382,7 @@ func agendaOrderOK(seen []string) bool {
 		}
 		return true
 	}
-	return fits(agendaRoles) || fits(agendaRolesFEN484)
+	return fits(agendaRoles)
 }
 
 // AgendaLang is the language the agenda's titles are written in for a

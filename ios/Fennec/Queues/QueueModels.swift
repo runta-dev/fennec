@@ -354,17 +354,19 @@ struct AgendaSection: Codable, Hashable {
     var title: String
     var role: String
     var body: String
+    var objectives: [AgendaObjective]?
+    var remainder: String?
 
     var canonicalRole: String {
         let normalized = role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if ["goal", "now", "next", "later", "done"].contains(normalized) { return normalized }
+        if ["goal", "now", "working", "next", "later", "done"].contains(normalized) { return normalized }
         return Self.role(forHeading: title)
     }
 
     var displayOrder: Int {
         switch canonicalRole {
-        case "goal": 0
-        case "now": 1
+        case "goal": 1
+        case "now": 0
         case "working": 2
         case "next": 3
         case "later": 4
@@ -374,7 +376,8 @@ struct AgendaSection: Codable, Hashable {
     }
 
     var displayTitle: String {
-        switch canonicalRole {
+        if canonicalRole == "now", title.lowercased().hasPrefix("okr") { return title }
+        return switch canonicalRole {
         case "goal": L10n.text("desktop.agenda_section_goal")
         case "now": L10n.text("desktop.agenda_section_now")
         case "working": L10n.text("desktop.agenda_section_working")
@@ -398,6 +401,7 @@ struct AgendaSection: Codable, Hashable {
 
     static func role(forHeading heading: String) -> String {
         let normalized = heading.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if normalized == "okr" || normalized.hasPrefix("okr (") || normalized.hasPrefix("okr（") { return "now" }
         switch normalized {
         case "goals", "goal", "目标": return "goal"
         case "priorities", "当前优先级", "now", "现在": return "now"
@@ -417,6 +421,22 @@ struct AgendaSection: Codable, Hashable {
         if let hit = legacy.first(where: { normalized.contains($0.0) }) { return hit.1 }
         return ""
     }
+}
+
+struct AgendaObjective: Codable, Hashable, Identifiable {
+    var id: String
+    var title: String
+    var results: [AgendaKeyResult]
+}
+
+struct AgendaKeyResult: Codable, Hashable, Identifiable {
+    var id: String
+    var title: String
+    var line: String
+    var current: String?
+    var target: String?
+    var progress: Double?
+    var done: Bool
 }
 
 struct KnowledgePage: Decodable {

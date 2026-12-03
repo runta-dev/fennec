@@ -70,6 +70,51 @@ impl Agenda {
 }
 
 impl FennecWindow {
+    fn agenda_objectives(&self, section: &board::AgendaSection, cx: &mut Context<Self>) -> AnyElement {
+        let mut content = v_flex().w_full().gap(px(16.0))
+            .child(div().text_size(px(15.0)).font_weight(FontWeight::MEDIUM)
+                .text_color(c("f_text")).child(section.title.clone()));
+        for objective in &section.objectives {
+            let mut group = v_flex().w_full().gap(px(12.0)).pb(px(16.0))
+                .border_b_1().border_color(c("f_line"))
+                .child(div().text_size(px(14.0)).font_weight(FontWeight::MEDIUM)
+                    .text_color(c("f_text")).child(format!("{}  {}", objective.id, objective.title)));
+            for result in &objective.results {
+                let quoted = format!("{} {}", result.id, result.line);
+                let selector = format!("agenda-kr-{}", result.id);
+                let mut row = v_flex().id(SharedString::from(format!("agenda-kr-{}", result.id)))
+                    .debug_selector(move || selector.clone())
+                    .w_full().gap(px(6.0))
+                    .capture_any_mouse_down(self.roadmap_menu_handler(&quoted, cx))
+                    .child(h_flex().w_full().items_start().gap(px(8.0))
+                        .child(div().flex_none().text_size(px(11.0)).font_weight(FontWeight::MEDIUM)
+                            .text_color(c("f_muted")).child(result.id.clone()))
+                        .child(div().flex_1().min_w_0().text_size(px(13.0))
+                            .text_color(c("f_text")).child(result.title.clone())));
+                let mut values = h_flex().w_full().gap(px(6.0)).text_size(px(12.0)).text_color(c("f_muted"));
+                if !result.current.is_empty() {
+                    values = values.child(div().child(result.current.clone()))
+                        .child(div().child("→"))
+                        .child(div().font_weight(FontWeight::MEDIUM).child(result.target.clone()));
+                }
+                if let Some(progress) = result.progress {
+                    values = values.child(div().ml_auto().child(format!("{:.0}%", progress * 100.0)));
+                } else if result.current.is_empty() {
+                    values = values.child(div().ml_auto().child(t(if result.done { "agenda_kr_done" } else { "agenda_kr_pending" })));
+                }
+                row = row.child(values);
+                if let Some(progress) = result.progress {
+                    row = row.child(div().w_full().h(px(3.0)).rounded_full().bg(c("f_line"))
+                        .child(div().w(relative(progress.clamp(0.0, 1.0) as f32)).h_full()
+                            .rounded_full().bg(c("f_muted").opacity(0.65))));
+                }
+                group = group.child(row);
+            }
+            content = content.child(group);
+        }
+        content.into_any_element()
+    }
+
     fn archive_agenda(&mut self, project: String, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
         let state = self.agenda.entry(project.clone()).or_default();
@@ -280,6 +325,14 @@ impl FennecWindow {
                 .on_link_click(move |url, _, window, cx| on_link(url, window, cx))
             };
             let blocks = blocks(&body);
+            let mut structured = None;
+            let mut structured_rows = HashMap::new();
+            for (index, block) in blocks.iter().enumerate() {
+                if let Block::Heading(title) = block {
+                    structured = doc.sections.iter().find(|section| section.title == *title && !section.objectives.is_empty());
+                }
+                if let Some(section) = structured { structured_rows.insert(index, section); }
+            }
             let folds = folds(&blocks);
             let requests = self.requests.get(&p.id);
             let times = row_times(
@@ -310,6 +363,15 @@ impl FennecWindow {
                 .child(super::glide::origin(&glide, p.id.clone()));
             for i in order {
                 let Some(block) = blocks[i].take() else { continue };
+                if let Some(section) = structured_rows.get(&i) {
+                    if matches!(block, Block::Heading(_)) {
+                        doc_el = doc_el.child(self.agenda_objectives(section, cx));
+                        if !section.remainder.is_empty() {
+                            doc_el = doc_el.child(text(i, &section.remainder, c("f_text"), cx));
+                        }
+                    }
+                    continue;
+                }
                 let fold = &folds[i];
                 // #786: sub-items stay folded until their top-level item is opened.
                 if fold.under.as_ref().is_some_and(|k| !open.is_some_and(|o| o.contains(k))) {
@@ -348,6 +410,8 @@ impl FennecWindow {
                     }
                     Block::Item { depth, check, text: md } => {
                         let (md, thread) = item_thread(&md, &p.key);
+                        let kr = md.strip_prefix('[').and_then(|rest| rest.split_once("] "))
+                            .filter(|(tag, _)| tag.starts_with('O') && tag.contains("·KR"));
                         // #790: a sub-item shows its thread's number at its end; a top-level item doesn't.
                         let label = thread.filter(|_| depth > 0).map(|n| format!("{}-{n}", p.key));
                         let request = thread.and_then(|n| self.requests.get(&p.id)?.iter().find(|r| r.number == n));
@@ -408,7 +472,9 @@ impl FennecWindow {
                                             .flex_1()
                                             .flex_basis(px(180.0))
                                             .min_w_0()
-                                            .child(text(i, &md, color, cx)),
+                                            .when_some(kr, |row, (tag, _)| row.child(div().text_size(px(11.0))
+                                                .font_weight(FontWeight::MEDIUM).text_color(c("f_muted")).child(tag.to_owned())))
+                                            .child(text(i, kr.map_or(md.as_str(), |(_, title)| title), color, cx)),
                                     )
                                     .when(label.is_some() || times[i].is_some(), |content| {
                                         content.child(
@@ -843,6 +909,7 @@ impl SectionRole {
 
     pub(crate) fn from_heading(heading: &str) -> Self {
         let h = heading.trim().to_lowercase();
+        if h == "okr" || h.starts_with("okr (") || h.starts_with("okr（") { return Self::Now; }
         match h.as_str() {
             "goals" | "goal" | "目标" => return Self::Goal,
             "priorities" | "当前优先级" | "now" | "现在" => return Self::Now,
@@ -876,8 +943,8 @@ impl SectionRole {
 
     pub(crate) fn rank(self) -> usize {
         match self {
-            Self::Goal => 0,
-            Self::Now => 1,
+            Self::Goal => 1,
+            Self::Now => 0,
             Self::Working => 2,
             Self::Next => 3,
             Self::Later => 4,
@@ -887,6 +954,7 @@ impl SectionRole {
     }
 
     pub(crate) fn display_title(self, raw: &str) -> String {
+        if self == Self::Now && raw.to_lowercase().starts_with("okr") { return raw.to_owned(); }
         match self {
             Self::Goal => t("agenda_section_goal"),
             Self::Now => t("agenda_section_now"),
@@ -1218,11 +1286,11 @@ mod tests {
         let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 进行中\n- [ ] w\n## 现在\n- [ ] n\n## 接下来\n- [ ] nx\n## 以后\n- l\n");
         // 0 Goal, 1 g, 2 Done, 3 d1, 4 d2, 5 Working, 6 w, 7 Now, 8 n, 9 Next, 10 nx, 11 Later, 12 l
         let t = [None, None, None, Some(10), Some(50), None, None, None, None, None, None, None, None];
-        assert_eq!(shown_order(&b, &t), vec![0, 1, 7, 8, 5, 6, 9, 10, 11, 12, 2, 4, 3]);
+        assert_eq!(shown_order(&b, &t), vec![7, 8, 0, 1, 5, 6, 9, 10, 11, 12, 2, 4, 3]);
         for (key, en, zh) in [
             ("agenda", "Roadmap", "路线图"),
-            ("agenda_section_goal", "Goals", "目标"),
-            ("agenda_section_now", "Priorities", "当前优先级"),
+            ("agenda_section_goal", "Objective drafts", "目标草案"),
+            ("agenda_section_now", "OKR", "OKR"),
             ("agenda_section_working", "Working", "进行中"),
             ("agenda_section_next", "Next", "接下来"),
             ("agenda_section_later", "Backlog", "暂缓"),

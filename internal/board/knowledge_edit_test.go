@@ -19,7 +19,7 @@ func TestFixedKnowledgeIsCreatedAndKept(t *testing.T) {
 		t.Fatalf("%+v %v", list, err)
 	}
 	list = list[1:]
-	if !strings.Contains(list[0].Body, "## Design") || !strings.Contains(list[1].Body, "## Goals\n\n## Priorities\n\n## Working\n\n## Next\n\n## Backlog\n\n## Shipped\n") {
+	if !strings.Contains(list[0].Body, "## Design") || !strings.Contains(list[1].Body, "## OKR\n\n## Working\n\n## Next\n\n## Backlog\n\n## Shipped\n") {
 		t.Fatalf("templates %q %q", list[0].Body, list[1].Body)
 	}
 	index, _ := os.ReadFile(filepath.Join(dir, "INDEX.md"))
@@ -83,8 +83,8 @@ func TestEditKnowledge(t *testing.T) {
 		t.Fatalf("%q %v", c.Body, err)
 	}
 	// replace_section rewrites one section only.
-	c, _, err = edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeReplaceSection, Section: "Priorities", Text: "- [ ] Owner agent learns taste\n- [ ] Idle CPU", Why: "#490"})
-	if err != nil || !strings.Contains(c.Body, "## Priorities\n\n- [ ] Owner agent learns taste\n- [ ] Idle CPU\n\n## Working") || !strings.Contains(c.Body, "Solo developers") {
+	c, _, err = edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeReplaceSection, Section: "OKR", Text: "- [ ] Owner agent learns taste\n- [ ] Idle CPU", Why: "#490"})
+	if err != nil || !strings.Contains(c.Body, "## OKR\n\n- [ ] Owner agent learns taste\n- [ ] Idle CPU\n\n## Working") || !strings.Contains(c.Body, "Solo developers") {
 		t.Fatalf("%q %v", c.Body, err)
 	}
 	if _, _, err := edit(KnowledgeEdit{ID: "GOAL", Action: KnowledgeReplaceSection, Section: "Nope", Text: "x", Why: "y"}); !errors.Is(err, ErrNotFound) || !strings.Contains(err.Error(), "Shipped") {
@@ -208,7 +208,7 @@ func TestGoalBecomesAgenda(t *testing.T) {
 	}
 	// FEN-484: priorities become tasks in Now; the owner agent then
 	// rewrites the rest into the format (its references out).
-	want := "\n# Agenda\n\n## Goals\n\n- Hand work to agents (FEN-298)\n\n## Priorities\n\n- [ ] Idle CPU (#287)\n- [ ] Proactive owner agent (FEN-441)\n\n## Working\n\n## Next\n\n## Backlog\n\n- Another model (#85)\n\n## Shipped\n\n## Users\n\n- Solo developers\n"
+	want := "\n# Agenda\n\n## OKR\n\nObjective draft (awaiting confirmation):\n- Hand work to agents (FEN-298)\n- [ ] Idle CPU (#287)\n- [ ] Proactive owner agent (FEN-441)\n\n## Working\n\n## Next\n\n## Backlog\n\n- Another model (#85)\n\n## Shipped\n\n## Users\n\n- Solo developers\n"
 	if c.ID != AgendaDoc || !c.Fixed || c.Title != "AGENDA.md" || c.Type != "Agenda" || c.Body != want {
 		t.Fatalf("%+v\n%q", c, c.Body)
 	}
@@ -244,7 +244,7 @@ func TestGoalBecomesAgenda(t *testing.T) {
 	if k, _, err := s.KnowledgeDoc(p.ID, "GOAL"); err != nil || k.ID != AgendaDoc {
 		t.Fatalf("%+v %v", k, err)
 	}
-	if _, _, err := s.EditKnowledge(p.ID, KnowledgeEdit{ID: "goal", Action: KnowledgeAppend, Section: "Priorities", Text: "- [ ] Milestone: idle CPU 5% → under 1%", Why: "#652", By: "owner agent"}); err != nil {
+	if _, _, err := s.EditKnowledge(p.ID, KnowledgeEdit{ID: "goal", Action: KnowledgeAppend, Section: "OKR", Text: "- [ ] Milestone: idle CPU 5% → under 1%", Why: "#652", By: "owner agent"}); err != nil {
 		t.Fatal(err)
 	}
 	if c, _ := s.Agenda(p.ID); !strings.Contains(c.Body, "- [ ] Milestone: idle CPU 5% → under 1%\n\n## Working") {

@@ -6,9 +6,11 @@ import (
 )
 
 type AgendaSection struct {
-	Title      string `json:"title"`
-	Role       string `json:"role"`
-	Body       string `json:"body"`
+	Title      string            `json:"title"`
+	Role       string            `json:"role"`
+	Body       string            `json:"body"`
+	Objectives []AgendaObjective `json:"objectives,omitempty"`
+	Remainder  string            `json:"remainder,omitempty"`
 	start, end int
 }
 
@@ -31,7 +33,11 @@ func agendaSections(body string) []AgendaSection {
 			}
 		}
 		role, _ := AgendaRole(title)
-		sections = append(sections, AgendaSection{Title: title, Role: role, Body: strings.TrimSpace(body[start:end]), start: start, end: end})
+		section := AgendaSection{Title: title, Role: role, Body: strings.TrimSpace(body[start:end]), start: start, end: end}
+		if role == AgendaNow {
+			section.Objectives, section.Remainder = AgendaObjectives(section.Body)
+		}
+		sections = append(sections, section)
 	}
 	return sections
 }

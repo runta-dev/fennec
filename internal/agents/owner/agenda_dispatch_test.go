@@ -84,7 +84,7 @@ func TestWorkSessionDispatchesWithoutChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Usage = func() *Usage { return quotaOf(*now, map[string]float64{"claude": 95, "codex": 5}) }
-	withAgenda(t, store, project, "## Goal\n- Ship useful work\n## Recently done\n## Now\n- [ ] Await acceptance\n  - [ ] Review (NR-1)\n## Next\n- [ ] Deliver an independent milestone\n## Later\n")
+	withAgenda(t, store, project, "## OKR\n- [ ] O1 Ship useful work\n  - [ ] KR1 Acceptance verified\n  - [ ] KR2 Independent delivery verified\n## Working\n- [ ] [O1·KR1] Await acceptance\n  - [ ] Review (NR-1)\n## Next\n- [ ] [O1·KR2] Deliver an independent milestone\n## Backlog\n## Shipped\n")
 	reviewEvents(t, store, project, "Await acceptance")
 	drain(t, store, project)
 	store.ChangeAgenda(project.ID, func(book *board.AgendaBook) error {

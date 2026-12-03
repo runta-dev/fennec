@@ -182,6 +182,28 @@ pub struct AgendaSection {
     pub title: String,
     pub role: String,
     pub body: String,
+    pub objectives: Vec<AgendaObjective>,
+    pub remainder: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AgendaObjective {
+    pub id: String,
+    pub title: String,
+    pub results: Vec<AgendaKeyResult>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct AgendaKeyResult {
+    pub id: String,
+    pub title: String,
+    pub line: String,
+    pub current: String,
+    pub target: String,
+    pub progress: Option<f64>,
+    pub done: bool,
 }
 
 /// One logged edit of a knowledge note (FEN-449).
