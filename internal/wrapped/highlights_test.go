@@ -17,7 +17,7 @@ func highlightIDs(hs []Highlight) []string {
 }
 
 func TestHighlightsPriorityOrder(t *testing.T) {
-	// All signals present and every agent has token data: volume total_tokens
+	// All agents have token data below the threshold: volume messages
 	// -> agents_used -> models_used (top 3; days, concurrency, and time are
 	// not needed once 3 slots are filled).
 	r := Report{
@@ -49,10 +49,10 @@ func TestHighlightsPriorityOrder(t *testing.T) {
 		t.Fatalf("fixture must be all-tokens: untracked=%v tokensAvailable=%v", Untracked(r, "tokens"), tokensAvailable(r))
 	}
 	got := computeHighlights(r)
-	if !slices.Equal(highlightIDs(got), []string{"total_tokens", "agents_used", "models_used"}) {
+	if !slices.Equal(highlightIDs(got), []string{"messages", "agents_used", "models_used"}) {
 		t.Fatalf("got %+v", got)
 	}
-	if got[0].Display != "501M tokens" || got[1].Display != "4 agents" || got[2].Display != "5 models" {
+	if got[0].Display != "1,860 messages" || got[1].Display != "4 agents" || got[2].Display != "5 models" {
 		t.Fatalf("unexpected displays %+v", got)
 	}
 }
@@ -135,7 +135,7 @@ func TestHighlightsDaysNeverAppearsWhenAgentsOrModelsQualify(t *testing.T) {
 		highlightIn: highlightInput{longestStreak: 365, busiestDayMessages: 80},
 	}
 	got := highlightIDs(computeHighlights(onlyAgents))
-	if !slices.Equal(got, []string{"total_tokens", "agents_used", "longest_focus"}) {
+	if !slices.Equal(got, []string{"messages", "agents_used", "longest_focus"}) {
 		t.Fatalf("agents_used must block days even at 365 active days: got %v", got)
 	}
 
@@ -161,7 +161,7 @@ func TestHighlightsDaysNeverAppearsWhenAgentsOrModelsQualify(t *testing.T) {
 		highlightIn: highlightInput{longestStreak: 365, busiestDayMessages: 80},
 	}
 	got = highlightIDs(computeHighlights(onlyModels))
-	if !slices.Equal(got, []string{"total_tokens", "models_used", "longest_focus"}) {
+	if !slices.Equal(got, []string{"messages", "models_used", "longest_focus"}) {
 		t.Fatalf("models_used must block days even at 365 active days: got %v", got)
 	}
 }
@@ -189,14 +189,14 @@ func TestHighlightsDaysAppearsWhenNeitherAgentsNorModelsQualify(t *testing.T) {
 		highlightIn: highlightInput{longestStreak: 14, busiestDayMessages: 45},
 	}
 	got := highlightIDs(computeHighlights(r))
-	if !slices.Equal(got, []string{"total_tokens", "active_days", "longest_focus"}) {
+	if !slices.Equal(got, []string{"messages", "active_days", "longest_focus"}) {
 		t.Fatalf("days should appear as backup when neither agents_used nor models_used qualifies: got %v", got)
 	}
 
 	// Biggest-count pool beats time when days is shown and a candidate reaches 2.
 	r.Overlap = &Overlap{MaxSessions: 3}
 	got = highlightIDs(computeHighlights(r))
-	if !slices.Equal(got, []string{"total_tokens", "active_days", "max_concurrent_sessions"}) {
+	if !slices.Equal(got, []string{"messages", "active_days", "max_concurrent_sessions"}) {
 		t.Fatalf("max_concurrent_sessions should come before time: got %v", got)
 	}
 }
@@ -236,7 +236,7 @@ func TestHighlightsModelsUsedFilteringAndThreshold(t *testing.T) {
 	if got := countedModelsUsed(fourPlusNoise); got != 4 {
 		t.Fatalf("countedModelsUsed = %d, want 4", got)
 	}
-	if ids := highlightIDs(computeHighlights(fourPlusNoise)); !slices.Equal(ids, []string{"total_tokens", "active_days", "longest_focus"}) {
+	if ids := highlightIDs(computeHighlights(fourPlusNoise)); !slices.Equal(ids, []string{"messages", "active_days", "longest_focus"}) {
 		t.Fatalf("4 counted + 3 one-offs must not qualify models_used: got %v", ids)
 	}
 
@@ -257,7 +257,7 @@ func TestHighlightsModelsUsedFilteringAndThreshold(t *testing.T) {
 		t.Fatalf("countedModelsUsed = %d, want 5", got)
 	}
 	got := computeHighlights(fiveModels)
-	if !slices.Equal(highlightIDs(got), []string{"total_tokens", "models_used", "longest_focus"}) || got[1].Value != 5 || got[1].Display != "5 models" {
+	if !slices.Equal(highlightIDs(got), []string{"messages", "models_used", "longest_focus"}) || got[1].Value != 5 || got[1].Display != "5 models" {
 		t.Fatalf("5 counted models must qualify: got %+v", got)
 	}
 }
@@ -373,7 +373,7 @@ func TestHighlightsLightUsersAndEdgeCases(t *testing.T) {
 		t.Fatalf("only days should hide section (<2 qualifying): got %+v", got)
 	}
 
-	// Light user with tokens and 1 active day: falls back to second volume stat (total_tokens + messages).
+	// Light user with tokens and 1 active day: selects messages and sessions below the token threshold.
 	lightWithTokens := Report{
 		Agents: map[string]Stats{
 			"claude": {Sessions: 2, MessagesFromMe: 8, Tokens: &Tokens{Total: 18_500}},
@@ -388,10 +388,10 @@ func TestHighlightsLightUsersAndEdgeCases(t *testing.T) {
 		highlightIn: highlightInput{longestStreak: 1, busiestDayMessages: 8},
 	}
 	got := computeHighlights(lightWithTokens)
-	if !slices.Equal(highlightIDs(got), []string{"total_tokens", "messages"}) {
+	if !slices.Equal(highlightIDs(got), []string{"messages", "sessions"}) {
 		t.Fatalf("light with tokens: %+v", got)
 	}
-	if got[0].Display != "18,500 tokens" || got[1].Display != "8 messages" {
+	if got[0].Display != "8 messages" || got[1].Display != "2 sessions" {
 		t.Fatalf("displays: %+v", got)
 	}
 
@@ -425,7 +425,7 @@ func TestHighlightsLightUsersAndEdgeCases(t *testing.T) {
 		},
 		highlightIn: highlightInput{longestStreak: 4},
 	}
-	if ids := highlightIDs(computeHighlights(noTime)); !slices.Equal(ids, []string{"total_tokens", "active_days"}) {
+	if ids := highlightIDs(computeHighlights(noTime)); !slices.Equal(ids, []string{"messages", "active_days"}) {
 		t.Fatalf("missing time: %v", ids)
 	}
 }
@@ -530,6 +530,9 @@ func TestHighlightFormatting(t *testing.T) {
 }
 
 func TestHighlightCopyRules(t *testing.T) {
+	if got := HighlightLines["total_tokens"]; got != "Tokens spun through your whole agent crew." {
+		t.Errorf("total_tokens caption = %q", got)
+	}
 	forbiddenAI := regexp.MustCompile(`(?i)\bAI\b`)
 	forbiddenWords := regexp.MustCompile(`(?i)favou?rite|agent persona`)
 	for id, line := range HighlightLines {
@@ -552,6 +555,51 @@ func TestHighlightCopyRules(t *testing.T) {
 			if strings.Contains(strings.ToLower(line), leak) {
 				t.Errorf("%s line %q contains %q", id, line, leak)
 			}
+		}
+	}
+}
+
+func TestHighlightsPartialTokensThreshold(t *testing.T) {
+	for _, known := range []int64{
+		wrappedTokenHighlightThreshold - 1,
+		wrappedTokenHighlightThreshold,
+		wrappedTokenHighlightThreshold + wrappedTokenHighlightThreshold/5,
+	} {
+		r := Report{
+			Agents: map[string]Stats{
+				"claude": {Tokens: &Tokens{Total: known - 1}},
+				"codex":  {Tokens: &Tokens{Total: 1}},
+				"cursor": {Unavailable: []string{"tokens"}},
+				"pi":     {Tokens: &Tokens{}},
+			},
+			Total: Stats{MessagesFromMe: 10, Sessions: 2, Tokens: &Tokens{Total: known}},
+		}
+		got := computeHighlights(r)
+		i := slices.Index(highlightIDs(got), "total_tokens")
+		if known < wrappedTokenHighlightThreshold {
+			if i >= 0 {
+				t.Errorf("partial total %d unexpectedly qualified", known)
+			}
+			continue
+		}
+		if i != 0 || got[i].Value != known || got[i].Display != formatTokensHighlight(known) {
+			t.Errorf("expected observed token total %d in %+v", known, got)
+		}
+	}
+}
+
+func TestVolumeCandidatesCompleteBelowTokenThreshold(t *testing.T) {
+	s := Stats{Tokens: &Tokens{Total: wrappedTokenHighlightThreshold - 1}, MessagesFromMe: 10, Sessions: 2, LongestBackAndForth: 3}
+	r := Report{Agents: map[string]Stats{"claude": s}, Total: s}
+	want := []string{"messages", "sessions", "longest_back_and_forth"}
+	for i := range want {
+		if got := highlightIDs(volumeCandidates(r)); !slices.Equal(got, want[i:]) {
+			t.Fatalf("got %v, want %v", got, want[i:])
+		}
+		if i == 0 {
+			r.Total.MessagesFromMe = 0
+		} else {
+			r.Total.Sessions = 0
 		}
 	}
 }
