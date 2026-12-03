@@ -281,7 +281,8 @@ fn connection_status_names_each_part() {
 }
 
 /// FEN-722: integration rows show their connection status as a right-aligned
-/// badge without replacing the description line; tapping an actionable badge
+/// badge; FEN-730 then dropped the description line, so a row is a single
+/// line with icon, name and badge centred on it. Tapping an actionable badge
 /// requests login for the member that needs it, while tapping Connected opens
 /// the integration detail.
 #[gpui::test]
@@ -291,9 +292,11 @@ fn integration_rows_right_align_connection_badges_and_keep_login_tap(cx: &mut Te
         "ingestions": [
             {"name": "discord-bot", "title": "Bot", "builtin": false},
             {"name": "discord-dm", "title": "Personal DMs", "builtin": false},
-            {"name": "linear", "title": "Linear", "builtin": false}
+            {"name": "linear", "title": "Linear", "builtin": false},
+            {"name": "ci", "title": "Keep CI healthy", "builtin": false}
         ],
         "faces": {
+            "ci": {"what": "Check failing builds"},
             "discord-bot": {"what": "Server and DMs", "connection": "connected"},
             "discord-dm": {"what": "Personal DMs", "connection": "reauth"},
             "linear": {"what": "New issues and comments", "connection": "connected"}
@@ -337,7 +340,20 @@ fn integration_rows_right_align_connection_badges_and_keep_login_tap(cx: &mut Te
     let linear_card = cx.debug_bounds("ingestion-card-integration:linear").expect("linear integration row");
     let linear_badge = cx.debug_bounds("ingestion-connection-integration:linear").expect("connected badge on linear");
     assert!(linear_badge.left() > linear_card.center().x, "badge is right-aligned on the row");
-    assert!(cx.debug_bounds("ingestion-what-integration:linear").is_some(), "description line stays visible");
+    // FEN-730: integration rows are a single line: no description under
+    // the name, and icon, name and badge share the row's vertical centre.
+    assert!(cx.debug_bounds("ingestion-what-integration:linear").is_none(), "integration row has no description line");
+    assert!(cx.debug_bounds("ingestion-what-integration:discord").is_none(), "integration row has no description line");
+    let linear_icon = cx.debug_bounds("ingestion-icon-integration:linear").expect("linear icon");
+    let row_mid = linear_card.center().y;
+    for (what, bounds) in [("icon", linear_icon), ("badge", linear_badge)] {
+        assert!((bounds.center().y - row_mid).abs() <= px(1.0), "{what} is vertically centred on the row");
+    }
+    // Routines rows keep their description (out of FEN-730's scope).
+    assert!(cx.debug_bounds("ingestion-what-ci").is_some(), "routine row keeps its description");
+    let discord_card = cx.debug_bounds("ingestion-card-integration:discord").expect("discord integration row");
+    let routine_card = cx.debug_bounds("ingestion-card-ci").expect("routine row");
+    assert!(discord_card.size.height < routine_card.size.height, "integration row is shorter than a two-line routine row");
 
     // Clicking the non-actionable Connected badge opens the integration detail.
     cx.simulate_click(linear_badge.center(), Modifiers::default());

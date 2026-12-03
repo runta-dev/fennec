@@ -28,18 +28,6 @@ struct MonitorIntegration: Decodable, Identifiable {
     var members: [String]
     var face: RoutineFace
 
-    func descriptionText(in feed: RoutineFeed) -> String? {
-        if let what = face.what?.trimmingCharacters(in: .whitespacesAndNewlines), !what.isEmpty {
-            return what
-        }
-        for member in members {
-            if let what = feed.faces?[member]?.what?.trimmingCharacters(in: .whitespacesAndNewlines), !what.isEmpty {
-                return what
-            }
-        }
-        return nil
-    }
-
     func loginTarget(in feed: RoutineFeed) -> String {
         if let needingLogin = members.first(where: { member in
             guard let state = feed.faces?[member]?.connection else { return false }
@@ -556,7 +544,7 @@ enum RoutineDemo {
         let project = RoutineStatus(name: "ci", builtin: false, title: "Keep CI healthy", health: "ok")
         let bot = RoutineStatus(name: "chat-bot", builtin: false, title: "Server messages", health: "ok")
         let personal = RoutineStatus(name: "chat-personal", builtin: false, title: "Personal messages", health: "ok")
-        let connection = RoutineFace(what: "Messages", connection: "reauth", connection_parts: [
+        let connection = RoutineFace(what: "Server and direct messages", connection: "reauth", connection_parts: [
             RoutineConnectionPart(name: "Bot", state: "connected"),
             RoutineConnectionPart(name: "Personal messages", state: "reauth")
         ])

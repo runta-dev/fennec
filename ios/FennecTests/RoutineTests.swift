@@ -9,7 +9,6 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(integration.members, ["bot", "dm"])
         XCTAssertEqual(integration.face.connection, "reauth")
         XCTAssertEqual(feed.activeRoutines(builtins: false).count, 2)
-        XCTAssertEqual(integration.descriptionText(in: feed), "Server channels")
         XCTAssertEqual(integration.loginTarget(in: feed), "dm")
         let badge = try XCTUnwrap(integration.face.connectionBadge(language: "en-US"))
         XCTAssertTrue(badge.text.contains("Bot"))

@@ -11,8 +11,19 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Integrations"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Routines"].exists)
         XCTAssertFalse(app.staticTexts["Server messages"].exists)
+        // FEN-730: the integration row is one line without its description;
+        // Routines rows keep theirs, and the description stays in the detail.
+        XCTAssertTrue(app.staticTexts["Discord"].exists)
+        XCTAssertFalse(app.staticTexts["Server and direct messages"].exists)
+        XCTAssertTrue(app.staticTexts["Check failing builds"].exists)
+        let title = app.staticTexts["Discord"].frame
+        let badge = app.descendants(matching: .any)["integration-connection-chat"].firstMatch
+        XCTAssertTrue(badge.exists)
+        XCTAssertLessThanOrEqual(abs(badge.frame.midY - title.midY), 2)
+        shot(app, "monitors-ios-integrations")
         app.staticTexts["Discord"].tap()
         XCTAssertTrue(app.staticTexts["Server messages"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Server and direct messages"].firstMatch.exists)
         XCTAssertTrue(app.staticTexts["Personal messages"].exists)
         shot(app, "monitors-ios-integration-members")
         app.staticTexts["Server messages"].tap()

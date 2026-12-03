@@ -345,11 +345,9 @@ impl FennecWindow {
     ) -> AnyElement {
         let project_owned = project.to_owned();
         let name = st.name.clone();
-        let description = if is_integration {
-            face.map(|f| f.what.trim()).filter(|w| !w.is_empty()).map(str::to_owned)
-        } else {
-            Some(what_of(st, face))
-        };
+        // FEN-730: an integration row is one line (icon, name, status
+        // badge); what each member watches stays in the service detail.
+        let description = (!is_integration).then(|| what_of(st, face));
         let badge_target = login_target.unwrap_or(&st.name);
         // FEN-445 (second pass, like Grok Bot's Routines): only its
         // icon, title and what it watches. How it is doing, its last
@@ -379,7 +377,7 @@ impl FennecWindow {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_ingestion(project_owned.clone(), name.clone(), window, cx)
             }))
-            // The icon, centred on the two lines like Grok's.
+            // The icon, centred on the row's lines like Grok's.
             .child(
                 h_flex()
                     .debug_selector({
@@ -487,12 +485,7 @@ impl FennecWindow {
             let mut status = feed.ingestions.iter().find(|status| group.members.first() == Some(&status.name))?.clone();
             status.title = group.title.clone();
             status.name = format!("integration:{}", group.id);
-            let mut face = group.face.clone();
-            if face.what.trim().is_empty() {
-                if let Some(what) = group.members.iter().filter_map(|member| feed.faces.get(member)).map(|f| f.what.trim()).find(|w| !w.is_empty()) {
-                    face.what = what.to_owned();
-                }
-            }
+            let face = group.face.clone();
             let login_target = group
                 .members
                 .iter()

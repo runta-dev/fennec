@@ -34,27 +34,21 @@ struct RoutinesView: View {
                                 NavigationLink {
                                     IntegrationDetailView(projectID: projectID, integration: integration, feed: feed)
                                 } label: {
+                                    // FEN-730: one line (icon, name, status badge); what each
+                                    // member watches is in IntegrationDetailView.
                                     HStack(spacing: 10) {
                                         RoutineIcon(source: integration.face.icon ?? "").frame(width: 20)
-                                        VStack(alignment: .leading, spacing: 4) {
-                                            HStack(spacing: 6) {
-                                                Text(integration.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                                                    .layoutPriority(1)
-                                                if let badge = integration.face.connectionBadge() {
-                                                    Spacer(minLength: 4)
-                                                    ConnectionStatusBadge(
-                                                        projectID: projectID,
-                                                        name: integration.loginTarget(in: feed),
-                                                        badge: badge,
-                                                        size: 11,
-                                                        identifier: "integration-connection-\(integration.id)"
-                                                    )
-                                                }
-                                            }
-                                            if let description = integration.descriptionText(in: feed) {
-                                                Text(description).font(.system(size: 13))
-                                                    .foregroundStyle(.secondary).lineLimit(1)
-                                            }
+                                        Text(integration.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                                            .layoutPriority(1)
+                                        if let badge = integration.face.connectionBadge() {
+                                            Spacer(minLength: 4)
+                                            ConnectionStatusBadge(
+                                                projectID: projectID,
+                                                name: integration.loginTarget(in: feed),
+                                                badge: badge,
+                                                size: 11,
+                                                identifier: "integration-connection-\(integration.id)"
+                                            )
                                         }
                                     }.padding(.vertical, 4)
                                 }
