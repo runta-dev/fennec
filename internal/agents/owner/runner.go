@@ -58,6 +58,8 @@ type Runner struct {
 	DiscordReply DiscordReplyFunc
 	// DiscordWebSend sends Discord messages as the logged-in web user (FEN-554).
 	DiscordWebSend DiscordWebSendFunc
+	// Outbound drafts and sends approved messages to outside people (FEN-715).
+	Outbound *Outbound
 	// NotionReply posts comments to Notion pages or discussions (FEN-714).
 	NotionReply NotionReplyFunc
 	// review is the watcher review's state in memory.

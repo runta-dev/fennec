@@ -18,12 +18,14 @@ import (
 	"fennec/internal/computer"
 	"fennec/internal/cpusched"
 	"fennec/internal/discord"
+	"fennec/internal/email"
 	"fennec/internal/formvault"
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
 	"fennec/internal/ingestion"
 	"fennec/internal/localssh"
 	"fennec/internal/magpieweb"
+	"fennec/internal/monitorutil"
 	"fennec/internal/notion"
 	"fennec/internal/preview"
 	"fennec/internal/project"
@@ -204,6 +206,12 @@ func run() (int, error) {
 		defer stop()
 		return 0, notion.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
 	}
+	// Email Monitor and approved-reply sender (FEN-715).
+	if len(os.Args) >= 2 && os.Args[1] == "email" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return 0, email.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
+	}
 	if len(os.Args) >= 2 && os.Args[1] == "preview" {
 		return 0, preview.Command(home, os.Args[2:], os.Stdout)
 	}
@@ -296,9 +304,13 @@ func run() (int, error) {
 		// They are their own module (internal/agents/owner, FEN-443): they
 		// get the board and the supervisor, nothing else, and call the
 		// model through Magpie only (FEN-314).
+		outbound := monitorutil.OutboundRegistry{Home: home, Board: store, Senders: map[string]monitorutil.OutboundSender{
+			"email": {Draft: email.DraftFromFields, Send: email.SendDraft},
+		}}
 		owner.Start(ctx, owner.Deps{
 			Board:      store,
 			Ingestions: supervisor,
+			Outbound:   &owner.Outbound{Draft: outbound.Draft, Send: outbound.Send},
 			DiscordReply: func(ctx context.Context, channelID, mentionUserID, replyToMessageID, text string) error {
 				return discord.ReplyWithConfig(ctx, home, channelID, mentionUserID, replyToMessageID, text)
 			},

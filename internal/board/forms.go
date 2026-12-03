@@ -54,7 +54,15 @@ type MessageForm struct {
 	State      string        `json:"state"`
 	Response   *FormResponse `json:"response,omitempty"`
 	Delivered  bool          `json:"delivered,omitempty"`
+	// Outbound names the draft a decision approves sending (FEN-715): an
+	// email reply, a Linear or Notion comment. Its message shows the exact
+	// text, so it may be longer than a question.
+	Outbound string `json:"outbound,omitempty"`
 }
+
+// OutboundPreviewMax caps the message of an outbound decision: the full
+// draft, which the person must see before it is sent.
+const OutboundPreviewMax = 16000
 
 type FormSubmission struct {
 	Values  map[string]FormValue `json:"values"`
@@ -69,6 +77,9 @@ var formID = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
 func (form MessageForm) validate() error {
 	if form.Kind != "form" && form.Kind != "decision" && form.Kind != "task" {
 		return fmt.Errorf("%w: form kind", ErrInvalid)
+	}
+	if form.Outbound != "" && (form.Kind != "decision" || form.Number != 0 || !formID.MatchString(form.Outbound)) {
+		return ErrInvalid
 	}
 	if form.Kind != "form" {
 		if len(form.Fields) != 0 || form.Stepwise {
@@ -125,7 +136,11 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
 	if _, err := s.Project(project); err != nil {
 		return MainMessage{}, err
 	}
-	if !validText(strings.TrimSpace(question), 2000) {
+	limit := 2000
+	if form.Outbound != "" {
+		limit = OutboundPreviewMax
+	}
+	if !validText(strings.TrimSpace(question), limit) {
 		return MainMessage{}, ErrInvalid
 	}
 	if err := form.validate(); err != nil {
@@ -396,6 +411,13 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 			body := "Form response: " + string(payload)
 			if in.Action == "cannot" {
 				body += "\nThe person cannot complete this action. First check whether the requested step is necessary, already satisfied, or can be completed using existing authorized setup. A cannot response does not establish a failed attempt. Resolve what you can; ask only for the remaining missing information or human action."
+			}
+			if form.Outbound != "" {
+				if in.Action == "approve" {
+					body += "\nThe person approved outbound draft " + form.Outbound + " exactly as shown. Send it now with outbound action=send draft=" + form.Outbound + "; do not change it. To change anything, make a new draft for them to approve."
+				} else {
+					body += "\nThe person turned down outbound draft " + form.Outbound + ". It was not sent and cannot be. If their messages say what to change, make a new draft; otherwise ask them in one short line."
+				}
 			}
 			if form.Number != 0 {
 				body += "\nThe board delivers this structured response to the requesting thread. Do not send it a second time. Secret references are opaque; never ask for or print their plaintext."

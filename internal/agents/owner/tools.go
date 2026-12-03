@@ -66,6 +66,8 @@ type Tools struct {
 	DiscordReply DiscordReplyFunc
 	// DiscordWebSend sends a Discord message as the logged-in web user (FEN-554).
 	DiscordWebSend DiscordWebSendFunc
+	// Outbound drafts and sends approved messages to outside people (FEN-715).
+	Outbound *Outbound
 	// NotionReply posts a comment to a Notion page or discussion thread (FEN-714).
 	NotionReply NotionReplyFunc
 }
@@ -513,6 +515,8 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.discordReply(raw)
 	case "notion_reply":
 		return t.notionReply(raw)
+	case "outbound":
+		return t.outbound(raw)
 	case "thread":
 		var in struct {
 			Action, Title, Body, Agent, Ref, Status, Text string
