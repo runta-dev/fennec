@@ -177,10 +177,10 @@ func Command(args []string, output io.Writer) error {
 		}
 	}
 	analyze(&result, samples, powerEvents)
-	if *cloud == "" || result.Legacy["daemon_starts"] > 0 || result.Legacy["handshake_retries"] > 0 || result.Legacy["exhausted_dials"] > 0 || result.Legacy["empty_pool_failures"] > 0 {
+	if *cloud == "" || result.Legacy["daemon_starts"] > 0 || result.Legacy["cloud_relay_starts"] > 0 || result.Legacy["link_ends"] > 0 || result.Legacy["handshake_retries"] > 0 || result.Legacy["exhausted_dials"] > 0 || result.Legacy["empty_pool_failures"] > 0 {
 		result.Complete = false
 		result.Online = nil
-		result.Limitations = append(result.Limitations, "A missing command log, daemon start or command-path failure prevents a definitive zero; sampled health alone can miss brief interruptions.")
+		result.Limitations = append(result.Limitations, "A missing command log, daemon/relay start, link end or command-path failure prevents a definitive zero; sampled health alone can miss brief interruptions.")
 	}
 	result.Start, result.End = result.Start.In(location), result.End.In(location)
 	for index := range result.Outages {

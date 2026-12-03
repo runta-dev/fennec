@@ -49,7 +49,7 @@ They are sampled recovery intervals, not exact physical outage durations.
 A gap exceeding one minute censors an episode and leaves its duration null.
 Coverage permits at most one sample interval allowance at each window boundary
 (conservatively bounded by one minute); internal gaps invalidate coverage.
-An unmeasured daemon restart, empty-pool failure, handshake retry/exhaustion, or
+An unmeasured daemon/relay restart, link end, empty-pool failure, handshake retry/exhaustion, or
 missing cloud command log also prevents a definitive zero. Intentional installs
 remain online interruptions; they are not exempted from the KR.
 

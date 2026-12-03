@@ -30,6 +30,49 @@ func TestCopiedLogsPreserveSameTimestampRecordMultiplicity(t *testing.T) {
 	}
 }
 
+func TestBetweenProbeTransportEventsPreventFalseZero(t *testing.T) {
+	start := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+	var samples bytes.Buffer
+	for index := range 7 {
+		at := start.Add(time.Duration(index) * 10 * time.Second)
+		entry, err := json.Marshal(sample{Schema: 1, Device: "device", Started: at, Finished: at, Healthy: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		samples.WriteString(samplePrefix)
+		samples.Write(entry)
+		samples.WriteByte('\n')
+	}
+	for _, diagnostic := range []string{"", "device relay link ended: error=EOF retry=100ms", "relay-serve 123 started: bridge 456, agent 789"} {
+		t.Run(diagnostic, func(t *testing.T) {
+			directory := t.TempDir()
+			mac := filepath.Join(directory, "mac.log")
+			cloud := filepath.Join(directory, "cloud.log")
+			if err := os.WriteFile(mac, samples.Bytes(), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(cloud, []byte("2026-12-03T12:00:25Z "+diagnostic+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var output bytes.Buffer
+			if err := Command([]string{"--mac-log", mac, "--cloud-log", cloud, "--device", "device", "--window", "1m", "--end", start.Add(time.Minute).Format(time.RFC3339)}, &output); err != nil {
+				t.Fatal(err)
+			}
+			var result report
+			if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if diagnostic == "" {
+				if !result.Complete || result.Online == nil || *result.Online != 0 {
+					t.Fatalf("healthy control was not complete: %+v", result)
+				}
+			} else if result.Complete || result.Online != nil {
+				t.Fatalf("transport interruption between healthy probes was hidden: %+v", result)
+			}
+		})
+	}
+}
+
 func fixtureReport(start time.Time, duration time.Duration) report {
 	return report{Start: start, End: start.Add(duration), Reasons: map[string]int{}, Outages: []outage{}}
 }
