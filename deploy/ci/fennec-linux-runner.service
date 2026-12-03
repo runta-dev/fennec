@@ -1,0 +1,30 @@
+[Unit]
+Description=Fennec trusted main Linux CI runner
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=fennecci
+Group=fennecci
+WorkingDirectory=/var/lib/fennec-ci/actions-runner
+ExecStart=/bin/bash /var/lib/fennec-ci/actions-runner/run.sh
+Restart=on-failure
+RestartSec=10
+Environment=HOME=/var/lib/fennec-ci
+Environment=PATH=/var/lib/fennec-ci/.local/fennec/bin:/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin
+Environment=FENNEC_TEST_MODE=1
+Environment=GOMAXPROCS=4
+Environment=GOFLAGS=-p=4
+Environment=CARGO_BUILD_JOBS=2
+MemoryMax=4G
+MemorySwapMax=1G
+CPUQuota=400%
+CPUWeight=50
+TasksMax=2048
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

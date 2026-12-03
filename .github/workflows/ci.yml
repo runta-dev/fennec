@@ -10,7 +10,8 @@ permissions:
   contents: read
 jobs:
   check:
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.FENNEC_LINUX_RUNNER == 'enabled' && '["self-hosted","Linux","X64","fennec-ci"]' || '["blacksmith-4vcpu-ubuntu-2404"]') }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -20,16 +21,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-      - run: make check
-      - run: make test
-      - name: Owner latency budgets (isolated, without race instrumentation)
-        run: make test-owner-performance
-      - name: Board operation budgets (FEN-600 performance guard)
-        run: make test-board-performance
-      - run: make build
-      - run: make check-ui
-      - run: make test-connector
-        timeout-minutes: 5
+      - name: Linux checks
+        run: |
+          if [ '${{ runner.environment }}' = self-hosted ]; then
+            fennec-terminal build-exec --platform linux --wait 10m -- sh scripts/check-linux.sh
+          else
+            sh scripts/check-linux.sh
+          fi
   macos_package:
     name: macOS arm64 package check
     runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.FENNEC_MACOS_RUNNERS == 'enabled' && '["self-hosted","macOS","ARM64","fennec-ci"]' || '["macos-15"]') }}

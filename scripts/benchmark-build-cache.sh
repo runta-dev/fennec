@@ -22,9 +22,7 @@ uname -a >> "$run_dir/provenance.txt"
 if [ "$platform" = Darwin ]; then sw_vers >> "$run_dir/provenance.txt"; fi
 rustc -Vv >> "$run_dir/provenance.txt"
 sccache --version >> "$run_dir/provenance.txt"
-for tree in plain cloned cached-a cached-b; do
-  git -C "$root" worktree add --detach "$run_dir/$tree" "$sha"
-done
+git -C "$root" worktree add --detach "$run_dir/plain" "$sha"
 measure() {
   label=$1
   source_dir=$2
@@ -38,6 +36,7 @@ measure() {
 }
 measure plain-cold "$run_dir/plain" CARGO_INCREMENTAL=0
 measure plain-warm "$run_dir/plain" CARGO_INCREMENTAL=0
+git -C "$root" worktree add --detach "$run_dir/cloned" "$sha"
 df -k "$run_dir" > "$run_dir/clone-before.txt"
 if [ "$platform" = Darwin ]; then
   /usr/bin/time -p cp -cRp "$run_dir/plain/desktop/target" "$run_dir/cloned/desktop/target" 2> "$run_dir/clone-time.txt"
@@ -53,11 +52,14 @@ export SCCACHE_SERVER_PORT=47891
 export SCCACHE_CACHE_SIZE=2G
 export SCCACHE_BASEDIRS="$run_dir/cached-a:$run_dir/cached-b"
 export SCCACHE_BASEDIRS_VERBATIM_ENV_DEPS=CARGO_MANIFEST_DIR,CARGO_MANIFEST_PATH
+mkdir -p "$run_dir/cached-a" "$run_dir/cached-b"
 sccache --start-server
 trap 'result=$?; sccache --stop-server > "$run_dir/sccache-final.txt" 2>&1 || true; pool_event "finished:$result"' EXIT
+git -C "$root" worktree add --detach "$run_dir/cached-a" "$sha"
 measure sccache-cold "$run_dir/cached-a" CARGO_INCREMENTAL=0 RUSTC_WRAPPER=sccache "RUSTFLAGS=--remap-path-prefix=$run_dir/cached-a=/fennec"
 sccache --show-stats > "$run_dir/sccache-cold-stats.txt"
 sccache --zero-stats
+git -C "$root" worktree add --detach "$run_dir/cached-b" "$sha"
 measure sccache-other-path "$run_dir/cached-b" CARGO_INCREMENTAL=0 RUSTC_WRAPPER=sccache "RUSTFLAGS=--remap-path-prefix=$run_dir/cached-b=/fennec"
 sccache --show-stats > "$run_dir/sccache-hot-stats.txt"
 du -sk "$run_dir/sccache" > "$run_dir/sccache-disk.txt"
