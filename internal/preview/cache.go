@@ -242,6 +242,10 @@ func (c *Cache) download(ctx context.Context, session, ref string, job *cacheJob
 }
 
 func (c *Cache) prune(keep string) {
+	c.pruneToLimit(keep, CacheLimit)
+}
+
+func (c *Cache) pruneToLimit(keep string, limit int64) {
 	entries, _ := os.ReadDir(c.Root)
 	type cachedDirectory struct {
 		name string
@@ -270,7 +274,7 @@ func (c *Cache) prune(keep string) {
 	}
 	sort.Slice(directories, func(first, second int) bool { return directories[first].used.Before(directories[second].used) })
 	for _, item := range directories {
-		if total <= CacheLimit {
+		if total <= limit {
 			break
 		}
 		active := item.name == keep
@@ -279,6 +283,17 @@ func (c *Cache) prune(keep string) {
 		}
 		if !active && os.RemoveAll(filepath.Join(c.Root, item.name)) == nil {
 			total -= item.size
+			for _, entry := range entries {
+				if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+					continue
+				}
+				path := filepath.Join(c.Root, entry.Name())
+				data, err := os.ReadFile(path)
+				var metadata Metadata
+				if err == nil && json.Unmarshal(data, &metadata) == nil && metadata.SHA256 == item.name {
+					_ = os.Remove(path)
+				}
+			}
 		}
 	}
 }

@@ -106,3 +106,68 @@ func TestCacheRejectsCorruptContent(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCachePrunesOldContentButKeepsActiveDownloads(t *testing.T) {
+	cache := &Cache{Root: t.TempDir(), jobs: map[string]*cacheJob{"active": {state: CachedPreview{Metadata: Metadata{SHA256: "active"}}}}}
+	for index, name := range []string{"old", "active", "new"} {
+		directory := filepath.Join(cache.Root, name)
+		if err := os.Mkdir(directory, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(directory, "content"), []byte("12345"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		used := time.Now().Add(time.Duration(index-3) * time.Hour)
+		if err := os.Chtimes(directory, used, used); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cache.pruneToLimit("new", 10)
+	if _, err := os.Stat(filepath.Join(cache.Root, "old")); !os.IsNotExist(err) {
+		t.Fatal("old cache remains", err)
+	}
+	for _, name := range []string{"active", "new"} {
+		if _, err := os.Stat(filepath.Join(cache.Root, name)); err != nil {
+			t.Fatal(name, err)
+		}
+	}
+}
+
+func TestPageEmbedsStylesheetImagesOffline(t *testing.T) {
+	store, workspace := fixture(t)
+	for name, body := range map[string]string{"index.html": `<link rel="stylesheet" href="style.css"><h1>Report</h1>`, "style.css": `body { background: url("image.png") }`, "image.png": "image bytes"} {
+		if err := os.WriteFile(filepath.Join(workspace, name), []byte(body), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	metadata, err := store.Register("amber-cedar", "index.html", "Report")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, _, err := store.Open("amber-cedar", metadata.Ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	data, err := io.ReadAll(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "connect-src 'none'") || !strings.Contains(string(data), `href="data:text/css`) {
+		t.Fatal(string(data))
+	}
+	css := inlineCSS(mustWorkspace(t, store), "style.css", []byte(`body { background: url("image.png") }`), 0)
+	if !strings.Contains(string(css), "data:image/png;base64,") {
+		t.Fatal(string(css))
+	}
+}
+
+func mustWorkspace(t *testing.T, store Store) *os.Root {
+	t.Helper()
+	root, err := store.workspace("amber-cedar")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { root.Close() })
+	return root
+}

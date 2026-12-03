@@ -110,6 +110,25 @@ final class ReviewDemoUITests: XCTestCase {
         XCTAssertTrue(menu.isHittable, "the image preview didn't close")
     }
 
+    func testDocumentPreviewOpensAgainInsideTheApp() {
+        let app = signedInDemo()
+        openSession(app, "SSH latency report")
+        let document = app.buttons["Preview Latency data"]
+        for _ in 0..<5 { if document.isHittable { break }; app.swipeUp() }
+        XCTAssertTrue(document.waitForExistence(timeout: 10))
+        let menu = app.buttons["Session menu"]
+        for sample in 1...2 {
+            let started = Date()
+            document.tap()
+            wait(for: [expectation(for: NSPredicate(format: "isHittable == false"), evaluatedWith: menu)], timeout: 10)
+            print("FEN761 local-render document sample=\(sample) elapsed_ms=\(Date().timeIntervalSince(started) * 1000)")
+            attach(app, "fen761-document-\(sample)", screen: true)
+            let close = app.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.098))
+            for _ in 0..<3 where !menu.isHittable { close.tap(); sleep(1) }
+            XCTAssertTrue(menu.isHittable)
+        }
+    }
+
     /// Queues: turned on in Account, then the list, a thread, a reply the
     /// sample agent answers, Mark done, and a working request's live card.
     func testDemoQueues() {

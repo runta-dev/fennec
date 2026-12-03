@@ -122,11 +122,13 @@ private struct DemoTerminalView: UIViewRepresentable {
 enum DemoPreviews {
     static let pageRef = "pv_" + String(repeating: "a", count: 31) + "1"
     static let chartRef = "pv_" + String(repeating: "a", count: 31) + "2"
+    static let documentRef = "pv_" + String(repeating: "a", count: 31) + "3"
 
     static func metadata(_ ref: String) throws -> WorkspaceFile {
         switch ref {
         case pageRef: WorkspaceFile(ref: ref, name: "ssh-latency.html", title: "SSH latency by office", kind: "web", mime: "text/html")
         case chartRef: WorkspaceFile(ref: ref, name: "p95-latency.png", title: "p95 latency by office", kind: "image", mime: "image/png")
+        case documentRef: WorkspaceFile(ref: ref, name: "latency.csv", title: "Latency data", kind: "document", mime: "text/plain")
         default: throw AttachmentError.unavailable
         }
     }
@@ -137,8 +139,11 @@ enum DemoPreviews {
         let directory = URL.cachesDirectory.appending(path: "demo-previews", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let url = directory.appending(path: file.name)
+        if FileManager.default.fileExists(atPath: url.path) { return url }
         if ref == pageRef {
             try Data(page.utf8).write(to: url)
+        } else if ref == documentRef {
+            try Data("Office,Median,P95\nSingapore,182,241\nSan Francisco,21,34\nBerlin,158,203\n".utf8).write(to: url)
         } else {
             guard let png = chart().pngData() else { throw AttachmentError.unavailable }
             try png.write(to: url)
@@ -222,6 +227,8 @@ enum DemoPreviews {
                     [SSH latency by office](http://localhost:47823/p/review-demo/\(pageRef))
 
                     ![p95 latency by office](fennec-preview:\(chartRef))
+
+                    [Latency data](fennec-preview://review-demo/\(documentRef))
 
                     San Francisco is fastest at 21 ms median. Singapore and Berlin are both over 150 ms.
                     """)),

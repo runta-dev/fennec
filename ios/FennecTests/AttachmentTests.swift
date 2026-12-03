@@ -59,4 +59,13 @@ final class AttachmentTests: XCTestCase {
         let after = Set((try? FileManager.default.contentsOfDirectory(atPath: drafts.path)) ?? [])
         XCTAssertEqual(after, before)
     }
+
+    func testScopedPreviewReferencesRetainTheSourceSession() {
+        let ref = "pv_" + String(repeating: "b", count: 32)
+        for prefix in ["fennec-preview://", "http://localhost:47823/p/", "http://127.0.0.1:47823/p/"] {
+            let parts = PreviewPart.parse("[Report](\(prefix)source-session/\(ref))")
+            XCTAssertEqual(parts.first?.ref, ref)
+            XCTAssertEqual(parts.first?.session, "source-session")
+        }
+    }
 }
