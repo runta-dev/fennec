@@ -149,6 +149,18 @@ to the user's clipboard. A durable input marker prevents resubmission after a
 lost reply; a live process alone cannot confirm that ambiguous image input.
 Agent-facing request reads omit thumbnail base64 from text context.
 
+## Request files and `fen session --attach`
+
+`fen session create` and `fen session steer` accept repeatable `--attach <file>`
+for regular files that must travel outside the 64 KiB inline body (for example
+a full PR diff). The CLI imports each file through `board.attachment.import`
+(`kind: file`), posts the returned attachments on create/continue, and reuses
+the same chunked board transfer and `terminal.put` staging as images. Limits
+match images: eight attachments, 8 MiB each. Non-image files are introduced in
+the pasted prompt with a short reference line naming the staged absolute paths
+so the agent reads the full content from disk; image attachments keep the
+historical bare-path paste.
+
 ## Acceptance gates
 
 Use isolated test homes and fake executors for fault tests, then real disposable
