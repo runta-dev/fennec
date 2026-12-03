@@ -47,11 +47,14 @@ func StuckReason(bundle string) string {
 
 // CleanOldStaging removes leftover staging directories from earlier runs without
 // touching active .fennec-update-* backup directories mapped by CLI processes.
+// It also prunes stale installation.PruneStaging leftovers beside the bundle
+// parent (for example /Applications/.fennec-update-*), never the live app.
 func CleanOldStaging(bundle string) {
 	if bundle == "" {
 		return
 	}
 	_ = os.RemoveAll(stagingRoot(bundle))
+	installation.PruneStaging(filepath.Dir(bundle))
 }
 
 func stagingRoot(bundle string) string {

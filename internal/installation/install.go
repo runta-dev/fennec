@@ -17,7 +17,18 @@ import (
 	"time"
 )
 
-var ErrUnverifiedApplication = errors.New("application signature verification failed")
+var (
+	ErrUnverifiedApplication = errors.New("application signature verification failed")
+	// ErrCodesignFailed is returned (wrapped with ErrUnverifiedApplication) when
+	// the codesign Verify hook rejects the candidate.
+	ErrCodesignFailed = errors.New("codesign verification failed")
+	// ErrSignerMismatch is returned when Verify reports a different signer.
+	ErrSignerMismatch = errors.New("application signer mismatch")
+	// ErrSealOnlyChange means the tree still codesigns but process-local seal
+	// metadata drifted (typical Gatekeeper xattrs / ctime). The candidate is
+	// still usable after a reseal; it is not a content or signature forgery.
+	ErrSealOnlyChange = errors.New("application seal metadata changed")
+)
 
 type Status struct {
 	Application string `json:"application"`
@@ -326,7 +337,24 @@ func (p *Prepared) Apply(ctx context.Context) (result Result, err error) {
 		return Result{Application: p.destination}, nil
 	}
 	if !p.seal.matches(p.incoming) {
-		return result, ErrUnverifiedApplication
+		current, sealErr := sealTree(p.incoming)
+		if sealErr != nil {
+			return result, errors.Join(ErrUnverifiedApplication, sealErr)
+		}
+		if materialSealChange(p.seal, current) {
+			return result, fmt.Errorf("%w: candidate content changed", ErrUnverifiedApplication)
+		}
+		// Same idea as after Warm / StopUI: Gatekeeper metadata can land on the
+		// staged incoming.app between Prepare and Apply. Re-verify and adopt
+		// only when content, mode, and com.apple.cs.* are unchanged.
+		seal, verifyErr := verifyTree(ctx, p.incoming, p.ops.Verify)
+		if verifyErr != nil {
+			return result, verifyErr
+		}
+		if materialSealChange(p.seal, seal) {
+			return result, fmt.Errorf("%w: candidate content changed", ErrUnverifiedApplication)
+		}
+		p.seal = seal
 	}
 	destination, work, incoming, prior, exists, ops := p.destination, p.work, p.incoming, p.prior, p.exists, p.ops
 	backup := filepath.Join(work, "Fennec.app")
@@ -382,7 +410,7 @@ func (p *Prepared) Apply(ctx context.Context) (result Result, err error) {
 		if !p.seal.matches(incoming) {
 			seal, err := verifyTree(ctx, incoming, ops.Verify)
 			if err != nil {
-				return result, ErrUnverifiedApplication
+				return result, err
 			}
 			p.seal = seal
 		}
