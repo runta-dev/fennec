@@ -336,17 +336,25 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 
 	emitted := 0
 	for _, dm := range candidates {
-		if err := session.navigate(ctx, webHomeURL+"/"+dm.ID); err != nil {
-			log.Printf("discord web: navigate DM %s: %v", dm.ID, err)
-			continue
-		}
-		if !sleep(ctx, 2500*time.Millisecond) {
-			return ctx.Err()
+		// Prefer client-side SPA click on the sidebar link so Discord switches
+		// conversations without reloading the full React app and Gateway.
+		var clicked bool
+		clickJS := fmt.Sprintf(`(() => { const a = document.querySelector('a[href="/channels/@me/%s"]'); if (!a) return false; a.click(); return true; })()`, dm.ID)
+		if err := session.evalJSON(ctx, clickJS, &clicked); err != nil || !clicked {
+			if err := session.navigate(ctx, webHomeURL+"/"+dm.ID); err != nil {
+				log.Printf("discord web: navigate DM %s: %v", dm.ID, err)
+				continue
+			}
 		}
 		var msgs []webDOMMessage
-		if err := session.evalJSON(ctx, jsReadMessages, &msgs); err != nil {
-			log.Printf("discord web: read DM %s: %v", dm.ID, err)
-			continue
+		for attempt := 0; attempt < 6; attempt++ {
+			if !sleep(ctx, time.Second) {
+				return ctx.Err()
+			}
+			msgs = nil
+			if err := session.evalJSON(ctx, jsReadMessages, &msgs); err == nil && len(msgs) > 0 {
+				break
+			}
 		}
 		for _, m := range msgs {
 			if !isSnowflake(m.ID) || seenSet[m.ID] {

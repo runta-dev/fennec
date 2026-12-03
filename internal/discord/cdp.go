@@ -194,7 +194,7 @@ func attachSharedBrowser(ctx context.Context, home, startURL string) (*cdpSessio
 	browserSess := &cdpSession{conn: bconn}
 	raw, err := browserSess.call(ctx, "Target.createTarget", map[string]any{
 		"url":        startURL,
-		"background": true,
+		"background": false,
 	})
 	_ = bconn.Close()
 	if err != nil {
