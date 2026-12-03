@@ -50,24 +50,26 @@ var agendaTitles = map[string]struct {
 	sections    []string
 	maintenance string
 }{
-	"en": {[]string{"Goals", "Priorities", "Working", "Upcoming milestones", "Backlog", "Shipped"}, "Maintenance"},
-	"zh": {[]string{"目标", "当前优先级", "进行中", "后续里程碑", "暂缓", "已交付"}, "维护"},
+	"en": {[]string{"Goals", "Priorities", "Working", "Next", "Backlog", "Shipped"}, "Maintenance"},
+	"zh": {[]string{"目标", "当前优先级", "进行中", "接下来", "暂缓", "已交付"}, "维护"},
 }
 
-// agendaCompat maps the FEN-484 section titles to their role without marking
-// existing AGENDA.md files as legacy (FEN-557).
+// agendaCompat maps earlier section titles to their role without marking
+// existing AGENDA.md files as legacy (FEN-557, FEN-788).
 var agendaCompat = map[string]string{
-	"goal":          AgendaGoal,
-	"now":           AgendaNow,
-	"现在":            AgendaNow,
-	"next":          AgendaNext,
-	"接下来":           AgendaNext,
-	"later":         AgendaLater,
-	"deferred":      AgendaLater,
-	"以后":            AgendaLater,
-	"recently done": AgendaDone,
-	"最近完成":          AgendaDone,
-	"done":          AgendaDone,
+	"goal":                AgendaGoal,
+	"now":                 AgendaNow,
+	"现在":                  AgendaNow,
+	"next":                AgendaNext,
+	"接下来":                 AgendaNext,
+	"upcoming milestones": AgendaNext,
+	"后续里程碑":               AgendaNext,
+	"later":               AgendaLater,
+	"deferred":            AgendaLater,
+	"以后":                  AgendaLater,
+	"recently done":       AgendaDone,
+	"最近完成":                AgendaDone,
+	"done":                AgendaDone,
 }
 
 // agendaLegacy maps the titles of agendas written before FEN-484 (and
@@ -194,7 +196,7 @@ func AgendaItem(line string) (text string, task, done, ok bool) {
 // AgendaText fills the placeholders of prompt text: {GOAL}, {NOW},
 // {WORKING}, {NEXT}, {LATER}, {DONE}, {MAINTENANCE} (the English titles; the
 // format rules give the Chinese ones), {SECTIONS} ("Goals / Priorities /
-// Working / Upcoming milestones / Backlog / Shipped") and {AGENDA_FORMAT}
+// Working / Next / Backlog / Shipped") and {AGENDA_FORMAT}
 // (the format rules).
 func AgendaText(s string) string {
 	en, zh := agendaTitles["en"], agendaTitles["zh"]

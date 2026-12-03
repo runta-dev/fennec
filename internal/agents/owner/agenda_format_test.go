@@ -27,7 +27,7 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 			t.Errorf("system prompt lacks %q", want)
 		}
 	}
-	for _, gone := range []string{"Dirty work:", "Parking lot (not now)", "{NOW}", "{WORKING}", "{AGENDA_FORMAT}", "a Focus first", "](thread:"} {
+	for _, gone := range []string{"Dirty work:", "Parking lot (not now)", "Upcoming milestones", "{NOW}", "{WORKING}", "{AGENDA_FORMAT}", "a Focus first", "](thread:"} {
 		if strings.Contains(sys, gone) {
 			t.Errorf("system prompt still has %q", gone)
 		}
@@ -39,7 +39,7 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 
 func TestAgendaOutcomeReviewMigration(t *testing.T) {
 	runner, store, project, now, _ := agendaRunner(t, QuotaTight)
-	body := "## Goals\n- Watch TV at home\n\n## Priorities\n- [ ] TV tools and playback stay usable\n  - [ ] Connect the TV to the tailnet (TV-9)\n  - [x] Fast-forward the repository (TV-8)\n\n## Upcoming milestones\n\n## Backlog\n\n## Shipped\n"
+	body := "## Goals\n- Watch TV at home\n\n## Priorities\n- [ ] TV tools and playback stay usable\n  - [ ] Connect the TV to the tailnet (TV-9)\n  - [x] Fast-forward the repository (TV-8)\n\n## Next\n\n## Backlog\n\n## Shipped\n"
 	withAgenda(t, store, project, body)
 	if _, err := store.ChangeAgenda(project.ID, func(agenda *board.AgendaBook) error {
 		agenda.Reviewed = ""

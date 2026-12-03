@@ -293,7 +293,7 @@ impl FennecWindow {
                 |md| Some(sessions::rfc3339_ms(doc.line_times.get(md)?)).filter(|&ms| ms > 0),
             );
             let now = sessions::now_ms();
-            // #868, FEN-557 & FEN-628: display order is Goals → Priorities → Working → Upcoming milestones → Backlog → Shipped,
+            // #868, FEN-557 & FEN-628: display order is Goals → Priorities → Working → Next → Backlog → Shipped,
             // with Shipped items sorted newest first by the times shown.
             let order = shown_order_with_sections(&blocks, &times, &doc.sections);
             let mut done = false;
@@ -912,7 +912,7 @@ pub(crate) fn section_role(heading: &str, sections: &[board::AgendaSection]) -> 
 }
 
 /// #868, FEN-557 & FEN-628: the order blocks are drawn in. Sections are ordered as
-/// Goals → Priorities → Working → Upcoming milestones → Backlog → Shipped (unknown
+/// Goals → Priorities → Working → Next → Backlog → Shipped (unknown
 /// headings after). Inside Shipped (done), top-level items go newest first by
 /// the time each shows (`row_times`), and the sub-items under each too, each
 /// carrying its own sub-items along; items without a time go last, keeping
@@ -1199,8 +1199,8 @@ mod tests {
         assert_eq!(shown_order(&b, &t), vec![8, 9, 10, 0, 6, 7, 1, 3, 4, 2, 5]);
     }
 
-    /// FEN-557 & FEN-628: old and new headings in both languages map to the canonical
-    /// roles, render in Goals → Priorities → Working → Upcoming milestones → Backlog → Shipped
+    /// FEN-557, FEN-628 & FEN-788: old and new headings in both languages map to the canonical
+    /// roles, render in Goals → Priorities → Working → Next → Backlog → Shipped
     /// order, and carry localized titles in both app languages.
     #[test]
     fn old_and_new_headings_map_to_roadmap_roles_and_order() {
@@ -1226,7 +1226,7 @@ mod tests {
             ("agenda_section_goal", "Goals", "目标"),
             ("agenda_section_now", "Priorities", "当前优先级"),
             ("agenda_section_working", "Working", "进行中"),
-            ("agenda_section_next", "Upcoming milestones", "后续里程碑"),
+            ("agenda_section_next", "Next", "接下来"),
             ("agenda_section_later", "Backlog", "暂缓"),
             ("agenda_section_done", "Shipped", "已交付"),
             ("agenda_metrics", "Roadmap alignment", "Roadmap 对齐"),

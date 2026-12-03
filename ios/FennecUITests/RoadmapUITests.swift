@@ -45,7 +45,7 @@ final class RoadmapUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Roadmap"].waitForExistence(timeout: 5))
         assertRoadmapOrder(
             app,
-            titles: ["Goals", "Priorities", "Working", "Upcoming milestones", "Backlog", "Shipped"],
+            titles: ["Goals", "Priorities", "Working", "Next", "Backlog", "Shipped"],
             screenshotName: "ios-roadmap-en"
         )
     }
@@ -55,7 +55,7 @@ final class RoadmapUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["\u{8def}\u{7ebf}\u{56fe}"].waitForExistence(timeout: 5))
         assertRoadmapOrder(
             app,
-            titles: ["\u{76ee}\u{6807}", "\u{5f53}\u{524d}\u{4f18}\u{5148}\u{7ea7}", "\u{8fdb}\u{884c}\u{4e2d}", "\u{540e}\u{7eed}\u{91cc}\u{7a0b}\u{7891}", "\u{6682}\u{7f13}", "\u{5df2}\u{4ea4}\u{4ed8}"],
+            titles: ["\u{76ee}\u{6807}", "\u{5f53}\u{524d}\u{4f18}\u{5148}\u{7ea7}", "\u{8fdb}\u{884c}\u{4e2d}", "\u{63a5}\u{4e0b}\u{6765}", "\u{6682}\u{7f13}", "\u{5df2}\u{4ea4}\u{4ed8}"],
             screenshotName: "ios-roadmap-zh"
         )
     }

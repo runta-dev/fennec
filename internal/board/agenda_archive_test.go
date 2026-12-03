@@ -74,6 +74,15 @@ func TestArchiveAgendaHistoryAlignmentAndIsolation(t *testing.T) {
 	}
 }
 
+func TestLegacyNextHeadingsKeepTheirContent(t *testing.T) {
+	for _, title := range []string{"Upcoming milestones", "\u540e\u7eed\u91cc\u7a0b\u7891"} {
+		sections := agendaSections("# Agenda\n\n## " + title + "\n\n- [ ] Keep this milestone\n  - [ ] And its details\n")
+		if len(sections) != 1 || sections[0].Role != AgendaNext || sections[0].Body != "- [ ] Keep this milestone\n  - [ ] And its details" {
+			t.Errorf("%s: %+v", title, sections)
+		}
+	}
+}
+
 func TestArchiveAgendaIgnoresFencedHeadingsAndHandlesDuplicates(t *testing.T) {
 	body := "# Agenda\n\n## Goal\n\n```md\n## Recently done\n- example\n```\n\n## Recently done\n\n- [x] One\n\n## Recently done\n\n- [x] Two\n\n## Now\n\n- [ ] Keep\n"
 	got, _, err := applyKnowledgeEdit(body, KnowledgeEdit{ID: AgendaDoc, Action: KnowledgeArchiveDone})

@@ -17,7 +17,7 @@ func TestAgendaCandidates(t *testing.T) {
 		{"next milestone", "## Next\n- [ ] Deliver next milestone", 1},
 		{"linked children", "## Now\n- [ ] Milestone\n  - [ ] Review (NR-1)\n  - [ ] Decision (NR-2)", 0},
 		{"unlinked child", "## Now\n- [ ] Milestone\n  - [x] Done\n  - [ ] New task\n## Next\n- [ ] Next milestone", 2},
-		{"working section", "## Priorities\n- [ ] Priority\n  - [ ] Tracked (NR-1)\n## Working\n- [ ] Agent outcome\n  - [ ] Unlinked task\n## Upcoming milestones\n- [ ] Queued", 2},
+		{"working section", "## Priorities\n- [ ] Priority\n  - [ ] Tracked (NR-1)\n## Working\n- [ ] Agent outcome\n  - [ ] Unlinked task\n## Next\n- [ ] Queued", 2},
 		{"completed parent", "## Now\n- [x] Done\n  - [ ] Obsolete child", 0},
 		{"later only", "## Goal\n- [ ] Goal\n## Later\n- [ ] Future", 0},
 	} {

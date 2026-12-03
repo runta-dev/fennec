@@ -19,7 +19,7 @@ func TestFixedKnowledgeIsCreatedAndKept(t *testing.T) {
 		t.Fatalf("%+v %v", list, err)
 	}
 	list = list[1:]
-	if !strings.Contains(list[0].Body, "## Design") || !strings.Contains(list[1].Body, "## Goals\n\n## Priorities\n\n## Working\n\n## Upcoming milestones\n\n## Backlog\n\n## Shipped\n") {
+	if !strings.Contains(list[0].Body, "## Design") || !strings.Contains(list[1].Body, "## Goals\n\n## Priorities\n\n## Working\n\n## Next\n\n## Backlog\n\n## Shipped\n") {
 		t.Fatalf("templates %q %q", list[0].Body, list[1].Body)
 	}
 	index, _ := os.ReadFile(filepath.Join(dir, "INDEX.md"))
@@ -208,7 +208,7 @@ func TestGoalBecomesAgenda(t *testing.T) {
 	}
 	// FEN-484: priorities become tasks in Now; the owner agent then
 	// rewrites the rest into the format (its references out).
-	want := "\n# Agenda\n\n## Goals\n\n- Hand work to agents (FEN-298)\n\n## Priorities\n\n- [ ] Idle CPU (#287)\n- [ ] Proactive owner agent (FEN-441)\n\n## Working\n\n## Upcoming milestones\n\n## Backlog\n\n- Another model (#85)\n\n## Shipped\n\n## Users\n\n- Solo developers\n"
+	want := "\n# Agenda\n\n## Goals\n\n- Hand work to agents (FEN-298)\n\n## Priorities\n\n- [ ] Idle CPU (#287)\n- [ ] Proactive owner agent (FEN-441)\n\n## Working\n\n## Next\n\n## Backlog\n\n- Another model (#85)\n\n## Shipped\n\n## Users\n\n- Solo developers\n"
 	if c.ID != AgendaDoc || !c.Fixed || c.Title != "AGENDA.md" || c.Type != "Agenda" || c.Body != want {
 		t.Fatalf("%+v\n%q", c, c.Body)
 	}
