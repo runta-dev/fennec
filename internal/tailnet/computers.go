@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -207,6 +208,7 @@ if [ "$os" = Darwin ]; then
   echo "os_version=$(sw_vers -productVersion 2>/dev/null)"
   echo "name=$(scutil --get ComputerName 2>/dev/null)"
   n=$(sysctl -n hw.ncpu); echo "cpu_count=$n"
+  sysctl -n vm.loadavg | awk '{print "load_1=" $2}'
   echo "memory_total_bytes=$(sysctl -n hw.memsize)"
   vm_stat | awk '/page size of/ {for(i=1;i<=NF;i++) if($i ~ /^[0-9]+$/) ps=$i} /Pages active/ {a=$3} /Pages wired down/ {w=$4} /occupied by compressor/ {c=$5} END {gsub(/\./,"",a); gsub(/\./,"",w); gsub(/\./,"",c); printf "memory_used_bytes=%.0f\n", (a+w+c)*ps}'
   ps -A -o %cpu= | awk -v n="$n" '{s+=$1} END {if (n>0) printf "cpu_percent=%.1f\n", s/n}'
@@ -215,6 +217,7 @@ else
   if [ -r /etc/os-release ]; then . /etc/os-release; echo "os_name=${NAME:-Linux}"; echo "os_version=${VERSION_ID:-}"; else echo os_name=$os; fi
   echo "name=$(hostname 2>/dev/null)"
   echo "cpu_count=$(getconf _NPROCESSORS_ONLN 2>/dev/null || nproc)"
+  awk '{print "load_1=" $1}' /proc/loadavg
   awk '/^MemTotal:/ {t=$2} /^MemAvailable:/ {a=$2} END {if (t>0) printf "memory_total_bytes=%.0f\nmemory_used_bytes=%.0f\n", t*1024, (t-a)*1024}' /proc/meminfo 2>/dev/null
   s1=$(awk '/^cpu / {print $2+$3+$4+$5+$6+$7+$8, $5+$6}' /proc/stat); sleep 0.5; s2=$(awk '/^cpu / {print $2+$3+$4+$5+$6+$7+$8, $5+$6}' /proc/stat)
   echo "$s1 $s2" | awk '{dt=$3-$1; di=$4-$2; if (dt>0) printf "cpu_percent=%.1f\n", (dt-di)*100/dt}'
@@ -244,6 +247,8 @@ func parseMetrics(out []byte) *Metrics {
 			m.CPUCount = int(number)
 		case "cpu_percent":
 			m.CPUPercent = number
+		case "load_1":
+			m.Load1 = number
 		case "memory_total_bytes":
 			m.MemTotal = uint64(number)
 		case "memory_used_bytes":
@@ -453,6 +458,56 @@ func PrimaryAlias(home string) string {
 		}
 	}
 	return ""
+}
+
+func WorkloadMetrics(ctx context.Context, home, alias string) (*Metrics, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "sh", "-s")
+	if alias != "" {
+		registered := false
+		for _, computer := range loadComputers(paths{home}) {
+			if computer.Alias == alias && !strings.HasPrefix(alias, "-") {
+				registered = true
+			}
+		}
+		if !registered {
+			return nil, fmt.Errorf("worker is not registered")
+		}
+		command = exec.CommandContext(ctx, "ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", alias, "sh -s")
+	}
+	command.Stdin = strings.NewReader(probeScript)
+	command.WaitDelay = time.Second
+	out, err := command.Output()
+	if err != nil {
+		return nil, err
+	}
+	metrics := parseWorkloadMetrics(out)
+	if metrics == nil || metrics.CPUCount <= 0 || metrics.MemTotal == 0 || metrics.MemUsed > metrics.MemTotal {
+		return nil, fmt.Errorf("incomplete workload metrics")
+	}
+	return metrics, nil
+}
+
+func parseWorkloadMetrics(out []byte) *Metrics {
+	required := map[string]bool{"cpu_count": false, "cpu_percent": false, "load_1": false, "memory_total_bytes": false, "memory_used_bytes": false}
+	for _, line := range strings.Split(string(out), "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if _, needed := required[key]; !ok || !needed {
+			continue
+		}
+		number, err := strconv.ParseFloat(value, 64)
+		if err != nil || math.IsNaN(number) || math.IsInf(number, 0) || number < 0 {
+			return nil
+		}
+		required[key] = true
+	}
+	for _, found := range required {
+		if !found {
+			return nil
+		}
+	}
+	return parseMetrics(out)
 }
 
 type probeResult struct {

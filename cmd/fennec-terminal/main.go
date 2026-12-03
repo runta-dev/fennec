@@ -10,6 +10,7 @@ import (
 	"fennec/internal/agents/owner"
 	"fennec/internal/agylog"
 	"fennec/internal/board"
+	"fennec/internal/builddispatch"
 	"fennec/internal/chatlog"
 	"fennec/internal/clipboardbridge"
 	"fennec/internal/cloudarchive"
@@ -71,6 +72,15 @@ type prefixedInput struct {
 }
 
 func run() (int, error) {
+	if len(os.Args) >= 2 && os.Args[1] == "build-exec" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return 1, err
+		}
+		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+		defer cancel()
+		return builddispatch.Command(ctx, home, os.Args[2:], os.Stdout, os.Stderr)
+	}
 	if len(os.Args) == 2 && os.Args[1] == "form-seal" {
 		var input struct {
 			Project          string

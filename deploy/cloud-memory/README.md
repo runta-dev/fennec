@@ -1,5 +1,49 @@
 # Cloud memory headroom
 
+## Build placement
+
+`fennec-terminal build-exec --portable --worker-dir /absolute/prepared/checkout -- go test -race ./...`
+keeps a build on the cloud when it has capacity and sends it to the explicitly
+selected primary worker when the cloud is pressured and the worker has headroom.
+Prepare matching clean Git snapshots, submodules, tools and dependencies first.
+The worker path must represent the same working directory as the caller. Reserve
+both checkouts until completion. Uncommitted and untracked files must be committed
+in the task snapshot; ignored build inputs must be synchronized separately.
+`--portable` asserts that the command, arguments, paths and dependencies work on
+the worker OS and architecture. Omit it for Linux-only validation. Required Linux
+checks still run on Linux even when a portable check has passed on macOS.
+
+The command samples memory, CPU use and one-minute load at invocation. The cloud
+is pressured below 4 GiB available or 25% of RAM, at 85% CPU, or load per CPU >= 1.
+A worker needs at least 4 GiB and 25% available, CPU below 70%, and load per CPU
+below 0.8. The 4 GiB reservation reflects FEN-754's measured build budget; these
+are conservative admission heuristics, not predictions of an individual build's
+memory use. macOS available memory is an estimate excluding active, wired and
+compressed pages; its CPU reading is `ps` utilization, not a historical series.
+Incomplete metrics, an offline/busy worker, a missing prepared checkout, or a
+nonportable command defer a pressured build with nonzero exit instead of running
+it on another arbitrary computer. Healthy cloud builds retain `workload-exec`'s
+existing cgroup/parallelism protections.
+
+Only the registered primary worker is eligible. This does not migrate queue
+sessions, opt into This Mac, enumerate arbitrary SSH hosts, copy source or secrets,
+or intercept raw shell commands. New agent instructions use this entrypoint for
+heavy builds; old sessions retain their existing instructions. On the worker, an
+atomic per-user directory lock serializes dispatched builds; direct builds outside
+this entrypoint are only visible through host metrics. A second dispatch fails
+with 75 while the first holds the lock. A hard-killed remote shell can leave
+`~/.cache/fennec/build-dispatch.lock`; verify no dispatched build remains before
+removing it. Worker Cargo defaults to two jobs, and Go defaults to `-p=2` while
+preserving explicit settings. An SSH or build failure never retries on the cloud.
+
+Each completed attempt emits one JSON decision to stderr and appends it to
+`~/.local/state/fennec/build-dispatch.jsonl`: start time, destination, reason,
+load samples, exit code and failure flag. Command arguments and output are not
+stored. Abrupt termination can lose the completion record; this is not an audit
+of all shell builds. Queue run records still record only cloud/local, not worker
+host identity. Whole-session placement, a worker pool with reservations, and
+automatic snapshot transfer are separate changes.
+
 Run `sudo bash deploy/cloud-memory/install-swap.sh` on a systemd Linux cloud
 computer with no active swap and at least 8 GiB free disk. It reserves a
 permission-restricted 4 GiB swap file and enables its systemd swap unit across

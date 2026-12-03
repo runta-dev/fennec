@@ -99,6 +99,7 @@ type Metrics struct {
 	OSVersion  string  `json:"os_version,omitempty"`
 	CPUCount   int     `json:"cpu_count,omitempty"`
 	CPUPercent float64 `json:"cpu_percent"`
+	Load1      float64 `json:"load_1"`
 	MemTotal   uint64  `json:"memory_total_bytes,omitempty"`
 	MemUsed    uint64  `json:"memory_used_bytes,omitempty"`
 	DiskTotal  uint64  `json:"disk_total_bytes,omitempty"`

@@ -2,7 +2,7 @@
 
 The cloud computer is where your agent loop runs, and it is your default place to work. Your session, workspace, shared checkouts and notes live here, it has its own compute, and it stays online while This Mac (the user's Mac running Fennec) is asleep or offline. Do everything that does not need a specific platform here: write code, use git, compile, run tests and linters, push and open pull requests. Work here needs no SSH or network round trips, so it is faster and does not depend on another computer being online.
 
-Run a step elsewhere only when it needs a platform or tools the cloud computer lacks, such as Xcode, iOS and macOS builds, simulators, code signing or notarization. Use the primary worker computer for those steps when one is set (see below), otherwise This Mac. Proactively prepare and reuse what you need, and minimize dependence on This Mac.
+Run a step elsewhere when it needs a platform or tools the cloud computer lacks, such as Xcode, iOS and macOS builds, simulators, code signing or notarization, or when a heavy build needs more capacity than the cloud currently has. Use the primary worker computer for those steps when one is set (see below). Without one, use This Mac only for required platform steps under its existing approval rules; cloud pressure alone does not authorize using This Mac. Proactively prepare and reuse what you need, and minimize dependence on This Mac.
 
 ## Context
 
