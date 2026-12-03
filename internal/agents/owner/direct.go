@@ -73,11 +73,13 @@ var ownerTools = func() []map[string]any {
 
 // run is one owner agent run for a project.
 type run struct {
-	magpie  *Magpie
-	model   string // the model it runs on (FEN-485)
-	tools   Tools
-	dir     string
-	history chan struct{} // closed once the history files are provisioned
+	magpie *Magpie
+	model  string // the model it runs on (FEN-485)
+	tools  Tools
+	dir    string
+	// external is the outside channels' history (FEN-795).
+	external string
+	history  chan struct{} // closed once the history files are provisioned
 	// taken is closed once the run's messages are marked handled; tools
 	// that act wait for it, after starting it with take (FEN-593).
 	taken    chan struct{}
@@ -218,7 +220,7 @@ func (r *run) call(ctx context.Context, name, args string) (string, error) {
 		case <-ctx.Done():
 			return "", ctx.Err()
 		}
-		return historyCall(ctx, r.dir, name, raw)
+		return historyCall(ctx, r.dir, r.external, name, raw)
 	}
 	if isLookup(name) {
 		return r.tools.Lookup(name, raw) // reads only: not acting
@@ -321,7 +323,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	// FEN-485: the model by the provider order and the quota (model.go).
 	choice := r.Magpie.choose(r.modelQuota(), r.now())
 	r.noteModel(choice)
-	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, history: history, taken: taken, take: startBackground, now: r.now,
+	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, external: r.Store.ExternalHistoryDir(project), history: history, taken: taken, take: startBackground, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
 			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply, DiscordWebSend: r.DiscordWebSend, NotionReply: r.NotionReply, IntegrationCall: r.IntegrationCall, Outbound: r.Outbound}}
 	a.tools.Model = &a.model

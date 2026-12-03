@@ -54,6 +54,11 @@ type ChannelBoard interface {
 	MainAttachment(project, id string) (board.Attachment, error)
 	MainOrigin(project string, ids []int) (*board.Origin, error)
 	ProvisionMainHistory(project, dir string) (board.Provisioned, error)
+	// ExternalHistoryDir holds the outside channels' day files, and
+	// RecordExternal adds to them (FEN-795): the replies the owner agent
+	// sends there.
+	ExternalHistoryDir(project string) string
+	RecordExternal(project string, msgs ...board.ExternalMessage) (int, error)
 
 	// Upkeep when the owner agent starts.
 	MigrateMain() (string, error)

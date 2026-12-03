@@ -1,9 +1,15 @@
 package discord
 
 import (
+	"encoding/json"
 	"fmt"
+	"io"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"fennec/internal/board"
 )
 
 // MessageData is the structured metadata emitted in the Routine event's data field.
@@ -40,6 +46,8 @@ type RoutineEvent struct {
 	// Attachments are the downloaded files for the queue service to store
 	// with the wake (paths inside FENNEC_TRIGGER_STATE), and the skipped ones.
 	Attachments []EventAttachment `json:"attachments,omitempty"`
+	// Messages is the message for the external history (FEN-795).
+	Messages []board.ExternalMessage `json:"messages,omitempty"`
 }
 
 func buildEvent(d MessageData, text string) RoutineEvent {
@@ -91,7 +99,70 @@ func buildEvent(d MessageData, text string) RoutineEvent {
 		Detail:      FormatDetail(d, text),
 		Data:        d,
 		Attachments: files,
+		Messages:    []board.ExternalMessage{historyMessage(d, text)},
 	}
+}
+
+// historyMessage is a Discord message as the external history keeps it.
+func historyMessage(d MessageData, text string) board.ExternalMessage {
+	conv := d.ChannelName
+	if d.GuildName != "" && conv != "" {
+		conv = d.GuildName + " #" + conv
+	}
+	author := d.AuthorName
+	if author == "" {
+		author = d.AuthorHandle
+	}
+	m := board.ExternalMessage{
+		Source: d.Source, Kind: d.Kind, ConversationID: d.ChannelID, Conversation: conv,
+		ID: d.MessageID, Author: author, AuthorID: d.AuthorID, Text: text, Link: d.Link,
+		At: SnowflakeTime(d.MessageID),
+	}
+	for _, a := range d.Attachments {
+		m.Files = append(m.Files, a.Name)
+	}
+	return m
+}
+
+// webHistoryMessage is a message rendered in a personal DM (FEN-795).
+func webHistoryMessage(dm webDMChannel, m webDOMMessage, self string) board.ExternalMessage {
+	author := m.Author
+	if author == "" {
+		author = dm.Name
+	}
+	h := board.ExternalMessage{
+		Source: "discord_web", Kind: "personal_dm", ConversationID: dm.ID, Conversation: dm.Name,
+		ID: m.ID, Author: author, AuthorID: m.AuthorID, Text: m.Content,
+		Link:     webHomeURL + "/" + dm.ID + "/" + m.ID,
+		Outgoing: self != "" && m.AuthorID == self,
+		At:       SnowflakeTime(m.ID),
+	}
+	for _, a := range webAttachments(m.Attachments) {
+		h.Files = append(h.Files, a.Filename)
+	}
+	return h
+}
+
+// emitHistory prints a Monitor line that only records messages in the
+// external history: it wakes nobody.
+func emitHistory(w io.Writer, msgs []board.ExternalMessage) error {
+	raw, err := json.Marshal(struct {
+		Messages []board.ExternalMessage `json:"messages"`
+	}{msgs})
+	if err != nil {
+		return err
+	}
+	_, err = w.Write(append(raw, '\n'))
+	return err
+}
+
+// SnowflakeTime is when a Discord ID was made (zero if it is not one).
+func SnowflakeTime(id string) time.Time {
+	n, err := strconv.ParseUint(id, 10, 64)
+	if err != nil || n == 0 {
+		return time.Time{}
+	}
+	return time.UnixMilli(int64(n>>22) + 1420070400000).UTC()
 }
 
 // FormatDetail wraps an external Discord message in a fenced block marked as

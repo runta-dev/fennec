@@ -18,6 +18,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
+
+	"fennec/internal/board"
 )
 
 // Gateway opcodes and intents (API v10).
@@ -167,7 +169,17 @@ func (c *Client) Listen(ctx context.Context, out io.Writer) error {
 	queue := make(chan gatewayMessage, queueSize)
 	var outMu sync.Mutex
 	emit := func(ev RoutineEvent) {
-		raw, err := json.Marshal(ev)
+		var v any = ev
+		if ev.Fire == "" {
+			// Messages for the external history only (FEN-795): no fire.
+			if len(ev.Messages) == 0 {
+				return
+			}
+			v = struct {
+				Messages any `json:"messages"`
+			}{ev.Messages}
+		}
+		raw, err := json.Marshal(v)
 		if err != nil {
 			log.Printf("discord: marshal event %s: %v", ev.Key, err)
 			return
@@ -423,6 +435,11 @@ func (c *Client) handle(ctx context.Context, emit func(RoutineEvent), m gatewayM
 
 	if botID != "" && m.Author.ID == botID {
 		c.stopTyping(m.ChannelID)
+		// FEN-795: what the bot sent goes to the external history.
+		if isSnowflake(m.ID) && c.firstSight(m.ID) {
+			c.markActive(m.ChannelID)
+			emit(RoutineEvent{Messages: []board.ExternalMessage{c.historyOf(ctx, m)}})
+		}
 		return
 	}
 	if m.Author.Bot || m.WebhookID != "" || m.Author.ID == botID ||
@@ -433,6 +450,21 @@ func (c *Client) handle(ctx context.Context, emit func(RoutineEvent), m gatewayM
 	if !c.firstSight(m.ID) {
 		return
 	}
+	// FEN-795: a message that fires brings the conversation's recent
+	// history with it the first time; one that doesn't, in a conversation
+	// that fired before or where the bot posted, is still kept.
+	fired := false
+	outer := emit
+	emit = func(ev RoutineEvent) {
+		fired = true
+		c.backfill(ctx, outer, m)
+		outer(ev)
+	}
+	defer func() {
+		if !fired && c.isActive(m.ChannelID) {
+			outer(RoutineEvent{Messages: []board.ExternalMessage{c.historyOf(ctx, m)}})
+		}
+	}()
 
 	attachments := make([]AttachmentRef, 0, len(m.Attachments))
 	for _, at := range m.Attachments {

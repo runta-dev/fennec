@@ -188,7 +188,7 @@ func TestHistoryToolsStayInTheirDirectory(t *testing.T) {
 	os.WriteFile(secret, []byte("marmalade secret"), 0600)
 	os.Symlink(secret, filepath.Join(dir, "2026-01-01"))
 	call := func(name, args string) (string, error) {
-		return historyCall(context.Background(), dir, name, json.RawMessage(args))
+		return historyCall(context.Background(), dir, "", name, json.RawMessage(args))
 	}
 	out, err := call("history_list", `{}`)
 	if err != nil || !strings.Contains(out, "2026-11-02") || !strings.Contains(out, "2026-12-01") || strings.Contains(out, "provisioned") || strings.Contains(out, "2026-01-01") {

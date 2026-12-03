@@ -2,8 +2,11 @@ package owner
 
 import (
 	"context"
+	"log"
+
 	"encoding/json"
 	"errors"
+	"fennec/internal/board"
 	"fmt"
 	"strings"
 	"time"
@@ -75,6 +78,11 @@ func (t Tools) discordReply(raw json.RawMessage) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		// FEN-795: kept in the DM's external history under the same ID
+		// the personal DM monitor sees it with. (Bot replies are kept by
+		// the bot's own listener when they come back over the Gateway.)
+		t.recordSent(board.ExternalMessage{Source: "discord_web", Kind: "personal_dm", ConversationID: in.ChannelID,
+			ID: msgID, Text: in.Text, Link: link})
 		return fmt.Sprintf("Sent Discord message as user to %s (message_id=%s, link=%s).", in.ChannelID, msgID, link), nil
 	}
 	if t.DiscordReply == nil {
@@ -86,4 +94,19 @@ func (t Tools) discordReply(raw json.RawMessage) (string, error) {
 		return "", err
 	}
 	return fmt.Sprintf("Sent Discord reply to %s.", in.ChannelID), nil
+}
+
+// recordSent keeps a reply the owner agent sent in the external history
+// (FEN-795), marked as sent for the person.
+func (t Tools) recordSent(m board.ExternalMessage) {
+	if t.Store == nil || t.Project == "" {
+		return
+	}
+	m.Outgoing = true
+	if m.Author == "" {
+		m.Author = "the person (sent by Fennec)"
+	}
+	if _, err := t.Store.RecordExternal(t.Project, m); err != nil {
+		log.Printf("external history %s: %v", t.Project, err)
+	}
 }

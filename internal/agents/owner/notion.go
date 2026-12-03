@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/board"
 	"fmt"
 	"strings"
 	"time"
@@ -63,5 +64,9 @@ func (t Tools) notionReply(raw json.RawMessage) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// FEN-795: the reply joins the page's conversation in the external
+	// history.
+	t.recordSent(board.ExternalMessage{Source: "notion", Kind: "page_comment", ConversationID: in.PageID,
+		ID: commentID, Text: in.Text, Link: link})
 	return fmt.Sprintf("Posted Notion comment (comment_id=%s, link=%s).", commentID, link), nil
 }

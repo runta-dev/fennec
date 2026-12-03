@@ -122,15 +122,18 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	messageAt := func(at time.Time, authorID string) webDOMMessage {
 		return webDOMMessage{ID: strconv.FormatInt((at.UnixMilli()-1420070400000)<<22, 10), AuthorID: authorID, Content: "Fixture"}
 	}
-	poll := func(want int) {
+	// poll counts the fires; FEN-795's lines that only record messages in
+	// the external history are not events.
+	poll := func(want int) string {
 		t.Helper()
 		var output bytes.Buffer
 		if err := WebPoll(context.Background(), options, &output); err != nil {
 			t.Fatal(err)
 		}
-		if got := bytes.Count(output.Bytes(), []byte("\n")); got != want {
+		if got := bytes.Count(output.Bytes(), []byte("\n{\"fire\":")) + bytes.Count(output.Bytes()[:min(output.Len(), 8)], []byte("{\"fire\":")); got != want {
 			t.Fatalf("got %d events, want %d: %s", got, want, output.String())
 		}
+		return output.String()
 	}
 	messages = []webDOMMessage{messageAt(time.Now().Add(-24*time.Hour), otherID)}
 	releaseProfile, err := lockProfile(filepath.Join(home, ".fen", "discord", "shared-web-poll"))
@@ -147,7 +150,10 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	now := time.Now()
 	messages = []webDOMMessage{messageAt(now, selfID), messageAt(now.Add(time.Millisecond), otherID)}
 	messages[1].Bot = true
-	poll(0)
+	// Not forwarded, but kept: the account's own message as sent.
+	if out := poll(0); !strings.Contains(out, `"author_id":"`+selfID+`"`) || !strings.Contains(out, `"outgoing":true`) {
+		t.Fatalf("own message not recorded as sent: %s", out)
+	}
 	messages = []webDOMMessage{messageAt(time.Now(), otherID)}
 	poll(1)
 	poll(0)

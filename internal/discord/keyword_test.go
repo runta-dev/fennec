@@ -157,6 +157,9 @@ func (f *fakeGateway) listen(t *testing.T, cfg Config) func(n int) []RoutineEven
 			if err := json.Unmarshal(sc.Bytes(), &ev); err != nil {
 				t.Fatal(err)
 			}
+			if ev.Fire == "" {
+				continue // FEN-795: only records messages
+			}
 			evs = append(evs, ev)
 		}
 		return evs

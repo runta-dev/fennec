@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"fennec/internal/board"
 	"fennec/internal/monitorutil"
 )
 
@@ -455,6 +456,9 @@ func buildCommentEvent(c Comment) monitorutil.Event {
 		Key:    "notion-comment-" + c.ID,
 		Link:   link,
 		Detail: detail,
+		// FEN-795: kept by page: a page's comments are one conversation.
+		Messages: []board.ExternalMessage{{Source: "notion", Kind: "page_comment", ConversationID: c.PageID, Conversation: pageTitle,
+			ID: c.ID, Author: author, AuthorID: c.AuthorID, Text: c.Text, Link: link, At: parseNotionTime(c.CreatedTime)}},
 		Data: EventData{
 			Source:       "notion",
 			Kind:         "page_comment",
@@ -520,6 +524,10 @@ func buildDatabaseEntryEvent(db DatabaseSummary, entry PageSummary) monitorutil.
 		Key:    "notion-entry-" + entry.ID,
 		Link:   link,
 		Detail: detail,
+		// FEN-795: a database's new entries are one conversation.
+		Messages: []board.ExternalMessage{{Source: "notion", Kind: "database_entry", ConversationID: db.ID, Conversation: dbTitle,
+			ID: entry.ID, Author: entry.AuthorName, AuthorID: entry.AuthorID, Text: strings.TrimSpace(title + "\n\n" + strings.Join(bodyLines, "\n")),
+			Link: link, At: parseNotionTime(entry.CreatedTime)}},
 		Data: EventData{
 			Source:        "notion",
 			Kind:          "database_entry",
@@ -533,4 +541,10 @@ func buildDatabaseEntryEvent(db DatabaseSummary, entry PageSummary) monitorutil.
 			Properties:    entry.Properties,
 		},
 	}
+}
+
+// parseNotionTime reads a Notion created_time (zero if it can't).
+func parseNotionTime(s string) time.Time {
+	t, _ := time.Parse(time.RFC3339, strings.TrimSpace(s))
+	return t
 }

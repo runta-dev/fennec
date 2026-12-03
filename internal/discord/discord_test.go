@@ -180,15 +180,37 @@ func TestListenReceivesDMForumAndMention(t *testing.T) {
 
 	sc := bufio.NewScanner(pr)
 	var events []RoutineEvent
-	for i := 0; i < 4; i++ {
+	var history []RoutineEvent // FEN-795: lines that only record messages
+	for len(events) < 4 {
 		if !sc.Scan() {
 			t.Fatalf("expected 4 events, got %d", len(events))
 		}
 		var ev RoutineEvent
 		if err := json.Unmarshal(sc.Bytes(), &ev); err != nil {
-			t.Fatalf("unmarshal event %d: %v", i, err)
+			t.Fatalf("unmarshal event %d: %v", len(events), err)
+		}
+		if ev.Fire == "" {
+			history = append(history, ev)
+			continue
+		}
+		if len(ev.Messages) != 1 || ev.Messages[0].ID != ev.Key {
+			t.Fatalf("event %s carries messages %+v", ev.Key, ev.Messages)
 		}
 		events = append(events, ev)
+	}
+	// The listener may still write (history lines): keep reading so it
+	// can stop.
+	go io.Copy(io.Discard, pr)
+	sentByBot := false
+	for _, h := range history {
+		for _, m := range h.Messages {
+			if m.ID == botReplyID && m.Outgoing && m.ConversationID == dmChanID {
+				sentByBot = true
+			}
+		}
+	}
+	if !sentByBot {
+		t.Fatalf("the bot's own reply was not recorded: %+v", history)
 	}
 	deadline := time.Now().Add(time.Second)
 	for time.Now().Before(deadline) {

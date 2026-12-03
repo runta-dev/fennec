@@ -34,6 +34,9 @@ type Event struct {
 	Detail      string       `json:"detail,omitempty"`
 	Data        any          `json:"data,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
+	// Messages are the outside messages for the project's external
+	// history (FEN-795); the queue service records them.
+	Messages []board.ExternalMessage `json:"messages,omitempty"`
 }
 
 // EmitEvent encodes one Monitor event as a single JSON line.

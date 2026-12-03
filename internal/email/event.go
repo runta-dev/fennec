@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"fennec/internal/board"
 	"fennec/internal/monitorutil"
 )
 
@@ -141,6 +142,7 @@ func BuildEvent(m *Message, d EventData, dir string) monitorutil.Event {
 		Detail:      monitorutil.FormatUntrustedDetail(desc, fields, body),
 		Data:        d,
 		Attachments: files,
+		Messages:    []board.ExternalMessage{historyMessage(m, d, who, body)},
 	}
 }
 
@@ -232,4 +234,25 @@ func formatSize(n int64) string {
 	default:
 		return fmt.Sprintf("%d B", n)
 	}
+}
+
+// historyMessage is the email as the external history keeps it (FEN-795):
+// by thread, its subject on the first line.
+func historyMessage(m *Message, d EventData, who, body string) board.ExternalMessage {
+	h := board.ExternalMessage{Source: "email", Kind: d.Mailbox, ConversationID: d.ThreadID, Conversation: m.Subject,
+		ID: firstNonEmpty(d.GmailID, d.MessageID), Author: who, AuthorID: d.From, Link: d.Link, At: m.Date,
+		Text: strings.TrimSpace("Subject: " + m.Subject + "\n\n" + body)}
+	for _, f := range d.Files {
+		h.Files = append(h.Files, f.Name)
+	}
+	return h
+}
+
+func firstNonEmpty(s ...string) string {
+	for _, v := range s {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
 }

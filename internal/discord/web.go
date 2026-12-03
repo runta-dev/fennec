@@ -194,6 +194,9 @@ type webDOMMessage struct {
 	Content           string   `json:"content"`
 	Attachments       []string `json:"attachments"`
 	ImageDescriptions []string `json:"image_descriptions"`
+	// Old: rendered before the newest 12; only kept in the external
+	// history (FEN-795), never forwarded.
+	Old bool `json:"old"`
 }
 
 const jsReadMessages = `(() => {
@@ -217,7 +220,6 @@ const jsReadMessages = `(() => {
 		}
 		let author = authorEl ? (authorEl.textContent || "").trim() : lastAuthor;
 		if (author) lastAuthor = author;
-		if (i < start) continue;
 		const contentEl = li.querySelector('#message-content-' + msgID) || li.querySelector('div[id^="message-content-"]');
 		const content = contentEl ? (contentEl.innerText || "").trim() : "";
 		const attachments = [];
@@ -235,7 +237,7 @@ const jsReadMessages = `(() => {
 			if (u && !attachments.includes(u)) attachments.push(u);
 		}
 		if (!content && attachments.length === 0) continue;
-		out.push({ id: msgID, author, author_id: lastAuthorID, bot: lastBot, content, attachments, image_descriptions: imageDescriptions });
+		out.push({ id: msgID, author, author_id: lastAuthorID, bot: lastBot, content, attachments, image_descriptions: imageDescriptions, old: i < start });
 	}
 	return out;
 })()`
@@ -669,14 +671,23 @@ func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		if len(msgs) == 0 {
 			unread = append(unread, dm.ID)
 		}
+		// FEN-795: every rendered message that is not forwarded below (older
+		// ones, the account's own, ones already seen) still goes to the
+		// external history, so the conversation reads in full there.
+		var history []board.ExternalMessage
 		for _, m := range msgs {
-			if !isSnowflake(m.ID) || seenSet[m.ID] {
+			if !isSnowflake(m.ID) {
+				continue
+			}
+			if m.Old || seenSet[m.ID] {
+				history = append(history, webHistoryMessage(dm, m, st.SelfID))
 				continue
 			}
 			seenSet[m.ID] = true
 			seenState.SeenIDs = append(seenState.SeenIDs, m.ID)
 
 			if baseline || !seenState.incoming(m, st.SelfID, time.Now()) {
+				history = append(history, webHistoryMessage(dm, m, st.SelfID))
 				continue
 			}
 			author := m.Author
@@ -701,6 +712,11 @@ func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 				return err
 			}
 			emitted++
+		}
+		if len(history) > 0 {
+			if err := emitHistory(stdout, history); err != nil {
+				return err
+			}
 		}
 	}
 

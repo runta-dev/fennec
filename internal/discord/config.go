@@ -105,6 +105,9 @@ type Client struct {
 	seenRing []string
 	typing   map[string]*typingLoop
 	typingWG sync.WaitGroup
+	// active are the conversations whose messages go to the external
+	// history (FEN-795): something fired there or the bot posted.
+	active map[string]bool
 }
 
 // New constructs a Client from cfg.

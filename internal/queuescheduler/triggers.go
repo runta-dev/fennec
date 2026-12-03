@@ -90,6 +90,9 @@ type scriptLine struct {
 	// Attachments are files the script fetched into its state folder for
 	// the owner agent (FEN-711), or ones it could not fetch (Skipped).
 	Attachments []scriptAttachment `json:"attachments"`
+	// Messages are the outside messages the line carries (FEN-795), with or
+	// without a fire: they go to the project's external history.
+	Messages []board.ExternalMessage `json:"messages"`
 
 	// Read from the line.
 	fire, retire bool
@@ -118,7 +121,7 @@ func parseScriptLine(line string) (scriptLine, bool) {
 	}
 	l.fire, l.summary = flag(l.Fire)
 	l.retire, l.why = flag(l.Retire)
-	return l, l.fire || l.retire || l.Next != ""
+	return l, l.fire || l.retire || l.Next != "" || len(l.Messages) > 0
 }
 
 // flag reads a field that is a string (its text) or true.
@@ -313,7 +316,13 @@ func (w Watcher) runScript(parent context.Context, d board.Watcher) (ingestion.R
 	var next time.Duration
 	scanLines(stdout, func(line string) {
 		ev, ok := parseScriptLine(line)
-		out.add("", line)
+		if ok && !ev.fire && !ev.retire && ev.Next == "" {
+			// FEN-795: messages only, kept in the external history; the
+			// log says how many, not what they say.
+			out.add("", fmt.Sprintf("(%d outside message(s) for the external history)", len(ev.Messages)))
+		} else {
+			out.add("", line)
+		}
 		if !ok || retired != "" {
 			return
 		}
@@ -326,6 +335,8 @@ func (w Watcher) runScript(parent context.Context, d board.Watcher) (ingestion.R
 		}
 		if ev.fire && w.fire(st, ev) {
 			fires++
+		} else if !ev.fire {
+			w.recordMessages(ev, nil)
 		}
 		if ev.retire {
 			why := ev.why
@@ -418,6 +429,7 @@ func (w Watcher) fire(st *scriptState, ev scriptLine) bool {
 	if len(recent) >= scriptFiresPerHour {
 		st.mu.Unlock()
 		w.logf("fire held (more than %d in an hour): %s", scriptFiresPerHour, firstLine(ev.summary))
+		w.recordMessages(ev, nil)
 		return false
 	}
 	st.fires = append(st.fires, now)
@@ -433,6 +445,7 @@ func (w Watcher) fire(st *scriptState, ev scriptLine) bool {
 	}
 	if rec.Dup {
 		w.logf("fire skipped: %q already fired (key %s)", firstLine(ev.summary), ev.Key)
+		w.recordMessages(ev, nil)
 		return false
 	}
 	d := rec.Watcher
@@ -441,6 +454,7 @@ func (w Watcher) fire(st *scriptState, ev scriptLine) bool {
 	}
 	if err := w.wakeFire(d, ev); err != nil {
 		w.logf("fire not delivered: %v", err)
+		w.recordMessages(ev, nil)
 		return false
 	}
 	w.logf("fired: %s", firstLine(ev.summary))
@@ -543,6 +557,11 @@ func (w Watcher) wakeFire(d board.Watcher, ev scriptLine) error {
 	}
 	finding := d.Title + ": " + firstLine(ev.summary)
 	attachments := w.wakeAttachments(d, ev.Attachments, &b)
+	// FEN-795: the message goes to the external history first, so the
+	// owner agent can read what came before it in the same conversation.
+	if recorded := w.recordMessages(ev, attachments); len(recorded) > 0 {
+		b.WriteString(externalHistoryNote(recorded))
+	}
 	if _, err := w.Store.WakeOwnerWith(w.Project, board.OwnerWake{Ingestion: d.Name, Kind: "watcher", Ref: ref, Number: n, Finding: finding}, b.String(), attachments); err != nil {
 		return err
 	}

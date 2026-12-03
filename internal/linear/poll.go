@@ -176,13 +176,13 @@ func (client *Client) Poll(ctx context.Context, options PollOptions, output io.W
 	}
 	var events []incoming
 	for _, item := range issues {
-		events = append(events, incoming{At: item.CreatedAt, Event: buildEvent(MessageData{Source: "linear", Kind: "issue", MessageID: item.ID, ChannelID: options.Team, AuthorID: item.Creator.ID, AuthorName: item.Creator.Name, Link: item.URL, ReplyTo: item.ID}, item.Identifier+" · "+item.Title, item.Description)})
+		events = append(events, incoming{At: item.CreatedAt, Event: buildEventAt(MessageData{Source: "linear", Kind: "issue", MessageID: item.ID, ChannelID: options.Team, AuthorID: item.Creator.ID, AuthorName: item.Creator.Name, Link: item.URL, ReplyTo: item.ID}, item.Identifier+" · "+item.Title, item.Description, item.CreatedAt)})
 	}
 	for _, item := range comments {
 		if identity.ID != "" && item.User.ID == identity.ID {
 			continue
 		}
-		events = append(events, incoming{At: item.CreatedAt, Event: buildEvent(MessageData{Source: "linear", Kind: "comment", MessageID: item.ID, ChannelID: options.Team, AuthorID: item.User.ID, AuthorName: item.User.Name, Link: item.URL, ReplyTo: item.Issue.ID}, item.Issue.Identifier+" · "+item.Issue.Title, item.Body)})
+		events = append(events, incoming{At: item.CreatedAt, Event: buildEventAt(MessageData{Source: "linear", Kind: "comment", MessageID: item.ID, ChannelID: options.Team, AuthorID: item.User.ID, AuthorName: item.User.Name, Link: item.URL, ReplyTo: item.Issue.ID}, item.Issue.Identifier+" · "+item.Issue.Title, item.Body, item.CreatedAt)})
 	}
 	sort.SliceStable(events, func(left, right int) bool { return events[left].At.Before(events[right].At) })
 	for index := range events {

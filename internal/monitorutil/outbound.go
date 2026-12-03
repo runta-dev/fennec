@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -368,5 +369,42 @@ func (r OutboundRegistry) Send(ctx context.Context, project, id string) (string,
 	if !ok || s.Send == nil {
 		return "", fmt.Errorf("outbound: %s cannot be sent from this server", d.Service)
 	}
-	return s.Send(ctx, r.Home, project, id)
+	where, err := s.Send(ctx, r.Home, project, id)
+	if err == nil {
+		recordSent(r.Board, d, where)
+	}
+	return where, err
+}
+
+// externalRecorder is the board's external history (board.Store has it).
+type externalRecorder interface {
+	RecordExternal(project string, msgs ...board.ExternalMessage) (int, error)
+}
+
+// recordSent keeps a sent draft in the project's external history
+// (FEN-795), in the conversation it answers: the email thread, the Linear
+// issue.
+func recordSent(b OutboundBoard, d OutboundDraft, where string) {
+	rec, ok := b.(externalRecorder)
+	if !ok {
+		return
+	}
+	conv := ""
+	for _, k := range []string{"thread", "thread_id", "issue_id", "page_id", "discussion_id"} {
+		if v := strings.TrimSpace(d.Target[k]); v != "" {
+			conv = v
+			break
+		}
+	}
+	m := board.ExternalMessage{Source: d.Service, Kind: "reply", ConversationID: conv, ID: "outbound:" + d.ID,
+		Author: "the person (sent by Fennec)", Text: d.Text, Outgoing: true}
+	if d.Service == "email" {
+		m.Conversation = d.Target["subject"]
+	}
+	if strings.HasPrefix(strings.TrimSpace(where), "http") {
+		m.Link = strings.Fields(where)[0]
+	}
+	if _, err := rec.RecordExternal(d.Project, m); err != nil {
+		log.Printf("outbound %s: external history: %v", d.ID, err)
+	}
 }
