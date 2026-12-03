@@ -165,7 +165,8 @@ fn tab_walks_the_window_from_the_message_box_and_back(cx: &mut TestAppContext) {
     // One stop per project, then the Sessions group's + (FEN-749).
     assert_eq!(count(tab_tier::RAIL), 4, "projects and the Sessions +: {tiers:?}");
     assert_eq!(count(tab_tier::RAIL_TOP), 2, "search and New project: {tiers:?}");
-    assert_eq!(count(tab_tier::RAIL_FOOT), 1, "Settings: {tiers:?}");
+    // The footer's Archived icon (165c2b3d), then Settings.
+    assert_eq!(count(tab_tier::RAIL_FOOT), 2, "Archived and Settings: {tiers:?}");
     // ⇧Tab goes back: from the box to Settings.
     cx.simulate_keystrokes("shift-tab");
     assert_eq!(focused_tier(cx), tab_tier::RAIL_FOOT);
