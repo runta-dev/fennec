@@ -42,11 +42,21 @@ const rows: Row[] = [
   { label: 'Puts your spare computers to work', cells: [['yes', 'Each job goes to whichever computer is free'], ['partly', 'One computer per chat'], ['partly', 'One computer per chat']] },
 ];
 
-// Most checks first, then partial, then none; ties keep the order above.
+// Most checks first, then partial, then none. Rows with the same total are
+// ordered column by column (Fennec, then Cursor, then Codex), so rows whose
+// marks match sit together; rows that match exactly keep the order above.
 const score: Record<Mark, number> = { yes: 2, partly: 1, no: 0 };
+const total = (r: Row) => r.cells.reduce((n, [m]) => n + score[m], 0);
+const byColumns = (a: Row, b: Row) => {
+  for (let c = 0; c < a.cells.length; c++) {
+    const d = score[b.cells[c][0]] - score[a.cells[c][0]];
+    if (d) return d;
+  }
+  return 0;
+};
 const sorted = rows
-  .map((r, i) => ({ r, i, s: r.cells.reduce((n, [m]) => n + score[m], 0) }))
-  .sort((a, b) => b.s - a.s || a.i - b.i)
+  .map((r, i) => ({ r, i }))
+  .sort((a, b) => total(b.r) - total(a.r) || byColumns(a.r, b.r) || a.i - b.i)
   .map(x => x.r);
 
 const products = [
