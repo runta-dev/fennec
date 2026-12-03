@@ -75,51 +75,18 @@ struct FoxMark: View {
 
 /// Glass button for navigation (back, more, new, account).
 struct GlassIconButton<Label: View>: View {
-    var size: CGFloat = 36
     var action: () -> Void
     @ViewBuilder var label: () -> Label
-    @State private var pressed = false
 
     var body: some View {
-        label()
-            .font(.system(size: 17, weight: .medium))
-            .foregroundStyle(Theme.fg)
-            .glassIconControl(size: size)
-            .opacity(pressed ? 0.72 : 1)
-            .contentShape(Theme.controlShape(size: size))
-            .onTapGesture(perform: action)
-            .simultaneousGesture(DragGesture(minimumDistance: 0)
-                .onChanged { _ in pressed = true }
-                .onEnded { _ in pressed = false })
-            .accessibilityElement(children: .ignore)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityAction(.default, action)
-    }
-}
-
-private struct GlassBackButton: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        GlassIconButton(action: { dismiss() }) {
-            Image(systemName: "chevron.left").regularIconWeight()
+        Button(action: action) {
+            label()
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Theme.fg)
+                .frame(width: 44, height: 44)
         }
-        .accessibilityLabel(L10n.text("ios.back"))
-    }
-}
-
-extension View {
-    func glassIconControl(size: CGFloat = 36) -> some View {
-        frame(width: size, height: size)
-            .background(Theme.surface2, in: Theme.controlShape(size: size))
-    }
-
-    func roundedBackButton() -> some View {
-        navigationBarBackButtonHidden(true)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) { GlassBackButton() }
-                    .sharedBackgroundVisibility(.hidden)
-            }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: Theme.controlShape())
     }
 }
 

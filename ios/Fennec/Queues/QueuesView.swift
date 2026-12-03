@@ -21,25 +21,22 @@ struct QueueDestinations: ViewModifier {
     @Binding var path: [QueueRoute]
     func body(content: Content) -> some View {
         content.navigationDestination(for: QueueRoute.self) { route in
-            Group {
-                switch route {
-                case let .thread(project, number): RequestThreadView(projectID: project, number: number, path: $path)
-                case .done(let project): DoneView(projectID: project, path: $path)
-                case .settings(let project): QueueSettingsView(projectID: project, path: $path)
-                case .workers(let project): QueueWorkersView(projectID: project)
-                case .knowledge(let project): KnowledgeView(projectID: project, path: $path)
-                case .routines(let project): RoutinesView(projectID: project)
-                case .integrations(let project): IntegrationsView(projectID: project)
-                case let .concept(project, id):
-                    if id == "AGENDA" { AgendaView(projectID: project) }
-                    else { ConceptView(projectID: project, conceptID: id, path: $path) }
-                case .chat(let id): ChatView(sessionID: id)
-                case let .newRequest(project, agent): NewRequestView(projectID: project, agent: agent, path: $path)
-                case .account: AccountView(openAgents: { path.append(.agents) })
-                case .agents: AgentsView()
-                }
+            switch route {
+            case let .thread(project, number): RequestThreadView(projectID: project, number: number, path: $path)
+            case .done(let project): DoneView(projectID: project, path: $path)
+            case .settings(let project): QueueSettingsView(projectID: project, path: $path)
+            case .workers(let project): QueueWorkersView(projectID: project)
+            case .knowledge(let project): KnowledgeView(projectID: project, path: $path)
+            case .routines(let project): RoutinesView(projectID: project)
+            case .integrations(let project): IntegrationsView(projectID: project)
+            case let .concept(project, id):
+                if id == "AGENDA" { AgendaView(projectID: project) }
+                else { ConceptView(projectID: project, conceptID: id, path: $path) }
+            case .chat(let id): ChatView(sessionID: id)
+            case let .newRequest(project, agent): NewRequestView(projectID: project, agent: agent, path: $path)
+            case .account: AccountView(openAgents: { path.append(.agents) })
+            case .agents: AgentsView()
             }
-            .roundedBackButton()
         }
     }
 }
@@ -165,15 +162,15 @@ struct QueuesView: View {
                 }
                 ToolbarItem(placement: .principal) { queueMenu }
                 ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 16) {
                         if let project = queues.selected {
-                            GlassIconButton(action: { path.append(.integrations(project.id)) }) {
+                            Button { path.append(.integrations(project.id)) } label: {
                                 Image(systemName: "puzzlepiece.extension").regularIconWeight()
                             }
                             .accessibilityLabel(L10n.text("desktop.monitor_integrations"))
                             .accessibilityIdentifier("integrations-button")
                         }
-                        GlassIconButton(action: { searching = true }) { Image(systemName: "magnifyingglass").regularIconWeight() }
+                        Button { searching = true } label: { Image(systemName: "magnifyingglass").regularIconWeight() }
                             .disabled(queues.projects.isEmpty)
                             .accessibilityLabel(L10n.text("ios.search_requests"))
                             .accessibilityIdentifier("search-requests")
@@ -189,7 +186,6 @@ struct QueuesView: View {
                             #endif
                     }
                 }
-                .sharedBackgroundVisibility(.hidden)
             }
             .modifier(QueueDestinations(path: $path))
             .onChange(of: queues.unsent) { _, unsent in

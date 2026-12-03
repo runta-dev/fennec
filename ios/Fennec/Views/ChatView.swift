@@ -225,10 +225,9 @@ struct ChatView: View {
         .toolbar {
             ToolbarItem(placement: .principal) { TitlePill(session: session) }
             ToolbarItem(placement: .topBarTrailing) {
-                GlassIconButton(action: { showMenu = true }) { Image(systemName: "ellipsis").regularIconWeight() }
+                Button { showMenu = true } label: { Image(systemName: "ellipsis").regularIconWeight() }
                     .accessibilityLabel(L10n.text("ios.session_menu"))
             }
-            .sharedBackgroundVisibility(.hidden)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
             ConnectionIssueBanner(issue: store.issue,
@@ -262,12 +261,9 @@ struct ChatView: View {
             }
         }
         .navigationDestination(isPresented: $showTerminal) {
-            Group {
-                // The demo has no cloud computer: its terminal is a recording.
-                if store.core == nil { DemoTerminalPage(session: session) }
-                else if let address = session.address { TerminalPage(session: session, address: address) }
-            }
-            .roundedBackButton()
+            // The demo has no cloud computer: its terminal is a recording.
+            if store.core == nil { DemoTerminalPage(session: session) }
+            else if let address = session.address { TerminalPage(session: session, address: address) }
         }
         .sheet(isPresented: $showMenu) {
             SessionMenu(session: session, onStop: {
@@ -342,10 +338,9 @@ struct ChatView: View {
         .toolbar {
             ToolbarItem(placement: .principal) { TitlePill(session: session) }
             ToolbarItem(placement: .topBarTrailing) {
-                GlassIconButton(action: { showMenu = true }) { Image(systemName: "ellipsis").regularIconWeight() }
+                Button { showMenu = true } label: { Image(systemName: "ellipsis").regularIconWeight() }
                     .accessibilityLabel(L10n.text("ios.session_menu"))
             }
-            .sharedBackgroundVisibility(.hidden)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if session.approval == nil && session.question == nil { composer(session) }
@@ -367,7 +362,7 @@ struct ChatView: View {
             })
             .presentationDetents([.height(360)])
         }
-        .navigationDestination(isPresented: $showTerminal) { DemoTerminalPage(session: session).roundedBackButton() }
+        .navigationDestination(isPresented: $showTerminal) { DemoTerminalPage(session: session) }
     }
 
     private func composer(_ session: Session) -> some View {

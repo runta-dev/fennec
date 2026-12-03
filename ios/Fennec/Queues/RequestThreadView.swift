@@ -76,11 +76,10 @@ struct RequestThreadView: View {
                 .toolbar {
                     ToolbarItem(placement: .principal) { titlePill(request, project) }
                     ToolbarItem(placement: .topBarTrailing) {
-                        GlassIconButton(action: { showMenu = true }) { Image(systemName: "ellipsis").regularIconWeight() }
+                        Button { showMenu = true } label: { Image(systemName: "ellipsis").regularIconWeight() }
                             .accessibilityLabel(L10n.text("ios.request_menu"))
                             .accessibilityIdentifier("request-menu")
                     }
-                    .sharedBackgroundVisibility(.hidden)
                 }
                 .sheet(isPresented: $showMenu) {
                     RequestMenuSheet(request: request, project: project, liveSession: liveSession(request),

@@ -411,9 +411,7 @@ struct ConceptView: View {
             if let concept {
                 ToolbarItem(placement: .topBarTrailing) {
                     ShareLink(item: "# \(concept.title)\n\n\(concept.body ?? "")") { Image(systemName: "square.and.arrow.up").regularIconWeight() }
-                        .glassIconControl()
                 }
-                .sharedBackgroundVisibility(.hidden)
             }
         }
     }
