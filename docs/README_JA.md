@@ -218,4 +218,4 @@ fen cloud byoc deploy you@your-server
 
 [バグ報告や要望はこちら](https://github.com/runta-dev/fennec/issues)。
 
-<sub>開発者向け: <a href="../DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="README.md">ドキュメント</a> &nbsp;·&nbsp; <a href="../THIRD_PARTY_NOTICES.md">サードパーティ表記</a></sub>
+<sub>開発者向け：<a href="../DEVELOP.md">DEVELOP.md</a> &nbsp;·&nbsp; <a href="README.md">ドキュメント</a> &nbsp;·&nbsp; <a href="../THIRD_PARTY_NOTICES.md">サードパーティ表記</a></sub>
