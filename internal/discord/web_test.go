@@ -1,16 +1,228 @@
 package discord
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fennec/internal/board"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/gorilla/websocket"
 )
+
+func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
+	home := t.TempDir()
+	selfID := "111111111111111111"
+	otherID := "222222222222222222"
+	var messages []webDOMMessage
+	upgrader := websocket.Upgrader{}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("/devtools/", func(writer http.ResponseWriter, request *http.Request) {
+		connection, err := upgrader.Upgrade(writer, request, nil)
+		if err != nil {
+			return
+		}
+		defer connection.Close()
+		for {
+			var command struct {
+				ID     int    `json:"id"`
+				Method string `json:"method"`
+				Params struct {
+					Expression string `json:"expression"`
+				} `json:"params"`
+			}
+			if err := connection.ReadJSON(&command); err != nil {
+				return
+			}
+			result := map[string]any{}
+			if command.Method == "Target.createTarget" {
+				result["targetId"] = "test"
+			}
+			if command.Method == "Runtime.evaluate" {
+				var value any = true
+				switch command.Params.Expression {
+				case jsInspectState:
+					value = webPageState{HasApp: true, DMCount: 1, SelfID: selfID}
+				case jsListDMs:
+					value = []webDMChannel{{ID: "333333333333333333", Name: "Friend"}}
+				case jsReadMessages:
+					value = messages
+				}
+				result["result"] = map[string]any{"value": value}
+			}
+			if err := connection.WriteJSON(map[string]any{"id": command.ID, "result": result}); err != nil {
+				return
+			}
+		}
+	})
+	mux.HandleFunc("/json/close/test", func(writer http.ResponseWriter, request *http.Request) {})
+	server := &http.Server{Handler: mux}
+	go func() { _ = server.Serve(listener) }()
+	defer server.Close()
+	socket := filepath.Join(home, ".fen", "computer", "service.sock")
+	if err := os.MkdirAll(filepath.Dir(socket), 0700); err != nil {
+		t.Fatal(err)
+	}
+	unixListener, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cdpServer := &http.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_ = json.NewEncoder(writer).Encode(sharedCDPInfo{Port: listener.Addr().(*net.TCPAddr).Port, WSURL: "ws://" + listener.Addr().String() + "/devtools/browser/test"})
+	})}
+	go func() { _ = cdpServer.Serve(unixListener) }()
+	defer cdpServer.Close()
+	options := WebPollOptions{Home: home, SharedBrowser: true, StatePath: filepath.Join(home, "state", "dm-seen.json")}
+	messageAt := func(at time.Time, authorID string) webDOMMessage {
+		return webDOMMessage{ID: strconv.FormatInt((at.UnixMilli()-1420070400000)<<22, 10), AuthorID: authorID, Content: "Fixture"}
+	}
+	poll := func(want int) {
+		t.Helper()
+		var output bytes.Buffer
+		if err := WebPoll(context.Background(), options, &output); err != nil {
+			t.Fatal(err)
+		}
+		if got := bytes.Count(output.Bytes(), []byte("\n")); got != want {
+			t.Fatalf("got %d events, want %d: %s", got, want, output.String())
+		}
+	}
+	messages = []webDOMMessage{messageAt(time.Now().Add(-24*time.Hour), otherID)}
+	poll(0)
+	messages = []webDOMMessage{messageAt(time.Now().Add(-23*time.Hour), otherID)}
+	poll(0)
+	now := time.Now()
+	messages = []webDOMMessage{messageAt(now, selfID), messageAt(now.Add(time.Millisecond), otherID)}
+	messages[1].Bot = true
+	poll(0)
+	messages = []webDOMMessage{messageAt(time.Now(), otherID)}
+	poll(1)
+	poll(0)
+}
+
+func TestWebPollWatermarkAcrossRestarts(t *testing.T) {
+	started := time.Date(2026, 12, 3, 6, 0, 0, 0, time.UTC)
+	messageAt := func(at time.Time) webDOMMessage {
+		return webDOMMessage{ID: strconv.FormatInt((at.UnixMilli()-1420070400000)<<22, 10), AuthorID: "222222222222222222"}
+	}
+	path := filepath.Join(t.TempDir(), "dm-seen.json")
+	state := loadWebSeen(path)
+	if !state.baseline("profile:self", started) {
+		t.Fatal("first poll must seed baseline")
+	}
+	if state.incoming(messageAt(started.Add(-24*time.Hour)), "111111111111111111", started) {
+		t.Fatal("first poll forwarded history")
+	}
+	if err := saveWebSeen(path, state); err != nil {
+		t.Fatal(err)
+	}
+	restarted := loadWebSeen(path)
+	if restarted.baseline("profile:self", started.Add(5*time.Minute)) {
+		t.Fatal("restart lost persisted baseline")
+	}
+	for _, offset := range []time.Duration{-24 * time.Hour, -time.Millisecond, 0} {
+		if restarted.incoming(messageAt(started.Add(offset)), "111111111111111111", started.Add(5*time.Minute)) {
+			t.Fatalf("restart forwarded unseen history at offset %v", offset)
+		}
+	}
+	if !restarted.incoming(messageAt(started.Add(time.Minute)), "111111111111111111", started.Add(5*time.Minute)) {
+		t.Fatal("restart dropped a genuinely new incoming DM")
+	}
+	if !restarted.baseline("other-profile:self", started.Add(10*time.Minute)) {
+		t.Fatal("profile switch must reset baseline")
+	}
+	if restarted.incoming(messageAt(started.Add(time.Minute)), "111111111111111111", started.Add(10*time.Minute)) {
+		t.Fatal("profile switch replayed history")
+	}
+	if !restarted.baseline("other-profile:other-account", started.Add(15*time.Minute)) {
+		t.Fatal("account switch must reset baseline")
+	}
+	legacy := webSeenState{Initialized: true, SeenIDs: []string{"1577583621668081664"}}
+	if !legacy.baseline("profile:self", started) || legacy.CheckedAt != started.UnixMilli() {
+		t.Fatal("legacy seen-ID state must migrate without backfilling")
+	}
+}
+
+func TestWebPollIgnoresOutgoingAndUnknownMessages(t *testing.T) {
+	started := time.Date(2026, 12, 3, 6, 0, 0, 0, time.UTC)
+	state := webSeenState{CheckedAt: started.UnixMilli()}
+	messageID := strconv.FormatInt((started.Add(time.Second).UnixMilli()-1420070400000)<<22, 10)
+	for _, test := range []struct {
+		name     string
+		message  webDOMMessage
+		selfID   string
+		incoming bool
+	}{
+		{"incoming", webDOMMessage{ID: messageID, AuthorID: "other"}, "self", true},
+		{"own renamed display name", webDOMMessage{ID: messageID, AuthorID: "self", Author: "Different display name"}, "self", false},
+		{"delegated test send", webDOMMessage{ID: messageID, AuthorID: "self", Content: "FEN-554 send verification"}, "self", false},
+		{"bot test reply", webDOMMessage{ID: messageID, AuthorID: "bot", Bot: true}, "self", false},
+		{"unknown author", webDOMMessage{ID: messageID}, "self", false},
+		{"unknown account", webDOMMessage{ID: messageID, AuthorID: "other"}, "", false},
+		{"invalid ID", webDOMMessage{ID: "bad", AuthorID: "other"}, "self", false},
+		{"overflow ID", webDOMMessage{ID: "9999999999999999999999", AuthorID: "other"}, "self", false},
+		{"future ID", webDOMMessage{ID: strconv.FormatInt((started.Add(time.Hour).UnixMilli()-1420070400000)<<22, 10), AuthorID: "other"}, "self", false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := state.incoming(test.message, test.selfID, started.Add(time.Minute)); got != test.incoming {
+				t.Fatalf("incoming = %v, want %v", got, test.incoming)
+			}
+		})
+	}
+}
+
+func TestWebDOMGroupedMessageIdentity(t *testing.T) {
+	if _, err := findChrome(); err != nil {
+		t.Skip(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	session, err := launchChrome(ctx, t.TempDir(), "about:blank")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	html := `<section aria-label="User area"><img src="/avatars/111111111111111111/avatar.png"><span class="title_test">Self</span></section><ol data-list-id="chat-messages">`
+	for index := 0; index < 14; index++ {
+		messageID := fmt.Sprintf("157792384493971%04d", index)
+		header := ""
+		if index == 0 {
+			header = `<img class="avatar_test" src="/avatars/111111111111111111/avatar.png"><h3><span class="username_test">Renamed self</span></h3>`
+		}
+		if index == 13 {
+			header = `<img class="avatar_test" src="/avatars/222222222222222222/avatar.png"><h3><span class="username_test">Test bot</span><span class="botTag_test">APP</span></h3>`
+		}
+		html += fmt.Sprintf(`<li id="chat-messages-333333333333333333-%s">%s<div id="message-content-%s">Message</div></li>`, messageID, header, messageID)
+	}
+	html += `</ol>`
+	encoded, _ := json.Marshal(html)
+	var assigned string
+	if err := session.evalJSON(ctx, "document.body.innerHTML = "+string(encoded), &assigned); err != nil {
+		t.Fatal(err)
+	}
+	var page webPageState
+	if err := session.evalJSON(ctx, jsInspectState, &page); err != nil || page.SelfID != "111111111111111111" {
+		t.Fatalf("self identity = %q, err = %v", page.SelfID, err)
+	}
+	var messages []webDOMMessage
+	if err := session.evalJSON(ctx, jsReadMessages, &messages); err != nil {
+		t.Fatal(err)
+	}
+	if len(messages) != 12 || messages[0].AuthorID != page.SelfID || messages[10].AuthorID != page.SelfID || !messages[11].Bot || messages[11].AuthorID != "222222222222222222" {
+		t.Fatalf("grouped messages lost author identity: %+v", messages)
+	}
+}
 
 func TestWebSeenStateRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "dm-seen.json")

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -39,6 +40,28 @@ func DefaultWebStatePath(home string) string {
 type webSeenState struct {
 	Initialized bool     `json:"initialized"`
 	SeenIDs     []string `json:"seen_ids,omitempty"`
+	CheckedAt   int64    `json:"checked_at_ms,omitempty"`
+	Identity    string   `json:"identity,omitempty"`
+}
+
+func (st *webSeenState) baseline(identity string, started time.Time) bool {
+	if st.Initialized && st.CheckedAt > 0 && st.Identity == identity {
+		return false
+	}
+	*st = webSeenState{Initialized: true, CheckedAt: started.UnixMilli(), Identity: identity}
+	return true
+}
+
+func (st webSeenState) incoming(message webDOMMessage, selfID string, now time.Time) bool {
+	if !isSnowflake(message.ID) || selfID == "" || message.AuthorID == "" || message.AuthorID == selfID || message.Bot {
+		return false
+	}
+	snowflake, err := strconv.ParseUint(message.ID, 10, 64)
+	if err != nil {
+		return false
+	}
+	timestamp := int64(snowflake>>22) + 1420070400000
+	return timestamp > st.CheckedAt && timestamp <= now.UnixMilli()
 }
 
 func loadWebSeen(path string) webSeenState {
@@ -47,7 +70,9 @@ func loadWebSeen(path string) webSeenState {
 	if err != nil {
 		return st
 	}
-	_ = json.Unmarshal(data, &st)
+	if err := json.Unmarshal(data, &st); err != nil {
+		return webSeenState{}
+	}
 	return st
 }
 
@@ -76,6 +101,7 @@ type webPageState struct {
 	HasApp    bool   `json:"has_app"`
 	HasQR     bool   `json:"has_qr"`
 	SelfName  string `json:"self_name"`
+	SelfID    string `json:"self_id"`
 	DMCount   int    `json:"dm_count"`
 }
 
@@ -87,8 +113,12 @@ const jsInspectState = `(() => {
 	const loggedOut = path.startsWith("/login") || path.startsWith("/register") || hasLoginForm || hasQR;
 	const hasApp = !loggedOut && !!document.querySelector('nav[aria-label="Private channels"], nav[aria-label="Servers sidebar"], section[aria-label="User area"], section[aria-label="User status and settings"], div[class*="privateChannels"]');
 	let selfName = "";
+	let selfID = "";
 	const panel = document.querySelector('section[aria-label="User area"], section[aria-label="User status and settings"], section[class*="panels_"], div[class*="panels_"]');
 	if (panel) {
+		const avatar = panel.querySelector('img[src*="/avatars/"]');
+		const match = avatar && (avatar.getAttribute("src") || "").match(/\/avatars\/(\d+)\//);
+		selfID = match ? match[1] : "";
 		const nameEl = panel.querySelector('[class*="panelTitleContainer"], [class*="title_"], [class*="subtext_"]');
 		selfName = nameEl ? (nameEl.textContent || "").trim() : ((panel.innerText || "").trim().split("\n")[0] || "").trim();
 	}
@@ -96,7 +126,7 @@ const jsInspectState = `(() => {
 	for (const a of document.querySelectorAll('a[href^="/channels/@me/"]')) {
 		if (/^\/channels\/@me\/\d{17,22}$/.test(a.getAttribute("href") || "")) dmCount++;
 	}
-	return { path, logged_out: loggedOut, has_app: hasApp, has_qr: hasQR, self_name: selfName, dm_count: dmCount };
+	return { path, logged_out: loggedOut, has_app: hasApp, has_qr: hasQR, self_name: selfName, self_id: selfID, dm_count: dmCount };
 })()`
 
 type webDMChannel struct {
@@ -130,6 +160,8 @@ const jsListDMs = `(() => {
 type webDOMMessage struct {
 	ID          string   `json:"id"`
 	Author      string   `json:"author"`
+	AuthorID    string   `json:"author_id"`
+	Bot         bool     `json:"bot"`
 	Content     string   `json:"content"`
 	Attachments []string `json:"attachments"`
 }
@@ -138,15 +170,24 @@ const jsReadMessages = `(() => {
 	const items = document.querySelectorAll('ol[data-list-id="chat-messages"] li[id^="chat-messages-"]');
 	const out = [];
 	let lastAuthor = "";
+	let lastAuthorID = "";
+	let lastBot = false;
 	const start = Math.max(0, items.length - 12);
-	for (let i = start; i < items.length; i++) {
+	for (let i = 0; i < items.length; i++) {
 		const li = items[i];
 		const m = (li.id || "").match(/^chat-messages-\d+-(\d{17,22})$/);
 		if (!m) continue;
 		const msgID = m[1];
-		const authorEl = li.querySelector('span[class*="username_"], h3 span[role="button"]');
+		const authorEl = li.querySelector('h3 span[class*="username_"], h3 span[role="button"]');
+		const avatar = li.querySelector('img[class*="avatar_"][src*="/avatars/"]');
+		const avatarMatch = avatar && (avatar.getAttribute("src") || "").match(/\/avatars\/(\d+)\//);
+		if (authorEl) {
+			lastAuthorID = (authorEl.getAttribute("data-user-id") || (avatarMatch ? avatarMatch[1] : ""));
+			lastBot = !!li.querySelector('h3 [class*="botTag"]');
+		}
 		let author = authorEl ? (authorEl.textContent || "").trim() : lastAuthor;
 		if (author) lastAuthor = author;
+		if (i < start) continue;
 		const contentEl = li.querySelector('#message-content-' + msgID) || li.querySelector('div[id^="message-content-"]');
 		const content = contentEl ? (contentEl.innerText || "").trim() : "";
 		const attachments = [];
@@ -155,7 +196,7 @@ const jsReadMessages = `(() => {
 			if (u && !attachments.includes(u)) attachments.push(u);
 		}
 		if (!content && attachments.length === 0) continue;
-		out.push({ id: msgID, author, content, attachments });
+		out.push({ id: msgID, author, author_id: lastAuthorID, bot: lastBot, content, attachments });
 	}
 	return out;
 })()`
@@ -252,6 +293,7 @@ type WebPollOptions struct {
 // session alive, detects session expiry without retrying login, and emits one
 // RoutineEvent JSON line per new incoming personal DM.
 func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
+	started := time.Now()
 	lockTarget := opts.ProfileDir
 	if opts.SharedBrowser {
 		lockTarget = filepath.Join(opts.Home, ".fen", "discord", "shared-web-poll")
@@ -304,6 +346,9 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "reauth", "Unable to read Discord personal DMs; check login state")
 		return fmt.Errorf("discord web: page did not finish loading (path=%s)", st.Path)
 	}
+	if st.SelfID == "" {
+		return errors.New("discord web: unable to identify logged-in account; no messages forwarded")
+	}
 
 	var dms []webDMChannel
 	if err := session.evalJSON(ctx, jsListDMs, &dms); err != nil {
@@ -329,6 +374,12 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	}
 
 	seenState := loadWebSeen(opts.StatePath)
+	baseline := seenState.baseline(lockTarget+":"+st.SelfID, started)
+	if baseline {
+		if err := saveWebSeen(opts.StatePath, seenState); err != nil {
+			return err
+		}
+	}
 	seenSet := make(map[string]bool, len(seenState.SeenIDs))
 	for _, id := range seenState.SeenIDs {
 		seenSet[id] = true
@@ -363,12 +414,7 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 			seenSet[m.ID] = true
 			seenState.SeenIDs = append(seenState.SeenIDs, m.ID)
 
-			// First run seeds the baseline without flooding old messages.
-			if !seenState.Initialized {
-				continue
-			}
-			// Skip messages sent by the logged-in user themselves.
-			if st.SelfName != "" && strings.EqualFold(strings.TrimSpace(m.Author), strings.TrimSpace(st.SelfName)) {
+			if baseline || !seenState.incoming(m, st.SelfID, time.Now()) {
 				continue
 			}
 			author := m.Author
@@ -389,17 +435,19 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 			if err != nil {
 				continue
 			}
-			_, _ = stdout.Write(append(raw, '\n'))
+			if _, err := stdout.Write(append(raw, '\n')); err != nil {
+				return err
+			}
 			emitted++
 		}
 	}
 
-	if !seenState.Initialized {
-		seenState.Initialized = true
+	if baseline {
 		log.Printf("discord web: keep-alive ok; initialized DM baseline (%d messages across %d DMs)", len(seenState.SeenIDs), len(candidates))
 	} else {
 		log.Printf("discord web: keep-alive ok; checked %d DMs, emitted %d new message(s)", len(candidates), emitted)
 	}
+	seenState.CheckedAt = started.UnixMilli()
 	slices.Sort(seenState.SeenIDs)
 	seenState.SeenIDs = slices.Compact(seenState.SeenIDs)
 	return saveWebSeen(opts.StatePath, seenState)
