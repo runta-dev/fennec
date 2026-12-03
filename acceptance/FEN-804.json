@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "thread": "FEN-804",
+  "session": "472707acfc7701eb97130f83ee617b24",
+  "ui": true,
+  "human_review": true,
+  "steps": [
+    "Verify the installed bundle has CFBundleIconName AppIcon, the AppIcon.icns fallback, and the Assets.car with the dark appearance from native/macos/Assets.car.",
+    "Verify the installed fennec-desktop embeds both runtime Dock icons (desktop/assets/dock-icon-dark.png and dock-icon-light.png).",
+    "Launch the installed Desktop in a background window with a temporary HOME whose saved theme is the run's theme; capture its window and the full screen with the Dock tile.",
+    "Repeat with the saved theme System (the VM's own appearance is recorded, never changed) and with no saved theme (Desktop's dark default).",
+    "Review the Dock tile in each capture: dark icon for Dark and for the default, light icon for Light, the VM appearance's icon for System."
+  ],
+  "command": ["bash", "acceptance/scripts/FEN-804.sh"],
+  "screenshots": [
+    "window.png",
+    "dock.png",
+    "dock-system.png",
+    "dock-default.png"
+  ],
+  "timeout_seconds": 180
+}
