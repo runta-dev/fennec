@@ -159,3 +159,82 @@ func TestVerifyTreeErrorClassification(t *testing.T) {
 		t.Fatalf("mtime drift during verify: %v", err)
 	}
 }
+
+func prewarmTouch(t *testing.T, target string) {
+	t.Helper()
+	info, err := os.Stat(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := info.ModTime().Add(2 * time.Second)
+	if err := os.Chtimes(target, later, later); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func prepareWithServices(t *testing.T, services func(string) error) (*Prepared, int, error) {
+	t.Helper()
+	root := t.TempDir()
+	source, dest := filepath.Join(root, "source.app"), filepath.Join(root, "installed.app")
+	bundle(t, source, "com.runta.fennec", "new")
+	bundle(t, dest, "com.runta.fennec", "old")
+	ops := operations()
+	verifies := 0
+	ops.Verify = func(context.Context, string) error { verifies++; return nil }
+	ops.PrepareServices = func(_ context.Context, path string) error { return services(path) }
+	p, err := Prepare(context.Background(), source, dest, true, ops)
+	return p, verifies, err
+}
+
+func TestPrepareServicesGatekeeperMetadataIsAdopted(t *testing.T) {
+	xattrs := installMemoryXattrs(t)
+	p, verifies, err := prepareWithServices(t, func(path string) error {
+		target := filepath.Join(path, "Contents/MacOS/fen")
+		for _, name := range []string{"com.apple.macl", "com.apple.provenance", "com.apple.quarantine"} {
+			xattrs.set(target, name, []byte("gatekeeper-"+name))
+		}
+		prewarmTouch(t, target)
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("metadata-only change rejected: %v", err)
+	}
+	defer p.Close()
+	if verifies != 2 {
+		t.Fatalf("expected a second verification, got %d", verifies)
+	}
+	if !p.seal.matches(p.incoming) {
+		t.Fatal("new seal was not adopted")
+	}
+}
+
+func TestPrepareServicesContentChangeRejected(t *testing.T) {
+	installMemoryXattrs(t)
+	p, _, err := prepareWithServices(t, func(path string) error {
+		return os.WriteFile(filepath.Join(path, "Contents/MacOS/fen"), []byte("mutated"), 0700)
+	})
+	if err == nil {
+		p.Close()
+		t.Fatal("content change accepted")
+	}
+	if !errors.Is(err, ErrUnverifiedApplication) {
+		t.Fatalf("content change error: %v", err)
+	}
+}
+
+func TestPrepareServicesCodeSigningXattrChangeRejected(t *testing.T) {
+	xattrs := installMemoryXattrs(t)
+	p, _, err := prepareWithServices(t, func(path string) error {
+		target := filepath.Join(path, "Contents/MacOS/fen")
+		xattrs.set(target, "com.apple.cs.CodeDirectory", []byte("changed"))
+		prewarmTouch(t, target)
+		return nil
+	})
+	if err == nil {
+		p.Close()
+		t.Fatal("cs xattr change accepted")
+	}
+	if !errors.Is(err, ErrUnverifiedApplication) || errors.Is(err, ErrSealOnlyChange) {
+		t.Fatalf("cs xattr change error: %v", err)
+	}
+}

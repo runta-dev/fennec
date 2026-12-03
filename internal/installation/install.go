@@ -309,8 +309,9 @@ func Prepare(ctx context.Context, source, destination string, replace bool, ops 
 		if err := ops.PrepareServices(ctx, incoming); err != nil {
 			return nil, err
 		}
-		if !seal.matches(incoming) {
-			return nil, ErrUnverifiedApplication
+		seal, err = adoptSealChange(ctx, incoming, seal, ops.Verify, "prepare services")
+		if err != nil {
+			return nil, err
 		}
 	}
 	verifiedIncoming, err := os.Lstat(incoming)

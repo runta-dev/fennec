@@ -191,6 +191,35 @@ func materialSealChange(old, current treeSeal) bool {
 	return false
 }
 
+// adoptSealChange returns old when root still matches it. Otherwise it accepts
+// a metadata-only change (Gatekeeper xattrs, ctime) made by a step that ran
+// against the staged tree, such as the terminal prewarm: content, mode, inode
+// and com.apple.cs.* must be unchanged, and the tree is verified again before
+// the new seal is adopted. Anything else is rejected as unverified.
+func adoptSealChange(ctx context.Context, root string, old treeSeal, verify func(context.Context, string) error, step string) (treeSeal, error) {
+	if old.matches(root) {
+		return old, nil
+	}
+	current, err := sealTree(root)
+	if err != nil {
+		return nil, errors.Join(ErrUnverifiedApplication, err)
+	}
+	if materialSealChange(old, current) {
+		log.Printf("update verify: content changed during %s on %s", step, root)
+		return nil, fmt.Errorf("%w: candidate changed during verification", ErrUnverifiedApplication)
+	}
+	log.Printf("update verify: seal-only change during %s on %s, verifying again", step, root)
+	seal, err := verifyTree(ctx, root, verify)
+	if err != nil {
+		return nil, err
+	}
+	if materialSealChange(old, seal) {
+		log.Printf("update verify: content changed during %s verification on %s", step, root)
+		return nil, fmt.Errorf("%w: candidate changed during verification", ErrUnverifiedApplication)
+	}
+	return seal, nil
+}
+
 func signerMismatch(err error) bool {
 	if err == nil {
 		return false
