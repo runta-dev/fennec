@@ -8,10 +8,12 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fennec/internal/commandstream"
+	"fennec/internal/updater"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -21,14 +23,18 @@ import (
 func InstallTerminalBinary(ctx context.Context, client *ssh.Client, artifacts string) (err error) {
 	return installTerminalBinary(ctx, artifacts, func(ctx context.Context) (*commandstream.Session, error) {
 		return commandstream.NewSession(ctx, client)
-	}, true)
+	}, true, updater.BuildVersion)
 }
 
-func PrewarmTerminalBinary(ctx context.Context, artifacts string, open func(context.Context) (*commandstream.Session, error)) error {
-	return installTerminalBinary(ctx, artifacts, open, false)
+func PrewarmTerminalBinary(ctx context.Context, artifacts string, open func(context.Context) (*commandstream.Session, error), releaseVersion ...string) error {
+	version := ""
+	if len(releaseVersion) == 1 {
+		version = releaseVersion[0]
+	}
+	return installTerminalBinary(ctx, artifacts, open, false, version)
 }
 
-func installTerminalBinary(ctx context.Context, artifacts string, open func(context.Context) (*commandstream.Session, error), activate bool) (err error) {
+func installTerminalBinary(ctx context.Context, artifacts string, open func(context.Context) (*commandstream.Session, error), activate bool, releaseVersion string) (err error) {
 	started, mode, sent, resident := time.Now(), "check", 0, false
 	defer func() {
 		log.Printf("terminal service install: %s, %d bytes sent (resident stream %t) in %d ms, err=%v", mode, sent, resident, time.Since(started).Milliseconds(), err)
@@ -126,6 +132,17 @@ fi
 	installScript := func(decode string) string {
 		return fmt.Sprintf(installTemplate, version, suffix, decode, version, activate, suffix)
 	}
+	if download := terminalDownloadCommand(releaseVersion, arch); download != "" {
+		mode = "download"
+		if _, err := run(installScript(download), nil); err == nil {
+			rememberTerminalBinary(arch, data)
+			return nil
+		} else if ctx.Err() != nil {
+			return ctx.Err()
+		} else {
+			log.Printf("terminal service download unavailable; falling back to upload: %v", err)
+		}
+	}
 	if old := cachedTerminalBinary(arch, current); old != nil && current != version {
 		if patch, err := EncodeTerminalPatch(old, data); err == nil && len(patch) < len(data)/2 {
 			mode = "patch"
@@ -153,6 +170,15 @@ fi
 	return nil
 }
 
+var terminalReleaseVersion = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]{8}\.[0-9a-f]{12})?$`)
+
+func terminalDownloadCommand(version, arch string) string {
+	if !terminalReleaseVersion.MatchString(version) || (arch != "amd64" && arch != "arm64") {
+		return ""
+	}
+	return fmt.Sprintf(`curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 30 --speed-limit 1024 --speed-time 5 'https://runfennec.com/download/fennec/v%s/fennec-terminal-linux-%s.gz' -o "$staged.gz" && gzip -dc "$staged.gz"`, version, arch)
+}
+
 const installTemplate = `set -eu
 umask 077
 root="$HOME/.local/fennec/terminal/%s"
@@ -161,11 +187,12 @@ mkdir -p "$root" "$bin_dir"
 chmod 700 "$root" "$bin_dir"
 rm -f "$root"/.upload-* "$bin_dir"/.terminal-*
 staged="$root/.upload-%s"
-trap 'rm -f "$staged"' EXIT
+trap 'rm -f "$staged" "$staged.gz"' EXIT
 %s > "$staged"
 printf '%%s  %%s\n' '%s' "$staged" | sha256sum -c - >/dev/null
 chmod 700 "$staged"
 mv -f "$staged" "$root/fennec-terminal"
+rm -f "$staged.gz"
 trap - EXIT
 if %t; then
 tmp_link="$bin_dir/.terminal-%s"
