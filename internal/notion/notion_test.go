@@ -432,3 +432,257 @@ func TestParseHostedMCPFormats(t *testing.T) {
 		t.Fatalf("unexpected comments: %+v", comments)
 	}
 }
+
+func TestMCPDiscoverUsesSearchLastEdited(t *testing.T) {
+	var calledTools []string
+	var searchArgs map[string]any
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var rpcReq struct {
+			ID     int64          `json:"id"`
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&rpcReq)
+		switch rpcReq.Method {
+		case "initialize":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": rpcReq.ID, "result": map[string]any{"protocolVersion": "2025-03-26"}})
+		case "tools/list":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      rpcReq.ID,
+				"result": map[string]any{
+					"tools": []map[string]string{
+						{"name": "notion-list-recent-pages"},
+						{"name": "notion-search"},
+					},
+				},
+			})
+		case "tools/call":
+			name, _ := rpcReq.Params["name"].(string)
+			args, _ := rpcReq.Params["arguments"].(map[string]any)
+			calledTools = append(calledTools, name)
+			if name == "notion-search" {
+				searchArgs = args
+				payload := `{"results":[` +
+					`{"id":"42b51b1c-255a-811d-a680-f7cf34d00487","type":"page","title":"Recent Page","url":"https://app.notion.com/p/42b51b1c255a811da680f7cf34d00487","timestamp":"2026-12-03T05:59:00.000Z"},` +
+					`{"id":"42351b1c-255a-81fb-ab97-d019bd0b94f2","type":"database","title":"FrontierHarness Contacts","url":"https://app.notion.com/p/42351b1c255a81fbab97d019bd0b94f2","timestamp":"2026-11-25T14:52:00.000Z"}` +
+					`]}`
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      rpcReq.ID,
+					"result":  map[string]any{"content": []map[string]string{{"type": "text", "text": payload}}},
+				})
+				return
+			}
+			t.Errorf("unexpected tool call %q", name)
+		}
+	}))
+	defer srv.Close()
+
+	client, err := NewMCPClient(Config{
+		AuthMode:    AuthModeMCPOAuth,
+		AccessToken: "tok-test",
+		MCPURL:      srv.URL,
+	}, filepath.Join(t.TempDir(), "config.json"))
+	if err != nil {
+		t.Fatalf("NewMCPClient: %v", err)
+	}
+	pages, dbs, err := client.Discover(context.Background(), 20, 10)
+	if err != nil {
+		t.Fatalf("Discover: %v", err)
+	}
+	if len(calledTools) != 1 || calledTools[0] != "notion-search" {
+		t.Fatalf("expected only notion-search to be called, got %v", calledTools)
+	}
+	if searchArgs["sort"] != "last_edited" || searchArgs["query"] != "" || searchArgs["page_size"] != float64(50) {
+		t.Fatalf("unexpected notion-search args: %+v", searchArgs)
+	}
+	if len(pages) != 1 || pages[0].ID != "42b51b1c-255a-811d-a680-f7cf34d00487" || pages[0].Title != "Recent Page" {
+		t.Fatalf("unexpected pages: %+v", pages)
+	}
+	if len(dbs) != 1 || dbs[0].ID != "42351b1c-255a-81fb-ab97-d019bd0b94f2" || dbs[0].Title != "FrontierHarness Contacts" {
+		t.Fatalf("unexpected dbs: %+v", dbs)
+	}
+}
+
+func TestMCPDiscoverFallsBackToRecentPages(t *testing.T) {
+	var calledTools []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		var rpcReq struct {
+			ID     int64          `json:"id"`
+			Method string         `json:"method"`
+			Params map[string]any `json:"params"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&rpcReq)
+		switch rpcReq.Method {
+		case "initialize":
+			_ = json.NewEncoder(w).Encode(map[string]any{"jsonrpc": "2.0", "id": rpcReq.ID, "result": map[string]any{"protocolVersion": "2025-03-26"}})
+		case "tools/list":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"jsonrpc": "2.0",
+				"id":      rpcReq.ID,
+				"result": map[string]any{
+					"tools": []map[string]string{
+						{"name": "notion-search"},
+						{"name": "notion-list-recent-pages"},
+					},
+				},
+			})
+		case "tools/call":
+			name, _ := rpcReq.Params["name"].(string)
+			calledTools = append(calledTools, name)
+			if name == "notion-search" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      rpcReq.ID,
+					"result":  map[string]any{"isError": true, "content": []map[string]string{{"type": "text", "text": "sort=last_edited requires Business plan"}}},
+				})
+				return
+			}
+			if name == "notion-list-recent-pages" {
+				payload := `{"results":[{"id":"39751b1c-255a-80e4-9212-e2045b72d6f9","type":"page","title":"Fallback Page"}]}`
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      rpcReq.ID,
+					"result":  map[string]any{"content": []map[string]string{{"type": "text", "text": payload}}},
+				})
+				return
+			}
+		}
+	}))
+	defer srv.Close()
+
+	client, err := NewMCPClient(Config{
+		AuthMode:    AuthModeMCPOAuth,
+		AccessToken: "tok-test",
+		MCPURL:      srv.URL,
+	}, filepath.Join(t.TempDir(), "config.json"))
+	if err != nil {
+		t.Fatalf("NewMCPClient: %v", err)
+	}
+	pages, dbs, err := client.Discover(context.Background(), 20, 10)
+	if err != nil {
+		t.Fatalf("Discover fallback: %v", err)
+	}
+	if len(calledTools) != 2 || calledTools[0] != "notion-search" || calledTools[1] != "notion-list-recent-pages" {
+		t.Fatalf("unexpected tool sequence: %v", calledTools)
+	}
+	if len(pages) != 1 || pages[0].Title != "Fallback Page" || len(dbs) != 0 {
+		t.Fatalf("unexpected fallback result: pages=%+v dbs=%+v", pages, dbs)
+	}
+}
+
+type fakePollBackend struct {
+	pages   []PageSummary
+	dbs     []DatabaseSummary
+	entries map[string][]PageSummary
+}
+
+func (f *fakePollBackend) Verify(context.Context) (Identity, error) {
+	return Identity{UserID: "u1", UserName: "Tester", WorkspaceName: "Runta Space", AuthMode: AuthModeMCPOAuth}, nil
+}
+
+func (f *fakePollBackend) Discover(context.Context, int, int) ([]PageSummary, []DatabaseSummary, error) {
+	return f.pages, f.dbs, nil
+}
+
+func (f *fakePollBackend) QueryDatabase(_ context.Context, dbID string, _ int) ([]PageSummary, error) {
+	return f.entries[dbID], nil
+}
+
+func (f *fakePollBackend) GetPage(_ context.Context, pageID string) (PageSummary, error) {
+	return PageSummary{ID: pageID, Title: "Page " + pageID, URL: PageURL(pageID)}, nil
+}
+
+func (f *fakePollBackend) ListComments(context.Context, string) ([]Comment, error) {
+	return nil, nil
+}
+
+func (f *fakePollBackend) CreateComment(context.Context, string, string, string) (ReplyResult, error) {
+	return ReplyResult{}, nil
+}
+
+func TestPollBaselinesNewlyPinnedDatabaseWithoutFalsePositives(t *testing.T) {
+	home := t.TempDir()
+	cfgPath := DefaultConfigPath(home)
+	statePath := DefaultStatePath(home)
+
+	pinnedDB := "41a51b1c-255a-8140-bc55-fe61819df623"
+	discoveredDB := "42351b1c-255a-81fb-ab97-d019bd0b94f2"
+	autoDiscover := true
+	if err := SaveConfig(cfgPath, Config{
+		AuthMode:     AuthModeMCPOAuth,
+		AccessToken:  "tok",
+		Databases:    []string{"https://app.notion.com/p/41a51b1c255a8140bc55fe61819df623"},
+		AutoDiscover: &autoDiscover,
+	}); err != nil {
+		t.Fatalf("SaveConfig: %v", err)
+	}
+	// Simulate an already-initialized monitor that previously saw 0 databases.
+	if err := SaveState(statePath, PollState{
+		Initialized:  true,
+		SeenComments: map[string]bool{"old-cmt": true},
+	}); err != nil {
+		t.Fatalf("SaveState: %v", err)
+	}
+
+	backend := &fakePollBackend{
+		pages: []PageSummary{{ID: "42b51b1c-255a-811d-a680-f7cf34d00487", Title: "Recent Page"}},
+		dbs:   []DatabaseSummary{{ID: discoveredDB, Title: "FrontierHarness Contacts"}},
+		entries: map[string][]PageSummary{
+			pinnedDB: {
+				{ID: "11111111-1111-1111-1111-111111111111", Title: "Historical Task 1"},
+				{ID: "22222222-2222-2222-2222-222222222222", Title: "Historical Task 2"},
+			},
+			discoveredDB: {
+				{ID: "33333333-3333-3333-3333-333333333333", Title: "Historical Contact 1"},
+			},
+		},
+	}
+
+	// First poll with the newly added/discovered databases must baseline them with 0 events.
+	var out1 bytes.Buffer
+	if err := Poll(context.Background(), PollOptions{
+		Home:       home,
+		ConfigPath: cfgPath,
+		StatePath:  statePath,
+		Backend:    backend,
+	}, &out1); err != nil {
+		t.Fatalf("Poll 1: %v", err)
+	}
+	if out1.Len() != 0 {
+		t.Fatalf("expected 0 events when baselining newly seen databases, got:\n%s", out1.String())
+	}
+	st, err := LoadState(statePath)
+	if err != nil {
+		t.Fatalf("LoadState: %v", err)
+	}
+	if !st.SeenDatabases[pinnedDB] || !st.SeenDatabases[discoveredDB] {
+		t.Fatalf("expected both databases marked seen, got %+v", st.SeenDatabases)
+	}
+	if len(st.SeenDBEntries) != 3 {
+		t.Fatalf("expected 3 historical entries recorded, got %d", len(st.SeenDBEntries))
+	}
+
+	// Subsequent poll emits genuinely new entries added to the pinned database.
+	backend.entries[pinnedDB] = append(backend.entries[pinnedDB], PageSummary{
+		ID:    "44444444-4444-4444-4444-444444444444",
+		Title: "New Fennec Task",
+	})
+	var out2 bytes.Buffer
+	if err := Poll(context.Background(), PollOptions{
+		Home:       home,
+		ConfigPath: cfgPath,
+		StatePath:  statePath,
+		Backend:    backend,
+	}, &out2); err != nil {
+		t.Fatalf("Poll 2: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out2.String()), "\n")
+	if len(lines) != 1 || !strings.Contains(lines[0], "New Fennec Task") {
+		t.Fatalf("expected 1 event for new task, got:\n%s", out2.String())
+	}
+}

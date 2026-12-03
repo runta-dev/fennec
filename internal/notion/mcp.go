@@ -368,7 +368,9 @@ func (c *MCPClient) Verify(ctx context.Context) (Identity, error) {
 	return id, nil
 }
 
-// Discover lists recently accessed pages and databases via Notion MCP.
+// Discover lists recently edited pages and databases via Notion MCP.
+// It prefers notion-search sorted by last_edited, falling back to
+// notion-list-recent-pages when last_edited search is unavailable.
 func (c *MCPClient) Discover(ctx context.Context, maxPages, maxDatabases int) ([]PageSummary, []DatabaseSummary, error) {
 	if err := c.ensureInitialized(ctx); err != nil {
 		return nil, nil, err
@@ -379,27 +381,54 @@ func (c *MCPClient) Discover(ctx context.Context, maxPages, maxDatabases int) ([
 	if maxDatabases <= 0 {
 		maxDatabases = DefaultMaxDatabases
 	}
+	if tool := c.pickTool("notion-search", "search", "API-post-search"); tool != "" {
+		args := map[string]any{"query": ""}
+		if tool == "notion-search" {
+			args["sort"] = "last_edited"
+			args["page_size"] = 50
+		}
+		text, err := c.callToolText(ctx, tool, args)
+		if err == nil {
+			pages, dbs := parseMCPSearchResultsSplit(text, maxPages, maxDatabases)
+			return pages, dbs, nil
+		}
+		if IsAuthError(err) {
+			return nil, nil, err
+		}
+		if recentTool := c.pickTool("notion-list-recent-pages"); recentTool != "" {
+			limit := maxPages + maxDatabases
+			if limit > 100 {
+				limit = 100
+			}
+			if recentText, rerr := c.callToolText(ctx, recentTool, map[string]any{"limit": limit}); rerr == nil {
+				pages, dbs := parseMCPSearchResults(recentText, maxPages, maxDatabases)
+				return pages, dbs, nil
+			} else if IsAuthError(rerr) {
+				return nil, nil, rerr
+			}
+		}
+		if tool == "notion-search" {
+			// Retry without Business-only sort if last_edited was rejected.
+			if fallbackText, ferr := c.callToolText(ctx, tool, map[string]any{"query": "", "page_size": 50}); ferr == nil {
+				pages, dbs := parseMCPSearchResultsSplit(fallbackText, maxPages, maxDatabases)
+				return pages, dbs, nil
+			}
+		}
+		return nil, nil, err
+	}
 	if tool := c.pickTool("notion-list-recent-pages"); tool != "" {
 		limit := maxPages + maxDatabases
 		if limit > 100 {
 			limit = 100
 		}
 		text, err := c.callToolText(ctx, tool, map[string]any{"limit": limit})
-		if err == nil {
-			pages, dbs := parseMCPSearchResults(text, maxPages, maxDatabases)
-			return pages, dbs, nil
+		if err != nil {
+			return nil, nil, err
 		}
+		pages, dbs := parseMCPSearchResults(text, maxPages, maxDatabases)
+		return pages, dbs, nil
 	}
-	tool := c.pickTool("notion-search", "search", "API-post-search")
-	if tool == "" {
-		return nil, nil, errors.New("notion mcp: no page discovery tool advertised")
-	}
-	text, err := c.callToolText(ctx, tool, map[string]any{"query": ""})
-	if err != nil {
-		return nil, nil, err
-	}
-	pages, dbs := parseMCPSearchResultsSplit(text, maxPages, maxDatabases)
-	return pages, dbs, nil
+	return nil, nil, errors.New("notion mcp: no page discovery tool advertised")
 }
 
 func parseMCPSearchResults(text string, maxPages, maxDBs int) ([]PageSummary, []DatabaseSummary) {

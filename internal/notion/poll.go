@@ -40,6 +40,7 @@ type PollState struct {
 	Initialized      bool            `json:"initialized"`
 	SeenComments     map[string]bool `json:"seen_comments,omitempty"`
 	SeenDBEntries    map[string]bool `json:"seen_db_entries,omitempty"`
+	SeenDatabases    map[string]bool `json:"seen_databases,omitempty"`
 	OwnCommentIDs    map[string]bool `json:"own_comment_ids,omitempty"`
 	LastAuthAlertDay string          `json:"last_auth_alert_day,omitempty"`
 	UpdatedAt        string          `json:"updated_at,omitempty"`
@@ -73,6 +74,7 @@ func LoadState(path string) (PollState, error) {
 	st := PollState{
 		SeenComments:  map[string]bool{},
 		SeenDBEntries: map[string]bool{},
+		SeenDatabases: map[string]bool{},
 		OwnCommentIDs: map[string]bool{},
 	}
 	data, err := os.ReadFile(path)
@@ -91,6 +93,9 @@ func LoadState(path string) (PollState, error) {
 	if st.SeenDBEntries == nil {
 		st.SeenDBEntries = map[string]bool{}
 	}
+	if st.SeenDatabases == nil {
+		st.SeenDatabases = map[string]bool{}
+	}
 	if st.OwnCommentIDs == nil {
 		st.OwnCommentIDs = map[string]bool{}
 	}
@@ -104,6 +109,7 @@ func SaveState(path string, st PollState) error {
 	}
 	trimMap(st.SeenComments, maxSeenEntries)
 	trimMap(st.SeenDBEntries, maxSeenEntries)
+	trimMap(st.SeenDatabases, maxSeenEntries)
 	trimMap(st.OwnCommentIDs, maxSeenEntries)
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
@@ -273,13 +279,25 @@ func Poll(ctx context.Context, opts PollOptions, stdout io.Writer) error {
 			log.Printf("notion poll: discover warning: %v", derr)
 		} else {
 			for _, p := range discPages {
-				if _, ok := pageMap[p.ID]; !ok {
+				if existing, ok := pageMap[p.ID]; !ok {
 					pageMap[p.ID] = p
+				} else if existing.Title == "" && p.Title != "" {
+					existing.Title = p.Title
+					if p.URL != "" {
+						existing.URL = p.URL
+					}
+					pageMap[p.ID] = existing
 				}
 			}
 			for _, d := range discDBs {
-				if _, ok := dbMap[d.ID]; !ok {
+				if existing, ok := dbMap[d.ID]; !ok {
 					dbMap[d.ID] = d
+				} else if existing.Title == "" && d.Title != "" {
+					existing.Title = d.Title
+					if d.URL != "" {
+						existing.URL = d.URL
+					}
+					dbMap[d.ID] = existing
 				}
 			}
 		}
@@ -304,6 +322,8 @@ func Poll(ctx context.Context, opts PollOptions, stdout io.Writer) error {
 			log.Printf("notion poll: query database %s: %v", dbID, qerr)
 			continue
 		}
+		dbBaseline := baseline || !st.SeenDatabases[dbID]
+		st.SeenDatabases[dbID] = true
 		for _, entry := range entries {
 			if entry.ID == "" {
 				continue
@@ -316,7 +336,7 @@ func Poll(ctx context.Context, opts PollOptions, stdout io.Writer) error {
 				continue
 			}
 			st.SeenDBEntries[entry.ID] = true
-			if baseline {
+			if dbBaseline {
 				continue
 			}
 			ev := buildDatabaseEntryEvent(db, entry)
