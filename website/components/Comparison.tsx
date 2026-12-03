@@ -1,4 +1,5 @@
 import { Check, Minus, X } from 'lucide-react';
+import { agents } from './agents';
 import './comparison.css';
 
 // Homepage comparison: Fennec against Cursor Cloud Agents and Codex remote
@@ -9,10 +10,14 @@ import './comparison.css';
 //   keep going without your computer; self-hosted workers install cursor-agent
 //   on macOS, Linux or Windows; once a worker claims a chat, all of that chat
 //   goes to that worker; Cursor runs the agent loop and bills plan usage.
+//   Models (docs.grok.com/build/agents-window/models-and-pricing): frontier
+//   models from Anthropic, Google, SpaceXSI and more; third-party models need
+//   Premium or higher. The cloud agent docs describe only its own agent.
 // - Codex (learn.chatgpt.com/docs/remote-connections): remote hosts are added
 //   in the ChatGPT desktop app (macOS or Windows hosts for mobile access, SSH
 //   hosts); remote access stops when the host sleeps or closes the app; you
-//   switch between hosts per chat.
+//   switch between hosts per chat. Models (learn.chatgpt.com/codex/models,
+//   /codex/model-selection): OpenAI models only.
 // Re-check these sources before changing a competitor cell.
 
 type Mark = 'yes' | 'no' | 'partly';
@@ -25,8 +30,10 @@ type Row = { label: string; cells: [fennec: Cell, cursor: Cell, codex: Cell] };
 const rows: Row[] = [
   { label: 'Keeps working when you close your laptop', cells: [['yes'], ['yes'], ['partly', 'Only while your computer stays on']] },
   { label: 'A computer in the cloud that never sleeps', cells: [['yes', 'Runta Cloud, or your own'], ['yes', 'Cursor’s computers'], ['no', 'You keep your own computer on']] },
+  { label: 'Choose models from different AI companies', cells: [['yes', 'Claude, GPT, Gemini and more'], ['yes', 'Some need a higher Cursor plan'], ['no', 'OpenAI models only']] },
+  { label: 'Run Codex, Claude Code and other coding agents', cells: [['yes', `${agents.length} coding agents to pick from`], ['no', 'Cursor’s own agent only'], ['no', 'Codex only']] },
   { label: 'Use the ChatGPT or Claude plan you already have', cells: [['yes'], ['no', 'Uses your Cursor plan'], ['partly', 'ChatGPT only']] },
-  { label: 'Puts your spare computers to work on one task', cells: [['yes', 'Each job goes to whichever computer is free'], ['no', 'One computer per chat'], ['no', 'One computer per chat']] },
+  { label: 'Puts your spare computers to work', cells: [['yes', 'Each job goes to whichever computer is free'], ['partly', 'One computer per chat'], ['partly', 'One computer per chat']] },
 ];
 
 // Most checks first, then partial, then none; ties keep the order above.
