@@ -93,6 +93,13 @@ var budgets = []Budget{
 	{"mac.offline_max_duration_s", "mac_stability", 30, 10, "s", "Mac stability: longest offline episode (24h)"},
 	{"mac.offline_recovery_p95_s", "mac_stability", 15, 5, "s", "Mac stability: auto-recovery time (p95, 24h)"},
 
+	// Main batch build pipeline on Jarvis (O3·KR1, FEN-829): trailing 24h of
+	// the batch build log; every sample, so the judge's p95 is the KR's p95.
+	// Skipped (not failed) on a day without builds or pushes.
+	{"build.push_to_installable_s", "build_pipeline", 600, 60, "s", "Build: push to installable package (p95, 24h)"},
+	{"build.warm_build_s", "build_pipeline", 300, 30, "s", "Build: warm-cache build (p95, 24h)"},
+	{"build.waiting_peak", "build_pipeline", 3, 1, "count", "Build: peak requests waiting for a package (24h)"},
+
 	// Cloud computer-use / browser-use (FEN-712, cloud-local isolated profile)
 	{"computer_use.open_tab_ms", "computer_use", 100, 15, "ms", "Computer use: open CDP tab"},
 	{"computer_use.spa_ready_ms", "computer_use", 500, 50, "ms", "Computer use: SPA readiness wait (250ms hydration)"},
@@ -404,7 +411,7 @@ func judge(args []string) error {
 		v := values[b.Metric]
 		if len(v) == 0 {
 			// Mac probe needs the Mac online; it doesn't fail the run.
-			if strings.HasPrefix(b.Metric, "mac.") {
+			if strings.HasPrefix(b.Metric, "mac.") || strings.HasPrefix(b.Metric, "build.") {
 				run.Skipped = append(run.Skipped, b.Metric)
 			} else {
 				run.Failed = append(run.Failed, Finding{Metric: b.Metric, Label: b.Label, Kind: "missing"})

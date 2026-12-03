@@ -81,9 +81,20 @@ func TestPendingRequiresSuccessfulDesktopArtifactOnMain(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(state, "builds.jsonl"), append(data, '\n'), 0600); err != nil {
 				t.Fatal(err)
 			}
-			pending, err := control.pending(context.Background())
-			if err != nil || len(pending) != sample.waiting {
-				t.Fatalf("pending: %v %v", pending, err)
+			queue, err := control.pending(context.Background())
+			if err != nil || len(queue.Waiting) != sample.waiting {
+				t.Fatalf("pending: %v %v", queue.Waiting, err)
+			}
+			failed := 0
+			if sample.name == "failed" {
+				failed = 1
+			}
+			if queue.Failed[batch] != failed {
+				t.Fatalf("failed builds of %s: %d", batch, queue.Failed[batch])
+			}
+			covered, err := control.mainCovered(context.Background(), batch, queue.Artifacts)
+			if err != nil || covered != (sample.waiting == 0) {
+				t.Fatalf("main covered: %t %v", covered, err)
 			}
 		})
 	}
@@ -119,5 +130,13 @@ func TestCancellationOnlyStopsOwnedProcessGroup(t *testing.T) {
 	}
 	if _, err := os.Stat(owned.PreemptFile); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFailedMainHeadIsNotRebuiltInALoop(t *testing.T) {
+	now := time.Now()
+	queue := queueState{Failed: map[string]int{"a": 1, "b": 1, "c": 2}, LastFailed: map[string]time.Time{"a": now.Add(-time.Minute), "b": now.Add(-retryFailedAfter - time.Second), "c": now.Add(-time.Hour)}}
+	if !queue.blocked("a", now) || queue.blocked("b", now) || !queue.blocked("c", now) || queue.blocked("d", now) {
+		t.Fatal("one recent failure blocks briefly, one old failure retries once, two failures block until main moves")
 	}
 }

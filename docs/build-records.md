@@ -23,7 +23,21 @@ Schema version 1 fields:
 | `artifact` | Published bundle path; on start/failure it may still be a prospective path |
 | `preempted`, `failure_reason`, `exit_code` | Attempt outcome; successful finish/reuse is required before installation |
 
-For development Desktop builds, warm means the persistent Desktop debug
+Since FEN-829, `start` and `finish` also carry `previous_sha`, the commit
+the slot's worktree held before this build (absent for a new worktree), and
+`finish` carries `compile`, the automatic compile attribution:
+
+| Field | Meaning |
+| --- | --- |
+| `compile.rebuilt_units`, `compile.rebuilt` | Cargo units whose fingerprint files were written during this build, across `desktop/target` and vendored target directories |
+| `compile.commits` | Non-merge commits in `previous_sha..source_sha` |
+| `compile.triggers` | Each commit that changed the sources of a rebuilt local crate (deepest crate directory containing the file, or every crate inside a changed submodule), or a lockfile/toolchain file when registry crates rebuilt |
+| `compile.rebuilt_without_direct_change` | Rebuilt units no commit touched, usually dependents of a triggered crate |
+| `compile.verdict` | `source`, `dependency`, `environment` (rebuilt although no commit touched them: path move, mtimes, toolchain), `no_rust_recompile`, or `new_worktree` |
+
+Attribution never fails a build; errors land in `compile.error`.
+
+For development Desktop builds, warm means the persistent Desktop release
 target existed before this attempt. It does not assert an sccache hit or
 guarantee that every dependency is cached. Duration starts after acquiring
 the build slot and preparing its worktree, and includes compilation,
@@ -63,8 +77,33 @@ Each attempt has its own log in `attempts/`. Count completed cancellations,
 not merely cancellation requests, as preemptions. Queue snapshots are
 observed samples, not proof of a continuous waiting-peak bound.
 
-Automatic failure attribution/bisection, nightly build-regression reporting,
-and an SLA dashboard are still outstanding. Do not infer push-to-ready
+## Push times and the KR numbers (FEN-829)
+
+The cloud batch service records every main push from GitHub's repository
+activity API (`repos/runta-dev/fennec/activity`, types push, force_push,
+pr_merge, merge_queue_merge) in `pushes.jsonl` (`after`, `before`,
+`pushed_at`, `type`) and copies it with `push-tracking-since` beside the build
+log on Jarvis. Pushes before `push-tracking-since` are not counted. The
+controller builds every main head without a containing package, not only
+registered requests, so each push gets a package. A SHA that failed twice
+(or once within ten minutes) is not rebuilt until main moves.
+
+Push-to-installable is per push: the GitHub push time to the first
+successful Desktop artifact, published after the push, whose source contains
+the pushed SHA. A push still waiting longer than ten minutes counts with its
+current age, so a stuck queue cannot hide behind missing samples.
+
+`scripts/build-kr.sh` (cloud) prints the numbers as one JSON line:
+`push_to_installable_p95_ms`, `warm_build_p95_ms`, `observed_waiting_peak`,
+`compile_verdicts` and `slow_builds` (over five minutes, with triggering
+commits). The nightly perf-guard (04:10 UTC+8) records the same with
+`--format perf-guard` as budgets `build.push_to_installable_s` (600),
+`build.warm_build_s` (300) and `build.waiting_peak` (3) in
+`~/.fen/perf-guard/latest.json` and `history.jsonl` on the cloud computer;
+breaches and two-night regressions go through the existing perf-guard
+failure routine.
+
+Automatic failure attribution/bisection is still outstanding. Do not infer push-to-ready
 p95 from queue timestamps when verified push times are missing, count reused
 artifacts as fresh warm builds, or infer a zero waiting peak from an empty
 registry. Those metrics require a complete observation window.

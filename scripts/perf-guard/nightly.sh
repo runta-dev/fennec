@@ -10,6 +10,9 @@
 #      when the Mac is online.
 #   5. The cloud browser in a message (FEN-708): key/click to pixels on the
 #      cloud computer, and from the Mac through the real resident stream.
+# The app comes from the bundle path the build prints (BUILD_ONLY_OK … bundle
+# PATH): builds rotate over slots and reuse shared packages, so slot 1's
+# build/ directory may hold another commit.
 # Then `perf-guard judge` checks p95 budgets and two-consecutive-run (>20%)
 # median regressions and writes $RESULTS/latest.md, latest.json, history.jsonl
 # and runs/. Exit 1 = a check failed, 2 = the guard itself could not run.
@@ -64,7 +67,9 @@ if gzip -9 -c "$work/fixture.json" | "${SSH_WORKER[@]}" "umask 077; mkdir -p $re
       cd ~/repos/runta-dev/fennec && git fetch -q origin main
       ~/.local/bin/fennec-macbook-dev-build --build-only --tag perf-guard $SHA >$remote/build.log 2>&1
       rm -rf $remote/app $remote/src && mkdir -p $remote/src
-      ditto ~/repos/runta-dev/fennec-build/build/Fennec.app $remote/app/Fennec.app
+      app_src=\$(grep '^BUILD_ONLY_OK ' $remote/build.log | tail -n 1 | sed 's/.*, bundle //; s/)\$//')
+      [ -d \"\$app_src\" ] || app_src=~/repos/runta-dev/fennec-build/build/Fennec.app
+      ditto \"\$app_src\" $remote/app/Fennec.app
       git archive $SHA go.mod go.sum internal third_party scripts/perf-guard | tar -x -C $remote/src
       (cd $remote/src && go build -o $remote/perf-guard ./scripts/perf-guard)
       $remote/perf-guard desktop -as-console-user=false -binary $remote/app/Fennec.app/Contents/MacOS/fennec-desktop \
@@ -114,6 +119,13 @@ else
   log "computer-latency build failed"
 fi
 
+# O3·KR1 (FEN-829): main batch build pipeline numbers from Jarvis's build log.
+if sh "$TREE/scripts/build-kr.sh" --format perf-guard > "$work/build-pipeline.json" 2>"$work/build-pipeline.log"; then
+  reports+=("$work/build-pipeline.json")
+else
+  log "build pipeline numbers unavailable: $(tail -n 1 "$work/build-pipeline.log")"
+fi
+
 # FEN-676: before failing any 2nd-consecutive >20% median regression, compare
 # the candidate metrics against the last clean baseline (or parent) commit on
 # the exact same fixture so data growth is labeled "data_change" instead of a
@@ -152,7 +164,9 @@ if [ "$CMP_COUNT" -gt 0 ]; then
           cd ~/repos/runta-dev/fennec
           ~/.local/bin/fennec-macbook-dev-build --build-only --tag perf-guard-cmp $CMP_SHA >$remote/cmp-build.log 2>&1
           rm -rf $remote/cmp-app && mkdir -p $remote/cmp-app
-          ditto ~/repos/runta-dev/fennec-build/build/Fennec.app $remote/cmp-app/Fennec.app
+          app_src=\$(grep '^BUILD_ONLY_OK ' $remote/cmp-build.log | tail -n 1 | sed 's/.*, bundle //; s/)\$//')
+          [ -d \"\$app_src\" ] || app_src=~/repos/runta-dev/fennec-build/build/Fennec.app
+          ditto \"\$app_src\" $remote/cmp-app/Fennec.app
           if [ -n '$CMP_DESKTOP_OPS' ]; then
             $remote/perf-guard desktop -as-console-user=false -binary $remote/cmp-app/Fennec.app/Contents/MacOS/fennec-desktop \
               -fixture $remote/fixture.json -dir $remote/cmp-run -out $remote/cmp-desktop.json -source $CMP_SHA -only '$CMP_DESKTOP_OPS' || rc=\$?

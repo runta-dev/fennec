@@ -33,6 +33,28 @@ type artifactRecord struct {
 	Desktop   bool      `json:"desktop"`
 	BuildID   string    `json:"build_id"`
 	StartedAt time.Time `json:"started_at"`
+	At        time.Time `json:"at"`
+	Failure   string    `json:"failure_reason"`
+}
+
+// queueState is what the build log and request registry say about main.
+type queueState struct {
+	Waiting   []request
+	Artifacts []artifactRecord
+	// Failed counts finished, non-preempted failures per source SHA, so a
+	// restarted controller does not rebuild a broken main head every minute.
+	Failed     map[string]int
+	LastFailed map[string]time.Time
+}
+
+// retryFailedAfter is how long one failed build of a SHA blocks a retry; a
+// second failure blocks it until main moves (infrastructure failures such as
+// a locked keychain get one automatic retry).
+const retryFailedAfter = 10 * time.Minute
+
+func (queue queueState) blocked(sha string, now time.Time) bool {
+	count := queue.Failed[sha]
+	return count >= 2 || (count == 1 && now.Sub(queue.LastFailed[sha]) < retryFailedAfter)
 }
 
 type attempt struct {
@@ -124,11 +146,12 @@ func (control *controller) ancestor(ctx context.Context, before, after string) (
 	return false, err
 }
 
-func (control *controller) pending(ctx context.Context) ([]request, error) {
+func (control *controller) pending(ctx context.Context) (queueState, error) {
+	queue := queueState{Failed: map[string]int{}, LastFailed: map[string]time.Time{}}
 	var artifacts []artifactRecord
 	file, err := os.Open(filepath.Join(control.State, "builds.jsonl"))
 	if err != nil && !os.IsNotExist(err) {
-		return nil, err
+		return queue, err
 	}
 	if err == nil {
 		defer file.Close()
@@ -144,10 +167,16 @@ func (control *controller) pending(ctx context.Context) ([]request, error) {
 					build.CompilingSince = record.StartedAt
 				}
 			}
-			if (record.Event == "finish" || record.Event == "reuse") && record.ExitCode == 0 && !record.Preempted && record.Desktop && fullSHA.MatchString(record.SHA) {
+			if record.Event == "finish" && record.Desktop && !record.Preempted && (record.ExitCode != 0 || record.Failure != "") {
+				queue.Failed[record.SHA]++
+				if record.At.After(queue.LastFailed[record.SHA]) {
+					queue.LastFailed[record.SHA] = record.At
+				}
+			}
+			if (record.Event == "finish" || record.Event == "reuse") && record.ExitCode == 0 && record.Failure == "" && !record.Preempted && record.Desktop && fullSHA.MatchString(record.SHA) {
 				mainAncestor, err := control.ancestor(ctx, record.SHA, "origin/main")
 				if err != nil {
-					return nil, err
+					return queue, err
 				}
 				if info, err := os.Stat(record.Artifact); mainAncestor && err == nil && info.IsDir() {
 					artifacts = append(artifacts, record)
@@ -155,15 +184,16 @@ func (control *controller) pending(ctx context.Context) ([]request, error) {
 			}
 		}
 		if err := scanner.Err(); err != nil {
-			return nil, err
+			return queue, err
 		}
 	}
+	queue.Artifacts = artifacts
 	entries, err := os.ReadDir(filepath.Join(control.State, "requests"))
 	if os.IsNotExist(err) {
-		return nil, nil
+		return queue, nil
 	}
 	if err != nil {
-		return nil, err
+		return queue, err
 	}
 	var pending []request
 	for _, file := range entries {
@@ -172,17 +202,17 @@ func (control *controller) pending(ctx context.Context) ([]request, error) {
 		}
 		data, err := os.ReadFile(filepath.Join(control.State, "requests", file.Name()))
 		if err != nil {
-			return nil, err
+			return queue, err
 		}
 		var candidate request
 		if json.Unmarshal(data, &candidate) != nil || !fullSHA.MatchString(candidate.SHA) || !threadKey.MatchString(candidate.Thread) {
-			return nil, fmt.Errorf("invalid request %s", file.Name())
+			return queue, fmt.Errorf("invalid request %s", file.Name())
 		}
 		covered := false
 		for _, artifact := range artifacts {
 			contains, err := control.ancestor(ctx, candidate.SHA, artifact.SHA)
 			if err != nil {
-				return nil, err
+				return queue, err
 			}
 			if contains {
 				covered = true
@@ -194,7 +224,19 @@ func (control *controller) pending(ctx context.Context) ([]request, error) {
 		}
 	}
 	sort.Slice(pending, func(before, after int) bool { return pending[before].QueuedAt.Before(pending[after].QueuedAt) })
-	return pending, nil
+	queue.Waiting = pending
+	return queue, nil
+}
+
+// mainCovered reports whether a published artifact already contains sha.
+func (control *controller) mainCovered(ctx context.Context, sha string, artifacts []artifactRecord) (bool, error) {
+	for _, artifact := range artifacts {
+		contains, err := control.ancestor(ctx, sha, artifact.SHA)
+		if err != nil || contains {
+			return contains, err
+		}
+	}
+	return false, nil
 }
 
 func shouldPreempt(started, now time.Time, estimate time.Duration, threshold float64) bool {
@@ -280,11 +322,20 @@ func (control *controller) tick(ctx context.Context) error {
 	if err != nil || !fullSHA.MatchString(sha) {
 		return fmt.Errorf("cannot resolve main: %s", sha)
 	}
-	waiting, err := control.pending(ctx)
+	queue, err := control.pending(ctx)
 	if err != nil {
 		return err
 	}
-	if len(waiting) == 0 && len(control.active) == 0 {
+	waiting := queue.Waiting
+	// Every push to main gets a package, not only registered requests:
+	// push-to-installable is measured per push (FEN-829).
+	covered, err := control.mainCovered(ctx, sha, queue.Artifacts)
+	if err != nil {
+		return err
+	}
+	blocked := control.failed[sha] || queue.blocked(sha, time.Now())
+	mainBuilding := control.active[sha] != nil && !control.active[sha].Cancelled
+	if len(waiting) == 0 && len(control.active) == 0 && (covered || blocked) {
 		if control.idleSince.IsZero() {
 			control.idleSince = time.Now()
 		}
@@ -314,10 +365,11 @@ func (control *controller) tick(ctx context.Context) error {
 			needed = needed || !alreadyBuilding
 		}
 	}
-	if err := control.event("queue", map[string]any{"waiting_threads": threads, "waiting_count": len(waiting), "active_builds": len(control.active), "main_sha": sha}); err != nil {
+	needed = needed || (!covered && !mainBuilding)
+	if err := control.event("queue", map[string]any{"waiting_threads": threads, "waiting_count": len(waiting), "active_builds": len(control.active), "main_sha": sha, "main_covered": covered, "main_blocked": blocked}); err != nil {
 		return err
 	}
-	if !needed || control.failed[sha] || control.active[sha] != nil {
+	if !needed || blocked || control.active[sha] != nil {
 		return nil
 	}
 	for _, build := range control.active {

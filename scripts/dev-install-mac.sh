@@ -86,9 +86,8 @@ main() {
     [ ! -e "$installed_app/Contents/MacOS/fennec-desktop" ] || desktop=1
   fi
   case "$desktop" in 0|1) ;; *) fail 'FENNEC_BUILD_DESKTOP must be 0 or 1' ;; esac
-  recorder_source="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/cmd/dev-build-record/main.go"
   recorder="$state_dir/dev-build-record-$$"
-  GOMAXPROCS=2 go build -p 1 -o "$recorder" "$recorder_source"
+  (cd "$(dirname -- "$0")/.." && GOMAXPROCS=2 go build -p 1 -o "$recorder" ./cmd/dev-build-record)
   record_started=0
   record_cache=unknown
   record_id=${FENNEC_DEV_BUILD_ID:-$(hostname)-$started-$$}
@@ -119,7 +118,8 @@ main() {
     pool_seed
     record_started=$(date +%s)
     record_cache=cold
-    [ ! -d "$build_dir/desktop/target/debug" ] || record_cache=warm
+    # build-macos.sh builds the Desktop with --release.
+    [ ! -d "$build_dir/desktop/target/release/.fingerprint" ] || record_cache=warm
     record_build start
     record_active=1
     build
@@ -174,13 +174,22 @@ record_build() {
     set -- "$@" --preempted
   fi
   if [ "$desktop" = 1 ]; then set -- "$@" --desktop; fi
+  # On finish the recorder attributes rebuilt Rust units to the commits
+  # since the slot's previous checkout (fingerprints written during the build).
+  if [ "$record_event" = finish ] && [ -n "${build_dir:-}" ] && [ -d "$build_dir" ]; then
+    set -- "$@" --build-dir "$build_dir"
+  fi
   "$recorder" --state "$state_dir" --repo "$source_repo" --event "$record_event" \
     --sha "$sha" --build-id "$record_id" --started "$record_started" \
+    --previous-sha "${build_previous_sha:-}" \
     --cache "$record_cache" --slot "${pool_slot:-pending}" --artifact "${app:-}" "$@"
 }
 
 checkout_build_dir() {
-  if [ ! -e "$build_dir/.git" ]; then
+  build_previous_sha=
+  if [ -e "$build_dir/.git" ]; then
+    build_previous_sha=$(git -C "$build_dir" rev-parse --verify --quiet HEAD 2>/dev/null || true)
+  else
     step "creating the build worktree $build_dir"
     git -C "$source_repo" worktree prune
     git -C "$source_repo" worktree add --detach "$build_dir" "$sha"
