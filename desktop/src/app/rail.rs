@@ -68,7 +68,16 @@ fn rail_compact_row(icon: impl IntoElement, name: SharedString, bright: bool) ->
 /// Monitors groups' (`group_label`), its text in line with the rows' names'
 /// column start (the Archived label's inset).
 fn rail_group_label(key: &str, count: usize) -> Div {
-    FennecWindow::group_label(key, count, None).px(px(ROW_INSET + 10.0)).pt(px(14.0)).pb(px(4.0))
+    let label = if count == 0 {
+        // FEN-749: the Sessions group stays for its +; no "0".
+        h_flex().text_size(px(12.0)).text_color(c("f_muted")).child(t(match key {
+            "other_sessions" => "rail_sessions",
+            key => key,
+        }))
+    } else {
+        FennecWindow::group_label(key, count, None)
+    };
+    label.px(px(ROW_INSET + 10.0)).pt(px(14.0)).pb(px(4.0))
 }
 
 pub(super) fn archived_label_optical_offset(label: SharedString, window: &Window) -> Pixels {
@@ -1006,16 +1015,36 @@ impl FennecWindow {
                 .into_any_element()
             })
             .collect();
-        if rows.is_empty() {
+        // FEN-749 (#2960): the group is "Sessions", with a + that offers a
+        // Terminal or an agent on the cloud computer (Fennec's early
+        // sidebar had it). While a search hides every row, so does the group.
+        if rows.is_empty() && !query.is_empty() {
             return None;
         }
+        let open = self.context_menu_for_new_session();
+        let plus = ui::key_stop(ui::compact_icon_button("rail-new-session", "plus"), ui::tab_tier::RAIL, true)
+            .debug_selector(|| "rail-new-session".into())
+            .my(px(-6.0))
+            .when(open, |d| d.bg(c("f_line")))
+            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
+                let at = match event {
+                    ClickEvent::Mouse(m) => m.up.position,
+                    _ => window.mouse_position(),
+                };
+                this.open_new_session_menu(at, window, cx);
+            }));
         Some(
             v_flex()
                 .id("rail-other-sessions")
                 .debug_selector(|| "rail-other-sessions".into())
                 .w_full()
                 .flex_none()
-                .child(rail_group_label("other_sessions", rows.len()))
+                .child(
+                    rail_group_label("other_sessions", rows.len())
+                        .pr(px(ROW_INSET + 2.0))
+                        .child(div().flex_1())
+                        .child(plus),
+                )
                 .child(
                     v_flex()
                         .w_full()

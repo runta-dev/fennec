@@ -61,6 +61,9 @@ pub(super) enum Target {
     /// FEN-749: a sidebar Other Sessions row (a cloud session outside every
     /// project), by its address.
     OtherSession(String),
+    /// FEN-749: the sidebar Sessions group's +: a Terminal or one of
+    /// these agents, started on the cloud computer.
+    NewSession(Vec<String>),
     /// FEN-491: Settings' Agent button: the agents to pick from.
     Agents { project: String, current: String, agents: Vec<String> },
 }
@@ -84,6 +87,9 @@ enum Action {
     QuoteText(String),
     /// FEN-491: the project's single agent, picked in Settings.
     ProjectAgent(String, String),
+    /// FEN-749: starts this agent ("shell": a Terminal) on the cloud
+    /// computer and opens it.
+    StartSession(String),
     /// FEN-749: ends a cloud session outside every project.
     StopSession(String),
 }
@@ -350,6 +356,10 @@ impl FennecWindow {
                     .collect()
                 }
             }
+            Target::NewSession(agents) => std::iter::once("shell".to_owned())
+                .chain(agents)
+                .map(|a| Item { label: "rail_terminal", icon: "term", action: Action::StartSession(a) })
+                .collect(),
             Target::OtherSession(address) => vec![
                 Item {
                     label: "context_open_terminal",
@@ -422,6 +432,56 @@ impl FennecWindow {
         cx.notify();
     }
 
+    /// FEN-749: whether the sidebar Sessions +'s menu is open (its button
+    /// stays lit meanwhile).
+    pub(super) fn context_menu_for_new_session(&self) -> bool {
+        self.context_menu.as_ref().is_some_and(|m| m.items.first().is_some_and(|i| matches!(&i.action, Action::StartSession(a) if a == "shell")))
+    }
+
+    /// FEN-749: the Sessions +: Terminal and the agents Settings › Agents
+    /// lists (`/v1/agents`), read again each time; until the first read
+    /// answers, every agent Fennec runs.
+    pub(super) fn open_new_session_menu(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let agents = self.rail_agents.clone().unwrap_or_else(|| {
+            ["claude", "codex", "kimi", "agy", "opencode", "cursor", "grok", "pi"].map(str::to_owned).to_vec()
+        });
+        self.open_context_menu(Target::NewSession(agents), position, window, cx);
+        let Some(scope) = self.board_scope.clone() else { return };
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let read = cx.background_spawn(async move { scope.run(board::ready_agents) }).await;
+            let _ = this.update(cx, |this, _| {
+                if let Some(agents) = read.ok().filter(|a| !a.is_empty()) {
+                    this.rail_agents = Some(agents);
+                }
+            });
+        }));
+    }
+
+    /// FEN-749: starts `agent` ("shell": a login shell) on the cloud
+    /// computer, outside every project, and opens its terminal once the
+    /// listing shows it (`starting`, as New session did).
+    fn start_cloud_session(&mut self, agent: String, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::preview::active() {
+            return;
+        }
+        let origin = self.route.clone();
+        self.starting = Some(String::new());
+        cx.notify();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let started = cx.background_spawn(async move { board::start_session(&agent) }).await;
+            let _ = this.update_in(cx, |this, window, cx| match started {
+                Ok(name) => {
+                    this.starting = (this.route == origin).then_some(name);
+                    this.terminals_changed(window, cx);
+                }
+                Err(e) => {
+                    this.starting = None;
+                    this.say(format!("{e:#}"), cx);
+                }
+            });
+        }));
+    }
+
     /// FEN-491: Settings' Agent button opens the agents to pick from, the
     /// current one marked, under the pointer.
     pub(crate) fn open_agent_menu(
@@ -492,6 +552,7 @@ impl FennecWindow {
             Some(Action::CloseTab(key)) if !crate::preview::active() => {
                 self.close_tab_key(key, window, cx)
             }
+            Some(Action::StartSession(agent)) => self.start_cloud_session(agent, window, cx),
             // The listing drops the row at once; the cloud stops it.
             Some(Action::StopSession(key)) if !crate::preview::active() => {
                 self.close_cloud_session(key, window, cx)
@@ -745,6 +806,10 @@ impl FennecWindow {
                                 .map(|d| match &item.action {
                                     // FEN-491: an agent shows its own icon and name.
                                     Action::ProjectAgent(_, agent) => d
+                                        .child(ui::agent_icon(agent, 14.0))
+                                        .child(crate::sessions::agent_name(agent).to_string()),
+                                    // FEN-749: agents in their own colors; Terminal, the term glyph.
+                                    Action::StartSession(agent) if agent != "shell" => d
                                         .child(ui::agent_icon(agent, 14.0))
                                         .child(crate::sessions::agent_name(agent).to_string()),
                                     _ => d

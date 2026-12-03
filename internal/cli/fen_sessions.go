@@ -83,10 +83,10 @@ func fenParseSessions(data []byte, runtimeID string) ([]fenSession, error) {
 			continue
 		}
 		agent := terminal.Labels["fennec.agent"]
-		if !launcher.Supported[agent] {
+		if !launcher.Attachable(agent) {
 			agent = strings.TrimSuffix(terminal.Agent, ".js")
 		}
-		if !launcher.Supported[agent] {
+		if !launcher.Attachable(agent) {
 			continue
 		}
 		// Every 5 s per session: check the identities only (FEN-468: building

@@ -190,3 +190,16 @@ func TestFenSessionTitleMatchesMacPanel(t *testing.T) {
 		}
 	}
 }
+
+// FEN-749: a cloud Terminal session (agent "shell") is listed, so `fen
+// attach` reaches it; an unlabeled shell still is not.
+func TestFenSessionListKeepsCloudShellSessions(t *testing.T) {
+	data, _ := json.Marshal(map[string]any{"terminals": []map[string]any{
+		{"address": "t1", "state": "live", "agent": "fennec-terminal", "labels": map[string]string{"fennec.session": "quiet-pond", "fennec.agent": "shell"}},
+		{"address": "t2", "state": "live", "agent": "bash"},
+	}})
+	sessions, err := fenParseSessions(data, "01a1b144-56c1-7fc2-a4ab-cf8d84f8543e")
+	if err != nil || len(sessions) != 1 || sessions[0].Receipt.Agent != "shell" || sessions[0].Receipt.SessionID != "quiet-pond" {
+		t.Fatalf("sessions %+v err %v", sessions, err)
+	}
+}

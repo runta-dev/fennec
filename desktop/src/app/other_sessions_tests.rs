@@ -65,11 +65,24 @@ fn other_sessions_sit_under_the_projects_and_open_their_terminal(cx: &mut TestAp
     app.read_with(cx, |app, _| assert!(app.route == Some(Route::Session("cloud:t1".into())), "the row opens its session"));
 }
 
+// FEN-749 (#2960): with no session the Sessions group keeps only its label
+// and + (no rows, no empty text); its + offers Terminal and the agents.
 #[gpui::test]
-fn no_other_sessions_no_group(cx: &mut TestAppContext) {
-    let (_app, cx) = window(cx, vec![session("cloud:t3", &"a".repeat(32), "/root/.fen/x", "fennec", State::Working, 50)]);
-    assert!(cx.debug_bounds("rail-other-sessions").is_none());
-    assert!(cx.debug_bounds("rail-queue-fennec").is_some());
+fn no_sessions_leaves_the_label_and_its_plus(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx, vec![session("cloud:t3", &"a".repeat(32), "/root/.fen/x", "fennec", State::Working, 50)]);
+    assert!(cx.debug_bounds("rail-other-sessions").is_some());
+    assert!(cx.debug_bounds("rail-other-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").is_none());
+    let plus = cx.debug_bounds("rail-new-session").expect("the + on the Sessions label");
+    let rail = cx.debug_bounds("rail").unwrap();
+    assert!(plus.right() <= rail.right());
+    cx.simulate_click(plus.center(), Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        let labels = app.context_menu_labels();
+        assert_eq!(labels.first(), Some(&"rail_terminal"), "Terminal first");
+        assert!(labels.len() > 1, "then the agents");
+        assert!(app.route == Some(Route::Project("fennec".into())), "nothing starts before a pick");
+    });
 }
 
 // FEN-749: a Codex that never reported a status runs under `fennec-terminal`;
@@ -115,4 +128,18 @@ fn right_click_offers_stop_session(cx: &mut TestAppContext) {
         assert_eq!(app.context_menu_labels(), vec!["context_open_terminal", "context_stop_session"]);
         assert!(app.route == Some(Route::Project("fennec".into())), "the menu, not the session");
     });
+}
+
+// FEN-749: a cloud Terminal (agent "shell") is a session outside every
+// project, drawn with the terminal glyph and titled by its name (its folder
+// is the home folder).
+#[test]
+fn a_cloud_terminal_is_listed_by_its_name() {
+    let mut shell = session("cloud:t9", "quiet-pond", "/root", "", State::Idle, 5);
+    shell.agent = "shell".into();
+    let list = [shell];
+    let other = crate::sessions::other_sessions(&list);
+    assert_eq!(other.len(), 1);
+    assert_eq!(crate::sessions::other_session_title(other[0]), "quiet-pond");
+    assert!(crate::sessions::agent_icon(&other[0].agent).is_none());
 }

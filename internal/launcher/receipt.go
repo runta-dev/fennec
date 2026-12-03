@@ -17,7 +17,7 @@ type LaunchReceipt struct {
 }
 
 func SaveReceipt(directory string, receipt LaunchReceipt) error {
-	if !filepath.IsAbs(directory) || !Supported[receipt.Agent] {
+	if !filepath.IsAbs(directory) || !Attachable(receipt.Agent) {
 		return fmt.Errorf("invalid receipt location or agent")
 	}
 	if _, err := AttachArgs(receipt.RuntimeID, receipt.Address, receipt.SessionID, directory); err != nil {

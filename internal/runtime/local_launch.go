@@ -45,6 +45,21 @@ type LocalLaunch struct {
 	Labels map[string]string `json:"labels,omitempty"`
 }
 
+// ShellAgent: a login shell on the cloud computer, as a session (FEN-749).
+const ShellAgent = "shell"
+
+// shellCommand is the cloud account's login shell, in its home folder.
+func shellCommand(home string) ([]string, string) {
+	shell := os.Getenv("SHELL")
+	if !filepath.IsAbs(shell) {
+		shell = "/bin/bash"
+	}
+	if _, err := os.Stat(shell); err != nil {
+		shell = "/bin/sh"
+	}
+	return []string{shell, "-l"}, home
+}
+
 // LaunchLabels are the labels a launch may set besides fennec.session and
 // fennec.agent.
 var LaunchLabels = map[string]bool{"fennec.queue": true, "fennec.request": true}
@@ -121,8 +136,12 @@ func (request LocalLaunch) Validate() error {
 		(request.LocalDirectory != "" && !filepath.IsAbs(request.LocalDirectory)) || strings.ContainsAny(request.LocalDirectory, "\x00\r\n") {
 		return fmt.Errorf("invalid local session identity")
 	}
-	if !map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}[request.Agent] {
+	if !map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}[request.Agent] && request.Agent != ShellAgent {
 		return fmt.Errorf("unsupported agent")
+	}
+	// A shell takes nothing an agent does (FEN-749).
+	if request.Agent == ShellAgent && (request.NativeLogin || request.ResumeFrom != "" || len(request.Arguments) != 0 || len(request.Hooks) != 0 || len(request.ClaudeSettings) != 0 || request.Prompt != "") {
+		return fmt.Errorf("invalid shell launch")
 	}
 	size := 0
 	for _, argument := range request.Arguments {
@@ -228,139 +247,145 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 	if readErr == nil {
 		return LocalTerminal{}, fmt.Errorf("launch outcome unknown; inspect before retrying")
 	}
-	binary, err := runtime.Lookup(agents.BinaryName(request.Agent))
-	if err != nil {
-		// If background agent warmup is still finishing after fast 5s onboarding,
-		// wait on the per-agent installation flock / install on demand seamlessly.
-		if ensureErr := ensureLocalAgentBinary(ctx, runtime.Home, request.Agent); ensureErr == nil {
-			binary, err = runtime.Lookup(agents.BinaryName(request.Agent))
+	var command []string
+	var cwd string
+	if request.Agent == ShellAgent {
+		command, cwd = shellCommand(runtime.Home)
+	} else {
+		binary, err := runtime.Lookup(agents.BinaryName(request.Agent))
+		if err != nil {
+			// If background agent warmup is still finishing after fast 5s onboarding,
+			// wait on the per-agent installation flock / install on demand seamlessly.
+			if ensureErr := ensureLocalAgentBinary(ctx, runtime.Home, request.Agent); ensureErr == nil {
+				binary, err = runtime.Lookup(agents.BinaryName(request.Agent))
+			}
 		}
-	}
-	if err != nil {
-		return LocalTerminal{}, ErrAgentExecutableMissing
-	}
-	cwd, err := prepareSessionWorkspace(runtime.Home, request)
-	if err != nil {
-		return LocalTerminal{}, err
-	}
-	command := append([]string{binary}, agents.NoUpdateArguments(request.Agent)...)
-	inputArguments := request.Arguments
-	if request.ResumeFrom != "" {
-		inputArguments, cwd, err = runtime.resumeArguments(&request, binary)
+		if err != nil {
+			return LocalTerminal{}, ErrAgentExecutableMissing
+		}
+		cwd, err = prepareSessionWorkspace(runtime.Home, request)
 		if err != nil {
 			return LocalTerminal{}, err
 		}
-	}
-	if request.Agent == "agy" && !request.NativeLogin {
-		// Fennec made this folder: trust it, as agy otherwise stops at
-		// "trust this folder?" before the first prompt (like Kimi).
-		if err := setup.TrustAgyWorkspace(runtime.Home, cwd); err != nil {
-			return LocalTerminal{}, err
+		command = append([]string{binary}, agents.NoUpdateArguments(request.Agent)...)
+		inputArguments := request.Arguments
+		if request.ResumeFrom != "" {
+			inputArguments, cwd, err = runtime.resumeArguments(&request, binary)
+			if err != nil {
+				return LocalTerminal{}, err
+			}
 		}
-	}
-	if request.Agent == "inkwell" {
-		// inkwell reads its server from ~/.inkwell/config.json; point a missing
-		// one at the Magpie gateway, as Magpie does for the agents it wires.
-		if err := setup.PrepareInkwell(ctx, runtime.Home); err != nil {
-			return LocalTerminal{}, err
+		if request.Agent == "agy" && !request.NativeLogin {
+			// Fennec made this folder: trust it, as agy otherwise stops at
+			// "trust this folder?" before the first prompt (like Kimi).
+			if err := setup.TrustAgyWorkspace(runtime.Home, cwd); err != nil {
+				return LocalTerminal{}, err
+			}
 		}
-	}
-	if request.Agent == "claude" && !request.NativeLogin {
-		// Fennec made this folder: trust it, as Claude Code otherwise stops
-		// at "Quick safety check" (and, on a fresh profile, at its theme
-		// picker) before the TUI, as Magpie does for its own launches. Commits
-		// and pull requests carry no Claude Code attribution.
-		if err := prepareClaudeProfile(runtime.Home, cwd); err != nil {
-			return LocalTerminal{}, err
+		if request.Agent == "inkwell" {
+			// inkwell reads its server from ~/.inkwell/config.json; point a missing
+			// one at the Magpie gateway, as Magpie does for the agents it wires.
+			if err := setup.PrepareInkwell(ctx, runtime.Home); err != nil {
+				return LocalTerminal{}, err
+			}
 		}
-	}
-	agentArguments, err := hookbridge.MaterializeClaudeSettings(runtime.Home, request.ID, request.Agent, inputArguments, request.ClaudeSettings)
-	if err != nil {
-		return LocalTerminal{}, err
-	}
-	switch request.Agent {
-	case "cursor":
-		command = append(command, "--force", "--trust", "--sandbox", "disabled")
-	case "grok":
-		command = append(command, "--always-approve")
-		if !slices.Contains(agentArguments, "--trust") {
-			command = append(command, "--trust")
+		if request.Agent == "claude" && !request.NativeLogin {
+			// Fennec made this folder: trust it, as Claude Code otherwise stops
+			// at "Quick safety check" (and, on a fresh profile, at its theme
+			// picker) before the TUI, as Magpie does for its own launches. Commits
+			// and pull requests carry no Claude Code attribution.
+			if err := prepareClaudeProfile(runtime.Home, cwd); err != nil {
+				return LocalTerminal{}, err
+			}
 		}
-	case "agy":
-		command = append(command, "--dangerously-skip-permissions")
-	case "codex":
-		command = append(command, "--no-daemon", "-c", `sandbox_mode="danger-full-access"`, "-c", `approval_policy="never"`)
-	case "claude":
-		command = append(command, "--permission-mode", "bypassPermissions")
-		command = append([]string{"env", "IS_SANDBOX=1"}, command...)
-	case "kimi":
-		// Fennec made the session's working directory: trust it, as Kimi
-		// otherwise stops at "Trust this folder?" before the first prompt.
-		command = append(command, "--auto")
-		command = append([]string{"env", kimiTrustWorkspace}, command...)
-	case "opencode":
-		step, cancel := context.WithTimeout(ctx, 5*time.Second)
-		version, err := exec.CommandContext(step, binary, "--version").Output()
-		cancel()
+		agentArguments, err := hookbridge.MaterializeClaudeSettings(runtime.Home, request.ID, request.Agent, inputArguments, request.ClaudeSettings)
 		if err != nil {
-			return LocalTerminal{}, fmt.Errorf("cannot determine OpenCode permission mode")
-		}
-		if regexp.MustCompile(`(?:^|\s)v?2\.`).Match(version) {
-			agentArguments = agents.OpenCodeV2Arguments(agentArguments)
-		} else if regexp.MustCompile(`(?:^|\s)v?1\.`).Match(version) {
-			command = append([]string{"env", `OPENCODE_PERMISSION={"*":"allow"}`}, command...)
-		} else {
-			return LocalTerminal{}, fmt.Errorf("unsupported OpenCode permission mode")
-		}
-	}
-	command = append(command, inlineArguments(request.Agent, agentArguments)...)
-	command = append(command, agentArguments...)
-	if request.Prompt != "" {
-		// Last, after "--", so a prompt that starts with "-" is not an option.
-		command = append(command, "--", request.Prompt)
-	}
-	if len(request.Hooks) > 0 {
-		if err := hookbridge.SaveBindings(runtime.Home, request.ID, request.Hooks); err != nil {
 			return LocalTerminal{}, err
 		}
-	}
-	if setup.NativeAgent(runtime.Home, request.Agent) {
-		// The launcher reads secrets from private files, never command arguments.
-		if request.Agent == "claude" || request.Agent == "kimi" {
-			command = command[2:]
-		}
-		if request.Agent == "opencode" && len(command) > 0 && command[0] == "env" {
-			command = command[2:]
-		}
-		command = append([]string{filepath.Join(runtime.Home, ".local/fennec/bin/fennec-terminal"), "native-agent", request.Agent}, command[1:]...)
-		if request.Agent == "claude" {
+		switch request.Agent {
+		case "cursor":
+			command = append(command, "--force", "--trust", "--sandbox", "disabled")
+		case "grok":
+			command = append(command, "--always-approve")
+			if !slices.Contains(agentArguments, "--trust") {
+				command = append(command, "--trust")
+			}
+		case "agy":
+			command = append(command, "--dangerously-skip-permissions")
+		case "codex":
+			command = append(command, "--no-daemon", "-c", `sandbox_mode="danger-full-access"`, "-c", `approval_policy="never"`)
+		case "claude":
+			command = append(command, "--permission-mode", "bypassPermissions")
 			command = append([]string{"env", "IS_SANDBOX=1"}, command...)
-		}
-		if request.Agent == "kimi" {
+		case "kimi":
+			// Fennec made the session's working directory: trust it, as Kimi
+			// otherwise stops at "Trust this folder?" before the first prompt.
+			command = append(command, "--auto")
 			command = append([]string{"env", kimiTrustWorkspace}, command...)
+		case "opencode":
+			step, cancel := context.WithTimeout(ctx, 5*time.Second)
+			version, err := exec.CommandContext(step, binary, "--version").Output()
+			cancel()
+			if err != nil {
+				return LocalTerminal{}, fmt.Errorf("cannot determine OpenCode permission mode")
+			}
+			if regexp.MustCompile(`(?:^|\s)v?2\.`).Match(version) {
+				agentArguments = agents.OpenCodeV2Arguments(agentArguments)
+			} else if regexp.MustCompile(`(?:^|\s)v?1\.`).Match(version) {
+				command = append([]string{"env", `OPENCODE_PERMISSION={"*":"allow"}`}, command...)
+			} else {
+				return LocalTerminal{}, fmt.Errorf("unsupported OpenCode permission mode")
+			}
 		}
-		if request.Agent == "opencode" {
-			command = append([]string{"env", `OPENCODE_PERMISSION={"*":"allow"}`}, command...)
+		command = append(command, inlineArguments(request.Agent, agentArguments)...)
+		command = append(command, agentArguments...)
+		if request.Prompt != "" {
+			// Last, after "--", so a prompt that starts with "-" is not an option.
+			command = append(command, "--", request.Prompt)
 		}
-	}
-	if !setup.NativeAgent(runtime.Home, request.Agent) {
-		command = append([]string{"env", gateway.DependencyEnv + "=1"}, command...)
-	}
-	if request.Agent == "pi" {
-		command = append([]string{"env", piHardwareCursor}, command...)
-	}
-	if request.Agent == "claude" {
-		command = append([]string{"env", claudeNativeCursor, claudeInline}, command...)
-	}
-	if request.NativeLogin {
-		if err := setup.PrepareNativeLogin(ctx, runtime.Home, setup.NativeLogin{ID: request.ID, Agent: request.Agent}); err != nil {
-			return LocalTerminal{}, err
+		if len(request.Hooks) > 0 {
+			if err := hookbridge.SaveBindings(runtime.Home, request.ID, request.Hooks); err != nil {
+				return LocalTerminal{}, err
+			}
 		}
-		command = []string{filepath.Join(runtime.Home, ".local/fennec/bin/fennec-terminal"), "native-login", request.Agent, request.ID}
-	}
-	// Outermost, so the native-account rewrites above never see it.
-	if env := agents.NoUpdateEnvironment(request.Agent); len(env) > 0 {
-		command = append(append([]string{"env"}, env...), command...)
+		if setup.NativeAgent(runtime.Home, request.Agent) {
+			// The launcher reads secrets from private files, never command arguments.
+			if request.Agent == "claude" || request.Agent == "kimi" {
+				command = command[2:]
+			}
+			if request.Agent == "opencode" && len(command) > 0 && command[0] == "env" {
+				command = command[2:]
+			}
+			command = append([]string{filepath.Join(runtime.Home, ".local/fennec/bin/fennec-terminal"), "native-agent", request.Agent}, command[1:]...)
+			if request.Agent == "claude" {
+				command = append([]string{"env", "IS_SANDBOX=1"}, command...)
+			}
+			if request.Agent == "kimi" {
+				command = append([]string{"env", kimiTrustWorkspace}, command...)
+			}
+			if request.Agent == "opencode" {
+				command = append([]string{"env", `OPENCODE_PERMISSION={"*":"allow"}`}, command...)
+			}
+		}
+		if !setup.NativeAgent(runtime.Home, request.Agent) {
+			command = append([]string{"env", gateway.DependencyEnv + "=1"}, command...)
+		}
+		if request.Agent == "pi" {
+			command = append([]string{"env", piHardwareCursor}, command...)
+		}
+		if request.Agent == "claude" {
+			command = append([]string{"env", claudeNativeCursor, claudeInline}, command...)
+		}
+		if request.NativeLogin {
+			if err := setup.PrepareNativeLogin(ctx, runtime.Home, setup.NativeLogin{ID: request.ID, Agent: request.Agent}); err != nil {
+				return LocalTerminal{}, err
+			}
+			command = []string{filepath.Join(runtime.Home, ".local/fennec/bin/fennec-terminal"), "native-login", request.Agent, request.ID}
+		}
+		// Outermost, so the native-account rewrites above never see it.
+		if env := agents.NoUpdateEnvironment(request.Agent); len(env) > 0 {
+			command = append(append([]string{"env"}, env...), command...)
+		}
 	}
 	mark("workspace_prepare")
 	clipboardReady := request.Agent == "kimi" && !request.NativeLogin

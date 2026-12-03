@@ -140,7 +140,7 @@ fn tab_reveals_sessions_without_scrolling_the_channel(cx: &mut TestAppContext) {
 
 /// From the message box, Tab goes through the channel's buttons, the
 /// project pane (its four tabs, then the Sessions cards), the sidebar's
-/// projects, its top row, Settings, and back to the box. The box keeps
+/// projects and its Sessions +, its top row, Settings, and back to the box. The box keeps
 /// its text (Tab doesn't indent it).
 #[gpui::test]
 fn tab_walks_the_window_from_the_message_box_and_back(cx: &mut TestAppContext) {
@@ -162,7 +162,8 @@ fn tab_walks_the_window_from_the_message_box_and_back(cx: &mut TestAppContext) {
     assert!(count(tab_tier::CHANNEL) >= 1, "the channel's event line: {tiers:?}");
     // Four tabs, two cards, request 2's Mark done.
     assert_eq!(count(tab_tier::PANE), 7, "{tiers:?}");
-    assert_eq!(count(tab_tier::RAIL), 3, "one stop per project: {tiers:?}");
+    // One stop per project, then the Sessions group's + (FEN-749).
+    assert_eq!(count(tab_tier::RAIL), 4, "projects and the Sessions +: {tiers:?}");
     assert_eq!(count(tab_tier::RAIL_TOP), 2, "search and New project: {tiers:?}");
     assert_eq!(count(tab_tier::RAIL_FOOT), 1, "Settings: {tiers:?}");
     // ⇧Tab goes back: from the box to Settings.

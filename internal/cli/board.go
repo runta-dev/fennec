@@ -633,7 +633,16 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			Project string `json:"project"`
 			Message string `json:"message"`
 		}
-		if json.Unmarshal(raw, &params) != nil || !board.Agents[params.Agent] || len(params.Message) > 16000 || len(params.Model) > 80 || strings.ContainsAny(params.Model, "\x00\r\n") {
+		if json.Unmarshal(raw, &params) != nil {
+			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid session"}
+		}
+		// FEN-749: "shell" is a plain terminal on the cloud computer, with
+		// no model, message or project.
+		shell := params.Agent == launcher.ShellAgent
+		if shell && (params.Model != "" || strings.TrimSpace(params.Message) != "" || params.Project != "") {
+			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid session"}
+		}
+		if (!board.Agents[params.Agent] && !shell) || len(params.Message) > 16000 || len(params.Model) > 80 || strings.ContainsAny(params.Model, "\x00\r\n") {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid session"}
 		}
 		message := strings.TrimSpace(params.Message)

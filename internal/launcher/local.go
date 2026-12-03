@@ -14,6 +14,14 @@ import (
 
 var Supported = map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}
 
+// ShellAgent is a plain login shell on the cloud computer, started like an
+// agent session (Desktop's sidebar Sessions +, Terminal; FEN-749). It is not
+// a Supported agent: no shims, entries or Mac launches.
+const ShellAgent = "shell"
+
+// Attachable: a session of this agent can be listed and attached.
+func Attachable(agent string) bool { return Supported[agent] || agent == ShellAgent }
+
 // ResolveOriginal excludes the shim directory and every alias of the running
 // executable, including symlinks and hard links. Relative PATH entries are
 // deliberately excluded to avoid executing a project-local impersonator.

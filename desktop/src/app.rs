@@ -267,6 +267,8 @@ pub struct FennecWindow {
     new_project: Option<NewProject>,
     /// A session asked for and not yet listed: shown once it appears.
     starting: Option<String>,
+    /// FEN-749: the agents the sidebar Sessions + offers (`/v1/agents`).
+    rail_agents: Option<Vec<String>>,
     pub(crate) settings: crate::project_settings::State,
     pub(crate) app_preferences: crate::app_preferences::State,
     /// Settings › Cloud computer export/import dialog (THI-188).
@@ -458,6 +460,7 @@ impl FennecWindow {
             leaving: Vec::new(),
             new_project: None,
             starting: None,
+            rail_agents: None,
             settings: Default::default(),
             archive: None,
             app_preferences: if connect {crate::app_preferences::State::load()} else {Default::default()},
@@ -1024,6 +1027,14 @@ impl FennecWindow {
                     let (id, text) = (m.id, m.body.clone());
                     self.open_message_menu(id, text, at, window, cx);
                 }
+            }
+            // FEN-749: the sidebar Sessions +'s menu, under the button.
+            (Some("new-session-menu"), xy, _) => {
+                let at = xy
+                    .and_then(|xy| xy.split_once(','))
+                    .and_then(|(x, y)| Some(point(px(x.parse::<f32>().ok()?), px(y.parse::<f32>().ok()?))))
+                    .unwrap_or(point(px(290.0), px(440.0)));
+                self.open_new_session_menu(at, window, cx);
             }
             // FEN-749: an Other Sessions row's menu (by session name), at the point.
             (Some("other-menu"), Some(name), xy) => {
@@ -3035,7 +3046,7 @@ impl FennecWindow {
                 "integrations" => "monitor_integrations",
                 "routines" => "monitor_routines",
                 "projects" => "projects",
-                "other_sessions" => "other_sessions",
+                "other_sessions" => "rail_sessions",
                 _ => "resolved",
             }))
             .child(number)
