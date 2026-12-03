@@ -90,15 +90,11 @@ func run() (result error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
-	secret, err := exec.CommandContext(ctx, "gcloud", "secrets", "versions", "access", "latest", "--project=runta-integration", "--secret=runta-integration-31c80598-api-supabase-secret-key").Output()
-	if err != nil {
-		return fmt.Errorf("Integration test authentication unavailable: %w", err)
-	}
 	var session struct {
 		AccessToken string              `json:"access_token"`
 		User        struct{ ID string } `json:"user"`
 	}
-	err = request(ctx, "POST", "https://auth.runta.xyz/auth/v1/token?grant_type=password", "", strings.TrimSpace(string(secret)), map[string]string{"email": account.Email, "password": account.Password}, &session)
+	err = request(ctx, "POST", "https://auth.runta.xyz/auth/v1/token?grant_type=password", "", "sb_publishable_Nr9eGltgOAIbrt_TwKfmrA_ZXHyBfHq", map[string]string{"email": account.Email, "password": account.Password}, &session)
 	if err != nil {
 		return err
 	}
