@@ -55,8 +55,63 @@ needs-you, failed or unknown threads resolved; it does not silently terminate a
 working agent. A follow-up on a non-running thread starts a new run according to
 the same backend rules as Desktop.
 
+```sh
+fen session download --project my-project --number 12 out/0001.mbox -o /tmp/0001.mbox --json
+fen session download --project my-project --number 12 out/review.bundle --max-bytes 134217728
+```
+
+`download` copies one file out of the thread's cloud session workspace
+(`~/.fen/<session>`) to the caller, so artifacts such as a `git format-patch`
+mbox or a `git bundle` never travel in reply text and cannot be truncated. The
+remote path is relative to the workspace; an absolute path must lie inside it.
+The flags may come before or after the path (`--` ends them). Without `-o` the
+file is saved under its base name in the current directory; `-o` may name a file
+or an existing directory. A thread that ran on the Mac has no cloud workspace
+and exits 6. The result is always JSON:
+
+```json
+{"project":"my-project","number":12,"session":"…","path":"out/0001.mbox","bytes":48210,
+ "sha256":"…","remote_sha256":"…","verified":true,"local_path":"/tmp/0001.mbox"}
+```
+
+- **Integrity.** The session hashes exactly the bytes it sends (`remote_sha256`,
+  in a trailer after the data); the client hashes the bytes it receives
+  (`sha256`). The file is only renamed into place when the byte count and both
+  hashes agree, so `verified` is always `true` on success. A mismatch
+  (`checksum_mismatch`) or a stream that ends early (`incomplete_transfer`)
+  exits 1 and leaves no partial file. A file that changes while it is read
+  fails on the session (`file_changed`, exit 1) instead of being vouched for.
+- **Size.** `--max-bytes` defaults to 64 MiB and cannot exceed 512 MiB. A larger
+  file exits 2 (`too_large`) naming its size, before any data moves; the client
+  enforces the limit itself and does not trust the session's header. Data
+  streams through small buffers into a temporary file next to the destination
+  (`.name.download-*`), never into memory. The resident socket stream is paced,
+  so the default `--timeout` is 10 minutes (more for a larger `--max-bytes`);
+  downloads only read, so a timeout or exit 5 can simply be retried.
+- **Destination.** An existing local file is never replaced (exit 6,
+  `conflict`, checked before transfer and again at the final step) unless
+  `--force`; the rename is atomic. `-o -` is refused; stdout carries the JSON.
+- **Confinement.** `..` anywhere in the path, a path outside the workspace,
+  and a symlink that resolves outside it (also through a parent directory) are
+  refused with exit 2, using `EvalSymlinks` plus a re-check, and the open itself
+  cannot leave the workspace (`os.Root`). Paths outside the workspace are never
+  confirmed to exist. Only regular files are sent: directories, pipes, devices
+  and sockets exit 2. A missing file or workspace exits 4.
+
+The transport is `fennec-terminal session-download --session <id> --max-bytes N -- <path>`
+on the cloud computer, run over the daemon's resident command socket
+(`sessions.download.open` hands the CLI a one-shot local stream, the same
+mechanism as `transfer.open`). Its stdout is a header line
+`{"fennec_download":1,"path":…,"bytes":N}`, exactly `N` raw bytes, then a
+trailer line `{"sha256":…,"bytes":N}`; a refusal is one
+`{"error":{code,message,exit_code}}` line on stderr and a non-zero status, and
+never a trailer. A cloud computer that does not have the subcommand yet answers
+as unavailable (exit 5): retry after it updates. The runtime is given no
+credentials; the Mac's daemon owns the account.
+
 `--body -` and `--text -` read up to 64 KiB from stdin, preserving newlines.
-Use `--timeout 90s` to change the default 60-second operation timeout.
+Use `--timeout 90s` to change the default 60-second operation timeout (`download`
+defaults to 10 minutes).
 `--author` defaults to `me`; authentication and runtime ownership come from the
 daemon, never from this display name.
 
@@ -76,5 +131,6 @@ the mutation to avoid duplicate work.
 | output | Read the thread, then `sessions.read` for its current session |
 | answer | `board.call`: POST `/v1/projects/{id}/requests/{n}/answer` |
 | stop | Read the thread, then `sessions.stop` for its current session |
+| download | Read the thread, then `sessions.download.open` and `fennec-terminal session-download` on the cloud computer |
 | retry | `board.call`: POST `/v1/projects/{id}/requests/{n}/retry` |
 | done | `board.call`: PATCH `/v1/projects/{id}/requests/{n}` with `status: resolved` |

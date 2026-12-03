@@ -214,6 +214,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 		})
 	}
 	controller.Additional["transfer.open"] = services.openTransfer
+	controller.Additional["sessions.download.open"] = services.openDownload
 	controller.Additional["hc.open"] = services.openHC
 	for method, handler := range newBYOCControl(home, manager).handlers() {
 		controller.Additional[method] = handler

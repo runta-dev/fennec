@@ -23,7 +23,7 @@ func TestMain(m *testing.M) {
 	if os.Getenv("FENNEC_CPU_GROUP_ROOT") == "" {
 		os.Setenv("FENNEC_CPU_GROUP_ROOT", filepath.Join(os.TempDir(), "fennec-terminal-test-cpu"))
 	}
-	if len(os.Args) >= 2 && (os.Args[1] == "traffic-broker" || os.Args[1] == "receive-project" || os.Args[1] == "workload-exec" || os.Args[1] == "sftp-stdio") {
+	if len(os.Args) >= 2 && (os.Args[1] == "traffic-broker" || os.Args[1] == "receive-project" || os.Args[1] == "workload-exec" || os.Args[1] == "sftp-stdio" || os.Args[1] == "session-download") {
 		main()
 		return
 	}

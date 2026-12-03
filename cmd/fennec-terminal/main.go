@@ -33,6 +33,7 @@ import (
 	"fennec/internal/queuescheduler"
 	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/sensors"
+	"fennec/internal/sessiondownload"
 	"fennec/internal/setup"
 	"fennec/internal/stackdump"
 	"fennec/internal/tailnet"
@@ -231,6 +232,13 @@ func run() (int, error) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP, syscall.SIGPIPE)
 		defer stop()
 		return 0, board.Watch(ctx, home, os.Stdin, os.Stdout)
+	}
+	// A file out of a session workspace for `fen session download`: the Mac's
+	// daemon runs this over the resident command socket and verifies the stream.
+	if len(os.Args) >= 2 && os.Args[1] == sessiondownload.Subcommand {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+		defer stop()
+		return sessiondownload.Command(ctx, home, os.Args[2:], os.Stdout, os.Stderr), nil
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "archive" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)

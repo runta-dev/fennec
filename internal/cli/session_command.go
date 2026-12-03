@@ -21,6 +21,7 @@ import (
 const sessionHelp = `Usage: fen session <command> --project <id> [--number <n>] [--json]
   create  --title <title> (--body <text|-> | --body-file <path>) [--attach <file>...] [--agent <agent>] [--cloud|--local]
   steer   --number <n> (--body <text|-> | --body-file <path>) [--attach <file>...]  (waits until the agent has submitted it, else fails with "queued, not submitted: <reason>")
+  download --number <n> <remote-path> [-o <local>] [--max-bytes N] [--force]  (copy one file from the session's workspace; sha256 verified end to end)
   status  --number <n>  (state, waiting question, messages and reports)
   output  --number <n>  (thread plus current terminal output)
   answer  --number <n> --question <id> [--text <text|-> | --picks '[[0]]' | --allow | --deny]
@@ -29,7 +30,8 @@ const sessionHelp = `Usage: fen session <command> --project <id> [--number <n>] 
   done    --number <n>  (mark a review, needs-you, failed or unknown thread done)
 All commands return JSON. Use --body - or --text - to read stdin; --body-file to read a file.
 --attach <file> (repeatable on create/steer) stages up to 8 regular files of 8 MiB each outside the 64 KiB body cap; each is put next to the session and named in the prompt so the agent can read it. Example: fen session create --project starter --title "Review PR" --body - --attach pr.diff < prompt.md
-Optional: --author <name> (default: me), --timeout <duration> (default: 60s; steer waits up to 2m30s for the agent to confirm).
+download <remote-path> is relative to the session workspace (~/.fen/<session>); an absolute path must lie inside it. '..' and symlinks leaving the workspace are refused; only regular files are sent. The file is streamed to a temp file next to -o (default: its base name in the current directory), its sha256 is computed on the session and re-verified here, and only then is it renamed into place; a mismatch or truncated stream exits 1 and leaves nothing. An existing local file is never replaced unless --force. --max-bytes caps the size (default 64 MiB, at most 512 MiB; over the cap exits 2). Result: {project, number, session, path, bytes, sha256, remote_sha256, verified, local_path}. Example: fen session download --project starter --number 12 out/0001.mbox -o /tmp/p.mbox --json
+Optional: --author <name> (default: me), --timeout <duration> (default: 60s; steer waits up to 2m30s for the agent to confirm; download waits 10m, longer for a larger --max-bytes).
 create --cloud / --local overrides automatic routing for that session only
 and does not rewrite shared agent routing.
 Exit codes: 0 success, 1 operation failed, 2 invalid input, 3 sign-in required,
@@ -159,6 +161,10 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 		for _, name := range []string{"number", "question", "text", "picks", "allow", "deny", "author"} {
 			allowed[name] = true
 		}
+	case "download":
+		for _, name := range []string{"number", "o", "output", "max-bytes", "force"} {
+			allowed[name] = true
+		}
 	case "status", "output", "stop", "retry", "done":
 		allowed["number"] = true
 	default:
@@ -181,10 +187,32 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 	allow := flags.Bool("allow", false, "")
 	deny := flags.Bool("deny", false, "")
 	cloud := flags.Bool("cloud", false, "")
+	downloadShort := flags.String("o", "", "")
+	downloadLong := flags.String("output", "", "")
+	maxBytes := flags.Int64("max-bytes", 0, "")
+	force := flags.Bool("force", false, "")
 	local := flags.Bool("local", false, "")
 	flags.BoolVar(&jsonErrors, "json", jsonErrors, "")
 	timeout := flags.Duration("timeout", time.Minute, "")
-	if err := flags.Parse(args[1:]); err != nil {
+	// Flags may follow the path (fen session download ... <path> -o out); the
+	// flag package stops at the first positional argument, so parse in rounds.
+	rest := args[1:]
+	var positional []string
+	if action == "download" {
+		for i, arg := range rest {
+			if arg == "--" {
+				positional, rest = append(positional, rest[i+1:]...), rest[:i]
+				break
+			}
+		}
+	}
+	parseErr := flags.Parse(rest)
+	for action == "download" && parseErr == nil && flags.NArg() > 0 {
+		positional = append(positional, flags.Arg(0))
+		rest = flags.Args()[1:]
+		parseErr = flags.Parse(rest)
+	}
+	if err := parseErr; err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			_, err = io.WriteString(output, sessionHelp)
 			return err
@@ -200,7 +228,7 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 			badFlag = true
 		}
 	})
-	if badFlag || flags.NArg() != 0 {
+	if badFlag || flags.NArg() != 0 || action != "download" && len(positional) != 0 {
 		return invalid("Unexpected argument for this session command; run fen session --help")
 	}
 	if !sessionProjectID.MatchString(*project) || *timeout <= 0 {
@@ -240,12 +268,36 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 		}
 		return readText(*body)
 	}
-	if action == "steer" {
-		explicit := false
-		flags.Visit(func(value *flag.Flag) { explicit = explicit || value.Name == "timeout" })
-		if !explicit {
-			*timeout = steerConfirmTimeout
+	explicitTimeout := false
+	flags.Visit(func(value *flag.Flag) { explicitTimeout = explicitTimeout || value.Name == "timeout" })
+	if action == "steer" && !explicitTimeout {
+		*timeout = steerConfirmTimeout
+	}
+	if action == "download" {
+		if len(positional) != 1 {
+			return invalid("Supply exactly one remote path inside the session workspace")
 		}
+		request := sessionDownloadRequest{project: *project, number: *number, path: positional[0], output: *downloadShort, force: *force}
+		if *downloadShort != "" && *downloadLong != "" {
+			return invalid("Use either -o or --output")
+		}
+		if *downloadLong != "" {
+			request.output = *downloadLong
+		}
+		flags.Visit(func(value *flag.Flag) {
+			if value.Name == "max-bytes" {
+				request.maxBytes = *maxBytes
+				if request.maxBytes == 0 {
+					request.maxBytes = -1 // explicit zero is invalid, not "default"
+				}
+			}
+		})
+		if !explicitTimeout {
+			*timeout = downloadTimeoutFor(request.maxBytes)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), *timeout)
+		defer cancel()
+		return runSessionDownload(ctx, call, request, output)
 	}
 	path := "/v1/projects/" + *project + "/requests"
 	if action != "create" {

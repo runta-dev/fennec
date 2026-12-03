@@ -44,7 +44,7 @@ func managedTransferFixture(t *testing.T, limits ...time.Duration) (*daemonServi
 	ready := make(chan struct{})
 	controlDone := make(chan error, 1)
 	go func() {
-		controlDone <- control.Serve(ctx, filepath.Join(home, ".config/fennec/ipc/control.sock"), map[string]control.Handler{"transfer.open": s.openTransfer}, func() { close(ready) })
+		controlDone <- control.Serve(ctx, filepath.Join(home, ".config/fennec/ipc/control.sock"), map[string]control.Handler{"transfer.open": s.openTransfer, "sessions.download.open": s.openDownload}, func() { close(ready) })
 	}()
 	select {
 	case <-ready:
