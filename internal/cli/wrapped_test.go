@@ -58,11 +58,31 @@ func newWrappedFake(t *testing.T, found []string, input string, tty bool) *wrapp
 func TestWrappedNoAgentsSkipsPrompt(t *testing.T) {
 	f := newWrappedFake(t, nil, "y\n", true)
 	err := runWrapped(nil, f.io)
-	if err == nil || !strings.HasPrefix(err.Error(), "No agent history found on this machine") || !strings.Contains(err.Error(), "Kimi Code and Antigravity") {
+	if err == nil || !strings.HasPrefix(err.Error(), "No agent history found on this device") || !strings.Contains(err.Error(), "Kimi Code and Antigravity") {
 		t.Fatalf("err %v", err)
 	}
 	if f.stderr.Len() != 0 || f.collected != 0 {
 		t.Fatalf("prompted or read: %q %d", f.stderr.String(), f.collected)
+	}
+}
+
+// TestWrappedErrorsSayThisDevice pins the user-facing errors to "this device".
+func TestWrappedErrorsSayThisDevice(t *testing.T) {
+	f := newWrappedFake(t, []string{"claude"}, "", false)
+	f.io.cacheDir = ""
+	err := runWrapped([]string{"--yes"}, f.io)
+	if err == nil || err.Error() != "fen wrapped: no cache folder on this device; pass --html <dir>" {
+		t.Fatalf("err %v", err)
+	}
+	none := newWrappedFake(t, nil, "y\n", true)
+	err = runWrapped(nil, none.io)
+	if err == nil || !strings.HasPrefix(err.Error(), "No agent history found on this device, so there is nothing to wrap yet.\n") {
+		t.Fatalf("err %v", err)
+	}
+	for _, e := range []error{err} {
+		if regexp.MustCompile(`(?i)this (computer|machine|mac)\b`).MatchString(e.Error()) {
+			t.Fatalf("error still names the machine: %v", e)
+		}
 	}
 }
 
@@ -72,10 +92,7 @@ func TestWrappedNonTTYNeedsYes(t *testing.T) {
 	if err == nil || err.Error() != "fen wrapped: cannot ask for confirmation here; run it in a terminal or pass --yes" || f.collected != 0 {
 		t.Fatalf("err %v collected %d", err, f.collected)
 	}
-	want := "Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.\n" +
-		"It makes no model calls and uses 0 tokens.\n" +
-		"It computes counts only (sessions, messages, days, tokens where available).\n" +
-		"No session or conversation content is shown, stored, or uploaded.\n"
+	want := strings.Join(wrapped.IntroConsent(f.io.goos), "\n") + "\n"
 	if f.stderr.String() != want {
 		t.Fatalf("stderr %q, want %q", f.stderr.String(), want)
 	}
@@ -88,27 +105,17 @@ func TestWrappedDecline(t *testing.T) {
 		if err := runWrapped(nil, f.io); err != nil {
 			t.Fatal(err)
 		}
-		want := "Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.\n" +
-			"It makes no model calls and uses 0 tokens.\n" +
-			"It computes counts only (sessions, messages, days, tokens where available).\n" +
-			"No session or conversation content is shown, stored, or uploaded.\n" +
-			"Continue? [Y/n] Nothing was read.\n"
+		want := strings.Join(wrapped.IntroConsent(f.io.goos), "\n") + "\nContinue? [Y/n] Nothing was read.\n"
 		if f.stderr.String() != want || f.collected != 0 || f.stdout.Len() != 0 || len(f.opened) != 0 {
 			t.Fatalf("%q: stderr %q collected %d", answer, f.stderr.String(), f.collected)
 		}
 	}
 }
 
+// TestWrappedConsentPrompt pins the terminal's consent text to the approved
+// desktop copy: the headline, the one-line promise, the Details paragraph and
+// one "Name: paths" line per agent, then the Continue question.
 func TestWrappedConsentPrompt(t *testing.T) {
-	wantLines := []string{
-		"Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.",
-		"It makes no model calls and uses 0 tokens.",
-		"It computes counts only (sessions, messages, days, tokens where available).",
-		"No session or conversation content is shown, stored, or uploaded.",
-		"Continue? [Y/n] ",
-	}
-	wantPrompt := strings.Join(wantLines, "\n")
-
 	for _, tc := range []struct {
 		name  string
 		goos  string
@@ -125,40 +132,24 @@ func TestWrappedConsentPrompt(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := f.stderr.String()
-			want := wantPrompt + "Nothing was read.\n"
+			wantLines := []string{
+				"See your year with your agents.",
+				"Only counts from your local history. Nothing uploaded, no model calls.",
+				"Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
+			}
+			for _, source := range wrapped.SourceList(tc.goos) {
+				wantLines = append(wantLines, source.Name+": "+source.Paths)
+			}
+			want := strings.Join(wantLines, "\n") + "\nContinue? [Y/n] Nothing was read.\n"
 			if got != want {
 				t.Fatalf("consent output = %q, want %q", got, want)
 			}
-			promptPart := strings.TrimSuffix(got, "Nothing was read.\n")
-			lines := strings.Split(promptPart, "\n")
-			if len(lines) != 5 {
-				t.Fatalf("prompt line count = %d, want 5: %q", len(lines), lines)
+			if len(wantLines) != 3+len(wrapped.Agents) {
+				t.Fatalf("consent has %d lines, want 3 plus one per agent", len(wantLines))
 			}
-			for i, wantLine := range wantLines {
-				if lines[i] != wantLine {
-					t.Fatalf("line %d = %q, want %q", i+1, lines[i], wantLine)
-				}
-			}
-			for _, forbidden := range []string{
-				"Reading local agent history:",
-				"~/.claude",
-				"~/.codex",
-				"~/.cursor",
-				"state.vscdb",
-				"~/.grok",
-				"~/.pi",
-				"~/.kimi-code",
-				"~/.gemini",
-				"Claude Code",
-				"Codex",
-				"Cursor",
-				"Grok CLI",
-				"Grok Bot",
-				"Kimi Code",
-				"Antigravity",
-			} {
-				if strings.Contains(got, forbidden) {
-					t.Fatalf("consent output unexpectedly contains %q:\n%s", forbidden, got)
+			for _, old := range []string{"Fen Wrapped will run", "Nothing leaves", "0 tokens", "\x1b", "\u25b8", "\u25be", "Details"} {
+				if strings.Contains(got, old) {
+					t.Fatalf("consent output unexpectedly contains %q:\n%s", old, got)
 				}
 			}
 			lower := strings.ToLower(got)
@@ -166,6 +157,46 @@ func TestWrappedConsentPrompt(t *testing.T) {
 				t.Fatalf("consent violates copy rules:\n%s", got)
 			}
 		})
+	}
+}
+
+// TestWrappedConsentSharesDesktopConstants proves the terminal text is built
+// from the same constants the desktop dialog's generated copy carries, not a
+// second hard-coded copy. The fake runs as darwin, the goos ConsentCopy lists.
+func TestWrappedConsentSharesDesktopConstants(t *testing.T) {
+	f := newWrappedFake(t, wrapped.Agents, "n\n", true)
+	if f.io.goos != "darwin" {
+		t.Fatalf("fake goos = %q", f.io.goos)
+	}
+	if err := runWrapped(nil, f.io); err != nil {
+		t.Fatal(err)
+	}
+	c := wrapped.ConsentCopy()
+	want := []string{wrapped.IntroLine1, wrapped.IntroLine2, wrapped.IntroDetails}
+	if c.IntroLine1 != want[0] || c.IntroLine2 != want[1] || c.Details != want[2] {
+		t.Fatalf("desktop copy diverged from the constants: %+v", c)
+	}
+	for _, source := range c.Sources {
+		want = append(want, source.Name+": "+source.Paths)
+	}
+	lines := strings.Split(f.stderr.String(), "\n")
+	if len(lines) < len(want) {
+		t.Fatalf("too few lines: %q", lines)
+	}
+	for i, line := range want {
+		if lines[i] != line {
+			t.Fatalf("line %d = %q, want %q", i+1, lines[i], line)
+		}
+	}
+	// The CLI source carries no second copy of the wording.
+	data, err := os.ReadFile("wrapped.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{wrapped.IntroLine1, wrapped.IntroLine2, wrapped.IntroDetails, "Only counts from", "Only stats are used"} {
+		if strings.Contains(string(data), text) {
+			t.Errorf("wrapped.go hard-codes %q; use the wrapped constants", text)
+		}
 	}
 }
 
@@ -271,6 +302,14 @@ func TestWrappedJSONAndFlags(t *testing.T) {
 	if strings.Contains(fenControlHelp, "lists the agents it found") || !strings.Contains(fenControlHelp, "asks before reading; --yes skips the question") {
 		t.Fatalf("wrapped help has outdated consent wording")
 	}
+	for _, line := range strings.Split(fenControlHelp, "\n") {
+		if !strings.Contains(line, "fen wrapped [") {
+			continue
+		}
+		if !strings.Contains(line, "read from this device only") || regexp.MustCompile(`(?i)this (computer|machine|mac)\b`).MatchString(line) {
+			t.Fatalf("wrapped help must say this device: %s", line)
+		}
+	}
 	for _, args := range [][]string{{"--json", "--html"}, {"--json", "--no-open"}, {"--json", "--chrome", "x"}, {"--music", "track.mp3"}, {"--music"}, {"--year", "1999"}} {
 		f := newWrappedFake(t, []string{"claude"}, "y\n", true)
 		if err := runWrapped(args, f.io); err == nil || err.Error() != wrappedUsage {
@@ -281,20 +320,20 @@ func TestWrappedJSONAndFlags(t *testing.T) {
 	if err := runWrapped([]string{"--json"}, f.io); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(f.stdout.String(), "{") || strings.Contains(f.stdout.String(), "Fen Wrapped will run on this computer") || len(f.opened) != 0 {
+	if !strings.HasPrefix(f.stdout.String(), "{") || strings.Contains(f.stdout.String(), wrapped.IntroLine1) || len(f.opened) != 0 {
 		t.Fatalf("stdout %q opened %v", f.stdout.String(), f.opened)
 	}
-	if !strings.Contains(f.stderr.String(), "Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.") {
+	if !strings.Contains(f.stderr.String(), wrapped.IntroLine1+"\n"+wrapped.IntroLine2+"\n"+wrapped.IntroDetails+"\n") {
 		t.Fatalf("stderr missing notice: %q", f.stderr.String())
 	}
 	fj := newWrappedFake(t, []string{"claude"}, "", false)
 	if err := runWrapped([]string{"--yes", "--json"}, fj.io); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(fj.stdout.String(), "{") || strings.Contains(fj.stdout.String(), "Fen Wrapped will run on this computer") {
+	if !strings.HasPrefix(fj.stdout.String(), "{") || strings.Contains(fj.stdout.String(), wrapped.IntroLine1) {
 		t.Fatalf("--yes --json stdout %q", fj.stdout.String())
 	}
-	if strings.Contains(fj.stderr.String(), "Continue?") || !strings.Contains(fj.stderr.String(), "Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.") {
+	if strings.Contains(fj.stderr.String(), "Continue?") || !strings.Contains(fj.stderr.String(), wrapped.IntroLine1+"\n"+wrapped.IntroLine2+"\n"+wrapped.IntroDetails+"\n") {
 		t.Fatalf("--yes --json stderr %q", fj.stderr.String())
 	}
 }
@@ -515,7 +554,7 @@ func TestWrappedAskConsentCopy(t *testing.T) {
 	wantAsk := strings.Join(wrapped.AskIntro(), "\n") + "\n" + quoted + "\n" + wrapped.AskCost + "\n" + wrapped.AskQuestion + "\n"
 	// Continue? is printed without a trailing newline; writeAskConsent's
 	// leading blank Fprintln supplies it before the ask block.
-	want := strings.Join(wrapped.ReadConsent(), "\n") + "\nContinue? [Y/n] \n" + wantAsk
+	want := strings.Join(wrapped.IntroConsent(f.io.goos), "\n") + "\nContinue? [Y/n] \n" + wantAsk
 	if !strings.HasPrefix(f.stderr.String(), want) {
 		t.Fatalf("consent =\n%s\nwant prefix\n%s", f.stderr.String(), want)
 	}

@@ -76,7 +76,7 @@ jobs:
             ./internal/terminalstate \
             ./internal/updater \
             ./internal/launcher \
-            ./internal/wrapped -run 'Liveness|CopyScript|ReadConsent|StageLabel|LoadingCopy|DesktopOptIn'
+            ./internal/wrapped -run 'Liveness|CopyScript|IntroConsent|StageLabel|LoadingCopy|DesktopOptIn'
           go test -count=1 ./internal/cli -run 'Wrapped(Open|Runner|AskConsent|Status)'
           go test -race -count=1 ./internal/cli -run '^TestMagpieCredential'
       - name: Agents Wrapped dialog (JS)

@@ -48,6 +48,6 @@ time env -i HOME="$HOME" PATH=/usr/bin:/bin:/usr/sbin:/sbin /Applications/Fennec
 
 ## Tests / CI
 
-- Go: `go test -count=1 ./internal/wrapped/ -run 'Liveness|CopyScript|ReadConsent'` and `./internal/cli/ -run 'Wrapped'`
+- Go: `go test -count=1 ./internal/wrapped/ -run 'Liveness|CopyScript|IntroConsent'` and `./internal/cli/ -run 'Wrapped'`
 - JS: `node scripts/tests/agents-wrapped.cjs` (also via `make check-ui` on the `check` job)
 - macOS job `macos_test` (“macOS arm64 platform tests”) also runs the Agents Wrapped node test after this change

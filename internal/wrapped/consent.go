@@ -111,20 +111,22 @@ var LoadingSteps = map[string]string{
 	StageRender:  "Writing your Wrapped",
 }
 
-var readConsent = []string{
-	"Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.",
-	"It makes no model calls and uses 0 tokens.",
-	"It computes counts only (sessions, messages, days, tokens where available).",
-	"No session or conversation content is shown, stored, or uploaded.",
-}
-
 var askIntro = []string{
 	"We'll ask up to 3 of your agents for a short note about working with you.",
 	"This is the prompt we'll send:",
 }
 
-// ReadConsent is the required item: reading local logs to count.
-func ReadConsent() []string { return append([]string(nil), readConsent...) }
+// IntroConsent is the terminal's consent text, built from the same constants
+// as the desktop dialog's intro: IntroLine1, IntroLine2, IntroDetails, then
+// one "Name: paths" line per agent from SourceList(goos). The terminal prints
+// it plainly, with no Details toggle.
+func IntroConsent(goos string) []string {
+	out := []string{IntroLine1, IntroLine2, IntroDetails}
+	for _, source := range SourceList(goos) {
+		out = append(out, source.Name+": "+source.Paths)
+	}
+	return out
+}
 
 // AskConsent is the optional item, in order: the intro lines, every line of
 // AskPrompt, then AskCost.

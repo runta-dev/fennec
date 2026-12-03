@@ -2,6 +2,8 @@ package wrapped
 
 import (
 	"bytes"
+	"go/scanner"
+	"go/token"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -94,19 +96,43 @@ func TestDesktopOptInCopy(t *testing.T) {
 	}
 }
 
-func TestReadConsentCopy(t *testing.T) {
+// TestIntroConsentCopy pins the terminal's consent text: the same headline,
+// promise and Details paragraph as the dialog, then one line per agent.
+func TestIntroConsentCopy(t *testing.T) {
 	want := []string{
-		"Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.",
-		"It makes no model calls and uses 0 tokens.",
-		"It computes counts only (sessions, messages, days, tokens where available).",
-		"No session or conversation content is shown, stored, or uploaded.",
+		"See your year with your agents.",
+		"Only counts from your local history. Nothing uploaded, no model calls.",
+		"Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
 	}
-	if strings.Join(ReadConsent(), "\n") != strings.Join(want, "\n") {
-		t.Fatalf("ReadConsent = %q", ReadConsent())
+	for _, goos := range []string{"darwin", "linux", ""} {
+		got := IntroConsent(goos)
+		if len(got) != 3+len(Agents) {
+			t.Fatalf("%q: %d lines, want %d", goos, len(got), 3+len(Agents))
+		}
+		for i, line := range want {
+			if got[i] != line {
+				t.Errorf("%q: line %d = %q, want %q", goos, i+1, got[i], line)
+			}
+		}
+		if got[0] != IntroLine1 || got[1] != IntroLine2 || got[2] != IntroDetails {
+			t.Errorf("%q: the lines are not the shared constants", goos)
+		}
+		for i, source := range SourceList(goos) {
+			if got[3+i] != source.Name+": "+source.Paths || source.Paths == "" {
+				t.Errorf("%q: source line %d = %q", goos, i, got[3+i])
+			}
+		}
+		text := strings.Join(got, "\n")
+		for _, old := range []string{"this computer", "this machine", "Nothing leaves", "0 tokens", IntroDetailsClosed, IntroDetailsOpen} {
+			if strings.Contains(text, old) {
+				t.Errorf("%q: terminal consent still says %q", goos, old)
+			}
+		}
 	}
-	ReadConsent()[0] = "changed"
-	if ReadConsent()[0] != want[0] {
-		t.Fatal("ReadConsent is shared, not copied")
+	got := IntroConsent("darwin")
+	got[0] = "changed"
+	if IntroConsent("darwin")[0] != want[0] {
+		t.Fatal("IntroConsent is shared, not rebuilt")
 	}
 }
 
@@ -202,11 +228,12 @@ func TestSourcesSummary(t *testing.T) {
 	}
 }
 
-// TestNoThisMacInWrappedCopy keeps the machine's old name out of every Wrapped
-// surface; the copy says "this device".
+// TestNoThisMacInWrappedCopy keeps "this Mac", "this computer" and "this
+// machine" out of every Wrapped surface; the copy says "this device". Go
+// files are checked by their string literals only, so comments stay free.
 func TestNoThisMacInWrappedCopy(t *testing.T) {
 	root := filepath.Join("..", "..")
-	bad := regexp.MustCompile(`(?i)this ` + `mac\b`)
+	bad := regexp.MustCompile(`(?i)this (?:` + `mac|computer|machine)\b`)
 	var files []string
 	_ = filepath.WalkDir(filepath.Join(root, "internal", "wrapped"), func(path string, d os.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
@@ -236,8 +263,34 @@ func TestNoThisMacInWrappedCopy(t *testing.T) {
 		case ".png", ".webp", ".svg", ".woff", ".woff2", ".ttf", ".mp3":
 			continue
 		}
-		if data, err := os.ReadFile(f); err == nil && bad.Match(data) {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		if filepath.Ext(f) == ".go" {
+			data = goStringLiterals(data)
+		}
+		if bad.Match(data) {
 			t.Errorf("%s says %q; use \"this device\"", f, bad.Find(data))
+		}
+	}
+}
+
+// goStringLiterals is every string and rune literal of a Go file, one per
+// line, with the comments left out.
+func goStringLiterals(src []byte) []byte {
+	var out []byte
+	fset := token.NewFileSet()
+	file := fset.AddFile("", fset.Base(), len(src))
+	var s scanner.Scanner
+	s.Init(file, src, nil, 0)
+	for {
+		_, tok, lit := s.Scan()
+		if tok == token.EOF {
+			return out
+		}
+		if tok == token.STRING || tok == token.CHAR {
+			out = append(append(out, lit...), '\n')
 		}
 	}
 }

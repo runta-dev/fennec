@@ -147,8 +147,9 @@ func parseWrapped(arguments []string, year int) (wrappedFlags, error) {
 
 const supportedAgents = "fen wrapped reads Claude Code, Codex, Cursor, Grok CLI, Grok Bot, Pi, Kimi Code and Antigravity. Use one of them, then run fen wrapped again."
 
-func writeWrappedConsent(w io.Writer) {
-	for _, line := range wrapped.ReadConsent() {
+// writeWrappedConsent prints the same intro the desktop dialog shows, plainly.
+func writeWrappedConsent(w io.Writer, goos string) {
+	for _, line := range wrapped.IntroConsent(goos) {
 		fmt.Fprintln(w, line)
 	}
 }
@@ -196,9 +197,9 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	w = withWrappedRunLookup(w)
 	found := w.detect(w.home)
 	if len(found) == 0 {
-		return errors.New("No agent history found on this machine, so there is nothing to wrap yet.\n" + supportedAgents)
+		return errors.New("No agent history found on this device, so there is nothing to wrap yet.\n" + supportedAgents)
 	}
-	writeWrappedConsent(w.stderr)
+	writeWrappedConsent(w.stderr, w.goos)
 	in := bufio.NewReader(w.stdin)
 	if !f.yes {
 		if !w.stdinTTY {
@@ -215,7 +216,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	}
 	// Asking agents costs their quota, so it needs its own yes every time:
 	// --yes and --json never ask and never start an agent. With no askable
-	// CLI on this machine the question is skipped and the greeting card is
+	// CLI on this device the question is skipped and the greeting card is
 	// omitted from the deck.
 	resolve := w.resolveAgent
 	askAgents := !f.yes && !f.json && w.stdinTTY && anyAskableCLI(resolve) && confirmAskAgents(in, w.stderr)
@@ -424,7 +425,7 @@ func writeWrapped(r wrapped.Report, f wrappedFlags, w wrappedIO) (string, error)
 		return abs, nil
 	}
 	if w.cacheDir == "" {
-		return "", errors.New("fen wrapped: no cache folder on this computer; pass --html <dir>")
+		return "", errors.New("fen wrapped: no cache folder on this device; pass --html <dir>")
 	}
 	dir := filepath.Join(w.cacheDir, "fennec", "wrapped", strconv.Itoa(f.year))
 	parent := filepath.Dir(dir)
@@ -504,7 +505,7 @@ func localAgentAvailable(agent, home string, getenv func(string) string) bool {
 }
 
 // anyAskableCLI reports whether at least one agent with an ask mode has its
-// CLI on this machine. Desktop-only installs do not count.
+// CLI on this device. Desktop-only installs do not count.
 func anyAskableCLI(resolve func(agent string) bool) bool {
 	if resolve == nil {
 		return false
