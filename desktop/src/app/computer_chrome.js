@@ -2,6 +2,7 @@ options => {
   for (const name of ['background', 'muted', 'text', 'hover']) document.documentElement.style.setProperty(`--computer-${name}`, options[name]);
   const existing = document.getElementById('fennec-computer-close');
   if (existing) {
+    if (options.icon) existing.innerHTML = options.icon;
     existing.title = options.label;
     existing.setAttribute('aria-label', options.label);
     return;

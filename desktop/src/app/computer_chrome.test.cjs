@@ -18,7 +18,7 @@ function chrome() {
   };
   const window = {fennecComputerMode: value => modes.push(value), dispatchEvent() {}, webkit: {messageHandlers: {computer: {postMessage: value => messages.push(value)}}}};
   const install = vm.runInNewContext(`(${readFileSync(__dirname + '/computer_chrome.js', 'utf8')})`, {document, window, Event: class {}});
-  install({icon: '<svg></svg>', label: 'Close', muted: '#888', text: '#eee', hover: '#222', background: '#111'});
+  install({icon: '<svg></svg>', label: 'Minimize', muted: '#888', text: '#eee', hover: '#222', background: '#111'});
   return {window, classes, modes, messages, properties, install, elements, button: document.getElementById('fennec-computer-close')};
 }
 
@@ -34,7 +34,7 @@ test('exit disables input immediately without resizing the live desktop during i
   assert.equal(check.classes.has('fennec-fullscreen'), true);
 });
 
-test('close remains local to the desktop and requests the native exit path', () => {
+test('minimize stays local to the desktop and only asks the native side to collapse', () => {
   const check = chrome();
   let stopped = false;
   check.button.handlers.click({stopPropagation() { stopped = true; }});
@@ -50,6 +50,8 @@ test('theme and language update without replacing the close button or input hand
   check.install({background: '#fafafa', muted: '#666', text: '#111', hover: '#ddd', label: 'Dismiss'});
   assert.equal(check.properties['--computer-background'], '#fafafa');
   assert.equal(check.button.title, 'Dismiss');
+  check.install({background: '#111', muted: '#888', text: '#eee', hover: '#222', label: 'Minimize', icon: '<svg id="line"></svg>'});
+  assert.equal(check.button.innerHTML, '<svg id="line"></svg>');
   assert.equal(check.elements.length, count);
   assert.equal(check.window.fennecComputerMode, mode);
 });
