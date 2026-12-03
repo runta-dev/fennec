@@ -14,10 +14,10 @@ import (
 	"time"
 )
 
-// Command handles `fennec-terminal discord <listen|reply|status|web-login|web-poll|web-import-profile>`.
+// Command handles `fennec-terminal discord <listen|reply|status|web-login|web-poll|web-send|web-import-profile>`.
 func Command(ctx context.Context, home string, args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: fennec-terminal discord <listen|reply|status|web-login|web-poll|web-import-profile> [flags]")
+		return errors.New("usage: fennec-terminal discord <listen|reply|status|web-login|web-poll|web-send|web-import-profile> [flags]")
 	}
 	sub := args[0]
 	rest := args[1:]
@@ -32,10 +32,12 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 		return webLoginCommand(ctx, home, rest, stdout)
 	case "web-poll":
 		return webPollCommand(ctx, home, rest, stdout)
+	case "web-send":
+		return webSendCommand(ctx, home, rest, stdin, stdout)
 	case "web-import-profile":
 		return webImportProfileCommand(home, rest, stdout)
 	default:
-		return fmt.Errorf("discord: unknown subcommand %q (expected listen, reply, status, web-login, web-poll, or web-import-profile)", sub)
+		return fmt.Errorf("discord: unknown subcommand %q (expected listen, reply, status, web-login, web-poll, web-send, or web-import-profile)", sub)
 	}
 }
 
@@ -174,6 +176,51 @@ func webPollCommand(ctx context.Context, home string, args []string, stdout io.W
 		SyncWatchers:  extra,
 		MaxDMs:        *maxDMs,
 	}, stdout)
+}
+
+func webSendCommand(ctx context.Context, home string, args []string, stdin io.Reader, stdout io.Writer) error {
+	fs := flag.NewFlagSet("discord web-send", flag.ContinueOnError)
+	profile := fs.String("profile", DefaultWebProfileDir(home), "persistent Chromium profile directory (when --shared-browser=false)")
+	sharedBrowser := fs.Bool("shared-browser", true, "connect to the resident FEN-647 shared cloud browser via CDP")
+	channelID := fs.String("channel", "", "Discord DM or channel ID")
+	guildID := fs.String("guild", "", "optional Discord server (guild) ID; omit for DMs")
+	replyTo := fs.String("reply-to", "", "optional Discord message ID to reply to")
+	textFlag := fs.String("text", "", "message text to send (reads stdin when empty)")
+	project := fs.String("project", strings.TrimSpace(os.Getenv("FENNEC_PROJECT")), "project ID for monitor connection updates")
+	watcher := fs.String("watcher", strings.TrimSpace(os.Getenv("FENNEC_TRIGGER")), "monitor name for connection updates")
+	syncWatchers := fs.String("sync-watchers", "", "comma-separated extra monitor names whose connection state should stay in sync")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	text := strings.TrimSpace(*textFlag)
+	if text == "" {
+		raw, err := io.ReadAll(io.LimitReader(stdin, 64<<10))
+		if err != nil {
+			return err
+		}
+		text = strings.TrimSpace(string(raw))
+	}
+	var extra []string
+	if raw := strings.TrimSpace(*syncWatchers); raw != "" {
+		for _, part := range strings.Split(raw, ",") {
+			if p := strings.TrimSpace(part); p != "" {
+				extra = append(extra, p)
+			}
+		}
+	}
+	_, err := WebSend(ctx, WebSendOptions{
+		Home:          home,
+		ProfileDir:    *profile,
+		SharedBrowser: *sharedBrowser,
+		ChannelID:     *channelID,
+		GuildID:       *guildID,
+		ReplyTo:       *replyTo,
+		Text:          text,
+		Project:       *project,
+		Watcher:       *watcher,
+		SyncWatchers:  extra,
+	}, stdout)
+	return err
 }
 
 func webImportProfileCommand(home string, args []string, stdout io.Writer) error {

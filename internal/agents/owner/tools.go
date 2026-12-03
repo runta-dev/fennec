@@ -64,6 +64,8 @@ type Tools struct {
 	Usage func() *Usage
 	// DiscordReply sends a reply to a Discord channel, thread, or DM (FEN-554).
 	DiscordReply DiscordReplyFunc
+	// DiscordWebSend sends a Discord message as the logged-in web user (FEN-554).
+	DiscordWebSend DiscordWebSendFunc
 }
 
 // Reviews tracks the "→ review" events handed to one run and which of

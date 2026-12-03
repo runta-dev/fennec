@@ -295,6 +295,20 @@ func run() (int, error) {
 			DiscordReply: func(ctx context.Context, channelID, mentionUserID, replyToMessageID, text string) error {
 				return discord.ReplyWithConfig(ctx, home, channelID, mentionUserID, replyToMessageID, text)
 			},
+			DiscordWebSend: func(ctx context.Context, channelID, guildID, replyToMessageID, text string) (string, string, error) {
+				res, err := discord.WebSend(ctx, discord.WebSendOptions{
+					Home:          home,
+					SharedBrowser: true,
+					ChannelID:     channelID,
+					GuildID:       guildID,
+					ReplyTo:       replyToMessageID,
+					Text:          text,
+				}, nil)
+				if err != nil {
+					return "", "", err
+				}
+				return res.MessageID, res.Link, nil
+			},
 		})
 		scheduler.Run(ctx)
 		return 0, nil

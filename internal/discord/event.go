@@ -96,7 +96,7 @@ func FormatDetail(d MessageData, text string) string {
 	case "dm":
 		kindDesc = "Discord DM to the bot"
 	case "personal_dm":
-		kindDesc = "Discord personal DM (read-only; do not auto-reply without user confirmation)"
+		kindDesc = "Discord personal DM (confirm with the user before replying to an external person)"
 	case "forum_post", "forum_reply":
 		kindDesc = "Discord forum"
 	}
