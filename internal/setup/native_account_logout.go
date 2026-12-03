@@ -35,7 +35,15 @@ func ClearLocalNativeAccount(ctx context.Context, home, agent string) (NativeAcc
 	if !nativeAccountAgent(agent) {
 		return NativeAccountView{}, fmt.Errorf("unsupported agent")
 	}
-	store := NewNativeCredentialStore(ctx, home)
+	return clearLocalNativeAccount(ctx, NewNativeCredentialStore(ctx, home), agent)
+}
+
+// clearLocalNativeAccount takes the store so tests can supply the environment
+// and Keychain instead of reading the host's shell, variables and Keychain.
+func clearLocalNativeAccount(ctx context.Context, store NativeCredentialStore, agent string) (NativeAccountView, error) {
+	if !nativeAccountAgent(agent) {
+		return NativeAccountView{}, fmt.Errorf("unsupported agent")
+	}
 	before, err := localNativeAccountView(ctx, store, agent)
 	if err != nil {
 		return NativeAccountView{}, err

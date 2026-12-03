@@ -38,13 +38,25 @@ func TestClearLocalNativeAccountTable(t *testing.T) {
 			wantErr: errors.New("unsupported agent"),
 		},
 	}
+	// A developer machine or agent session may point pi at its real config or
+	// export provider keys; the fixture must neither see nor touch them.
+	decoy := t.TempDir()
+	nativeFixture(t, decoy, "auth.json", `{"anthropic":{"type":"api_key","key":"host-pi"}}`)
+	t.Setenv("PI_CODING_AGENT_DIR", decoy)
+	t.Setenv("OPENAI_API_KEY", "host-key")
+	t.Setenv("ANTHROPIC_API_KEY", "host-key")
+	t.Cleanup(func() {
+		if _, err := os.Stat(filepath.Join(decoy, "auth.json")); err != nil {
+			t.Errorf("host pi credential touched: %v", err)
+		}
+	})
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			home := t.TempDir()
 			for name, data := range tc.files {
 				nativeFixture(t, home, name, data)
 			}
-			view, err := ClearLocalNativeAccount(ctx, home, tc.agent)
+			view, err := clearLocalNativeAccount(ctx, isolatedNativeStore(home), tc.agent)
 			if tc.wantErr != nil {
 				if err == nil || (errors.Is(tc.wantErr, ErrNativeAccountSignedOut) && !errors.Is(err, ErrNativeAccountSignedOut)) && err.Error() != tc.wantErr.Error() {
 					if tc.wantErr.Error() == "unsupported agent" && err != nil && err.Error() == "unsupported agent" {
@@ -69,6 +81,21 @@ func TestClearLocalNativeAccountTable(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// isolatedNativeStore reads credentials only under home: no host environment,
+// login shell or Keychain.
+func isolatedNativeStore(home string) NativeCredentialStore {
+	return NativeCredentialStore{
+		Source: NativeSource{
+			Home: home,
+			Env:  func(string) string { return "" },
+			Keychain: func(context.Context, string, string) ([]byte, error) {
+				return nil, os.ErrNotExist
+			},
+		},
+		KeychainDelete: func(context.Context, string, string) error { return os.ErrNotExist },
 	}
 }
 
