@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-export PATH="/opt/homebrew/bin:$HOME/.cargo/bin:$PATH"
+export PATH="$PATH:/opt/homebrew/bin:$HOME/.cargo/bin"
 export FENNEC_TEST_MODE=1
 test "$(uname -sm)" = 'Darwin arm64'
 mode=${1:?usage: check-macos.sh package|platform|desktop}
@@ -15,7 +15,7 @@ if [ "${RUNNER_ENVIRONMENT:-}" != github-hosted ]; then
 fi
 case "$mode" in
   package)
-    export FENNEC_SIGN_IDENTITY=- FENNEC_VERSION=0.2.0
+    export FENNEC_SIGN_IDENTITY=- FENNEC_VERSION=0.2.0 FENNEC_BUILD_DESKTOP=0
     scratch=$(mktemp -d)
     trap 'result=$?; rm -rf "$scratch"; if [ -n "${pool_slot:-}" ]; then pool_event "finished:$result"; fi' EXIT
     go -C cua test -race ./cmd/cua-package

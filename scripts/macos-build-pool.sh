@@ -81,7 +81,13 @@ pool_seed() {
   (
     exec 7>>"$(pool_lock_path 1)"
     perl -MFcntl=:flock -e 'open(my $handle, ">&=", 7) or die "$!"; flock($handle, LOCK_EX | LOCK_NB) or exit 1' || exit 0
-    cp -cRp "$pool_base/desktop/target" "$build_dir/desktop/target"
+    pool_clone="$build_dir/desktop/target.clone-$$"
+    trap 'rm -rf "$pool_clone"' EXIT
+    if cp -cRp "$pool_base/desktop/target" "$pool_clone"; then
+      mv "$pool_clone" "$build_dir/desktop/target"
+    else
+      echo 'APFS cache clone unavailable; this slot will populate its own cache' >&2
+    fi
   )
 }
 

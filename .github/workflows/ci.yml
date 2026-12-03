@@ -4,7 +4,7 @@ on:
   pull_request:
   workflow_dispatch:
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 permissions:
   contents: read
@@ -33,7 +33,7 @@ jobs:
   macos_package:
     name: macOS arm64 package check
     runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.FENNEC_MACOS_RUNNERS == 'enabled' && '["self-hosted","macOS","ARM64","fennec-ci"]' || '["macos-15"]') }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ vars.FENNEC_MACOS_RUNNERS == 'enabled' && github.ref == 'refs/heads/main' && 45 || 20 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -48,7 +48,7 @@ jobs:
   macos_test:
     name: macOS arm64 platform tests
     runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.FENNEC_MACOS_RUNNERS == 'enabled' && '["self-hosted","macOS","ARM64","fennec-ci"]' || '["macos-15"]') }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ vars.FENNEC_MACOS_RUNNERS == 'enabled' && github.ref == 'refs/heads/main' && 45 || 20 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
@@ -63,7 +63,7 @@ jobs:
   macos_desktop_test:
     name: macOS arm64 desktop tests
     runs-on: ${{ fromJSON(github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.FENNEC_MACOS_RUNNERS == 'enabled' && '["self-hosted","macOS","ARM64","fennec-ci"]' || '["macos-15"]') }}
-    timeout-minutes: 30
+    timeout-minutes: ${{ vars.FENNEC_MACOS_RUNNERS == 'enabled' && github.ref == 'refs/heads/main' && 45 || 30 }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Checkout ghostty submodule
