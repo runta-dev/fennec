@@ -68,7 +68,7 @@ var fixedTemplates = map[string]struct {
 		sections:    []string{"Design", "Wording", "How work is done", "Rejected proposals"},
 	},
 	AgendaDoc: {
-		description: "What the project is for and what is being worked on, as a tree of tasks: the goal (its directions), what was recently done, the milestone now with its tasks and upkeep, the milestones next, and what is for later. The owner agent keeps it and works from it; the person reads it beside the channel.",
+		description: "Human-owned objectives and key results, followed by KR-linked initiatives in Working, Next, Backlog and Shipped. The owner agent executes initiatives and monitors measurements; only the person confirms objectives, targets and completion criteria.",
 		heading:     "Agenda",
 		// sections: AgendaTitles, in the person's language (FEN-484).
 	},
@@ -229,13 +229,17 @@ func agendaFromGoal(goal string, now time.Time, lang string) string {
 	for i, r := range agendaRoles {
 		title[r] = titles[i]
 	}
+	title[AgendaGoal] = title[AgendaNow]
 	// Each section's chunks: a GOAL.md section moved into it is one.
 	content := map[string][]string{}
 	var extra []string // other sections, in their order
-	section, role := AgendaTitle(lang, AgendaGoal), AgendaGoal
+	section, role := title[AgendaGoal], AgendaGoal
 	chunk := []string{}
 	flush := func() {
 		if text := strings.Trim(strings.Join(chunk, "\n"), "\n"); strings.TrimSpace(text) != "" {
+			if role == AgendaGoal {
+				text = "Objective draft (awaiting confirmation):\n" + text
+			}
 			content[section] = append(content[section], text)
 		}
 		chunk = nil

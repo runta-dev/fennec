@@ -95,15 +95,9 @@ func (r Runner) agendaGaps(project string, a board.AgendaBook, now time.Time) []
 	if text == "" {
 		return []agendaGap{{"the agenda is empty", true, true}}
 	}
-	var gaps []agendaGap
-	switch n := len(agendaSection(text, board.AgendaGoal)); {
-	case n == 0:
-		gaps = append(gaps, agendaGap{"no Goal", true, true})
-	case n < directionThin:
-		gaps = append(gaps, agendaGap{fmt.Sprintf("Goal thin (%d entries)", n), true, false})
-	}
+	gaps := okrGaps(a, now)
 	if len(focus) == 0 {
-		return append(gaps, agendaGap{"no milestone in Now", true, false})
+		return append(gaps, agendaGap{"no approved key results in OKR", true, false})
 	}
 	// A Focus without a number is fine (#697): much is hard to put a
 	// number on; it is a done criterion, judged by threads and the person.
@@ -141,7 +135,29 @@ func (r Runner) confirmed(project string, a board.AgendaBook) time.Time {
 // measurable reports whether a Focus entry carries a number (a measure to
 // read and a target), as opposed to a done criterion or milestone judged by
 // the threads done and the person's word (#697).
-func measurable(focus string) bool { return strings.ContainsFunc(focus, unicode.IsDigit) }
+func measurable(focus string) bool {
+	if strings.Contains(focus, "KR") {
+		_, reading, arrow := strings.Cut(focus, "→")
+		return arrow && strings.ContainsFunc(reading, unicode.IsDigit)
+	}
+	return strings.ContainsFunc(focus, unicode.IsDigit)
+}
+
+func agendaOKRLines(body string) []string {
+	var lines []string
+	in := false
+	for _, line := range strings.Split(body, "\n") {
+		if strings.HasPrefix(line, "## ") {
+			role, _ := board.AgendaRole(strings.TrimPrefix(line, "## "))
+			in = role == board.AgendaNow
+			continue
+		}
+		if in {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
 
 // agendaSection is the open top-level entries of AGENDA.md's sections
 // with one of the roles (board.AgendaGoal, AgendaNow, ...; FEN-484), their
@@ -209,6 +225,11 @@ func (r Runner) alignIfDue(project string, now time.Time) (time.Time, error) {
 	}
 	if done, next, err := r.onboardIfDue(project, a, now); done {
 		return next, err
+	}
+	if observed, err := r.observeKRs(project, now); err == nil {
+		a = observed
+	} else {
+		return now.Add(time.Minute), err
 	}
 	gaps := r.agendaGaps(project, a, now)
 	focus, _ := r.agendaFocus(project)
@@ -377,13 +398,10 @@ func (r Runner) alignBody(project string, now time.Time, gaps []agendaGap, a boa
 		}
 		b.WriteString("\n")
 	}
-	switch {
-	case setup:
-		b.WriteString("\nSet the agenda up with the person. First work out what the project is for from the project, its repository and README above, its threads (thread_list, thread_read) and the channel (history_read). Then post one card with agenda action=metrics: direction = the Goal's directions you draft, 2 to 4 short lines of what the project is for and where it is going; text = one short plain sentence asking which numbers they care about most; plan = 1 to 3 north-star metrics you recommend, the one you'd pick first. Where a number can be measured cheaply (idle CPU, time to accept a thread), write \"metric: now → target\" (now is the number today; 先测 / \"to measure\" when nothing measures it yet). Where it is hard to put a number on (whether the experience is good, whether the design is consistent), don't make one up: write a checkable done criterion or a milestone, e.g. \"the sidebar and cards all match the reference design\"; done = up to 3 lines of what you based it on. If you can't tell what the project is for, say so in text and still recommend what you would measure. Approved, the directions go into AGENDA.md › Goal, the metrics become the titles of milestones in Now and Next, and each one with a number gets a trigger that measures it.\n")
-	case metric:
-		b.WriteString("\nAsk the person what this project should be measured by: its north-star metrics. Read the Goal, the threads (thread_list, history_read) and the knowledge first, and come with your own recommendation. Post one card with agenda action=metrics: text = the question in one short plain sentence; plan = 1 to 3 metrics, the one you recommend first. Where a number can be measured cheaply (idle CPU, time to accept a thread), write \"metric: now → target\" (now is the number today; 先测 / \"to measure\" when nothing measures it yet). Where it is hard to put a number on (whether the experience is good, whether the design is consistent), don't make one up: write a checkable done criterion or a milestone, e.g. \"the sidebar and cards all match the reference design\"; done = up to 3 lines of what you based them on. Approved, each one becomes a milestone's title in Now or Next; each one with a number gets a trigger that measures it.\n")
-	default:
-		b.WriteString("\nCheck the milestones with the person: post one card with agenda action=metrics: text = one short line asking whether these still are the numbers to push; plan = the Now milestone and Next as you would keep or change them, \"metric: now → target\" or a done criterion, your change first; for a milestone without a number, say in a line how far it has come by the threads done; done = up to 3 lines of what moved.\n")
+	if setup || metric {
+		b.WriteString("\nPost one agenda action=metrics card proposing objectives with two or three KRs each. Read repository context, threads and knowledge first. plan = O/KR drafts, metric: now → target where measurable, otherwise checkable completion criteria; done = evidence. Preserve legacy Goals as objective drafts for human confirmation; no Direction section. Do not adopt drafts before confirmation. Approved numeric KRs get monitors focused on their O·KR line.\n")
+	} else {
+		b.WriteString("\nIf a cycle ended, post agenda action=cycle: done = each KR's 0–1 score with evidence, plan = next cycle's O/KR draft for human edits. For a KR unchanged for two weeks use agenda action=align with the stalled KR and proposed intervention. Weekly cards use agenda action=week: only KR measurement deltas and next week's KR-linked initiatives. Until confirmed preserve targets and continue independent approved work.\n")
 	}
 	b.WriteString("Plain words: no internal terms, limits or quota figures. The card is the message; post nothing else about it.\n")
 	return b.String()

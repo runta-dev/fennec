@@ -32,18 +32,17 @@ func withAgenda(t *testing.T, s board.Store, p board.Project, body string) {
 
 const testAgenda = `# Agenda
 
-## 目标
-- 让人把工作异步交给 agent
-
-## 最近完成
-
-## 现在
-- [ ] daemon 空闲 CPU 从 5% 降到 1% 以下
-- [ ] 发送延迟 p50 低于 100 ms
-  - [ ] 子项不算
-- [x] 冷启动 1 s 以内
-- [ ] 构建保持绿色，小问题及时修掉
+## OKR
+- [ ] O1 Responsive desktop
+  - [ ] KR1 daemon 空闲 CPU: 5% → 1%
+  - [ ] KR2 发送延迟 p50: 200 ms → 100 ms
+  - [x] KR3 冷启动 1 s 以内
+## Working
+- [ ] [O1·KR1] Keep idle CPU low
   - [ ] 留下的 flaky test (FEN-12)
+## Next
+## Backlog
+## Shipped
 `
 
 func agendaRunner(t *testing.T, level string) (Runner, board.Store, board.Project, *time.Time, *string) {
@@ -168,7 +167,7 @@ func TestWorkSessionStartsAtOnce(t *testing.T) {
 	// FEN-475: with the agenda alignment on, no Focus is its to ask; the
 	// session at start is for when it is off.
 	r.Agenda.AlignOff = true
-	withAgenda(t, s, p, "# Agenda\n\n## 目标\n- x\n\n## 现在\n")
+	withAgenda(t, s, p, "# Agenda\n\n## OKR\n")
 	// An empty project gets no session.
 	tick(r, p, *now)
 	if len(agendaWakes(t, s, p)) != 0 {
@@ -183,7 +182,7 @@ func TestWorkSessionStartsAtOnce(t *testing.T) {
 	if len(w) != 1 {
 		t.Fatalf("no session at start: %d", len(w))
 	}
-	for _, want := range []string{"## Work session", "has no milestone in Now", "Quota: unknown"} {
+	for _, want := range []string{"## Work session", "has no approved KRs", "Quota: unknown"} {
 		if !strings.Contains(w[0].Body, want) {
 			t.Errorf("body lacks %q:\n%s", want, w[0].Body)
 		}
@@ -244,7 +243,7 @@ func TestWorkSessionFollowsChanges(t *testing.T) {
 	if len(w) != 1 {
 		t.Fatalf("no session 5 min after the change: %d", len(w))
 	}
-	for _, want := range []string{"NR-" + itoa(req.Number) + " done: Lower idle CPU", "daemon 空闲 CPU 从 5% 降到 1% 以下 — no trigger measures it yet", "Quota: tight"} {
+	for _, want := range []string{"NR-" + itoa(req.Number) + " done: Lower idle CPU", "daemon 空闲 CPU: 5% → 1% — no trigger measures it yet", "Quota: tight"} {
 		if !strings.Contains(w[0].Body, want) {
 			t.Errorf("body lacks %q:\n%s", want, w[0].Body)
 		}
@@ -306,7 +305,7 @@ func TestWorkSessionFocusTrigger(t *testing.T) {
 	s.ChangeAgenda(p.ID, func(a *board.AgendaBook) error { a.Week = board.ISOWeek(*now, r.zone(p.ID)); return nil })
 	tick(r, p, *now)
 	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
-	out, err := tools.Call("watcher", json.RawMessage(`{"action":"create","name":"idle-cpu","title":"空闲 CPU","what":"空闲 CPU 变化时","why":"量 Focus","run":"echo 4.2%","focus":"daemon 空闲 CPU 从 5% 降到 1% 以下"}`))
+	out, err := tools.Call("watcher", json.RawMessage(`{"action":"create","name":"idle-cpu","title":"空闲 CPU","what":"空闲 CPU 变化时","why":"量 Focus","run":"echo 4.2%","focus":"O1·KR1 daemon 空闲 CPU: 5% → 1%"}`))
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -327,7 +326,7 @@ func TestWorkSessionFocusTrigger(t *testing.T) {
 	if len(w) != 1 {
 		t.Fatalf("wakes: %d", len(w))
 	}
-	for _, want := range []string{"Milestone trigger idle-cpu fired", "daemon 空闲 CPU 从 5% 降到 1% 以下 — trigger idle-cpu, last", "3.1%", "发送延迟 p50 低于 100 ms — no trigger"} {
+	for _, want := range []string{"Milestone trigger idle-cpu fired", "daemon 空闲 CPU: 5% → 1% — trigger idle-cpu, last", "3.1%", "发送延迟 p50: 200 ms → 100 ms — no trigger"} {
 		if !strings.Contains(w[0].Body, want) {
 			t.Errorf("body lacks %q:\n%s", want, w[0].Body)
 		}
@@ -377,7 +376,7 @@ func TestAgendaCards(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := agendaWakes(t, s, p)
-	if len(w) != 1 || !strings.Contains(w[0].Body, "approved your alignment card") {
+	if len(w) != 1 || !strings.Contains(w[0].Body, "approved card") {
 		t.Fatalf("approve wake: %+v", w)
 	}
 	if b := book(t, s, p); !b.Aligned.Equal(*now) {
@@ -416,7 +415,7 @@ func TestAlignmentSection(t *testing.T) {
 	r, s, p, now, _ := agendaRunner(t, QuotaPlenty)
 	r.Agenda.AlignOff = true // FEN-475: else no Focus is the alignment's to ask
 	a := board.AgendaBook{Aligned: now.Add(-time.Hour)}
-	if got := r.alignSection(p.ID, a, nil, *now); !strings.Contains(got, "has no milestone in Now") {
+	if got := r.alignSection(p.ID, a, nil, *now); !strings.Contains(got, "has no approved KRs") {
 		t.Fatalf("no focus: %q", got)
 	}
 	focus := []string{"x"}
@@ -442,7 +441,7 @@ func TestAlignmentSection(t *testing.T) {
 func TestAgendaPrompt(t *testing.T) {
 	r, s, p, _, _ := agendaRunner(t, QuotaTight)
 	sys := r.systemPrompt(p.ID)
-	for _, want := range []string{"Your agenda: AGENDA.md", "agenda action=align", "Self-acceptance", "Quota:", "tight: start only necessary repairs", "Review, pending acceptance", "Break Next into threads"} {
+	for _, want := range []string{"Your agenda: AGENDA.md", "agenda action=align", "Self-acceptance", "Quota:", "tight: necessary repairs", "Review, decisions and credentials", "Promote approved KR-linked Next initiatives"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}

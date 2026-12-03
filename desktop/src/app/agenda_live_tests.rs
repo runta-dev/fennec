@@ -12,6 +12,24 @@ use serde_json::json;
 const PROJECT: &str = "fen470-agenda";
 
 #[gpui::test]
+fn okr_rows_are_structured_visible_and_first(cx: &mut TestAppContext) {
+    let body = "## Working\n- [ ] [O1·KR1] Retry work\n  - [ ] Implement retry (FEN-814)\n## OKR\n- [ ] O1 Reliable work\n  - [ ] KR1 Rescues: 3 → 1\n  - [ ] KR2 Recovery verified\n";
+    let (_, cx) = window_with(cx, "fen814-okr", json!({"id":"AGENDA", "body":body,
+        "sections":[{"title":"OKR", "role":"now", "body":"", "objectives":[{
+            "id":"O1", "title":"Reliable work", "results":[
+                {"id":"O1·KR1", "title":"Rescues", "line":"KR1 Rescues: 3 → 1", "current":"3", "target":"1", "progress":0.5, "done":false},
+                {"id":"O1·KR2", "title":"Recovery verified", "line":"KR2 Recovery verified", "done":false}
+            ]
+        }]}]}));
+    let result = cx.debug_bounds("agenda-kr-O1·KR1").expect("structured KR row");
+    let other = cx.debug_bounds("agenda-kr-O1·KR2").expect("qualitative KR row");
+    let working = cx.debug_bounds("agenda-heading-0").expect("Working heading");
+    assert!(result.top() < other.top() && other.bottom() < working.top());
+    assert!(cx.debug_bounds("agenda-item-2").is_none(), "initiative children start folded");
+    assert!(cx.debug_bounds("agenda-item-5").is_none(), "KR must not also render as a Markdown item");
+}
+
+#[gpui::test]
 fn legacy_headings_render_in_roadmap_order_with_archive_on_shipped(cx: &mut TestAppContext) {
     let body = "\n# Agenda\n\n## 目标\n\n- Keep things fast\n\n## 最近完成\n\n- [x] Shipped item\n\n## 现在\n\n- [ ] Current priority\n\n## 进行中\n\n- [ ] Agent-driven work\n\n## 后续里程碑\n\n- [ ] Legacy milestone\n\n## 以后\n\n- Deferred idea\n";
     let (_, cx) = window_with(cx, "fen557-order", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
@@ -23,7 +41,7 @@ fn legacy_headings_render_in_roadmap_order_with_archive_on_shipped(cx: &mut Test
     let later = cx.debug_bounds("agenda-heading-10").expect("later heading");
     let done = cx.debug_bounds("agenda-heading-2").expect("done heading");
     let archive = cx.debug_bounds("agenda-archive").expect("archive button on Shipped");
-    assert!(goal.origin.y < now.origin.y, "Goals before Priorities");
+    assert!(now.origin.y < goal.origin.y, "OKR before legacy objective drafts");
     assert!(now.origin.y < working.origin.y, "Priorities before Working");
     assert!(working.origin.y < next.origin.y, "Working before Next");
     assert!(next.origin.y < later.origin.y, "Next before Backlog");

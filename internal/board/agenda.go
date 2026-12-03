@@ -110,13 +110,22 @@ type AgendaBook struct {
 	Ask *AgendaAsk `json:"ask,omitempty"`
 	// Reformat is when a session last asked the owner agent to rewrite an
 	// agenda not yet in the format (FEN-484), so it asks at most daily.
-	Reformat        time.Time `json:"reformat,omitzero"`
-	Reviewed        string    `json:"reviewed,omitempty"`
-	ReviewRequested string    `json:"review_requested,omitempty"`
+	Reformat        time.Time                      `json:"reformat,omitzero"`
+	Reviewed        string                         `json:"reviewed,omitempty"`
+	ReviewRequested string                         `json:"review_requested,omitempty"`
+	KRs             map[string]AgendaKRObservation `json:"kr_observations,omitempty"`
+	CycleStarted    time.Time                      `json:"cycle_started,omitzero"`
+	CycleEnded      time.Time                      `json:"cycle_ended,omitzero"`
+	CycleHeading    string                         `json:"cycle_heading,omitempty"`
 	// Onboarded is when the new-project onboarding wake was sent (FEN-727),
 	// and OnboardAnswered when the person submitted the onboarding form.
 	Onboarded       time.Time `json:"onboarded,omitzero"`
 	OnboardAnswered time.Time `json:"onboard_answered,omitzero"`
+}
+
+type AgendaKRObservation struct {
+	Value   string    `json:"value"`
+	Changed time.Time `json:"changed"`
 }
 
 type AgendaDispatch struct {
@@ -198,8 +207,12 @@ func (s Store) ProposeAgendaWeek(project, title, body string, week AgendaWeek, s
 	if week.Kind == "" {
 		week.Kind = AgendaCardWeek
 	}
+	lineLimit, textLimit := 7, 1500
+	if week.Topic == "cycle" || week.Topic == AgendaTopicMetrics {
+		lineLimit, textLimit = 40, 12000
+	}
 	switch {
-	case week.Topic != "" && (week.Topic != AgendaTopicMetrics || week.Kind != AgendaCardAlign):
+	case week.Topic != "" && ((week.Topic != AgendaTopicMetrics && week.Topic != "cycle") || week.Kind != AgendaCardAlign):
 		return MainMessage{}, false, fmt.Errorf("%w: topic metrics is an alignment card's", ErrInvalid)
 	case len(week.Direction) > 0 && week.Topic != AgendaTopicMetrics, len(week.Direction) > 7:
 		return MainMessage{}, false, fmt.Errorf("%w: direction: on a metrics card, at most 7 lines", ErrInvalid)
@@ -207,10 +220,10 @@ func (s Store) ProposeAgendaWeek(project, title, body string, week AgendaWeek, s
 		return MainMessage{}, false, fmt.Errorf("%w: kind is week or align", ErrInvalid)
 	case title == "" || utf8.RuneCountInString(title) > 80 || strings.ContainsAny(title, "\r\n"):
 		return MainMessage{}, false, fmt.Errorf("%w: title: one short line, at most 80 characters", ErrInvalid)
-	case utf8.RuneCountInString(body) > 1500:
+	case utf8.RuneCountInString(body) > textLimit:
 		return MainMessage{}, false, fmt.Errorf("%w: text: at most a few sentences", ErrInvalid)
-	case len(week.Plan) == 0 || len(week.Plan) > 7 || len(week.Done) > 7:
-		return MainMessage{}, false, fmt.Errorf("%w: plan: 1 to 7 lines; done: at most 7", ErrInvalid)
+	case len(week.Plan) == 0 || len(week.Plan) > lineLimit || len(week.Done) > lineLimit:
+		return MainMessage{}, false, fmt.Errorf("%w: plan: 1 to %d lines; done: at most %d", ErrInvalid, lineLimit, lineLimit)
 	case week.Week == "":
 		return MainMessage{}, false, fmt.Errorf("%w: week", ErrInvalid)
 	}
@@ -343,6 +356,11 @@ func (s Store) decideAgenda(project string, id int, decision, by, reason string)
 	ignoredMetrics := wake == "ignored" && out.Proposal != nil && out.Proposal.Agenda != nil && out.Proposal.Agenda.Topic == AgendaTopicMetrics
 	if _, err := s.ChangeAgenda(project, func(a *AgendaBook) error {
 		a.Aligned = now
+		if wake == "approved" && out.Proposal != nil && out.Proposal.Agenda != nil && out.Proposal.Agenda.Topic == "cycle" {
+			a.CycleStarted = now
+			a.CycleEnded = time.Time{}
+			a.KRs = nil
+		}
 		if ignoredMetrics && a.Ask != nil {
 			a.Ask.Ignored = now
 		}
@@ -353,13 +371,7 @@ func (s Store) decideAgenda(project string, id int, decision, by, reason string)
 	var body string
 	switch wake {
 	case "approved":
-		body = fmt.Sprintf("## Agenda card answered\n\nThe person approved your alignment card #%d. Make AGENDA.md say what it proposed (targeted edits, why: card #%d approved), in its format: the milestone into {NOW} with its items, the ones after it into {NEXT}. Then move on it. Post nothing about it.", id, id)
-		if out.Proposal != nil && out.Proposal.Agenda != nil && out.Proposal.Agenda.Topic == AgendaTopicMetrics {
-			body = fmt.Sprintf("## Agenda card answered\n\nThe person approved the metrics on your card #%d. Write them into AGENDA.md (targeted edits, why: card #%d approved): each as a milestone in {NOW} (the first) or {NEXT}, the metric in its title (\"Milestone: metric now → target\"; no number yet, no number written) or the done criterion it is, its next steps as items under it. Then, for each one with a number, create the trigger that measures it (watcher action=create, focus = the milestone's line); a done criterion gets none: its progress is the threads done and the person's word. Post nothing about it.", id, id)
-			if d := out.Proposal.Agenda.Direction; len(d) > 0 {
-				body += "\nThe card's goal was approved too; write each line into AGENDA.md › {GOAL} first, as plain \"- \" lines, two or three:\n- " + strings.Join(d, "\n- ")
-			}
-		}
+		body = fmt.Sprintf("## Agenda card answered\n\nThe person approved card #%d. Apply only what this card proposed, with targeted edits and why: card #%d approved. Weekly cards confirm KR progress and initiative plans, not new targets. Metrics and cycle cards authorize the O/KR draft as edited by the person; write objectives and their KRs into OKR, then put execution initiatives under Working/Next with [O·KR] labels. Numeric KRs need measuring monitors focused on the O·KR line; update only current readings, preserving approved targets and baselines. Archive Shipped after alignment. Never create Goals or Direction sections. Preserve any legacy direction content as objective draft context until the person confirms its mapping. Post nothing else.", id, id)
 	case "ignored":
 		body = fmt.Sprintf("## Agenda card answered\n\nThe person ignored agenda card #%d: it is NOT approved. Don't put what it proposed into AGENDA.md and don't post it again unchanged; keep working from AGENDA.md as it is. Post nothing about it.", id)
 	case "rejected":
@@ -371,7 +383,7 @@ func (s Store) decideAgenda(project string, id int, decision, by, reason string)
 		}
 		body += ".\nChange AGENDA.md as they said (with why), then post the card again with agenda (same kind: it is posted anew). With no reason, ask them in one short line what to change."
 		if out.Proposal != nil && out.Proposal.Agenda != nil && out.Proposal.Agenda.Topic == AgendaTopicMetrics {
-			body += " If they named their own metrics or targets, take them as approved: write them into AGENDA.md (each as a milestone in {NOW} or {NEXT} with the metric in its title, or its done criterion), create the trigger that measures each one with a number, and don't post the card again."
+			body += " If they named their own metrics or targets, take them as approved: write them into AGENDA.md (as approved O/KR lines in OKR, with current → target or checkable completion criteria), create the trigger that measures each one with a number, and don't post the card again."
 		}
 	}
 	if body != "" && wake != "ignored" {

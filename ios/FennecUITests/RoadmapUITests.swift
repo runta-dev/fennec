@@ -5,7 +5,7 @@ final class RoadmapUITests: XCTestCase {
 
     private func openRoadmap(language: String, menuTitle: String) -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", language]
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", language, "-appearance", language == "en-US" ? "light" : "dark"]
         app.launch()
         XCTAssertTrue(app.buttons["queue-menu"].waitForExistence(timeout: 10))
         app.buttons["queue-menu"].tap()
@@ -16,18 +16,12 @@ final class RoadmapUITests: XCTestCase {
     }
 
     private func assertRoadmapOrder(_ app: XCUIApplication, titles: [String], screenshotName: String) {
-        let ids = ["agenda-section-goal", "agenda-section-now", "agenda-section-working", "agenda-section-next", "agenda-section-later", "agenda-section-done"]
-        var frames: [CGRect] = []
-        for (id, expected) in zip(ids, titles) {
-            let heading = app.staticTexts[id]
-            XCTAssertTrue(heading.waitForExistence(timeout: 5), "missing \(id)")
-            XCTAssertEqual(heading.label, expected)
-            frames.append(heading.frame)
-        }
-        for i in 0..<(frames.count - 1) {
-            XCTAssertLessThan(frames[i].minY, frames[i + 1].minY, "\(ids[i]) should appear above \(ids[i + 1])")
-        }
-        XCTAssertTrue(app.buttons["agenda-archive"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["agenda-section-now"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["agenda-section-now"].label, "OKR")
+        XCTAssertTrue(app.staticTexts["agenda-objective-O1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["O1·KR1"].exists)
+        XCTAssertTrue(app.staticTexts["50%"].exists)
+        XCTAssertFalse(app.staticTexts["agenda-section-goal"].exists)
         let screenshot = app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = screenshotName
@@ -38,6 +32,12 @@ final class RoadmapUITests: XCTestCase {
             try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
             try? screenshot.pngRepresentation.write(to: url.appendingPathComponent("\(screenshotName).png"))
         }
+        for (id, title) in zip(["working", "next", "later", "done"], titles.dropFirst()) {
+            let heading = app.staticTexts["agenda-section-\(id)"]
+            for _ in 0..<4 where !heading.isHittable { app.swipeUp() }
+            XCTAssertTrue(heading.exists)
+            XCTAssertEqual(heading.label, title)
+        }
     }
 
     func testEnglishRoadmapSectionsAndOrder() {
@@ -45,8 +45,8 @@ final class RoadmapUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Roadmap"].waitForExistence(timeout: 5))
         assertRoadmapOrder(
             app,
-            titles: ["Goals", "Priorities", "Working", "Next", "Backlog", "Shipped"],
-            screenshotName: "ios-roadmap-en"
+            titles: ["OKR", "Working", "Next", "Backlog", "Shipped"],
+            screenshotName: "ios-roadmap-light"
         )
     }
 
@@ -55,8 +55,8 @@ final class RoadmapUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["\u{8def}\u{7ebf}\u{56fe}"].waitForExistence(timeout: 5))
         assertRoadmapOrder(
             app,
-            titles: ["\u{76ee}\u{6807}", "\u{5f53}\u{524d}\u{4f18}\u{5148}\u{7ea7}", "\u{8fdb}\u{884c}\u{4e2d}", "\u{63a5}\u{4e0b}\u{6765}", "\u{6682}\u{7f13}", "\u{5df2}\u{4ea4}\u{4ed8}"],
-            screenshotName: "ios-roadmap-zh"
+            titles: ["OKR", "进行中", "接下来", "暂缓", "已交付"],
+            screenshotName: "ios-roadmap-dark"
         )
     }
 }

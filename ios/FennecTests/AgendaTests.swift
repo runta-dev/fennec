@@ -51,7 +51,7 @@ final class AgendaTests: XCTestCase {
             AgendaSection(title: "以后", role: "", body: "- Later"),
         ]
         let ordered = AgendaSection.ordered(sections)
-        XCTAssertEqual(ordered.map(\.canonicalRole), ["goal", "now", "working", "next", "later", "done"])
+        XCTAssertEqual(ordered.map(\.canonicalRole), ["now", "goal", "working", "next", "later", "done"])
         XCTAssertTrue(ordered.last?.canArchive == true)
         XCTAssertEqual(AgendaSection(title: "Goal", role: "", body: "").canonicalRole, "goal")
         XCTAssertEqual(AgendaSection(title: "Recently done", role: "", body: "").canonicalRole, "done")

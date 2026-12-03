@@ -59,6 +59,7 @@ struct AgendaView: View {
     @State private var archiveFailed = false
     @State private var failedLong = false
     @State private var quoting: RoadmapQuoteSheet?
+    @State private var expanded: Set<String> = []
     let projectID: String
 
     private static let archiveIcon = Bundle.main.url(forResource: "archive", withExtension: "svg")
@@ -99,7 +100,14 @@ struct AgendaView: View {
                                         Text(L10n.text("desktop.agenda_archive_failed"))
                                             .font(.caption).foregroundStyle(.secondary)
                                     }
-                                    sectionContent(section.body)
+                                    if let objectives = section.objectives, !objectives.isEmpty {
+                                        objectiveContent(objectives)
+                                        if let remainder = section.remainder, !remainder.isEmpty {
+                                            sectionContent(remainder)
+                                        }
+                                    } else {
+                                        sectionContent(section.body)
+                                    }
                                 }
                                 .transition(.opacity.combined(with: .move(edge: .top)))
                             }
@@ -130,18 +138,118 @@ struct AgendaView: View {
     }
 
     @ViewBuilder
+    private func objectiveContent(_ objectives: [AgendaObjective]) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            ForEach(objectives) { objective in
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("\(objective.id)  \(objective.title)")
+                        .font(.system(size: 15, weight: .medium))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("agenda-objective-\(objective.id)")
+                    ForEach(objective.results) { result in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                Text(result.id).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                                Text(result.title).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            HStack(spacing: 6) {
+                                if let current = result.current, let target = result.target {
+                                    Text(current).monospacedDigit()
+                                    Text("→").foregroundStyle(.secondary)
+                                    Text(target).monospacedDigit().fontWeight(.medium)
+                                }
+                                Spacer(minLength: 0)
+                                if let progress = result.progress {
+                                    Text(progress, format: .percent.precision(.fractionLength(0))).monospacedDigit()
+                                } else if result.current == nil {
+                                    Text(L10n.text(result.done ? "desktop.agenda_kr_done" : "desktop.agenda_kr_pending"))
+                                }
+                            }
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                            if let progress = result.progress {
+                                GeometryReader { geometry in
+                                    ZStack(alignment: .leading) {
+                                        Capsule().fill(Color.primary.opacity(0.08))
+                                        Capsule().fill(Color.primary.opacity(0.5))
+                                            .frame(width: geometry.size.width * min(1, max(0, progress)))
+                                    }
+                                }.frame(height: 3)
+                                .accessibilityValue(Text(progress, format: .percent))
+                            }
+                        }
+                        .padding(.vertical, 3)
+                        .contextMenu {
+                            Button { quoting = RoadmapQuoteSheet(text: "\(result.id) \(result.line)") } label: {
+                                Label(L10n.text("desktop.main_quote_reply"), systemImage: "arrowshape.turn.up.left")
+                            }
+                            Button { UIPasteboard.general.string = "\(result.id) \(result.line)" } label: {
+                                Label(L10n.text("desktop.context_copy_text"), systemImage: "doc.on.doc")
+                            }
+                        }
+                    }
+                    Divider()
+                }
+            }
+        }
+    }
+
+    private func visibleLines(_ lines: [AgendaLine]) -> [(offset: Int, element: AgendaLine)] {
+        var parent: String?
+        return lines.enumerated().filter { entry in
+            switch entry.element {
+            case let .item(depth, _, text):
+                if depth == 0 { parent = text; return true }
+                return parent.map { expanded.contains($0) } ?? true
+            case .text:
+                parent = nil
+                return true
+            }
+        }
+    }
+
+    private func hasChildren(_ lines: [AgendaLine], at index: Int) -> Bool {
+        guard index + 1 < lines.count, case .item(let depth, _, _) = lines[index], depth == 0,
+              case .item(let nextDepth, _, _) = lines[index + 1] else { return false }
+        return nextDepth > 0
+    }
+
+    @ViewBuilder
+    private func initiativeText(_ text: String) -> some View {
+        if text.hasPrefix("[O"), let end = text.range(of: "] "), text[..<end.lowerBound].contains("·KR") {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(String(text[text.index(after: text.startIndex)..<end.lowerBound]))
+                    .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                MarkdownText(text: String(text[end.upperBound...]))
+            }
+        } else {
+            MarkdownText(text: text)
+        }
+    }
+
+    @ViewBuilder
     private func sectionContent(_ body: String) -> some View {
         let lines = AgendaLine.parse(body)
         if lines.isEmpty {
             MarkdownText(text: body)
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                ForEach(visibleLines(lines), id: \.offset) { index, line in
                     switch line {
                     case let .item(depth, check, text):
                         HStack(alignment: .top, spacing: 8) {
+                            if hasChildren(lines, at: index) {
+                                Button {
+                                    if expanded.contains(text) { expanded.remove(text) } else { expanded.insert(text) }
+                                } label: {
+                                    Image(systemName: expanded.contains(text) ? "chevron.down" : "chevron.right")
+                                        .font(.system(size: 11, weight: .medium)).frame(width: 16, height: 20)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(text)
+                                .accessibilityValue(L10n.text(expanded.contains(text) ? "desktop.agenda_expanded" : "desktop.agenda_collapsed"))
+                            }
                             itemMark(check)
-                            MarkdownText(text: text)
+                            initiativeText(text)
                                 .foregroundStyle(check == true ? .secondary : .primary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }

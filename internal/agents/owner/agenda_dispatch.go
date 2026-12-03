@@ -31,7 +31,11 @@ func agendaCandidates(body string) int {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "## ") {
 			flush(-1)
-			role, _ = board.AgendaRole(strings.TrimPrefix(trimmed, "## "))
+			var legacy bool
+			role, legacy = board.AgendaRole(strings.TrimPrefix(trimmed, "## "))
+			if role == board.AgendaNow && !legacy {
+				role = ""
+			}
 			continue
 		}
 		if role != board.AgendaNow && role != board.AgendaWorking && role != board.AgendaNext {
@@ -99,5 +103,5 @@ func (r Runner) dispatchPending(project string) bool {
 }
 
 func dispatchSection(state *board.AgendaDispatch) string {
-	return fmt.Sprintf("\n## Dispatch capacity\n\n%d unthreaded agenda candidates, %d working threads, target %d concurrent threads; spare capacity has persisted for %d seconds. Review and requests awaiting a decision or credentials block only their own dependent work. Search existing threads, then dispatch independent work from Priorities first, then Working, then Next until capacity is filled. Break Next into threads; when Priorities and Working have no actionable work, promote the next approved milestone into Working and replenish Next within the existing Goals. If a candidate is blocked, record its concrete dependency and continue with others.\n", state.Candidates, state.Running, state.Capacity, state.IdleSeconds)
+	return fmt.Sprintf("\n## Dispatch capacity\n\n%d unthreaded agenda candidates, %d working threads, target %d concurrent threads; spare capacity has persisted for %d seconds. Review and requests awaiting a decision or credentials block only their own dependent work. Search existing threads, then dispatch independent KR-linked initiatives from Working, then Next until capacity is filled. Break Next initiatives into threads; when Working has no actionable work, promote the next approved initiative into Working and replenish Next within the approved OKRs. Never dispatch an objective or KR as an execution task. If no approved KR fits, ask on an alignment card. If a candidate is blocked, record its concrete dependency and continue with others.\n", state.Candidates, state.Running, state.Capacity, state.IdleSeconds)
 }
