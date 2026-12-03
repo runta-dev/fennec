@@ -15,7 +15,7 @@ import './landing.css';
 const download = '/download/fennec/latest';
 // The build is for Apple Silicon Macs, so every Download button says so.
 function Start() {
-  return <a className="button primary download-button" href={download}><Download size={17}/><span className="download-label">Download for macOS<small>Apple Silicon</small></span></a>;
+  return <a className="button primary download-button" href={download}><Download size={17}/><span className="download-label">Download<small>Apple Silicon</small></span></a>;
 }
 
 export default function Home() {
