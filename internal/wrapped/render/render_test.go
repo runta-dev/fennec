@@ -900,10 +900,14 @@ func TestNoEmptyHighlights(t *testing.T) {
 func TestEntryAnimation(t *testing.T) {
 	css, _ := assets.ReadFile("assets/style.css")
 	js, _ := assets.ReadFile("assets/story.js")
-	for _, want := range []string{"@keyframes rv-rise", "@keyframes rv-grow", "@keyframes rv-pop", "@keyframes rv-tick{from{opacity:0;transform:scaleY(.06)}}", ".story .card.on .tk{transform-origin:50% 100%;animation:rv-tick .75s", ".story .c4.on .tl.rv{animation-duration:.75s}", ".story .card.skip", "@property --glow", ".story.desk .card", "prefers-reduced-motion"} {
+	for _, want := range []string{"@keyframes rv-rise", "@keyframes rv-grow", "@keyframes rv-pop", "@keyframes rv-tick{from{opacity:0;transform:scaleY(.06)}}", ".story .card.on .tk{transform-origin:50% 100%;animation:rv-tick .75s", ".story .c4.on .tl.rv{animation-duration:.75s}", ".story .card.skip", "@property --glow", ".story.desk .card", "prefers-reduced-motion",
+		".story .card{position:relative;left:auto;top:auto;margin:0;zoom:var(--s,.4);display:none;border-radius:24px}"} {
 		if !strings.Contains(string(css), want) {
 			t.Errorf("style.css lacks %q", want)
 		}
+	}
+	if strings.Contains(string(css), "transform:scale(var(--s") {
+		t.Error("story card still sizes with transform:scale; that leaves a stale WebKit layer")
 	}
 	for _, want := range []string{"prefers-reduced-motion", "skip", "requestAnimationFrame", "HOLD=1800", "BEAT=1", "function box(", "+4500", "t+=1.25+1.5",
 		"var tPeak=t+.3*g;hero('.big');", "mark(e,'tk',tPeak)", "mark(e,'rv',tPeak)"} {

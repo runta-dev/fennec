@@ -60,7 +60,15 @@ a.site{color:var(--faint);text-decoration:none;cursor:pointer}
 /* Story page: one card a screen, scaled to fit. */
 body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none}
 .story .stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center}
-.story .card{position:absolute;left:50%;top:50%;margin:-960px 0 0 -540px;transform:scale(var(--s,.4));display:none;border-radius:24px}
+/* zoom, not transform:scale: WebKit can composite a scale transform into a
+   bitmap at the first scale (or the CSS fallback --s:.4) and keep that
+   low-res layer until a click invalidates it. The footer has no entry
+   animation, so it stays on that stale layer while animated content is
+   re-rasterized. zoom changes layout size and is rasterized at the
+   on-screen resolution, so a later --s update or a click is not required
+   to sharpen the controls. The stage (and the cover overlay) flex-center
+   the zoomed 1080x1920 card. */
+.story .card{position:relative;left:auto;top:auto;margin:0;zoom:var(--s,.4);display:none;border-radius:24px}
 .story .card.on{display:block}
 .bars{position:fixed;top:10px;left:10px;right:10px;display:flex;gap:6px;z-index:3}
 .seg{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.3);overflow:hidden}
@@ -309,6 +317,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 /* first page: the silhouette fox with speech bubbles (no glow) on a white card in the same card, header and footer system as
    the deck; Start hides it and the deck opens on the tokens card. */
 .start{background:#111;color:#202020;display:block;text-align:left;font-family:inherit}
+body.story .start{display:flex;align-items:center;justify-content:center}
 .start .first .hero{position:relative;height:560px;margin-top:24px;display:flex;align-items:center;justify-content:center}
 .start .hero::after{content:"";position:absolute;left:50%;bottom:16px;width:340px;height:40px;margin-left:-170px;border-radius:50%;background:radial-gradient(closest-side,rgba(32,32,32,.16),transparent)}
 .start .sil{position:relative;z-index:1;width:510px;height:510px;object-fit:contain}
