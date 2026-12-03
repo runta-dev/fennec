@@ -52,7 +52,10 @@ The R2 key is `fennec/v<VERSION>/fennec-terminal-linux-<ARCH>.gz`, sharing the
 FEN-790 product/version namespace and existing download worker route. It never
 resolves `latest` or calls GitHub during terminal installation.
 
-`updater.BuildVersion` supplies the exact build version. Only stable versions
+The installed Mac app's `Info.plist` supplies the exact build version; standalone
+executables use `updater.BuildVersion`. The Mac daemon is not stamped with the
+release version by the existing packager, so reading its link-time value alone
+would incorrectly classify release builds as development builds. Only stable versions
 and the existing nightly format are eligible. Development, dirty and git-describe
 versions directly retain the existing upload path. Even a local build stamped
 with a real release number cannot activate different R2 bytes: the expected
@@ -104,6 +107,14 @@ uses authenticated API host-key verification, alternates old upload and new
 download, and deletes only that newly created runtime afterward. It never
 selects or changes the patrol runtime, production account or user cloud.
 
+With `--client <installed-app>/Contents/MacOS/fen`, it additionally invokes the
+installed client's actual `prepare-runtime` command after removing the terminal
+cache on its own runtime. The child has a temporary home, explicit Integration
+environment, test mode, and only that new runtime selected. Its token travels
+through stdin. The tool rejects a successful command unless its log confirms
+`download, 0 bytes sent`. This extra measurement covers the client's preparation
+command, including agent setup, but does not claim an input-ready TUI.
+
 Run through `fennec-terminal build-exec --platform macos` with
 `go run ./cmd/benchmark-terminal-download --artifacts <directory> --version <version> --samples 3`.
 Both paths use identical release bytes and reset terminal and Herdr state
@@ -123,6 +134,12 @@ dd2cc8070c1eabf271710e6d87f126fe699fd3c37a193fd26618eb5065567c4a  fennec-termina
 ```
 
 ## Validation status (2026-12-03 22:24 UTC+8)
+
+This section records the first attempt. Acceptance was subsequently changed by
+the owner: install the current source on Jarvis, exercise actual preparation,
+retain download logs, pass relevant tests and push main. Unrelated CI failures
+and waiting for main CI no longer block acceptance. Final results follow when
+the worker slot runs.
 
 Implementation is committed locally through `b26e7d2a`; it has not been pushed
 to main. Initial focused installer tests, the setup race suite (18.985 seconds),
