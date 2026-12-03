@@ -186,9 +186,9 @@ private struct LocalTextPreview: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button(action: onClose) { Image(systemName: "xmark").regularIconWeight() }.accessibilityLabel(L10n.text("ui.close"))
+                    GlassIconButton(action: onClose) { Image(systemName: "xmark").regularIconWeight() }.accessibilityLabel(L10n.text("ui.close"))
                 }
-                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: url) { Image(systemName: "square.and.arrow.up").regularIconWeight() } }
+                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: url) { Image(systemName: "square.and.arrow.up").regularIconWeight() }.glassIconControl() }
             }
             .task {
                 let file = url

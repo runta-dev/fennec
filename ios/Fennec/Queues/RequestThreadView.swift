@@ -76,7 +76,7 @@ struct RequestThreadView: View {
                 .toolbar {
                     ToolbarItem(placement: .principal) { titlePill(request, project) }
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button { showMenu = true } label: { Image(systemName: "ellipsis").regularIconWeight() }
+                        GlassIconButton(action: { showMenu = true }) { Image(systemName: "ellipsis").regularIconWeight() }
                             .accessibilityLabel(L10n.text("ios.request_menu"))
                             .accessibilityIdentifier("request-menu")
                     }

@@ -225,7 +225,7 @@ struct ChatView: View {
         .toolbar {
             ToolbarItem(placement: .principal) { TitlePill(session: session) }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showMenu = true } label: { Image(systemName: "ellipsis").regularIconWeight() }
+                GlassIconButton(action: { showMenu = true }) { Image(systemName: "ellipsis").regularIconWeight() }
                     .accessibilityLabel(L10n.text("ios.session_menu"))
             }
         }
@@ -261,9 +261,12 @@ struct ChatView: View {
             }
         }
         .navigationDestination(isPresented: $showTerminal) {
-            // The demo has no cloud computer: its terminal is a recording.
-            if store.core == nil { DemoTerminalPage(session: session) }
-            else if let address = session.address { TerminalPage(session: session, address: address) }
+            Group {
+                // The demo has no cloud computer: its terminal is a recording.
+                if store.core == nil { DemoTerminalPage(session: session) }
+                else if let address = session.address { TerminalPage(session: session, address: address) }
+            }
+            .roundedBackButton()
         }
         .sheet(isPresented: $showMenu) {
             SessionMenu(session: session, onStop: {
@@ -338,7 +341,7 @@ struct ChatView: View {
         .toolbar {
             ToolbarItem(placement: .principal) { TitlePill(session: session) }
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showMenu = true } label: { Image(systemName: "ellipsis").regularIconWeight() }
+                GlassIconButton(action: { showMenu = true }) { Image(systemName: "ellipsis").regularIconWeight() }
                     .accessibilityLabel(L10n.text("ios.session_menu"))
             }
         }
@@ -362,7 +365,7 @@ struct ChatView: View {
             })
             .presentationDetents([.height(360)])
         }
-        .navigationDestination(isPresented: $showTerminal) { DemoTerminalPage(session: session) }
+        .navigationDestination(isPresented: $showTerminal) { DemoTerminalPage(session: session).roundedBackButton() }
     }
 
     private func composer(_ session: Session) -> some View {

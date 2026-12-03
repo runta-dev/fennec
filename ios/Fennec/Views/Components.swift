@@ -75,6 +75,7 @@ struct FoxMark: View {
 
 /// Glass button for navigation (back, more, new, account).
 struct GlassIconButton<Label: View>: View {
+    var size: CGFloat = 36
     var action: () -> Void
     @ViewBuilder var label: () -> Label
 
@@ -83,10 +84,34 @@ struct GlassIconButton<Label: View>: View {
             label()
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(Theme.fg)
-                .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Theme.controlShape())
+        .glassIconControl(size: size)
+    }
+}
+
+private struct GlassBackButton: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        GlassIconButton(action: { dismiss() }) {
+            Image(systemName: "chevron.left").regularIconWeight()
+        }
+        .accessibilityLabel(L10n.text("ios.back"))
+    }
+}
+
+extension View {
+    func glassIconControl(size: CGFloat = 36) -> some View {
+        frame(width: size, height: size)
+            .glassEffect(.regular.interactive(), in: Theme.controlShape(size: size))
+    }
+
+    func roundedBackButton() -> some View {
+        navigationBarBackButtonHidden(true)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { GlassBackButton() }
+            }
     }
 }
 
