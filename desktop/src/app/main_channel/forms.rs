@@ -23,7 +23,7 @@ impl FennecWindow {
         }
     }
 
-    pub(super) fn form_actions(&self, project: &str, id: u64, form: &board::MessageForm, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    pub(super) fn form_actions(&self, project: &str, id: u64, form: &board::MessageForm, ended: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let key = (project.to_owned(), id);
         let closed = form.state == "closed";
         if form.state != "pending" {
@@ -36,7 +36,8 @@ impl FennecWindow {
         if form.state != "pending" && !closed {
             self.main.forms.borrow_mut().remove(&key);
             crate::interaction::reveal(&format!("form-submitted-{id}"), true);
-            let badge = self.state_badge(true, form_label(form), None, 12.0);
+            // FEN-769: "✓ Done · Screen sharing ended" when it had a screen.
+            let badge = self.state_badge(true, form_label(form), ended.map(|label| format!("· {label}")), 12.0);
             // FEN-734: keep what was answered on the card, read-only, with
             // the settled badge at the bottom right.
             return match submitted_answers(id, form) {

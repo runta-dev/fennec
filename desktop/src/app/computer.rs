@@ -21,18 +21,14 @@ impl FennecWindow {
         }));
     }
 
-    pub(super) fn computer_message(&self, computer: &board::ComputerMessage, _window: &mut Window) -> AnyElement {
-        match status(&computer.state) {
-            Status::Done => return self.state_badge(true, t("done"), None, 12.0),
-            // FEN-645: a closed browser is a normal end, not an error and not
-            // a button: one quiet line, like the message's other secondary
-            // text. A connection that drops while it runs says
-            // "Reconnecting…" inside the frame instead (`native::load`).
-            Status::Closed => return closed_line(),
-            Status::Live => {}
+    /// The live frame of a message's screen; `None` once it ended (FEN-769:
+    /// the message keeps its own text and ends in `computer_ended` instead).
+    pub(super) fn computer_message(&self, computer: &board::ComputerMessage, _window: &mut Window) -> Option<AnyElement> {
+        if status(&computer.state) != Status::Live {
+            return None;
         }
         if self.covers_panes() {
-            return div().w(px(640.0)).max_w_full().aspect_ratio(16.0 / 9.0).rounded(px(12.0)).bg(c("f_line")).into_any_element();
+            return Some(div().w(px(640.0)).max_w_full().aspect_ratio(16.0 / 9.0).rounded(px(12.0)).bg(c("f_line")).into_any_element());
         }
         let id = computer.id.clone();
         let debug_id = computer.id.clone();
@@ -54,11 +50,20 @@ impl FennecWindow {
                 .aspect_ratio(16.0 / 9.0),
             )
             .into_any_element()
+            .into()
+    }
+
+    /// FEN-769 (#2949): an ended screen leaves one quiet status at the
+    /// message's bottom right, like a settled card's, saying what ended
+    /// ("Screen sharing ended"), never a bare "✓ Done".
+    pub(super) fn computer_ended(&self, label: String) -> AnyElement {
+        self.state_badge(false, label, None, 12.0)
     }
 }
 
 /// FEN-645: what a browser message shows. `active` is the live frame;
-/// `done` is the agent finishing it; anything else (the browser was closed,
+/// `done` is the agent finishing it (the sign-in or task it was for is
+/// over); anything else (the browser was closed,
 /// its session ended or the cloud computer restarted) is closed for good,
 /// since a closed browser can't be reopened.
 #[derive(Debug, PartialEq, Eq)]
@@ -72,8 +77,15 @@ pub(super) fn status(state: &str) -> Status {
     }
 }
 
-pub(super) fn closed_line() -> AnyElement {
-    div().text_size(px(12.0)).line_height(px(18.0)).text_color(c("f_muted")).child(t("computer_closed")).into_any_element()
+/// FEN-769: the status an ended screen leaves on its message: the agent
+/// finishing it ends the screen sharing; anything else closed the browser
+/// (FEN-645). `None` while it is live.
+pub(super) fn ended_label(state: &str) -> Option<String> {
+    match status(state) {
+        Status::Live => None,
+        Status::Done => Some(t("computer_ended")),
+        Status::Closed => Some(t("computer_closed")),
+    }
 }
 
 /// FEN-645: the frame's page while this Mac can't reach the browser yet
@@ -798,7 +810,7 @@ mod native {
 
 #[cfg(test)]
 mod tests {
-    use super::{active_ids, inline_geometry, status, waiting_page, Status};
+    use super::{active_ids, ended_label, inline_geometry, status, waiting_page, Status};
     use crate::app::request_attachments::main_draft;
     use crate::app::{FennecWindow, Route};
     use crate::board::{ComputerMessage, MainChannel, MainMessage, MessageForm, Project};
@@ -818,6 +830,19 @@ mod tests {
         assert!(rows.get("desktop.computer_unavailable").is_none());
         // Distinct from the temporary state, which reconnects by itself.
         assert_ne!(closed["en-US"], rows["desktop.computer_reconnecting"]["en-US"]);
+    }
+
+    #[test]
+    fn ended_screen_says_what_ended_not_a_bare_done() {
+        assert_eq!(ended_label("active"), None);
+        let file: serde_json::Value = serde_json::from_str(include_str!("../../../native/macos/UI/translations.json")).unwrap();
+        let ended = &file["messages"]["desktop.computer_ended"];
+        assert_eq!(ended["en-US"], "Screen sharing ended");
+        // "Screen sharing ended" in Chinese, escaped to keep source English.
+        assert_eq!(ended["zh-CN"], "\u{5c4f}\u{5e55}\u{5171}\u{4eab}\u{5df2}\u{7ed3}\u{675f}");
+        assert_eq!(crate::i18n::text_in("computer_ended", "en-US"), "Screen sharing ended");
+        assert_eq!(ended_label("done"), Some(crate::i18n::t("computer_ended")));
+        for state in ["failed", "closed", ""] { assert_eq!(ended_label(state), Some(crate::i18n::t("computer_closed")), "{state}"); }
     }
 
     #[test]
@@ -881,6 +906,52 @@ mod tests {
         let geo = inline_geometry(above, mask, host_h, false);
         assert!(geo.hidden);
         assert_eq!(geo.container_h, 0.0);
+    }
+
+    /// FEN-769 (#2949): an ended screen right after an unrelated reply keeps
+    /// its own text, draws no frame, and ends in its own status row.
+    #[gpui::test]
+    fn ended_screen_keeps_its_text_and_status_in_its_own_message(cx: &mut TestAppContext) {
+        let computer_id = "c8f11913ae965463e4a2a8d5485a6b41";
+        cx.update(gpui_base::init);
+        let (app, cx) = cx.add_window_view(|window, cx| {
+            let (_, receive) = async_channel::unbounded();
+            let mut app = FennecWindow::build(receive, window, cx, false);
+            app.board_scope = None;
+            app.projects = vec![Project { id: "alpha".into(), name: "Fennec".into(), key: "FEN".into(), ..Default::default() }];
+            app.route = Some(Route::Project("alpha".into()));
+            app.main.switch_channel(main_draft("alpha"), window, cx);
+            app.main.project = Some("alpha".into());
+            app.main.polling = Some("alpha".into());
+            let messages = vec![
+                MainMessage { id: 2944, agent: true, author: "owner agent".into(), at: "2026-12-03T11:21:25Z".into(), body: "Both are scheduled.".into(), ..Default::default() },
+                MainMessage {
+                    id: 2946,
+                    agent: true,
+                    author: "owner agent".into(),
+                    at: "2026-12-03T11:24:41Z".into(),
+                    body: "Please sign in to Z.ai to authorize ZCode CLI on the cloud computer.".into(),
+                    computer: Some(ComputerMessage { id: computer_id.into(), state: "done".into() }),
+                    ..Default::default()
+                },
+            ];
+            app.show_main(MainChannel { messages, handled: Some(2946), next: 2947, ..Default::default() }, false, cx);
+            app
+        });
+        cx.simulate_resize(size(px(1200.0), px(800.0)));
+        cx.run_until_parked();
+        app.update(cx, |app, cx| {
+            app.main.scroll.scroll_to_bottom();
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        let reply = cx.debug_bounds("main-message-2944").expect("previous reply drawn");
+        let text = cx.debug_bounds("main-message-2946").expect("ended screen keeps its text");
+        let status = cx.debug_bounds("main-actions-2946").expect("ended screen shows its status");
+        assert!(cx.debug_bounds(&format!("computer-frame-{computer_id}")).is_none(), "no frame once ended");
+        assert!(text.top() >= reply.bottom(), "the status's message stands on its own below the reply");
+        assert!(status.top() >= text.bottom(), "status sits under the message's own text");
     }
 
     #[gpui::test]

@@ -333,6 +333,11 @@ struct ReopenSummaryLayout: Equatable {
     var tail: String
 }
 
+struct ChannelComputer: Decodable {
+    var id: String?
+    var state: String?
+}
+
 struct RoutineMessage: Decodable, Identifiable {
     var id: Int
     var body: String?
@@ -350,12 +355,23 @@ struct RoutineMessage: Decodable, Identifiable {
     var attachments: [BoardAttachment]?
     var event: RoutineThreadEvent?
     var quote: ChannelQuote?
+    /// A screen shown in the message (FEN-559); iOS has no live frame, only
+    /// the status it leaves once it ended (FEN-769).
+    var computer: ChannelComputer?
 
     private enum CodingKeys: String, CodingKey {
-        case id, body, author, agent, notify, system, at, reviews, proposal, form, attachments, event, quote
+        case id, body, author, agent, notify, system, at, reviews, proposal, form, attachments, event, quote, computer
         case notifyRev = "notify_rev"
         case editedAt = "edited_at"
         case reviewItems = "review_items"
+    }
+
+    /// FEN-769 (#2949): what an ended screen says at the message's bottom
+    /// right, like Desktop: "Screen sharing ended" when the agent finished it,
+    /// "Browser closed" otherwise (FEN-645). Never a bare "✓ Done".
+    var screenEndedLabel: String? {
+        guard agent == true, let state = computer?.state, state != "active" else { return nil }
+        return L10n.text(state == "done" ? "desktop.computer_ended" : "desktop.computer_closed")
     }
 
     /// FEN-698: splits a daily self-accepted reopen summary message into its

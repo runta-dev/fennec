@@ -388,10 +388,16 @@ struct RoutineChannelView: View {
                             }
                             ChannelMessageImages(projectID: projectID, message: message)
                             if let form = message.form {
-                                MessageFormView(projectID: projectID, messageID: message.id, form: form, refresh: { await load() }, returnFocus: { composerFocused = true })
+                                MessageFormView(projectID: projectID, messageID: message.id, form: form, refresh: { await load() }, returnFocus: { composerFocused = true }, screenEnded: message.screenEndedLabel)
                             }
                             if let proposal = message.proposal, proposal.isRoutine || proposal.isDecision {
                                 proposalActions(message.id, proposal)
+                            }
+                            if let ended = message.screenEndedLabel, message.proposal == nil, message.form == nil || ["pending", "closed"].contains(message.form?.state) {
+                                HStack {
+                                    Spacer()
+                                    Text(ended).font(.caption).foregroundStyle(.secondary)
+                                }.accessibilityIdentifier("screen-ended-\(message.id)")
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                             .padding(message.form?.kind == "form" ? 16 : 0)
