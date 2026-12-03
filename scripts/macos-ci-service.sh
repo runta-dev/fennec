@@ -25,9 +25,7 @@ cat > "$plist" <<EOF
 </dict>
 <key>RunAtLoad</key><true/>
 <key>KeepAlive</key><true/>
-<key>ProcessType</key><string>Background</string>
-<key>Nice</key><integer>10</integer>
-<key>LowPriorityIO</key><true/>
+<key>Nice</key><integer>0</integer>
 <key>ThrottleInterval</key><integer>10</integer>
 <key>StandardOutPath</key><string>$runner_dir/service.log</string>
 <key>StandardErrorPath</key><string>$runner_dir/service.err</string>
