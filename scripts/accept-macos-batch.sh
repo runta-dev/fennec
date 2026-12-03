@@ -5,7 +5,10 @@ tools=${2:?batch-built tools directory required}
 output=${3:?new host evidence directory required}
 source_repo=${FENNEC_DEV_SOURCE_REPO:-$HOME/repos/runta-dev/fennec}
 slot_tool="$HOME/.local/bin/fennec-test-slot"
-holder=${FENNEC_BATCH_HOLDER:-FEN-789}
+# Not a FEN-<n> key: the batch pipeline is a standing service, and the slot
+# sweep reclaims thread holders whose thread has no running session (FEN-829).
+# Stale-heartbeat reclaim still applies; every slot command renews it.
+holder=${FENNEC_BATCH_HOLDER:-batch-acceptance}
 jq -e '.schema == 1 and (.event == "finish" or .event == "reuse") and .exit_code == 0 and .preempted == false and ((.failure_reason // "") == "") and .desktop == true' "$record" >/dev/null
 sha=$(jq -r .source_sha "$record")
 identity=$(jq -r .build_id "$record")

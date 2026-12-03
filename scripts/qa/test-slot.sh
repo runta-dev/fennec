@@ -15,7 +15,7 @@ VNC_HELPER="$HOME/.local/bin/fennec-vm-vnc"
 VM_USER="admin"
 PERSISTENT_VM="fennec-patrol"
 PERSISTENT_LOCK="$STATE_DIR/patrol.lock"
-SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o BatchMode=yes)
+SSH_OPTS=(-i "$SSH_KEY" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o LogLevel=ERROR -o ConnectTimeout=5 -o BatchMode=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=4)
 # A lease is stale after this long without a heartbeat (FEN-681). Every command
 # that uses a slot renews it; long holds without such commands must run
 # `heartbeat <slot> --holder <ID>`.
