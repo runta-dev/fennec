@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fennec/internal/board"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -80,7 +82,7 @@ func TestQueueRoutingPreservesPeerCloudWhenNewDeviceHasEmptySelection(t *testing
 	}
 }
 
-func TestQueueRoutingPeerTakeoverPromotesWithoutResettingOthers(t *testing.T) {
+func TestQueueRoutingPeerCannotModifyOwnerRouting(t *testing.T) {
 	home := t.TempDir()
 	store := board.Store{Home: home, Role: "local"}
 	if err := store.SetRouting(board.Routing{
@@ -96,13 +98,13 @@ func TestQueueRoutingPeerTakeoverPromotesWithoutResettingOthers(t *testing.T) {
 	}
 	got := queueRouting(s, store)
 	if got.Device != "main-device" {
-		t.Fatalf("peer takeover stole Device: %+v", got)
+		t.Fatalf("peer device stole Device: %+v", got)
 	}
-	if got.Locations["cursor"] != "cloud" {
-		t.Fatalf("explicit takeover did not set cursor to cloud: %+v", got.Locations)
+	if got.Locations["cursor"] != "local" || got.Locations["claude"] != "cloud" || got.Locations["codex"] != "cloud" {
+		t.Fatalf("peer device modified owner routing: %+v", got.Locations)
 	}
-	if got.Locations["claude"] != "cloud" || got.Locations["codex"] != "cloud" {
-		t.Fatalf("peer takeover reset other agents: %+v", got.Locations)
+	if canPublishQueueRouting(home, store, "new-device") {
+		t.Fatal("non-primary peer must not be allowed to publish routing")
 	}
 }
 
@@ -146,25 +148,106 @@ func TestQueueRoutingEmptyBoardDefaultsToCloud(t *testing.T) {
 func TestQueueMayClaimPrimary(t *testing.T) {
 	home := t.TempDir()
 	empty := board.Store{Home: home, Role: "local"}
-	if !queueMayClaimPrimary(empty, "first-device") {
+	if !queueMayClaimPrimary(home, empty, "first-device") {
 		t.Fatal("first device on empty board should claim primary")
 	}
-	owned := board.Store{Home: t.TempDir(), Role: "local"}
+	ownedHome := t.TempDir()
+	owned := board.Store{Home: ownedHome, Role: "local"}
 	if err := owned.SetRouting(board.Routing{Locations: map[string]string{"cursor": "cloud"}, Device: "main-device"}); err != nil {
 		t.Fatal(err)
 	}
-	if queueMayClaimPrimary(owned, "new-device") {
+	if queueMayClaimPrimary(ownedHome, owned, "new-device") {
 		t.Fatal("peer device claimed primary on an owned board")
 	}
-	if !queueMayClaimPrimary(owned, "main-device") {
+	if !queueMayClaimPrimary(ownedHome, owned, "main-device") {
 		t.Fatal("routing owner should still claim primary")
 	}
-	legacy := board.Store{Home: t.TempDir(), Role: "local"}
+	legacyHome := t.TempDir()
+	legacy := board.Store{Home: legacyHome, Role: "local"}
 	if err := legacy.SetRouting(board.Routing{Locations: map[string]string{"cursor": "cloud"}}); err != nil {
 		t.Fatal(err)
 	}
-	if queueMayClaimPrimary(legacy, "new-device") {
+	if queueMayClaimPrimary(legacyHome, legacy, "new-device") {
 		t.Fatal("new device claimed primary when routing already existed without Device")
+	}
+}
+
+func TestQueueRoutingBlockedInTestMode(t *testing.T) {
+	t.Run("env", func(t *testing.T) {
+		t.Setenv("FENNEC_TEST_MODE", "1")
+		home := t.TempDir()
+		store := board.Store{Home: home, Role: "local"}
+		s := &daemonServices{
+			home:     home,
+			selected: map[string]bool{"claude": true},
+			config:   brokerConfiguration{RuntimeID: "rt-test", Device: "test-device"},
+		}
+		if canPublishQueueRouting(home, store, "test-device") {
+			t.Fatal("test mode must not publish routing even on an empty board")
+		}
+		if queueMayClaimPrimary(home, store, "test-device") {
+			t.Fatal("test mode must not claim primary")
+		}
+		got := queueRouting(s, store)
+		if got.Device != "" || len(got.Locations) != 0 {
+			t.Fatalf("test mode modified empty routing: %+v", got)
+		}
+	})
+
+	t.Run("marker_file", func(t *testing.T) {
+		home := t.TempDir()
+		marker := filepath.Join(home, ".config", "fennec", "test-mode")
+		if err := os.MkdirAll(filepath.Dir(marker), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(marker, []byte("1\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		store := board.Store{Home: home, Role: "local"}
+		if err := store.SetRouting(board.Routing{
+			Device:    "main-device",
+			Locations: map[string]string{"claude": "local"},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		s := &daemonServices{
+			home:     home,
+			selected: map[string]bool{"claude": true},
+			config:   brokerConfiguration{RuntimeID: "rt-main", Device: "main-device"},
+		}
+		if canPublishQueueRouting(home, store, "main-device") {
+			t.Fatal("test-mode marker must block routing publish")
+		}
+		if queueMayClaimPrimary(home, store, "main-device") {
+			t.Fatal("test-mode marker must block primary claim")
+		}
+		got := queueRouting(s, store)
+		if got.Device != "main-device" || got.Locations["claude"] != "local" {
+			t.Fatalf("test-mode marker altered routing: %+v", got)
+		}
+	})
+}
+
+func TestCanPublishQueueRoutingWaitsForInitialSync(t *testing.T) {
+	home := t.TempDir()
+	store := board.Store{Home: home, Role: "local", Namespace: "cloud-scope-1"}
+	if canPublishQueueRouting(home, store, "new-device") {
+		t.Fatal("cloud-backed board must not publish routing before initial sync finishes")
+	}
+	if err := store.MarkInitialSyncDone(); err != nil {
+		t.Fatal(err)
+	}
+	if !canPublishQueueRouting(home, store, "first-device") {
+		t.Fatal("first device on empty synced board should be allowed to publish routing")
+	}
+	if err := store.SetRouting(board.Routing{
+		Device:    "owner-device",
+		Locations: map[string]string{"claude": "cloud"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if canPublishQueueRouting(home, store, "peer-device") {
+		t.Fatal("peer device must not publish routing after initial sync learns owner")
 	}
 }
 

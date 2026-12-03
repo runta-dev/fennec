@@ -40,6 +40,16 @@ and Settings, and never install a release over themselves. Release packaging set
 http://127.0.0.1:7420. It is not the desktop control client. Ctrl+C stops that
 preview server, not remote agent sessions.
 
+### Test environment isolation
+
+Real-machine tests and UX inspections must use an independent test machine and
+an independent cloud computer (a dedicated test account or an isolated
+Integration runtime), never the user's production account and shared cloud
+computer. Set `FENNEC_TEST_MODE=1` or create `~/.config/fennec/test-mode` in QA
+environments so the daemon cannot publish `board/routing.json` or claim primary
+execution; `scripts/qa/test-slot.sh` enforces this automatically for Jarvis VMs.
+See [scripts/qa/README.md](scripts/qa/README.md).
+
 
 ## Architecture
 

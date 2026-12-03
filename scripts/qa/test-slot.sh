@@ -201,6 +201,10 @@ boot_vm_slot() {
     return 1
   fi
 
+  # Mark the guest as an isolated test environment so Fennec never publishes
+  # shared routing or claims primary execution on a user's board (FEN-697).
+  ssh "${SSH_OPTS[@]}" "$VM_USER@$ip" "mkdir -p ~/.config/fennec && chmod 700 ~/.config/fennec && printf '1\n' > ~/.config/fennec/test-mode && chmod 600 ~/.config/fennec/test-mode" >/dev/null 2>&1 || true
+
   local acquired_at
   acquired_at=$(now_sg)
   cat > "$(meta_file "$slot")" <<EOF
@@ -407,7 +411,7 @@ cmd_copy_app() {
 cmd_open_app() {
   local slot="${1:-}" app="${2:-/Applications/Fennec.app}"
   load_vm_slot "$slot"
-  ssh "${SSH_OPTS[@]}" "$VM_USER@$VM_IP" "open '$app'"
+  ssh "${SSH_OPTS[@]}" "$VM_USER@$VM_IP" "mkdir -p ~/.config/fennec && chmod 700 ~/.config/fennec && printf '1\n' > ~/.config/fennec/test-mode && chmod 600 ~/.config/fennec/test-mode; launchctl setenv FENNEC_TEST_MODE 1 2>/dev/null || true; open '$app'"
 }
 
 cmd_vnc() {

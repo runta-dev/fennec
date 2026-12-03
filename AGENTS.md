@@ -55,3 +55,9 @@
 - Build and verify signatures in staging, then stop the old UI, install the complete bundle, and restart. Never overwrite running signed binaries in place.
 - Native UI and Go artifacts must come from the same source snapshot and pass control-contract checks. Use the installed `fen start` to verify that the matching backend is ready; restarting only the UI while leaving an old daemon is insufficient.
 - Preserve uncommitted changes, existing credentials, and cloud sessions. Completion requires evidence from the actual startup path; compilation, tests, or configuration state alone do not prove usability.
+
+## Test and inspection isolation
+
+- Every test, QA inspection, and external-client verification (Tart VMs, `fennecqa`, Grok Bot sandboxes, Lima VMs, performance guards) must use an independent machine and an independent cloud computer, and must never affect the user's normal production usage, routing, settings, device list, or MacBook windows (FEN-697).
+- Do not sign a test machine or external sandbox into the user's production account and shared `shared-v1` cloud computer. Use a dedicated test account with its own cloud computer or an isolated Integration runtime (`FENNEC_PURPOSE=isolated-v1`).
+- Keep `FENNEC_TEST_MODE=1` (or `~/.config/fennec/test-mode`) set in test environments so test daemons cannot publish `board/routing.json` or claim primary local scheduler ownership. Non-primary devices cannot modify `routing.json`, and the cloud board rejects `routing.json` updates from non-owner devices during replication.

@@ -157,6 +157,11 @@ func (s Store) commit(path string, value any) error {
 	if len(fields) == 0 {
 		return nil
 	}
+	if object == "routing.json" {
+		if dev, ok := next["device"]; ok && len(dev) > 0 && string(dev) != "null" && string(dev) != `""` {
+			fields["device"] = dev
+		}
+	}
 	parts := []map[string]json.RawMessage{}
 	for _, key := range []string{"messages", "runs", "slots"} {
 		if value, ok := fields[key]; ok {
@@ -374,12 +379,44 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 	hadApplied := readJSON(filepath.Join(s.root(), "replica-applied.json"), &prevApplied) == nil && prevApplied == prevEvents
 	touched := map[string]bool{}
 	changed := false
+	var currentRouting Routing
+	var originDevice map[string]string
+	if s.Role == "cloud" {
+		currentRouting = s.Routing()
+		originDevice = routingOriginDevices(state.Events)
+	}
 	for _, event := range in.Events {
 		if len(event.Origin) != 32 || event.Clock == 0 || !validObject(event.Object) || len(event.Fields) == 0 {
 			return Exchange{}, ErrInvalid
 		}
 		if event.Clock <= state.Seen[event.Origin] {
 			continue
+		}
+		if s.Role == "cloud" && event.Object == "routing.json" {
+			if !allowCloudRoutingMutation(currentRouting, originDevice, event) {
+				state.Seen[event.Origin] = event.Clock
+				if event.Clock > state.Clock {
+					state.Clock = event.Clock
+				}
+				changed = true
+				continue
+			}
+			if dev, hasDev := routingEventDevice(event); hasDev && dev != "" {
+				originDevice[event.Origin] = dev
+				if currentRouting.Device == "" {
+					currentRouting.Device = dev
+				}
+			}
+		}
+		if s.Role == "cloud" && event.Object == "local-control.json" {
+			if currentRouting.Device != "" && originDevice[event.Origin] != currentRouting.Device {
+				state.Seen[event.Origin] = event.Clock
+				if event.Clock > state.Clock {
+					state.Clock = event.Clock
+				}
+				changed = true
+				continue
+			}
 		}
 		state.Events = append(state.Events, event)
 		touched[event.Object] = true
@@ -398,8 +435,10 @@ func (s Store) Sync(in Exchange) (Exchange, error) {
 		}
 		// Only re-materialize objects touched by incoming events when earlier
 		// events are already applied (FEN-587: avoids O(N^2) replay on initial sync).
-		if hadApplied && len(touched) > 0 {
-			err = s.materializeObjects(state, touched)
+		if hadApplied {
+			if len(touched) > 0 {
+				err = s.materializeObjects(state, touched)
+			}
 		} else {
 			err = s.materialize(state)
 		}
@@ -573,3 +612,41 @@ func ValidProjectID(id string) bool { return projectID.MatchString(id) }
 
 // SyncBatch is the most events one Sync call accepts.
 const SyncBatch = 4096
+
+func routingEventDevice(event Mutation) (string, bool) {
+	raw, ok := event.Fields["device"]
+	if !ok {
+		return "", false
+	}
+	var device string
+	if json.Unmarshal(raw, &device) != nil {
+		return "", true
+	}
+	return strings.TrimSpace(device), true
+}
+
+func routingOriginDevices(events []Mutation) map[string]string {
+	out := map[string]string{}
+	for _, event := range events {
+		if event.Object != "routing.json" {
+			continue
+		}
+		if dev, ok := routingEventDevice(event); ok && dev != "" {
+			out[event.Origin] = dev
+		}
+	}
+	return out
+}
+
+// allowCloudRoutingMutation enforces that once a cloud board has a routing
+// owner Device, non-primary and test devices cannot overwrite routing.json
+// through replication (FEN-697).
+func allowCloudRoutingMutation(current Routing, originDevice map[string]string, event Mutation) bool {
+	if current.Device == "" {
+		return true
+	}
+	if evDevice, hasDevice := routingEventDevice(event); hasDevice {
+		return evDevice != "" && evDevice == current.Device
+	}
+	return originDevice[event.Origin] == current.Device
+}

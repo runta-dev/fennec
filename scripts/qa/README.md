@@ -3,6 +3,27 @@
 FEN-686 separates fresh-install tests from authenticated UX inspection. The
 `daily-e2e-ux` routine retains its hourly schedule and twelve-scene rotation.
 
+## Test and user isolation (FEN-697)
+
+All tests, inspections, and QA harnesses must stay strictly isolated from the
+user's daily production environment:
+
+- **Independent machine**: run tests only on dedicated test machines (Jarvis
+  Tart VMs `vm1`/`vm2`/`fennec-patrol`, `fennecqa`, or an isolated CI/sandbox
+  machine). Never touch the user's MacBook windows, settings, or sessions.
+- **Independent account and cloud computer**: authenticated tests and
+  inspections must use a dedicated test account and an independent cloud
+  computer (such as `FENNEC_PURPOSE=isolated-v1` on Integration with sandbox
+  billing, or a separate test account's cloud computer). Never log a test VM,
+  Grok Bot sandbox, or Lima VM into the user's production account and shared
+  cloud computer (`shared-v1`).
+- **Routing and primary-device guard**: `fennec-test-slot` automatically creates
+  `~/.config/fennec/test-mode` and sets `FENNEC_TEST_MODE=1` in test VMs. With
+  that marker or env var set, the daemon never writes `board/routing.json` or
+  claims primary local scheduler ownership. In addition, non-primary peers
+  cannot modify `routing.json`, and the cloud board's `Store.Sync` rejects
+  `routing.json` mutations from any non-owner device or replica.
+
 ## Worker setup
 
 Install `test-slot.sh` as `~/.local/bin/fennec-test-slot` on Jarvis. It retains
@@ -15,10 +36,10 @@ All subsequent leases boot that same disk; release shuts it down without deletin
 it. Keep its login keychain and user profile. Do not snapshot/clone an authenticated
 disk, restore an old token, copy credentials, reset it, or run sign-out tests there.
 Give the guest the computer name `Fennec Patrol QA`. Do not join Tailscale or change
-the account's primary worker. Connect to the existing default cloud computer.
-The menu bar enumerates this Mac, its cloud computer, and explicitly added Tailscale
-workers, not every Mac logged into the account. Verify that no extra cloud computer
-was provisioned before acceptance.
+the account's primary worker. Use an independent test account and an independent
+cloud computer (never the user's production `shared-v1` cloud computer), and
+keep `~/.config/fennec/test-mode` present so the guest can never publish shared
+routing or claim primary execution.
 
 Install the latest notarized stable app inside the VM, not on the host. Sign in
 once through the normal device flow, posting only the authorization URL and code

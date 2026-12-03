@@ -11,7 +11,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -32,9 +34,14 @@ func startLocalQueueScheduler(ctx context.Context, s *daemonServices, core *boar
 
 func startQueueReplication(ctx context.Context, s *daemonServices) {
 	store := s.verifiedBoard()
-	if err := store.SetRouting(queueRouting(s, store)); err != nil {
-		log.Printf("queue routing unavailable: %v", err)
-		return
+	s.mu.Lock()
+	initialDevice := s.config.Device
+	s.mu.Unlock()
+	if canPublishQueueRouting(s.home, store, initialDevice) {
+		if err := store.SetRouting(queueRouting(s, store)); err != nil {
+			log.Printf("queue routing unavailable: %v", err)
+			return
+		}
 	}
 	s.mu.Lock()
 	core := s.boardCore
@@ -111,9 +118,12 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 			s.mu.Lock()
 			ready := s.channel != nil && s.brokerReady
 			channel := s.channel
+			device := s.config.Device
 			s.mu.Unlock()
-			if err := store.SetRouting(queueRouting(s, store)); err != nil {
-				continue
+			if canPublishQueueRouting(s.home, store, device) {
+				if err := store.SetRouting(queueRouting(s, store)); err != nil {
+					continue
+				}
 			}
 			if !ready || !authorized || store.Namespace == "local" {
 				health.failed(fmt.Sprintf("channel ready=%t authorized=%t", ready, authorized))
@@ -251,7 +261,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 					if markErr := store.MarkInitialSyncDone(); markErr != nil {
 						log.Printf("initial sync marker: %v", markErr)
 					}
-					if queueMayClaimPrimary(store, s.config.Device) {
+					if queueMayClaimPrimary(s.home, store, s.config.Device) {
 						err = store.SetPrimary(true)
 					} else if store.LocalControl().Primary {
 						// A peer that already holds routing stays non-primary so
@@ -471,6 +481,9 @@ func queueRouting(s *daemonServices, store board.Store) board.Routing {
 		}
 	}
 	if known {
+		if queueTestIsolated(s.home) {
+			return result
+		}
 		return applyQueueRouting(result, device, selected)
 	}
 	return result
@@ -487,18 +500,53 @@ func routingHasLocations(locations map[string]string) bool {
 	return false
 }
 
+// queueTestIsolated reports whether this process or home directory is marked
+// as an isolated test/QA environment that must never publish shared routing or
+// claim primary execution on a user's board (FEN-697).
+func queueTestIsolated(home string) bool {
+	for _, key := range []string{"FENNEC_TEST_MODE", "FENNEC_ISOLATED_TEST", "FENNEC_NO_ROUTING_PUBLISH"} {
+		switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
+		case "1", "true", "yes":
+			return true
+		}
+	}
+	if home != "" {
+		if _, err := os.Stat(filepath.Join(home, ".config", "fennec", "test-mode")); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// canPublishQueueRouting reports whether this device may write shared
+// routing.json. Cloud-backed boards wait for initial sync so a newly attached
+// device never claims an empty local copy before learning the cloud's owner.
+func canPublishQueueRouting(home string, store board.Store, device string) bool {
+	if queueTestIsolated(home) {
+		return false
+	}
+	if store.Namespace != "" && store.Namespace != "local" && !store.InitialSyncDone() {
+		return false
+	}
+	return queueOwnsRouting(store.Routing(), device)
+}
+
 // queueOwnsRouting reports whether this device may rewrite the full agent
-// location map and Device. A newly joined peer must not claim an existing
-// board's routing; the first writer on an empty board may.
+// location map and Device. A newly joined peer or isolated test device must
+// not claim an existing board's routing; the first non-test writer on an empty
+// board may.
 func queueOwnsRouting(existing board.Routing, device string) bool {
+	if queueTestIsolated("") {
+		return false
+	}
 	if existing.Device != "" {
 		return device != "" && existing.Device == device
 	}
 	return !routingHasLocations(existing.Locations)
 }
 
-// applyQueueRouting merges this device's takeover selection into shared
-// routing without letting a new device wipe peers' locations.
+// applyQueueRouting updates shared routing only for the routing owner.
+// Non-primary peers and test devices leave shared routing unchanged (FEN-697).
 func applyQueueRouting(existing board.Routing, device string, selected map[string]bool) board.Routing {
 	result := board.Routing{
 		Device:    existing.Device,
@@ -507,30 +555,26 @@ func applyQueueRouting(existing board.Routing, device string, selected map[strin
 	for agent, location := range existing.Locations {
 		result.Locations[agent] = location
 	}
-	if queueOwnsRouting(existing, device) {
-		for agent := range board.Agents {
-			result.Locations[agent] = "cloud"
-		}
-		if device != "" {
-			result.Device = device
-		}
+	if !queueOwnsRouting(existing, device) {
 		return result
 	}
-	// Peer device: only promote agents this device explicitly took over to
-	// cloud. Never reset others to local and never steal Device.
 	for agent := range board.Agents {
-		if selected[agent] {
-			result.Locations[agent] = "cloud"
-		}
+		result.Locations[agent] = "cloud"
+	}
+	if device != "" {
+		result.Device = device
 	}
 	return result
 }
 
 // queueMayClaimPrimary is true when this Mac may become the board's local
-// scheduler primary. A newly joined device must not claim primary once the
-// board already has routing or another device owns it; the first device on an
-// empty board still may.
-func queueMayClaimPrimary(store board.Store, device string) bool {
+// scheduler primary. A newly joined device or isolated test environment must
+// not claim primary once the board already has routing or another device owns
+// it; the first non-test device on an empty board still may.
+func queueMayClaimPrimary(home string, store board.Store, device string) bool {
+	if queueTestIsolated(home) {
+		return false
+	}
 	return queueOwnsRouting(store.Routing(), device)
 }
 func shellArgument(value string) string {

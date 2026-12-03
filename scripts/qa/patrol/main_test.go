@@ -11,13 +11,13 @@ import (
 func TestScenesPreserveLogin(t *testing.T) {
 	for index := 1; index < len(scenes); index++ {
 		text := instructions(index)
-		for _, required := range []string{"--persistent", "Only healthy", "Never start account.login", "Never sign out"} {
+		for _, required := range []string{"--persistent", "Only healthy", "Never start account.login", "Never sign out", "independent cloud computer", "FENNEC_TEST_MODE=1"} {
 			if !strings.Contains(text, required) {
 				t.Fatalf("scene %d lacks %q", index, required)
 			}
 		}
 	}
-	if !strings.Contains(instructions(0), "disposable VM") || strings.Contains(instructions(0), "--persistent") {
+	if !strings.Contains(instructions(0), "disposable VM") || strings.Contains(instructions(0), "--persistent") || !strings.Contains(instructions(0), "independent cloud computer") {
 		t.Fatal("fresh-install scene must stay isolated")
 	}
 }
