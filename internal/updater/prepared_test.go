@@ -7,6 +7,7 @@ import (
 	"fennec/internal/uninstall"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -15,6 +16,7 @@ type preparedFixture struct {
 	applied, closed int
 	fail            bool
 	err             error
+	errs            []error // per-Apply results; nil entry means success
 }
 
 type installationFixture struct{ *installation.Prepared }
@@ -59,6 +61,13 @@ func TestServicePreparesAndPublishesRealInstallationCopy(t *testing.T) {
 
 func (p *preparedFixture) Apply(context.Context) error {
 	p.applied++
+	if len(p.errs) > 0 {
+		idx := p.applied - 1
+		if idx >= len(p.errs) {
+			return p.errs[len(p.errs)-1]
+		}
+		return p.errs[idx]
+	}
 	if p.err != nil {
 		return p.err
 	}
@@ -81,6 +90,55 @@ func TestServiceDiscardsChangedPreparedCandidate(t *testing.T) {
 		t.Fatalf("invalid candidate retained: %+v %v", snap, err)
 	}
 }
+
+func TestServiceRetriesSealOnlyPreparedCandidateOnce(t *testing.T) {
+	sealOnly := errors.Join(installation.ErrUnverifiedApplication, installation.ErrSealOnlyChange)
+	t.Run("succeeds on retry", func(t *testing.T) {
+		stage := filepath.Join(t.TempDir(), "stage", "staged-payload")
+		if err := os.MkdirAll(stage, 0700); err != nil {
+			t.Fatal(err)
+		}
+		prepared := &preparedFixture{errs: []error{sealOnly, nil}}
+		svc := NewService(Config{Bundle: filepath.Join(t.TempDir(), "Fennec.app"), Current: "0.2.100"})
+		svc.state, svc.staged, svc.prepared = "ready", stage, prepared
+		snap, err := svc.Install(context.Background())
+		if err != nil || snap.State == "error" || prepared.applied != 2 || prepared.closed != 1 || svc.staged != "" || svc.prepared != nil {
+			t.Fatalf("retry did not install: snap=%+v err=%v fixture=%+v staged=%q", snap, err, prepared, svc.staged)
+		}
+		if snap.Error != "" {
+			t.Fatalf("success left error text: %q", snap.Error)
+		}
+	})
+	t.Run("both attempts seal-only", func(t *testing.T) {
+		stage := filepath.Join(t.TempDir(), "stage", "staged-payload")
+		if err := os.MkdirAll(stage, 0700); err != nil {
+			t.Fatal(err)
+		}
+		prepared := &preparedFixture{errs: []error{sealOnly, sealOnly}}
+		svc := NewService(Config{Bundle: filepath.Join(t.TempDir(), "Fennec.app"), Current: "0.2.100"})
+		svc.state, svc.staged, svc.prepared = "ready", stage, prepared
+		snap, err := svc.Install(context.Background())
+		if !errors.Is(err, installation.ErrSealOnlyChange) || prepared.applied != 2 {
+			t.Fatalf("expected two seal-only attempts: err=%v applied=%d", err, prepared.applied)
+		}
+		if snap.State != "error" || !snap.Retry {
+			t.Fatalf("snap=%+v", snap)
+		}
+		if !strings.Contains(snap.Error, "Run fen update again to retry") {
+			t.Fatalf("user-facing message missing retry line: %q", snap.Error)
+		}
+		if strings.Contains(snap.Error, "application signature verification failed") {
+			t.Fatalf("raw error leaked to user: %q", snap.Error)
+		}
+		if svc.staged == "" || svc.prepared == nil || prepared.closed != 0 {
+			t.Fatalf("still-valid stage was discarded: staged=%q prepared=%v closed=%d", svc.staged, svc.prepared != nil, prepared.closed)
+		}
+		if _, statErr := os.Stat(stage); statErr != nil {
+			t.Fatal("staging directory removed on seal-only failure")
+		}
+	})
+}
+
 func (p *preparedFixture) Close() { p.closed++ }
 
 func TestServiceIsNotReadyUntilPreparedCandidateFinishes(t *testing.T) {

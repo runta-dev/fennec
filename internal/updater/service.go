@@ -499,6 +499,10 @@ func (s *Service) Install(ctx context.Context) (Snapshot, error) {
 	var err error
 	if prepared != nil {
 		err = prepared.Apply(ctx)
+		if err != nil && errors.Is(err, installation.ErrSealOnlyChange) {
+			log.Printf("update install: seal metadata changed; retrying once: %v", err)
+			err = prepared.Apply(ctx)
+		}
 	} else {
 		err = s.cfg.ApplyUpdate(ctx, stagedApp, bundle)
 	}
@@ -510,6 +514,12 @@ func (s *Service) Install(ctx context.Context) (Snapshot, error) {
 		// Move back to non-.app staged name so the user can retry without re-downloading.
 		if prepared == nil {
 			_ = os.Rename(stagedApp, staged)
+		} else if errors.Is(err, installation.ErrSealOnlyChange) {
+			// Still-valid stage: keep prepared/staged so fen update can retry.
+			s.state = "error"
+			s.retryable = true
+			s.errText = "macOS changed Gatekeeper metadata on the staged update. Run fen update again to retry"
+			return s.snapshotLocked(time.Now()), err
 		} else if errors.Is(err, installation.ErrUnverifiedApplication) {
 			// A changed candidate must be prepared and verified again. Never
 			// keep reporting ready or loop on an invalid process-local seal.
