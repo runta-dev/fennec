@@ -570,7 +570,7 @@ struct RoutineChannelView: View {
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .contentShape(Theme.controlShape(size: 24))
+                            .contentShape(Capsule())
                             .buttonStyle(.plain)
                             .disabled(busy)
                         } else {
@@ -597,7 +597,7 @@ struct RoutineChannelView: View {
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .contentShape(Theme.controlShape(size: 24))
+                .contentShape(Capsule())
                 .buttonStyle(.plain)
             }
             .padding(.top, expanded ? 2 : 0)
@@ -619,7 +619,7 @@ struct RoutineChannelView: View {
                 } label: {
                     Label(L10n.text(proposal.isActionDecision ? "desktop.decision_action_done" : proposal.isDecision ? "desktop.decision_approve" : proposal.action == "retire" ? "desktop.watcher_retire" : "desktop.watcher_approve"), systemImage: "checkmark")
                         .font(.system(size: 14, weight: .medium)).padding(.horizontal, 16).frame(height: 36)
-                }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Theme.controlShape(size: 36)).disabled(busy)
+                }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Capsule()).disabled(busy)
             } else if proposal.isDecision && proposal.state == "approved" {
                 // FEN-545 / FEN-571: "✓ Approved FEN-n" or "✓ Done FEN-n".
                 let doneKey = proposal.isActionDecision ? "desktop.resolved" : "desktop.proposal_approved"

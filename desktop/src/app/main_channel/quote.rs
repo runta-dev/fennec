@@ -275,8 +275,8 @@ impl FennecWindow {
     }
 }
 
-/// Grok Bot's reply quote: one line of muted text in a rounded rectangle
-/// with a hairline ring, filled on hover.
+/// Grok Bot's reply pill: one line of muted text in a round pill with a
+/// hairline ring, filled on hover.
 fn pill(text: String) -> Div {
     div()
         .flex()
@@ -284,7 +284,7 @@ fn pill(text: String) -> Div {
         .min_w_0()
         .px(px(10.0))
         .py(px(6.0))
-        .rounded(px(ui::control_radius(30.0)))
+        .rounded_full()
         .border_1()
         .border_color(c("f_text").opacity(0.12))
         .text_size(px(12.0))

@@ -76,11 +76,10 @@ struct RequestThreadView: View {
                 .toolbar {
                     ToolbarItem(placement: .principal) { titlePill(request, project) }
                     ToolbarItem(placement: .topBarTrailing) {
-                        GlassIconButton(action: { showMenu = true }) { Image(systemName: "ellipsis").regularIconWeight() }
+                        Button { showMenu = true } label: { Image(systemName: "ellipsis").regularIconWeight() }
                             .accessibilityLabel(L10n.text("ios.request_menu"))
                             .accessibilityIdentifier("request-menu")
                     }
-                    .sharedBackgroundVisibility(.hidden)
                 }
                 .sheet(isPresented: $showMenu) {
                     RequestMenuSheet(request: request, project: project, liveSession: liveSession(request),
@@ -254,7 +253,7 @@ struct RequestThreadView: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.fg)
                     .padding(.horizontal, 14).frame(height: 36)
-                    .background(Theme.fg.opacity(0.08), in: Theme.controlShape(size: 36))
+                    .background(Theme.fg.opacity(0.08), in: Capsule())
                     .accessibilityIdentifier("thread-reopen")
                 } else {
                 Button { send(request) } label: {
@@ -315,7 +314,7 @@ struct RequestThreadView: View {
                 .padding(.horizontal, 16).frame(height: 36)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Theme.controlShape(size: 36))
+        .glassEffect(.regular.interactive(), in: Capsule())
     }
 }
 
@@ -563,7 +562,7 @@ struct AttachmentThumbnails: View {
                     Button { shown = nil } label: {
                         Image(systemName: "xmark").regularIconWeight().font(.system(size: 15, weight: .medium)).frame(width: 40, height: 40)
                     }
-                    .glassEffect(.regular.interactive(), in: Theme.controlShape(size: 40))
+                    .glassEffect(.regular.interactive(), in: Circle())
                     .padding(16)
                     .accessibilityLabel(L10n.text("ui.close"))
                 }
@@ -833,7 +832,7 @@ struct ImageDraftStrip: View {
                             Button { draft.done.removeAll { $0.id == a.id } } label: {
                                 Image(systemName: "xmark").regularIconWeight().font(.system(size: 9, weight: .semibold))
                                     .frame(width: 18, height: 18)
-                                    .foregroundStyle(Theme.bg).background(Theme.fg, in: Theme.controlShape(size: 18))
+                                    .foregroundStyle(Theme.bg).background(Theme.fg, in: Circle())
                             }
                             .offset(x: 6, y: -6)
                             .accessibilityLabel(L10n.text("ios.remove_attachment"))

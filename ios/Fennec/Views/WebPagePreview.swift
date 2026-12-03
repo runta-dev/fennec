@@ -18,15 +18,12 @@ struct WebPagePreview: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        GlassIconButton(action: onClose) { Image(systemName: "xmark").regularIconWeight() }
+                        Button(action: onClose) { Image(systemName: "xmark").regularIconWeight() }
                             .accessibilityLabel(L10n.text("ui.close"))
                     }
-                    .sharedBackgroundVisibility(.hidden)
                     ToolbarItem(placement: .topBarLeading) {
                         ShareLink(item: url) { Image(systemName: "square.and.arrow.up").regularIconWeight() }
-                            .glassIconControl()
                     }
-                    .sharedBackgroundVisibility(.hidden)
                 }
         }
     }
