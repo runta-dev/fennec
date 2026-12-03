@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -77,6 +78,11 @@ type Client struct {
 	dmEnabled   bool
 	typingEvery time.Duration
 	typingMax   time.Duration
+	// AttachmentDir is where attachments are downloaded (FEN-711);
+	// empty means AttachmentDir of the user's home.
+	AttachmentDir string
+	// fetchAttachments downloads a message's attachments; tests replace it.
+	fetchAttachments func(ctx context.Context, dir, messageID string, refs []AttachmentRef) []EventAttachment
 
 	mu       sync.Mutex
 	botID    string

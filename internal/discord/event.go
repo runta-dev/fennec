@@ -8,19 +8,22 @@ import (
 
 // MessageData is the structured metadata emitted in the Routine event's data field.
 type MessageData struct {
-	Source       string   `json:"source"`
-	Kind         string   `json:"kind"` // dm, personal_dm, forum_post, forum_reply, mention, session_expired
-	MessageID    string   `json:"message_id,omitempty"`
-	ChannelID    string   `json:"channel_id,omitempty"`
-	GuildID      string   `json:"guild_id,omitempty"`
-	ChannelName  string   `json:"channel_name,omitempty"`
-	AuthorID     string   `json:"author_id,omitempty"`
-	AuthorName   string   `json:"author_name,omitempty"`
-	AuthorHandle string   `json:"author_handle,omitempty"`
-	Link         string   `json:"link,omitempty"`
-	ReplyTo      string   `json:"reply_to,omitempty"`
-	ReadOnly     bool     `json:"read_only,omitempty"`
-	Attachments  []string `json:"attachments,omitempty"`
+	Source       string `json:"source"`
+	Kind         string `json:"kind"` // dm, personal_dm, forum_post, forum_reply, mention, session_expired
+	MessageID    string `json:"message_id,omitempty"`
+	ChannelID    string `json:"channel_id,omitempty"`
+	GuildID      string `json:"guild_id,omitempty"`
+	ChannelName  string `json:"channel_name,omitempty"`
+	AuthorID     string `json:"author_id,omitempty"`
+	AuthorName   string `json:"author_name,omitempty"`
+	AuthorHandle string `json:"author_handle,omitempty"`
+	Link         string `json:"link,omitempty"`
+	ReplyTo      string `json:"reply_to,omitempty"`
+	ReadOnly     bool   `json:"read_only,omitempty"`
+	// Attachments describe the message's files (FEN-711): name, type, size,
+	// and why one was not downloaded. The files themselves travel in
+	// RoutineEvent.Attachments.
+	Attachments []EventAttachment `json:"attachments,omitempty"`
 }
 
 // RoutineEvent is one JSON line printed to stdout for Fennec's Routine protocol.
@@ -30,6 +33,9 @@ type RoutineEvent struct {
 	Link   string      `json:"link"`
 	Detail string      `json:"detail"`
 	Data   MessageData `json:"data"`
+	// Attachments are the downloaded files for the queue service to store
+	// with the wake (paths inside FENNEC_TRIGGER_STATE), and the skipped ones.
+	Attachments []EventAttachment `json:"attachments,omitempty"`
 }
 
 func buildEvent(d MessageData, text string) RoutineEvent {
@@ -54,12 +60,22 @@ func buildEvent(d MessageData, text string) RoutineEvent {
 		}
 		summary = fmt.Sprintf("Discord #%s from %s: %s", oneLine(where, 50), oneLine(d.AuthorName, 40), preview)
 	}
+	files := d.Attachments
+	if len(files) > 0 {
+		meta := make([]EventAttachment, len(files))
+		for i, f := range files {
+			f.Path = ""
+			meta[i] = f
+		}
+		d.Attachments = meta
+	}
 	return RoutineEvent{
-		Fire:   summary,
-		Key:    d.MessageID,
-		Link:   d.Link,
-		Detail: FormatDetail(d, text),
-		Data:   d,
+		Fire:        summary,
+		Key:         d.MessageID,
+		Link:        d.Link,
+		Detail:      FormatDetail(d, text),
+		Data:        d,
+		Attachments: files,
 	}
 }
 
@@ -85,7 +101,24 @@ func FormatDetail(d MessageData, text string) string {
 		fmt.Fprintf(&body, "link: %s\n", d.Link)
 	}
 	if len(d.Attachments) > 0 {
-		fmt.Fprintf(&body, "attachments: %s\n", strings.Join(d.Attachments, ", "))
+		body.WriteString("attachments:\n")
+		for _, a := range d.Attachments {
+			line := oneLine(a.Name, 200)
+			var meta []string
+			if a.MediaType != "" {
+				meta = append(meta, a.MediaType)
+			}
+			if a.Size > 0 {
+				meta = append(meta, formatSize(a.Size))
+			}
+			if len(meta) > 0 {
+				line += " (" + strings.Join(meta, ", ") + ")"
+			}
+			if a.Skipped != "" {
+				line += ": not downloaded: " + oneLine(a.Skipped, 200)
+			}
+			fmt.Fprintf(&body, "- %s\n", line)
+		}
 	}
 	body.WriteString("\n")
 	body.WriteString(strings.TrimRight(text, "\n"))
@@ -125,4 +158,15 @@ func oneLine(s string, limit int) string {
 		s = string([]rune(s)[:limit-1]) + "…"
 	}
 	return s
+}
+
+func formatSize(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.0f KB", float64(n)/(1<<10))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
 }

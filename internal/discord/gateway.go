@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -100,7 +101,11 @@ type gatewayMessage struct {
 		Nick string `json:"nick"`
 	} `json:"member"`
 	Attachments []struct {
-		URL string `json:"url"`
+		ID          string `json:"id"`
+		Filename    string `json:"filename"`
+		ContentType string `json:"content_type"`
+		Size        int64  `json:"size"`
+		URL         string `json:"url"`
 	} `json:"attachments"`
 }
 
@@ -373,10 +378,10 @@ func (c *Client) handle(ctx context.Context, emit func(RoutineEvent), m gatewayM
 		return
 	}
 
-	attachments := make([]string, 0, len(m.Attachments))
+	attachments := make([]AttachmentRef, 0, len(m.Attachments))
 	for _, at := range m.Attachments {
-		if at.URL != "" {
-			attachments = append(attachments, at.URL)
+		if at.URL != "" || at.Filename != "" {
+			attachments = append(attachments, AttachmentRef{ID: at.ID, Filename: at.Filename, ContentType: at.ContentType, Size: at.Size, URL: at.URL})
 		}
 	}
 	authorName := m.Author.displayName()
@@ -403,7 +408,7 @@ func (c *Client) handle(ctx context.Context, emit func(RoutineEvent), m gatewayM
 			AuthorName:   authorName,
 			AuthorHandle: m.Author.Username,
 			Link:         "https://discord.com/channels/@me/" + m.ChannelID + "/" + m.ID,
-			Attachments:  attachments,
+			Attachments:  c.download(ctx, m.ID, attachments),
 		}, text))
 		return
 	}
@@ -449,7 +454,7 @@ func (c *Client) handle(ctx context.Context, emit func(RoutineEvent), m gatewayM
 			AuthorName:   authorName,
 			AuthorHandle: m.Author.Username,
 			Link:         link,
-			Attachments:  attachments,
+			Attachments:  c.download(ctx, m.ID, attachments),
 		}, text))
 		return
 	}
@@ -488,8 +493,26 @@ func (c *Client) handle(ctx context.Context, emit func(RoutineEvent), m gatewayM
 		AuthorHandle: m.Author.Username,
 		Link:         link,
 		ReplyTo:      replyTo,
-		Attachments:  attachments,
+		Attachments:  c.download(ctx, m.ID, attachments),
 	}, text))
+}
+
+// download fetches a message's attachments before their signed links
+// expire (FEN-711).
+func (c *Client) download(ctx context.Context, messageID string, refs []AttachmentRef) []EventAttachment {
+	if len(refs) == 0 {
+		return nil
+	}
+	dir := c.AttachmentDir
+	if dir == "" {
+		home, _ := os.UserHomeDir()
+		dir = AttachmentDir(home)
+	}
+	fetch := c.fetchAttachments
+	if fetch == nil {
+		fetch = DownloadAttachments
+	}
+	return fetch(ctx, dir, messageID, refs)
 }
 
 func threadName(text, author string) string {

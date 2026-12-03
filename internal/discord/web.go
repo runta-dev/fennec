@@ -191,8 +191,11 @@ const jsReadMessages = `(() => {
 		const contentEl = li.querySelector('#message-content-' + msgID) || li.querySelector('div[id^="message-content-"]');
 		const content = contentEl ? (contentEl.innerText || "").trim() : "";
 		const attachments = [];
-		for (const img of li.querySelectorAll('a[href*="cdn.discordapp.com/attachments"], img[src*="media.discordapp.net/attachments"]')) {
-			const u = img.getAttribute("href") || img.getAttribute("src") || "";
+		// Every attachment link of this message (not of the message it
+		// replies to): images, videos, audio and files (FEN-711).
+		for (const el of li.querySelectorAll('a[href*="/attachments/"], img[src*="/attachments/"], video[src*="/attachments/"], video source[src*="/attachments/"], audio[src*="/attachments/"], audio source[src*="/attachments/"]')) {
+			if (el.closest('[id^="message-reply-context-"], [class*="repliedMessage"]')) continue;
+			const u = el.getAttribute("href") || el.getAttribute("src") || "";
 			if (u && !attachments.includes(u)) attachments.push(u);
 		}
 		if (!content && attachments.length === 0) continue;
@@ -429,7 +432,7 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 				ChannelName: dm.Name,
 				AuthorName:  author,
 				Link:        webHomeURL + "/" + dm.ID + "/" + m.ID,
-				Attachments: m.Attachments,
+				Attachments: DownloadAttachments(ctx, AttachmentDir(opts.Home), m.ID, webAttachments(m.Attachments)),
 			}, m.Content)
 			raw, err := json.Marshal(ev)
 			if err != nil {
