@@ -46,7 +46,7 @@ type scenario struct {
 	Schema         int      `json:"schema"`
 	Thread         string   `json:"thread"`
 	Session        string   `json:"session"`
-	UI             bool     `json:"ui"`
+	UI             *bool    `json:"ui"`
 	HumanReview    bool     `json:"human_review"`
 	Steps          []string `json:"steps"`
 	Command        []string `json:"command"`
@@ -214,8 +214,13 @@ func runScenario(repo, output string, installed installation, thread string) res
 		entry.Acceptance.Body = "Missing or invalid acceptance manifest: " + err.Error()
 		return entry
 	}
-	entry.UI, entry.Classified, entry.Acceptance.Session = spec.UI, true, spec.Session
-	if spec.Schema != 1 || spec.Thread != thread || spec.Session == "" || len(spec.Command) == 0 || len(spec.Steps) == 0 || spec.TimeoutSeconds < 1 || spec.TimeoutSeconds > 1800 || len(spec.Screenshots) > 8 || (spec.UI && len(spec.Screenshots) == 0) {
+	entry.Acceptance.Session = spec.Session
+	if spec.UI == nil || spec.Schema != 1 || spec.Thread != thread {
+		entry.Acceptance.Body = "Manifest must explicitly classify UI changes"
+		return entry
+	}
+	entry.UI, entry.Classified = *spec.UI, true
+	if spec.Session == "" || len(spec.Command) == 0 || len(spec.Steps) == 0 || spec.TimeoutSeconds < 1 || spec.TimeoutSeconds > 1800 || len(spec.Screenshots) > 8 || (entry.UI && len(spec.Screenshots) == 0) {
 		entry.Acceptance.Body = "Incomplete acceptance manifest"
 		return entry
 	}
@@ -226,7 +231,7 @@ func runScenario(repo, output string, installed installation, thread string) res
 		}
 	}
 	themes := []string{"default"}
-	if spec.UI {
+	if entry.UI {
 		themes = []string{"light", "dark"}
 	}
 	for _, theme := range themes {

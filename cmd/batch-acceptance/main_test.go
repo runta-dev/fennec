@@ -43,7 +43,7 @@ func TestScenarioUnavailableIsBlockedAndMissingManifestUnclassified(t *testing.T
 	if err := os.Mkdir(filepath.Join(repo, "acceptance"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	spec := scenario{Schema: 1, Thread: "FEN-12", Session: "calm-fox", Steps: []string{"Check installed behavior"}, Command: []string{"sh", "-c", "exit 75"}, TimeoutSeconds: 5}
+	spec := scenario{Schema: 1, Thread: "FEN-12", Session: "calm-fox", UI: new(bool), Steps: []string{"Check installed behavior"}, Command: []string{"sh", "-c", "exit 75"}, TimeoutSeconds: 5}
 	if err := saveJSON(filepath.Join(repo, "acceptance", "FEN-12.json"), spec); err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,8 @@ func TestUIScenarioRequiresBothThemes(t *testing.T) {
 		t.Fatal(err)
 	}
 	file.Close()
-	spec := scenario{Schema: 1, Thread: "FEN-12", Session: "calm-fox", UI: true, HumanReview: true, Steps: []string{"Open page"}, Command: []string{"sh", "-c", `if [ "$FENNEC_ACCEPTANCE_THEME" = light ]; then cp fixture.png "$FENNEC_ACCEPTANCE_OUTPUT/page.png"; fi`}, Screenshots: []string{"page.png"}, TimeoutSeconds: 5}
+	ui := true
+	spec := scenario{Schema: 1, Thread: "FEN-12", Session: "calm-fox", UI: &ui, HumanReview: true, Steps: []string{"Open page"}, Command: []string{"sh", "-c", `if [ "$FENNEC_ACCEPTANCE_THEME" = light ]; then cp fixture.png "$FENNEC_ACCEPTANCE_OUTPUT/page.png"; fi`}, Screenshots: []string{"page.png"}, TimeoutSeconds: 5}
 	if err := saveJSON(filepath.Join(repo, "acceptance", "FEN-12.json"), spec); err != nil {
 		t.Fatal(err)
 	}
