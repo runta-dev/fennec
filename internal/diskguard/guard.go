@@ -259,7 +259,7 @@ func projectPrefix(projDir, dirName string) string {
 	return strings.ToLower(base)
 }
 
-var requestTokenRe = regexp.MustCompile(`(?i)(?:^|[-_])([a-z]{2,6})[-_]?(\d+)(?:$|[-_])`)
+var requestTokenRe = regexp.MustCompile(`(?i)(?:^|[-_])([a-z]{2,6})[-_]?(\d+)[a-z]*(?:$|[-_.])`)
 
 // MatchRequestStatus extracts a known board request key from a directory or tag name.
 func MatchRequestStatus(name string, statuses map[RequestKey]string) (RequestKey, string, bool) {
@@ -280,6 +280,21 @@ func MatchRequestStatus(name string, statuses map[RequestKey]string) (RequestKey
 
 func isFinishedStatus(status string) bool {
 	return status == "done" || status == "resolved" || status == "closed"
+}
+
+func hasRequestToken(name string, statuses map[RequestKey]string) bool {
+	for _, match := range requestTokenRe.FindAllStringSubmatch(name, -1) {
+		prefix := strings.ToLower(match[1])
+		if prefix == "fen" {
+			return true
+		}
+		for key := range statuses {
+			if key.Prefix == prefix {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ReclaimWorktrees removes rebuildable build outputs and clean, pushed worktrees
@@ -453,20 +468,49 @@ func resolveMainRepo(worktreeDir string) string {
 
 const recentBuildGuard = 30 * time.Minute
 
+func threadBuildCaches(ctx context.Context, home string) (goCaches, cargoTargets []string, err error) {
+	roots, err := filepath.Glob(filepath.Join(home, ".cache", "fen*"))
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, root := range roots {
+		err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if walkErr != nil || !entry.IsDir() {
+				return nil
+			}
+			readme, _ := os.ReadFile(filepath.Join(path, "README"))
+			if bytes.HasPrefix(readme, []byte("This directory holds cached build artifacts from the Go build system.")) {
+				goCaches = append(goCaches, path)
+				return filepath.SkipDir
+			}
+			if info, err := os.Lstat(filepath.Join(path, ".rustc_info.json")); err == nil && info.Mode().IsRegular() {
+				cargoTargets = append(cargoTargets, path)
+				return filepath.SkipDir
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	return goCaches, cargoTargets, nil
+}
+
 // TrimGoCache enforces a size cap on ~/.cache/go-build by removing oldest entries first.
 func TrimGoCache(ctx context.Context, cfg Config, activePaths []string, pressure bool) StepResult {
 	cfg = cfg.withDefaults()
 	res := StepResult{Name: "go_cache"}
 	cacheDir := filepath.Join(cfg.Home, ".cache", "go-build")
-	if _, err := os.Stat(cacheDir); err != nil {
-		return res
-	}
 	if cfg.ProcRunning("go", "compile", "link", "vet") {
 		res.Skipped = "Go build running"
 		return res
 	}
-	if pathInUse(cacheDir, activePaths) {
-		res.Skipped = "Go cache in use"
+	customCaches, _, err := threadBuildCaches(ctx, cfg.Home)
+	if err != nil {
+		res.Skipped = err.Error()
 		return res
 	}
 	now := cfg.Now()
@@ -482,32 +526,38 @@ func TrimGoCache(ctx context.Context, cfg Config, activePaths []string, pressure
 		path    string
 		size    int64
 		modTime time.Time
+		custom  bool
+		held    bool
 	}
 	var files []fileEntry
 	var total int64
-	walkErr := filepath.WalkDir(cacheDir, func(p string, d fs.DirEntry, err error) error {
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
-		}
-		if err != nil || d.IsDir() {
+	for _, root := range append([]string{cacheDir}, customCaches...) {
+		custom := root != cacheDir
+		held := pathInUse(root, activePaths) || (custom && now.Sub(newestModTime(root)) < recentBuildGuard)
+		walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
+			if err != nil || d.IsDir() {
+				return nil
+			}
+			name := d.Name()
+			if name == "README" || name == "trim.txt" {
+				return nil
+			}
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			sz := info.Size()
+			total += sz
+			files = append(files, fileEntry{path: p, size: sz, modTime: info.ModTime(), custom: custom, held: held})
 			return nil
+		})
+		if walkErr != nil {
+			res.Skipped = walkErr.Error()
+			return res
 		}
-		name := d.Name()
-		if name == "README" || name == "trim.txt" {
-			return nil
-		}
-		info, err := d.Info()
-		if err != nil {
-			return nil
-		}
-		sz := info.Size()
-		total += sz
-		files = append(files, fileEntry{path: p, size: sz, modTime: info.ModTime()})
-		return nil
-	})
-	if walkErr != nil {
-		res.Skipped = walkErr.Error()
-		return res
 	}
 
 	sort.Slice(files, func(i, j int) bool {
@@ -520,11 +570,11 @@ func TrimGoCache(ctx context.Context, cfg Config, activePaths []string, pressure
 			return res
 		}
 		age := now.Sub(f.modTime)
-		if age < recentGuard {
+		if f.held || age < recentGuard {
 			continue
 		}
-		if total <= capBytes && age < maxAge {
-			break
+		if !f.custom && total <= capBytes && age < maxAge {
+			continue
 		}
 		if !cfg.DryRun {
 			if err := os.Remove(f.path); err != nil {
@@ -577,6 +627,16 @@ func TrimCargoTargets(ctx context.Context, cfg Config, activePaths []string, pre
 		filepath.Join(cfg.Home, "repos", "runta-dev", "fennec", "desktop", "target"),
 		filepath.Join(cfg.Home, "repos", "runta-dev", "runta", "target"),
 	}
+	_, customTargets, err := threadBuildCaches(ctx, cfg.Home)
+	if err != nil {
+		res.Skipped = err.Error()
+		return res
+	}
+	custom := map[string]bool{}
+	for _, target := range customTargets {
+		custom[target] = true
+		targets = append(targets, target)
+	}
 
 	var candidates []cargoCandidate
 	var totalBytes int64
@@ -585,7 +645,14 @@ func TrimCargoTargets(ctx context.Context, cfg Config, activePaths []string, pre
 			continue
 		}
 		if pathInUse(target, activePaths) {
+			totalBytes += dirSize(target)
 			res.Details = append(res.Details, "in-use:"+target)
+			continue
+		}
+		if custom[target] {
+			size := dirSize(target)
+			totalBytes += size
+			candidates = append(candidates, cargoCandidate{path: target, size: size, newest: newestModTime(target), priority: 2})
 			continue
 		}
 		total, found, err := scanCargoTarget(ctx, target)
@@ -606,6 +673,9 @@ func TrimCargoTargets(ctx context.Context, cfg Config, activePaths []string, pre
 		maxAge := buildMaxAge
 		if c.priority == 0 {
 			maxAge = incMaxAge
+		}
+		if c.priority == 2 {
+			maxAge = recentBuildGuard
 		}
 		if now.Sub(c.newest) < maxAge {
 			fresh = append(fresh, c)
@@ -795,7 +865,7 @@ func CleanTmp(cfg Config, statuses map[RequestKey]string, activePaths []string, 
 		}
 		for _, e := range entries {
 			name := e.Name()
-			if !isClaude && isSystemTmpName(name) {
+			if !isClaude && (isSystemTmpName(name) || name == "claude-0") {
 				continue
 			}
 			full := filepath.Join(base, name)
@@ -804,12 +874,13 @@ func CleanTmp(cfg Config, statuses map[RequestKey]string, activePaths []string, 
 			}
 			age := now.Sub(newestModTime(full))
 			shouldDelete := false
-			if isClaude {
+			if hasRequestToken(name, statuses) {
+				_, status, known := MatchRequestStatus(name, statuses)
+				shouldDelete = known && isFinishedStatus(status) && age >= time.Hour
+			} else if isClaude {
 				shouldDelete = age >= claudeAge
 			} else if hasAnyPrefix(name, transientTmpPrefixes) {
 				shouldDelete = age >= transientAge
-			} else if _, st, ok := MatchRequestStatus(name, statuses); ok && isFinishedStatus(st) {
-				shouldDelete = age >= 1*time.Hour
 			} else if age >= generalAge {
 				shouldDelete = true
 			}

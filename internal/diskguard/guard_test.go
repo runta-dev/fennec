@@ -75,6 +75,7 @@ func TestReclaimWorktreesRespectsStatusActiveAndUnpushed(t *testing.T) {
 		{"101.json", `{"number":101,"status":"done"}`},
 		{"102.json", `{"number":102,"status":"working"}`},
 		{"103.json", `{"number":103,"status":"resolved"}`},
+		{"104.json", `{"number":104,"status":"resolved"}`},
 	} {
 		if err := os.WriteFile(filepath.Join(reqDir, r.name), []byte(r.body), 0o644); err != nil {
 			t.Fatal(err)
@@ -100,10 +101,11 @@ func TestReclaimWorktreesRespectsStatusActiveAndUnpushed(t *testing.T) {
 		return dir
 	}
 
-	wt100 := mkRepo("fennec-fen100", true, true)
-	wt101 := mkRepo("fennec-fen101", true, true)
-	wt102 := mkRepo("fennec-fen102", true, false)
-	wt103 := mkRepo("fennec-fen103", true, false)
+	wt100 := mkRepo("fennec-fen100f", true, true)
+	wt101 := mkRepo("fennec-fen101-retry", true, true)
+	wt102 := mkRepo("fennec-fen102a", true, false)
+	wt103 := mkRepo("fennec-fen103-check", true, false)
+	wt104 := mkRepo("fennec-fen104f", false, false)
 	mainRepo := mkRepo("fennec", true, false)
 
 	cfg := Config{
@@ -115,6 +117,9 @@ func TestReclaimWorktreesRespectsStatusActiveAndUnpushed(t *testing.T) {
 				dir := args[1]
 				sub := args[2]
 				if sub == "status" {
+					if dir == wt104 {
+						return " M source.go\n", nil
+					}
 					if dir == wt100 {
 						// Vendor symlinks should be ignored when checking cleanliness.
 						return " T desktop/vendor/ghostty\n T desktop/vendor/herdr-core\n", nil
@@ -146,6 +151,9 @@ func TestReclaimWorktreesRespectsStatusActiveAndUnpushed(t *testing.T) {
 	// wt101: unpushed resolved -> source kept, desktop/target & website/node_modules removed.
 	if _, err := os.Stat(wt101); err != nil {
 		t.Errorf("expected unpushed worktree %s to be preserved", wt101)
+	}
+	if _, err := os.Stat(wt104); err != nil {
+		t.Errorf("expected dirty suffixed worktree %s to be preserved", wt104)
 	}
 	if _, err := os.Stat(filepath.Join(wt101, "desktop", "target")); !os.IsNotExist(err) {
 		t.Errorf("expected desktop/target in resolved unpushed worktree to be removed")

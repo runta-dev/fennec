@@ -1,0 +1,33 @@
+# Cloud disk guard
+
+`cloud-disk-sweep.timer` runs the installed guard every 15 minutes. The
+`cloud-disk-sweep` wrapper and the monitor invoke the same binary.
+
+Worktree names accept request suffixes such as `fennec-fen787f`,
+`fennec-fen787-check`, and `fennec-fen-787`. Removing a checkout requires a
+finished request, clean Git status, no commits absent from remote-tracking
+branches, and no active process paths. Rebuildable outputs in finished
+worktrees may still be reclaimed while unpushed source is retained.
+
+Temporary files bearing a FEN request number require a known finished status,
+including files under `/tmp/claude-0` and names matching build-temp prefixes.
+Unknown or unfinished requests are retained regardless of age or disk pressure.
+Finished request files retain the one-hour grace period and open-path protection.
+
+Go build caches and Cargo targets under `~/.cache/fen*` share the existing
+budgets with the default caches: Go 2 GiB (512 MiB under pressure), Cargo 6 GiB
+(2 GiB under pressure). Custom Go caches are identified by Go's cache README;
+custom Cargo targets by `.rustc_info.json`. Nested caches are included, symlink
+directories are not followed, and unrelated files are preserved.
+
+Custom caches become eligible after 30 minutes without modifications, even
+below the cap. Open paths and running compilers protect caches; recent custom
+Cargo targets retain the full grace period even under pressure. Protected
+caches can temporarily exceed the budget, which is reported in `held=` details.
+Use `sweep --dry-run --json` to inspect the planned actions.
+
+Validate with `go test -race ./internal/diskguard ./cmd/cloud-disk-guard` through
+the build dispatcher. Build the deployment artifact on Linux, atomically replace
+`/root/.local/bin/cloud-disk-guard`, and verify the timer/service executable path
+and installed binary build information. No desktop app rebuild is needed for
+changes confined to this guard.
