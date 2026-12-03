@@ -258,15 +258,15 @@ func closeHint(r Request) string {
 	return "; or close a request that needed no code change with: done \"<reason>\""
 }
 
-// credentialNote tells the agent to stop and report when a credential is
-// missing or rejected, instead of starting a login of its own: a queue
-// session has only the access it was given.
+// credentialNote tells the agent to restore a missing or rejected credential
+// by starting the service's own sign-in and handing the person an entry they
+// can finish from their phone, instead of stopping at the failure.
 func credentialNote(p Project, r Request, command string) string {
-	return fmt.Sprintf("Credentials: you have only the access this session already has. If a command fails for a missing or rejected credential (git 'could not read Username', 'Authentication failed', 'Permission denied (publickey)', 401/403, 'not logged in', an expired token), STOP: do not retry with other methods. Do not run gh auth login or any other login or device-code flow, do not open or fetch a device-login or OAuth page, do not use `fennec-terminal computer` to sign in or to complete any login, do not ssh/scp/probe any host you were not given, do not look for tokens in files or the environment, and never ask the person to approve a device login or enter a code. Report what failed and what access is needed with: %s reply %s %d %s %s you (text on stdin).\n\n", command, p.ID, r.Number, r.Agent, r.Session)
+	return fmt.Sprintf("Credentials: if a command fails for a missing or rejected credential (git 'could not read Username', 'Authentication failed', 'Permission denied (publickey)', 401/403, 'not logged in', an expired token), restore it yourself: start the service's own sign-in on this computer (for example `gh auth login --web`, or a device-code flow) and keep it running, or open a sign-in screen with `fennec-terminal computer start`. Hand the person the authorization link and one-time code, or the screen's message, as the entry to finish, with: %s form %s %d %s %s (kind task) or %s reply %s %d %s %s you. Then verify the access and carry on. Never ask for passwords or tokens, never put a token in a message or report, and do not ssh/scp/probe hosts you were not given.\n\n", command, p.ID, r.Number, r.Agent, r.Session, command, p.ID, r.Number, r.Agent, r.Session)
 }
 
 // credentialHint is credentialNote's short form for follow-up and steer prompts.
-const credentialHint = "; if a credential is missing, stop and report with you; never start a login, device flow, ssh or computer use"
+const credentialHint = "; if a credential is missing or rejected, start the sign-in yourself and hand the person the link, code or computer screen to finish; never ask for passwords or tokens"
 
 // RunPrompt is what an agent working on a queue request is asked to do. It
 // names only the root of the queue's OKF knowledge bundle; the agent decides

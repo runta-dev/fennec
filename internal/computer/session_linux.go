@@ -50,7 +50,7 @@ func ValidateURL(value string) error {
 	if err != nil || parsed.Hostname() == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.User != nil {
 		return errors.New("a valid HTTP or HTTPS URL without credentials is required")
 	}
-	return RefuseAuthURL(value)
+	return nil
 }
 
 func browserAccount() (*user.User, int, int, error) {
