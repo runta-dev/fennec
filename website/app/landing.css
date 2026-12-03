@@ -22,7 +22,7 @@
 /* Tool names stay on the sentence's baseline; each icon is centered on the text. */
 .terminal-tools .terminal-tool { display:inline; margin:0 4px; color:var(--text); white-space:nowrap; }
 .terminal-tools .terminal-tool img { display:inline-block; vertical-align:middle; margin:-3px 5px 0 0; object-fit:contain; }
-.landing-benefits, .landing-setup, .landing-for-agent, .landing-routing, .computer-use-aside { max-width:1120px; margin:0 auto; }
+.landing-benefits, .landing-setup, .landing-compare, .landing-for-agent, .landing-routing, .computer-use-aside { max-width:1120px; margin:0 auto; }
 .landing-benefits { border-top:1px solid var(--border); padding-top:72px; }
 .landing-section-heading h2 { font-size:42px; font-weight:500; line-height:1.16; letter-spacing:-1.7px; margin:0; }
 .landing-section-heading h2 > span { color:#858585; }
@@ -90,7 +90,7 @@
 .fennec-landing .faq-section { padding-block:80px; }
 .final-setup-link { display:block; width:fit-content; margin:14px auto 0; color:var(--muted); font-size:11px; text-decoration:underline; text-underline-offset:3px; }
 @media(max-width:1200px) {
-  .landing-benefits, .landing-setup, .landing-for-agent, .landing-routing, .computer-use-aside { margin-inline:32px; }
+  .landing-benefits, .landing-setup, .landing-compare, .landing-for-agent, .landing-routing, .computer-use-aside { margin-inline:32px; }
   .benefit-row, .setup-grid, .for-agent-grid { gap:48px; }
 }
 @media(max-width:800px) {
@@ -103,7 +103,7 @@
   .agent-icon-badge { width:19px; height:19px; }
   .fennec-landing .supported-agents { margin-top:32px; padding-bottom:40px; }
   .fennec-landing .supported-agents ul { gap:14px 20px; }
-  .landing-benefits, .landing-setup, .landing-for-agent, .landing-routing, .computer-use-aside { margin-inline:24px; }
+  .landing-benefits, .landing-setup, .landing-compare, .landing-for-agent, .landing-routing, .computer-use-aside { margin-inline:24px; }
   .landing-for-agent { padding-block:42px; }
   .for-agent-copy h2 { font-size:27px; letter-spacing:-.8px; }
   .landing-routing { padding-top:48px; }
@@ -124,7 +124,7 @@
 }
 @media(max-width:360px) {
   .fennec-landing .hero-actions .button { padding-inline:13px; }
-  .landing-benefits, .landing-setup, .landing-for-agent, .landing-routing, .computer-use-aside { margin-inline:20px; }
+  .landing-benefits, .landing-setup, .landing-compare, .landing-for-agent, .landing-routing, .computer-use-aside { margin-inline:20px; }
   .benefit-proof { padding:16px; }
   .resume-session strong { font-size:11px; }
 }

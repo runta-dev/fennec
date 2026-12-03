@@ -8,6 +8,7 @@ import HeroLoop from '../components/HeroLoop';
 import MobileShowcase from '../components/MobileShowcase';
 import MotionEffects from '../components/MotionEffects';
 import AgentPrompt from '../components/AgentPrompt';
+import Comparison from '../components/Comparison';
 import { agents } from '../components/agents';
 import { SiteHeader, SiteFooter, repo } from '../components/SiteChrome';
 import './landing.css';
@@ -89,6 +90,11 @@ export default function Home() {
           <div className="setup-costs"><h3>What you pay for.</h3><dl><div><dt>Cloud compute</dt><dd>Billed via Runta, or your own server when <a href="/self-hosted/">self-hosted</a>.</dd></div><div><dt>Model usage</dt><dd>Covered by your existing model provider plan or API key.</dd></div></dl><a className="text-link" href={repo + '#get-started'}>Setup guide <ArrowUpRight size={15}/></a></div>
         </div>
         <div className="setup-actions"><Start/><a className="text-link" href={repo + '/releases?q=v0.&expanded=true'}>Release notes <ArrowUpRight size={15}/></a></div>
+      </section>
+
+      <section className="landing-compare" id="compare" aria-labelledby="compare-title" data-reveal>
+        <div className="landing-section-heading"><h2 id="compare-title">Every machine you own.<br/><span>How Fennec compares.</span></h2></div>
+        <Comparison/>
       </section>
 
       <section className="landing-for-agent" id="for-agent" aria-labelledby="for-agent-title" data-reveal>
