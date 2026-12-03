@@ -7,6 +7,9 @@ Wants=network-online.target
 Type=simple
 User=fennecci
 Group=fennecci
+# The BYOC workflow builds images with docker/buildx; without this the runner
+# gets "permission denied" on /var/run/docker.sock (FEN-820).
+SupplementaryGroups=docker
 WorkingDirectory=/var/lib/fennec-ci/actions-runner
 ExecStart=/bin/bash /var/lib/fennec-ci/actions-runner/run.sh
 Restart=on-failure
