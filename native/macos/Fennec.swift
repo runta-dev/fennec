@@ -1539,6 +1539,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             tailnetCall("tailnet.primary", params)
             return
         }
+        if action.hasPrefix("tailnet-this-mac:"), let data = String(action.dropFirst(17)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
+            tailnetCall("tailnet.this_mac", params)
+            return
+        }
         if action.hasPrefix("tailnet-remove:"), let data = String(action.dropFirst(15)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any] {
             tailnetCall("tailnet.remove", params)
             return

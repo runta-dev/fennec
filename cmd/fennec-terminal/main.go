@@ -29,6 +29,7 @@ import (
 	"fennec/internal/magpieweb"
 	"fennec/internal/monitorutil"
 	"fennec/internal/notion"
+	"fennec/internal/placement"
 	"fennec/internal/preview"
 	"fennec/internal/project"
 	"fennec/internal/projecticon"
@@ -80,6 +81,16 @@ func run() (int, error) {
 		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 		defer cancel()
 		return builddispatch.Command(ctx, home, os.Args[2:], os.Stdout, os.Stderr)
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "placement-stats" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return 1, err
+		}
+		if err = placement.StatsCommand(home, os.Args[2:], os.Stdout); err != nil {
+			return 1, err
+		}
+		return 0, nil
 	}
 	if len(os.Args) == 2 && os.Args[1] == "form-seal" {
 		var input struct {

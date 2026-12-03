@@ -8,6 +8,7 @@ import (
 	"fennec/internal/board"
 	"fennec/internal/gateway"
 	"fennec/internal/localssh"
+	"fennec/internal/placement"
 	"fennec/internal/queuescheduler"
 	"fennec/internal/runtime"
 	"fennec/internal/setup"
@@ -45,7 +46,10 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 	case "system_metrics":
 		return json.Marshal(runtime.CollectSystemMetrics())
 	case "tailnet_status":
-		return json.Marshal(tailnet.ReadStatus(ctx, r.Home, o.Tailnet != nil && o.Tailnet.Probe))
+		status := tailnet.ReadStatus(ctx, r.Home, o.Tailnet != nil && o.Tailnet.Probe)
+		// Which requests build on each worker now (FEN-771).
+		placement.InUse(r.Home, &status)
+		return json.Marshal(status)
 	case "tailnet_login":
 		return marshal(tailnet.StartLogin(ctx, r.Home))
 	case "tailnet_logout":
@@ -56,6 +60,8 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 		return marshal(tailnet.Remove(ctx, r.Home, *o.Tailnet))
 	case "tailnet_primary":
 		return marshal(tailnet.SetPrimary(ctx, r.Home, *o.Tailnet))
+	case "tailnet_this_mac":
+		return marshal(tailnet.SetThisMacWork(ctx, r.Home, *o.Tailnet))
 	case "cloud_agents":
 		return json.Marshal(setup.CloudAgents(r.Home))
 	case "reconfigure_runtime":

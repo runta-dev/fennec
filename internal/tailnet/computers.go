@@ -465,7 +465,7 @@ func WorkloadMetrics(ctx context.Context, home, alias string) (*Metrics, error) 
 	defer cancel()
 	command := exec.CommandContext(ctx, "sh", "-s")
 	if alias != "" {
-		registered := false
+		registered := thisMacAlias(home, alias)
 		for _, computer := range loadComputers(paths{home}) {
 			if computer.Alias == alias && !strings.HasPrefix(alias, "-") {
 				registered = true
@@ -551,6 +551,7 @@ func attachComputers(ctx context.Context, p paths, status *Status, refresh, wait
 			status.Primary = c.ID
 		}
 	}
+	status.ThisMacWork = ThisMacWork(p.home)
 	var done sync.WaitGroup
 	for i := range status.Devices {
 		device := &status.Devices[i]

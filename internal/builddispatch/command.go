@@ -1,163 +1,423 @@
+// Package builddispatch is `fennec-terminal build-exec`: it runs one heavy
+// build or test command on the cloud computer while it has room, and
+// otherwise on the worker computer with the most room (FEN-763, FEN-771).
+// The caller's source, uncommitted and untracked files included, is synced
+// to the worker automatically. When every worker is busy the command waits;
+// when none can start it, it falls back to the cloud computer. A command that
+// started anywhere is never run a second time.
 package builddispatch
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fennec/internal/board"
+	"fennec/internal/clipboardbridge"
 	"fennec/internal/cpusched"
-	"fennec/internal/tailnet"
+	"fennec/internal/placement"
 	"flag"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
-type Decision struct {
-	At          time.Time        `json:"at"`
-	Destination string           `json:"destination"`
-	Reason      string           `json:"reason"`
-	Cloud       *tailnet.Metrics `json:"cloud,omitempty"`
-	Worker      *tailnet.Metrics `json:"worker,omitempty"`
-	ExitCode    int              `json:"exit_code"`
-	Failed      bool             `json:"failed"`
-}
+// ExitDeferred is build-exec's exit status when no computer had room
+// within --wait: nothing ran, try again later (EX_TEMPFAIL).
+const ExitDeferred = 75
+
+// started is the line the worker writes to stderr right before the command
+// runs. Everything before it is preparation, safe to retry elsewhere.
+const started = "\x1efennec-build-started\n"
 
 type runner struct {
-	metrics func(context.Context, string, string) (*tailnet.Metrics, error)
-	run     func(context.Context, []string) (int, error)
+	sample placement.Sampler
+	// ssh is the command that reaches a worker by alias; git push uses it
+	// too (GIT_SSH_COMMAND).
+	ssh []string
+	// local runs a command on this computer.
+	local  func(ctx context.Context, command []string, stdout, stderr io.Writer) (int, error)
+	sleep  func(ctx context.Context, d time.Duration) error
+	now    func() time.Time
+	device string
+	// session is the agent session calling build-exec, if any.
+	session string
+	poll    time.Duration
+	cloudOS string
 }
 
-func pressured(metrics *tailnet.Metrics, worker bool) bool {
-	if !valid(metrics) {
-		return true
-	}
-	available := metrics.MemTotal - metrics.MemUsed
-	cpu, load := 85.0, 1.0
-	if worker {
-		cpu, load = 70, 0.8
-	}
-	return available < 4<<30 || available < metrics.MemTotal/4 || metrics.CPUPercent >= cpu || metrics.Load1 >= float64(metrics.CPUCount)*load
-}
+var sshCommand = []string{"ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10"}
 
-func valid(metrics *tailnet.Metrics) bool {
-	return metrics != nil && metrics.CPUCount > 0 && metrics.MemTotal > 0 && metrics.MemUsed <= metrics.MemTotal && metrics.CPUPercent >= 0 && !math.IsNaN(metrics.CPUPercent) && !math.IsInf(metrics.CPUPercent, 0) && metrics.Load1 >= 0 && !math.IsNaN(metrics.Load1) && !math.IsInf(metrics.Load1, 0)
-}
-
-func Command(ctx context.Context, home string, args []string, output, diagnostics io.Writer) (int, error) {
-	executor := runner{metrics: tailnet.WorkloadMetrics, run: func(ctx context.Context, command []string) (int, error) {
-		process := exec.CommandContext(ctx, command[0], command[1:]...)
-		process.Stdin, process.Stdout, process.Stderr = os.Stdin, output, diagnostics
-		err := process.Run()
-		var exit *exec.ExitError
-		if errors.As(err, &exit) {
-			return exit.ExitCode(), nil
-		}
-		if err != nil {
-			return 1, err
-		}
-		return 0, nil
-	}}
-	directory := filepath.Join(home, ".local", "state", "fennec")
-	if err := os.MkdirAll(directory, 0700); err != nil {
-		return 1, err
+func runLocal(ctx context.Context, command []string, stdout, stderr io.Writer) (int, error) {
+	process := exec.CommandContext(ctx, command[0], command[1:]...)
+	process.Stdin, process.Stdout, process.Stderr = os.Stdin, stdout, stderr
+	process.WaitDelay = 5 * time.Second
+	err := process.Run()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), nil
 	}
-	file, err := os.OpenFile(filepath.Join(directory, "build-dispatch.jsonl"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		return 1, err
 	}
-	defer file.Close()
-	return executor.command(ctx, home, args, io.MultiWriter(diagnostics, file))
+	return 0, nil
 }
 
-func (executor runner) command(ctx context.Context, home string, args []string, diagnostics io.Writer) (code int, resultErr error) {
+func sleep(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
+
+// Command is `fennec-terminal build-exec [flags] -- command args...`.
+func Command(ctx context.Context, home string, args []string, stdout, stderr io.Writer) (int, error) {
+	executor := runner{
+		sample: nil, ssh: sshCommand, local: runLocal, sleep: sleep, now: time.Now,
+		device:  board.Store{Home: home}.Routing().Device,
+		session: os.Getenv(clipboardbridge.SessionEnv),
+		poll:    30 * time.Second, cloudOS: placement.PlatformLinux,
+	}
+	return executor.command(ctx, home, args, stdout, stderr)
+}
+
+func (executor runner) command(ctx context.Context, home string, args []string, stdout, stderr io.Writer) (code int, resultErr error) {
 	flags := flag.NewFlagSet("build-exec", flag.ContinueOnError)
-	flags.SetOutput(diagnostics)
-	workerDir := flags.String("worker-dir", "", "absolute path to a prepared, clean worker checkout of the same commit")
-	portable := flags.Bool("portable", false, "this command and its dependencies support the worker OS and architecture")
+	flags.SetOutput(stderr)
+	platform := flags.String("platform", placement.PlatformLinux, "where the command can run: linux, macos, or any")
+	portable := flags.Bool("portable", false, "same as --platform any")
+	submodules := flags.Bool("submodules", false, "check out submodules on the worker")
+	wait := flags.Duration("wait", 10*time.Minute, "how long to wait for a computer with room")
+	flags.String("worker-dir", "", "ignored: the source is synced automatically")
 	if err := flags.Parse(args); err != nil {
 		return 1, err
 	}
 	command := flags.Args()
 	if len(command) == 0 {
-		return 1, fmt.Errorf("usage: build-exec [--portable --worker-dir /absolute/checkout] -- command args...")
+		return 1, fmt.Errorf("usage: build-exec [--platform linux|macos|any] [--submodules] [--wait 10m] -- command args...")
 	}
-	decision := Decision{At: time.Now(), Destination: "deferred"}
+	if *portable {
+		*platform = placement.PlatformAny
+	}
+	switch *platform {
+	case placement.PlatformAny, placement.PlatformLinux, placement.PlatformMacOS:
+	default:
+		return 1, fmt.Errorf("--platform must be linux, macos or any")
+	}
+	assignment := placement.LoadAssignment(home, executor.session)
+	begin := executor.now()
+	record := placement.Record{At: begin, Kind: "command", Session: executor.session, Ref: assignment.Ref, Platform: *platform}
 	defer func() {
-		decision.ExitCode, decision.Failed = code, resultErr != nil || code != 0
-		_ = json.NewEncoder(diagnostics).Encode(decision)
+		record.ExitCode, record.Failed = code, resultErr != nil || code != 0
+		record.DurationMS = executor.now().Sub(begin).Milliseconds()
+		_ = placement.Append(home, record)
 	}()
-	cloud, err := executor.metrics(ctx, home, "")
-	decision.Cloud = cloud
-	if err != nil || !valid(cloud) {
-		decision.Reason = "cloud_metrics_unavailable"
-		return 1, fmt.Errorf("cannot safely schedule build: cloud metrics unavailable or incomplete")
+	need := placement.Need{Platform: *platform, Prefer: assignment.Worker}
+	var plan placement.Plan
+	for {
+		cloud, workers := placement.Survey(ctx, home, executor.device, executor.sample)
+		plan = placement.Decide(cloud, executor.cloudOS, workers, need)
+		record.Cloud, record.Workers = cloud, placement.Rank(workers, need.Prefer)
+		record.Destination, record.Reason = plan.Destination, plan.Reason
+		left := begin.Add(*wait).Sub(executor.now())
+		if plan.Destination != placement.Deferred || left <= 0 {
+			break
+		}
+		if record.WaitedMS == 0 {
+			fmt.Fprintln(stderr, "fennec: the cloud computer and worker computers are busy; waiting for room")
+		}
+		if err := executor.sleep(ctx, min(executor.poll, left)); err != nil {
+			return 1, err
+		}
+		record.WaitedMS = executor.now().Sub(begin).Milliseconds()
 	}
-	if !pressured(cloud, false) {
-		decision.Destination, decision.Reason = "cloud", "cloud_has_capacity"
-		return executor.run(ctx, cpusched.Command(home, command))
+	switch plan.Destination {
+	case placement.Cloud:
+		return executor.runCloud(ctx, home, command, stdout, stderr, &record)
+	case placement.Deferred:
+		return ExitDeferred, fmt.Errorf("no computer had room within %s; nothing ran, retry later", *wait)
+	case placement.Unavailable:
+		return 1, fmt.Errorf("no online worker computer runs %s commands", *platform)
 	}
-	alias := tailnet.PrimaryAlias(home)
-	if alias == "" || !*portable || !filepath.IsAbs(*workerDir) || strings.ContainsAny(*workerDir, "\x00\n\r") {
-		decision.Reason = "worker_not_prepared"
-		return 1, fmt.Errorf("cloud is busy; prepare a clean checkout on the selected primary worker and supply --portable --worker-dir, or retry later")
+	var snapshot source
+	var snapshotErr error
+	for _, worker := range plan.Order {
+		if snapshot.revision == "" && snapshotErr == nil {
+			snapshot, snapshotErr = takeSnapshot(ctx)
+		}
+		if snapshotErr != nil {
+			fmt.Fprintf(stderr, "fennec: can't sync this source to a worker computer: %v\n", snapshotErr)
+			break
+		}
+		release, err := placement.Acquire(home, placement.Lease{Alias: worker.Alias, Session: executor.session, Ref: assignment.Ref})
+		if err != nil {
+			return 1, err
+		}
+		name := worker.Name
+		if name == "" {
+			name = worker.Alias
+		}
+		fmt.Fprintf(stderr, "fennec: running on %s\n", name)
+		ran, exit, err := executor.runWorker(ctx, worker, snapshot, *submodules, command, stdout, stderr)
+		release()
+		if ran {
+			record.Destination, record.Name, record.Started = worker.Alias, worker.Name, true
+			if err != nil {
+				return 1, fmt.Errorf("lost the connection to %s while the command ran; it was not run again: %w", name, err)
+			}
+			return exit, nil
+		}
+		record.Tried = append(record.Tried, worker.Alias)
+		fmt.Fprintf(stderr, "fennec: %s could not start it\n", name)
 	}
-	worker, err := executor.metrics(ctx, home, alias)
-	decision.Worker = worker
-	if err != nil || pressured(worker, true) {
-		decision.Reason = "worker_unavailable_or_busy"
-		return 1, fmt.Errorf("cloud and primary worker lack confirmed capacity; retry later")
+	if need.Platform != placement.PlatformAny && need.Platform != executor.cloudOS {
+		record.Destination = placement.Unavailable
+		return ExitDeferred, fmt.Errorf("no %s worker computer could start the command; nothing ran, retry later", need.Platform)
 	}
-	revision, err := cleanRevision(ctx)
-	if err != nil {
-		decision.Reason = "source_not_prepared"
-		return 1, err
-	}
-	decision.Destination, decision.Reason = alias, "cloud_pressure"
-	return executor.run(ctx, []string{"ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", alias, remoteCommand(*workerDir, revision, command)})
+	record.Destination, record.Reason = placement.Cloud, placement.ReasonWorkerFailed
+	return executor.runCloud(ctx, home, command, stdout, stderr, &record)
 }
 
-func cleanRevision(ctx context.Context) (string, error) {
-	status, err := exec.CommandContext(ctx, "git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none").Output()
-	if err != nil || len(status) != 0 {
-		return "", fmt.Errorf("build dispatch requires a clean committed source snapshot, including relevant untracked files")
-	}
-	revision, err := exec.CommandContext(ctx, "git", "rev-parse", "HEAD").Output()
+// runCloud runs the command here, inside the shared build group that caps
+// compilers' memory (FEN-754).
+func (executor runner) runCloud(ctx context.Context, home string, command []string, stdout, stderr io.Writer, record *placement.Record) (int, error) {
+	record.Started = true
+	return executor.local(ctx, cpusched.Command(home, command), stdout, stderr)
+}
+
+// source is the caller's working tree as one commit: HEAD plus every
+// tracked change and untracked, unignored file, made with a private index
+// so the caller's own index and files are left alone.
+type source struct {
+	top, prefix, revision string
+}
+
+func git(ctx context.Context, dir string, env []string, args ...string) (string, error) {
+	process := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	process.Env = append(os.Environ(), env...)
+	var errOut bytes.Buffer
+	process.Stderr = &errOut
+	out, err := process.Output()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("git %s: %v %s", args[0], err, strings.TrimSpace(errOut.String()))
 	}
-	return strings.TrimSpace(string(revision)), nil
+	return strings.TrimSpace(string(out)), nil
+}
+
+func takeSnapshot(ctx context.Context) (source, error) {
+	var s source
+	cwd, err := os.Getwd()
+	if err != nil {
+		return s, err
+	}
+	if s.top, err = git(ctx, cwd, nil, "rev-parse", "--show-toplevel"); err != nil {
+		return s, fmt.Errorf("not in a git checkout")
+	}
+	if s.prefix, err = git(ctx, cwd, nil, "rev-parse", "--show-prefix"); err != nil {
+		return s, err
+	}
+	head, err := git(ctx, s.top, nil, "rev-parse", "--verify", "HEAD^{commit}")
+	if err != nil {
+		return s, fmt.Errorf("the checkout has no commit yet")
+	}
+	index, err := git(ctx, s.top, nil, "rev-parse", "--path-format=absolute", "--git-path", "index")
+	if err != nil {
+		return s, err
+	}
+	temp, err := os.MkdirTemp("", "fennec-build-index-")
+	if err != nil {
+		return s, err
+	}
+	defer os.RemoveAll(temp)
+	private := filepath.Join(temp, "index")
+	if data, err := os.ReadFile(index); err == nil {
+		if err = os.WriteFile(private, data, 0600); err != nil {
+			return s, err
+		}
+	}
+	env := []string{"GIT_INDEX_FILE=" + private}
+	if _, err = git(ctx, s.top, env, "add", "-A"); err != nil {
+		return s, err
+	}
+	tree, err := git(ctx, s.top, env, "write-tree")
+	if err != nil {
+		return s, err
+	}
+	if headTree, _ := git(ctx, s.top, nil, "rev-parse", "HEAD^{tree}"); headTree == tree {
+		s.revision = head
+		return s, nil
+	}
+	// The snapshot commit is never referenced in the caller's repository;
+	// it exists only to be pushed to the worker's private mirror.
+	identity := []string{}
+	if _, err := git(ctx, s.top, nil, "var", "GIT_COMMITTER_IDENT"); err != nil {
+		identity = []string{"GIT_AUTHOR_NAME=Fennec build snapshot", "GIT_AUTHOR_EMAIL=build-snapshot@fennec.invalid", "GIT_COMMITTER_NAME=Fennec build snapshot", "GIT_COMMITTER_EMAIL=build-snapshot@fennec.invalid"}
+	}
+	s.revision, err = git(ctx, s.top, identity, "commit-tree", tree, "-p", head, "-m", "Fennec build snapshot")
+	return s, err
+}
+
+var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
+
+// key names a checkout's place on a worker: its folder name and a hash of
+// its path on the cloud computer.
+func (s source) key() string {
+	sum := sha256.Sum256([]byte(s.top))
+	base := unsafeKey.ReplaceAllString(filepath.Base(s.top), "-")
+	if len(base) > 40 {
+		base = base[:40]
+	}
+	return base + "-" + hex.EncodeToString(sum[:5])
 }
 
 func quote(value string) string {
 	return "'" + strings.ReplaceAll(value, "'", "'\"'\"'") + "'"
 }
 
-func remoteCommand(directory, revision string, command []string) string {
-	quoted := make([]string, len(command))
-	for index, argument := range command {
-		quoted[index] = quote(argument)
+// runWorker syncs the snapshot to the worker and runs the command there.
+// ran reports whether the command itself started; when it did not, nothing
+// of it ran on the worker and the caller may run it elsewhere.
+func (executor runner) runWorker(ctx context.Context, worker placement.Worker, s source, submodules bool, command []string, stdout, stderr io.Writer) (ran bool, exit int, err error) {
+	base := ".cache/fennec/build/" + s.key()
+	prepare := "set -e; mkdir -p \"$HOME\"/" + quote(base) + "; cd \"$HOME\"/" + quote(base) + "; test -d mirror.git || git init -q --bare mirror.git"
+	if code, err := executor.local(ctx, append(append([]string{}, executor.ssh...), worker.Alias, "sh -c "+quote(prepare)), io.Discard, stderr); err != nil || code != 0 {
+		return false, 0, nil
 	}
-	script := `set -eu
-cd ` + quote(directory) + `
-test "$(git rev-parse HEAD)" = ` + quote(revision) + `
-test -z "$(git status --porcelain --untracked-files=normal --ignore-submodules=none)"
-mkdir -p "$HOME/.cache/fennec"
-lock="$HOME/.cache/fennec/build-dispatch.lock"
-mkdir "$lock" || { echo 'Another dispatched build holds the worker; retry later' >&2; exit 75; }
-trap 'rmdir "$lock"' EXIT
+	push := []string{"git", "-C", s.top, "-c", "core.sshCommand=" + strings.Join(quoteAll(executor.ssh), " "), "push", "-q", "--no-verify", "--force", worker.Alias + ":" + base + "/mirror.git", s.revision + ":refs/fennec/snap/" + s.revision}
+	if code, err := executor.local(ctx, push, io.Discard, stderr); err != nil || code != 0 {
+		return false, 0, nil
+	}
+	watch := &startWatch{w: stderr}
+	script := remoteScript(base, s, placement.Slots(worker.Metrics), submodules, command)
+	code, err := executor.local(ctx, append(append([]string{}, executor.ssh...), worker.Alias, "sh -c "+quote(script)), stdout, watch)
+	watch.flush()
+	if !watch.started() {
+		return false, 0, nil
+	}
+	if code == 255 && err == nil {
+		err = errors.New("ssh exited 255")
+	}
+	return true, code, err
+}
+
+func quoteAll(values []string) []string {
+	out := make([]string, len(values))
+	for i, v := range values {
+		out[i] = quote(v)
+	}
+	return out
+}
+
+// remoteScript prepares a slot's checkout at the snapshot and runs the
+// command in it. Each slot has its own checkout, kept between builds so
+// build caches stay warm, and a lock directory with the holder's pid; a lock
+// whose holder is gone is taken over.
+func remoteScript(base string, s source, slots int, submodules bool, command []string) string {
+	submodule := ""
+	if submodules {
+		submodule = "git submodule update --init --recursive -q\n"
+	}
+	directory := "."
+	if s.prefix != "" {
+		directory = s.prefix
+	}
+	return `set -eu
+export PATH="$HOME/.cargo/bin:$HOME/go/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$PATH"
+base="$HOME"/` + quote(base) + `
+cd "$base"
+slot=
+i=0
+while [ "$i" -lt ` + fmt.Sprint(slots) + ` ]; do
+  if mkdir "lock.$i" 2>/dev/null; then slot=$i; break; fi
+  pid=$(cat "lock.$i/pid" 2>/dev/null || true)
+  if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then
+    rm -rf "lock.$i"
+    if mkdir "lock.$i" 2>/dev/null; then slot=$i; break; fi
+  fi
+  i=$((i+1))
+done
+[ -n "$slot" ] || { echo 'fennec: this worker computer is busy' >&2; exit 75; }
+echo $$ > "lock.$slot/pid"
+trap 'rm -rf "$base/lock.$slot"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM HUP
+src="$base/src-$slot"
+[ -d "$src/.git" ] || git init -q "$src"
+cd "$src"
+git fetch -q --no-tags ../mirror.git ` + quote("+refs/fennec/snap/"+s.revision+":refs/fennec/snap") + `
+git checkout -q --force --detach ` + quote(s.revision) + `
+git clean -fdq
+` + submodule + `cd ` + quote(directory) + `
+command -v ` + quote(command[0]) + ` >/dev/null
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 if command -v go >/dev/null 2>&1; then
   saved_go_flags=$(go env GOFLAGS)
   export GOFLAGS="${GOFLAGS:-$saved_go_flags}"
   case " $GOFLAGS " in *' -p='*|*' -p '*) ;; *) export GOFLAGS="$GOFLAGS -p=2" ;; esac
 fi
-` + strings.Join(quoted, " ")
-	return "sh -c " + quote(script)
+set +e
+printf '\036fennec-build-started\n' >&2
+` + strings.Join(quoteAll(command), " ") + `
+`
+}
+
+// startWatch passes a worker's stderr through and notes the started line,
+// which it keeps out of the output.
+type startWatch struct {
+	mu   sync.Mutex
+	w    io.Writer
+	seen bool
+	buf  []byte
+}
+
+func (s *startWatch) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.seen {
+		return s.w.Write(p)
+	}
+	s.buf = append(s.buf, p...)
+	for {
+		i := bytes.IndexByte(s.buf, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		line := s.buf[:i+1]
+		rest := s.buf[i+1:]
+		if string(line) == started {
+			s.seen, s.buf = true, nil
+			if len(rest) > 0 {
+				s.w.Write(rest)
+			}
+			return len(p), nil
+		}
+		s.w.Write(line)
+		s.buf = rest
+	}
+}
+
+func (s *startWatch) flush() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.buf) > 0 {
+		s.w.Write(s.buf)
+		s.buf = nil
+	}
+}
+
+func (s *startWatch) started() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.seen
 }

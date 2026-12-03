@@ -231,6 +231,25 @@
       body.append(row('[[i18n:ui.tailnet_cloud_name]]', s.self?.dns_name || s.self?.name, true));
       const ipv4 = (s.self?.ips || []).find(ip => ip.includes('.'));
       body.append(row('[[i18n:ui.tailnet_ip]]', ipv4, true));
+      // This Mac is the computer the user is using: Fennec runs builds and
+      // tests there only after they turn this on (FEN-771).
+      const work = el('div', 'tailnet-row');
+      const workLabel = el('span', 'tailnet-row-label', t('[[i18n:ui.tailnet_this_mac_work]]'));
+      workLabel.id = 'tailnet-this-mac-work-label';
+      const workSwitch = el('button', 'switch tailnet-row-switch');
+      workSwitch.type = 'button';
+      workSwitch.id = 'tailnet-this-mac-work';
+      workSwitch.setAttribute('role', 'switch');
+      workSwitch.setAttribute('aria-checked', String(!!s.this_mac_work));
+      workSwitch.setAttribute('aria-labelledby', workLabel.id);
+      workSwitch.onclick = () => {
+        const on = !status?.this_mac_work;
+        status = { ...status, this_mac_work: on };
+        drawPage();
+        send('tailnet-this-mac:' + JSON.stringify({ work: on }));
+      };
+      work.append(workLabel, workSwitch);
+      body.append(work);
       // Tailscale's own device list, for removing or renaming devices (FEN-177).
       const devicesLink = button('[[i18n:ui.tailnet_admin_devices]]', 'tailnet-secondary tailnet-devices-link', () => send('tailnet-open-url:' + devicesURL));
       devicesLink.insertAdjacentHTML('beforeend', svg('<path d="M8 5h7v7M15 5l-9 9"/>'));
@@ -384,7 +403,8 @@
       name: device.name,
       title: device.dns_name || device.name,
       tags,
-      sub: [device.online ? t('[[i18n:ui.tailnet_online]]') : t('[[i18n:ui.tailnet_offline]]'), os, ip].filter(Boolean).join(' · '),
+      // Requests whose builds or tests run there now (FEN-771).
+      sub: [device.online ? t('[[i18n:ui.tailnet_online]]') : t('[[i18n:ui.tailnet_offline]]'), ...(connected && computer.in_use?.length ? [t('[[i18n:ui.tailnet_in_use]]').replace('{refs}', computer.in_use.join(', '))] : [os, ip])].filter(Boolean).join(' · '),
       online: device.online,
       offline: !device.online,
       action,

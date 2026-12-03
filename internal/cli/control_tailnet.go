@@ -55,6 +55,20 @@ func (s *daemonServices) tailnetHandlers() map[string]control.Handler {
 			}
 			return s.tailnetStatus(ctx, false)
 		},
+		// The Mac running Fennec takes builds and tests when the cloud
+		// computer is busy only after the user turns this on (FEN-771).
+		"tailnet.this_mac": func(ctx context.Context, raw json.RawMessage) (any, error) {
+			var request struct {
+				Work bool `json:"work"`
+			}
+			if json.Unmarshal(raw, &request) != nil {
+				return nil, &control.Fault{Code: "invalid_params", Message: "Choose on or off"}
+			}
+			if _, err := s.tailnetCall(ctx, cloudops.Operation{Kind: "tailnet_this_mac", Tailnet: &tailnet.Request{ID: tailnet.ThisMac, Work: request.Work}}, 15*time.Second); err != nil {
+				return nil, err
+			}
+			return s.tailnetStatus(ctx, false)
+		},
 		"tailnet.remove": func(ctx context.Context, raw json.RawMessage) (any, error) {
 			var request tailnet.Request
 			if json.Unmarshal(raw, &request) != nil || request.Validate(false) != nil {

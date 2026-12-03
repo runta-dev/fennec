@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fennec/internal/audit"
 	"fennec/internal/board"
+	"fennec/internal/placement"
 	r "fennec/internal/runtime"
+	"fennec/internal/tailnet"
 	"fmt"
 	"log"
 	"strings"
@@ -82,6 +84,12 @@ func StartRun(ctx context.Context, store board.Store, executor Executor, command
 			return err
 		}
 	}
+	ref := fmt.Sprintf("%s-%d", p.Key, request.Number)
+	cloud := request.RunLocation == "cloud" && store.Role != "local"
+	if cloud {
+		// build-exec names the request it builds for from this (FEN-771).
+		_ = placement.SaveAssignment(store.Home, placement.Assignment{Session: request.Session, Ref: ref, At: time.Now()})
+	}
 	attempt, cancel := context.WithTimeout(ctx, StartTimeout)
 	err = executor.Start(attempt, p, request, board.RunPrompts(p, request, command))
 	cancel()
@@ -91,7 +99,31 @@ func StartRun(ctx context.Context, store board.Store, executor Executor, command
 	}
 	_, err = store.Reconcile(p.ID, request.Number, request.Session, "live")
 	mark(ctx, "reconcile")
+	if cloud {
+		dispatchThread(ctx, store, request.Session, ref)
+	}
 	return err
+}
+
+// DispatchTimeout bounds sampling the worker computers after a run started.
+var DispatchTimeout = 15 * time.Second
+
+// dispatchThread records which worker computer a run's builds and tests
+// prefer, chosen from every worker's state, platform and load (FEN-771). It
+// runs after the session is up, so it never delays a start; without worker
+// computers there is nothing to sample.
+func dispatchThread(ctx context.Context, store board.Store, session, ref string) {
+	device := store.Routing().Device
+	if len(tailnet.Workers(store.Home)) == 0 && !tailnet.ThisMacWork(store.Home) {
+		_ = placement.Append(store.Home, placement.Record{At: time.Now(), Kind: "thread", Session: session, Ref: ref, Destination: placement.Cloud, Reason: placement.ReasonThreadNoWorker})
+		return
+	}
+	survey, cancel := context.WithTimeout(context.WithoutCancel(ctx), DispatchTimeout)
+	defer cancel()
+	record := placement.DispatchThread(survey, store.Home, device, session, ref, nil)
+	if record.Destination != placement.Cloud {
+		log.Printf("queue execution: %s builds on %s", ref, record.Destination)
+	}
 }
 
 func startFailed(store board.Store, project string, number int, session string, err error) error {

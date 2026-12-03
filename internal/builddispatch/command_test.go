@@ -4,210 +4,380 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fennec/internal/placement"
 	"fennec/internal/tailnet"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 )
 
-func source(t *testing.T) string {
+const gib = uint64(1) << 30
+
+// fakeSSH stands in for ssh: each worker alias is a directory under
+// $FAKE_WORKERS used as that worker's home. A worker with an "offline" file
+// refuses the connection like an unreachable host (exit 255).
+const fakeSSH = `#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -o|-p|-l) shift 2 ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+alias=$1; shift
+root="$FAKE_WORKERS/$alias"
+mkdir -p "$root"
+if [ -f "$root/offline" ]; then echo "ssh: connect to host $alias: Connection timed out" >&2; exit 255; fi
+echo "$alias" >> "$FAKE_WORKERS/connections"
+cd "$root" && HOME="$root" exec sh -c "$*"
+`
+
+type simulation struct {
+	t       *testing.T
+	home    string
+	workers string
+	cloud   string
+	mu      sync.Mutex
+	metrics map[string]*tailnet.Metrics
+	clock   time.Time
+	sleeps  int
+	// onSleep changes the simulated load while build-exec waits.
+	onSleep func(s *simulation)
+}
+
+func mac(cpu, load float64, usedGiB uint64) *tailnet.Metrics {
+	return &tailnet.Metrics{Name: "Mac mini", OSName: "macOS", CPUCount: 14, CPUPercent: cpu, Load1: load, MemTotal: 64 * gib, MemUsed: usedGiB * gib, DiskTotal: 500 * gib, DiskUsed: 200 * gib}
+}
+
+func linux(cpu, load float64, usedGiB uint64) *tailnet.Metrics {
+	return &tailnet.Metrics{Name: "Build box", OSName: "Ubuntu", CPUCount: 16, CPUPercent: cpu, Load1: load, MemTotal: 32 * gib, MemUsed: usedGiB * gib, DiskTotal: 500 * gib, DiskUsed: 100 * gib}
+}
+
+func cloudAt(usedGiB uint64) *tailnet.Metrics {
+	return &tailnet.Metrics{Name: "cloud", OSName: "Ubuntu", CPUCount: 8, CPUPercent: 40, Load1: 3, MemTotal: 16 * gib, MemUsed: usedGiB * gib}
+}
+
+var (
+	idle    = map[string]*tailnet.Metrics{"mini": mac(10, 2, 20), "box": linux(10, 2, 8)}
+	tight   = cloudAt(14)
+	roomy   = cloudAt(6)
+	busyMac = mac(95, 16, 60)
+	busyBox = linux(95, 17, 30)
+)
+
+// newSimulation is one user with three worker computers: a Mac mini, a
+// Linux build box and a laptop, and a cloud checkout with a commit, an
+// uncommitted edit and an untracked file.
+func newSimulation(t *testing.T) *simulation {
 	t.Helper()
-	directory := t.TempDir()
-	for _, args := range [][]string{{"init", directory}, {"-C", directory, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-m", "fixture"}} {
-		if output, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-			t.Fatalf("fixture: %s: %v", output, err)
+	root := t.TempDir()
+	s := &simulation{t: t, home: filepath.Join(root, "home"), workers: filepath.Join(root, "workers"), cloud: filepath.Join(root, "cloud", "repo"), metrics: map[string]*tailnet.Metrics{}, clock: time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)}
+	for _, dir := range []string{filepath.Join(s.home, ".config", "fennec"), s.workers, s.cloud} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
 		}
 	}
-	t.Chdir(directory)
-	return directory
+	list := `[{"id":"n1","name":"Mac mini","alias":"mini","primary":true},{"id":"n2","name":"Build box","alias":"box"},{"id":"n3","name":"Laptop","alias":"laptop"}]`
+	if err := os.WriteFile(filepath.Join(s.home, ".config", "fennec", "tailnet-computers.json"), []byte(list), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "ssh"), []byte(fakeSSH), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FAKE_WORKERS", s.workers)
+	for _, args := range [][]string{{"init", "-q"}, {"config", "user.name", "Fixture"}, {"config", "user.email", "fixture@example.invalid"}} {
+		s.git(args...)
+	}
+	os.MkdirAll(filepath.Join(s.cloud, "pkg"), 0700)
+	os.WriteFile(filepath.Join(s.cloud, "pkg", "tracked.txt"), []byte("committed\n"), 0600)
+	s.git("add", "-A")
+	s.git("commit", "-q", "-m", "fixture")
+	os.WriteFile(filepath.Join(s.cloud, "pkg", "tracked.txt"), []byte("edited\n"), 0600)
+	os.WriteFile(filepath.Join(s.cloud, "pkg", "untracked.txt"), []byte("new\n"), 0600)
+	t.Chdir(filepath.Join(s.cloud, "pkg"))
+	return s
 }
 
-func TestDispatchUnderPressure(t *testing.T) {
-	source(t)
-	home := t.TempDir()
-	config := filepath.Join(home, ".config", "fennec")
-	if err := os.MkdirAll(config, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(config, "tailnet-computers.json"), []byte(`[{"alias":"jarvis","primary":true}]`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	healthy := &tailnet.Metrics{CPUCount: 8, MemTotal: 16 << 30, MemUsed: 6 << 30, CPUPercent: 20, Load1: 1}
-	lowMemory := &tailnet.Metrics{CPUCount: 8, MemTotal: 16 << 30, MemUsed: 13 << 30}
-	highCPU := &tailnet.Metrics{CPUCount: 8, MemTotal: 16 << 30, MemUsed: 6 << 30, CPUPercent: 95}
-	highLoad := &tailnet.Metrics{CPUCount: 8, MemTotal: 16 << 30, MemUsed: 6 << 30, Load1: 12}
-	for _, test := range []struct {
-		name                  string
-		cloud, worker         *tailnet.Metrics
-		portable, workerError bool
-		want                  string
-	}{
-		{"healthy stays local", healthy, healthy, true, false, "cloud"},
-		{"low memory offloads", lowMemory, healthy, true, false, "jarvis"},
-		{"CPU pressure offloads", highCPU, healthy, true, false, "jarvis"},
-		{"load pressure offloads", highLoad, healthy, true, false, "jarvis"},
-		{"busy worker defers", lowMemory, highCPU, true, false, "deferred"},
-		{"offline worker defers", lowMemory, nil, true, true, "deferred"},
-		{"Linux only defers", lowMemory, healthy, false, false, "deferred"},
-		{"unknown cloud defers", nil, healthy, true, false, "deferred"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			var launched []string
-			probes := 0
-			executor := runner{metrics: func(_ context.Context, _, alias string) (*tailnet.Metrics, error) {
-				if alias == "" {
-					return test.cloud, nil
-				}
-				probes++
-				if alias != "jarvis" {
-					t.Fatalf("unselected host: %s", alias)
-				}
-				if test.workerError {
-					return nil, errors.New("offline")
-				}
-				return test.worker, nil
-			}, run: func(_ context.Context, command []string) (int, error) { launched = command; return 23, nil }}
-			args := []string{"--worker-dir", "/prepared/repo"}
-			if test.portable {
-				args = append(args, "--portable")
-			}
-			args = append(args, "--", "go", "test", "-race", "./...")
-			var output bytes.Buffer
-			code, err := executor.command(context.Background(), home, args, &output)
-			if !strings.Contains(output.String(), `"destination":"`+test.want+`"`) {
-				t.Fatal(output.String())
-			}
-			if test.want == "deferred" {
-				if err == nil || len(launched) != 0 {
-					t.Fatalf("unsafe launch: %v %v", launched, err)
-				}
-			} else {
-				if code != 23 || err != nil {
-					t.Fatalf("exit code lost: %d %v", code, err)
-				}
-				if test.want == "jarvis" && (launched[0] != "ssh" || launched[6] != "jarvis") {
-					t.Fatal(launched)
-				}
-				if test.want == "cloud" && (launched[0] != "go" || probes != 0) {
-					t.Fatal(launched, probes)
-				}
-			}
-		})
+func (s *simulation) git(args ...string) {
+	s.t.Helper()
+	if out, err := exec.Command("git", append([]string{"-C", s.cloud}, args...)...).CombinedOutput(); err != nil {
+		s.t.Fatalf("git %v: %s", args, out)
 	}
 }
 
-func TestRemoteSnapshotLockAndQuoting(t *testing.T) {
-	directory := source(t)
-	revision, err := cleanRevision(context.Background())
-	if err != nil {
+func (s *simulation) set(alias string, m *tailnet.Metrics) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.metrics[alias] = m
+}
+
+func (s *simulation) offline(alias string) {
+	os.MkdirAll(filepath.Join(s.workers, alias), 0700)
+	os.WriteFile(filepath.Join(s.workers, alias, "offline"), nil, 0600)
+}
+
+func (s *simulation) runner() runner {
+	return runner{
+		sample: func(_ context.Context, _, alias string) (*tailnet.Metrics, error) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			if m, ok := s.metrics[alias]; ok && m != nil {
+				copy := *m
+				return &copy, nil
+			}
+			return nil, errors.New("unreachable")
+		},
+		ssh:   []string{filepath.Join(filepath.Dir(s.workers), "ssh")},
+		local: runLocal,
+		sleep: func(_ context.Context, d time.Duration) error {
+			s.mu.Lock()
+			s.clock = s.clock.Add(d)
+			s.sleeps++
+			s.mu.Unlock()
+			if s.onSleep != nil {
+				s.onSleep(s)
+			}
+			return nil
+		},
+		now: func() time.Time {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			return s.clock
+		},
+		session: "sess1",
+		poll:    30 * time.Second,
+		cloudOS: placement.PlatformLinux,
+	}
+}
+
+// run is one build-exec. The payload records where it ran by appending the
+// worker's $HOME (or the cloud home) to a shared count file, so a command
+// that ran twice shows up twice.
+func (s *simulation) run(args ...string) (int, error, string, placement.Record) {
+	s.t.Helper()
+	count := filepath.Join(filepath.Dir(s.workers), "ran")
+	payload := fmt.Sprintf(`echo "$(pwd)" >> %q; cat tracked.txt untracked.txt; exit ${EXIT:-0}`, count)
+	var out, errOut bytes.Buffer
+	code, err := s.runner().command(context.Background(), s.home, append(args, "--", "sh", "-c", payload), &out, &errOut)
+	records, _ := placement.Read(s.home, time.Time{})
+	if len(records) == 0 {
+		s.t.Fatalf("no record: %s", errOut.String())
+	}
+	return code, err, out.String() + errOut.String(), records[len(records)-1]
+}
+
+func (s *simulation) ran() []string {
+	data, _ := os.ReadFile(filepath.Join(filepath.Dir(s.workers), "ran"))
+	return strings.Fields(string(data))
+}
+
+func TestCloudWithRoomRunsHere(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", roomy)
+	s.set("mini", idle["mini"])
+	code, err, out, record := s.run("--platform", "any")
+	if code != 0 || err != nil || record.Destination != placement.Cloud || record.Reason != placement.ReasonCloudHasRoom {
+		t.Fatalf("%d %v %+v %s", code, err, record, out)
+	}
+	if ran := s.ran(); len(ran) != 1 || !strings.HasPrefix(ran[0], s.cloud) {
+		t.Fatalf("ran %v", ran)
+	}
+}
+
+func TestTightCloudOffloadsWithTheWorkingTree(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", tight)
+	s.set("mini", idle["mini"])
+	s.set("box", idle["box"])
+	code, err, out, record := s.run("--platform", "any")
+	if code != 0 || err != nil {
+		t.Fatalf("%d %v %s", code, err, out)
+	}
+	if record.Destination != "box" || record.Reason != placement.ReasonCloudBusy || !record.Started {
+		t.Fatalf("%+v", record)
+	}
+	ran := s.ran()
+	if len(ran) != 1 || !strings.HasPrefix(ran[0], filepath.Join(s.workers, "box", ".cache", "fennec", "build")) || !strings.HasSuffix(ran[0], "/src-0/pkg") {
+		t.Fatalf("ran %v", ran)
+	}
+	if !strings.Contains(out, "edited\nnew\n") {
+		t.Fatalf("uncommitted and untracked files not synced: %s", out)
+	}
+	if strings.Contains(out, "fennec-build-started") {
+		t.Fatal("start marker leaked into the output")
+	}
+	if status, _ := exec.Command("git", "-C", s.cloud, "status", "--porcelain").Output(); string(status) != " M pkg/tracked.txt\n?? pkg/untracked.txt\n" {
+		t.Fatalf("caller's index or files changed: %q", status)
+	}
+	// The second run reuses the warm checkout and sends only the new change.
+	os.WriteFile("tracked.txt", []byte("edited again\n"), 0600)
+	_, _, out, _ = s.run("--platform", "any")
+	if !strings.Contains(out, "edited again") {
+		t.Fatal(out)
+	}
+}
+
+func TestLinuxOnlyCommandSkipsMacWorkers(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", tight)
+	s.set("mini", idle["mini"])
+	s.set("box", busyBox)
+	code, err, _, record := s.run()
+	if code != ExitDeferred || err == nil || record.Destination != placement.Deferred || len(s.ran()) != 0 {
+		t.Fatalf("%d %v %+v", code, err, record)
+	}
+}
+
+func TestBusyWorkersDeferUntilOneHasRoom(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", tight)
+	s.set("mini", busyMac)
+	s.set("box", busyBox)
+	s.onSleep = func(s *simulation) {
+		if s.sleeps == 2 {
+			s.set("mini", idle["mini"])
+		}
+	}
+	code, err, out, record := s.run("--platform", "any")
+	if code != 0 || err != nil || record.Destination != "mini" || record.WaitedMS != 60000 {
+		t.Fatalf("%d %v %+v %s", code, err, record, out)
+	}
+	if !strings.Contains(out, "waiting for room") || len(s.ran()) != 1 {
+		t.Fatal(out)
+	}
+}
+
+func TestBusyWorkersDeferAndNothingRuns(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", tight)
+	s.set("mini", busyMac)
+	s.set("box", busyBox)
+	code, err, _, record := s.run("--platform", "any", "--wait", "2m")
+	if code != ExitDeferred || err == nil || record.Destination != placement.Deferred || record.Started || len(s.ran()) != 0 {
+		t.Fatalf("%d %v %+v", code, err, record)
+	}
+	if s.sleeps != 4 {
+		t.Fatalf("polled %d times in 2 minutes", s.sleeps)
+	}
+}
+
+func TestOfflineWorkersFallBackToCloud(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", tight)
+	s.offline("mini")
+	s.offline("box")
+	code, err, _, record := s.run("--platform", "any")
+	if code != 0 || err != nil || record.Destination != placement.Cloud || record.Reason != placement.ReasonNoWorker {
+		t.Fatalf("%d %v %+v", code, err, record)
+	}
+	if ran := s.ran(); len(ran) != 1 || !strings.HasPrefix(ran[0], s.cloud) {
+		t.Fatalf("ran %v", ran)
+	}
+}
+
+func TestWorkerThatCannotStartFallsThroughOnce(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", tight)
+	// Both look healthy, but the connection fails when it is used.
+	s.set("mini", idle["mini"])
+	s.set("box", idle["box"])
+	s.offline("box")
+	s.offline("mini")
+	code, err, _, record := s.run("--platform", "any")
+	if code != 0 || err != nil || record.Destination != placement.Cloud || record.Reason != placement.ReasonWorkerFailed {
+		t.Fatalf("%d %v %+v", code, err, record)
+	}
+	if strings.Join(record.Tried, ",") != "box,mini" {
+		t.Fatalf("tried %v", record.Tried)
+	}
+	if ran := s.ran(); len(ran) != 1 || !strings.HasPrefix(ran[0], s.cloud) {
+		t.Fatalf("ran %v", ran)
+	}
+}
+
+func TestMissingToolOnWorkerFallsThrough(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", tight)
+	s.set("box", idle["box"])
+	var out, errOut bytes.Buffer
+	code, err := s.runner().command(context.Background(), s.home, []string{"--platform", "any", "--", "definitely-not-installed-tool"}, &out, &errOut)
+	records, _ := placement.Read(s.home, time.Time{})
+	record := records[len(records)-1]
+	if record.Destination != placement.Cloud || record.Reason != placement.ReasonWorkerFailed || strings.Join(record.Tried, ",") != "box" {
+		t.Fatalf("%d %v %+v %s", code, err, record, errOut.String())
+	}
+}
+
+func TestStartedCommandIsNeverRunAgain(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", tight)
+	s.set("mini", idle["mini"])
+	s.set("box", idle["box"])
+	t.Setenv("EXIT", "3")
+	code, err, _, record := s.run("--platform", "any")
+	if code != 3 || err != nil || record.Destination != "box" || !record.Started || !record.Failed {
+		t.Fatalf("%d %v %+v", code, err, record)
+	}
+	if ran := s.ran(); len(ran) != 1 {
+		t.Fatalf("a failed command ran again: %v", ran)
+	}
+}
+
+func TestMacOSStepGoesToAMacEvenWhenTheCloudIsIdle(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", roomy)
+	s.set("mini", idle["mini"])
+	s.set("box", idle["box"])
+	code, err, _, record := s.run("--platform", "macos")
+	if code != 0 || err != nil || record.Destination != "mini" || record.Reason != placement.ReasonPlatform {
+		t.Fatalf("%d %v %+v", code, err, record)
+	}
+	s.offline("mini")
+	s.set("mini", nil)
+	code, err, _, record = s.run("--platform", "macos")
+	if code == 0 || err == nil || record.Destination != placement.Unavailable || len(s.ran()) != 1 {
+		t.Fatalf("%d %v %+v", code, err, record)
+	}
+}
+
+func TestSessionPrefersItsAssignedWorkerAndNamesItsRequest(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", tight)
+	s.set("mini", idle["mini"])
+	s.set("box", idle["box"])
+	if err := placement.SaveAssignment(s.home, placement.Assignment{Session: "sess1", Ref: "FEN-771", Worker: "mini"}); err != nil {
 		t.Fatal(err)
 	}
-	home := t.TempDir()
-	run := func(rev string, command []string) (string, error) {
-		process := exec.Command("sh", "-c", remoteCommand(directory, rev, command))
-		process.Env = append(os.Environ(), "HOME="+home)
-		output, err := process.CombinedOutput()
-		return string(output), err
+	_, _, _, record := s.run("--platform", "any")
+	if record.Destination != "mini" || record.Ref != "FEN-771" || record.Session != "sess1" {
+		t.Fatalf("%+v", record)
 	}
+}
+
+func TestRemoteScriptQuoting(t *testing.T) {
 	argument := "literal ' quote $(touch should-not-exist); `false`"
-	output, err := run(revision, []string{"printf", "%s", argument})
-	if err != nil || output != argument {
-		t.Fatalf("%q %v", output, err)
+	script := remoteScript(".cache/x", source{revision: "abc", prefix: "a b/"}, 1, false, []string{"printf", "%s", argument})
+	if !strings.Contains(script, quote(argument)) || strings.Contains(script, "\n"+argument) {
+		t.Fatal(script)
 	}
-	if _, err := os.Stat("should-not-exist"); !os.IsNotExist(err) {
-		t.Fatal("shell expansion executed")
-	}
-	if _, err := run("incorrect", []string{"touch", "wrong-revision"}); err == nil {
-		t.Fatal("wrong revision accepted")
-	}
-	lock := filepath.Join(home, ".cache", "fennec", "build-dispatch.lock")
-	if err := os.Mkdir(lock, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := run(revision, []string{"touch", "busy-worker"}); err == nil {
-		t.Fatal("busy worker accepted")
-	}
-	if err := os.Remove(lock); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := run(revision, []string{"sh", "-c", "exit 27"}); err == nil {
-		t.Fatal("failure swallowed")
-	}
-	if _, err := os.Stat(lock); !os.IsNotExist(err) {
-		t.Fatal("lock retained")
-	}
-	if err := os.WriteFile("untracked", []byte("work"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := cleanRevision(context.Background()); err == nil {
-		t.Fatal("dirty source accepted")
-	}
-	if _, err := run(revision, []string{"touch", "dirty-worker"}); err == nil {
-		t.Fatal("dirty worker accepted")
+	if !strings.Contains(script, "cd 'a b/'") {
+		t.Fatal(script)
 	}
 }
 
-func TestSimulatedPressureExecutesOnWorkerCheckout(t *testing.T) {
-	cloudDirectory := source(t)
-	workerDirectory := filepath.Join(t.TempDir(), "worker")
-	if output, err := exec.Command("git", "clone", "--quiet", cloudDirectory, workerDirectory).CombinedOutput(); err != nil {
-		t.Fatalf("worker snapshot: %s %v", output, err)
+func TestStartWatchSplitsTheMarkerAcrossWrites(t *testing.T) {
+	var out bytes.Buffer
+	w := &startWatch{w: &out}
+	for _, chunk := range []string{"prep line\n\x1efennec-bu", "ild-started\nbuild ", "output\n"} {
+		w.Write([]byte(chunk))
 	}
-	home := t.TempDir()
-	config := filepath.Join(home, ".config", "fennec")
-	if err := os.MkdirAll(config, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(config, "tailnet-computers.json"), []byte(`[{"alias":"isolated-worker","primary":true}]`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	var processOutput bytes.Buffer
-	executor := runner{metrics: func(_ context.Context, _, alias string) (*tailnet.Metrics, error) {
-		used := uint64(6 << 30)
-		if alias == "" {
-			used = 15 << 30
-		}
-		return &tailnet.Metrics{CPUCount: 8, MemTotal: 16 << 30, MemUsed: used}, nil
-	}, run: func(ctx context.Context, command []string) (int, error) {
-		if len(command) != 8 || command[0] != "ssh" || command[6] != "isolated-worker" {
-			t.Fatalf("not sent to worker: %v", command)
-		}
-		process := exec.CommandContext(ctx, "sh", "-c", command[7])
-		process.Env = append(os.Environ(), "HOME="+home)
-		process.Stdout, process.Stderr = &processOutput, &processOutput
-		return 0, process.Run()
-	}}
-	var decisions bytes.Buffer
-	code, err := executor.command(context.Background(), home, []string{"--portable", "--worker-dir", workerDirectory, "--", "sh", "-c", "pwd; printf dispatched > executed-on-worker"}, &decisions)
-	if err != nil || code != 0 {
-		t.Fatalf("%d %v %s", code, err, processOutput.String())
-	}
-	if !strings.Contains(processOutput.String(), workerDirectory) {
-		t.Fatal(processOutput.String())
-	}
-	if _, err := os.Stat(filepath.Join(workerDirectory, "executed-on-worker")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(filepath.Join(cloudDirectory, "executed-on-worker")); !os.IsNotExist(err) {
-		t.Fatal("command ran on cloud")
-	}
-	t.Logf("simulated cloud available=1GiB; destination=isolated-worker; executed in worker checkout; no cloud execution; %s", decisions.String())
-}
-
-func TestNoPrimaryNeverUsesThisMac(t *testing.T) {
-	probes := 0
-	executor := runner{metrics: func(_ context.Context, _, alias string) (*tailnet.Metrics, error) {
-		probes++
-		if alias != "" {
-			t.Fatalf("unexpected host probe: %s", alias)
-		}
-		return &tailnet.Metrics{CPUCount: 8, MemTotal: 16 << 30, MemUsed: 15 << 30}, nil
-	}, run: func(context.Context, []string) (int, error) { t.Fatal("unexpected execution"); return 0, nil }}
-	var output bytes.Buffer
-	code, err := executor.command(context.Background(), t.TempDir(), []string{"--portable", "--worker-dir", "/prepared", "--", "go", "test", "./..."}, &output)
-	if code == 0 || err == nil || probes != 1 {
-		t.Fatalf("code=%d err=%v probes=%d", code, err, probes)
+	w.flush()
+	if !w.started() || out.String() != "prep line\nbuild output\n" {
+		t.Fatalf("%v %q", w.started(), out.String())
 	}
 }

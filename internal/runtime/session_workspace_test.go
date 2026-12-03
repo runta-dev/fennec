@@ -85,7 +85,7 @@ func TestPromptPrimaryWorkerSection(t *testing.T) {
 	home := t.TempDir()
 	request := LocalLaunch{ID: "sunny-spicy", Agent: "codex", Device: "1234abcd", LocalDirectory: "/Users/example"}
 	prompt, err := FennecPrompt(home, request)
-	if err != nil || strings.Contains(prompt, "## Primary worker computer") || strings.Contains(prompt, "{{") {
+	if err != nil || strings.Contains(prompt, "## Primary worker computer") || strings.Contains(prompt, "## Builds and tests") || strings.Contains(prompt, "{{") {
 		t.Fatal("primary section without a primary", err)
 	}
 	dir := filepath.Join(home, ".config", "fennec")
@@ -99,7 +99,7 @@ func TestPromptPrimaryWorkerSection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"## Primary worker computer", `chose "jarvis" as the primary worker computer. Use it for the steps the cloud computer cannot run`, "together can finish the user's work end to end", "explicitly agrees", "Primary worker computer for builds", "The project's rules still come first", "take precedence over this file"} {
+	for _, want := range []string{"## Primary worker computer", `chose "jarvis" as the primary worker computer. Use it for the steps the cloud computer cannot run`, "together can finish the user's work end to end", "explicitly agrees", "Primary worker computer for platform steps", "The project's rules still come first", "take precedence over this file"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("missing %q", want)
 		}
@@ -107,7 +107,7 @@ func TestPromptPrimaryWorkerSection(t *testing.T) {
 	if strings.Contains(prompt, "{{") {
 		t.Fatal("unfilled placeholder")
 	}
-	for _, want := range []string{"build-exec --portable --worker-dir", "cloud pressure alone does not authorize using This Mac", "Do not redirect entire agent sessions", "Linux-only commands omit --portable"} {
+	for _, want := range []string{"## Builds and tests", `worker computers (SSH aliases): "jarvis"`, "fennec-terminal build-exec [--platform linux|any|macos]", "cloud pressure alone does not authorize using This Mac", "never run a second time", "--platform any", "unless the user turned that on"} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("missing build placement rule %q", want)
 		}
@@ -115,5 +115,29 @@ func TestPromptPrimaryWorkerSection(t *testing.T) {
 	// The example preview link carries the bare ID; JSON quotes broke it.
 	if !strings.Contains(prompt, "fennec-preview://sunny-spicy/pv_") {
 		t.Fatal("preview example link is not the bare session ID")
+	}
+}
+
+// FEN-771: any worker computer, primary or not, brings the build placement
+// section; This Mac joins the list only after the user turns it on.
+func TestPromptBuildsSectionWithoutPrimary(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".config", "fennec")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tailnet-computers.json"), []byte(`[{"id":"a","name":"box","alias":"build-box","host":"100.1.1.2","user":"u","added_at":1}]`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	request := LocalLaunch{ID: "sunny-spicy", Agent: "codex", Device: "1234abcd", LocalDirectory: "/Users/example"}
+	prompt, err := FennecPrompt(home, request)
+	if err != nil || strings.Contains(prompt, "## Primary worker computer") || !strings.Contains(prompt, `(SSH aliases): "build-box".`) || strings.Contains(prompt, "This Mac (turned on") {
+		t.Fatal("builds section", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tailnet-this-mac.json"), []byte(`{"work":true}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if prompt, _ = FennecPrompt(home, request); !strings.Contains(prompt, `"build-box", This Mac (turned on by the user).`) {
+		t.Fatal("This Mac not listed after turning it on")
 	}
 }

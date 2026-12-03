@@ -24,6 +24,13 @@ var fennecPromptTemplate string
 //go:embed fennec_primary_worker.md
 var primaryWorkerSection string
 
+// buildsSection tells agents to run heavy builds and tests through
+// build-exec, which places them by load; it is added only when the user has
+// worker computers (FEN-771).
+//
+//go:embed fennec_builds.md
+var buildsSection string
+
 // FennecPrompt contains the complete startup context in the harness-readable
 // instructions. No separate metadata file needs to be discovered by the agent.
 func FennecPrompt(home string, request LocalLaunch) (string, error) {
@@ -35,10 +42,23 @@ func FennecPrompt(home string, request LocalLaunch) (string, error) {
 	// (FEN-147); without one, nothing changes for the agent.
 	primary, section := "", ""
 	if alias := tailnet.PrimaryAlias(home); alias != "" {
-		primary = "- Primary worker computer for builds, compiles and tests: SSH alias " + quote(alias) + "\n"
+		primary = "- Primary worker computer for platform steps: SSH alias " + quote(alias) + "\n"
 		section = strings.ReplaceAll(primaryWorkerSection, "{{PRIMARY_ALIAS}}", quote(alias))
 	}
-	return strings.NewReplacer("{{PRIMARY_WORKER}}", primary, "{{PRIMARY_WORKER_SECTION}}", section, "{{SESSION_ID}}", request.ID, "{{SESSION}}", quote(request.ID), "{{CLOUD_DIRECTORY}}", quote(filepath.Join(home, ".fen", request.ID)), "{{SSH_HOST}}", quote(localssh.RegisteredAlias(home, request.Device)), "{{LOCAL_DIRECTORY}}", quote(request.LocalDirectory)).Replace(fennecPromptTemplate), nil
+	var workers []string
+	for _, c := range tailnet.Workers(home) {
+		if c.Alias != "" {
+			workers = append(workers, quote(c.Alias))
+		}
+	}
+	if tailnet.ThisMacWork(home) {
+		workers = append(workers, "This Mac (turned on by the user)")
+	}
+	builds := ""
+	if len(workers) > 0 {
+		builds = strings.ReplaceAll(buildsSection, "{{WORKERS}}", strings.Join(workers, ", "))
+	}
+	return strings.NewReplacer("{{PRIMARY_WORKER}}", primary, "{{PRIMARY_WORKER_SECTION}}", section, "{{BUILDS_SECTION}}", builds, "{{SESSION_ID}}", request.ID, "{{SESSION}}", quote(request.ID), "{{CLOUD_DIRECTORY}}", quote(filepath.Join(home, ".fen", request.ID)), "{{SSH_HOST}}", quote(localssh.RegisteredAlias(home, request.Device)), "{{LOCAL_DIRECTORY}}", quote(request.LocalDirectory)).Replace(fennecPromptTemplate), nil
 }
 func prepareSessionWorkspace(home string, request LocalLaunch) (string, error) {
 	prompt, err := FennecPrompt(home, request)

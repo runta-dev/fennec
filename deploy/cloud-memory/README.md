@@ -1,48 +1,62 @@
 # Cloud memory headroom
 
-## Build placement
+## Build placement (FEN-763, FEN-771)
 
-`fennec-terminal build-exec --portable --worker-dir /absolute/prepared/checkout -- go test -race ./...`
-keeps a build on the cloud when it has capacity and sends it to the explicitly
-selected primary worker when the cloud is pressured and the worker has headroom.
-Prepare matching clean Git snapshots, submodules, tools and dependencies first.
-The worker path must represent the same working directory as the caller. Reserve
-both checkouts until completion. Uncommitted and untracked files must be committed
-in the task snapshot; ignored build inputs must be synchronized separately.
-`--portable` asserts that the command, arguments, paths and dependencies work on
-the worker OS and architecture. Omit it for Linux-only validation. Required Linux
-checks still run on Linux even when a portable check has passed on macOS.
+`fennec-terminal build-exec [--platform linux|any|macos] [--submodules] [--wait 10m] -- command args...`
+runs one heavy build or test where there is room (`internal/placement`,
+`internal/builddispatch`). Agents are told to use it whenever the user has
+worker computers (`internal/runtime/fennec_builds.md`).
 
-The command samples memory, CPU use and one-minute load at invocation. The cloud
-is pressured below 4 GiB available or 25% of RAM, at 85% CPU, or load per CPU >= 1.
-A worker needs at least 4 GiB and 25% available, CPU below 70%, and load per CPU
-below 0.8. The 4 GiB reservation reflects FEN-754's measured build budget; these
-are conservative admission heuristics, not predictions of an individual build's
-memory use. macOS available memory is an estimate excluding active, wired and
-compressed pages; its CPU reading is `ps` utilization, not a historical series.
-Incomplete metrics, an offline/busy worker, a missing prepared checkout, or a
-nonportable command defer a pressured build with nonzero exit instead of running
-it on another arbitrary computer. Healthy cloud builds retain `workload-exec`'s
-existing cgroup/parallelism protections.
-
-Only the registered primary worker is eligible. This does not migrate queue
-sessions, opt into This Mac, enumerate arbitrary SSH hosts, copy source or secrets,
-or intercept raw shell commands. New agent instructions use this entrypoint for
-heavy builds; old sessions retain their existing instructions. On the worker, an
-atomic per-user directory lock serializes dispatched builds; direct builds outside
-this entrypoint are only visible through host metrics. A second dispatch fails
-with 75 while the first holds the lock. A hard-killed remote shell can leave
-`~/.cache/fennec/build-dispatch.lock`; verify no dispatched build remains before
-removing it. Worker Cargo defaults to two jobs, and Go defaults to `-p=2` while
-preserving explicit settings. An SSH or build failure never retries on the cloud.
-
-Each completed attempt emits one JSON decision to stderr and appends it to
-`~/.local/state/fennec/build-dispatch.jsonl`: start time, destination, reason,
-load samples, exit code and failure flag. Command arguments and output are not
-stored. Abrupt termination can lose the completion record; this is not an audit
-of all shell builds. Queue run records still record only cloud/local, not worker
-host identity. Whole-session placement, a worker pool with reservations, and
-automatic snapshot transfer are separate changes.
+- **Who can take it.** Every worker computer the user added (Computers ›
+  Worker computers), not only the primary one. The Mac running Fennec takes
+  part only after the user turns on Settings › Tailscale › "Use this Mac when
+  the cloud computer is busy" (`tailnet-this-mac.json`). The platform decides
+  which machines are compatible: `linux` (default) is the cloud computer and
+  Linux workers, `any` adds macOS workers, `macos` is macOS workers only (it
+  never runs on the cloud computer).
+- **Admission.** All candidates are sampled in parallel at invocation. The
+  cloud keeps the command while it has 4 GiB or 25% of RAM available (the
+  larger), CPU below 85% and load per CPU below 1. A worker has room with the
+  same memory headroom, CPU below 70%, load per CPU below 0.8, at least 10 GiB
+  of free disk, and a free slot: one per six cores and 16 GiB, at least one,
+  counted from this cloud computer's live leases. Workers with room are tried
+  by spare cores and memory, minus builds already sent there; the worker the
+  thread was given at dispatch wins a near tie.
+- **Busy, offline, failing.** All compatible workers busy: wait, sampling
+  every 30 s up to `--wait`, then exit 75 with nothing run. No compatible
+  worker online: run on the cloud computer under the shared build group
+  (FEN-754). A worker that cannot start the command (connection, sync, lock,
+  missing tool) is skipped for the next one, then the cloud computer. The
+  worker prints a start marker right before the command; once it was seen, the
+  command is never run again anywhere, whatever its exit status or a dropped
+  connection.
+- **Source sync.** HEAD plus every tracked change and untracked, unignored file
+  become one snapshot commit built with a private index (the caller's index
+  and files are untouched). It is pushed over SSH to
+  `~/.cache/fennec/build/<folder>-<hash>/mirror.git` on the worker and checked
+  out in `src-<slot>`, which is kept between builds so caches stay warm
+  (`git clean -fd` keeps ignored build output). Submodules are updated only
+  with `--submodules`. Nothing is copied back but output and exit status; no
+  credentials or environment variables are copied. On the worker, Cargo
+  defaults to two jobs and Go to `-p=2`, keeping explicit settings. Each slot's
+  `lock.<n>` holds its shell's pid; a lock whose pid is gone is taken over.
+- **Dispatch.** When a thread's run starts on the cloud computer
+  (`queuescheduler.StartRun`), the agent session stays there (FEN-179) and
+  dispatch records the worker its builds prefer: the online worker with the
+  most room, counting threads given to it in the last two hours. It runs after
+  the session is up, so it never delays a start.
+- **Records.** Every thread dispatch and build-exec decision is one line in
+  `~/.local/state/fennec/placement/decisions.jsonl` (rotated at 16 MiB to
+  `decisions.1.jsonl`): time, kind, session, request, destination, reason,
+  platform, the cloud's and every worker's sample and state, workers tried,
+  wait, whether it started, exit status and duration. Arguments and output are
+  never stored. `fennec-terminal placement-stats [--since 24h] [--json]`
+  counts threads and commands per computer with the average load each had when
+  picked. Leases of running builds are in `placement/active/` (flock held
+  while running); the Computers page shows "Working on FEN-n" on a worker from
+  them. FEN-763's `build-dispatch.jsonl` is no longer written.
+- **Not covered.** Raw shell builds that bypass `build-exec`, old sessions'
+  instructions, and moving a whole agent session to another computer.
 
 Run `sudo bash deploy/cloud-memory/install-swap.sh` on a systemd Linux cloud
 computer with no active swap and at least 8 GiB free disk. It reserves a

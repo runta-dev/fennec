@@ -32,6 +32,8 @@ type Request struct {
 	Password   string `json:"password,omitempty"`
 	PrivateKey string `json:"private_key,omitempty"`
 	Passphrase string `json:"passphrase,omitempty"`
+	// Work turns ThisMacWork on or off (tailnet_this_mac).
+	Work bool `json:"work,omitempty"`
 }
 
 // Status is what the cloud computer reports to the Mac.
@@ -49,8 +51,12 @@ type Status struct {
 	Self      *Device  `json:"self,omitempty"`
 	Devices   []Device `json:"devices"`
 	// Primary is the ID of the primary worker computer, or "" for this Mac.
-	Primary   string `json:"primary,omitempty"`
-	PublicKey string `json:"public_key,omitempty"`
+	Primary string `json:"primary,omitempty"`
+	// ThisMacWork: the user lets Fennec run builds and tests on the Mac
+	// running Fennec when the cloud computer is busy (FEN-771). Off unless
+	// turned on in Settings.
+	ThisMacWork bool   `json:"this_mac_work,omitempty"`
+	PublicKey   string `json:"public_key,omitempty"`
 	// Commands authorize PublicKey on a new computer: "posix" (macOS, Linux)
 	// and "windows" (PowerShell).
 	Commands map[string]string `json:"commands,omitempty"`
@@ -90,6 +96,10 @@ type Computer struct {
 	// Detail says in words what failed while adding; it is never saved.
 	Detail  string   `json:"detail,omitempty"`
 	Metrics *Metrics `json:"metrics,omitempty"`
+	// InUse names the requests (FEN-771) whose builds or tests run on this
+	// computer right now; the cloud computer fills it in from its placement
+	// records. It is never saved.
+	InUse []string `json:"in_use,omitempty"`
 }
 
 // Metrics is one sample read from an added computer over SSH.
