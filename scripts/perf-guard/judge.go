@@ -78,6 +78,16 @@ var budgets = []Budget{
 	{"mac.mark_done_round_trip_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: Mark done RTT"},
 	{"mac.routines_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: Routines read"},
 	{"mac.roadmap_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: Roadmap read"},
+
+	// Cloud computer-use / browser-use (FEN-712, cloud-local isolated profile)
+	{"computer_use.open_tab_ms", "computer_use", 100, 15, "ms", "Computer use: open CDP tab"},
+	{"computer_use.spa_ready_ms", "computer_use", 500, 50, "ms", "Computer use: SPA readiness wait (250ms hydration)"},
+	{"computer_use.snapshot_ms", "computer_use", 50, 10, "ms", "Computer use: interactive DOM snapshot"},
+	{"computer_use.form_action_ms", "computer_use", 450, 50, "ms", "Computer use: resilient form fill + delayed submit"},
+	{"computer_use.screenshot_ms", "computer_use", 250, 30, "ms", "Computer use: rich page JPEG screenshot"},
+	{"computer_use.bg_screenshot_ms", "computer_use", 250, 30, "ms", "Computer use: background tab screenshot"},
+	{"computer_use.file_transfer_ms", "computer_use", 400, 50, "ms", "Computer use: staged upload + managed download"},
+	{"computer_use.desktop_rfb_ms", "computer_use", 300, 30, "ms", "Computer use: desktop RFB JPEG screenshot"},
 }
 
 // Run is one line of history.jsonl.

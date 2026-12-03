@@ -24,14 +24,15 @@ func main() {
 		os.Exit(2)
 	}
 	commands := map[string]func([]string) error{
-		"fixture":    fixture,
-		"meta":       fixtureMeta,
-		"desktop":    desktop,
-		"input":      inputBench,
-		"board":      boardBench,
-		"mac":        macProbe,
-		"candidates": candidates,
-		"judge":      judge,
+		"fixture":      fixture,
+		"meta":         fixtureMeta,
+		"desktop":      desktop,
+		"input":        inputBench,
+		"board":        boardBench,
+		"computer-use": computerUseBench,
+		"mac":          macProbe,
+		"candidates":   candidates,
+		"judge":        judge,
 	}
 	run, ok := commands[os.Args[1]]
 	if !ok {

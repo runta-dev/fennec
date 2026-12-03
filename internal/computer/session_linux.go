@@ -41,6 +41,8 @@ type CDPEndpoint struct {
 	WebSocketURL string `json:"ws_url"`
 	Port         int    `json:"port"`
 	Running      bool   `json:"running"`
+	VNCSock      string `json:"vnc_sock,omitempty"`
+	Display      string `json:"display,omitempty"`
 }
 
 func ValidateURL(value string) error {
@@ -245,7 +247,21 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 	if browser == "" {
 		return nil, errors.New("run deploy/computer/setup.sh first")
 	}
-	if err = session.start(newCommand(browser, "--no-first-run", "--no-default-browser-check", "--disable-dev-shm-usage", "--remote-debugging-port=0", "--password-store=basic", "--user-data-dir="+profileDir, "--window-size=1280,720", "--window-position=0,0", "--start-maximized", address)); err != nil {
+	if err = session.start(newCommand(browser,
+		"--no-first-run",
+		"--no-default-browser-check",
+		"--disable-dev-shm-usage",
+		"--disable-background-timer-throttling",
+		"--disable-renderer-backgrounding",
+		"--disable-backgrounding-occluded-windows",
+		"--remote-debugging-port=0",
+		"--password-store=basic",
+		"--user-data-dir="+profileDir,
+		"--window-size=1280,720",
+		"--window-position=0,0",
+		"--start-maximized",
+		address,
+	)); err != nil {
 		return nil, err
 	}
 	return session, nil
@@ -299,6 +315,8 @@ func (session *Session) WaitCDP(ctx context.Context) (CDPEndpoint, error) {
 							WebSocketURL: info.WebSocket,
 							Port:         port,
 							Running:      true,
+							VNCSock:      filepath.Join(session.Root, "vnc.sock"),
+							Display:      session.Display,
 						}, nil
 					}
 				}
@@ -310,7 +328,7 @@ func (session *Session) WaitCDP(ctx context.Context) (CDPEndpoint, error) {
 		select {
 		case <-ctx.Done():
 			return CDPEndpoint{}, ctx.Err()
-		case <-time.After(100 * time.Millisecond):
+		case <-time.After(25 * time.Millisecond):
 		}
 	}
 }

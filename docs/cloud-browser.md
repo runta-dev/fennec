@@ -372,6 +372,55 @@ the message becomes the standard completed state. Profiles remain private
 under the browser user's `.fennec-computer` directory for subsequent work;
 they are not uploaded or included in reports.
 
+### Autonomous browser and desktop automation (FEN-712)
+
+Agents can drive the same shared persistent browser and Xtigervnc desktop
+without stealing the human's active VNC tab or losing logged-in cookies:
+
+```sh
+fennec-terminal computer tabs
+fennec-terminal computer open [--background|--foreground] [--idle-ms 150] URL
+fennec-terminal computer nav [--tab ID] [--idle-ms 150] [--selector SEL] URL
+fennec-terminal computer wait [--tab ID] [--selector SEL] [--text STR] [--url SUBSTR]
+fennec-terminal computer snapshot [--tab ID]            # compact interactive DOM with @e1 refs
+fennec-terminal computer click [--tab ID] SEL_OR_REF    # auto-wait, scroll, background-safe
+fennec-terminal computer fill [--tab ID] SEL_OR_REF VAL # React/Vue-compatible value + events
+fennec-terminal computer select [--tab ID] SEL_OR_REF VAL
+fennec-terminal computer press [--tab ID] KEY
+fennec-terminal computer eval [--tab ID] EXPR
+fennec-terminal computer screenshot [--tab ID] [--format jpeg|webp|png] [--quality 75] [--out PATH]
+fennec-terminal computer upload [--tab ID] SEL_OR_REF FILE...   # auto-stages across user boundary
+fennec-terminal computer download [--tab ID] [--out PATH] SEL_OR_REF
+fennec-terminal computer close-tab TARGET_ID
+fennec-terminal computer desktop screenshot|click|key|type ...  # pure-Go RFB over vnc.sock
+```
+
+Key reliability and performance fixes from the FEN-712 cloud-local audit
+(measured 2026-12-03 UTC on this Linux cloud computer, isolated temporary
+profile, local HTTP test app, no WAN):
+
+- **Background-tab automation without focus stealing:** Chrome is launched with
+  `--disable-background-timer-throttling`, `--disable-renderer-backgrounding`,
+  and `--disable-backgrounding-occluded-windows`; background clicks use
+  DOM-safe dispatch (`visibilityState === 'hidden'`), background screenshots
+  avoid the 3 s X11 compositor stall (0/3 timeout -> 5/5 at 50 ms p95), and
+  `internal/discord/cdp.go` opens tabs with `background: true`.
+- **Cross-user file uploads and managed downloads:** Uploads from `/root/.fen`
+  (mode 0700) are automatically staged into `<browser-home>/.fennec-computer/transfers/uploads/`
+  owned by the browser account (fixing 0/1 `ERR_ACCESS_DENIED` -> 1/1 in 109 ms).
+  Downloads use `Browser.setDownloadBehavior` with `Browser.downloadProgress`
+  events and copy completed files to `--out` (671 ms untracked -> 24 ms).
+- **Event-driven readiness and resilient actions:** `WaitReady` tracks live
+  CDP `Network` in-flight requests plus DOM/selector/text/URL checks instead of
+  fixed sleeps (SPA readiness 0/10 -> 10/10 at 263 ms p95 for 250 ms hydration;
+  dynamic form fill 0/10 -> 10/10 at 181 ms p95 for 150 ms async button).
+- **Compact snapshots and compressed screenshots:** `snapshot` returns `@e1`
+  refs in 2 ms p95; default JPEG q75 screenshots cut rich-page payload size
+  4.5x (270.5 KB PNG -> 59.7 KB JPEG).
+- **Nightly performance guard:** `scripts/perf-guard/computer_use_linux.go`
+  guards 8 `computer_use.*` p95 budgets in `scripts/perf-guard/nightly.sh` on
+  an isolated profile without touching the user's production browser.
+
 ## Verification
 
 ```sh

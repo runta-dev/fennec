@@ -52,6 +52,7 @@ cp -a "$work/home-base/.fen/board" "$work/home/.fen/board" || exit 2
 "$work/perf-guard" fixture -home "$work/home-base" -out "$work/fixture.json" || exit 2
 reports=()
 "$work/perf-guard" board -home "$work/home" -out "$work/board.json" -source "$SHA" && reports+=("$work/board.json")
+"$work/perf-guard" computer-use -out "$work/computer-use.json" -source "$SHA" && reports+=("$work/computer-use.json")
 
 # Desktop + Menubar on Jarvis. The fixture holds the account's data: it stays
 # in a private directory there and is removed in cleanup (after any same-fixture A/B).

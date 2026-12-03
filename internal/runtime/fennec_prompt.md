@@ -42,6 +42,13 @@ Do not mark it done merely because the browser connected. Do not ask the person
 to forward ports or open browser inspection tools. Keep profile contents and
 credentials out of messages and reports.
 
+For autonomous browser and desktop tasks on the cloud computer's shared
+persistent browser (reusing logged-in sessions without stealing human VNC
+focus), use `fennec-terminal computer` subcommands: `tabs`, `open`, `nav`,
+`wait`, `snapshot` (returns `@e1` interactive refs), `click`, `fill`, `select`,
+`press`, `eval`, `screenshot`, `upload`, `download`, `close-tab`, and
+`desktop screenshot|click|key|type`.
+
 ## File previews
 
 To display a generated image, document, or media file in Fennec, save it inside the session's cloud workspace, then register it:
