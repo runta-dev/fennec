@@ -23,7 +23,7 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	selfID := "111111111111111111"
 	otherID := "222222222222222222"
 	var messages []webDOMMessage
-	inspections, tabs, neverReady, readFails := 0, 0, false, false
+	inspections, tabs, neverReady, readFails, listAlive, closes := 0, 0, false, false, false, 0
 	defer func(seconds int) { webHydrateSeconds = seconds }(webHydrateSeconds)
 	webHydrateSeconds = 2
 	// Each failure case below must surface at once; the streak tolerance
@@ -93,7 +93,15 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 			}
 		}
 	})
-	mux.HandleFunc("/json/close/test", func(writer http.ResponseWriter, request *http.Request) {})
+	mux.HandleFunc("/json/close/test", func(writer http.ResponseWriter, request *http.Request) { closes++ })
+	// The kept tab (FEN-779) is listed only when listAlive is set.
+	mux.HandleFunc("/json/list", func(writer http.ResponseWriter, request *http.Request) {
+		if !listAlive {
+			_, _ = writer.Write([]byte("[]"))
+			return
+		}
+		_, _ = writer.Write([]byte(`[{"id":"test","type":"page","url":"https://discord.com/channels/@me"}]`))
+	})
 	server := &http.Server{Handler: mux}
 	go func() { _ = server.Serve(listener) }()
 	defer server.Close()
@@ -131,8 +139,8 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	}
 	time.AfterFunc(150*time.Millisecond, releaseProfile)
 	poll(0)
-	if tabs != 2 {
-		t.Fatalf("tabs = %d, want 2 (wait, fresh tab, wait)", tabs)
+	if tabs != 1 {
+		t.Fatalf("tabs = %d, want 1 (one tab, waited on twice)", tabs)
 	}
 	messages = []webDOMMessage{messageAt(time.Now().Add(-23*time.Hour), otherID)}
 	poll(0)
@@ -202,7 +210,7 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	neverReady, tabs = true, 0
 	var output bytes.Buffer
 	err = WebPoll(context.Background(), options, &output)
-	if err == nil || !strings.Contains(err.Error(), "account not identified after 2 attempts of 2s") || output.Len() != 0 || tabs != 2 {
+	if err == nil || !strings.Contains(err.Error(), "account not identified after 2 attempts of 2s") || output.Len() != 0 || tabs != 1 {
 		t.Fatalf("never-ready poll: err=%v output=%q tabs=%d", err, output.String(), tabs)
 	}
 
@@ -233,6 +241,28 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	}
 	neverReady = true
 	webRetryableRuns = 1
+
+	// A Discord page this monitor didn't create is neither adopted nor
+	// closed; the kept tab it did create is reused; after two incomplete
+	// runs in a row the next run replaces it and closes the old one.
+	neverReady, listAlive, tabs, closes = false, true, 0, 0
+	clearRetryStreak(options.StatePath)
+	_ = os.Remove(webPollTabPath(home))
+	_ = os.Remove(webPollTabPath(home) + ".created")
+	output.Reset()
+	if err = WebPoll(context.Background(), options, &output); err != nil || tabs != 1 || closes != 0 {
+		t.Fatalf("foreign tab must be left alone: err=%v tabs=%d closes=%d", err, tabs, closes)
+	}
+	if err = WebPoll(context.Background(), options, &output); err != nil || tabs != 1 || closes != 0 {
+		t.Fatalf("reuse own kept tab: err=%v tabs=%d closes=%d", err, tabs, closes)
+	}
+	tabs = 0
+	bumpRetryStreak(options.StatePath)
+	bumpRetryStreak(options.StatePath)
+	if err = WebPoll(context.Background(), options, &output); err != nil || tabs != 1 || closes != 1 {
+		t.Fatalf("replace stuck kept tab: err=%v tabs=%d closes=%d", err, tabs, closes)
+	}
+	neverReady, listAlive = true, false
 
 	// The hard run limit ends a stuck poll on time, with an error.
 	savedLimit := webPollHardLimit

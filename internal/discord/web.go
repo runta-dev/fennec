@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -408,18 +409,92 @@ var webRetryableRuns = 3
 
 func retryStreakPath(statePath string) string { return statePath + ".retry" }
 
-func bumpRetryStreak(statePath string) int {
+// webFreshTabAfter is how many incomplete runs in a row make the next run
+// replace the kept tab with a new one.
+var webFreshTabAfter = 2
+
+func readRetryStreak(statePath string) int {
 	n := 0
 	if data, err := os.ReadFile(retryStreakPath(statePath)); err == nil {
 		n, _ = strconv.Atoi(strings.TrimSpace(string(data)))
 	}
-	n++
+	return n
+}
+
+func bumpRetryStreak(statePath string) int {
+	n := readRetryStreak(statePath) + 1
 	_ = os.MkdirAll(filepath.Dir(statePath), 0700)
 	_ = os.WriteFile(retryStreakPath(statePath), []byte(strconv.Itoa(n)+"\n"), 0600)
 	return n
 }
 
 func clearRetryStreak(statePath string) { _ = os.Remove(retryStreakPath(statePath)) }
+
+// captureDiag records what a not-ready page looks like at the timeout
+// (FEN-779): a screenshot and a JSON with the page state, shared-browser
+// tab count, memory and load, next to the monitor's state; keeps 10. It
+// never stores page text, cookies or tokens.
+func captureDiag(session *cdpSession, opts WebPollOptions, st webPageState, reason string) string {
+	if opts.StatePath == "" || session == nil || session.conn == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	defer cancel()
+	dir := filepath.Join(filepath.Dir(opts.StatePath), "diag")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return ""
+	}
+	stamp := time.Now().UTC().Format("20060102T150405Z")
+	_ = session.screenshotPNG(ctx, filepath.Join(dir, stamp+".png"))
+	info := map[string]any{"reason": reason, "page": st}
+	if data, err := os.ReadFile("/proc/loadavg"); err == nil {
+		info["loadavg"] = strings.TrimSpace(string(data))
+	}
+	if data, err := os.ReadFile("/proc/meminfo"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if strings.HasPrefix(line, "MemAvailable:") || strings.HasPrefix(line, "MemTotal:") {
+				f := strings.Fields(line)
+				info[strings.TrimSuffix(f[0], ":")+"_kb"] = f[1]
+			}
+		}
+	}
+	if cdp, err := querySharedBrowserCDP(ctx, opts.Home); err == nil {
+		client := &http.Client{Timeout: 3 * time.Second}
+		if resp, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/json/list", cdp.Port)); err == nil {
+			var targets []struct {
+				Type string `json:"type"`
+				URL  string `json:"url"`
+			}
+			if json.NewDecoder(resp.Body).Decode(&targets) == nil {
+				pages, discord := 0, 0
+				for _, t := range targets {
+					if t.Type == "page" {
+						pages++
+						if strings.Contains(t.URL, "://discord.com/") {
+							discord++
+						}
+					}
+				}
+				info["browser_pages"], info["discord_pages"] = pages, discord
+			}
+			_ = resp.Body.Close()
+		}
+	}
+	raw, _ := json.MarshalIndent(info, "", "  ")
+	_ = os.WriteFile(filepath.Join(dir, stamp+".json"), append(raw, '\n'), 0600)
+	if entries, err := os.ReadDir(dir); err == nil && len(entries) > 20 {
+		for _, e := range entries[:len(entries)-20] {
+			_ = os.Remove(filepath.Join(dir, e.Name()))
+		}
+	}
+	return filepath.Join(dir, stamp+".png")
+}
+
+// webPollTabPath holds the target ID of the Discord tab web-poll keeps open
+// in the shared browser between runs.
+func webPollTabPath(home string) string {
+	return filepath.Join(home, ".fen", "discord", "web-poll-tab")
+}
 
 func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	started := time.Now()
@@ -446,7 +521,13 @@ func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 
 	var session *cdpSession
 	if opts.SharedBrowser {
-		session, err = attachSharedBrowser(ctx, opts.Home, webHomeURL)
+		// Replace the kept tab when the last runs couldn't use it.
+		fresh := readRetryStreak(opts.StatePath) >= webFreshTabAfter
+		var reused bool
+		session, reused, err = attachPersistentTab(ctx, opts.Home, webPollTabPath(opts.Home), webHomeURL, fresh)
+		if err == nil {
+			log.Printf("discord web: %s", map[bool]string{true: "reusing the kept Discord tab", false: "opened a new Discord tab"}[reused])
+		}
 	} else {
 		session, err = launchChrome(ctx, opts.ProfileDir, webHomeURL)
 	}
@@ -469,27 +550,17 @@ func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 			if time.Since(started)+time.Duration(webHydrateSeconds)*time.Second > webPollBudget {
 				break
 			}
-			log.Printf("discord web: page not ready after %ds (dms=%d, account id read=%t); retrying in a fresh tab", webHydrateSeconds, st.DMCount, st.SelfID != "")
-			// Don't navigate the stuck tab: on a loaded page Page.navigate can
-			// outlast the CDP read deadline, and a timed-out websocket can't
-			// be used again. A fresh background tab starts clean.
-			if opts.SharedBrowser {
-				session.Close()
-				fresh, err := attachSharedBrowser(ctx, opts.Home, webHomeURL)
-				if err != nil {
-					session = &cdpSession{}
-					return transient("discord web: reopen tab: %w", err)
-				}
-				session = fresh
-			} else if err := session.navigate(ctx, webHomeURL); err != nil {
-				log.Printf("discord web: reload: %v", err)
-			}
-			st = webPageState{}
+			// Keep waiting in the same tab: the kept tab stays open for the
+			// next run, so a boot that is merely slow under load finishes
+			// instead of being restarted from zero (FEN-779). A tab stuck for
+			// several runs is replaced at the start of a run instead.
+			log.Printf("discord web: page not ready after %ds (dms=%d, account id read=%t); waiting longer", webHydrateSeconds, st.DMCount, st.SelfID != "")
 		}
 		if waitHydrated(ctx, session, &st) || st.LoggedOut {
 			break
 		}
 		if err := ctx.Err(); err != nil {
+			log.Printf("discord web: diagnostics %s", captureDiag(session, opts, st, "run limit"))
 			return transient("discord web: page not ready within the %s run limit (dms=%d, account id read=%t): %w", webPollHardLimit, st.DMCount, st.SelfID != "", err)
 		}
 	}
@@ -503,9 +574,11 @@ func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		return nil
 	}
 	if !st.HasApp {
+		log.Printf("discord web: diagnostics %s", captureDiag(session, opts, st, "page did not finish loading"))
 		return transient("discord web: page did not finish loading (path=%s)", st.Path)
 	}
 	if st.SelfID == "" {
+		log.Printf("discord web: diagnostics %s", captureDiag(session, opts, st, "account not identified"))
 		return transient("discord web: page not ready, account not identified after %d attempts of %ds (path=%s, dms=%d, panels=%q); no messages forwarded", webHydrateAttempts, webHydrateSeconds, st.Path, st.DMCount, st.Panels)
 	}
 

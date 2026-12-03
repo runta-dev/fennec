@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -25,8 +26,10 @@ type cdpSession struct {
 	cmd            *exec.Cmd
 	conn           *websocket.Conn
 	closeTargetURL string
-	nextID         atomic.Int64
-	onEvent        func(string, json.RawMessage)
+	// discardURL closes a kept tab (see attachPersistentTab); Close leaves it.
+	discardURL string
+	nextID     atomic.Int64
+	onEvent    func(string, json.RawMessage)
 }
 
 func findChrome() (string, error) {
@@ -178,6 +181,115 @@ func queryCDPUnixSocket(ctx context.Context, sockPath string) (sharedCDPInfo, er
 		return sharedCDPInfo{}, err
 	}
 	return info, nil
+}
+
+// attachPersistentTab attaches to the shared-browser tab whose target ID is
+// saved at idPath when it still exists on startURL's host, so a Discord Web
+// that is already loaded and connected is reused instead of booting the app
+// and reconnecting its gateway every run (FEN-779: under heavy load the boot
+// is what fails). Otherwise, or with fresh set, it discards the saved tab,
+// opens a new background tab and saves its ID. Close detaches and keeps the
+// tab; discard closes it. reused reports whether the saved tab was used.
+func attachPersistentTab(ctx context.Context, home, idPath, startURL string, fresh bool) (s *cdpSession, reused bool, err error) {
+	info, err := querySharedBrowserCDP(ctx, home)
+	if err != nil {
+		return nil, false, err
+	}
+	base := fmt.Sprintf("http://127.0.0.1:%d", info.Port)
+	saved := ""
+	if data, err := os.ReadFile(idPath); err == nil {
+		saved = strings.TrimSpace(string(data))
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	// Only tabs this monitor created are ever reused or closed: their IDs
+	// are written to the ledger the moment they are created, so a tab left
+	// by a killed run (or a close that timed out under load) is still known
+	// as ours. Any other page, even on the same Discord URL, may be the
+	// user's or the send tool's and is never touched (FEN-779).
+	ledger := idPath + ".created"
+	created := map[string]bool{}
+	if data, err := os.ReadFile(ledger); err == nil {
+		for _, id := range strings.Fields(string(data)) {
+			created[id] = true
+		}
+	}
+	alive := map[string]bool{}
+	listed := false
+	if resp, err := client.Get(base + "/json/list"); err == nil {
+		var targets []struct {
+			ID   string `json:"id"`
+			Type string `json:"type"`
+		}
+		if json.NewDecoder(resp.Body).Decode(&targets) == nil {
+			listed = true
+			for _, t := range targets {
+				if t.Type == "page" {
+					alive[t.ID] = true
+				}
+			}
+		}
+		_ = resp.Body.Close()
+	}
+	closeTab := func(id string) {
+		if resp, err := client.Get(base + "/json/close/" + id); err == nil {
+			_ = resp.Body.Close()
+		}
+	}
+	keep := ""
+	if !fresh && saved != "" && alive[saved] {
+		keep = saved
+	}
+	var still []string
+	for id := range created {
+		switch {
+		case id == keep:
+			still = append(still, id)
+		case alive[id]:
+			closeTab(id)
+		case !listed:
+			still = append(still, id) // couldn't check; keep the evidence
+		}
+	}
+	writeLedger := func(ids []string) {
+		_ = os.MkdirAll(filepath.Dir(ledger), 0700)
+		_ = os.WriteFile(ledger, []byte(strings.Join(ids, "\n")+"\n"), 0600)
+	}
+	writeLedger(still)
+	if keep != "" {
+		conn, _, err := websocket.DefaultDialer.DialContext(ctx, fmt.Sprintf("ws://127.0.0.1:%d/devtools/page/%s", info.Port, keep), nil)
+		if err == nil {
+			conn.SetReadLimit(16 << 20)
+			s := &cdpSession{conn: conn, discardURL: base + "/json/close/" + keep}
+			_, _ = s.call(ctx, "Page.enable", nil)
+			_, _ = s.call(ctx, "Runtime.enable", nil)
+			return s, true, nil
+		}
+		closeTab(keep)
+		still = slices.DeleteFunc(still, func(id string) bool { return id == keep })
+		writeLedger(still)
+	}
+	s, err = attachSharedBrowser(ctx, home, startURL)
+	if err != nil {
+		return nil, false, err
+	}
+	s.discardURL, s.closeTargetURL = s.closeTargetURL, ""
+	id := s.discardURL[strings.LastIndex(s.discardURL, "/")+1:]
+	writeLedger(append(still, id))
+	_ = os.MkdirAll(filepath.Dir(idPath), 0700)
+	_ = os.WriteFile(idPath, []byte(id+"\n"), 0600)
+	return s, false, nil
+}
+
+// discard closes a tab kept by attachPersistentTab and detaches.
+func (s *cdpSession) discard() {
+	if s.discardURL != "" {
+		client := &http.Client{Timeout: 3 * time.Second}
+		if resp, err := client.Get(s.discardURL); err == nil {
+			_ = resp.Body.Close()
+		}
+		s.discardURL = ""
+	}
+	s.Close()
 }
 
 // attachSharedBrowser opens a temporary background tab in the resident FEN-647
