@@ -46,7 +46,7 @@ mod message_content_tests {
     }
 }
 
-/// FEN-749: the Sessions + menu's "Terminal (Local)", a shell on this Mac.
+/// FEN-749: the Sessions + menu's "Local Terminal", a shell on this Mac.
 pub(super) const LOCAL_SHELL: &str = "local-shell";
 
 #[derive(Clone)]
@@ -365,7 +365,7 @@ impl FennecWindow {
                 .into_iter()
                 .chain(agents)
                 .map(|a| Item {
-                    label: if a == LOCAL_SHELL { "rail_terminal_local" } else { "rail_terminal_fennec" },
+                    label: if a == LOCAL_SHELL { "rail_local_terminal" } else { "rail_cloud_terminal" },
                     icon: "term",
                     action: Action::StartSession(a),
                 })

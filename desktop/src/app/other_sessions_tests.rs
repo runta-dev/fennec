@@ -79,9 +79,9 @@ fn no_sessions_leaves_the_label_and_its_plus(cx: &mut TestAppContext) {
     cx.run_until_parked();
     app.read_with(cx, |app, _| {
         let labels = app.context_menu_labels();
-        // #2973: Terminal (Local) on this Mac, Terminal (Fennec) on the cloud
+        // #2973: Local Terminal on this Mac, Cloud Terminal on the cloud
         // computer, then the agents.
-        assert_eq!(&labels[..2], &["rail_terminal_local", "rail_terminal_fennec"]);
+        assert_eq!(&labels[..2], &["rail_local_terminal", "rail_cloud_terminal"]);
         assert!(labels.len() > 2, "then the agents");
         assert!(app.route == Some(Route::Project("fennec".into())), "nothing starts before a pick");
     });
@@ -146,8 +146,8 @@ fn a_cloud_terminal_is_listed_by_its_name() {
     assert!(crate::sessions::agent_icon(&other[0].agent).is_none());
 }
 
-// FEN-749 (#2973): a terminal Desktop opened on the Mac (Terminal (Local),
-// `desktop-<ms>`) is a Sessions row, titled "Terminal (Local)" in its home
+// FEN-749 (#2973): a terminal Desktop opened on the Mac (Local Terminal,
+// `desktop-<ms>`) is a Sessions row, titled "Local Terminal" in its home
 // folder; other local terminals are not.
 #[test]
 fn a_local_terminal_is_listed_as_local() {
@@ -159,7 +159,7 @@ fn a_local_terminal_is_listed_as_local() {
     let rows = crate::sessions::other_sessions(&list);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].address, "t4");
-    // #2994: "Terminal (Local)" names only the + menu's item, never a row.
+    // #2994: "Local Terminal" names only the + menu's item, never a row.
     assert_eq!(crate::sessions::other_session_title(rows[0]), "~");
 }
 
