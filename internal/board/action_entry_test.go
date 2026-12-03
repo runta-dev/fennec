@@ -119,4 +119,11 @@ func TestLoginEntryRefreshClosesPreviousRequest(t *testing.T) {
 	if got := decisionMessage(t, store, project.ID, latest.ID); got.Form.State != "closed" {
 		t.Fatal("switching from form to screen decision left two requests")
 	}
+	link, err := store.PostDecision(project.ID, request.Number, "Sign in", Decision{Kind: DecisionAction, Reply: "Done", Entry: &ActionEntry{URL: "https://example.com/replacement"}}, 0)
+	if err != nil || link.Computer != nil || link.ID <= screen.ID {
+		t.Fatalf("URL retained an obsolete screen: %+v %v", link, err)
+	}
+	if got := decisionMessage(t, store, project.ID, screen.ID); got.Computer.State != "done" || got.Proposal.State != ProposalClosed {
+		t.Fatal("replaced screen is still actionable")
+	}
 }

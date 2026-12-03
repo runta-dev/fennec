@@ -130,7 +130,7 @@ func (s Store) PostDecision(project string, n int, body string, d Decision, seen
 			}
 			if p := c.Messages[i].Proposal; p != nil && p.Decision != nil && p.Decision.Number == n && p.State == ProposalPending {
 				existing := &c.Messages[i]
-				if d.Entry != nil && existing.Body != body && i < len(c.Messages)-1 {
+				if d.Entry != nil && (d.Entry.URL != "" && existing.Computer != nil || existing.Body != body && i < len(c.Messages)-1) {
 					break
 				}
 				pCopy := *p

@@ -38,8 +38,9 @@ func prepareActionEntry(body string, entry *ActionEntry) (string, error) {
 		if entry.ComputerMessage > 0 {
 			return body, nil
 		}
+		return "", fmt.Errorf("%w: entry needs exactly one computer_message or URL", ErrInvalid)
 	}
-	if entry != nil || loginAction.MatchString(body) {
+	if loginAction.MatchString(body) {
 		for _, candidate := range actionURL.FindAllString(body, -1) {
 			if usableActionURL(strings.TrimRight(candidate, ").,;!?")) {
 				return body, nil

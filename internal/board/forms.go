@@ -190,7 +190,7 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
 				f := channel.Messages[i].Form
 				if f != nil && f.Number == form.Number && f.State == "pending" {
 					existing := &channel.Messages[i]
-					if form.Entry != nil && existing.Body != strings.TrimSpace(question) && i < len(channel.Messages)-1 {
+					if form.Entry != nil && (form.Entry.URL != "" && existing.Computer != nil || existing.Body != strings.TrimSpace(question) && i < len(channel.Messages)-1) {
 						break
 					}
 					formCopy := form
