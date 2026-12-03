@@ -124,9 +124,11 @@
    travels laptop → Fennec (dark pulse on the back lane) · 1.6–2.2 Fennec
    answers at once (green pulse) and the laptop shows a check · 1.7–2.7
    Fennec hands the job to the worker · 2.7–4.6 the worker runs it (spinner,
-   lights, progress) · 4.6–5.6 the result travels back (green) · 5.8–6.6
-   Fennec sends it on to the laptop and iPhone, which show a check until the
-   round ends. Chips name each message while it is in flight. */
+   lights, progress) · 3–3.4 the laptop's lid closes and it sleeps (z's)
+   until 5.4–5.8, when it opens again · 4.6–5.6 the result travels back
+   (green) · 5.8–6.6 Fennec sends it on to the laptop and iPhone, which show
+   a check until the round ends. Chips name each message while it is in
+   flight. */
 .hero-loop :is(.hl-story-laptop,.hl-story-iphone) :is(.hl-pulse-out,.hl-pulse-back,.hl-dock-out,.hl-dock-back,.hl-badge-work,.hl-badge-done,.hl-work) { animation-duration:8s; animation-delay:0s; animation-iteration-count:infinite; }
 .hero-loop :is(.hl-story-mini,.hl-story-spare) :is(.hl-pulse-out,.hl-pulse-back,.hl-dock-out,.hl-dock-back,.hl-badge-work,.hl-badge-done,.hl-progress,.hl-blink),
 .hero-loop .hl-chip { animation-duration:16s; animation-delay:0s; animation-iteration-count:infinite; }
@@ -143,6 +145,14 @@
 .hero-loop .hl-story-laptop .hl-badge-done { animation-name:hlx-laptop-badge; }
 .hero-loop .hl-story-laptop .hl-work { animation-name:hlx-type; }
 .hero-loop .hl-story-laptop .hl-work-late { animation-name:hlx-reply; }
+.hero-loop .hl-lid { transform-box:fill-box; transform-origin:50% 100%; }
+.hero-loop .hl-story-laptop .hl-lid { animation:hlx-lid 8s infinite; }
+.hero-loop .hl-sleep { opacity:0; }
+.hero-loop .hl-z { font-size:8px; font-weight:500; fill:var(--muted); }
+.hero-loop .hl-z-late { font-size:10px; }
+.hero-loop .hl-story-laptop .hl-z { animation:hlx-z 8s infinite; }
+.hero-loop .hl-story-laptop .hl-z-late { animation-name:hlx-z-late; }
+.hero-loop .hl-story-laptop .hl-sleep { opacity:1; }
 .hero-loop .hl-story-iphone .hl-pulse-out { animation-name:hlx-notify; }
 .hero-loop .hl-story-iphone :is(.hl-pulse-back,.hl-dock-back) { animation-name:none; }
 .hero-loop .hl-story-iphone .hl-dock-out { animation-name:hlx-dock-notify; }
@@ -185,12 +195,20 @@
 @keyframes hlx-dock-laptop-in { 0%, 19.5% { opacity:0; } 20% { opacity:1; } 24%, 72% { opacity:0; } 72.5% { opacity:1; } 77%, 100% { opacity:0; } }
 @keyframes hlx-dock-notify { 0%, 72% { opacity:0; } 72.5% { opacity:1; } 77%, 100% { opacity:0; } }
 @keyframes hlx-laptop-badge {
-  0%, 27% { opacity:0; transform:scale(.6); } 30% { opacity:1; transform:scale(1.1); } 32%, 40% { opacity:1; transform:scale(1); } 43% { opacity:0; transform:scale(.8); }
+  0%, 27% { opacity:0; transform:scale(.6); } 30% { opacity:1; transform:scale(1.1); } 32%, 35% { opacity:1; transform:scale(1); } 37.5% { opacity:0; transform:scale(.8); }
   82% { opacity:0; transform:scale(.6); } 85% { opacity:1; transform:scale(1.1); } 87%, 95% { opacity:1; transform:scale(1); } 98%, 100% { opacity:0; transform:scale(.8); }
 }
 @keyframes hlx-result-badge { 0%, 82% { opacity:0; transform:scale(.6); } 85% { opacity:1; transform:scale(1.1); } 87%, 95% { opacity:1; transform:scale(1); } 98%, 100% { opacity:0; transform:scale(.8); } }
 @keyframes hlx-type { 0%, 1% { opacity:0; } 4%, 94% { opacity:1; } 97%, 100% { opacity:0; } }
 @keyframes hlx-reply { 0%, 27% { opacity:0; } 30%, 94% { opacity:1; } 97%, 100% { opacity:0; } }
+@keyframes hlx-lid {
+  0%, 37.5% { transform:scaleY(1); animation-timing-function:cubic-bezier(.55,0,.75,.4); }
+  42.5% { transform:scaleY(.06); }
+  67.5% { transform:scaleY(.06); animation-timing-function:cubic-bezier(.25,.6,.45,1); }
+  72.5%, 100% { transform:scaleY(1); }
+}
+@keyframes hlx-z { 0%, 44% { opacity:0; transform:translateY(2px); } 48%, 62% { opacity:1; transform:translateY(0); } 66%, 100% { opacity:0; transform:translateY(-2px); } }
+@keyframes hlx-z-late { 0%, 48% { opacity:0; transform:translateY(2px); } 52%, 62% { opacity:1; transform:translateY(0); } 66%, 100% { opacity:0; transform:translateY(-2px); } }
 @keyframes hlx-phone-msg { 0%, 82% { opacity:0; } 85%, 95% { opacity:1; } 98%, 100% { opacity:0; } }
 
 /* Workers and chips, 16 s: active in the first half, idle in the second. */
@@ -232,4 +250,5 @@
   .hero-loop .hl-live-ring { opacity:0; }
   .hero-loop .hl-progress { transform:scaleX(.6); }
   .hero-loop .hl-chip-ask.hl-chip-a { opacity:1; }
+  .hero-loop .hl-story-laptop .hl-sleep { opacity:0; }
 }

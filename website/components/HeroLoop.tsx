@@ -85,15 +85,23 @@ const devices: Device[] = [
     <circle className="hl-led hl-led-on hl-blink" cx="24" cy="-12" r="1.6"/>
     <circle className="hl-led hl-led-on hl-blink hl-blink-late" cx="24" cy="11" r="1.6"/>
   </> },
+  // The lid (hl-lid) folds down onto the base while the laptop sleeps each
+  // round; the z's (hl-sleep) show over the closed laptop meanwhile.
   { key: 'laptop', name: 'Your laptop', delay: 0, story: true, hw: 38, top: -26, bottom: 20, badge: [30, -26], shape: <>
-    <rect className="hl-dev-body" x="-30" y="-26" width="60" height="39" rx="4"/>
-    <rect className="hl-dev-screen" x="-26" y="-22" width="52" height="31" rx="2"/>
-    <text className="hl-dev-mono" x="-21" y="-11">› fen</text>
-    <rect className="hl-dev-cursor" x="1" y="-17.5" width="3.5" height="7.5" rx=".6"/>
-    <rect className="hl-dev-detail hl-work" x="-21" y="-5" width="34" height="2.5" rx="1.25"/>
-    <rect className="hl-dev-detail hl-work hl-work-late" x="-21" y="1" width="24" height="2.5" rx="1.25"/>
     <path className="hl-dev-body" d="M-38 13H38L35 18Q34 20 31 20H-31Q-34 20-35 18Z"/>
     <rect className="hl-dev-detail" x="-7" y="13" width="14" height="2" rx="1"/>
+    <g className="hl-lid">
+      <rect className="hl-dev-body" x="-30" y="-26" width="60" height="39" rx="4"/>
+      <rect className="hl-dev-screen" x="-26" y="-22" width="52" height="31" rx="2"/>
+      <text className="hl-dev-mono" x="-21" y="-11">› codex</text>
+      <rect className="hl-dev-cursor" x="11.5" y="-17.5" width="3.5" height="7.5" rx=".6"/>
+      <rect className="hl-dev-detail hl-work" x="-21" y="-5" width="34" height="2.5" rx="1.25"/>
+      <rect className="hl-dev-detail hl-work hl-work-late" x="-21" y="1" width="24" height="2.5" rx="1.25"/>
+    </g>
+    <g className="hl-sleep">
+      <text className="hl-z" x="16" y="5">z</text>
+      <text className="hl-z hl-z-late" x="23" y="-3">z</text>
+    </g>
   </> },
   { key: 'iphone', name: 'Your iPhone', delay: 0, story: true, hw: 14, top: -27, bottom: 27, badge: [14, -27], shape: <>
     <rect className="hl-dev-body" x="-14" y="-27" width="28" height="54" rx="7"/>
