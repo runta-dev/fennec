@@ -139,6 +139,7 @@ fi
 	if download := terminalDownloadCommand(releaseVersion, arch); download != "" {
 		mode = "download"
 		if _, err := run(installScript(download), nil); err == nil {
+			log.Printf("terminal service download verified: source=runfennec.com version=%s arch=%s sha256=%s", releaseVersion, arch, version)
 			rememberTerminalBinary(arch, data)
 			return nil
 		} else if ctx.Err() != nil {

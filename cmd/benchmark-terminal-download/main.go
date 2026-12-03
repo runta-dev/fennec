@@ -212,7 +212,7 @@ rm -f "$HOME/.local/bin/herdr-core" "$HOME/.local/bin/hc" "$HOME/.local/fennec/b
 		started := time.Now()
 		output, prepareErr := command.CombinedOutput()
 		for _, line := range strings.Split(string(output), "\n") {
-			if strings.Contains(line, "terminal service install:") || strings.Contains(line, "session preparation stage=") {
+			if strings.Contains(line, "terminal service install:") || strings.Contains(line, "terminal service download verified:") || strings.Contains(line, "session preparation stage=") {
 				fmt.Println(line)
 			}
 		}
@@ -222,6 +222,9 @@ rm -f "$HOME/.local/bin/herdr-core" "$HOME/.local/bin/hc" "$HOME/.local/fennec/b
 		}
 		if !bytes.Contains(output, []byte("terminal service install: download, 0 bytes sent")) {
 			return fmt.Errorf("installed client did not exercise a zero-upload download")
+		}
+		if !bytes.Contains(output, []byte("source=runfennec.com version="+*version+" ")) {
+			return fmt.Errorf("installed client did not verify the expected release version")
 		}
 	}
 	return nil
