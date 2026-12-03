@@ -22,6 +22,11 @@ type Entry struct {
 // launchdTail bounds how much of daemon.log an export carries.
 const launchdTail = 4 << 20
 
+const (
+	transportLogFiles = 5
+	transportLogTotal = 4 << 20
+)
+
 // keptExports is how many finished archives stay in the exports directory.
 const keptExports = 3
 
@@ -71,8 +76,8 @@ func pruneExports(dir string) {
 }
 
 // Export writes a zip of the daily logs, goroutine dumps and launchd stderr
-// from the last Retention, the diagnostics status files, and extra. Every text
-// file passes through Redact.
+// from the last Retention, recent transport logs, diagnostics status files,
+// and extra. Every text file passes through Redact.
 func Export(home string, out io.Writer, now time.Time, extra []Entry) error {
 	archive := zip.NewWriter(out)
 	add := func(name string, data []byte, modified time.Time) error {
@@ -112,6 +117,51 @@ func Export(home string, out io.Writer, now time.Time, extra []Entry) error {
 				return err
 			}
 		}
+	}
+	type transportLog struct {
+		path     string
+		modified time.Time
+		size     int64
+	}
+	matches, _ := filepath.Glob(filepath.Join(home, ".config/fennec/ipc/transport-*.log"))
+	transportLogs := make([]transportLog, 0, len(matches))
+	for _, path := range matches {
+		info, err := os.Stat(path)
+		if err == nil && info.Mode().IsRegular() {
+			transportLogs = append(transportLogs, transportLog{path: path, modified: info.ModTime(), size: info.Size()})
+		}
+	}
+	sort.Slice(transportLogs, func(i, j int) bool {
+		if transportLogs[i].modified.Equal(transportLogs[j].modified) {
+			return transportLogs[i].path > transportLogs[j].path
+		}
+		return transportLogs[i].modified.After(transportLogs[j].modified)
+	})
+	remaining := int64(transportLogTotal)
+	for i, log := range transportLogs {
+		if i >= transportLogFiles || remaining == 0 {
+			break
+		}
+		data, err := readTail(log.path, remaining)
+		if err != nil {
+			continue
+		}
+		truncated := log.size > remaining
+		if int64(len(data)) > remaining {
+			data = data[int64(len(data))-remaining:]
+			if i := bytes.IndexByte(data, '\n'); i >= 0 {
+				data = data[i+1:]
+			} else {
+				data = nil
+			}
+		}
+		if err := add("logs/"+filepath.Base(log.path), data, log.modified); err != nil {
+			return err
+		}
+		if truncated {
+			break
+		}
+		remaining -= int64(len(data))
 	}
 	diagnostics := filepath.Join(home, ".config/fennec/diagnostics")
 	for _, pattern := range diagnosticFiles {
