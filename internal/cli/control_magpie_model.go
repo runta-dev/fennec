@@ -42,9 +42,15 @@ func (s *daemonServices) setCloudMagpieModel(ctx context.Context, controller *co
 			transport, _ = channel.get(opCtx)
 		}
 		if transport != nil && transport.Supports("reconcile_routes") {
+			files, gatherErr := setup.GatherMagpieCredentials(s.home)
+			if gatherErr != nil {
+				stop()
+				cancel()
+				return nil, gatherErr
+			}
 			rttStart := time.Now()
 			desired := []setup.AgentRoute{{Agent: agent, Model: model}}
-			raw, opErr := transport.Operate(opCtx, cloudops.Operation{Kind: "reconcile_routes", Routes: desired})
+			raw, opErr := transport.Operate(opCtx, cloudops.Operation{Kind: "reconcile_routes", Routes: desired, MagpieCredentials: files})
 			rttMS := float64(time.Since(rttStart).Microseconds()) / 1000
 			stop()
 			cancel()

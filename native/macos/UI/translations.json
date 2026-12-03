@@ -1381,12 +1381,12 @@
       "zh-TW": "無法重新啟動 Fennec，請重試"
     },
     "ui.cloud_configuration_unconfirmed": {
-      "en-GB": "Cloud model configuration needs attention",
-      "en-US": "Cloud model configuration needs attention",
-      "ja": "クラウドのモデル設定を確認してください",
-      "ko": "클라우드 모델 설정을 확인하세요",
-      "zh-CN": "云端模型配置需要修复",
-      "zh-TW": "雲端模型設定需要修復"
+      "en-GB": "Could not apply this model. Select it again to retry.",
+      "en-US": "Could not apply this model. Select it again to retry.",
+      "ja": "このモデルを適用できませんでした。もう一度選択して再試行してください。",
+      "ko": "이 모델을 적용하지 못했습니다. 다시 선택하여 재시도하세요.",
+      "zh-CN": "未能应用此模型，请重新选择以重试。",
+      "zh-TW": "未能套用此模型，請重新選擇以重試。"
     },
     "installation.choose_another_installation_folder": {
       "en-US": "Choose another installation folder.",

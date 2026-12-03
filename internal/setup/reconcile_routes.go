@@ -8,6 +8,7 @@ import (
 	"fennec/internal/commandstream"
 	"fmt"
 	"golang.org/x/crypto/ssh"
+	"log"
 	"os/exec"
 	"strings"
 )
@@ -241,7 +242,12 @@ func ReconcileLocalRoutes(ctx context.Context, home string, routes []AgentRoute)
 		}
 		if handled, fastErr := writeConfiguredMagpieModel(ctx, home, route.Agent, route.Model); handled {
 			if fastErr != nil {
-				results = append(results, RouteResult{Agent: route.Agent, Model: route.Model, Status: "configuration_failed"})
+				status := "configuration_failed"
+				if errors.Is(fastErr, ErrGatewayModelUnavailable) {
+					status = "model_unavailable"
+				}
+				log.Printf("model configuration: agent=%s stage=write status=%s error=%v", route.Agent, status, fastErr)
+				results = append(results, RouteResult{Agent: route.Agent, Model: route.Model, Status: status})
 				continue
 			}
 			output, verifyErr := readFn(ctx, route.Agent)
@@ -249,6 +255,7 @@ func ReconcileLocalRoutes(ctx context.Context, home string, routes []AgentRoute)
 			st := "configured"
 			if verifyErr != nil || parseErr != nil || !configuredModelMatches(route.Agent, actual, route.Model) {
 				st = "verification_failed"
+				log.Printf("model configuration: agent=%s stage=readback error=%v parse=%v matches=%t", route.Agent, verifyErr, parseErr, configuredModelMatches(route.Agent, actual, route.Model))
 			}
 			results = append(results, RouteResult{Agent: route.Agent, Model: route.Model, Status: st})
 			continue
@@ -316,6 +323,7 @@ func reconcileRoutesWith(ctx context.Context, routes []AgentRoute, write func(co
 			return nil, err
 		}
 		if err = write(ctx, magpieWriteLock+script); err != nil {
+			log.Printf("model configuration: agent=%s stage=cli-write error=%v", route.Agent, err)
 			result.Status = "configuration_failed"
 			results = append(results, result)
 			continue
@@ -323,6 +331,7 @@ func reconcileRoutesWith(ctx context.Context, routes []AgentRoute, write func(co
 		output, err := read(ctx, route.Agent)
 		actual, parseErr := ParseAgentModel(string(output))
 		if err != nil || parseErr != nil || !configuredModelMatches(route.Agent, actual, route.Model) {
+			log.Printf("model configuration: agent=%s stage=cli-readback error=%v parse=%v matches=%t", route.Agent, err, parseErr, configuredModelMatches(route.Agent, actual, route.Model))
 			result.Status = "verification_failed"
 		} else {
 			result.Status = "configured"

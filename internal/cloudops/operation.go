@@ -150,6 +150,11 @@ func (o Operation) Validate() error {
 		return setup.ValidateModelAccountsRequest(*o.Accounts)
 	}
 	if o.Kind == "reconcile_routes" {
+		if len(o.MagpieCredentials) > 0 {
+			if err := setup.ValidateMagpieCredentials(o.MagpieCredentials); err != nil {
+				return err
+			}
+		}
 		return setup.ValidateDesiredRoutes(o.Routes)
 	}
 	if o.Kind == "launch" && o.Launch != nil {

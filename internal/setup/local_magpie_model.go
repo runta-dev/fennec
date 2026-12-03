@@ -107,7 +107,7 @@ func SetLocalMagpieModel(ctx context.Context, home, agentID, model string) error
 		}
 		return nil
 	}
-	if _, err := localMagpieCommand(ctx, home, agentID, "model", model); err != nil {
+	if _, err := localMagpieCommand(ctx, home, agentID, "model", magpieCLIModel(agentID, model)); err != nil {
 		return err
 	}
 	current, err := LocalMagpieModel(ctx, home, agentID)

@@ -2,6 +2,7 @@ package setup
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -44,6 +45,9 @@ func readModelWithLock(ctx context.Context, home, agent string) ([]byte, error) 
 	}
 	if output, ok := readConfiguredMagpieModelOutput(home, agent); ok {
 		return output, nil
+	}
+	if agent == "kimi" {
+		return nil, fmt.Errorf("Kimi Code is not configured for the local model gateway")
 	}
 	return exec.CommandContext(ctx, "magpie", agent, "model").Output()
 }

@@ -2,9 +2,12 @@ package setup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 )
+
+var ErrGatewayModelUnavailable = errors.New("selected model is not exposed by the gateway")
 
 // GatewayRoute only contains a provider/model reference already registered in
 // the gateway. It never accepts credentials, URLs or arbitrary shell fragments.
@@ -43,9 +46,13 @@ func gatewayRouteScript(route GatewayRoute, configurationOnly bool) (string, err
 			return "", fmt.Errorf("unsupported or duplicate agent %q", id)
 		}
 		seen[id] = true
+		selected := magpieCLIModel(id, route.Provider+"/"+route.Model)
 		script.WriteString("current=$(magpie " + shellQuote(id) + " model 2>/dev/null) || current=\n")
-		script.WriteString("current=${current#* model }\ncurrent=${current#magpie/}\n")
-		script.WriteString("if [ \"$current\" != " + shellQuote(route.Provider+"/"+route.Model) + " ]; then\nmagpie " + shellQuote(id) + " model " + shellQuote(route.Provider+"/"+route.Model) + "\nfi\n")
+		script.WriteString("current=${current#* model }\n")
+		if id != "kimi" {
+			script.WriteString("current=${current#magpie/}\n")
+		}
+		script.WriteString("if [ \"$current\" != " + shellQuote(selected) + " ]; then\nmagpie " + shellQuote(id) + " model " + shellQuote(selected) + "\nfi\n")
 	}
 	return script.String(), nil
 }
@@ -60,5 +67,5 @@ func VerifyGatewayModel(ctx context.Context, model string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("selected model is not exposed by the gateway")
+	return ErrGatewayModelUnavailable
 }

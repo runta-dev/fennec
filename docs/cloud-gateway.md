@@ -88,6 +88,20 @@ five seconds; the file watcher also has a one-minute stat fallback for missed
 filesystem events. A disconnected Mac cannot deliver an edit until connectivity
 returns.
 
+An explicit cloud model selection also includes the current provider/account
+stores in its resident-channel request. The cloud merges them before applying
+and verifying the route, so a newly selected local model does not depend on the
+file watcher winning a race. No gateway restart or inference probe is involved.
+Older clients may omit these stores and retain the existing reconciliation path.
+
+Kimi Code selects a `magpie/provider/model` table, whose provider must point to
+the loopback gateway. Existing tables switch under the shared configuration lock
+without invoking the Magpie CLI; missing tables use Magpie's configuration writer.
+That fallback explicitly passes the `magpie/` prefix, because the same unprefixed
+name can be a native Kimi model. A native model readback never confirms a Magpie
+route. Missing gateway models report `model_unavailable`; configuration failures
+log the agent and failing stage without recording credential contents.
+
 `TestMagpieCredentialWatcherSyncsModelEditsAfterOutage` exercises actual atomic
 file replacements, a failed upload, recovery without another local edit, model
 removal, and preservation of a cloud-only provider. It runs in the Linux suite

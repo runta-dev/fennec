@@ -89,6 +89,11 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 	case "connector_prepare":
 		return marshal(localssh.BootstrapExistingLink(ctx, r.Home, *o.Connector))
 	case "reconcile_routes":
+		if len(o.MagpieCredentials) > 0 {
+			if _, err := setup.SyncMagpieCredentials(ctx, r.Home, o.MagpieCredentials); err != nil {
+				return nil, err
+			}
+		}
 		return marshal(setup.ReconcileLocalRoutes(ctx, r.Home, o.Routes))
 	case "list":
 		return List(ctx, r)
