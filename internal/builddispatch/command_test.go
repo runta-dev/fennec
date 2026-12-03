@@ -424,3 +424,13 @@ func TestWorkerSeedsItsMirrorFromOrigin(t *testing.T) {
 		t.Fatalf("mirror not seeded from origin: %q", refs)
 	}
 }
+
+func TestExitCodeKeepsDeferral(t *testing.T) {
+	var out bytes.Buffer
+	if got := ExitCode(ExitDeferred, errors.New("no room"), &out); got != ExitDeferred || !strings.Contains(out.String(), "no room") {
+		t.Fatalf("%d %q", got, out.String())
+	}
+	if ExitCode(0, errors.New("x"), &out) != 1 || ExitCode(3, nil, &out) != 3 || ExitCode(0, nil, &out) != 0 {
+		t.Fatal("exit codes")
+	}
+}

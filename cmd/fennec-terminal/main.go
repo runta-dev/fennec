@@ -80,7 +80,8 @@ func run() (int, error) {
 		}
 		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
 		defer cancel()
-		return builddispatch.Command(ctx, home, os.Args[2:], os.Stdout, os.Stderr)
+		code, err := builddispatch.Command(ctx, home, os.Args[2:], os.Stdout, os.Stderr)
+		return builddispatch.ExitCode(code, err, os.Stderr), nil
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "placement-stats" {
 		home, err := os.UserHomeDir()

@@ -81,6 +81,19 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
+// ExitCode is build-exec's process exit status: its own code (75 when it
+// deferred, the command's status otherwise), with err printed. A generic
+// error exit would hide 75 from the agent waiting on it.
+func ExitCode(code int, err error, stderr io.Writer) int {
+	if err != nil {
+		fmt.Fprintln(stderr, "fennec:", err)
+		if code == 0 {
+			return 1
+		}
+	}
+	return code
+}
+
 // Command is `fennec-terminal build-exec [flags] -- command args...`.
 func Command(ctx context.Context, home string, args []string, stdout, stderr io.Writer) (int, error) {
 	// Its own short-lived SSH master: one handshake for the prepare, push and
