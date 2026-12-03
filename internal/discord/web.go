@@ -281,6 +281,9 @@ func WebLogin(ctx context.Context, opts WebLoginOptions, stdout io.Writer) error
 }
 
 // WebPollOptions configures one gentle keep-alive + read-only DM check.
+// webHydrateSeconds bounds how long WebPoll waits for Discord Web to render.
+const webHydrateSeconds = 45
+
 type WebPollOptions struct {
 	Home          string
 	ProfileDir    string
@@ -322,15 +325,18 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	}
 	defer session.Close()
 
-	// Give Discord Web time to hydrate naturally until either the DM list is
-	// populated or the login page is rendered.
+	// Give Discord Web time to hydrate naturally until the DM list and the
+	// account avatar (our only source of the logged-in user ID) are both
+	// rendered, or the login page is. The DM list can come from cache well
+	// before the avatar loads, especially when many monitors start at once
+	// (FEN-779), so waiting for the DM list alone read an empty account ID.
 	var st webPageState
-	for i := 0; i < 25; i++ {
+	for i := 0; i < webHydrateSeconds; i++ {
 		if !sleep(ctx, time.Second) {
 			return ctx.Err()
 		}
 		if err := session.evalJSON(ctx, jsInspectState, &st); err == nil {
-			if st.LoggedOut || (st.HasApp && st.DMCount > 0) {
+			if st.LoggedOut || (st.HasApp && st.DMCount > 0 && st.SelfID != "") {
 				break
 			}
 		}
@@ -350,7 +356,7 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		return fmt.Errorf("discord web: page did not finish loading (path=%s)", st.Path)
 	}
 	if st.SelfID == "" {
-		return errors.New("discord web: unable to identify logged-in account; no messages forwarded")
+		return fmt.Errorf("discord web: unable to identify logged-in account after %ds (path=%s, dms=%d); no messages forwarded", webHydrateSeconds, st.Path, st.DMCount)
 	}
 
 	var dms []webDMChannel

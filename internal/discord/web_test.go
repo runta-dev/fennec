@@ -23,6 +23,7 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 	selfID := "111111111111111111"
 	otherID := "222222222222222222"
 	var messages []webDOMMessage
+	inspections := 0
 	upgrader := websocket.Upgrader{}
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -54,7 +55,14 @@ func TestWebPollEmitsOnlyNewIncomingDMs(t *testing.T) {
 				var value any = true
 				switch command.Params.Expression {
 				case jsInspectState:
-					value = webPageState{HasApp: true, DMCount: 1, SelfID: selfID}
+					// The DM list renders before the account avatar (FEN-779):
+					// the first inspections have no account ID yet.
+					inspections++
+					if inspections <= 2 {
+						value = webPageState{HasApp: true, DMCount: 1}
+					} else {
+						value = webPageState{HasApp: true, DMCount: 1, SelfID: selfID}
+					}
 				case jsListDMs:
 					value = []webDMChannel{{ID: "333333333333333333", Name: "Friend"}}
 				case jsReadMessages:
