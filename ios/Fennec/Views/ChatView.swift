@@ -104,7 +104,7 @@ struct ChatView: View {
                         VStack(spacing: 12) {
                             ConnectionIssueCard(issue: transcriptIssue(error),
                                                 onSignIn: { auth.signOut() })
-                            Button(L10n.text("ios.open_terminal")) { showTerminal = true }.buttonStyle(GlassButtonStyle()).frame(width: 200)
+                            Button(L10n.text("ios.open_terminal")) { showTerminal = true }.buttonStyle(GlassCapsuleButtonStyle()).frame(width: 200)
                         }
                         .frame(maxWidth: .infinity).padding(.top, 80)
                     } else if session.messages.isEmpty && store.pendingSends[session.id] == nil {
@@ -417,7 +417,7 @@ struct ChatView: View {
                     Image(systemName: "stop.fill").regularIconWeight().font(.system(size: 13))
                         .frame(width: 36, height: 36)
                         .foregroundStyle(Theme.onPrimary)
-                        .background(Theme.primary, in: Theme.controlShape(size: 36))
+                        .background(Theme.primary, in: Circle())
                 }
                 .accessibilityLabel(L10n.text("ios.stop_turn"))
             } else {
@@ -549,7 +549,7 @@ struct ChatView: View {
             .font(.system(size: 12, design: .monospaced))
             .foregroundStyle(Theme.fg3)
             Button(L10n.text("ios.approve")) { store.approve(session.id, forSession: false) }.buttonStyle(PrimaryButtonStyle())
-            Button(L10n.text("ios.approve_session")) { store.approve(session.id, forSession: true) }.buttonStyle(GlassButtonStyle())
+            Button(L10n.text("ios.approve_session")) { store.approve(session.id, forSession: true) }.buttonStyle(GlassCapsuleButtonStyle())
             Divider().overlay(Theme.line)
             HStack {
                 Image(systemName: "pencil").regularIconWeight().foregroundStyle(Theme.fg3)
@@ -560,7 +560,7 @@ struct ChatView: View {
                 }
                 .font(.system(size: 14, weight: .medium))
                 .padding(.horizontal, 14).frame(height: 34)
-                .glassEffect(.regular.interactive(), in: Theme.controlShape(size: 34))
+                .glassEffect(.regular.interactive(), in: Capsule())
             }
             .font(.system(size: 14.5))
         }
@@ -1165,7 +1165,7 @@ private struct PastedImages: View {
                 Button { shown = nil } label: {
                     Image(systemName: "xmark").regularIconWeight().font(.system(size: 15, weight: .medium)).frame(width: 40, height: 40)
                 }
-                .glassEffect(.regular.interactive(), in: Theme.controlShape(size: 40))
+                .glassEffect(.regular.interactive(), in: Circle())
                 .padding(16)
                 .accessibilityLabel(L10n.text("ui.close"))
             }

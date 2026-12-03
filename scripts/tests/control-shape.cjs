@@ -3,7 +3,6 @@ const assert = require('node:assert/strict');
 
 const css = fs.readFileSync('native/macos/UI/panel.css', 'utf8');
 assert.match(css, /--control-radius:8px/);
-assert.match(css, /--control-radius-compact:5px/);
 
 const iconRule = css.match(/#settings,#bell,#wrapped-gift,\.icon\.active,\.session-actions button,#session-back,\.developer-close\{([^}]+)\}/);
 assert.ok(iconRule, 'shared icon-button rule exists');
@@ -12,7 +11,7 @@ assert.doesNotMatch(iconRule[1], /50%|999px/);
 
 const updateRule = css.match(/\.update-pill\{([^}]+)\}/);
 assert.ok(updateRule, 'update button rule exists');
-assert.match(updateRule[1], /border-radius:var\(--control-radius\)/);
+assert.match(updateRule[1], /border-radius:999px/, 'intrinsic update pill shape stays unchanged');
 assert.doesNotMatch(css.match(/\.update-pill:active:not\(:disabled\)\{([^}]+)\}/)[1], /transform|scale/);
 
 const composer = fs.readFileSync('desktop/src/app/main_composer.rs', 'utf8');

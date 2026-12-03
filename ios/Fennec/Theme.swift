@@ -99,19 +99,19 @@ struct PrimaryButtonStyle: ButtonStyle {
             .font(.system(size: 16, weight: .medium))
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(Theme.onPrimary)
-            .background(Theme.primary, in: Theme.controlShape(size: 50))
+            .background(Theme.primary, in: Capsule())
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 
 /// Secondary action on the Liquid Glass control layer.
-struct GlassButtonStyle: ButtonStyle {
+struct GlassCapsuleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 16, weight: .medium))
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(Theme.fg)
-            .glassEffect(.regular.interactive(), in: Theme.controlShape(size: 50))
+            .glassEffect(.regular.interactive(), in: Capsule())
             .opacity(configuration.isPressed ? 0.85 : 1)
     }
 }

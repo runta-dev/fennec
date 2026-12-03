@@ -249,10 +249,10 @@ struct QueuesView: View {
                 Image(systemName: "plus").font(.system(size: 22, weight: .medium))
                     .foregroundStyle(Theme.fg)
                     .frame(width: 50, height: 50)
-                    .contentShape(Theme.controlShape(size: 50))
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: Theme.controlShape(size: 50))
+            .glassEffect(.regular.interactive(), in: Circle())
             .disabled(queues.selected == nil || currentAgent == nil)
             .accessibilityLabel(L10n.text("desktop.new_request"))
             .accessibilityIdentifier("new-request")
@@ -291,10 +291,10 @@ struct QueuesView: View {
             .foregroundStyle(Theme.fg)
             .padding(.horizontal, 16)
             .frame(height: 50)
-            .contentShape(Theme.controlShape(size: 50))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Theme.controlShape(size: 50))
+        .glassEffect(.regular.interactive(), in: Capsule())
         .accessibilityIdentifier("agent-picker")
     }
 

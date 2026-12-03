@@ -73,8 +73,8 @@ struct FoxMark: View {
     }
 }
 
-/// Glass button for navigation (back, more, new, account).
-struct GlassIconButton<Label: View>: View {
+/// Round glass button for navigation (back, more, new, account).
+struct GlassCircleButton<Label: View>: View {
     var action: () -> Void
     @ViewBuilder var label: () -> Label
 
@@ -86,7 +86,7 @@ struct GlassIconButton<Label: View>: View {
                 .frame(width: 44, height: 44)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Theme.controlShape())
+        .glassEffect(.regular.interactive(), in: Circle())
     }
 }
 

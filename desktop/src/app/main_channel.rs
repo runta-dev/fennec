@@ -2130,7 +2130,7 @@ impl FennecWindow {
                     .group("main-jump")
                     .relative()
                     .size(px(size))
-                    .rounded(px(ui::control_radius(size)))
+                    .rounded_full()
                     .flex()
                     .items_center()
                     .justify_center()
