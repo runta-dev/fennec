@@ -69,6 +69,30 @@ Existing installed gateway executables are reused; executable replacement is
 checked against the systemd main process's inode before a draining restart.
 Credentials, model choices and terminal sessions are not reset.
 
+### Model catalog synchronization
+
+For key providers such as Z.ai, Magpie's `providers.json` stores the models
+selected for agents. Its models.dev cache and vendor model lists supply discovery
+and model metadata; a newer executable is not the source of a user's selections.
+The owner agent and gateway-routed workers use the cloud gateway on loopback port
+3425. Compare its `/v1/models` response with the provider's selected models before
+assuming that a binary upgrade or restart is needed.
+
+While the integration is enabled, `startMagpieCredentialSync` watches
+`providers.json` along with the account stores. A model-only edit changes the
+content digest even when no key changes. The cloud applies the same atomic,
+per-provider merge used during preparation. Local changes to a provider are
+applied while unrelated cloud-only providers are preserved. This path does not
+restart the gateway. A failed upload retains its pending digest and retries after
+five seconds; the file watcher also has a one-minute stat fallback for missed
+filesystem events. A disconnected Mac cannot deliver an edit until connectivity
+returns.
+
+`TestMagpieCredentialWatcherSyncsModelEditsAfterOutage` exercises actual atomic
+file replacements, a failed upload, recovery without another local edit, model
+removal, and preservation of a cloud-only provider. It runs in the Linux suite
+and explicitly in the macOS platform job, covering both inotify and kqueue.
+
 ## Verification
 
 Run the gateway tests on Linux as well as the setup/runtime tests on the Mac.

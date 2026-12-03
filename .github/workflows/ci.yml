@@ -78,6 +78,7 @@ jobs:
             ./internal/launcher \
             ./internal/wrapped -run 'Liveness|CopyScript|ReadConsent|StageLabel|LoadingCopy|DesktopOptIn'
           go test -count=1 ./internal/cli -run 'Wrapped(Open|Runner|AskConsent|Status)'
+          go test -race -count=1 ./internal/cli -run '^TestMagpieCredential'
       - name: Agents Wrapped dialog (JS)
         run: node scripts/tests/agents-wrapped.cjs
   macos_desktop_test:

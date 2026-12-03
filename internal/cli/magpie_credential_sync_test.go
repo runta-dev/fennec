@@ -3,13 +3,103 @@ package cli
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fennec/internal/setup"
 	"os"
 	"path/filepath"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestMagpieCredentialWatcherSyncsModelEditsAfterOutage(t *testing.T) {
+	local, remote := t.TempDir(), t.TempDir()
+	root := filepath.Join(local, ".config/magpie")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, "providers.json")
+	write := func(path, content string) {
+		t.Helper()
+		if err := os.WriteFile(path+".next", []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".next", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(path, `{"providers":[{"id":"zai","key":"fixture","models":["glm-5.3"]}]}`)
+	var online atomic.Bool
+	online.Store(true)
+	attempts := make(chan error, 16)
+	syncer := magpieCredentialSync{
+		gather: func() (map[string]string, error) { return setup.GatherMagpieCredentials(local) },
+		push: func(ctx context.Context, files map[string]string) error {
+			var err error
+			if online.Load() {
+				_, err = setup.SyncMagpieCredentials(ctx, remote, files)
+			} else {
+				err = errors.New("cloud disconnected")
+			}
+			attempts <- err
+			return err
+		},
+	}
+	if err := syncer.step(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	<-attempts
+	remotePath := filepath.Join(remote, ".config/magpie/providers.json")
+	write(remotePath, `{"providers":[{"id":"zai","key":"fixture","models":["glm-5.3"]},{"id":"cloud-only","models":["keep"]}]}`)
+	ctx, cancel := context.WithCancel(context.Background())
+	changes := setup.WatchFiles(ctx, []string{path}, time.Hour)
+	done := make(chan struct{})
+	go func() { defer close(done); syncer.run(ctx, changes, func() bool { return true }) }()
+	defer func() { cancel(); <-done }()
+	wait := func(wantFailure bool) {
+		t.Helper()
+		select {
+		case err := <-attempts:
+			if (err != nil) != wantFailure {
+				t.Fatalf("sync failure = %v, want failure %v", err, wantFailure)
+			}
+		case <-time.After(retryMagpieSync + 3*time.Second):
+			t.Fatal("model edit was not delivered by the watcher/retry loop")
+		}
+	}
+	assertModels := func(want []string) {
+		t.Helper()
+		data, err := os.ReadFile(remotePath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var stored struct {
+			Providers []struct {
+				ID     string   `json:"id"`
+				Key    string   `json:"key"`
+				Models []string `json:"models"`
+			} `json:"providers"`
+		}
+		if err := json.Unmarshal(data, &stored); err != nil {
+			t.Fatal(err)
+		}
+		if len(stored.Providers) != 2 || stored.Providers[0].ID != "zai" || stored.Providers[0].Key != "fixture" || !slices.Equal(stored.Providers[0].Models, want) || stored.Providers[1].ID != "cloud-only" || !slices.Equal(stored.Providers[1].Models, []string{"keep"}) {
+			t.Fatal("model selection drifted or unrelated cloud configuration changed")
+		}
+	}
+	online.Store(false)
+	write(path, `{"providers":[{"id":"zai","key":"fixture","models":["glm-5.3","glm-5.4"]}]}`)
+	wait(true)
+	assertModels([]string{"glm-5.3"})
+	online.Store(true)
+	wait(false)
+	assertModels([]string{"glm-5.3", "glm-5.4"})
+	write(path, `{"providers":[{"id":"zai","key":"fixture","models":["glm-5.4"]}]}`)
+	wait(false)
+	assertModels([]string{"glm-5.4"})
+}
 
 func TestMagpieCredentialWatchDeduplicatesAndRetriesAfterReconnect(t *testing.T) {
 	encode := func(value string) string { return base64.StdEncoding.EncodeToString([]byte(value)) }
