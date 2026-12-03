@@ -71,7 +71,7 @@ Os agentes rodam em um computador na nuvem, então fechar o terminal ou colocar 
 
 </td>
 <td width="54%">
-  <img src="images/feature-cloud.png" alt="Diagrama de arquitetura mostrando seu Mac conectado via SSH à Runta Cloud ou a um servidor Linux auto-hospedado executando sessões persistentes de agentes" width="100%" />
+  <img src="images/feature-cloud.png" alt="Seu Mac passa as sessões de agentes para a Runta Cloud ou para o seu próprio servidor Linux, onde continuam rodando" width="100%" />
 </td>
 </tr>
 <tr>

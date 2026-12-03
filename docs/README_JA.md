@@ -71,7 +71,7 @@ Codex、Claude Code、Antigravity などのコーディングエージェント�
 
 </td>
 <td width="54%">
-  <img src="images/feature-cloud.png" alt="Mac から SSH 経由で Runta Cloud またはセルフホスト Linux サーバーに接続し、永続エージェントセッションを実行する構成図" width="100%" />
+  <img src="images/feature-cloud.png" alt="Mac からエージェントのセッションを Runta Cloud または自分の Linux サーバーに引き継ぎ、そこで動かし続ける図" width="100%" />
 </td>
 </tr>
 <tr>

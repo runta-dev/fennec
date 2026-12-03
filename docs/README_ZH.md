@@ -71,7 +71,7 @@ Agent 在云电脑上运行，关掉终端或让 Mac 休眠都不会打断它。
 
 </td>
 <td width="54%">
-  <img src="images/feature-cloud.png" alt="Mac 通过 SSH 连接 Runta 云端或自托管 Linux 服务器运行持久 Agent 会话的架构图" width="100%" />
+  <img src="images/feature-cloud.png" alt="Mac 把 Agent 会话交给 Runta 云端或你自己的 Linux 服务器，在那里持续运行" width="100%" />
 </td>
 </tr>
 <tr>
