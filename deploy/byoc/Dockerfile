@@ -24,7 +24,8 @@ ARG TARGETARCH
 ARG NODE_VERSION=22.22.0
 ARG NODE_SHA256_AMD64=c33c39ed9c80deddde77c960d00119918b9e352426fd604ba41638d6526a4744
 ARG NODE_SHA256_ARM64=25ba95dfb96871fa2ef977f11f95ea90818c8fa15c0f2110771db08d4ba423be
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+RUN --mount=type=bind,source=deploy/byoc/apt-install.sh,target=/tmp/apt-install.sh \
+    sh /tmp/apt-install.sh ca-certificates curl \
  && case "$TARGETARCH" in \
       amd64) arch=x64; sum=$NODE_SHA256_AMD64 ;; \
       arm64) arch=arm64; sum=$NODE_SHA256_ARM64 ;; \
@@ -48,8 +49,8 @@ LABEL org.opencontainers.image.title="Fennec cloud computer" \
 # Fennec on first connection; Node.js is seeded from the image. The image provides the bootstrap
 # tools and a general development environment for agents; agents can install
 # more with sudo, since the container is the isolation boundary.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends \
+RUN --mount=type=bind,source=deploy/byoc/apt-install.sh,target=/tmp/apt-install.sh \
+    sh /tmp/apt-install.sh \
       openssh-server tini ca-certificates sudo bash procps util-linux coreutils \
       tar gzip bzip2 xz-utils zstd unzip zip \
       curl wget openssh-client rsync iproute2 iputils-ping dnsutils netcat-openbsd \

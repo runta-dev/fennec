@@ -12,13 +12,29 @@ case "$ID" in
 esac
 
 export DEBIAN_FRONTEND=noninteractive
-apt-get update
-apt-get install -y --no-install-recommends \
+
+# Debian's mirrors sometimes serve a package mid-sync ("File has unexpected
+# size ... Mirror sync in progress?"), and apt fails the whole install on one
+# bad file; refreshing the lists and fetching again a little later gets a
+# consistent copy.
+apt_install() {
+  local attempt=1
+  until apt-get update && apt-get install -y --no-install-recommends "$@"; do
+    if (( attempt >= 3 )); then
+      return 1
+    fi
+    echo "apt-get install failed (attempt $attempt); retrying in $((attempt * 20))s" >&2
+    sleep $((attempt * 20))
+    attempt=$((attempt + 1))
+  done
+}
+
+apt_install \
   ca-certificates curl libnss3-tools tigervnc-standalone-server xauth dbus-x11 \
   fonts-liberation fonts-noto-cjk openbox
 
 if [[ "$ID" == debian ]]; then
-  apt-get install -y --no-install-recommends chromium chromium-sandbox
+  apt_install chromium chromium-sandbox
 elif ! command -v google-chrome-stable >/dev/null; then
   if [[ $(dpkg --print-architecture) != amd64 ]]; then
     echo 'Ubuntu requires an installed Chromium-compatible browser on this architecture.' >&2
@@ -31,8 +47,7 @@ elif ! command -v google-chrome-stable >/dev/null; then
   chmod 0644 /etc/apt/keyrings/fennec-google-chrome.asc
   printf '%s\n' 'deb [arch=amd64 signed-by=/etc/apt/keyrings/fennec-google-chrome.asc] https://dl.google.com/linux/chrome/deb/ stable main' \
     > /etc/apt/sources.list.d/fennec-google-chrome.list
-  apt-get update
-  apt-get install -y --no-install-recommends google-chrome-stable
+  apt_install google-chrome-stable
 fi
 
 if ! id fennec-browser >/dev/null 2>&1; then
