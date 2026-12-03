@@ -18,6 +18,7 @@ import (
 )
 
 var fixtures = map[string]string{
+	"scripts/thread-metrics.py":                       "patterns that match Chinese queue messages (FEN-815)",
 	"internal/board/action_entry.go":                  "multilingual login intent detection (FEN-703)",
 	"internal/board/action_entry_test.go":             "multilingual login request fixtures (FEN-703)",
 	"internal/agents/owner/action_entry_test.go":      "worker-to-owner language handoff fixtures (FEN-703)",

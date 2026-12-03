@@ -30,7 +30,7 @@ func writeSentReceipt(t *testing.T, home, name, channelID, messageID string) {
 }
 
 // FEN-818, the 2026-12-04 (UTC+8) DM: Fennec answered at 00:47 (the
-// person struck it through), the person typed "agent 乱说话" at 00:48,
+// person struck it through), the person typed "agent \u4e71\u8bf4\u8bdd" at 00:48,
 // Guanlan asked at 00:51 and the person answered by hand at 00:52. The
 // event for Guanlan's question must say the person already answered, so
 // the owner agent doesn't send a second answer (it did, at 00:53).
@@ -52,13 +52,13 @@ func TestPersonalDMPersonAlreadyReplied(t *testing.T) {
 		t.Fatalf("fennec sent %v", fennec)
 	}
 	msgs := []webDOMMessage{
-		{ID: snowflakeAt(at("00:46")), Author: "Guanlan", AuthorID: guanlan, Content: "昨天刚跟 zcode 的老哥聊完，可以跟他谈一谈合作啊"},
-		{ID: fennecReply, Author: "Shiqi Mei", AuthorID: self, Content: cleanWebContent("好啊，方便的话帮忙引荐一下，拉个群或者推个联系方式都行 (edited)\nThursday, December 3, 2026 at 4:48 PM")},
-		{ID: snowflakeAt(at("00:48")), Author: "Shiqi Mei", AuthorID: self, Content: "agent 乱说话"},
-		{ID: snowflakeAt(at("00:51")), Author: "Guanlan", AuthorID: guanlan, Content: "你这个 discord 已经全跟 Agent 打通了吗"},
-		{ID: snowflakeAt(at("00:52")), Author: "Shiqi Mei", AuthorID: self, Content: "还没完全驯服"},
+		{ID: snowflakeAt(at("00:46")), Author: "Guanlan", AuthorID: guanlan, Content: "\u6628\u5929\u521a\u8ddf zcode \u7684\u8001\u54e5\u804a\u5b8c\uff0c\u53ef\u4ee5\u8ddf\u4ed6\u8c08\u4e00\u8c08\u5408\u4f5c\u554a"},
+		{ID: fennecReply, Author: "Shiqi Mei", AuthorID: self, Content: cleanWebContent("\u597d\u554a\uff0c\u65b9\u4fbf\u7684\u8bdd\u5e2e\u5fd9\u5f15\u8350\u4e00\u4e0b\uff0c\u62c9\u4e2a\u7fa4\u6216\u8005\u63a8\u4e2a\u8054\u7cfb\u65b9\u5f0f\u90fd\u884c (edited)\nThursday, December 3, 2026 at 4:48 PM")},
+		{ID: snowflakeAt(at("00:48")), Author: "Shiqi Mei", AuthorID: self, Content: "agent \u4e71\u8bf4\u8bdd"},
+		{ID: snowflakeAt(at("00:51")), Author: "Guanlan", AuthorID: guanlan, Content: "\u4f60\u8fd9\u4e2a discord \u5df2\u7ecf\u5168\u8ddf Agent \u6253\u901a\u4e86\u5417"},
+		{ID: snowflakeAt(at("00:52")), Author: "Shiqi Mei", AuthorID: self, Content: "\u8fd8\u6ca1\u5b8c\u5168\u9a6f\u670d"},
 	}
-	if msgs[1].Content != "好啊，方便的话帮忙引荐一下，拉个群或者推个联系方式都行" {
+	if msgs[1].Content != "\u597d\u554a\uff0c\u65b9\u4fbf\u7684\u8bdd\u5e2e\u5fd9\u5f15\u8350\u4e00\u4e0b\uff0c\u62c9\u4e2a\u7fa4\u6216\u8005\u63a8\u4e2a\u8054\u7cfb\u65b9\u5f0f\u90fd\u884c" {
 		t.Fatalf("edited label kept: %q", msgs[1].Content)
 	}
 	if webAuthorship(msgs[1], self, fennec) != board.ExternalByFennec || webAuthorship(msgs[2], self, fennec) != board.ExternalByPerson || webAuthorship(msgs[3], self, fennec) != "" {
@@ -74,8 +74,8 @@ func TestPersonalDMPersonAlreadyReplied(t *testing.T) {
 		t.Fatalf("replied=%v present=%v, want both", replied, present)
 	}
 	archive := []board.ExternalMessage{
-		{Source: "discord_web", ConversationID: "999", ID: "1", Author: "Shiqi Mei", AuthorID: self, Outgoing: true, Text: "支持的"},
-		{Source: "discord_web", ConversationID: "999", ID: "2", Author: "the person (sent by Fennec)", Outgoing: true, Text: "支持的，ZCode CLI 刚接进去，已经在 main 上了"},
+		{Source: "discord_web", ConversationID: "999", ID: "1", Author: "Shiqi Mei", AuthorID: self, Outgoing: true, Text: "\u652f\u6301\u7684"},
+		{Source: "discord_web", ConversationID: "999", ID: "2", Author: "the person (sent by Fennec)", Outgoing: true, Text: "\u652f\u6301\u7684\uff0cZCode CLI \u521a\u63a5\u8fdb\u53bb\uff0c\u5df2\u7ecf\u5728 main \u4e0a\u4e86"},
 		{Source: "discord_web", ConversationID: "999", ID: "3", Author: "Ke", AuthorID: "7", Text: "not the person"},
 	}
 	ev := buildEvent(MessageData{
@@ -87,7 +87,7 @@ func TestPersonalDMPersonAlreadyReplied(t *testing.T) {
 	if !strings.Contains(ev.Fire, "already answered") {
 		t.Errorf("fire %q", ev.Fire)
 	}
-	if want := []string{"还没完全驯服", "agent 乱说话", "支持的"}; strings.Join(ev.Data.StyleSamples, "|") != strings.Join(want, "|") {
+	if want := []string{"\u8fd8\u6ca1\u5b8c\u5168\u9a6f\u670d", "agent \u4e71\u8bf4\u8bdd", "\u652f\u6301\u7684"}; strings.Join(ev.Data.StyleSamples, "|") != strings.Join(want, "|") {
 		t.Errorf("style samples %q, want %q", ev.Data.StyleSamples, want)
 	}
 	raw, _ := json.Marshal(ev)
@@ -98,10 +98,10 @@ func TestPersonalDMPersonAlreadyReplied(t *testing.T) {
 	}
 	for _, want := range []string{
 		"The person already answered this by hand",
-		"Fennec for the person: 好啊，方便的话帮忙引荐一下",
-		"the person (typed by hand): agent 乱说话",
-		"Guanlan: 你这个 discord 已经全跟 Agent 打通了吗 <- this message",
-		"the person (typed by hand): 还没完全驯服",
+		"Fennec for the person: \u597d\u554a\uff0c\u65b9\u4fbf\u7684\u8bdd\u5e2e\u5fd9\u5f15\u8350\u4e00\u4e0b",
+		"the person (typed by hand): agent \u4e71\u8bf4\u8bdd",
+		"Guanlan: \u4f60\u8fd9\u4e2a discord \u5df2\u7ecf\u5168\u8ddf Agent \u6253\u901a\u4e86\u5417 <- this message",
+		"the person (typed by hand): \u8fd8\u6ca1\u5b8c\u5168\u9a6f\u670d",
 		"how the person writes",
 		"Partnerships, commitments",
 	} {
@@ -110,12 +110,12 @@ func TestPersonalDMPersonAlreadyReplied(t *testing.T) {
 		}
 	}
 	// The untrusted text stays inside the fence; the guidance stays out.
-	if fence := strings.Index(ev.Detail, "```"); fence < 0 || strings.Index(ev.Detail, "The person already answered") > fence || strings.Index(ev.Detail, "还没完全驯服") < fence {
+	if fence := strings.Index(ev.Detail, "```"); fence < 0 || strings.Index(ev.Detail, "The person already answered") > fence || strings.Index(ev.Detail, "\u8fd8\u6ca1\u5b8c\u5168\u9a6f\u670d") < fence {
 		t.Errorf("fence placement:\n%s", ev.Detail)
 	}
 
 	// Fennec's own answer after the question is not the person's.
-	onlyFennec := []webDOMMessage{msgs[0], msgs[3], {ID: snowflakeAt(at("00:53")), AuthorID: self, Content: "对，私信这边已经接上 Fennec 的 agent 了"}}
+	onlyFennec := []webDOMMessage{msgs[0], msgs[3], {ID: snowflakeAt(at("00:53")), AuthorID: self, Content: "\u5bf9\uff0c\u79c1\u4fe1\u8fd9\u8fb9\u5df2\u7ecf\u63a5\u4e0a Fennec \u7684 agent \u4e86"}}
 	writeSentReceipt(t, home, "c", dmID, onlyFennec[2].ID)
 	if replied, present := personPresence(onlyFennec, 1, self, fennecSentIDs(home), at("00:55")); replied || present {
 		t.Fatalf("Fennec's reply counted as the person's: replied=%v present=%v", replied, present)
@@ -128,8 +128,8 @@ func TestPersonalDMPersonPresentRecently(t *testing.T) {
 	self := "150"
 	now := time.Date(2026, 12, 3, 17, 0, 0, 0, time.UTC)
 	msgs := []webDOMMessage{
-		{ID: snowflakeAt(now.Add(-4 * time.Minute)), AuthorID: self, Content: "在的"},
-		{ID: snowflakeAt(now.Add(-time.Minute)), AuthorID: "811", Content: "那个 bug 修了吗"},
+		{ID: snowflakeAt(now.Add(-4 * time.Minute)), AuthorID: self, Content: "\u5728\u7684"},
+		{ID: snowflakeAt(now.Add(-time.Minute)), AuthorID: "811", Content: "\u90a3\u4e2a bug \u4fee\u4e86\u5417"},
 	}
 	if replied, present := personPresence(msgs, 1, self, nil, now); replied || !present {
 		t.Fatalf("replied=%v present=%v, want present only", replied, present)
