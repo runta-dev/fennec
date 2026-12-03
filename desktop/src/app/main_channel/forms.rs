@@ -221,6 +221,7 @@ impl FennecWindow {
                 let button = if form.kind == "form" {
                     ui::round_shape(SharedString::from(format!("form-send-{id}")), 32.0)
                         .debug_selector(move || format!("form-send-{id}"))
+                        .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .bg(if valid { c("accent") } else { c("f_field") })
                         .child(ui::icon(if next { "arrow-right" } else { "arrow-up" }, 16.0, if valid { rgb(0xffffff).into() } else { c("f_muted").opacity(0.35) }))
                         .when(valid, |button| button.cursor_pointer().hover(|style| style.opacity(0.85)))
