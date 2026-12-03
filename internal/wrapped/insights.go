@@ -111,8 +111,18 @@ func crewBeat(r Report) Beat {
 		sessions += s.Sessions
 		topSessions = max(topSessions, s.Sessions)
 	}
+	who := persona(r.Persona.Persona)
 	if sessions > 0 && topSessions*100 >= DominantAgentPercent*sessions {
+		switch {
+		case who.ID != "" && !who.Squad:
+			return Beat{"one_agent_crew", "One agent carries most of your work.", "Keep each task small and name what done looks like."}
+		case who.ID != "":
+			return Beat{"one_agent_crew", "One agent carries most of your work.", "Hand a side task to another agent on your crew to compare."}
+		}
 		return Beat{"one_agent_crew", "One agent carries most of your work.", "Try a second agent on a side task to compare."}
+	}
+	if who.ID != "" && !who.Squad {
+		return Beat{"crew_neutral", "You keep your agent work focused.", "Give each task one clear goal and name what done looks like."}
 	}
 	return Beat{"crew_neutral", "You spread the work across your crew.", "Match each task to the agent that handles it best."}
 }

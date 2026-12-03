@@ -522,8 +522,8 @@ func TestBarsMatchPersona(t *testing.T) {
 // TestPersonalLaptopProfile verifies a synthetic 2-agent personal-laptop
 // profile (75% main agent, 25% second agent by user messages, evening work
 // from 19:00-21:00, and 24-unit median prompts) classifies as Night Philosopher
-// (Night + Solo + Chatty) under the current cutoffs (Squad >= 3 agents each at
-// >= 20% of user messages, Chatty >= 20 units).
+// (Night + Solo + Chatty) under the current cutoffs: Squad needs message share,
+// cross-agent overlap, or concurrent sessions; Chatty >= 20 units.
 func TestPersonalLaptopProfile(t *testing.T) {
 	loc := time.FixedZone("fixture", -8*3600)
 	at := func(hm string) int64 {
@@ -532,14 +532,13 @@ func TestPersonalLaptopProfile(t *testing.T) {
 	}
 	m := func(minute int) int64 { return int64(minute) * time.Minute.Milliseconds() }
 
-	// Overlap metrics remain computed on the report for other cards, but do not
-	// turn a 2-agent profile into Squad.
+	// A single-user laptop with no concurrency stays Solo: sessions never stack.
 	overlap := computeOverlap([]taggedSession{
-		{"claude", session{times: []int64{m(0), m(25), m(50), m(75), m(100)}}},
-		{"cursor", session{times: []int64{m(60), m(80), m(100)}}},
-		{"claude", session{times: []int64{m(95), m(100)}}},
+		{"claude", session{times: []int64{m(0), m(20)}}},
+		{"cursor", session{times: []int64{m(30), m(50)}}},
+		{"claude", session{times: []int64{m(60), m(80)}}},
 	})
-	if overlap.ActiveMinutes != 100 || overlap.OverlapMinutes != 40 || overlap.ParallelMinutes != 5 {
+	if overlap.MaxSessions != 1 || overlap.CrossAgent != 0 || overlap.Sessions != 3 {
 		t.Fatalf("unexpected overlap %+v", overlap)
 	}
 
@@ -612,22 +611,25 @@ func TestSquadMessageShareRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	js := string(raw)
-	for _, want := range []string{`"value":"squad"`, `"qualifying_agents":3`, `"min_agents":3`, `"cutoff_percent":20`, `"agent_message_percent"`} {
+	for _, want := range []string{`"value":"squad"`, `"qualifying_agents":3`, `"min_agents":3`, `"cutoff_percent":20`, `"agent_message_percent"`,
+		`"message_share":true`, `"cross_agent_overlap":false`, `"concurrent_sessions":false`, `"cross_agent_cutoff_percent":15`, `"concurrent_cutoff":3`} {
 		if !strings.Contains(js, want) {
 			t.Errorf("crew json %s missing %s", js, want)
 		}
 	}
 
-	// High overlap minutes with only 2 agents (50/50 messages) stays Solo.
+	// High overlap minutes with only 2 agents stays Solo when concurrency and
+	// cross-agent share stay below the OR cutoffs (MaxSessions < 3, cross < 15%).
 	twoAgent := Report{
 		Agents: map[string]Stats{
 			"cursor": {Sessions: 50, MessagesFromMe: 500},
 			"codex":  {Sessions: 50, MessagesFromMe: 500},
 		},
-		Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: 100, ParallelMinutes: 100},
+		Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: 100, ParallelMinutes: 100, MaxSessions: 2, Sessions: 100, CrossAgent: 10},
 	}
-	if got := Choose(PersonaInputFrom(twoAgent)); got.Axes.Crew.Value != "solo" || got.Axes.Crew.QualifyingAgents != 2 {
-		t.Fatalf("2 agents with 100%% overlap = %+v, want solo", got.Axes.Crew)
+	if got := Choose(PersonaInputFrom(twoAgent)); got.Axes.Crew.Value != "solo" || got.Axes.Crew.QualifyingAgents != 2 ||
+		got.Axes.Crew.ConcurrentSessions || got.Axes.Crew.CrossAgentOverlap || got.Axes.Crew.MessageShare {
+		t.Fatalf("2 agents below OR cutoffs = %+v, want solo", got.Axes.Crew)
 	}
 
 	// Zero total messages stays Solo.

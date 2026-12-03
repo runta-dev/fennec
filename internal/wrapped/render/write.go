@@ -32,6 +32,19 @@ func CheckOutputDir(dir string) error {
 	}
 }
 
+// cardPNGs reads every card's card-N.png from dir by card ID, so the story
+// page can embed one image per card for Save image and Save all images.
+// A card whose PNG cannot be read is left out.
+func cardPNGs(r wrapped.Report, dir string) map[string][]byte {
+	out := map[string][]byte{}
+	for i, c := range r.Cards {
+		if p, err := os.ReadFile(filepath.Join(dir, fmt.Sprintf("card-%d.png", i+1))); err == nil && len(p) > 0 {
+			out[c.ID] = p
+		}
+	}
+	return out
+}
+
 // personaCard is the persona card's 1-based place, or 0.
 func personaCard(r wrapped.Report) int {
 	for i, c := range r.Cards {
@@ -88,8 +101,11 @@ func Write(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
 		}
 	}
 	opt := Options{PNG: pngs, Music: hasMusic, Name: name}
+	if pngs {
+		opt.CardPNGs = cardPNGs(r, dir)
+	}
 	if n := personaCard(r); pngs && n > 0 {
-		opt.SharePNG, _ = os.ReadFile(filepath.Join(dir, fmt.Sprintf("card-%d.png", n)))
+		opt.SharePNG = opt.CardPNGs[r.Cards[n-1].ID]
 	}
 	deck, err := Deck(r, opt)
 	if err != nil {

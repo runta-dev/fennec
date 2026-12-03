@@ -58,9 +58,9 @@ func TestHighlightsDaysNeverAppearsWhenAgentsOrModelsQualify(t *testing.T) {
 	// agents_used qualifies (time/concurrency fills the remaining slot instead).
 	onlyAgents := Report{
 		Agents: map[string]Stats{
-			"claude": {Sessions: 10, ActiveDays: 10, MessagesFromMe: 100, Tokens: &Tokens{Total: 5_000_000}},
-			"codex":  {Sessions: 10, ActiveDays: 10, MessagesFromMe: 100},
-			"cursor": {Sessions: 10, ActiveDays: 10, MessagesFromMe: 100},
+			"claude": {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100, Tokens: &Tokens{Total: 5_000_000}},
+			"codex":  {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100},
+			"cursor": {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100},
 			"pi":     {Sessions: 3, ActiveDays: 1, MessagesFromMe: 10},
 		},
 		Total: Stats{
@@ -80,7 +80,7 @@ func TestHighlightsDaysNeverAppearsWhenAgentsOrModelsQualify(t *testing.T) {
 	// Same check when models_used qualifies and agents_used does not.
 	onlyModels := Report{
 		Agents: map[string]Stats{
-			"claude": {Sessions: 10, ActiveDays: 10, MessagesFromMe: 100, Tokens: &Tokens{Total: 5_000_000}},
+			"claude": {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100, Tokens: &Tokens{Total: 5_000_000}},
 		},
 		Total: Stats{
 			Sessions:            10,
@@ -107,12 +107,12 @@ func TestHighlightsDaysNeverAppearsWhenAgentsOrModelsQualify(t *testing.T) {
 func TestHighlightsDaysAppearsWhenNeitherAgentsNorModelsQualify(t *testing.T) {
 	r := Report{
 		Agents: map[string]Stats{
-			"claude": {Sessions: 12, ActiveDays: 20, MessagesFromMe: 200, Tokens: &Tokens{Total: 10_000_000}},
-			"codex":  {Sessions: 8, ActiveDays: 10, MessagesFromMe: 100},
-			"cursor": {Sessions: 5, ActiveDays: 5, MessagesFromMe: 50},
+			"claude": {Sessions: 4, ActiveDays: 20, MessagesFromMe: 200, Tokens: &Tokens{Total: 10_000_000}},
+			"codex":  {Sessions: 4, ActiveDays: 10, MessagesFromMe: 100},
+			"cursor": {Sessions: 4, ActiveDays: 5, MessagesFromMe: 50},
 		},
 		Total: Stats{
-			Sessions:            25,
+			Sessions:            12,
 			MessagesFromMe:      350,
 			LongestFocusMinutes: 120,
 			ActiveDays:          42,
@@ -131,11 +131,11 @@ func TestHighlightsDaysAppearsWhenNeitherAgentsNorModelsQualify(t *testing.T) {
 		t.Fatalf("days should appear as backup when neither agents_used nor models_used qualifies: got %v", got)
 	}
 
-	// Concurrency beats time when days is shown and overlap >= 2.
-	r.Overlap = &Overlap{MaxAgents: 3}
+	// Biggest-count pool beats time when days is shown and a candidate reaches 2.
+	r.Overlap = &Overlap{MaxSessions: 3}
 	got = highlightIDs(computeHighlights(r))
-	if !slices.Equal(got, []string{"total_tokens", "active_days", "peak_concurrent_agents"}) {
-		t.Fatalf("peak_concurrent_agents should come before time: got %v", got)
+	if !slices.Equal(got, []string{"total_tokens", "active_days", "max_concurrent_sessions"}) {
+		t.Fatalf("max_concurrent_sessions should come before time: got %v", got)
 	}
 }
 
@@ -204,7 +204,7 @@ func TestHighlightsAgentsUsedThresholdAndActivityFilter(t *testing.T) {
 	// 3 qualifying agents + 2 one-off agents (Sessions < 3 && ActiveDays < 2) -> does NOT qualify.
 	threeAgents := Report{
 		Agents: map[string]Stats{
-			"claude": {Sessions: 10, ActiveDays: 5, MessagesFromMe: 80},
+			"claude": {Sessions: 4, ActiveDays: 5, MessagesFromMe: 80},
 			"codex":  {Sessions: 3, ActiveDays: 1, MessagesFromMe: 20}, // qualifies via Sessions >= 3
 			"cursor": {Sessions: 1, ActiveDays: 2, MessagesFromMe: 10}, // qualifies via ActiveDays >= 2
 			"pi":     {Sessions: 2, ActiveDays: 1, MessagesFromMe: 5},  // one-off: excluded
@@ -222,7 +222,7 @@ func TestHighlightsAgentsUsedThresholdAndActivityFilter(t *testing.T) {
 	// Adding a 4th qualifying agent (including a generic future agent key) qualifies with count 4.
 	fourAgents := threeAgents
 	fourAgents.Agents = map[string]Stats{
-		"claude":     {Sessions: 10, ActiveDays: 5, MessagesFromMe: 80},
+		"claude":     {Sessions: 4, ActiveDays: 5, MessagesFromMe: 80},
 		"codex":      {Sessions: 3, ActiveDays: 1, MessagesFromMe: 20},
 		"cursor":     {Sessions: 1, ActiveDays: 2, MessagesFromMe: 10},
 		"cursor_cli": {Sessions: 3, ActiveDays: 1, MessagesFromMe: 15},
@@ -232,29 +232,31 @@ func TestHighlightsAgentsUsedThresholdAndActivityFilter(t *testing.T) {
 		t.Fatalf("countedAgentsUsed = %d, want 4", got)
 	}
 	got := computeHighlights(fourAgents)
+	// Sessions stay under 5 so the biggest-count pool does not steal slot 3.
 	if !slices.Equal(highlightIDs(got), []string{"messages", "agents_used", "longest_focus"}) || got[1].Value != 4 || got[1].Display != "4 agents" {
 		t.Fatalf("4 qualifying agents must qualify with filtered count 4: got %+v", got)
 	}
 }
 
 func TestHighlightsTimeFillsRemainingSlotsOnly(t *testing.T) {
-	// With volume + agents_used + peak_concurrent_agents (3 slots full), time is omitted.
+	// With volume + agents_used + max_concurrent_sessions (3 slots full), time is omitted.
+	// Agent sessions stay under 5 so agents_used_min_5 does not outrank MaxSessions.
 	full := Report{
 		Agents: map[string]Stats{
-			"claude": {Sessions: 5, ActiveDays: 5, MessagesFromMe: 50},
-			"codex":  {Sessions: 5, ActiveDays: 5, MessagesFromMe: 50},
-			"cursor": {Sessions: 5, ActiveDays: 5, MessagesFromMe: 50},
-			"pi":     {Sessions: 5, ActiveDays: 5, MessagesFromMe: 50},
+			"claude": {Sessions: 3, ActiveDays: 5, MessagesFromMe: 50},
+			"codex":  {Sessions: 3, ActiveDays: 5, MessagesFromMe: 50},
+			"cursor": {Sessions: 3, ActiveDays: 5, MessagesFromMe: 50},
+			"pi":     {Sessions: 3, ActiveDays: 5, MessagesFromMe: 50},
 		},
-		Total:       Stats{Sessions: 20, MessagesFromMe: 200, LongestFocusMinutes: 180, ActiveDays: 20},
-		Overlap:     &Overlap{MaxAgents: 3},
+		Total:       Stats{Sessions: 12, MessagesFromMe: 200, LongestFocusMinutes: 180, ActiveDays: 20},
+		Overlap:     &Overlap{MaxSessions: 3},
 		highlightIn: highlightInput{busiestDayMessages: 50, longestStreak: 10},
 	}
-	if ids := highlightIDs(computeHighlights(full)); !slices.Equal(ids, []string{"messages", "agents_used", "peak_concurrent_agents"}) {
+	if ids := highlightIDs(computeHighlights(full)); !slices.Equal(ids, []string{"messages", "agents_used", "max_concurrent_sessions"}) {
 		t.Fatalf("full 3 slots must omit time: got %v", ids)
 	}
 
-	// Without overlap and with 1 slot left, longest_focus fills slot 3.
+	// Without a biggest-count candidate and with 1 slot left, longest_focus fills slot 3.
 	oneSlot := full
 	oneSlot.Overlap = nil
 	if ids := highlightIDs(computeHighlights(oneSlot)); !slices.Equal(ids, []string{"messages", "agents_used", "longest_focus"}) {
@@ -273,10 +275,10 @@ func TestHighlightsTimeFillsRemainingSlotsOnly(t *testing.T) {
 	// agents_used qualifies, BOTH longest_focus and busiest_day fill slots 2 and 3).
 	twoTimeSlots := Report{
 		Agents: map[string]Stats{
-			"claude": {Sessions: 5, ActiveDays: 5},
-			"codex":  {Sessions: 5, ActiveDays: 5},
-			"cursor": {Sessions: 5, ActiveDays: 5},
-			"pi":     {Sessions: 5, ActiveDays: 5},
+			"claude": {Sessions: 3, ActiveDays: 5},
+			"codex":  {Sessions: 3, ActiveDays: 5},
+			"cursor": {Sessions: 3, ActiveDays: 5},
+			"pi":     {Sessions: 3, ActiveDays: 5},
 		},
 		Total:       Stats{LongestFocusMinutes: 90, ActiveDays: 10},
 		highlightIn: highlightInput{busiestDayMessages: 25},
@@ -437,8 +439,10 @@ func TestHighlightInputsStreakAndBusiestDay(t *testing.T) {
 		}},
 	}
 	in := highlightInputs(tagged, tz)
-	if in.longestStreak != 3 || in.busiestDayMessages != 5 {
-		t.Fatalf("got %+v, want streak 3 busiestDayMessages 5", in)
+	// Three sessions start on May 1/2/3 (one each) and one on May 5, one on May 6:
+	// busiest day by session starts is 1. Messages still peak at 5 on May 5.
+	if in.longestStreak != 3 || in.busiestDayMessages != 5 || in.busiestDaySessions != 1 {
+		t.Fatalf("got %+v, want streak 3 busiestDayMessages 5 busiestDaySessions 1", in)
 	}
 }
 
