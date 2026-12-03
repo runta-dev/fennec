@@ -124,6 +124,7 @@ mod native {
                 let _: () = msg_send![&*config, setWebsiteDataStore: &*store];
                 let allocated: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
                 let web: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame configuration: &*config];
+                let _: () = msg_send![&*web, setWantsLayer: Bool::YES];
                 let load_web = web.clone();
                 let load_url = url.clone();
                 let completion = block2::RcBlock::new(move |rules: *mut AnyObject, error: *mut AnyObject| {
