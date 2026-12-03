@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,6 +27,10 @@ type fakeAgent struct {
 	readable      bool   // terminal.read works (otherwise it is an error)
 	statusless    bool   // never reports status or advances turn (Cursor CLI)
 	reads         int
+	persist       bool   // the placeholder never leaves the input box, whatever is pressed
+	chrome        string // other screen text, such as a Working spinner, shown with the placeholder
+	queued        string // Cursor queues the typed prompt in its follow-ups box; this is the footer hint
+	startScreen   bool   // the screen is Cursor's empty chat, whatever was typed
 }
 
 func (a *fakeAgent) query(_ context.Context, method string, params any) (json.RawMessage, error) {
@@ -39,7 +45,9 @@ func (a *fakeAgent) query(_ context.Context, method string, params any) (json.Ra
 		}
 		a.pending = true
 		turn := a.turn
-		if a.drops == 0 {
+		if a.persist {
+			// Typed, never submitted.
+		} else if a.drops == 0 {
 			a.submit()
 		} else {
 			a.drops--
@@ -54,7 +62,9 @@ func (a *fakeAgent) query(_ context.Context, method string, params any) (json.Ra
 			return nil, errors.New("unexpected keys")
 		}
 		a.presses++
-		if a.drops > 0 {
+		if a.persist {
+			// The Enter does nothing.
+		} else if a.drops > 0 {
 			a.drops--
 		} else if a.pending {
 			a.submit()
@@ -65,9 +75,14 @@ func (a *fakeAgent) query(_ context.Context, method string, params any) (json.Ra
 		if !a.readable {
 			return nil, errors.New("unexpected core operation terminal.read")
 		}
-		text := "→ \n"
-		if a.pending {
-			text = "→ [Pasted text #1 +35 lines]\n"
+		text := a.chrome + "→ \n"
+		if a.startScreen {
+			text = "Plan, search, build anything\n" + text
+		}
+		if a.pending && a.queued != "" {
+			text = a.chrome + "┌─ follow-ups ─────────────┐\n│ ○ fix it                 │\n│ " + a.queued + " │\n└──────────────────────────┘\n→ \n"
+		} else if a.pending {
+			text = a.chrome + "→ [Pasted text #1 +35 lines]\n"
 		}
 		return json.Marshal(map[string]any{"text": text, "complete": true, "how": "screen"})
 	case "terminal.get":
@@ -154,13 +169,17 @@ func TestEnterIsNeverPressedIntoADialog(t *testing.T) {
 	}
 }
 
-func TestAgentWithoutStatusKeepsPreviousBehaviour(t *testing.T) {
+// An agent that never reports a status and whose screen cannot be read gives
+// nothing to confirm the submit by. It used to count as submitted anyway,
+// which left a session working with its draft unsent.
+func TestAgentWithoutStatusAndUnreadableScreenIsNotConfirmed(t *testing.T) {
 	fastConfirm(t)
 	store := board.Store{Home: t.TempDir()}
 	// It never reports a status, so its turn never moves either.
 	agent := &fakeAgent{reportAfter: 1 << 30, drops: 1 << 30}
-	if err := SendRequest(context.Background(), store, agent.query, "t1", textRequest("55555555555555555555555555555555"), "prompt"); err != nil {
-		t.Fatal("agent without status reporting now fails:", err)
+	err := SendRequest(context.Background(), store, agent.query, "t1", textRequest("55555555555555555555555555555555"), "prompt")
+	if !errors.Is(err, ErrInputUnconfirmed) {
+		t.Fatal("unconfirmed submit reported as delivered:", err)
 	}
 	if agent.presses != 0 {
 		t.Fatal("pressed Enter without knowing the agent's state")
@@ -224,14 +243,151 @@ func TestStatuslessAgentWithSubmittedPromptIsLeftAlone(t *testing.T) {
 	}
 }
 
-func TestStatuslessAgentEnterIsBoundedAndNeverPressedBlind(t *testing.T) {
+// The placeholder is the proof that the draft is in the input box, so Enter
+// is pressed for it every time, not just three times.
+func TestPlaceholderThatClearsAfterManyEntersIsConfirmed(t *testing.T) {
 	fastConfirm(t)
+	confirmWindow = 5 * time.Second // the confirmation ends on the clear, not on the window
 	store := board.Store{Home: t.TempDir()}
-	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, drops: 1 << 30, readable: true}
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, drops: 6, readable: true}
 	if err := SendRequest(context.Background(), store, agent.query, "t1", textRequest("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), "prompt"); err != nil {
 		t.Fatal(err)
 	}
-	if agent.presses != maxResubmits {
-		t.Fatalf("pressed Enter %d times, want %d", agent.presses, maxResubmits)
+	if !agent.sent || agent.presses <= maxResubmits {
+		t.Fatalf("placeholder did not get Enter until it cleared: sent=%v presses=%d", agent.sent, agent.presses)
+	}
+}
+
+// Real dogfood: the placeholder sat in Cursor's input box for over 30 seconds
+// and the session stayed working. It must fail instead.
+func TestPlaceholderThatNeverClearsFailsTheSend(t *testing.T) {
+	fastConfirm(t)
+	store := board.Store{Home: t.TempDir()}
+	n := 0
+	for name, agent := range map[string]*fakeAgent{
+		"statusless":                 {statusless: true, reportAfter: 1 << 30, persist: true, readable: true},
+		"working spinner":            {status: "working", turn: 4, persist: true, readable: true, chrome: "Working...\n"},
+		"reports idle":               {status: "idle", turn: 4, persist: true, readable: true},
+		"reports a status late":      {reportAfter: 3, persist: true, readable: true},
+		"statusless and Enter eaten": {statusless: true, reportAfter: 1 << 30, drops: 1 << 30, readable: true},
+		"working and Enter eaten":    {status: "working", drops: 1 << 30, readable: true, chrome: "Working...\n"},
+	} {
+		n++
+		started := time.Now()
+		err := SendRequest(context.Background(), store, agent.query, "t1", textRequest(fmt.Sprintf("%032d", n)), "prompt")
+		if !errors.Is(err, ErrInputUnconfirmed) {
+			t.Fatalf("%s: unsubmitted prompt accepted: %v", name, err)
+		}
+		if time.Since(started) < confirmWindow || agent.presses <= maxResubmits || agent.sent {
+			t.Fatalf("%s: gave up early or never pressed Enter: waited=%v presses=%d sent=%v", name, time.Since(started), agent.presses, agent.sent)
+		}
+	}
+}
+
+// A working status alone is not proof: the spinner can show while the draft is
+// still in the input box. Once the placeholder is gone, it is.
+func TestWorkingStatusConfirmsOnlyOnceThePlaceholderIsGone(t *testing.T) {
+	fastConfirm(t)
+	confirmWindow = 5 * time.Second
+	store := board.Store{Home: t.TempDir()}
+	agent := &fakeAgent{status: "working", turn: 4, drops: 2, readable: true, chrome: "Working...\n"}
+	if err := SendRequest(context.Background(), store, agent.query, "t1", textRequest("cccccccccccccccccccccccccccccccc"), "prompt"); err != nil {
+		t.Fatal(err)
+	}
+	if !agent.sent || agent.presses == 0 {
+		t.Fatalf("returned with the draft still in the input box: sent=%v presses=%d", agent.sent, agent.presses)
+	}
+}
+
+// The agent says it works and the placeholder is gone: no need to wait out
+// the window or press anything.
+func TestWorkingStatusWithoutPlaceholderEndsConfirmationEarly(t *testing.T) {
+	fastConfirm(t)
+	confirmWindow = time.Minute
+	agent := &fakeAgent{status: "working", turn: 3, readable: true}
+	started := time.Now()
+	if err := confirmSubmitted(context.Background(), agent.query, "t1", 3); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(started) > 5*time.Second || agent.presses != 0 {
+		t.Fatalf("waited %v, pressed %d", time.Since(started), agent.presses)
+	}
+}
+
+func TestTurnAdvanceEndsConfirmationEarly(t *testing.T) {
+	fastConfirm(t)
+	confirmWindow = time.Minute
+	agent := &fakeAgent{status: "idle", turn: 4, readable: true}
+	started := time.Now()
+	if err := confirmSubmitted(context.Background(), agent.query, "t1", 3); err != nil {
+		t.Fatal(err)
+	}
+	if time.Since(started) > 5*time.Second || agent.presses != 0 {
+		t.Fatalf("waited %v, pressed %d", time.Since(started), agent.presses)
+	}
+}
+
+// With a blocked agent and no placeholder on screen, Enter would answer a
+// dialog.
+func TestBlockedAgentWithoutPlaceholderGetsNoEnter(t *testing.T) {
+	fastConfirm(t)
+	agent := &fakeAgent{status: "blocked", turn: 3, readable: true}
+	if err := confirmSubmitted(context.Background(), agent.query, "t1", 3); err == nil || agent.presses != 0 {
+		t.Fatalf("err=%v presses=%d", err, agent.presses)
+	}
+}
+
+// Cursor queues a prompt typed while it works in a "follow-ups" box and does
+// not submit it. Enter on the empty input sends it into the turn.
+func TestQueuedFollowUpIsSubmittedWithEnter(t *testing.T) {
+	fastConfirm(t)
+	confirmWindow = 5 * time.Second
+	store := board.Store{Home: t.TempDir()}
+	for hint, name := range map[string]string{"enter steer · ↑ select/edit · esc cancel": "d1", "enter send now · ↑ select/edit · esc cancel": "d2"} {
+		agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, drops: 1, readable: true, queued: hint}
+		if err := SendRequest(context.Background(), store, agent.query, "t1", textRequest(fmt.Sprintf("%032s", name)), "prompt"); err != nil {
+			t.Fatal(hint, err)
+		}
+		if !agent.sent || agent.presses != 1 {
+			t.Fatalf("%s: queued prompt was not sent with Enter: sent=%v presses=%d", hint, agent.sent, agent.presses)
+		}
+	}
+}
+
+// A queue Enter that does not clear the box is not repeated: with a delivery
+// already under way it would interrupt the agent. The send fails, saying why.
+func TestQueuedFollowUpThatStaysIsPressedOnceAndFails(t *testing.T) {
+	fastConfirm(t)
+	store := board.Store{Home: t.TempDir()}
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, persist: true, readable: true, queued: "enter steer · ↑ select/edit · esc cancel"}
+	err := SendRequest(context.Background(), store, agent.query, "t1", textRequest("eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"), "prompt")
+	if !errors.Is(err, ErrInputUnconfirmed) || !strings.Contains(err.Error(), "follow-ups") {
+		t.Fatal("queued prompt accepted or unexplained:", err)
+	}
+	if agent.presses != 1 {
+		t.Fatalf("pressed Enter %d times for a queued prompt, want 1", agent.presses)
+	}
+}
+
+// "enter interrupt and send" would stop the agent's work: never pressed.
+func TestQueuedFollowUpThatNeedsAnInterruptIsNotPressed(t *testing.T) {
+	fastConfirm(t)
+	store := board.Store{Home: t.TempDir()}
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, drops: 1, readable: true, queued: "enter interrupt and send · ↑ select/edit"}
+	err := SendRequest(context.Background(), store, agent.query, "t1", textRequest("fffffffffffffffffffffffffffffff0"), "prompt")
+	if !errors.Is(err, ErrInputUnconfirmed) || agent.presses != 0 {
+		t.Fatalf("err=%v presses=%d", err, agent.presses)
+	}
+}
+
+// Session 30 never left the welcome screen. An empty start screen with no
+// placeholder is not a submitted prompt, however long it stays quiet.
+func TestStatuslessAgentOnItsStartScreenIsNotConfirmed(t *testing.T) {
+	fastConfirm(t)
+	store := board.Store{Home: t.TempDir()}
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, readable: true, startScreen: true}
+	err := SendRequest(context.Background(), store, agent.query, "t1", textRequest("fffffffffffffffffffffffffffffff1"), "prompt")
+	if !errors.Is(err, ErrInputUnconfirmed) || !strings.Contains(err.Error(), "start screen") {
+		t.Fatal("prompt that never left the start screen was accepted:", err)
 	}
 }

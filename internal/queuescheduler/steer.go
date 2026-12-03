@@ -3,6 +3,7 @@ package queuescheduler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -68,12 +69,26 @@ func (s Scheduler) steer(ctx context.Context, p board.Project, request board.Req
 	if len(paths) > 0 {
 		text = strings.Join(paths, " ") + " \n\n" + text
 	}
-	if _, err = querier.Query(attempt, "terminal.send", map[string]any{"terminal": terminal, "text": text, "force": false}); err != nil {
+	raw, err := querier.Query(attempt, "terminal.send", map[string]any{"terminal": terminal, "text": text, "force": false})
+	if err != nil {
 		if r.HerdrRefusalKind(err) != "" {
 			// Nothing was typed (the agent is showing a dialog, say); try
 			// again on a later pass.
 			os.Remove(marker)
 			return nil
+		}
+		return err
+	}
+	// Typed is not delivered: the agent may have swallowed the Enter and left
+	// the draft in its input box, with its status still working. Confirm it
+	// like a run's first prompt. The marker stays, so a later pass cannot
+	// type the text again over the draft.
+	confirm, stop := context.WithTimeout(ctx, confirmWindow+30*time.Second)
+	defer stop()
+	if err = confirmReceipt(confirm, querier.Query, terminal, raw); err != nil {
+		err = fmt.Errorf("%w: %v", ErrInputUnconfirmed, err)
+		if _, failed := s.Store.FailInput(p.ID, request.Number, request.Session); failed != nil && !errors.Is(failed, board.ErrConflict) {
+			return errors.Join(err, failed)
 		}
 		return err
 	}
