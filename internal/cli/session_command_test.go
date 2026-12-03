@@ -59,6 +59,21 @@ func TestSessionCommandLifecycleUsesBoardAPI(t *testing.T) {
 		if recorder.Code != 200 {
 			t.Fatalf("HTTP %d: %s", recorder.Code, recorder.Body.String())
 		}
+		if strings.HasSuffix(params["path"].(string), "/continue") {
+			// The scheduler types the follow-up into the session and, once
+			// the agent has submitted it, records it (steer waits for that).
+			var posted board.Request
+			if err := json.Unmarshal(recorder.Body.Bytes(), &posted); err != nil {
+				return err
+			}
+			uids := []string{}
+			for _, m := range posted.PendingFollowUps() {
+				uids = append(uids, m.UID)
+			}
+			if _, err := store.Steer(project.ID, 1, posted.Session, uids); err != nil {
+				return err
+			}
+		}
 		return json.Unmarshal(recorder.Body.Bytes(), into)
 	}
 	run := func(action, input string, args ...string) []byte {
@@ -80,6 +95,9 @@ func TestSessionCommandLifecycleUsesBoardAPI(t *testing.T) {
 	created, _ := store.Request(project.ID, 1)
 	if created.Agent != "codex" || created.Messages[0].Body != "Keep this requirement\nincluding its second line" {
 		t.Fatalf("bad create: %+v", created)
+	}
+	if _, err = store.Reconcile(project.ID, 1, created.Session, "live"); err != nil {
+		t.Fatal(err)
 	}
 	run("steer", "Additional instruction", "--body", "-")
 	steered, _ := store.Request(project.ID, 1)

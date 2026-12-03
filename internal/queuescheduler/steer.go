@@ -87,7 +87,7 @@ func (s Scheduler) steer(ctx context.Context, p board.Project, request board.Req
 	defer stop()
 	if err = confirmReceipt(confirm, querier.Query, terminal, raw); err != nil {
 		err = fmt.Errorf("%w: %v", ErrInputUnconfirmed, err)
-		if _, failed := s.Store.FailInput(p.ID, request.Number, request.Session); failed != nil && !errors.Is(failed, board.ErrConflict) {
+		if _, failed := s.Store.FailInputWith(p.ID, request.Number, request.Session, unsubmittedReason(err)); failed != nil && !errors.Is(failed, board.ErrConflict) {
 			return errors.Join(err, failed)
 		}
 		return err
