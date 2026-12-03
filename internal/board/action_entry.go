@@ -14,6 +14,7 @@ type ActionEntry struct {
 }
 
 var loginAction = regexp.MustCompile(`(?i)\b(sign(?:ing)?[ -]?in|log(?:ging)?[ -]?in|qr|oauth|authoriz(?:e|ation)|authenticate)\b|登录|登陆|扫码|掃碼|授权|授權`)
+var earlierAction = regexp.MustCompile(`(?i)#[0-9]+|\b(?:earlier|previous) message\b|\bmessage above\b|上面那条|上面那條|上一条|上一條|之前那条|之前那條`)
 var actionURL = regexp.MustCompile(`https?://[^\s<>"\x60]+`)
 
 func usableActionURL(raw string) bool {
@@ -40,7 +41,7 @@ func prepareActionEntry(body string, entry *ActionEntry) (string, error) {
 		}
 		return "", fmt.Errorf("%w: entry needs exactly one computer_message or URL", ErrInvalid)
 	}
-	if loginAction.MatchString(body) {
+	if loginAction.MatchString(body) || earlierAction.MatchString(body) {
 		for _, candidate := range actionURL.FindAllString(body, -1) {
 			if usableActionURL(strings.TrimRight(candidate, ").,;!?")) {
 				return body, nil

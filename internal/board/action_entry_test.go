@@ -9,7 +9,7 @@ import (
 func TestLoginRequestRequiresEntry(t *testing.T) {
 	store := testStore(t)
 	project, request := needsYouRequest(t, store, "Please sign in to Discord")
-	for _, body := range []string{"Sign in using message #2369", "请去上面那条扫码登录", "Authorize the account", "Scan the QR code"} {
+	for _, body := range []string{"Sign in using message #2369", "请去上面那条扫码登录", "Authorize the account", "Scan the QR code", "见 #2369", "See #2369", "Use the message above", "请操作上面那条"} {
 		if _, err := store.PostForm(project.ID, body, MessageForm{Kind: "task", Number: request.Number}); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("form accepted missing entry %q: %v", body, err)
 		}
