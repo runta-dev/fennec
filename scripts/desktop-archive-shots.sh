@@ -17,13 +17,13 @@ for theme in dark light; do
       case "$state" in
         default) request=main:fennec ;;
         hover)
-          if [ "$layout" = row ]; then request=hover:260,524; else request=hover:254,572; fi ;;
+          if [ "$layout" = row ]; then request=hover:260,524; else request=hover:232,572; fi ;;
         expanded)
-          if [ "$layout" = row ]; then request=click:260,524; else request=click:254,572; fi ;;
+          if [ "$layout" = row ]; then request=click:260,524; else request=click:232,572; fi ;;
         expanded-hover)
-          if [ "$layout" = row ]; then request=hover:260,462; else request=hover:254,572; fi ;;
+          if [ "$layout" = row ]; then request=hover:260,462; else request=hover:232,572; fi ;;
         pressed)
-          if [ "$layout" = row ]; then request=press:260,462; else request=press:254,572; fi ;;
+          if [ "$layout" = row ]; then request=press:260,462; else request=press:232,572; fi ;;
       esac
       printf '%s\n' "$request" > "$shot.request"
       for attempt in $(seq 1 60); do

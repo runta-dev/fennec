@@ -1,4 +1,4 @@
-//! FEN-619: project archiving from the sidebar context menu, the collapsible
+//! FEN-619: project archiving from the sidebar context menu, the
 //! Archived footer button, read-only channel view, and
 //! unarchiving back to the sidebar.
 
@@ -41,7 +41,6 @@ fn test_window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTes
 fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     let (app, cx) = test_window(cx);
 
-
     assert!(cx.debug_bounds("rail-archived-section").is_none());
     let empty_toggle = cx.debug_bounds("rail-archived-toggle").expect("archive button remains visible");
     cx.simulate_click(empty_toggle.center(), Modifiers::none());
@@ -60,7 +59,6 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
         assert!(labels.contains(&"archive_project"), "expected archive_project in {labels:?}");
         assert!(!labels.contains(&"delete_queue"), "delete_queue must be removed: {labels:?}");
     });
-
 
     test_board::set("/v1/projects/beta", json!({"id": "beta", "name": "Beta", "key": "BET", "archived": true}));
     test_board::set("/v1/projects", json!([
