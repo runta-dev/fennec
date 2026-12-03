@@ -19,6 +19,7 @@ import (
 
 // A protocol revision, not a binary hash: compatible builds reuse the service.
 const relayRevision = "go-relay-v2"
+const legacyRelayRevision = "go-relay-v1"
 
 const cloudBridgeIdleLimit = 30 * time.Second
 
@@ -47,6 +48,13 @@ type relayState struct {
 // EnsureRelay serializes repair and never signals a process without checking its
 // device-specific command line. It also migrates the legacy Python service.
 func EnsureRelay(ctx context.Context, home, device string, force ...bool) (LinkBootstrapResult, error) {
+	return EnsureRelayProtocol(ctx, home, device, relayRevision, force...)
+}
+
+func EnsureRelayProtocol(ctx context.Context, home, device, revision string, force ...bool) (LinkBootstrapResult, error) {
+	if revision != relayRevision && revision != legacyRelayRevision {
+		return LinkBootstrapResult{}, fmt.Errorf("unsupported relay revision")
+	}
 	if !deviceIDPattern.MatchString(device) {
 		return LinkBootstrapResult{}, fmt.Errorf("invalid device")
 	}
@@ -78,7 +86,7 @@ func EnsureRelay(ctx context.Context, home, device string, force ...bool) (LinkB
 	if err != nil {
 		return current, err
 	}
-	if current.Ready && (len(force) == 0 || !force[0]) {
+	if current.Ready && current.Revision == revision && (len(force) == 0 || !force[0]) {
 		return current, nil
 	}
 	path := filepath.Join(base, "state.json")
@@ -114,7 +122,7 @@ func EnsureRelay(ctx context.Context, home, device string, force ...bool) (LinkB
 	}
 	defer logFile.Close()
 	binary := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
-	child := exec.Command(binary, "relay-serve", device)
+	child := exec.Command(binary, "relay-serve", device, revision)
 	child.Env = append(os.Environ(), "HOME="+home)
 	child.Stdout = logFile
 	child.Stderr = logFile
@@ -139,12 +147,20 @@ func EnsureRelay(ctx context.Context, home, device string, force ...bool) (LinkB
 func relayProcessMatches(raw []byte, base, device string) bool {
 	args := splitRelayArgs(raw)
 	binary := filepath.Join(filepath.Dir(base), "bin/fennec-terminal")
-	return (len(args) == 4 && string(args[0]) == binary && string(args[1]) == "relay-serve" && string(args[2]) == device) ||
+	validRevision := len(args) == 4 || (len(args) == 5 && (string(args[3]) == relayRevision || string(args[3]) == legacyRelayRevision))
+	return (validRevision && string(args[0]) == binary && string(args[1]) == "relay-serve" && string(args[2]) == device) ||
 		(containsArg(args, filepath.Join(base, "relay.py")) && containsArg(args, "--state") && containsArg(args, filepath.Join(base, "state.json")))
 }
 
 // ServeRelay owns only loopback byte forwarding; SSH authentication stays on Mac.
-func ServeRelay(ctx context.Context, home, device string) error {
+func ServeRelay(ctx context.Context, home, device string, revisions ...string) error {
+	revision := relayRevision
+	if len(revisions) > 0 {
+		revision = revisions[0]
+	}
+	if revision != relayRevision && revision != legacyRelayRevision {
+		return fmt.Errorf("unsupported relay revision")
+	}
 	if !deviceIDPattern.MatchString(device) {
 		return fmt.Errorf("invalid device")
 	}
@@ -159,7 +175,7 @@ func ServeRelay(ctx context.Context, home, device string) error {
 	}
 	defer agents.Close()
 	base := filepath.Join(home, ".local/fennec/relay-"+device)
-	state := relayState{bridges.Addr().(*net.TCPAddr).Port, agents.Addr().(*net.TCPAddr).Port, os.Getpid(), relayRevision}
+	state := relayState{bridges.Addr().(*net.TCPAddr).Port, agents.Addr().(*net.TCPAddr).Port, os.Getpid(), revision}
 	raw, _ := json.Marshal(state)
 	if err = os.WriteFile(filepath.Join(base, "state.json.next"), raw, 0600); err != nil {
 		return err
@@ -168,7 +184,7 @@ func ServeRelay(ctx context.Context, home, device string) error {
 		return err
 	}
 	relayLog("relay-serve %d started: bridge %d, agent %d", state.PID, state.Bridge, state.Agent)
-	err = serveRelayListeners(ctx, bridges, agents)
+	err = serveRelayListeners(ctx, bridges, agents, revision)
 	relayLog("relay-serve %d stopped: %v", state.PID, relayStopReason(ctx, err))
 	if ctx.Err() != nil {
 		// SIGTERM from a repair is the normal end, not an accept failure.
@@ -190,7 +206,8 @@ func relayStopReason(ctx context.Context, err error) string {
 	return fmt.Sprint(err)
 }
 
-func serveRelayListeners(ctx context.Context, bridges, agents net.Listener) error {
+func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revisions ...string) error {
+	acknowledged := len(revisions) == 0 || revisions[0] == relayRevision
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stop := context.AfterFunc(ctx, func() { bridges.Close(); agents.Close() })
@@ -219,7 +236,9 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener) erro
 				return
 			case now := <-ticker.C:
 				mu.Lock()
-				parked = retireIdleRelayBridge(parked, now)
+				if acknowledged {
+					parked = retireIdleRelayBridge(parked, now)
+				}
 				mu.Unlock()
 			}
 		}
@@ -296,6 +315,17 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener) erro
 				}
 				mu.Unlock()
 				if bridge != nil {
+					if !acknowledged {
+						bridge.SetWriteDeadline(time.Now().Add(time.Second))
+						_, err := bridge.Write([]byte{'F'})
+						bridge.SetWriteDeadline(time.Time{})
+						if err == nil {
+							break
+						}
+						bridge.Close()
+						bridge = nil
+						continue
+					}
 					if err := claimRelayBridge(claim, bridge); err == nil {
 						break
 					} else {

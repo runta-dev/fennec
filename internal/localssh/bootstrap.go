@@ -18,10 +18,11 @@ import (
 // Ready=false before any mutation when cold installation is needed. Errors after
 // alias registration must not be replayed through a second transport.
 type LinkBootstrap struct {
-	Repair  bool   `json:"repair,omitempty"`
-	Device  string `json:"device"`
-	Alias   string `json:"alias"`
-	HostKey string `json:"host_key"`
+	RelayRevision string `json:"relay_revision,omitempty"`
+	Repair        bool   `json:"repair,omitempty"`
+	Device        string `json:"device"`
+	Alias         string `json:"alias"`
+	HostKey       string `json:"host_key"`
 }
 
 type LinkBootstrapResult struct {
@@ -35,6 +36,9 @@ type LinkBootstrapResult struct {
 }
 
 func (r LinkBootstrap) Validate() error {
+	if r.RelayRevision != "" && r.RelayRevision != legacyRelayRevision && r.RelayRevision != relayRevision {
+		return fmt.Errorf("unsupported relay revision")
+	}
 	_, _, err := AliasConfig(r.Alias, "127.0.0.1:1", r.Device, r.HostKey, true)
 	return err
 }
@@ -46,7 +50,11 @@ func BootstrapExistingLink(ctx context.Context, home string, r LinkBootstrap) (L
 	if err := ctx.Err(); err != nil {
 		return LinkBootstrapResult{}, err
 	}
-	result, err := EnsureRelay(ctx, home, r.Device, r.Repair)
+	revision := r.RelayRevision
+	if revision == "" {
+		revision = legacyRelayRevision
+	}
+	result, err := EnsureRelayProtocol(ctx, home, r.Device, revision, r.Repair)
 	if err != nil || !result.Ready {
 		return result, err
 	}
@@ -97,7 +105,7 @@ func inspectExistingRelay(ctx context.Context, home, device string, readProc fun
 	if json.Unmarshal(data, &state) != nil || state.PID <= 1 || state.Bridge < 1 || state.Bridge > 65535 || state.Agent < 1 || state.Agent > 65535 {
 		return LinkBootstrapResult{}, fmt.Errorf("invalid relay state")
 	}
-	if state.Revision != relayRevision {
+	if state.Revision != relayRevision && state.Revision != legacyRelayRevision {
 		return LinkBootstrapResult{NeedsSetup: true}, nil
 	}
 	cmdline, err := readProc(filepath.Join("/proc", strconv.Itoa(state.PID), "cmdline"))

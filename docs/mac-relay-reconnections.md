@@ -119,6 +119,13 @@ cloud may claim a replacement without replaying a command because it has not
 sent any SSH bytes yet. Once forwarding starts, neither commands nor active
 connections are replayed. Both resident and standalone Mac relay paths support
 the acknowledgement; new Mac binaries still accept legacy `F` from a v1 cloud.
+Mac bootstrap explicitly advertises v2 support. Requests from older Macs omit
+this capability and retain the v1 service and `F` handoff, even after the shared
+cloud binary upgrades. Both service revisions remain readable by the new cloud
+client. The SSH bootstrap fallback advertises via an environment variable, which
+old cloud binaries ignore. Thus upgrading another device cannot force the real
+Mac onto a protocol it does not yet support.
+
 Cold connection setup adds one bridge handshake round trip; warm existing
 connections are unchanged.
 

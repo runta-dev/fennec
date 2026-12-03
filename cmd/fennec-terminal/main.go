@@ -418,16 +418,24 @@ func run() (int, error) {
 		go cpusched.KeepPruned(ctx, 30*time.Second)
 		return 0, trafficbroker.Run(ctx, home)
 	}
-	if len(os.Args) == 3 && (os.Args[1] == "relay-serve" || os.Args[1] == "relay-ensure") {
+	if (len(os.Args) == 3 && os.Args[1] == "relay-ensure") || ((len(os.Args) == 3 || len(os.Args) == 4) && os.Args[1] == "relay-serve") {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
 		if os.Args[1] == "relay-serve" {
+			revision := "go-relay-v1"
+			if len(os.Args) == 4 {
+				revision = os.Args[3]
+			}
 			stackdump.Install(ctx, filepath.Join(home, ".local/fennec/diagnostics"))
-			return 0, localssh.ServeRelay(ctx, home, os.Args[2])
+			return 0, localssh.ServeRelay(ctx, home, os.Args[2], revision)
 		}
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		result, err := localssh.EnsureRelay(ctx, home, os.Args[2])
+		revision := os.Getenv("FENNEC_RELAY_REVISION")
+		if revision == "" {
+			revision = "go-relay-v1"
+		}
+		result, err := localssh.EnsureRelayProtocol(ctx, home, os.Args[2], revision)
 		if err != nil {
 			return 1, err
 		}

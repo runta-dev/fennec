@@ -102,3 +102,45 @@ func TestCloudClaimRejectsExpiredBridgeBeforeForwardingAgentBytes(t *testing.T) 
 		t.Fatal("relay did not stop")
 	}
 }
+
+func TestUpdatedCloudForwardsLegacyMacWithoutAcknowledgement(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	bridges, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bridges.Close()
+	agents, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agents.Close()
+	done := make(chan error, 1)
+	go func() { done <- serveRelayListeners(ctx, bridges, agents, legacyRelayRevision) }()
+	bridge, err := net.DialTimeout("tcp", bridges.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer bridge.Close()
+	bridge.SetDeadline(time.Now().Add(3 * time.Second))
+	agent, err := net.DialTimeout("tcp", agents.Addr().String(), time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	agent.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := agent.Write([]byte("command")); err != nil {
+		t.Fatal(err)
+	}
+	payload := make([]byte, len("Fcommand"))
+	if _, err := io.ReadFull(bridge, payload); err != nil || string(payload) != "Fcommand" {
+		t.Fatalf("legacy Mac cannot receive command: %q %v", payload, err)
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("legacy relay did not stop")
+	}
+}

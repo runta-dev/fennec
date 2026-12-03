@@ -208,7 +208,7 @@ func linkOnce(ctx context.Context, api *runta.Client, config LinkConfig, device,
 	prepared := false
 	if config.Bootstrap != nil {
 		phase := launchprofile.Begin("connector.resident")
-		result, prepareErr := config.Bootstrap(setupCtx, LinkBootstrap{Device: device, Alias: alias, HostKey: hostKey, Repair: config.repair})
+		result, prepareErr := config.Bootstrap(setupCtx, LinkBootstrap{Device: device, Alias: alias, HostKey: hostKey, Repair: config.repair, RelayRevision: relayRevision})
 		phase()
 		if prepareErr != nil {
 			return prepareErr

@@ -42,6 +42,14 @@ func TestExistingRelayRequiresRevisionProcessIdentityAndListener(t *testing.T) {
 	if err != nil || !result.Ready || result.NeedsSetup {
 		t.Fatalf("valid relay: %+v %v", result, err)
 	}
+	state["revision"] = legacyRelayRevision
+	save()
+	result, err = inspectExistingRelay(context.Background(), home, device, read)
+	if err != nil || !result.Ready || result.Revision != legacyRelayRevision {
+		t.Fatalf("legacy Mac relay was rejected after cloud upgrade: %+v %v", result, err)
+	}
+	state["revision"] = relayRevision
+	save()
 	if _, err = inspectExistingRelay(context.Background(), home, device, func(string) ([]byte, error) { return []byte("unrelated process"), nil }); err == nil {
 		t.Fatal("accepted unrelated process at recorded PID")
 	}
@@ -71,7 +79,10 @@ func TestResidentConnectorFailureNeverReplaysOrClosesPeers(t *testing.T) {
 			server.Handler = func(s gliderssh.Session) { commands.Add(1); s.Exit(0) }
 		})
 		expected := errors.New("reply lost after mutation")
-		config := LinkConfig{RuntimeID: "owned", Directory: t.TempDir(), VerifiedOwner: "owner", SharedSSH: func(context.Context) (*ssh.Client, error) { return client, nil }, Bootstrap: func(context.Context, LinkBootstrap) (LinkBootstrapResult, error) {
+		config := LinkConfig{RuntimeID: "owned", Directory: t.TempDir(), VerifiedOwner: "owner", SharedSSH: func(context.Context) (*ssh.Client, error) { return client, nil }, Bootstrap: func(_ context.Context, request LinkBootstrap) (LinkBootstrapResult, error) {
+			if request.RelayRevision != relayRevision {
+				t.Fatal("updated Mac did not advertise acknowledged bridge support")
+			}
 			if ambiguous {
 				return LinkBootstrapResult{}, nil
 			}
