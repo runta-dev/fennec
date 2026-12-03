@@ -42,6 +42,15 @@ const QUEUES_GAP: f32 = 2.0;
 const OTHER_ROW_HEIGHT: f32 = 30.0;
 const OTHER_ICON: f32 = 16.0;
 
+/// FEN-749: where a Sessions row's icon comes from.
+#[derive(Debug, PartialEq)]
+pub(super) enum RowIcon {
+    /// The agent's own icon (Claude, Codex, Kimi…).
+    Agent(String),
+    /// The foreground program's, as its tab shows it.
+    Program,
+}
+
 /// FEN-749: a one-line sidebar row, the early Sessions list's: the icon
 /// at the row's padding, then the title.
 fn rail_compact_row(icon: impl IntoElement, name: SharedString, bright: bool) -> Div {
@@ -911,7 +920,7 @@ impl FennecWindow {
         let query = query.trim().to_lowercase();
         let rows: Vec<AnyElement> = sessions::other_sessions(&self.sessions)
             .into_iter()
-            .map(|s| (s, sessions::other_session_title(s)))
+            .map(|s| (s, self.other_row_face(s).0))
             .filter(|(s, title)| {
                 query.is_empty()
                     || title.to_lowercase().contains(&query)
@@ -920,7 +929,12 @@ impl FennecWindow {
             .map(|(s, title)| {
                 let address = s.address.clone();
                 let selected = matches!(route, Some(Route::Session(a)) if a == &address);
-                let icon = ui::agent_icon(&s.agent, OTHER_ICON);
+                let icon = match self.other_row_face(s).1 {
+                    RowIcon::Agent(agent) => ui::agent_icon(&agent, OTHER_ICON),
+                    RowIcon::Program => {
+                        self.program_icon(s.address.strip_prefix("local:").unwrap_or(&s.address), &s.agent, OTHER_ICON)
+                    }
+                };
                 let status = match s.state {
                     sessions::State::Working => {
                         Some(ui::activity_spinner(SharedString::from(format!("rail-other-spinner-{}", s.name))))
@@ -994,6 +1008,24 @@ impl FennecWindow {
                 )
                 .into_any_element(),
         )
+    }
+
+    /// FEN-749 (#2994, #3011): a Sessions row's title and icon, live as its
+    /// tab's: the current directory (`directories`, the foreground program's
+    /// cwd) as `directory_label` names it, else the session's name; an
+    /// agent's own icon, else the foreground program's from the activity
+    /// service (`program_icon`, the tab's; zsh, vim, node, Python…, or the
+    /// terminal glyph). As Fennec's early Sessions list (e0b8a066).
+    pub(super) fn other_row_face(&self, s: &sessions::Session) -> (String, RowIcon) {
+        let key = s.address.strip_prefix("local:").unwrap_or(&s.address);
+        let path = self.directories.get(key).filter(|p| !p.is_empty()).map(String::as_str).unwrap_or(&s.directory);
+        let label = sessions::directory_label(path);
+        let title = if label.is_empty() { s.name.clone() } else { label };
+        let icon = match sessions::agent_icon(&s.agent) {
+            Some(_) => RowIcon::Agent(s.agent.clone()),
+            None => RowIcon::Program,
+        };
+        (title, icon)
     }
 
     /// No project to show yet. The board always has one (FEN-231: the

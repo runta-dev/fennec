@@ -53,7 +53,13 @@ pub fn other_sessions(sessions: &[Session]) -> Vec<&Session> {
         .iter()
         .filter(|s| (s.address.starts_with("cloud:") || is_desktop_shell(s)) && s.queue.is_empty() && s.request.is_none() && !s.internal)
         .collect();
-    out.sort_by(|a, b| b.since_ms.cmp(&a.since_ms).then_with(|| a.name.cmp(&b.name)));
+    // This Mac's terminals first, then the cloud computer's, as the early
+    // Sessions list put plain local shells above the rest (63431fac).
+    out.sort_by(|a, b| {
+        a.address.starts_with("cloud:").cmp(&b.address.starts_with("cloud:"))
+            .then(b.since_ms.cmp(&a.since_ms))
+            .then_with(|| a.name.cmp(&b.name))
+    });
     out
 }
 
@@ -67,21 +73,26 @@ fn is_desktop_shell(s: &Session) -> bool {
 /// The row title of a session outside every project: its working
 /// directory's name, else its session name (FEN-749).
 pub fn other_session_title(session: &Session) -> String {
-    let directory = session.directory.trim_end_matches('/');
-    std::path::Path::new(directory)
+    let label = directory_label(&session.directory);
+    if label.is_empty() { session.name.clone() } else { label }
+}
+
+/// A working directory as a sidebar row names it: its last folder, "~" for
+/// the home folder (FEN-749, as Fennec's early Sessions list, e0b8a066).
+pub fn directory_label(path: &str) -> String {
+    let path = path.trim_end_matches('/');
+    if path.is_empty() {
+        return String::new();
+    }
+    if std::env::var("HOME").ok().as_deref().map(|h| h.trim_end_matches('/')) == Some(path) || is_home(path) {
+        return "~".into();
+    }
+    std::path::Path::new(path)
         .file_name()
-        .and_then(|n| n.to_str())
-        // The home folder names the account, not the work.
-        .filter(|n| !n.is_empty() && !is_home(directory))
-        .map(str::to_owned)
-        .unwrap_or_else(|| {
-            // A Mac terminal's name is only a timestamp.
-            if is_desktop_shell(session) {
-                crate::i18n::t("rail_terminal_local").to_string()
-            } else {
-                session.name.clone()
-            }
-        })
+        .and_then(|p| p.to_str())
+        .filter(|p| !p.is_empty())
+        .unwrap_or(path)
+        .to_owned()
 }
 
 fn is_home(directory: &str) -> bool {
@@ -469,7 +480,7 @@ mod other_session_tests {
             other,
             vec![
                 ("heart-left".to_owned(), "website".to_owned()),
-                ("quiet-moon".to_owned(), "quiet-moon".to_owned()),
+                ("quiet-moon".to_owned(), "~".to_owned()),
                 ("thorn-hill".to_owned(), "thorn-hill".to_owned()),
             ]
         );

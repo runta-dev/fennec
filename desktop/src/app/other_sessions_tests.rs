@@ -133,8 +133,8 @@ fn right_click_offers_stop_session(cx: &mut TestAppContext) {
 }
 
 // FEN-749: a cloud Terminal (agent "shell") is a session outside every
-// project, drawn with the terminal glyph and titled by its name (its folder
-// is the home folder).
+// project, drawn with the terminal glyph and titled "~" (its folder is the
+// home folder).
 #[test]
 fn a_cloud_terminal_is_listed_by_its_name() {
     let mut shell = session("cloud:t9", "quiet-pond", "/root", "", State::Idle, 5);
@@ -142,7 +142,7 @@ fn a_cloud_terminal_is_listed_by_its_name() {
     let list = [shell];
     let other = crate::sessions::other_sessions(&list);
     assert_eq!(other.len(), 1);
-    assert_eq!(crate::sessions::other_session_title(other[0]), "quiet-pond");
+    assert_eq!(crate::sessions::other_session_title(other[0]), "~");
     assert!(crate::sessions::agent_icon(&other[0].agent).is_none());
 }
 
@@ -159,5 +159,39 @@ fn a_local_terminal_is_listed_as_local() {
     let rows = crate::sessions::other_sessions(&list);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].address, "t4");
-    assert_eq!(crate::sessions::other_session_title(rows[0]), crate::i18n::t("rail_terminal_local").to_string());
+    // #2994: "Terminal (Local)" names only the + menu's item, never a row.
+    assert_eq!(crate::sessions::other_session_title(rows[0]), "~");
+}
+
+// FEN-749 (#3011): a local terminal's row follows it as its tab does: the
+// foreground program's icon (python3, then zsh again) and the current
+// folder (after `cd`). An agent keeps its own icon. Local rows come before
+// the cloud computer's.
+#[gpui::test]
+fn a_rows_icon_and_title_follow_the_program_and_folder(cx: &mut TestAppContext) {
+    use super::rail::RowIcon;
+    let mut local = session("t4", "desktop-1796298000000", "/Users/me", "", State::Idle, 1);
+    local.agent = "zsh".into();
+    let (app, cx) = window(cx, vec![local, session("cloud:t1", "heart-left", "/root/.fen/heart-left", "", State::Idle, 50)]);
+    let face = |app: &FennecWindow| {
+        let s = app.sessions.iter().find(|s| s.address == "t4").unwrap();
+        app.other_row_face(s)
+    };
+    app.update(cx, |app, _| {
+        let order: Vec<_> = crate::sessions::other_sessions(&app.sessions).iter().map(|s| s.address.clone()).collect();
+        assert_eq!(order, ["t4", "cloud:t1"], "this Mac's terminals first");
+        assert_eq!(face(app), ("~".to_owned(), RowIcon::Program));
+        let cloud = app.sessions.iter().find(|s| s.address == "cloud:t1").unwrap();
+        assert_eq!(app.other_row_face(cloud), ("heart-left".to_owned(), RowIcon::Agent("codex".into())));
+        // python3: the activity service names the program; the row draws its icon.
+        app.activity = serde_json::json!({"t4": {"program": {"name": "Python", "icon": "icons/python.svg"}, "group_state": "idle"}});
+        app.apply_activity();
+        assert_eq!(app.program("t4")["icon"], "icons/python.svg");
+        assert_eq!(face(app).1, RowIcon::Program, "not the Python name as a title");
+        // exit, then cd ~/work: zsh again, and the folder's name.
+        app.activity = serde_json::json!({"t4": {"program": {"name": "zsh"}, "group_state": "idle"}});
+        app.apply_activity();
+        app.directories.insert("t4".into(), "/Users/me/work".into());
+        assert_eq!(face(app).0, "work");
+    });
 }
