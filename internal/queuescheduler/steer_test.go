@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"fennec/internal/board"
 )
@@ -48,5 +49,98 @@ func TestReplyWhileWorkingIsTypedIntoTheSession(t *testing.T) {
 	done, err := store.Complete(p.ID, request.Number, request.Session, "claude", "Done, and going well", board.Resolved)
 	if err != nil || done.Status != board.Review {
 		t.Fatal(done.Status, err)
+	}
+}
+
+// agentSteerExecutor serves a steer from the fake terminal of submit_confirm_test.go.
+type agentSteerExecutor struct {
+	executorFixture
+	agent *fakeAgent
+}
+
+func (e *agentSteerExecutor) Query(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	return e.agent.query(ctx, method, params)
+}
+
+// steerFixture has a run working in a live session and a reply typed into it.
+func steerFixture(t *testing.T, agent *fakeAgent) (Scheduler, board.Store, board.Project, board.Request) {
+	t.Helper()
+	fastConfirm(t)
+	store := board.Store{Home: t.TempDir(), Role: "local"}
+	p, _ := store.CreateProject(board.Project{Name: "Thread", Workers: []board.Worker{{Agent: "claude", On: true}}})
+	store.SetPrimary(true)
+	request, _ := store.CreateRequest(p.ID, "me", "Question", "Start")
+	e := &agentSteerExecutor{agent: agent}
+	s := Scheduler{Store: store, Executor: e, Command: "fen"}
+	step(t, s)
+	request, _ = store.Request(p.ID, request.Number)
+	e.sessions = []Session{{ID: request.Session, State: "live", Status: "working", Address: "t1"}}
+	store.FollowUp(p.ID, request.Number, "me", "How is it going?", nil)
+	return s, store, p, request
+}
+
+// A steer is confirmed like a first prompt: its Enter can be swallowed too.
+func TestSteerWhosePlaceholderClearsAfterEnterIsRecordedAsSent(t *testing.T) {
+	agent := &fakeAgent{status: "working", turn: 4, drops: 1, readable: true, chrome: "Working...\n"}
+	s, store, p, request := steerFixture(t, agent)
+	confirmWindow = 5 * time.Second
+	step(t, s)
+	step(t, s)
+	if !agent.sent || agent.presses == 0 {
+		t.Fatalf("the steer was never submitted: sent=%v presses=%d", agent.sent, agent.presses)
+	}
+	current, _ := store.Request(p.ID, request.Number)
+	if current.Status != board.Working || current.HasPendingFollowUp() {
+		t.Fatal("steer not recorded as sent:", current.Status, current.HasPendingFollowUp())
+	}
+}
+
+func TestSteerWhosePlaceholderNeverClearsFails(t *testing.T) {
+	agent := &fakeAgent{status: "working", turn: 4, persist: true, readable: true, chrome: "Working...\n"}
+	s, store, p, request := steerFixture(t, agent)
+	err := s.Step(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, _ := store.Request(p.ID, request.Number)
+	if current.Status != board.Unknown || !current.HasPendingFollowUp() {
+		t.Fatal("unconfirmed steer left the session working:", current.Status, current.HasPendingFollowUp())
+	}
+	if agent.presses <= maxResubmits {
+		t.Fatal("Enter was not retried while the placeholder was visible:", agent.presses)
+	}
+}
+
+func TestSteerWithoutPlaceholderIsConfirmedAtOnce(t *testing.T) {
+	agent := &fakeAgent{status: "working", turn: 4, readable: true}
+	s, store, p, request := steerFixture(t, agent)
+	confirmWindow = time.Minute
+	step(t, s)
+	current, _ := store.Request(p.ID, request.Number)
+	if current.Status != board.Working || current.HasPendingFollowUp() || agent.presses != 0 {
+		t.Fatal(current.Status, current.HasPendingFollowUp(), agent.presses)
+	}
+}
+
+// A steer typed into Cursor while it runs a long shell is queued in its
+// follow-ups box; the steer is recorded as sent only once Enter took it.
+func TestSteerQueuedInFollowUpsIsSubmitted(t *testing.T) {
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, drops: 1, readable: true, queued: "enter steer · ↑ select/edit · esc cancel"}
+	s, store, p, request := steerFixture(t, agent)
+	confirmWindow = 5 * time.Second
+	step(t, s)
+	current, _ := store.Request(p.ID, request.Number)
+	if !agent.sent || current.Status != board.Working || current.HasPendingFollowUp() {
+		t.Fatal("queued steer not submitted:", agent.sent, current.Status, current.HasPendingFollowUp())
+	}
+}
+
+func TestSteerStuckInFollowUpsFailsWithAReason(t *testing.T) {
+	agent := &fakeAgent{statusless: true, reportAfter: 1 << 30, persist: true, readable: true, queued: "enter steer · ↑ select/edit · esc cancel"}
+	s, store, p, request := steerFixture(t, agent)
+	step(t, s)
+	current, _ := store.Request(p.ID, request.Number)
+	if current.Status != board.Unknown || !current.HasPendingFollowUp() {
+		t.Fatal("stuck steer left the session working:", current.Status, current.HasPendingFollowUp())
 	}
 }
