@@ -1379,13 +1379,25 @@ func TestPersonaTotalsNoteOnlyOnPersona(t *testing.T) {
 		t.Error("story deck lacks the persona totals note")
 	}
 	bare := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{ID: "persona", Lines: []string{"You're the Conductor", "x"}, Vars: map[string]any{"persona": "conductor"}}}}
-	if p, _ := Card(bare, 1); !strings.Contains(string(p), personaTotalsNote) {
-		t.Error("persona card without highlights lacks the note")
+	if p, _ := Card(bare, 1); !strings.Contains(string(p), `<div class="excl">`+personaTotalsNote+`</div>`) ||
+		strings.Index(string(p), personaTotalsNote) > strings.Index(string(p), `<div class="foot">`) {
+		t.Error("persona card without highlights lacks the note above the footer")
 	}
 	for n, c := range r.Cards {
 		page, err := Card(r, n+1)
 		if err != nil {
 			t.Fatal(err)
+		}
+		if c.ID == "persona" {
+			note, foot := strings.Index(string(page), `<div class="excl">`+personaTotalsNote+`</div>`), strings.Index(string(page), `<div class="foot">`)
+			if note < 0 || foot < 0 || note > foot {
+				t.Errorf("persona note at %d, footer at %d: want the note before the footer", note, foot)
+			}
+			for _, before := range []string{` persona-name`, `class="stats"`, `class="hl"`} {
+				if i := strings.Index(string(page), before); i < 0 || i > note {
+					t.Errorf("%s at %d: want it before the note at %d", before, i, note)
+				}
+			}
 		}
 		if got, want := strings.Contains(string(page), personaTotalsNote), c.ID == "persona"; got != want {
 			t.Errorf("card %q: note present = %v, want %v", c.ID, got, want)

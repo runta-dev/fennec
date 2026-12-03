@@ -143,6 +143,7 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .ca .sty{margin-top:18px;font-size:42px;font-weight:500;letter-spacing:-.6px;line-height:1.35;color:#3a3a3a}
 .ca .kpi{margin-top:36px;font-size:80px;font-weight:600;letter-spacing:-2.5px;line-height:1.1;color:#202020}
 .ca .excl,.c5 .excl{margin-top:16px;font-size:28px;font-weight:500;letter-spacing:-.3px;line-height:1.35;color:var(--muted)}
+.c5 .wrap>.excl{position:absolute;left:96px;right:96px;bottom:148px;margin-top:0}
 .ca .panel{margin-top:44px;border:1px solid var(--border);border-radius:28px;background:var(--soft);padding:8px 32px}
 .ca .ag{display:flex;gap:20px;align-items:flex-start;padding:18px 0;border-top:1px solid var(--border)}
 .ca .ag:first-child{border-top:0}
@@ -454,7 +455,7 @@ body.single .start{position:static;width:1080px;height:1920px;inset:auto}
 .story .c5.pre:not(.skip) .art{filter:brightness(0)}
 .story .c5.pre:not(.skip) .pre-lede{display:inline}
 .story .c5.pre:not(.skip) .rev-lede{display:none}
-.story .c5.pre:not(.skip) .persona-name,.story .c5.pre:not(.skip) .pl,.story .c5.pre:not(.skip) .stats,.story .c5.pre:not(.skip) .hl{opacity:0;visibility:hidden}
+.story .c5.pre:not(.skip) .persona-name,.story .c5.pre:not(.skip) .pl,.story .c5.pre:not(.skip) .stats,.story .c5.pre:not(.skip) .hl,.story .c5.pre:not(.skip) .wrap>.excl{opacity:0;visibility:hidden}
 .story .c5.on.pre .art,.story .c5.on.pre .pre-lede{animation:rv-fade .3s ease-out both}
 .story .c5.on.revealed .rev-lede,.story .c5.on.revealed .persona-name{animation:rv-fade .35s ease-out both}
 /* a tap finishes the entry at once */
