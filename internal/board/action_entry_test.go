@@ -60,6 +60,15 @@ func TestLoginScreenAndConfirmationShareLatestMessage(t *testing.T) {
 				t.Fatalf("old screen was not presented again: %+v %v", latest, err)
 			}
 			old := decisionMessage(t, store, project.ID, screen.ID)
+			channel, _ = store.Main(project.ID)
+			for _, message := range channel.Messages {
+				if message.Computer != nil && message.Computer.ID == screen.Computer.ID {
+					if message.ID != latest.ID {
+						t.Fatal("an older browser service would finish the retired presentation instead of the latest request")
+					}
+					break
+				}
+			}
 			if old.Computer.State != "done" || old.Form != nil && old.Form.State != "closed" || old.Proposal != nil && old.Proposal.State != ProposalClosed {
 				t.Fatal("old request remains actionable")
 			}

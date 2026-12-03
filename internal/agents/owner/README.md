@@ -11,6 +11,9 @@ The board validates entries before writing, joins confirmation to the worker's
 screen, and presents an older screen again at the end while retiring its previous
 presentation and pending request. Updated authorization links likewise replace
 older requests at the end. Repeating an unchanged request stays in place.
+Retired presentations release their browser ID, so an already-running older
+browser service can still complete the current presentation without restarting
+the person's login browser during deployment.
 The owner receives active screen IDs and states in its context and translates
 worker instructions into the person's language. Login wording without an entry
 or an inline HTTP(S) link is rejected for manual action requests; ordinary manual
