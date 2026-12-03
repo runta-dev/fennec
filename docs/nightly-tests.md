@@ -16,6 +16,10 @@ self-hosted machines:
 - macOS/iOS: one Jarvis runner with `fennec-nightly`, running package,
   platform, Desktop and iOS suites sequentially. Each suite leases a
   shared machine slot; a second runner is not occupied by this workflow.
+  CI uses only the last configured pool slot, preserving the earlier slots
+  for acceptance packaging when the pool has more than one slot. Internal
+  cache fallback retains this machine-wide slot identity and disk admission;
+  it must not reset the CI slot to slot 1 and contend with acceptance there.
 - BYOC: the existing image workflow is called after Linux checks, with
   `run_tests: true`. Its image, browser, bootstrap and end-to-end checks
   run on the existing Linux machine. Ordinary main pushes no longer

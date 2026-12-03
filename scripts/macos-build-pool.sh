@@ -97,6 +97,9 @@ pool_acquire() {
     fi
     if pool_has_room; then
       pool_slot=1
+      case "${tag:-}" in
+        ci-*) pool_slot=$pool_slots ;;
+      esac
       while [ "$pool_slot" -le "$pool_slots" ]; do
         pool_lock=$(pool_lock_path "$pool_slot")
         exec 9>>"$pool_lock"
