@@ -71,20 +71,21 @@ func sumTokens(byModel map[string]Tokens) *Tokens {
 
 // Stats is one agent's year, or every agent's combined.
 type Stats struct {
-	Sessions            int     `json:"sessions"`
-	ActiveDays          int     `json:"active_days"`
-	MessagesFromMe      int     `json:"messages_from_me"`
-	WordsFromMe         int     `json:"words_from_me"`
-	Events              int     `json:"timestamped_events"`
-	BusiestHour         int     `json:"busiest_hour_local"`
-	BusiestWeekday      string  `json:"busiest_weekday"`
-	BusiestMonth        string  `json:"busiest_month"`
-	HourHistogram       [24]int `json:"hour_histogram"`
-	LongestFocusMinutes int     `json:"longest_focus_active_minutes"`
-	TotalRunMinutes     int     `json:"total_run_minutes"`
-	LongestBackAndForth int     `json:"longest_back_and_forth"`
-	FirstDate           string  `json:"first_date"`
-	LastDate            string  `json:"last_date"`
+	Sessions            int       `json:"sessions"`
+	ActiveDays          int       `json:"active_days"`
+	MessagesFromMe      int       `json:"messages_from_me"`
+	WordsFromMe         int       `json:"words_from_me"`
+	Events              int       `json:"timestamped_events"`
+	BusiestHour         int       `json:"busiest_hour_local"`
+	BusiestWeekday      string    `json:"busiest_weekday"`
+	BusiestMonth        string    `json:"busiest_month"`
+	HourHistogram       [24]int   `json:"hour_histogram"`
+	LongestFocusMinutes int       `json:"longest_focus_active_minutes"`
+	TotalRunMinutes     int       `json:"total_run_minutes"`
+	LongestBackAndForth int       `json:"longest_back_and_forth"`
+	FirstDate           string    `json:"first_date"`
+	LastDate            string    `json:"last_date"`
+	LastUsed            time.Time `json:"-"`
 	// Tokens is the sum of TokensByModel. Agents whose local logs record no
 	// token counts have none and list "tokens" in Unavailable; tokens are
 	// never estimated from words.
@@ -132,6 +133,13 @@ type Report struct {
 	Unreadable map[string]int `json:"unreadable_files,omitempty"`
 	// Pasted is set only by --agent-line.
 	Pasted []PastedLine `json:"pasted_lines,omitempty"`
+	// AskAsked is set when the person agreed to ask their agents and the
+	// ask ran. AgentQuotes are the notes it returned and AskSkipped the
+	// agents that returned none. Without it the greeting card shows the
+	// declined placeholder.
+	AskAsked    bool         `json:"ask_asked,omitempty"`
+	AgentQuotes []AgentQuote `json:"agent_quotes,omitempty"`
+	AskSkipped  []AskSkip    `json:"ask_skipped,omitempty"`
 }
 
 // session is one conversation's activity inside the year. Times are Unix
@@ -148,6 +156,7 @@ type session struct {
 	userTimes            []int64      // when each userWords message was sent
 	userUnits            []int        // each message's length in Units
 	tokens               []tokenEvent // this session's share of the token total
+	excluded             bool         // true when this session is an ask's own
 }
 
 type modelToken struct {
@@ -360,6 +369,7 @@ func summarize(sessions []session, loc *time.Location) Stats {
 	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
 	s.FirstDate = time.UnixMilli(times[0]).In(loc).Format(time.DateOnly)
 	s.LastDate = time.UnixMilli(times[len(times)-1]).In(loc).Format(time.DateOnly)
+	s.LastUsed = time.UnixMilli(times[len(times)-1]).UTC()
 	start := times[0]
 	var longest, total int64
 	for i := 1; i <= len(times); i++ {

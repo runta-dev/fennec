@@ -61,6 +61,11 @@ type desktopPreferences struct {
 	// upgrades from pre-FEN-171 configs that explicitly set fennec_terminal=true
 	// preserve that opt-in until fennec_desktop is explicitly saved.
 	FennecDesktop bool `json:"fennec_desktop,omitempty"`
+	// AgentsWrapped shows the Agents Wrapped entry (developer options), and
+	// WrappedReadConsent remembers its required consent to read local logs.
+	// Asking agents is never remembered.
+	AgentsWrapped      bool `json:"agents_wrapped,omitempty"`
+	WrappedReadConsent bool `json:"wrapped_read_consent,omitempty"`
 }
 
 // magpieFor reports whether Magpie serves agent: on in Settings, not turned off
@@ -315,6 +320,8 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			GetStartedHidden *bool           `json:"get_started_hidden"`
 			GetStartedDone   *bool           `json:"get_started_done"`
 			FennecDesktop    *bool           `json:"fennec_desktop"`
+			AgentsWrapped    *bool           `json:"agents_wrapped"`
+			WrappedConsent   *bool           `json:"wrapped_read_consent"`
 		}
 		if json.Unmarshal(raw, &request) != nil {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Invalid settings"}
@@ -375,6 +382,12 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 		if request.GetStartedDone != nil && !importing {
 			// Completion records a successful first use, not current cloud readiness.
 			next.GetStartedDone = next.GetStartedDone || *request.GetStartedDone
+		}
+		if request.AgentsWrapped != nil && !importing {
+			next.AgentsWrapped = *request.AgentsWrapped
+		}
+		if request.WrappedConsent != nil && !importing {
+			next.WrappedReadConsent = *request.WrappedConsent
 		}
 		if request.FennecDesktop != nil && !importing {
 			next.FennecDesktop = *request.FennecDesktop

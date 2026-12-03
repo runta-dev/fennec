@@ -3,6 +3,7 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -13,13 +14,18 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
+	"unicode/utf8"
 
+	"fennec/internal/launcher"
 	"fennec/internal/wrapped"
 	"fennec/internal/wrapped/render"
 )
 
 const wrappedUsage = "usage: fen wrapped [--yes] [--year <yyyy>] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]"
+
+const defaultAskAgentTimeout = 90 * time.Second
 
 // wrappedIO is what "fen wrapped" talks to; tests replace it.
 type wrappedIO struct {
@@ -36,6 +42,9 @@ type wrappedIO struct {
 	collect          func(home string, opt wrapped.Options) wrapped.Report
 	detect           func(home string) []string
 	displayName      func() string
+	askTimeout       time.Duration
+	resolveAgent     func(agent string) bool
+	askAgent         func(ctx context.Context, agent, prompt string) (string, error)
 }
 
 // wrappedCommand builds the local year in review. It asks before reading;
@@ -55,6 +64,9 @@ func wrappedCommand(arguments []string, output io.Writer) error {
 		home: home, cacheDir: cache, getenv: os.Getenv, goos: runtime.GOOS, hostname: host,
 		open: openInBrowser, now: time.Now, chrome: render.FindChrome, writeDeck: render.Write,
 		collect: wrapped.Collect, detect: wrapped.Detect, displayName: render.DisplayName,
+		askTimeout:   defaultAskAgentTimeout,
+		resolveAgent: func(agent string) bool { return localAgentAvailable(agent, home, os.Getenv) },
+		askAgent:     runLocalAgentAsk,
 	})
 }
 
@@ -128,10 +140,29 @@ func parseWrapped(arguments []string, year int) (wrappedFlags, error) {
 const supportedAgents = "fen wrapped reads Claude Code, Codex, Cursor, Grok CLI, Grok Bot, Pi, Kimi Code and Antigravity. Use one of them, then run fen wrapped again."
 
 func writeWrappedConsent(w io.Writer) {
-	fmt.Fprintln(w, "Fen Wrapped will run on this computer to generate your Agents Wrapped. Nothing leaves this machine.")
-	fmt.Fprintln(w, "It makes no model calls and uses 0 tokens.")
-	fmt.Fprintln(w, "It computes counts only (sessions, messages, days, tokens where available).")
-	fmt.Fprintln(w, "No session or conversation content is shown, stored, or uploaded.")
+	for _, line := range wrapped.ReadConsent() {
+		fmt.Fprintln(w, line)
+	}
+}
+
+// writeAskConsent is the optional question: the question line, then the
+// same lines the panel shows under it, then [y/N].
+func writeAskConsent(w io.Writer) {
+	fmt.Fprintln(w)
+	fmt.Fprintln(w, wrapped.AskQuestion)
+	for _, line := range wrapped.AskConsent() {
+		fmt.Fprintln(w, line)
+	}
+	fmt.Fprint(w, "[y/N] ")
+}
+
+// confirmAskAgents asks the optional question. Only y or yes agrees;
+// Enter, anything else or end of input is no.
+func confirmAskAgents(in *bufio.Reader, w io.Writer) bool {
+	writeAskConsent(w)
+	answer, _ := in.ReadString('\n')
+	a := strings.ToLower(strings.TrimSpace(answer))
+	return a == "y" || a == "yes"
 }
 
 func runWrapped(arguments []string, w wrappedIO) error {
@@ -144,19 +175,23 @@ func runWrapped(arguments []string, w wrappedIO) error {
 		return errors.New("No agent history found on this machine, so there is nothing to wrap yet.\n" + supportedAgents)
 	}
 	writeWrappedConsent(w.stderr)
+	in := bufio.NewReader(w.stdin)
 	if !f.yes {
 		if !w.stdinTTY {
 			return errors.New("fen wrapped: cannot ask for confirmation here; run it in a terminal or pass --yes")
 		}
 		fmt.Fprint(w.stderr, "Continue? [Y/n] ")
 		// Enter or y means yes. End of input with no answer is not a yes.
-		answer, err := bufio.NewReader(w.stdin).ReadString('\n')
+		answer, err := in.ReadString('\n')
 		a := strings.ToLower(strings.TrimSpace(answer))
 		if err != nil && a == "" || a != "" && a != "y" && a != "yes" {
 			fmt.Fprintln(w.stderr, "Nothing was read.")
 			return nil
 		}
 	}
+	// Asking agents costs their quota, so it needs its own yes every time:
+	// --yes and --json never ask and never start an agent.
+	askAgents := !f.yes && !f.json && w.stdinTTY && confirmAskAgents(in, w.stderr)
 	report := w.collect(w.home, wrapped.Options{Year: f.year, Location: time.Local})
 	if f.lines != nil {
 		if err := report.ApplyPasted(f.lines); err != nil {
@@ -171,6 +206,9 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	}
 	if len(report.Agents) == 0 {
 		return fmt.Errorf("No agent history could be read for %d, so there is nothing to wrap yet. Check that this account can read the agents' folders.", f.year)
+	}
+	if askAgents {
+		askLocalAgents(&report, w)
 	}
 	if f.json {
 		data, err := wrapped.Encode(report)
@@ -419,4 +457,220 @@ func (q quietLog) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
+}
+
+func localAgentAvailable(agent, home string, getenv func(string) string) bool {
+	if !launcher.Supported[agent] {
+		return false
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	path := ""
+	if getenv != nil {
+		path = getenv("PATH")
+	}
+	shimDir := filepath.Join(home, ".local", "share", "fennec", "shims")
+	_, err = launcher.ResolveOriginal(agent, path, shimDir, self)
+	return err == nil
+}
+
+func agentDisplayName(agent string) string {
+	if name := wrapped.AgentName(agent); name != "" {
+		return name
+	}
+	return agent
+}
+
+func agentCLIName(agent string) string {
+	if agent == "cursor" {
+		return "cursor-agent"
+	}
+	return agent
+}
+
+// askLocalAgents walks the ranked agents and asks up to wrapped.MaxAskAgents
+// of them, each once, with wrapped.AskPrompt and nothing else. Every agent
+// that gives no note prints its reason on stderr; the notes and the skips
+// then refresh only the greeting card.
+func askLocalAgents(report *wrapped.Report, w wrappedIO) {
+	resolve := w.resolveAgent
+	if resolve == nil {
+		resolve = func(agent string) bool { return localAgentAvailable(agent, w.home, w.getenv) }
+	}
+	ask := w.askAgent
+	if ask == nil {
+		ask = runLocalAgentAsk
+	}
+	timeout := w.askTimeout
+	if timeout <= 0 {
+		timeout = defaultAskAgentTimeout
+	}
+	var quotes []wrapped.AgentQuote
+	var skips []wrapped.AskSkip
+	skip := func(agent, reason, detail string) {
+		fmt.Fprintf(w.stderr, "%s skipped: %s\n", agentDisplayName(agent), detail)
+		skips = append(skips, wrapped.AskSkip{Agent: agent, Reason: reason})
+	}
+	asked := 0
+	for _, agent := range wrapped.RankAskCandidates(report.Agents, w.now()) {
+		if asked >= wrapped.MaxAskAgents {
+			break
+		}
+		if !wrapped.Askable(agent) {
+			continue
+		}
+		if !resolve(agent) {
+			skip(agent, wrapped.SkipNotFound, agentCLIName(agent)+" CLI not found")
+			continue
+		}
+		asked++
+		fmt.Fprintf(w.stderr, "Asking %s...\n", agentDisplayName(agent))
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		raw, err := ask(ctx, agent, wrapped.AskPrompt)
+		cancel()
+		line, rejected := wrapped.QuoteFromReply(raw, wrapped.ProjectNamesForAsk(*report))
+		if err == nil && line != "" && !looksSignedOut(raw) {
+			fmt.Fprintf(w.stderr, "%s signed your card.\n", agentDisplayName(agent))
+			quotes = append(quotes, wrapped.AgentQuote{Agent: agent, Line: line})
+			continue
+		}
+		reason, detail := askSkipReason(agent, err, raw, rejected, timeout)
+		skip(agent, reason, detail)
+	}
+	report.ApplyAskResults(quotes, skips)
+}
+
+// askRunError is a finished ask process that failed, with what it printed.
+type askRunError struct {
+	err            error
+	stdout, stderr string
+	exitCode       int
+}
+
+func (e *askRunError) Error() string { return e.err.Error() }
+func (e *askRunError) Unwrap() error { return e.err }
+
+func runLocalAgentAsk(ctx context.Context, agent, prompt string) (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return runLocalAgentAskWithExe(ctx, exe, agent, prompt)
+}
+
+// runLocalAgentAskWithExe runs "exe local-agent <agent> <args>" in a fresh
+// empty directory that is removed afterwards. Stdin is closed and the quote
+// comes from stdout only. The child gets its own session, so it has no
+// controlling terminal: an agent CLI that touches /dev/tty from a
+// background process group would otherwise be stopped by SIGTTOU or
+// SIGTTIN and sit there until the timeout. The whole group is killed on
+// timeout.
+func runLocalAgentAskWithExe(ctx context.Context, exe, agent, prompt string) (string, error) {
+	tmpDir, err := os.MkdirTemp("", wrapped.AskTempDirPrefix)
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmpDir)
+	args, ok := wrapped.AskAgentArgs(agent, prompt, tmpDir)
+	if !ok {
+		return "", fmt.Errorf("agent %q has no read-only ask mode", agent)
+	}
+	cmd := exec.CommandContext(ctx, exe, append([]string{"local-agent", agent}, args...)...)
+	cmd.Dir = tmpDir
+	cmd.Stdin = nil
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+	cmd.WaitDelay = 2 * time.Second
+	err = cmd.Run()
+	out := stdout.String()
+	if ctx.Err() != nil {
+		return out, ctx.Err()
+	}
+	if err != nil {
+		code := -1
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			code = ee.ExitCode()
+		}
+		return out, &askRunError{err: err, stdout: out, stderr: stderr.String(), exitCode: code}
+	}
+	return out, nil
+}
+
+// askSkipReason is the skip code for the card and the detailed reason for
+// the terminal. A failed process shows its exit code and first stderr line,
+// redacted.
+func askSkipReason(agent string, err error, raw string, rejected bool, timeout time.Duration) (string, string) {
+	var ar *askRunError
+	errors.As(err, &ar)
+	all := raw
+	if ar != nil {
+		all = ar.stdout + "\n" + ar.stderr
+	}
+	switch {
+	case errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled):
+		return wrapped.SkipTimeout, "timed out after " + timeout.Round(time.Second).String()
+	case looksSignedOut(all):
+		return wrapped.SkipNotSignedIn, "not signed in"
+	case ar != nil && strings.Contains(ar.stderr, "is not installed"):
+		return wrapped.SkipNotFound, agentCLIName(agent) + " CLI not found"
+	case ar != nil:
+		detail := fmt.Sprintf("exit %d", ar.exitCode)
+		if first := firstNonEmptyLine(ar.stderr); first != "" {
+			detail += ": " + redactAskLine(first)
+		}
+		return wrapped.SkipFailed, detail
+	case err != nil:
+		return wrapped.SkipFailed, redactAskLine(err.Error())
+	case rejected:
+		return wrapped.SkipRejected, "the note had numbers, dates or names, so it was left off the card"
+	}
+	return wrapped.SkipEmpty, "returned empty output"
+}
+
+// looksSignedOut reports an agent CLI's sign-in message. Claude prints its
+// own on stdout, so stdout and stderr are both checked.
+func looksSignedOut(text string) bool {
+	lower := strings.ToLower(text)
+	for _, s := range []string{"not logged in", "please run /login", "please log in", "please login", "not signed in", "authentication required", "unauthorized", "invalid api key", "login required"} {
+		if strings.Contains(lower, s) {
+			return true
+		}
+	}
+	return false
+}
+
+func firstNonEmptyLine(s string) string {
+	for _, line := range strings.Split(s, "\n") {
+		if t := strings.TrimSpace(line); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+var (
+	askSecretRe = regexp.MustCompile(`(?i)(bearer\s+\S+|(api[_-]?key|token|secret|password|cookie|authorization|session)["']?\s*[=:]\s*(bearer\s+|basic\s+)?\S+|sk-[a-z0-9_-]{8,}|gh[pousr]_[a-z0-9]{8,}|eyJ[a-z0-9_-]{10,}(\.[a-z0-9_-]+)*|[a-z0-9_-]{32,})`)
+	askHomeRe   = regexp.MustCompile(`(/Users/|/home/|/root\b|~/)\S*`)
+)
+
+// redactAskLine keeps a stderr line safe for the terminal: no tokens,
+// cookies, bearer values, API keys, long secret-like strings or home paths.
+func redactAskLine(s string) string {
+	s = strings.TrimSpace(s)
+	s = askSecretRe.ReplaceAllString(s, "[redacted]")
+	s = askHomeRe.ReplaceAllString(s, "[path]")
+	if utf8.RuneCountInString(s) > 160 {
+		s = string([]rune(s)[:157]) + "..."
+	}
+	return s
 }

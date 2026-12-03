@@ -239,7 +239,7 @@ func TestSpeakersAndTies(t *testing.T) {
 	r.Total.WordsFromMe = 11
 	r.Persona = Choose(PersonaInputFrom(r))
 	cards := buildCards(r)
-	ids := []string{"words", "crew", "rhythm", "persona", "advice"}
+	ids := []string{"words", "crew", "rhythm", "persona", "notes", "advice"}
 	if len(cards) != len(ids) {
 		t.Fatalf("%d cards", len(cards))
 	}
@@ -256,11 +256,12 @@ func TestSpeakersAndTies(t *testing.T) {
 	if cards[0].Lines[0] != `Codex says... "You never stop typing."` || cards[0].Lines[1] != "5 words to me." || cards[0].Lines[2] != "That's the start of a great short story." || cards[0].Vars["words"] != 5 {
 		t.Fatalf("words lines %q", cards[0].Lines)
 	}
-	if cards[1].Lines[0] != `Grok CLI says... "You run a whole crew."` {
+	solo := IsSolo(r)
+	if cards[1].Lines[0] != `Grok CLI says... "`+soloPick(solo, crewHeadline, soloHeadline)+`"` {
 		t.Fatalf("crew line %q", cards[1].Lines)
 	}
 	// The persona footnote is fixed.
-	if cards[3].Footnote != "Your crew agrees." || cards[3].Lines[0] != "You're the "+r.Persona.Title {
+	if cards[3].Footnote != soloPick(solo, crewAgrees, soloAgrees) || cards[3].Lines[0] != "You're the "+r.Persona.Title {
 		t.Fatalf("persona %+v %q", r.Persona, cards[3].Lines)
 	}
 	if empty := buildCards(Report{Agents: map[string]Stats{}}); empty[0].Speaker != "fennec" || empty[1].Speaker != "fennec" || empty[2].Speaker != "fennec" {
@@ -461,7 +462,7 @@ func TestDeterministicAndPrivate(t *testing.T) {
 
 func TestMissingHomes(t *testing.T) {
 	r, data := collect(t, t.TempDir())
-	if len(r.Agents) != 0 || len(r.Cards) != 5 || r.Persona.Persona != "sprinter" || len(r.Highlights) != 0 || !json.Valid(data) {
+	if len(r.Agents) != 0 || len(r.Cards) != 6 || r.Persona.Persona != "sprinter" || len(r.Highlights) != 0 || !json.Valid(data) {
 		t.Fatalf("empty report %s", data)
 	}
 }
@@ -656,7 +657,7 @@ func TestTokenCounting(t *testing.T) {
 	for _, c := range r.Cards {
 		ids = append(ids, c.ID)
 	}
-	if strings.Join(ids, ",") != "tokens,words,crew,rhythm,models,persona,advice" {
+	if strings.Join(ids, ",") != "tokens,words,crew,rhythm,models,persona,notes,advice" {
 		t.Fatalf("order %v", ids)
 	}
 	tc := cardByID(r, "tokens")
