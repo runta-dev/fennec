@@ -355,7 +355,7 @@ var toolList = []map[string]any{
 				"request_messages": map[string]any{"type": "array", "items": map[string]any{"type": "integer"},
 					"description": "create: ids (the #N after the person's name) of the person's channel messages this thread comes from; the thread keeps their exact words and images to show the person. Default: the person's messages you were started for. Name them when only some of those messages are about this thread, or when the request was made earlier."},
 				"body":        map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
-				"agent":       map[string]any{"type": "string", "description": "create: optional agent to take it (claude, codex, ...), only when the person named one; empty lets the project's setting pick (a fixed agent, or the one whose subscription has the most room)."},
+				"agent":       map[string]any{"type": "string", "description": "create: explicit agent to take it (claude, codex, ...), overriding project defaults and load balancing. Set when the person named one or when recovering from an unavailable agent; empty lets the project's setting pick."},
 				"ref":         map[string]any{"type": "string", "description": "status, follow_up, answer, ask: the thread, e.g. FEN-12."},
 				"status":      map[string]any{"type": "string", "enum": []string{"done", "stop", "reopen", "retry"}},
 				"text":        map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},

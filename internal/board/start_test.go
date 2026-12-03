@@ -39,7 +39,7 @@ func TestCreateRequestStartsARunAtOnce(t *testing.T) {
 	if err = s.SetRouting(Routing{Locations: map[string]string{"claude": "local"}}); err != nil {
 		t.Fatal(err)
 	}
-	if r, _ = s.CreateRequest(p.ID, "me", "On the Mac", ""); r.RunLocation != "local" || r.Runs[0].Location != "local" || r.Session != "blue-bird" {
+	if r, _ = s.CreateRequestWith(p.ID, "me", "On the Mac", "", nil, Choice{Location: "local"}); r.RunLocation != "local" || r.Runs[0].Location != "local" || r.Session != "blue-bird" {
 		t.Fatalf("routed: %+v", r)
 	}
 	// Without a route, the computer that filed it runs it.
@@ -158,7 +158,7 @@ func TestLauncherLeavesRunsRoutedElsewhere(t *testing.T) {
 		if err := s.SetRouting(Routing{Locations: map[string]string{"claude": c.route}}); err != nil {
 			t.Fatal(err)
 		}
-		r, err := s.CreateRequest(p.ID, "me", "Not here", "")
+		r, err := s.CreateRequestWith(p.ID, "me", "Not here", "", nil, Choice{Location: c.route})
 		if err != nil || r.RunLocation != c.route || !r.Starting() {
 			t.Fatal(r, err)
 		}

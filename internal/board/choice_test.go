@@ -38,6 +38,27 @@ func TestCreateRequestHonorsCloudLocationOverride(t *testing.T) {
 	}
 }
 
+func TestCloudDispatchIgnoresMacTakeoverRoutes(t *testing.T) {
+	store := Store{Home: t.TempDir(), Role: "cloud"}
+	if err := store.SetRouting(Routing{Locations: map[string]string{"agy": "local", "claude": "local", "codex": "local"}}); err != nil {
+		t.Fatal(err)
+	}
+	project, err := store.CreateProject(Project{Name: "Cloud first"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, agent := range []string{"agy", "claude", "codex"} {
+		request, err := store.CreateRequestWith(project.ID, "me", "Work", "Do it", nil, Choice{Agent: agent})
+		if err != nil || request.RunLocation != "cloud" || request.Runs[0].Location != "cloud" {
+			t.Fatalf("%s default: %+v %v", agent, request, err)
+		}
+		local, err := store.CreateRequestWith(project.ID, "me", "Local work", "Do it", nil, Choice{Agent: agent, Location: "local"})
+		if err != nil || local.RunLocation != "local" {
+			t.Fatalf("%s explicit local: %+v %v", agent, local, err)
+		}
+	}
+}
+
 func TestCreateRequestLocationOverridesRouting(t *testing.T) {
 	s := Store{Home: t.TempDir(), Role: "local"}
 	if err := s.SetRouting(Routing{Locations: map[string]string{"codex": "local"}}); err != nil {

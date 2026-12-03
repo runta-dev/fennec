@@ -59,6 +59,9 @@ func (s Store) beginAt(p Project, r *Request, now time.Time, override string) {
 		return
 	}
 	location := override
+	if location != "local" && location != "cloud" && s.Role == "cloud" {
+		location = "cloud"
+	}
 	if location != "local" && location != "cloud" {
 		location = s.Routing().Locations[agent]
 	}
@@ -176,6 +179,31 @@ func (s Store) TryStartLock(id string) (func(), error) {
 		syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
 		file.Close()
 	}, nil
+}
+
+func (s Store) ReassignStart(project string, n int, session, agent, location string) (Request, error) {
+	if !Agents[agent] || (location != "local" && location != "cloud") {
+		return Request{}, ErrInvalid
+	}
+	unlock, err := s.lock()
+	if err != nil {
+		return Request{}, err
+	}
+	defer unlock()
+	request, err := s.Request(project, n)
+	if err != nil {
+		return request, err
+	}
+	if request.Session != session || !request.Starting() {
+		return request, ErrConflict
+	}
+	if request.Agent != agent {
+		request.Model, request.Effort = "", ""
+	}
+	request.Agent, request.RunLocation, request.Updated = agent, location, s.now()
+	run := &request.Runs[len(request.Runs)-1]
+	run.Agent, run.Location = agent, location
+	return request, s.commit(s.requestPath(project, n), request)
 }
 
 // FailStart fails a run that is still starting, with the reason shown on the

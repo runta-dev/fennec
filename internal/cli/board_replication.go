@@ -509,10 +509,7 @@ func applyQueueRouting(existing board.Routing, device string, selected map[strin
 	}
 	if queueOwnsRouting(existing, device) {
 		for agent := range board.Agents {
-			result.Locations[agent] = "local"
-			if selected[agent] {
-				result.Locations[agent] = "cloud"
-			}
+			result.Locations[agent] = "cloud"
 		}
 		if device != "" {
 			result.Device = device

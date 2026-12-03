@@ -50,8 +50,25 @@ func StartRun(ctx context.Context, store board.Store, executor Executor, command
 		return err
 	}
 	if failure := readinessFailure(store.Home, request.Agent, request.RunLocation); failure != "" {
-		_, err := store.FailStart(p.ID, request.Number, request.Session, failure)
-		return err
+		if request.RunLocation == "local" {
+			_, err := store.ReassignStart(p.ID, request.Number, request.Session, request.Agent, "cloud")
+			return err
+		}
+		replacement := ""
+		for _, agent := range p.Pool() {
+			if agent != request.Agent && readinessFailure(store.Home, agent, "cloud") == "" {
+				replacement = agent
+				break
+			}
+		}
+		if replacement == "" {
+			_, err := store.FailStart(p.ID, request.Number, request.Session, failure)
+			return err
+		}
+		request, err = store.ReassignStart(p.ID, request.Number, request.Session, replacement, "cloud")
+		if err != nil {
+			return err
+		}
 	}
 	attempt, cancel := context.WithTimeout(ctx, StartTimeout)
 	err = executor.Start(attempt, p, request, board.RunPrompts(p, request, command))
@@ -142,7 +159,7 @@ func (s Scheduler) pickUp(ctx context.Context, project string, request board.Req
 		return err
 	}
 	defer release()
-	if request, err = s.Store.Request(project, request.Number); err != nil || !request.Starting() {
+	if request, err = s.Store.Request(project, request.Number); err != nil || !request.Starting() || request.RunLocation != s.Store.Role {
 		return err
 	}
 	if state == "live" {
