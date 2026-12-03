@@ -11,6 +11,7 @@ import (
 type WaitState struct {
 	Until  time.Time
 	Reason string
+	Report string
 }
 
 type waitCache struct {
@@ -57,6 +58,7 @@ func readWait(input io.Reader, started time.Time) (WaitState, error) {
 	tasks := map[string]WaitState{}
 	wakeCalls := map[string]bool{}
 	wake := WaitState{}
+	report := ""
 	scanner := bufio.NewScanner(input)
 	scanner.Buffer(make([]byte, 64<<10), MaxLine)
 	for scanner.Scan() {
@@ -73,7 +75,11 @@ func readWait(input io.Reader, started time.Time) (WaitState, error) {
 				TimeoutMS int64  `json:"timeoutMs"`
 			} `json:"info"`
 			ToolResult json.RawMessage `json:"toolUseResult"`
-			Message    struct {
+			Payload    struct {
+				Type             string `json:"type"`
+				LastAgentMessage string `json:"last_agent_message"`
+			} `json:"payload"`
+			Message struct {
 				Content json.RawMessage `json:"content"`
 			} `json:"message"`
 		}
@@ -86,6 +92,14 @@ func readWait(input io.Reader, started time.Time) (WaitState, error) {
 		}
 		if at.Before(started) {
 			continue
+		}
+		if event.Type == "event_msg" {
+			switch event.Payload.Type {
+			case "task_started", "turn_aborted":
+				report = ""
+			case "task_complete":
+				report = event.Payload.LastAgentMessage
+			}
 		}
 		if (event.Type == "task.started" || event.Type == "task.terminated") && event.Info.Kind == "process" && event.Info.TaskID != "" {
 			info := event.Info
@@ -106,7 +120,7 @@ func readWait(input io.Reader, started time.Time) (WaitState, error) {
 					reason = "The background task " + info.Status + " and the agent did not report"
 				}
 			}
-			tasks[info.TaskID] = WaitState{until.Add(2 * time.Minute), reason}
+			tasks[info.TaskID] = WaitState{Until: until.Add(2 * time.Minute), Reason: reason}
 		}
 		var blocks []struct {
 			Type      string `json:"type"`
@@ -127,7 +141,7 @@ func readWait(input io.Reader, started time.Time) (WaitState, error) {
 				ScheduledFor int64 `json:"scheduledFor"`
 			}
 			if json.Unmarshal(event.ToolResult, &result) == nil && result.ScheduledFor > 0 {
-				wake = WaitState{time.UnixMilli(result.ScheduledFor).Add(2 * time.Minute), "The scheduled wakeup passed but the agent did not resume and report"}
+				wake = WaitState{Until: time.UnixMilli(result.ScheduledFor).Add(2 * time.Minute), Reason: "The scheduled wakeup passed but the agent did not resume and report"}
 			}
 		}
 	}
@@ -135,6 +149,10 @@ func readWait(input io.Reader, started time.Time) (WaitState, error) {
 		if task.Until.After(wake.Until) {
 			wake = task
 		}
+	}
+	wake.Report = report
+	if report != "" && wake.Reason == "" {
+		wake.Reason = "The agent wrote a final response in its session but did not submit it to the thread; no native background wait was recorded"
 	}
 	return wake, scanner.Err()
 }

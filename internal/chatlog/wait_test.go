@@ -60,3 +60,25 @@ func TestLocalWaitRefreshesAfterTaskCompletion(t *testing.T) {
 		t.Fatalf("second: %+v %v", second, err)
 	}
 }
+
+func TestCodexUnsubmittedFinalResponse(t *testing.T) {
+	started := time.Date(2026, 12, 3, 11, 0, 0, 0, time.UTC)
+	final := `{"timestamp":"2026-12-03T12:02:48Z","type":"event_msg","payload":{"type":"task_complete","last_agent_message":"Implementation passed; CI is pending."}}`
+	state, err := readWait(strings.NewReader(final), started)
+	if err != nil || state.Report != "Implementation passed; CI is pending." || !strings.Contains(state.Reason, "did not submit") || !state.Until.IsZero() {
+		t.Fatalf("unsubmitted final: %+v %v", state, err)
+	}
+	for _, suffix := range []string{
+		`{"timestamp":"2026-12-03T12:03:00Z","type":"event_msg","payload":{"type":"task_started"}}`,
+		`{"timestamp":"2026-12-03T12:03:00Z","type":"event_msg","payload":{"type":"turn_aborted"}}`,
+	} {
+		state, err = readWait(strings.NewReader(final+"\n"+suffix), started)
+		if err != nil || state.Report != "" {
+			t.Fatalf("stale final reused: %+v %v", state, err)
+		}
+	}
+	state, err = readWait(strings.NewReader(final), started.Add(2*time.Hour))
+	if err != nil || state.Report != "" {
+		t.Fatalf("previous run reused: %+v %v", state, err)
+	}
+}

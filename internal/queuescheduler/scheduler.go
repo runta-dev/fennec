@@ -422,7 +422,8 @@ func (s Scheduler) step(ctx context.Context) (quiet bool, err error) {
 				}
 				if now.Sub(idle) >= stallAfter(apps[r.ExecutionSession()]) {
 					reason := board.StalledFailure
-					if s.Waits != nil && (apps[r.ExecutionSession()] == "kimi-code" || apps[r.ExecutionSession()] == "claude-code") {
+					report := ""
+					if s.Waits != nil && (apps[r.ExecutionSession()] == "kimi-code" || apps[r.ExecutionSession()] == "claude-code" || apps[r.ExecutionSession()] == "codex") {
 						wait, err := s.Waits.LocalWait(sessions[r.ExecutionSession()].Address, r.ExecutionSession(), r.Runs[len(r.Runs)-1].Started)
 						if err != nil {
 							s.report(fmt.Errorf("inspect pending work for %s: %w", r.Session, err))
@@ -434,13 +435,16 @@ func (s Scheduler) step(ctx context.Context) (quiet bool, err error) {
 						if now.Before(wait.Until) {
 							continue
 						}
+						if err == nil {
+							report = wait.Report
+						}
 						if wait.Reason != "" {
 							reason = wait.Reason
 						} else if err == nil {
 							reason = "The agent ended its turn without reporting; no pending background task or scheduled wakeup was found"
 						}
 					}
-					_, err := s.Store.StallWithReason(q.Project, r.Number, r.Session, reason)
+					_, err := s.Store.StallWithReport(q.Project, r.Number, r.Session, reason, report)
 					s.report(err)
 				}
 				continue

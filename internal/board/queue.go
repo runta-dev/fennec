@@ -438,6 +438,10 @@ func (s Store) StallWithReason(project string, n int, session, reason string) (R
 	return s.pause(project, n, session, "stalled", reason)
 }
 
+func (s Store) StallWithReport(project string, n int, session, reason, report string) (Request, error) {
+	return s.pauseWithReport(project, n, session, "stalled", reason, report)
+}
+
 // Ask moves a running request whose agent is waiting for an answer in its
 // session to needs-you (THI-163). It stays there until the agent works again
 // (see ConfirmStarted) or replies.
@@ -446,6 +450,10 @@ func (s Store) Ask(project string, n int, session string) (Request, error) {
 }
 
 func (s Store) pause(project string, n int, session, state, failure string) (Request, error) {
+	return s.pauseWithReport(project, n, session, state, failure, "")
+}
+
+func (s Store) pauseWithReport(project string, n int, session, state, failure, report string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return Request{}, err
@@ -463,6 +471,30 @@ func (s Store) pause(project string, n int, session, state, failure string) (Req
 	r.Status, r.Failure, r.Updated = NeedsYou, failure, now
 	run := &r.Runs[len(r.Runs)-1]
 	run.State, run.Finished = state, &now
+	if report != "" && len(r.Messages) < 2000 {
+		body := "Recovered from the agent session: this response was not submitted to the thread, and completion has not been confirmed.\n\n" + report
+		if len(body) > maxBody {
+			body = strings.ToValidUTF8(body[:maxBody-3], "") + "..."
+		}
+		id := 1
+		if len(r.Messages) > 0 {
+			id = r.Messages[len(r.Messages)-1].ID + 1
+		}
+		duplicate := false
+		for _, message := range r.Messages {
+			if message.RunID == session && message.Body == body {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			pending := r.HasPendingFollowUp()
+			r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: r.Agent, Agent: r.Agent, Body: body, At: now})
+			if !pending {
+				r.Delivered = id
+			}
+		}
+	}
 	if state != "asking" {
 		clearQuestion(&r)
 	}

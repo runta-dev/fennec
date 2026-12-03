@@ -79,3 +79,33 @@ func TestPreviouslyStalledNativeWaitRecoversWithoutAnotherTurn(t *testing.T) {
 		t.Fatalf("valid wait did not recover: %+v", got)
 	}
 }
+
+func TestCodexFinalResponseSurvivesMissingQueueReply(t *testing.T) {
+	scheduler, executor, project, request := runningOnCloud(t)
+	stoppedAt := time.Now()
+	executor.sessions = []Session{{ID: request.Session, State: "live", Status: "done", App: "codex", StatusAt: stoppedAt}}
+	scheduler.Now = func() time.Time { return stoppedAt.Add(20 * time.Minute) }
+	scheduler.Waits = waitFixture{state: chatlog.WaitState{Report: "Implementation passed; CI is pending.", Reason: "The agent did not submit its response"}}
+	step(t, scheduler)
+	got, _ := scheduler.Store.Request(project.ID, request.Number)
+	if !got.Stalled() || !strings.Contains(got.Failure, "did not submit") || len(got.Messages) != len(request.Messages)+1 {
+		t.Fatalf("missing recovered response: %+v", got)
+	}
+	message := got.Messages[len(got.Messages)-1]
+	if message.RunID != request.Session || !strings.Contains(message.Body, "CI is pending") || !strings.Contains(message.Body, "completion has not been confirmed") {
+		t.Fatalf("incorrect recovered response: %+v", message)
+	}
+	step(t, scheduler)
+	got, _ = scheduler.Store.Request(project.ID, request.Number)
+	if len(got.Messages) != len(request.Messages)+1 {
+		t.Fatal("recovered response duplicated")
+	}
+	if _, err := scheduler.Store.ConfirmStarted(project.ID, request.Number, request.Session); err != nil {
+		t.Fatal(err)
+	}
+	step(t, scheduler)
+	got, _ = scheduler.Store.Request(project.ID, request.Number)
+	if len(got.Messages) != len(request.Messages)+1 {
+		t.Fatal("recovered response duplicated after a resumed turn")
+	}
+}
