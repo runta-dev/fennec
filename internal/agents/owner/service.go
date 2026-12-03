@@ -22,6 +22,8 @@ type Deps struct {
 	DiscordWebSend DiscordWebSendFunc
 	// NotionReply posts comments to Notion pages or discussions (FEN-714).
 	NotionReply NotionReplyFunc
+	// IntegrationCall reads connected Integrations directly (FEN-780).
+	IntegrationCall IntegrationCallFunc
 	// Outbound drafts messages to outside people and sends them once the
 	// person approved (FEN-715).
 	Outbound *Outbound
@@ -32,7 +34,7 @@ type Deps struct {
 // (FENNEC_OWNER_*, see ReuseConfigFromEnv; the watcher review's, see
 // WatchReviewConfigFromEnv).
 func Start(ctx context.Context, d Deps) {
-	r := Runner{Store: d.Board, Ingestions: d.Ingestions, DiscordReply: d.DiscordReply, DiscordWebSend: d.DiscordWebSend, NotionReply: d.NotionReply, Outbound: d.Outbound, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Demand: DemandConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
+	r := Runner{Store: d.Board, Ingestions: d.Ingestions, DiscordReply: d.DiscordReply, DiscordWebSend: d.DiscordWebSend, NotionReply: d.NotionReply, IntegrationCall: d.IntegrationCall, Outbound: d.Outbound, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Demand: DemandConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
 	go func() {
 		if err := r.Run(ctx); err != nil {
 			log.Printf("main channel: %v", err)

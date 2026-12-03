@@ -13,7 +13,7 @@ import (
 
 func Command(ctx context.Context, home string, args []string, input io.Reader, output io.Writer) (err error) {
 	if len(args) == 0 {
-		return errors.New("linear: expected status, targets, poll, setup, draft, or send")
+		return errors.New("linear: expected status, targets, issue, issues, poll, setup, draft, or send")
 	}
 	flags := flag.NewFlagSet("linear "+args[0], flag.ContinueOnError)
 	config := flags.String("config", ConfigPath(home), "private credential file")
@@ -25,6 +25,9 @@ func Command(ctx context.Context, home string, args []string, input io.Reader, o
 	titleContains := flags.String("title-contains", "", "only issues whose title contains this text")
 	state := flags.String("state", "", "private poll state file")
 	draft := flags.String("draft", "", "approved draft ID")
+	issue := flags.String("issue", "", "Linear issue identifier or UUID")
+	query := flags.String("query", "", "case-insensitive issue title filter")
+	limit := flags.Int("limit", 25, "maximum issues to read")
 	if err = flags.Parse(args[1:]); err != nil {
 		return err
 	}
@@ -56,6 +59,18 @@ func Command(ctx context.Context, home string, args []string, input io.Reader, o
 		return json.NewEncoder(output).Encode(identity)
 	case "targets":
 		return client.Targets(ctx, output)
+	case "issue":
+		result, err := client.Issue(ctx, *issue)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(output).Encode(result)
+	case "issues":
+		result, err := client.Issues(ctx, *query, *limit)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(output).Encode(map[string]any{"issues": result})
 	case "poll":
 		return client.Poll(ctx, PollOptions{Home: home, Project: *project, Monitor: *monitor, Team: *team, Label: *label, LinearProject: *linearProject, TitleContains: *titleContains, State: *state}, output)
 	case "setup":

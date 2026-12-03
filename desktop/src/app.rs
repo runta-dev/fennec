@@ -104,6 +104,8 @@ pub(crate) enum Route {
     Settings(String, crate::project_settings::Tab),
     /// A project's knowledge, opened from the book right of search (FEN-211).
     Knowledge(String),
+    /// A project's integrations, opened from the right pane's plug icon.
+    Integrations(String),
 }
 
 /// The New project dialog's fields.
@@ -874,6 +876,9 @@ impl FennecWindow {
                     cx.notify();
                 }
             }
+            (Some("integrations"), Some(id), _) if crate::preview::active() || crate::shot::background() => {
+                self.go(Route::Integrations(id.into()), window, cx);
+            }
             // FEN-334: an ingestion's modal on a tab:
             // ingestion:<name>[:events|events-all|health]. FEN-388: health is
             // the Overview with Advanced open; events-all shows routine rows.
@@ -1488,7 +1493,7 @@ impl FennecWindow {
 
     pub(crate) fn project_id(&self) -> Option<String> {
         match &self.route {
-            Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id)) => Some(id.clone()),
+            Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id) | Route::Integrations(id)) => Some(id.clone()),
             _ => None,
         }
     }
@@ -1559,6 +1564,9 @@ impl FennecWindow {
             }
             if let Route::Settings(id, _) | Route::Knowledge(id) = &route {
                 self.open_settings(id.clone(), window, cx);
+            }
+            if let Route::Integrations(id) = &route {
+                self.fetch_ingestion_list(id.clone(), cx);
             }
             if let Route::Session(address) = &route {
                 self.pending_focus = Some(self.shown_tab(address));
@@ -3377,6 +3385,12 @@ impl Render for FennecWindow {
             Some(Route::Knowledge(id)) => {
                 match self.projects.iter().find(|p| &p.id == id).cloned() {
                     Some(p) => self.knowledge_page(&p, cx).into_any_element(),
+                    None => empty(),
+                }
+            }
+            Some(Route::Integrations(id)) => {
+                match self.projects.iter().find(|p| &p.id == id).cloned() {
+                    Some(p) => self.integrations_page(&p, cx).into_any_element(),
                     None => empty(),
                 }
             }

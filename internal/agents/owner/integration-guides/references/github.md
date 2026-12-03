@@ -2,7 +2,7 @@
 
 ## Implementation boundary and configuration
 
-The proven deployment uses a project-owned script in watcher `files`, invoking the existing `gh api` REST client. There is no shipped `fennec-terminal github poll` command. This recipe distributes its design and lessons, not the private deployment script or checkpoint. Have a worker implement and test a scoped adapter in the project's permitted language before declaring it operational.
+The proven event deployment uses a project-owned script in watcher `files`, invoking the existing `gh api` REST client. Direct reads ship as `fennec-terminal github status`, `issue`, `pr`, `issues`, and `prs`, and owner `integration` calls them without a worker. The Monitor recipe distributes its design and lessons, not the private deployment script or checkpoint.
 
 Configure `<REPOSITORIES>`, `<ACCOUNT>` and explicit feedback ownership. Reuse authorized `gh` access on the executing computer; verify account and repository access without printing credentials. Authentication rejection must stop access-dependent work according to the user's login policy, not trigger hidden credential fallback.
 

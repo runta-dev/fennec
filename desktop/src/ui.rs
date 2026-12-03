@@ -68,6 +68,7 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/context-rename.svg", include_bytes!("../assets/icons/context-rename.svg")),
     ("icons/key-return.svg", include_bytes!("../assets/icons/key-return.svg")),
     ("icons/key-shift.svg", include_bytes!("../assets/icons/key-shift.svg")),
+    ("icons/integrations.svg", include_bytes!("../assets/icons/integrations.svg")),
     ("programs/activity-spinner.svg", include_bytes!("../assets/programs/activity-spinner.svg")),
     ("programs/LICENSE-LobeHub.txt", include_bytes!("../assets/programs/LICENSE-LobeHub.txt")),
     ("programs/LICENSE-Lucide.txt", include_bytes!("../assets/programs/LICENSE-Lucide.txt")),

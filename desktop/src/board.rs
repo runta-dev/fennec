@@ -1776,6 +1776,22 @@ pub struct MonitorIntegration {
     pub title: String,
     pub members: Vec<String>,
     pub face: WatcherFace,
+    pub parts: IntegrationParts,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IntegrationParts {
+    pub credentials: IntegrationPart,
+    pub events: IntegrationPart,
+    pub tools: IntegrationPart,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct IntegrationPart {
+    pub state: String,
+    pub items: Vec<String>,
 }
 
 /// FEN-689: one separately connected part of a service; `name` is in the

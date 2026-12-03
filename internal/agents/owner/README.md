@@ -105,6 +105,7 @@ The normal CI `make test` runs these checks without external service access.
 | `magpie.go` | the Magpie-only model client |
 | `model.go` | which model a run takes: one per provider of Magpie's list (`board.ModelOptions`), in the order set in Settings (`board.Store.ModelOrder`, FEN-650; default `board.DefaultModelOrder`, Claude > Codex > others, #944), skipping a tight allowance, an unlisted or failing model (FEN-485); records the model in use for Settings (`noteModel`) |
 | `tools.go` | `post`, `thread`, explicit `finish` |
+| `integration_tools.go` | direct, scoped reads through connected Discord, Linear, Notion and GitHub Integrations |
 | `threads.go` | `thread_search`, `thread_list`, `thread_read` |
 | `history.go` | `history_list`, `history_read`, `history_grep` |
 | `ingestions.go` | `ingestion` tool, findings and review prompts, `HealthBody` |

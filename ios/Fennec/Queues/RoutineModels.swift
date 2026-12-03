@@ -27,6 +27,7 @@ struct MonitorIntegration: Decodable, Identifiable {
     var title: String
     var members: [String]
     var face: RoutineFace
+    var parts: IntegrationParts?
 
     func loginTarget(in feed: RoutineFeed) -> String {
         if let needingLogin = members.first(where: { member in
@@ -37,6 +38,17 @@ struct MonitorIntegration: Decodable, Identifiable {
         }
         return members.first ?? id
     }
+}
+
+struct IntegrationParts: Decodable, Equatable {
+    var credentials: IntegrationPart
+    var events: IntegrationPart
+    var tools: IntegrationPart
+}
+
+struct IntegrationPart: Decodable, Equatable {
+    var state: String
+    var items: [String]?
 }
 
 struct RoutineConnectionBadge: Equatable {
@@ -564,7 +576,9 @@ enum RoutineDemo {
             RoutineConnectionPart(name: "Bot", state: "connected"),
             RoutineConnectionPart(name: "Personal messages", state: "reauth")
         ])
-        return RoutineFeed(integrations: [MonitorIntegration(id: "chat", title: "Discord", members: [bot.name, personal.name], face: connection)],
+        let parts = IntegrationParts(credentials: IntegrationPart(state: "reauth"), events: IntegrationPart(state: "connected"),
+            tools: IntegrationPart(state: "connected", items: ["discord web-read", "discord web-send"]))
+        return RoutineFeed(integrations: [MonitorIntegration(id: "chat", title: "Discord", members: [bot.name, personal.name], face: connection, parts: parts)],
             ingestions: [project, routine, bot, personal], faces: ["ci": RoutineFace(what: "Check failing builds"), bot.name: connection, personal.name: connection])
     }
 }

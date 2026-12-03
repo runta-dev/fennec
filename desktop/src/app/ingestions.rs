@@ -119,7 +119,7 @@ impl FennecWindow {
             let mut prefetched: Option<String> = None;
             loop {
                 let Ok((list, open, shown)) = this.update(cx, |this, _| {
-                    (this.channel_project().map(str::to_owned), this.ingestion_modal.is_some(), this.side_tab == SideTab::Ingestions)
+                    (this.project_id(), this.ingestion_modal.is_some(), this.side_tab == SideTab::Ingestions || matches!(this.route, Some(Route::Integrations(_))))
                 }) else {
                     return;
                 };
@@ -170,7 +170,7 @@ impl FennecWindow {
         self.fetch_ingestion_list(project, cx);
     }
 
-    fn fetch_ingestion_list(&mut self, project: String, cx: &mut Context<Self>) {
+    pub(super) fn fetch_ingestion_list(&mut self, project: String, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
         self._tasks.push(cx.spawn(async move |this, cx| {
             let started = std::time::Instant::now();
@@ -484,19 +484,6 @@ impl FennecWindow {
             .enumerate()
             .map(|(index, (st, face))| self.routine_card(project, st, face, false, index + 1 < active_count, false, None, cx))
             .collect();
-        let integration_cards: Vec<_> = integrations.iter().enumerate().filter_map(|(index, group)| {
-            let mut status = feed.ingestions.iter().find(|status| group.members.first() == Some(&status.name))?.clone();
-            status.title = group.title.clone();
-            status.name = format!("integration:{}", group.id);
-            let face = group.face.clone();
-            let login_target = group
-                .members
-                .iter()
-                .find(|member| feed.faces.get(*member).is_some_and(|f| matches!(f.connection.as_str(), "reauth" | "disconnected" | "error")))
-                .or_else(|| group.members.first())
-                .map(String::as_str);
-            Some(self.routine_card(project, &status, Some(&face), false, index + 1 < integrations.len(), true, login_target, cx))
-        }).collect();
         let archived_cards: Vec<_> = if archived_open {
             archived
                 .into_iter()
@@ -512,19 +499,51 @@ impl FennecWindow {
             .when(builtins, |view| view.child(
                 self.routine_navigation(project, true, cx)
             ))
-            .when(active_count == 0 && archived_count == 0 && integrations.is_empty(), |view| view.child(
+            .when(active_count == 0 && archived_count == 0, |view| view.child(
                 div().px(px(11.0)).py(px(14.0)).text_size(px(13.0))
                     .text_color(c("f_muted")).child(t("ingestions_none"))
             ))
             .when(!builtins && active_count > 0, |view| view.child(Self::group_label("routines", active_count, None)))
             .children(cards)
-            .when(!integrations.is_empty(), |view| view.child(Self::group_label("integrations", integrations.len(), None)))
-            .children(integration_cards)
             .when(!builtins && archived_count > 0, |view| {
                 view.child(self.routine_archived_header(project, archived_count, archived_open, cx))
                     .children(archived_cards)
             })
             .when(!builtins, |view| view.child(self.routine_navigation(project, false, cx)))
+            .into_any_element()
+    }
+
+    pub(crate) fn integrations_view(&self, project: &str, cx: &mut Context<Self>) -> AnyElement {
+        let content = self.ingestion_feeds.get(project).map(|feed| {
+            let cards: Vec<_> = feed.integrations.iter().enumerate().filter_map(|(index, group)| {
+                let mut status = feed.ingestions.iter().find(|status| group.members.first() == Some(&status.name))?.clone();
+                status.title = group.title.clone();
+                status.name = format!("integration:{}", group.id);
+                let login_target = group
+                    .members
+                    .iter()
+                    .find(|member| feed.faces.get(*member).is_some_and(|f| matches!(f.connection.as_str(), "reauth" | "disconnected" | "error")))
+                    .or_else(|| group.members.first())
+                    .map(String::as_str);
+                Some(self.routine_card(project, &status, Some(&group.face), false, index + 1 < feed.integrations.len(), true, login_target, cx))
+            }).collect();
+            v_flex()
+                .debug_selector(|| "integrations-list".into())
+                .when(feed.integrations.is_empty(), |view| view.child(
+                    div().py(px(14.0)).text_size(px(13.0)).text_color(c("f_muted")).child(t("integrations_none"))
+                ))
+                .children(cards)
+                .into_any_element()
+        });
+        v_flex()
+            .child(super::skeleton::reveal(
+                format!("integrations-reveal-{project}"),
+                content,
+                self.load_failed.shown(&format!("ingestions:{project}")),
+                || super::skeleton::pulse("integrations-skeleton", "background", super::skeleton::ingestions()).into_any_element(),
+                || super::skeleton::ingestions().into_any_element(),
+            ))
+            .w_full()
             .into_any_element()
     }
 
@@ -896,24 +915,49 @@ impl FennecWindow {
         let expanded = m.expanded.clone();
         let detail = m.detail.clone();
         let integration = m.name.strip_prefix("integration:").and_then(|id| self.ingestion_feeds.get(&m.project)?.integrations.iter().find(|group| group.id == id)).cloned();
-        let group_body = integration.as_ref().and_then(|_| m.group_details.as_ref()).map(|details| {
-            let mut body = v_flex().gap(px(22.0));
+        let group_body = integration.as_ref().and_then(|group| m.group_details.as_ref().map(|details| (group, details))).map(|(group, details)| {
+            let mut credentials = v_flex().gap(px(8.0));
+            if let Some(badge) = connection_badge(&group.face) {
+                let target = group.members.first().map(String::as_str).unwrap_or(&group.id);
+                credentials = credentials.child(self.connection_badge_view(
+                    &m.project,
+                    target,
+                    "integration-detail-credentials".into(),
+                    badge,
+                    false,
+                    cx,
+                ));
+            }
+            if !group.face.connection_note.trim().is_empty() {
+                credentials = credentials.child(para(group.face.connection_note.clone()));
+            }
+            let mut events = v_flex().gap(px(14.0)).child(para(t(if group.parts.events.state == "connected" { "integration_active" } else { "integration_unavailable" })));
             for (member_index, (name, detail)) in details.iter().enumerate() {
                 let Some(feed) = self.ingestion_feeds.get(&m.project) else { continue };
                 let Some(status) = feed.ingestions.iter().find(|status| &status.name == name) else { continue };
-                let mut member = v_flex().child(self.routine_card(&m.project, status, feed.faces.get(name), false, false, false, None, cx));
+                credentials = credentials.child(self.routine_card(&m.project, status, feed.faces.get(name), false, false, false, None, cx));
                 if let Some(detail) = detail {
                     let rows = event_rows(&detail.status, &detail.events);
-                    if rows.is_empty() { member = member.child(para(t("ingestion_woke_none"))); }
+                    if rows.is_empty() { events = events.child(para(t("ingestion_woke_none"))); }
                     for (index, row) in rows.iter().take(3).enumerate() {
-                        member = member.child(self.catch_row(member_index * 3 + index, row, index + 1 == rows.len().min(3), sessions::now_ms(), cx));
+                        events = events.child(self.catch_row(member_index * 3 + index, row, index + 1 == rows.len().min(3), sessions::now_ms(), cx));
                     }
                 } else {
-                    member = member.child(para(t("routine_failed")));
+                    events = events.child(para(t("routine_failed")));
                 }
-                body = body.child(member);
             }
-            body.into_any_element()
+            let mut tools = v_flex().gap(px(6.0))
+                .debug_selector(|| "integration-detail-tools".into())
+                .child(para(t(if group.parts.tools.state == "connected" { "integration_tools_available" } else { "integration_unavailable" })));
+            for tool in &group.parts.tools.items {
+                tools = tools.child(div().text_size(px(12.5)).font_family(crate::settings::DEFAULT_FONT).child(tool.clone()));
+            }
+            v_flex()
+                .gap(px(22.0))
+                .child(section(t("integration_credentials"), credentials.into_any_element()))
+                .child(section(t("integration_events"), events.into_any_element()))
+                .child(section(t("integration_tools"), tools.into_any_element()))
+                .into_any_element()
         });
         // The header shows at once from the tab's list; the body waits for
         // the details (logs, runs, events).

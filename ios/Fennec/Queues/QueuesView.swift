@@ -7,6 +7,7 @@ enum QueueRoute: Hashable {
     case workers(String)
     case knowledge(String)
     case routines(String)
+    case integrations(String)
     case concept(String, String)
     case chat(String)
     /// The blank page of a new request for an agent (FEN-110).
@@ -27,6 +28,7 @@ struct QueueDestinations: ViewModifier {
             case .workers(let project): QueueWorkersView(projectID: project)
             case .knowledge(let project): KnowledgeView(projectID: project, path: $path)
             case .routines(let project): RoutinesView(projectID: project)
+            case .integrations(let project): IntegrationsView(projectID: project)
             case let .concept(project, id):
                 if id == "AGENDA" { AgendaView(projectID: project) }
                 else { ConceptView(projectID: project, conceptID: id, path: $path) }
@@ -160,20 +162,29 @@ struct QueuesView: View {
                 }
                 ToolbarItem(placement: .principal) { queueMenu }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { searching = true } label: { Image(systemName: "magnifyingglass").regularIconWeight() }
-                        .disabled(queues.projects.isEmpty)
-                        .accessibilityLabel(L10n.text("ios.search_requests"))
-                        .accessibilityIdentifier("search-requests")
-                        #if DEBUG
-                        .task(id: homeReadyForPerformance) {
-                            if homeReadyForPerformance {
-                                PerfHomeReadyProbe.shared.start()
-                                if scenePhase == .active {
-                                    PerfWarmReadyProbe.shared.didBecomeActive(homeReady: true)
+                    HStack(spacing: 16) {
+                        if let project = queues.selected {
+                            Button { path.append(.integrations(project.id)) } label: {
+                                Image(systemName: "puzzlepiece.extension").regularIconWeight()
+                            }
+                            .accessibilityLabel(L10n.text("desktop.monitor_integrations"))
+                            .accessibilityIdentifier("integrations-button")
+                        }
+                        Button { searching = true } label: { Image(systemName: "magnifyingglass").regularIconWeight() }
+                            .disabled(queues.projects.isEmpty)
+                            .accessibilityLabel(L10n.text("ios.search_requests"))
+                            .accessibilityIdentifier("search-requests")
+                            #if DEBUG
+                            .task(id: homeReadyForPerformance) {
+                                if homeReadyForPerformance {
+                                    PerfHomeReadyProbe.shared.start()
+                                    if scenePhase == .active {
+                                        PerfWarmReadyProbe.shared.didBecomeActive(homeReady: true)
+                                    }
                                 }
                             }
-                        }
-                        #endif
+                            #endif
+                    }
                 }
             }
             .modifier(QueueDestinations(path: $path))

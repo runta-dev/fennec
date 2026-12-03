@@ -48,6 +48,23 @@ func TestMonitorServiceMigrationAndExplicitOverride(t *testing.T) {
 	}
 }
 
+func TestIntegrationDescribesCredentialsEventsAndTools(t *testing.T) {
+	list := IngestionList{Ingestions: []ingestion.Status{{Name: "discord-personal-dm", Health: "ok"}}, Faces: map[string]WatcherFace{
+		"discord-personal-dm": {Service: "discord", ServiceTitle: "Discord", Connection: "connected"},
+	}}.groupIntegrations()
+	parts := list.Integrations[0].Parts
+	if parts.Credentials.State != "connected" || parts.Events.State != "connected" || parts.Tools.State != "connected" {
+		t.Fatalf("parts: %+v", parts)
+	}
+	if len(parts.Tools.Items) != 2 || parts.Tools.Items[0] != "discord web-read" {
+		t.Fatalf("tools: %+v", parts.Tools.Items)
+	}
+	list.Ingestions[0].Health = "down"
+	if got := list.groupIntegrations().Integrations[0].Parts.Events.State; got != "error" {
+		t.Fatalf("events state: %s", got)
+	}
+}
+
 func TestIntegrationPartsMergeConservatively(t *testing.T) {
 	list := IngestionList{Ingestions: []ingestion.Status{{Name: "one"}, {Name: "two"}}, Faces: map[string]WatcherFace{
 		"one": {Service: "chat", ConnectionParts: []ConnectionPart{{Name: "Bot", State: "connected"}}},

@@ -6,14 +6,11 @@ final class RoutinesUITests: XCTestCase {
         app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-appearance", "light"]
         app.launch()
         XCTAssertTrue(app.buttons["queue-menu"].waitForExistence(timeout: 10))
-        app.buttons["queue-menu"].tap()
-        app.buttons["Monitors"].tap()
-        XCTAssertTrue(app.staticTexts["Integrations"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Routines"].exists)
-        XCTAssertFalse(app.staticTexts["Server messages"].exists)
-        // FEN-730: the integration row is one line without its description;
-        // Routines rows keep theirs, and the description stays in the detail.
+        XCTAssertTrue(app.buttons["integrations-button"].waitForExistence(timeout: 5))
+        app.buttons["integrations-button"].tap()
+        XCTAssertTrue(app.navigationBars["Integrations"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Discord"].exists)
+        // FEN-730: the integration row is one line without its description.
         XCTAssertFalse(app.staticTexts["Server and direct messages"].exists)
         XCTAssertTrue(app.staticTexts["Check failing builds"].exists)
         let title = app.staticTexts["Discord"].frame
@@ -22,6 +19,10 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertLessThanOrEqual(abs(badge.frame.midY - title.midY), 2)
         shot(app, "monitors-ios-integrations")
         app.staticTexts["Discord"].tap()
+        XCTAssertTrue(app.staticTexts["Credential keep-alive"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Event delivery"].exists)
+        XCTAssertTrue(app.staticTexts["Tools"].exists)
+        XCTAssertTrue(app.staticTexts["discord web-read"].exists)
         XCTAssertTrue(app.staticTexts["Server messages"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Server and direct messages"].firstMatch.exists)
         XCTAssertTrue(app.staticTexts["Personal messages"].exists)
@@ -39,6 +40,8 @@ final class RoutinesUITests: XCTestCase {
         app.buttons["queue-menu"].tap()
         app.buttons["Monitors"].tap()
         XCTAssertTrue(app.staticTexts["Keep CI healthy"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Discord"].exists)
+        XCTAssertFalse(app.staticTexts["Integrations"].exists)
         XCTAssertFalse(app.staticTexts["Task recovery"].exists)
         XCTAssertFalse(app.buttons["New monitor"].exists)
         XCTAssertFalse(app.buttons["New routine"].exists)

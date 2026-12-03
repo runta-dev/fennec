@@ -3,13 +3,16 @@ import XCTest
 
 final class RoutineTests: XCTestCase {
     func testIntegrationFeedPreservesMembersAndPartialConnection() throws {
-        let data = Data(#"{"ingestions":[{"name":"bot","builtin":false},{"name":"dm","builtin":false}],"faces":{"bot":{"what":"Server channels","connection":"connected"},"dm":{"what":"Personal messages","connection":"reauth"}},"integrations":[{"id":"chat","title":"Team chat","members":["bot","dm"],"face":{"what":"Server channels","connection":"reauth","connection_parts":[{"name":"Bot","state":"connected"},{"name":"Messages","state":"reauth"}]}}]}"#.utf8)
+        let data = Data(#"{"ingestions":[{"name":"bot","builtin":false},{"name":"dm","builtin":false}],"faces":{"bot":{"what":"Server channels","connection":"connected"},"dm":{"what":"Personal messages","connection":"reauth"}},"integrations":[{"id":"chat","title":"Team chat","members":["bot","dm"],"face":{"what":"Server channels","connection":"reauth","connection_parts":[{"name":"Bot","state":"connected"},{"name":"Messages","state":"reauth"}]},"parts":{"credentials":{"state":"reauth"},"events":{"state":"connected"},"tools":{"state":"connected","items":["chat read"]}}}]}"#.utf8)
         let feed = try JSONDecoder().decode(RoutineFeed.self, from: data)
         let integration = try XCTUnwrap(feed.integrations?.first)
         XCTAssertEqual(integration.members, ["bot", "dm"])
         XCTAssertEqual(integration.face.connection, "reauth")
         XCTAssertEqual(feed.activeRoutines(builtins: false).count, 2)
         XCTAssertEqual(integration.loginTarget(in: feed), "dm")
+        XCTAssertEqual(integration.parts?.credentials.state, "reauth")
+        XCTAssertEqual(integration.parts?.events.state, "connected")
+        XCTAssertEqual(integration.parts?.tools.items, ["chat read"])
         let badge = try XCTUnwrap(integration.face.connectionBadge(language: "en-US"))
         XCTAssertTrue(badge.text.contains("Bot"))
         XCTAssertTrue(badge.actionable)
