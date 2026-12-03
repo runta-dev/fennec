@@ -60,7 +60,10 @@ function connect() {
   rfb.focusOnClick = interactive;
   rfb.scaleViewport = true;
   rfb.resizeSession = false;
-  rfb.qualityLevel = 2;
+  // FEN-708: the lowest JPEG quality gets a changed page to the Mac in the
+  // fewest bytes; TigerVNC re-sends those regions losslessly once the screen
+  // is still, so text sharpens a moment later instead of arriving late.
+  rfb.qualityLevel = 0;
   rfb.compressionLevel = 2;
   rfb.addEventListener('connect', () => {
     framePoll = setInterval(() => {

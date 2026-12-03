@@ -59,7 +59,7 @@ var (
 	samplesFlag = flag.String("samples", "type:30,click:15", "workloads and counts, in order")
 	uploads     = flag.Int("upload", 0, "cloud: concurrent bulk uploads to run during the measurement, like agents sending prompts")
 	animate     = flag.Bool("animate", false, "keep a corner of the page animating")
-	quality     = flag.Int("quality", 2, "JPEG quality level the viewer asks for (client.js)")
+	quality     = flag.Int("quality", 0, "JPEG quality level the viewer asks for (client.js)")
 	compression = flag.Int("compression", 2, "compression level the viewer asks for (client.js)")
 	gap         = flag.Duration("gap", 700*time.Millisecond, "idle time before each sample")
 	limit       = flag.Duration("sample-timeout", 20*time.Second, "give up on one sample after this long")

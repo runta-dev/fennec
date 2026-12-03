@@ -21,16 +21,17 @@ import (
 // them, lost ~2% of its packets, and a page change took seconds to arrive.
 // Nothing in the guest can reorder the host's queue, but the guest can keep
 // it from filling: while someone operates a cloud browser, every other sender
-// is policed to otherEgress, leaving the rest of the cap to the resident
+// is policed to defaultOtherEgress, leaving the rest of the cap to the resident
 // stream (sshd, TCP source port 22). The policer goes away screenHold after
 // the last key or pointer event, so agents only slow down while a person is
 // driving the screen. Read-only previews send no input and never trigger it.
 const (
 	egressTable = "fennec_screen"
 	screenHold  = 20 * time.Second
-	// About half of the 4 Mbit/s profile; FENNEC_COMPUTER_OTHER_EGRESS
-	// (bytes/s, 0 disables) overrides it.
-	defaultOtherEgress = 250_000
+	// 1.2 Mbit/s, under a third of the 4 Mbit/s profile: at half the cap a
+	// repainted page (~120 KB) still took ~1.1 s at p95 (FEN-708).
+	// FENNEC_COMPUTER_OTHER_EGRESS (bytes/s, 0 disables) overrides it.
+	defaultOtherEgress = 150_000
 )
 
 type egressPriority struct {
