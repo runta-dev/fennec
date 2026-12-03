@@ -37,7 +37,7 @@ type desktopPreferences struct {
 	MagpieOffAgents []string `json:"magpie_off_agents,omitempty"`
 	NoAutoUpdate    bool     `json:"no_auto_update,omitempty"`
 	UpdateSkip      string   `json:"update_skip,omitempty"`
-	// NoTelemetry turns off anonymous telemetry (internal/telemetry reads it
+	// NoTelemetry turns off usage telemetry (internal/telemetry reads it
 	// straight from settings.json; docs/telemetry.md). On by default.
 	NoTelemetry    bool     `json:"no_telemetry,omitempty"`
 	Environment    string   `json:"environment,omitempty"`

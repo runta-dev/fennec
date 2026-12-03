@@ -950,7 +950,7 @@ window.toggleFennecDesktop = () => {
   send('settings:' + JSON.stringify({fennec_desktop: !fennecDesktopEnabled}));
 };
 
-// FEN-785: anonymous telemetry, on by default (docs/telemetry.md). The
+// FEN-785: usage telemetry, on by default (docs/telemetry.md). The
 // switch is the only setting; turning it off stops all sending at once.
 const telemetrySwitch = document.querySelector('#telemetry');
 let telemetryEnabled = true;

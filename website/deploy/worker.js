@@ -10,7 +10,7 @@
 //   fen           linux-amd64, linux-arm64, darwin-amd64, darwin-arm64,
 //                 checksums (no default; stable only, /install.sh reads it)
 //
-// /api/telemetry takes Fennec's anonymous usage events (telemetry.js,
+// /api/telemetry takes Fennec's usage events (telemetry.js,
 // docs/telemetry.md). /api/preparation-failure is the older diagnostic report
 // that v0.5.36 to v0.5.38 send; later versions send preparation_failed to
 // /api/telemetry instead.

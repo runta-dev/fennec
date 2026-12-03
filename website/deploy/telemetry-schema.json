@@ -1,5 +1,5 @@
 {
-  "$comment": "Every anonymous telemetry event Fennec can send, and every field the receiver keeps. The Worker (telemetry.js) drops events and fields that are not listed here. docs/telemetry.md explains each one and the naming and versioning rules. Change all three together.",
+  "$comment": "Every usage event Fennec can send, and every field the receiver keeps. The Worker (telemetry.js) drops events and fields that are not listed here. docs/telemetry.md explains each one and the naming and versioning rules. Change all three together.",
   "schema": 2,
   "common": {
     "event": "Event name, one of the keys of events.",

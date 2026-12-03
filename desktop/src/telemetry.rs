@@ -1,4 +1,4 @@
-//! FEN-785: anonymous telemetry from the Desktop window (docs/telemetry.md).
+//! FEN-785: usage telemetry from the Desktop window (docs/telemetry.md).
 //! The window never sends anything itself: it hands each event to the local
 //! Fennec service (`telemetry.record`), which adds the common fields, applies
 //! the Settings switch (on by default) and sends it. Only the schema's values,

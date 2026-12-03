@@ -1353,7 +1353,7 @@
       "ja": "利用データを送信",
       "ko": "사용 데이터 공유"
     },
-    "ui.anonymous_id": {
+    "ui.install_id": {
       "en-US": "Install ID",
       "en-GB": "Install ID",
       "zh-CN": "安装 ID",
