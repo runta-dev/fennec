@@ -15,4 +15,13 @@ assert.ok(updateRule, 'update button rule exists');
 assert.match(updateRule[1], /border-radius:var\(--control-radius\)/);
 assert.doesNotMatch(css.match(/\.update-pill:active:not\(:disabled\)\{([^}]+)\}/)[1], /transform|scale/);
 
-console.log('PASS interactive controls use shared soft corner tokens without circular hover or scaling');
+const composer = fs.readFileSync('desktop/src/app/main_composer.rs', 'utf8');
+assert.match(composer, /ui::send_shape\("main-send"/, 'main composer send keeps its circular exception');
+const desktopForm = fs.readFileSync('desktop/src/app/main_channel/forms.rs', 'utf8');
+assert.match(desktopForm, /ui::send_shape\(/, 'form send keeps its circular exception');
+for (const file of ['ios/Fennec/Views/ChatView.swift', 'ios/Fennec/Queues/NewRequestView.swift', 'ios/Fennec/Queues/RequestThreadView.swift', 'ios/Fennec/Queues/MessageFormView.swift']) {
+  const source = fs.readFileSync(file, 'utf8');
+  assert.match(source, /Theme\.sendShape\(\)/, `${file} keeps circular send`);
+}
+
+console.log('PASS controls use soft corners, circular send exceptions remain, and hover does not scale');

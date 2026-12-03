@@ -219,7 +219,7 @@ impl FennecWindow {
                 let form_copy = form.clone();
                 let label = if form.kind == "task" { "form_done" } else { "decision_approve" };
                 let button = if form.kind == "form" {
-                    ui::round_shape(SharedString::from(format!("form-send-{id}")), 32.0)
+                    ui::send_shape(SharedString::from(format!("form-send-{id}")), 32.0)
                         .debug_selector(move || format!("form-send-{id}"))
                         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .bg(if valid { c("accent") } else { c("f_field") })
