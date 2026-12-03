@@ -8,6 +8,8 @@
 #      non-activating panel,
 #   4. Mac local daemon + Mac → cloud network/TTFB/per-operation round trips,
 #      when the Mac is online.
+#   5. The cloud browser in a message (FEN-708): key/click to pixels on the
+#      cloud computer, and from the Mac through the real resident stream.
 # Then `perf-guard judge` checks p95 budgets and two-consecutive-run (>20%)
 # median regressions and writes $RESULTS/latest.md, latest.json, history.jsonl
 # and runs/. Exit 1 = a check failed, 2 = the guard itself could not run.
@@ -83,6 +85,32 @@ project=$("$work/perf-guard" meta -fixture "$work/fixture.json" -field project)
 thread=$("$work/perf-guard" meta -fixture "$work/fixture.json" -field thread)
 if ssh -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=10 -o ServerAliveCountMax=3 "$MAC" true 2>/dev/null; then
   "$work/perf-guard" mac -ssh "$MAC" -project "$project" -thread "$thread" -out "$work/mac.json" && reports+=("$work/mac.json")
+fi
+
+# FEN-708: the cloud browser in a message, input to pixels. Its own browser
+# (separate profile, synthetic page) and its own computer service; the
+# person's shared browser is never touched. Cloud-only every night; through
+# the real resident stream from the Mac when it is online.
+COMPUTER_HOME=$HOME/.cache/perf-guard-computer
+COMPUTER_PROFILE=/var/lib/fennec-browser/.fennec-computer/perf-guard-profile
+if (cd "$TREE" && go build -o "$work/computer-latency" ./scripts/computer-latency); then
+  "$work/computer-latency" -role local -home "$COMPUTER_HOME" -profile "$COMPUTER_PROFILE" -samples type:30,click:15 \
+    -source "$SHA" -out "$work/computer-local.json" -timeout 8m >"$work/computer-local.log" 2>&1 \
+    && reports+=("$work/computer-local.json") || log "cloud browser (local) failed: $(tail -n1 "$work/computer-local.log")"
+  if ssh -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o ConnectTimeout=15 "$MAC" true 2>/dev/null \
+    && (cd "$TREE" && GOOS=darwin GOARCH=arm64 go build -trimpath -ldflags='-s -w' -o "$work/computer-latency-darwin" ./scripts/computer-latency) \
+    && gzip -9 -c "$work/computer-latency-darwin" | ssh -o ControlMaster=no -o ControlPath=none -o BatchMode=yes "$MAC" \
+      'umask 077; mkdir -p ~/.cache/perf-guard && gunzip > ~/.cache/perf-guard/computer-latency.new && chmod 700 ~/.cache/perf-guard/computer-latency.new && mv ~/.cache/perf-guard/computer-latency.new ~/.cache/perf-guard/computer-latency'; then
+    if ssh -o ControlMaster=no -o ControlPath=none -o BatchMode=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=6 "$MAC" \
+      "~/.cache/perf-guard/computer-latency -remote $work/computer-latency -home $COMPUTER_HOME -profile $COMPUTER_PROFILE -samples type:30,click:15 -source $SHA -out ~/.cache/perf-guard/computer.json -timeout 12m >/dev/null 2>~/.cache/perf-guard/computer.log" \
+      && ssh -o ControlMaster=no -o ControlPath=none -o BatchMode=yes "$MAC" 'cat ~/.cache/perf-guard/computer.json' > "$work/computer-mac.json"; then
+      reports+=("$work/computer-mac.json")
+    else
+      log "cloud browser (Mac) did not finish; its mac.computer_* checks are skipped"
+    fi
+  fi
+else
+  log "computer-latency build failed"
 fi
 
 # FEN-676: before failing any 2nd-consecutive >20% median regression, compare

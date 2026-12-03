@@ -64,6 +64,11 @@ var budgets = []Budget{
 	{"board.routines_ms", "net_cloud_local", 100, 10, "ms", "Cloud local: Routines read"},
 	{"board.roadmap_ms", "net_cloud_local", 100, 10, "ms", "Cloud local: Roadmap read"},
 
+	// Cloud browser in a message — on the cloud computer, no WAN: input into
+	// TigerVNC → page paints → update decoded (scripts/computer-latency, FEN-708)
+	{"computer.local_key_to_pixels_ms", "net_cloud_local", 100, 15, "ms", "Cloud browser (cloud only): key to pixels"},
+	{"computer.local_click_to_pixels_ms", "net_cloud_local", 150, 20, "ms", "Cloud browser (cloud only): click to repainted page"},
+
 	// Network — Mac local daemon & Mac → cloud end-to-end (skipped if Mac offline)
 	{"mac.local_daemon_ms", "net_mac_local", 50, 10, "ms", "Mac local: daemon replica read"},
 	{"mac.ttfb_ms", "net_mac_cloud", 800, 120, "ms", "Mac → cloud: TTFB (channel head)"},
@@ -78,6 +83,10 @@ var budgets = []Budget{
 	{"mac.mark_done_round_trip_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: Mark done RTT"},
 	{"mac.routines_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: Routines read"},
 	{"mac.roadmap_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud: Roadmap read"},
+	// FEN-708: the person's keys/clicks in the cloud browser to pixels on the
+	// Mac, through the real resident stream while agents share the egress.
+	{"mac.computer_key_to_pixels_ms", "net_mac_cloud", 600, 100, "ms", "Mac → cloud browser: key to pixels"},
+	{"mac.computer_click_to_pixels_ms", "net_mac_cloud", 1000, 150, "ms", "Mac → cloud browser: click to repainted page"},
 
 	// Cloud computer-use / browser-use (FEN-712, cloud-local isolated profile)
 	{"computer_use.open_tab_ms", "computer_use", 100, 15, "ms", "Computer use: open CDP tab"},
