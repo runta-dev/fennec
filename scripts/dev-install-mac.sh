@@ -33,7 +33,9 @@ set -eu
 . "$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/macos-build-artifact.sh"
 # A step that fails under set -e (a compile error, say) would end the log
 # without a result line, and dev-install-wait.sh would wait out its timeout.
-trap 'rc=$?; if [ "${record_active:-0}" = 1 ]; then record_build finish --exit-code "$rc" --failure "build exited before publishing artifact" || true; fi; if [ -n "${pool_slot:-}" ] && [ "${pool_released:-0}" != 1 ]; then pool_event "finished:$rc"; fi; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
+trap 'rc=$?; if [ "${record_active:-0}" = 1 ]; then record_build finish --exit-code "$rc" --failure "build exited before publishing artifact" || true; fi; if [ -n "${pool_slot:-}" ] && [ "${pool_released:-0}" != 1 ]; then pool_event "finished:$rc"; fi; if [ -n "${recorder:-}" ]; then rm -f "$recorder"; fi; if [ "$rc" -ne 0 ]; then echo "FAILED: exit $rc"; fi' EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
 
 main() {
   force=0
@@ -76,7 +78,7 @@ main() {
   GOMAXPROCS=2 go build -p 1 -o "$recorder" "$recorder_source"
   record_started=0
   record_cache=unknown
-  record_id="$(hostname)-$started-$$"
+  record_id=${FENNEC_DEV_BUILD_ID:-$(hostname)-$started-$$}
   case "$tag" in
     fen-[0-9]*)
       case "${tag#fen-}" in
@@ -155,6 +157,10 @@ fail() { echo "FAILED: $*" >&2; exit 1; }
 record_build() {
   record_event=$1
   shift
+  if [ -n "${FENNEC_DEV_PREEMPT_FILE:-}" ] && [ -f "$FENNEC_DEV_PREEMPT_FILE" ]; then
+    set -- "$@" --preempted
+  fi
+  if [ "$desktop" = 1 ]; then set -- "$@" --desktop; fi
   "$recorder" --state "$state_dir" --repo "$source_repo" --event "$record_event" \
     --sha "$sha" --build-id "$record_id" --started "$record_started" \
     --cache "$record_cache" --slot "${pool_slot:-pending}" --artifact "${app:-}" "$@"

@@ -16,6 +16,7 @@ Schema version 1 fields:
 | `at` | Event time, RFC3339 with `+08:00` offset |
 | `build_id`, `machine`, `slot` | Attempt identity and executing machine/slot |
 | `source_sha` | Full source commit of the actual artifact |
+| `desktop` | Whether this artifact includes Desktop |
 | `started_at`, `finished_at`, `duration_ms` | Build-through-publish boundary; omitted for reuse |
 | `cache_state` | `cold`, `warm`, `reused`, or `unknown` |
 | `covered_threads` | Registered requests whose source commits are ancestors of this SHA |
@@ -44,8 +45,26 @@ to `origin/main`. Desktop-enabled and native-only artifacts stay separate.
 The installer still verifies signatures before reuse. Artifacts are
 immutable copies, independent of the next build's output directory.
 
-This instrumentation does not yet implement a batch controller, preemption,
-nightly regression reporting, or an SLA dashboard. Do not infer push-to-ready
+`cmd/dev-build-batch` consumes these requests and starts a containing main
+batch through `dev-install-mac.sh --build-only`. Run the controller inside
+the admitted macOS build pipeline. It takes `--repo`, `--state`, `--slots`,
+`--estimate`, `--poll`, `--stagger`, and `--preempt-below` (default 0.30).
+Its five-minute estimate and fifteen-second stagger are initial settings,
+not measured optimal values. Each new request is checked against both
+published artifacts and active batch SHAs. Unrelated pushes do not cause
+preemption. Builds below the configured fraction, or still waiting to
+start compiling, may be replaced; older builds finish. Only process groups
+created by this controller receive cancellation signals. Failed SHAs are
+not repeatedly rebuilt during the same controller run.
+
+`batch-events.jsonl` in the same directory contains queue snapshots,
+dispatches, preemption requests, completions, and controller errors.
+Each attempt has its own log in `attempts/`. Count completed cancellations,
+not merely cancellation requests, as preemptions. Queue snapshots are
+observed samples, not proof of a continuous waiting-peak bound.
+
+Automatic failure attribution/bisection, nightly build-regression reporting,
+and an SLA dashboard are still outstanding. Do not infer push-to-ready
 p95 from queue timestamps when verified push times are missing, count reused
 artifacts as fresh warm builds, or infer a zero waiting peak from an empty
 registry. Those metrics require a complete observation window.

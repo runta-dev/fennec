@@ -38,6 +38,7 @@ type record struct {
 	Preempted      bool      `json:"preempted"`
 	FailureReason  string    `json:"failure_reason,omitempty"`
 	ExitCode       int       `json:"exit_code"`
+	Desktop        bool      `json:"desktop"`
 }
 
 var threadPattern = regexp.MustCompile(`^FEN-[0-9]+$`)
@@ -66,6 +67,7 @@ func run(args []string) error {
 	preempted := flag.Bool("preempted", false, "cancelled by the batch scheduler")
 	reason := flag.String("failure", "", "failure reason")
 	exitCode := flag.Int("exit-code", 0, "command exit status")
+	desktop := flag.Bool("desktop", false, "artifact includes Desktop")
 	if err := flag.Parse(args); err != nil {
 		return err
 	}
@@ -128,7 +130,7 @@ func run(args []string) error {
 	}
 	entry := record{Schema: 1, Event: *event, At: now, BuildID: *buildID, SourceSHA: *sha, Machine: host,
 		CacheState: *cache, CoveredThreads: []string{}, Slot: *slot, Artifact: *artifact,
-		Preempted: *preempted, FailureReason: *reason, ExitCode: *exitCode}
+		Preempted: *preempted, FailureReason: *reason, ExitCode: *exitCode, Desktop: *desktop}
 	if *started > 0 {
 		begin := time.Unix(*started, 0).In(now.Location())
 		entry.StartedAt = begin.Format(time.RFC3339)

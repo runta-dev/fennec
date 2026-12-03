@@ -1,0 +1,390 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+)
+
+type request struct {
+	Thread   string    `json:"thread"`
+	SHA      string    `json:"source_sha"`
+	QueuedAt time.Time `json:"queued_at"`
+}
+
+type artifactRecord struct {
+	Event     string    `json:"event"`
+	SHA       string    `json:"source_sha"`
+	Artifact  string    `json:"artifact"`
+	ExitCode  int       `json:"exit_code"`
+	Preempted bool      `json:"preempted"`
+	Desktop   bool      `json:"desktop"`
+	BuildID   string    `json:"build_id"`
+	StartedAt time.Time `json:"started_at"`
+}
+
+type attempt struct {
+	ID             string
+	SHA            string
+	Started        time.Time
+	Process        *exec.Cmd
+	Output         *os.File
+	PreemptFile    string
+	Cancelled      bool
+	Done           chan struct{}
+	CompilingSince time.Time
+}
+
+type completion struct {
+	Attempt *attempt
+	Err     error
+}
+
+type controller struct {
+	Repo, State             string
+	Slots                   int
+	Estimate, Poll, Stagger time.Duration
+	Threshold               float64
+	active                  map[string]*attempt
+	failed                  map[string]bool
+	completed               chan completion
+	lastStart               time.Time
+}
+
+var fullSHA = regexp.MustCompile(`^[a-f0-9]{40}$`)
+var threadKey = regexp.MustCompile(`^FEN-[0-9]+$`)
+
+func main() {
+	var control controller
+	flag.StringVar(&control.Repo, "repo", "", "fixed source repository")
+	flag.StringVar(&control.State, "state", "", "internal build state directory")
+	flag.IntVar(&control.Slots, "slots", 1, "maximum active acceptance builds; also subject to the machine pool")
+	flag.DurationVar(&control.Estimate, "estimate", 5*time.Minute, "expected build duration used for preemption")
+	flag.DurationVar(&control.Poll, "poll", 15*time.Second, "request and main refresh interval")
+	flag.DurationVar(&control.Stagger, "stagger", 15*time.Second, "minimum time between build starts")
+	flag.Float64Var(&control.Threshold, "preempt-below", 0.30, "elapsed/estimated fraction below which a newer batch may preempt")
+	flag.Parse()
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if err := control.run(ctx); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func (control *controller) event(kind string, fields map[string]any) error {
+	fields["event"] = kind
+	fields["at"] = time.Now().In(time.FixedZone("UTC+8", 8*60*60))
+	fields["schema"] = 1
+	output, err := os.OpenFile(filepath.Join(control.State, "batch-events.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer output.Close()
+	if err := json.NewEncoder(output).Encode(fields); err != nil {
+		return err
+	}
+	return output.Sync()
+}
+
+func (control *controller) git(ctx context.Context, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "git", append([]string{"-C", control.Repo}, args...)...)
+	output, err := command.CombinedOutput()
+	return strings.TrimSpace(string(output)), err
+}
+
+func (control *controller) ancestor(ctx context.Context, before, after string) (bool, error) {
+	_, err := control.git(ctx, "merge-base", "--is-ancestor", before, after)
+	if err == nil {
+		return true, nil
+	}
+	var failed *exec.ExitError
+	if errors.As(err, &failed) && failed.ExitCode() == 1 {
+		return false, nil
+	}
+	return false, err
+}
+
+func (control *controller) pending(ctx context.Context) ([]request, error) {
+	var artifacts []artifactRecord
+	file, err := os.Open(filepath.Join(control.State, "builds.jsonl"))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	if err == nil {
+		defer file.Close()
+		scanner := bufio.NewScanner(file)
+		scanner.Buffer(make([]byte, 4096), 4*1024*1024)
+		for scanner.Scan() {
+			var record artifactRecord
+			if json.Unmarshal(scanner.Bytes(), &record) != nil {
+				continue
+			}
+			if record.Event == "start" {
+				if build := control.active[record.SHA]; build != nil && build.ID == record.BuildID {
+					build.CompilingSince = record.StartedAt
+				}
+			}
+			if (record.Event == "finish" || record.Event == "reuse") && record.ExitCode == 0 && !record.Preempted && record.Desktop && fullSHA.MatchString(record.SHA) {
+				mainAncestor, err := control.ancestor(ctx, record.SHA, "origin/main")
+				if err != nil {
+					return nil, err
+				}
+				if info, err := os.Stat(record.Artifact); mainAncestor && err == nil && info.IsDir() {
+					artifacts = append(artifacts, record)
+				}
+			}
+		}
+		if err := scanner.Err(); err != nil {
+			return nil, err
+		}
+	}
+	entries, err := os.ReadDir(filepath.Join(control.State, "requests"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var pending []request
+	for _, file := range entries {
+		if file.IsDir() || !strings.HasSuffix(file.Name(), ".json") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(control.State, "requests", file.Name()))
+		if err != nil {
+			return nil, err
+		}
+		var candidate request
+		if json.Unmarshal(data, &candidate) != nil || !fullSHA.MatchString(candidate.SHA) || !threadKey.MatchString(candidate.Thread) {
+			return nil, fmt.Errorf("invalid request %s", file.Name())
+		}
+		covered := false
+		for _, artifact := range artifacts {
+			contains, err := control.ancestor(ctx, candidate.SHA, artifact.SHA)
+			if err != nil {
+				return nil, err
+			}
+			if contains {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			pending = append(pending, candidate)
+		}
+	}
+	sort.Slice(pending, func(before, after int) bool { return pending[before].QueuedAt.Before(pending[after].QueuedAt) })
+	return pending, nil
+}
+
+func shouldPreempt(started, now time.Time, estimate time.Duration, threshold float64) bool {
+	return estimate > 0 && now.Sub(started) >= 0 && float64(now.Sub(started))/float64(estimate) < threshold
+}
+
+func (control *controller) stop(build *attempt) error {
+	if build.Cancelled {
+		return nil
+	}
+	if err := os.WriteFile(build.PreemptFile, []byte("newer requested main batch\n"), 0600); err != nil {
+		return err
+	}
+	build.Cancelled = true
+	return terminate(build)
+}
+
+func terminate(build *attempt) error {
+	select {
+	case <-build.Done:
+		return nil
+	default:
+	}
+	err := syscall.Kill(-build.Process.Process.Pid, syscall.SIGTERM)
+	go func() {
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		select {
+		case <-build.Done:
+		case <-timer.C:
+			_ = syscall.Kill(-build.Process.Process.Pid, syscall.SIGKILL)
+		}
+	}()
+	if errors.Is(err, syscall.ESRCH) {
+		return nil
+	}
+	return err
+}
+
+func (control *controller) launch(ctx context.Context, sha string, waiting []request) error {
+	now := time.Now()
+	identity := fmt.Sprintf("batch-%d-%s", now.UnixNano(), sha[:12])
+	output, err := os.OpenFile(filepath.Join(control.State, "attempts", identity+".log"), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	build := &attempt{ID: identity, SHA: sha, Started: now, Output: output, PreemptFile: filepath.Join(control.State, "attempts", identity+".preempted"), Done: make(chan struct{})}
+	command := exec.Command(filepath.Join(control.Repo, "scripts", "dev-install-mac.sh"), "--build-only", "--tag", "batch", sha)
+	command.Dir = control.Repo
+	command.Env = append(os.Environ(), "FENNEC_DEV_STATE_DIR="+control.State, "FENNEC_DEV_SOURCE_REPO="+control.Repo, "FENNEC_DEV_BUILD_ID="+identity, "FENNEC_DEV_PREEMPT_FILE="+build.PreemptFile, "FENNEC_BUILD_DESKTOP=1")
+	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	command.Stdout, command.Stderr = output, output
+	if err := command.Start(); err != nil {
+		output.Close()
+		return err
+	}
+	build.Process = command
+	control.active[sha] = build
+	control.lastStart = now
+	go func() { err := command.Wait(); close(build.Done); control.completed <- completion{build, err} }()
+	var threads []string
+	for _, candidate := range waiting {
+		contains, err := control.ancestor(ctx, candidate.SHA, sha)
+		if err != nil {
+			return err
+		}
+		if contains {
+			threads = append(threads, candidate.Thread)
+		}
+	}
+	return control.event("dispatched", map[string]any{"build_id": identity, "source_sha": sha, "covered_threads": threads, "estimate_ms": control.Estimate.Milliseconds()})
+}
+
+func (control *controller) tick(ctx context.Context) error {
+	if output, err := control.git(ctx, "fetch", "--quiet", "origin", "main"); err != nil {
+		return fmt.Errorf("fetch main: %w %s", err, output)
+	}
+	sha, err := control.git(ctx, "rev-parse", "origin/main")
+	if err != nil || !fullSHA.MatchString(sha) {
+		return fmt.Errorf("cannot resolve main: %s", sha)
+	}
+	waiting, err := control.pending(ctx)
+	if err != nil {
+		return err
+	}
+	var threads []string
+	needed := false
+	for _, candidate := range waiting {
+		threads = append(threads, candidate.Thread)
+		contains, err := control.ancestor(ctx, candidate.SHA, sha)
+		if err != nil {
+			return err
+		}
+		if contains {
+			alreadyBuilding := false
+			for _, build := range control.active {
+				if build.Cancelled {
+					continue
+				}
+				covered, err := control.ancestor(ctx, candidate.SHA, build.SHA)
+				if err != nil {
+					return err
+				}
+				alreadyBuilding = alreadyBuilding || covered
+			}
+			needed = needed || !alreadyBuilding
+		}
+	}
+	if err := control.event("queue", map[string]any{"waiting_threads": threads, "waiting_count": len(waiting), "active_builds": len(control.active), "main_sha": sha}); err != nil {
+		return err
+	}
+	if !needed || control.failed[sha] || control.active[sha] != nil {
+		return nil
+	}
+	for _, build := range control.active {
+		select {
+		case <-build.Done:
+			continue
+		default:
+		}
+		if !build.Cancelled && (build.CompilingSince.IsZero() || shouldPreempt(build.CompilingSince, time.Now(), control.Estimate, control.Threshold)) {
+			elapsed := int64(0)
+			if !build.CompilingSince.IsZero() {
+				elapsed = time.Since(build.CompilingSince).Milliseconds()
+			}
+			if err := control.stop(build); err != nil {
+				return err
+			}
+			if err := control.event("preemption_requested", map[string]any{"build_id": build.ID, "source_sha": build.SHA, "replacement_sha": sha, "elapsed_ms": elapsed, "estimate_ms": control.Estimate.Milliseconds(), "threshold": control.Threshold}); err != nil {
+				return err
+			}
+			return nil
+		}
+	}
+	if len(control.active) < control.Slots && time.Since(control.lastStart) >= control.Stagger {
+		return control.launch(ctx, sha, waiting)
+	}
+	return nil
+}
+
+func (control *controller) run(ctx context.Context) error {
+	if control.Repo == "" || control.State == "" || control.Slots < 1 || control.Slots > 5 || control.Estimate <= 0 || control.Poll <= 0 || control.Stagger < 0 || control.Threshold < 0 || control.Threshold > 1 {
+		return fmt.Errorf("invalid batch controller configuration")
+	}
+	if err := os.MkdirAll(filepath.Join(control.State, "attempts"), 0700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(filepath.Join(control.State, "batch-controller.lock"), os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return err
+	}
+	defer lock.Close()
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return fmt.Errorf("another batch controller owns this state: %w", err)
+	}
+	control.active = map[string]*attempt{}
+	control.failed = map[string]bool{}
+	control.completed = make(chan completion, control.Slots)
+	defer func() {
+		for _, build := range control.active {
+			_ = terminate(build)
+		}
+		for range control.active {
+			result := <-control.completed
+			result.Attempt.Output.Close()
+		}
+	}()
+	ticker := time.NewTicker(control.Poll)
+	defer ticker.Stop()
+	for {
+		if err := control.tick(ctx); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if recordErr := control.event("controller_error", map[string]any{"error": err.Error()}); recordErr != nil {
+				return recordErr
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case result := <-control.completed:
+			result.Attempt.Output.Close()
+			delete(control.active, result.Attempt.SHA)
+			if result.Err != nil && !result.Attempt.Cancelled {
+				control.failed[result.Attempt.SHA] = true
+			}
+			reason := ""
+			if result.Err != nil {
+				reason = result.Err.Error()
+			}
+			if err := control.event("completed", map[string]any{"build_id": result.Attempt.ID, "source_sha": result.Attempt.SHA, "preempted": result.Attempt.Cancelled && result.Err != nil, "failure_reason": reason}); err != nil {
+				return err
+			}
+		case <-ticker.C:
+		}
+	}
+}
