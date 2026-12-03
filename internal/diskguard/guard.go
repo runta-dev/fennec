@@ -535,6 +535,9 @@ func TrimGoCache(ctx context.Context, cfg Config, activePaths []string, pressure
 		res.FreedBytes += f.size
 		res.Removed++
 	}
+	if total > capBytes {
+		res.Details = append(res.Details, fmt.Sprintf("held-recent:%dMB over cap", (total-capBytes)/(1024*1024)))
+	}
 	return res
 }
 
@@ -559,7 +562,12 @@ func TrimCargoTargets(ctx context.Context, cfg Config, activePaths []string, pre
 	buildMaxAge := 24 * time.Hour
 	capBytes := cfg.CargoTargetCapMB * 1024 * 1024
 	if pressure {
-		incMaxAge = 1 * time.Hour
+		// Incremental sessions only speed up the next compile. Every worktree
+		// sharing the target adds its own sessions (FEN-808: 6.6 GiB of them,
+		// all under 30 minutes old, so nothing could be freed at 95%). With no
+		// cargo/rustc running and the target not open, drop them regardless of
+		// age; finished build outputs keep their recent-build protection.
+		incMaxAge = 0
 		buildMaxAge = 2 * time.Hour
 		capBytes = cfg.CargoTargetPressureCapMB * 1024 * 1024
 	}
@@ -636,6 +644,9 @@ func TrimCargoTargets(ctx context.Context, cfg Config, activePaths []string, pre
 				totalBytes -= c.size
 				res.Removed++
 			}
+		}
+		if totalBytes > capBytes {
+			res.Details = append(res.Details, fmt.Sprintf("held-recent:%dMB over cap", (totalBytes-capBytes)/(1024*1024)))
 		}
 	}
 	return res
@@ -1183,3 +1194,22 @@ func (r Report) FormatSummary() string {
 }
 
 var errLockBusy = errors.New("another cloud-disk-guard instance is running")
+
+// HeldSummary lists the steps that skipped or held back reclaimable data, so a
+// fire that freed nothing says why (FEN-808).
+func (r Report) HeldSummary() string {
+	var parts []string
+	for _, s := range r.Steps {
+		notes := append([]string{}, s.Details...)
+		if s.Skipped != "" {
+			notes = append([]string{"skipped:" + s.Skipped}, notes...)
+		}
+		if len(notes) > 0 {
+			parts = append(parts, s.Name+"("+strings.Join(notes, "; ")+")")
+		}
+	}
+	if len(parts) == 0 {
+		return "none"
+	}
+	return strings.Join(parts, ", ")
+}

@@ -79,8 +79,8 @@ func main() {
 			day := rep.Timestamp.UTC().Format("20060102")
 			payload := map[string]any{
 				"fire": fmt.Sprintf("Cloud disk still %d%% after auto-cleanup (was %d%%, freed %dMB)", rep.After.UsePct, rep.Before.UsePct, rep.FreedMB),
-				"detail": fmt.Sprintf("before=%d%% (%dMB avail) after=%d%% (%dMB avail) freed=%dMB top=%s",
-					rep.Before.UsePct, rep.Before.AvailMB, rep.After.UsePct, rep.After.AvailMB, rep.FreedMB, strings.Join(topParts, ", ")),
+				"detail": fmt.Sprintf("before=%d%% (%dMB avail) after=%d%% (%dMB avail) freed=%dMB held=%s top=%s",
+					rep.Before.UsePct, rep.Before.AvailMB, rep.After.UsePct, rep.After.AvailMB, rep.FreedMB, rep.HeldSummary(), strings.Join(topParts, ", ")),
 				"key":      "disk-guard-" + day,
 				"failures": []string{fmt.Sprintf("Cloud disk %d%% remains >= %d%% after automatic reclaim", rep.After.UsePct, rep.ThresholdPct)},
 			}

@@ -502,3 +502,55 @@ func TestRun85PercentGuardAutoCleansBeforeAlerting(t *testing.T) {
 		t.Errorf("expected StillOverThreshold=true when still 88%% >= 85%%")
 	}
 }
+
+func TestTrimCargoTargetsDropsFreshIncrementalUnderPressure(t *testing.T) {
+	home := t.TempDir()
+	target := filepath.Join(home, ".cache", "cargo-target", "debug")
+	now := time.Date(2026, 12, 3, 15, 10, 0, 0, time.UTC)
+	mk := func(rel string, age time.Duration) string {
+		dir := filepath.Join(target, rel)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, "data")
+		if err := os.WriteFile(path, make([]byte, 2*1024*1024), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mtime := now.Add(-age)
+		_ = os.Chtimes(path, mtime, mtime)
+		_ = os.Chtimes(dir, mtime, mtime)
+		return path
+	}
+	inc := mk("incremental/service-abc", 2*time.Minute)
+	build := mk("build/crate/hash", 2*time.Minute)
+	cfg := Config{
+		Home:                     home,
+		CargoTargetCapMB:         1,
+		CargoTargetPressureCapMB: 1,
+		Now:                      func() time.Time { return now },
+		ProcRunning:              func(names ...string) bool { return false },
+	}
+
+	res := TrimCargoTargets(context.Background(), cfg, nil, false)
+	if res.Removed != 0 {
+		t.Fatalf("without pressure fresh data must stay, got %+v", res)
+	}
+
+	res = TrimCargoTargets(context.Background(), cfg, nil, true)
+	if res.Removed != 1 {
+		t.Fatalf("expected only the fresh incremental session removed, got %+v", res)
+	}
+	if _, err := os.Stat(inc); !os.IsNotExist(err) {
+		t.Errorf("fresh incremental session should be removed under pressure")
+	}
+	if _, err := os.Stat(build); err != nil {
+		t.Errorf("fresh build output must keep recent-build protection: %v", err)
+	}
+	if len(res.Details) == 0 || !strings.HasPrefix(res.Details[0], "held-recent:") {
+		t.Errorf("expected held-recent detail, got %v", res.Details)
+	}
+	rep := Report{Steps: []StepResult{res, {Name: "go_cache", Skipped: "Go build running"}}}
+	if got := rep.HeldSummary(); !strings.Contains(got, "cargo_targets(held-recent:") || !strings.Contains(got, "go_cache(skipped:Go build running)") {
+		t.Errorf("unexpected held summary: %s", got)
+	}
+}
