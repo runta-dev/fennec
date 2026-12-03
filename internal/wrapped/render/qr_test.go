@@ -149,41 +149,39 @@ func TestQRExportCaptionFlag(t *testing.T) {
 	}
 }
 
-// The QR matrix is 25x25 (version 2, level M) drawn in a 29x29 viewBox: every
-// dark run stays inside the 2-module quiet zone. Exports draw the box at 72px
-// (2.48px per module), the story page at 68px (2.34px per module, set in
-// CSS), in a dark warm charcoal on a light rounded card whose padding sits
-// outside the SVG, so the quiet zone is never cropped.
+// The QR matrix is 25x25 (version 2, level M) drawn in a 33x33 viewBox: every
+// dark run stays inside the 4-module quiet zone. Live and exports draw the
+// box at 99px (3px per module, the nearest integer multiple to 96), in
+// near-black (#111) on pure white, with crispEdges / pixelated rendering.
 func TestQRSizeAndQuietZone(t *testing.T) {
 	page, err := Card(report(t), 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	svg := regexp.MustCompile(`<svg class="qr"[^>]*>`).FindString(string(page))
-	if !strings.Contains(svg, `viewBox="0 0 29 29"`) || !strings.Contains(svg, `width="72" height="72"`) {
+	if !strings.Contains(svg, `viewBox="0 0 33 33"`) || !strings.Contains(svg, `width="99" height="99"`) {
 		t.Fatalf("unexpected QR box: %s", svg)
 	}
 	for _, rule := range []string{
-		`.foot .qr{display:block;flex:none;width:72px;height:72px;color:#3c2f28;shape-rendering:crispEdges}`,
-		`.story .foot .qr{width:68px;height:68px}`,
-		`.story .foot .ctl{gap:16px}`,
-		`.story .foot .ctl button{height:56px;`,
-		`.story .foot .ctl .pz,.story .foot .ctl .sv{width:56px;`,
-		`.story .foot .ctl svg{width:28px;height:28px}`,
-		`.foot .qrc{flex:none;display:flex;padding:6px;background:#fffaf5;border:1px solid #eadfd6;border-radius:16px}`,
-		`.story .foot .qrc{padding:5px;border-radius:14px}`,
+		`.foot .qr{display:block;flex:none;width:99px;height:99px;color:#111;background:#fff;shape-rendering:crispEdges;image-rendering:pixelated;image-rendering:crisp-edges}`,
+		`.story .foot .qr{width:99px;height:99px}`,
+		`.story .foot .ctl{gap:20px}`,
+		`.story .foot .ctl button{height:64px;`,
+		`.story .foot .ctl .pz,.story .foot .ctl .sv{width:64px;`,
+		`.story .foot .ctl svg{width:32px;height:32px}`,
+		`.foot .qrc{flex:none;display:flex;padding:0;background:#fff;border:0;border-radius:0}`,
+		`.story .foot .qrc{padding:0;border-radius:0}`,
 		`.foot .qcap{`,
 	} {
 		if !strings.Contains(string(page), rule) {
 			t.Errorf("missing CSS rule %q", rule)
 		}
 	}
-	if !strings.Contains(string(page), `<path fill="currentColor" d="M2 2h7v1h-7z`) {
+	if !strings.Contains(string(page), `<path fill="currentColor" d="M4 4h7v1h-7z`) {
 		t.Error("QR modules no longer use currentColor")
 	}
-	// Live is at least 2px per module (58/29), and the card padding adds to the box, not into it.
-	if 58.0/29 < 2 || 72.0/29 < 2 {
-		t.Error("QR is under 2px per module")
+	if 99%33 != 0 || 99/33 < 3 {
+		t.Error("QR is not an integer >=3 px per module")
 	}
 	runs := qrRunRe.FindAllStringSubmatch(string(page), -1)
 	if len(runs) < 50 {
@@ -193,8 +191,8 @@ func TestQRSizeAndQuietZone(t *testing.T) {
 		x, _ := strconv.Atoi(m[1])
 		y, _ := strconv.Atoi(m[2])
 		w, _ := strconv.Atoi(m[3])
-		if x < 2 || y < 2 || x+w > 27 || y > 26 {
-			t.Fatalf("run %q leaves the 2-module quiet zone", m[0])
+		if x < 4 || y < 4 || x+w > 29 || y > 28 {
+			t.Fatalf("run %q leaves the 4-module quiet zone", m[0])
 		}
 	}
 }

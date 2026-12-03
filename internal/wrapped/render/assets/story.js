@@ -244,6 +244,7 @@
     canvas.width=img.naturalWidth;
     canvas.height=img.naturalHeight;
     var ctx=canvas.getContext('2d');
+    ctx.imageSmoothingEnabled=false;
     ctx.drawImage(img,0,0);
     ctx.scale(canvas.width/1080,canvas.height/1920);
     ctx.fillStyle=box.bg;
