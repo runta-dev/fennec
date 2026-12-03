@@ -40,7 +40,9 @@ history. It needs no interactive account and wakes no owner agent.
    on Jarvis. `vm-input.sh` installs the same signed build in the disposable
    guest, prepares its main composer, and injects RFB key-down/key-up events
    through Virtualization.Framework's virtual keyboard. It never activates or
-   types into a host window. The guest is released even on failure.
+   types into a host window. The guest is released even on failure. Both VMs are
+   shared with agents' `fennec-test-slot` runs, so it waits up to
+   `PERF_INPUT_SLOT_TIMEOUT` (default 3600 s) for one to free (FEN-681).
 
 ## First visits and system input (FEN-669)
 

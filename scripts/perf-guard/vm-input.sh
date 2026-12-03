@@ -12,11 +12,17 @@ chmod 700 "$work"
 holder="perf-input-$$"
 slot=""
 cleanup() {
+  rc=$?
+  # A failure before the end (e.g. guest never ready) must still show why.
+  if [ "$rc" -ne 0 ] && [ -s "$work/desktop.log" ]; then echo "--- guest desktop.log"; cat "$work/desktop.log"; fi
   if [ -n "$slot" ]; then "$slot_tool" release "$slot" --holder "$holder" >/dev/null; fi
   rm -rf "$work"
 }
 trap cleanup EXIT
-"$slot_tool" acquire --holder "$holder" --slot vm --timeout 60 >"$work/slot.env"
+# Both Tart VMs are shared with agents' own test runs (fennec-test-slot), which
+# often hold them for tens of minutes. A 60 s wait left the nightly with no
+# input metric whenever both were busy (FEN-681), so wait for one to free.
+"$slot_tool" acquire --holder "$holder" --slot vm --timeout "${PERF_INPUT_SLOT_TIMEOUT:-3600}" >"$work/slot.env"
 source "$work/slot.env"
 slot=$SLOT
 "$slot_tool" copy-app "$slot" "$app" >/dev/null
