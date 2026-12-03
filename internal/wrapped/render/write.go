@@ -58,6 +58,16 @@ func personaCard(r wrapped.Report) int {
 // Write puts index.html and, when chrome is set, card-1.png .. card-N.png, one per card
 // into dir. An existing dir/music.mp3 is used as is. Notes go to log.
 func Write(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
+	return write(r, dir, chrome, name, log, false)
+}
+
+// WriteDesktop is Write for the desktop app: the skip rows on the notes card
+// end with wrapped.SkipDesktopHint instead of the terminal's rerun line.
+func WriteDesktop(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
+	return write(r, dir, chrome, name, log, true)
+}
+
+func write(r wrapped.Report, dir, chrome, name string, log io.Writer, desktop bool) error {
 	if err := CheckOutputDir(dir); err != nil {
 		return err
 	}
@@ -77,7 +87,7 @@ func Write(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
 	if pngs && Cards(r) > 0 {
 		pages := make([][]byte, Cards(r))
 		for n := 1; n <= Cards(r); n++ {
-			page, err := CardOpts(r, n, Options{Name: name})
+			page, err := CardOpts(r, n, Options{Name: name, Desktop: desktop})
 			if err != nil {
 				return err
 			}
@@ -100,7 +110,7 @@ func Write(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
 			}
 		}
 	}
-	opt := Options{PNG: pngs, Music: hasMusic, Name: name}
+	opt := Options{PNG: pngs, Music: hasMusic, Name: name, Desktop: desktop}
 	if pngs {
 		opt.CardPNGs = cardPNGs(r, dir)
 	}

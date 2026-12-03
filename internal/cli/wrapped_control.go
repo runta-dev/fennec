@@ -80,7 +80,7 @@ func newWrappedRunner(home string) *wrappedRunner {
 	return &wrappedRunner{
 		io: wrappedIO{
 			stdout: io.Discard, stderr: io.Discard, home: home, cacheDir: cache, getenv: os.Getenv, goos: runtime.GOOS,
-			open: openInBrowser, now: time.Now, chrome: render.FindChrome, writeDeck: render.Write,
+			open: openInBrowser, now: time.Now, chrome: render.FindChrome, writeDeck: render.WriteDesktop,
 			collect: wrapped.Collect, detect: wrapped.Detect,
 			askTimeout:   defaultAskAgentTimeout,
 			resolveAgent: func(agent string) bool { return localAgentAvailable(agent, home, os.Getenv) },

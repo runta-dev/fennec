@@ -115,6 +115,11 @@ func FriendlySkip(s AskSkip) string {
 // skipRerunHint closes every skip footnote (CLI plain text; keeps backticks).
 const skipRerunHint = "Then rerun `fen wrapped`."
 
+// SkipDesktopHint closes the skip rows on the page the desktop app opens:
+// the person signs in, then comes back to the Wrapped UI. It never tells them
+// to run the CLI.
+const SkipDesktopHint = "Then come back and click Regenerate."
+
 // SkipRerunCommand is the fen wrapped argv shown as a <code> chip on the HTML
 // greeting card. No backticks: the template wraps it in <code>.
 const SkipRerunCommand = "fen wrapped"

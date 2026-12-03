@@ -233,6 +233,21 @@ func TestSkipFootnoteIsFriendly(t *testing.T) {
 	}
 }
 
+func TestSkipDesktopHintNeverSendsThePersonToTheCLI(t *testing.T) {
+	for _, bad := range []string{"rerun", "fen wrapped", "`"} {
+		if strings.Contains(strings.ToLower(SkipDesktopHint), bad) {
+			t.Fatalf("desktop hint %q mentions %q", SkipDesktopHint, bad)
+		}
+	}
+	if SkipDesktopHint != "Then come back and click Regenerate." {
+		t.Fatalf("desktop hint %q", SkipDesktopHint)
+	}
+	// The terminal footnote keeps the rerun line.
+	if got := SkipFootnote([]AskSkip{{"cursor", SkipNotSignedIn}}); !strings.HasSuffix(got, "Then rerun `fen wrapped`.") {
+		t.Fatalf("CLI footnote %q", got)
+	}
+}
+
 func TestSkipHintRowsReasonTable(t *testing.T) {
 	cases := []struct {
 		agent, reason, err, action string

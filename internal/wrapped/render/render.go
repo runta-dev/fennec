@@ -509,6 +509,7 @@ type view struct {
 		Head, Sub, State string
 		Notes            []signedNote
 		Skips            []skipHintView // one row per AskSkip; HTML only
+		Desktop          bool           // closing line says Regenerate, not "rerun fen wrapped"
 		Ask              wrapped.Copy
 		AskPrompt        []string
 	}
@@ -577,6 +578,10 @@ type Options struct {
 	// ShareEveryCard puts Share on every card's footer, not only the
 	// persona card (option b, for review).
 	ShareEveryCard bool
+	// Desktop is the page the desktop app generates: the skip rows end with
+	// wrapped.SkipDesktopHint instead of "Then rerun fen wrapped", which only
+	// makes sense next to a terminal.
+	Desktop bool
 }
 
 // quote takes the quoted part of `X says... "..."`.
@@ -924,6 +929,7 @@ func Deck(r wrapped.Report, opt Options) ([]byte, error) {
 	v.Story, v.HasPNG, v.HasMusic, v.ShareText, v.Segments, v.JS = true, opt.PNG, opt.Music, ShareText(r), make([]int, len(v.Order)), template.JS(js)
 	v.Prompt = PastePrompt()
 	applyUserName(&v, opt.Name)
+	v.Notes.Desktop = opt.Desktop
 	if len(opt.SharePNG) > 0 {
 		v.SharePNG = "data:image/png;base64," + base64.StdEncoding.EncodeToString(opt.SharePNG)
 	}
@@ -955,6 +961,7 @@ func CardOpts(r wrapped.Report, n int, opt Options) ([]byte, error) {
 	}
 	v := build(r)
 	applyUserName(&v, opt.Name)
+	v.Notes.Desktop = opt.Desktop
 	v.Only = r.Cards[n-1].ID
 	switch v.Only {
 	case "notes":

@@ -985,3 +985,69 @@ func TestAskAgainRewritesGreetingCardAndSaveAll(t *testing.T) {
 		t.Fatalf("greeting card PNG not written: %v", err)
 	}
 }
+
+// The desktop page ends the skip rows with "Then come back and click
+// Regenerate."; the page `fen wrapped` opens in a terminal keeps the rerun line.
+func TestSkipRerunLineDesktopVersusCLI(t *testing.T) {
+	const cliLine = `Then rerun <code>fen wrapped</code>`
+	allSkips := []wrapped.AskSkip{{Agent: "cursor", Reason: wrapped.SkipNotSignedIn}, {Agent: "codex", Reason: wrapped.SkipTimeout}}
+	all := notesReport()
+	all.ApplyAskResults(nil, allSkips)
+	part := notesReport()
+	part.ApplyAskResults([]wrapped.AgentQuote{{Agent: "claude", Line: "You make it easy."}}, allSkips)
+	for name, r := range map[string]wrapped.Report{"all skipped": all, "partial": part} {
+		n := pos(r, "notes")
+		cli, err := Card(r, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		desk, err := CardOpts(r, n, Options{Desktop: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cliDeck, err := Deck(r, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		deskDeck, err := Deck(r, Options{Desktop: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for label, page := range map[string][]byte{"cli card": cli, "cli deck": cliDeck} {
+			if !strings.Contains(string(page), cliLine) || strings.Contains(string(page), wrapped.SkipDesktopHint) {
+				t.Fatalf("%s %s: want the rerun line only", name, label)
+			}
+		}
+		for label, page := range map[string][]byte{"desktop card": desk, "desktop deck": deskDeck} {
+			s := string(page)
+			if !strings.Contains(s, `<div class="nskip-rerun">`+wrapped.SkipDesktopHint+`</div>`) {
+				t.Fatalf("%s %s: missing %q", name, label, wrapped.SkipDesktopHint)
+			}
+			if strings.Contains(s, "fen wrapped") || strings.Contains(s, "Then rerun") {
+				t.Fatalf("%s %s still tells the person to rerun the CLI", name, label)
+			}
+			if rows := strings.Count(s, `class="nskip"`); rows != len(allSkips) {
+				t.Fatalf("%s %s: skip rows %d", name, label, rows)
+			}
+		}
+	}
+}
+
+func TestWriteDesktopPageUsesRegenerateLine(t *testing.T) {
+	r := notesReport()
+	r.ApplyAskResults(nil, []wrapped.AskSkip{{Agent: "cursor", Reason: wrapped.SkipNotSignedIn}})
+	for desktop, write := range map[bool]func(wrapped.Report, string, string, string, io.Writer) error{false: Write, true: WriteDesktop} {
+		dir := t.TempDir()
+		if err := write(r, dir, "", "", io.Discard); err != nil {
+			t.Fatal(err)
+		}
+		page, err := os.ReadFile(filepath.Join(dir, "index.html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(page)
+		if desktop != strings.Contains(s, wrapped.SkipDesktopHint) || desktop == strings.Contains(s, `Then rerun <code>fen wrapped</code>`) {
+			t.Fatalf("desktop=%v page has the wrong closing line", desktop)
+		}
+	}
+}
