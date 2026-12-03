@@ -27,7 +27,7 @@ func TestLiveR2UpdateWithoutGitHub(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(root)
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	defer cancel()
 	var githubCalls atomic.Int32
 	transport := feedTransport(func(request *http.Request) (*http.Response, error) {
@@ -59,6 +59,7 @@ func TestLiveR2UpdateWithoutGitHub(t *testing.T) {
 	if err := VerifySameSigner(ctx, installed, installed); err != nil {
 		t.Fatal(err)
 	}
+	t.Logf("Verified signed baseline %s; checking and staging the R2 update", oldVersion)
 	service := NewService(Config{
 		Bundle: installed, Arch: "arm64", HTTPClient: client, Transport: transport,
 		Feed: func() string { return DefaultFeedURL },
@@ -77,6 +78,7 @@ func TestLiveR2UpdateWithoutGitHub(t *testing.T) {
 	if snapshot.State != "ready" || !Newer(snapshot.Latest, oldVersion) {
 		t.Fatalf("update did not stage: %+v", snapshot)
 	}
+	t.Logf("Verified staged update %s; applying the transactional installation", snapshot.Latest)
 	if _, err := service.Install(ctx); err != nil {
 		t.Fatal(err)
 	}

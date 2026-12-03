@@ -27,7 +27,7 @@ Verification:
 go test ./internal/updater
 node --test scripts/tests/download-channels.mjs
 FENNEC_LIVE_UPDATE_FALLBACK=1 go test ./internal/updater -run '^TestLiveFeedFallback$' -v -count=1
-FENNEC_LIVE_R2_INSTALL=1 go test ./internal/updater -run '^TestLiveR2UpdateWithoutGitHub$' -v -count=1 -timeout=10m
+FENNEC_LIVE_R2_INSTALL=1 go test ./internal/updater -run '^TestLiveR2UpdateWithoutGitHub$' -v -count=1 -timeout=25m
 ```
 
 The opt-in live check blocks `api.github.com` with HTTP 403, then reads
@@ -41,6 +41,11 @@ checksums and signatures, and updates a private temporary installation using
 the production updater and transactional installer. It never launches the
 fixture app or touches the user's installed app. Both live tests require zero
 GitHub requests on the normal path.
+
+The installation test has a twenty-minute budget for downloading both archives
+and verifying the installed result over slower worker connections. This budget
+belongs only to the opt-in test; run it with the twenty-five-minute test timeout
+shown above.
 
 The `release-r2.yml` workflow runs for published releases and supports manual
 dispatch for retries. `sync-release-r2.sh` verifies the ZIP and DMG checksums,
