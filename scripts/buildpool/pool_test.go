@@ -106,3 +106,19 @@ func TestResourcePressureDefersBeforeTakingSlot(t *testing.T) {
 		t.Fatalf("pressure acquired a lock: %v", err)
 	}
 }
+
+func TestCancelledRunnerDoesNotAcquireSlot(t *testing.T) {
+
+	state := t.TempDir()
+	output, err := poolCommand(t, state, `pool_owner_alive() { return 1; }; pool_acquire`).CombinedOutput()
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 75 {
+		t.Fatalf("orphaned CI must defer, got %v %s", err, output)
+	}
+	if _, err := os.Stat(filepath.Join(state, "build.lock")); !os.IsNotExist(err) {
+		t.Fatalf("orphaned CI acquired a lock: %v", err)
+	}
+	ledger, err := os.ReadFile(filepath.Join(state, "pool.tsv"))
+	if err != nil || !strings.Contains(string(ledger), "\torphaned\t") {
+		t.Fatalf("missing orphaned request event: %v %s", err, ledger)
+	}
+}

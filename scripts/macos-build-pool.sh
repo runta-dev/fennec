@@ -5,6 +5,7 @@ pool_init() {
   mkdir -p "$pool_dir"
   pool_lock_dir=${FENNEC_DEV_LOCK_DIR:-$(cat "$pool_dir/lock-dir" 2>/dev/null || printf '%s' "$pool_dir")}
   pool_started=$(date +%s)
+  pool_parent=$(ps -o ppid= -p "$$" | tr -d ' ')
   pool_slots=${FENNEC_DEV_SLOTS:-$(cat "$pool_dir/slots" 2>/dev/null || true)}
   if [ -z "$pool_slots" ]; then
     pool_cores=$(sysctl -n hw.ncpu)
@@ -29,19 +30,35 @@ pool_event() {
 
 pool_has_room() {
   pool_free=$(df -Pk "$pool_dir" | awk 'NR==2 {print $4}')
-  [ "$pool_free" -ge "${FENNEC_DEV_MIN_FREE_KIB:-31457280}" ] || return 1
+  pool_required_free=${FENNEC_DEV_MIN_FREE_KIB:-31457280}
+  pool_reason="disk: ${pool_free:-unknown} KiB free, $pool_required_free KiB required"
+  [ "${pool_free:-0}" -ge "$pool_required_free" ] || return 1
   pool_memory_free=$(memory_pressure -Q | awk '/System-wide memory free percentage:/ {gsub(/%/, "", $NF); print $NF}')
+  pool_reason="memory: ${pool_memory_free:-unknown}% available, ${FENNEC_DEV_MIN_MEMORY_PERCENT:-20}% required"
   [ "${pool_memory_free:-0}" -ge "${FENNEC_DEV_MIN_MEMORY_PERCENT:-20}" ] || return 1
   if [ "${FENNEC_DEV_PERSONAL_MAC:-0}" = 1 ]; then
     pool_idle=$(top -l 2 -n 0 -s 1 | awk '/CPU usage:/ {idle=$(NF-1)} END {sub(/%/, "", idle); print int(idle)}')
+    pool_reason="personal Mac CPU: ${pool_idle:-unknown}% idle, 70% required"
     [ "${pool_idle:-0}" -ge 70 ] || return 1
   fi
+  pool_reason='all build slots occupied'
+}
+
+pool_owner_alive() {
+  [ "${RUNNER_ENVIRONMENT:-}" != self-hosted ] || {
+    [ "$pool_parent" -gt 1 ] && kill -0 "$pool_parent" 2>/dev/null
+  }
 }
 
 pool_acquire() {
   pool_init
   pool_event requested
   while :; do
+    if ! pool_owner_alive; then
+      pool_event orphaned
+      echo 'CI step parent exited; abandoning its pending build slot request' >&2
+      return 75
+    fi
     if pool_has_room; then
       pool_slot=1
       while [ "$pool_slot" -le "$pool_slots" ]; do
@@ -65,6 +82,10 @@ pool_acquire() {
       done
     fi
     pool_slot=0
+    if [ "${pool_last_reason:-}" != "${pool_reason:-resource pressure}" ]; then
+      pool_last_reason=${pool_reason:-resource pressure}
+      printf '[%s] waiting for macOS build slot: %s\n' "$(date +%T)" "$pool_last_reason" >&2
+    fi
     if [ "$(( $(date +%s) - pool_started ))" -ge "${FENNEC_DEV_LOCK_TIMEOUT:-5400}" ]; then
       pool_event deferred
       echo 'No macOS build slot with enough disk, memory and CPU headroom' >&2
