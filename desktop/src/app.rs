@@ -300,8 +300,9 @@ impl FennecWindow {
         requests: async_channel::Receiver<crate::mods::Request>,
         window: &mut Window,
         cx: &mut Context<Self>,
+        app_preferences: crate::app_preferences::State,
     ) -> Self {
-        Self::build(requests, window, cx, true)
+        Self::build_with_preferences(requests, window, cx, true, app_preferences)
     }
 
     fn build(
@@ -309,6 +310,16 @@ impl FennecWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
         connect: bool,
+    ) -> Self {
+        Self::build_with_preferences(requests, window, cx, connect, Default::default())
+    }
+
+    fn build_with_preferences(
+        requests: async_channel::Receiver<crate::mods::Request>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        connect: bool,
+        app_preferences: crate::app_preferences::State,
     ) -> Self {
         let search = cx.new(|cx| {
             InputState::new(window, cx)
@@ -463,7 +474,7 @@ impl FennecWindow {
             rail_agents: None,
             settings: Default::default(),
             archive: None,
-            app_preferences: if connect {crate::app_preferences::State::load()} else {Default::default()},
+            app_preferences,
             creating_local: false,
             has_connected: false,
             local: None,

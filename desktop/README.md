@@ -73,11 +73,12 @@ and numbered tabs, previous/next and numbered session groups (`space.*`),
 clipboard/search and `send:` editing keys, `request.new` (Command-N, focuses
 the New request box from anywhere), search (`mod.open:picker`, also Command-K),
 and terminal zoom. Ctrl-B's prefix supports `s` for search and `.` for Fennec
-settings; Escape cancels. Settings and Command-comma open the native app's own settings page. Its theme,
-language, terminal font size and padding are persisted independently in
-`~/.config/fennec/desktop-settings.json` via `desktop.settings.get/set`; changing
-them does not modify menu bar preferences. Close-others asks for confirmation and
-closes other shell tabs while keeping the group's agent anchor.
+settings; Escape cancels. Settings and Command-comma open the native app's own settings page. Appearance
+and language are shared with the menu bar in `~/.config/fennec/settings.json`;
+Desktop defaults to dark and the menu bar to the system until a choice is saved.
+Terminal font size, padding and window layout remain in `desktop-settings.json`
+via `desktop.settings.get/set`. Close-others asks for confirmation and closes
+other shell tabs while keeping the group's agent anchor.
 
 Fennec does not yet implement Herdr split panes, pane direction/swap/zoom,
 layout switching, space creation/renaming, tab renaming, the command palette,
