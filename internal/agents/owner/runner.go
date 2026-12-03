@@ -490,7 +490,7 @@ func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainCh
 	}
 	switch {
 	case board.HasPersonMessage(taken):
-		b.WriteString("\nHandle them, answering with the post tool.")
+		b.WriteString("\nHandle them with post, or one form/thread ask when requesting human input. The form or ask is already your visible reply; do not add a separate acknowledgment.")
 	case !hasEvent(taken) && onlyReview(taken):
 		b.WriteString("\nNo message from the person: this is a review (watcher or demand), a work session or an agenda alignment. Do what the system prompt says for it; propose only what the evidence supports, and end without posting if you reach no conclusion.")
 	case !hasEvent(taken):
@@ -765,7 +765,7 @@ func followPrompt(more []board.MainMessage, interrupted bool, loc *time.Location
 	case board.HasPersonMessage(more) && interrupted:
 		b.WriteString("# The person posted more while you were working\n\nYou were interrupted. First, call post to tell the person you saw this and what you will do now. Then carry on, taking it into account. Any thread events below still need their own mention, as the system prompt says.\n")
 	case board.HasPersonMessage(more):
-		b.WriteString("# The person posted more\n\nAnswer it with the post tool.\n")
+		b.WriteString("# The person posted more\n\nAnswer with post, or one form/thread ask when requesting human input; do not separately acknowledge that request.\n")
 	case hasEvent(more):
 		b.WriteString("# More threads finished while you were working\n\nTell the person about them with one post, or end without one if there is nothing worth telling.\n")
 	default:

@@ -1,14 +1,60 @@
 package owner
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"fennec/internal/board"
 )
+
+func TestLiveOwnerInlineLogin(t *testing.T) {
+	if os.Getenv("FENNEC_LIVE_LOGIN") != "1" {
+		t.Skip("set FENNEC_LIVE_LOGIN=1 to evaluate the real owner model")
+	}
+	store, project := setup(t)
+	store.Now = nil
+	request, err := store.CreateRequest(project.ID, "person", "Connect GitHub", "Connect GitHub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen, err := store.PostComputer(project.ID, "Please sign in to GitHub", strings.Repeat("a", 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.Complete(project.ID, request.Number, request.Session, request.Agent, fmt.Sprintf("Please sign in to GitHub in channel message #%d. I need the person to log in before I can continue.", screen.ID), board.NeedsYou)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.PostMain(project.ID, "person", "请把登录入口和确认放在同一条消息里，我在这里操作", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	defer cancel()
+	runOwner(t, ctx, Runner{Store: store, Magpie: NewMagpie(), Agenda: AgendaConfig{Off: true}})
+	waitFor(t, 3*time.Minute, func() bool {
+		channel, _ := store.Main(project.ID)
+		return !channel.Working && len(channel.MainPending()) == 0
+	})
+	channel, err := store.Main(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var latest board.MainMessage
+	for _, message := range channel.Messages {
+		if !message.System && !message.Quiet {
+			latest = message
+		}
+	}
+	if latest.Computer == nil || latest.Computer.State != "active" || latest.Form == nil && latest.Proposal == nil || !strings.Contains(latest.Body, "登录") {
+		t.Fatalf("real owner did not produce one Chinese inline login request: %+v", latest)
+	}
+}
 
 func TestWorkerLoginRequestHasInlineEntry(t *testing.T) {
 	for _, tool := range []string{"form", "thread"} {
