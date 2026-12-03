@@ -126,7 +126,7 @@ impl Platform for DefaultCursor {
         self.0.button_layout()
     }
     fn open_url(&self, url: &str) {
-        self.0.open_url(url)
+        if !crate::commands::preview(url) { self.0.open_url(url) }
     }
     fn on_open_urls(&self, callback: Box<dyn FnMut(Vec<String>)>) {
         self.0.on_open_urls(callback)

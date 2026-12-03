@@ -9,6 +9,7 @@ use std::sync::Mutex;
 #[derive(Debug, PartialEq, Deserialize)]
 #[serde(tag = "command", rename_all = "kebab-case")]
 pub enum Command {
+    Preview { url: String },
     /// Focus the New Request box, holding the catalog's `desktop.<starter>`
     /// text when the box is empty (JAR-13: Add my own agent).
     NewRequest {
@@ -18,15 +19,20 @@ pub enum Command {
 }
 
 static RECEIVER: Mutex<Option<async_channel::Receiver<Command>>> = Mutex::new(None);
+static SENDER: Mutex<Option<async_channel::Sender<Command>>> = Mutex::new(None);
+
+pub fn preview(url: &str) -> bool {
+    if !["fennec-preview://", "http://localhost:47823/p/", "http://127.0.0.1:47823/p/"].iter().any(|prefix| url.starts_with(prefix)) { return false; }
+    SENDER.lock().unwrap().as_ref().is_some_and(|sender| sender.try_send(Command::Preview { url: url.to_owned() }).is_ok())
+}
 
 /// Starts reading stdin; call once at start, before the window opens.
 pub fn listen() {
     let stdin = std::io::stdin();
-    if stdin.is_terminal() {
-        return;
-    }
     let (tx, rx) = async_channel::unbounded();
     *RECEIVER.lock().unwrap() = Some(rx);
+    *SENDER.lock().unwrap() = Some(tx.clone());
+    if stdin.is_terminal() { return; }
     std::thread::spawn(move || {
         for line in stdin.lock().lines() {
             let Ok(line) = line else { break };

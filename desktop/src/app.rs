@@ -677,6 +677,9 @@ impl FennecWindow {
                 });
             }
             (Some("app-settings"), _, _) => self.open_app_settings(window, cx),
+            (Some("file-preview"), Some(reference), _) if crate::preview::active() => {
+                self.open_file_preview(&format!("fennec-preview://{reference}"), window, cx);
+            }
             (Some("project"), Some(id), _) => self.go(Route::Project(id.into()), window, cx),
             (Some(mode @ ("measure-list" | "measure-list-cold")), Some(id), _) => {
                 if let Err(error) = crate::shot::measure_list(id) {

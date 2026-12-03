@@ -19,7 +19,10 @@ impl FennecWindow {
             self._tasks.push(cx.spawn(async move |this, cx| {
                 loop {
                     let params = serde_json::json!({"session": session, "ref": reference, "foreground": true});
-                    let result = cx.background_spawn(async move { crate::control::call("preview.cache", params) }).await;
+                    let result = cx.background_spawn(async move {
+                        crate::preview::call("GET", &format!("/previews/{}/{}", params["session"].as_str().unwrap_or_default(), params["ref"].as_str().unwrap_or_default()))
+                            .unwrap_or_else(|| crate::control::call("preview.cache", params))
+                    }).await;
                     let done = result.as_ref().map_or(true, |state| state["ready"] == true || state["failed"] == true);
                     let active = this.update(cx, |_, _| native::update(generation, result.ok())).unwrap_or(false);
                     if done || !active { break; }
@@ -73,7 +76,8 @@ mod native {
                 if let Some(parent) = parent { let _: () = msg_send![&*parent, endSheet: &*sheet]; }
                 let _: () = msg_send![&*sheet, orderOut: std::ptr::null::<AnyObject>()];
             }
-            let RawWindowHandle::AppKit(handle) = window.window_handle().unwrap().as_raw() else { return generation; };
+            let Ok(handle) = HasWindowHandle::window_handle(window) else { return generation; };
+            let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return generation; };
             let view = &*(handle.ns_view.as_ptr() as *const AnyObject);
             let parent: Retained<AnyObject> = msg_send![view, window];
             let alert: Retained<AnyObject> = msg_send![class!(NSAlert), new];

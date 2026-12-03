@@ -263,6 +263,7 @@ impl FennecWindow {
         cx: &mut Context<Self>,
     ) {
         match command {
+            crate::commands::Command::Preview { url } => { self.open_file_preview(&url, window, cx); }
             crate::commands::Command::NewRequest { starter } => {
                 self.focus_new_request(window, cx);
                 let target = self.main.input.clone();
