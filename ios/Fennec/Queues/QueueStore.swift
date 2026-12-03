@@ -689,6 +689,7 @@ final class QueueStore {
         }
         if pending.contains(where: { !$0.sent }) {
             request.status = "working"
+            request.running_since = waiting.last?.message.at ?? request.running_since
             request.failure = nil
         }
     }
@@ -726,6 +727,7 @@ final class QueueStore {
                     r.latest = message
                 }
                 r.status = "working"
+                r.running_since = at
                 r.failure = nil
             }
         }
@@ -808,6 +810,7 @@ final class QueueStore {
             demoUpdate(project, number) {
                 $0.status = receipt.status
                 $0.updated = receipt.updated
+                $0.running_since = receipt.running_since
                 $0.failure = receipt.failure
                 $0.closed = receipt.closed
             }
@@ -1125,7 +1128,7 @@ extension QueueStore {
         if !body.isEmpty || !images.isEmpty {
             append { BoardMessage(id: $0, author: author, body: body, at: at(), attachments: images.isEmpty ? nil : images) }
         }
-        demoUpdate(project, number) { $0.status = "working"; $0.failure = nil; $0.agent = agent }
+        demoUpdate(project, number) { $0.status = "working"; $0.running_since = at(); $0.failure = nil; $0.agent = agent }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(4.5))
             guard let self, self.thread(project, number)?.status == "working" else { return }

@@ -360,6 +360,7 @@ pub struct Request {
     pub author: String,
     pub created: String,
     pub updated: String,
+    pub running_since: String,
     pub agent: String,
     pub session: String,
     pub run_location: String,
@@ -519,6 +520,14 @@ pub struct Run {
 }
 
 impl Request {
+    pub fn age_timestamp(&self) -> &str {
+        if self.status == "working" || self.status == "queued" {
+            if is_set(&self.running_since) { &self.running_since } else { &self.created }
+        } else {
+            &self.updated
+        }
+    }
+
     pub fn resolved(&self) -> bool {
         self.status == "resolved"
     }
@@ -540,6 +549,36 @@ impl Request {
             .rev()
             .find_map(|run| sessions.iter().find(|s| s.name == run.session))
             .or_else(|| sessions.iter().find(|s| s.name == self.session))
+    }
+}
+
+#[cfg(test)]
+mod running_time_tests {
+    use super::Request;
+    use crate::sessions::{age, rfc3339_ms};
+
+    #[test]
+    fn continuous_activity_preserves_running_age_until_new_input() {
+        let mut request: Request = serde_json::from_value(serde_json::json!({
+            "status": "working", "created": "2026-12-03T06:00:00Z",
+            "running_since": "2026-12-03T08:00:00Z", "updated": "2026-12-03T08:13:00Z"
+        })).unwrap();
+        let now = rfc3339_ms(&request.updated);
+        let label = |request: &Request, now| age(rfc3339_ms(request.age_timestamp()), now);
+        assert_eq!(label(&request, now), crate::i18n::tf("minutes", &[("n", "13")]));
+        request.updated = "2026-12-03T08:13:59Z".into();
+        assert_eq!(label(&request, now + 59_000), label(&request, now));
+        assert_eq!(label(&request, now + 60_000), crate::i18n::tf("minutes", &[("n", "14")]));
+        assert_eq!(label(&request, now + 47 * 60_000), crate::i18n::tf("hours", &[("n", "1")]));
+        request.running_since = request.updated.clone();
+        assert_eq!(label(&request, now + 59_000), crate::i18n::t("now"));
+        for status in ["review", "you", "failed", "unknown", "resolved"] {
+            request.status = status.into();
+            assert_eq!(request.age_timestamp(), request.updated);
+        }
+        request.status = "working".into();
+        request.running_since.clear();
+        assert_eq!(request.age_timestamp(), request.created);
     }
 }
 

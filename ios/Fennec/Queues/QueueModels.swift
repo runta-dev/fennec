@@ -226,6 +226,7 @@ struct BoardRequest: Codable, Hashable, Identifiable {
     var author: String?
     var created: String?
     var updated: String?
+    var running_since: String?
     var failure: String?
     var agent: String?
     var session: String?
@@ -244,6 +245,19 @@ struct BoardRequest: Codable, Hashable, Identifiable {
     var id: Int { number }
     var status_: RequestStatus { RequestStatus(board: status) }
     var updatedDate: Date { updated.flatMap(boardDate) ?? created.flatMap(boardDate) ?? .distantPast }
+    var runningSinceDate: Date { running_since.flatMap(boardDate) ?? created.flatMap(boardDate) ?? .distantPast }
+    func runningTime(at now: Date) -> String {
+        let minutes = max(0, Int(floor(now.timeIntervalSince1970 / 60) - floor(runningSinceDate.timeIntervalSince1970 / 60)))
+        let key: String
+        let count: Int
+        switch minutes {
+        case 0: return L10n.text("desktop.now")
+        case 1..<60: key = "desktop.minutes"; count = minutes
+        case 60..<1440: key = "desktop.hours"; count = minutes / 60
+        default: key = "desktop.days"; count = minutes / 1440
+        }
+        return L10n.text(key).replacingOccurrences(of: "{n}", with: String(count))
+    }
     /// FEN-693: when the thread was filed. A running thread's `updated` moves
     /// with each bit of output, so Running is ordered by this and keeps still.
     var createdDate: Date { created.flatMap(boardDate) ?? updated.flatMap(boardDate) ?? .distantPast }

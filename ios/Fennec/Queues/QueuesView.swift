@@ -451,7 +451,15 @@ struct RequestRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text(request.title).font(.rowTitle).lineLimit(1)
                     Spacer(minLength: 4)
-                    Text(shortTime(request.updatedDate)).font(.system(size: 12.5)).foregroundStyle(Theme.fg3).monospacedDigit()
+                    Group {
+                        if request.status_ == .working {
+                            TimelineView(.everyMinute) { context in
+                                Text(request.runningTime(at: context.date))
+                            }
+                        } else {
+                            Text(shortTime(request.updatedDate))
+                        }
+                    }.font(.system(size: 12.5)).foregroundStyle(Theme.fg3).monospacedDigit()
                 }
                 // The reference leads the second line so the title gets the full
                 // width of the first one on a phone (FEN-54).

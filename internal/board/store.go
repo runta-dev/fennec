@@ -216,12 +216,13 @@ type Request struct {
 	Title   string `json:"title"`
 	// Tags (tag, tags, tag_auto) are gone since FEN-326; DropTags removes
 	// the old keys.
-	Status  string     `json:"status"`
-	Author  string     `json:"author"`
-	Created time.Time  `json:"created"`
-	Updated time.Time  `json:"updated"`
-	DoneAt  *time.Time `json:"done_at,omitempty"`
-	Failure string     `json:"failure,omitempty"`
+	Status       string     `json:"status"`
+	Author       string     `json:"author"`
+	Created      time.Time  `json:"created"`
+	Updated      time.Time  `json:"updated"`
+	DoneAt       *time.Time `json:"done_at,omitempty"`
+	RunningSince *time.Time `json:"running_since,omitempty"`
+	Failure      string     `json:"failure,omitempty"`
 	// The agent and session working on it, once a worker has taken it.
 	Agent string `json:"agent,omitempty"`
 	// Model and Effort are what the person picked in the composer with the
@@ -985,6 +986,7 @@ func (s Store) Requests(project string) ([]Summary, error) {
 }
 
 func summarize(r Request) Summary {
+	r.RunningSince = r.runningSince()
 	sum := Summary{Request: r, Replies: max(0, len(r.Messages)-1), Snippet: requestSnippet(r), Waiting: Waiting(r)}
 	// Lists carry the snippet; the whole origin comes with the request.
 	sum.Origin = nil

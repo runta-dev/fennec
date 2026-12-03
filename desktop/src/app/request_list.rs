@@ -73,6 +73,7 @@ fn channel_view(list: &[Request]) -> Vec<(u64, &str, &str)> {
 
 impl FennecWindow {
     pub(super) fn sessions_tab_opened(&mut self, cx: &mut Context<Self>) {
+        self.side_tick(cx);
         if let Some(project) = self.project_id() { self.refresh_request_list_now(project, cx); }
     }
 
@@ -105,6 +106,7 @@ impl FennecWindow {
     }
 
     fn refresh_request_list_with(&mut self, project: String, foreground: bool, cx: &mut Context<Self>) {
+        if self.side_tab == super::local_state::SideTab::Sessions && !self.side_hidden { self.side_tick(cx); }
         if crate::preview::active() || self.project_id().as_ref() != Some(&project) { return; }
         let Some(scope) = self.board_scope.clone() else { return; };
         let state = self.request_lists.entry(project.clone()).or_default();

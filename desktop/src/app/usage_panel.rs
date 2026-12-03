@@ -384,7 +384,10 @@ impl FennecWindow {
     /// channel's list and every message's text (~300 on a real account)
     /// once a minute while the window sat idle.
     pub(super) fn side_tick_once(&mut self, cx: &mut Context<Self>) -> bool {
-        let shown = matches!(self.side_tab, SideTab::Usage | SideTab::Agenda) && !self.side_hidden;
+        let sessions = self.side_tab == SideTab::Sessions && self.project_id()
+            .and_then(|project| self.requests.get(&project))
+            .is_some_and(|requests| requests.iter().any(|request| request.status == "working" || request.status == "queued"));
+        let shown = (matches!(self.side_tab, SideTab::Usage | SideTab::Agenda) || sessions) && !self.side_hidden;
         if shown {
             self.notify_queue_pane(cx);
         } else {

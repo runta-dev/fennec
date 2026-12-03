@@ -1,6 +1,9 @@
 package board
 
 func requestForMobile(request Request) Request {
+	if request.Messages != nil || request.RunningSince == nil {
+		request.RunningSince = request.runningSince()
+	}
 	request.Runs = append([]Run(nil), request.Runs...)
 	for index := range request.Runs {
 		request.Runs[index].InputUIDs = nil
@@ -19,5 +22,6 @@ func statusReceipt(request Request) Request {
 		Number: request.Number, Title: request.Title, Status: request.Status,
 		Author: request.Author, Created: request.Created, Updated: request.Updated,
 		DoneAt: request.DoneAt, Failure: request.Failure, Closed: request.Closed,
+		RunningSince: request.runningSince(),
 	}
 }

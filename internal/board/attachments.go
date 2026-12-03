@@ -591,6 +591,7 @@ func (s Store) RefreshThumbnail(a Attachment) string {
 
 // RequestForUI is r with every attachment's thumbnail brought up to date.
 func (s Store) RequestForUI(r Request) Request {
+	r.RunningSince = r.runningSince()
 	r.Messages = append([]Message(nil), r.Messages...)
 	for i := range r.Messages {
 		r.Messages[i].Attachments = append([]Attachment(nil), r.Messages[i].Attachments...)

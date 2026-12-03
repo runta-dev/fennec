@@ -141,7 +141,10 @@ fn a_status_swap_in_the_queue_pane_leaves_the_list_alone(cx: &mut TestAppContext
 #[gpui::test]
 fn the_side_panels_minute_tick_leaves_the_list_alone(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    for tab in [super::local_state::SideTab::Usage, super::local_state::SideTab::Agenda] {
+    app.update(cx, |app, _| {
+        app.requests.insert("alpha".into(), vec![Request { number: 1, status: "working".into(), ..Default::default() }]);
+    });
+    for tab in [super::local_state::SideTab::Usage, super::local_state::SideTab::Agenda, super::local_state::SideTab::Sessions] {
         app.update(cx, |app, _| {
             app.side_tab = tab;
             app.side_hidden = false;
@@ -155,6 +158,13 @@ fn the_side_panels_minute_tick_leaves_the_list_alone(cx: &mut TestAppContext) {
         }
         assert_eq!(list_builds() - before, 0, "the {tab:?} minute tick builds the message list again");
     }
+    app.update(cx, |app, cx| {
+        app.side_hidden = true;
+        assert!(!app.side_tick_once(cx));
+        app.side_hidden = false;
+        app.requests.clear();
+        assert!(!app.side_tick_once(cx));
+    });
 }
 
 /// FEN-464: on macOS a focused composer's caret is a native layer: its
