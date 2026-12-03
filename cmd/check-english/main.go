@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"fennec/internal/localization"
 	"fmt"
 	"go/scanner"
@@ -110,6 +111,7 @@ var localizedReadmes = map[string]bool{
 }
 
 func sourceLanguage(path string, data []byte) error {
+	var failures []error
 	// Vendored upstream source retains its original copy and Unicode tests.
 	if strings.HasPrefix(path, "desktop/vendor/") {
 		return nil
@@ -142,10 +144,10 @@ func sourceLanguage(path string, data []byte) error {
 					break
 				}
 				if kind != token.STRING && kind != token.CHAR && strings.IndexFunc(literal, localization.IsCJK) >= 0 {
-					return fmt.Errorf("%s: non-English code/comment outside a Unicode fixture", fset.Position(pos))
+					failures = append(failures, fmt.Errorf("%s: non-English code/comment outside a Unicode fixture", fset.Position(pos)))
 				}
 			}
-			return nil
+			return errors.Join(failures...)
 		}
 		// CJS and Swift fixtures may contain Unicode strings, but their code/comments remain English.
 		for i := 0; i < len(data); i++ {
@@ -159,7 +161,7 @@ func sourceLanguage(path string, data []byte) error {
 					end = i + 2 + n + 2
 				}
 				if strings.IndexFunc(string(data[i:end]), localization.IsCJK) >= 0 {
-					return fmt.Errorf("%s: non-English fixture comment", path)
+					failures = append(failures, fmt.Errorf("%s:%d: non-English fixture comment", path, bytes.Count(data[:i], []byte{'\n'})+1))
 				}
 				i = end - 1
 				continue
@@ -182,17 +184,19 @@ func sourceLanguage(path string, data []byte) error {
 			if data[i] >= utf8.RuneSelf {
 				r, n := utf8.DecodeRune(data[i:])
 				if localization.IsCJK(r) {
-					return fmt.Errorf("%s: non-English code/comment outside a Unicode fixture", path)
+					failures = append(failures, fmt.Errorf("%s:%d: non-English code/comment outside a Unicode fixture", path, bytes.Count(data[:i], []byte{'\n'})+1))
 				}
 				i += n - 1
 			}
 		}
-		return nil
+		return errors.Join(failures...)
 	}
-	if index := strings.IndexFunc(string(data), localization.IsCJK); index >= 0 {
-		return fmt.Errorf("%s:%d: move translated copy to the catalog or write source/documentation in English", path, bytes.Count(data[:index], []byte{'\n'})+1)
+	for index, line := range bytes.Split(data, []byte{'\n'}) {
+		if strings.IndexFunc(string(line), localization.IsCJK) >= 0 {
+			failures = append(failures, fmt.Errorf("%s:%d: move translated copy to the catalog or write source/documentation in English", path, index+1))
+		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 var referencePatterns = []*regexp.Regexp{
@@ -319,6 +323,7 @@ func monitorTranslations(c localization.Catalog) error {
 }
 
 func run() error {
+	var failures []error
 	raw, err := os.ReadFile("native/macos/UI/translations.json")
 	if err != nil {
 		return err
@@ -328,13 +333,13 @@ func run() error {
 		return err
 	}
 	if err := usageTranslations(catalog); err != nil {
-		return err
+		failures = append(failures, err)
 	}
 	if err := menubarTranslations(catalog); err != nil {
-		return err
+		failures = append(failures, err)
 	}
 	if err := monitorTranslations(catalog); err != nil {
-		return err
+		failures = append(failures, err)
 	}
 	files, err := exec.Command("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard").Output()
 	if err != nil {
@@ -349,21 +354,26 @@ func run() error {
 			continue
 		}
 		if err != nil {
-			return err
+			failures = append(failures, err)
+			continue
 		}
 		if !info.Mode().IsRegular() {
 			continue
 		}
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return err
+			failures = append(failures, err)
+			continue
 		}
 		if err = sourceLanguage(path, data); err != nil {
-			return err
+			failures = append(failures, err)
 		}
 		if err = references(path, data, catalog); err != nil {
-			return err
+			failures = append(failures, err)
 		}
+	}
+	if len(failures) != 0 {
+		return errors.Join(failures...)
 	}
 	fmt.Println("PASS English source/docs, localized README, explicit Unicode fixtures, and localization references")
 	return nil

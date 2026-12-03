@@ -2,8 +2,36 @@ package main
 
 import (
 	"fennec/internal/localization"
+	"strings"
 	"testing"
 )
+
+func TestSourceLanguageReportsAllViolations(t *testing.T) {
+	for _, fixture := range []struct {
+		path   string
+		source string
+		lines  []string
+	}{
+		{"docs/developer.md", "中文\nEnglish\n日本語\n", []string{":1:", ":3:"}},
+		{"internal/cli/fen_sessions_test.go", "package fixture\n// 中文\nvar title = \"中文\"\n// 日本語\n", []string{":2:", ":4:"}},
+		{"ios/FennecTests/FennecTests.swift", "// 中文\nlet title = \"中文\"\n/* 日本語 */\n", []string{":1:", ":3:"}},
+	} {
+		t.Run(fixture.path, func(t *testing.T) {
+			err := sourceLanguage(fixture.path, []byte(fixture.source))
+			if err == nil {
+				t.Fatal("non-English source accepted")
+			}
+			if got := strings.Count(err.Error(), "\n") + 1; got != len(fixture.lines) {
+				t.Fatalf("got %d diagnostics: %v", got, err)
+			}
+			for _, line := range fixture.lines {
+				if !strings.Contains(err.Error(), fixture.path+line) {
+					t.Fatalf("missing diagnostic at %s%s: %v", fixture.path, line, err)
+				}
+			}
+		})
+	}
+}
 
 func TestSourceLanguagePolicy(t *testing.T) {
 	for _, path := range []string{"AGENTS.md", "TODO.md", "app.swift", "app.js"} {
