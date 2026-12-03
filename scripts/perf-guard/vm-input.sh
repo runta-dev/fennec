@@ -42,5 +42,4 @@ PERF_GUARD_VNC_PASSWORD="$VNC_PASS" "$runner" input -vnc "$VNC_ADDR" -region "$w
 if [ "$rc" -ne 0 ]; then "$slot_tool" screenshot "$slot" "$output.screen.png" >/dev/null || true; fi
 "$slot_tool" ssh "$slot" "touch $guest_work/ready.done"
 wait "$desktop_pid" || rc=$?
-if [ "$rc" -ne 0 ]; then cat "$work/desktop.log"; fi
 exit "$rc"
