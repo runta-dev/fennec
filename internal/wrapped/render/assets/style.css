@@ -466,6 +466,12 @@ body.single .start{position:static;width:1080px;height:1920px;inset:auto}
 .start .ss div:nth-child(1){animation-delay:.85s}
 .start .ss div:nth-child(2){animation-delay:1s}
 .start .ss div:nth-child(3){animation-delay:1.15s}
+/* captures paint the finished cover and the persona pre-reveal frame */
+body.single .start *,body.single .start *:before,body.single .start *:after{animation:none!important}
+body.single .c5.pre .art{filter:brightness(0)}
+body.single .c5.pre .pre-lede{display:inline}
+body.single .c5.pre .rev-lede{display:none}
+body.single .c5.pre .persona-name,body.single .c5.pre .pl,body.single .c5.pre .stats,body.single .c5.pre .hl{opacity:0;visibility:hidden}
 @media (prefers-reduced-motion:reduce){.story .card *,.story .card *:before,.story .card *:after,.start .first *{animation:none!important}.story .c5.pre .art{filter:none}.story .c5.pre .pre-lede{display:none}.story .c5.pre .rev-lede{display:inline}.story .c5.pre .persona-name,.story .c5.pre .pl,.story .c5.pre .stats,.story .c5.pre .hl{opacity:1;visibility:visible}}
 
 /* Wide screens: the portrait card sits centered like a physical card on a

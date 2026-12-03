@@ -554,15 +554,19 @@ type view struct {
 	Name       string
 	// CoverLabel is the start-card eyebrow ("Your year" or "<Name>'s year").
 	CoverLabel string
+	// PreReveal renders the single persona card as its first story frame:
+	// black silhouette and the "You are..." pre-lede (review captures).
+	PreReveal bool
 }
 
 // Options shape the story page: whether card PNGs and music.mp3 sit beside
 // index.html.
 type Options struct {
 	PNG, Music bool
-	// Name prefills the story page's cover name field and personalizes the
-	// eyebrow and persona lede; it stays in the local page and never reaches
-	// the JSON report.
+	// Name is the name typed on the cover in this run, never a prefill from
+	// git or the operating system. It fills the cover name field and
+	// personalizes the eyebrow and persona ledes; it stays in the local page
+	// and never reaches the JSON report. Blank means no name anywhere.
 	Name string
 	// SharePNG is the persona card's PNG, embedded so Share can hand
 	// the image to the share sheet or the clipboard from a file:// page.
@@ -960,6 +964,37 @@ func CardOpts(r wrapped.Report, n int, opt Options) ([]byte, error) {
 	}
 	var b bytes.Buffer
 	err := page.ExecuteTemplate(&b, "single", v)
+	return b.Bytes(), err
+}
+
+// PersonaPreRevealCard renders the persona card alone at 1080x1920 as the
+// story first shows it, before the reveal: black silhouette and the
+// "<Name>, you are..." pre-lede ("You are..." when name is blank).
+func PersonaPreRevealCard(r wrapped.Report, name string) ([]byte, error) {
+	n := personaCard(r)
+	if n == 0 {
+		return nil, fmt.Errorf("no persona card")
+	}
+	v := build(r)
+	applyUserName(&v, name)
+	v.Only, v.PreReveal = "persona", true
+	v.CSS = personaFontCSS() + v.CSS
+	var b bytes.Buffer
+	err := page.ExecuteTemplate(&b, "single", v)
+	return b.Bytes(), err
+}
+
+// CoverHandoffPage is the cover a run serves on its own 127.0.0.1 address
+// before it asks agents and bakes the cards: the same start card with an
+// empty name field, and a script that posts the typed name back to that
+// address once. Its policy is the only one with connect-src 'self'.
+func CoverHandoffPage(r wrapped.Report) ([]byte, error) {
+	v := build(r)
+	applyUserName(&v, "")
+	js, _ := assets.ReadFile("assets/handoff.js")
+	v.JS = template.JS(js)
+	var b bytes.Buffer
+	err := page.ExecuteTemplate(&b, "handoff", v)
 	return b.Bytes(), err
 }
 

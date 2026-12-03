@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"html"
 	"html/template"
@@ -253,34 +252,6 @@ func stripTags(page string) string {
 	return html.UnescapeString(regexp.MustCompile(`<[^>]+>`).ReplaceAllString(section, " "))
 }
 
-func TestDisplayNameFallbacks(t *testing.T) {
-	fake := func(outputs map[string]string) Runner {
-		return func(name string, args ...string) (string, error) {
-			key := strings.Join(append([]string{name}, args...), " ")
-			if out, ok := outputs[key]; ok {
-				return out, nil
-			}
-			return "", errors.New("not found")
-		}
-	}
-	cases := []struct {
-		outputs    map[string]string
-		goos, want string
-	}{
-		{map[string]string{"git config user.name": "Fixture Person\n", "id -F": "Other"}, "darwin", "Fixture Person"},
-		{map[string]string{"git config user.name": "  \n", "id -F": "Fixture Mac\n"}, "darwin", "Fixture Mac"},
-		{map[string]string{"dscl . -read /Users/fixture RealName": "RealName:\n Fixture Dscl\n"}, "darwin", "Fixture Dscl"},
-		{map[string]string{"dscl . -read /Users/fixture RealName": "RealName: Fixture One Line\n"}, "darwin", "Fixture One Line"},
-		{map[string]string{"id -F": "Not Used On Linux"}, "linux", "Fixture Account"},
-		{map[string]string{}, "darwin", "Fixture Account"},
-	}
-	for _, c := range cases {
-		if got := displayName(fake(c.outputs), c.goos, "fixture", " Fixture Account "); got != c.want {
-			t.Errorf("%v on %s: %q, want %q", c.outputs, c.goos, got, c.want)
-		}
-	}
-}
-
 // The name goes only into the local page: the JSON report and the share
 // text the page starts from never hold it. Persona/cover HTML may show it.
 func TestNameStaysOutOfJSON(t *testing.T) {
@@ -291,8 +262,8 @@ func TestNameStaysOutOfJSON(t *testing.T) {
 	}
 	page, _ := os.ReadFile(filepath.Join(dir, "index.html"))
 	html := string(page)
-	if !strings.Contains(html, `id="nm" value="Fixture Sharer"`) || !strings.Contains(html, "fenWrappedName") {
-		t.Fatal("name field missing from the page")
+	if !strings.Contains(html, `id="nm" value="Fixture Sharer"`) || strings.Contains(html, "fenWrappedName") {
+		t.Fatal("the name field holds the typed name and nothing is remembered")
 	}
 	if strings.Contains(html, "Sharing as") {
 		t.Fatal("Sharing as must be gone")

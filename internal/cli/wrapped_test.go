@@ -50,8 +50,7 @@ func newWrappedFake(t *testing.T, found []string, input string, tty bool) *wrapp
 				"cursor": {Unavailable: []string{"tokens", "models"}},
 			}}
 		},
-		detect:      func(string) []string { return found },
-		displayName: func() string { return "" },
+		detect: func(string) []string { return found },
 	}
 	return f
 }
@@ -643,42 +642,45 @@ func TestWrappedAskWalksRankedAgentsWithTheOnePrompt(t *testing.T) {
 	}
 }
 
-// When ask is opted in and a display name is set, every agent gets AskPromptFor(name).
-func TestWrappedAskUsesNamedPromptWhenDisplayNameSet(t *testing.T) {
+// The name typed on the cover never reaches an agent: every opted-in ask
+// sends AskPrompt alone, typed or blank, and the name only reaches the deck.
+func TestWrappedAskPromptNeverCarriesCoverName(t *testing.T) {
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
-	f := newAskFake(t, "y\ny\n", true)
-	f.io.now = func() time.Time { return now }
-	f.io.displayName = func() string { return "Ke" }
-	f.io.collect = func(string, wrapped.Options) wrapped.Report {
-		r := wrapped.Report{Year: 2026, Persona: wrapped.PersonaResult{Persona: "conductor", Title: "Conductor"},
-			Total: wrapped.Stats{Sessions: 200, ActiveDays: 40, MessagesFromMe: 900, WordsFromMe: 12000},
-			Agents: map[string]wrapped.Stats{
-				"claude": {Sessions: 40, Tokens: &wrapped.Tokens{Total: 5000}, LastUsed: now},
-				"codex":  {Sessions: 20, Tokens: &wrapped.Tokens{Total: 3000}, LastUsed: now},
-				"cursor": {Sessions: 50, Tokens: &wrapped.Tokens{Total: 9000}, LastUsed: now},
-			}}
-		_ = r.ApplyPasted(nil)
-		return r
-	}
-	if err := runWrapped([]string{"--no-open"}, f.io); err != nil {
-		t.Fatal(err)
-	}
-	want := wrapped.AskPromptFor("Ke")
-	if want == wrapped.AskPrompt {
-		t.Fatal("AskPromptFor should differ")
-	}
-	for _, p := range f.prompts {
-		if p != want {
-			t.Fatalf("prompt %q want named", p)
+	for _, typed := range []string{"Ke", "Fixture Typed", "", "   "} {
+		f := newAskFake(t, "y\ny\n", true)
+		f.io.now = func() time.Time { return now }
+		f.io.coverName = func(wrapped.Report, func(string) error) string { return typed }
+		f.io.collect = func(string, wrapped.Options) wrapped.Report {
+			r := wrapped.Report{Year: 2026, Persona: wrapped.PersonaResult{Persona: "conductor", Title: "Conductor"},
+				Total: wrapped.Stats{Sessions: 200, ActiveDays: 40, MessagesFromMe: 900, WordsFromMe: 12000},
+				Agents: map[string]wrapped.Stats{
+					"claude": {Sessions: 40, Tokens: &wrapped.Tokens{Total: 5000}, LastUsed: now},
+					"codex":  {Sessions: 20, Tokens: &wrapped.Tokens{Total: 3000}, LastUsed: now},
+					"cursor": {Sessions: 50, Tokens: &wrapped.Tokens{Total: 9000}, LastUsed: now},
+				}}
+			_ = r.ApplyPasted(nil)
+			return r
 		}
-	}
-	fNo := newAskFake(t, "y\nn\n", true)
-	fNo.io.displayName = func() string { return "Ke" }
-	if err := runWrapped([]string{"--no-open"}, fNo.io); err != nil {
-		t.Fatal(err)
-	}
-	if len(fNo.prompts) != 0 {
-		t.Fatalf("name must not be sent when ask is declined; got %v", fNo.prompts)
+		var names []string
+		write := f.io.writeDeck
+		f.io.writeDeck = func(r wrapped.Report, dir, chrome, name string, log io.Writer) error {
+			names = append(names, name)
+			return write(r, dir, chrome, name, log)
+		}
+		if err := runWrapped(nil, f.io); err != nil {
+			t.Fatal(err)
+		}
+		if len(f.prompts) == 0 {
+			t.Fatalf("%q: no agent was asked", typed)
+		}
+		for _, p := range f.prompts {
+			if p != wrapped.AskPrompt || strings.Contains(p, "Fixture") || strings.Contains(p, "Address them") {
+				t.Fatalf("%q: prompt %q, want AskPrompt alone", typed, p)
+			}
+		}
+		if !reflect.DeepEqual(names, []string{typed}) {
+			t.Fatalf("%q: deck names %q", typed, names)
+		}
 	}
 }
 

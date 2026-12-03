@@ -47,6 +47,9 @@ type wrappedRunner struct {
 	newRun func() *wrappedPathResolver
 	// runIO is r.io as the last finished run used it; wrapped.ask reuses it.
 	runIO *wrappedIO
+	// name is what the last run's cover handed off ("" for none); wrapped.ask
+	// and its re-render use it, guarded by mu like report.
+	name string
 }
 
 type wrappedJob struct {
@@ -78,7 +81,7 @@ func newWrappedRunner(home string) *wrappedRunner {
 		io: wrappedIO{
 			stdout: io.Discard, stderr: io.Discard, home: home, cacheDir: cache, getenv: os.Getenv, goos: runtime.GOOS,
 			open: openInBrowser, now: time.Now, chrome: render.FindChrome, writeDeck: render.Write,
-			collect: wrapped.Collect, detect: wrapped.Detect, displayName: render.DisplayName,
+			collect: wrapped.Collect, detect: wrapped.Detect,
 			askTimeout:   defaultAskAgentTimeout,
 			resolveAgent: func(agent string) bool { return localAgentAvailable(agent, home, os.Getenv) },
 			askAgent: func(ctx context.Context, agent, prompt string) (string, error) {
@@ -97,6 +100,9 @@ func wrappedLaunchLogPath(home string) string {
 
 func registerWrappedControl(handlers map[string]control.Handler, home string, settings *desktopSettings) {
 	r := newWrappedRunner(home)
+	// Only the real runner asks on the cover; a test runner never waits on
+	// a browser.
+	r.io.coverName = coverNameHandoff
 	if settings != nil {
 		r.loadRecord = settings.wrappedOutput
 		r.saveRecord = func(path, at string) {
@@ -248,6 +254,17 @@ func (r *wrappedRunner) setStage(job *wrappedJob, stage string, askIndex, askTot
 	job.BeatAt = r.clock()
 }
 
+// setLabel replaces the current stage's label without moving the stage.
+func (r *wrappedRunner) setLabel(job *wrappedJob, label string) {
+	r.jobMu.Lock()
+	defer r.jobMu.Unlock()
+	if r.job != job {
+		return
+	}
+	job.StageLabel = label
+	job.BeatAt = r.clock()
+}
+
 func (r *wrappedRunner) heartbeat(job *wrappedJob) {
 	r.jobMu.Lock()
 	defer r.jobMu.Unlock()
@@ -358,6 +375,17 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 		return
 	}
 
+	// The cover comes first so the name typed there reaches the opted-in
+	// ask and the cards of this run. The stage stays collect; only its label
+	// says what the run waits for.
+	if r.io.coverName != nil {
+		r.setLabel(job, coverNameLabel)
+		stop = make(chan struct{})
+		go r.pulse(job, stop)
+		runIO.name = r.io.coverName(report, r.io.open)
+		close(stop)
+	}
+
 	if askAgents {
 		r.setStage(job, wrapped.StageAsk, 0, 0, "")
 		askStart := r.clock()
@@ -377,7 +405,7 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 	}
 
 	r.mu.Lock()
-	r.report, r.flags = &report, f
+	r.report, r.flags, r.name = &report, f, runIO.name
 	if run != nil {
 		r.runIO = &runIO
 	}
@@ -387,7 +415,9 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 	stop = make(chan struct{})
 	go r.pulse(job, stop)
 	renderStart := r.clock()
-	dir, err := writeWrapped(report, f, r.io)
+	w := r.io
+	w.name = runIO.name
+	dir, err := writeWrapped(report, f, w)
 	job.renderMs = r.clock().Sub(renderStart).Milliseconds()
 	close(stop)
 	if err != nil {
@@ -427,6 +457,7 @@ func (r *wrappedRunner) ask(ctx context.Context, _ json.RawMessage) (any, error)
 	if r.runIO != nil {
 		io = *r.runIO
 	}
+	io.name = r.name
 	askLocalAgents(r.report, io, nil)
 	return r.write(ctx)
 }
@@ -435,7 +466,9 @@ func (r *wrappedRunner) write(ctx context.Context) (any, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	dir, err := writeWrapped(*r.report, r.flags, r.io)
+	w := r.io
+	w.name = r.name
+	dir, err := writeWrapped(*r.report, r.flags, w)
 	if err != nil {
 		return nil, err
 	}

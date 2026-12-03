@@ -47,9 +47,10 @@
  <div class="row"><div><b>{{.Rhythm.Month}}</b>your biggest month</div><div><b>{{.Rhythm.Hours}}</b>of agent work you directed</div></div>{{end}}{{template "insight" index .Beats "rhythm"}}</div>
  {{template "ftr" (frame . "rhythm" "")}}</section>{{end}}
 {{define "persona-lede"}}{{if .Persona.Who}}<span class="who">{{.Persona.Who}}</span> {{end}}{{.Persona.Lead}}{{end}}
-{{define "persona"}}<section class="card c5" id="card-{{index .Pos "persona"}}"><div class="wrap">{{template "hdr" (frame . "persona" .Persona.Label)}}
+{{define "persona-pre"}}<span class="pre-lede">{{if .Persona.Who}}<span class="who">{{.Persona.Who}}</span> you are&hellip;{{else}}You are&hellip;{{end}}</span>{{end}}
+{{define "persona"}}<section class="card c5{{if .PreReveal}} pre{{end}}" id="card-{{index .Pos "persona"}}"><div class="wrap">{{template "hdr" (frame . "persona" .Persona.Label)}}
  <img class="art" alt="" src="{{.Persona.Art}}" data-slot="{{.Persona.Slot}}">
- <div class="lede">{{if .Story}}<span class="pre-lede">You are&hellip;</span><span class="rev-lede">{{template "persona-lede" .}}</span>{{else}}{{template "persona-lede" .}}{{end}}</div>
+ <div class="lede">{{if or .Story .PreReveal}}{{template "persona-pre" .}}<span class="rev-lede">{{template "persona-lede" .}}</span>{{else}}{{template "persona-lede" .}}{{end}}</div>
  <div class="hero h o persona-name{{if gt (len .Persona.Name) 14}} long{{end}}">{{.Persona.Name}}</div>
  <div class="pl">{{.Persona.Line}}</div>
  <div class="stats">{{range .Persona.Bars}}<div class="sb {{.Class}}"><div class="sp sp-{{.Axis}}"><span class="tick"></span><span class="mk" style="left:{{.Marker}}%"><span class="mw{{if .WordAt}} {{.WordAt}}{{end}}">{{.Word}}</span></span></div><div class="ends"><span{{if eq .Lean "left"}} class="lean"{{end}}>{{.Left}}</span><span{{if eq .Lean "right"}} class="lean"{{end}}>{{.Right}}</span></div></div>{{end}}</div>
@@ -123,6 +124,12 @@
  <div class="cnote"><p class="priv">{{.CoverPrivacy}}</p>{{if .Sources}}<p class="srcs">{{.Sources}}</p>{{end}}{{if .SourceList}}<details class="srcd"><summary>{{.CoverDetailsLabel}}</summary><p class="dtx">{{.CoverDetails}}</p><ul>{{range .SourceList}}<li><b>{{.Name}}</b> {{.Paths}}</li>{{end}}</ul></details>{{end}}</div></div>
  <div class="foot"><span class="sh">{{.CoverHint}}</span></div></section></div>{{end}}
 {{define "start_single"}}{{template "head" .}}<body class="single">{{template "start" .}}</body></html>
+{{end}}
+{{define "handoff"}}<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; form-action 'none'; base-uri 'none'"><title>Agents Wrapped</title><style>{{.CSS}}</style></head><body class="story">
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+{{template "start" .}}
+<script>{{.JS}}</script>
+</body></html>
 {{end}}
 {{define "single"}}{{template "head" .}}<body class="single">{{template "slot" (slot . .Only)}}</body></html>
 {{end}}

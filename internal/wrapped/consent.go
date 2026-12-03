@@ -15,8 +15,7 @@ const (
 	Subtitle = "Your year with your agents"
 
 	// AskPrompt is the whole prompt sent to every asked agent. It carries no
-	// stats, dates, project names or logs. Keep this the no-name default so
-	// consent copy and the panel stay generic.
+	// stats, dates, project names or logs.
 	AskPrompt = "You're writing a short note for this user's Agents Wrapped card, like signing a friend's greeting card.\n" +
 		"Say how it feels to work with them, in 1-2 warm sentences (at most 120 characters).\n" +
 		"Keep it general: no dates, numbers, project names, or code. Don't run tools or read files.\n" +
@@ -137,27 +136,6 @@ func AskConsent() []string {
 
 // AskIntro is the optional item's lines before the prompt.
 func AskIntro() []string { return append([]string(nil), askIntro...) }
-
-// AskNameMax caps how much of a display name AskPromptFor sends.
-const AskNameMax = 40
-
-// AskPromptFor returns AskPrompt, or a named variant that asks the agent to
-// address the user by name. Blank or whitespace name returns AskPrompt.
-// The named prompt keeps AskPrompt's first line so isAskPrompt still matches,
-// and still carries no stats, dates, project names, or logs.
-func AskPromptFor(name string) string {
-	name = strings.Join(strings.Fields(name), " ")
-	if name == "" {
-		return AskPrompt
-	}
-	if r := []rune(name); len(r) > AskNameMax {
-		name = string(r[:AskNameMax])
-	}
-	lines := strings.Split(AskPrompt, "\n")
-	out := make([]string, 0, len(lines)+1)
-	out = append(out, lines[0], "Address them as "+name+".")
-	return strings.Join(append(out, lines[1:]...), "\n")
-}
 
 // Copy is everything the panel's consent page shows, as JSON.
 type Copy struct {

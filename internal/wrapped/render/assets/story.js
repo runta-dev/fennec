@@ -152,8 +152,10 @@
     music.muted=muted();
     if(mute)mute.textContent=music.muted?'Sound off':'Sound on';
   }
-  // Cover name: page prefill or localStorage fenWrappedName. Live-updates the
-  // start eyebrow and persona lede; also personalizes Share text.
+  // Cover name: only what was typed on the cover in this run (the run bakes
+  // it into the field and the cards); never a remembered or system name.
+  // Live-updates the start eyebrow and both persona ledes; also personalizes
+  // Share text.
   var nm=document.getElementById('nm');
   var AP='\u2019', ELL='\u2026', COVER_MAX=16, LEDE_MAX=20;
   function name(){return nm?nm.value.trim():'';}
@@ -171,17 +173,25 @@
     span.textContent=trunc(who,LEDE_MAX)+',';
     el.appendChild(span);el.appendChild(document.createTextNode(" you're the"));
   }
+  function setPre(el,who){
+    if(!el)return;while(el.firstChild)el.removeChild(el.firstChild);
+    who=(who||'').trim();
+    if(!who){el.appendChild(document.createTextNode('You are'+ELL));return;}
+    var span=document.createElement('span');span.className='who';
+    span.textContent=trunc(who,LEDE_MAX)+',';
+    el.appendChild(span);el.appendChild(document.createTextNode(' you are'+ELL));
+  }
   function showName(){
     var who=name();
     var label=document.querySelector('#start .label');
     if(label)label.textContent=yearLabel(who);
     var ledes=document.querySelectorAll('.c5 .rev-lede, body.single .c5 .lede');
     for(var i=0;i<ledes.length;i++)setLede(ledes[i],who);
+    var pres=document.querySelectorAll('.c5 .pre-lede');
+    for(var j=0;j<pres.length;j++)setPre(pres[j],who);
   }
   if(nm){
-    var kept=null;try{kept=localStorage.getItem('fenWrappedName');}catch(x){}
-    if(kept!==null)nm.value=kept;
-    nm.addEventListener('input',function(){try{localStorage.setItem('fenWrappedName',nm.value.trim());}catch(x){}showName();});
+    nm.addEventListener('input',showName);
     nm.addEventListener('keydown',function(e){e.stopPropagation();if(e.key==='Enter')start();});
     nm.addEventListener('click',function(e){e.stopPropagation();});
   }

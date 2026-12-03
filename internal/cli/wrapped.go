@@ -40,10 +40,17 @@ type wrappedIO struct {
 	writeDeck        func(r wrapped.Report, dir, chrome, name string, log io.Writer) error
 	collect          func(home string, opt wrapped.Options) wrapped.Report
 	detect           func(home string) []string
-	displayName      func() string
 	askTimeout       time.Duration
 	resolveAgent     func(agent string) bool
 	askAgent         func(ctx context.Context, agent, prompt string) (string, error)
+	// coverName serves the cover on 127.0.0.1, opens it with open and
+	// returns the name typed there, or "" (blank, closed, timed out). Nil
+	// never asks: tests and runners without a browser.
+	coverName func(r wrapped.Report, open func(string) error) string
+	// name is the name typed on the cover in this run, "" for none. It is
+	// the only name the page and the cards ever get; it never goes into a
+	// prompt, so it stays on this device.
+	name string
 }
 
 // wrappedCommand builds the local year in review. It asks before reading;
@@ -64,7 +71,7 @@ func wrappedCommand(arguments []string, output io.Writer) error {
 		stdinTTY: isTerminal(os.Stdin), outTTY: isTerminal(os.Stdout) || isTerminal(os.Stderr),
 		home: home, cacheDir: cache, getenv: os.Getenv, goos: runtime.GOOS, hostname: host,
 		open: openInBrowser, now: time.Now, chrome: render.FindChrome, writeDeck: render.Write,
-		collect: wrapped.Collect, detect: wrapped.Detect, displayName: render.DisplayName,
+		collect: wrapped.Collect, detect: wrapped.Detect, coverName: coverNameHandoff,
 		askTimeout:   defaultAskAgentTimeout,
 		resolveAgent: run.available,
 		askAgent:     run.ask,
@@ -227,6 +234,18 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	if len(report.Agents) == 0 {
 		return fmt.Errorf("No agent history could be read for %d, so there is nothing to wrap yet. Check that this account can read the agents' folders.", f.year)
 	}
+	// A run that opens the page takes the name from its cover first, so the
+	// opted-in ask and the baked cards of this same run use it.
+	reason := browserBlock(f.noOpen, w.getenv, w.goos, w.stdinTTY, w.outTTY)
+	if !f.json && reason == "" && w.coverName != nil {
+		w.name = w.coverName(report, func(url string) error {
+			err := w.open(url)
+			if err == nil {
+				fmt.Fprintln(w.stderr, coverNameWaitLine)
+			}
+			return err
+		})
+	}
 	if askAgents {
 		askLocalAgents(&report, w, nil)
 	}
@@ -243,7 +262,6 @@ func runWrapped(arguments []string, w wrappedIO) error {
 		return err
 	}
 	page := filepath.Join(dir, "index.html")
-	reason := browserBlock(f.noOpen, w.getenv, w.goos, w.stdinTTY, w.outTTY)
 	if reason == "" {
 		if err := w.open(page); err == nil {
 			fmt.Fprintf(w.stderr, "Opened your %d Wrapped in your browser.\n", f.year)
@@ -395,7 +413,7 @@ func openInBrowser(path string) error {
 func writeWrapped(r wrapped.Report, f wrappedFlags, w wrappedIO) (string, error) {
 	chrome := w.chrome(w.home, f.chrome)
 	if f.htmlDir != "" {
-		if err := w.writeDeck(r, f.htmlDir, chrome, w.displayName(), w.stderr); err != nil {
+		if err := w.writeDeck(r, f.htmlDir, chrome, w.name, w.stderr); err != nil {
 			return "", err
 		}
 		removeStaleCards(f.htmlDir, r, chrome != "")
@@ -426,7 +444,7 @@ func writeWrapped(r wrapped.Report, f wrappedFlags, w wrappedIO) (string, error)
 	if chrome == "" {
 		fmt.Fprintln(w.stderr, "No local Chrome found, so the page has no PNG share cards. Pass --chrome <path> to add them.")
 	}
-	if err := w.writeDeck(r, next, chrome, w.displayName(), quietLog{w.stderr}); err != nil {
+	if err := w.writeDeck(r, next, chrome, w.name, quietLog{w.stderr}); err != nil {
 		return "", err
 	}
 	old := dir + ".old"
@@ -517,20 +535,16 @@ func agentCLIName(agent string) string {
 type askProgress func(index, total int, agent string)
 
 // askLocalAgents walks the ranked agents and asks up to wrapped.MaxAskAgents
-// of them, each once, with wrapped.AskPrompt (or AskPromptFor when a local
-// display name is set). The name is only read here because this path runs
-// after the user opted in to ask. Every agent that gives no note prints its
-// reason on stderr; the notes and the skips then refresh only the greeting card.
+// of them, each once, with wrapped.AskPrompt and nothing else: never the
+// name typed on the cover, which the page puts in front of each note
+// locally. Every agent that gives no note prints its reason on stderr; the
+// notes and the skips then refresh only the greeting card.
 func askLocalAgents(report *wrapped.Report, w wrappedIO, progress askProgress) {
 	w = withWrappedRunLookup(w)
 	resolve, ask := w.resolveAgent, w.askAgent
 	timeout := w.askTimeout
 	if timeout <= 0 {
 		timeout = defaultAskAgentTimeout
-	}
-	prompt := wrapped.AskPrompt
-	if w.displayName != nil {
-		prompt = wrapped.AskPromptFor(w.displayName())
 	}
 	var candidates []string
 	for _, agent := range wrapped.RankAskCandidates(report.Agents, w.now()) {
@@ -559,7 +573,7 @@ func askLocalAgents(report *wrapped.Report, w wrappedIO, progress askProgress) {
 		}
 		fmt.Fprintf(w.stderr, "Asking %s...\n", agentDisplayName(agent))
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
-		raw, err := ask(ctx, agent, prompt)
+		raw, err := ask(ctx, agent, wrapped.AskPrompt)
 		cancel()
 		line, rejected := wrapped.QuoteFromReply(raw, wrapped.ProjectNamesForAsk(*report))
 		if err == nil && line != "" && !looksSignedOut(raw) {

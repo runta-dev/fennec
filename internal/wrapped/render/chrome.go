@@ -352,6 +352,26 @@ func hasLoadEvent(events []cdpMessage, loaderID string) bool {
 	return false
 }
 
+// captureReadyJS settles a page before its screenshot: fonts, images, the
+// notes fit, then every finite animation jumps to its end, so entry
+// animations that start at opacity 0 (the cover's fox and headline) are
+// painted finished.
+const captureReadyJS = `(async()=>{
+  if (document.fonts && document.fonts.load) {
+    try { await document.fonts.load('28px "Caveat"'); } catch (e) {}
+  }
+  await document.fonts.ready;
+  await Promise.all(Array.from(document.images,i=>i.decode().catch(()=>{})));
+  if (typeof window.fitWrappedNotes === 'function') window.fitWrappedNotes();
+  const finite = () => (document.getAnimations ? document.getAnimations() : []).filter(a => {
+    const t = a.effect && a.effect.getComputedTiming ? a.effect.getComputedTiming() : null;
+    return t && Number.isFinite(t.endTime);
+  });
+  for (const a of finite()) { try { a.finish(); } catch (e) {} }
+  await Promise.all(finite().map(a => a.finished.catch(()=>{})));
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+})()`
+
 // Screenshot renders page (a card's HTML) to png using this browser session.
 func (b *chromeBrowser) Screenshot(page []byte, png string) error {
 	b.seq++
@@ -404,15 +424,7 @@ func (b *chromeBrowser) Screenshot(page []byte, png string) error {
 		}
 	}
 	if err := b.call("Runtime.evaluate", map[string]any{
-		"expression": `(async()=>{
-  if (document.fonts && document.fonts.load) {
-    try { await document.fonts.load('28px "Caveat"'); } catch (e) {}
-  }
-  await document.fonts.ready;
-  await Promise.all(Array.from(document.images,i=>i.decode().catch(()=>{})));
-  if (typeof window.fitWrappedNotes === 'function') window.fitWrappedNotes();
-  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
-})()`,
+		"expression":   captureReadyJS,
 		"awaitPromise": true,
 	}, nil, nil); err != nil {
 		return fmt.Errorf("chrome screenshot failed: %w", err)
