@@ -137,6 +137,58 @@ func TestGreetingCardCSSIsFlat(t *testing.T) {
 	}
 }
 
+// TestGreetingCardNoteFontStepsDownByCount asserts the handwritten note
+// font is largest with one note and steps down for two and three so a
+// 120-character line still fits the patch.
+func TestGreetingCardNoteFontStepsDownByCount(t *testing.T) {
+	css, err := assets.ReadFile("assets/style.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	block := string(css)
+	start := strings.Index(block, "/* greeting card the agents signed")
+	end := strings.Index(block, "/* Story entry animation")
+	if start < 0 || end < start {
+		t.Fatal("greeting card CSS block not found")
+	}
+	block = block[start:end]
+	size := func(sel string) int {
+		t.Helper()
+		re := regexp.MustCompile(regexp.QuoteMeta(sel) + `\{[^}]*font-size:(\d+)px`)
+		m := re.FindStringSubmatch(block)
+		if m == nil {
+			t.Fatalf("no font-size for %s", sel)
+		}
+		var n int
+		fmt.Sscanf(m[1], "%d", &n)
+		return n
+	}
+	n1, n2, n3 := size(".cn .n1 .ntext"), size(".cn .n2 .ntext"), size(".cn .n3 .ntext")
+	if !(n1 > n2 && n2 > n3) {
+		t.Fatalf("font step-down want n1>n2>n3, got %d %d %d", n1, n2, n3)
+	}
+	if n1 < 50 || n3 < 34 {
+		t.Fatalf("fonts too small to fill the card: n1=%d n3=%d", n1, n3)
+	}
+	long := strings.Repeat("a", wrapped.MaxAgentQuoteRunes)
+	quotes := []wrapped.AgentQuote{
+		{Agent: "claude", Line: long},
+		{Agent: "codex", Line: long},
+		{Agent: "cursor", Line: long},
+	}
+	for n := 1; n <= 3; n++ {
+		r := notesReport()
+		r.ApplyAskResults(quotes[:n], nil)
+		s := notesPage(t, r)
+		if !strings.Contains(s, fmt.Sprintf(`class="nboard n%d"`, n)) {
+			t.Fatalf("n=%d: missing board class", n)
+		}
+		if strings.Count(s, html.EscapeString(long)) != n {
+			t.Fatalf("n=%d: 120-char notes missing from HTML", n)
+		}
+	}
+}
+
 // Ask my agents: the stats and cards already computed are reused, only the
 // greeting card changes, and Save all carries the updated card's image.
 func TestAskAgainRewritesGreetingCardAndSaveAll(t *testing.T) {
