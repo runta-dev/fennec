@@ -223,6 +223,72 @@ func TestSessionCommandErrorsAreStructuredAndRedacted(t *testing.T) {
 	}
 }
 
+func TestSessionReadTimeoutNamesTheLimit(t *testing.T) {
+	const message = "Session too large to read in time; retry with a longer --timeout"
+	hang := func(ctx context.Context, _ string, _ map[string]any, _ any) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	for _, action := range []string{"status", "output"} {
+		started := time.Now()
+		err := runSessionCommand([]string{action, "--project", "p", "--number", "1", "--timeout", "200ms", "--json"}, strings.NewReader(""), io.Discard, hang)
+		if ExitCode(err) != 5 || !json.Valid([]byte(err.Error())) || !strings.Contains(err.Error(), `"code":"timeout"`) || !strings.Contains(err.Error(), message) || strings.Contains(err.Error(), "temporarily unavailable") || time.Since(started) > 5*time.Second {
+			t.Fatalf("%s: %v (exit %d)", action, err, ExitCode(err))
+		}
+	}
+	// A fault from the board read keeps its secret out of the structured error.
+	err := runSessionCommand([]string{"status", "--project", "p", "--number", "1", "--json"}, strings.NewReader(""), io.Discard, func(context.Context, string, map[string]any, any) error {
+		return &control.Fault{Code: "timeout", Message: "secret-token"}
+	})
+	if ExitCode(err) != 5 || !strings.Contains(err.Error(), `"code":"timeout"`) || strings.Contains(err.Error(), "secret-token") {
+		t.Fatalf("bad timeout fault error: %v", err)
+	}
+	// A mutation that times out keeps the generic wording.
+	err = runSessionCommand([]string{"steer", "--project", "p", "--number", "1", "--body", "text", "--timeout", "100ms"}, strings.NewReader(""), io.Discard, hang)
+	if ExitCode(err) != 5 || strings.Contains(err.Error(), "too large") {
+		t.Fatalf("steer timeout: %v", err)
+	}
+}
+
+// fen session status with a short --timeout against a board read that never
+// answers: exit 5, code timeout and the limit named, not "unavailable".
+func TestSessionStatusTimeoutEndToEnd(t *testing.T) {
+	home := shortTempDir(t, "fen-session-")
+	t.Setenv("HOME", home)
+	t.Setenv("FENNEC_NO_AUTOSTART", "1")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	release := make(chan struct{})
+	defer close(release)
+	ready, done := make(chan struct{}), make(chan error, 1)
+	handlers := map[string]control.Handler{
+		"daemon.ping": func(context.Context, json.RawMessage) (any, error) { return map[string]any{"pid": os.Getpid()}, nil },
+		"board.call": func(context.Context, json.RawMessage) (any, error) {
+			select {
+			case <-release:
+			case <-time.After(10 * time.Second):
+			}
+			return nil, &control.Fault{Code: "board_failed", Message: "secret-token"}
+		},
+	}
+	go func() {
+		done <- control.Serve(ctx, filepath.Join(home, ".config/fennec/ipc/control.sock"), handlers, func() { close(ready) })
+	}()
+	select {
+	case <-ready:
+	case err := <-done:
+		t.Fatal(err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("daemon did not start")
+	}
+	defer func() { cancel(); <-done }()
+	var output bytes.Buffer
+	handled, err := fenControlCommand([]string{"session", "status", "--project", "p", "--number", "1", "--timeout", "1s", "--json"}, &output)
+	if !handled || ExitCode(err) != 5 || !strings.Contains(err.Error(), `"code":"timeout"`) || !strings.Contains(err.Error(), "--timeout") || strings.Contains(err.Error(), "secret-token") || output.Len() != 0 {
+		t.Fatalf("status timeout: %v %s", err, output.String())
+	}
+}
+
 func TestSessionMutationDoesNotRetryDaemonFault(t *testing.T) {
 	home := shortTempDir(t, "fen-session-")
 	t.Setenv("HOME", home)

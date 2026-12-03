@@ -206,9 +206,19 @@ func (b boardClient) needsInitialCloudRoute() bool {
 	return store.Namespace != "" && store.Namespace != "local" && !store.InitialSyncDone()
 }
 
+// boardRequestContext bounds one board request. A caller's own deadline wins,
+// shorter or longer (a large session read follows fen session --timeout); only
+// a ctx without one gets control.BoardDefaultTimeout.
+func boardRequestContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if _, ok := ctx.Deadline(); ok {
+		return context.WithCancel(ctx)
+	}
+	return context.WithTimeout(ctx, control.BoardDefaultTimeout)
+}
+
 // do sends one request and returns the status and JSON body.
 func (b boardClient) do(ctx context.Context, method, path string, body any) (int, json.RawMessage, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := boardRequestContext(ctx)
 	defer cancel()
 	if !b.local && b.channel == nil {
 		b.s.awaitChannel(ctx, cloudChannelWait)

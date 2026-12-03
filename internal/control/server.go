@@ -106,6 +106,8 @@ func Serve(ctx context.Context, path string, handlers map[string]Handler, ready 
 			default:
 				budget := 30 * time.Second
 				switch request.Method {
+				case "board.call", "board.local.call", "board.agent.call":
+					budget = boardBudget(request.Params)
 				case "hooks.execute":
 					budget = hookbridge.MaxCallDuration
 				case "wrapped.ask":
@@ -137,4 +139,25 @@ func Serve(ctx context.Context, path string, handlers map[string]Handler, ready 
 			json.NewEncoder(connection).Encode(response)
 		}()
 	}
+}
+
+// Board reads of a large thread outlast the 30s default, so a board call may
+// ask for longer with timeout_ms (the CLI sends its remaining deadline). A
+// missing or non-positive value, as from an old client, gets the default.
+const (
+	BoardDefaultTimeout = 60 * time.Second
+	BoardMaxTimeout     = 10 * time.Minute
+)
+
+func boardBudget(params json.RawMessage) time.Duration {
+	var request struct {
+		TimeoutMS int64 `json:"timeout_ms"`
+	}
+	if json.Unmarshal(params, &request) != nil || request.TimeoutMS <= 0 {
+		return BoardDefaultTimeout
+	}
+	if request.TimeoutMS >= BoardMaxTimeout.Milliseconds() {
+		return BoardMaxTimeout
+	}
+	return time.Duration(request.TimeoutMS) * time.Millisecond
 }

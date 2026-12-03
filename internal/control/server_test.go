@@ -167,3 +167,38 @@ func TestHookClientDisconnectCancelsPermissionOrExecution(t *testing.T) {
 		t.Fatal("disconnected hook still executing")
 	}
 }
+
+func TestBoardCallsFollowTheRequestedTimeout(t *testing.T) {
+	budgets := make(chan time.Duration, 1)
+	handler := func(ctx context.Context, _ json.RawMessage) (any, error) {
+		deadline, ok := ctx.Deadline()
+		if !ok {
+			t.Error("handler has no deadline")
+		}
+		budgets <- time.Until(deadline)
+		return "ok", nil
+	}
+	socket := testServer(t, map[string]Handler{"board.call": handler, "board.local.call": handler, "board.agent.call": handler, "other.call": handler})
+	for _, test := range []struct {
+		method string
+		params any
+		want   time.Duration
+	}{
+		{"board.call", map[string]any{"timeout_ms": 90000}, 90 * time.Second},
+		{"board.local.call", map[string]any{"timeout_ms": 5000}, 5 * time.Second},
+		{"board.agent.call", map[string]any{"timeout_ms": 90000}, 90 * time.Second},
+		{"board.call", map[string]any{"timeout_ms": int64(1) << 40}, BoardMaxTimeout},
+		{"board.call", map[string]any{}, BoardDefaultTimeout},
+		{"board.call", map[string]any{"timeout_ms": 0}, BoardDefaultTimeout},
+		{"board.call", map[string]any{"timeout_ms": -5}, BoardDefaultTimeout},
+		{"board.call", nil, BoardDefaultTimeout},
+		{"other.call", map[string]any{"timeout_ms": 90000}, 30 * time.Second},
+	} {
+		if err := (Client{Socket: socket}).Call(context.Background(), test.method, test.params, nil); err != nil {
+			t.Fatal(err)
+		}
+		if got := <-budgets; got > test.want || got < test.want-5*time.Second {
+			t.Errorf("%s %v: handler budget %s, want about %s", test.method, test.params, got, test.want)
+		}
+	}
+}

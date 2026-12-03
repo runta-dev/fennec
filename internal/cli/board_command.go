@@ -17,22 +17,65 @@ import (
 
 const cloudBoardWaitTimeout = 20 * time.Second
 
-func callBoardWithWait(ctx context.Context, client control.Client, method string, params map[string]any, into any) error {
+// callBoardCloudWait is callBoardWithWait for the project and thread lists,
+// which still give up on a cloud computer that is not ready after
+// cloudBoardWaitTimeout.
+func callBoardCloudWait(ctx context.Context, client control.Client, method string, params map[string]any, into any) error {
 	if method == "board.call" {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, cloudBoardWaitTimeout)
 		defer cancel()
 	}
+	return callBoardWithWait(ctx, client, method, params, into)
+}
+
+// callBoardWithWait is callBoardWaiting for callers that report any deadline
+// as a cloud connection problem (fen projects, fen threads).
+func callBoardWithWait(ctx context.Context, client control.Client, method string, params map[string]any, into any) error {
+	err := callBoardWaiting(ctx, client, method, params, into)
+	var fault *control.Fault
+	if errors.As(err, &fault) && fault.Code == boardReadTimeoutCode {
+		return cloudBoardTimeout()
+	}
+	return err
+}
+
+// callBoardWaiting calls the daemon, retrying not_ready until ctx ends. It
+// never shortens the caller's deadline (a large session read follows --timeout);
+// without one it waits at most control.BoardDefaultTimeout. A deadline that
+// ends a read in flight returns a boardReadTimeoutCode fault; one that ends the
+// not_ready wait returns cloudBoardTimeout.
+func callBoardWaiting(ctx context.Context, client control.Client, method string, params map[string]any, into any) error {
+	if method == "board.call" {
+		if _, ok := ctx.Deadline(); !ok {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, control.BoardDefaultTimeout)
+			defer cancel()
+		}
+	}
 	for {
-		err := client.Call(ctx, method, params, into)
+		attempt := params
+		if deadline, ok := ctx.Deadline(); ok && strings.HasPrefix(method, "board.") && params != nil {
+			// Tell the daemon how long this call may run (it caps at 10 minutes).
+			attempt = make(map[string]any, len(params)+1)
+			for key, value := range params {
+				attempt[key] = value
+			}
+			attempt["timeout_ms"] = max(time.Until(deadline).Milliseconds(), 1)
+		}
+		err := client.Call(ctx, method, attempt, into)
 		if err == nil {
 			return nil
 		}
 		var fault *control.Fault
+		notReady := errors.As(err, &fault) && fault.Code == "not_ready" && fault.Retryable
 		if method == "board.call" && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return cloudBoardTimeout()
+			if notReady {
+				return cloudBoardTimeout()
+			}
+			return &control.Fault{Code: boardReadTimeoutCode, Message: "Board read timed out"}
 		}
-		if method != "board.call" || !errors.As(err, &fault) || fault.Code != "not_ready" || !fault.Retryable {
+		if method != "board.call" || !notReady {
 			return err
 		}
 		select {
@@ -46,8 +89,10 @@ func callBoardWithWait(ctx context.Context, client control.Client, method string
 	}
 }
 
+const boardReadTimeoutCode = "timeout"
+
 func cloudBoardTimeout() error {
-	return &control.Fault{Code: "unavailable", Message: "Could not connect to the cloud computer within 20 seconds. Run 'fen status' to check preparation and sign-in. If SSH is blocked, run 'fen daemon stop', then 'FEN_SSH_TRANSPORT=https fen projects' to use HTTPS. First-time setup may still be running; retry after it is ready.", Retryable: true}
+	return &control.Fault{Code: "unavailable", Message: "Could not connect to the cloud computer within the requested timeout. Run 'fen status' to check preparation and sign-in. If SSH is blocked, run 'fen daemon stop', then 'FEN_SSH_TRANSPORT=https fen projects' to use HTTPS. First-time setup may still be running; retry after it is ready.", Retryable: true}
 }
 
 func fenProjectsCommand(args []string, output io.Writer) error {
@@ -96,7 +141,7 @@ func fenQueueProjects(method, scope string, output io.Writer) error {
 		return err
 	}
 	var raw json.RawMessage
-	if err := callBoardWithWait(ctx, control.Client{Socket: socket}, method, map[string]any{"method": "GET", "path": "/v1/projects", "scope": scope}, &raw); err != nil {
+	if err := callBoardCloudWait(ctx, control.Client{Socket: socket}, method, map[string]any{"method": "GET", "path": "/v1/projects", "scope": scope}, &raw); err != nil {
 		return err
 	}
 	var projects []json.RawMessage
@@ -295,7 +340,7 @@ func fenQueueList(method, scope, project string, output io.Writer) error {
 	client := control.Client{Socket: socket}
 	get := func(path string, into any) error {
 		var raw json.RawMessage
-		if err := callBoardWithWait(ctx, client, method, map[string]any{"method": "GET", "path": path, "scope": scope}, &raw); err != nil {
+		if err := callBoardCloudWait(ctx, client, method, map[string]any{"method": "GET", "path": path, "scope": scope}, &raw); err != nil {
 			return err
 		}
 		if json.Unmarshal(raw, into) != nil {

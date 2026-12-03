@@ -42,6 +42,8 @@ Exit codes: 0 success, 1 operation failed, 2 invalid input, 3 sign-in required,
 Mutations are not retried after an uncertain transport result; inspect status first.
 `
 
+const sessionReadTimeoutMessage = "Session too large to read in time; retry with a longer --timeout"
+
 // stringList is a repeatable string flag (for --attach).
 type stringList []string
 
@@ -97,7 +99,7 @@ func fenSessionCommand(args []string, output io.Writer) error {
 			client = &control.Client{Socket: socket}
 		}
 		if method == "board.call" && params["method"] == "GET" {
-			return callBoardWithWait(ctx, *client, method, params, into)
+			return callBoardWaiting(ctx, *client, method, params, into)
 		}
 		return client.Call(ctx, method, params, into)
 	})
@@ -112,6 +114,7 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 			jsonErrors = true
 		}
 	}
+	readAction := len(args) > 0 && (args[0] == "status" || args[0] == "output")
 	defer func() {
 		if resultErr == nil {
 			return
@@ -135,6 +138,8 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 				failure.code, failure.message, failure.exit = board.ModelRefused, fault.Message, 2
 			case "conflict", "board_changed":
 				failure.code, failure.message, failure.exit = "conflict", "State changed or action is unavailable; read status again", 6
+			case boardReadTimeoutCode:
+				failure.code, failure.message, failure.exit = "timeout", "Operation timed out; inspect status before retrying", 5
 			default:
 				if fault.Retryable {
 					failure.code, failure.message, failure.exit = "unavailable", "Service temporarily unavailable; inspect status before retrying", 5
@@ -143,6 +148,10 @@ func runSessionCommand(args []string, input io.Reader, output io.Writer, call se
 		}
 		if errors.Is(resultErr, context.DeadlineExceeded) || errors.Is(resultErr, context.Canceled) {
 			failure.code, failure.message, failure.exit = "timeout", "Operation timed out; inspect status before retrying", 5
+		}
+		// A read of a large thread that ran out of --timeout: name the limit.
+		if readAction && failure.code == "timeout" && !errors.Is(resultErr, context.Canceled) {
+			failure.message = sessionReadTimeoutMessage
 		}
 		resultErr = failure
 	}()
