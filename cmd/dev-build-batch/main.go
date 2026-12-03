@@ -54,6 +54,7 @@ type completion struct {
 
 type controller struct {
 	Repo, State             string
+	Installer               string
 	Slots                   int
 	Estimate, Poll, Stagger time.Duration
 	Threshold               float64
@@ -70,6 +71,7 @@ func main() {
 	var control controller
 	flag.StringVar(&control.Repo, "repo", "", "fixed source repository")
 	flag.StringVar(&control.State, "state", "", "internal build state directory")
+	flag.StringVar(&control.Installer, "installer", "", "existing signing/install entry point; defaults to the repository script")
 	flag.IntVar(&control.Slots, "slots", 1, "maximum active acceptance builds; also subject to the machine pool")
 	flag.DurationVar(&control.Estimate, "estimate", 5*time.Minute, "expected build duration used for preemption")
 	flag.DurationVar(&control.Poll, "poll", 15*time.Second, "request and main refresh interval")
@@ -237,7 +239,11 @@ func (control *controller) launch(ctx context.Context, sha string, waiting []req
 		return err
 	}
 	build := &attempt{ID: identity, SHA: sha, Started: now, Output: output, PreemptFile: filepath.Join(control.State, "attempts", identity+".preempted"), Done: make(chan struct{})}
-	command := exec.Command(filepath.Join(control.Repo, "scripts", "dev-install-mac.sh"), "--build-only", "--tag", "batch", sha)
+	installer := control.Installer
+	if installer == "" {
+		installer = filepath.Join(control.Repo, "scripts", "dev-install-mac.sh")
+	}
+	command := exec.Command(installer, "--build-only", "--tag", "batch", sha)
 	command.Dir = control.Repo
 	command.Env = append(os.Environ(), "FENNEC_DEV_STATE_DIR="+control.State, "FENNEC_DEV_SOURCE_REPO="+control.Repo, "FENNEC_DEV_BUILD_ID="+identity, "FENNEC_DEV_PREEMPT_FILE="+build.PreemptFile, "FENNEC_BUILD_DESKTOP=1")
 	command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}

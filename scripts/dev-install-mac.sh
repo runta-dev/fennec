@@ -58,6 +58,19 @@ main() {
   source_repo=${FENNEC_DEV_SOURCE_REPO:-$HOME/repos/runta-dev/fennec}
   build_dir=${FENNEC_DEV_BUILD_DIR:-$HOME/repos/runta-dev/fennec-build}
   state_dir=${FENNEC_DEV_STATE_DIR:-$HOME/.cache/fennec-dev-install}
+  if [ -z "${FENNEC_SIGN_KEYCHAIN:-}" ] &&
+    [ -f "$HOME/Library/Keychains/fennec-macbook-dev.keychain-db" ] &&
+    [ -f "$HOME/.config/fennec-signing/macbook-development.password" ]; then
+    (
+      set +x
+      security unlock-keychain -p "$(cat "$HOME/.config/fennec-signing/macbook-development.password")" \
+        "$HOME/Library/Keychains/fennec-macbook-dev.keychain-db"
+    )
+    export FENNEC_SIGN_KEYCHAIN="$HOME/Library/Keychains/fennec-macbook-dev.keychain-db"
+  fi
+  if [ -z "${ZIG:-}" ] && [ -x "$HOME/.local/opt/zig-aarch64-macos-0.16.0/zig" ]; then
+    export ZIG="$HOME/.local/opt/zig-aarch64-macos-0.16.0/zig"
+  fi
   installed_app=/Applications/Fennec.app
   mkdir -p "$state_dir"
   started=$(date +%s)
