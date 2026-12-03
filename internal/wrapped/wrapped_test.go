@@ -116,10 +116,18 @@ func cursorStore(t *testing.T, home string, rows map[string]string) {
 	}
 }
 
-func collect(t *testing.T, home string) (Report, []byte) {
+// isolateAgentHomes clears the agent home overrides Collect reads besides
+// home. Left set, they add the test machine's real history to the fixture,
+// and its records from the current year shift the totals.
+func isolateAgentHomes(t *testing.T) {
+	t.Helper()
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	t.Setenv("GROK_HOME", "")
 	t.Setenv("CURSOR_CONFIG_DIR", "")
+}
+
+func collect(t *testing.T, home string) (Report, []byte) {
+	isolateAgentHomes(t)
 	r := Collect(home, Options{Year: 2026, Location: loc})
 	data, err := Encode(r)
 	if err != nil {

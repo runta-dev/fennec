@@ -52,6 +52,7 @@ func claudeUsageReply(uuid, msgID, when, model string, input, output int64) stri
 // to pick gpt-6-astra while the monthly stack and loyal subline showed
 // Codex Auto Review.
 func TestCodexAutoReviewExcludedAndReconciled(t *testing.T) {
+	isolateAgentHomes(t)
 	home := t.TempDir()
 	months := []string{"09", "10", "11", "12"}
 	for mi, mo := range months {
@@ -155,6 +156,7 @@ func TestCodexAutoReviewExcludedAndReconciled(t *testing.T) {
 // loyal model, card 05 monthly shares reconcile directly with the per-agent
 // data card 06 uses, and every meaningful model stays visible.
 func TestMultiAgentModelReconciliation(t *testing.T) {
+	isolateAgentHomes(t)
 	home := t.TempDir()
 	months := []string{"09", "10", "11", "12"}
 	cursorKV := map[string]string{}
@@ -377,10 +379,59 @@ func TestMultiAgentModelReconciliation(t *testing.T) {
 	}
 }
 
+// TestIsolateAgentHomesIgnoresHostHistory stands in for running the Collect
+// tests on a machine whose own agents were active on different dates and in
+// different zones: that history reaches Collect through the env overrides,
+// and isolateAgentHomes must keep all of it out.
+func TestIsolateAgentHomesIgnoresHostHistory(t *testing.T) {
+	auckland := time.FixedZone("Auckland", 13*3600)
+	losAngeles := time.FixedZone("Los Angeles", -8*3600)
+	instants := []time.Time{
+		time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC),
+		time.Date(2026, 1, 1, 0, 30, 0, 0, auckland),
+		time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC),
+		time.Date(2026, 12, 3, 14, 12, 0, 0, losAngeles),
+		time.Date(2026, 12, 31, 23, 30, 0, 0, losAngeles),
+		time.Date(2027, 1, 1, 0, 30, 0, 0, auckland),
+		time.Date(2027, 1, 15, 12, 0, 0, 0, time.UTC),
+	}
+	cursorHome, claudeHome := t.TempDir(), t.TempDir()
+	for i, when := range instants {
+		writeCursorCLIStore(t, cursorHome, "/host", cursorCLIFixture{
+			id:        fmt.Sprintf("host-chat-%d", i),
+			createdAt: when.UnixMilli(),
+			model:     "auto-smart",
+			messages: []any{
+				map[string]any{"role": "user", "content": "host work"},
+				map[string]any{"role": "assistant", "content": "ok"},
+			},
+		})
+		stamp := when.In(loc).Format("2006-01-02 15:04")
+		write(t, filepath.Join(claudeHome, "projects/host", fmt.Sprintf("host-%d.jsonl", i)),
+			withSession(claudeUser(fmt.Sprintf("hu-%d", i), stamp, "host work"), fmt.Sprintf("host-%d", i)),
+			claudeUsageReply(fmt.Sprintf("ha-%d", i), fmt.Sprintf("hm-%d", i), stamp, "claude-host-1", 8000, 2000),
+		)
+	}
+	t.Setenv("CURSOR_CONFIG_DIR", cursorHome)
+	t.Setenv("CLAUDE_CONFIG_DIR", claudeHome)
+	t.Setenv("GROK_HOME", "")
+	leaked := Collect(t.TempDir(), Options{Year: 2026, Location: time.UTC})
+	if leaked.Agents["cursor"].Sessions == 0 || leaked.Agents["claude"].Sessions == 0 {
+		t.Fatalf("host history should reach Collect through the env overrides: %+v", leaked.Agents)
+	}
+
+	isolateAgentHomes(t)
+	r := Collect(t.TempDir(), Options{Year: 2026, Location: time.UTC})
+	if len(r.Agents) != 0 {
+		t.Fatalf("host history leaked into an empty home: %+v", r.Agents)
+	}
+}
+
 // TestCursorIDETokenCount verifies Cursor IDE state.vscdb bubbleId tokenCount
 // handling: nonzero counts populate tokens, tokens_by_model, tokens_by_month,
 // and switch model splits to tokens; zero/missing counts keep tokens unavailable.
 func TestCursorIDETokenCount(t *testing.T) {
+	isolateAgentHomes(t)
 	t.Run("nonzero tokenCount populates tokens and model splits", func(t *testing.T) {
 		home := t.TempDir()
 		kv := map[string]string{
