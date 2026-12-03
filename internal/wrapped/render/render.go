@@ -352,7 +352,7 @@ var refIcons = map[string]template.HTML{"left_pad": "&#x1F9E9;", "bee_movie": "&
 	"star_wars": "&#x2728;", "floppy": "&#x1F4BE;", "harry_potter": "&#x26A1;", "apollo": "&#x1F680;"}
 
 // modelColors color an agent's split in order; Others is gray.
-var modelColors = []string{"#f07818", "#7b4dff", "#18b37e", "#1fb6ff", "#e25c5c", "#c4a000", "#5a6bff"}
+var modelColors = []string{"#f07818", "#7b4dff", "#18b37e", "#1fb6ff", "#e25c5c", "#c4a000", "#5a6bff", "#d946b5", "#007f86", "#97603c", "#526579", "#9b2547"}
 
 func rankedIDs(r wrapped.Report, c wrapped.Card) []string {
 	if ids, ok := c.Vars["ranked_models"].([]string); ok && len(ids) > 0 {
@@ -887,7 +887,7 @@ func build(r wrapped.Report) view {
 			colors := colorsByRank(rankedIDs(r, c))
 			for _, row := range rows {
 				block := agentBlock{Who: agent(row.Agent)}
-				for _, sh := range row.Split {
+				for _, sh := range visibleModelShares(row.Split, colors) {
 					block.Segs = append(block.Segs, modelSeg{Label: sh.Label, Color: colorOf(sh.Model, colors), Pct: sh.Percent})
 				}
 				v.ByAgent.Rows = append(v.ByAgent.Rows, block)

@@ -408,13 +408,13 @@ func agentModels(agent string, s Stats) (AgentModels, map[string]float64, bool) 
 	a := AgentModels{Agent: agent, Per: per}
 	var rest float64
 	for i, model := range ids {
-		if i >= MaxModelRows {
+		if i >= MaxModelRows || round1(shares[model]*100) == 0 {
 			rest += shares[model]
 			continue
 		}
 		a.Split = append(a.Split, ModelShare{model, ModelLabel(model), round1(shares[model] * 100)})
 	}
-	if rest > 0 {
+	if round1(rest*100) > 0 {
 		a.Split = append(a.Split, ModelShare{"others", "Others", round1(rest * 100)})
 	}
 	return a, shares, true

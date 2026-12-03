@@ -43,7 +43,10 @@ func colorsByRank(ids []string) map[string]string {
 		if _, ok := out[id]; ok {
 			continue
 		}
-		out[id] = modelColors[i%len(modelColors)]
+		if i >= len(modelColors) {
+			continue
+		}
+		out[id] = modelColors[i]
 		i++
 	}
 	out["others"] = "#c9c9c9"
@@ -72,7 +75,7 @@ func columnsSVG(periods []wrapped.ModelPeriod, rank []string) template.HTML {
 	if len(periods) == 0 {
 		return ""
 	}
-	models, values, ok := flowSeries(periods)
+	models, values, ok := flowSeries(periods, rank)
 	if !ok {
 		return ""
 	}
@@ -336,7 +339,7 @@ func pctText(p float64) string {
 	return strconv.FormatFloat(p, 'f', 1, 64) + "%"
 }
 
-func flowSeries(periods []wrapped.ModelPeriod) (models []string, values [][]float64, ok bool) {
+func flowSeries(periods []wrapped.ModelPeriod, ranks ...[]string) (models []string, values [][]float64, ok bool) {
 	type scored struct {
 		id    string
 		total float64
@@ -396,8 +399,16 @@ func flowSeries(periods []wrapped.ModelPeriod) (models []string, values [][]floa
 		return list[i].id < list[j].id
 	})
 	var named, rest []scored
+	var rank []string
+	if len(ranks) > 0 {
+		rank = append(rank, ranks[0]...)
+	}
+	for _, score := range list {
+		rank = append(rank, score.id)
+	}
+	colors := colorsByRank(rank)
 	for _, s := range list {
-		if s.id == "others" || (s.max < minNamedMax && !periodTops[s.id]) {
+		if colors[s.id] == "" || s.id == "others" || (s.max < minNamedMax && !periodTops[s.id]) {
 			rest = append(rest, s)
 			continue
 		}
@@ -411,7 +422,7 @@ func flowSeries(periods []wrapped.ModelPeriod) (models []string, values [][]floa
 			}
 			return rest[i].id < rest[j].id
 		})
-		if rest[0].id != "others" {
+		if rest[0].id != "others" && colors[rest[0].id] != "" {
 			named = append(named, rest[0])
 			rest = rest[1:]
 		}
@@ -503,7 +514,7 @@ func flowSeries(periods []wrapped.ModelPeriod) (models []string, values [][]floa
 // columnLegend is named models that never appear as a period's top, so
 // the top-name row does not already identify them. Other is omitted.
 func columnLegend(periods []wrapped.ModelPeriod, rank []string) []modelSeg {
-	models, _, ok := flowSeries(periods)
+	models, _, ok := flowSeries(periods, rank)
 	if !ok {
 		return nil
 	}
@@ -515,6 +526,25 @@ func columnLegend(periods []wrapped.ModelPeriod, rank []string) []modelSeg {
 			label = "Other"
 		}
 		out = append(out, modelSeg{Label: label, Color: colorOf(m, colors)})
+	}
+	return out
+}
+
+func visibleModelShares(shares []wrapped.ModelShare, colors map[string]string) []wrapped.ModelShare {
+	var out []wrapped.ModelShare
+	var rest float64
+	for _, share := range shares {
+		if share.Percent <= 0 {
+			continue
+		}
+		if share.Model == "others" || colors[share.Model] == "" || math.Round(share.Percent*10) == 0 {
+			rest += share.Percent
+			continue
+		}
+		out = append(out, share)
+	}
+	if rest = math.Round(rest*10) / 10; rest > 0 {
+		out = append(out, wrapped.ModelShare{Model: "others", Label: "Others", Percent: rest})
 	}
 	return out
 }

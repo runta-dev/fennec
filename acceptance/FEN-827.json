@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "thread": "FEN-827",
+  "session": "7e09cf13f622ea1906cba24d8ce3d483",
+  "ui": true,
+  "human_review": true,
+  "steps": [
+    "Generate FENNEC_WRAPPED_FIXTURE JSON with go run ./acceptance/fixtures/fen827 from the matching source snapshot.",
+    "Capture Your models and By agent under both system color schemes; Wrapped intentionally keeps its existing white card background.",
+    "Verify model colors remain unique and stable across pages, overflow folds into Other, and By agent has no zero-percent rows.",
+    "Capture Your tokens as a control: tiny usage remains visible and untracked usage remains labeled, without changing that page."
+  ],
+  "command": ["node", "acceptance/scripts/FEN-827.cjs"],
+  "screenshots": ["models.png", "models_by_agent.png", "tokens.png"],
+  "timeout_seconds": 120
+}
