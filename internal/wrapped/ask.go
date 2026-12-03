@@ -112,11 +112,16 @@ func FriendlySkip(s AskSkip) string {
 	return name + " couldn't answer, rerun"
 }
 
-// skipRerunHint closes every skip footnote.
+// skipRerunHint closes every skip footnote (CLI plain text; keeps backticks).
 const skipRerunHint = "Then rerun `fen wrapped`."
+
+// SkipRerunCommand is the fen wrapped argv shown as a <code> chip on the HTML
+// greeting card. No backticks: the template wraps it in <code>.
+const SkipRerunCommand = "fen wrapped"
 
 // SkipFootnote joins the friendly reasons with " · ", then adds the rerun line:
 // "Cursor isn't signed in, try `cursor-agent login` · Codex timed out, rerun. Then rerun `fen wrapped`."
+// HTML cards use SkipHintRows instead; this string stays for the CLI.
 func SkipFootnote(skips []AskSkip) string {
 	var parts []string
 	for _, s := range skips {
@@ -126,6 +131,66 @@ func SkipFootnote(skips []AskSkip) string {
 		return ""
 	}
 	return strings.Join(parts, " \u00b7 ") + ". " + skipRerunHint
+}
+
+// SkipErrorLabel is the short plain error on one HTML skip row.
+func SkipErrorLabel(reason string) string {
+	switch reason {
+	case SkipNotSignedIn:
+		return "Not signed in"
+	case SkipTimeout:
+		return "Timed out"
+	case SkipNotFound:
+		return "CLI not found"
+	case SkipEmpty:
+		return "Nothing to say"
+	case SkipRejected:
+		return "Note didn't fit"
+	default:
+		return "Couldn't answer"
+	}
+}
+
+// SkipAction is what the HTML row shows after the error: a real login argv
+// (chip=true) from AskLoginCommand, plain "sign in" when that is empty, or
+// plain "rerun" for every other reason. Invents no argv.
+func SkipAction(s AskSkip) (action string, chip bool) {
+	switch s.Reason {
+	case SkipNotSignedIn:
+		if cmd := AskLoginCommand(s.Agent); cmd != "" {
+			return cmd, true
+		}
+		return "sign in", false
+	default:
+		return "rerun", false
+	}
+}
+
+// SkipHintRow is one failed agent's row on the HTML greeting card.
+type SkipHintRow struct {
+	Agent  string // agent id for the icon
+	Error  string // SkipErrorLabel
+	Action string // command, "sign in", or "rerun"
+	Chip   bool   // true when Action is a <code> command
+}
+
+// SkipHintRows builds one row per AskSkip for the HTML path. Order matches
+// skips. Empty when there are no skips.
+func SkipHintRows(skips []AskSkip) []SkipHintRow {
+	if len(skips) == 0 {
+		return nil
+	}
+	out := make([]SkipHintRow, 0, len(skips))
+	for _, s := range skips {
+		action, chip := SkipAction(s)
+		out = append(out, SkipHintRow{
+			Agent:  s.Agent,
+			Error:  SkipErrorLabel(s.Reason),
+			Action: action,
+			Chip:   chip,
+		})
+	}
+	return out
 }
 
 func lastUsedTime(s Stats) time.Time {

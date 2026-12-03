@@ -356,15 +356,16 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .cn .q{font-size:72px;letter-spacing:-3px;line-height:1.05;margin-top:36px;text-wrap:balance}
 .cn .nlead{margin-top:28px;font-size:36px;line-height:1.35;color:var(--muted);text-wrap:balance}
 .cn .nsub{position:static;left:auto;right:auto;bottom:auto;margin-top:28px;line-height:1.4;max-width:860px}
-.cn .nhints{font-size:26px;color:var(--muted)}
+.cn .nhints{font-size:26px;color:var(--muted);display:flex;flex-direction:column;gap:14px;margin-top:36px;max-width:920px}
+.cn .nfoot.nhints{margin-top:28px}
+.cn .nskip{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;line-height:1.35}
+.cn .nskip .ic{width:32px;height:32px;border-radius:8px;font-size:14px;flex:none}
+.cn .nskip .ic img{width:20px;height:20px}
+.cn .nskip-name{font-weight:600;color:#202020;flex:none}
+.cn .nskip-err{color:var(--muted);flex:none}
+.cn .nskip-rerun{margin-top:4px;line-height:1.4}
 .cn .nhints code,.cn .nfoot code{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:.92em;background:#f4f4f5;border-radius:4px;padding:1px 6px}
 .cn .nboard{position:absolute;inset:0;overflow:visible;pointer-events:none}
-/* All-failed empty card sits in flow below headline + subline + hints. */
-.cn .nempty{position:static;display:flex;justify-content:center;margin:48px auto 0;pointer-events:none}
-.cn .nempty .npatch.nblank{position:relative;left:auto;top:auto;width:420px;height:320px;transform:none;flex:none}
-.cn .npen{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:#9a9a9a}
-.cn .npen .npencil{display:block;flex:none}
-.cn .npen .nellip{font-family:var(--note-font);font-size:64px;line-height:1;color:#9a9a9a}
 .cn .npatch{position:absolute;box-sizing:border-box;overflow:hidden;border-radius:22px;display:flex;flex-direction:column;transform-origin:50% 50%;box-shadow:var(--note-shadow);padding:28px 36px 18px}
 .cn .n1 .npatch{padding:36px 48px 24px}
 .cn .n2 .npatch{padding:32px 44px 20px}
@@ -377,7 +378,6 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .cn .n3 .npatch[data-agent-quote="claude"] .nacc{left:28px}
 .cn .npatch[data-agent-quote="cursor"] .nacc{left:auto;right:36px;transform:none;background:#2F2F2F}
 .cn .n3 .npatch[data-agent-quote="cursor"] .nacc{right:28px}
-.cn .nblank .nacc{left:50%;right:auto;transform:translateX(-50%);background:#2F2F2F}
 /* Text area ends above the reserved signature row; fit step sizes the hand so nothing clips (no overflow:hidden on text). */
 .cn .ntext{font-family:var(--note-font);font-weight:500;font-size:28px;line-height:1.2;color:#202020;text-align:center;overflow-wrap:anywhere;word-break:break-word;flex:1 1 auto;display:flex;align-items:center;justify-content:center;min-height:0;overflow:visible;position:relative;z-index:1}
 .cn .n1 .ntext{font-size:64px}

@@ -107,30 +107,22 @@ func TestGreetingCardStatesRender(t *testing.T) {
 		t.Fatalf("all-skipped card count %d, want %d", Cards(all), base+1)
 	}
 	s := notesPage(t, all)
-	allFoot := wrapped.SkipFootnote(allSkips)
-	wantHints := `<div class="note nsub nhints">` + string(footnoteWithCodeHTML(allFoot)) + `</div>`
 	if !strings.Contains(s, html.EscapeString(wrapped.AllSkippedHeadline)) ||
-		!strings.Contains(s, html.EscapeString(wrapped.AllSkippedSubline)) ||
-		!strings.Contains(s, `nblank`) ||
-		!strings.Contains(s, `class="npencil"`) ||
-		!strings.Contains(s, `class="nellip"`) ||
-		!strings.Contains(s, wantHints) {
-		t.Fatalf("all-skipped card:\n%s", s)
+		!strings.Contains(s, html.EscapeString(wrapped.AllSkippedSubline)) {
+		t.Fatalf("all-skipped card missing headline/subline:\n%s", s)
 	}
-	hi := strings.Index(s, `class="note nsub nhints"`)
-	ei := strings.Index(s, `class="nempty"`)
-	if hi < 0 || ei < hi {
-		t.Fatalf("empty card must come after hints in markup (hints=%d empty=%d)", hi, ei)
+	for _, bad := range []string{`class="nempty"`, `nblank`, `class="npen"`, `class="npencil"`, `class="nellip"`, "&#x2026;", "`"} {
+		if strings.Contains(s, bad) {
+			t.Fatalf("all-skipped card still has %q:\n%s", bad, s)
+		}
 	}
-	hintBlock := s[hi:ei]
-	if !strings.Contains(hintBlock, "<code>") || strings.Contains(hintBlock, "`") {
-		t.Fatalf("nhints must use <code> and no backticks:\n%s", hintBlock)
-	}
-	if !strings.Contains(allFoot, "Then rerun `fen wrapped`.") {
-		t.Fatal("CLI SkipFootnote must still keep backticks")
-	}
+	assertSkipHintRows(t, s, allSkips)
 	if regexp.MustCompile(`(?i)ribbon|\bbow\b|tape strip|nstamp|Your year, stamped|P\.S\. from`).MatchString(s) {
 		t.Fatal("all-skipped card has forbidden decoration")
+	}
+	// CLI footnote still uses the run-on form with backticks.
+	if cli := wrapped.SkipFootnote(allSkips); !strings.Contains(cli, "Then rerun `fen wrapped`.") || !strings.Contains(cli, " · ") {
+		t.Fatalf("CLI SkipFootnote drifted: %q", cli)
 	}
 	allDeck, err := Deck(all, Options{})
 	if err != nil {
@@ -141,16 +133,75 @@ func TestGreetingCardStatesRender(t *testing.T) {
 	}
 
 	part := notesReport()
-	partSkips := []wrapped.AskSkip{{Agent: "codex", Reason: wrapped.SkipTimeout}}
-	part.ApplyAskResults([]wrapped.AgentQuote{{Agent: "claude", Line: "You make it easy."}}, partSkips)
+	partSkips := []wrapped.AskSkip{
+		{Agent: "claude", Reason: wrapped.SkipNotSignedIn},
+		{Agent: "cursor", Reason: wrapped.SkipTimeout},
+	}
+	part.ApplyAskResults([]wrapped.AgentQuote{{Agent: "codex", Line: "You make it easy."}}, partSkips)
 	if Cards(part) != base+1 {
 		t.Fatalf("notes card count %d, want %d", Cards(part), base+1)
 	}
 	s = notesPage(t, part)
-	partFoot := wrapped.SkipFootnote(partSkips)
-	wantFoot := `<div class="note nfoot">` + string(footnoteWithCodeHTML(partFoot)) + `</div>`
-	if strings.Count(s, `class="npatch"`) != 1 || !strings.Contains(s, wantFoot) || strings.Contains(s, "Claude isn") {
+	if strings.Count(s, `class="npatch"`) != 1 || !strings.Contains(s, html.EscapeString("You make it easy.")) || strings.Contains(s, "`") {
 		t.Fatalf("partial card:\n%s", s)
+	}
+	if !strings.Contains(s, `class="note nfoot nhints"`) {
+		t.Fatalf("partial card missing nfoot nhints:\n%s", s)
+	}
+	assertSkipHintRows(t, s, partSkips)
+	if strings.Count(s, `class="nskip"`) != 2 {
+		t.Fatalf("partial card want 2 skip rows, got %d:\n%s", strings.Count(s, `class="nskip"`), s)
+	}
+}
+
+func assertSkipHintRows(t *testing.T, page string, skips []wrapped.AskSkip) {
+	t.Helper()
+	if !strings.Contains(page, `nhints"`) {
+		t.Fatalf("missing nhints block:\n%s", page)
+	}
+	if strings.Contains(page, "`") {
+		t.Fatalf("hint HTML has backticks:\n%s", page)
+	}
+	rows := wrapped.SkipHintRows(skips)
+	if strings.Count(page, `class="nskip"`) != len(rows) {
+		t.Fatalf("nskip rows=%d want %d", strings.Count(page, `class="nskip"`), len(rows))
+	}
+	for _, row := range rows {
+		name := wrapped.AgentName(row.Agent)
+		if name == "" {
+			name = row.Agent
+		}
+		if !strings.Contains(page, html.EscapeString(name)) || !strings.Contains(page, html.EscapeString(row.Error)) {
+			t.Fatalf("missing name/error for %+v in:\n%s", row, page)
+		}
+		wantAct := string(skipActionHTML(row.Action, row.Chip))
+		if !strings.Contains(page, wantAct) {
+			t.Fatalf("missing action %q for %+v", wantAct, row)
+		}
+	}
+	if !strings.Contains(page, `class="nskip-rerun"`) ||
+		!strings.Contains(page, `Then rerun <code>fen wrapped</code>`) {
+		t.Fatalf("missing Then rerun fen wrapped line:\n%s", page)
+	}
+}
+
+func TestSkipActionHTMLEscapesCommands(t *testing.T) {
+	got := string(skipActionHTML(`evil<script>alert(1)</script> & "x"`, true))
+	if strings.Contains(got, "`") {
+		t.Fatalf("HTML still has backticks: %s", got)
+	}
+	if strings.Contains(got, "<script>") || !strings.Contains(got, "&lt;script&gt;") {
+		t.Fatalf("script not escaped: %s", got)
+	}
+	if !strings.Contains(got, "&amp;") || (!strings.Contains(got, "&#34;") && !strings.Contains(got, "&quot;")) {
+		t.Fatalf("amp/quote not escaped: %s", got)
+	}
+	if !strings.HasPrefix(got, "<code>") || !strings.HasSuffix(got, "</code>") {
+		t.Fatalf("missing code tags: %s", got)
+	}
+	plain := string(skipActionHTML("rerun", false))
+	if plain != "rerun" || strings.Contains(plain, "<code>") {
+		t.Fatalf("plain action: %q", plain)
 	}
 }
 
@@ -727,10 +778,10 @@ func TestGreetingCardUsesBundledCaveatFont(t *testing.T) {
 	}
 }
 
-// TestGreetingCardAllFailedEmptyCardBelowHints uses real Chrome boxes so the
-// all-failed empty card sits below the headline, subline, and skip hints
-// (no overlap), stays inside 1080x1920, and shows a visible pen + ellipsis.
-func TestGreetingCardAllFailedEmptyCardBelowHints(t *testing.T) {
+// TestGreetingCardAllFailedNoEmptyCardBounds uses real Chrome boxes so the
+// all-failed page has no empty/pen card, and headline, subline, skip rows,
+// and footer sit inside 1080x1920 without overlap.
+func TestGreetingCardAllFailedNoEmptyCardBounds(t *testing.T) {
 	chrome := FindChrome(os.Getenv("HOME"), "")
 	if chrome == "" {
 		t.Skip("no local Chrome for layout assertion")
@@ -751,6 +802,15 @@ func TestGreetingCardAllFailedEmptyCardBelowHints(t *testing.T) {
 	page, err := Card(r, pos(r, "notes"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	htmlPage := string(page)
+	for _, bad := range []string{`class="nempty"`, `nblank`, `class="npen"`, `class="npencil"`, `class="nellip"`} {
+		if strings.Contains(htmlPage, bad) {
+			t.Fatalf("all-failed HTML still has %q", bad)
+		}
+	}
+	if strings.Count(htmlPage, `class="nskip"`) != 3 || !strings.Contains(htmlPage, `class="nskip-rerun"`) {
+		t.Fatalf("want 3 skip rows + rerun line:\n%s", htmlPage)
 	}
 	file := filepath.Join(t.TempDir(), "notes-all-failed.html")
 	if err := os.WriteFile(file, page, 0600); err != nil {
@@ -791,7 +851,14 @@ func TestGreetingCardAllFailedEmptyCardBelowHints(t *testing.T) {
 		}
 	}
 	if err := browser.call("Runtime.evaluate", map[string]any{
-		"expression":   "(async()=>{await document.fonts.ready;await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));})()",
+		"expression": `(async()=>{
+  if (document.fonts && document.fonts.load) {
+    try { await document.fonts.load('28px "Caveat"'); } catch (e) {}
+  }
+  await document.fonts.ready;
+  if (typeof window.fitWrappedNotes === 'function') window.fitWrappedNotes();
+  await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
+})()`,
 		"awaitPromise": true,
 	}, nil, nil); err != nil {
 		t.Fatalf("fonts: %v", err)
@@ -801,23 +868,19 @@ func TestGreetingCardAllFailedEmptyCardBelowHints(t *testing.T) {
   const cr=card.getBoundingClientRect();
   const box=el=>{if(!el)return null;const r=el.getBoundingClientRect();return {x:r.left-cr.left,y:r.top-cr.top,w:r.width,h:r.height};};
   const hit=(a,b)=>a&&b&&a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y;
+  const inFrame=(b,W,H,s)=>b&&b.x>=-s&&b.y>=-s&&b.x+b.w<=W+s&&b.y+b.h<=H+s;
   const q=box(document.querySelector('.cn .q'));
   const lead=box(document.querySelector('.cn .nlead'));
   const hints=box(document.querySelector('.cn .nhints'));
-  const empty=box(document.querySelector('.cn .nblank'));
-  const pen=document.querySelector('.cn .npen');
-  const pencil=document.querySelector('.cn .npencil');
-  const ellip=document.querySelector('.cn .nellip');
-  const penBox=box(pen);
-  const cs=el=>el?getComputedStyle(el):null;
-  const vis=el=>{if(!el)return false;const s=cs(el);return s&&s.visibility!=='hidden'&&s.display!=='none'&&parseFloat(s.opacity||'1')>0;};
+  const rows=[...document.querySelectorAll('.cn .nskip')].map(box);
+  const rerun=box(document.querySelector('.cn .nskip-rerun'));
+  const foot=box(document.querySelector('.cn .foot'));
+  const empty=document.querySelector('.cn .nempty, .cn .nblank, .cn .npen, .cn .npencil, .cn .nellip');
   return {
     card:{w:cr.width,h:cr.height},
-    q, lead, hints, empty, pen:penBox,
-    hasPen:!!pen, hasPencil:!!pencil, hasEllip:!!ellip,
-    penVisible:vis(pen), pencilVisible:vis(pencil), ellipVisible:vis(ellip),
-    hitQ:hit(empty,q), hitLead:hit(empty,lead), hitHints:hit(empty,hints),
-    gapHints: empty&&hints ? empty.y-(hints.y+hints.h) : null
+    q, lead, hints, rows, rerun, foot,
+    hasEmpty:!!empty, rowCount:rows.length,
+    inFrame: [q,lead,hints,rerun,foot].filter(Boolean).concat(rows.filter(Boolean)).every(b=>inFrame(b,cr.width,cr.height,1.5))
   };
 })()`
 	var eval struct {
@@ -832,47 +895,45 @@ func TestGreetingCardAllFailedEmptyCardBelowHints(t *testing.T) {
 		t.Fatalf("evaluate: %v", err)
 	}
 	var raw struct {
-		Card          noteBox  `json:"card"`
-		Q             *noteBox `json:"q"`
-		Lead          *noteBox `json:"lead"`
-		Hints         *noteBox `json:"hints"`
-		Empty         *noteBox `json:"empty"`
-		HasPen        bool     `json:"hasPen"`
-		HasPencil     bool     `json:"hasPencil"`
-		HasEllip      bool     `json:"hasEllip"`
-		PenVisible    bool     `json:"penVisible"`
-		PencilVisible bool     `json:"pencilVisible"`
-		EllipVisible  bool     `json:"ellipVisible"`
-		HitQ          bool     `json:"hitQ"`
-		HitLead       bool     `json:"hitLead"`
-		HitHints      bool     `json:"hitHints"`
-		GapHints      float64  `json:"gapHints"`
+		Card     noteBox    `json:"card"`
+		Q        *noteBox   `json:"q"`
+		Lead     *noteBox   `json:"lead"`
+		Hints    *noteBox   `json:"hints"`
+		Rows     []*noteBox `json:"rows"`
+		Rerun    *noteBox   `json:"rerun"`
+		Foot     *noteBox   `json:"foot"`
+		HasEmpty bool       `json:"hasEmpty"`
+		RowCount int        `json:"rowCount"`
+		InFrame  bool       `json:"inFrame"`
+		Hits     [][]int    `json:"hits"`
 	}
 	if err := json.Unmarshal(eval.Result.Value, &raw); err != nil {
 		t.Fatalf("decode %s: %v", eval.Result.Value, err)
 	}
-	if raw.Empty == nil || raw.Q == nil || raw.Lead == nil || raw.Hints == nil {
+	if raw.HasEmpty {
+		t.Fatal("empty/pen card still present in DOM")
+	}
+	if raw.Q == nil || raw.Lead == nil || raw.Hints == nil || raw.Rerun == nil || raw.Foot == nil {
 		t.Fatalf("missing boxes: %+v raw=%s", raw, eval.Result.Value)
 	}
 	if raw.Card.W < 1079 || raw.Card.H < 1919 {
 		t.Fatalf("card size %+v", raw.Card)
 	}
-	slack := 1.5
-	e := *raw.Empty
-	if e.X < -slack || e.Y < -slack || e.X+e.W > raw.Card.W+slack || e.Y+e.H > raw.Card.H+slack {
-		t.Fatalf("empty card outside frame: %+v", e)
+	if raw.RowCount != 3 {
+		t.Fatalf("rowCount=%d want 3", raw.RowCount)
 	}
-	if raw.HitQ || raw.HitLead || raw.HitHints {
-		t.Fatalf("empty card intersects text: hitQ=%v hitLead=%v hitHints=%v empty=%+v", raw.HitQ, raw.HitLead, raw.HitHints, e)
+	if !raw.InFrame {
+		t.Fatalf("element outside 1080x1920: %+v", raw)
 	}
-	if raw.GapHints < 48-slack {
-		t.Fatalf("gap from hints to empty card %.1f, want >=48", raw.GapHints)
+	hit := func(a, b *noteBox) bool {
+		if a == nil || b == nil {
+			return false
+		}
+		return a.X < b.X+b.W && a.X+a.W > b.X && a.Y < b.Y+b.H && a.Y+a.H > b.Y
 	}
-	if !raw.HasPen || !raw.HasPencil || !raw.HasEllip {
-		t.Fatal("missing pen markup")
-	}
-	if !raw.PenVisible || !raw.PencilVisible || !raw.EllipVisible {
-		t.Fatal("pen not visible")
+	if hit(raw.Q, raw.Lead) || hit(raw.Q, raw.Hints) || hit(raw.Lead, raw.Hints) ||
+		hit(raw.Q, raw.Foot) || hit(raw.Lead, raw.Foot) || hit(raw.Hints, raw.Foot) {
+		t.Fatalf("headline/subline/hints/footer overlap: q=%+v lead=%+v hints=%+v foot=%+v", raw.Q, raw.Lead, raw.Hints, raw.Foot)
 	}
 }
 

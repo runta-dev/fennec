@@ -233,6 +233,44 @@ func TestSkipFootnoteIsFriendly(t *testing.T) {
 	}
 }
 
+func TestSkipHintRowsReasonTable(t *testing.T) {
+	cases := []struct {
+		agent, reason, err, action string
+		chip                       bool
+	}{
+		{"claude", SkipNotSignedIn, "Not signed in", "claude auth login --claudeai", true},
+		{"cursor", SkipNotSignedIn, "Not signed in", "cursor-agent login", true},
+		{"codex", SkipNotSignedIn, "Not signed in", "codex login --device-auth", true},
+		{"pi", SkipNotSignedIn, "Not signed in", "sign in", false},
+		{"claude", SkipTimeout, "Timed out", "rerun", false},
+		{"claude", SkipNotFound, "CLI not found", "rerun", false},
+		{"claude", SkipEmpty, "Nothing to say", "rerun", false},
+		{"claude", SkipRejected, "Note didn't fit", "rerun", false},
+		{"claude", SkipFailed, "Couldn't answer", "rerun", false},
+		{"claude", "other", "Couldn't answer", "rerun", false},
+	}
+	for _, tc := range cases {
+		rows := SkipHintRows([]AskSkip{{Agent: tc.agent, Reason: tc.reason}})
+		if len(rows) != 1 {
+			t.Fatalf("%s/%s: len=%d", tc.agent, tc.reason, len(rows))
+		}
+		r := rows[0]
+		if r.Agent != tc.agent || r.Error != tc.err || r.Action != tc.action || r.Chip != tc.chip {
+			t.Fatalf("%s/%s: %+v", tc.agent, tc.reason, r)
+		}
+		if SkipErrorLabel(tc.reason) != tc.err {
+			t.Fatalf("label %s: %q", tc.reason, SkipErrorLabel(tc.reason))
+		}
+		action, chip := SkipAction(AskSkip{Agent: tc.agent, Reason: tc.reason})
+		if action != tc.action || chip != tc.chip {
+			t.Fatalf("action %s/%s: %q chip=%v", tc.agent, tc.reason, action, chip)
+		}
+	}
+	if SkipHintRows(nil) != nil || SkipRerunCommand != "fen wrapped" {
+		t.Fatal("nil rows / rerun command")
+	}
+}
+
 // TestFriendlySkipAskableCLIFailures covers every askable CLI × failure reason.
 // Missing CLIs are not asked, so not_found is omitted from this matrix.
 func TestFriendlySkipAskableCLIFailures(t *testing.T) {

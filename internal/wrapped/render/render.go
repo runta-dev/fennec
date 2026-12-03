@@ -231,6 +231,41 @@ type signedNote struct {
 	FontPx          int
 }
 
+// skipHintView is one failed-agent row on the greeting card (icon + name +
+// error + action). ActionHTML is already escaped; Chip commands are wrapped
+// in <code>.
+type skipHintView struct {
+	Who        who
+	Error      string
+	ActionHTML template.HTML
+}
+
+// skipActionHTML escapes action for the notes card. chip wraps it in <code>.
+// No backtick characters are emitted.
+func skipActionHTML(action string, chip bool) template.HTML {
+	esc := template.HTMLEscapeString(action)
+	if chip {
+		return template.HTML("<code>" + esc + "</code>")
+	}
+	return template.HTML(esc)
+}
+
+func skipHintViews(skips []wrapped.AskSkip) []skipHintView {
+	rows := wrapped.SkipHintRows(skips)
+	if len(rows) == 0 {
+		return nil
+	}
+	out := make([]skipHintView, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, skipHintView{
+			Who:        agent(r.Agent),
+			Error:      r.Error,
+			ActionHTML: skipActionHTML(r.Action, r.Chip),
+		})
+	}
+	return out
+}
+
 // highlightHeadline keeps the rendered highlight figure concise so every
 // highlight stays on one line across the 3-column grid; the unit word sits
 // in the playful line beneath it (except durations like "4h 15m" / "45 min").
@@ -451,12 +486,11 @@ type view struct {
 		Crew                                   int
 	}
 	Notes struct {
-		Head, Sub, Footnote, State string
-		FootnoteHTML               template.HTML // backtick commands → escaped <code>; never raw agent text
-		Blank                      string        // empty sticky paper color when skipped
-		Notes                      []signedNote
-		Ask                        wrapped.Copy
-		AskPrompt                  []string
+		Head, Sub, State string
+		Notes            []signedNote
+		Skips            []skipHintView // one row per AskSkip; HTML only
+		Ask              wrapped.Copy
+		AskPrompt        []string
 	}
 	Tokens struct {
 		Lead, Head, Unit, Footnote, Tagline string
@@ -791,14 +825,11 @@ func build(r wrapped.Report) view {
 			}
 			v.Persona.Crew = num(c.Vars["agents_with_data"])
 		case "notes":
-			v.Notes.Head, v.Notes.Sub, v.Notes.Footnote, v.Notes.State = line(c, 0), line(c, 1), c.Footnote, str(c.Vars["state"])
-			v.Notes.FootnoteHTML = footnoteWithCodeHTML(c.Footnote)
+			v.Notes.Head, v.Notes.Sub, v.Notes.State = line(c, 0), line(c, 1), str(c.Vars["state"])
 			if v.Notes.State == "notes" {
 				v.Notes.Notes = cardSignedNotes(c.Vars["notes"])
 			}
-			if v.Notes.State == "skipped" {
-				v.Notes.Blank = wrapped.NoteEmptyTint
-			}
+			v.Notes.Skips = skipHintViews(r.AskSkipped)
 			v.Notes.Ask = wrapped.ConsentCopy()
 			v.Notes.AskPrompt = strings.Split(wrapped.AskPrompt, "\n")
 		case "models":
