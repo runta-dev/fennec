@@ -319,9 +319,9 @@ function assertLineGift(btn, msg) {
   assert.equal(btn.querySelector('#wrapped-gift-dot'), null, 'no gift-dot after seen');
 }
 
-assert.equal(copy.title, '\u{1F381} Agents Wrapped');
-assert.equal(copy.subtitle, 'Your year with your agents');
-assert.equal(label.textContent, 'Agents Wrapped', 'settings row omits emoji and uses line SVG icon');
+assert.equal(copy.title, 'Your Agents Wrapped');
+assert.equal(copy.subtitle, 'Look back on your year with agents');
+assert.equal(label.textContent, 'Your Agents Wrapped', 'settings row has no emoji; the icon is the line SVG');
 assert.equal(label.textContent.includes('\u{1F381}'), false, 'no emoji in settings row label');
 assert.match(settingsIcon._innerHTML, /<rect x="3" y="6\.5" width="14" height="3\.5" rx="1"\/>/, 'settings row uses the same gift SVG asset');
 assert.equal(sub.textContent, copy.subtitle);
@@ -361,7 +361,7 @@ assert.equal(dialogParts['#wrapped-dialog-title'].textContent, copy.title);
 assert.equal('read' in copy, false, 'the old disclaimer-first lines are gone from the dialog copy');
 
 // Intro (Ke-approved, final): pinned exactly.
-assert.equal(intro1Strong.textContent, 'See your year with your agents.');
+assert.equal(intro1Strong.textContent, 'Here\'s your year in numbers.');
 assert.equal(introText.textContent, 'Only counts from your local history. Nothing uploaded, no model calls.');
 assert.equal(detailsSummary.textContent, '\u25b8 Details', 'Details starts collapsed');
 assert.equal(detailsText.textContent, 'Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.');

@@ -10,9 +10,9 @@ import (
 // the ask step. Change it here only.
 const (
 	// Title is the developer toggle, the panel entry and the consent header.
-	Title = "\U0001F381 Agents Wrapped"
+	Title = "Your Agents Wrapped"
 	// Subtitle is the gray line under Title everywhere it appears.
-	Subtitle = "Your year with your agents"
+	Subtitle = "Look back on your year with agents"
 
 	// AskPrompt is the whole prompt sent to every asked agent. It carries no
 	// stats, dates, project names or logs.
@@ -38,7 +38,7 @@ const (
 	// only). IntroLine1 is bold, IntroLine2 is followed inline by the
 	// collapsed Details disclosure, whose body is IntroDetails and then the
 	// per-agent paths list (SourceList). The arrow flips with the disclosure.
-	IntroLine1         = "See your year with your agents."
+	IntroLine1         = "Here's your year in numbers."
 	IntroLine2         = "Only counts from your local history. Nothing uploaded, no model calls."
 	IntroDetailsLabel  = "Details"
 	IntroDetailsClosed = "▸ " + IntroDetailsLabel

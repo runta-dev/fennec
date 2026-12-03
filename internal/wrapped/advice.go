@@ -155,6 +155,6 @@ func adviceCard(r Report) Card {
 	if len(tips) == 0 {
 		lines = append(lines, AdviceFallback)
 	}
-	return Card{ID: "advice", Speaker: "fennec", TemplateID: "advice_v2", Lines: lines, Footnote: "From your own year with your agents.",
+	return Card{ID: "advice", Speaker: "fennec", TemplateID: "advice_v2", Lines: lines, Footnote: "Based on your own year with agents.",
 		Vars: map[string]any{"tips": tips}}
 }
