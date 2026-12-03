@@ -166,3 +166,44 @@ extension View {
     func shimmer() -> some View { modifier(Shimmer()) }
     func textShimmer() -> some View { modifier(TextShimmer()) }
 }
+
+/// FEN-764: a list or page keeps its skeleton while failed reads are tried
+/// again (the Mac's or the cloud's reconnect, a network blip); only reads
+/// that have kept failing for `after` show `LoadFailedView`. As Desktop's
+/// `skeleton::FAILED_AFTER`.
+enum LoadFailure {
+    static let after: TimeInterval = 30
+
+    /// 1, 2, 4, 8, then every 15 seconds, as Desktop.
+    static func retryAfter(_ tries: Int) -> Duration { .seconds(min(1 << min(tries, 4), 15)) }
+
+    /// Calls `read` until it returns true, sooner first, and tells `long`
+    /// whether the reads have failed for `after` or longer.
+    @MainActor
+    static func keepReading(_ read: () async -> Bool, long: (Bool) -> Void) async {
+        let started = Date.now
+        var tries = 0
+        while !Task.isCancelled {
+            if await read() { long(false); return }
+            long(Date.now.timeIntervalSince(started) >= after)
+            try? await Task.sleep(for: retryAfter(tries))
+            tries += 1
+        }
+    }
+}
+
+/// FEN-764: what a list or page shows once its reads have kept failing for
+/// `LoadFailure.after`: a faint icon over one quiet line, no button (the
+/// page keeps reading by itself, and a read that comes in replaces it).
+struct LoadFailedView: View {
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "icloud.slash").font(.system(size: 20)).foregroundStyle(Theme.fg3)
+            Text(L10n.text("desktop.load_failed")).font(.system(size: 14)).foregroundStyle(Theme.fg2)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, 40)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("load-failed")
+    }
+}

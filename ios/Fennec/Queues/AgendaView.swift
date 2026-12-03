@@ -57,6 +57,7 @@ struct AgendaView: View {
     @Environment(QueueStore.self) private var queues
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var archiveFailed = false
+    @State private var failedLong = false
     @State private var quoting: RoadmapQuoteSheet?
     let projectID: String
 
@@ -108,17 +109,21 @@ struct AgendaView: View {
                     }
                 }
                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
-            } else if queues.knowledgeNoteFailed.contains("\(projectID)/AGENDA") {
-                Button(L10n.text("desktop.k_open_failed")) {
-                    Task { await queues.loadKnowledgeNote(projectID, "AGENDA") }
-                }.padding(16)
+            } else if failedLong {
+                LoadFailedView()
             } else {
                 ListSkeleton().padding(.top, 16)
             }
         }
         .pageBackground()
         .navigationTitle(L10n.text("desktop.agenda"))
-        .task(id: projectID) { await queues.loadKnowledgeNote(projectID, "AGENDA") }
+        // FEN-764: a failed first read is tried again by itself behind the skeleton.
+        .task(id: projectID) {
+            await LoadFailure.keepReading({
+                await queues.loadKnowledgeNote(projectID, "AGENDA")
+                return queues.knowledgeNote(projectID, "AGENDA") != nil
+            }, long: { failedLong = $0 })
+        }
         .sheet(item: $quoting) { item in
             RoutineChannelView(projectID: projectID, draft: "", initialQuote: ChannelReplyQuote(text: item.text))
         }

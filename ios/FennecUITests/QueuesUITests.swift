@@ -6,12 +6,17 @@ import XCTest
 final class QueuesUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    func testProjectFailureShowsRetry() {
+    /// FEN-764: a failing board keeps the skeleton while it is read again,
+    /// and says so quietly (no button) only after 30 s.
+    func testProjectFailureKeepsSkeletonThenSaysSo() {
         let app = XCUIApplication()
         app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "failed", "-appLanguage", "en-US"]
         app.launch()
-        XCTAssertTrue(app.buttons["projects-retry"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Couldn’t load the list."].exists)
+        let failed = app.descendants(matching: .any)["load-failed"]
+        sleep(5)
+        XCTAssertFalse(failed.exists, "a fresh failure keeps the skeleton")
+        XCTAssertTrue(failed.waitForExistence(timeout: 40))
+        XCTAssertFalse(app.buttons["projects-retry"].exists)
         shot(app, "projects-failed")
     }
 
@@ -28,7 +33,7 @@ final class QueuesUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "loading", "-appLanguage", "en-US"]
         app.launch()
-        XCTAssertTrue(app.buttons["projects-retry"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.descendants(matching: .any)["load-failed"].waitForExistence(timeout: 60))
         shot(app, "projects-timeout")
     }
 

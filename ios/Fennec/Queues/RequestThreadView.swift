@@ -89,10 +89,9 @@ struct RequestThreadView: View {
                 }
                 .sheet(isPresented: $linking) { LinkSheet(project: project, request: request) }
             } else if queues.threadLoadFailed.contains("\(projectID)/\(queues.boardNumber(projectID, number))") {
-                // FEN-398: no skeleton forever; the page keeps reading it.
-                Text(L10n.text("desktop.load_failed"))
-                    .font(.system(size: 14)).foregroundStyle(Theme.fg2)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // FEN-398: no skeleton forever; the page keeps reading it
+                // (every 3 s). FEN-764: only after `LoadFailure.after`.
+                LoadFailedView()
             } else {
                 ThreadSkeleton()
             }

@@ -5,7 +5,7 @@ struct RoutinesView: View {
     var builtins = false
     @Environment(QueueStore.self) private var queues
     @State private var feed: RoutineFeed?
-    @State private var failed = false
+    @State private var failedLong = false
     @State private var archivedExpanded = false
 
     var body: some View {
@@ -85,17 +85,15 @@ struct RoutinesView: View {
                     .contentMargins(.top, 0, for: .scrollContent)
                     .environment(\.defaultMinListHeaderHeight, 0)
                     .environment(\.defaultMinListRowHeight, 0)
-            } else if failed {
-                VStack(spacing: 12) {
-                    Text(L10n.text("desktop.routine_failed"))
-                    Button(L10n.text("desktop.k_retry")) { Task { await load() } }
-                }
+            } else if failedLong {
+                LoadFailedView()
             } else {
                 ListSkeleton()
             }
         }
         .navigationTitle(L10n.text(builtins ? "desktop.routine_builtins" : "desktop.ingestions"))
-        .task { await load() }
+        // FEN-764: a failed first read is tried again by itself behind the skeleton.
+        .task { await LoadFailure.keepReading({ await load(); return feed != nil }, long: { failedLong = $0 }) }
         .refreshable { await load() }
     }
 
@@ -131,8 +129,7 @@ struct RoutinesView: View {
     }
 
     private func load() async {
-        do { feed = try await queues.routines(projectID); failed = false }
-        catch { failed = true }
+        if let read = try? await queues.routines(projectID) { feed = read }
     }
 }
 
@@ -210,7 +207,7 @@ struct RoutineDetailView: View {
     @State var face: RoutineFace?
     @Environment(QueueStore.self) private var queues
     @State private var detail: RoutineDetail?
-    @State private var failed = false
+    @State private var failedLong = false
     @State private var actionFailed = false
     @State private var stopping = false
     @State private var confirmStop = false
@@ -281,8 +278,8 @@ struct RoutineDetailView: View {
                         }
                     }
                 }.listStyle(.plain)
-            } else if failed {
-                Button(L10n.text("desktop.k_retry")) { Task { await load() } }
+            } else if failedLong {
+                LoadFailedView()
             } else { ThreadSkeleton() }
         }
         .navigationTitle(routine.displayTitle)
@@ -293,7 +290,8 @@ struct RoutineDetailView: View {
         .sheet(isPresented: $channel, onDismiss: { Task { await load() } }) {
             RoutineChannelView(projectID: projectID, draft: L10n.text("desktop.routine_edit_prompt", values: ["name": routine.displayTitle]))
         }
-        .task { await load() }
+        // FEN-764: a failed first read is tried again by itself behind the skeleton.
+        .task { await LoadFailure.keepReading({ await load(); return detail != nil }, long: { failedLong = $0 }) }
         .refreshable { await load() }
     }
 
@@ -303,8 +301,7 @@ struct RoutineDetailView: View {
             async let list = queues.routines(projectID)
             detail = try await read
             face = try await list.faces?[routine.name]
-            failed = false
-        } catch { failed = true }
+        } catch {}
     }
 
     private func stop() async {

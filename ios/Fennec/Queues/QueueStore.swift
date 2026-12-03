@@ -17,9 +17,11 @@ final class QueueStore {
     var requests: [String: [BoardRequest]] = [:]
     /// Full threads (messages, links), by "project/number".
     var threads: [String: BoardRequest] = [:]
-    /// Threads whose first read failed (FEN-398): their page says so instead
-    /// of showing its skeleton until a read succeeds.
+    /// Threads whose first reads have failed for `LoadFailure.after` (FEN-398,
+    /// FEN-764): their page says so instead of showing its skeleton until a
+    /// read succeeds. Shorter failures keep the skeleton.
     var threadLoadFailed: Set<String> = []
+    @ObservationIgnored private var threadFailingSince: [String: Date] = [:]
     var knowledge: [String: [KnowledgeConcept]] = [:]
     var knowledgeNext: [String: Int] = [:]
     var knowledgeLoading: Set<String> = []
@@ -470,10 +472,15 @@ final class QueueStore {
         if pending == nil { threadLoads[key] = task }
         defer { if pending == nil { threadLoads[key] = nil } }
         if let request = try? await task.value {
+            threadFailingSince[key] = nil
             threadLoadFailed.remove(key)
             applyThread(project, number, request)
         } else if threads[key] == nil {
-            threadLoadFailed.insert(key)
+            let since = threadFailingSince[key] ?? .now
+            threadFailingSince[key] = since
+            if Date.now.timeIntervalSince(since) >= LoadFailure.after, !threadLoadFailed.contains(key) {
+                threadLoadFailed.insert(key)
+            }
         }
     }
 

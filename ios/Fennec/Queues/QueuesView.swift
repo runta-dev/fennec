@@ -56,6 +56,8 @@ struct QueuesView: View {
     @State private var creatingQueue = false
     @State private var linking: BoardRequest?
     @State private var refreshTick = 0
+    /// FEN-764: the board has been unreachable for `LoadFailure.after`.
+    @State private var unavailableLong = false
     @Environment(\.scenePhase) private var scenePhase
 
     #if DEBUG
@@ -67,13 +69,17 @@ struct QueuesView: View {
     var body: some View {
         NavigationStack(path: $path) {
             Group {
+                // FEN-764: reads that fail keep the skeleton while they are
+                // tried again; only after `LoadFailure.after` does the page
+                // say so.
                 switch queues.homeState {
-                case .failed, .empty: loadFailure
+                case .empty: loadFailure
+                case .failed: if unavailableLong { LoadFailedView() } else { ListSkeleton() }
                 case .loading: ListSkeleton()
                 case .ready:
                     if let project = queues.selected {
                         if queues.requests[project.id] != nil { list(project) }
-                        else if queues.unavailable { loadFailure }
+                        else if queues.unavailable && unavailableLong { LoadFailedView() }
                         else { ListSkeleton() }
                     }
                 }
@@ -85,6 +91,14 @@ struct QueuesView: View {
                 if queues.homeState == .loading || queues.selected.map({ queues.requests[$0.id] == nil }) == true {
                     queues.unavailable = true
                 }
+            }
+            .task(id: queues.unavailable) {
+                // FEN-764: how long the board has been unreachable; the list
+                // keeps reading meanwhile (the loop below).
+                guard queues.unavailable else { unavailableLong = false; return }
+                guard !unavailableLong else { return }
+                try? await Task.sleep(for: .seconds(LoadFailure.after))
+                if !Task.isCancelled { unavailableLong = queues.unavailable }
             }
             .task(id: refreshTick) {
                 // FEN-60: the board pushes changes over one stream while the
@@ -381,7 +395,9 @@ struct QueuesView: View {
         if queues.unavailable, !queues.projects.isEmpty, let issue = store.issue {
             ConnectionIssueBanner(issue: issue, onSignIn: { auth.signOut() })
                 .padding(.horizontal, 16).padding(.bottom, 4)
-        } else if queues.unavailable, let project = queues.selected, queues.requests[project.id] != nil {
+        } else if queues.unavailable, unavailableLong, let project = queues.selected, queues.requests[project.id] != nil {
+            // FEN-764: a list on screen stays as it is while reads are
+            // retried; the banner only for a long outage.
             HStack {
                 QueueBanner(icon: queues.lastSync == nil ? "icloud.slash" : "arrow.triangle.2.circlepath",
                         text: queues.lastSync.map { L10n.text("ios.queue_stale", values: ["age": age($0)]) }
