@@ -63,3 +63,19 @@ func TestUnreadableWaitEvidenceIsRetriedThenExplained(t *testing.T) {
 		t.Fatalf("read failure left unexplained: %+v", got)
 	}
 }
+
+func TestPreviouslyStalledNativeWaitRecoversWithoutAnotherTurn(t *testing.T) {
+	scheduler, executor, project, request := runningOnCloud(t)
+	stoppedAt := time.Now()
+	executor.sessions = []Session{{ID: request.Session, State: "live", Status: "done", App: "kimi-code", StatusAt: stoppedAt}}
+	scheduler.Now = func() time.Time { return stoppedAt.Add(20 * time.Minute) }
+	step(t, scheduler)
+	if got, _ := scheduler.Store.Request(project.ID, request.Number); !got.Stalled() {
+		t.Fatalf("setup did not stall: %+v", got)
+	}
+	scheduler.Waits = waitFixture{state: chatlog.WaitState{Until: stoppedAt.Add(time.Hour)}}
+	step(t, scheduler)
+	if got, _ := scheduler.Store.Request(project.ID, request.Number); got.Status != board.Working || got.Failure != "" {
+		t.Fatalf("valid wait did not recover: %+v", got)
+	}
+}

@@ -357,6 +357,13 @@ func (s Scheduler) step(ctx context.Context) (quiet bool, err error) {
 				s.report(err)
 			case r.Asking() && asking(agent):
 				s.askingStep(ctx, q.Project, r, sessions[r.ExecutionSession()])
+			case !r.Asking() && stopped(agent) && s.Waits != nil && (apps[r.ExecutionSession()] == "kimi-code" || apps[r.ExecutionSession()] == "claude-code"):
+				wait, err := s.Waits.LocalWait(sessions[r.ExecutionSession()].Address, r.ExecutionSession(), r.Runs[len(r.Runs)-1].Started)
+				s.report(err)
+				if err == nil && now.Before(wait.Until) {
+					_, err = s.Store.ConfirmStarted(q.Project, r.Number, r.Session)
+					s.report(err)
+				}
 			}
 		}
 		for _, r := range q.Active {
