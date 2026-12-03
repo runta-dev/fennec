@@ -17,11 +17,11 @@ struct WebPagePreview: View {
                 .navigationTitle(title)
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
+                    ToolbarItem(placement: .topBarTrailing) {
                         GlassIconButton(action: onClose) { Image(systemName: "xmark").regularIconWeight() }
                             .accessibilityLabel(L10n.text("ui.close"))
                     }
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItem(placement: .topBarLeading) {
                         ShareLink(item: url) { Image(systemName: "square.and.arrow.up").regularIconWeight() }
                             .glassIconControl()
                     }
@@ -61,6 +61,13 @@ private struct WebPageView: UIViewRepresentable {
     }
 
     static func load(_ view: WKWebView, url: URL) {
+        if ["txt", "md", "csv", "json", "log"].contains(url.pathExtension.lowercased()) {
+            Task {
+                guard let data = await Task.detached(operation: { try? Data(contentsOf: url) }).value else { return }
+                view.load(data, mimeType: "text/plain", characterEncodingName: "utf-8", baseURL: url)
+            }
+            return
+        }
         let rules = #"[{"trigger":{"url-filter":"^https?:"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?:"},"action":{"type":"block"}},{"trigger":{"url-filter":"^ftp:"},"action":{"type":"block"}}]"#
         WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "fennec-offline-preview-v2", encodedContentRuleList: rules) { list, error in
             if let error { NSLog("Offline preview rules: %@", error.localizedDescription) }

@@ -1,4 +1,7 @@
 use super::*;
+use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
+use std::rc::Rc;
 
 fn reference(url: &str) -> Option<(String, String)> {
     let path = url.strip_prefix("fennec-preview://")
@@ -10,28 +13,97 @@ fn reference(url: &str) -> Option<(String, String)> {
     Some((session.to_owned(), reference.to_owned()))
 }
 
+pub(super) struct LocalPreview {
+    token: Rc<()>,
+    path: Option<PathBuf>,
+    kind: String,
+    progress: u64,
+    failed: bool,
+    #[cfg(target_os = "macos")]
+    surface: Rc<RefCell<Option<native::Surface>>>,
+}
+
+impl LocalPreview {
+    pub(super) fn is_document(&self) -> bool { self.path.is_some() }
+
+    pub(super) fn close(&self) {
+        #[cfg(target_os = "macos")]
+        if let Some(surface) = self.surface.borrow().as_ref() { surface.close(); }
+    }
+
+    pub(super) fn view(&self, window: &mut Window, cx: &mut Context<FennecWindow>) -> AnyElement {
+        if let Some(path) = &self.path {
+            if self.kind == "image" {
+                return super::motion::image_file(&format!("viewer:{}", path.display()), path.clone(), window, cx)
+                    .size_full().object_fit(ObjectFit::Contain).into_any_element();
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let slot = self.surface.clone();
+                let path = path.clone();
+                let web = self.kind == "web";
+                return canvas(|bounds, _, _| bounds, move |bounds, _, window, _| {
+                    let mut slot = slot.borrow_mut();
+                    let surface = slot.get_or_insert_with(|| native::Surface::new(&path, web));
+                    surface.place(bounds, window);
+                }).size_full().into_any_element();
+            }
+        }
+        div().text_size(px(13.0)).text_color(hsla(0.0, 0.0, 1.0, 0.7))
+            .child(if self.failed { t("request_image_not_ready").to_string() } else { format!("{}%", self.progress) })
+            .into_any_element()
+    }
+}
+
 impl FennecWindow {
     pub(super) fn open_file_preview(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((session, reference)) = reference(url) else { return false; };
-        #[cfg(target_os = "macos")]
-        {
-            let generation = native::open(window);
-            self._tasks.push(cx.spawn(async move |this, cx| {
-                loop {
+        let token = Rc::new(());
+        let local = LocalPreview {
+            token: token.clone(), path: None, kind: String::new(), progress: 0, failed: false,
+            #[cfg(target_os = "macos")]
+            surface: Rc::default(),
+        };
+        self.image_viewer = Some(request_attachments::Viewer::local(local));
+        self.focus.focus(window, cx);
+        cx.notify();
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let mut finished = false;
+            loop {
+                let result = if finished { None } else {
                     let params = serde_json::json!({"session": session, "ref": reference, "foreground": true});
-                    let result = cx.background_spawn(async move {
+                    Some(cx.background_spawn(async move {
                         crate::preview::call("GET", &format!("/previews/{}/{}", params["session"].as_str().unwrap_or_default(), params["ref"].as_str().unwrap_or_default()))
                             .unwrap_or_else(|| crate::control::call("preview.cache", params))
-                    }).await;
-                    let done = result.as_ref().map_or(true, |state| state["ready"] == true || state["failed"] == true);
-                    let active = this.update(cx, |_, _| native::update(generation, result.ok())).unwrap_or(false);
-                    if done || !active { break; }
-                    cx.background_executor().timer(Duration::from_millis(100)).await;
-                }
-            }));
-        }
-        #[cfg(not(target_os = "macos"))]
-        let _ = (session, reference, window, cx);
+                    }).await)
+                };
+                let active = this.update(cx, |this, cx| {
+                    let Some(local) = this.image_viewer.as_mut().and_then(|viewer| viewer.local.as_mut())
+                        .filter(|local| Rc::ptr_eq(&local.token, &token)) else { return false; };
+                    #[cfg(target_os = "macos")]
+                    let close = local.surface.borrow().as_ref().is_some_and(|surface| surface.escape.get());
+                    #[cfg(not(target_os = "macos"))]
+                    let close = false;
+                    if close { this.close_image_viewer(cx); return false; }
+                    if let Some(result) = result {
+                        let state = result.unwrap_or_else(|_| serde_json::json!({"failed": true}));
+                        local.failed = state["failed"] == true;
+                        let size = state["metadata"]["size"].as_u64().unwrap_or(0);
+                        local.progress = if size > 0 { state["received"].as_u64().unwrap_or(0).saturating_mul(100) / size } else { 0 };
+                        finished = local.failed || state["ready"] == true;
+                        if state["ready"] == true {
+                            local.path = state["path"].as_str().map(PathBuf::from);
+                            local.kind = state["metadata"]["kind"].as_str().unwrap_or("file").to_owned();
+                            local.failed = local.path.is_none();
+                        }
+                        cx.notify();
+                    }
+                    true
+                }).unwrap_or(false);
+                if !active { break; }
+                cx.background_executor().timer(Duration::from_millis(50)).await;
+            }
+        }));
         true
     }
 }
@@ -48,177 +120,107 @@ pub(super) fn prefetch(text: &str) {
     });
 }
 
-pub(super) fn snapshot() {
-    #[cfg(target_os = "macos")]
-    if crate::preview::active() { native::snapshot(); }
-}
-
 #[cfg(target_os = "macos")]
 mod native {
-    use gpui::Window;
-    use objc2::{class, msg_send, sel};
-    use objc2::runtime::{AnyClass, ClassBuilder, Sel};
+    use super::*;
+    use objc2::{class, msg_send};
     use objc2::rc::{Allocated, Retained};
     use objc2::runtime::{AnyObject, Bool};
     use objc2_foundation::{NSRect, NSPoint, NSSize, NSString};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use std::cell::RefCell;
 
     #[link(name = "WebKit", kind = "framework")]
     unsafe extern "C" {}
     #[link(name = "Quartz", kind = "framework")]
     unsafe extern "C" {}
 
-    struct Panel { generation: u64, window: Retained<AnyObject>, container: Retained<AnyObject>, label: Retained<AnyObject>, _handler: Retained<AnyObject>, content: Option<Retained<AnyObject>> }
-    thread_local! { static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) }; }
+    pub(super) struct Surface {
+        view: Retained<AnyObject>,
+        monitor: Retained<AnyObject>,
+        pub(super) escape: Rc<Cell<bool>>,
+        entered: Instant,
+        closed: Cell<Option<Instant>>,
+    }
 
-    unsafe extern "C-unwind" fn close_preview(_: &AnyObject, _: Sel, sender: &AnyObject) {
-        unsafe {
-            let sheet: Retained<AnyObject> = msg_send![sender, window];
-            let parent: Option<Retained<AnyObject>> = msg_send![&*sheet, sheetParent];
-            if let Some(parent) = parent { let _: () = msg_send![&*parent, endSheet: &*sheet]; }
-            let _: () = msg_send![&*sheet, orderOut: std::ptr::null::<AnyObject>()];
+    impl Surface {
+        pub(super) fn new(path: &std::path::Path, web: bool) -> Self {
+            unsafe {
+                let url: Retained<AnyObject> = msg_send![class!(NSURL), fileURLWithPath: &*NSString::from_str(&path.to_string_lossy())];
+                let view: Retained<AnyObject> = if web {
+                    let config: Retained<AnyObject> = msg_send![class!(WKWebViewConfiguration), new];
+                    let store: Retained<AnyObject> = msg_send![class!(WKWebsiteDataStore), nonPersistentDataStore];
+                    let _: () = msg_send![&*config, setWebsiteDataStore: &*store];
+                    let allocated: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
+                    let view: Retained<AnyObject> = msg_send![allocated, initWithFrame: NSRect::default() configuration: &*config];
+                    let load_view = view.clone();
+                    let completion = block2::RcBlock::new(move |rules: *mut AnyObject, _: *mut AnyObject| {
+                        if rules.is_null() { return; }
+                        let configuration: Retained<AnyObject> = msg_send![&*load_view, configuration];
+                        let controller: Retained<AnyObject> = msg_send![&*configuration, userContentController];
+                        let _: () = msg_send![&*controller, addContentRuleList: rules];
+                        let _: *mut AnyObject = msg_send![&*load_view, loadFileURL: &*url allowingReadAccessToURL: &*url];
+                    });
+                    let rules = NSString::from_str(r#"[{"trigger":{"url-filter":"^https?:"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?:"},"action":{"type":"block"}},{"trigger":{"url-filter":"^ftp:"},"action":{"type":"block"}}]"#);
+                    let store: Retained<AnyObject> = msg_send![class!(WKContentRuleListStore), defaultStore];
+                    let _: () = msg_send![&*store, compileContentRuleListForIdentifier: &*NSString::from_str("fennec-offline-preview-v2") encodedContentRuleList: &*rules completionHandler: &*completion];
+                    view
+                } else {
+                    let allocated: Allocated<AnyObject> = msg_send![class!(QLPreviewView), alloc];
+                    let view: Retained<AnyObject> = msg_send![allocated, initWithFrame: NSRect::default() style: 0isize];
+                    let _: () = msg_send![&*view, setPreviewItem: &*url];
+                    view
+                };
+                let escape = Rc::new(Cell::new(false));
+                let pressed = escape.clone();
+                let content = view.clone();
+                let handler = block2::RcBlock::new(move |event: *mut AnyObject| -> *mut AnyObject {
+                    let key: u16 = msg_send![event, keyCode];
+                    let event_window: *mut AnyObject = msg_send![event, window];
+                    let window: *mut AnyObject = msg_send![&*content, window];
+                    if key == 53 && !window.is_null() && window == event_window {
+                        pressed.set(true);
+                        std::ptr::null_mut()
+                    } else { event }
+                });
+                let monitor: Retained<AnyObject> = msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: 1024usize handler: &*handler];
+                Self { view, monitor, escape, entered: Instant::now(), closed: Cell::new(None) }
+            }
+        }
+
+        pub(super) fn close(&self) { self.closed.set(Some(Instant::now())); }
+
+        pub(super) fn place(&self, bounds: Bounds<Pixels>, window: &mut Window) {
+            let Ok(handle) = HasWindowHandle::window_handle(window) else { return; };
+            let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return; };
+            unsafe {
+                let host = &*(handle.ns_view.as_ptr() as *const AnyObject);
+                let host_bounds: NSRect = msg_send![host, bounds];
+                let flipped: Bool = msg_send![host, isFlipped];
+                let x = f64::from(f32::from(bounds.origin.x));
+                let y = f64::from(f32::from(bounds.origin.y));
+                let width = f64::from(f32::from(bounds.size.width));
+                let height = f64::from(f32::from(bounds.size.height));
+                let y = if flipped.as_bool() { y } else { host_bounds.size.height - y - height };
+                let _: () = msg_send![&*self.view, setFrame: NSRect::new(NSPoint::new(x, y), NSSize::new(width, height))];
+                let parent: *mut AnyObject = msg_send![&*self.view, superview];
+                if parent.is_null() { let _: () = msg_send![host, addSubview: &*self.view]; }
+                let motion = super::super::motion::DIALOG.effective();
+                let alpha = if let Some(closed) = self.closed.get() {
+                    super::super::motion::leaving_opacity(closed.elapsed(), super::super::motion::exit_duration(super::super::motion::DIALOG_OUT))
+                } else { motion.curve.at(self.entered.elapsed().as_secs_f32() / motion.duration.as_secs_f32()) };
+                let _: () = msg_send![&*self.view, setAlphaValue: alpha as f64];
+                if self.entered.elapsed() < motion.duration { window.request_animation_frame(); }
+            }
         }
     }
 
-    fn handler_class() -> &'static AnyClass {
-        static CLASS: std::sync::OnceLock<&'static AnyClass> = std::sync::OnceLock::new();
-        CLASS.get_or_init(|| {
-            let mut builder = ClassBuilder::new(c"FennecFilePreviewActions", class!(NSObject)).unwrap();
-            unsafe { builder.add_method(sel!(closePreview:), close_preview as unsafe extern "C-unwind" fn(_, _, _)); }
-            builder.register()
-        })
-    }
-
-    pub(super) fn open(window: &Window) -> u64 {
-        PANEL.with(|slot| unsafe {
-            let mut slot = slot.borrow_mut();
-            let generation = slot.as_ref().map_or(1, |panel| panel.generation + 1);
-            if let Some(previous) = slot.as_ref() {
-                let sheet = previous.window.clone();
-                let parent: Option<Retained<AnyObject>> = msg_send![&*sheet, sheetParent];
-                if let Some(parent) = parent { let _: () = msg_send![&*parent, endSheet: &*sheet]; }
-                let _: () = msg_send![&*sheet, orderOut: std::ptr::null::<AnyObject>()];
+    impl Drop for Surface {
+        fn drop(&mut self) {
+            unsafe {
+                let _: () = msg_send![class!(NSEvent), removeMonitor: &*self.monitor];
+                let _: () = msg_send![&*self.view, removeFromSuperview];
             }
-            let Ok(handle) = HasWindowHandle::window_handle(window) else { return generation; };
-            let RawWindowHandle::AppKit(handle) = handle.as_raw() else { return generation; };
-            let view = &*(handle.ns_view.as_ptr() as *const AnyObject);
-            let parent: Retained<AnyObject> = msg_send![view, window];
-            let panel_frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(720.0, 570.0));
-            let allocated: Allocated<AnyObject> = msg_send![class!(NSPanel), alloc];
-            let sheet: Retained<AnyObject> = msg_send![allocated, initWithContentRect: panel_frame styleMask: 1usize backing: 2usize defer: Bool::NO];
-            let _: () = msg_send![&*sheet, setTitle: &*NSString::from_str("Fennec")];
-            let _: () = msg_send![&*sheet, setReleasedWhenClosed: Bool::NO];
-            let label: Retained<AnyObject> = msg_send![class!(NSTextField), labelWithString: &*NSString::from_str("0%")];
-            let frame = NSRect::new(NSPoint::new(16.0, 280.0), NSSize::new(688.0, 24.0));
-            let _: () = msg_send![&*label, setFrame: frame];
-            let allocated: Allocated<AnyObject> = msg_send![class!(NSView), alloc];
-            let container: Retained<AnyObject> = msg_send![allocated, initWithFrame: panel_frame];
-            let _: () = msg_send![&*container, setWantsLayer: Bool::YES];
-            let _: () = msg_send![&*container, addSubview: &*label];
-            let handler: Retained<AnyObject> = msg_send![handler_class(), new];
-            let button: Retained<AnyObject> = msg_send![class!(NSButton), buttonWithTitle: &*NSString::from_str(&crate::i18n::t("preview_close")) target: &*handler action: sel!(closePreview:)];
-            let _: () = msg_send![&*button, setFrame: NSRect::new(NSPoint::new(604.0, 10.0), NSSize::new(100.0, 30.0))];
-            let _: () = msg_send![&*button, setKeyEquivalent: &*NSString::from_str("\u{1b}")];
-            let _: () = msg_send![&*container, addSubview: &*button];
-            let _: () = msg_send![&*sheet, setContentView: &*container];
-            let _: () = msg_send![&*parent, beginSheet: &*sheet completionHandler: std::ptr::null::<AnyObject>()];
-            *slot = Some(Panel { generation, window: sheet, container, label, _handler: handler, content: None });
-            generation
-        })
-    }
-
-    pub(super) fn update(generation: u64, state: Option<serde_json::Value>) -> bool {
-        PANEL.with(|slot| unsafe {
-            let mut slot = slot.borrow_mut();
-            let Some(panel) = slot.as_mut().filter(|panel| panel.generation == generation) else { return false; };
-            let visible: Bool = msg_send![&*panel.window, isVisible];
-            if !visible.as_bool() { return false; }
-            let state = state.unwrap_or_else(|| serde_json::json!({"failed": true}));
-            if state["failed"] == true {
-                let _: () = msg_send![&*panel.label, setStringValue: &*NSString::from_str(&crate::i18n::t("usage_unreadable"))];
-                return false;
-            }
-            let size = state["metadata"]["size"].as_u64().unwrap_or(0);
-            let received = state["received"].as_u64().unwrap_or(0);
-            let percent = if size > 0 { received.saturating_mul(100) / size } else { 0 };
-            let _: () = msg_send![&*panel.label, setStringValue: &*NSString::from_str(&format!("{percent}%"))];
-            if state["ready"] != true { return true; }
-            let Some(path) = state["path"].as_str() else { return false; };
-            let url: Retained<AnyObject> = msg_send![class!(NSURL), fileURLWithPath: &*NSString::from_str(path)];
-            let frame = NSRect::new(NSPoint::new(0.0, 50.0), NSSize::new(720.0, 520.0));
-            let content: Retained<AnyObject> = if state["metadata"]["kind"] == "web" {
-                let config: Retained<AnyObject> = msg_send![class!(WKWebViewConfiguration), new];
-                let store: Retained<AnyObject> = msg_send![class!(WKWebsiteDataStore), nonPersistentDataStore];
-                let _: () = msg_send![&*config, setWebsiteDataStore: &*store];
-                let allocated: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
-                let web: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame configuration: &*config];
-                let _: () = msg_send![&*web, setWantsLayer: Bool::YES];
-                let load_web = web.clone();
-                let load_url = url.clone();
-                let completion = block2::RcBlock::new(move |rules: *mut AnyObject, error: *mut AnyObject| {
-                    if rules.is_null() {
-                        if !error.is_null() {
-                            let description: Retained<NSString> = msg_send![error, localizedDescription];
-                            tracing::error!("offline preview rules: {}", description);
-                        }
-                        return;
-                    }
-                    let configuration: Retained<AnyObject> = msg_send![&*load_web, configuration];
-                    let controller: Retained<AnyObject> = msg_send![&*configuration, userContentController];
-                    let _: () = msg_send![&*controller, addContentRuleList: rules];
-                    let _: *mut AnyObject = msg_send![&*load_web, loadFileURL: &*load_url allowingReadAccessToURL: &*load_url];
-                });
-                let rules = NSString::from_str(r#"[{"trigger":{"url-filter":"^https?:"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?:"},"action":{"type":"block"}},{"trigger":{"url-filter":"^ftp:"},"action":{"type":"block"}}]"#);
-                let store: Retained<AnyObject> = msg_send![class!(WKContentRuleListStore), defaultStore];
-                let _: () = msg_send![&*store, compileContentRuleListForIdentifier: &*NSString::from_str("fennec-offline-preview-v2") encodedContentRuleList: &*rules completionHandler: &*completion];
-                web
-            } else {
-                let allocated: Allocated<AnyObject> = msg_send![class!(QLPreviewView), alloc];
-                let quick: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame style: 0isize];
-                let _: () = msg_send![&*quick, setPreviewItem: &*url];
-                quick
-            };
-            let title = state["metadata"]["title"].as_str().filter(|title| !title.is_empty()).or(state["metadata"]["name"].as_str()).unwrap_or("Fennec");
-            let _: () = msg_send![&*panel.window, setTitle: &*NSString::from_str(title)];
-            let _: () = msg_send![&*panel.label, removeFromSuperview];
-            let _: () = msg_send![&*panel.container, addSubview: &*content];
-            panel.content = Some(content);
-            true
-        })
-    }
-
-    pub(super) fn snapshot() {
-        let Some(path) = std::env::var_os("FENNEC_DESKTOP_SHOT") else { return; };
-        PANEL.with(|slot| unsafe {
-            let slot = slot.borrow();
-            let Some(panel) = slot.as_ref() else { return; };
-            if let Some(content) = panel.content.as_ref() {
-                let web: Bool = msg_send![&**content, isKindOfClass: class!(WKWebView)];
-                if web.as_bool() {
-                    let completion = block2::RcBlock::new(|result: *mut AnyObject, error: *mut AnyObject| {
-                        for value in [result, error] {
-                            if !value.is_null() {
-                                let description: Retained<NSString> = msg_send![value, description];
-                                tracing::info!("fixture preview document: {}", description);
-                            }
-                        }
-                    });
-                    let _: () = msg_send![&**content, evaluateJavaScript: &*NSString::from_str("JSON.stringify({text:document.body.innerText,width:innerWidth,height:innerHeight,visibility:document.visibilityState})") completionHandler: &*completion];
-                }
-            }
-            let view: Retained<AnyObject> = msg_send![&*panel.window, contentView];
-            let bounds: NSRect = msg_send![&*view, bounds];
-            let bitmap: Option<Retained<AnyObject>> = msg_send![&*view, bitmapImageRepForCachingDisplayInRect: bounds];
-            let Some(bitmap) = bitmap else { return; };
-            let _: () = msg_send![&*view, cacheDisplayInRect: bounds toBitmapImageRep: &*bitmap];
-            let properties: Retained<AnyObject> = msg_send![class!(NSDictionary), new];
-            let data: Option<Retained<AnyObject>> = msg_send![&*bitmap, representationUsingType: 4usize properties: &*properties];
-            if let Some(data) = data {
-                let path = NSString::from_str(&format!("{}.preview.png", path.to_string_lossy()));
-                let _: Bool = msg_send![&*data, writeToFile: &*path atomically: Bool::YES];
-            }
-        });
+        }
     }
 }
 

@@ -18,9 +18,12 @@ Register changed content again. Ordinary file paths do not register previews.
 
 ## Local viewing
 
-Desktop recognizes these links in the channel and opens an application sheet:
-Quick Look for images and files, or a nonpersistent WebKit view for HTML. iOS
-renders a preview card and opens its local text reader, Quick Look, or its in-app web viewer. Neither
+Desktop recognizes these links in the channel and reuses
+`request_attachments::Viewer` / `image_viewer_view`: its full-window overlay,
+entrance and exit animation, top-right close button, Escape and backdrop dismissal.
+Images use the existing image renderer; files and HTML embed Quick Look or
+nonpersistent WebKit content inside the same stage. There is no separate preview sheet.
+iOS reuses Quick Look and `WebPagePreview` (including plain-text documents). Neither
 client delegates preview content to an external browser. Downloads show progress.
 
 Both clients fetch directly through their authenticated cloud resident connection.

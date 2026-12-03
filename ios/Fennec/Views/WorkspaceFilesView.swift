@@ -28,7 +28,6 @@ struct WorkspaceFileCard: View {
     @State private var localURL: URL?
     @State private var previewURL: URL?
     @State private var webURL: URL?
-    @State private var textURL: URL?
     @State private var showShare = false
     @State private var thumbnail: UIImage?
     @State private var loading = false
@@ -59,7 +58,7 @@ struct WorkspaceFileCard: View {
                 guard let localURL else { return }
                 if file?.isWebPage == true { webURL = localURL }
                 else if ["txt", "md", "csv", "json", "log"].contains(localURL.pathExtension.lowercased()),
-                        ((try? localURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Int.max) <= 1_048_576 { textURL = localURL }
+                        ((try? localURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Int.max) <= 1_048_576 { webURL = localURL }
                 else { previewURL = localURL }
             }
         } label: {
@@ -110,9 +109,6 @@ struct WorkspaceFileCard: View {
         .quickLookPreview($previewURL)
         .fullScreenCover(isPresented: Binding(get: { webURL != nil }, set: { if !$0 { webURL = nil } })) {
             if let webURL { WebPagePreview(url: webURL, title: caption) { self.webURL = nil } }
-        }
-        .fullScreenCover(isPresented: Binding(get: { textURL != nil }, set: { if !$0 { textURL = nil } })) {
-            if let textURL { LocalTextPreview(url: textURL, title: caption) { self.textURL = nil } }
         }
         .sheet(isPresented: $showShare) { if let localURL { AttachmentShareSheet(url: localURL) } }
     }
@@ -167,35 +163,6 @@ struct WorkspaceFileCard: View {
             }
             failed = false
         } catch { failed = true }
-    }
-}
-
-private struct LocalTextPreview: View {
-    var url: URL
-    var title: String
-    var onClose: () -> Void
-    @State private var text: String?
-
-    var body: some View {
-        NavigationStack {
-            ScrollView([.vertical, .horizontal]) {
-                if let text { Text(text).font(.system(.body, design: .monospaced)).textSelection(.enabled).padding() }
-                else { ProgressView() }
-            }
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    GlassIconButton(action: onClose) { Image(systemName: "xmark").regularIconWeight() }.accessibilityLabel(L10n.text("ui.close"))
-                }
-                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: url) { Image(systemName: "square.and.arrow.up").regularIconWeight() }.glassIconControl() }
-            }
-            .task {
-                let file = url
-                let unavailable = L10n.text("ios.attachment_unavailable")
-                text = await Task.detached { (try? String(contentsOf: file, encoding: .utf8)) ?? unavailable }.value
-            }
-        }
     }
 }
 

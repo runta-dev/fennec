@@ -102,7 +102,7 @@ pub const IMAGE: Enter = Enter { duration: Duration::from_millis(180), curve: EA
 
 impl Enter {
     /// This entrance as Reduce motion has it: a 120 ms fade, no movement.
-    fn effective(self) -> Self {
+    pub(super) fn effective(self) -> Self {
         if crate::ui::reduce_motion() {
             Enter { duration: REDUCED.min(self.duration), rise: 0.0, ..self }
         } else {

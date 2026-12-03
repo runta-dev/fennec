@@ -65,6 +65,7 @@ impl Drafts {
 
 /// The window's own full-size view of a request's images.
 pub(super) struct Viewer {
+    pub(super) local: Option<super::file_preview::LocalPreview>,
     ids: Vec<String>,
     /// Pixel size of each image (0×0 when the attachment didn't record one).
     sizes: Vec<(u32, u32)>,
@@ -75,6 +76,12 @@ pub(super) struct Viewer {
     /// Where the image stage was last laid out, to tell a click on the image
     /// from a click on the backdrop around it.
     stage: Rc<std::cell::Cell<Bounds<Pixels>>>,
+}
+
+impl Viewer {
+    pub(super) fn local(local: super::file_preview::LocalPreview) -> Self {
+        Self { local: Some(local), ids: Vec::new(), sizes: Vec::new(), index: 0, path: None, failed: false, stage: Rc::default() }
+    }
 }
 
 /// Whether `click` lands on the picture itself, as `ObjectFit::Contain` draws an
@@ -1305,6 +1312,7 @@ impl FennecWindow {
         }
         let (ids, sizes) = images.into_iter().unzip();
         self.image_viewer = Some(Viewer {
+            local: None,
             ids,
             sizes,
             index,
@@ -1352,6 +1360,7 @@ impl FennecWindow {
 
     pub(super) fn close_image_viewer(&mut self, cx: &mut Context<Self>) {
         if let Some(viewer) = self.image_viewer.take() {
+            if let Some(local) = &viewer.local { local.close(); }
             self.leave(super::leaving::Ghost::Image(viewer), cx);
         }
     }
@@ -1391,6 +1400,7 @@ impl FennecWindow {
         let count = viewer.ids.len();
         let (index, path, failed) = (viewer.index, viewer.path.clone(), viewer.failed);
         let has_image = path.is_some();
+        let has_document = viewer.local.as_ref().is_some_and(|local| local.is_document());
         let size = viewer.sizes.get(index).copied().unwrap_or_default();
         let stage = viewer.stage.clone();
         let measured = viewer.stage.clone();
@@ -1409,7 +1419,9 @@ impl FennecWindow {
                 .active(|s| s.bg(hsla(0.0, 0.0, 1.0, 0.32)))
                 .child(ui::icon(icon, 16.0, on_dark))
         };
-        let body = match path {
+        let body = if let Some(local) = &viewer.local {
+            local.view(window, cx)
+        } else { match path {
             // FEN-372: fades in when it finishes loading.
             Some(path) => super::motion::image_file(&format!("viewer:{}", path.display()), path, window, cx)
                 .size_full()
@@ -1426,7 +1438,7 @@ impl FennecWindow {
                 .text_color(hsla(0.0, 0.0, 1.0, 0.7))
                 .when(failed, |d| d.child(t("request_image_not_ready")))
                 .into_any_element(),
-        };
+        } };
         Some(
             div()
                 .id("image-viewer")
@@ -1456,7 +1468,7 @@ impl FennecWindow {
                         // Only the picture itself keeps a click; the letterbox
                         // around it is backdrop and closes the viewer.
                         .on_click(move |event, _, cx| {
-                            if has_image && hits_image(stage.get(), size, event.position()) {
+                            if has_document || has_image && hits_image(stage.get(), size, event.position()) {
                                 cx.stop_propagation();
                             }
                         })
