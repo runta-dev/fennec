@@ -82,7 +82,7 @@ mod native {
             let parent: Retained<AnyObject> = msg_send![view, window];
             let alert: Retained<AnyObject> = msg_send![class!(NSAlert), new];
             let _: () = msg_send![&*alert, setMessageText: &*NSString::from_str("Fennec")];
-            let _: Retained<AnyObject> = msg_send![&*alert, addButtonWithTitle: &*NSString::from_str(&crate::i18n::t("close"))];
+            let _: Retained<AnyObject> = msg_send![&*alert, addButtonWithTitle: &*NSString::from_str(&crate::i18n::t("preview_close"))];
             let label: Retained<AnyObject> = msg_send![class!(NSTextField), labelWithString: &*NSString::from_str("0%")];
             let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(640.0, 24.0));
             let _: () = msg_send![&*label, setFrame: frame];
@@ -102,7 +102,7 @@ mod native {
             if !visible.as_bool() { return false; }
             let state = state.unwrap_or_else(|| serde_json::json!({"failed": true}));
             if state["failed"] == true {
-                let _: () = msg_send![&*panel.label, setStringValue: &*NSString::from_str(&crate::i18n::t("unavailable"))];
+                let _: () = msg_send![&*panel.label, setStringValue: &*NSString::from_str(&crate::i18n::t("usage_unreadable"))];
                 return false;
             }
             let size = state["metadata"]["size"].as_u64().unwrap_or(0);

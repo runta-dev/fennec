@@ -70,7 +70,7 @@ final class ReviewDemoUITests: XCTestCase {
 
     /// A reply's web page and image cards load and open from the phone.
     func testDemoPreviewCards() {
-        let app = signedInDemo()
+        let app = previewDemo()
         openSession(app, "SSH latency report")
         let page = app.buttons["Preview SSH latency by office"]
         let chart = app.buttons["Preview p95 latency by office"]
@@ -111,7 +111,7 @@ final class ReviewDemoUITests: XCTestCase {
     }
 
     func testDocumentPreviewOpensAgainInsideTheApp() {
-        let app = signedInDemo()
+        let app = previewDemo()
         openSession(app, "SSH latency report")
         let document = app.buttons["Preview Latency data"]
         for _ in 0..<5 { if document.isHittable { break }; app.swipeUp() }
@@ -273,6 +273,13 @@ final class ReviewDemoUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         if queuesOff { app.launchArguments += ["-queuesEnabled", "NO"] }
+        app.launch()
+        return app
+    }
+
+    private func previewDemo() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "integration", "-appLanguage", "en-US", "-queuesEnabled", "NO"]
         app.launch()
         return app
     }
