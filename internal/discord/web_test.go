@@ -390,6 +390,12 @@ func TestWebDOMGroupedMessageIdentity(t *testing.T) {
 	if err := session.evalJSON(ctx, jsReadMessages, &messages); err != nil {
 		t.Fatal(err)
 	}
+	// FEN-795: the older rendered ones come too, marked Old (kept in the
+	// external history only), with their author.
+	if len(messages) != 14 || !messages[0].Old || !messages[1].Old || messages[2].Old || messages[0].AuthorID != page.SelfID {
+		t.Fatalf("older messages not marked: %+v", messages)
+	}
+	messages = messages[2:]
 	if len(messages) != 12 || messages[0].AuthorID != page.SelfID || messages[10].AuthorID != page.SelfID || !messages[11].Bot || messages[11].AuthorID != "222222222222222222" || len(messages[11].ImageDescriptions) != 1 || messages[11].ImageDescriptions[0] != "Screenshot description" {
 		t.Fatalf("grouped messages lost author identity: %+v", messages)
 	}
