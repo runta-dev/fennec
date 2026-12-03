@@ -32,28 +32,44 @@ func main() {
 	}
 }
 
+type frames struct {
+	Composer, Message   rectangle
+	Scale               float64
+	LivePendingVerified bool `json:"live_pending_verified"`
+}
+
+func readFrames(path string, timeout time.Duration) (frames, error) {
+	var result frames
+	deadline := time.Now().Add(timeout)
+	for {
+		data, err := os.ReadFile(path)
+		if err == nil {
+			return result, json.Unmarshal(data, &result)
+		}
+		if time.Now().After(deadline) {
+			return result, err
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+}
+
+func regions(ready frames) (image.Rectangle, image.Rectangle, error) {
+	inputRegion := ready.Composer.pixels()
+	inputRegion.Max.X = inputRegion.Min.X + int(10*ready.Scale)
+	messageRegion := image.Rect(ready.Message.pixels().Max.X-int(130*ready.Scale), inputRegion.Min.Y-int(200*ready.Scale), ready.Message.pixels().Max.X, inputRegion.Min.Y)
+	if inputRegion.Empty() || messageRegion.Empty() || inputRegion.Min.Y < 0 || messageRegion.Min.Y < 0 {
+		return inputRegion, messageRegion, fmt.Errorf("invalid regions: %+v", ready)
+	}
+	return inputRegion, messageRegion, nil
+}
+
 func run(developer, device, directory, source string, count int) error {
 	if count < 20 || count > 64 {
 		return fmt.Errorf("20 to 64 samples required")
 	}
-	var ready struct {
-		Composer, Message   rectangle
-		Scale               float64
-		LivePendingVerified bool `json:"live_pending_verified"`
-	}
-	deadline := time.Now().Add(90 * time.Second)
-	for {
-		data, err := os.ReadFile(filepath.Join(directory, "input-ready.json"))
-		if err == nil {
-			if err := json.Unmarshal(data, &ready); err != nil {
-				return err
-			}
-			break
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("XCTest did not prepare input regions: %w", err)
-		}
-		time.Sleep(200 * time.Millisecond)
+	ready, err := readFrames(filepath.Join(directory, "input-ready.json"), 90*time.Second)
+	if err != nil {
+		return fmt.Errorf("XCTest did not prepare input regions: %w", err)
 	}
 	if !ready.LivePendingVerified {
 		return fmt.Errorf("XCTest did not verify the live pending-message path")
@@ -62,12 +78,6 @@ func run(developer, device, directory, source string, count int) error {
 		return err
 	}
 	time.Sleep(250 * time.Millisecond)
-	inputRegion := ready.Composer.pixels()
-	inputRegion.Max.X = inputRegion.Min.X + int(10*ready.Scale)
-	messageRegion := image.Rect(ready.Message.pixels().Max.X-int(130*ready.Scale), inputRegion.Min.Y-int(200*ready.Scale), ready.Message.pixels().Max.X, inputRegion.Min.Y)
-	if inputRegion.Empty() || messageRegion.Empty() {
-		return fmt.Errorf("invalid regions: %+v", ready)
-	}
 	inputTargets := make([]*image.RGBA, 2)
 	for index, usage := range []uint32{16, 26} {
 		for repeat := 0; repeat < 4; repeat++ {
@@ -84,6 +94,19 @@ func run(developer, device, directory, source string, count int) error {
 			return err
 		}
 		time.Sleep(1050 * time.Millisecond)
+	}
+	// The warm-up keys can show or hide the system keyboard and move the
+	// composer (FEN-835), so take the regions from frames XCTest reads now.
+	if err := os.WriteFile(filepath.Join(directory, "input-reframe"), nil, 0600); err != nil {
+		return err
+	}
+	ready, err = readFrames(filepath.Join(directory, "input-reframed.json"), 30*time.Second)
+	if err != nil {
+		return fmt.Errorf("XCTest did not report frames after warm-up: %w", err)
+	}
+	inputRegion, messageRegion, err := regions(ready)
+	if err != nil {
+		return err
 	}
 	for index, usage := range []uint32{16, 26} {
 		key(usage)
@@ -160,7 +183,7 @@ func run(developer, device, directory, source string, count int) error {
 	metrics["ios.keyboard_to_pixel_ms"] = map[string]any{"values": inputValues}
 	metrics["ios.return_to_pixel_ms"] = map[string]any{"values": sendValues}
 	report := map[string]any{"kind": "ios_input", "at": time.Now().UTC().Format(time.RFC3339Nano), "metrics": metrics,
-		"provenance": map[string]any{"device": device, "measurement_boundary": "host monotonic clock immediately before DTUHID system key-down/up enqueue to first compositor-present notification whose IOSurface contains the verified new glyph; send frames are timestamped live and matched retrospectively against each unique message verified by XCTest; includes polling/readback and actual animation; no XCTest idle wait or acknowledgement gate; excludes physical display scanout", "samples": count, "input_region": inputRegion, "message_region": messageRegion, "input_mask_pixels": len(inputMask), "transport": "fixture; measured acknowledgements delayed 1000ms", "client_network": "local Simulator; client location/ISP unknown; no network in timed path", "server": "in-process fixture, provider/region/zone not applicable"}}
+		"provenance": map[string]any{"device": device, "measurement_boundary": "host monotonic clock immediately before DTUHID system key-down/up enqueue to first compositor-present notification whose IOSurface contains the verified new glyph; send frames are timestamped live and matched retrospectively against each unique message verified by XCTest; includes polling/readback and actual animation; no XCTest idle wait or acknowledgement gate; excludes physical display scanout", "samples": count, "input_region": inputRegion, "message_region": messageRegion, "input_mask_pixels": len(inputMask), "regions_from": "XCTest frames re-read after warm-up keys", "transport": "fixture; measured acknowledgements delayed 1000ms", "client_network": "local Simulator; client location/ISP unknown; no network in timed path", "server": "in-process fixture, provider/region/zone not applicable"}}
 	provenance := report["provenance"].(map[string]any)
 	provenance["source"] = source
 	provenance["fixture"] = fixture

@@ -93,6 +93,13 @@ event delivery, application handling, layout, composition, animation, observer
 polling and readback. It excludes a physical keyboard, panel scanout and photons.
 
 Two unmeasured send pairs warm the keyboard before two input calibration pairs.
+The first HID keys can show or hide the system keyboard, which moves the
+composer by hundreds of points. So after the warm-up, the observer asks XCTest
+for the composer and message frames again (`input-reframe` →
+`input-reframed.json`, answered once the frame stops moving). It takes the input
+and send regions from those frames, not from the pre-warm-up `input-ready.json`.
+Without this, the input region can land on the keyboard's bottom row, and
+calibration fails with "insufficient distinct glyph pixels" (FEN-835).
 Each measured sample types one character into an empty composer, then fills a
 unique six-character message outside the input timer and times Return. The six
 bits of the sample number choose `m`/`w`; no measured message repeats in a run.

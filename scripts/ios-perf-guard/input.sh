@@ -11,6 +11,7 @@ mkdir -p "$logs" "$directory"
 chmod 700 "$directory"
 rm -f "$directory/input-ready.json" "$directory/input-done" "$directory/input-bench.json" "$directory/input-fixture.json"
 rm -f "$directory/input-verify.json" "$directory/input-verified.json" "$directory/input-samples.jsonl"
+rm -f "$directory/input-reframe" "$directory/input-reframed.json" "$directory"/input-*.png "$directory"/message-template-*.png
 (cd "$tree" && go build -o "$logs/siminput" ./scripts/ios-perf-guard/siminput)
 xcodebuild -project "$tree/ios/Fennec.xcodeproj" -scheme Fennec \
   -destination "id=$device" -derivedDataPath "$derived" \

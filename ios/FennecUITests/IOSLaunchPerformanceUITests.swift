@@ -64,7 +64,29 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
         let done = directory.appendingPathComponent("input-done")
         let deadline = Date().addingTimeInterval(600)
         var lastVerified = -1
+        let reframe = directory.appendingPathComponent("input-reframe")
+        var reframed = false
         while !FileManager.default.fileExists(atPath: done.path), Date() < deadline {
+            // The harness's first HID keys can show or hide the system keyboard
+            // (FEN-835), moving the composer. After its warm-up it asks for the
+            // frames again; answer once the layout has stopped moving.
+            if !reframed, FileManager.default.fileExists(atPath: reframe.path) {
+                var previous = composer.frame
+                for _ in 0..<20 {
+                    Thread.sleep(forTimeInterval: 0.25)
+                    let current = composer.frame
+                    if current == previous { break }
+                    previous = current
+                }
+                for _ in 0..<5 {
+                    if message.frame.maxY <= composer.frame.minY { break }
+                    app.scrollViews.firstMatch.swipeUp()
+                }
+                XCTAssertLessThanOrEqual(message.frame.maxY, composer.frame.minY)
+                let current: [String: Any] = ["composer": rectangle(composer.frame), "message": rectangle(message.frame), "scale": scale, "live_pending_verified": true]
+                try JSONSerialization.data(withJSONObject: current).write(to: directory.appendingPathComponent("input-reframed.json"), options: .atomic)
+                reframed = true
+            }
             if let data = try? Data(contentsOf: directory.appendingPathComponent("input-verify.json")),
                let request = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                let sample = request["sample"] as? Int, sample > lastVerified,
