@@ -100,3 +100,22 @@ func TestSquadKeepsCrew(t *testing.T) {
 		}
 	}
 }
+
+func TestHighlightCaptionsKeepBoldSeparate(t *testing.T) {
+	for id, c := range highlightCaptions {
+		if c.Bold == "" || strings.Contains(c.Text(), "*") || strings.Contains(c.Text(), "<") {
+			t.Errorf("%s caption %+v needs a plain bold span and no markup", id, c)
+		}
+		if HighlightLines[id] != c.Text() {
+			t.Errorf("%s line %q != caption text %q", id, HighlightLines[id], c.Text())
+		}
+	}
+	for id, c := range soloHighlightCaptions {
+		if c.Bold == "" || soloHighlightLines[id] != c.Text() {
+			t.Errorf("solo %s caption %+v is not bold or does not match its line", id, c)
+		}
+		if got := CaptionFor(Highlight{ID: id, Line: soloHighlightLines[id]}); got != c {
+			t.Errorf("solo %s CaptionFor = %+v, want %+v", id, got, c)
+		}
+	}
+}

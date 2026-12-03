@@ -231,7 +231,9 @@ const PersonaLabel = "Your title"
 // and a short playful line.
 type highlight struct {
 	ID, Display, Line string
-	Emoji             template.HTML
+	// LineHTML is Line with escaped text and the unit word in <b>.
+	LineHTML template.HTML
+	Emoji    template.HTML
 }
 
 type signedNote struct {
@@ -294,17 +296,17 @@ func highlightHeadline(id, display string) string {
 var highlightEmoji = map[string]template.HTML{
 	"total_tokens":            "&#x26A1;",
 	"messages":                "&#x1F4AC;",
-	"sessions":                "&#x1F680;",
+	"sessions":                "&#x1F4A1;",
 	"longest_back_and_forth":  "&#x1F3D3;",
-	"longest_focus":           "&#x23F1;&#xFE0F;",
-	"busiest_day":             "&#x2728;",
+	"longest_focus":           "&#x1F3AF;",
+	"busiest_day":             "&#x1F4A5;",
 	"longest_streak":          "&#x1F525;",
 	"active_days":             "&#x1F4C5;",
-	"busiest_day_sessions":    "&#x1F31F;",
-	"max_concurrent_sessions": "&#x1F4DA;",
+	"busiest_day_sessions":    "&#x1F680;",
+	"max_concurrent_sessions": "&#x1F939;",
 	"agents_used_min_5":       "&#x1F3C6;",
 	"agents_used":             "&#x1F916;",
-	"models_used":             "&#x1F9ED;",
+	"models_used":             "&#x1F9E0;",
 }
 
 type modelSeg struct {
@@ -843,7 +845,7 @@ func build(r wrapped.Report) view {
 					if h.Display == "" || h.Line == "" {
 						continue
 					}
-					v.Persona.Highlights = append(v.Persona.Highlights, highlight{ID: h.ID, Display: highlightHeadline(h.ID, h.Display), Line: h.Line, Emoji: highlightEmoji[h.ID]})
+					v.Persona.Highlights = append(v.Persona.Highlights, highlight{ID: h.ID, Display: highlightHeadline(h.ID, h.Display), Line: h.Line, LineHTML: template.HTML(wrapped.CaptionFor(h).HTML()), Emoji: highlightEmoji[h.ID]})
 				}
 			}
 			v.Persona.Crew = num(c.Vars["agents_with_data"])

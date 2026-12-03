@@ -664,6 +664,7 @@ func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 		".c5 .hl{margin-top:76px}",
 		".c5 .hh{font-size:30px;font-weight:700;letter-spacing:3.2px;text-transform:uppercase;color:#202020;line-height:1}",
 		".c5 .hlist{display:flex;align-items:flex-start;gap:44px;margin-top:38px}",
+		".c5 .hv{display:flex;align-items:flex-end;",
 		".c5 .hi{flex:1 1 0;min-width:min-content}",
 		".c5 .hv{", ".c5 .he{", ".c5 .hn{font-family:var(--persona-font);font-size:60px;", "color:var(--primary)",
 		"white-space:nowrap", ".c5 .ht{", "color:#202020",
@@ -691,9 +692,26 @@ func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 			t.Errorf("highlightHeadline(%q, %q) = %q, want %q", tc.id, tc.in, got, tc.want)
 		}
 	}
+	seenEmoji := map[template.HTML]string{}
 	for id := range wrapped.HighlightLines {
-		if highlightEmoji[id] == "" {
+		e := highlightEmoji[id]
+		if e == "" {
 			t.Errorf("highlightEmoji missing %q", id)
+		}
+		if other, dup := seenEmoji[e]; dup {
+			t.Errorf("highlightEmoji %q is shared by %q and %q", e, other, id)
+		}
+		seenEmoji[e] = id
+	}
+	for id, want := range map[string]template.HTML{
+		"total_tokens": "&#x26A1;", "messages": "&#x1F4AC;", "sessions": "&#x1F4A1;",
+		"longest_back_and_forth": "&#x1F3D3;", "longest_focus": "&#x1F3AF;", "busiest_day": "&#x1F4A5;",
+		"longest_streak": "&#x1F525;", "active_days": "&#x1F4C5;", "busiest_day_sessions": "&#x1F680;",
+		"max_concurrent_sessions": "&#x1F939;", "agents_used_min_5": "&#x1F3C6;", "agents_used": "&#x1F916;",
+		"models_used": "&#x1F9E0;",
+	} {
+		if highlightEmoji[id] != want {
+			t.Errorf("highlightEmoji[%q] = %q, want %q", id, highlightEmoji[id], want)
 		}
 	}
 	for _, gone := range []string{".c5 .ach", ".c5 .t-legendary", ".c5 .t-epic", ".c5 .t-common", ".c5 .tier", "@keyframes rv-medal", "@keyframes rv-star", "@keyframes twinkle", "@keyframes shine-once", "padding-box"} {
@@ -714,9 +732,9 @@ func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 	page := string(p)
 	for _, want := range []string{
 		`<div class="hl"><div class="hh">Highlights</div><div class="hlist">`,
-		`<div class="hi" data-highlight="total_tokens"><div class="hv"><span class="he" aria-hidden="true">&#x26A1;</span><span class="hn">420M</span></div><div class="ht">` + wrapped.HighlightLines["total_tokens"] + `</div></div>`,
-		`<div class="hi" data-highlight="longest_focus"><div class="hv"><span class="he" aria-hidden="true">&#x23F1;&#xFE0F;</span><span class="hn">4h 15m</span></div><div class="ht">` + wrapped.HighlightLines["longest_focus"] + `</div></div>`,
-		`<div class="hi" data-highlight="longest_streak"><div class="hv"><span class="he" aria-hidden="true">&#x1F525;</span><span class="hn">14</span></div><div class="ht">` + wrapped.HighlightLines["longest_streak"] + `</div></div>`,
+		`<div class="hi" data-highlight="total_tokens"><div class="hv"><span class="he" aria-hidden="true">&#x26A1;</span><span class="hn">420M</span></div><div class="ht">` + highlightLineHTML("total_tokens") + `</div></div>`,
+		`<div class="hi" data-highlight="longest_focus"><div class="hv"><span class="he" aria-hidden="true">&#x1F3AF;</span><span class="hn">4h 15m</span></div><div class="ht">` + highlightLineHTML("longest_focus") + `</div></div>`,
+		`<div class="hi" data-highlight="longest_streak"><div class="hv"><span class="he" aria-hidden="true">&#x1F525;</span><span class="hn">14</span></div><div class="ht">` + highlightLineHTML("longest_streak") + `</div></div>`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Errorf("persona card lacks %q", want)
@@ -728,8 +746,11 @@ func TestHighlightsRenderAndNoBadgeMarkup(t *testing.T) {
 		}
 	}
 	// Highlight flattering lines hold no digits, AI, favorite, or agent persona.
-	for _, m := range regexp.MustCompile(`<div class="ht">([^<]*)</div>`).FindAllStringSubmatch(page, -1) {
-		line := html.UnescapeString(m[1])
+	for _, m := range regexp.MustCompile(`<div class="ht">(.*?)</div>`).FindAllStringSubmatch(page, -1) {
+		line := html.UnescapeString(regexp.MustCompile(`</?b>`).ReplaceAllString(m[1], ""))
+		if strings.Contains(line, "*") {
+			t.Errorf("highlight line shows a literal asterisk: %q", line)
+		}
 		if regexp.MustCompile(`[0-9]|(?i)\bAI\b|(?i)favou?rite|(?i)agent persona`).MatchString(line) {
 			t.Errorf("highlight line violates copy rules: %q", line)
 		}
@@ -1329,5 +1350,40 @@ func TestLongFormCardLeftOutAtForty(t *testing.T) {
 	}
 	if strings.Contains(string(deck), `class="card ct cl"`) || strings.Contains(string(deck), `/ Long-form writer</div>`) || strings.Contains(string(deck), `lang="zh-Hans"`) {
 		t.Error("deck shows the card at a median of 40")
+	}
+}
+
+// highlightLineHTML is the caption of id as the card renders it: escaped
+// text with the unit word in <b>.
+func highlightLineHTML(id string) string {
+	return wrapped.CaptionFor(wrapped.Highlight{ID: id, Line: wrapped.HighlightLines[id]}).HTML()
+}
+
+func TestHighlightCaptionBold(t *testing.T) {
+	for id, want := range map[string]string{
+		"total_tokens":            "<b>Tokens</b> spun through your whole agent crew.",
+		"messages":                "<b>Prompts</b> fired off to your agent crew.",
+		"sessions":                "<b>Sessions</b> kicked off when inspiration struck.",
+		"longest_back_and_forth":  "<b>Turns</b> traded deep inside one rabbit hole.",
+		"longest_focus":           "<b>Longest focus session</b> without a break.",
+		"busiest_day":             "<b>Prompts</b> sent on your wildest shipping day.",
+		"longest_streak":          "<b>Days</b> straight with your agents on deck.",
+		"active_days":             "<b>Days</b> you showed up and built together.",
+		"busiest_day_sessions":    "<b>Sessions</b> opened on your wildest day.",
+		"max_concurrent_sessions": "<b>Sessions</b> stacked and running at once.",
+		"agents_used_min_5":       "Different <b>agents</b> that earned a real roster spot.",
+		"agents_used":             "Different <b>agents</b> drafted onto your squad.",
+		"models_used":             "Different <b>models</b> put through their paces.",
+	} {
+		if got := highlightLineHTML(id); got != want {
+			t.Errorf("%s caption HTML = %q, want %q", id, got, want)
+		}
+	}
+	c := wrapped.CaptionFor(wrapped.Highlight{ID: "messages", Line: "Prompts <you> & \"me\"."})
+	if got := c.HTML(); got != "<b>Prompts</b> &lt;you&gt; &amp; &#34;me&#34;." {
+		t.Errorf("escaped caption = %q", got)
+	}
+	if got := wrapped.CaptionFor(wrapped.Highlight{ID: "messages", Line: "Say <hi>."}).HTML(); got != "Say &lt;hi&gt;." {
+		t.Errorf("caption without its unit word = %q", got)
 	}
 }

@@ -2,6 +2,7 @@ package wrapped
 
 import (
 	"fmt"
+	"html"
 	"slices"
 	"sort"
 	"strconv"
@@ -30,22 +31,64 @@ type Highlight struct {
 	Line     string `json:"line"`
 }
 
-// HighlightLines maps every candidate highlight ID to its fixed playful line
-// (short, 6-8 words, no digits, no forbidden terms).
-var HighlightLines = map[string]string{
-	"total_tokens":            "Tokens spun through your whole agent crew.",
-	"messages":                "Prompts fired off to your coding crew.",
-	"sessions":                "Sessions kicked off when inspiration struck.",
-	"longest_back_and_forth":  "Turns traded deep inside one rabbit hole.",
-	"longest_focus":           "Locked in without breaking your coding flow.",
-	"busiest_day":             "Prompts sent on your wildest shipping day.",
-	"longest_streak":          "Days straight with your agents on deck.",
-	"active_days":             "Days you showed up and built together.",
-	"busiest_day_sessions":    "Sessions opened on your wildest day.",
-	"max_concurrent_sessions": "Sessions stacked and running at once.",
-	"agents_used_min_5":       "Different agents that earned a real roster spot.",
-	"agents_used":             "Different agents drafted onto your squad.",
-	"models_used":             "Different models put through their paces.",
+// Caption is one highlight line split around its bold unit word, so the
+// bold span is stored separately and never parsed from markdown.
+type Caption struct {
+	Prefix, Bold, Suffix string
+}
+
+// Text is the plain caption with no markup.
+func (c Caption) Text() string { return c.Prefix + c.Bold + c.Suffix }
+
+// HTML is the caption with the surrounding text escaped and the bold span
+// wrapped in <b>.
+func (c Caption) HTML() string {
+	esc := html.EscapeString
+	if c.Bold == "" {
+		return esc(c.Prefix + c.Suffix)
+	}
+	return esc(c.Prefix) + "<b>" + esc(c.Bold) + "</b>" + esc(c.Suffix)
+}
+
+// highlightCaptions maps every candidate highlight ID to its fixed playful
+// caption (short, 6-8 words, no digits, no forbidden terms) with the unit
+// word or phrase split out as Bold.
+var highlightCaptions = map[string]Caption{
+	"total_tokens":            {"", "Tokens", " spun through your whole agent crew."},
+	"messages":                {"", "Prompts", " fired off to your agent crew."},
+	"sessions":                {"", "Sessions", " kicked off when inspiration struck."},
+	"longest_back_and_forth":  {"", "Turns", " traded deep inside one rabbit hole."},
+	"longest_focus":           {"", "Longest focus session", " without a break."},
+	"busiest_day":             {"", "Prompts", " sent on your wildest shipping day."},
+	"longest_streak":          {"", "Days", " straight with your agents on deck."},
+	"active_days":             {"", "Days", " you showed up and built together."},
+	"busiest_day_sessions":    {"", "Sessions", " opened on your wildest day."},
+	"max_concurrent_sessions": {"", "Sessions", " stacked and running at once."},
+	"agents_used_min_5":       {"Different ", "agents", " that earned a real roster spot."},
+	"agents_used":             {"Different ", "agents", " drafted onto your squad."},
+	"models_used":             {"Different ", "models", " put through their paces."},
+}
+
+// HighlightLines maps every candidate highlight ID to its plain-text caption.
+var HighlightLines = captionTexts(highlightCaptions)
+
+func captionTexts(m map[string]Caption) map[string]string {
+	out := make(map[string]string, len(m))
+	for id, c := range m {
+		out[id] = c.Text()
+	}
+	return out
+}
+
+// CaptionFor splits h.Line around the bold unit word of its ID. A line that
+// does not contain that word (for example one saved by an older build) comes
+// back with no bold span.
+func CaptionFor(h Highlight) Caption {
+	bold := highlightCaptions[h.ID].Bold
+	if i := strings.Index(h.Line, bold); bold != "" && i >= 0 {
+		return Caption{Prefix: h.Line[:i], Bold: bold, Suffix: h.Line[i+len(bold):]}
+	}
+	return Caption{Suffix: h.Line}
 }
 
 const (

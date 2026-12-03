@@ -17,10 +17,13 @@ const (
 
 // soloHighlightLines replace the highlight lines that mention a crew or a
 // squad.
-var soloHighlightLines = map[string]string{
-	"total_tokens": "Tokens spun up between you and your agent.",
-	"messages":     "Prompts you traded with your agent, side by side.",
-	"agents_used":  "Different agents you worked with up close.",
+var soloHighlightLines = captionTexts(soloHighlightCaptions)
+
+// soloHighlightCaptions are the same lines split around their bold unit word.
+var soloHighlightCaptions = map[string]Caption{
+	"total_tokens": {"", "Tokens", " spun up between you and your agent."},
+	"messages":     {"", "Prompts", " you traded with your agent, side by side."},
+	"agents_used":  {"Different ", "agents", " you worked with up close."},
 }
 
 // soloRoles replace crew role titles that say crew.
