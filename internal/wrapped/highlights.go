@@ -240,27 +240,15 @@ func tokensAvailable(r Report) bool {
 	return true
 }
 
-// anyAgentNilOrZeroTokens is true when some agent has nil or zero Tokens.
-// Production already appends "tokens" to Unavailable in that case; this
-// catches hand-built fixtures that omit the mark.
-func anyAgentNilOrZeroTokens(r Report) bool {
-	lacks := false
-	eachAgent(r, func(_ string, s Stats) {
-		if s.Tokens == nil || s.Tokens.Total <= 0 {
-			lacks = true
-		}
-	})
-	return lacks
-}
+const wrappedTokenHighlightThreshold = 1_000_000_000
 
 // volumeCandidates returns qualifying volume candidates in preference order:
 // total_tokens (tokens), messages (messages), sessions (sessions),
 // longest_back_and_forth (turns).
-// total_tokens only when every agent has token data:
-// tokensAvailable(r) && len(Untracked(r, "tokens")) == 0 (plus nil/zero Tokens).
+// The report total sums the observed counts, including partial histories.
 func volumeCandidates(r Report) []Highlight {
 	var out []Highlight
-	if tokensAvailable(r) && len(Untracked(r, "tokens")) == 0 && !anyAgentNilOrZeroTokens(r) {
+	if r.Total.Tokens != nil && r.Total.Tokens.Total >= wrappedTokenHighlightThreshold {
 		v := r.Total.Tokens.Total
 		out = append(out, Highlight{
 			ID: "total_tokens", Category: CategoryVolume, Unit: "tokens",

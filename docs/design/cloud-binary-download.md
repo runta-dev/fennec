@@ -133,7 +133,88 @@ b251ce77b7e9a2e0604f7e7913433adf8cef8b7e4076a29dee96347620f3095a  fennec-termina
 dd2cc8070c1eabf271710e6d87f126fe699fd3c37a193fd26618eb5065567c4a  fennec-terminal-linux-arm64
 ```
 
-## Validation status (2026-12-04 00:43 UTC+8)
+## Jarvis live measurement (2026-12-04, UTC+8)
+
+The shared main Desktop build at
+`73f7761b72f8b50803b1f9f06d30e624bd0cd24c` finished on Jarvis at
+01:12:26 (UTC+8), in 85.368 seconds. An isolated copy was installed at
+`~/Applications/Fennec-FEN792.app` at 01:12:59 (UTC+8). To exercise the release
+route without publishing a release, only that copy's bundle version changed
+from `0.3.12040111-dev` to `0.0.0-nightly.20261204.73f7761b72f8`; it was
+re-signed with the existing development identity and passed deep/strict
+signature verification. Both Linux binaries remained byte-identical to the
+shared artifact. The regular application and channel pointers were untouched.
+
+The exact artifacts were temporarily served under the corresponding FEN-790
+R2 version namespace. Each public response was compared with its local file.
+
+| Artifact | Raw bytes | Release gzip bytes | Raw SHA-256 |
+| --- | ---: | ---: | --- |
+| Linux amd64 | 27,361,543 | 11,489,884 | `16291a2c131f81baf7d36a21258cd7bec49486ce1e24d996d6c946ef349555f1` |
+| Linux arm64 | 25,035,015 | 10,426,697 | `9d77bdd1cf3781d4dc97ffade240d882d821fb526d842672b7ef19c806c6fa80` |
+
+The measurement tool was source
+`c2dffd1ac4a9146fb5f33247aaa9f73bd8d067f0`, admitted to Jarvis through
+`build-exec --platform macos`. It used the existing protected Integration test
+account, exchanged its login for a scoped one-hour API key, and created a new
+`isolated-v1` runtime, `01a23cfc-124e-7191-9962-b4078111d1a2`. No existing
+user or patrol runtime was selected.
+
+Provenance: client Jarvis, Darwin arm64/macOS 27.0.1; client physical location,
+ISP and link type are unknown. Server: Runta Integration managed runtime,
+Linux x86_64, 8 logical CPUs, MemTotal 16,386,704 kB; underlying provider,
+region and zone are unknown. Download origin: runfennec.com serving the R2
+object. Shared-worker background load was not controlled, so these are paired
+observations on the available test environment, not an unloaded benchmark.
+Measurement timestamps carry UTC+8 offsets and therefore identify absolute
+instants. The sample interval was 01:38:19–01:38:44 (UTC+8).
+
+| Paired sample | Old upload: core prep / terminal | New download: core prep / terminal | Herdr old / new |
+| --- | ---: | ---: | ---: |
+| 1 | 4,011 ms | 2,131 ms | 900 / 976 ms |
+| 2 | 6,789 ms | 2,507 ms | 803 / 969 ms |
+| 3 | 4,736 ms | 1,968 ms | 776 / 982 ms |
+| Median | **4,736 ms** | **2,131 ms** | |
+
+The median core preparation time fell by **55.0%**. Every old-path sample
+uploaded 13,398,925 compressed binary bytes from Jarvis. Every new-path sample
+downloaded the 11,489,884-byte gzip on the guest, verified the bundled raw
+SHA-256, and logged `terminal service install: download, 0 bytes sent`.
+Zero counts binary stdin payload, not SSH commands or protocol traffic.
+Herdr ran concurrently; the terminal was the slower component in all samples.
+The earlier approximately 1 MB/s gateway observation was not reproduced here;
+these results do not predict the speed of the external user's network.
+
+This comparison uses the core-preparation boundary defined above, not complete
+first login. Allocation, SSH establishment, account/agent configuration and
+input-ready UI latency are excluded. Only amd64 was exercised on a live guest;
+the arm64 artifact was published and checked byte-for-byte but not executed.
+
+### Installed-client preparation
+
+The isolated installed application's actual `fen prepare-runtime` command also
+succeeded, finishing at **2026-12-04 01:39:53 (UTC+8)**. Wall time was
+**68.860 seconds**, including connection and agent/configuration work. It used
+the already allocated runtime with warm Herdr and a cleared terminal cache;
+this is not a fresh-VM first-login measurement or an old/new full-flow pair.
+The terminal stage took **2.065 seconds**, with this provenance:
+
+```text
+terminal service download verified: source=runfennec.com version=0.0.0-nightly.20261204.73f7761b72f8 arch=amd64 sha256=16291a2c131f81baf7d36a21258cd7bec49486ce1e24d996d6c946ef349555f1
+terminal service install: download, 0 bytes sent (resident stream false) in 2065 ms, err=<nil>
+installed_client_preparation_ms=68860 error=<nil>
+runtime_cleanup=<nil>
+test_key_cleanup=<nil>
+```
+
+The longest reported stage was `configuring_routes`, 52.666 seconds, which is
+outside the binary-transfer change. The command's stage total (65.281 seconds)
+starts later than the outer process wall timer. Both timings are retained
+without equating them to UI readiness. Raw execution evidence is committed in
+`docs/benchmarks/2026-12-04-cloud-binary-download.txt`; source, environment and
+measurement boundaries are recorded here.
+
+## Validation status
 
 The owner removed the requirement to wait for main CI. The subsequent project
 policy publishes completed code to main for shared batch builds; live acceptance
@@ -151,15 +232,17 @@ Earlier broad-suite attempts encountered baseline test failures, shared-cache
 removal and resource-related compiler termination. Those results are not green
 and are not a substitute for the focused checks. No full-CI success is claimed.
 
-Jarvis signing was verified with the existing development identity. Repeated
-build-exec requests still could not start the app build due to worker resource
-admission. The private build request was withdrawn in favor of the project's
-new main batch policy. No isolated benchmark runtime has been created and no
-before/after preparation timings are available yet. The v0.5.35 temporary R2
-measurement object has been removed. The live run must use the exact bytes and
-version of the new installed app; it must not reuse that old release's object.
+The implementation reached main at `2f71543253b7f2c3547e921d426827501dca3bb9`.
+Benchmark-only authentication corrections followed in `5b3cc3b8` and
+`c2dffd1a`: use the public Integration login configuration and exchange the
+Supabase session for an ephemeral scoped Runta API key, matching native login.
+The earlier attempts stopped before creating any runtime; the successful run
+above revoked its key and deleted its isolated runtime with no cleanup errors.
 
-Remaining acceptance: obtain the shared main build, install it on Jarvis,
-publish only its temporary versioned test assets, run three paired core-prep
-samples and the installed client's preparation command, retain the provenance
-logs and remove the temporary objects. No formal release has been published.
+Jarvis live acceptance passed using the shared main artifact, without another
+product compilation. The three temporary test R2 assets were deleted after
+collecting the logs. Direct R2 GET checks at 01:41:43–01:41:47 (UTC+8) each
+returned "The specified key does not exist." The earlier v0.5.35 measurement
+object was already removed. No formal release or stable/nightly pointer update
+was performed. Release owners should publish both Linux gzip assets and
+SHA256SUMS with the next normal release.

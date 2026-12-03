@@ -70,12 +70,14 @@ await_playback 1
 show app-settings
 show click:1012,253
 grep -q '"notification_sounds":false' "$prefs"
+show app-settings
 cp "$shot" "$output/message-sound-off.png"
 messages 2
 sleep 5
 if played 2; then exit 1; fi
 show click:966,253
 grep -q '"notification_sounds":true' "$prefs"
+show app-settings
 cp "$shot" "$output/message-sound-on.png"
 sleep 3
 if played 2; then exit 1; fi
