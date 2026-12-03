@@ -1,6 +1,8 @@
 package board
 
 import (
+	"fennec/internal/preview"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -238,6 +240,10 @@ func (s Store) Close(project string, n int, session, agent, body, reason string)
 }
 
 func (s Store) complete(project string, n int, session, agent, body, outcome, reason string) (Request, error) {
+	body, previews, decodeErr := preview.DecodeReply(body)
+	if decodeErr != nil {
+		return Request{}, ErrInvalid
+	}
 	unlock, err := s.lock()
 	if err != nil {
 		return Request{}, err
@@ -270,7 +276,7 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	}
 	if r.Status == status && outcome != Done {
 		for _, m := range r.Messages {
-			if m.RunID == session && m.Agent == agent && m.Body == body {
+			if m.RunID == session && m.Agent == agent && m.Body == body && slices.Equal(m.Previews, previews) {
 				return r, nil
 			}
 		}
@@ -280,7 +286,7 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	// session near the end counts as delivered to this run, so the answer to
 	// it can only come from this run, after its first reply.
 	if outcome != Done && r.reportedBy(session) {
-		return s.addReply(project, n, r, agent, body, outcome)
+		return s.addReply(project, n, r, agent, body, outcome, previews...)
 	}
 	// A stalled run's agent may still answer late (e.g. after a background
 	// build it was waiting on); its reply supersedes the stall.
@@ -309,7 +315,7 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	id := r.Delivered
 	if body != "" {
 		id = len(r.Messages) + 1
-		r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now})
+		r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews})
 	}
 	// The agent's reply proves the run started; an unconfirmed-input note is stale.
 	r.Status, r.Updated, r.Failure = status, now, ""
@@ -681,7 +687,7 @@ func (r Request) reportedBy(session string) bool {
 
 // addReply appends another reply from the run that already reported. Its
 // outcome replaces the earlier one.
-func (s Store) addReply(project string, n int, r Request, agent, body, outcome string) (Request, error) {
+func (s Store) addReply(project string, n int, r Request, agent, body, outcome string, previews ...PreviewReference) (Request, error) {
 	if outcome != NeedsYou && outcome != Resolved && outcome != Failed {
 		return r, ErrInvalid
 	}
@@ -694,7 +700,7 @@ func (s Store) addReply(project string, n int, r Request, agent, body, outcome s
 	now := s.now()
 	id := len(r.Messages) + 1
 	session := r.Runs[len(r.Runs)-1].ID
-	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now})
+	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews})
 	r.Updated = now
 	status := outcome
 	if outcome == Resolved {

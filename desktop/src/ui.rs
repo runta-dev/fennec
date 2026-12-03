@@ -63,6 +63,8 @@ pub fn markdown_style() -> gpui_base::text::TextViewStyle {
 pub struct Assets;
 
 pub(crate) const FILES: &[(&str, &[u8])] = &[
+    ("icons/media-play.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M7 4.5a1 1 0 0 1 1.5-.86l13 7.5a1 1 0 0 1 0 1.72l-13 7.5A1 1 0 0 1 7 19.5Z" fill="#000"/></svg>"##),
+    ("icons/media-pause.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="#000"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>"##),
     ("icons/archive-footer.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><g transform="scale(.6667)" stroke-width="2.25"><rect x="3" y="3" width="18" height="4" rx="1"/><path d="M5 7v13a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V7M10 12h4"/></g></svg>"##),
     ("icons/archive.svg", include_bytes!("../assets/icons/archive.svg")),
     ("icons/context-rename.svg", include_bytes!("../assets/icons/context-rename.svg")),

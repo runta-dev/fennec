@@ -89,6 +89,9 @@ targets:
     platform: iOS
     sources:
       - path: FennecTests
+      - path: ../docs/design/fen-796-notification-sounds
+        includes: ["*.wav"]
+        buildPhase: resources
     dependencies:
       - target: Fennec
     settings:

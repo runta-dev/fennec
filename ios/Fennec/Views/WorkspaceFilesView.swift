@@ -34,6 +34,7 @@ struct WorkspaceFileCard: View {
     @State private var opening = false
     @State private var failed = false
     @State private var progress: Double = 0
+    @State private var audio = AttachmentAudio.shared
 
     /// Images and web pages show what they look like; other files their name.
     private var visual: Bool { shownFile?.kind == "image" || shownFile?.isWebPage == true }
@@ -51,6 +52,14 @@ struct WorkspaceFileCard: View {
     var body: some View {
         Button {
             Task {
+                if shownFile?.kind == "audio" {
+                    await audio.toggle(cacheKey) {
+                        await load(download: true)
+                        guard let localURL else { throw CocoaError(.fileReadUnknown) }
+                        return localURL
+                    }
+                    return
+                }
                 guard !opening else { return }
                 opening = true
                 defer { opening = false }
@@ -86,6 +95,10 @@ struct WorkspaceFileCard: View {
                     .lineLimit(2).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .overlay(alignment: .trailing) { if loading && !visual { ProgressView().controlSize(.small) } }
+                if shownFile?.kind == "audio" {
+                    Image(systemName: audio.id == cacheKey && audio.playing ? "pause.fill" : "play.fill")
+                        .font(.system(size: 17)).frame(maxWidth: .infinity, alignment: .trailing)
+                }
                 if failed { Text(L10n.text("ios.preview_retry")).font(.caption).foregroundStyle(Theme.fg2) }
                 if loading { ProgressView(value: progress).accessibilityValue("\(Int(progress * 100))%") }
             }

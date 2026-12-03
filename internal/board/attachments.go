@@ -43,13 +43,14 @@ var attachmentMediaType = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-
 var safeFileExt = regexp.MustCompile(`^\.[a-z0-9]{1,12}$`)
 
 type Attachment struct {
-	ID        string `json:"id"`
-	Name      string `json:"name"`
-	MediaType string `json:"media_type"`
-	Size      int64  `json:"size"`
-	Width     int    `json:"width"`
-	Height    int    `json:"height"`
-	Thumbnail string `json:"thumbnail"`
+	Preview   *PreviewReference `json:"preview,omitempty"`
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	MediaType string            `json:"media_type"`
+	Size      int64             `json:"size"`
+	Width     int               `json:"width"`
+	Height    int               `json:"height"`
+	Thumbnail string            `json:"thumbnail"`
 }
 type MissingAttachment struct {
 	Attachment Attachment `json:"attachment"`
@@ -594,16 +595,20 @@ func (s Store) RequestForUI(r Request) Request {
 	r.RunningSince = r.runningSince()
 	r.Messages = append([]Message(nil), r.Messages...)
 	for i := range r.Messages {
+		r.Messages[i].Body, r.Messages[i].Attachments = presentPreviews(r.Messages[i].Body, r.Messages[i].Attachments, r.Messages[i].Previews)
 		r.Messages[i].Attachments = append([]Attachment(nil), r.Messages[i].Attachments...)
 		for j := range r.Messages[i].Attachments {
 			a := &r.Messages[i].Attachments[j]
+			s.previewMetadata(a)
 			a.Thumbnail = s.RefreshThumbnail(*a)
 		}
 	}
 	if r.Origin != nil {
 		o := *r.Origin
+		o.Body, o.Attachments = presentPreviews(o.Body, o.Attachments, nil)
 		o.Attachments = append([]Attachment(nil), o.Attachments...)
 		for j := range o.Attachments {
+			s.previewMetadata(&o.Attachments[j])
 			o.Attachments[j].Thumbnail = s.RefreshThumbnail(o.Attachments[j])
 		}
 		r.Origin = &o

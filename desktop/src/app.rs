@@ -7,6 +7,7 @@ mod activity;
 mod agenda;
 mod card_preview;
 mod file_preview;
+mod attachment_audio;
 mod cloud;
 mod computer;
 mod context_menu;
@@ -694,7 +695,9 @@ impl FennecWindow {
             }
             (Some("app-settings"), _, _) => self.open_app_settings(window, cx),
             (Some("file-preview"), Some(reference), _) if crate::preview::active() => {
-                self.open_file_preview(&format!("fennec-preview://{reference}"), window, cx);
+                if let Some((session, reference)) = reference.split_once('/') {
+                    self.open_cached_preview(session.to_owned(), reference.to_owned(), window, cx);
+                }
             }
             (Some("project"), Some(id), _) => self.go(Route::Project(id.into()), window, cx),
             (Some(mode @ ("measure-list" | "measure-list-cold")), Some(id), _) => {

@@ -536,7 +536,7 @@ func (s Store) Handler() http.Handler {
 		send := func(w http.ResponseWriter, c MainChannel, err error) {
 			c.Messages = withoutAgendaEvents(c.Messages)
 			if bare && err == nil {
-				c = c.Bare().Headlines()
+				c = s.mainPreviews(c).Headlines()
 			} else if err == nil {
 				c = s.MainForUI(c)
 			}

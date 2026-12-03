@@ -193,7 +193,6 @@ extension SessionStore {
                         }
                     }
                     paths.append(uploaded.path)
-                    paths.append(FennecmobilePreviewMarkup(id, uploaded.preview.ref, uploaded.preview.title.isEmpty ? uploaded.preview.name : uploaded.preview.title))
                 }
                 let prompt = ([text].filter { !$0.isEmpty } + paths).joined(separator: "\n")
                 pendingSends[id]?.message.kind = .user(prompt)

@@ -311,7 +311,7 @@ pub(super) fn file_format_kind(media_type: &str, name: &str) -> FileFormatKind {
             "ppt" | "pptx" | "odp" | "key" => return FileFormatKind::Presentation,
             "zip" | "tar" | "gz" | "tgz" | "bz2" | "xz" | "7z" | "rar" | "dmg" | "pkg"
             | "zst" => return FileFormatKind::Archive,
-            "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" | "opus" | "aiff" | "aif" | "wma"
+            "mp3" | "wav" | "m4a" | "aac" | "flac" | "ogg" | "oga" | "opus" | "aiff" | "aif" | "wma"
             | "mid" | "midi" => return FileFormatKind::Audio,
             "mp4" | "mov" | "mkv" | "webm" | "avi" | "m4v" | "wmv" | "flv" | "mpeg" | "mpg" => {
                 return FileFormatKind::Video
@@ -562,14 +562,6 @@ fn import_file(path: PathBuf, name: String) -> Result<board::Attachment, &'stati
     })();
     let _ = std::fs::remove_file(&staged);
     result
-}
-
-fn open_path_with_system(path: &std::path::Path) -> bool {
-    #[cfg(target_os = "macos")]
-    let mut cmd = std::process::Command::new("open");
-    #[cfg(not(target_os = "macos"))]
-    let mut cmd = std::process::Command::new("xdg-open");
-    cmd.arg(path).spawn().is_ok()
 }
 
 /// The draft key of a project's channel box (FEN-294, `MainState::key`; one
@@ -962,21 +954,18 @@ impl FennecWindow {
 
     /// Resolves a stored file attachment to its local path (pulling from the
     /// cloud on demand when needed) and opens it with the system default app.
-    pub(super) fn open_attachment_file(&mut self, id: String, cx: &mut Context<Self>) {
+    pub(super) fn open_attachment_file(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         if crate::preview::active() {
             return;
         }
         if let Some(path) = self.request_images.files.get(&id).cloned() {
-            if !open_path_with_system(&path) {
-                self.say(t("attachment_not_ready").to_string(), cx);
-            }
-            return;
+            if path.is_file() { self.open_local_preview(path, window, cx); return; }
         }
         let Some(scope) = self.board_scope.clone() else {
             return;
         };
         let worker_scope = scope.clone();
-        self._tasks.push(cx.spawn(async move |this, cx| {
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             let request = id.clone();
             let result = cx
                 .background_spawn(async move {
@@ -991,15 +980,14 @@ impl FennecWindow {
             let path = result
                 .ok()
                 .and_then(|value| value["url"].as_str().and_then(file_url_path));
-            let opened = path.as_deref().is_some_and(open_path_with_system);
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, window, cx| {
                 if this.board_scope.as_ref() != Some(&scope) {
                     return;
                 }
                 if let Some(path) = path {
-                    this.request_images.files.insert(id, path);
-                }
-                if !opened {
+                    this.request_images.files.insert(id, path.clone());
+                    this.open_local_preview(path, window, cx);
+                } else {
                     this.say(t("attachment_not_ready").to_string(), cx);
                 }
             });
@@ -1151,9 +1139,9 @@ impl FennecWindow {
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
                                         cx.stop_propagation()
                                     })
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, window, cx| {
                                         cx.stop_propagation();
-                                        this.open_attachment_file(open_id.clone(), cx);
+                                        this.open_attachment_file(open_id.clone(), window, cx);
                                     }))
                                     .child(file_format_thumb(kind, Some(thumb_selector)))
                                     .child(

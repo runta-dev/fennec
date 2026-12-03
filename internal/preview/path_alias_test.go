@@ -2,8 +2,10 @@ package preview
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -31,11 +33,11 @@ func TestHomeAliasSupportsRelativeAndAbsolutePreviewPaths(t *testing.T) {
 		if err := Command(alias, args, &output); err != nil {
 			t.Fatalf("%v: %v", args, err)
 		}
-		marks := Parse(output.String())
-		if len(marks) != 1 {
+		var reference Reference
+		if json.Unmarshal(output.Bytes(), &reference) != nil || !reference.Valid() || strings.Contains(output.String(), "://") {
 			t.Fatal(output.String())
 		}
-		file, _, err := (Store{Home: alias}).Open("amber-cedar", marks[0].Ref)
+		file, _, err := (Store{Home: alias}).Open(reference.Session, reference.Ref)
 		if err != nil {
 			t.Fatal(err)
 		}

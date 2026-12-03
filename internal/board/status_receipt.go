@@ -11,6 +11,8 @@ func requestForMobile(request Request) Request {
 	}
 	request.Messages = append([]Message(nil), request.Messages...)
 	for index := range request.Messages {
+		message := &request.Messages[index]
+		message.Body, message.Attachments = presentPreviews(message.Body, message.Attachments, message.Previews)
 		request.Messages[index].UID = ""
 		request.Messages[index].RunID = ""
 	}

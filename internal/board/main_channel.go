@@ -29,9 +29,10 @@ import (
 
 // MainMessage is one line of the main channel.
 type MainMessage struct {
-	Computer *ComputerMessage `json:"computer,omitempty"`
-	ID       int              `json:"id"`
-	Author   string           `json:"author"`
+	Previews []PreviewReference `json:"previews,omitempty"`
+	Computer *ComputerMessage   `json:"computer,omitempty"`
+	ID       int                `json:"id"`
+	Author   string             `json:"author"`
 	// Agent marks a message the owner agent wrote; the others are the
 	// person's.
 	Agent bool `json:"agent,omitempty"`
@@ -356,7 +357,7 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 }
 
 func (s Store) MainForUI(channel MainChannel) MainChannel {
-	channel = channel.Bare()
+	channel = s.mainPreviews(channel)
 	for index := range channel.Messages {
 		for image := range channel.Messages[index].Attachments {
 			attachment := &channel.Messages[index].Attachments[image]

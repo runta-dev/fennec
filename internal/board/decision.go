@@ -38,7 +38,8 @@ const (
 // Decision is a decision message's content; the message Body is the
 // question with the recommendation, in the person's language.
 type Decision struct {
-	Entry *ActionEntry `json:"entry,omitempty"`
+	Previews []PreviewReference `json:"previews,omitempty"`
+	Entry    *ActionEntry       `json:"entry,omitempty"`
 	// Number and Ref name the thread the answer goes to.
 	Number int    `json:"number"`
 	Ref    string `json:"ref,omitempty"`
@@ -70,6 +71,11 @@ type Ask struct {
 // waiting on the person. An earlier undecided one about the same thread is
 // replaced. The thread keeps the question as what it is waiting on.
 func (s Store) PostDecision(project string, n int, body string, d Decision, seen int) (MainMessage, error) {
+	body, legacy := extractLegacyPreviews(body)
+	d.Previews = append(d.Previews, legacy...)
+	if _, err := previewAttachments(d.Previews); err != nil {
+		return MainMessage{}, err
+	}
 	body = strings.TrimSpace(body)
 	d.Reply = strings.TrimSpace(d.Reply)
 	d.Kind = strings.TrimSpace(d.Kind)

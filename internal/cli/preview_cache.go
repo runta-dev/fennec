@@ -52,6 +52,10 @@ func installPreviewCache(ctx context.Context, services *daemonServices, controll
 			}}
 			return &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, transport.CloseIdleConnections, nil
 		}})
-		return value.(*preview.Cache).Request(ctx, params.Session, params.Ref, params.Foreground)
+		state, err := value.(*preview.Cache).Request(ctx, params.Session, params.Ref, params.Foreground)
+		if err == nil && state.Ready && state.Metadata.Kind == "audio" {
+			state.Path, err = preview.AudioPlaybackPath(state.Path)
+		}
+		return state, err
 	}
 }

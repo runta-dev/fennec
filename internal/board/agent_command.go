@@ -69,6 +69,7 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 		var input struct {
 			Question string
 			Form     MessageForm
+			Previews []PreviewReference
 		}
 		if json.NewDecoder(io.LimitReader(in, maxBody+1)).Decode(&input) != nil {
 			return ErrInvalid
@@ -81,6 +82,7 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 			return ErrConflict
 		}
 		input.Form.Number, input.Form.Session = n, args[4]
+		input.Form.Previews = append(input.Form.Previews, input.Previews...)
 		message, err := s.PostForm(args[1], input.Question, input.Form)
 		if err != nil {
 			return err

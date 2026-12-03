@@ -128,6 +128,7 @@ impl FennecWindow {
             .get(&scope.0)
             .cloned()
             .unwrap_or_default();
+        attachment_audio::stop();
         self.board_scope = Some(scope.clone());
         self.side_tab = saved.side_tab;
         self.side_hidden = saved.side_hidden;

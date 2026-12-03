@@ -18,13 +18,14 @@ import (
 // it), then After. Reviews are more threads whose Mark done goes under the
 // message; ReplyTo the thread events it answers.
 type MainReply struct {
-	Setup   []string
-	Text    string
-	Notice  string
-	Items   []MainReplyItem
-	After   string
-	Reviews []int
-	ReplyTo []int
+	Previews []PreviewReference
+	Setup    []string
+	Text     string
+	Notice   string
+	Items    []MainReplyItem
+	After    string
+	Reviews  []int
+	ReplyTo  []int
 	// Seen is the newest channel message the agent had been given when it
 	// replied. A reply that has seen everything taken so far is the answer
 	// the person waits for: posting it turns Working off (FEN-346), so the
@@ -187,6 +188,9 @@ func mergeIncrementalReview(existing *MainMessage, body string, reviews []int) b
 // place when Replace / ReplaceReviewList is set or when an unanswered review
 // checklist already exists (FEN-688).
 func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
+	if _, err := previewAttachments(r.Previews); err != nil {
+		return MainMessage{}, err
+	}
 	body, anchors, reviews := r.Compose()
 	if err := checkMainProject(project); err != nil {
 		return MainMessage{}, err
@@ -248,6 +252,9 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 					target.Model = r.Model
 				}
 				target.EditedAt = &now
+				if r.Previews != nil {
+					target.Previews = slices.Clone(r.Previews)
+				}
 				c.Revision++
 				if hasNewOpen && r.Notify {
 					c.NotifyRev++
@@ -260,7 +267,7 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 		}
 
 		if targetIdx < 0 {
-			m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Notify: r.Notify, Body: body, Notice: r.Notice, At: now, Setup: slices.Clone(r.Setup),
+			m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Notify: r.Notify, Body: body, Notice: r.Notice, At: now, Setup: slices.Clone(r.Setup), Previews: slices.Clone(r.Previews),
 				Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors, Watchers: slices.Clone(r.Watchers), Model: r.Model}
 			c.Next++
 			c.Messages = append(c.Messages, m)

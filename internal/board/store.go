@@ -173,13 +173,14 @@ type Project struct {
 }
 
 type Message struct {
-	FollowUp    bool         `json:"follow_up,omitempty"`
-	Attachments []Attachment `json:"attachments,omitempty"`
-	UID         string       `json:"uid,omitempty"`
-	RunID       string       `json:"run_id,omitempty"`
-	ID          int          `json:"id"`
-	Author      string       `json:"author"`
-	Agent       string       `json:"agent,omitempty"`
+	Previews    []PreviewReference `json:"previews,omitempty"`
+	FollowUp    bool               `json:"follow_up,omitempty"`
+	Attachments []Attachment       `json:"attachments,omitempty"`
+	UID         string             `json:"uid,omitempty"`
+	RunID       string             `json:"run_id,omitempty"`
+	ID          int                `json:"id"`
+	Author      string             `json:"author"`
+	Agent       string             `json:"agent,omitempty"`
 	// External is set on Feedback: a message from someone outside the
 	// project (FEN-222, see feedback.go). Author then holds their name.
 	External *External `json:"external,omitempty"`

@@ -113,7 +113,7 @@ func TestPromptPrimaryWorkerSection(t *testing.T) {
 		}
 	}
 	// The example preview link carries the bare ID; JSON quotes broke it.
-	if !strings.Contains(prompt, "fennec-preview://sunny-spicy/pv_") {
+	if !strings.Contains(prompt, `"session":"sunny-spicy","ref":"pv_`) {
 		t.Fatal("preview example link is not the bare session ID")
 	}
 }

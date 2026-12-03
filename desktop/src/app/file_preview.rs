@@ -59,8 +59,43 @@ impl LocalPreview {
 }
 
 impl FennecWindow {
+    pub(super) fn open_local_preview(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let token = Rc::new(());
+        let web = path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| matches!(extension.to_ascii_lowercase().as_str(), "html" | "htm"));
+        let local = LocalPreview {
+            token: token.clone(), path: Some(path), kind: if web { "web" } else { "file" }.to_owned(),
+            size: (0, 0), progress: 100, failed: false,
+            #[cfg(target_os = "macos")]
+            surface: Rc::default(),
+        };
+        self.image_viewer = Some(request_attachments::Viewer::local(local));
+        self.focus.focus(window, cx);
+        cx.notify();
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(50)).await;
+                let active = this.update(cx, |this, cx| {
+                    let Some(local) = this.image_viewer.as_ref().and_then(|viewer| viewer.local.as_ref())
+                        .filter(|local| Rc::ptr_eq(&local.token, &token)) else { return false; };
+                    #[cfg(target_os = "macos")]
+                    let close = local.surface.borrow().as_ref().is_some_and(|surface| surface.escape.get());
+                    #[cfg(not(target_os = "macos"))]
+                    let close = false;
+                    if close { this.close_image_viewer(cx); return false; }
+                    true
+                }).unwrap_or(false);
+                if !active { break; }
+            }
+        }));
+    }
+
     pub(super) fn open_file_preview(&mut self, url: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some((session, reference)) = reference(url) else { return false; };
+        self.open_cached_preview(session, reference, window, cx);
+        true
+    }
+
+    pub(super) fn open_cached_preview(&mut self, session: String, reference: String, window: &mut Window, cx: &mut Context<Self>) {
         let token = Rc::new(());
         let local = LocalPreview {
             token: token.clone(), path: None, kind: String::new(), size: (0, 0), progress: 0, failed: false,
@@ -111,14 +146,14 @@ impl FennecWindow {
                 cx.background_executor().timer(Duration::from_millis(50)).await;
             }
         }));
-        true
     }
 }
 
-pub(super) fn prefetch(text: &str) {
+pub(super) fn prefetch(text: &str, attachments: &[board::Attachment]) {
     if crate::preview::active() { return; }
-    let requests: Vec<_> = text.split(|character: char| character.is_whitespace() || matches!(character, '(' | ')' | '<' | '>'))
+    let mut requests: Vec<_> = text.split(|character: char| character.is_whitespace() || matches!(character, '(' | ')' | '<' | '>'))
         .filter_map(reference).collect();
+    requests.extend(attachments.iter().filter_map(|attachment| attachment.preview.as_ref()).map(|preview| (preview.session.clone(), preview.r#ref.clone())));
     if requests.is_empty() { return; }
     std::thread::spawn(move || {
         for (session, reference) in requests.into_iter().take(32) {

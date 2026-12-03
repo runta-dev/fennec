@@ -81,8 +81,7 @@ func Parse(text string) []Part {
 	return parts
 }
 
-// marker is the reference on its own line: the link Markup prints (to the
-// Mac's preview server), or the older image form with fennec-preview:.
+// marker recognizes stored legacy links and the older unscoped image form.
 var marker = regexp.MustCompile(`^(?:!\[(?:\\.|[^\]\\])*\]\(fennec-preview:|!?\[(?:\\.|[^\]\\])*\]\(http://(?:localhost|127\.0\.0\.1):47823/p/[a-z0-9-]{3,40}/)(pv_[a-f0-9]{32})\)$`)
 
 var scopedMarker = regexp.MustCompile(`^!?\[(?:\\.|[^\]\\])*\]\((?:fennec-preview://|http://(?:localhost|127\.0\.0\.1):47823/p/)([a-z0-9-]{3,40})/(pv_[a-f0-9]{32})\)$`)

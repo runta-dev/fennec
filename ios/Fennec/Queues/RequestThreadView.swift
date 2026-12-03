@@ -524,8 +524,13 @@ struct AttachmentThumbnails: View {
 
     var body: some View {
         if !attachments.isEmpty {
-            HStack(spacing: 6) {
+            VStack(alignment: trailing ? .trailing : .leading, spacing: 6) {
                 ForEach(attachments) { a in
+                    if let preview = a.preview {
+                        WorkspaceFileCard(ref: preview.ref, sourceSession: preview.session)
+                    } else if !a.isImage {
+                        BoardFileCard(attachment: a)
+                    } else {
                     Button { open(a) } label: {
                         Group {
                             if let image = a.thumbnailImage { Image(uiImage: image).resizable().scaledToFill() }
@@ -537,6 +542,7 @@ struct AttachmentThumbnails: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(L10n.text("desktop.request_image"))
+                    }
                 }
             }
             .frame(maxWidth: .infinity, alignment: trailing ? .trailing : .leading)

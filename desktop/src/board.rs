@@ -281,6 +281,7 @@ pub struct PermissionAnswer {
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct Attachment {
+	pub preview: Option<PreviewReference>,
     pub id: String,
     pub name: String,
     pub media_type: String,
@@ -292,6 +293,7 @@ pub struct Attachment {
 
 impl Attachment {
     pub fn is_image(&self) -> bool {
+        if self.preview.is_some() { return false; }
         matches!(self.media_type.as_str(), "image/png" | "image/jpeg" | "image/webp")
             || (self.media_type.is_empty() && (self.width > 0 || !self.thumbnail.is_empty()))
     }
@@ -299,6 +301,14 @@ impl Attachment {
     pub fn display_size(&self) -> String {
         format_bytes(self.size)
     }
+}
+
+#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
+#[serde(default)]
+pub struct PreviewReference {
+    pub session: String,
+    pub r#ref: String,
+    pub title: String,
 }
 
 pub fn format_bytes(bytes: u64) -> String {

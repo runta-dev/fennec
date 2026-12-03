@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	neturl "net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,6 +23,7 @@ import (
 	"fennec/internal/controlplane"
 	"fennec/internal/launcher"
 	"fennec/internal/pasteimage"
+	"fennec/internal/preview"
 	r "fennec/internal/runtime"
 	"fennec/internal/sessionid"
 	"fennec/internal/terminalstream"
@@ -383,6 +385,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		var params struct {
 			ID    string `json:"id"`
 			Scope string `json:"scope"`
+			Audio bool   `json:"audio"`
 		}
 		if json.Unmarshal(raw, &params) != nil {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Choose a file"}
@@ -390,13 +393,6 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		store, err := s.scopedBoard(params.Scope)
 		if err != nil {
 			return nil, err
-		}
-		// Before the first full sync completes, Desktop reads directly from the
-		// cloud board. Returning an empty stamp lets Desktop poll the cloud
-		// cleanly until InitialSyncDone flips to true, then switch seamlessly
-		// back to event-driven local WaitView (FEN-587).
-		if store.Namespace != "" && store.Namespace != "local" && !store.InitialSyncDone() {
-			return map[string]string{"stamp": ""}, nil
 		}
 		url, err := store.AttachmentURL(params.ID)
 		if err != nil {
@@ -409,6 +405,18 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		}
 		if err != nil {
 			return nil, &control.Fault{Code: "not_ready", Message: "The attachment is still syncing", Retryable: true}
+		}
+		if params.Audio {
+			location, parseErr := neturl.Parse(url)
+			if parseErr != nil {
+				return nil, parseErr
+			}
+			path, decodeErr := preview.AudioPlaybackPath(location.Path)
+			if decodeErr != nil {
+				return nil, decodeErr
+			}
+			location.Path = path
+			url = location.String()
 		}
 		return map[string]string{"url": url}, nil
 	}

@@ -185,7 +185,7 @@ func (s *Sessions) ImageData(id string, size int64) ([]byte, error) {
 			return nil, err
 		}
 		part, err := base64.StdEncoding.DecodeString(chunk.Data)
-		if err != nil || len(part) == 0 {
+		if err != nil || len(part) == 0 || int64(len(data)+len(part)) > size {
 			return nil, errors.New("image")
 		}
 		data = append(data, part...)

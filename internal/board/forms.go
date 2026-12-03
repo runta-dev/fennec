@@ -44,16 +44,17 @@ type FormResponse struct {
 }
 
 type MessageForm struct {
-	Entry      *ActionEntry  `json:"entry,omitempty"`
-	Kind       string        `json:"kind"`
-	Fields     []FormField   `json:"fields,omitempty"`
-	Stepwise   bool          `json:"stepwise,omitempty"`
-	Number     int           `json:"number,omitempty"`
-	Session    string        `json:"session,omitempty"`
-	QuestionID string        `json:"question_id,omitempty"`
-	State      string        `json:"state"`
-	Response   *FormResponse `json:"response,omitempty"`
-	Delivered  bool          `json:"delivered,omitempty"`
+	Previews   []PreviewReference `json:"previews,omitempty"`
+	Entry      *ActionEntry       `json:"entry,omitempty"`
+	Kind       string             `json:"kind"`
+	Fields     []FormField        `json:"fields,omitempty"`
+	Stepwise   bool               `json:"stepwise,omitempty"`
+	Number     int                `json:"number,omitempty"`
+	Session    string             `json:"session,omitempty"`
+	QuestionID string             `json:"question_id,omitempty"`
+	State      string             `json:"state"`
+	Response   *FormResponse      `json:"response,omitempty"`
+	Delivered  bool               `json:"delivered,omitempty"`
 	// Outbound names the draft a decision approves sending (FEN-715): an
 	// email reply, a Linear or Notion comment. Its message shows the exact
 	// text, so it may be longer than a question.
@@ -126,6 +127,11 @@ func (form MessageForm) validate() error {
 }
 
 func (s Store) PostForm(project, question string, form MessageForm) (MainMessage, error) {
+	question, legacy := extractLegacyPreviews(question)
+	form.Previews = append(form.Previews, legacy...)
+	if _, err := previewAttachments(form.Previews); err != nil {
+		return MainMessage{}, err
+	}
 	if form.Kind == "task" || form.Entry != nil {
 		var err error
 		question, err = prepareActionEntry(question, form.Entry)

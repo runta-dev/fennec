@@ -48,10 +48,6 @@ func TestDesktopServesPreviewsFromTheCloud(t *testing.T) {
 		!strings.Contains(csp, "sandbox allow-scripts") || strings.Contains(csp, "allow-same-origin") || !strings.Contains(response.Body.String(), "draw()") {
 		t.Fatal(response.Code, response.Header(), response.Body.String())
 	}
-	// The link in Markup is what the Mac serves.
-	if !strings.Contains(Markup("amber-cedar", image.Ref, "Chart"), "fennec-preview://amber-cedar/"+image.Ref) {
-		t.Fatal("Markup does not identify the private preview")
-	}
 }
 
 func TestDesktopRefusesOtherSitesAndHosts(t *testing.T) {

@@ -1104,7 +1104,7 @@ impl FennecWindow {
         });
         for message in &channel.messages {
             if !self.main.channel.messages.iter().any(|old| old.id == message.id && old.body == message.body) {
-                file_preview::prefetch(&message.body);
+                file_preview::prefetch(&message.body, &message.attachments);
             }
         }
         self.main.channel = channel;

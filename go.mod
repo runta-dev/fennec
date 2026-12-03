@@ -22,7 +22,12 @@ require (
 	modernc.org/sqlite v1.38.2
 )
 
-require golang.org/x/image v0.47.0
+require (
+	github.com/jfreymuth/oggvorbis v1.0.5
+	golang.org/x/image v0.47.0
+)
+
+require github.com/jfreymuth/vorbis v1.0.2 // indirect
 
 require (
 	github.com/dustin/go-humanize v1.0.1 // indirect

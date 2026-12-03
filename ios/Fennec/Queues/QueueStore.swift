@@ -373,6 +373,7 @@ final class QueueStore {
 
     /// Closes the stream (the app went to the background).
     func stopWatching() {
+        AttachmentAudio.shared.stop()
         watchWanted = false
         watchRetry?.cancel()
         if let watch { Task.detached { watch.close() } }
@@ -968,7 +969,23 @@ final class QueueStore {
             guard let data = demoImages[attachment.id] else { throw QueueError.demo }
             return data
         }
-        return try await Task.detached { try core.imageData(attachment.id, size: attachment.size) }.value
+        let url = try await cachedAttachment(attachment)
+        return try await Task.detached { try Data(contentsOf: url) }.value
+    }
+
+    func cachedAttachment(_ attachment: BoardAttachment) async throws -> URL {
+        let root = URL.cachesDirectory.appending(path: "Fennec/Attachments", directoryHint: .isDirectory)
+        guard let core else {
+            guard let data = demoImages[attachment.id] else { throw QueueError.demo }
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+            let url = root.appending(path: attachment.id + "." + URL(fileURLWithPath: attachment.name ?? "file.bin").pathExtension)
+            try data.write(to: url, options: .atomic)
+            return url
+        }
+        let path = try await Task.detached {
+            try goCall { core.cachedAttachment(attachment.id, name: attachment.name ?? "file.bin", size: attachment.size, root: root.path, error: $0) }
+        }.value
+        return URL(fileURLWithPath: path)
     }
 
     var author: String { accountName ?? (me.isEmpty ? "me" : me) }

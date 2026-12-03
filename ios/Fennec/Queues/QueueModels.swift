@@ -94,6 +94,7 @@ struct BoardProject: Codable, Hashable, Identifiable {
 }
 
 struct BoardAttachment: Codable, Hashable, Identifiable {
+    var preview: BoardPreviewReference?
     var id: String
     var name: String?
     var media_type: String?
@@ -102,11 +103,22 @@ struct BoardAttachment: Codable, Hashable, Identifiable {
     var height: Int?
     var thumbnail: String?
 
+    var isImage: Bool { (media_type ?? "").hasPrefix("image/") && (width ?? 0) > 0 }
+    var isAudio: Bool {
+        (media_type ?? "").hasPrefix("audio/") || ["wav", "mp3", "m4a", "aac", "ogg", "oga", "flac", "aif", "aiff"].contains(URL(fileURLWithPath: name ?? "").pathExtension.lowercased())
+    }
+
     var thumbnailImage: UIImage? {
         guard let thumbnail, let comma = thumbnail.firstIndex(of: ","),
               let data = Data(base64Encoded: String(thumbnail[thumbnail.index(after: comma)...])) else { return nil }
         return UIImage(data: data)
     }
+}
+
+struct BoardPreviewReference: Codable, Hashable {
+    var session: String
+    var ref: String
+    var title: String?
 }
 
 struct BoardMessage: Codable, Hashable, Identifiable {

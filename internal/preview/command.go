@@ -1,6 +1,7 @@
 package preview
 
 import (
+	"encoding/json"
 	"fennec/internal/sessionid"
 	"flag"
 	"fmt"
@@ -10,8 +11,8 @@ import (
 	"strings"
 )
 
-// Command registers a workspace file and prints the literal marker for the
-// agent's reply. --session is explicit when the agent works in a repo checkout.
+// Command registers a workspace file and prints a typed attachment reference.
+// --session is explicit when the agent works in a repo checkout.
 func Command(home string, args []string, out io.Writer) error {
 	flags := flag.NewFlagSet("preview", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
@@ -51,6 +52,5 @@ func Command(home string, args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintln(out, Markup(*session, metadata.Ref, metadata.Title))
-	return err
+	return json.NewEncoder(out).Encode(Reference{Session: *session, Ref: metadata.Ref, Title: metadata.Title})
 }

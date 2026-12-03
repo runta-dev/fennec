@@ -294,6 +294,7 @@ var toolList = []map[string]any{
 			"type": "object", "required": []string{"question", "form"}, "additionalProperties": false,
 			"properties": map[string]any{
 				"question": map[string]any{"type": "string"},
+				"previews": previewSchema(),
 				"form": map[string]any{"type": "object", "required": []string{"kind"}, "properties": map[string]any{
 					"entry":  actionEntrySchema(),
 					"kind":   map[string]any{"type": "string", "enum": []string{"form", "decision", "task"}},
@@ -338,6 +339,7 @@ var toolList = []map[string]any{
 				"replace":     map[string]any{"description": "Edit an existing message in place instead of posting a new one. Pass \"review_list\" to update the active review checklist in place, or a message ID (e.g. 42 or \"#42\")."},
 				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of images or files to show with it: from the channel (including files a routine wake delivered, such as a Discord message's attachments), or from a thread's original request."},
 				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of files or images to show with it: from the channel, or from a thread's original request."},
+				"previews":    previewSchema(),
 				"notify":      map[string]any{"type": "boolean", "description": "Play a notification sound when this message arrives (default false, silent). Set true ONLY when a genuinely new item needs the person to decide, review/accept work, supply missing credentials/input, or when answering a message the person just sent; keep false (silent) for routine progress, daily summaries, in-place edits without new items, and agenda updates."},
 			},
 			"required":             []string{},
@@ -372,6 +374,7 @@ var toolList = []map[string]any{
 				"text":        map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
 				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images or files the person posted in the channel, to give the thread's agent."},
 				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of files or images the person posted in the channel or a routine wake delivered (such as a Discord message's attachments), to give the thread's agent."},
+				"previews":    previewSchema(),
 			},
 			"required":             []string{"action"},
 			"additionalProperties": false,
@@ -399,10 +402,12 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		var input struct {
 			Question string
 			Form     board.MessageForm
+			Previews []board.PreviewReference
 		}
 		if json.Unmarshal(raw, &input) != nil {
 			return "", errors.New("invalid arguments")
 		}
+		input.Form.Previews = append(input.Form.Previews, input.Previews...)
 		message, err := t.Store.PostForm(t.Project, input.Question, input.Form)
 		if err != nil {
 			return "", err
@@ -424,6 +429,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			Replace     json.RawMessage
 			Images      []string
 			Attachments []string
+			Previews    []board.PreviewReference
 			Notify      bool
 		}
 		if json.Unmarshal(raw, &in) != nil {
@@ -466,7 +472,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			return "", fmt.Errorf("at most %d attachments", board.MaxAttachments)
 		}
 		numbers, events, refused := t.claim(refs)
-		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events, Notify: in.Notify, Setup: in.Setup, BlockedOn: in.BlockedOn, Replace: replaceID, ReplaceReviewList: replaceReviewList}
+		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events, Notify: in.Notify, Setup: in.Setup, BlockedOn: in.BlockedOn, Replace: replaceID, ReplaceReviewList: replaceReviewList, Previews: in.Previews}
 		if t.Model != nil {
 			reply.Model = *t.Model
 		}
@@ -531,6 +537,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			// another project is told it can't file there.
 			Project                      string
 			Images, Attachments, Answers []string
+			Previews                     []board.PreviewReference
 			Allow                        *bool
 			RequestMessages              []int `json:"request_messages"`
 		}
@@ -541,7 +548,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			return t.answer(in.Ref, in.Answers, in.Allow, in.Text)
 		}
 		if in.Action == "ask" {
-			return t.ask(in.Ref, in.Kind, in.Question, in.Approve, in.Answers, in.Allow, in.Entry)
+			return t.ask(in.Ref, in.Kind, in.Question, in.Approve, in.Answers, in.Allow, in.Entry, in.Previews...)
 		}
 		if name := strings.TrimSpace(in.Project); name != "" {
 			if p, err := t.Store.Project(t.Project); err != nil || (name != p.ID && !strings.EqualFold(name, p.Key) && !strings.EqualFold(name, p.Name)) {
@@ -803,7 +810,7 @@ func (t Tools) sessionAnswer(q *board.Question, answers []string, allow *bool, t
 
 // ask posts a decision message about a needs-you thread (FEN-545, FEN-571):
 // the person confirms with one click, which sends the prepared answer.
-func (t Tools) ask(ref, kind, question, approve string, answers []string, allow *bool, entry *board.ActionEntry) (string, error) {
+func (t Tools) ask(ref, kind, question, approve string, answers []string, allow *bool, entry *board.ActionEntry, previews ...board.PreviewReference) (string, error) {
 	p, n, err := t.find(ref)
 	if err != nil {
 		return "", err
@@ -815,7 +822,7 @@ func (t Tools) ask(ref, kind, question, approve string, answers []string, allow 
 	if r.Status != board.NeedsYou {
 		return "", fmt.Errorf("%s-%d is %s, not waiting on the person; ask only about a needs-you thread (post a plain message otherwise)", p.Key, n, r.Status)
 	}
-	d := board.Decision{Kind: strings.TrimSpace(kind), Reply: strings.TrimSpace(approve), Entry: entry}
+	d := board.Decision{Kind: strings.TrimSpace(kind), Reply: strings.TrimSpace(approve), Entry: entry, Previews: previews}
 	if q := r.Question; r.Asking() && q.Answerable() && r.Answer == nil {
 		if len(answers) > 0 || allow != nil {
 			a, err := t.sessionAnswer(q, answers, allow, approve)

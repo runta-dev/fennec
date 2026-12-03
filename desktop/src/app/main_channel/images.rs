@@ -107,11 +107,14 @@ impl FennecWindow {
             .when(agent, |d| d.items_start())
             .children(files.iter().enumerate().map(|(index, file)| {
                 let id = file.id.clone();
+                let preview = file.preview.clone();
                 let selector = format!("chat-file-{}", file.id);
                 let thumb_selector = format!("chat-file-thumb-{}", file.id);
                 let name_selector = format!("chat-file-name-{}", file.id);
                 let size_selector = format!("chat-file-size-{}", file.id);
                 let kind = file_format_kind(&file.media_type, &file.name);
+                let audio = kind == request_attachments::FileFormatKind::Audio;
+                let playback = attachment_audio::status(&id);
                 let display_name = truncate_middle_filename(&file.name, 28);
                 let size_label = file.display_size();
                 h_flex()
@@ -130,8 +133,14 @@ impl FennecWindow {
                     .cursor_pointer()
                     .hover(|s| s.bg(c("f_expanded")))
                     .active(|s| s.opacity(ui::PRESS_OPACITY))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_attachment_file(id.clone(), cx);
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if audio {
+                            this.toggle_attachment_audio(id.clone(), preview.clone(), cx);
+                        } else if let Some(preview) = &preview {
+                            this.open_cached_preview(preview.session.clone(), preview.r#ref.clone(), window, cx);
+                        } else {
+                            this.open_attachment_file(id.clone(), window, cx);
+                        }
                     }))
                     .child(file_format_thumb(kind, Some(thumb_selector)))
                     .child(
@@ -154,9 +163,14 @@ impl FennecWindow {
                                     .text_size(px(11.5))
                                     .text_color(c("f_muted"))
                                     .truncate()
-                                    .child(size_label),
+                                    .child(if audio && playback.duration > 0.0 {
+                                        format!("{}:{:02} / {}:{:02}", playback.elapsed as u64 / 60, playback.elapsed as u64 % 60, playback.duration as u64 / 60, playback.duration as u64 % 60)
+                                    } else { size_label }),
                             ),
                     )
+                    .when(audio, |card| card.child(div().w(px(30.0)).text_size(px(17.0)).text_color(c("f_text"))
+                        .child(if playback.loading { div().child("…").into_any_element() }
+                            else { ui::icon(if playback.playing { "media-pause" } else { "media-play" }, 18.0, c("f_text")).into_any_element() })))
             }))
             .into_any_element()
     }

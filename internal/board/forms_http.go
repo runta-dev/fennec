@@ -88,6 +88,7 @@ func (s Store) registerFormRoutes(mux *http.ServeMux) {
 		var input struct {
 			Session, Agent, Question string
 			Form                     MessageForm
+			Previews                 []PreviewReference
 		}
 		number, err := strconv.Atoi(request.PathValue("n"))
 		if err != nil || json.NewDecoder(request.Body).Decode(&input) != nil {
@@ -104,6 +105,7 @@ func (s Store) registerFormRoutes(mux *http.ServeMux) {
 			return
 		}
 		input.Form.Number, input.Form.Session = number, input.Session
+		input.Form.Previews = append(input.Form.Previews, input.Previews...)
 		message, err := s.PostForm(request.PathValue("id"), input.Question, input.Form)
 		if err != nil {
 			writeError(writer, err)

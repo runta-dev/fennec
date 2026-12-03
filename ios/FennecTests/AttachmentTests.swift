@@ -1,4 +1,5 @@
 import XCTest
+import AVFoundation
 import ImageIO
 import UniformTypeIdentifiers
 import UIKit
@@ -7,6 +8,30 @@ import WebKit
 
 @MainActor
 final class AttachmentTests: XCTestCase {
+    func testFEN796AudioDecodesAndOnlyOneAttachmentPlays() async throws {
+        let bundle = Bundle(for: AttachmentTests.self)
+        let names = ["01-ear-perk", "02-amber-bell", "03-fox-call", "04-sand-step", "05-dune-glow", "06-tail-flick"]
+        for name in names {
+            let url = try XCTUnwrap(bundle.url(forResource: name, withExtension: "wav"))
+            let player = try AVAudioPlayer(contentsOf: url)
+            XCTAssertGreaterThan(player.duration, 0.3)
+            XCTAssertLessThan(player.duration, 1)
+        }
+        let first = try XCTUnwrap(bundle.url(forResource: names[0], withExtension: "wav"))
+        let second = try XCTUnwrap(bundle.url(forResource: names[1], withExtension: "wav"))
+        let audio = AttachmentAudio.shared
+        defer { audio.stop() }
+        await audio.toggle("first") { first }
+        XCTAssertEqual(audio.id, "first")
+        XCTAssertTrue(audio.playing)
+        await audio.toggle("first") { first }
+        XCTAssertFalse(audio.playing)
+        await audio.toggle("second") { second }
+        XCTAssertEqual(audio.id, "second")
+        XCTAssertTrue(audio.playing)
+        XCTAssertFalse(audio.loading)
+    }
+
     func testHEICFileAndPhotoPickerBecomeImagesAboveFileLimit() throws {
         let image = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 24)).image { context in
             UIColor.orange.setFill()

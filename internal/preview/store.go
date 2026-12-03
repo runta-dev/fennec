@@ -386,12 +386,6 @@ func (s Store) UploadFile(session, id, name string, source io.Reader) (Upload, e
 	return result, nil
 }
 
-// Markup identifies an immutable snapshot for the app's local preview cache.
-func Markup(session, ref, title string) string {
-	title = strings.NewReplacer("\\", "\\\\", "[", "\\[", "]", "\\]", "*", "\\*", "_", "\\_", "`", "\\`").Replace(title)
-	return fmt.Sprintf(`[%s](fennec-preview://%s/%s)`, title, session, ref)
-}
-
 // DesktopPort is where Fennec on the Mac serves previews from the cloud
 // computer, on loopback only.
 const DesktopPort = 47823

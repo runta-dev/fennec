@@ -7,7 +7,7 @@ import (
 
 func TestExplicitPreviewReferences(t *testing.T) {
 	ref := "pv_" + strings.Repeat("a", 32)
-	link := Markup("amber-cedar", ref, "Chart [v1] *draft*")
+	link := "[Chart](fennec-preview://amber-cedar/" + ref + ")"
 	parts := Parse("Result:\n" + link + "\nDone.")
 	if len(parts) != 3 || parts[1].Ref != ref || parts[0].Text != "Result:\n" || parts[2].Text != "Done." {
 		t.Fatal(parts)
@@ -28,10 +28,7 @@ func TestExplicitPreviewReferences(t *testing.T) {
 // with fennec-preview:, which iOS still renders.
 func TestPreviewLinkAndLegacyMarker(t *testing.T) {
 	ref := "pv_" + strings.Repeat("b", 32)
-	link := Markup("amber-cedar", ref, "Chart")
-	if link != "[Chart](fennec-preview://amber-cedar/"+ref+")" {
-		t.Fatal(link)
-	}
+	link := "[Chart](fennec-preview://amber-cedar/" + ref + ")"
 	for _, line := range []string{link, "![Chart](fennec-preview:" + ref + ")", "![Chart](http://127.0.0.1:47823/p/amber-cedar/" + ref + ")", "http://localhost:47823/p/amber-cedar/" + ref, "fennec-preview://amber-cedar/" + ref} {
 		if parts := Parse(line); len(parts) != 1 || parts[0].Ref != ref {
 			t.Fatalf("%q: %v", line, parts)

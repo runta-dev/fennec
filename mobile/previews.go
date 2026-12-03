@@ -40,8 +40,29 @@ func (s *Sessions) CachedPreview(session, ref, root string, foreground bool) (st
 	if err != nil {
 		return "", err
 	}
+	if state.Ready && state.Metadata.Kind == "audio" {
+		state.Path, err = preview.AudioPlaybackPath(state.Path)
+		if err != nil {
+			return "", err
+		}
+	}
 	data, err := json.Marshal(state)
 	return string(data), err
+}
+
+func (s *Sessions) CachedAttachment(id, name string, size int64, root string) (string, error) {
+	_, principal, _, signedIn := s.auth.manager.Session()
+	token, valid := principal.RuntaToken()
+	if !signedIn || !valid {
+		return "", errSignedOut
+	}
+	scope := sha256.Sum256([]byte(s.auth.environment.Key() + "\n" + token))
+	root = filepath.Join(root, hex.EncodeToString(scope[:]))
+	path, err := preview.CachedAttachment(root, id, name, size, func() ([]byte, error) { return s.ImageData(id, size) })
+	if err != nil {
+		return "", err
+	}
+	return preview.AudioPlaybackPath(path)
 }
 
 func (s *Sessions) previewClient(ctx context.Context) (*http.Client, func(), error) {
@@ -215,7 +236,3 @@ func (s *Sessions) UploadFile(address, sessionID, uploadID, localPath, name stri
 	data, err := json.Marshal(result)
 	return string(data), err
 }
-
-// PreviewMarkup is the reference to put in a message for a registered file:
-// a link that opens on the Mac from any terminal, shown inline by the app.
-func PreviewMarkup(session, ref, title string) string { return preview.Markup(session, ref, title) }
