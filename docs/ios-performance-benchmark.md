@@ -164,6 +164,7 @@ reuse a framework built from an older source snapshot. The archived
 Evaluated by `scripts/ios-perf-guard/judge.go`:
 - **Budget breach (`budget`)**: fails immediately when a metric's `p95` exceeds its threshold.
 - **Sustained regression (`regression`)**: fails when a metric's `median` is `> 20%` slower than the rolling baseline (median of the last 5 good runs) **and** exceeds its noise slack for **two consecutive runs**, reporting the commit range `since..until`.
+- **Workload growth (`workload`, FEN-835)**: the nightly fixture is regenerated from the live board, so a regression can come from more data rather than slower code. Before judging, `nightly.sh` asks `judge -dry` for each two-run regression's last good commit (`since`) and measures that commit on the same fixture (results in `raw/<run>/ab-<sha>/`). A regression stays a failure only when the new median is still `> 20%` and over the slack above the old commit's median. Otherwise it is listed under "Workload growth" in `latest.md` (`GROWTH` in the table, `workload_growth=` in `status.txt`) and does not fail the run; the metric's baseline restarts at that run. Budgets are never relaxed: a p95 over budget fails regardless. If the old commit produces no samples, the regression stays a failure with the A/B note.
 - **Missing metric (`missing`)**: fails if any expected metric has zero samples.
 
 ## 4. Nightly Guard & Result Files

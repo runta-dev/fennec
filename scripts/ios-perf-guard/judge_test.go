@@ -118,3 +118,74 @@ func TestSystemInputIncompleteAndRegression(t *testing.T) {
 		}
 	}
 }
+
+// twoSlowRuns builds a history whose next run with open_thread at value is a
+// two-run regression since good0001.
+func twoSlowRuns(t *testing.T, now time.Time) []Run {
+	t.Helper()
+	var history []Run
+	for i := 0; i < 3; i++ {
+		vals := allGoodValues()
+		vals["ios.open_thread_ms"] = []float64{80, 80, 80, 80, 80}
+		history = append(history, evaluate(vals, history, "good0001", now))
+	}
+	slow := allGoodValues()
+	slow["ios.open_thread_ms"] = []float64{130, 130, 130, 130, 130}
+	return append(history, evaluate(slow, history, "slow0001", now.Add(time.Hour)))
+}
+
+func TestReferenceAsSlowIsWorkloadGrowth(t *testing.T) {
+	now := time.Unix(1796256000, 0).UTC()
+	history := twoSlowRuns(t, now)
+	slow := allGoodValues()
+	slow["ios.open_thread_ms"] = []float64{135, 135, 135, 135, 135}
+	run := evaluate(slow, history, "slow0002", now.Add(2*time.Hour))
+	applyReferences(&run, map[string]map[string][]float64{"good0001": {"ios.open_thread_ms": {132, 133, 134}}})
+	if !run.Passed || len(run.Growth) != 1 || run.Growth[0].Reference != 133 {
+		t.Fatalf("expected workload growth, got failed=%+v growth=%+v", run.Failed, run.Growth)
+	}
+	if contains(run.Slow, "ios.open_thread_ms") || !contains(run.Rebased, "ios.open_thread_ms") {
+		t.Fatalf("growth run must rebase, slow=%v rebased=%v", run.Slow, run.Rebased)
+	}
+	if !strings.HasPrefix(oneLineStatus(run), "PASS") || !strings.Contains(oneLineStatus(run), "workload_growth=ios.open_thread_ms") {
+		t.Fatalf("status: %s", oneLineStatus(run))
+	}
+	if md := renderMarkdown(run, oneLineStatus(run), nil); !strings.Contains(md, "## Workload growth") || !strings.Contains(md, "| GROWTH |") {
+		t.Fatalf("markdown missing growth section:\n%s", md)
+	}
+	// The baseline restarts at the growth run, so the next run at the same
+	// level is neither slow nor failed.
+	history = append(history, run)
+	next := evaluate(slow, history, "next0001", now.Add(3*time.Hour))
+	if !next.Passed || contains(next.Slow, "ios.open_thread_ms") {
+		t.Fatalf("next run should judge against the rebased baseline: %+v slow=%v", next.Failed, next.Slow)
+	}
+}
+
+func TestReferenceFasterKeepsCodeRegression(t *testing.T) {
+	now := time.Unix(1796256000, 0).UTC()
+	history := twoSlowRuns(t, now)
+	slow := allGoodValues()
+	slow["ios.open_thread_ms"] = []float64{135, 135, 135, 135, 135}
+	run := evaluate(slow, history, "slow0002", now.Add(2*time.Hour))
+	applyReferences(&run, map[string]map[string][]float64{"good0001": {"ios.open_thread_ms": {82, 84, 86}}})
+	if run.Passed || len(run.Growth) != 0 || run.Failed[0].Reference != 84 {
+		t.Fatalf("expected code regression to stay failed, got %+v", run.Failed)
+	}
+	if md := renderMarkdown(run, oneLineStatus(run), nil); !strings.Contains(md, "Same-fixture A/B: `good0001` measured 84.0 ms") {
+		t.Fatalf("markdown missing A/B note:\n%s", md)
+	}
+}
+
+func TestReferenceWithoutSamplesKeepsRegressionAndBudget(t *testing.T) {
+	now := time.Unix(1796256000, 0).UTC()
+	history := twoSlowRuns(t, now)
+	slow := allGoodValues()
+	slow["ios.open_thread_ms"] = []float64{135, 135, 135, 135, 135}
+	slow["ios.cold_start_ms"] = []float64{3600, 3600, 3600, 3600, 3600}
+	run := evaluate(slow, history, "slow0002", now.Add(2*time.Hour))
+	applyReferences(&run, map[string]map[string][]float64{"good0001": {"ios.cold_start_ms": {3600}}})
+	if run.Passed || len(run.Failed) != 2 || len(run.Growth) != 0 {
+		t.Fatalf("budget and unmeasured regression must stay failed: %+v", run.Failed)
+	}
+}

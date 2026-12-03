@@ -76,35 +76,91 @@ type Run struct {
 	// A regression fails only when a metric appears in Slow for two consecutive runs.
 	Slow   []string  `json:"slow,omitempty"`
 	Failed []Finding `json:"failed,omitempty"`
+	// Growth lists two-run regressions that a same-fixture A/B against the
+	// last good commit attributed to a larger workload, not to code (FEN-835).
+	Growth []Finding `json:"growth,omitempty"`
+	// Rebased metrics start a new baseline at this run: older runs measured a
+	// smaller workload and are no longer comparable.
+	Rebased []string `json:"rebased,omitempty"`
 }
 
 // Finding is a metric over its budget, missing, or regressed for 2 consecutive runs.
 type Finding struct {
 	Metric   string  `json:"metric"`
 	Label    string  `json:"label"`
-	Kind     string  `json:"kind"` // "budget", "regression", or "missing"
+	Kind     string  `json:"kind"` // "budget", "regression", "missing", or "workload"
 	Value    float64 `json:"value"`
 	Limit    float64 `json:"limit"`
 	Baseline float64 `json:"baseline,omitempty"`
 	Unit     string  `json:"unit"`
 	Since    string  `json:"since,omitempty"`
 	Until    string  `json:"until,omitempty"`
+	// Reference is the median the Since commit measured on this run's fixture.
+	Reference float64 `json:"reference,omitempty"`
+	ABNote    string  `json:"ab_note,omitempty"`
+}
+
+// references maps a commit to the report files it produced on this run's
+// fixture: -reference SHA=report.json,report.json (repeatable).
+type references map[string][]string
+
+func (r references) String() string { return fmt.Sprint(map[string][]string(r)) }
+
+func (r references) Set(value string) error {
+	sha, paths, ok := strings.Cut(value, "=")
+	if !ok || sha == "" || paths == "" {
+		return fmt.Errorf("want SHA=report.json[,report.json]")
+	}
+	r[sha] = append(r[sha], strings.Split(paths, ",")...)
+	return nil
 }
 
 func judge(args []string) error {
 	fs := flag.NewFlagSet("judge", flag.ExitOnError)
 	dir := fs.String("results", "", "results directory: status.txt, latest.md, latest.json, history.jsonl, runs/")
 	source := fs.String("source", "", "git commit SHA measured")
+	dry := fs.Bool("dry", false, "write nothing; print each two-run regression's last good commit as \"since SHA\"")
+	refs := references{}
+	fs.Var(refs, "reference", "SHA=report.json,... measured by a last good commit on this run's fixture (repeatable)")
 	fs.Parse(args)
 	inputs := fs.Args()
 	if *dir == "" || len(inputs) == 0 {
 		return fmt.Errorf("usage: judge -results DIR -source SHA report.json...")
 	}
 
+	values, provenance, notes := readReports(inputs)
+	history := readHistory(filepath.Join(*dir, "history.jsonl"))
+	run := evaluate(values, history, *source, time.Now().UTC())
+	if *dry {
+		seen := map[string]bool{}
+		for _, f := range run.Failed {
+			if f.Kind == "regression" && f.Since != "" && !seen[f.Since] {
+				seen[f.Since] = true
+				fmt.Printf("since %s\n", f.Since)
+			}
+		}
+		return nil
+	}
+	if len(refs) > 0 {
+		measured := map[string]map[string][]float64{}
+		for sha, paths := range refs {
+			refValues, _, refNotes := readReports(paths)
+			measured[sha] = refValues
+			for _, n := range refNotes {
+				notes = append(notes, "A/B "+short(sha)+": "+n)
+			}
+		}
+		applyReferences(&run, measured)
+	}
+
+	return persist(*dir, run, provenance, notes)
+}
+
+// readReports merges the metric samples of benchmark report files.
+func readReports(inputs []string) (map[string][]float64, map[string]any, []string) {
 	values := map[string][]float64{}
 	provenance := map[string]any{}
 	var notes []string
-
 	for _, path := range inputs {
 		raw, err := os.ReadFile(path)
 		if err != nil {
@@ -132,15 +188,63 @@ func judge(args []string) error {
 			}
 		}
 	}
+	return values, provenance, notes
+}
 
-	history := readHistory(filepath.Join(*dir, "history.jsonl"))
-	run := evaluate(values, history, *source, time.Now().UTC())
+// applyReferences re-judges each two-run regression against the last good
+// commit measured on the same fixture. When the old code is just as slow, the
+// slowdown came from the workload: it is reported as growth, not failed, and
+// the metric's baseline restarts here. Budget failures are never changed.
+func applyReferences(run *Run, measured map[string]map[string][]float64) {
+	var failed []Finding
+	for _, f := range run.Failed {
+		if f.Kind != "regression" {
+			failed = append(failed, f)
+			continue
+		}
+		refValues, ok := measured[f.Since]
+		samples := append([]float64(nil), refValues[f.Metric]...)
+		if !ok || len(samples) == 0 {
+			f.ABNote = "last good commit produced no samples on this fixture"
+			failed = append(failed, f)
+			continue
+		}
+		sort.Float64s(samples)
+		ref := round2(median(samples))
+		f.Reference = ref
+		var slack float64
+		for _, b := range budgets {
+			if b.Metric == f.Metric {
+				slack = b.Slack
+			}
+		}
+		if f.Value > ref*1.20 && f.Value-ref > slack {
+			f.ABNote = "slower than the last good commit on the same fixture"
+			failed = append(failed, f)
+			continue
+		}
+		f.Kind = "workload"
+		f.ABNote = "last good commit is as slow on the same fixture"
+		run.Growth = append(run.Growth, f)
+		run.Rebased = append(run.Rebased, f.Metric)
+		var slow []string
+		for _, metric := range run.Slow {
+			if metric != f.Metric {
+				slow = append(slow, metric)
+			}
+		}
+		run.Slow = slow
+	}
+	run.Failed = failed
+	run.Passed = len(run.Failed) == 0
+}
 
-	if err := os.MkdirAll(filepath.Join(*dir, "runs"), 0755); err != nil {
+func persist(dir string, run Run, provenance map[string]any, notes []string) error {
+	if err := os.MkdirAll(filepath.Join(dir, "runs"), 0755); err != nil {
 		return err
 	}
 	line, _ := json.Marshal(run)
-	f, err := os.OpenFile(filepath.Join(*dir, "history.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	f, err := os.OpenFile(filepath.Join(dir, "history.jsonl"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
 	if err != nil {
 		return err
 	}
@@ -155,13 +259,13 @@ func judge(args []string) error {
 		"notes":        notes,
 	}
 	pretty, _ := json.MarshalIndent(payload, "", "  ")
-	_ = os.WriteFile(filepath.Join(*dir, "latest.json"), append(pretty, '\n'), 0644)
+	_ = os.WriteFile(filepath.Join(dir, "latest.json"), append(pretty, '\n'), 0644)
 	stamp := strings.NewReplacer(":", "", "-", "").Replace(run.At)
-	_ = os.WriteFile(filepath.Join(*dir, "runs", stamp+".json"), append(pretty, '\n'), 0644)
-	_ = os.WriteFile(filepath.Join(*dir, "status.txt"), []byte(statusLine+"\n"), 0644)
+	_ = os.WriteFile(filepath.Join(dir, "runs", stamp+".json"), append(pretty, '\n'), 0644)
+	_ = os.WriteFile(filepath.Join(dir, "status.txt"), []byte(statusLine+"\n"), 0644)
 
 	md := renderMarkdown(run, statusLine, notes)
-	_ = os.WriteFile(filepath.Join(*dir, "latest.md"), []byte(md), 0644)
+	_ = os.WriteFile(filepath.Join(dir, "latest.md"), []byte(md), 0644)
 	fmt.Print(md)
 
 	if !run.Passed {
@@ -277,6 +381,9 @@ func baseline(history []Run, metric string) float64 {
 			continue
 		}
 		v = append(v, m)
+		if contains(r.Rebased, metric) {
+			break // older runs measured a smaller workload
+		}
 	}
 	if len(v) == 0 {
 		return math.NaN()
@@ -311,8 +418,16 @@ func oneLineStatus(run Run) string {
 		loc := time.FixedZone("UTC+8", 8*3600)
 		atDisplay = t.In(loc).Format("2006-01-02 15:04 (UTC+8)")
 	}
+	growth := ""
+	if len(run.Growth) > 0 {
+		var parts []string
+		for _, f := range run.Growth {
+			parts = append(parts, fmt.Sprintf("%s(med=%.1f%s,old=%.1f%s@%s)", f.Metric, f.Value, f.Unit, f.Reference, f.Unit, short(f.Since)))
+		}
+		growth = " | workload_growth=" + strings.Join(parts, ",")
+	}
 	if run.Passed {
-		return fmt.Sprintf("PASS | %s | commit=%s | %d/%d ok", atDisplay, short(run.Source), len(run.Medians), len(budgets))
+		return fmt.Sprintf("PASS | %s | commit=%s | %d/%d ok%s", atDisplay, short(run.Source), len(run.Medians), len(budgets), growth)
 	}
 	var parts []string
 	for _, f := range run.Failed {
@@ -325,7 +440,7 @@ func oneLineStatus(run Run) string {
 			parts = append(parts, fmt.Sprintf("%s(med=%.1f%s,base=%.1f%s,since=%s..%s)", f.Metric, f.Value, f.Unit, f.Baseline, f.Unit, short(f.Since), short(f.Until)))
 		}
 	}
-	return fmt.Sprintf("FAIL | %s | commit=%s | failed=%s", atDisplay, short(run.Source), strings.Join(parts, ","))
+	return fmt.Sprintf("FAIL | %s | commit=%s | failed=%s%s", atDisplay, short(run.Source), strings.Join(parts, ","), growth)
 }
 
 func renderMarkdown(run Run, statusLine string, notes []string) string {
@@ -347,7 +462,27 @@ func renderMarkdown(run Run, statusLine string, notes []string) string {
 				}
 				fmt.Fprintf(&b, "- FAIL %s (`%s`): median %.1f %s vs baseline %.1f %s (+%.0f%%, 2 consecutive runs); slow since `%s`..`%s`\n",
 					f.Label, f.Metric, f.Value, f.Unit, f.Baseline, f.Unit, pct, short(f.Since), short(f.Until))
+				if f.ABNote != "" {
+					ref := "-"
+					if f.Reference > 0 {
+						ref = fmt.Sprintf("%.1f %s", f.Reference, f.Unit)
+					}
+					fmt.Fprintf(&b, "  - Same-fixture A/B: `%s` measured %s; %s\n", short(f.Since), ref, f.ABNote)
+				}
 			}
+		}
+		b.WriteString("\n")
+	}
+	if len(run.Growth) > 0 {
+		b.WriteString("## Workload growth (not a code regression)\n\n")
+		b.WriteString("Slower than the history baseline for two runs, but the last good commit is as slow on this run's fixture, so the data grew. Budgets still apply; the baseline restarts at this run.\n\n")
+		for _, f := range run.Growth {
+			pct := 0.0
+			if f.Baseline > 0 {
+				pct = (f.Value/f.Baseline - 1) * 100
+			}
+			fmt.Fprintf(&b, "- GROWTH %s (`%s`): median %.1f %s vs baseline %.1f %s (+%.0f%%); last good `%s` on the same fixture: %.1f %s\n",
+				f.Label, f.Metric, f.Value, f.Unit, f.Baseline, f.Unit, pct, short(f.Since), f.Reference, f.Unit)
 		}
 		b.WriteString("\n")
 	}
@@ -363,6 +498,8 @@ func renderMarkdown(run Run, statusLine string, notes []string) string {
 		st := "OK"
 		if flagged(run, bd.Metric) {
 			st = "FAIL"
+		} else if contains(run.Rebased, bd.Metric) {
+			st = "GROWTH"
 		} else if contains(run.Slow, bd.Metric) {
 			st = "WARN (1/2)"
 		}

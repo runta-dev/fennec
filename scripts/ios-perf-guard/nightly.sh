@@ -45,6 +45,8 @@ SHA=${1:-$(git -C "$REPO" rev-parse origin/main)}
 if [ ! -d "$TREE" ]; then git -C "$REPO" worktree add -q --detach "$TREE" "$SHA" || exit 2; fi
 git -C "$TREE" checkout -q --detach --force "$SHA" || exit 2
 work=$(mktemp -d /tmp/ios-perf-guard.XXXXXX)
+# Keep a private copy: a same-fixture A/B reruns this script for an older commit.
+cp "${BASH_SOURCE[0]}" "$work/nightly.sh" || exit 2
 archive="$RESULTS/raw/$(date -u +%Y%m%dT%H%M%SZ)-${SHA:0:8}"
 mkdir -p "$archive"
 log "measuring iOS commit $SHA in $work"
@@ -172,7 +174,37 @@ if [ "${#reports[@]}" -eq 0 ]; then
   exit 2
 fi
 
-"$work/ios-perf-guard" judge -results "$RESULTS" -source "$SHA" "${reports[@]}"
+# FEN-835: a two-run regression may come from the workload, not the code; the
+# fixture is regenerated from the live board every night. Measure each last
+# good commit on this same fixture; the judge only fails metrics where the new
+# code is slower than it, and reports the rest as workload growth.
+since=()
+ref_args=()
+if [ -z "${IOS_PERF_GUARD_NO_AB:-}" ]; then
+  mapfile -t since < <("$work/ios-perf-guard" judge -dry -results "$RESULTS" -source "$SHA" "${reports[@]}" | awk '$1 == "since" { print $2 }' | head -n 2)
+fi
+if [ "${#since[@]}" -gt 0 ]; then
+  ssh "${SSH_OPTS[@]}" "$WORKER" 'rmdir ~/.cache/ios-perf-guard/run.lock' 2>/dev/null || true
+  remote_locked=0
+  for old in "${since[@]}"; do
+    ab="$archive/ab-${old:0:8}"
+    mkdir -p "$ab"
+    log "two-run regression since $old: measuring it on the same fixture"
+    IOS_PERF_GUARD_NO_AB=1 IOS_PERF_GUARD_RESULTS="$ab" IOS_PERF_GUARD_FIXTURE="$work/fixture.json" \
+      bash "$work/nightly.sh" "$old" > "$ab/nightly.log" 2>&1
+    log "A/B measurement of $old exited $? (log: $ab/nightly.log)"
+    files=()
+    for kind in unit launch input; do
+      if [ -f "$ab/raw-$kind.json" ]; then files+=("$ab/raw-$kind.json"); fi
+    done
+    if [ "${#files[@]}" -gt 0 ]; then
+      ref_args+=(-reference "$old=$(IFS=,; echo "${files[*]}")")
+    fi
+  done
+  git -C "$TREE" checkout -q --detach --force "$SHA" || true
+fi
+
+"$work/ios-perf-guard" judge -results "$RESULTS" -source "$SHA" "${ref_args[@]}" "${reports[@]}"
 judge_rc=$?
 if [ "$ssh_rc" -ne 0 ]; then log "XCTest/native runner failed (ssh_rc=$ssh_rc)"; exit 2; fi
 exit "$judge_rc"
