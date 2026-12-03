@@ -42,7 +42,7 @@ func newWrappedFake(t *testing.T, found []string, input string, tty bool) *wrapp
 			if err := os.MkdirAll(dir, 0700); err != nil {
 				return err
 			}
-			return os.WriteFile(filepath.Join(dir, "index.html"), []byte("deck"), 0600)
+			return os.WriteFile(filepath.Join(dir, "index.html"), []byte(`<body class="story"><script>old()</script></body>`), 0600)
 		},
 		collect: func(string, wrapped.Options) wrapped.Report {
 			f.collected++

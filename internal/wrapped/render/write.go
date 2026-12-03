@@ -1,6 +1,8 @@
 package render
 
 import (
+	"bytes"
+	"crypto/rand"
 	"fmt"
 	"io"
 	"os"
@@ -126,4 +128,49 @@ func write(r wrapped.Report, dir, chrome, name string, log io.Writer, desktop bo
 	}
 	fmt.Fprintf(log, "wrote %s\n", filepath.Join(dir, "index.html"))
 	return nil
+}
+
+// RefreshStory updates the final inline script in a cached Wrapped deck.
+// The embedded card PNGs and the report that produced them stay on this device.
+func RefreshStory(path string) error {
+	dir, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	name := filepath.Base(path)
+	page, err := dir.ReadFile(name)
+	if err != nil {
+		return err
+	}
+	const opening = "<script>"
+	const closing = "</script>"
+	start := bytes.LastIndex(page, []byte(opening))
+	end := bytes.LastIndex(page, []byte(closing))
+	if start < 0 || end < start+len(opening) || !bytes.Contains(page[:start], []byte(`<body class="story">`)) {
+		return fmt.Errorf("unrecognized Wrapped page")
+	}
+	start += len(opening)
+	js, err := assets.ReadFile("assets/story.js")
+	if err != nil {
+		return err
+	}
+	if bytes.Equal(page[start:end], js) {
+		return nil
+	}
+	tempName := ".wrapped-page-" + rand.Text()
+	tmp, err := dir.OpenFile(tempName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return err
+	}
+	defer dir.Remove(tempName)
+	_, err = io.Copy(tmp, io.MultiReader(bytes.NewReader(page[:start]), bytes.NewReader(js), bytes.NewReader(page[end:])))
+	closeErr := tmp.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return dir.Rename(tempName, name)
 }

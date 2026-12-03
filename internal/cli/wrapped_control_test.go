@@ -211,6 +211,10 @@ func TestWrappedRunnerReopenReusesLastPageWithoutRerun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	page, err := os.ReadFile(view.Result.Path)
+	if err != nil || !strings.Contains(string(page), "pngBlob(sv,name())") {
+		t.Fatalf("reopened page lacks current export handler: %v", err)
+	}
 	if got := res.(wrappedResult).Path; got != view.Result.Path || filepath.Base(got) != "index.html" {
 		t.Fatalf("reopen path %q, want %q", got, view.Result.Path)
 	}

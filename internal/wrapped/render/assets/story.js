@@ -240,7 +240,8 @@
     // Place the byline in the spare margin below the baked footer.
     ctx.scale(canvas.width/1080,canvas.height/1920);
     ctx.font='600 28px '+getComputedStyle(el.closest('.card')).fontFamily;
-    ctx.fillStyle='#202020';
+    var bg=ctx.getImageData(Math.floor(canvas.width/2),Math.floor(canvas.height*1870/1920),1,1).data;
+    ctx.fillStyle=(.299*bg[0]+.587*bg[1]+.114*bg[2]>140)?'#202020':'#fff';
     ctx.textAlign='center';
     ctx.fillText(who,540,1882,888);
     return new Promise(function(resolve,reject){

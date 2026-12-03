@@ -572,6 +572,9 @@ func (r *wrappedRunner) reopenPage(page string) (wrappedResult, error) {
 	if _, err := os.Stat(page); err != nil {
 		return wrappedResult{}, &control.Fault{Code: "page_missing", Message: "Your Wrapped page is gone; open it again from the start", Cause: err}
 	}
+	if err := render.RefreshStory(page); err != nil {
+		return wrappedResult{}, &control.Fault{Code: "open_failed", Message: "Could not refresh your Wrapped page. Regenerate it on this device.", Cause: err}
+	}
 	if err := r.io.open(page); err != nil {
 		log.Printf("wrapped.reopen browser error: %v", err)
 		return wrappedResult{}, &control.Fault{Code: "open_failed", Message: "Could not open your Wrapped page in a browser", Cause: err}

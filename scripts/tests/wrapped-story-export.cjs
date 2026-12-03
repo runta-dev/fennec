@@ -3,11 +3,6 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const {File} = require('node:buffer');
 const story = fs.readFileSync(require.resolve('../../internal/wrapped/render/assets/story.js'), 'utf8');
-const section = (start, end) => {
-  const a = story.indexOf(start), b = story.indexOf(end, a);
-  assert.ok(a >= 0 && b > a);
-  return story.slice(a, b);
-};
 
 function button(attributes) {
   return {
@@ -25,15 +20,21 @@ const share = button({'data-png': png, 'data-share': 'My Agents Wrapped'});
 const field = button({});
 const note = {dataset: {base: 'You ship.', greeting: 'you ship.'}};
 const elements = {'.sv':[save,second], '.stage .sv':[save,second], '.sx':[share], '.sa':[all], '.ntext[data-base]':[note]};
+const style = {setProperty() {}};
+const classList = {contains: () => false, toggle() {}};
+elements['.story .stage .card'] = [{classList}];
+const controls = {nm: field, stage: button({}), go: button({})};
 const document = {
+  body: {style, classList, appendChild() {}}, documentElement: {style},
   querySelectorAll: s => elements[s] || [],
-  getElementById: id => id === 'nm' ? field : null,
+  getElementById: id => controls[id] || null,
   querySelector: () => null,
   createElement(tag) {
+    if (tag === 'a') return {style:{}, click(){receive(this.href);}};
     assert.equal(tag, 'canvas');
     let label;
     return {
-      getContext: () => ({drawImage(){}, scale(){}, fillText(text){label=text;}}),
+      getContext: () => ({drawImage(){}, getImageData: () => ({data:[255,255,255,255]}), scale(){}, fillText(text){label=text;}}),
       toBlob: done => done(new Blob([original, label]))
     };
   }
@@ -42,13 +43,12 @@ let receive;
 field.value = '';
 const ctx = {document, Blob, File, Uint8Array, TextEncoder, atob,
   Image: class {async decode() {}}, getComputedStyle: () => ({fontFamily:'sans-serif'}),
-  toast: msg => {if (msg.startsWith('Could not')) throw Error(msg);},
-  download: blob => receive(blob),
+  innerWidth: 1080, innerHeight: 1920, addEventListener(){}, clearTimeout(){}, setTimeout(){},
+  window: {matchMedia: () => ({matches:true})}, URL: {createObjectURL: blob => blob},
   navigator: {canShare: () => true, share: async ({files}) => receive(files[0])}
 };
-vm.runInNewContext(section('  var nm=', '  function start()') +
-  section('  async function pngBlob', '  function intent') +
-  section("  [].forEach.call(document.querySelectorAll('.sx')", '  pbs.forEach'), ctx);
+vm.runInNewContext(story, ctx);
+for (const control of [save, second, all, share]) assert.equal(typeof control.click, "function");
 
 async function check() {
   for (const typed of ['Ke', 'Renée', '  ']) {

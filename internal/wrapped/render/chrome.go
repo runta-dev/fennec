@@ -387,19 +387,7 @@ const captureReadyJS = `(async()=>{
   await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
 })()`
 
-// Screenshot renders page (a card's HTML) to png using this browser session.
-func (b *chromeBrowser) Screenshot(page []byte, png string) error {
-	b.seq++
-	file := filepath.Join(b.dir, fmt.Sprintf("card-%d.html", b.seq))
-	if err := os.WriteFile(file, page, 0600); err != nil {
-		return err
-	}
-	out, err := filepath.Abs(png)
-	if err != nil {
-		return err
-	}
-	_ = b.setDeadline(time.Minute)
-
+func (b *chromeBrowser) navigateFile(file string) error {
 	var loadEvents []cdpMessage
 	onEvent := func(ev cdpMessage) {
 		if ev.SessionID != "" && ev.SessionID != b.session {
@@ -415,17 +403,17 @@ func (b *chromeBrowser) Screenshot(page []byte, png string) error {
 	}
 	fileURL := (&url.URL{Scheme: "file", Path: file}).String()
 	if err := b.call("Page.navigate", map[string]any{"url": fileURL}, &nav, onEvent); err != nil {
-		return fmt.Errorf("chrome screenshot failed: %w", err)
+		return err
 	}
 	if nav.ErrorText != "" {
-		return fmt.Errorf("chrome screenshot failed: navigate: %s", nav.ErrorText)
+		return fmt.Errorf("navigate: %s", nav.ErrorText)
 	}
 	if !hasLoadEvent(loadEvents, nav.LoaderID) {
 		for {
 			ev, err := b.readMessage()
 			if err != nil {
 				b.failed = true
-				return fmt.Errorf("chrome screenshot failed: wait for load: %w", err)
+				return fmt.Errorf("wait for load: %w", err)
 			}
 			if ev.ID != 0 {
 				continue
@@ -437,6 +425,25 @@ func (b *chromeBrowser) Screenshot(page []byte, png string) error {
 				break
 			}
 		}
+	}
+	return nil
+}
+
+// Screenshot renders page (a card's HTML) to png using this browser session.
+func (b *chromeBrowser) Screenshot(page []byte, png string) error {
+	b.seq++
+	file := filepath.Join(b.dir, fmt.Sprintf("card-%d.html", b.seq))
+	if err := os.WriteFile(file, page, 0600); err != nil {
+		return err
+	}
+	out, err := filepath.Abs(png)
+	if err != nil {
+		return err
+	}
+	_ = b.setDeadline(time.Minute)
+
+	if err := b.navigateFile(file); err != nil {
+		return fmt.Errorf("chrome screenshot failed: %w", err)
 	}
 	if err := b.call("Runtime.evaluate", map[string]any{
 		"expression":   captureReadyJS,
