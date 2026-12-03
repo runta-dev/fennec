@@ -61,6 +61,7 @@ check-ui:
 	node scripts/tests/session-row.cjs
 	node scripts/tests/preparation-state.cjs
 	node scripts/tests/login-state.cjs
+	node scripts/tests/account-menu.cjs
 	node scripts/tests/takeover-state.cjs
 	node scripts/tests/get-started-state.cjs
 	node scripts/tests/fox-motion.cjs

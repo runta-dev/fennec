@@ -102,7 +102,16 @@ function closeNativeAccountMenus(){
   document.querySelectorAll('.native-account-menu-list').forEach(list=>{list.hidden=true;});
   document.querySelectorAll('.native-account-menu-button').forEach(button=>button.setAttribute('aria-expanded','false'));
 }
+// The 44px account card, the agent fold and the panel all clip overflow, so the
+// open menu is fixed to the viewport next to its button, as session actions are.
+function placeNativeAccountMenu(button,list){
+  const anchor=button.getBoundingClientRect(),box=list.getBoundingClientRect();
+  list.style.left=Math.max(8,Math.min(anchor.right-box.width,innerWidth-box.width-8))+'px';
+  list.style.top=(anchor.bottom+box.height+8<=innerHeight?anchor.bottom+4:Math.max(8,anchor.top-box.height-4))+'px';
+}
 document.addEventListener('click',()=>closeNativeAccountMenus());
+document.addEventListener('scroll',()=>closeNativeAccountMenus(),true);
+window.addEventListener('resize',()=>closeNativeAccountMenus());
 document.addEventListener('keydown',event=>{
  if(event.key==='Escape'&&document.querySelector('.native-account-menu-list:not([hidden])')){
   event.preventDefault();
@@ -462,7 +471,7 @@ window.renderAgents = agents => {
             event.stopPropagation();
             const open=!menuList.hidden;
             closeNativeAccountMenus();
-            if(!open){menuList.hidden=false;menuButton.setAttribute('aria-expanded','true');}
+            if(!open){menuList.hidden=false;menuButton.setAttribute('aria-expanded','true');placeNativeAccountMenu(menuButton,menuList);}
           };
           menu.append(menuButton,menuList);accountRow.append(menu);
           card.append(accountRow);
