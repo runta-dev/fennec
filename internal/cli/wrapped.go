@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -245,7 +246,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	}
 	page := filepath.Join(dir, "index.html")
 	if reason == "" {
-		if err := w.open(page); err == nil {
+		if err := w.openPage(page); err == nil {
 			fmt.Fprintf(w.stderr, "Opened your %d Wrapped in your browser.\n", f.year)
 			fmt.Fprintln(w.stdout, page)
 			return nil
@@ -358,6 +359,43 @@ func browserBlock(noOpen bool, getenv func(string) string, goos string, stdinTTY
 	}
 	return ""
 }
+
+// Keep index.html as the recorded page. A fresh sibling on each launch gives
+// Chrome a distinct file URL and preserves relative links to the deck assets.
+func (w wrappedIO) openPage(page string) error {
+	dir := filepath.Dir(page)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	src, err := os.Open(page)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+	path := filepath.Join(dir, "fennec-wrapped-open-"+rand.Text()+".html")
+	dst, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(dst, src)
+	err = errors.Join(err, dst.Close())
+	if err == nil {
+		err = w.open(path)
+	}
+	if err != nil {
+		os.Remove(path)
+		return err
+	}
+	for _, entry := range entries {
+		if entry.Type().IsRegular() && wrappedOpenFile.MatchString(entry.Name()) {
+			_ = os.Remove(filepath.Join(dir, entry.Name()))
+		}
+	}
+	return nil
+}
+
+var wrappedOpenFile = regexp.MustCompile(`^fennec-wrapped-open-[A-Z2-7]{26,}\.html$`)
 
 // openCommand is the default-browser opener for goos.
 func openCommand(goos, path string) (string, []string) {

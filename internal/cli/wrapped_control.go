@@ -407,7 +407,7 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 	page := filepath.Join(dir, "index.html")
 	r.setStage(job, wrapped.StageOpen, 0, 0, "")
 	openStart := r.clock()
-	if err := r.io.open(page); err != nil {
+	if err := r.io.openPage(page); err != nil {
 		job.openMs = r.clock().Sub(openStart).Milliseconds()
 		faultCode, faultMessage = "open_failed", "Could not open your Wrapped page in a browser"
 		r.fail(job, faultCode, faultMessage)
@@ -443,7 +443,7 @@ func (r *wrappedRunner) write(ctx context.Context) (any, error) {
 		return nil, err
 	}
 	page := filepath.Join(dir, "index.html")
-	if err := r.io.open(page); err != nil {
+	if err := r.io.openPage(page); err != nil {
 		log.Printf("wrapped.ask browser error: %v", err)
 		return nil, &control.Fault{Code: "open_failed", Message: "Could not open your Wrapped page in a browser", Cause: err}
 	}
@@ -575,7 +575,7 @@ func (r *wrappedRunner) reopenPage(page string) (wrappedResult, error) {
 	if err := render.RefreshStory(page); err != nil {
 		return wrappedResult{}, &control.Fault{Code: "open_failed", Message: "Could not refresh your Wrapped page. Regenerate it on this device.", Cause: err}
 	}
-	if err := r.io.open(page); err != nil {
+	if err := r.io.openPage(page); err != nil {
 		log.Printf("wrapped.reopen browser error: %v", err)
 		return wrappedResult{}, &control.Fault{Code: "open_failed", Message: "Could not open your Wrapped page in a browser", Cause: err}
 	}

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -14,6 +15,7 @@ import (
 	"fennec/internal/audit"
 	"fennec/internal/control"
 	"fennec/internal/wrapped"
+	"fennec/internal/wrapped/render"
 )
 
 func TestWrappedOpenSurfacesFaultsAndLaunchLog(t *testing.T) {
@@ -211,7 +213,13 @@ func TestWrappedRunnerReopenReusesLastPageWithoutRerun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	page, err := os.ReadFile(view.Result.Path)
+	if len(f.opened) != opened+1 || f.opened[len(f.opened)-1] == f.opened[opened-1] {
+		t.Fatalf("opened %v", f.opened)
+	}
+	if _, err := os.Stat(f.opened[opened-1]); !os.IsNotExist(err) {
+		t.Fatalf("previous open path survived Open again: %v", err)
+	}
+	page, err := os.ReadFile(f.opened[opened])
 	if err != nil || !strings.Contains(string(page), "pngBlob(sv,name())") {
 		t.Fatalf("reopened page lacks current export handler: %v", err)
 	}
@@ -220,9 +228,6 @@ func TestWrappedRunnerReopenReusesLastPageWithoutRerun(t *testing.T) {
 	}
 	if f.collected != collected || len(f.asked) != asked || len(f.decks) != decks {
 		t.Fatalf("reopen re-ran: collect %d->%d ask %d->%d decks %d->%d", collected, f.collected, asked, len(f.asked), decks, len(f.decks))
-	}
-	if len(f.opened) != opened+1 || f.opened[len(f.opened)-1] != view.Result.Path {
-		t.Fatalf("opened %v", f.opened)
 	}
 	if after := r.snapshot(); after.State != "done" || after.Result == nil || after.Result.Path != view.Result.Path {
 		t.Fatalf("reopen changed the job: %+v", after)
@@ -432,7 +437,7 @@ func TestWrappedRunnerReadyRecordPersistsInDesktopSettings(t *testing.T) {
 	r2 := &wrappedRunner{io: f.io, logPath: filepath.Join(home, "wrapped-launch.log"), now: time.Now}
 	r2.loadRecord = restarted.wrappedOutput
 	opens := len(f.opened)
-	if _, err := r2.reopen(context.Background(), nil); err != nil || len(f.opened) != opens+1 || f.opened[opens] != view.Result.Path {
+	if _, err := r2.reopen(context.Background(), nil); err != nil || len(f.opened) != opens+1 || filepath.Dir(f.opened[opens]) != filepath.Dir(view.Result.Path) {
 		t.Fatalf("reopen after restart: %v opened=%v", err, f.opened)
 	}
 
@@ -521,5 +526,37 @@ func TestWrappedClearForgetsReadyRecordWhilePageFileStays(t *testing.T) {
 	}
 	if got := refresh(); got.Ready == nil || got.Ready.Path == "" {
 		t.Fatalf("a new run must write a record again: %+v", got.Ready)
+	}
+}
+
+func TestDesktopRegenerateOpensNewDocument(t *testing.T) {
+	f := newAskFake(t, "", false)
+	f.io.writeDeck = render.WriteDesktop
+	r := &wrappedRunner{io: f.io, logPath: filepath.Join(t.TempDir(), "wrapped.log"), now: time.Now}
+	var lastPath string
+	var lastDeck []byte
+	for i, request := range []string{`{"read_consent":true}`, `{"read_consent":true,"ask_agents":true}`} {
+		if _, err := r.open(context.Background(), json.RawMessage(request)); err != nil {
+			t.Fatal(err)
+		}
+		view := waitWrappedJob(r, 5*time.Second)
+		if view.State != "done" || view.Result == nil || len(f.opened) != i+1 {
+			t.Fatalf("run %d: %+v, opened %v", i, view, f.opened)
+		}
+		path := f.opened[i]
+		deck, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		current, err := os.ReadFile(view.Result.Path)
+		if err != nil || !bytes.Equal(deck, current) || bytes.Equal(deck, lastDeck) || path == lastPath {
+			t.Fatalf("run %d did not open the new document at a fresh path: %s (%v)", i, path, err)
+		}
+		if i > 0 {
+			if _, err := os.Stat(lastPath); !os.IsNotExist(err) {
+				t.Fatalf("previous open path still present: %v", err)
+			}
+		}
+		lastPath, lastDeck = path, deck
 	}
 }

@@ -207,7 +207,7 @@ func TestWrappedYesOpensCachePageAndRebuilds(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := filepath.Join(f.io.cacheDir, "fennec", "wrapped", "2026", "index.html")
-	if len(f.opened) != 1 || f.opened[0] != page || f.stdout.String() != page+"\n" {
+	if len(f.opened) != 1 || filepath.Dir(f.opened[0]) != filepath.Dir(page) || f.stdout.String() != page+"\n" {
 		t.Fatalf("opened %v stdout %q", f.opened, f.stdout.String())
 	}
 	got := f.stderr.String()
@@ -1021,7 +1021,7 @@ func TestWrappedDefaultRenderAvoidsDownloads(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := filepath.Join(f.io.cacheDir, "fennec", "wrapped", "2026", "index.html")
-	if !reflect.DeepEqual(f.opened, []string{want}) {
+	if len(f.opened) != 1 || filepath.Dir(f.opened[0]) != filepath.Dir(want) {
 		t.Fatalf("opened %v", f.opened)
 	}
 	f.io.cacheDir = downloads
