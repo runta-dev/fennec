@@ -467,9 +467,34 @@ impl FennecWindow {
             )
     }
 
-    /// The head of a project's Settings and Knowledge pages: back to the
-    /// project, its icon and name, and what the page is.
-    fn page_head(&self, p: &Project, subtitle: &str, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(crate) fn integrations_page(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .bg(c("background"))
+            .child(self.page_head(p, "monitor_integrations", cx))
+            .child(
+                div()
+                    .id("integrations-body")
+                    .flex_1()
+                    .min_w_0()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .w_full()
+                            .max_w(px(760.0))
+                            .pb(px(40.0))
+                            .px(px(28.0))
+                            .pt(px(16.0))
+                            .child(self.integrations_view(&p.id, cx)),
+                    ),
+            )
+    }
+
+    /// The head of a project's Settings, Knowledge and Integrations pages.
+    pub(crate) fn page_head(&self, p: &Project, subtitle: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let back = p.id.clone();
         h_flex()
         .id("settings-head")
@@ -791,7 +816,7 @@ impl FennecWindow {
                 let toggle = div()
                     .id(SharedString::from(format!("dispatch-pool-{agent}")))
                     .p(px(6.0))
-                    .rounded_full()
+                    .rounded(px(ui::control_radius(27.0)))
                     .opacity(if locked { 0.45 } else { 1.0 })
                     .when(!locked, |d| {
                         d.hover(|s| s.bg(c("f_line"))).active(|s| s.bg(ui::press_bg())).on_click(cx.listener(

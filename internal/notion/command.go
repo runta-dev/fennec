@@ -9,14 +9,15 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
 
-// Command handles `fennec-terminal notion <poll|reply|status|auth-start|login-token|tools>`.
+// Command handles `fennec-terminal notion <poll|reply|read|search|status|auth-start|login-token|tools>`.
 func Command(ctx context.Context, home string, args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: fennec-terminal notion <poll|reply|status|auth-start|login-token|tools> [flags]")
+		return errors.New("usage: fennec-terminal notion <poll|reply|read|search|status|auth-start|login-token|tools> [flags]")
 	}
 	sub := args[0]
 	rest := args[1:]
@@ -25,6 +26,10 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 		return pollCommand(ctx, home, rest, stdout)
 	case "reply":
 		return replyCommand(ctx, home, rest, stdin, stdout)
+	case "read":
+		return readCommand(ctx, home, rest, stdout)
+	case "search":
+		return searchCommand(ctx, home, rest, stdout)
 	case "status":
 		return statusCommand(ctx, home, rest, stdout)
 	case "auth-start":
@@ -34,7 +39,7 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 	case "tools":
 		return toolsCommand(ctx, home, rest, stdout)
 	default:
-		return fmt.Errorf("notion: unknown subcommand %q (expected poll, reply, status, auth-start, login-token, or tools)", sub)
+		return fmt.Errorf("notion: unknown subcommand %q (expected poll, reply, read, search, status, auth-start, login-token, or tools)", sub)
 	}
 }
 
@@ -95,6 +100,66 @@ func replyCommand(ctx context.Context, home string, args []string, stdin io.Read
 	}
 	recordOwnComment(*statePath, res.CommentID)
 	return json.NewEncoder(stdout).Encode(res)
+}
+
+func readCommand(ctx context.Context, home string, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("notion read", flag.ContinueOnError)
+	configPath := fs.String("config", DefaultConfigPath(home), "path to notion config json")
+	pageID := fs.String("page", "", "Notion page ID or URL")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*pageID) == "" {
+		return errors.New("notion read: --page is required")
+	}
+	cfg, err := LoadConfig(*configPath)
+	if err != nil {
+		return err
+	}
+	backend, err := NewBackend(cfg, *configPath)
+	if err != nil {
+		return err
+	}
+	page, err := backend.GetPage(ctx, *pageID)
+	if err != nil {
+		return err
+	}
+	comments, err := backend.ListComments(ctx, page.ID)
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(map[string]any{"page": page, "comments": comments})
+}
+
+func searchCommand(ctx context.Context, home string, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("notion search", flag.ContinueOnError)
+	configPath := fs.String("config", DefaultConfigPath(home), "path to notion config json")
+	query := fs.String("query", "", "case-insensitive title filter")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := LoadConfig(*configPath)
+	if err != nil {
+		return err
+	}
+	backend, err := NewBackend(cfg, *configPath)
+	if err != nil {
+		return err
+	}
+	pages, databases, err := backend.Discover(ctx, 100, 100)
+	if err != nil {
+		return err
+	}
+	needle := strings.ToLower(strings.TrimSpace(*query))
+	if needle != "" {
+		pages = slices.DeleteFunc(pages, func(page PageSummary) bool {
+			return !strings.Contains(strings.ToLower(page.Title+" "+page.Snippet), needle)
+		})
+		databases = slices.DeleteFunc(databases, func(database DatabaseSummary) bool {
+			return !strings.Contains(strings.ToLower(database.Title), needle)
+		})
+	}
+	return json.NewEncoder(stdout).Encode(map[string]any{"pages": pages, "databases": databases})
 }
 
 func statusCommand(ctx context.Context, home string, args []string, stdout io.Writer) error {

@@ -62,6 +62,8 @@ type Runner struct {
 	Outbound *Outbound
 	// NotionReply posts comments to Notion pages or discussions (FEN-714).
 	NotionReply NotionReplyFunc
+	// IntegrationCall reads connected Integrations directly (FEN-780).
+	IntegrationCall IntegrationCallFunc
 	// review is the watcher review's state in memory.
 	review *watchReview
 	// FinishFlushAfter and FinishReuseLimit tune the pre-timeout flush and

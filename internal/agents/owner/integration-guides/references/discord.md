@@ -2,9 +2,9 @@
 
 ## Implementation and configuration
 
-Shipped commands: `fennec-terminal discord listen`, `web-poll`, `web-send`; implementation: `internal/discord`, owner routing: `internal/agents/owner/discord.go`. Configure bot credentials privately and explicit server/channel targets. For server keyword intake use `discord listen --keyword-guilds <GUILD_IDS>` and configure the project's keyword; never inherit another project's guilds or product name. Gateway intent and channel permissions must cover intended content and threads.
+Shipped commands: `fennec-terminal discord listen`, `web-read`, `web-poll`, `web-send`; implementation: `internal/discord`, owner routing: `internal/agents/owner/discord.go` and `integration_tools.go`. Configure bot credentials privately and explicit server/channel targets. For server keyword intake use `discord listen --keyword-guilds <GUILD_IDS>` and configure the project's keyword; never inherit another project's guilds or product name. Gateway intent and channel permissions must cover intended content and threads.
 
-Personal DMs use the shared signed-in browser: `discord web-poll --shared-browser --project <PROJECT> --watcher <MONITOR>`. `--sync-watchers <RELATED_MONITOR>` is only for explicitly related declarations; inspect their connection parts before linking them. Bot authentication and personal browser authentication are separate.
+Personal DMs use the shared signed-in browser: `discord web-poll --shared-browser --project <PROJECT> --watcher <MONITOR>`. Direct reads use `discord web-read [--channel <CHANNEL_ID> | --conversation <NAME>]`; a name match ignores Discord's appended server tag and ambiguous group matches require an ID. `--sync-watchers <RELATED_MONITOR>` is only for explicitly related declarations; inspect their connection parts before linking them. Bot authentication and personal browser authentication are separate.
 
 ## Cadence, state and deduplication
 
@@ -16,6 +16,6 @@ Gateway event keys are message IDs. Personal polls persist seen IDs and an ident
 
 Use parts such as `Bot` and `Personal DMs`; bot connected must not conceal an expired personal session. A Gateway outage or temporarily unhydrated web page is not proof of logout. Recheck transport separately from login state.
 
-Owner `discord_reply` routes bot or personal replies according to its schema and authorization. `web-send` uses the logged-in browser identity; keep a stable request ID across retries and require the server's message receipt. Unknown delivery must be reconciled before resending. Do not extract browser tokens or claim that successful input means successful delivery.
+Owner `integration` with service `discord` lists personal conversations and reads history directly through `web-read`; it does not advance the Monitor checkpoint. Owner `discord_reply` routes bot or personal replies according to its schema and authorization. `web-send` uses the logged-in browser identity; keep a stable request ID across retries and require the server's message receipt. Unknown delivery must be reconciled before resending. Do not extract browser tokens or claim that successful input means successful delivery.
 
 Known pitfalls: background tabs may ignore Enter without focus emulation; Unicode emoji and multiline content need the shipped serializer; sender and poller must share the cancellable profile lock. Do not replace these paths with clipboard/DOM guesses. Existing reply receipts prevent duplicate POSTs. Do not run fixture tests against the person's live browser or account.

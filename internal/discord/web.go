@@ -186,12 +186,13 @@ const jsListDMs = `(() => {
 })()`
 
 type webDOMMessage struct {
-	ID          string   `json:"id"`
-	Author      string   `json:"author"`
-	AuthorID    string   `json:"author_id"`
-	Bot         bool     `json:"bot"`
-	Content     string   `json:"content"`
-	Attachments []string `json:"attachments"`
+	ID                string   `json:"id"`
+	Author            string   `json:"author"`
+	AuthorID          string   `json:"author_id"`
+	Bot               bool     `json:"bot"`
+	Content           string   `json:"content"`
+	Attachments       []string `json:"attachments"`
+	ImageDescriptions []string `json:"image_descriptions"`
 }
 
 const jsReadMessages = `(() => {
@@ -219,6 +220,12 @@ const jsReadMessages = `(() => {
 		const contentEl = li.querySelector('#message-content-' + msgID) || li.querySelector('div[id^="message-content-"]');
 		const content = contentEl ? (contentEl.innerText || "").trim() : "";
 		const attachments = [];
+		const imageDescriptions = [];
+		for (const el of li.querySelectorAll('img[src*="/attachments/"]')) {
+			if (el.closest('[id^="message-reply-context-"], [class*="repliedMessage"]')) continue;
+			const description = (el.getAttribute("alt") || el.getAttribute("aria-label") || "").trim();
+			if (description && description.toLowerCase() !== "image" && !imageDescriptions.includes(description)) imageDescriptions.push(description);
+		}
 		// Every attachment link of this message (not of the message it
 		// replies to): images, videos, audio and files (FEN-711).
 		for (const el of li.querySelectorAll('a[href*="/attachments/"], img[src*="/attachments/"], video[src*="/attachments/"], video source[src*="/attachments/"], audio[src*="/attachments/"], audio source[src*="/attachments/"]')) {
@@ -227,7 +234,7 @@ const jsReadMessages = `(() => {
 			if (u && !attachments.includes(u)) attachments.push(u);
 		}
 		if (!content && attachments.length === 0) continue;
-		out.push({ id: msgID, author, author_id: lastAuthorID, bot: lastBot, content, attachments });
+		out.push({ id: msgID, author, author_id: lastAuthorID, bot: lastBot, content, attachments, image_descriptions: imageDescriptions });
 	}
 	return out;
 })()`

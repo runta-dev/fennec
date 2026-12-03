@@ -53,7 +53,7 @@ reads fixture responses and never connects to the daemon or creates terminals.
 Set `FENNEC_PREVIEW_THEME=light|dark` and `FENNEC_LANGUAGE=en-US|zh-CN` as needed.
 A fixture's `"swap_pin": 0.3` holds every in-place swap (status text, skeleton crossfade; `app/swap.rs`) at that point of its transition, and `"swap_from": {"card-status-40": "working"}` starts that swap as if its value had just changed from the given one (ids: `card-status-<n>`, `card-age-<n>`, `sense-status-<name>`, `sense-hero-sub`, `session-request-status`).
 Write `project:fennec`, `request:42`, `settings:fennec:general` (or `queue`, `channels`), `channel-form:fennec:discord` (or `widget`),
-`knowledge:fennec`, `main`, `main-session:41` (Main with a Sessions card's modal open), `side-tab:ingestions` (or `sessions`: the tab of the column beside a channel), `side-slide:0.5` (preview only: the segment pill held halfway; `off` lets go), `queue-status:41:review` (preview only: a Sessions card's status changed as the board would, kept across polls), `queue-clock:freeze` / `queue-clock:0.06` / `queue-clock:off` (preview only: the Sessions list's motion clock held, then moved that many seconds past the freeze, to shoot frames of a card changing group), `ingestion:board-patrol` (or `ingestion:board-patrol:events` / `:health`: an ingestion's modal on a tab), or `column-width:300` (preview only; `FENNEC_PREVIEW_SIZE=900x600` sets the window size) to `<output.png>.request` to capture
+`knowledge:fennec`, `integrations:fennec`, `main`, `main-session:41` (Main with a Sessions card's modal open), `side-tab:ingestions` (or `sessions`: the tab of the column beside a channel), `side-slide:0.5` (preview only: the segment pill held halfway; `off` lets go), `queue-status:41:review` (preview only: a Sessions card's status changed as the board would, kept across polls), `queue-clock:freeze` / `queue-clock:0.06` / `queue-clock:off` (preview only: the Sessions list's motion clock held, then moved that many seconds past the freeze, to shoot frames of a card changing group), `ingestion:board-patrol` (or `ingestion:board-patrol:events` / `:health`: an ingestion's modal on a tab), or `column-width:300` (preview only; `FENNEC_PREVIEW_SIZE=900x600` sets the window size) to `<output.png>.request` to capture
 that view. Fixtures prove visual layout only, not live runtime behavior.
 
 ## Keyboard preferences
@@ -73,11 +73,12 @@ and numbered tabs, previous/next and numbered session groups (`space.*`),
 clipboard/search and `send:` editing keys, `request.new` (Command-N, focuses
 the New request box from anywhere), search (`mod.open:picker`, also Command-K),
 and terminal zoom. Ctrl-B's prefix supports `s` for search and `.` for Fennec
-settings; Escape cancels. Settings and Command-comma open the native app's own settings page. Its theme,
-language, terminal font size and padding are persisted independently in
-`~/.config/fennec/desktop-settings.json` via `desktop.settings.get/set`; changing
-them does not modify menu bar preferences. Close-others asks for confirmation and
-closes other shell tabs while keeping the group's agent anchor.
+settings; Escape cancels. Settings and Command-comma open the native app's own settings page. Appearance
+and language are shared with the menu bar in `~/.config/fennec/settings.json`;
+Desktop defaults to dark and the menu bar to the system until a choice is saved.
+Terminal font size, padding and window layout remain in `desktop-settings.json`
+via `desktop.settings.get/set`. Close-others asks for confirmation and closes
+other shell tabs while keeping the group's agent anchor.
 
 Fennec does not yet implement Herdr split panes, pane direction/swap/zoom,
 layout switching, space creation/renaming, tab renaming, the command palette,

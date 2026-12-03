@@ -13,7 +13,7 @@ const PROJECT: &str = "fen457-live";
 const NEW: &str = "ingestion-card-ci-main-standing-fix";
 
 #[gpui::test]
-fn integrations_share_session_headers_and_open_member_results(cx: &mut TestAppContext) {
+fn integrations_have_a_chrome_entry_and_three_part_details(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     let feed: IngestionFeed = serde_json::from_value(json!({
         "ingestions": [
@@ -22,7 +22,10 @@ fn integrations_share_session_headers_and_open_member_results(cx: &mut TestAppCo
             {"name":"nightly", "title":"Nightly", "builtin":false}
         ],
         "faces":{"bot":{},"dm":{},"nightly":{}},
-        "integrations":[{"id":"chat", "title":"Team chat", "members":["bot","dm"], "face":{"what":"Messages"}}]
+        "integrations":[{
+            "id":"chat", "title":"Team chat", "members":["bot","dm"], "face":{"what":"Messages", "connection":"connected"},
+            "parts":{"credentials":{"state":"connected"},"events":{"state":"connected"},"tools":{"state":"connected","items":["chat read","chat send"]}}
+        }]
     })).unwrap();
     for name in ["bot", "dm"] {
         test_board::set(&format!("/v1/projects/{PROJECT}/ingestions/{name}"), json!({"status":{"name":name,"title":name},"events":[]}));
@@ -32,12 +35,15 @@ fn integrations_share_session_headers_and_open_member_results(cx: &mut TestAppCo
         cx.notify();
     }));
     cx.run_until_parked();
-    let integrations_group = cx.debug_bounds("side-group-integrations").unwrap();
-    let routines_group = cx.debug_bounds("side-group-routines").unwrap();
-    assert!(routines_group.top() < integrations_group.top(), "Routines group should appear above Integrations");
+    assert!(cx.debug_bounds("side-group-integrations").is_none());
+    assert!(cx.debug_bounds("ingestion-card-integration:chat").is_none());
     assert!(cx.debug_bounds("ingestion-card-bot").is_none());
     assert!(cx.debug_bounds("ingestion-card-dm").is_none());
     assert!(cx.debug_bounds("ingestion-card-nightly").is_some());
+    let entry = cx.debug_bounds("side-integrations").unwrap();
+    cx.simulate_click(entry.center(), Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| assert!(matches!(app.route, Some(Route::Integrations(ref id)) if id == PROJECT)));
     let card = cx.debug_bounds("ingestion-card-integration:chat").unwrap();
     cx.simulate_click(card.center(), Modifiers::default());
     cx.run_until_parked();
@@ -46,6 +52,8 @@ fn integrations_share_session_headers_and_open_member_results(cx: &mut TestAppCo
         assert_eq!(modal.name, "integration:chat");
         assert_eq!(modal.group_details.as_ref().unwrap().len(), 2);
     });
+    assert!(cx.debug_bounds("integration-detail-credentials").is_some());
+    assert!(cx.debug_bounds("integration-detail-tools").is_some());
     assert!(cx.debug_bounds("ingestion-card-bot").is_some());
     assert!(cx.debug_bounds("ingestion-card-dm").is_some());
 }
@@ -343,6 +351,12 @@ fn integration_rows_right_align_connection_badges_and_keep_login_tap(cx: &mut Te
         cx.notify();
     }));
     cx.run_until_parked();
+    assert!(cx.debug_bounds("ingestion-card-integration:linear").is_none(), "Monitors contains no integration rows");
+    assert!(cx.debug_bounds("ingestion-what-ci").is_some(), "routine row keeps its description");
+    let routine_height = cx.debug_bounds("ingestion-card-ci").expect("routine row").size.height;
+    let entry = cx.debug_bounds("side-integrations").expect("Integrations chrome entry");
+    cx.simulate_click(entry.center(), Modifiers::default());
+    cx.run_until_parked();
 
     let linear_card = cx.debug_bounds("ingestion-card-integration:linear").expect("linear integration row");
     let linear_badge = cx.debug_bounds("ingestion-connection-integration:linear").expect("connected badge on linear");
@@ -356,11 +370,8 @@ fn integration_rows_right_align_connection_badges_and_keep_login_tap(cx: &mut Te
     for (what, bounds) in [("icon", linear_icon), ("badge", linear_badge)] {
         assert!((bounds.center().y - row_mid).abs() <= px(1.0), "{what} is vertically centred on the row");
     }
-    // Routines rows keep their description (out of FEN-730's scope).
-    assert!(cx.debug_bounds("ingestion-what-ci").is_some(), "routine row keeps its description");
     let discord_card = cx.debug_bounds("ingestion-card-integration:discord").expect("discord integration row");
-    let routine_card = cx.debug_bounds("ingestion-card-ci").expect("routine row");
-    assert!(discord_card.size.height < routine_card.size.height, "integration row is shorter than a two-line routine row");
+    assert!(discord_card.size.height < routine_height, "integration row is shorter than a two-line routine row");
 
     // Clicking the non-actionable Connected badge opens the integration detail.
     cx.simulate_click(linear_badge.center(), Modifiers::default());

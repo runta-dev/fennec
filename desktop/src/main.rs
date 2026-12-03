@@ -105,13 +105,21 @@ fn main() {
             code_highlight::install(cx);
             settings::load_bundled_fonts(cx);
             keys::install_user(cx);
-            let dark = matches!(
+            let system_dark = matches!(
                 cx.window_appearance(),
                 WindowAppearance::Dark | WindowAppearance::VibrantDark
             );
+            let app_preferences = if preview::active() {
+                app_preferences::State::default()
+            } else {
+                app_preferences::State::load()
+            };
             let dark = if preview::active() {
-                match std::env::var("FENNEC_PREVIEW_THEME").as_deref() { Ok("dark") => true, Ok("light") => false, _ => dark }
-            } else { dark };
+                match std::env::var("FENNEC_PREVIEW_THEME").as_deref() { Ok("dark") => true, Ok("light") => false, _ => system_dark }
+            } else {
+                cx.set_window_appearance(app_preferences.value.window_appearance());
+                app_preferences.value.dark(system_dark)
+            };
             settings::set_dark(dark);
             let requests = mods::requests();
             commands::listen();
@@ -157,7 +165,7 @@ fn main() {
                     // smoothing (`paint_grid`).
                     window.set_font_smoothing(false);
                     // FEN-392: the root view caches the window's own view.
-                    let app = cx.new(|cx| app::FennecWindow::new(requests, window, cx));
+                    let app = cx.new(|cx| app::FennecWindow::new(requests, window, cx, app_preferences));
                     cx.new(|_| app::root::Root::new(app))
                 })
                 .expect("cannot open the Fennec window");

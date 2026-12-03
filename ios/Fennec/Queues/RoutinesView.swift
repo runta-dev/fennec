@@ -16,7 +16,7 @@ struct RoutinesView: View {
                 let active = feed.activeRoutines(builtins: builtins).filter { !members.contains($0.name) }
                 let archived = builtins ? [] : feed.archivedRoutines()
                 List {
-                    if active.isEmpty && archived.isEmpty && integrations.isEmpty {
+                    if active.isEmpty && archived.isEmpty {
                         Text(L10n.text("desktop.ingestions_none")).foregroundStyle(.secondary)
                     }
                     if !active.isEmpty {
@@ -27,33 +27,6 @@ struct RoutinesView: View {
                         } header: {
                             if !builtins { groupHeader("desktop.monitor_routines", count: active.count) }
                         }
-                    }
-                    if !integrations.isEmpty {
-                        Section {
-                            ForEach(integrations) { integration in
-                                NavigationLink {
-                                    IntegrationDetailView(projectID: projectID, integration: integration, feed: feed)
-                                } label: {
-                                    // FEN-730: one line (icon, name, status badge); what each
-                                    // member watches is in IntegrationDetailView.
-                                    HStack(spacing: 10) {
-                                        RoutineIcon(source: integration.face.icon ?? "").frame(width: 20)
-                                        Text(integration.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                                            .layoutPriority(1)
-                                        if let badge = integration.face.connectionBadge() {
-                                            Spacer(minLength: 4)
-                                            ConnectionStatusBadge(
-                                                projectID: projectID,
-                                                name: integration.loginTarget(in: feed),
-                                                badge: badge,
-                                                size: 11,
-                                                identifier: "integration-connection-\(integration.id)"
-                                            )
-                                        }
-                                    }.padding(.vertical, 4)
-                                }
-                            }
-                        } header: { groupHeader("desktop.monitor_integrations", count: integrations.count) }
                     }
                     if !builtins && !archived.isEmpty {
                         DisclosureGroup(isExpanded: $archivedExpanded) {
@@ -133,15 +106,93 @@ struct RoutinesView: View {
     }
 }
 
+struct IntegrationsView: View {
+    var projectID: String
+    @Environment(QueueStore.self) private var queues
+    @State private var feed: RoutineFeed?
+    @State private var failedLong = false
+
+    var body: some View {
+        Group {
+            if let feed {
+                let integrations = feed.integrations ?? []
+                List(integrations) { integration in
+                    NavigationLink {
+                        IntegrationDetailView(projectID: projectID, integration: integration, feed: feed)
+                    } label: {
+                        HStack(spacing: 10) {
+                            RoutineIcon(source: integration.face.icon ?? "").frame(width: 20)
+                            Text(integration.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
+                                .layoutPriority(1)
+                            if let badge = integration.face.connectionBadge() {
+                                Spacer(minLength: 4)
+                                ConnectionStatusBadge(
+                                    projectID: projectID,
+                                    name: integration.loginTarget(in: feed),
+                                    badge: badge,
+                                    size: 11,
+                                    identifier: "integration-connection-\(integration.id)"
+                                )
+                            }
+                        }.padding(.vertical, 4)
+                    }
+                }
+                .listStyle(.plain)
+                .overlay {
+                    if integrations.isEmpty {
+                        Text(L10n.text("desktop.integrations_none")).foregroundStyle(.secondary)
+                    }
+                }
+            } else if failedLong {
+                LoadFailedView()
+            } else {
+                ListSkeleton()
+            }
+        }
+        .navigationTitle(L10n.text("desktop.monitor_integrations"))
+        .task { await LoadFailure.keepReading({ await load(); return feed != nil }, long: { failedLong = $0 }) }
+        .refreshable { await load() }
+    }
+
+    private func load() async {
+        if let read = try? await queues.routines(projectID) { feed = read }
+    }
+}
+
 struct IntegrationDetailView: View {
     var projectID: String
     var integration: MonitorIntegration
     var feed: RoutineFeed
 
     var body: some View {
+        let routines = (feed.ingestions ?? []).filter { integration.members.contains($0.name) }
         List {
-            ForEach((feed.ingestions ?? []).filter { integration.members.contains($0.name) }) { routine in
-                IntegrationMemberView(projectID: projectID, routine: routine, face: feed.faces?[routine.name])
+            Section(L10n.text("desktop.integration_credentials")) {
+                if let badge = integration.face.connectionBadge() {
+                    ConnectionStatusBadge(projectID: projectID, name: integration.loginTarget(in: feed), badge: badge,
+                                          size: 13, identifier: "integration-detail-credentials")
+                }
+                if let note = integration.face.connection_note, !note.isEmpty {
+                    Text(note).font(.system(size: 13)).foregroundStyle(.secondary)
+                }
+                ForEach(routines) { routine in
+                    IntegrationMemberView(projectID: projectID, routine: routine, face: feed.faces?[routine.name], showsResults: false)
+                }
+            }
+            Section(L10n.text("desktop.integration_events")) {
+                Text(L10n.text(integration.parts?.events.state == "connected" ? "desktop.integration_active" : "desktop.integration_unavailable"))
+                    .font(.system(size: 13)).foregroundStyle(.secondary)
+                ForEach(routines) { routine in
+                    IntegrationMemberView(projectID: projectID, routine: routine, face: feed.faces?[routine.name], showsResults: true)
+                }
+            }
+            if let tools = integration.parts?.tools {
+                Section(L10n.text("desktop.integration_tools")) {
+                    Text(L10n.text(tools.state == "connected" ? "desktop.integration_tools_available" : "desktop.integration_unavailable")).font(.system(size: 13)).foregroundStyle(.secondary)
+                    ForEach(tools.items ?? [], id: \.self) { tool in
+                        Text(tool).font(.system(size: 13, design: .monospaced))
+                    }
+                }
             }
         }.listStyle(.plain).navigationTitle(integration.title)
     }
@@ -151,6 +202,7 @@ private struct IntegrationMemberView: View {
     var projectID: String
     var routine: RoutineStatus
     var face: RoutineFace?
+    var showsResults: Bool
     @Environment(QueueStore.self) private var queues
     @State private var detail: RoutineDetail?
     @State private var failed = false
@@ -177,7 +229,8 @@ private struct IntegrationMemberView: View {
                     }
                 }
             }
-            if let detail {
+            if showsResults {
+                if let detail {
                 if detail.results.isEmpty {
                     Text(L10n.text("desktop.ingestion_woke_none")).foregroundStyle(.secondary)
                 }
@@ -192,7 +245,8 @@ private struct IntegrationMemberView: View {
             } else {
                 ProgressView()
             }
-        }.task { await load() }
+            }
+        }.task { if showsResults { await load() } }
     }
 
     private func load() async {
@@ -515,7 +569,7 @@ struct RoutineChannelView: View {
                             .foregroundStyle(.secondary)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
-                            .contentShape(Capsule())
+                            .contentShape(Theme.controlShape(size: 24))
                             .buttonStyle(.plain)
                             .disabled(busy)
                         } else {
@@ -558,7 +612,7 @@ struct RoutineChannelView: View {
                 } label: {
                     Label(L10n.text(proposal.isActionDecision ? "desktop.decision_action_done" : proposal.isDecision ? "desktop.decision_approve" : proposal.action == "retire" ? "desktop.watcher_retire" : "desktop.watcher_approve"), systemImage: "checkmark")
                         .font(.system(size: 14, weight: .medium)).padding(.horizontal, 16).frame(height: 36)
-                }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Capsule()).disabled(busy)
+                }.buttonStyle(.plain).glassEffect(.regular.interactive(), in: Theme.controlShape(size: 36)).disabled(busy)
             } else if proposal.isDecision && proposal.state == "approved" {
                 // FEN-545 / FEN-571: "✓ Approved FEN-n" or "✓ Done FEN-n".
                 let doneKey = proposal.isActionDecision ? "desktop.resolved" : "desktop.proposal_approved"

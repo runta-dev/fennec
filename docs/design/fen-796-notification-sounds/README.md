@@ -1,5 +1,11 @@
 # FEN-796 notification sound candidates
 
+Status: the user rejected all six first-round sounds in feedback #3155.
+Use `round-2/` for the current short, rounded messaging-pop candidates.
+The first-round files and page remain only as a reproducible design record.
+Deliver current WAVs as ordinary channel attachments; the old preview links
+were reported to render as raw text and fail to open (#3152).
+
 Six original, deterministic sound sketches for selection, not production assets.
 No product defaults, notification preferences, or playback paths are changed.
 

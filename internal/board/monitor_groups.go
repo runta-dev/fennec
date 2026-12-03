@@ -1,12 +1,29 @@
 package board
 
-import "strings"
+import (
+	"slices"
+	"strings"
+
+	"fennec/internal/integrationcatalog"
+)
 
 type MonitorIntegration struct {
-	ID      string      `json:"id"`
-	Title   string      `json:"title"`
-	Members []string    `json:"members"`
-	Face    WatcherFace `json:"face"`
+	ID      string           `json:"id"`
+	Title   string           `json:"title"`
+	Members []string         `json:"members"`
+	Face    WatcherFace      `json:"face"`
+	Parts   IntegrationParts `json:"parts"`
+}
+
+type IntegrationParts struct {
+	Credentials IntegrationPart `json:"credentials"`
+	Events      IntegrationPart `json:"events"`
+	Tools       IntegrationPart `json:"tools"`
+}
+
+type IntegrationPart struct {
+	State string   `json:"state"`
+	Items []string `json:"items,omitempty"`
 }
 
 func monitorService(w Watcher) (string, string) {
@@ -77,6 +94,35 @@ func (list IngestionList) groupIntegrations() IngestionList {
 		}
 		if len(group.Face.ConnectionParts) > 0 {
 			group.Face.Connection = overallConnection(group.Face.ConnectionParts)
+		}
+	}
+	for index := range list.Integrations {
+		group := &list.Integrations[index]
+		eventState := "disconnected"
+		for _, status := range list.Ingestions {
+			if !slices.Contains(group.Members, status.Name) {
+				continue
+			}
+			if status.Health == "ok" && eventState != "error" {
+				eventState = "connected"
+			}
+			if status.Health == "down" || status.Health == "suspicious" {
+				eventState = "error"
+			}
+		}
+		tools := integrationcatalog.Tools(group.ID)
+		toolState := "disconnected"
+		if len(tools) > 0 {
+			toolState = "connected"
+		}
+		credentialState := group.Face.Connection
+		if credentialState == "" {
+			credentialState = "disconnected"
+		}
+		group.Parts = IntegrationParts{
+			Credentials: IntegrationPart{State: credentialState},
+			Events:      IntegrationPart{State: eventState},
+			Tools:       IntegrationPart{State: toolState, Items: tools},
 		}
 	}
 	return list

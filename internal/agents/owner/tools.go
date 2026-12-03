@@ -70,6 +70,8 @@ type Tools struct {
 	Outbound *Outbound
 	// NotionReply posts a comment to a Notion page or discussion thread (FEN-714).
 	NotionReply NotionReplyFunc
+	// IntegrationCall reads a connected Integration directly (FEN-780).
+	IntegrationCall IntegrationCallFunc
 }
 
 // Reviews tracks the "→ review" events handed to one run and which of
@@ -516,6 +518,8 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.discordReply(raw)
 	case "notion_reply":
 		return t.notionReply(raw)
+	case "integration":
+		return t.integration(raw)
 	case "outbound":
 		return t.outbound(raw)
 	case "thread":

@@ -22,8 +22,10 @@ import (
 	"fennec/internal/email"
 	"fennec/internal/formvault"
 	"fennec/internal/gateway"
+	"fennec/internal/github"
 	"fennec/internal/hookbridge"
 	"fennec/internal/ingestion"
+	"fennec/internal/integration"
 	"fennec/internal/linear"
 	"fennec/internal/localssh"
 	"fennec/internal/magpieweb"
@@ -238,6 +240,11 @@ func run() (int, error) {
 		defer stop()
 		return 0, notion.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
 	}
+	if len(os.Args) >= 2 && os.Args[1] == "github" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return 0, github.Command(ctx, os.Args[2:], os.Stdout)
+	}
 	// Email Monitor and approved-reply sender (FEN-715).
 	if len(os.Args) >= 2 && os.Args[1] == "email" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -355,6 +362,9 @@ func run() (int, error) {
 			Board:      store,
 			Ingestions: supervisor,
 			Outbound:   &owner.Outbound{Draft: outbound.Draft, Send: outbound.Send},
+			IntegrationCall: func(ctx context.Context, service, action string, params map[string]any) (any, error) {
+				return integration.Call(ctx, home, service, action, params)
+			},
 			DiscordReply: func(ctx context.Context, channelID, mentionUserID, replyToMessageID, text string) error {
 				return discord.ReplyWithConfig(ctx, home, channelID, mentionUserID, replyToMessageID, text)
 			},

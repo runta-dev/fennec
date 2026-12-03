@@ -49,7 +49,10 @@ type desktopPreferences struct {
 	// Theme and Language are the app's one Appearance and Language setting,
 	// shared by the menu bar panel and the Desktop window (FEN-588). Language
 	// is "system" (follow the Mac) or one of the panel's languages.
-	Theme       string `json:"theme"`
+	Theme string `json:"theme"`
+	// ThemeSet distinguishes an explicit Appearance choice from the menu bar's
+	// system default. Desktop uses its own dark default until ThemeSet is true.
+	ThemeSet    bool   `json:"theme_set"`
 	Language    string `json:"language"`
 	Initialized bool   `json:"initialized"`
 	// SharedAppearance records that the Desktop window's own theme and
@@ -140,9 +143,9 @@ func newDesktopSettings(home string) *desktopSettings {
 func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSettings {
 	settings := &desktopSettings{path: filepath.Join(home, ".config/fennec/settings.json"), value: desktopPreferences{Theme: "system", Language: "zh-CN"}, changed: make(chan struct{})}
 	if _, err := os.Lstat(settings.path); os.IsNotExist(err) {
-		// A new install starts dark, like the Desktop window always did, and
-		// follows the system language (FEN-29, FEN-588).
-		settings.value.Theme, settings.value.Language, settings.value.SharedAppearance = "dark", "system", true
+		// The menu bar follows the system and Desktop starts dark until an
+		// Appearance choice is saved; both follow the system language.
+		settings.value.Language, settings.value.SharedAppearance = "system", true
 		settings.value.Magpie = installed()
 		// Publish complete defaults once, without replacing a concurrent explicit choice.
 		_ = initializeDesktopPreferences(settings.path, settings.value)
@@ -150,6 +153,14 @@ func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSe
 	if raw, err := os.ReadFile(settings.path); err == nil {
 		var value desktopPreferences
 		if json.Unmarshal(raw, &value) == nil && validDesktop(value) {
+			// Every settings file from before FEN-793 already contains the
+			// persisted theme; only newly initialized defaults leave it unset.
+			var saved struct {
+				ThemeSet *bool `json:"theme_set"`
+			}
+			if json.Unmarshal(raw, &saved) == nil && saved.ThemeSet == nil {
+				value.ThemeSet = true
+			}
 			if !value.FennecDesktop {
 				var legacy struct {
 					FennecDesktop  *bool `json:"fennec_desktop"`
@@ -255,6 +266,7 @@ func (s *desktopSettings) shareAppearance(home string) error {
 	if raw, err := os.ReadFile(filepath.Join(home, ".config/fennec/desktop-settings.json")); err == nil && json.Unmarshal(raw, &window) == nil {
 		if window.Theme == "system" || window.Theme == "light" || window.Theme == "dark" {
 			next.Theme = window.Theme
+			next.ThemeSet = true
 		}
 		if validAppLanguage(window.Language) {
 			next.Language = window.Language
@@ -486,6 +498,7 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 		}
 		if request.Theme != nil {
 			next.Theme = *request.Theme
+			next.ThemeSet = true
 		}
 		if request.Language != nil {
 			next.Language = *request.Language

@@ -49,6 +49,22 @@ impl Default for Preferences {
         }
     }
 }
+impl Preferences {
+    pub(crate) fn window_appearance(&self) -> Option<WindowAppearance> {
+        match self.theme.as_str() {
+            "dark" => Some(WindowAppearance::Dark),
+            "light" => Some(WindowAppearance::Light),
+            _ => None,
+        }
+    }
+    pub(crate) fn dark(&self, system_dark: bool) -> bool {
+        match self.theme.as_str() {
+            "dark" => true,
+            "light" => false,
+            _ => system_dark,
+        }
+    }
+}
 #[derive(Default)]
 pub struct State {
     pub value: Preferences,
@@ -141,8 +157,12 @@ impl State {
 /// FEN-588: the menu bar and this window share one Appearance and Language,
 /// saved in settings.json; a value the daemon would refuse is ignored.
 pub(crate) fn apply_shared(p: &mut Preferences, shared: &Value) {
-    if let Some(theme) = shared["theme"].as_str().filter(|t| ["system", "light", "dark"].contains(t)) {
-        p.theme = theme.into();
+    // Files from before FEN-793 have no marker and already hold a saved choice.
+    // Only a newly initialized default (theme_set: false) leaves Desktop dark.
+    if shared["theme_set"].as_bool() != Some(false) {
+        if let Some(theme) = shared["theme"].as_str().filter(|t| ["system", "light", "dark"].contains(t)) {
+            p.theme = theme.into();
+        }
     }
     if let Some(language) = shared["language"].as_str().filter(|l| LANGUAGES.contains(l)) {
         p.language = language.into();
@@ -163,20 +183,12 @@ impl FennecWindow {
         // FEN-187: give AppKit the chosen theme too. Otherwise a dark Fennec
         // theme on a light Mac keeps a light NSWindow, whose inactive traffic
         // lights are drawn dark (black dots on the dark title bar) instead of gray.
-        cx.set_window_appearance(match p.theme.as_str() {
-            "dark" => Some(WindowAppearance::Dark),
-            "light" => Some(WindowAppearance::Light),
-            _ => None,
-        });
+        cx.set_window_appearance(p.window_appearance());
         let mut settings = (*crate::settings::get()).clone();
-        settings.dark = match p.theme.as_str() {
-            "dark" => true,
-            "light" => false,
-            _ => matches!(
-                window.appearance(),
-                WindowAppearance::Dark | WindowAppearance::VibrantDark
-            ),
-        };
+        settings.dark = p.dark(matches!(
+            window.appearance(),
+            WindowAppearance::Dark | WindowAppearance::VibrantDark
+        ));
         settings.font_size = f32::from(p.font_size);
         settings.terminal_padding = [f32::from(p.padding_x), f32::from(p.padding_y)];
         crate::settings::set(settings);
@@ -1199,15 +1211,24 @@ mod tests {
     use super::{Preferences, apply_shared};
     use serde_json::json;
 
-    /// FEN-588: Appearance and Language come from the shared settings.json;
-    /// a value the daemon would refuse keeps the default.
+    /// FEN-793: an uninitialized shared theme leaves Desktop dark; every saved
+    /// choice wins, including system. Legacy files have no theme_set marker.
     #[test]
     fn shared_settings_set_appearance_and_language() {
         let mut p = Preferences::default();
         assert_eq!((p.theme.as_str(), p.language.as_str()), ("dark", "system"));
+        assert!(p.dark(false));
+        assert_eq!(p.window_appearance(), Some(gpui::WindowAppearance::Dark));
+        apply_shared(&mut p, &json!({"theme": "system", "theme_set": false, "language": "system"}));
+        assert_eq!((p.theme.as_str(), p.language.as_str()), ("dark", "system"));
         apply_shared(&mut p, &json!({"theme": "light", "language": "ja"}));
         assert_eq!((p.theme.as_str(), p.language.as_str()), ("light", "ja"));
+        assert!(!p.dark(true));
+        apply_shared(&mut p, &json!({"theme": "system", "theme_set": true, "language": "en-US"}));
+        assert_eq!((p.theme.as_str(), p.language.as_str()), ("system", "en-US"));
+        assert!(!p.dark(false) && p.dark(true));
+        assert_eq!(p.window_appearance(), None);
         apply_shared(&mut p, &json!({"theme": "blue", "language": "fr"}));
-        assert_eq!((p.theme.as_str(), p.language.as_str()), ("light", "ja"));
+        assert_eq!((p.theme.as_str(), p.language.as_str()), ("system", "en-US"));
     }
 }

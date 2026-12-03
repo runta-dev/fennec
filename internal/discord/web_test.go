@@ -336,7 +336,7 @@ func TestWebDOMGroupedMessageIdentity(t *testing.T) {
 			header = `<img class="avatar_test" src="/avatars/111111111111111111/avatar.png"><h3><span class="username_test">Renamed self</span></h3>`
 		}
 		if index == 13 {
-			header = `<img class="avatar_test" src="/avatars/222222222222222222/avatar.png"><h3><span class="username_test">Test bot</span><span class="botTag_test">APP</span></h3>`
+			header = `<img class="avatar_test" src="/avatars/222222222222222222/avatar.png"><h3><span class="username_test">Test bot</span><span class="botTag_test">APP</span></h3><img src="https://cdn.discordapp.com/attachments/1/2/screenshot.png" alt="Screenshot description">`
 		}
 		html += fmt.Sprintf(`<li id="chat-messages-333333333333333333-%s">%s<div id="message-content-%s">Message</div></li>`, messageID, header, messageID)
 	}
@@ -354,7 +354,7 @@ func TestWebDOMGroupedMessageIdentity(t *testing.T) {
 	if err := session.evalJSON(ctx, jsReadMessages, &messages); err != nil {
 		t.Fatal(err)
 	}
-	if len(messages) != 12 || messages[0].AuthorID != page.SelfID || messages[10].AuthorID != page.SelfID || !messages[11].Bot || messages[11].AuthorID != "222222222222222222" {
+	if len(messages) != 12 || messages[0].AuthorID != page.SelfID || messages[10].AuthorID != page.SelfID || !messages[11].Bot || messages[11].AuthorID != "222222222222222222" || len(messages[11].ImageDescriptions) != 1 || messages[11].ImageDescriptions[0] != "Screenshot description" {
 		t.Fatalf("grouped messages lost author identity: %+v", messages)
 	}
 }

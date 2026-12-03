@@ -150,6 +150,7 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 			return turnResult{text: text}
 		}
 		done := []chatMessage{{Role: "assistant", Content: text, ToolCalls: m.ToolCalls}}
+		var integrationImages []chatMessage
 		finished, failed, needsResults := false, false, false
 		for index, call := range m.ToolCalls {
 			out, err := r.call(ctx, call.Function.Name, call.Function.Arguments)
@@ -177,8 +178,14 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 			stat.Add(out)
 			r.toolResults[call.Function.Name] = stat
 			done = append(done, chatMessage{Role: "tool", ToolCallID: call.ID, Content: out})
+			if call.Function.Name == "integration" && err == nil && hasIntegrationImages(out) {
+				if message, ok := integrationImageMessage(ctx, out); ok {
+					integrationImages = append(integrationImages, message)
+				}
+			}
 		}
 		r.messages = append(r.messages, done...)
+		r.messages = append(r.messages, integrationImages...)
 		if ctx.Err() != nil {
 			return turnResult{err: ctx.Err()}
 		}
@@ -235,6 +242,9 @@ func toolNeedsInspection(name, arguments string) bool {
 	}
 	var input struct{ Action string }
 	json.Unmarshal([]byte(arguments), &input)
+	if name == "integration" {
+		return true
+	}
 	switch name + ":" + input.Action {
 	case "knowledge:list", "knowledge:read", "knowledge:history", "watcher:list", "watcher:show",
 		"ingestion:status", "ingestion:probe", "ingestion:outcomes":
@@ -313,7 +323,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	r.noteModel(choice)
 	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, history: history, taken: taken, take: startBackground, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
-			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply, DiscordWebSend: r.DiscordWebSend, NotionReply: r.NotionReply, Outbound: r.Outbound}}
+			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply, DiscordWebSend: r.DiscordWebSend, NotionReply: r.NotionReply, IntegrationCall: r.IntegrationCall, Outbound: r.Outbound}}
 	a.tools.Model = &a.model
 	// Off the critical path as well (FEN-511): the watcher and demand
 	// bookkeeping writes board files under the board lock and compares the

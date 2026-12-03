@@ -14,10 +14,10 @@ import (
 	"time"
 )
 
-// Command handles `fennec-terminal discord <listen|reply|status|web-login|web-poll|web-send|web-import-profile>`.
+// Command handles `fennec-terminal discord <listen|reply|status|web-read|web-login|web-poll|web-send|web-import-profile>`.
 func Command(ctx context.Context, home string, args []string, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("usage: fennec-terminal discord <listen|reply|status|web-login|web-poll|web-send|web-import-profile> [flags]")
+		return errors.New("usage: fennec-terminal discord <listen|reply|status|web-read|web-login|web-poll|web-send|web-import-profile> [flags]")
 	}
 	sub := args[0]
 	rest := args[1:]
@@ -28,6 +28,8 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 		return replyCommand(ctx, home, rest, stdin, stdout)
 	case "status":
 		return statusCommand(ctx, home, rest, stdout)
+	case "web-read":
+		return webReadCommand(ctx, home, rest, stdout)
 	case "web-login":
 		return webLoginCommand(ctx, home, rest, stdout)
 	case "web-poll":
@@ -37,7 +39,7 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 	case "web-import-profile":
 		return webImportProfileCommand(home, rest, stdout)
 	default:
-		return fmt.Errorf("discord: unknown subcommand %q (expected listen, reply, status, web-login, web-poll, web-send, or web-import-profile)", sub)
+		return fmt.Errorf("discord: unknown subcommand %q (expected listen, reply, status, web-read, web-login, web-poll, web-send, or web-import-profile)", sub)
 	}
 }
 
@@ -162,6 +164,21 @@ func statusCommand(ctx context.Context, home string, args []string, stdout io.Wr
 	enc := json.NewEncoder(stdout)
 	enc.SetIndent("", "  ")
 	return enc.Encode(report)
+}
+
+func webReadCommand(ctx context.Context, home string, args []string, stdout io.Writer) error {
+	fs := flag.NewFlagSet("discord web-read", flag.ContinueOnError)
+	channelID := fs.String("channel", "", "Discord personal DM channel ID")
+	conversation := fs.String("conversation", "", "Discord personal DM conversation name")
+	limit := fs.Int("limit", 50, "maximum messages to read")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	result, err := WebRead(ctx, WebReadOptions{Home: home, ChannelID: *channelID, Conversation: *conversation, Limit: *limit})
+	if err != nil {
+		return err
+	}
+	return json.NewEncoder(stdout).Encode(result)
 }
 
 func webLoginCommand(ctx context.Context, home string, args []string, stdout io.Writer) error {

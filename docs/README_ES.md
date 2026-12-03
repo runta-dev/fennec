@@ -49,9 +49,9 @@ Ejecuta Codex, Claude Code, Antigravity y otros agentes de programación en una 
 <tr>
 <td width="46%" valign="middle">
 
-### Conserva tu terminal
+### Conserva tus herramientas favoritas
 
-Inicia los agentes como siempre, en tu propia terminal con **tmux**, **cmux**, **Herdr** o **Rex**. La barra de menús de macOS muestra todas las sesiones activas.
+Inicia Codex, Claude Code o Antigravity como siempre. Sigue usando tu terminal, **tmux**, **cmux**, **Herdr**, **Rex** y tu editor. Nada que migrar: los agentes siguen usando tus cuentas, y la barra de menús de macOS muestra todas las sesiones activas.
 
 [Primeros pasos](#install)
 
@@ -63,9 +63,9 @@ Inicia los agentes como siempre, en tu propia terminal con **tmux**, **cmux**, *
 <tr>
 <td width="46%" valign="middle">
 
-### Sigue trabajando cuando no estás
+### Siempre activo
 
-Los agentes se ejecutan en una computadora en la nube, así que cerrar la terminal o poner tu Mac en reposo no los detiene. Usa Runta Cloud o tu propio servidor Linux.
+Tus agentes se ejecutan en una computadora en la nube que nunca se apaga. Cierra el portátil, pierde el Wi-Fi o cierra la terminal y el trabajo sigue. Usa Runta Cloud o alójalo en tu propio servidor Linux, sin cuenta de Runta.
 
 [Guía de autoalojamiento](https://runfennec.com/self-hosted/)
 
@@ -77,9 +77,9 @@ Los agentes se ejecutan en una computadora en la nube, así que cerrar la termin
 <tr>
 <td width="46%" valign="middle">
 
-### Retoma donde lo dejaste
+### La misma sesión, el mismo contexto
 
-Pulsa `Ctrl+C` para salir de una sesión mientras el agente sigue trabajando en la nube. Ejecuta `fen` para volver.
+Pulsa `Ctrl+C` para salir mientras el agente sigue trabajando. Ejecuta `fen` para volver a la misma sesión, justo donde la dejaste.
 
 ```sh
 fen                    # Elegir una sesión activa
@@ -90,6 +90,20 @@ fen stop <name>        # Detener una sesión
 </td>
 <td width="54%">
   <img src="images/feature-reattach.png" alt="Ejecutando fen en la terminal para volver a entrar en una sesión activa de Codex en la nube" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="46%" valign="middle">
+
+### Responde desde tu iPhone
+
+Consulta todas las sesiones, sigue respuestas y comandos, y contesta las preguntas del agente desde tu iPhone, para que las tareas largas no se queden esperándote.
+
+[Únete a la beta en TestFlight](https://testflight.apple.com/join/D7rsJRPs)
+
+</td>
+<td width="54%" align="center">
+  <img src="images/feature-mobile.png" alt="App complementaria Fennec para iOS mostrando una sesión de Codex en la nube en tiempo real" width="260" />
 </td>
 </tr>
 <tr>
@@ -107,15 +121,13 @@ Tú decides hasta dónde pueden usar los agentes los archivos y herramientas de 
 <tr>
 <td width="46%" valign="middle">
 
-### App para iPhone
+### Equipos libres que trabajan para tus agentes
 
-Consulta todas las sesiones activas, sigue respuestas y comandos, y responde o detén un agente cuando estés lejos de tu escritorio.
-
-[Únete a la beta en TestFlight](https://testflight.apple.com/join/D7rsJRPs)
+Añade un MacBook, un Mac mini o un equipo Linux que no uses en **Computers** › **Worker computers**. La computadora en la nube envía compilaciones y trabajos pesados al que esté libre, incluidas las compilaciones de iOS y macOS que necesitan un Mac.
 
 </td>
-<td width="54%" align="center">
-  <img src="images/feature-mobile.png" alt="App complementaria Fennec para iOS mostrando una sesión de Codex en la nube en tiempo real" width="260" />
+<td width="54%">
+  <img src="images/feature-workers.png" alt="Lista de Worker computers con un Mac mini, un equipo Linux y un MacBook Pro" width="100%" />
 </td>
 </tr>
 <tr>

@@ -297,6 +297,8 @@ struct BillingCard: View {
     @ViewBuilder
     private func planSection(hasPlan: Bool) -> some View {
         let labels = ["cpu": "CPU", "memory": L10n.text("ui.memory"), "storage": L10n.text("ui.disk")]
+        Text(L10n.text("ui.saving_plan_title")).font(.system(size: 13)).foregroundStyle(Theme.fg2)
+            .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 16).padding(.top, 12)
         if hasPlan, let status = planStatus {
             Divider().overlay(Theme.line)
             Text(status).font(.system(size: 13)).foregroundStyle(Theme.fg2)

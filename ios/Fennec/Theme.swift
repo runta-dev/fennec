@@ -21,6 +21,15 @@ enum Theme {
     static let primary = Color(light: 0x15120F, dark: 0xF4F1ED)
     static let onPrimary = Color(light: 0xFFFFFF, dark: 0x0E0D0C)
     static let bubble = Color(light: 0xEFECE8, dark: 0x2A2725)
+    static let controlRadius: CGFloat = 8
+
+    static func controlRadius(for size: CGFloat) -> CGFloat {
+        min(controlRadius, size / 4)
+    }
+
+    static func controlShape(size: CGFloat = 44) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: controlRadius(for: size), style: .continuous)
+    }
 }
 
 extension Color {
@@ -86,19 +95,19 @@ struct PrimaryButtonStyle: ButtonStyle {
             .font(.system(size: 16, weight: .medium))
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(Theme.onPrimary)
-            .background(Theme.primary, in: Capsule())
+            .background(Theme.primary, in: Theme.controlShape(size: 50))
             .opacity(configuration.isPressed ? 0.8 : 1)
     }
 }
 
 /// Secondary action on the Liquid Glass control layer.
-struct GlassCapsuleButtonStyle: ButtonStyle {
+struct GlassButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.system(size: 16, weight: .medium))
             .frame(maxWidth: .infinity, minHeight: 50)
             .foregroundStyle(Theme.fg)
-            .glassEffect(.regular.interactive(), in: Capsule())
+            .glassEffect(.regular.interactive(), in: Theme.controlShape(size: 50))
             .opacity(configuration.isPressed ? 0.85 : 1)
     }
 }

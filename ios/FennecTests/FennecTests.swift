@@ -4,6 +4,16 @@ import XCTest
 
 @MainActor
 final class FennecTests: XCTestCase {
+    func testControlCornersAreSoftWithoutBecomingCircles() {
+        XCTAssertEqual(Theme.controlRadius(for: 18), 4.5)
+        XCTAssertEqual(Theme.controlRadius(for: 36), 8)
+        XCTAssertEqual(Theme.controlRadius(for: 50), 8)
+        let sizes: [CGFloat] = [18, 32, 36, 44, 50]
+        for size in sizes {
+            XCTAssertLessThan(Theme.controlRadius(for: size), size / 2)
+        }
+    }
+
     func testOnlyNonRunningOpenThreadsOfferMarkDone() {
         for status in [RequestStatus.you, .review, .failed] {
             XCTAssertTrue(status.canMarkDone)

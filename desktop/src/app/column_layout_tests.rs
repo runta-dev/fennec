@@ -577,11 +577,10 @@ fn a_saved_pick_from_before_opens_on_sessions_once() {
     assert_eq!(again.side_tab, SideTab::Agenda);
 }
 
-/// FEN-555: external services (e.g. Discord) live in the Routines/Ingestions
-/// list and show their brand SVG icon, title, and connection status in both
-/// the list row and detail modal, with no separate Integrations tab.
+/// A connection-bearing monitor without grouped service metadata remains in
+/// Monitors for compatibility and keeps its status in the row and detail.
 #[gpui::test]
-fn external_service_shows_connection_status_in_list_and_detail(cx: &mut TestAppContext) {
+fn ungrouped_external_service_shows_connection_status_in_list_and_detail(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     assert!(cx.debug_bounds("tab-integrations").is_none(), "no separate Integrations tab");
     let tab = cx.debug_bounds("tab-ingestions").expect("Ingestions tab");

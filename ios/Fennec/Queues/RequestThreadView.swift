@@ -253,7 +253,7 @@ struct RequestThreadView: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Theme.fg)
                     .padding(.horizontal, 14).frame(height: 36)
-                    .background(Theme.fg.opacity(0.08), in: Capsule())
+                    .background(Theme.fg.opacity(0.08), in: Theme.controlShape(size: 36))
                     .accessibilityIdentifier("thread-reopen")
                 } else {
                 Button { send(request) } label: {
@@ -262,7 +262,7 @@ struct RequestThreadView: View {
                     }
                     .frame(width: 36, height: 36)
                     .foregroundStyle(Theme.onPrimary)
-                    .background(Theme.primary.opacity(canSend ? 1 : 0.35), in: Circle())
+                    .background(Theme.primary.opacity(canSend ? 1 : 0.35), in: Theme.controlShape(size: 36))
                 }
                 .disabled(!canSend)
                 .accessibilityLabel(L10n.text("ui.send"))
@@ -314,7 +314,7 @@ struct RequestThreadView: View {
                 .padding(.horizontal, 16).frame(height: 36)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Capsule())
+        .glassEffect(.regular.interactive(), in: Theme.controlShape(size: 36))
     }
 }
 
@@ -555,7 +555,7 @@ struct AttachmentThumbnails: View {
                     Button { shown = nil } label: {
                         Image(systemName: "xmark").regularIconWeight().font(.system(size: 15, weight: .medium)).frame(width: 40, height: 40)
                     }
-                    .glassEffect(.regular.interactive(), in: Circle())
+                    .glassEffect(.regular.interactive(), in: Theme.controlShape(size: 40))
                     .padding(16)
                     .accessibilityLabel(L10n.text("ui.close"))
                 }
@@ -825,7 +825,7 @@ struct ImageDraftStrip: View {
                             Button { draft.done.removeAll { $0.id == a.id } } label: {
                                 Image(systemName: "xmark").regularIconWeight().font(.system(size: 9, weight: .semibold))
                                     .frame(width: 18, height: 18)
-                                    .foregroundStyle(Theme.bg).background(Theme.fg, in: Circle())
+                                    .foregroundStyle(Theme.bg).background(Theme.fg, in: Theme.controlShape(size: 18))
                             }
                             .offset(x: 6, y: -6)
                             .accessibilityLabel(L10n.text("ios.remove_attachment"))

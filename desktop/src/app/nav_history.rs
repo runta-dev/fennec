@@ -97,7 +97,7 @@ impl FennecWindow {
                     cx.notify();
                 }
             },
-            Some(Route::Settings(id, _) | Route::Knowledge(id)) => self.go(Route::Project(id), window, cx),
+            Some(Route::Settings(id, _) | Route::Knowledge(id) | Route::Integrations(id)) => self.go(Route::Project(id), window, cx),
             _ => return false,
         }
         true

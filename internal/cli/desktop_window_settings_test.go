@@ -224,19 +224,60 @@ func TestQueueWidthPersistsAndZeroMeansAutomatic(t *testing.T) {
 	}
 }
 
-// FEN-588: a new install starts dark (FEN-89's Desktop default) and follows
-// the system language, in the menu bar and the Desktop window alike.
-func TestNewInstallStartsDarkInTheSystemLanguage(t *testing.T) {
+// FEN-793: Desktop starts dark while the menu bar keeps following the system.
+// Saving any Appearance choice, including system, replaces Desktop's default.
+func TestDesktopDefaultsToDarkWithoutOverwritingSavedTheme(t *testing.T) {
 	home := t.TempDir()
 	menu := newDesktopSettings(home)
 	if err := menu.shareAppearance(home); err != nil {
 		t.Fatal(err)
 	}
-	if got := menu.snapshot().(desktopPreferences); got.Theme != "dark" || got.Language != "system" {
+	if got := menu.snapshot().(desktopPreferences); got.Theme != "system" || got.ThemeSet || got.Language != "system" {
 		t.Fatal("menu bar defaults", got)
 	}
 	if got := newDesktopWindowSettings(home, menu).get(); got.Theme != "dark" || got.Language != "system" {
 		t.Fatal("desktop defaults", got)
+	}
+	if _, err := menu.set(true)(context.Background(), json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := windowSettings(home); got.get().Theme != "dark" || got.shared.value.ThemeSet {
+		t.Fatal("empty first-run import became an explicit theme", got.get())
+	}
+
+	for _, theme := range []string{"light", "system", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			home := t.TempDir()
+			menu := newDesktopSettings(home)
+			if _, err := menu.set(false)(context.Background(), json.RawMessage(`{"theme":"`+theme+`"}`)); err != nil {
+				t.Fatal(err)
+			}
+			if got := windowSettings(home).get().Theme; got != theme {
+				t.Fatal("saved theme was overridden", got)
+			}
+			if got := newDesktopSettings(home).value; got.Theme != theme || !got.ThemeSet {
+				t.Fatal("saved theme did not persist", got)
+			}
+		})
+	}
+
+	// Existing settings predate theme_set. Their theme is a saved choice, not
+	// the new default, even when it is system or light.
+	for _, theme := range []string{"light", "system"} {
+		t.Run("legacy-"+theme, func(t *testing.T) {
+			home := t.TempDir()
+			dir := filepath.Join(home, ".config/fennec")
+			if err := os.MkdirAll(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			raw := `{"theme":"` + theme + `","language":"en-US","initialized":true}`
+			if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(raw), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := windowSettings(home).get().Theme; got != theme {
+				t.Fatal("legacy saved theme was overridden", got)
+			}
+		})
 	}
 }
 

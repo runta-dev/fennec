@@ -85,6 +85,9 @@ func (s *desktopWindowSettings) get() desktopWindowPreferences {
 func (s *desktopWindowSettings) withShared(p desktopWindowPreferences) desktopWindowPreferences {
 	shared := s.shared.snapshot().(desktopPreferences)
 	p.Theme, p.Language = shared.Theme, shared.Language
+	if !shared.ThemeSet {
+		p.Theme = "dark"
+	}
 	p.Revision += shared.Revision
 	return p
 }

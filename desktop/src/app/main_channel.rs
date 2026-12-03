@@ -2106,8 +2106,8 @@ impl FennecWindow {
         .size_0()
     }
 
-    /// FEN-404: the round down arrow centred over the bottom of the list
-    /// (THI-199's look: `f_card` circle, hairline edge, soft shadow), with
+    /// FEN-404: the down arrow centred over the bottom of the list
+    /// (`f_card`, hairline edge, soft shadow), with
     /// FEN-370's ladder for a filled `f_card`: hover `f_expanded`, press
     /// `f_field`.
     fn main_jump_button(&self, look: jump::Look, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2130,7 +2130,7 @@ impl FennecWindow {
                     .group("main-jump")
                     .relative()
                     .size(px(size))
-                    .rounded_full()
+                    .rounded(px(ui::control_radius(size)))
                     .flex()
                     .items_center()
                     .justify_center()

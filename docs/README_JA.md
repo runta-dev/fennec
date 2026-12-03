@@ -49,9 +49,9 @@ Codex、Claude Code、Antigravity などのコーディングエージェント�
 <tr>
 <td width="46%" valign="middle">
 
-### いつものターミナルをそのまま使う
+### お気に入りのツールはそのまま
 
-**tmux**、**cmux**、**Herdr**、**Rex** など、いつものターミナルでエージェントを起動できます。実行中のセッションは macOS のメニューバーで確認できます。
+Codex、Claude Code、Antigravity をいつもどおり起動できます。ターミナル、**tmux**、**cmux**、**Herdr**、**Rex**、エディターもそのまま使えます。移行は不要で、エージェントは今のアカウントをそのまま使います。macOS のメニューバーには実行中のすべてのセッションが表示されます。
 
 [はじめる](#install)
 
@@ -63,9 +63,9 @@ Codex、Claude Code、Antigravity などのコーディングエージェント�
 <tr>
 <td width="46%" valign="middle">
 
-### 離れていても動き続ける
+### 常時稼働
 
-エージェントはクラウドコンピューターで動くので、ターミナルを閉じても Mac をスリープしても止まりません。Runta Cloud か、自分の Linux サーバーを使えます。
+エージェントは眠らないクラウドコンピューターで動きます。Mac を閉じても、Wi-Fi が切れても、ターミナルを閉じても作業は止まりません。Runta Cloud のほか、自分の Linux サーバーで動かすこともでき、その場合 Runta アカウントは不要です。
 
 [セルフホストガイド](https://runfennec.com/self-hosted/)
 
@@ -77,9 +77,9 @@ Codex、Claude Code、Antigravity などのコーディングエージェント�
 <tr>
 <td width="46%" valign="middle">
 
-### 中断したところから再開
+### 同じセッション、同じコンテキスト
 
-`Ctrl+C` でセッションを離れても、エージェントはクラウドで作業を続けます。`fen` を実行すればすぐに戻れます。
+`Ctrl+C` で離れても、エージェントはクラウドで作業を続けます。`fen` を実行すれば、中断したところから同じセッションに戻れます。
 
 ```sh
 fen                    # 稼働中のセッションを選択
@@ -90,6 +90,20 @@ fen stop <name>        # セッションを停止
 </td>
 <td width="54%">
   <img src="images/feature-reattach.png" alt="ターミナルで fen を実行し、稼働中のクラウド Codex セッションへ再接続する様子" width="100%" />
+</td>
+</tr>
+<tr>
+<td width="46%" valign="middle">
+
+### iPhone から返信
+
+iPhone からすべてのセッションを確認し、返信やコマンドを追いかけ、エージェントの質問にその場で答えられます。長いタスクがあなたの返事待ちで止まりません。
+
+[TestFlight ベータに参加](https://testflight.apple.com/join/D7rsJRPs)
+
+</td>
+<td width="54%" align="center">
+  <img src="images/feature-mobile.png" alt="稼働中のクラウド Codex セッションを表示する Fennec iOS コンパニオンアプリ" width="260" />
 </td>
 </tr>
 <tr>
@@ -107,15 +121,13 @@ fen stop <name>        # セッションを停止
 <tr>
 <td width="46%" valign="middle">
 
-### iPhone アプリ
+### 空いているマシンをエージェント用に
 
-席を離れていても、実行中のセッションを一覧し、返信やコマンドを追い、エージェントに返信したり停止したりできます。
-
-[TestFlight ベータに参加](https://testflight.apple.com/join/D7rsJRPs)
+余っている MacBook、Mac mini、Linux マシンを **コンピュータ** › **ワーカーコンピュータ** から追加できます。クラウドコンピューターはビルドや重い処理を空いているマシンに回します。Mac が必要な iOS / macOS のビルドも任せられます。
 
 </td>
-<td width="54%" align="center">
-  <img src="images/feature-mobile.png" alt="稼働中のクラウド Codex セッションを表示する Fennec iOS コンパニオンアプリ" width="260" />
+<td width="54%">
+  <img src="images/feature-workers.png" alt="ワーカーコンピュータの一覧：Mac mini、Linux マシン、MacBook Pro" width="100%" />
 </td>
 </tr>
 <tr>

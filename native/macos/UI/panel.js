@@ -836,12 +836,15 @@ window.renderSignedOut = () => {
   tab('agents');
   send('refresh');
 };
-// FEN-588: dark until the saved setting arrives, like a new install.
-const appearance = {value:'dark'};
-try { appearance.value = localStorage.getItem('appearance') || 'dark'; } catch (_) {}
+// FEN-793: the menu bar follows the system until an Appearance choice is saved.
+const appearance = {value:'system'};
+let appearanceSaved = false;
+try {
+  const saved = localStorage.getItem('appearance');
+  if (saved) { appearance.value = saved; appearanceSaved = true; }
+} catch (_) {}
 function applyAppearance() {
   document.documentElement.dataset.theme = appearance.value;
-  try { localStorage.setItem('appearance', appearance.value); } catch (_) {}
   document.querySelectorAll('[data-theme-choice]').forEach(button=>{
     const selected=button.dataset.themeChoice===appearance.value;
     button.setAttribute('aria-checked',String(selected));button.tabIndex=selected?0:-1;
@@ -851,7 +854,7 @@ appearance.onchange = applyAppearance;
 applyAppearance();
 const themeButtons=[...document.querySelectorAll('[data-theme-choice]')];
 themeButtons.forEach((button,index)=>{
- const select=()=>{appearance.value=button.dataset.themeChoice;applyAppearance();send('settings:'+JSON.stringify({theme:appearance.value}));};
+ const select=()=>{appearance.value=button.dataset.themeChoice;appearanceSaved=true;try{localStorage.setItem('appearance',appearance.value);}catch(_){}applyAppearance();send('settings:'+JSON.stringify({theme:appearance.value}));};
  button.onclick=select;
  button.onkeydown=event=>{
   let next;
@@ -863,10 +866,11 @@ themeButtons.forEach((button,index)=>{
   event.preventDefault();themeButtons[next].click();themeButtons[next].focus();
  };
 });
-// Imported once by a daemon that has no settings yet. A language is sent only
-// when one was saved here, so a new install keeps following the system.
+// Imported once by a daemon that has no settings yet. Appearance and language
+// are sent only when saved here, so defaults do not become explicit choices.
 window.exportLocalPreferences = () => {
- const value={theme:appearance.value};
+ const value={};
+ if(appearanceSaved)value.theme=appearance.value;
  try{const saved=localStorage.getItem('language');if(saved==='system'||supportedLanguages.includes(saved))value.language=saved;}catch(_){}
  return value;
 };
@@ -897,7 +901,11 @@ window.renderPreferences = value => {
  window.renderAgentsWrapped?.(value);
  window.renderSandboxPreferences?.(value);
  window.renderAgents(detectedAgents);
- if(['system','light','dark'].includes(value.theme) && appearance.value!==value.theme){appearance.value=value.theme;applyAppearance();}
+ if(['system','light','dark'].includes(value.theme)){
+  appearance.value=value.theme;
+  if(value.theme_set===true){appearanceSaved=true;try{localStorage.setItem('appearance',appearance.value);}catch(_){}}
+  applyAppearance();
+ }
  // FEN-588: the one language setting, shared with the Desktop window.
  if(typeof supportedLanguages!=='undefined' && (value.language==='system'||supportedLanguages.includes(value.language)) && languageSetting!==value.language){
   languageSetting=value.language;language=shownLanguage(languageSetting);languageSelect.value=languageSetting;
@@ -951,6 +959,21 @@ window.renderTelemetryPreference = value => {
   telemetryEnabled = value.telemetry !== false;
   telemetrySwitch.setAttribute('aria-checked', String(telemetryEnabled));
   telemetrySwitch.disabled = value.telemetry_forced_off === true;
+  // FEN-785: the ID to quote in a bug report; it is not linked to the account.
+  const row = document.querySelector('#telemetry-id-row');
+  const id = telemetryEnabled && typeof value.telemetry_install_id === 'string' ? value.telemetry_install_id : '';
+  if (row) row.hidden = !id;
+  const code = document.querySelector('#telemetry-id');
+  if (code && code.textContent !== id) code.textContent = id;
+};
+const telemetryCopy = document.querySelector('#telemetry-id-copy');
+if (telemetryCopy) telemetryCopy.onclick = () => {
+  const id = document.querySelector('#telemetry-id')?.textContent || '';
+  if (!id) return;
+  const say = token => (typeof translate === 'function' ? translate(token) : token);
+  send('copy-text:' + id);
+  telemetryCopy.textContent = say('[[i18n:ui.gs_copied]]');
+  setTimeout(() => { telemetryCopy.textContent = say('[[i18n:ui.gs_copy]]'); }, 1500);
 };
 if (telemetrySwitch) telemetrySwitch.onclick = () => {
   telemetryEnabled = !telemetryEnabled;
@@ -1211,6 +1234,7 @@ function planName(plan){return plan==='starter'?"[[i18n:ui.plan_starter]]":plan=
 function renderPlanRows(content,payload){
  if(typeof payload.plan!=='string')return;
  const plan=document.createElement('div');plan.className='billing-plan-detail';
+ const title=document.createElement('div');title.className='billing-field-label billing-plan-heading';title.textContent="[[i18n:ui.saving_plan_title]]";plan.append(title);
  const formatDate=value=>{const date=new Date(value);return Number.isNaN(date.getTime())?'':new Intl.DateTimeFormat(document.documentElement.lang,{month:'short',day:'numeric'}).format(date);};
  if(payload.plan){
   const date=formatDate(payload.plan_period_end);
