@@ -9,8 +9,8 @@ import './hero-loop.css';
 // 8-second round each: the laptop asks Fennec to build the iPhone app, gets
 // an answer at once, and Fennec hands the build to the Mac mini, which
 // reports back when it is done; then the laptop asks Fennec to compile the
-// project and Fennec hands it to the spare machine the same way. The iPhone
-// runs a quieter 6-second cycle of its own.
+// project and Fennec hands it to the spare machine the same way. Each round
+// ends with Fennec sending the result to the laptop and the iPhone.
 // Pure SVG + CSS keyframes (hero-loop.css).
 //
 // The scene is drawn twice from the same parts: a wide layout (screens left,
@@ -32,26 +32,32 @@ const agents: { name: string; icon: string; blocks: Block[] }[] = [
 
 // Each device is drawn around (0, 0). hw/top/bottom give its extent, so links
 // start just outside it; badge is where its working/done badge sits. Story
-// devices (laptop, Mac mini, spare machine) play the two story rounds in
+// devices (all four) play the two story rounds in
 // hero-loop.css instead of the generic cycle, so delay does not apply to them.
 type Device = {
   key: string; name: string; role: string; delay: number; story?: boolean;
   hw: number; top: number; bottom: number; badge: Pt; shape: ReactNode;
 };
 
-// Messages shown on the story links, round by round and in order: the
+// Messages shown in the stories, round by round and in order: the
 // laptop asks, Fennec answers at once, Fennec hands the job to a worker, the
-// worker reports back. Each chip sits on its device's link; its timing is in
-// hero-loop.css, where round b runs half a loop after round a.
+// worker reports back, Fennec passes the result to the laptop and iPhone.
+// Each chip sits on top of the device that sends or receives it (chipAt);
+// its timing is in hero-loop.css, where round b runs half a loop after
+// round a.
 const chips: { key: string; round: 'a' | 'b'; on: string; text: string; ok?: boolean }[] = [
   { key: 'ask', round: 'a', on: 'laptop', text: 'Build the iPhone app' },
   { key: 'ack', round: 'a', on: 'laptop', text: 'On it', ok: true },
   { key: 'job', round: 'a', on: 'mini', text: 'Build the iPhone app' },
   { key: 'done', round: 'a', on: 'mini', text: 'Build succeeded', ok: true },
+  { key: 'notify', round: 'a', on: 'laptop', text: 'Build succeeded', ok: true },
+  { key: 'notify', round: 'a', on: 'iphone', text: 'Build succeeded', ok: true },
   { key: 'ask', round: 'b', on: 'laptop', text: 'Compile the project' },
   { key: 'ack', round: 'b', on: 'laptop', text: 'On it', ok: true },
   { key: 'job', round: 'b', on: 'spare', text: 'Compile the project' },
   { key: 'done', round: 'b', on: 'spare', text: 'Compiled', ok: true },
+  { key: 'notify', round: 'b', on: 'laptop', text: 'Compiled', ok: true },
+  { key: 'notify', round: 'b', on: 'iphone', text: 'Compiled', ok: true },
 ];
 
 const devices: Device[] = [
@@ -89,7 +95,7 @@ const devices: Device[] = [
     <path className="hl-dev-body" d="M-38 13H38L35 18Q34 20 31 20H-31Q-34 20-35 18Z"/>
     <rect className="hl-dev-detail" x="-7" y="13" width="14" height="2" rx="1"/>
   </> },
-  { key: 'iphone', name: 'Your iPhone', role: 'Reply anywhere', delay: -3, hw: 14, top: -27, bottom: 27, badge: [14, -27], shape: <>
+  { key: 'iphone', name: 'Your iPhone', role: 'Reply anywhere', delay: 0, story: true, hw: 14, top: -27, bottom: 27, badge: [14, -27], shape: <>
     <rect className="hl-dev-body" x="-14" y="-27" width="28" height="54" rx="7"/>
     <rect className="hl-dev-screen" x="-11" y="-24" width="22" height="48" rx="5"/>
     <rect className="hl-island" x="-4" y="-21.5" width="8" height="2.6" rx="1.3"/>
@@ -143,8 +149,6 @@ function lanes(d: Device, p: Place) {
       out: `M${dx} ${dy - o}C${mx} ${dy - o} ${mx} ${y - o} ${ex} ${y - o}`,
       back: `M${ex} ${y + o}C${mx} ${y + o} ${mx} ${dy + o} ${dx} ${dy + o}`,
       outDock: [dx, dy - o] as Pt, backDock: [dx, dy + o] as Pt,
-      // Above the link, clear of both lanes.
-      chip: [mx, Math.min(y, dy) - 12] as Pt,
     };
   }
   const ey = p.side === 'top' ? y + d.bottom + 8 : y + d.top - 8;
@@ -153,8 +157,6 @@ function lanes(d: Device, p: Place) {
     out: `M${dx - o} ${dy}C${dx - o} ${my} ${x - o} ${my} ${x - o} ${ey}`,
     back: `M${x + o} ${ey}C${x + o} ${my} ${dx + o} ${my} ${dx + o} ${dy}`,
     outDock: [dx - o, dy] as Pt, backDock: [dx + o, dy] as Pt,
-    // On the link: the tall layout has no room beside it.
-    chip: [(x + dx) / 2, my] as Pt,
   };
 }
 
@@ -208,7 +210,14 @@ function Docks({ d, p }: { d: Device; p: Place }) {
   );
 }
 
-// A message on a story link. Width follows the text at about 5.4 px a
+// Where a device's chips sit: just above it, or, in the tall layout's top
+// row, whose name and role are above, just below it over the start of its link.
+function chipAt(d: Device, p: Place): Pt {
+  const [x, y] = p.at;
+  return p.side === 'top' ? [x, y + d.bottom + 13] : [x, y + d.top - 14];
+}
+
+// A message on top of a story device. Width follows the text at about 5.4 px a
 // character, since the SVG is rendered on the server and cannot measure it.
 function Chip({ at, text, cls, round, ok }: { at: Pt; text: string; cls: string; round: string; ok?: boolean }) {
   const w = Math.round(text.length * 5.4 + 16);
@@ -272,7 +281,7 @@ function Scene({ layout }: { layout: 'wide' | 'tall' }) {
   const { viewBox, cloud, cloudLabel, place } = layouts[layout];
   const id = (name: string) => `hl-${name}-${layout}`;
   return (
-    <svg className={`hero-loop is-${layout}`} viewBox={viewBox} role="img" aria-label="Fennec in the center runs your agents around the clock. Your laptop asks Fennec to build the iPhone app and hears back at once; Fennec hands the build to your Mac mini, which reports back when it succeeds. Next, your laptop asks Fennec to compile the project, and Fennec hands it to your spare machine. Your iPhone stays connected too.">
+    <svg className={`hero-loop is-${layout}`} viewBox={viewBox} role="img" aria-label="Fennec in the center runs your agents around the clock. Your laptop asks Fennec to build the iPhone app and hears back at once; Fennec hands the build to your Mac mini, which reports back when it succeeds, and Fennec tells your laptop and iPhone. Next, your laptop asks Fennec to compile the project; Fennec hands it to your spare machine and tells your laptop and iPhone when it is compiled.">
       <defs>
         <clipPath id={id('lane-clip')}><rect x={LANE_X} y="-40" width={LANE_VIEW} height="96"/></clipPath>
         <linearGradient id={id('horizon')} x1="0" x2="1">
@@ -285,7 +294,7 @@ function Scene({ layout }: { layout: 'wide' | 'tall' }) {
       {devices.map(d => <Docks key={d.key} d={d} p={place[d.key]}/>)}
       {chips.map(c => {
         const d = devices.find(v => v.key === c.on)!;
-        return <Chip key={c.round + c.key} at={lanes(d, place[d.key]).chip} text={c.text} cls={c.key} round={c.round} ok={c.ok}/>;
+        return <Chip key={c.round + c.key + c.on} at={chipAt(d, place[d.key])} text={c.text} cls={c.key} round={c.round} ok={c.ok}/>;
       })}
     </svg>
   );

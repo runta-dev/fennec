@@ -115,31 +115,40 @@
 /* Stories (HeroLoop.tsx, story devices and chips): two rounds of 8 s each,
    16 s in all. Round A: the laptop asks Fennec to build the iPhone app and
    Fennec hands it to the Mac mini. Round B: the laptop asks Fennec to
-   compile the project and Fennec hands it to the spare machine. The laptop
-   plays the same part both rounds, so it loops every 8 s; the workers and
-   chips loop every 16 s on keyframes that cover the first half, and round B
-   (the spare machine, .hl-chip-b) runs them 8 s out of phase.
-   Within a round, in seconds: 0–0.5 laptop types the request · 0.5–1.8 it
-   travels laptop → Fennec (dark pulse on the back lane) · 1.8 Fennec dock
-   flashes · 1.8–2.5 Fennec answers at once (green pulse on the out lane)
-   and the laptop shows a check · 2–3.2 Fennec hands the job to the worker ·
-   3.2–5.5 the worker runs it (spinner, lights, progress) · 5.6–6.7 the
-   result travels back (green) · 6.7 Fennec dock flashes green. Chips name
-   each message while it is in flight. */
-.hero-loop .hl-story-laptop :is(.hl-pulse-out,.hl-pulse-back,.hl-dock-out,.hl-dock-back,.hl-badge-work,.hl-badge-done,.hl-work) { animation-duration:8s; animation-delay:0s; animation-iteration-count:infinite; }
+   compile the project and Fennec hands it to the spare machine. Each round
+   ends with Fennec sending the result to the laptop and the iPhone. The
+   laptop and iPhone play the same part both rounds, so they loop every 8 s;
+   the workers and chips loop every 16 s on keyframes that cover the first
+   half, and round B (the spare machine, .hl-chip-b) runs them 8 s out of
+   phase.
+   Within a round, in seconds: 0–0.4 laptop types the request · 0.4–1.5 it
+   travels laptop → Fennec (dark pulse on the back lane) · 1.6–2.2 Fennec
+   answers at once (green pulse) and the laptop shows a check · 1.7–2.7
+   Fennec hands the job to the worker · 2.7–4.6 the worker runs it (spinner,
+   lights, progress) · 4.6–5.6 the result travels back (green) · 5.8–6.6
+   Fennec sends it on to the laptop and iPhone, which show a check until the
+   round ends. Chips name each message while it is in flight. */
+.hero-loop :is(.hl-story-laptop,.hl-story-iphone) :is(.hl-pulse-out,.hl-pulse-back,.hl-dock-out,.hl-dock-back,.hl-badge-work,.hl-badge-done,.hl-work) { animation-duration:8s; animation-delay:0s; animation-iteration-count:infinite; }
 .hero-loop :is(.hl-story-mini,.hl-story-spare) :is(.hl-pulse-out,.hl-pulse-back,.hl-dock-out,.hl-dock-back,.hl-badge-work,.hl-badge-done,.hl-progress,.hl-blink),
 .hero-loop .hl-chip { animation-duration:16s; animation-delay:0s; animation-iteration-count:infinite; }
 .hero-loop .hl-story-spare :is(.hl-pulse-out,.hl-pulse-back,.hl-dock-out,.hl-dock-back,.hl-badge-work,.hl-badge-done,.hl-progress,.hl-blink),
 .hero-loop .hl-chip-b { animation-delay:-8s; }
 
-.hero-loop .hl-story-laptop .hl-pulse-back { stroke:var(--text); animation-name:hls-ask; }
-.hero-loop .hl-story-laptop .hl-pulse-out { stroke:var(--green); animation-name:hls-ack; }
-.hero-loop .hl-story-laptop .hl-dock-back { fill:var(--text); animation-name:hls-dock-ask; }
-.hero-loop .hl-story-laptop .hl-dock-out { fill:var(--green); animation-name:hls-dock-ack; }
-.hero-loop .hl-story-laptop .hl-badge-work { animation-name:none; }
-.hero-loop .hl-story-laptop .hl-badge-done { animation-name:hls-ack-badge; }
-.hero-loop .hl-story-laptop .hl-work { animation-name:hls-type; }
-.hero-loop .hl-story-laptop .hl-work-late { animation-name:hls-reply; }
+.hero-loop .hl-story-laptop .hl-pulse-back { stroke:var(--text); animation-name:hlx-ask; }
+.hero-loop :is(.hl-story-laptop,.hl-story-iphone) .hl-pulse-out { stroke:var(--green); }
+.hero-loop .hl-story-laptop .hl-pulse-out { animation-name:hlx-laptop-in; }
+.hero-loop .hl-story-laptop .hl-dock-back { fill:var(--text); animation-name:hlx-dock-ask; }
+.hero-loop :is(.hl-story-laptop,.hl-story-iphone) .hl-dock-out { fill:var(--green); }
+.hero-loop .hl-story-laptop .hl-dock-out { animation-name:hlx-dock-laptop-in; }
+.hero-loop :is(.hl-story-laptop,.hl-story-iphone) .hl-badge-work { animation-name:none; }
+.hero-loop .hl-story-laptop .hl-badge-done { animation-name:hlx-laptop-badge; }
+.hero-loop .hl-story-laptop .hl-work { animation-name:hlx-type; }
+.hero-loop .hl-story-laptop .hl-work-late { animation-name:hlx-reply; }
+.hero-loop .hl-story-iphone .hl-pulse-out { animation-name:hlx-notify; }
+.hero-loop .hl-story-iphone :is(.hl-pulse-back,.hl-dock-back) { animation-name:none; }
+.hero-loop .hl-story-iphone .hl-dock-out { animation-name:hlx-dock-notify; }
+.hero-loop .hl-story-iphone .hl-badge-done { animation-name:hlx-result-badge; }
+.hero-loop .hl-story-iphone .hl-work { animation-name:hlx-phone-msg; }
 
 .hero-loop :is(.hl-story-mini,.hl-story-spare) .hl-pulse-out { animation-name:hlr-job; }
 .hero-loop :is(.hl-story-mini,.hl-story-spare) .hl-pulse-back { animation-name:hlr-result; }
@@ -160,39 +169,55 @@
 .hero-loop .hl-chip-ack { animation-name:hlr-chip-ack; }
 .hero-loop .hl-chip-job { animation-name:hlr-chip-job; }
 .hero-loop .hl-chip-done { animation-name:hlr-chip-done; }
+.hero-loop .hl-chip-notify { animation-name:hlr-chip-notify; }
 
-/* Laptop, 8 s. */
-@keyframes hls-ask { 0%, 6% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); } 22%, 100% { stroke-dashoffset:-100; } }
-@keyframes hls-ack { 0%, 23% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); } 31%, 100% { stroke-dashoffset:-100; } }
-@keyframes hls-dock-ask { 0%, 21% { opacity:0; } 22% { opacity:1; } 28%, 100% { opacity:0; } }
-@keyframes hls-dock-ack { 0%, 22% { opacity:0; } 23% { opacity:1; } 27%, 100% { opacity:0; } }
-@keyframes hls-ack-badge { 0%, 30% { opacity:0; transform:scale(.6); } 33% { opacity:1; transform:scale(1.1); } 36%, 88% { opacity:1; transform:scale(1); } 92%, 100% { opacity:0; transform:scale(.8); } }
-@keyframes hls-type { 0%, 1% { opacity:0; } 4%, 92% { opacity:1; } 96%, 100% { opacity:0; } }
-@keyframes hls-reply { 0%, 30% { opacity:0; } 33%, 92% { opacity:1; } 96%, 100% { opacity:0; } }
+/* Laptop and iPhone, 8 s. The laptop's out lane carries two pulses a round
+   (the answer, then the result): step-end holds the first one hidden until
+   the second starts. */
+@keyframes hlx-ask { 0%, 5% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); } 18.75%, 100% { stroke-dashoffset:-100; } }
+@keyframes hlx-laptop-in {
+  0%, 20% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
+  27.5% { stroke-dashoffset:-100; animation-timing-function:step-end; }
+  72.5% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
+  82.5%, 100% { stroke-dashoffset:-100; }
+}
+@keyframes hlx-notify { 0%, 72.5% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); } 82.5%, 100% { stroke-dashoffset:-100; } }
+@keyframes hlx-dock-ask { 0%, 18% { opacity:0; } 19% { opacity:1; } 24%, 100% { opacity:0; } }
+@keyframes hlx-dock-laptop-in { 0%, 19.5% { opacity:0; } 20% { opacity:1; } 24%, 72% { opacity:0; } 72.5% { opacity:1; } 77%, 100% { opacity:0; } }
+@keyframes hlx-dock-notify { 0%, 72% { opacity:0; } 72.5% { opacity:1; } 77%, 100% { opacity:0; } }
+@keyframes hlx-laptop-badge {
+  0%, 27% { opacity:0; transform:scale(.6); } 30% { opacity:1; transform:scale(1.1); } 32%, 40% { opacity:1; transform:scale(1); } 43% { opacity:0; transform:scale(.8); }
+  82% { opacity:0; transform:scale(.6); } 85% { opacity:1; transform:scale(1.1); } 87%, 95% { opacity:1; transform:scale(1); } 98%, 100% { opacity:0; transform:scale(.8); }
+}
+@keyframes hlx-result-badge { 0%, 82% { opacity:0; transform:scale(.6); } 85% { opacity:1; transform:scale(1.1); } 87%, 95% { opacity:1; transform:scale(1); } 98%, 100% { opacity:0; transform:scale(.8); } }
+@keyframes hlx-type { 0%, 1% { opacity:0; } 4%, 94% { opacity:1; } 97%, 100% { opacity:0; } }
+@keyframes hlx-reply { 0%, 27% { opacity:0; } 30%, 94% { opacity:1; } 97%, 100% { opacity:0; } }
+@keyframes hlx-phone-msg { 0%, 82% { opacity:0; } 85%, 95% { opacity:1; } 98%, 100% { opacity:0; } }
 
 /* Workers and chips, 16 s: active in the first half, idle in the second. */
-@keyframes hlr-job { 0%, 13% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); } 20%, 100% { stroke-dashoffset:-100; } }
-@keyframes hlr-result { 0%, 35% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); } 42%, 100% { stroke-dashoffset:-100; } }
-@keyframes hlr-dock-job { 0%, 12.5% { opacity:0; } 13% { opacity:1; } 15%, 100% { opacity:0; } }
-@keyframes hlr-dock-result { 0%, 41.5% { opacity:0; } 42% { opacity:1; } 46%, 100% { opacity:0; } }
-@keyframes hlr-run { 0%, 19% { opacity:0; transform:scale(.6); } 20.5%, 34% { opacity:1; transform:scale(1); } 35.5%, 100% { opacity:0; transform:scale(.6); } }
-@keyframes hlr-ran { 0%, 34.5% { opacity:0; transform:scale(.6); } 36% { opacity:1; transform:scale(1.1); } 37.5%, 46% { opacity:1; transform:scale(1); } 48%, 100% { opacity:0; transform:scale(.8); } }
-@keyframes hlr-led { 0%, 20% { opacity:0; } 20.5%, 23% { opacity:1; } 23.5%, 25% { opacity:0; } 25.5%, 29% { opacity:1; } 29.5%, 30.5% { opacity:0; } 31%, 34.5% { opacity:1; } 35%, 100% { opacity:0; } }
-@keyframes hlr-led-late { 0%, 21.5% { opacity:0; } 22%, 25.5% { opacity:1; } 26%, 27% { opacity:0; } 27.5%, 31% { opacity:1; } 31.5%, 32% { opacity:0; } 32.5%, 34.5% { opacity:1; } 35%, 100% { opacity:0; } }
+@keyframes hlr-job { 0%, 10.6% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); } 16.9%, 100% { stroke-dashoffset:-100; } }
+@keyframes hlr-result { 0%, 28.75% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); } 35%, 100% { stroke-dashoffset:-100; } }
+@keyframes hlr-dock-job { 0%, 10.2% { opacity:0; } 10.6% { opacity:1; } 13%, 100% { opacity:0; } }
+@keyframes hlr-dock-result { 0%, 34.5% { opacity:0; } 35% { opacity:1; } 38%, 100% { opacity:0; } }
+@keyframes hlr-run { 0%, 16% { opacity:0; transform:scale(.6); } 17.5%, 27.5% { opacity:1; transform:scale(1); } 29%, 100% { opacity:0; transform:scale(.6); } }
+@keyframes hlr-ran { 0%, 28.5% { opacity:0; transform:scale(.6); } 30% { opacity:1; transform:scale(1.1); } 31.5%, 44% { opacity:1; transform:scale(1); } 47%, 100% { opacity:0; transform:scale(.8); } }
+@keyframes hlr-led { 0%, 17% { opacity:0; } 17.5%, 19.5% { opacity:1; } 20%, 21% { opacity:0; } 21.5%, 24% { opacity:1; } 24.5%, 25% { opacity:0; } 25.5%, 28% { opacity:1; } 28.5%, 100% { opacity:0; } }
+@keyframes hlr-led-late { 0%, 18.5% { opacity:0; } 19%, 21.5% { opacity:1; } 22%, 22.5% { opacity:0; } 23%, 25.5% { opacity:1; } 26%, 26.5% { opacity:0; } 27%, 28% { opacity:1; } 28.5%, 100% { opacity:0; } }
 @keyframes hlr-progress {
-  0%, 20% { transform:scaleX(0); animation-timing-function:cubic-bezier(.3,.1,.5,1); }
-  34%, 44% { transform:scaleX(1); }
+  0%, 17% { transform:scaleX(0); animation-timing-function:cubic-bezier(.3,.1,.5,1); }
+  28.75%, 44% { transform:scaleX(1); }
   47%, 100% { transform:scaleX(0); }
 }
 @keyframes hlr-progress-late {
-  0%, 23% { transform:scaleX(0); animation-timing-function:cubic-bezier(.3,.1,.5,1); }
-  34%, 44% { transform:scaleX(1); }
+  0%, 19.5% { transform:scaleX(0); animation-timing-function:cubic-bezier(.3,.1,.5,1); }
+  28.75%, 44% { transform:scaleX(1); }
   47%, 100% { transform:scaleX(0); }
 }
-@keyframes hlr-chip-ask { 0%, 1% { opacity:0; } 2.5%, 10.5% { opacity:1; } 12%, 100% { opacity:0; } }
-@keyframes hlr-chip-ack { 0%, 11.5% { opacity:0; } 13%, 20% { opacity:1; } 22%, 100% { opacity:0; } }
-@keyframes hlr-chip-job { 0%, 12.5% { opacity:0; } 14%, 31% { opacity:1; } 33%, 100% { opacity:0; } }
-@keyframes hlr-chip-done { 0%, 34.5% { opacity:0; } 36%, 46% { opacity:1; } 48%, 100% { opacity:0; } }
+@keyframes hlr-chip-ask { 0%, 1% { opacity:0; } 2.5%, 9% { opacity:1; } 10.5%, 100% { opacity:0; } }
+@keyframes hlr-chip-ack { 0%, 10% { opacity:0; } 11.5%, 19% { opacity:1; } 21%, 100% { opacity:0; } }
+@keyframes hlr-chip-job { 0%, 11% { opacity:0; } 12.5%, 27% { opacity:1; } 29%, 100% { opacity:0; } }
+@keyframes hlr-chip-done { 0%, 28.5% { opacity:0; } 30%, 37% { opacity:1; } 39%, 100% { opacity:0; } }
+@keyframes hlr-chip-notify { 0%, 40% { opacity:0; } 41.5%, 47.5% { opacity:1; } 49.5%, 100% { opacity:0; } }
 
 /* Tall layout for phones (HeroLoop.tsx, layouts.tall): screens above the
    center, workers below, so the 380-wide scene renders near its design size. */
