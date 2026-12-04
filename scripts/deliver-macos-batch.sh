@@ -90,23 +90,49 @@ case "$mac_home" in *[!A-Za-z0-9_./-]*) log "unexpected MacBook home"; exit 2 ;;
 dest="$mac_home/.cache/fennec-dev-install/delivered-artifacts"
 target="$dest/$sha-desktop1"
 direct=0
-archive="${app%/Fennec.app}/delivery.tar.gz"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+archive="${app%/Fennec.app}/delivery-delta.tar.xz"
 if ssh_mac 30 "ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes '$worker_from_mac' test -d '$app'" &&
-  transfer_bytes=$(ssh_worker 180 "set -e; [ -f '$archive' ] || { tar -C '${app%/Fennec.app}' -czf '$archive.tmp' Fennec.app commit; mv '$archive.tmp' '$archive'; }; wc -c < '$archive'"); then
+  ssh_mac 120 'cd /Applications/Fennec.app 2>/dev/null && find . -type f -exec shasum -a 256 {} + || true' > "$work/old" &&
+  ssh_worker 120 "cd '$app' && find . -type f -exec shasum -a 256 {} +" > "$work/new" &&
+  ssh_worker 30 "cd '$app' && find . \\( -type f -o -type l \\)" > "$work/files" &&
+  ssh_worker 30 "cd '$app' && find . -type l" > "$work/links"; then
+  if grep -q "'" "$work/files" "$work/old"; then log "bundle path with a quote"; exit 2; fi
+  awk 'FILENAME == ARGV[1] { old[substr($0, 67)] = substr($0, 1, 64); next }
+    { path = substr($0, 67); if (old[path] != substr($0, 1, 64)) print path }' "$work/old" "$work/new" > "$work/changed"
+  cat "$work/links" >> "$work/changed"
+  sed 's|^./|Fennec.app/|' "$work/changed" > "$work/archive-files"
+  printf 'commit\n' >> "$work/archive-files"
+  removed=$(awk -v root="$target.direct/Fennec.app" 'FILENAME == ARGV[1] { keep[$0] = 1; next }
+    { path = substr($0, 67); if (!keep[path]) printf " '\''%s/%s'\''", root, substr(path, 3) }' "$work/files" "$work/old")
+  if transfer_sizes=$(ssh_worker 300 "set -e; cat > '$archive.files'
+tar -C '${app%/Fennec.app}' -cf '$archive.raw' -T '$archive.files'
+xz -9 -T2 -c '$archive.raw' > '$archive.tmp'
+mv '$archive.tmp' '$archive'
+wc -c < '$archive.raw'; wc -c < '$archive'
+rm -f '$archive.raw' '$archive.files'" < "$work/archive-files"); then
+  raw_bytes=$(printf '%s\n' "$transfer_sizes" | head -n 1 | tr -d ' ')
+  transfer_bytes=$(printf '%s\n' "$transfer_sizes" | tail -n 1 | tr -d ' ')
   transfer_start=$(date +%s)
-  log "direct SSH transfer started: $worker_from_mac -> $mac ($sha), $transfer_bytes bytes"
+  log "tailnet SSH transfer started: $worker_from_mac -> $mac ($sha), $raw_bytes raw bytes -> $transfer_bytes xz bytes"
   if ssh_mac 540 "set -e
 rm -rf '$target.direct'
 mkdir -p '$target.direct'
-ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o Compression=no -o ServerAliveInterval=15 -o ServerAliveCountMax=3 '$worker_from_mac' 'cat $archive' | tar -xzf - -C '$target.direct'
+if [ -d /Applications/Fennec.app ]; then cp -cR /Applications/Fennec.app '$target.direct/Fennec.app'; fi
+payload_start=\$(date +%s)
+ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o Compression=no -o ServerAliveInterval=15 -o ServerAliveCountMax=3 '$worker_from_mac' 'cat $archive' | tar -xJf - -C '$target.direct'
+printf 'tailnet payload received and unpacked in %s seconds\\n' \"\$(( \$(date +%s) - payload_start ))\"
+${removed:+rm -f --$removed}
 [ \"\$(cat '$target.direct/commit')\" = '$sha' ]
 codesign --verify --deep --strict '$target.direct/Fennec.app'
 if [ -d '$target' ]; then rm -rf '$target.direct'; else mv '$target.direct' '$target'; fi"; then
     direct=1
-    log "direct SSH transfer finished in $(( $(date +%s) - transfer_start )) seconds: $sha"
+    log "tailnet SSH transfer finished in $(( $(date +%s) - transfer_start )) seconds: $sha"
   else
     log "direct SSH transfer failed; falling back to relay: $sha"
     ssh_mac 60 "rm -rf '$target.direct'" || true
+  fi
   fi
 fi
 if [ "$direct" = 0 ]; then
@@ -131,8 +157,6 @@ fi
 # APFS clone of the installed app and codesign checks the result.
 # The MacBook's relay refuses `rm -rf` on a path held in a shell variable, so
 # every path the MacBook deletes is resolved here and sent as a literal.
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 ssh_mac 300 'cd /Applications/Fennec.app 2>/dev/null && find . -type f -exec shasum -a 256 {} + || true' > "$work/old" || {
   log "could not read the installed bundle on $mac"
   exit 75
@@ -140,11 +164,11 @@ ssh_mac 300 'cd /Applications/Fennec.app 2>/dev/null && find . -type f -exec sha
 (cd "$stage/Fennec.app" && find . -type f -exec sha256sum {} +) > "$work/new"
 (cd "$stage/Fennec.app" && find . \( -type f -o -type l \)) > "$work/files"
 if grep -q "'" "$work/files" "$work/old"; then log "bundle path with a quote"; exit 2; fi
-awk 'NR == FNR { old[substr($0, 67)] = substr($0, 1, 64); next }
+awk 'FILENAME == ARGV[1] { old[substr($0, 67)] = substr($0, 1, 64); next }
   { path = substr($0, 67); if (old[path] != substr($0, 1, 64)) print path }' "$work/old" "$work/new" > "$work/changed"
 (cd "$stage/Fennec.app" && find . -type l) >> "$work/changed"
 # Files the installed app has and the new bundle does not, as literal paths.
-removed=$(awk -v root="$target.part/Fennec.app" 'NR == FNR { keep[$0] = 1; next }
+removed=$(awk -v root="$target.part/Fennec.app" 'FILENAME == ARGV[1] { keep[$0] = 1; next }
   { path = substr($0, 67); if (!keep[path]) printf " '\''%s/%s'\''", root, substr(path, 3) }' "$work/files" "$work/old")
 cp "$stage/commit" "$work/.delivery-commit"
 log "sending $(wc -l < "$work/changed") of $(wc -l < "$work/files") files of $build_id to $mac"
