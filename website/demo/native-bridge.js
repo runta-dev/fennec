@@ -18,6 +18,36 @@
   let entries = [], currentTab = 'agents', automatic = false;
   const billing = { currency: 'USD', balance: 3192, spend: 1808, cpu: '197.35 vCPU-h', memory: '480.85 GiB-h', disk: '3194.79 GiB-h' };
   const metrics = { ready: true, runtime_id: 'demo', cpu_count: 2, cpu_percent: 9.8, memory_used_bytes: 2576980377, memory_total_bytes: 17179869184, disk_used_bytes: 24051816857, disk_total_bytes: 33608119091, net_tx_bytes: 8504035246, net_rx_bytes: 12219181957, cpu_history: [7,7,9,15,9,7,7,8,12,10,18,19,23,10,7,8,7,8,17,14,8,7,10,9.8], mem_history: [2100,2100,2300,2300,2300,2300,2400,2400,2400,2300,2300,2600,2600,2600,2600,2600,2600,2600,2600,2600,2600,2500,2450,2458] };
+  // Providers tab: model accounts with plan usage left, and the provider
+  // catalog (/api/providers) the native list joins them with.
+  const hour = 3600000, resets = h => new Date(Date.now() + h * hour).toISOString();
+  const providerUsage = { providers: [
+    { provider: 'anthropic', name: 'Anthropic', account: 'alex@runfennec.com', plan: 'Max', windows: [{ name: '5-hour', left: 72, resets_at: resets(3) }, { name: 'Weekly', left: 58, resets_at: resets(90) }] },
+    { provider: 'openai', name: 'OpenAI', account: 'alex@runfennec.com', plan: 'Pro', windows: [{ name: '5-hour', left: 84, resets_at: resets(2) }, { name: 'Weekly', left: 66, resets_at: resets(120) }] },
+    { provider: 'google', name: 'Google', account: 'alex@runfennec.com', plan: 'AI Ultra', windows: [{ name: 'Daily', left: 91, resets_at: resets(9) }] },
+    { provider: 'deepseek', name: 'DeepSeek', account: 'API key', windows: [] },
+  ] };
+  const model = (id, on = true) => ({ id, name: id, on });
+  const providerCatalog = { providers: [
+    { id: 'anthropic', name: 'Anthropic', billingKind: 'plan', account: { agent: 'claude', user: 'alex@runfennec.com', logins: [{ user: 'alex@runfennec.com', plan: 'Max', on: true, active: true }] }, models: [model('claude-opus-5-5'), model('claude-sonnet-5-5'), model('claude-haiku-5-5')] },
+    { id: 'openai', name: 'OpenAI', billingKind: 'plan', account: { agent: 'codex', user: 'alex@runfennec.com', logins: [{ user: 'alex@runfennec.com', plan: 'Pro', on: true, active: true }] }, models: [model('gpt-6-astra'), model('gpt-6-mini')] },
+    { id: 'google', name: 'Google', billingKind: 'plan', account: { agent: 'agy', user: 'alex@runfennec.com', logins: [{ user: 'alex@runfennec.com', plan: 'AI Ultra', on: true, active: true }] }, models: [model('gemini-3-pro'), model('gemini-3-flash')] },
+    { id: 'deepseek', name: 'DeepSeek', billingKind: 'payg', host: 'api.deepseek.com', models: [model('deepseek-v4')] },
+  ] };
+  // Machines tab: worker computers on the tailnet beside this Mac. Count is
+  // this Mac + the cloud computer + each added worker.
+  const gib = 1073741824;
+  const worker = (id, name, os, osName, cpu, mem, memTotal, disk, diskTotal, inUse) => ({
+    id, name, os, online: true, dns_name: name.toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.tailnet.ts.net', ips: ['100.64.0.' + (10 + id.length)],
+    computer: { alias: id, in_use: inUse, metrics: { os_name: osName, cpu_percent: cpu, memory_used_bytes: mem * gib, memory_total_bytes: memTotal * gib, disk_used_bytes: disk * gib, disk_total_bytes: diskTotal * gib } },
+  });
+  const tailnet = { state: 'running', this_device: 'this-mac', primary: 'mac-mini', devices: [
+    { id: 'this-mac', name: 'Alexs-MacBook-Pro', os: 'macOS', online: true },
+    worker('mac-mini', 'Mac mini', 'macOS', 'macOS', 64.2, 18.4, 32, 412, 1024, ['ash-harbor']),
+    worker('linux-box', 'Linux build box', 'linux', 'Ubuntu 26.04', 81.5, 41.2, 64, 690, 2048, ['fern-ridge']),
+    worker('windows-pc', 'Windows PC', 'windows', 'Windows 11', 12.7, 9.6, 32, 388, 1024, []),
+    { id: 'iphone', name: 'Alex’s iPhone', os: 'iOS', online: true },
+  ] };
   const takeover = () => window.renderTakeover({ agents: selected, activeAgents: selected, selectionKnown: true });
   const audit = (filter = 'all') => window.renderAuditLog({ summary: { total_7d: entries.length, blocked_7d: entries.filter(e => e.blocked).length }, entries: entries.filter(e => filter === 'all' || (filter === 'blocked' ? e.blocked : !e.blocked)) });
   window.webkit = { messageHandlers: { fennec: { postMessage(message) {
@@ -27,6 +57,9 @@
     queueMicrotask(() => {
       if (action === 'visible-tab') { currentTab = raw; if (!automatic) emit('tab', raw); }
       if (action === 'load-billing') { window.renderBilling(billing); window.renderRuntimeMetrics(metrics); }
+      if (action === 'load-providers') window.renderProviders(providerUsage);
+      if (action === 'provider-request') window.providerResponse?.(value.id, value.method === 'GET' && value.path === '/api/providers' ? providerCatalog : { error: 'Not available in the preview' });
+      if (action === 'tailnet-status') window.renderTailnet(tailnet);
       if (action === 'audit-list') audit(value.filter);
       if (action === 'audit-clear') { entries = []; audit(); }
       if (action === 'settings') { prefs = { ...prefs, ...value }; window.renderPreferences(prefs); }
@@ -48,6 +81,8 @@
     takeover();
     window.renderBilling(billing);
     window.renderRuntimeMetrics(metrics);
+    window.renderProviders(providerUsage);
+    window.renderTailnet(tailnet);
     document.addEventListener('pointerdown', () => emit('interact'), { capture: true });
     emit('ready');
   });
