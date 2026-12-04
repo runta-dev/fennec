@@ -14,81 +14,93 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
 
 var fixtures = map[string]string{
-	"scripts/thread-metrics.py":                     "patterns that match Chinese thread messages (FEN-815)",
-	"internal/board/action_entry.go":                "multilingual login intent detection (FEN-703)",
-	"internal/board/action_entry_test.go":           "multilingual login request fixtures (FEN-703)",
-	"internal/board/external_history_test.go":       "multilingual external-history formatting fixtures (FEN-795, FEN-818)",
-	"internal/board/fix_title_test.go":              "multibyte monitor fix titles cut on UTF-8 boundaries (FEN-888)",
-	"internal/agents/owner/action_entry_test.go":    "worker-to-owner language handoff fixtures (FEN-703)",
-	"desktop/src/app/main_channel/forms_tests.rs":   "multilingual message form wrapping fixtures (FEN-556)",
-	"ios/Fennec/Projects/MessageFormView.swift":     "debug-only multilingual message form wrapping fixture (FEN-556)",
-	"ios/FennecUITests/MessageFormUITests.swift":    "localized form placeholder assertions (FEN-556)",
-	"ios/FennecUITests/ActivitiesUITests.swift":     "localized Activities navigation and empty state assertions (FEN-946)",
-	"ios/FennecUITests/NewProjectUITests.swift":     "localized new project menu assertions (FEN-622)",
-	"ios/FennecUITests/ProjectHomeSupport.swift":    "localized Account and Sign out labels in the shared sign-out step (FEN-828)",
-	"desktop/src/app/agenda_live_tests.rs":          "multilingual agenda wrapping fixtures",
-	"desktop/src/app/preview_focus_tests.rs":        "CJK text typed into the composer after previews close (FEN-867)",
-	"ios/FennecUITests/RoadmapUITests.swift":        "localized OKR section assertions (FEN-814)",
-	"ios/FennecUITests/UsagesUITests.swift":         "localized Usages and project menu assertions (FEN-940)",
-	"desktop/src/terminal/drag_paths.rs":            "upstream herdr-app multilingual path fixtures",
-	"desktop/src/terminal.rs":                       "upstream herdr-app multilingual shaping fixtures",
-	"desktop/src/vt.rs":                             "upstream herdr-app multilingual terminal fixtures",
-	"desktop/src/links.rs":                          "upstream herdr-app multilingual file URL fixture",
-	"desktop/src/app/thread_refs.rs":                "Chinese list separators and unit words in request references",
-	"internal/board/refs.go":                        "Chinese list separators and unit words in request references",
-	"internal/board/mac_wait_text.go":               "Mac wait notices sent to Chinese threads (FEN-830)",
-	"internal/board/mac_wait_test.go":               "Chinese Mac wait notice assertions (FEN-830)",
-	"internal/board/push_test.go":                   "Chinese Mac wait push assertions (FEN-830)",
-	"website/deploy/push.test.js":                   "Chinese push payload fixture (FEN-830)",
-	"scripts/qa/ios-push.sh":                        "Chinese push sent in simulator acceptance (FEN-830)",
-	"internal/board/links_test.go":                  "multilingual request reference fixtures",
-	"desktop/src/app/card_preview.rs":               "multilingual request card preview fixtures",
-	"desktop/src/app/main_channel/proposal.rs":      "Chinese watcher card copy fixtures",
-	"internal/board/title_test.go":                  "multilingual session title fixtures",
-	"internal/board/thread_search_test.go":          "multilingual thread search fixtures",
-	"internal/board/watchers_test.go":               "multilingual watcher proposal reasons",
-	"internal/agents/owner/threads_test.go":         "multilingual thread search fixtures",
-	"internal/threadrunner/runner_test.go":          "multilingual request text fixtures",
-	"internal/transcript/transcript_test.go":        "multilingual user messages in agent transcripts",
-	"ios/FennecTests/FennecTests.swift":             "multilingual chat preview and Markdown fixtures",
-	"ios/FennecUITests/ScreenTourUITests.swift":     "Unicode user-authored session titles in UI screenshots",
-	"internal/browserterminal/server_test.go":       "terminal UTF-8 output",
-	"internal/cli/fen_sessions_test.go":             "Unicode titles and truncation",
-	"internal/cli/ui_copy_test.go":                  "locale punctuation and Unicode translation fixtures",
-	"internal/localssh/alias_test.go":               "non-ASCII device aliases",
-	"internal/setup/migrate_test.go":                "credential JSON Unicode round trips",
-	"internal/localization/catalog_test.go":         "translation catalog fixtures",
-	"internal/localization/native_test.go":          "native locale and fallback fixtures",
-	"internal/predict/engine_test.go":               "wide CJK input typed into composers",
-	"internal/predict/keys_test.go":                 "UTF-8 key decoding",
-	"internal/predict/wrap_test.go":                 "wide-character wrapping",
-	"cmd/check-english/main_test.go":                "language-policy fixtures",
-	"scripts/tests/session-status.cjs":              "Unicode user-authored session titles",
-	"scripts/tests/terminal-bridge.cjs":             "UTF-8 split across terminal frames",
-	"internal/agents/owner/agenda.go":               "Chinese agenda headings it reads and the card's list headings in the person's language (FEN-471)",
-	"internal/agents/owner/agenda_test.go":          "multilingual agenda and agenda cards (FEN-471)",
-	"internal/agents/owner/agenda_align.go":         "Chinese agenda headings it reads and the person's word for a number still to measure (FEN-475)",
-	"internal/agents/owner/agenda_align_test.go":    "multilingual agendas and metrics cards (FEN-475)",
-	"internal/board/agenda_format.go":               "the agenda's section titles in Chinese, which it writes and reads (FEN-484)",
-	"internal/board/agenda_format_test.go":          "Chinese agendas (FEN-484)",
-	"internal/agents/owner/agenda_format_test.go":   "Chinese agenda sections and items (FEN-484)",
-	"internal/agents/owner/demand_test.go":          "multilingual agent reports and proposals (FEN-451)",
-	"internal/agents/owner/runner.go":               "Chinese words the person uses, quoted in the owner agent's prompt",
-	"internal/agents/owner/prompt.go":               "Existing localized examples moved from the owner system prompt (FEN-525)",
-	"internal/agents/owner/watchers.go":             "Chinese trigger name quoted in the watcher tool description",
-	"internal/board/knowledge_edit.go":              "Chinese sentence punctuation trimmed from knowledge entries",
-	"internal/agents/owner/events_test.go":          "multilingual channel messages",
-	"internal/agents/owner/ingestions_test.go":      "Chinese words a review list must not show",
-	"internal/agents/owner/knowledge_test.go":       "multilingual knowledge edit reasons",
-	"internal/board/knowledge_edit_test.go":         "multilingual knowledge entries",
-	"internal/board/main_reviews_test.go":           "multilingual review replies",
-	"desktop/src/mermaid.rs":                        "Chinese diagram labels in rendering tests (FEN-396)",
-	"internal/board/trigger_test.go":                "multi-byte script text for the trigger detail truncation test",
+	"scripts/thread-metrics.py":                   "patterns that match Chinese thread messages (FEN-815)",
+	"internal/board/action_entry.go":              "multilingual login intent detection (FEN-703)",
+	"internal/board/action_entry_test.go":         "multilingual login request fixtures (FEN-703)",
+	"internal/board/external_history_test.go":     "multilingual external-history formatting fixtures (FEN-795, FEN-818)",
+	"internal/board/fix_title_test.go":            "multibyte monitor fix titles cut on UTF-8 boundaries (FEN-888)",
+	"internal/agents/owner/action_entry_test.go":  "worker-to-owner language handoff fixtures (FEN-703)",
+	"desktop/src/app/main_channel/forms_tests.rs": "multilingual message form wrapping fixtures (FEN-556)",
+	"ios/Fennec/Projects/MessageFormView.swift":   "debug-only multilingual message form wrapping fixture (FEN-556)",
+	"ios/FennecUITests/MessageFormUITests.swift":  "localized form placeholder assertions (FEN-556)",
+	"ios/FennecUITests/ActivitiesUITests.swift":   "localized Activities navigation and empty state assertions (FEN-946)",
+	"ios/FennecUITests/NewProjectUITests.swift":   "localized new project menu assertions (FEN-622)",
+	"ios/FennecUITests/ProjectHomeSupport.swift":  "localized Account and Sign out labels in the shared sign-out step (FEN-828)",
+	"desktop/src/app/agenda_live_tests.rs":        "multilingual agenda wrapping fixtures",
+	"desktop/src/app/preview_focus_tests.rs":      "CJK text typed into the composer after previews close (FEN-867)",
+	"ios/FennecUITests/RoadmapUITests.swift":      "localized OKR section assertions (FEN-814)",
+	"ios/FennecUITests/UsagesUITests.swift":       "localized Usages and project menu assertions (FEN-940)",
+	"desktop/src/terminal/drag_paths.rs":          "upstream herdr-app multilingual path fixtures",
+	"desktop/src/terminal.rs":                     "upstream herdr-app multilingual shaping fixtures",
+	"desktop/src/vt.rs":                           "upstream herdr-app multilingual terminal fixtures",
+	"desktop/src/links.rs":                        "upstream herdr-app multilingual file URL fixture",
+	"desktop/src/app/thread_refs.rs":              "Chinese list separators and unit words in request references",
+	"internal/board/refs.go":                      "Chinese list separators and unit words in request references",
+	"internal/board/mac_wait_text.go":             "Mac wait notices sent to Chinese threads (FEN-830)",
+	"internal/board/mac_wait_test.go":             "Chinese Mac wait notice assertions (FEN-830)",
+	"internal/board/push_test.go":                 "Chinese Mac wait push assertions (FEN-830)",
+	"website/deploy/push.test.js":                 "Chinese push payload fixture (FEN-830)",
+	"scripts/qa/ios-push.sh":                      "Chinese push sent in simulator acceptance (FEN-830)",
+	"internal/board/links_test.go":                "multilingual request reference fixtures",
+	"desktop/src/app/card_preview.rs":             "multilingual request card preview fixtures",
+	"internal/board/title_test.go":                "multilingual session title fixtures",
+	"internal/board/thread_search_test.go":        "multilingual thread search fixtures",
+	"internal/board/watchers_test.go":             "multilingual watcher proposal reasons",
+	"internal/agents/owner/threads_test.go":       "multilingual thread search fixtures",
+	"internal/threadrunner/runner_test.go":        "multilingual request text fixtures",
+	"ios/FennecTests/FennecTests.swift":           "multilingual chat preview and Markdown fixtures",
+	"ios/FennecUITests/ScreenTourUITests.swift":   "Unicode user-authored session titles in UI screenshots",
+	"internal/browserterminal/server_test.go":     "terminal UTF-8 output",
+	"internal/cli/fen_sessions_test.go":           "Unicode titles and truncation",
+	"internal/cli/ui_copy_test.go":                "locale punctuation and Unicode translation fixtures",
+	"internal/localssh/alias_test.go":             "non-ASCII device aliases",
+	"internal/setup/migrate_test.go":              "credential JSON Unicode round trips",
+	"internal/localization/catalog_test.go":       "translation catalog fixtures",
+	"internal/localization/native_test.go":        "native locale and fallback fixtures",
+	"internal/predict/engine_test.go":             "wide CJK input typed into composers",
+	"internal/predict/keys_test.go":               "UTF-8 key decoding",
+	"internal/predict/wrap_test.go":               "wide-character wrapping",
+	"cmd/check-english/main_test.go":              "language-policy fixtures",
+	"scripts/tests/session-status.cjs":            "Unicode user-authored session titles",
+	"scripts/tests/terminal-bridge.cjs":           "UTF-8 split across terminal frames",
+	"internal/agents/owner/agenda_test.go":        "multilingual agenda and agenda cards (FEN-471)",
+	"internal/agents/owner/agenda_align_test.go":  "multilingual agendas and metrics cards (FEN-475)",
+	"internal/board/agenda_format.go":             "the agenda's section titles in Chinese, which it writes and reads (FEN-484)",
+	"internal/board/agenda_format_test.go":        "Chinese agendas (FEN-484)",
+	"internal/agents/owner/prompt.go":             "Existing localized examples moved from the owner system prompt (FEN-525)",
+	"internal/agents/owner/events_test.go":        "multilingual channel messages",
+	"internal/agents/owner/ingestions_test.go":    "Chinese words a review list must not show",
+	"internal/agents/owner/knowledge_test.go":     "multilingual knowledge edit reasons",
+	"internal/board/knowledge_edit_test.go":       "multilingual knowledge entries",
+	"internal/board/main_reviews_test.go":         "multilingual review replies",
+	"desktop/src/mermaid.rs":                      "Chinese diagram labels in rendering tests (FEN-396)",
+	"internal/board/trigger_test.go":              "multi-byte script text for the trigger detail truncation test",
+
+	"cmd/check-english/main.go":                      "monitor terminology policy checks for zh-CN translations",
+	"cmd/record-composer/main_test.go":               "CJK task title redaction fixture",
+	"cmd/record-composer/scenarios.go":               "CJK IME typing recording scenarios",
+	"internal/agents/owner/live_model_test.go":       "multilingual live model reply assertion",
+	"internal/board/decision_test.go":                "Chinese decision question extraction fixture",
+	"internal/board/followup_prompt_test.go":         "multilingual follow-up prompt fixture",
+	"internal/board/main_quote_test.go":              "multibyte rune truncation fixture",
+	"internal/board/skills_note_test.go":             "CJK skill-mention extraction fixture",
+	"internal/discord/web_presence_test.go":          "Chinese Discord DM presence fixtures",
+	"internal/email/email_test.go":                   "Chinese email header, body and GB2312 decoding fixtures",
+	"internal/monitorutil/outbound_test.go":          "Chinese outbound prompt and rune-truncation fixtures",
+	"internal/predict/diff_test.go":                  "wide CJK character diff fixture",
+	"internal/predict/pitui.go":                      "CJK closing punctuation set for line wrapping",
+	"internal/predict/stats_test.go":                 "CJK IME commit fixture",
+	"internal/threadrunner/followup_prompt_test.go":  "multilingual follow-up prompt fixture",
+	"internal/wrapped/persona_test.go":               "CJK, kana and Hangul unit counting fixtures",
+	"ios/FennecTests/RoutineTests.swift":             "localized zh-CN archived label assertion",
+	"ios/FennecUITests/AccountDeletionUITests.swift": "localized zh-CN account deletion UI assertions",
+	"ios/FennecUITests/TelemetryUITests.swift":       "localized zh-CN telemetry settings UI assertions",
 }
 
 // Only the explicit documentation selector may use native language labels in
@@ -110,7 +122,7 @@ var localizedReadmes = map[string]bool{
 func sourceLanguage(path string, data []byte) error {
 	var failures []error
 	// Vendored upstream source retains its original copy and Unicode tests.
-	if strings.HasPrefix(path, "desktop/vendor/") {
+	if strings.HasPrefix(path, "desktop/vendor/") || strings.HasPrefix(path, "ios/Vendor/") {
 		return nil
 	}
 	if path == "native/macos/UI/translations.json" || localizedReadmes[path] || !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
@@ -197,7 +209,111 @@ func sourceLanguage(path string, data []byte) error {
 			failures = append(failures, fmt.Errorf("%s:%d: move translated copy to the catalog or write source/documentation in English (found %q)", path, index+1, cjkSnippet(string(line))))
 		}
 	}
+	failures = append(failures, escapedCJKStrings(path, data)...)
 	return errors.Join(failures...)
+}
+
+func escapedCJKStrings(path string, data []byte) []error {
+	ext := filepath.Ext(path)
+	var failures []error
+	if ext == ".go" {
+		var s scanner.Scanner
+		fset := token.NewFileSet()
+		s.Init(fset.AddFile(path, -1, len(data)), data, nil, 0)
+		for {
+			pos, kind, literal := s.Scan()
+			if kind == token.EOF {
+				return failures
+			}
+			if (kind == token.STRING || kind == token.CHAR) && !strings.HasPrefix(literal, "`") {
+				if snip := escapedCJKInLiteral(literal); snip != "" {
+					failures = append(failures, fmt.Errorf("%s: move translated copy to the catalog or write source/documentation in English (found escaped %q)", fset.Position(pos), snip))
+				}
+			}
+		}
+	}
+	isSwift := ext == ".swift"
+	isJSTS := ext == ".js" || ext == ".cjs" || ext == ".mjs" || ext == ".ts" || ext == ".tsx" || ext == ".jsx"
+	if !isSwift && !isJSTS {
+		return nil
+	}
+	for i := 0; i < len(data); i++ {
+		if bytes.HasPrefix(data[i:], []byte("//")) {
+			if n := bytes.IndexByte(data[i:], '\n'); n >= 0 {
+				i += n
+				continue
+			}
+			break
+		}
+		if bytes.HasPrefix(data[i:], []byte("/*")) {
+			if n := bytes.Index(data[i+2:], []byte("*/")); n >= 0 {
+				i += n + 3
+				continue
+			}
+			break
+		}
+		q := data[i]
+		triple := isSwift && bytes.HasPrefix(data[i:], []byte(`"""`))
+		if !triple && !((isSwift && q == '"') || (isJSTS && (q == '"' || q == '\'' || q == '`'))) {
+			continue
+		}
+		start := i
+		if triple {
+			i += 3
+		} else {
+			i++
+		}
+		for i < len(data) {
+			if data[i] == '\\' {
+				i += 2
+				continue
+			}
+			if triple && bytes.HasPrefix(data[i:], []byte(`"""`)) {
+				i += 2
+				break
+			}
+			if !triple && (data[i] == q || (q != '`' && data[i] == '\n')) {
+				break
+			}
+			i++
+		}
+		if snip := escapedCJKInLiteral(string(data[start:min(i+1, len(data))])); snip != "" {
+			failures = append(failures, fmt.Errorf("%s:%d: move translated copy to the catalog or write source/documentation in English (found escaped %q)", path, bytes.Count(data[:start], []byte{'\n'})+1, snip))
+		}
+	}
+	return failures
+}
+
+func escapedCJKInLiteral(lit string) string {
+	var b strings.Builder
+	for i := 0; i < len(lit); {
+		if lit[i] != '\\' || i+1 >= len(lit) {
+			i++
+			continue
+		}
+		hex, step := "", 2
+		switch lit[i+1] {
+		case 'u':
+			if i+2 < len(lit) && lit[i+2] == '{' {
+				if end := strings.IndexByte(lit[i+3:], '}'); end > 0 && end <= 8 {
+					hex, step = lit[i+3:i+3+end], 4+end
+				}
+			} else if i+6 <= len(lit) {
+				hex, step = lit[i+2:i+6], 6
+			}
+		case 'U':
+			if i+10 <= len(lit) {
+				hex, step = lit[i+2:i+10], 10
+			}
+		}
+		if hex != "" {
+			if v, err := strconv.ParseUint(hex, 16, 32); err == nil && localization.IsCJK(rune(v)) {
+				b.WriteRune(rune(v))
+			}
+		}
+		i += step
+	}
+	return cjkSnippet(b.String())
 }
 
 func cjkSnippet(s string) string {
