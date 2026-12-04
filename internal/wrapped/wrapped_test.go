@@ -183,7 +183,7 @@ func TestAgentsParsed(t *testing.T) {
 		t.Fatalf("lower bound %q %+v", tc.Lines, tc.Vars)
 	}
 	if cardByID(r, "opening").ID != "" || OpeningButton != "Unwrap my year \u2192" || OpeningPrivacy != "Only counts from your local history. Nothing uploaded, no model calls." ||
-		OpeningDetailsLabel != "\u25b8 Details" || OpeningDetails != "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded." ||
+		OpeningDetailsLabel != "\u25b8 Details" || OpeningDetails != "Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded." ||
 		OpeningSources(SourceNames()) != "Reads local history from Claude Code, Codex, Cursor and 5 more" {
 		t.Fatalf("opening is a card, or its cover copy changed: %q %q %q", OpeningButton, OpeningPrivacy, OpeningSources(SourceNames()))
 	}

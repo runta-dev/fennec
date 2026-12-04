@@ -1,4 +1,4 @@
-// Package wrapped builds "fen wrapped": a local, numbers-only year in review
+// Package wrapped builds "fen year": a local, numbers-only year in review
 // of the person's own coding-agent use. It reads the agents' local logs and
 // never the network. The output holds counts, dates, hour/weekday/month
 // labels, model names, agent and persona enums, and fixed card copy; never
@@ -106,7 +106,7 @@ type Stats struct {
 	weekday     [7]int
 }
 
-// Report is the whole "fen wrapped" output.
+// Report is the whole "fen year" output.
 type Report struct {
 	Year    int              `json:"year"`
 	Agents  map[string]Stats `json:"agents"`

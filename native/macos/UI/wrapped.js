@@ -1,6 +1,6 @@
-// Agents Wrapped: Settings entry, header gift button, and consent page.
+// Your Year with Agents: Settings entry, header gift button, and consent page.
 // All copy comes from wrapped-copy.js, generated from
-// internal/wrapped/consent.go, so the panel and `fen wrapped` say the same.
+// internal/wrapped/consent.go, so the panel and `fen year` say the same.
 // The intro is two lines (bold line, then the local-only line with an inline
 // collapsed Details disclosure holding the stats paragraph and the per-agent
 // paths). Every state keeps its action buttons in a footer outside the
@@ -199,7 +199,7 @@
     giftBtn.type = 'button';
     giftBtn.className = 'icon';
     giftBtn.id = 'wrapped-gift';
-    giftBtn.setAttribute('aria-label', copy.title || 'Agents Wrapped');
+    giftBtn.setAttribute('aria-label', copy.title || 'Your Year with Agents');
     giftBtn.textContent = GIFT_EMOJI;
     bell.parentNode.insertBefore(giftBtn, bell);
   }
@@ -318,7 +318,7 @@
     }
     if (next === 'error' && detail) {
       lastError = detail;
-      errorTitle.textContent = detail.title || 'Could not open your Wrapped';
+      errorTitle.textContent = detail.title || 'Could not open your Year with Agents';
       errorDetail.textContent = detail.message || '';
     }
   }
@@ -366,31 +366,31 @@
     const msg = message || '';
     switch (code) {
       case 'consent_required':
-        return { title: 'Permission needed', message: msg || 'Agents Wrapped needs your consent to read local logs.' };
+        return { title: 'Permission needed', message: msg || 'Your Year with Agents needs your consent to read local logs.' };
       case 'no_history':
         return { title: 'No agent history', message: msg || 'No agent history found on this device.' };
       case 'no_activity':
         return { title: 'Nothing this year', message: msg || 'No agent activity found this year.' };
       case 'timeout':
       case 'safety_cap':
-        return { title: 'Timed out', message: msg || 'Wrapped stopped making progress.' };
+        return { title: 'Timed out', message: msg || 'Your Year with Agents stopped making progress.' };
       case 'open_failed':
-        return { title: 'Could not open the page', message: msg || 'Your Wrapped was built, but the browser did not open.' };
+        return { title: 'Could not open the page', message: msg || 'Your Year with Agents was built, but the browser did not open.' };
       case 'method_not_found':
       case 'version_mismatch':
       case 'service_out_of_date':
-        return { title: 'Fennec service is out of date, restart Fennec', message: msg || 'The background service does not know this Wrapped action yet.' };
+        return { title: 'Fennec service is out of date, restart Fennec', message: msg || 'The background service does not know this Year with Agents action yet.' };
       case 'not_connected':
       case 'daemon_unavailable':
         return { title: 'Fennec is still starting', message: msg || 'The background service is not connected yet. Try again in a moment.' };
       case 'not_open':
-        return { title: 'Nothing to open yet', message: msg || 'Open your Agents Wrapped first.' };
+        return { title: 'Nothing to open yet', message: msg || 'Open Your Year with Agents first.' };
       case 'page_missing':
-        return { title: 'Your Wrapped page is gone', message: msg || 'Your Wrapped page is gone; open it again from the start.' };
+        return { title: 'Your Year with Agents page is gone', message: msg || 'Your Year with Agents page is gone; open it again from the start.' };
       case 'render_failed':
-        return { title: 'Could not draw your Wrapped', message: msg || 'The page could not be written.' };
+        return { title: 'Could not draw your Year with Agents', message: msg || 'The page could not be written.' };
       default:
-        return { title: 'Could not open your Wrapped', message: msg || 'Something went wrong.' };
+        return { title: 'Could not open your Year with Agents', message: msg || 'Something went wrong.' };
     }
   }
 

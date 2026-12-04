@@ -7,7 +7,7 @@ import (
 	"fennec/internal/agylog"
 )
 
-// AgentNames are the names "fen wrapped" uses for each agent in the
+// AgentNames are the names "fen year" uses for each agent in the
 // terminal, in Agents order.
 var AgentNames = map[string]string{"claude": "Claude Code", "codex": "Codex", "cursor": "Cursor", "grok": "Grok CLI", "grokbot": "Grok Bot", "pi": "Pi", "kimi": "Kimi Code", "agy": "Antigravity"}
 

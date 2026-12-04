@@ -53,7 +53,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	private var controlStarting = false
 	private var sessionServiceReady = false
 	private var viewRevision = 0
-	// Agents Wrapped desktop open: one run at a time, polled via wrapped.status.
+	// Your Year with Agents desktop open: one run at a time, polled via wrapped.status.
 	private var wrappedOpening = false
 	private var wrappedReopening = false
 	private var wrappedPoll: Timer?
@@ -1520,8 +1520,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "collect": return "Reading your agent history…"
         case "ask": return "Asking your agents for notes…"
         case "render": return "Drawing your cards…"
-        case "open": return "Opening your Wrapped…"
-        default: return "Generating your Wrapped…"
+        case "open": return "Opening your Year with Agents…"
+        default: return "Generating your Year with Agents…"
         }
     }
     private func revealWrappedLaunchLog() {
@@ -1559,7 +1559,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             NSWorkspace.shared.open(url)
             return
         }
-        // Agents Wrapped: panel consent posts wrapped-open; the in-app story
+        // Your Year with Agents: panel consent posts wrapped-open; the in-app story
         // page posts wrapped-ask. Open stays in-dialog until wrapped.status is done.
         if action.hasPrefix("wrapped-open:"),let data=String(action.dropFirst(13)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {openAgentsWrapped(params);return}
         if action.hasPrefix("wrapped-ask:"),let data=String(action.dropFirst(12)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("wrapped.ask",params,timeout:Int(wrappedSafetyCap));return}

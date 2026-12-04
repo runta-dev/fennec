@@ -17,7 +17,7 @@ import (
 	"fennec/internal/wrapped/render"
 )
 
-// wrappedRunner is the panel's way into Agents Wrapped. wrapped.open starts
+// wrappedRunner is the panel's way into Your Year with Agents. wrapped.open starts
 // the run in the background (SafetyCap) and returns at once so the panel can
 // poll wrapped.status for stage heartbeats; wrapped.ask asks with the kept
 // report and re-renders the page in place.
@@ -183,7 +183,7 @@ func (r *wrappedRunner) open(_ context.Context, raw json.RawMessage) (any, error
 		return nil, &control.Fault{Code: "invalid_params", Message: "Invalid request"}
 	}
 	if !req.ReadConsent {
-		return nil, &control.Fault{Code: "consent_required", Message: "Agents Wrapped needs your consent to read local logs"}
+		return nil, &control.Fault{Code: "consent_required", Message: "Your Year with Agents needs your consent to read local logs"}
 	}
 
 	r.jobMu.Lock()
@@ -393,7 +393,7 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 	job.renderMs = r.clock().Sub(renderStart).Milliseconds()
 	close(stop)
 	if err != nil {
-		faultCode, faultMessage = "render_failed", "Could not draw your Wrapped page"
+		faultCode, faultMessage = "render_failed", "Could not draw your Year with Agents page"
 		r.fail(job, faultCode, faultMessage)
 		log.Printf("wrapped.open render error: %v", err)
 		return
@@ -409,7 +409,7 @@ func (r *wrappedRunner) runOpen(job *wrappedJob, askAgents bool) {
 	openStart := r.clock()
 	if err := r.io.openPage(page); err != nil {
 		job.openMs = r.clock().Sub(openStart).Milliseconds()
-		faultCode, faultMessage = "open_failed", "Could not open your Wrapped page in a browser"
+		faultCode, faultMessage = "open_failed", "Could not open your Year with Agents page in a browser"
 		r.fail(job, faultCode, faultMessage)
 		log.Printf("wrapped.open browser error: %v", err)
 		return
@@ -423,7 +423,7 @@ func (r *wrappedRunner) ask(ctx context.Context, _ json.RawMessage) (any, error)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.report == nil {
-		return nil, &control.Fault{Code: "not_open", Message: "Open your Agents Wrapped first"}
+		return nil, &control.Fault{Code: "not_open", Message: "Open Your Year with Agents first"}
 	}
 	io := r.io
 	if r.runIO != nil {
@@ -445,7 +445,7 @@ func (r *wrappedRunner) write(ctx context.Context) (any, error) {
 	page := filepath.Join(dir, "index.html")
 	if err := r.io.openPage(page); err != nil {
 		log.Printf("wrapped.ask browser error: %v", err)
-		return nil, &control.Fault{Code: "open_failed", Message: "Could not open your Wrapped page in a browser", Cause: err}
+		return nil, &control.Fault{Code: "open_failed", Message: "Could not open your Year with Agents page in a browser", Cause: err}
 	}
 	r.setOutput(page)
 	return wrappedResult{Path: page, Notes: notesState(*r.report)}, nil
@@ -554,7 +554,7 @@ func (r *wrappedRunner) reopen(context.Context, json.RawMessage) (any, error) {
 	}
 	if page == "" {
 		r.jobMu.Unlock()
-		return nil, &control.Fault{Code: "not_open", Message: "Open your Agents Wrapped first"}
+		return nil, &control.Fault{Code: "not_open", Message: "Open Your Year with Agents first"}
 	}
 	call := &wrappedReopen{done: make(chan struct{})}
 	r.reopening = call
@@ -570,14 +570,14 @@ func (r *wrappedRunner) reopen(context.Context, json.RawMessage) (any, error) {
 
 func (r *wrappedRunner) reopenPage(page string) (wrappedResult, error) {
 	if _, err := os.Stat(page); err != nil {
-		return wrappedResult{}, &control.Fault{Code: "page_missing", Message: "Your Wrapped page is gone; open it again from the start", Cause: err}
+		return wrappedResult{}, &control.Fault{Code: "page_missing", Message: "Your Year with Agents page is gone; open it again from the start", Cause: err}
 	}
 	if err := render.RefreshStory(page); err != nil {
-		return wrappedResult{}, &control.Fault{Code: "open_failed", Message: "Could not refresh your Wrapped page. Regenerate it on this device.", Cause: err}
+		return wrappedResult{}, &control.Fault{Code: "open_failed", Message: "Could not refresh your Year with Agents page. Regenerate it on this device.", Cause: err}
 	}
 	if err := r.io.openPage(page); err != nil {
 		log.Printf("wrapped.reopen browser error: %v", err)
-		return wrappedResult{}, &control.Fault{Code: "open_failed", Message: "Could not open your Wrapped page in a browser", Cause: err}
+		return wrappedResult{}, &control.Fault{Code: "open_failed", Message: "Could not open your Year with Agents page in a browser", Cause: err}
 	}
 	return wrappedResult{Path: page}, nil
 }

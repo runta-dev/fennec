@@ -122,7 +122,7 @@ func TestAskAgentArgs(t *testing.T) {
 }
 
 func TestAskPromptIsExactAndCarriesNoStats(t *testing.T) {
-	want := "You're writing a short note for this user's Agents Wrapped card, like signing a friend's greeting card.\n" +
+	want := "You're writing a short note for this user's Year with Agents card, like signing a friend's greeting card.\n" +
 		"Say how it feels to work with them, in 1-2 warm sentences (at most 120 characters).\n" +
 		"Keep it general: no dates, numbers, project names, or code. Don't run tools or read files.\n" +
 		`Plain text, one line, no quotes or markdown. Say "agent", never "AI".`
@@ -151,7 +151,7 @@ func TestAskPromptIsExactAndCarriesNoStats(t *testing.T) {
 	if AskCost != "Each agent uses a small amount of its own quota (a few thousand tokens)." {
 		t.Fatalf("cost %q", AskCost)
 	}
-	if Title != "Your Agents Wrapped" || Subtitle != "Look back on your year with agents" {
+	if Title != "Your Year with Agents" || Subtitle != "Look back on how you worked with agents" {
 		t.Fatalf("title %q subtitle %q", Title, Subtitle)
 	}
 }
@@ -234,7 +234,7 @@ func TestSkipFootnoteIsFriendly(t *testing.T) {
 }
 
 func TestSkipDesktopHintNeverSendsThePersonToTheCLI(t *testing.T) {
-	for _, bad := range []string{"rerun", "fen wrapped", "`"} {
+	for _, bad := range []string{"rerun", "fen year", "`"} {
 		if strings.Contains(strings.ToLower(SkipDesktopHint), bad) {
 			t.Fatalf("desktop hint %q mentions %q", SkipDesktopHint, bad)
 		}
@@ -243,7 +243,7 @@ func TestSkipDesktopHintNeverSendsThePersonToTheCLI(t *testing.T) {
 		t.Fatalf("desktop hint %q", SkipDesktopHint)
 	}
 	// The terminal footnote keeps the rerun line.
-	if got := SkipFootnote([]AskSkip{{"cursor", SkipNotSignedIn}}); !strings.HasSuffix(got, "Then rerun `fen wrapped`.") {
+	if got := SkipFootnote([]AskSkip{{"cursor", SkipNotSignedIn}}); !strings.HasSuffix(got, "Then rerun `fen year`.") {
 		t.Fatalf("CLI footnote %q", got)
 	}
 }
@@ -281,7 +281,7 @@ func TestSkipHintRowsReasonTable(t *testing.T) {
 			t.Fatalf("action %s/%s: %q chip=%v", tc.agent, tc.reason, action, chip)
 		}
 	}
-	if SkipHintRows(nil) != nil || SkipRerunCommand != "fen wrapped" {
+	if SkipHintRows(nil) != nil || SkipRerunCommand != "fen year" {
 		t.Fatal("nil rows / rerun command")
 	}
 }
@@ -505,7 +505,7 @@ func TestOwnSessionPromptMatches(t *testing.T) {
 	if !isAskPrompt(AskPrompt) || !isAskPrompt("  "+AskPrompt) || !isAskPrompt(AskPromptMarker+"\nold") {
 		t.Fatal("ask prompt not recognized")
 	}
-	if isAskPrompt("Tell me about my Agents Wrapped card") {
+	if isAskPrompt("Tell me about my Year with Agents card") {
 		t.Fatal("ordinary prompt excluded")
 	}
 }

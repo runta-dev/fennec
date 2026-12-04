@@ -159,10 +159,10 @@ Fennec draws ```mermaid fences in Markdown as diagrams (FEN-264).
   MIT, `dist/mermaid.min.js` copied unchanged into `ios/Vendor/mermaid/` with
   its license in `ios/Vendor/mermaid/LICENSE`.
 
-## Wrapped agent brand assets
+## Your Year with Agents brand assets
 
 `internal/wrapped/render/assets/` bundles official vendor marks for nominative
-product identification in `fen wrapped` (no affiliation or endorsement is
+product identification in `fen year` (no affiliation or endorsement is
 implied; marks remain property of their respective owners):
 
 - Pi (`pi.svg`): Primary logo SVG from Pi's official press kit

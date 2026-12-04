@@ -319,9 +319,9 @@ function assertLineGift(btn, msg) {
   assert.equal(btn.querySelector('#wrapped-gift-dot'), null, 'no gift-dot after seen');
 }
 
-assert.equal(copy.title, 'Your Agents Wrapped');
-assert.equal(copy.subtitle, 'Look back on your year with agents');
-assert.equal(label.textContent, 'Your Agents Wrapped', 'settings row has no emoji; the icon is the line SVG');
+assert.equal(copy.title, 'Your Year with Agents');
+assert.equal(copy.subtitle, 'Look back on how you worked with agents');
+assert.equal(label.textContent, 'Your Year with Agents', 'settings row has no emoji; the icon is the line SVG');
 assert.equal(label.textContent.includes('\u{1F381}'), false, 'no emoji in settings row label');
 assert.match(settingsIcon._innerHTML, /<rect x="3" y="6\.5" width="14" height="3\.5" rx="1"\/>/, 'settings row uses the same gift SVG asset');
 assert.equal(sub.textContent, copy.subtitle);
@@ -364,7 +364,7 @@ assert.equal('read' in copy, false, 'the old disclaimer-first lines are gone fro
 assert.equal(intro1Strong.textContent, 'Here\'s your year in numbers.');
 assert.equal(introText.textContent, 'Only counts from your local history. Nothing uploaded, no model calls.');
 assert.equal(detailsSummary.textContent, '\u25b8 Details', 'Details starts collapsed');
-assert.equal(detailsText.textContent, 'Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.');
+assert.equal(detailsText.textContent, 'Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.');
 assert.equal(detailsNode.open, false);
 assert.equal(windowObj.agentsWrappedState().detailsOpen, false);
 assert.equal(copy.intro_line1, intro1Strong.textContent);
@@ -478,8 +478,8 @@ rotation('ask', ['Asking your agents what they really think of you\u2026', 'Your
 assert.ok(!wit.textContent.includes('Cursor') && !wit.textContent.includes('{agent}'), 'unknown agent never shows Cursor or the token');
 rotation('ask', ['Asking your agents what they really think of you\u2026', 'Cursor is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents', 'Cursor');
 rotation('ask', ['Asking your agents what they really think of you\u2026', 'Codex is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents', 'Codex');
-rotation('render', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Wrapped');
-rotation('open', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Wrapped');
+rotation('render', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Year with Agents');
+rotation('open', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Year with Agents');
 assert.equal(copy.loading_lines.ask[1], '{agent} is choosing its words carefully\u2026');
 for (const line of Object.values(copy.loading_lines).flat()) assert.ok(!line.includes('\u2026\u2026'));
 
@@ -500,9 +500,9 @@ assert.equal(wit.textContent, copy.loading_lines.ask[0]);
 windowObj.renderWrappedProgress({ state: 'running', stage: 'collect', ask_agents: false });
 assert.equal(step.textContent, 'Step 2/3 \u00b7 Collecting history');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'render', ask_agents: false });
-assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Wrapped');
+assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Year with Agents');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'render', ask_agents: true });
-assert.equal(step.textContent, 'Step 4/4 \u00b7 Writing your Wrapped');
+assert.equal(step.textContent, 'Step 4/4 \u00b7 Writing your Year with Agents');
 // An ask stage always counts the ask step, even if the opt-in was not reported.
 windowObj.renderWrappedProgress({ state: 'running', stage: 'collect' });
 windowObj.renderWrappedProgress({ state: 'running', stage: 'ask' });
@@ -522,7 +522,7 @@ assert.equal(successPane.hidden, false);
 assert.equal(consentPane.hidden, true);
 assert.equal(loadingPane.hidden, true);
 assert.equal(timers.length, 0, 'rotation stops on success');
-assert.equal(successTitleNode.textContent, 'Your Wrapped is ready \u2014 opened in your browser');
+assert.equal(successTitleNode.textContent, 'Your Year with Agents is ready \u2014 opened in your browser');
 assert.equal(openAgain.textContent, 'Open again');
 assert.equal(done.textContent, 'Done');
 assert.equal(windowObj.agentsWrappedState().opening, false);
@@ -542,9 +542,9 @@ assert.equal(dialog.getAttribute('data-state'), 'success');
 openAgain.onclick();
 assert.equal(sent.filter(m => m === 'wrapped-reopen:').length, 2, 'a finished reopen can run again');
 // Open errors surface in the dialog the same way as wrapped.open's, and the dialog stays on success.
-windowObj.renderWrappedReopen({ ok: false, code: 'open_failed', message: 'Could not open your Wrapped page in a browser' });
+windowObj.renderWrappedReopen({ ok: false, code: 'open_failed', message: 'Could not open your Year with Agents page in a browser' });
 assert.equal(dialogParts['.wrapped-success-error'].hidden, false);
-assert.match(dialogParts['.wrapped-success-error'].textContent, /Could not open the page.*Could not open your Wrapped page in a browser/);
+assert.match(dialogParts['.wrapped-success-error'].textContent, /Could not open the page.*Could not open your Year with Agents page in a browser/);
 assert.equal(dialog.getAttribute('data-state'), 'success');
 assert.equal(openAgain.disabled, false, 'can try again after an open error');
 // Done closes.
@@ -573,7 +573,7 @@ entry.onclick();
 assert.equal(dialog.open, true);
 assert.equal(dialog.getAttribute('data-state'), 'success', 'a generated Wrapped opens on the ready state');
 assert.equal(consentPane.hidden, true, 'no first page before the ready state');
-assert.equal(successTitleNode.textContent, 'Your Wrapped is ready \u2014 opened in your browser');
+assert.equal(successTitleNode.textContent, 'Your Year with Agents is ready \u2014 opened in your browser');
 assert.deepEqual(sent.filter(m => m.startsWith('wrapped-refresh:')), ['wrapped-refresh:'], 'every open asks native for a fresh lookup');
 assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).length, 0, 'ready state does not run anything');
 windowObj.renderWrappedRefresh({ askable_agents: true, ready: { path: '/tmp/x/index.html', generated_at: '2026-12-03T09:00:00Z' } });
@@ -626,9 +626,9 @@ assert.equal(step.textContent, 'Step 1/3 \u00b7 Finding history');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'collect' });
 assert.equal(step.textContent, 'Step 2/3 \u00b7 Collecting history');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'render' });
-assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Wrapped');
+assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Year with Agents');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'open' });
-assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Wrapped');
+assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Year with Agents');
 assert.equal(wit.textContent, copy.loading_lines.render[0]);
 // A second run's output replaces the record.
 windowObj.renderWrappedProgress({ state: 'done', result: { path: '/tmp/y/index.html' } });
@@ -741,7 +741,7 @@ dialogParts['.wrapped-open'].onclick();
 windowObj.renderWrappedFault('timeout', 'Timed out while Reading your agent history');
 assert.equal(dialog.getAttribute('data-state'), 'error');
 assert.match(dialogParts['.wrapped-error-title'].textContent, /Timed out/i);
-assert.equal(dialogParts['.wrapped-fallback-chip'].textContent, 'fen wrapped');
+assert.equal(dialogParts['.wrapped-fallback-chip'].textContent, 'fen year');
 assert.equal(dialogParts['.wrapped-retry'].textContent, copy.retry);
 assert.equal(dialogParts['.wrapped-show-log'].textContent, copy.show_log);
 
@@ -757,7 +757,7 @@ assert.match(preview, /data-state="error"/);
 assert.match(preview, /data-state="success"/);
 assert.match(preview, /Step 3\/4 \u00b7 Asking agents/);
 assert.ok(copy.loading_lines.detect.some(l => preview.includes(l.replace(/"/g, '&quot;')) || preview.includes(l)), 'preview shows an exact detect line');
-assert.ok(preview.includes('Your Wrapped is ready \u2014 opened in your browser'));
+assert.ok(preview.includes('Your Year with Agents is ready \u2014 opened in your browser'));
 assert.ok(preview.includes('See the prompt'));
 assert.ok(preview.includes('Regenerate'), 'preview shows Regenerate');
 assert.ok(!/askable|ask-unavailable/i.test(preview), 'preview has no missing-CLI hint');
@@ -818,4 +818,4 @@ assert.equal(windowObj.agentsWrappedState().stallNormalMs, 60_000);
 assert.equal(windowObj.agentsWrappedState().stallAskMs, 180_000);
 assert.equal(windowObj.agentsWrappedState().safetyCapMs, 15 * 60_000);
 
-console.log('PASS Agents Wrapped honest consent, ask opt-in, loading/error states, idempotent open, out-of-date mapping, ask stage text, gift emoji/line swap');
+console.log('PASS Your Year with Agents honest consent, ask opt-in, loading/error states, idempotent open, out-of-date mapping, ask stage text, gift emoji/line swap');

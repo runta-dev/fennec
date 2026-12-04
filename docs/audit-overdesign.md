@@ -588,7 +588,7 @@ These are still in the tree at `9608e09c`. Sizes were re-measured; the FEN-911 r
 | Item | Current size |
 |------|--------------|
 | `cua/` (separate product, separate go.mod) | 102,760 lines |
-| `internal/wrapped` (Agents Wrapped) | 21,788 lines + 4.2 MB assets |
+| `internal/wrapped` (Your Year with Agents) | 21,788 lines + 4.2 MB assets |
 | `internal/predict` + `predictstats` + `cmd/record-composer` (6 TUI scrapers) | 9,901 lines |
 | `trafficbroker` + `commandstream` + `sshcarrier` | 4,290 lines |
 | `hookbridge` + `cmuxhooks` (one plugin) | 2,223 lines |

@@ -97,7 +97,7 @@ dialogNodes['#developer-nodelay'].onclick();
 assert.equal(sent.pop(), 'settings:{"ssh_nodelay":false}');
 assert.equal(dialogNodes['#developer-nodelay'].attrs['aria-checked'], 'false');
 
-// 5. Agents Wrapped developer toggle is gone — Wrapped is available without it.
+// 5. Your Year with Agents developer toggle is gone — Wrapped is available without it.
 assert.equal(source.includes('developer-wrapped'), false, 'no Wrapped developer toggle markup');
 assert.equal(source.includes('agents_wrapped'), false, 'no agents_wrapped setting from developer modal');
 assert.ok(!/Wrapped \(preview\)/i.test(source), 'no preview label');

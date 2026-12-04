@@ -252,7 +252,7 @@ const (
 	// flips to "\u25be" while it is open.
 	OpeningDetailsLabel = "\u25b8 Details"
 	// OpeningDetails opens the disclosure, before the per-agent paths.
-	OpeningDetails = "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded."
+	OpeningDetails = "Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded."
 	// OpeningHint is the small line at the very bottom of the cover.
 	OpeningHint = "Tap or use the arrow keys"
 )
@@ -548,7 +548,7 @@ func ValidateLine(line string) error {
 	return nil
 }
 
-// PastedLine is a line the person pasted for an agent (fen wrapped
+// PastedLine is a line the person pasted for an agent (fen year
 // --agent-line), typically one without local logs. Source is "user_pasted"
 // when it passed ValidateLine, else "template" with the reason; the crew
 // card then keeps the fixed copy, or skips an agent with no local data.

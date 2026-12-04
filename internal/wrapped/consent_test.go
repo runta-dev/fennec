@@ -77,7 +77,7 @@ func TestLoadingCopyIsExact(t *testing.T) {
 	if AgentFallback != "Your agent" || StepFormat != "Step {n}/{total} · {name}" {
 		t.Errorf("fallback %q, step format %q", AgentFallback, StepFormat)
 	}
-	steps := map[string]string{StageDetect: "Finding history", StageCollect: "Collecting history", StageAsk: "Asking agents", StageRender: "Writing your Wrapped"}
+	steps := map[string]string{StageDetect: "Finding history", StageCollect: "Collecting history", StageAsk: "Asking agents", StageRender: "Writing your Year with Agents"}
 	for stage, name := range steps {
 		if LoadingSteps[stage] != name {
 			t.Errorf("step name %s = %q", stage, LoadingSteps[stage])
@@ -91,7 +91,7 @@ func TestDesktopOptInCopy(t *testing.T) {
 		PromptClosed != "▸ See the prompt" || PromptOpen != "▾ See the prompt" {
 		t.Fatalf("opt-in copy: %q %q %q %q", AskLabel, AskSub, PromptClosed, PromptOpen)
 	}
-	if SuccessTitle != "Your Wrapped is ready — opened in your browser" || OpenAgainButton != "Open again" || RegenerateButton != "Regenerate" || DoneButton != "Done" {
+	if SuccessTitle != "Your Year with Agents is ready — opened in your browser" || OpenAgainButton != "Open again" || RegenerateButton != "Regenerate" || DoneButton != "Done" {
 		t.Fatalf("success copy: %q %q %q", SuccessTitle, OpenAgainButton, DoneButton)
 	}
 }
@@ -102,7 +102,7 @@ func TestIntroConsentCopy(t *testing.T) {
 	want := []string{
 		"Here's your year in numbers.",
 		"Only counts from your local history. Nothing uploaded, no model calls.",
-		"Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
+		"Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
 	}
 	for _, goos := range []string{"darwin", "linux", ""} {
 		got := IntroConsent(goos)
@@ -169,7 +169,7 @@ func TestIntroCopyIsExact(t *testing.T) {
 	if IntroLine1 != "Here's your year in numbers." ||
 		IntroLine2 != "Only counts from your local history. Nothing uploaded, no model calls." ||
 		IntroDetailsLabel != "Details" || IntroDetailsClosed != "\u25b8 Details" || IntroDetailsOpen != "\u25be Details" ||
-		IntroDetails != "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded." {
+		IntroDetails != "Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded." {
 		t.Fatalf("intro copy changed: %q %q %q %q %q", IntroLine1, IntroLine2, IntroDetailsClosed, IntroDetailsOpen, IntroDetails)
 	}
 	c := ConsentCopy()

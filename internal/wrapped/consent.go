@@ -10,13 +10,13 @@ import (
 // the ask step. Change it here only.
 const (
 	// Title is the developer toggle, the panel entry and the consent header.
-	Title = "Your Agents Wrapped"
+	Title = "Your Year with Agents"
 	// Subtitle is the gray line under Title everywhere it appears.
-	Subtitle = "Look back on your year with agents"
+	Subtitle = "Look back on how you worked with agents"
 
 	// AskPrompt is the whole prompt sent to every asked agent. It carries no
 	// stats, dates, project names or logs.
-	AskPrompt = "You're writing a short note for this user's Agents Wrapped card, like signing a friend's greeting card.\n" +
+	AskPrompt = "You're writing a short note for this user's Year with Agents card, like signing a friend's greeting card.\n" +
 		"Say how it feels to work with them, in 1-2 warm sentences (at most 120 characters).\n" +
 		"Keep it general: no dates, numbers, project names, or code. Don't run tools or read files.\n" +
 		"Plain text, one line, no quotes or markdown. Say \"agent\", never \"AI\"."
@@ -43,10 +43,10 @@ const (
 	IntroDetailsLabel  = "Details"
 	IntroDetailsClosed = "▸ " + IntroDetailsLabel
 	IntroDetailsOpen   = "▾ " + IntroDetailsLabel
-	IntroDetails       = "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded."
+	IntroDetails       = "Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded."
 
 	// OpenButton and LaterButton are the consent page's buttons.
-	OpenButton  = "Open my Wrapped"
+	OpenButton  = "Open my Year with Agents"
 	LaterButton = "Not now"
 	// AskButton is the declined card's button that asks again.
 	AskButton = "Ask my agents"
@@ -55,7 +55,7 @@ const (
 	GeneratingTitle = "Generating…"
 	// SuccessTitle is the success state's headline; OpenAgainButton reopens the
 	// same page without a new run; DoneButton closes the dialog.
-	SuccessTitle    = "Your Wrapped is ready — opened in your browser"
+	SuccessTitle    = "Your Year with Agents is ready — opened in your browser"
 	OpenAgainButton = "Open again"
 	DoneButton      = "Done"
 	// RegenerateButton starts a fully fresh run from the consent page.
@@ -66,7 +66,7 @@ const (
 	ShowLogButton = "Show log"
 	// FallbackHint is the Terminal fallback line before the code chip.
 	FallbackHint    = "Or run this in Terminal:"
-	FallbackCommand = "fen wrapped"
+	FallbackCommand = "fen year"
 )
 
 // AgentToken stands for the display name of the agent being asked inside
@@ -108,7 +108,7 @@ var LoadingSteps = map[string]string{
 	StageDetect:  "Finding history",
 	StageCollect: "Collecting history",
 	StageAsk:     "Asking agents",
-	StageRender:  "Writing your Wrapped",
+	StageRender:  "Writing your Year with Agents",
 }
 
 var askIntro = []string{

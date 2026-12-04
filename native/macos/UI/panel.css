@@ -777,7 +777,7 @@ nav button{padding:3px 7px}
 :root[data-theme=dark] .onboarding-cta:disabled{background:var(--orange);border-color:var(--orange);color:#fff;opacity:.5}
 :root[data-theme=dark] .onboarding-login-hint{color:var(--muted)}
 @media(prefers-color-scheme:dark){:root:not([data-theme=light]) .onboarding-cta:disabled{background:var(--orange);border-color:var(--orange);color:#fff;opacity:.5}:root:not([data-theme=light]) .onboarding-login-hint{color:var(--muted)}}
-/* Agents Wrapped (developer options): toggle subtitle and consent page; flat, no glows, gradients or shadows beyond the shared dialog. */
+/* Your Year with Agents (developer options): toggle subtitle and consent page; flat, no glows, gradients or shadows beyond the shared dialog. */
 .developer-toggle-text{display:flex;flex-direction:column;gap:2px}.developer-toggle-sub{font-size:11px;color:var(--muted)}
 .wrapped-dialog{width:min(420px,calc(100vw - 28px))}
 /* The dialog is a small window: the body scrolls and the action buttons sit in a footer that never scrolls away, in every state. */

@@ -1,12 +1,12 @@
 // Generated from internal/wrapped/consent.go by TestCopyScriptMatches; do not edit.
 window.WRAPPED_COPY = {
-  "title": "Your Agents Wrapped",
-  "subtitle": "Look back on your year with agents",
+  "title": "Your Year with Agents",
+  "subtitle": "Look back on how you worked with agents",
   "intro_line1": "Here's your year in numbers.",
   "intro_line2": "Only counts from your local history. Nothing uploaded, no model calls.",
   "details_closed": "▸ Details",
   "details_open": "▾ Details",
-  "details": "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
+  "details": "Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
   "sources": [
     {
       "name": "Claude Code",
@@ -45,19 +45,19 @@ window.WRAPPED_COPY = {
   "ask_sub": "Uses their own quota (a few thousand tokens).",
   "prompt_closed": "▸ See the prompt",
   "prompt_open": "▾ See the prompt",
-  "ask_prompt": "You're writing a short note for this user's Agents Wrapped card, like signing a friend's greeting card.\nSay how it feels to work with them, in 1-2 warm sentences (at most 120 characters).\nKeep it general: no dates, numbers, project names, or code. Don't run tools or read files.\nPlain text, one line, no quotes or markdown. Say \"agent\", never \"AI\".",
-  "open": "Open my Wrapped",
+  "ask_prompt": "You're writing a short note for this user's Year with Agents card, like signing a friend's greeting card.\nSay how it feels to work with them, in 1-2 warm sentences (at most 120 characters).\nKeep it general: no dates, numbers, project names, or code. Don't run tools or read files.\nPlain text, one line, no quotes or markdown. Say \"agent\", never \"AI\".",
+  "open": "Open my Year with Agents",
   "later": "Not now",
   "ask": "Ask my agents",
   "generating": "Generating…",
-  "success": "Your Wrapped is ready — opened in your browser",
+  "success": "Your Year with Agents is ready — opened in your browser",
   "open_again": "Open again",
   "done": "Done",
   "regenerate": "Regenerate",
   "retry": "Retry",
   "show_log": "Show log",
   "fallback_hint": "Or run this in Terminal:",
-  "fallback_command": "fen wrapped",
+  "fallback_command": "fen year",
   "loading_lines": {
     "ask": [
       "Asking your agents what they really think of you…",
@@ -80,7 +80,7 @@ window.WRAPPED_COPY = {
     "ask": "Asking agents",
     "collect": "Collecting history",
     "detect": "Finding history",
-    "render": "Writing your Wrapped"
+    "render": "Writing your Year with Agents"
   },
   "step_format": "Step {n}/{total} · {name}",
   "agent_token": "{agent}",

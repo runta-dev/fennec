@@ -275,7 +275,7 @@ func TestNameStaysOutOfJSON(t *testing.T) {
 	if !strings.Contains(html, `<span class="who">Fixture Sharer,</span>`) {
 		t.Fatal("name must personalize the persona lede in the story page")
 	}
-	if share := regexp.MustCompile(`data-share="[^"]*"`).FindString(html); share == "" || strings.Contains(share, "Fixture") || !strings.Contains(share, "My Agents Wrapped") {
+	if share := regexp.MustCompile(`data-share="[^"]*"`).FindString(html); share == "" || strings.Contains(share, "Fixture") || !strings.Contains(share, "My Year with Agents") {
 		t.Fatalf("share text %q", share)
 	}
 	data, err := wrapped.Encode(r)
@@ -512,7 +512,7 @@ func TestCoverButtonPrivacyAndDetails(t *testing.T) {
 		`<button type="button" id="go" class="unwrap">Unwrap my year →</button>`,
 		`<p class="priv">Only counts from your local history. Nothing uploaded, no model calls.</p>`,
 		`<p class="srcs">Reads local history from Claude Code, Codex, Cursor and 5 more</p>`,
-		`<details class="srcd"><summary>▸ Details</summary><p class="dtx">Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.</p><ul>`,
+		`<details class="srcd"><summary>▸ Details</summary><p class="dtx">Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.</p><ul>`,
 	} {
 		if !strings.Contains(start, want) {
 			t.Errorf("cover lacks %q", want)
