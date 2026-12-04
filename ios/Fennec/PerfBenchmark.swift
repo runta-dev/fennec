@@ -220,7 +220,7 @@ final class PerfFixtureBoard {
                 break
             }
         }
-        let wireBytes = FennecmobileBoardResponseWireSize(method, responseData)
+        let wireBytes = Self.modeledWireSize(method: method, data: responseData)
         delayMs += networkProfile.simulatedDelayMs(
             requestBytes: requestBytes,
             responseBytes: wireBytes,
@@ -233,6 +233,14 @@ final class PerfFixtureBoard {
             try await Task.sleep(for: .milliseconds(delayMs), tolerance: .zero)
         }
         return responseData
+    }
+
+    private static func modeledWireSize(method: String, data: Data) -> Int {
+        guard method == "GET", !data.isEmpty else { return data.count }
+        if let compressed = try? (data as NSData).compressed(using: .zlib) {
+            return compressed.length + 18
+        }
+        return data.count
     }
 
     private func resolve(method: String, path: String, body: Any?) throws -> Data {

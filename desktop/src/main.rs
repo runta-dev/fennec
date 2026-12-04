@@ -8,8 +8,67 @@
 
 // herdr-app's terminal core, unchanged. Parts serve herdr-app features
 // Fennec doesn't have (mods, benchmarks), hence the dead_code allowance.
+#[cfg(any(test, feature = "qa"))]
 #[allow(dead_code)]
 mod bench;
+#[cfg(not(any(test, feature = "qa")))]
+#[allow(dead_code)]
+mod bench {
+    use std::sync::atomic::AtomicU64;
+
+    pub static WINDOW: AtomicU64 = AtomicU64::new(0);
+    pub static TERMINAL: AtomicU64 = AtomicU64::new(0);
+    pub static GRID: AtomicU64 = AtomicU64::new(0);
+    pub static ROWS: AtomicU64 = AtomicU64::new(0);
+    pub static WINDOW_US: AtomicU64 = AtomicU64::new(0);
+    pub static FRAME_US: AtomicU64 = AtomicU64::new(0);
+    pub static SLOW: AtomicU64 = AtomicU64::new(0);
+    pub static FRAME_MAX_US: AtomicU64 = AtomicU64::new(0);
+    pub static CHANNEL: AtomicU64 = AtomicU64::new(0);
+    pub static CHANNEL_ROWS: AtomicU64 = AtomicU64::new(0);
+    pub static CHANNEL_US: AtomicU64 = AtomicU64::new(0);
+    pub static SCRIPT_RENDERS: AtomicU64 = AtomicU64::new(0);
+    pub static SCRIPT_US: AtomicU64 = AtomicU64::new(0);
+    pub static MATERIALIZE: AtomicU64 = AtomicU64::new(0);
+    pub static MATERIALIZE_US: AtomicU64 = AtomicU64::new(0);
+
+    pub struct RpcCost;
+    impl RpcCost {
+        #[inline]
+        pub fn done(self, _bytes: usize) {}
+    }
+
+    pub struct Timed;
+
+    #[inline]
+    pub fn cause(_name: &'static str) {}
+    #[inline]
+    pub fn rpc_start(_method: &str, _params: &serde_json::Value) -> Option<RpcCost> { None }
+    #[inline]
+    pub fn no_cache() -> bool { false }
+    #[inline]
+    pub fn old_idle() -> bool { false }
+    #[inline]
+    pub fn no_native() -> bool { false }
+    #[inline]
+    pub fn gpui_caret() -> bool { false }
+    #[inline]
+    pub fn no_cull() -> bool { false }
+    #[inline]
+    pub fn frame_start() {}
+    #[inline]
+    pub fn frame_end() -> impl gpui::IntoElement { gpui::Empty }
+    #[inline]
+    pub fn note_mods(_m: &gpui_shell::metrics::RuntimeMetrics) {}
+    #[inline]
+    pub fn timed(_c: &'static AtomicU64) -> Timed { Timed }
+    #[inline]
+    pub fn channel_built() {}
+    #[inline]
+    pub fn count(_c: &AtomicU64) {}
+    #[inline]
+    pub fn start() {}
+}
 // The unchanged upstream terminal suite also exercises Herdr's edit-menu adapter.
 #[cfg(test)]
 #[path = "upstream_test_menu.rs"]
@@ -42,15 +101,46 @@ mod settings;
 mod app;
 mod app_archive;
 mod app_preferences;
+#[cfg(feature = "qa")]
 mod preview;
+#[cfg(not(feature = "qa"))]
+#[allow(dead_code)]
+mod preview {
+    use serde_json::Value;
+    use std::collections::HashMap;
+    use std::path::PathBuf;
+
+    #[inline]
+    pub fn active() -> bool { false }
+    #[inline]
+    pub fn set_status(_number: u64, _status: &str) {}
+    #[inline]
+    pub fn request_images() -> HashMap<String, Vec<crate::board::Attachment>> { HashMap::new() }
+    #[inline]
+    pub fn attachment_file(_id: &str) -> Option<PathBuf> { None }
+    #[inline]
+    pub fn terminals() -> Vec<Value> { Vec::new() }
+    #[inline]
+    pub fn activity() -> Value { Value::Null }
+    #[inline]
+    pub fn shells() -> HashMap<String, Vec<String>> { HashMap::new() }
+    #[inline]
+    pub fn call(_method: &str, _path: &str) -> Option<anyhow::Result<Value>> { None }
+    #[inline]
+    pub fn swap_pin() -> Option<f32> { None }
+    #[inline]
+    pub fn swap_from(_id: &str) -> Option<String> { None }
+    #[inline]
+    pub fn profile() -> Option<Value> { None }
+    #[inline]
+    pub fn billing() -> Option<Value> { None }
+}
 mod board;
 mod commands;
 mod control;
 mod cursor;
 mod dispatch_env;
 mod dock_icon;
-#[cfg(target_os = "macos")]
-mod fullscreen_log;
 mod i18n;
 mod inertia;
 mod knowledge_kept;
@@ -60,8 +150,67 @@ mod code_copy;
 mod code_highlight;
 mod panic_log;
 mod project_settings;
+#[cfg(feature = "qa")]
 mod shot;
+#[cfg(not(feature = "qa"))]
+#[allow(dead_code)]
+mod shot {
+    use std::path::{Path, PathBuf};
+
+    #[inline]
+    pub fn measure_list(_project: &str) -> anyhow::Result<()> { Ok(()) }
+    #[inline]
+    pub fn measure_list_confirmed(_project: &str, _requested_at: std::time::Instant) {}
+    #[inline]
+    pub fn measuring_list() -> bool { false }
+    #[inline]
+    pub fn measure_list_reveal(_id: &str, _visible: bool) {}
+    #[inline]
+    pub fn measure_list_rows(_project: &str, _shown: &[&crate::board::Request], _visible: bool) {}
+    #[inline]
+    pub fn measure_list_painted() {}
+    #[inline]
+    pub fn path() -> Option<PathBuf> { None }
+    #[inline]
+    pub fn background() -> bool { false }
+    #[inline]
+    pub fn request(_shot: &Path) -> Option<String> { None }
+    #[inline]
+    pub fn save<C: gpui::AppContext>(_window: gpui::AnyWindowHandle, _cx: &mut C, _path: &Path) -> anyhow::Result<()> { Ok(()) }
+}
+#[cfg(feature = "qa")]
 mod interaction;
+#[cfg(not(feature = "qa"))]
+#[allow(dead_code)]
+mod interaction {
+    use gpui::AnyElement;
+    use std::time::Instant;
+
+    #[inline]
+    pub fn action(_operation: &str, _project: &str, _cached: bool) {}
+    #[inline]
+    pub fn begin(_operation: &str, _project: &str, _cached: bool) {}
+    #[inline]
+    pub fn begin_at(_operation: &str, _project: &str, _cached: bool, _started: Instant) {}
+    #[inline]
+    pub fn begin_view(_operation: &str, _project: &str, _marker: &str, _cached: bool) {}
+    #[inline]
+    pub fn reveal(_id: &str, _content: bool) {}
+    #[inline]
+    pub fn begin_scroll(_project: &str, _step: f32, _frames: u32) {}
+    #[inline]
+    pub fn scroll_step() -> Option<f32> { None }
+    #[inline]
+    pub fn sent(_row: String) {}
+    #[inline]
+    pub fn rekey(_from: &str, _to: &str) {}
+    #[inline]
+    pub fn view(_project: &str, _loaded: bool, _reveal_after: Option<Instant>) {}
+    #[inline]
+    pub fn row(_key: &str, item: AnyElement) -> AnyElement { item }
+    #[inline]
+    pub fn frame_end(_us: Option<u64>) {}
+}
 mod scrollbar;
 mod sessions;
 mod sound;
@@ -132,14 +281,17 @@ fn main() {
                 .unwrap_or_else(|| Bounds::centered(None, size(px(1280.0), px(820.0)), cx));
             // FEN-296: FENNEC_PREVIEW_SIZE=<w>x<h> opens the preview that size,
             // to check narrow layouts.
-            let screen = std::env::var("FENNEC_PREVIEW_SIZE")
-                .ok()
-                .filter(|_| preview::active())
-                .and_then(|s| {
-                    let (w, h) = s.split_once('x')?;
-                    Some(Bounds::centered(None, size(px(w.parse().ok()?), px(h.parse().ok()?)), cx))
-                })
-                .unwrap_or(screen);
+            let screen = if preview::active() {
+                std::env::var("FENNEC_PREVIEW_SIZE")
+                    .ok()
+                    .and_then(|s| {
+                        let (w, h) = s.split_once('x')?;
+                        Some(Bounds::centered(None, size(px(w.parse().ok()?), px(h.parse().ok()?)), cx))
+                    })
+                    .unwrap_or(screen)
+            } else {
+                screen
+            };
             let options = WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(screen)),
                 titlebar: Some(TitlebarOptions {
@@ -171,10 +323,6 @@ fn main() {
                 })
                 .expect("cannot open the Fennec window");
             #[cfg(target_os = "macos")]
-            if let Some(window) = ns_window(handle, cx) {
-                fullscreen_log::watch(handle, window, cx);
-            }
-            #[cfg(target_os = "macos")]
             show_after_first_frame(handle, cx);
             #[cfg(not(target_os = "macos"))]
             let _ = handle;
@@ -189,22 +337,6 @@ fn main() {
             })
             .detach();
         });
-}
-
-/// The window's `NSWindow`, as an address.
-#[cfg(target_os = "macos")]
-fn ns_window(handle: WindowHandle<app::root::Root>, cx: &mut App) -> Option<usize> {
-    use objc2::{msg_send, runtime::AnyObject};
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let view = handle
-        .update(cx, |_, window, _| match HasWindowHandle::window_handle(window).map(|h| h.as_raw()) {
-            Ok(RawWindowHandle::AppKit(appkit)) => Some(appkit.ns_view.as_ptr() as usize),
-            _ => None,
-        })
-        .ok()
-        .flatten()?;
-    let window: *mut AnyObject = unsafe { msg_send![view as *mut AnyObject, window] };
-    (!window.is_null()).then_some(window as usize)
 }
 
 /// Orders the window front only once it is drawn as it will look, so the system

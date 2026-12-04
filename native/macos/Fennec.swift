@@ -1905,6 +1905,7 @@ struct FennecMain {
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--platform-login-item" {
             exit(runLoginItemAdapter(CommandLine.arguments[2]) ? 0 : 1)
         }
+        #if FENNEC_QA
         if let benchOut = ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH"], !benchOut.isEmpty {
             let samples = Int(ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH_SAMPLES"] ?? "") ?? 10
             let source = ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH_SOURCE"] ?? ""
@@ -1914,6 +1915,7 @@ struct FennecMain {
             withExtendedLifetime(delegate) { app.run() }
             return
         }
+        #endif
         let app = NSApplication.shared
         let delegate = Companion()
         app.delegate = delegate

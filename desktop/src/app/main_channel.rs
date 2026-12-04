@@ -2223,6 +2223,7 @@ mod quote_tests;
 pub(super) mod scrollbar;
 mod seek;
 pub(super) mod sweep;
+#[cfg(feature = "qa")]
 pub(super) mod churn;
 pub(in crate::app) mod cull;
 pub(crate) use seek::set_preview_clock as set_seek_clock;

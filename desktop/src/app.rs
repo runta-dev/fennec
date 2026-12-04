@@ -548,6 +548,7 @@ impl FennecWindow {
                 });
             }));
         }
+        #[cfg(feature = "qa")]
         if let Some(path) = crate::shot::path() {
             this._tasks.push(cx.spawn_in(window, async move |this, cx| {
                 loop {
@@ -606,6 +607,7 @@ impl FennecWindow {
     }
 
     /// Shows what a screenshot request names (shot.rs).
+    #[cfg(feature = "qa")]
     fn show(&mut self, what: &str, window: &mut Window, cx: &mut Context<Self>) {
         use crate::project_settings::Tab;
         let mut parts = what.splitn(3, ':');

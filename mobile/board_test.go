@@ -111,15 +111,3 @@ func TestBoardErrorKeepsTheBoardsMessage(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
-
-func TestBoardWireSizeModelsCompressedReadsOnly(t *testing.T) {
-	data := []byte(strings.Repeat(`{"body":"A repeated thread message"}`, 1000))
-	if got := BoardResponseWireSize("GET", data); got >= len(data)/10 || got < 20 {
-		t.Fatalf("invalid compressed size: %d", got)
-	}
-	for _, method := range []string{"POST", "PATCH"} {
-		if got := BoardResponseWireSize(method, data); got != len(data) {
-			t.Fatalf("%s: %d != %d", method, got, len(data))
-		}
-	}
-}

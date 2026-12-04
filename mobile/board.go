@@ -100,17 +100,6 @@ func (s *Sessions) Board(method, path, body string) (out0 string, err error) {
 	return string(raw), err
 }
 
-func BoardResponseWireSize(method string, data []byte) int {
-	if method != "GET" {
-		return len(data)
-	}
-	var compressed bytes.Buffer
-	writer := gzip.NewWriter(&compressed)
-	_, _ = writer.Write(boardwire.Encode(data))
-	_ = writer.Close()
-	return compressed.Len()
-}
-
 // boardError drops the command's "board-call: 409" prefix, leaving the
 // board's own message for the app to show.
 func boardError(err error) error {

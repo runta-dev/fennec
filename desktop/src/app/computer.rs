@@ -1,6 +1,6 @@
 use super::*;
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "qa"))]
 #[path = "computer_acceptance.rs"]
 mod acceptance;
 
@@ -178,6 +178,7 @@ pub(super) fn hide_inline() {
     native::hide_inline();
 }
 
+#[cfg(feature = "qa")]
 pub(super) fn snapshot(id: &str) {
     #[cfg(target_os = "macos")]
     if crate::preview::active() || crate::shot::background() {
@@ -187,6 +188,7 @@ pub(super) fn snapshot(id: &str) {
     let _ = id;
 }
 
+#[cfg(feature = "qa")]
 pub(super) fn probe(id: &str) {
     #[cfg(target_os = "macos")]
     if crate::shot::background() { native::probe(id); }
@@ -325,12 +327,14 @@ mod native {
     thread_local! {
         static WAITING: RefCell<HashMap<String, Waiting>> = RefCell::new(HashMap::new());
         /// Surfaces a `computer-probe` asked for: made at once.
+        #[cfg(feature = "qa")]
         static WANTED: RefCell<std::collections::HashSet<String>> = RefCell::new(Default::default());
     }
 
     /// Whether `id`'s browser may be made in this paint; otherwise asks for
     /// a frame once it may have held still.
     fn ready(id: &str, bounds: Bounds<Pixels>, visible: bool, window: &Window, cx: &mut gpui::App) -> bool {
+        #[cfg(feature = "qa")]
         if WANTED.with(|wanted| wanted.borrow().contains(id)) {
             WAITING.with(|waiting| waiting.borrow_mut().remove(id));
             return true;
@@ -424,6 +428,7 @@ mod native {
         })
     }
 
+    #[cfg(feature = "qa")]
     pub(super) fn probe(id: &str) {
         WANTED.with(|wanted| wanted.borrow_mut().insert(id.to_owned()));
         let id = id.to_owned();
@@ -433,6 +438,7 @@ mod native {
         }
     }
 
+    #[cfg(feature = "qa")]
     fn run_probe(id: &str) {
         // FEN-606: not made yet: the next paint makes it and probes again.
         if !SURFACES.with(|surfaces| surfaces.borrow().contains_key(id)) { return; }
@@ -459,6 +465,7 @@ mod native {
         }
     }
 
+    #[cfg(feature = "qa")]
     pub(super) fn snapshot(id: &str) {
         let Some(path) = crate::shot::path() else { return; };
         let output = format!("{}.web.png", path.display());
@@ -520,6 +527,7 @@ mod native {
         let made = SURFACES.with(|surfaces| surfaces.borrow().contains_key(id));
         let visible = clipped.size.width > px(0.0) && clipped.size.height > px(0.0);
         if !made && !ready(id, bounds, visible, window, cx) { return; }
+        #[cfg(feature = "qa")]
         let probing = !made && WANTED.with(|wanted| wanted.borrow().contains(id));
         SURFACES.with(|surfaces| unsafe {
             let mut surfaces = surfaces.borrow_mut();
@@ -573,6 +581,7 @@ mod native {
             }
             apply_mask(surface);
         });
+        #[cfg(feature = "qa")]
         if probing {
             probe(id);
         }

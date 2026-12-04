@@ -1,6 +1,7 @@
 import FennecCore
 import Foundation
 import Observation
+import StoreKit
 import SwiftUI
 
 /// The privacy policy on the Fennec website (website/app/privacy), linked from
@@ -38,6 +39,20 @@ enum RuntaEnvironment: String, CaseIterable, Identifiable {
     static var saved: RuntaEnvironment {
         get { UserDefaults.standard.string(forKey: "RuntaEnvironment").flatMap { RuntaEnvironment(rawValue: $0) } ?? .production }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "RuntaEnvironment") }
+    }
+
+    /// Environment switching is available in Debug and TestFlight builds, never
+    /// in App Store builds (FEN-912).
+    static func allowsEnvironmentSwitch() async -> Bool {
+        #if DEBUG
+        return true
+        #else
+        if let result = try? await AppTransaction.shared,
+           case .verified(let transaction) = result {
+            return transaction.environment == .sandbox
+        }
+        return false
+        #endif
     }
 }
 
@@ -173,16 +188,29 @@ final class AppModel {
 }
 
 /// Developer switch, same gesture as the Mac panel: five taps on the Fennec
-/// mark within 1.8 seconds opens the environment picker.
+/// mark within 1.8 seconds opens the environment picker (Debug and TestFlight only).
 struct EnvironmentSwitchGesture: ViewModifier {
     @Environment(AppModel.self) private var app
     @State private var taps: [Date] = []
     @State private var showPicker = false
+    @State private var allowed: Bool = {
+        #if DEBUG
+        true
+        #else
+        false
+        #endif
+    }()
 
     func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
+            .task {
+                if !allowed {
+                    allowed = await RuntaEnvironment.allowsEnvironmentSwitch()
+                }
+            }
             .onTapGesture {
+                guard allowed else { return }
                 let now = Date()
                 taps = (taps + [now]).filter { now.timeIntervalSince($0) < 1.8 }
                 if taps.count >= 5 {
