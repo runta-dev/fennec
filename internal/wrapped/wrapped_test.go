@@ -388,7 +388,7 @@ func TestBookLines(t *testing.T) {
 }
 
 func TestTokenEquivalences(t *testing.T) {
-	// Ke's 306.8 million: Apollo about 205 times; a stack about 61 m, about 12 giraffes.
+	// Sample 306.8 million total: Apollo about 205 times; a stack about 61 m, about 12 giraffes.
 	ke := int64(306825216)
 	if got, ref, _ := TokenEquation(ke, true); got != (Equation{"\u2265 306,825,216 tokens", "\u2248", "Apollo 11 flight software \u00d7 205"}) ||
 		ref.Tagline != "One small prompt for you, one giant leap for your agents." {

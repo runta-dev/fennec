@@ -55,7 +55,7 @@ func TestCopyScriptMatches(t *testing.T) {
 	}
 }
 
-// TestLoadingCopyIsExact pins Ke's approved loading copy and the step names.
+// TestLoadingCopyIsExact pins the approved loading copy and the step names.
 func TestLoadingCopyIsExact(t *testing.T) {
 	want := map[string][]string{
 		StageDetect:  {"Sniffing around for your agent history…", "Counting every \"just one more fix\"…"},
@@ -164,7 +164,7 @@ func TestNoPreviewLabelOrAskFlagLeft(t *testing.T) {
 	}
 }
 
-// TestIntroCopyIsExact pins Ke's final dialog intro, the Details paragraph and
+// TestIntroCopyIsExact pins the final dialog intro, the Details paragraph and
 // the disclosure labels, and keeps "coding agents" out of the dialog copy.
 func TestIntroCopyIsExact(t *testing.T) {
 	if IntroLine1 != "Here's your year in numbers." ||

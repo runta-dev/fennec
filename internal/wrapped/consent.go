@@ -34,7 +34,7 @@ const (
 	PromptClosed = "▸ See the prompt"
 	PromptOpen   = "▾ See the prompt"
 
-	// The desktop dialog's intro (Ke-approved wording; change a line here
+	// The desktop dialog's intro (approved wording; change a line here
 	// only). IntroLine1 is bold, IntroLine2 is followed inline by the
 	// collapsed Details disclosure, whose body is IntroDetails and then the
 	// per-agent paths list (SourceList). The arrow flips with the disclosure.

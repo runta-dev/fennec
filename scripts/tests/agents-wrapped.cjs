@@ -360,7 +360,7 @@ assert.equal(dialog.getAttribute('data-state'), 'consent');
 assert.equal(dialogParts['#wrapped-dialog-title'].textContent, copy.title);
 assert.equal('read' in copy, false, 'the old disclaimer-first lines are gone from the dialog copy');
 
-// Intro (Ke-approved, final): pinned exactly.
+// Intro (approved, final): pinned exactly.
 assert.equal(intro1Strong.textContent, 'Here\'s your year in numbers.');
 assert.equal(introText.textContent, 'Only counts from your local history. Nothing uploaded, no model calls.');
 assert.equal(detailsSummary.textContent, '\u25b8 Details', 'Details starts collapsed');

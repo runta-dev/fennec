@@ -86,7 +86,7 @@ func TestModelTimeQuarterAggregatesCounts(t *testing.T) {
 	}
 }
 
-// A Ke-shaped span of a few months is listed month by month.
+// A typical span of a few months is listed month by month.
 func TestModelTimeMonths(t *testing.T) {
 	r := Report{Year: 2026, Total: Stats{LastDate: "2026-12-01"}, Agents: map[string]Stats{
 		"codex":  agentStats(40, "2026-09-01", "2026-11-30", map[string]map[string]int{"2026-09": {"gpt-a": 8}, "2026-10": {"gpt-a": 8}, "2026-11": {"gpt-a": 4}}),

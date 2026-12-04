@@ -155,7 +155,7 @@ func parentPID(stat string) int {
 }
 
 // macDisplayName is how people know the Mac: its alias is its local host
-// name ("Shiqis-MacBook-Pro.local", with a suffix on a collision).
+// name ("My-MacBook-Pro.local", with a suffix on a collision).
 func macDisplayName(alias string) string {
 	if strings.HasPrefix(alias, "fennec-device-") {
 		return "Mac"
