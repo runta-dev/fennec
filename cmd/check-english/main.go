@@ -34,6 +34,7 @@ var fixtures = map[string]string{
 	"desktop/src/app/agenda_live_tests.rs":          "multilingual agenda wrapping fixtures",
 	"desktop/src/app/preview_focus_tests.rs":        "CJK text typed into the composer after previews close (FEN-867)",
 	"ios/FennecUITests/RoadmapUITests.swift":        "localized OKR section assertions (FEN-814)",
+	"ios/FennecUITests/UsagesUITests.swift":         "localized Usages and project menu assertions (FEN-940)",
 	"desktop/src/terminal/drag_paths.rs":            "upstream herdr-app multilingual path fixtures",
 	"desktop/src/terminal.rs":                       "upstream herdr-app multilingual shaping fixtures",
 	"desktop/src/vt.rs":                             "upstream herdr-app multilingual terminal fixtures",
