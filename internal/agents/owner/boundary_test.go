@@ -13,10 +13,11 @@ import (
 
 // The owner agent is its own module (FEN-443). It knows the queue service
 // only through Board and IngestionControl: of Fennec's packages it imports
-// the board (its data types and Board's implementation) and the ingestion
-// types, never the scheduler, executors or runtimes.
+// the board (its data types and Board's implementation), the ingestion
+// types and telemetry (a leaf package with no Fennec imports, for its
+// lifecycle traces, FEN-846), never the scheduler, executors or runtimes.
 func TestOwnerImportsOnlyTheBoardAndIngestionTypes(t *testing.T) {
-	allowed := map[string]bool{"fennec/internal/board": true, "fennec/internal/ingestion": true}
+	allowed := map[string]bool{"fennec/internal/board": true, "fennec/internal/ingestion": true, "fennec/internal/telemetry": true}
 	files, _ := filepath.Glob("*.go")
 	for _, file := range files {
 		if strings.HasSuffix(file, "_test.go") {
@@ -37,6 +38,8 @@ func TestOwnerImportsOnlyTheBoardAndIngestionTypes(t *testing.T) {
 
 // Only the queue service's entry point starts the owner agent; the queue
 // service's packages (board, queuescheduler, ingestion, …) never import it.
+// The owner telemetry QA harness (FEN-846), which runs only in its isolated
+// container, may read the owner's model list.
 func TestOnlyTheServiceEntryPointImportsOwner(t *testing.T) {
 	const self = "fennec/internal/agents/owner"
 	root, err := filepath.Abs("../../..")
@@ -81,7 +84,7 @@ func TestOnlyTheServiceEntryPointImportsOwner(t *testing.T) {
 		}
 	}
 	for dir := range importers {
-		if dir != "cmd/fennec-terminal" {
+		if dir != "cmd/fennec-terminal" && dir != "cmd/owner-telemetry-qa" {
 			t.Errorf("%s imports the owner agent; hand it what it needs through owner.Deps in cmd/fennec-terminal instead", dir)
 		}
 	}
