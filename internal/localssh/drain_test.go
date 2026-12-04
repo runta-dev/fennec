@@ -20,7 +20,7 @@ import (
 	gossh "golang.org/x/crypto/ssh"
 )
 
-func startDrainTestServer(t *testing.T, dir string, clientKey gossh.PublicKey, drain *RelayDrain) (addr string, cancel context.CancelFunc, done <-chan error) {
+func startDrainTestServer(t *testing.T, dir string, clientKey gossh.PublicKey, drain *RelayDrain) (addr string, cancel context.CancelFunc, done <-chan struct{}) {
 	t.Helper()
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
@@ -34,12 +34,15 @@ func startDrainTestServer(t *testing.T, dir string, clientKey gossh.PublicKey, d
 	broker := NewBroker(dir, outWriter)
 	broker.Drain = drain
 
-	serverDone := make(chan error, 1)
+	// Closed, not sent on: both a test and this helper's cleanup wait for the
+	// server to stop, and a single value left the second wait hanging until
+	// the package timed out (FEN-828).
+	serverDone := make(chan struct{})
 	go func() {
-		err := RunWithApproval(ctx, dir, inReader, outWriter, false, broker)
+		_ = RunWithApproval(ctx, dir, inReader, outWriter, false, broker)
 		outWriter.Close()
 		inWriter.Close()
-		serverDone <- err
+		close(serverDone)
 	}()
 
 	addrCh := make(chan string, 1)

@@ -26,14 +26,27 @@ func (client Client) Call(ctx context.Context, method string, params any, result
 	request := Request{Version: Version, ID: hex.EncodeToString(nonce[:]), Method: method, Params: payload}
 	deadline := time.Time{}
 	delay := RestartPollDelay
+	restarting := false
 	for {
 		err := client.callOnce(ctx, request, result)
 		if err == nil {
 			return nil
 		}
-		if ctx.Err() != nil || method == "daemon.ping" || method == "daemon.drain" || !client.shouldWaitForRestart(err) {
+		if ctx.Err() != nil || method == "daemon.ping" || method == "daemon.drain" {
 			return err
 		}
+		retry := client.shouldWaitForRestart(err)
+		// Once this call has been told the daemon is restarting, a connection
+		// dropped while the restart marker stands is the old daemon closing:
+		// it rejects every request before running it while it drains, so
+		// waiting can't run the command twice (FEN-828).
+		if !retry && restarting && !isFault(err) && IsRestarting(client.Socket) {
+			retry = true
+		}
+		if !retry {
+			return err
+		}
+		restarting = true
 		if deadline.IsZero() {
 			deadline = time.Now().Add(RestartWaitLimit)
 		}
@@ -50,6 +63,11 @@ func (client Client) Call(ctx context.Context, method string, params any, result
 		}
 		delay = min(2*delay, 500*time.Millisecond)
 	}
+}
+
+func isFault(err error) bool {
+	var fault *Fault
+	return errors.As(err, &fault)
 }
 
 func (client Client) shouldWaitForRestart(err error) bool {

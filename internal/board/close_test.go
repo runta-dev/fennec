@@ -206,6 +206,9 @@ func TestFeedbackRequestClosesWithoutRelease(t *testing.T) {
 }
 
 func TestQueueReplyTooShortIsUsage(t *testing.T) {
+	// Without a run handle: an agent's own FENNEC_QUEUE_RUN would expand this
+	// short reply instead of rejecting it (FEN-828).
+	t.Setenv(RunHandleEnv, "")
 	store, p, r := workingRun(t)
 	err := AgentCommand(store.Home, []string{"reply", p.ID, strconv.Itoa(r.Number)}, strings.NewReader(""), &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "usage") {
