@@ -82,7 +82,10 @@ main() {
   started=$(date +%s)
 
   pool_init
-  git -C "$source_repo" fetch --quiet origin
+  # github.com is flaky from Jarvis (FEN-950): the batch's commit is pushed here
+  # over SSH by the cloud computer, so a failed fetch only matters when the
+  # commit is still unknown (the rev-parse below then fails).
+  git -C "$source_repo" fetch --quiet origin || step "git fetch origin failed; using local refs"
   sha=$(git -C "$source_repo" rev-parse --verify "$want^{commit}") || fail "unknown commit $want"
   step "commit $(git -C "$source_repo" log -1 --format='%h %s' "$sha")"
 

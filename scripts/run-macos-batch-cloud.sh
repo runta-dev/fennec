@@ -55,7 +55,18 @@ sync_pushes() {
   printf '%s\n' "$digest" > "$runtime/pushes.synced"
 }
 sync_pushes || echo "push time sync failed; continuing" >&2
+# Hand Jarvis main over SSH (FEN-950): its github.com:443 fetches time out for
+# minutes at a time, which failed the batch with exit 128 while the fix sat on
+# main. The controller and installer then use this ref when their fetch fails.
+timeout 120 git push --quiet --force \
+  "ssh://shiqis-jarvis/~/repos/runta-dev/fennec" "$revision:refs/remotes/origin/main" ||
+  echo "push of main to Jarvis failed; Jarvis fetches from GitHub itself" >&2
 # --reserve (FEN-829): when Jarvis is over the load gate the batch still gets
 # its one reserved run (memory/disk gates apply); it then packages with one slot.
-exec "$runtime/fennec-terminal" build-exec --platform macos --worker shiqis-jarvis --reserve --wait 5m -- \
-  env GOMAXPROCS=2 GOFLAGS=-p=2 FENNEC_BUILD_DESKTOP=1 sh scripts/run-macos-batch.sh
+status=0
+"$runtime/fennec-terminal" build-exec --platform macos --worker shiqis-jarvis --reserve --wait 5m -- \
+  env GOMAXPROCS=2 GOFLAGS=-p=2 FENNEC_BUILD_DESKTOP=1 sh scripts/run-macos-batch.sh || status=$?
+# Put a failed batch in this unit's journal at once (FEN-950); the details
+# (first compile error, introducing commit) come from scripts/batch-failure.sh.
+timeout 120 sh scripts/batch-failure.sh >&2 || true
+exit "$status"

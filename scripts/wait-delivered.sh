@@ -11,8 +11,16 @@
 #
 # Then report the thread resolved with that version: the user accepts on the
 # installed app. Exits 75 on timeout (still waiting for the batch build or the
-# MacBook; report progress, not failure). It reads a local file, so waiting
-# costs nothing on Jarvis or the MacBook.
+# MacBook; report progress, not failure).
+#
+# Exits 3 at once when the newest batch that contains <commit> failed to build
+# (FEN-950): stdout starts with BATCH_FAILED and names the batch, the first
+# compile error and the commit that introduced it (scripts/batch-failure.sh).
+# Fix it on main, then wait on the fix commit: failures of older batches do
+# not count for it. A batch that died before compiling (github.com timeout)
+# is retried by the controller, so that is printed and the wait goes on.
+# Delivery is read from a local file; the batch check reads one file on Jarvis
+# over SSH once a minute.
 set -eu
 want=$(git rev-parse --verify "${1:?usage: wait-delivered.sh <commit> [timeout]}^{commit}")
 state=${FENNEC_DELIVERY_STATE:-$HOME/.cache/fennec-delivery}
@@ -75,6 +83,16 @@ while :; do
     exit 75
   fi
   if [ "$(date +%s)" -ge "$next_progress" ]; then
+    budget=$((deadline - $(date +%s)))
+    if [ "$budget" -gt 5 ]; then
+      [ "$budget" -le 90 ] || budget=90
+      check=0
+      report=$(timeout "$budget" sh "$(dirname -- "$0")/batch-failure.sh" --commit "$want" 2>/dev/null) || check=$?
+      case "$check" in
+        3) printf '%s\n' "$report"; exit 3 ;;
+        4) printf '%s\n' "$report" >&2 ;;
+      esac
+    fi
     progress
     next_progress=$(( $(date +%s) + 60 ))
   fi
