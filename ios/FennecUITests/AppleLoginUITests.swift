@@ -6,6 +6,7 @@ final class AppleLoginUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-RuntaEnvironment", "integration", "-PreviewLoginFailure", "YES", "-appLanguage", "en-US"]
         app.launch()
+        app.signOutIfSignedIn()
         let error = app.descendants(matching: .any).matching(identifier: "sign-in-error").firstMatch
         XCTAssertTrue(error.waitForExistence(timeout: 15))
         error.tap()
@@ -32,6 +33,7 @@ final class AppleLoginUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-RuntaEnvironment", "integration", "-appLanguage", language, "-appearance", appearance]
         app.launch()
+        app.signOutIfSignedIn()
         let button = app.buttons["sign-in-with-apple"]
         XCTAssertTrue(button.waitForExistence(timeout: 15))
         XCTAssertTrue(button.isHittable)

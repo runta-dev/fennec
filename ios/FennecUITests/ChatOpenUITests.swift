@@ -6,15 +6,11 @@ final class ChatOpenUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     func testLongConversationOpensQuicklyAndScrollsBackToStart() {
-        let app = XCUIApplication()
-        app.launchArguments += ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
-        app.launch()
-        let title = app.staticTexts["Long conversation"]
-        for _ in 0..<5 { if title.isHittable { break }; app.swipeUp() }
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        // Home has no session list since FEN-108; the conversation opens
+        // directly ("Long conversation").
+        let app = openChat("s9")
         let last = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Answer 120.'")).firstMatch
-        title.tap()
-        XCTAssertTrue(last.waitForExistence(timeout: 5))
+        XCTAssertTrue(last.waitForExistence(timeout: 10))
         // Only turns on screen are built when it opens.
         XCTAssertFalse(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Answer 60.'")).firstMatch.exists)
         let shot = XCTAttachment(screenshot: app.screenshot())
@@ -30,14 +26,8 @@ final class ChatOpenUITests: XCTestCase {
     /// At the end of a conversation there is room between the newest message
     /// and the composer.
     func testNewestMessageSitsAboveTheComposerWithRoom() {
-        let app = XCUIApplication()
-        app.launchArguments += ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
-        app.launch()
-        for title in ["Fennec iOS mockups", "Long conversation"] {
-            let row = app.staticTexts[title]
-            for _ in 0..<5 { if row.isHittable { break }; app.swipeUp() }
-            XCTAssertTrue(row.waitForExistence(timeout: 10))
-            row.tap()
+        for (session, title) in [("s3", "Fennec iOS mockups"), ("s9", "Long conversation")] {
+            let app = openChat(session)
             let composer = app.textViews["chat-composer"]
             XCTAssertTrue(composer.waitForExistence(timeout: 5))
             Thread.sleep(forTimeInterval: 1)
@@ -48,7 +38,14 @@ final class ChatOpenUITests: XCTestCase {
             shot.name = "Tail-Space-\(title)"
             shot.lifetime = .keepAlways
             add(shot)
-            app.navigationBars.buttons.firstMatch.tap()
+            app.terminate()
         }
+    }
+
+    private func openChat(_ session: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-PreviewSignedIn", "YES", "-PreviewWorkspaceSession", session, "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launch()
+        return app
     }
 }

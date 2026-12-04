@@ -9,6 +9,7 @@ final class EnvironmentSwitchUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-RuntaEnvironment", "production"]
         app.launch()
+        app.signOutIfSignedIn()
 
         let logo = app.images["fennec-logo"]
         XCTAssertTrue(logo.waitForExistence(timeout: 10))

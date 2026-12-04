@@ -12,7 +12,8 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Discord"].exists)
         // FEN-730: the integration row is one line without its description.
         XCTAssertFalse(app.staticTexts["Server and direct messages"].exists)
-        XCTAssertTrue(app.staticTexts["Check failing builds"].exists)
+        // Routines are listed under Monitors, not on the Integrations page.
+        XCTAssertFalse(app.staticTexts["Keep CI healthy"].exists)
         let title = app.staticTexts["Discord"].frame
         let badge = app.descendants(matching: .any)["integration-connection-chat"].firstMatch
         XCTAssertTrue(badge.exists)
@@ -27,7 +28,9 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Server and direct messages"].firstMatch.exists)
         XCTAssertTrue(app.staticTexts["Personal messages"].exists)
         shot(app, "monitors-ios-integration-members")
-        app.staticTexts["Server messages"].tap()
+        // Since c7c3089a a member is listed under both Credential keep-alive
+        // and Event delivery; either row opens the same routine.
+        app.staticTexts["Server messages"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["Latest results"].waitForExistence(timeout: 5))
     }
     override func setUp() { continueAfterFailure = false }
@@ -40,6 +43,8 @@ final class RoutinesUITests: XCTestCase {
         app.buttons["queue-menu"].tap()
         app.buttons["Monitors"].tap()
         XCTAssertTrue(app.staticTexts["Keep CI healthy"].waitForExistence(timeout: 5))
+        // FEN-730: routine rows keep their description.
+        XCTAssertTrue(app.staticTexts["Check failing builds"].exists)
         XCTAssertFalse(app.staticTexts["Discord"].exists)
         XCTAssertFalse(app.staticTexts["Integrations"].exists)
         XCTAssertFalse(app.staticTexts["Task recovery"].exists)

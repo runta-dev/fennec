@@ -30,6 +30,11 @@ fi
 # app signed in, and a booted leftover device keeps that state (FEN-828).
 xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
 xcrun simctl erase "$device"
+# No CODE_SIGNING_ALLOWED=NO: the project ad-hoc signs simulator builds, and
+# an unsigned app gets a Keychain error at launch, which the sign-in page
+# shows as "Couldn't save your sign-in" (FEN-828). -collect-test-diagnostics
+# never: a failing run otherwise spends up to 10 minutes on simctl diagnose;
+# the result bundle still keeps each test's logs.
 # The performance suites belong to scripts/ios-perf-guard, which runs them
 # with its own fixture in /tmp/fennec-ios-perf (owned by that user, 0700).
 bash scripts/with-ios-simulator.sh "$device" xcodebuild \
@@ -41,4 +46,5 @@ bash scripts/with-ios-simulator.sh "$device" xcodebuild \
   -skipPackagePluginValidation -skipMacroValidation \
   -skip-testing:FennecTests/IOSPerformanceBenchmarkTests \
   -skip-testing:FennecUITests/IOSLaunchPerformanceUITests \
-  CODE_SIGNING_ALLOWED=NO test
+  -collect-test-diagnostics never \
+  test

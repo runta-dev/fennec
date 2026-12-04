@@ -8,6 +8,7 @@ final class NativeLoginUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-RuntaEnvironment", "integration", "-appLanguage", "en-US"]
         app.launch()
+        app.signOutIfSignedIn()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         XCTAssertTrue(app.buttons["Continue with Google"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["Continue with GitHub"].exists)

@@ -2,9 +2,10 @@ import XCTest
 
 /// App Review's sign-in: appreview@runta.com sends no code, any code opens the
 /// demo, and every main screen works in it with nothing from the network:
-/// sessions with recorded replies, the terminal, file and web page previews,
-/// queues (list, thread, reply), Account's cloud usage, the privacy policy
-/// links, and Sign out. Also the QR sign-in page a reviewer may open first.
+/// the queue home, threads (reply, Mark done), the session behind a thread's
+/// live card with recorded replies and its terminal, file and web page
+/// previews, Account's cloud usage, the privacy policy links, and Sign out.
+/// Also the QR sign-in page a reviewer may open first.
 /// Runs in Release too (no Debug-only launch arguments). Screenshots go to
 /// /tmp/fennec-review-demo.
 final class ReviewDemoUITests: XCTestCase {
@@ -12,48 +13,35 @@ final class ReviewDemoUITests: XCTestCase {
 
     func testReviewEmailOpensDemoWithRecordedReplies() {
         let app = launch()
-        signOutIfSignedIn(app)
-
-        XCTAssertTrue(app.buttons["Sign in with email"].waitForExistence(timeout: 10))
-        app.buttons["Sign in with email"].tap()
-        let address = app.textFields["login-email-address"]
-        address.tap()
-        address.typeText("AppReview@runta.com ")
-        app.buttons["Send code"].tap()
-        // No request is made, so the code field appears at once.
-        let code = app.textFields["login-email-code"]
-        XCTAssertTrue(code.waitForExistence(timeout: 2))
-        code.tap()
-        code.typeText("1")
-        app.buttons["login-email-verify"].tap()
-
-        XCTAssertTrue(app.buttons["new-session-menu"].waitForExistence(timeout: 10))
+        app.signOutIfSignedIn()
+        // Case and a trailing space don't matter; any code opens the demo.
+        app.signInToReviewDemo(address: "AppReview@runta.com ", code: "1")
         attach(app, "01-home")
 
-        app.buttons["new-session-menu"].tap()
-        app.buttons["create-agent-claudeCode"].tap()
+        // Request 121's live card opens its session, which answers with a
+        // recorded reply. Its second message plays the third recording.
+        app.openLiveSession(request: 121)
         let input = app.textViews["chat-composer"]
-        XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()
         input.typeText("Review authorization in my project")
         app.buttons["composer-send"].tap()
-        XCTAssertTrue(text(app, "listing the fixture").waitForExistence(timeout: 10))
-        XCTAssertTrue(text(app, "Nothing was committed").waitForExistence(timeout: 25))
+        XCTAssertTrue(text(app, "RetryDelay").waitForExistence(timeout: 15))
+        XCTAssertTrue(text(app, "No commit was created").waitForExistence(timeout: 25))
         attach(app, "02-reply")
 
         // The demo survives a relaunch, and Sign out returns to sign-in.
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["new-session-menu"].waitForExistence(timeout: 10))
-        signOutIfSignedIn(app)
+        XCTAssertTrue(app.queueHome.waitForExistence(timeout: 10))
+        app.signOutIfSignedIn()
         XCTAssertTrue(app.buttons["Sign in with email"].waitForExistence(timeout: 10))
     }
 
-    /// The terminal opens from the session menu and replays the session's
-    /// recorded terminal, read only.
+    /// The terminal opens from the session menu of the session behind a
+    /// thread's live card and replays its recorded terminal, read only.
     func testDemoTerminal() {
         let app = signedInDemo()
-        openSession(app, "Fix Magpie panel startup")
+        app.openLiveSession(request: 121)
         app.buttons["Session menu"].tap()
         let open = app.buttons["Open terminal"]
         XCTAssertTrue(open.waitForExistence(timeout: 3))
@@ -126,20 +114,10 @@ final class ReviewDemoUITests: XCTestCase {
         }
     }
 
-    /// Queues: turned on in Account, then the list, a thread, a reply the
-    /// sample agent answers, Mark done, and a working request's live card.
+    /// Queues: the home list, a thread, a reply the sample agent answers,
+    /// Mark done, and a working request's live card.
     func testDemoQueues() {
-        // Signed in with queues off (whatever an earlier run left), then
-        // relaunched without that override; the demo stays signed in.
         let app = signedInDemo()
-        app.terminate()
-        app.launchArguments.removeAll { $0 == "-queuesEnabled" || $0 == "NO" }
-        app.launch()
-        setShowQueues(app, on: true)
-        let queuesTab = app.tabBars.buttons["Projects"]
-        if !queuesTab.isHittable { app.navigationBars.buttons.element(boundBy: 0).tap() }
-        XCTAssertTrue(queuesTab.waitForExistence(timeout: 5))
-        queuesTab.tap()
         let reviewed = app.descendants(matching: .any)["request-117"].firstMatch
         XCTAssertTrue(reviewed.waitForExistence(timeout: 5))
         attach(app, "08-queues")
@@ -160,10 +138,11 @@ final class ReviewDemoUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Mark done"].waitForExistence(timeout: 5))
         attach(app, "10-queue-reply")
         app.buttons["Mark done"].tap()
-        // Done: no Reopen button, a new message reopens it (FEN-118).
+        // Done: Reopen sits in the composer where Send goes (FEN-220); a new
+        // message reopens it too (FEN-118).
         XCTAssertTrue(app.buttons["undo-mark-done"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Mark done"].waitForNonExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Reopen"].exists)
+        XCTAssertTrue(app.buttons["thread-reopen"].waitForExistence(timeout: 5), "a done thread offers no Reopen in the composer")
         app.navigationBars.buttons.element(boundBy: 0).tap()
 
         let working = app.descendants(matching: .any)["request-121"].firstMatch
@@ -172,11 +151,7 @@ final class ReviewDemoUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["thread-live"].firstMatch.waitForExistence(timeout: 5))
         attach(app, "11-queue-live")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-
-        // Off again: the tab bar goes and the app is back to the sessions list.
-        app.tabBars.buttons["Sessions"].tap()
-        setShowQueues(app, on: false)
-        XCTAssertTrue(app.buttons["new-session-menu"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.queueHome.waitForExistence(timeout: 5))
     }
 
     /// Account: the cloud computer's meters and billing are filled in.
@@ -193,16 +168,18 @@ final class ReviewDemoUITests: XCTestCase {
     /// The QR sign-in page, which a reviewer may open before using the demo.
     func testScanSignInPage() {
         let app = launch()
-        signOutIfSignedIn(app)
+        app.signOutIfSignedIn()
         let scan = app.buttons["Scan QR code"]
         XCTAssertTrue(scan.waitForExistence(timeout: 10))
         scan.tap()
         // The camera prompt on first use.
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
-        let allow = springboard.buttons["Allow"]
+        // iOS 27's camera alert has more than one button labelled Allow.
+        let allow = springboard.alerts.buttons["Allow"].firstMatch
         if allow.waitForExistence(timeout: 3) { allow.tap() }
         XCTAssertTrue(app.buttons["Back"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.descendants(matching: .any)["sign-in-error"].exists)
+        let error = app.descendants(matching: .any)["sign-in-error"].firstMatch
+        XCTAssertFalse(error.exists, "the scan page shows an error: \(error.exists ? error.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " / ") : "")")
         attach(app, "13-scan")
         app.buttons["Back"].tap()
         XCTAssertTrue(app.buttons["Sign in with email"].waitForExistence(timeout: 5))
@@ -212,7 +189,7 @@ final class ReviewDemoUITests: XCTestCase {
     /// from Account (in the demo, as App Review sees it).
     func testPrivacyPolicyLinksOpenInSafari() {
         let app = launch()
-        signOutIfSignedIn(app)
+        app.signOutIfSignedIn()
 
         let signInLink = privacyLink(app)
         XCTAssertTrue(signInLink.waitForExistence(timeout: 10))
@@ -224,18 +201,7 @@ final class ReviewDemoUITests: XCTestCase {
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
         let email = app.buttons["Sign in with email"]
         wait(for: [expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: email)], timeout: 10)
-        email.tap()
-        let address = app.textFields["login-email-address"]
-        XCTAssertTrue(address.waitForExistence(timeout: 5))
-        address.tap()
-        address.typeText("appreview@runta.com")
-        app.buttons["Send code"].tap()
-        let code = app.textFields["login-email-code"]
-        XCTAssertTrue(code.waitForExistence(timeout: 2))
-        code.tap()
-        code.typeText("1")
-        app.buttons["login-email-verify"].tap()
-        XCTAssertTrue(app.buttons["new-session-menu"].waitForExistence(timeout: 10))
+        app.signInToReviewDemo(code: "1")
 
         app.buttons["Account"].tap()
         let accountLink = privacyLink(app)
@@ -244,7 +210,9 @@ final class ReviewDemoUITests: XCTestCase {
         accountLink.tap()
         assertSafariOpensPrivacyPolicy()
         app.activate()
-        signOutIfSignedIn(app)
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        app.signOutIfSignedIn()
     }
 
     // MARK: Helpers
@@ -264,12 +232,9 @@ final class ReviewDemoUITests: XCTestCase {
     }
 
 
-    /// `queuesOff` keeps Show Queues off for this launch, whatever an
-    /// earlier test left; only the queues test turns it on.
-    private func launch(queuesOff: Bool = true) -> XCUIApplication {
+    private func launch() -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments += ["-RuntaEnvironment", "production", "-appLanguage", "en-US"]
-        if queuesOff { app.launchArguments += ["-queuesEnabled", "NO"] }
         app.launch()
         return app
     }
@@ -282,56 +247,15 @@ final class ReviewDemoUITests: XCTestCase {
     }
 
     /// The demo, signed in from the sign-in page as App Review would.
-    private func signedInDemo(queuesOff: Bool = true) -> XCUIApplication {
-        let app = launch(queuesOff: queuesOff)
-        signOutIfSignedIn(app)
-        XCTAssertTrue(app.buttons["Sign in with email"].waitForExistence(timeout: 10))
-        app.buttons["Sign in with email"].tap()
-        let address = app.textFields["login-email-address"]
-        address.tap()
-        address.typeText("appreview@runta.com")
-        app.buttons["Send code"].tap()
-        let code = app.textFields["login-email-code"]
-        XCTAssertTrue(code.waitForExistence(timeout: 2))
-        code.tap()
-        code.typeText("000000")
-        app.buttons["login-email-verify"].tap()
-        XCTAssertTrue(app.buttons["new-session-menu"].waitForExistence(timeout: 10))
+    private func signedInDemo() -> XCUIApplication {
+        let app = launch()
+        app.signOutIfSignedIn()
+        app.signInToReviewDemo()
         return app
-    }
-
-    private func openSession(_ app: XCUIApplication, _ title: String) {
-        let row = app.staticTexts[title].firstMatch
-        for _ in 0..<5 { if row.exists && row.isHittable { break }; app.swipeUp() }
-        XCTAssertTrue(row.isHittable, "\(title) isn't on the home list")
-        row.tap()
-    }
-
-    /// Account › Queues › Show Queues, from the sessions list. Changing it
-    /// rebuilds the main view, so the result is read from the tab bar.
-    private func setShowQueues(_ app: XCUIApplication, on: Bool) {
-        let tabs = app.tabBars.firstMatch
-        if tabs.exists == on { return }
-        app.buttons["Account"].tap()
-        let toggle = app.switches["show-queues"]
-        for _ in 0..<5 { if toggle.exists && toggle.isHittable { break }; app.swipeUp() }
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        toggle.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
-        let done = NSPredicate(format: "exists == %@", NSNumber(value: on))
-        wait(for: [expectation(for: done, evaluatedWith: tabs)], timeout: 5)
     }
 
     private func text(_ app: XCUIApplication, _ fragment: String) -> XCUIElement {
         app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", fragment)).firstMatch
-    }
-
-    private func signOutIfSignedIn(_ app: XCUIApplication) {
-        if app.tabBars.buttons["Sessions"].exists { app.tabBars.buttons["Sessions"].tap() }
-        guard app.descendants(matching: .any)["new-session-menu"].firstMatch.waitForExistence(timeout: 5) else { return }
-        app.buttons["Account"].tap()
-        let signOut = app.buttons["Sign out"]
-        for _ in 0..<5 { if signOut.isHittable { break }; app.swipeUp() }
-        signOut.tap()
     }
 
     private func attach(_ app: XCUIApplication, _ name: String, screen: Bool = false) {
