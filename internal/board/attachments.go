@@ -86,7 +86,10 @@ func validMediaType(mt string) bool {
 	return len(mt) > 0 && len(mt) <= 128 && attachmentMediaType.MatchString(mt)
 }
 
-func sanitizeFileName(name string) string {
+func sanitizeOptionalFileName(name string) string {
+	if strings.TrimSpace(name) == "" {
+		return ""
+	}
 	name = strings.TrimSpace(filepath.Base(strings.ReplaceAll(name, `\`, "/")))
 	var b strings.Builder
 	for _, r := range name {
@@ -100,9 +103,16 @@ func sanitizeFileName(name string) string {
 	}
 	out := strings.TrimSpace(b.String())
 	if out == "" || out == "." || out == ".." {
-		return "file"
+		return ""
 	}
 	return out
+}
+
+func sanitizeFileName(name string) string {
+	if out := sanitizeOptionalFileName(name); out != "" {
+		return out
+	}
+	return "file"
 }
 
 func fileExtension(name string) string {
@@ -210,6 +220,12 @@ func (s Store) HasAttachment(a Attachment) bool {
 	return saved.Name == a.Name
 }
 func (s Store) ImportAttachment(path string) (Attachment, error) {
+	return s.ImportAttachmentNamed(path, "")
+}
+
+// ImportAttachmentNamed is ImportAttachment with an optional original display
+// filename (FEN-973). When name is empty, the default "image.<ext>" is kept.
+func (s Store) ImportAttachmentNamed(path, name string) (Attachment, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return Attachment{}, err
@@ -229,7 +245,7 @@ func (s Store) ImportAttachment(path string) (Attachment, error) {
 	if len(data) > pasteimage.MaxBytes {
 		return Attachment{}, ErrTooLarge
 	}
-	return s.ImportImage(data)
+	return s.ImportImageNamed(data, name)
 }
 
 // ImportFile stores a non-image regular file (PDF, text, log, zip, code, etc.)
@@ -339,6 +355,11 @@ func (s Store) SaveFile(name, mediaType string, data []byte) (Attachment, error)
 // does: compressed to WebP, content-addressed, with a thumbnail. Importing
 // the same image again returns the same attachment.
 func (s Store) ImportImage(data []byte) (Attachment, error) {
+	return s.ImportImageNamed(data, "")
+}
+
+// ImportImageNamed is ImportImage with an optional display filename (FEN-973).
+func (s Store) ImportImageNamed(data []byte, name string) (Attachment, error) {
 	if len(data) > pasteimage.MaxBytes {
 		return Attachment{}, ErrTooLarge
 	}
@@ -353,7 +374,7 @@ func (s Store) ImportImage(data []byte) (Attachment, error) {
 	if err != nil {
 		return Attachment{}, err
 	}
-	return s.saveAttachment(data, decoded)
+	return s.saveAttachmentNamed(data, decoded, name)
 }
 
 // NewAttachment describes an image for the board without storing it: its
@@ -401,9 +422,16 @@ func (s Store) SaveAttachment(data []byte) (Attachment, error) {
 }
 
 func (s Store) saveAttachment(data []byte, decoded image.Image) (Attachment, error) {
+	return s.saveAttachmentNamed(data, decoded, "")
+}
+
+func (s Store) saveAttachmentNamed(data []byte, decoded image.Image, name string) (Attachment, error) {
 	a, err := newAttachment(data, decoded)
 	if err != nil {
 		return Attachment{}, err
+	}
+	if clean := sanitizeOptionalFileName(name); clean != "" {
+		a.Name = clean
 	}
 	id := a.ID
 	if err = os.MkdirAll(s.attachmentDir(), 0700); err != nil {
@@ -649,6 +677,9 @@ func (s Store) validateAttachments(images []Attachment) ([]Attachment, error) {
 		if err != nil {
 			return nil, err
 		}
+		if a.IsImage() && validFileName(image.Name) {
+			a.Name = image.Name
+		}
 		seen[image.ID] = true
 		out = append(out, a)
 	}
@@ -861,7 +892,7 @@ func (s Store) WriteAttachmentChunk(chunk AttachmentChunk) error {
 		return ErrInvalid
 	}
 	if a.IsImage() {
-		saved, err := s.SaveAttachment(data)
+		saved, err := s.saveAttachmentNamed(data, nil, a.Name)
 		if err != nil {
 			return err
 		}

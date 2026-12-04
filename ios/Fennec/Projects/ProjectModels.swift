@@ -108,6 +108,17 @@ struct BoardAttachment: Codable, Hashable, Identifiable {
         (media_type ?? "").hasPrefix("audio/") || ["wav", "mp3", "m4a", "aac", "ogg", "oga", "flac", "aif", "aiff"].contains(URL(fileURLWithPath: name ?? "").pathExtension.lowercased())
     }
 
+    var displayName: String {
+        let trimmed = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        switch media_type {
+        case "image/png": return "image.png"
+        case "image/jpeg": return "image.jpg"
+        case "image/webp": return "image.webp"
+        default: return isImage ? "image.png" : L10n.text("ios.attachments")
+        }
+    }
+
     var thumbnailImage: UIImage? {
         guard let thumbnail, let comma = thumbnail.firstIndex(of: ","),
               let data = Data(base64Encoded: String(thumbnail[thumbnail.index(after: comma)...])) else { return nil }

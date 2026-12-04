@@ -378,7 +378,7 @@ struct ChatView: View {
                     ForEach(attachments) { attachment in
                         HStack(spacing: 6) {
                             Image(systemName: attachment.isImage ? "photo" : "doc").regularIconWeight()
-                            Text(attachment.name).lineLimit(1).frame(maxWidth: 160)
+                            Text(attachment.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 160)
                             Button { store.removeAttachment(attachment, from: sessionID) } label: { Image(systemName: "xmark.circle.fill").regularIconWeight() }
                                 .accessibilityLabel(L10n.text("ios.remove_attachment"))
                                 .disabled(store.pendingSends[sessionID] != nil)

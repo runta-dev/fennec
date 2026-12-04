@@ -564,19 +564,29 @@ struct AttachmentThumbnails: View {
                         WorkspaceFileCard(ref: preview.ref, sourceSession: preview.session, initialTitle: preview.title ?? a.name)
                     } else { BoardFileCard(attachment: a) }
                 }
-                HStack(spacing: 6) {
+                let side: CGFloat = attachments.count == 1 ? 150 : 96
+                HStack(alignment: .top, spacing: 6) {
                     ForEach(attachments.filter { $0.preview == nil && $0.isImage }) { a in
-                    Button { open(a) } label: {
-                        Group {
-                            if let image = a.thumbnailImage { Image(uiImage: image).resizable().scaledToFill() }
-                            else { Theme.surface2 }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Button { open(a) } label: {
+                                Group {
+                                    if let image = a.thumbnailImage { Image(uiImage: image).resizable().scaledToFill() }
+                                    else { Theme.surface2 }
+                                }
+                                .frame(width: side, height: side)
+                                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.line))
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(a.displayName)
+                            Text(a.displayName)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Theme.fg3)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(width: side, alignment: .leading)
+                                .accessibilityIdentifier("attachment-image-name-" + a.id)
                         }
-                        .frame(width: attachments.count == 1 ? 150 : 96, height: attachments.count == 1 ? 150 : 96)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.line))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(L10n.text("desktop.request_image"))
                     }
                 }
             }
@@ -854,23 +864,32 @@ struct ImageDraftStrip: View {
     var body: some View {
         if !draft.done.isEmpty || draft.uploading || draft.error != nil {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
                     ForEach(draft.done) { a in
-                        Group {
-                            if let image = draft.previews[a.id] ?? a.thumbnailImage { Image(uiImage: image).resizable().scaledToFill() }
-                            else { Theme.surface2 }
-                        }
-                        .frame(width: 44, height: 56)
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .overlay(alignment: .topTrailing) {
-                            Button { draft.done.removeAll { $0.id == a.id } } label: {
-                                Image(systemName: "xmark").regularIconWeight().font(.system(size: 9, weight: .semibold))
-                                    .frame(width: 18, height: 18)
-                                    .foregroundStyle(Theme.bg).background(Theme.fg, in: Circle())
+                        VStack(alignment: .leading, spacing: 4) {
+                            Group {
+                                if let image = draft.previews[a.id] ?? a.thumbnailImage { Image(uiImage: image).resizable().scaledToFill() }
+                                else { Theme.surface2 }
                             }
-                            .offset(x: 6, y: -6)
-                            .accessibilityLabel(L10n.text("ios.remove_attachment"))
-                            .accessibilityIdentifier("remove-draft-image")
+                            .frame(width: 44, height: 56)
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .overlay(alignment: .topTrailing) {
+                                Button { draft.done.removeAll { $0.id == a.id } } label: {
+                                    Image(systemName: "xmark").regularIconWeight().font(.system(size: 9, weight: .semibold))
+                                        .frame(width: 18, height: 18)
+                                        .foregroundStyle(Theme.bg).background(Theme.fg, in: Circle())
+                                }
+                                .offset(x: 6, y: -6)
+                                .accessibilityLabel(L10n.text("ios.remove_attachment"))
+                                .accessibilityIdentifier("remove-draft-image")
+                            }
+                            Text(a.displayName)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.fg3)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                                .frame(width: 44, alignment: .leading)
+                                .accessibilityIdentifier("draft-image-name-" + a.id)
                         }
                     }
                     if draft.uploading {

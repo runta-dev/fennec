@@ -523,7 +523,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 				return nil, &control.Fault{Code: "invalid_params", Message: "Could not attach file"}
 			}
 		}
-		attachment, err = store.ImportAttachment(params.Path)
+		attachment, err = store.ImportAttachmentNamed(params.Path, params.Name)
 		if err != nil {
 			log.Printf("board.attachment.import image=%q: %v", params.Path, err)
 		}
