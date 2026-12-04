@@ -117,7 +117,7 @@ rm -rf '$block.base'; rm -f '$block.rsync.sh'"); then
       transfer_start=$(date +%s)
       log "tailnet block transfer started: $installed_base -> $sha, $block_bytes delta bytes -> $packed_bytes zstd bytes"
       if ssh_mac 540 "set -e
-[ \"\$(cat ~/.cache/fennec-dev-install/installed-commit)\" = '$installed_base' ]
+[ \"\$(cat ~/.cache/fennec-dev-install/installed-commit)\" = '$installed_base' ] || exit 75
 rm -rf '$target.block'; mkdir -p '$target.block'
 cp -cR /Applications/Fennec.app '$target.block/Fennec.app'
 payload_start=\$(date +%s)
@@ -134,6 +134,9 @@ if [ -d '$target' ]; then rm -rf '$target.block'; else mv '$target.block' '$targ
       else
         transfer_status=$?
         case "$transfer_status" in
+          75)
+            log "installed base changed; reading the new base on the next tick: $sha"
+            exit 75 ;;
           255|124|137)
             log "block transfer connection failed (exit $transfer_status); retrying on the next tick: $sha"
             exit 75 ;;
@@ -257,7 +260,7 @@ ssh_mac 60 "cd ~/repos/runta-dev/fennec-delivery && FENNEC_BUILD_DESKTOP=1 FENNE
   # after the installer started; carry on to the wait when its log exists.
   sleep 30
   ssh_mac 120 "test -f $install_log" || {
-    log "could not start the install on $mac"
+    log "could not confirm installer startup on $mac; it may already be running; retrying on the next tick"
     exit 75
   }
 }

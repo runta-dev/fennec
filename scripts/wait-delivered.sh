@@ -62,6 +62,7 @@ while :; do
         printf '%s' "$entry" | jq -r '"DELIVERED \(.installed_sha) \(.version) \(.installed_at) \(.build_id)"'
         break
       fi
+      [ "$(date +%s)" -lt "$deadline" ] || break
     done)
     if [ -n "$line" ]; then
       printf '%s\n' "$line"
