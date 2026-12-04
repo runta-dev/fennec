@@ -56,9 +56,10 @@ impl FennecWindow {
         let tz = local_tz_offset_minutes();
         cx.spawn(async move |this, cx| {
             let p = project.clone();
+            let run_scope = scope.clone();
             let res = cx
                 .background_executor()
-                .spawn(async move { board::wakeups(&p, tz, None, PAGE_LIMIT) })
+                .spawn(async move { run_scope.run(|| board::wakeups(&p, tz, None, PAGE_LIMIT)) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.board_scope.as_ref() != Some(&scope) {
@@ -86,7 +87,8 @@ impl FennecWindow {
                         this.load_failed.remove(&key);
                         cx.notify();
                     }
-                    Err(_) => {
+                    Err(err) => {
+                        eprintln!("wakeups: fetch {project} failed: {err}");
                         this.load_failed.insert(key);
                         cx.notify();
                     }
@@ -113,9 +115,10 @@ impl FennecWindow {
         cx.spawn(async move |this, cx| {
             let p = project.clone();
             let c = cursor.clone();
+            let run_scope = scope.clone();
             let res = cx
                 .background_executor()
-                .spawn(async move { board::wakeups(&p, tz, Some(&c), PAGE_LIMIT) })
+                .spawn(async move { run_scope.run(|| board::wakeups(&p, tz, Some(&c), PAGE_LIMIT)) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.wakeups_loading_more.remove(&project);
@@ -143,6 +146,9 @@ impl FennecWindow {
 
     pub(super) fn wakeups_view(&self, project: &str, cx: &mut Context<Self>) -> AnyElement {
         let Some(feed) = self.wakeups_feeds.get(project) else {
+            if self.load_failed.contains(&format!("wakeups:{project}")) {
+                return self.wakeups_error(project, cx);
+            }
             return self.wakeups_skeleton();
         };
         let dark = c("f_bg").l < 0.5;
@@ -159,6 +165,48 @@ impl FennecWindow {
             .child(self.wakeups_heatmap(feed, dark))
             .child(div().w_full().h(px(1.0)).bg(c("f_line")))
             .child(self.wakeups_timeline(&project_owned, feed, loading_more, cx))
+            .into_any_element()
+    }
+
+    fn wakeups_error(&self, project: &str, cx: &mut Context<Self>) -> AnyElement {
+        let p = project.to_owned();
+        v_flex()
+            .id("wakeups-error")
+            .debug_selector(|| "wakeups-error".into())
+            .w_full()
+            .py(px(36.0))
+            .px(px(16.0))
+            .items_center()
+            .gap(px(10.0))
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .text_color(c("f_muted"))
+                    .child(t("load_failed")),
+            )
+            .child(
+                div()
+                    .id("wakeups-retry")
+                    .debug_selector(|| "wakeups-retry".into())
+                    .px(px(12.0))
+                    .py(px(5.0))
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_color(c("f_line"))
+                    .bg(c("f_card"))
+                    .cursor_pointer()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(c("f_text"))
+                    .hover(|s| s.bg(c("f_line")))
+                    .active(|s| s.bg(ui::press_bg()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.load_failed.remove(&format!("wakeups:{p}"));
+                        this.fetch_wakeups(p.clone(), cx);
+                        cx.notify();
+                    }))
+                    .child(t("k_retry")),
+            )
             .into_any_element()
     }
 

@@ -63,6 +63,7 @@ struct WakeupsView: View {
 
     @State private var feed: WakeupsFeed?
     @State private var loading = false
+    @State private var loadFailed = false
     @State private var loadingMore = false
     @State private var selectedCell: SelectedWakeCell?
 
@@ -73,6 +74,29 @@ struct WakeupsView: View {
                     heatmapSection(feed)
                     Divider()
                     timelineSection(feed)
+                } else if loadFailed {
+                    VStack(spacing: 10) {
+                        Text(L10n.text("desktop.load_failed"))
+                            .font(.system(size: 13))
+                            .foregroundStyle(Theme.fg3)
+                        Button {
+                            Task { await reload() }
+                        } label: {
+                            Text(L10n.text("desktop.k_retry"))
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Theme.fg)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                        .strokeBorder(Theme.line, lineWidth: 1)
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 36)
                 } else {
                     skeletonView
                 }
@@ -89,9 +113,12 @@ struct WakeupsView: View {
 
     private func reload() async {
         loading = true
+        loadFailed = false
         defer { loading = false }
-        if let read = try? await projectStore.wakeups(projectID) {
-            feed = read
+        do {
+            feed = try await projectStore.wakeups(projectID)
+        } catch {
+            loadFailed = true
         }
     }
 
