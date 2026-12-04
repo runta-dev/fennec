@@ -119,6 +119,102 @@ Only the fresh-install scene uses the ordinary disposable VM path. An unavailabl
 test-account login is skipped; continue signed-out coverage without reissuing codes.
 Settings tests on the persistent machine must not include sign-out.
 
+## Structured inspection results (FEN-865)
+
+Every hourly inspection must finish by recording one JSON object on the **Jarvis
+host**, including blocked runs, before resolving its thread. The host ledger is
+`~/.local/state/fennec-patrol/results.jsonl` (directory 0700, file 0600). It is
+independent of disposable guests and lease cleanup. Do not store credentials,
+device codes, VNC URLs or private user content in it. All isolation rules above
+continue to apply; metrics collection never acquires a VM or signs in.
+
+`scripts/qa/patrolmetrics` implements two commands. Install its binary as
+`~/.local/libexec/fennec-patrol-metrics` on Jarvis through the worker build lane;
+install `patrol-record.sh` and `patrol-pass-rate.sh` as
+`~/.local/bin/fennec-patrol-record` and `~/.local/bin/fennec-patrol-pass-rate`.
+The shell wrappers never compile or download anything. The read command opens
+the ledger read-only, takes a shared lock and prints one JSON line. The append
+command takes an exclusive lock, validates all records, appends and fsyncs.
+Identical retries return `appended:false`; conflicting results for the same
+thread fail instead of changing the denominator. Errors exit nonzero on stderr,
+never masquerading as zero percent. An optional positional path selects a ledger;
+`FENNEC_PATROL_METRICS_BIN` selects an installed binary.
+
+At the end of the inspection, prepare `result.json` with this schema (replace
+the illustrative values with actual evidence):
+
+```json
+{"schema":1,"thread":"FEN-123","completed_at":"2026-12-04T15:06:00+08:00","time_basis":"observed","scene":"first-project-request","version":"0.5.35","result":"blocked","evidence":"partial_live","source":"FEN-123 final inspection report","blocked_reason":"Dedicated test provider credentials unavailable; first request could not run.","findings":[],"backfilled":false}
+```
+
+```sh
+ssh -o BatchMode=yes -o ConnectTimeout=10 shiqis-jarvis \
+  '~/.local/bin/fennec-patrol-record' < result.json
+```
+
+Save the JSON and append acknowledgment in the thread. If SSH or recording fails,
+retain the payload in the thread, report progress and retry; do not resolve the
+inspection with an unrecorded result. Never fabricate a record for a run that has
+no report. The hourly trigger includes this completion step in every new request.
+
+- `completed_at`: actual inspection end in RFC3339 with `+08:00`. Historical
+  reports without an exact end use their report timestamp and `time_basis:report`.
+- `thread`: unique hourly request, one record per thread. Rechecks and fixes do
+  not replace its original outcome. `version` is the version inspected before
+  fixes, or `unknown` when the historical report does not establish it.
+- `pass`: the assigned scene completed live, without a product defect or an
+  untested required step. Code review, previews and unit tests cannot prove pass.
+- `fail`: a product defect observed live in the assigned scene, even if fixed
+  later in that thread. A live defect takes precedence over incomplete coverage;
+  keep remaining blockers in `blocked_reason` and use `partial_live` evidence.
+- `blocked`: authentication, capacity, infrastructure or harness limitations
+  prevented completion and there is no live product defect. Preview/code-only
+  findings remain in `findings` but do not become failed E2E coverage.
+- `evidence`: `live`, `partial_live`, `fixture`, `code_review`, or `none`.
+  Each finding contains `summary` and `fix_threads` (an array, empty if unassigned).
+  `source` identifies the report and evidence boundary; `backfilled` marks history.
+
+Stable scene IDs, in rotation order:
+
+1. `install-onboarding`
+2. `first-project-request`
+3. `request-lifecycle`
+4. `forms-files`
+5. `project-history`
+6. `settings-language-appearance`
+7. `routines-roadmap`
+8. `usages-quotas`
+9. `network-sleep-recovery`
+10. `menubar-computers`
+11. `notifications-unread`
+12. `keyboard-navigation`
+
+The owner monitor on the cloud needs just one SSH command, with no model call,
+VM boot, repository update or report parsing:
+
+```sh
+ssh -o BatchMode=yes -o ConnectTimeout=10 shiqis-jarvis \
+  '~/.local/bin/fennec-patrol-pass-rate'
+```
+
+`last_24h` and `last_7d` use `(as_of - duration, as_of]`. `pass_rate` is a fraction
+`pass/(pass+fail)`, not a percentage. `blocked` is excluded from that denominator.
+`covered_scenes` counts distinct scenes with pass/fail evidence; `recorded_scenes`
+also includes blocked-only scenes, out of `total_scenes:12`. Neither means all
+steps of those scenes passed. No decided samples gives `status:"no_data"` (no
+data), `pass_rate:null`, never 0%. Missing files also give `ledger_missing:true`;
+malformed records, invalid dates and duplicate IDs fail loudly. Monitor
+`latest_completed_at`, sample counts and coverage alongside the rate: missing
+hours are not implicit passes or blocked runs, and a stale ledger is not health.
+
+The reviewed seed file `patrolmetrics/backfill-2026-12-04.jsonl` contains only
+hourly reports FEN-596 through FEN-687 with identifiable evidence. Import each
+line with the record command, never by overwriting the ledger. FEN-581's original
+daily multi-scene walk, FEN-686 infrastructure acceptance and FEN-704 catch-up
+are excluded from the hourly denominator. Older reports predate FEN-697 isolation;
+their provenance records that limitation, not permission to repeat it. Backfill
+does not imply complete historical coverage or that fixes are in today's release.
+
 ## Routine deployment and recovery
 
 From the cloud repository root run `go run ./scripts/qa/install -project <ID>`.
