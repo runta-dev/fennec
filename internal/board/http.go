@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/telemetry"
 	"io"
 	"net"
 	"net/http"
@@ -71,6 +72,15 @@ func (s Store) Handler() http.Handler {
 		json.NewEncoder(w).Encode(value)
 	}
 	s.registerIOSUsageRoutes(mux, reply)
+	mux.HandleFunc("GET /v1/telemetry/status", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, telemetry.CloudStatus(s.Home), nil)
+	})
+	mux.HandleFunc("POST /v1/telemetry/preferences", func(w http.ResponseWriter, r *http.Request) {
+		var prefs telemetry.CloudPreferences
+		if decode(w, r, &prefs) {
+			reply(w, map[string]bool{"saved": true}, telemetry.SaveCloudPreferences(s.Home, prefs))
+		}
+	})
 	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
 		projects, err := s.Projects()
 		type row struct {

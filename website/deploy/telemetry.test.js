@@ -43,8 +43,8 @@ test('stores only schema fields in the documented columns', async () => {
   assert.equal(p.indexes.length, 1);
   assert.match(p.indexes[0], /^[0-9a-f-]{36}$/);
   assert.notEqual(p.indexes[0], INSTALL);
-  assert.deepEqual(p.blobs, ['preparation_failed', 'menubar', '0.5.38', 'stable', 'darwin', 'arm64', INSTALL, SESSION, '', '', 'remote_command', 'install_agents', '', '', '', '']);
-  assert.deepEqual(p.doubles, [1, -1, -1, 1, 3, -1, 1]);
+  assert.deepEqual(p.blobs, ['preparation_failed', 'menubar', '0.5.38', 'stable', 'darwin', 'arm64', INSTALL, SESSION, '', '', 'remote_command', 'install_agents', '', '', '', '', '', '', '', '']);
+  assert.deepEqual(p.doubles, [1, -1, -1, 1, 3, -1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
   const stored = JSON.stringify(p);
   for (const leak of ['alice', '203.0.113.7', '01a239a6', 'secret']) assert.equal(stored.includes(leak), false, leak);
 });
@@ -78,7 +78,25 @@ test('accepts a single event object', async () => {
   const res = await handleTelemetry(post({ ...base, event: 'operation_finished', op: 'project_create', outcome: 'ok', first: true, duration_ms: 812.4 }), env);
   assert.equal(res.status, 202);
   assert.deepEqual(points[0].blobs.slice(8, 10), ['project_create', 'ok']);
-  assert.deepEqual(points[0].doubles, [1, 812, -1, -1, -1, 1, -1]);
+  assert.deepEqual(points[0].doubles, [1, 812, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
+});
+
+test('owner correlation and occurrence time are validated without raw diagnostics', () => {
+  const now = Date.now();
+  const event = sanitizeEvent({ ...base, event: 'owner_run_finished', project_id: INSTALL,
+    message_id: SESSION, run_id: INSTALL, occurred_at_ms: now, outcome: 'canceled', error: 'canceled',
+    calls_started: 1, calls_completed: 0, body: 'private prompt', service_log: 'private error' });
+  const point = dataPoint(event);
+  assert.deepEqual(point.blobs.slice(16, 19), [INSTALL, SESSION, INSTALL]);
+  assert.deepEqual(point.doubles.slice(7, 10), [now, 1, 0]);
+  assert.ok(!JSON.stringify(point).includes('private'));
+  const invalid = sanitizeEvent({ ...base, event: 'owner_wake', project_id: 'secret-project',
+    message_id: 'person@example.test', run_id: '../path', occurred_at_ms: now + 86400001 });
+  assert.equal(invalid.project_id, undefined);
+  assert.equal(invalid.message_id, undefined);
+  assert.equal(invalid.run_id, undefined);
+  assert.equal(invalid.occurred_at_ms, undefined);
+  assert.equal(schema.columns.blobs.length, 20);
 });
 
 test('rejects wrong methods, bad JSON and oversized batches', async () => {
@@ -102,7 +120,7 @@ test('schema columns cover every event field exactly once', () => {
     for (const [field, kind] of Object.entries(spec.fields)) {
       assert.ok(stored.has(field), `${name}.${field}`);
       const column = schema.columns.doubles.includes(field) ? 'double' : 'blob';
-      assert.equal(column, kind === 'number' || kind === 'bool' ? 'double' : 'blob', `${name}.${field}`);
+      assert.equal(column, kind === 'number' || kind === 'bool' || kind === 'timestamp' ? 'double' : 'blob', `${name}.${field}`);
       if (kind.startsWith('enum:')) assert.ok(schema.enums[kind.slice(5)], kind);
     }
   }

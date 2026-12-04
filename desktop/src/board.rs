@@ -1218,6 +1218,8 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct MainMessage {
+    pub trace: Option<crate::telemetry::Trace>,
+    pub traces: Vec<crate::telemetry::Trace>,
     pub form: Option<MessageForm>,
     pub computer: Option<ComputerMessage>,
     pub id: u64,
@@ -1699,7 +1701,11 @@ fn main_read(project: &str, rest: &str) -> Result<MainChannel> {
             let bytes = serde_json::to_vec(&value).map_or(0, |v| v.len());
             tracing::info!("main channel page {path}: {bytes} bytes in {} ms", started.elapsed().as_millis());
         }
-        Ok(serde_json::from_value(value)?)
+        let channel: MainChannel = serde_json::from_value(value)?;
+        for message in &channel.messages {
+            crate::telemetry::reply("client_reply_received", &message.traces);
+        }
+        Ok(channel)
     };
     let plain = format!("/v1/projects/{project}/main{rest}");
     let refused = BARE_REFUSED.load(Relaxed);
@@ -1774,7 +1780,9 @@ pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment],
     } else if !quote_text.trim().is_empty() {
         payload["quote_text"] = json!(quote_text.trim());
     }
-    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/messages"), Some(payload))?)?)
+    let message: MainMessage = serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/messages"), Some(payload))?)?;
+    if let Some(trace) = &message.trace { crate::telemetry::sent(trace); }
+    Ok(message)
 }
 
 /// FEN-441: approves or rejects a watcher proposal card (`decision`:

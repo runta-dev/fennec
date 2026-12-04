@@ -91,6 +91,20 @@ final class AppModel {
         self.queues = QueueStore.matching(store, environment: environment)
         #endif
         if ReviewDemo.enabled { auth.showDemoProfile(true) }
+        #if DEBUG
+        if let bridge = Telemetry.ownerQABridge {
+            queues.boardCaller = { method, path, body in
+                guard let url = URL(string: path, relativeTo: bridge) else { throw URLError(.badURL) }
+                var request = URLRequest(url: url)
+                request.httpMethod = method
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                return data
+            }
+        }
+        #endif
     }
 
     #if DEBUG

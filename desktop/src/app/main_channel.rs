@@ -1772,6 +1772,7 @@ impl FennecWindow {
                 agent: m.agent,
                 at: m.at.clone(),
                 body,
+                traces: m.traces.clone(),
                 form_card: false,
                 images,
                 content: None,
@@ -1882,6 +1883,12 @@ impl FennecWindow {
         let reduce = ui::reduce_motion();
         let mut seek = self.main.seek.get().filter(|s| !s.done(s.clock(frame), reduce));
         let lit = seek.map(|s| (s.id.to_string(), s.light(s.clock(frame), reduce)));
+        let traces_by_message: std::collections::HashMap<_, _> = self.main.channel.messages.iter().map(|message| (message.id, &message.traces)).collect();
+        for row in &mut rows {
+            if let Some(traces) = row.key.parse::<u64>().ok().and_then(|id| traces_by_message.get(&id)) {
+                row.traces = (*traces).clone();
+            }
+        }
         let (items, lit_ix, built) = bubbles::bubbles_built(rows, lit.as_ref().map(|(key, (light, _))| (key.as_str(), *light)));
         if lit.as_ref().is_some_and(|(_, (_, changing))| *changing) && !reduce {
             window.request_animation_frame();

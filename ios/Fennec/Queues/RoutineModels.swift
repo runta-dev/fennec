@@ -351,6 +351,7 @@ struct ChannelComputer: Decodable {
 }
 
 struct RoutineMessage: Decodable, Identifiable {
+    var traces: [Telemetry.Trace]?
     var id: Int
     var body: String?
     var author: String?
@@ -372,7 +373,7 @@ struct RoutineMessage: Decodable, Identifiable {
     var computer: ChannelComputer?
 
     private enum CodingKeys: String, CodingKey {
-        case id, body, author, agent, notify, system, at, reviews, proposal, form, attachments, event, quote, computer
+        case id, body, author, agent, notify, system, at, reviews, proposal, form, attachments, event, quote, computer, traces
         case notifyRev = "notify_rev"
         case editedAt = "edited_at"
         case reviewItems = "review_items"

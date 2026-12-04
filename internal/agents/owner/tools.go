@@ -26,6 +26,7 @@ import (
 // the agent owns (FEN-298): it posts in that project's channel and acts
 // on that project's threads only.
 type Tools struct {
+	traces  *runTraces
 	Store   Board
 	Author  string
 	Project string
@@ -496,7 +497,10 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			}
 			reply.Items = append(reply.Items, board.MainReplyItem{Number: n, Text: it.Text, Reopen: reopen})
 		}
+		reply.Traces = t.traces.snapshot()
+		persistStarted := time.Now()
 		m, err := t.Store.PostMainReply(t.Project, reply)
+		t.traces.record("owner_reply_persisted", persistStarted, err)
 		if err != nil {
 			return "", err
 		}

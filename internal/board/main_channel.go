@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fennec/internal/telemetry"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,6 +30,8 @@ import (
 
 // MainMessage is one line of the main channel.
 type MainMessage struct {
+	Trace    telemetry.Trace    `json:"trace,omitempty"`
+	Traces   []telemetry.Trace  `json:"traces,omitempty"`
 	Previews []PreviewReference `json:"previews,omitempty"`
 	Computer *ComputerMessage   `json:"computer,omitempty"`
 	ID       int                `json:"id"`
@@ -138,6 +141,7 @@ type ReviewItem struct {
 
 // MainChannel is the channel as clients read it.
 type MainChannel struct {
+	TelemetryID         string                        `json:"telemetry_id,omitempty"`
 	Messages            []MainMessage                 `json:"messages"`
 	NeedsFollowups      map[string]NeedsFollowup      `json:"needs_followups,omitempty"`
 	ConnectionFollowups map[string]ConnectionFollowup `json:"connection_followups,omitempty"`
@@ -415,6 +419,8 @@ func (s Store) PostMainQuotingText(project, author, body string, agent bool, ima
 	var m MainMessage
 	_, err := s.changeMain(project, func(c *MainChannel) error {
 		m = MainMessage{ID: c.Next, Author: author, Agent: agent, Body: body, Attachments: attachments, At: s.now()}
+		m.Trace = telemetry.NewTrace(c.TelemetryID)
+		c.TelemetryID = m.Trace.ProjectID
 		if quote > 0 {
 			i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID >= quote })
 			if i == len(c.Messages) || c.Messages[i].ID != quote || c.Messages[i].Quiet {

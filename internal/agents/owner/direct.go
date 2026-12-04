@@ -113,7 +113,10 @@ type turnResult struct {
 func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 	r.pendingFinish = false
 	for step := 0; step < maxSteps; step++ {
+		started := time.Now()
+		tracesIn(ctx).record("owner_model_started", started, nil)
 		reply, err := r.magpie.chatIn(ctx, r.model, r.session, r.messages, ownerTools, sent)
+		tracesIn(ctx).record("owner_model_finished", started, err)
 		sent = nil
 		if err != nil {
 			return turnResult{err: err}
@@ -287,6 +290,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	// on, so a fresh cloud computer with no signed-in agent/model never
 	// flickers the typing indicator on. Once verified this is an atomic load.
 	if err := r.Magpie.verify(ctx); err != nil {
+		tracesIn(ctx).record("owner_wake_failed", woke, err)
 		return err
 	}
 	last := pending[len(pending)-1].ID
@@ -332,6 +336,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
 			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply, DiscordWebSend: r.DiscordWebSend, NotionReply: r.NotionReply, IntegrationCall: r.IntegrationCall, Outbound: r.Outbound}}
 	a.tools.Model = &a.model
+	a.tools.traces = tracesIn(ctx)
 	// Off the critical path as well (FEN-511): the watcher and demand
 	// bookkeeping writes board files under the board lock and compares the
 	// message with the channel's history; the request doesn't wait for it.
@@ -460,7 +465,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 			return parent.Err()
 		}
 		if person || err != nil {
-			r.fail(project, start, lastText, err)
+			r.fail(project, start, lastText, err, tracesIn(ctx).snapshot()...)
 		}
 		if err != nil {
 			settled = true
@@ -494,6 +499,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 				if errors.As(res.err, &me) && !a.acted && len(a.messages) == untouched && runTurns == 1 {
 					r.Magpie.failed(me.model, r.now())
 					if next := r.Magpie.choose(r.modelQuota(), r.now()); next.Model != a.model {
+						tracesIn(ctx).record("owner_model_fallback", time.Now(), res.err)
 						r.noteModel(next)
 						log.Printf("main channel %s: owner agent on %s failed (%v); starts again on %s (%s)", project, a.model, res.err, next.Model, next.Why)
 						stopTurn()
@@ -571,6 +577,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		}
 		person = person || board.HasPersonMessage(taken)
 		// No turn is running here, so the tools see this at their next call.
+		tracesIn(ctx).add(taken)
 		given = append(given, personIDs(taken)...)
 		seen = taken[len(taken)-1].ID
 		reviews.Add(taken)
@@ -616,6 +623,7 @@ func (r Runner) pricesOf(model string) Prices {
 // learns its estimates from them (FEN-420).
 func (r Runner) account(project string, a *run, rec *usageRecord, turns, freshBytes int, textOnly bool) {
 	if a.usage.Calls == 0 {
+		a.tools.traces.usage(0, a.missingUsage, false, nil)
 		return
 	}
 	p := r.pricesOf(a.model)
@@ -647,7 +655,9 @@ func (r Runner) account(project string, a *run, rec *usageRecord, turns, freshBy
 	u := a.usage
 	log.Printf("main channel %s: owner agent tokens (%s, %s): %d calls, %d tool calls, input %d, cache read %d, cache write %d, output %d; %.0f base tokens (%.0f without output)",
 		project, a.session, map[bool]string{true: "reused", false: "fresh"}[rec.Reused], u.Calls, u.ToolCalls, u.Input, u.CacheRead, u.CacheWrite, u.Output, rec.Cost, rec.Prompt)
-	if err := appendUsage(UsageFile(r.Store.MainDir(project)), *rec); err != nil {
+	err := appendUsage(UsageFile(r.Store.MainDir(project)), *rec)
+	a.tools.traces.usage(a.usage.Calls, a.missingUsage, err == nil, err)
+	if err != nil {
 		log.Printf("main channel %s: usage log: %v", project, err)
 	}
 }

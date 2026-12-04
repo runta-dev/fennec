@@ -11,13 +11,18 @@
     "arch": "CPU architecture.",
     "install_id": "A random ID made on this device for telemetry only. It is replaced when you turn telemetry off and on again.",
     "session_id": "A random ID made each time the app starts, so events from one run can be put in order.",
-    "user_id": "Your Fennec account ID (a UUID), only while you are signed in. Never your email or name. Added in schema 2."
+    "user_id": "Your Fennec account ID (a UUID), only while you are signed in. Never your email or name. Added in schema 2.",
+    "project_id": "Random telemetry-only UUID, never the board project slug.",
+    "message_id": "Random telemetry-only UUID for the accepted channel message.",
+    "run_id": "Random UUID for one owner execution; a retry makes a new run ID.",
+    "occurred_at_ms": "Client occurrence time in Unix milliseconds. Analytics Engine timestamp is collector receipt time.",
+    "instrumentation": "1 identifies senders with owner lifecycle support; absent on older schema-2 builds."
   },
   "columns": {
     "$comment": "Where each field is stored in Workers Analytics Engine. A field an event does not have is stored as an empty string or -1. Columns are only ever appended, never reused. index1 is a random value made by the receiver for each event, not a field: Analytics Engine thins out writes that share an index, and a random one keeps every event. Queries still weight rows by _sample_interval.",
     "index1": "random",
-    "blobs": ["event", "client", "version", "channel", "os", "arch", "install_id", "session_id", "op", "outcome", "error", "step", "route", "surface", "method", "user_id"],
-    "doubles": ["schema", "duration_ms", "status", "exit_code", "attempts", "first", "retrying"]
+    "blobs": ["event", "client", "version", "channel", "os", "arch", "install_id", "session_id", "op", "outcome", "error", "step", "route", "surface", "method", "user_id", "project_id", "message_id", "run_id", "message_kind"],
+    "doubles": ["schema", "duration_ms", "status", "exit_code", "attempts", "first", "retrying", "occurred_at_ms", "calls_started", "calls_completed", "calls_with_usage", "missing_usage", "usage_written", "retry_delay_ms", "in_flight", "last_completion_ms", "instrumentation"]
   },
   "enums": {
     "client": ["menubar", "desktop", "ios", "cli", "cloud"],
@@ -26,8 +31,9 @@
     "arch": ["arm64", "amd64"],
     "op": ["login", "preparation", "project_create", "project_switch", "channel_open", "message_send", "projects_load", "threads_load", "messages_load", "reconnect", "request"],
     "outcome": ["ok", "failed", "timeout", "canceled"],
-    "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown"],
-    "step": ["resolve", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown"],
+    "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown", "quota", "provider"],
+    "message_kind": ["channel", "request", "followup"],
+    "step": ["resolve", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history"],
     "route": ["sign_in", "account", "runtime", "projects", "threads", "messages", "send", "computer"],
     "method": ["apple", "google", "github", "email", "browser"],
     "surface": ["panel", "channel", "thread", "terminal", "settings", "onboarding", "other"]
@@ -39,8 +45,25 @@
     },
     "operation_finished": {
       "description": "A user-facing operation finished: how long it took and whether it worked. Only the kind of error is sent, never its message.",
-      "fields": { "op": "enum:op", "outcome": "enum:outcome", "duration_ms": "number", "error": "enum:error", "status": "number", "route": "enum:route", "first": "bool", "attempts": "number", "method": "enum:method" }
+      "fields": { "op": "enum:op", "outcome": "enum:outcome", "duration_ms": "number", "error": "enum:error", "status": "number", "route": "enum:route", "first": "bool", "attempts": "number", "method": "enum:method", "message_kind": "enum:message_kind" }
     },
+    "queue_service": { "description": "Queue service start, minute heartbeat and graceful stop.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
+    "owner_consumer": { "description": "Owner consumer readiness heartbeat, read failure or exit. Missing last completion is not zero calls.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error","in_flight":"number","last_completion_ms":"timestamp"} },
+    "owner_wake": { "description": "A message was accepted into an owner run.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
+    "owner_wake_deferred": { "description": "A pending message is waiting for an active run, retry or settling.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
+    "owner_wake_failed": { "description": "Owner could not verify the model gateway before consuming messages.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
+    "owner_run_started": { "description": "Owner execution started.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error","calls_started":"number","calls_completed":"number"} },
+    "owner_run_finished": { "description": "Owner execution ended, failed or was canceled. Missing means no observed completion.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error","calls_started":"number","calls_completed":"number"} },
+    "owner_model_started": { "description": "A model call started, before gateway verification and transport.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error","calls_started":"number","calls_completed":"number"} },
+    "owner_model_finished": { "description": "A model call returned, timed out or was canceled.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error","calls_started":"number","calls_completed":"number"} },
+    "owner_model_retry": { "description": "A provider returned a retryable HTTP status.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error","attempts":"number","retry_delay_ms":"number"} },
+    "owner_model_fallback": { "description": "Owner selected a different model after failure; model and provider names are omitted.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
+    "owner_reply_persisted": { "description": "A reply persistence attempt completed; failed outcomes are not saved replies.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
+    "owner_retry_scheduled": { "description": "An owner execution will be retried.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error","attempts":"number","retry_delay_ms":"number"} },
+    "owner_retry_exhausted": { "description": "Owner automatic retries exhausted; a new person message can unblock it.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error","attempts":"number"} },
+    "owner_usage_finished": { "description": "Allowlisted usage completion counters; no raw usage file or provider details.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error","calls_with_usage":"number","missing_usage":"number","usage_written":"bool"} },
+    "client_reply_received": { "description": "A client decoded a correlated reply; live is a message sent in this client session, history is a first observation of another message. Empty and repeated reads emit nothing.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
+    "client_reply_displayed": { "description": "A reply entered the visible client view; live/history distinguishes this session's sends from other observations. Duration starts at server message acceptance.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
     "preparation_failed": {
       "description": "A cloud computer preparation pass failed at a step. The detailed reason stays in the logs on your device and your cloud computer.",
       "fields": { "step": "enum:step", "error": "enum:error", "exit_code": "number", "retrying": "bool", "attempts": "number" }

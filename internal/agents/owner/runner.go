@@ -3,6 +3,7 @@ package owner
 import (
 	"context"
 	"errors"
+	"fennec/internal/telemetry"
 	"fmt"
 	"log"
 	"regexp"
@@ -119,6 +120,7 @@ var (
 
 // runDone is how a run ended.
 type runDone struct {
+	traces      []telemetry.Trace
 	project     string
 	through     int
 	unavailable error
@@ -127,7 +129,20 @@ type runDone struct {
 // Run answers every project's channel until ctx ends: each project has its
 // own owner agent (FEN-298), and the projects' agents run side by side. It
 // refuses to start unless its model client is bound to Magpie.
-func (r Runner) Run(ctx context.Context) error {
+func (r Runner) Run(ctx context.Context) (runErr error) {
+	started := time.Now()
+	lastCompletion := int64(0)
+	defer func() {
+		exitErr := runErr
+		if exitErr == nil {
+			exitErr = ctx.Err()
+		}
+		fields := telemetry.Fields{"step": "stopped", "in_flight": 0}
+		if lastCompletion != 0 {
+			fields["last_completion_ms"] = lastCompletion
+		}
+		telemetry.Lifecycle("owner_consumer", started, exitErr, fields)
+	}()
 	if r.Magpie == nil {
 		r.Magpie = NewMagpie()
 	}
@@ -202,10 +217,21 @@ func (r Runner) Run(ctx context.Context) error {
 	done := make(chan runDone)
 	stamp, scanned := "", time.Time{}
 	woke, first := time.Now(), ""
+	lastHealth := time.Time{}
+	deferred := map[string]string{}
 	for ctx.Err() == nil {
+		if time.Since(lastHealth) >= time.Minute {
+			fields := telemetry.Fields{"step": "ready", "in_flight": len(running)}
+			if lastCompletion != 0 {
+				fields["last_completion_ms"] = lastCompletion
+			}
+			telemetry.Lifecycle("owner_consumer", started, nil, fields)
+			lastHealth = time.Now()
+		}
 		signal := board.MainChanged()
 		projects, err := r.Store.MainProjects()
 		if err != nil {
+			telemetry.Lifecycle("owner_consumer", started, err, telemetry.Fields{"step": "read", "in_flight": len(running)})
 			log.Printf("main channel: %v", err)
 		}
 		// The project the watcher named goes first.
@@ -220,11 +246,29 @@ func (r Runner) Run(ctx context.Context) error {
 		}
 		now := time.Now()
 		for _, p := range active {
-			if running[p] || now.Before(retryAt[p]) {
+			c, err := r.Store.Main(p)
+			if err != nil {
+				telemetry.Lifecycle("owner_consumer", now, err, telemetry.Fields{"step": "read"})
 				continue
 			}
-			c, err := r.Store.Main(p)
-			if err != nil || !ready(c.MainPending(), now) {
+			reason := ""
+			switch {
+			case running[p]:
+				reason = "busy"
+			case now.Before(retryAt[p]):
+				reason = "retry_wait"
+			case !ready(c.MainPending(), now):
+				reason = "settling"
+			}
+			if reason != "" {
+				for _, message := range c.MainPending() {
+					if message.Trace.MessageID != "" && deferred[message.Trace.MessageID] != reason {
+						fields := message.Trace.Fields()
+						fields["step"] = reason
+						telemetry.Lifecycle("owner_wake_deferred", time.UnixMilli(message.Trace.SentAt), nil, fields)
+						deferred[message.Trace.MessageID] = reason
+					}
+				}
 				continue
 			}
 			if through, ok := exhausted[p]; ok {
@@ -235,6 +279,9 @@ func (r Runner) Run(ctx context.Context) error {
 				delete(retries, p)
 			}
 			running[p] = true
+			for _, message := range c.MainPending() {
+				delete(deferred, message.Trace.MessageID)
+			}
 			go func(p string, c board.MainChannel, woke time.Time) {
 				done <- r.start(ctx, p, c, woke)
 			}(p, c, woke)
@@ -254,10 +301,16 @@ func (r Runner) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 		case d := <-done:
+			lastCompletion = time.Now().UnixMilli()
 			delete(running, d.project)
 			if d.unavailable != nil {
 				retries[d.project]++
 				if retries[d.project] > 3 && !errors.Is(d.unavailable, errUnavailable) {
+					for _, trace := range d.traces {
+						fields := trace.Fields()
+						fields["attempts"] = retries[d.project]
+						telemetry.Lifecycle("owner_retry_exhausted", time.UnixMilli(trace.SentAt), d.unavailable, fields)
+					}
 					exhausted[d.project] = d.through
 					log.Printf("main channel %s: automatic retries exhausted: %v", d.project, d.unavailable)
 					continue
@@ -267,6 +320,12 @@ func (r Runner) Run(ctx context.Context) error {
 					wait = min(wait*2, retryMax)
 				}
 				retryAt[d.project] = time.Now().Add(wait)
+				for _, trace := range d.traces {
+					fields := trace.Fields()
+					fields["attempts"] = retries[d.project]
+					fields["retry_delay_ms"] = wait.Milliseconds()
+					telemetry.Lifecycle("owner_retry_scheduled", time.UnixMilli(trace.SentAt), d.unavailable, fields)
+				}
 				log.Printf("main channel %s: %v; retrying in %s", d.project, d.unavailable, wait)
 			} else {
 				delete(retries, d.project)
@@ -289,12 +348,17 @@ func (r Runner) Run(ctx context.Context) error {
 }
 
 func (r Runner) start(ctx context.Context, project string, c board.MainChannel, woke time.Time) runDone {
+	traces := &runTraces{runID: telemetry.NewTrace("").StartRun().RunID}
+	ctx = context.WithValue(ctx, traceContextKey{}, traces)
+	traces.add(c.MainPending())
+	traces.record("owner_run_started", woke, nil)
 	defer func() {
 		if err := r.Store.SetMainWorking(project, false); err != nil {
 			log.Printf("main channel %s: %v", project, err)
 		}
 	}()
 	err := r.answer(ctx, project, c, woke)
+	traces.record("owner_run_finished", woke, err)
 	if err == nil || ctx.Err() != nil {
 		if err != nil {
 			log.Printf("main channel %s: owner agent: %v", project, err)
@@ -313,7 +377,7 @@ func (r Runner) start(ctx context.Context, project string, c board.MainChannel, 
 			log.Printf("main channel %s: release pending messages: %v", project, releaseErr)
 		}
 	}
-	return runDone{project: project, through: through, unavailable: err}
+	return runDone{project: project, through: through, unavailable: err, traces: traces.snapshot()}
 }
 
 func hasNewPersonMessage(messages []board.MainMessage, through int) bool {
@@ -379,7 +443,7 @@ func onlyOnboard(messages []board.MainMessage) bool {
 	return n > 0
 }
 
-func (r Runner) fail(project string, start int, last string, err error) {
+func (r Runner) fail(project string, start int, last string, err error, traces ...telemetry.Trace) {
 	if err != nil || strings.TrimSpace(last) == "" {
 		return
 	}
@@ -396,7 +460,12 @@ func (r Runner) fail(project string, start int, last string, err error) {
 	if len(text) > board.MainMaxBody {
 		text = text[:board.MainMaxBody]
 	}
-	if _, err := r.Store.PostMainReply(project, board.MainReply{Text: text}); err != nil {
+	started := time.Now()
+	_, persistErr := r.Store.PostMainReply(project, board.MainReply{Text: text, Traces: traces})
+	for _, trace := range traces {
+		trace.Record("owner_reply_persisted", started, persistErr)
+	}
+	if err := persistErr; err != nil {
 		log.Printf("main channel %s: reply notice: %v", project, err)
 	}
 }

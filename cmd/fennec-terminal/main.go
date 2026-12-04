@@ -43,6 +43,7 @@ import (
 	"fennec/internal/setup"
 	"fennec/internal/stackdump"
 	"fennec/internal/tailnet"
+	"fennec/internal/telemetry"
 	"fennec/internal/terminalstream"
 	"fennec/internal/toolpath"
 	"fennec/internal/trafficbroker"
@@ -333,6 +334,13 @@ func run() (int, error) {
 			return 1, err
 		}
 		defer release()
+		telemetry.Configure(telemetry.Options{Home: home, Client: "cloud", Version: terminalstream.ExecutableBuild().Version, Cloud: true})
+		defer func() {
+			flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			telemetry.Flush(flush)
+		}()
+		defer telemetry.Service(ctx)()
 		if err := setup.PruneTerminalBinaries(home); err != nil {
 			log.Printf("terminal build cleanup: %v", err)
 		}
@@ -362,7 +370,7 @@ func run() (int, error) {
 			"email":  {Draft: email.DraftFromFields, Send: email.SendDraft},
 			"linear": linear.Sender(home),
 		}}
-		owner.Start(ctx, owner.Deps{
+		ownerDone := owner.Start(ctx, owner.Deps{
 			Board:      store,
 			Ingestions: supervisor,
 			Outbound:   &owner.Outbound{Draft: outbound.Draft, Send: outbound.Send},
@@ -395,6 +403,10 @@ func run() (int, error) {
 			},
 		})
 		scheduler.Run(ctx)
+		select {
+		case <-ownerDone:
+		case <-time.After(5 * time.Second):
+		}
 		return 0, nil
 	}
 	if len(os.Args) >= 2 && (os.Args[1] == "reply" || os.Args[1] == "request") {

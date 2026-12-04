@@ -2,6 +2,7 @@ package owner
 
 import (
 	"fennec/internal/board"
+	"fennec/internal/telemetry"
 
 	"bytes"
 	"context"
@@ -418,6 +419,7 @@ func (m *Magpie) chatIn(ctx context.Context, model, session string, messages []c
 		return reply, err
 	}
 	for attempt := 0; ; attempt++ {
+		attemptStarted := time.Now()
 		cctx, cancel := context.WithTimeout(ctx, callTimeout)
 		if sent != nil {
 			cctx = httptrace.WithClientTrace(cctx, &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { sent(time.Now()) }})
@@ -458,13 +460,19 @@ func (m *Magpie) chatIn(ctx context.Context, model, session string, messages []c
 		}
 		retry := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
 		if !retry || attempt >= 2 {
-			return reply, &modelError{model: model, err: fmt.Errorf("Magpie: %s: %s", resp.Status, oneLine(string(data), 300))}
+			return reply, &modelError{model: model, status: resp.StatusCode, err: fmt.Errorf("Magpie: %s: %s", resp.Status, oneLine(string(data), 300))}
+		}
+		delay := time.Duration(1+attempt*3) * time.Second
+		for _, trace := range tracesIn(ctx).snapshot() {
+			fields := trace.Fields()
+			fields["attempts"], fields["retry_delay_ms"] = attempt+1, delay.Milliseconds()
+			telemetry.Lifecycle("owner_model_retry", attemptStarted, &modelError{status: resp.StatusCode, err: errors.New("provider retry")}, fields)
 		}
 		sent = nil
 		select {
 		case <-ctx.Done():
 			return reply, ctx.Err()
-		case <-time.After(time.Duration(1+attempt*3) * time.Second):
+		case <-time.After(delay):
 		}
 	}
 }
@@ -473,8 +481,25 @@ func (m *Magpie) chatIn(ctx context.Context, model, session string, messages []c
 // accounts out of allowance, signed out, refusing): another model may
 // answer (FEN-485). Reaching Magpie at all is errUnavailable instead.
 type modelError struct {
-	model string
-	err   error
+	model  string
+	status int
+	err    error
+}
+
+func (e *modelError) TelemetryKind() string {
+	text := strings.ToLower(e.err.Error())
+	switch {
+	case strings.Contains(text, "quota") || strings.Contains(text, "allowance") || strings.Contains(text, "credit"):
+		return "quota"
+	case e.status != 0:
+		return telemetry.StatusKind(e.status)
+	case strings.Contains(text, "auth") || strings.Contains(text, "signed out"):
+		return "auth"
+	case strings.Contains(text, "rate limit"):
+		return "rate_limited"
+	default:
+		return "provider"
+	}
 }
 
 func (e *modelError) Error() string { return e.err.Error() }

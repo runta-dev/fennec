@@ -1,6 +1,7 @@
 package board
 
 import (
+	"fennec/internal/telemetry"
 	"fmt"
 	"slices"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 // it), then After. Reviews are more threads whose Mark done goes under the
 // message; ReplyTo the thread events it answers.
 type MainReply struct {
+	Traces   []telemetry.Trace
 	Previews []PreviewReference
 	Setup    []string
 	Text     string
@@ -243,6 +245,7 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 				targetIdx = -1
 			}
 			if targetIdx >= 0 {
+				target.Traces = slices.Clone(r.Traces)
 				for _, id := range r.ReplyTo {
 					if !slices.Contains(target.ReplyTo, id) {
 						target.ReplyTo = append(target.ReplyTo, id)
@@ -267,7 +270,7 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 		}
 
 		if targetIdx < 0 {
-			m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Notify: r.Notify, Body: body, Notice: r.Notice, At: now, Setup: slices.Clone(r.Setup), Previews: slices.Clone(r.Previews),
+			m = MainMessage{Traces: slices.Clone(r.Traces), ID: c.Next, Author: "owner", Agent: true, Notify: r.Notify, Body: body, Notice: r.Notice, At: now, Setup: slices.Clone(r.Setup), Previews: slices.Clone(r.Previews),
 				Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors, Watchers: slices.Clone(r.Watchers), Model: r.Model}
 			c.Next++
 			c.Messages = append(c.Messages, m)

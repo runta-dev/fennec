@@ -63,6 +63,9 @@ Every event carries these:
 | `install_id` | A random ID made on this device only for telemetry. Turning telemetry off deletes it; turning it back on makes a new one. | random UUID |
 | `session_id` | A random ID made each time the app starts, so the events of one run can be put in order | random UUID |
 | `user_id` | Your Fennec account ID, only while you are signed in (schema 2 and later). Never your email or name. | lower-case UUID |
+| `project_id`, `message_id`, `run_id` | Optional random correlation IDs for the owner lifecycle, unrelated to names, slugs or message text | version-4 UUID |
+| `occurred_at_ms` | Time the sender recorded the event, distinct from the collector's `timestamp` | Unix milliseconds |
+| `instrumentation` | Owner-lifecycle capability, absent on older schema-2 senders | `1` |
 
 ## Events
 
@@ -74,6 +77,14 @@ other fields.
 ### `operation_finished`
 
 A user-facing operation finished: how long it took and whether it worked.
+For `message_send`, `message_kind` distinguishes `channel`, `request`, and
+`followup`. Successful channel sends carry the accepted message's random
+project and message IDs. A transport failure has no accepted-message ID.
+
+The complete owner lifecycle, health signals, column mapping, support queries,
+privacy propagation, and installed-guest verification are documented in
+[Owner telemetry](owner-telemetry.md). All of these events use the same Worker,
+Analytics Engine dataset, and analysis-sharing switch described here.
 
 | Field | Meaning | Values |
 | --- | --- | --- |
@@ -198,6 +209,21 @@ Any of these turns it off; when it is off nothing is sent and the
   (`fen telemetry on` to turn it back on, `fen telemetry status` to see the state and your `install_id`).
 - **Environment:** `FENNEC_TELEMETRY=off` or `DO_NOT_TRACK=1` in the
   environment Fennec runs in.
+
+The cloud sender stays silent until a client has synchronized this preference.
+The Mac daemon retries synchronization every five seconds after changes; iOS
+synchronizes on preference/identity changes and before board calls. Both
+refresh the setting during use. A disconnected client cannot update its guest
+until it reconnects. An opt-out from any synchronized installation takes
+precedence over other installations opting in. Reenable it on the installation
+that disabled it. There is no second cloud switch in the interface.
+
+A separate random preference-source ID is retained locally and in the guest's
+private preference file, including while opted out, so another installation
+cannot overwrite its opt-out. It is never sent to Analytics Engine. Neither
+are the local health files or raw guest diagnostics. Preference changes discard
+queued cloud events before the next send, including an off/on change between
+flushes. Existing environment opt-outs on the guest still override consent.
 
 ## The older preparation failure report
 

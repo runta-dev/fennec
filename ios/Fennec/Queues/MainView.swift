@@ -7,7 +7,16 @@ struct MainView: View {
     @Environment(AppModel.self) private var app
 
     var body: some View {
+        #if DEBUG
+        if Telemetry.ownerQABridge != nil {
+            RoutineChannelView(projectID: "telemetry-qa").environment(app.queues)
+                .task { Telemetry.shared.identify("11111111-2222-4333-8444-555555555555") }
+        } else {
+            QueuesView().environment(app.queues)
+        }
+        #else
         QueuesView().environment(app.queues)
+        #endif
     }
 }
 

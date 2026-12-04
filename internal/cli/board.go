@@ -26,6 +26,7 @@ import (
 	"fennec/internal/preview"
 	r "fennec/internal/runtime"
 	"fennec/internal/sessionid"
+	"fennec/internal/telemetry"
 	"fennec/internal/terminalstream"
 )
 
@@ -320,6 +321,29 @@ func refusedModel(data []byte) string {
 
 func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Controller) {
 	client := boardClient{s: s}
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		var previous *telemetry.CloudPreferences
+		lastSync := time.Time{}
+		for {
+			prefs := telemetry.Preferences()
+			if s.signedIn() && (previous == nil || *previous != prefs || time.Since(lastSync) >= time.Minute) {
+				callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				_, err := client.call(callCtx, "POST", "/v1/telemetry/preferences", prefs)
+				cancel()
+				if err == nil {
+					previous = &prefs
+					lastSync = time.Now()
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 	c.Additional["board.context"] = func(_ context.Context, _ json.RawMessage) (any, error) {
 		return map[string]string{"scope": s.localBoard().Namespace}, nil
 	}
@@ -569,7 +593,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			}
 			started := time.Now()
 			result, err := remote.call(ctx, params.Method, params.Path, body)
-			recordBoardOperation(s.home, op, started, err)
+			recordBoardOperationResult(s.home, op, params.Path, result, started, err)
 			return result, err
 		}
 	}

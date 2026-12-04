@@ -56,21 +56,23 @@ type Options struct {
 	// Version is the Fennec version; Channel is derived from it.
 	Version string
 	// URL overrides the receiver (tests).
-	URL string
+	URL   string
+	Cloud bool
 }
 
 type sender struct {
-	mu        sync.Mutex
-	opts      Options
-	url       string
-	session   string
-	user      string
-	queue     []map[string]any
-	wake      chan struct{}
-	started   bool
-	checkedAt time.Time
-	enabled   bool
-	client    *http.Client
+	mu              sync.Mutex
+	opts            Options
+	url             string
+	session         string
+	user            string
+	cloudGeneration string
+	queue           []map[string]any
+	wake            chan struct{}
+	started         bool
+	checkedAt       time.Time
+	enabled         bool
+	client          *http.Client
 }
 
 var global = &sender{wake: make(chan struct{}, 1), client: &http.Client{Timeout: 10 * time.Second}}
@@ -172,12 +174,14 @@ func (s *sender) record(client, event string, fields Fields) {
 		"version": s.opts.Version, "channel": Channel(s.opts.Version),
 		"os": osName(), "arch": runtime.GOARCH,
 		"install_id": id, "session_id": s.session,
+		"occurred_at_ms":  time.Now().UnixMilli(),
+		"instrumentation": 1,
 	}
 	if s.user != "" {
 		e["user_id"] = s.user
 	}
 	for k, v := range fields {
-		if _, common := e[k]; !common && safeValue(v) {
+		if _, common := e[k]; !common && k != "user_id" && (safeValue(v) || safeTraceValue(k, v)) {
 			e[k] = v
 		}
 	}
@@ -196,10 +200,19 @@ func (s *sender) record(client, event string, fields Fields) {
 func (s *sender) isEnabled() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if time.Since(s.checkedAt) < enabledTTL {
+	if !s.opts.Cloud && time.Since(s.checkedAt) < enabledTTL {
 		return s.enabled
 	}
 	s.enabled = settingEnabled(s.opts.Home)
+	if s.opts.Cloud {
+		prefs := cloudPreferences(s.opts.Home)
+		if s.cloudGeneration != prefs.Generation {
+			s.queue = nil
+			s.cloudGeneration = prefs.Generation
+		}
+		s.enabled = s.enabled && prefs.Enabled
+		s.user = prefs.UserID
+	}
 	s.checkedAt = time.Now()
 	if !s.enabled {
 		s.queue = nil
@@ -361,6 +374,14 @@ func Channel(version string) string {
 
 var schemaWord = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
+func safeTraceValue(key string, value any) bool {
+	if key != "project_id" && key != "message_id" && key != "run_id" {
+		return false
+	}
+	id, ok := value.(string)
+	return ok && validID(id)
+}
+
 // safeValue keeps only what the schema allows a field to be: a short
 // lower-case word from its lists, a number or a boolean. Free text such as an
 // error message or a path is dropped here, before it leaves the device.
@@ -387,20 +408,21 @@ func osName() string {
 // their events: the install ID and this run's session ID. Signed-in events
 // also carry the account ID; these cover signed-out ones too.
 type Identity struct {
-	Enabled   bool   `json:"enabled"`
-	InstallID string `json:"install_id,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
+	Instrumentation int    `json:"instrumentation"`
+	Enabled         bool   `json:"enabled"`
+	InstallID       string `json:"install_id,omitempty"`
+	SessionID       string `json:"session_id,omitempty"`
 }
 
 // Current returns this process's identity. While telemetry is off it has no
 // IDs, because none are kept.
 func Current() Identity {
 	if !global.isEnabled() {
-		return Identity{}
+		return Identity{Instrumentation: 1}
 	}
 	global.mu.Lock()
 	defer global.mu.Unlock()
-	return Identity{Enabled: true, InstallID: installID(global.opts.Home, true), SessionID: global.session}
+	return Identity{Instrumentation: 1, Enabled: true, InstallID: installID(global.opts.Home, true), SessionID: global.session}
 }
 
 // InstallID is the install ID stored for home, or "" when there is none

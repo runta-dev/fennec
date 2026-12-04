@@ -452,6 +452,7 @@ struct RoutineChannelView: View {
                                 }.accessibilityIdentifier("screen-ended-\(message.id)")
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
+                            .onAppear { Telemetry.shared.reply("client_reply_displayed", traces: message.traces ?? []) }
                             .padding(message.form?.kind == "form" ? 16 : 0)
                             .background(message.form?.kind == "form" ? Theme.formSurface : .clear, in: RoundedRectangle(cornerRadius: 24))
                             .contentShape(Rectangle())
@@ -502,10 +503,12 @@ struct RoutineChannelView: View {
                 }
                 HStack(alignment: .bottom) {
                     TextField(L10n.text("desktop.routine_message"), text: $draft, axis: .vertical).lineLimit(1...6)
+                        .accessibilityIdentifier("owner-channel-composer")
                         .focused($composerFocused).tint(.primary)
                     Button { Task { await send() } } label: { Image(systemName: "arrow.up") }
                         .buttonStyle(.bordered).disabled(busy || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                         .accessibilityLabel(L10n.text("desktop.send"))
+                        .accessibilityIdentifier("owner-channel-send")
                 }.padding().background(.bar)
                 }
             }

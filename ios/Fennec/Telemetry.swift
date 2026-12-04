@@ -4,6 +4,44 @@ import Observation
 @MainActor
 @Observable
 final class Telemetry {
+    struct Trace: Decodable {
+        var project_id: String
+        var message_id: String
+        var run_id: String?
+        var sent_at_ms: Double
+        var fields: [String: Any] {
+            var result: [String: Any] = ["project_id": project_id, "message_id": message_id]
+            if let run_id { result["run_id"] = run_id }
+            return result
+        }
+    }
+    @ObservationIgnored var syncCloud: (() async -> Void)?
+    @ObservationIgnored private var seenReplies: Set<String> = []
+    @ObservationIgnored private var sentMessages: Set<String> = []
+    func sent(_ trace: Trace) {
+        if sentMessages.count >= 4096 { sentMessages.removeAll() }
+        sentMessages.insert(trace.message_id)
+    }
+    var cloudPreferences: [String: Any] {
+        let source = defaults.string(forKey: "telemetry.preferenceID") ?? UUID().uuidString.lowercased()
+        defaults.set(source, forKey: "telemetry.preferenceID")
+        return ["enabled": enabled && permitted, "user_id": userID ?? "", "source_id": source]
+    }
+
+    func reply(_ event: String, traces: [Trace]) {
+        guard enabled, permitted else { return }
+        let now = Date().timeIntervalSince1970 * 1000
+        for trace in traces {
+            guard let run = trace.run_id, now - trace.sent_at_ms < 86_400_000 else { continue }
+            if seenReplies.count >= 4096 { seenReplies.removeAll() }
+            guard seenReplies.insert("\(event):\(trace.message_id):\(run)").inserted else { continue }
+            var fields = trace.fields
+            fields["duration_ms"] = max(0, now - trace.sent_at_ms)
+            fields["outcome"] = "ok"
+            fields["step"] = sentMessages.contains(trace.message_id) ? "live" : "history"
+            record(event: event, fields: fields, identity: userID)
+        }
+    }
     enum Operation: String, CaseIterable {
         case login, channelOpen = "channel_open", projectSwitch = "project_switch"
         case messageSend = "message_send", projectsLoad = "projects_load"
@@ -18,6 +56,14 @@ final class Telemetry {
     }
 
     static let shared = Telemetry()
+    #if DEBUG
+    static var ownerQABridge: URL? {
+        guard ProcessInfo.processInfo.environment["FENNEC_TELEMETRY_TEST"] == "1",
+              let raw = ProcessInfo.processInfo.environment["FENNEC_OWNER_QA_BRIDGE"],
+              let url = URL(string: raw), url.scheme == "http", url.host == "127.0.0.1", url.port == 18746 else { return nil }
+        return url
+    }
+    #endif
     static let schemaVersion: Int? = {
         guard let url = Bundle.main.url(forResource: "telemetry-schema", withExtension: "json"),
               let data = try? Data(contentsOf: url),
@@ -72,6 +118,7 @@ final class Telemetry {
         guard enabled != value else { return }
         enabled = value
         defaults.set(value, forKey: "telemetry.enabled")
+        Task { await syncCloud?() }
         generation = UUID()
         pending?.cancel()
         pending = nil
@@ -87,6 +134,10 @@ final class Telemetry {
 
     func identify(_ id: String?) {
         userID = id.flatMap { UUID(uuidString: $0)?.uuidString.lowercased() }
+        #if DEBUG
+        if Self.ownerQABridge != nil { userID = "11111111-2222-4333-8444-555555555555" }
+        #endif
+        Task { await syncCloud?() }
     }
 
     var diagnosticSummary: String {
@@ -98,7 +149,7 @@ final class Telemetry {
         return Span(operation: operation, generation: generation, userID: userID)
     }
 
-    func finish(_ span: Span?, error: Error? = nil) {
+    func finish(_ span: Span?, error: Error? = nil, extra: [String: Any] = [:]) {
         guard let span, span.generation == generation else { return }
         let duration = span.started.duration(to: .now).components
         var fields: [String: Any] = [
@@ -106,6 +157,7 @@ final class Telemetry {
             "duration_ms": Double(duration.seconds) * 1000 + Double(duration.attoseconds) / 1e15,
             "outcome": "ok"
         ]
+        fields.merge(extra) { _, new in new }
         if let error {
             let category = Self.category(error)
             fields["error"] = category
@@ -143,7 +195,8 @@ final class Telemetry {
         var payload: [String: Any] = [
             "event": event, "schema": schemaVersion, "client": "ios", "os": "ios",
             "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0",
-            "channel": channel, "arch": architecture, "install_id": installID, "session_id": sessionID
+            "channel": channel, "arch": architecture, "install_id": installID, "session_id": sessionID,
+            "occurred_at_ms": Int64(Date().timeIntervalSince1970 * 1000), "instrumentation": 1
         ]
         payload.merge(fields) { _, new in new }
         if let identity { payload["user_id"] = identity }

@@ -67,6 +67,21 @@ final class QueueStore {
     init(core: FennecmobileSessions?) {
         self.core = core
         selectedID = defaults.string(forKey: "queues.selected")
+        Telemetry.shared.syncCloud = { [weak self] in await self?.syncTelemetry() }
+    }
+
+    @ObservationIgnored private var telemetryPreferences: Data?
+    @ObservationIgnored private var telemetrySynced = Date.distantPast
+    private func syncTelemetry() async {
+        guard hasBackend else { return }
+        let preferences = Telemetry.shared.cloudPreferences
+        guard let data = try? JSONSerialization.data(withJSONObject: preferences, options: .sortedKeys),
+              data != telemetryPreferences || Date().timeIntervalSince(telemetrySynced) > 60 else { return }
+        do {
+            _ = try await performCall("POST", "/v1/telemetry/preferences", preferences)
+            telemetryPreferences = data
+            telemetrySynced = Date()
+        } catch { }
     }
 
     var selected: BoardProject? {
@@ -107,14 +122,22 @@ final class QueueStore {
     }
 
     private func call(_ method: String, _ path: String, _ body: Any? = nil) async throws -> Data {
+        await syncTelemetry()
         let sending = method == "POST" && (path.hasSuffix("/messages") || path.hasSuffix("/continue") || path.hasSuffix("/requests"))
         let span = sending ? Telemetry.shared.begin(.messageSend) : nil
+        var extra: [String: Any] = sending ? ["message_kind": path.contains("/main/") ? "channel" : path.hasSuffix("/requests") ? "request" : "followup"] : [:]
         do {
             let value = try await performCall(method, path, body)
-            Telemetry.shared.finish(span)
+            if sending, let result = try? JSONSerialization.jsonObject(with: value) as? [String: Any],
+               let raw = result["trace"], let data = try? JSONSerialization.data(withJSONObject: raw),
+               let trace = try? JSONDecoder().decode(Telemetry.Trace.self, from: data) {
+                Telemetry.shared.sent(trace)
+                extra.merge(trace.fields) { _, new in new }
+            }
+            Telemetry.shared.finish(span, extra: extra)
             return value
         } catch {
-            Telemetry.shared.finish(span, error: error)
+            Telemetry.shared.finish(span, error: error, extra: extra)
             throw error
         }
     }
@@ -183,7 +206,9 @@ final class QueueStore {
     func routineChannel(_ project: String, before: Int? = nil) async throws -> RoutineChannel {
         if !hasBackend { return RoutineChannel(messages: [], working: false) }
         let page = before.map { "/before/\($0)/last/80" } ?? "/last/80"
-        return try await get("/v1/projects/\(project)/main/bare\(page)", as: RoutineChannel.self)
+        let channel = try await get("/v1/projects/\(project)/main/bare\(page)", as: RoutineChannel.self)
+        for message in channel.messages ?? [] { Telemetry.shared.reply("client_reply_received", traces: message.traces ?? []) }
+        return channel
     }
 
     func sendRoutineMessage(_ project: String, text: String, quote: Int? = nil, quoteText: String? = nil) async throws {
