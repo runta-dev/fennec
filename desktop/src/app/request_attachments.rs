@@ -2113,9 +2113,12 @@ mod tests {
         cx.run_until_parked();
 
         // Channel 2-image grid tiles keep 120x120 size with filename below each tile.
-        for id in ["img1", "img2"] {
-            let thumb = cx.debug_bounds(&format!("chat-image-{id}")).unwrap();
-            let name = cx.debug_bounds(&format!("chat-image-name-{id}")).unwrap();
+        for (thumb, name) in [
+            ("chat-image-img1", "chat-image-name-img1"),
+            ("chat-image-img2", "chat-image-name-img2"),
+        ] {
+            let thumb = cx.debug_bounds(thumb).unwrap();
+            let name = cx.debug_bounds(name).unwrap();
             assert_eq!(thumb.size.width, px(120.0));
             assert_eq!(thumb.size.height, px(120.0));
             assert!(name.top() >= thumb.bottom());
