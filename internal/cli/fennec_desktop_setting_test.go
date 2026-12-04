@@ -86,8 +86,8 @@ func TestUpgradePreservesAllUserSettings(t *testing.T) {
 	if !restored.FennecDesktop || !restored.Magpie || !restored.NoAutoUpdate || restored.PermissionMode != "full" || restored.Theme != "dark" || restored.Language != "zh-CN" || !restored.GetStartedDone {
 		t.Fatalf("user settings lost across upgrade: %+v", restored)
 	}
-	if len(restored.MagpieOffAgents) != 1 || restored.MagpieOffAgents[0] != "claude" {
-		t.Fatalf("magpie_off_agents lost across upgrade: %+v", restored.MagpieOffAgents)
+	if len(restored.MagpieOffAgents) != 0 {
+		t.Fatalf("legacy Magpie opt-outs were not migrated: %+v", restored.MagpieOffAgents)
 	}
 
 	// Simulate a pre-v0.5.29 desktop-settings.json (no notification_sounds field): defaults on.

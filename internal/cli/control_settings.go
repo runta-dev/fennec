@@ -30,10 +30,8 @@ type desktopSettings struct {
 	changed chan struct{}
 }
 type desktopPreferences struct {
-	Revision uint64 `json:"revision"`
-	Magpie   bool   `json:"magpie"`
-	// MagpieOffAgents keep their own accounts and models while Magpie serves
-	// every other agent; the Settings switch above still turns all of it off.
+	Revision        uint64   `json:"revision"`
+	Magpie          bool     `json:"magpie"`
 	MagpieOffAgents []string `json:"magpie_off_agents,omitempty"`
 	NoAutoUpdate    bool     `json:"no_auto_update,omitempty"`
 	UpdateSkip      string   `json:"update_skip,omitempty"`
@@ -84,8 +82,6 @@ type desktopPreferences struct {
 	WrappedGeneratedAt string `json:"wrapped_generated_at,omitempty"`
 }
 
-// magpieFor reports whether Magpie serves agent: on in Settings, not turned off
-// for this agent, and not an agent that always keeps its own account.
 func (p desktopPreferences) magpieFor(agent string) bool {
 	return p.Magpie && !agentcmd.NativeOnly(agent) && !slices.Contains(p.MagpieOffAgents, agent)
 }
@@ -146,7 +142,7 @@ func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSe
 		// The menu bar follows the system and Desktop starts dark until an
 		// Appearance choice is saved; both follow the system language.
 		settings.value.Language, settings.value.SharedAppearance = "system", true
-		settings.value.Magpie = installed()
+		settings.value.Magpie = true
 		// Publish complete defaults once, without replacing a concurrent explicit choice.
 		_ = initializeDesktopPreferences(settings.path, settings.value)
 	}
@@ -172,6 +168,12 @@ func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSe
 			}
 			settings.value = value
 		}
+	}
+	if !settings.value.Magpie || len(settings.value.MagpieOffAgents) != 0 {
+		settings.value.Magpie = true
+		settings.value.MagpieOffAgents = nil
+		settings.value.Revision++
+		_ = writePublicJSON(settings.path, settings.value)
 	}
 	return settings
 }
@@ -393,23 +395,13 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			return s.value, nil
 		}
 		next := s.value
-		if request.Magpie != nil && !importing {
-			next.Magpie = *request.Magpie
-		}
+		next.Magpie = true
+		next.MagpieOffAgents = nil
 		if request.MagpieAgent != nil && !importing {
 			id := request.MagpieAgent.Agent
 			if !slices.Contains(agent.CloudAgentIDs(), id) || agentcmd.NativeOnly(id) {
 				return nil, &control.Fault{Code: "invalid_params", Message: "Unsupported agent"}
 			}
-			off := slices.DeleteFunc(slices.Clone(next.MagpieOffAgents), func(v string) bool { return v == id })
-			if !request.MagpieAgent.Enabled {
-				off = append(off, id)
-				slices.Sort(off)
-			}
-			if len(off) == 0 {
-				off = nil
-			}
-			next.MagpieOffAgents = off
 		}
 		if request.AutoUpdate != nil && !importing {
 			next.NoAutoUpdate = !*request.AutoUpdate

@@ -852,3 +852,17 @@ nav button{padding:3px 7px}
 :root:not([data-keyboard=true]) body :focus{outline:none!important}
 :root body .agent-effort input:focus-visible::-webkit-slider-thumb{box-shadow:none}
 .telemetry-id-row{display:flex;align-items:center;gap:6px}.telemetry-id-row code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;user-select:all;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.telemetry-id-row .ios-app-step-link{margin-left:auto}
+.header-login.account-link:active,.header-login.account-link[aria-pressed="true"]{background:var(--expanded);color:var(--text)}
+#providers-refresh{margin-left:auto;font-size:12px;color:var(--muted)}
+.provider-row{border-top:1px solid var(--line)}
+.provider-head{width:100%;text-align:left;background:transparent;border:0;border-radius:0}
+.provider-head:hover{background:var(--expanded)}
+.provider-head:active{background:var(--line)}
+.provider-head .agent-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.provider-head .agent-icon img,.provider-head .agent-icon svg{width:100%;height:100%}
+.provider-state{color:var(--muted);font-size:12px;white-space:nowrap}
+.provider-detail{padding:0 14px 12px 42px}
+.provider-account{font-size:12px;color:var(--muted);padding:10px 0 5px;overflow-wrap:anywhere}
+.provider-window{display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:12px}
+.provider-reset{font-size:11px;color:var(--muted);text-align:right}
+#providers #magpie-panel-row{margin:0;border-top:1px solid var(--line)}

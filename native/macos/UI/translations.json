@@ -1,5 +1,14 @@
 {
   "messages": {
+    "ui.machines": {"en-US": "Machines", "zh-CN": "机器", "zh-TW": "機器", "ja": "マシン", "ko": "머신"},
+    "ui.providers": {"en-US": "Providers", "zh-CN": "服务商", "zh-TW": "服務商", "ja": "プロバイダー", "ko": "제공업체"},
+    "ui.providers_empty": {"en-US": "No subscriptions connected", "zh-CN": "尚未连接订阅", "zh-TW": "尚未連接訂閱"},
+    "ui.providers_unavailable": {"en-US": "Could not refresh usage. Try again shortly.", "zh-CN": "暂时无法刷新用量，请稍后重试。", "zh-TW": "暫時無法重新整理用量，請稍後再試。"},
+    "ui.provider_remaining": {"en-US": "{percent}% left", "zh-CN": "剩余 {percent}%", "zh-TW": "剩餘 {percent}%"},
+    "ui.provider_resets": {"en-US": "Renews {time}", "zh-CN": "{time} 重置", "zh-TW": "{time} 重設"},
+    "ui.provider_attention": {"en-US": "Needs attention", "zh-CN": "需要处理", "zh-TW": "需要處理"},
+    "ui.provider_unknown": {"en-US": "Usage unavailable", "zh-CN": "暂无用量", "zh-TW": "暫無用量"},
+    "ui.provider_account_unavailable": {"en-US": "Unable to read this account. Check it in Control panel.", "zh-CN": "无法读取此账号，请在控制面板中检查。", "zh-TW": "無法讀取此帳號，請在控制面板中檢查。"},
     "ios.share_usage_data": {"en-US": "Share usage data", "zh-CN": "共享使用数据"},
     "ios.share_usage_data_detail": {"en-US": "Send usage and performance data to help improve Fennec. When signed in, data is linked to your account ID. Messages and email addresses are never sent.", "zh-CN": "发送使用和性能数据，帮助改进 Fennec。登录后数据会关联你的账号 ID，不发送消息内容或邮箱。"},
     "ios.usage_install_id": {"en-US": "Copy installation ID", "zh-CN": "复制安装 ID"},

@@ -174,7 +174,7 @@
   const back = page.querySelector('#tailscale-back');
   function open(from = 'preferences') {
     backTo = from === 'computers' ? 'computers' : 'preferences';
-    back.title = t(backTo === 'computers' ? '[[i18n:ui.computers]]' : '[[i18n:ui.settings]]');
+    back.title = t(backTo === 'computers' ? '[[i18n:ui.machines]]' : '[[i18n:ui.settings]]');
     if (typeof tab === 'function') tab('tailscale');
     document.querySelector('#settings')?.classList.add('active');
     send('tailnet-status');

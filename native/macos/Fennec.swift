@@ -118,6 +118,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var loadingRuntimes = false
     private var lastSessionsPoll = Date.distantPast
     private var loadingBilling = false
+    private var loadingProviders = false
+    private var lastProvidersPoll = Date.distantPast
     private var loadingMetrics = false
     private var lastMetricsPoll = Date.distantPast
     private let hostMetrics = HostMetrics()
@@ -129,7 +131,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var tailnetAuthURL: URL?
     private var openedTailnetURL = ""
     private var discoveringAgents = false
-    private var visibleRefreshTab = "agents"
+    private var visibleRefreshTab = "sessions"
     private var activeAuditFilter = "all"
     private var rendererRecoveryTimes: [Date] = []
     private var lastLoginMessage = ""
@@ -963,6 +965,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func pollState() {
         guard controlReady,!stateLoading else { return }
         if popup.isVisible { loadIOSUsage() }
+        if popup.isVisible, authorized, visibleRefreshTab == "providers", Date().timeIntervalSince(lastProvidersPoll) >= 120 { loadProviders() }
         if popup.isVisible, authorized, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
         if popup.isVisible, authorized, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
             loadMetrics()
@@ -1195,6 +1198,27 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             self.render("renderSessionSnapshot", [rows])
         }
     }
+    private func loadProviders() {
+        guard !loadingProviders else { return }
+        guard authorized, isOnline else {
+            render("renderProviders", [["error": true]])
+            return
+        }
+        loadingProviders = true
+        lastProvidersPoll = Date()
+        render("renderProvidersLoading")
+        let epoch = accountEpoch
+        control.call("board.call", ["method": "GET", "path": "/v1/usage"], timeout: 20) { [weak self] result in
+            guard let self else { return }
+            self.loadingProviders = false
+            guard self.accountEpoch == epoch else { return }
+            switch result {
+            case .success(let value): self.render("renderProviders", [value])
+            case .failure: self.render("renderProviders", [["error": true]])
+            }
+        }
+    }
+
     private func loadBilling() {
         guard authorized, !loadingBilling else { return }
         if selfHosted { loadSelfHosted(); return }
@@ -1794,6 +1818,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 mutate("account.logout")
             }
         case "load-billing": loadBilling(); loadMetrics()
+        case "load-providers": loadProviders()
         case "load-metrics": loadMetrics(); loadHostMetrics()
         case "tailnet-status": loadTailnet(probe: visibleRefreshTab == "computers")
         case "tailnet-login": startTailnetLogin()
