@@ -37,7 +37,7 @@ func TestOwnerImportsOnlyTheBoardAndIngestionTypes(t *testing.T) {
 }
 
 // Only the thread service's entry point starts the owner agent; the thread
-// service's packages (board, threadscheduler, ingestion, …) never import it.
+// service's packages (board, threadrunner, ingestion, …) never import it.
 func TestOnlyTheServiceEntryPointImportsOwner(t *testing.T) {
 	const self = "fennec/internal/agents/owner"
 	root, err := filepath.Abs("../../..")

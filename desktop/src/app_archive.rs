@@ -159,15 +159,6 @@ impl FennecWindow {
                 .background_spawn(async { crate::control::call("cloud.archive.plan", json!({})) })
                 .await
                 .ok()
-                .map(|mut p| {
-                    // FEN-879: older servers name the projects manifest `queues`.
-                    if let Some(o) = p.as_object_mut().filter(|o| !o.contains_key("projects")) {
-                        if let Some(legacy) = o.get("queues").cloned() {
-                            o.insert("projects".into(), legacy);
-                        }
-                    }
-                    p
-                })
                 .filter(|p| p["all"].is_object() && p["projects"].is_object());
             let _ = this.update(cx, |this, cx| {
                 if let Some(d) = this

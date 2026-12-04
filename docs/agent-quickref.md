@@ -18,7 +18,7 @@ Verified against repository sources on 2026-12-04 (UTC+8), for FEN-852. Read roo
 | Desktop (`desktop/`) | Rust/GPUI window and terminals: `src/main.rs`, `src/app.rs`, `src/app/`; native dependencies in `vendor/`. |
 | Menubar (`native/macos/`) | AppKit host `Fennec.swift`; WebView `UI/index.html`, `UI/panel.js`, `UI/panel.css`; shared strings `UI/translations.json`. |
 | iOS / shared Go client | `ios/Fennec/FennecApp.swift`, XcodeGen `ios/project.yml`; `mobile/` binds Go into `ios/Frameworks/FennecCore.xcframework`. |
-| Cloud worker / thread-service | `cmd/fennec-terminal/main.go` dispatches `thread-service run`; `internal/threadscheduler/{scheduler,start}.go` schedules agents, `internal/agents/owner/` runs the owner; `internal/runtime/` carries agent prompts. |
+| Cloud worker / thread-service | `cmd/fennec-terminal/main.go` dispatches `thread-service run`; `internal/threadrunner/{runner,start}.go` executes assigned runs, `internal/agents/owner/` runs the owner; `internal/runtime/` carries agent prompts. |
 | Worker computers / build admission | `internal/builddispatch/command.go`, `internal/tailnet/workers.go`; `scripts/macos-build-pool.sh` controls native build slots. |
 | Website / Cloudflare Worker | `website/app/page.tsx` and `components/`; `website/deploy/worker.js` serves site/downloads and HTTP integrations, configured by `worker.toml`. |
 | Cloud image / deployment | `cmd/fennec-cloud/main.go`, `deploy/byoc/Dockerfile`; `deploy/` holds BYOC, CI, nightly, computer and resource-guard deployment configuration. |

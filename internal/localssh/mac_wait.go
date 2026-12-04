@@ -84,11 +84,6 @@ func detectCallerSession(home string) string {
 		return session
 	}
 	run := os.Getenv("FENNEC_THREAD_RUN")
-	if run == "" {
-		// FENNEC_QUEUE_RUN is the name before FEN-879, still set in agents
-		// started earlier.
-		run = os.Getenv("FENNEC_QUEUE_RUN")
-	}
 	return threadRunSession(run)
 }
 

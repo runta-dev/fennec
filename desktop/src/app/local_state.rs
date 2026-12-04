@@ -13,8 +13,7 @@ use std::time::Duration;
 #[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub(crate) struct Saved {
-    /// The project (id) last shown. FEN-879: saved as `last_queue` before.
-    #[serde(alias = "last_queue")]
+    /// The project (id) last shown.
     pub last_project: Option<String>,
     pub images: BTreeMap<String, Vec<crate::board::Attachment>>,
     /// FEN-294: the main channel box's unsent text, by channel key (see

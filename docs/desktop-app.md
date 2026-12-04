@@ -340,8 +340,7 @@ mouse-up saves `list_width` in the same desktop preferences. Until it is
 dragged, the list follows the window (42% of the space beside the sidebar, at
 most 460 px), stored as `list_width: 0`; double-clicking the edge returns to
 that. A dragged width is 240–720 px, further limited so the thread keeps
-360 px; that temporary clamp does not overwrite the saved width. The daemon
-still accepts the legacy `queue_width` field when it is set.
+360 px; that temporary clamp does not overwrite the saved width.
 
 The original Herdr window used resizable layout nodes and separators. Fennec's
 window chrome had replaced that layout with a fixed 252 px column; the terminal

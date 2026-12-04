@@ -1,4 +1,4 @@
-# Threads: replicated requests and cloud-primary scheduling
+# Threads: replicated requests and owner-directed execution
 
 This is the implementation contract for Fennec projects and their threads. Acceptance evidence is
 recorded separately; this design alone does not establish installed behavior.
@@ -13,7 +13,7 @@ resident channel. There is no additional public service or third coordinator.
 Mac replicas are isolated by API environment, verified owner, and cloud computer
 ID under `~/.fen/boards/<scope>/`. Each computer has its own projects, journal,
 sync cursor, attachments and launch locks. Switching computers selects that
-replica and restarts its scheduler; the resident sync channel is pinned to the
+replica and restarts its runner; the resident sync channel is pinned to the
 same scope. A newly provisioned computer starts empty, then receives its starter
 project. Switching back restores the original replica. Legacy `~/.fen/board` data
 is preserved without automatically merging it into any computer.
@@ -40,27 +40,20 @@ their requests. Reattachment is not a new run. Retry creates a new run; it never
 silently retries an ambiguous launch. A continuation is an explicit new run,
 with the preceding discussion as context.
 
-The scheduler selects work and starts it. herdr-core owns actual
+The owner agent selects work through thread tools. The runner executes those
+persisted instructions. herdr-core owns actual
 processes, PTYs, attachment and termination. Do not add another process manager
 or spawn agents outside herdr-core. The execution location is fixed when a run
 is assigned. Changing an agent preference affects future assignments only.
 
-## Primary and backup
+## Cloud and local execution
 
-The cloud scheduler is a persistent cloud-local Fennec service independent of
-the Mac connection and terminal attachment. Normally it schedules both local
-and cloud runs. The Mac daemon maintains a complete replica and a standby
-scheduler. Closing the UI does not stop either scheduler or existing sessions.
-
-The backup is scoped: when the cloud is unreachable it can schedule only local
-work. It cannot infer that a cloud run
-stopped or take cloud execution ownership based on a timeout. The cloud may
-still be running on the other side of a network partition.
-
-Local execution accepts a persisted scheduler generation. Entering standby
-execution fences old cloud dispatches on the Mac. Reconnecting first merges
-records and reconciles executions, then acknowledges a new generation before
-the cloud resumes dispatching local work. No timeout grants global leadership.
+The persistent `fennec-threads.service` hosts the owner agents and execution
+runner independently of the Mac connection. The Mac daemon runs a local runner
+for assigned local runs in its scoped replica. Closing the UI does not stop
+sessions. Each runner acts only on its own execution location; it cannot take
+over another location's runs after a timeout. The primary-device check prevents
+multiple Macs from starting the same replicated local assignment.
 
 ## Starting work (FEN-332)
 
@@ -69,23 +62,24 @@ an agent for work (a new request, a person's reply to a finished one, a retry)
 gives the request its run in that same write: status `working`, run state
 `starting`, agent and location chosen then (`board/start.go`). The process
 that made the write starts the session right after it (`board.Launcher`, set
-by `fennec-terminal` on the cloud computer; `threadscheduler.StartRun`). The
+by `fennec-terminal` on the cloud computer; `threadrunner.StartRun`). The
 Mac sends these writes to the cloud board rather than into its replica.
 
 One request never starts twice: the starter holds the run's start lock
 (`~/.fen/board/starting/<run>`, a flock taken before the run is committed).
-The scheduler no longer hands out work; it only watches sessions, and picks up
+The runner watches sessions and picks up
 a `starting` run whose lock is free (its starter died) — a live session is
 confirmed, otherwise it starts it. A run routed to the Mac is started by the
 Mac when the run reaches its replica; if it is still `starting` after two
 minutes the cloud fails it, so the person can retry instead of waiting for an
 offline Mac. With no agent to pick the request fails at once.
 
-Older boards may still hold `queued` requests (a legacy status from old
-boards), and an older Mac may write a reply into its replica; the cloud
-scheduler starts those on its next pass (`StartLeftovers`). Retired project
-keys from old boards (`queue`, `slots`, `paused`, `order`) are ignored and
-dropped on the next write.
+Unassigned requests and replicated messages never allocate runs in a background
+scan. An unavailable agent fails the requested run without selecting another
+agent or moving it to another computer. The owner decides whether to retry or
+change the assignment. Review sessions stay open until explicitly closed,
+superseded or deleted. Retired project keys (`queue`, `slots`, `paused`, `order`)
+are ignored and dropped on the next write. See [the execution inventory](thread-runner.md).
 
 ## Replication
 
@@ -98,8 +92,8 @@ must be safe to replay. Isolate replicas by the paired account/runtime/device.
 Do not overwrite one complete board with another. Comments append and merge by
 ID; project settings and ordering carry versions; run observations belong to the
 execution endpoint. Pending user intent is distinct from confirmed execution.
-An offline pause is saved immediately but cannot claim to have stopped remote
-dispatch until acknowledged. Late results address their exact run, not merely
+An explicit stop is recorded before the execution endpoint acknowledges it.
+Late results address their exact run, not merely
 the request's latest session. Keep concurrent edits and completed-run history.
 
 ## Disconnect and recovery
@@ -107,11 +101,11 @@ the request's latest session. Keep concurrent edits and completed-run history.
 | Situation | Required behavior |
 | --- | --- |
 | Mac offline | Cloud requests continue; local work and Mac-dependent actions wait |
-| Cloud unreachable | Local operations persist; scoped backup can execute eligible local requests |
+| Cloud unreachable | Local operations persist; the local runner executes already assigned local runs |
 | Cloud run unreachable | Keep its last observation and timestamp; never mark it failed just for loss of contact |
 | Launch receipt lost | Query herdr-core by run identity; do not allocate a replacement run |
 | Process exits without a result | Record a failed run after an authoritative observation; offer explicit retry |
-| Connection restored | Exchange missing records, reconcile runs, apply pending intent, acknowledge dispatch handoff |
+| Connection restored | Exchange missing records, reconcile runs and apply explicit pending intent |
 
 Match run IDs to authoritative herdr-core
 sessions: live sessions reattach, completed results merge, confirmed exits fail,
@@ -139,7 +133,7 @@ up to 8 MiB each, matching herdr-core's `terminal.put` limit.
 Go validates images and keeps content-addressed originals in private board
 storage. The operation log carries references and small thumbnails; originals
 transfer in resumable, checksummed chunks over the existing resident channel.
-Requests cannot be claimed while an original is missing on their execution
+Runs cannot start while an original is missing on their execution
 endpoint. Draft images are not replicated until attached to a posted request.
 
 Image-bearing runs start their normal herdr-core TUI without a CLI task prompt.
@@ -166,9 +160,9 @@ historical bare-path paste.
 
 Use isolated test homes and fake executors for fault tests, then real disposable
 herdr-core sessions for integration. Verify both Run locations, Sessions
-visibility and links, concurrent claim rejection, pause/order enforcement,
+visibility and links, concurrent start rejection, explicit stop handling,
 comments versus continuation, result fencing, durable restart, replayed sync,
-divergent offline edits, partitioned scheduling, lost launch receipts, capacity
-conservation and recovery handoff. Never submit model prompts or stop user
-sessions merely to test scheduling. Build/sign/install full matching artifacts
+divergent offline edits, partitioned execution and lost launch receipts.
+Never submit model prompts or stop user sessions merely to test execution.
+Build/sign/install full matching artifacts
 and validate real UI behavior before claiming installed acceptance.

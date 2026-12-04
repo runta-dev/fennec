@@ -7,7 +7,7 @@ import (
 	"fennec/internal/board"
 	"fennec/internal/runta"
 	"fennec/internal/terminalstream"
-	"fennec/internal/threadscheduler"
+	"fennec/internal/threadrunner"
 	"fmt"
 	"log"
 	"os"
@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-func startLocalThreadScheduler(ctx context.Context, s *daemonServices, core *boardLocalCore, exe string, store board.Store, onError func(error)) context.CancelFunc {
+func startLocalThreadRunner(ctx context.Context, s *daemonServices, core *boardLocalCore, exe string, store board.Store, onError func(error)) context.CancelFunc {
 	if core == nil {
 		return func() {}
 	}
@@ -27,8 +27,8 @@ func startLocalThreadScheduler(ctx context.Context, s *daemonServices, core *boa
 	}
 	life, cancel := s.boardLifetime(ctx)
 	executor := threadMacExecutor{core: core, home: s.home, exe: exe, store: store}
-	scheduler := threadscheduler.Scheduler{Store: store, Executor: executor, Command: shellArgument(exe) + " thread --scope " + store.Namespace, OnError: onError}
-	go scheduler.Run(life)
+	runner := threadrunner.Runner{Store: store, Executor: executor, Command: shellArgument(exe) + " thread --scope " + store.Namespace, OnError: onError}
+	go runner.Run(life)
 	return cancel
 }
 
@@ -54,9 +54,9 @@ func startBoardReplication(ctx context.Context, s *daemonServices) {
 	localCoreProgram, hasLocalCore := core.available()
 	if !hasLocalCore {
 		if localCoreProgram != "" {
-			log.Printf("thread execution: local hc not found at %s; skipping local scheduler", localCoreProgram)
+			log.Printf("thread execution: local hc not found at %s; skipping local runner", localCoreProgram)
 		} else {
-			log.Printf("thread execution: local hc not available; skipping local scheduler")
+			log.Printf("thread execution: local hc not available; skipping local runner")
 		}
 	}
 	go func() {
@@ -64,7 +64,7 @@ func startBoardReplication(ctx context.Context, s *daemonServices) {
 			if !hasLocalCore {
 				return func() {}
 			}
-			return startLocalThreadScheduler(ctx, s, core, exe, store, func(err error) { log.Printf("thread execution: %v", err) })
+			return startLocalThreadRunner(ctx, s, core, exe, store, func(err error) { log.Printf("thread execution: %v", err) })
 		}
 		stopScheduler := startScheduler(store)
 		defer func() { stopScheduler() }()
@@ -639,7 +639,7 @@ func applyBoardRouting(existing board.Routing, device string, selected map[strin
 }
 
 // mayClaimBoardPrimary is true when this Mac may become the board's local
-// scheduler primary. A newly joined device or isolated test environment must
+// runner primary. A newly joined device or isolated test environment must
 // not claim primary once the board already has routing or another device owns
 // it; the first non-test device on an empty board still may. A stale lease
 // lets a peer claim primary.
@@ -675,8 +675,8 @@ func (e threadMacExecutor) board() board.Store {
 	return board.Store{Home: e.home, Role: "local"}
 }
 
-func (e threadMacExecutor) List(ctx context.Context) ([]threadscheduler.Session, error) {
-	raw, err := e.core.call(ctx, "terminal.list", threadscheduler.ListAll)
+func (e threadMacExecutor) List(ctx context.Context) ([]threadrunner.Session, error) {
+	raw, err := e.core.call(ctx, "terminal.list", threadrunner.ListAll)
 	if err != nil {
 		return nil, err
 	}
@@ -695,9 +695,9 @@ func (e threadMacExecutor) List(ctx context.Context) ([]threadscheduler.Session,
 	if json.Unmarshal(raw, &list) != nil {
 		return nil, fmt.Errorf("invalid local terminal listing")
 	}
-	out := []threadscheduler.Session{}
+	out := []threadrunner.Session{}
 	for _, t := range list.Terminals {
-		s := threadscheduler.NewSession(t.Labels["fennec.session"], t.Address, t.State, t.Title, t.Status, t.Records, t.StatusMS)
+		s := threadrunner.NewSession(t.Labels["fennec.session"], t.Address, t.State, t.Title, t.Status, t.Records, t.StatusMS)
 		s.Cwd = t.Cwd
 		s.Project = board.LabelProject(t.Labels)
 		s.Request, _ = strconv.Atoi(t.Labels["fennec.request"])
@@ -719,7 +719,7 @@ func (e threadMacExecutor) Start(ctx context.Context, p board.Project, request b
 	if err != nil {
 		return err
 	}
-	return threadscheduler.SendRequest(ctx, e.board(), e.core.call, terminal.Address, request, prompt.For(continued))
+	return threadrunner.SendRequest(ctx, e.board(), e.core.call, terminal.Address, request, prompt.For(continued))
 }
 
 // cloudReadyAgents is the agents ready on the cloud computer (its

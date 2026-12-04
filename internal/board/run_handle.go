@@ -13,10 +13,6 @@ import (
 // `fennec-terminal thread reply resolved` instead of the full form.
 const RunHandleEnv = "FENNEC_THREAD_RUN"
 
-// legacyRunHandleEnv is RunHandleEnv before FEN-879, still set in agents
-// started by older schedulers. Remove once no such session runs.
-const legacyRunHandleEnv = "FENNEC_QUEUE_RUN"
-
 // ShortCommand is the thread command a run prompt gives agents started with a
 // run handle; fennec-terminal is on their PATH on the cloud computer and on
 // the Mac (a wrapper for the app's executable).
@@ -64,9 +60,6 @@ func ParseRunHandle(v string) (RunHandle, error) {
 // EnvRunHandle is the handle this process was started with, if any.
 func EnvRunHandle() (RunHandle, bool, error) {
 	v := os.Getenv(RunHandleEnv)
-	if v == "" {
-		v = os.Getenv(legacyRunHandleEnv)
-	}
 	if v == "" {
 		return RunHandle{}, false, nil
 	}

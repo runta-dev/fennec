@@ -261,11 +261,8 @@ func analyzeStabilityLogs(r io.Reader, from, to time.Time, loc *time.Location) s
 	return summary
 }
 
-// syncLogMarker returns the daemon's "board sync <state>" text in line, or
-// the "queue sync <state>" it logged before FEN-879, which Mac logs from the
-// trailing 24 h can still hold; "" when line has neither.
 func syncLogMarker(line, state string) string {
-	for _, prefix := range []string{"board sync ", "queue sync "} {
+	for _, prefix := range []string{"board sync "} {
 		if strings.Contains(line, prefix+state) {
 			return prefix + state
 		}

@@ -41,7 +41,7 @@ worker computers (`internal/runtime/fennec_builds.md`).
   defaults to two jobs and Go to `-p=2`, keeping explicit settings. Each slot's
   `lock.<n>` holds its shell's pid; a lock whose pid is gone is taken over.
 - **Dispatch.** When a thread's run starts on the cloud computer
-  (`threadscheduler.StartRun`), the agent session stays there (FEN-179) and
+  (`threadrunner.StartRun`), the agent session stays there (FEN-179) and
   dispatch records the worker its builds prefer: the online worker with the
   most room, counting threads given to it in the last two hours. It runs after
   the session is up, so it never delays a start.

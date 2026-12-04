@@ -40,7 +40,7 @@ calculate acceptance times. Existing card text is not rewritten retroactively.
 ```go
 // cmd/fennec-terminal, `thread-service run`:
 owner.Start(ctx, owner.Deps{Board: store, Ingestions: supervisor})
-supervisor := &ingestion.Supervisor{Sink: threadscheduler.BoardSink{Store: store, Body: owner.HealthBody}}
+supervisor := &ingestion.Supervisor{Sink: threadrunner.BoardSink{Store: store, Body: owner.HealthBody}}
 ```
 
 - **In:** `Deps.Board` (`board.go`) lists every board read and action the

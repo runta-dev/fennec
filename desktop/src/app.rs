@@ -1744,7 +1744,7 @@ impl FennecWindow {
         }
     }
 
-    /// THI-47: the thread scheduler ends a done thread's sessions (threadscheduler
+    /// THI-47: the thread scheduler ends a done thread's sessions (threadrunner
     /// reclaim), but only after the Mac's board syncs to the cloud and the
     /// cloud's scheduler and session list catch up, so the sidebar kept the
     /// row for several seconds. End them here, the way closing the tab does,

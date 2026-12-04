@@ -236,8 +236,7 @@
   };
   window.renderArchivePlan = plan => {
     if (state.mode !== 'export' || state.phase !== 'planning') return;
-    // A cloud computer from before FEN-879 names the projects-only manifest `queues`.
-    const projects = plan && (plan.projects || plan.queues);
+    const projects = plan && plan.projects;
     state.plan = plan && plan.all && projects ? { all: plan.all, projects } : null;
     state.phase = 'ready';
     render();

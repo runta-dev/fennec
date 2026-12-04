@@ -58,7 +58,7 @@ func TestStandaloneFenSkipsLocalSchedulerWithoutHC(t *testing.T) {
 	services.boardCore = core
 
 	errCh := make(chan error, 4)
-	stop := startLocalThreadScheduler(ctx, services, core, filepath.Join(filepath.Dir(missingHC), "fen"), services.verifiedBoard(), func(err error) {
+	stop := startLocalThreadRunner(ctx, services, core, filepath.Join(filepath.Dir(missingHC), "fen"), services.verifiedBoard(), func(err error) {
 		errCh <- err
 	})
 	defer stop()
@@ -114,7 +114,7 @@ done
 	home := t.TempDir()
 	services := newDaemonServices(home, account.New(ctx, serviceCredentials{}, ""))
 	errCh := make(chan error, 4)
-	stop := startLocalThreadScheduler(ctx, services, core, filepath.Join(dir, "fen"), services.verifiedBoard(), func(err error) {
+	stop := startLocalThreadRunner(ctx, services, core, filepath.Join(dir, "fen"), services.verifiedBoard(), func(err error) {
 		errCh <- err
 	})
 	defer stop()

@@ -45,7 +45,7 @@ an unanswered due reminder cannot silently finish without action or a recorded
 reason based on new evidence. Other wakes
 must not repeat questions before their interval without new evidence.
 
-Validation: `go test -race ./internal/board ./internal/threadscheduler
+Validation: `go test -race ./internal/board ./internal/threadrunner
 ./internal/agents/owner`. Focused tests cover the follow-up boundary, exponential
 backoff, concurrent scans, active/pending owner turns, history trimming,
 resolution, a patrol with no running sessions, and all owner prompt paths.

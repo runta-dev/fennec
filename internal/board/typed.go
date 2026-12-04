@@ -58,7 +58,7 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
 	if err != nil {
 		return r, false, err
 	}
-	if r.Session == "" || r.ExecutionSession() != session || len(r.Runs) == 0 || r.Status == LegacyQueued {
+	if r.Session == "" || r.ExecutionSession() != session || len(r.Runs) == 0 {
 		return r, false, ErrConflict
 	}
 	author := r.Author

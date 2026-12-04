@@ -171,7 +171,7 @@ Run it explicitly with installed binary paths (otherwise it skips):
 fennec-terminal build-exec --platform linux -- env \
   FENNEC_STOP_HERDR="$HOME/.local/bin/herdr-core" \
   FENNEC_STOP_KIMI="$HOME/.local/fennec/agents/bin/kimi" \
-  go test -race ./internal/threadscheduler \
+  go test -race ./internal/threadrunner \
   -run '^TestLiveKimiStopProcessTree$' -count=1 -v
 ```
 

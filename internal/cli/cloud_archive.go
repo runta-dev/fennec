@@ -188,15 +188,6 @@ func (c *archiveControl) plan(ctx context.Context, _ json.RawMessage) (any, erro
 	if json.Unmarshal(stdout.Bytes(), &plan) != nil || plan.All.Format != cloudarchive.Format {
 		return nil, &control.Fault{Code: "not_ready", Message: "The cloud computer is updating", Retryable: true}
 	}
-	if plan.Projects.Format == "" {
-		// A cloud computer from before FEN-879 names the projects-only manifest "queues".
-		var legacy struct {
-			Projects cloudarchive.Manifest `json:"queues"`
-		}
-		if json.Unmarshal(stdout.Bytes(), &legacy) == nil {
-			plan.Projects = legacy.Projects
-		}
-	}
 	return plan, nil
 }
 

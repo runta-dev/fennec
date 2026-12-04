@@ -19,7 +19,7 @@ import (
 // and says when to wake the owner agent: the owner agent writes the script,
 // it is kept here in the declaration (WatchSource.Files) and written to the
 // trigger's folder on the cloud computer, and the thread service runs and
-// supervises it (threadscheduler/triggers.go). The protocol is
+// supervises it (threadrunner/triggers.go). The protocol is
 // TriggerProtocol: lines on stdout.
 
 // Script limits.

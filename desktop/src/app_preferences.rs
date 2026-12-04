@@ -129,10 +129,6 @@ impl State {
                         o.insert("rail_width".into(), json!(0));
                         o.insert("rail_default".into(), json!(RAIL_DEFAULT));
                     }
-                    // FEN-879: older files saved the list width as `queue_width`.
-                    if let Some(width) = o.remove("queue_width") {
-                        o.entry("list_width").or_insert(width);
-                    }
                     // FEN-588: Appearance and Language live in settings.json.
                     o.remove("theme");
                     o.remove("language");

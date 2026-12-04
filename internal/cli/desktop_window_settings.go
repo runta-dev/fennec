@@ -61,14 +61,6 @@ func newDesktopWindowSettings(home string, shared *desktopSettings) *desktopWind
 	saved := s.value
 	saved.RailDefault = 0
 	if data, err := os.ReadFile(s.path); err == nil && json.Unmarshal(data, &saved) == nil {
-		// A file saved before FEN-879 keeps the list width as queue_width.
-		var legacy struct {
-			ListWidth  *int `json:"list_width"`
-			QueueWidth int  `json:"queue_width"`
-		}
-		if json.Unmarshal(data, &legacy) == nil && legacy.ListWidth == nil {
-			saved.ListWidth = legacy.QueueWidth
-		}
 		if saved.RailDefault != desktopRailDefault {
 			saved.RailWidth, saved.RailDefault = 0, desktopRailDefault
 		}
@@ -145,10 +137,7 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 		PaddingY           *int    `json:"padding_y"`
 		SidebarWidth       *int    `json:"sidebar_width"`
 		ListWidth          *int    `json:"list_width"`
-		// LegacyListWidth is ListWidth from a Desktop built before FEN-879.
-		// Remove once those builds are gone.
-		LegacyListWidth *int `json:"queue_width"`
-		RailWidth       *int `json:"rail_width"`
+		RailWidth          *int    `json:"rail_width"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -181,9 +170,6 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 	}
 	if p.SidebarWidth != nil {
 		next.SidebarWidth = *p.SidebarWidth
-	}
-	if p.ListWidth == nil {
-		p.ListWidth = p.LegacyListWidth
 	}
 	if p.ListWidth != nil {
 		next.ListWidth = *p.ListWidth

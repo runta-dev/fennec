@@ -67,22 +67,8 @@ final class ProjectStore {
 
     private var projectSwitchSpan: Telemetry.Span?
 
-    /// FEN-879: settings saved under the old "queue" names move to their
-    /// project names once, so an update keeps the open project, the reported
-    /// time zone and the per-project agent picks.
-    static func migrateLegacyDefaults(_ defaults: UserDefaults) {
-        for (old, new) in [("queues.selected", "projects.selected"), ("queues.timeZone", "projects.timeZone"),
-                           ("newRequestAgentByQueue", "newRequestAgentByProject")] {
-            if let value = defaults.object(forKey: old) {
-                if defaults.object(forKey: new) == nil { defaults.set(value, forKey: new) }
-                defaults.removeObject(forKey: old)
-            }
-        }
-    }
-
     init(core: FennecmobileSessions?) {
         self.core = core
-        Self.migrateLegacyDefaults(defaults)
         selectedID = defaults.string(forKey: "projects.selected")
         Telemetry.shared.syncCloud = { [weak self] in await self?.syncTelemetry() }
     }
@@ -641,8 +627,6 @@ final class ProjectStore {
     /// The cached list belongs to the account that signed out.
     static func clearCache(_ environment: RuntaEnvironment) {
         try? FileManager.default.removeItem(at: cacheURL(environment))
-        // Legacy cache file name from before FEN-879.
-        try? FileManager.default.removeItem(at: URL.cachesDirectory.appending(path: "queues-\(environment.rawValue).json"))
     }
 
     fileprivate func loadCache() {

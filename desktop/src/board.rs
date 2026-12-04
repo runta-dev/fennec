@@ -320,7 +320,7 @@ pub const STALLED_FAILURE: &str = "The agent stopped without reporting back";
 /// (board.AskingFailure, THI-163); shown localized.
 pub const ASKING_FAILURE: &str = "The agent is asking a question in its session";
 
-/// What threadscheduler's AgentNotSignedInFailure / AgentNotInstalledFailure
+/// What threadrunner's AgentNotSignedInFailure / AgentNotInstalledFailure
 /// say after the agent and the place it runs (FEN-910).
 const AGENT_SIGN_IN_FAILURE: &str = ". Sign in from the Fennec app";
 
@@ -648,7 +648,7 @@ mod failure_tests {
     use super::failure_key;
     use crate::i18n::text_in;
 
-    /// FEN-687: every reason the board writes (internal/board, threadscheduler)
+    /// FEN-687: every reason the board writes (internal/board, threadrunner)
     /// reads as fixed, translated copy; the raw error after a prefix never
     /// reaches the person.
     #[test]

@@ -161,10 +161,8 @@ pub fn from_terminals(terminals: &[Value]) -> Vec<Session> {
                 agent,
                 title,
                 directory,
-                // Legacy label on terminals started before FEN-879.
                 project: labels["fennec.project"]
                     .as_str()
-                    .or_else(|| labels["fennec.queue"].as_str())
                     .unwrap_or_default()
                     .to_owned(),
                 request: labels["fennec.request"]
@@ -395,15 +393,6 @@ mod mark_done_tests {
         assert_eq!(keys, ["t1", "t4"]);
         assert!(thread_sessions_to_end(&sessions, "other", 47).is_empty());
     }
-
-    // FEN-879: terminals started before the rename carry `fennec.queue`.
-    #[test]
-    fn legacy_label_still_names_the_project() {
-        let mut legacy = terminal("t1", "47", "done");
-        legacy["labels"] = json!({"fennec.session": "t1", "fennec.queue": "this", "fennec.request": "47"});
-        assert_eq!(from_terminals(&[legacy])[0].project, "this");
-    }
-
     // THI-193: the thread scheduler counted THI-160 as running while the sidebar listed
     // its session as idle: Claude Code had left the root status at done with
     // a background shell still reporting working in its own record.

@@ -42,51 +42,9 @@ func TestFollowUpDuringExecutionKeepsRunning(t *testing.T) {
 	if err != nil || r.Status != Review {
 		t.Fatal("input scheduled twice", r, err)
 	}
-	if n, err := s.StartLeftovers(); err != nil || n != 0 {
-		t.Fatal(n, err)
-	}
 	r, _ = s.Request(p.ID, a.Number)
 	if r.Status != Review {
 		t.Fatal("restarted consumed follow-up")
-	}
-}
-
-func TestFollowUpReplicatedAfterCompletionStarts(t *testing.T) {
-	a := testStore(t)
-	a.RunID = RunIDs("calm-fox", "green-leaf")
-	b := testStore(t)
-	p, _ := a.CreateProject(Project{Name: "Replica"})
-	r, _ := a.CreateRequest(p.ID, "me", "First", "")
-	sync := func() {
-		x, err := a.Sync(Exchange{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		y, err := b.Sync(x)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = a.Sync(y); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sync()
-	if _, err := b.FollowUp(p.ID, r.Number, "me", "Concurrent reply", nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.Complete(p.ID, r.Number, "calm-fox", "claude", "Done", Resolved); err != nil {
-		t.Fatal(err)
-	}
-	sync()
-	if n, err := a.StartLeftovers(); err != nil || n != 1 {
-		t.Fatal(n, err)
-	}
-	r, _ = a.Request(p.ID, r.Number)
-	if r.Status != Working || r.Session != "green-leaf" || len(r.Runs) != 2 || !r.Starting() {
-		t.Fatal("lost concurrent user input", r)
-	}
-	if n, err := a.StartLeftovers(); err != nil || n != 0 {
-		t.Fatal("started twice", n, err)
 	}
 }
 

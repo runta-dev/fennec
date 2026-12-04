@@ -114,7 +114,7 @@ func (s Store) commit(path string, value any) error {
 		fields = next
 	}
 	if known {
-		for _, key := range []string{"messages", "runs", "slots"} {
+		for _, key := range []string{"messages", "runs"} {
 			current, ok := fields[key]
 			if !ok {
 				continue
@@ -163,7 +163,7 @@ func (s Store) commit(path string, value any) error {
 		}
 	}
 	parts := []map[string]json.RawMessage{}
-	for _, key := range []string{"messages", "runs", "slots"} {
+	for _, key := range []string{"messages", "runs"} {
 		if value, ok := fields[key]; ok {
 			var rows []json.RawMessage
 			if json.Unmarshal(value, &rows) == nil {
@@ -234,7 +234,7 @@ func (s Store) materializeObjects(state ReplicaState, only map[string]bool) erro
 			objects[event.Object] = fields
 		}
 		for key, value := range event.Fields {
-			if key == "messages" || key == "runs" || key == "slots" {
+			if key == "messages" || key == "runs" {
 				var rows []json.RawMessage
 				if json.Unmarshal(value, &rows) != nil {
 					continue
@@ -283,7 +283,7 @@ func (s Store) materializeObjects(state ReplicaState, only map[string]bool) erro
 				value[key] = field.Value
 			}
 		}
-		for _, key := range []string{"messages", "runs", "slots"} {
+		for _, key := range []string{"messages", "runs"} {
 			rows, ok := members[object+"/"+key]
 			if !ok {
 				continue

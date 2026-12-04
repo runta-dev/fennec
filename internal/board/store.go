@@ -23,9 +23,6 @@ import (
 
 // Request statuses.
 const (
-	// There is no queued status (FEN-332): a request is Working from the
-	// moment it is filed. Boards written by older builds may still hold
-	// "queued" requests; LegacyQueued names them for StartLeftovers.
 	Working  = "working"
 	NeedsYou = "you"
 	// Review: the agent reported its work finished. Only the user's mark
@@ -1092,7 +1089,7 @@ func (c Choice) Valid() bool {
 }
 
 // ModelCheck reports why agent can't run model on this computer (FEN-743),
-// naming the models it can. threadscheduler sets it from the agents' own
+// naming the models it can. threadrunner sets it from the agents' own
 // model lists; where it is nil (tests) only the name's shape is checked.
 var ModelCheck func(home, agent, model string) error
 
