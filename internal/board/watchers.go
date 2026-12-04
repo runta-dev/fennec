@@ -62,12 +62,11 @@ const (
 
 // TriggerProtocol is how a script trigger talks to Fennec, for the owner
 // agent's tool and the docs. Each stdout line is read as it comes.
-const TriggerProtocol = `A script trigger talks to Fennec through its standard output, one line at a time; every other line (and stderr) is only its log.
-- FIRE <summary>: wakes you now with that one line.
-- Or a JSON object on one line: {"fire": "<summary>", "detail": "<more text>", "link": "<url>", "ref": "<thread, e.g. FEN-12>", "key": "<id of what fired>", "failures": ["<one failure per item>"], "data": {…}}. Only fire is required. key: the same key never fires twice in a row of recent fires (print the failing run's id and polling again stays quiet). failures: for a standing fix, each item is one failure to fix (a link after a tab is kept beside it); without it the summary is the one failure. data is handed to you as it is (keep it small).
-- NEXT <span> (or {"next": "2h"}): after the script exits, start it again in that long (e.g. 30m, 6h); otherwise its every, or 10m.
-- RETIRE <why> (or {"retire": "<why>"}): the trigger is done (a one-shot recheck that fired); it stops for good.
-A script that exits 0 has finished one check and runs again later; one that keeps running is watched for good; one that exits non-zero has crashed and is restarted after a short backoff (15 s, doubling to 10 min). It runs on the cloud computer in its own folder (its files are there), with FENNEC_TRIGGER (its name), FENNEC_PROJECT, FENNEC_TRIGGER_STATE (a folder kept between runs), FENNEC_TRIGGER_SINCE and FENNEC_TRIGGER_LAST_FIRE (unix seconds, empty before the first fire) set, and fennec-terminal, gh, python3, node and go on its PATH. At most 10 fires an hour are delivered.`
+const TriggerProtocol = `Stdout protocol (other lines/stderr are logs):
+- FIRE <summary> or JSON {"fire":"...","detail":"","link":"","ref":"FEN-12","key":"dedup-id","failures":["..."],"data":{}} (only fire required; same key deduplicates; failures lists standing-fix items; keep data small).
+- NEXT <span> or {"next":"2h"}: next run delay after exit (overrides every/10m).
+- RETIRE <why> or {"retire":"..."}: stop permanently.
+Exit 0 repeats after every/NEXT; long-running stays watched; nonzero restarts with 15s–10m backoff. Env: FENNEC_TRIGGER, FENNEC_PROJECT, FENNEC_TRIGGER_STATE, FENNEC_TRIGGER_SINCE, FENNEC_TRIGGER_LAST_FIRE; PATH has fennec-terminal, gh, python3, node, go. Cap: 10 fires/hr.`
 
 // Wake conditions.
 const (

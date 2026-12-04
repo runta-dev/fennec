@@ -441,12 +441,12 @@ func (r Runner) agendaStatus(project string, now time.Time, woke bool) {
 // agendaTool acknowledges a completed AGENDA.md format migration review.
 var agendaTool = map[string]any{
 	"name":        "agenda",
-	"description": "Acknowledge an AGENDA.md three-section format review after reading the final content (action=reviewed with its review_revision).",
+	"description": "Acknowledge AGENDA.md 3-section format review after reading it (action=reviewed, revision=review_revision).",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"action":   map[string]any{"type": "string", "enum": []string{"reviewed"}},
-			"revision": map[string]any{"type": "string", "description": "the review_revision of the final AGENDA content you reviewed."},
+			"revision": map[string]any{"type": "string", "description": "review_revision from AGENDA read."},
 		},
 		"required":             []string{"action", "revision"},
 		"additionalProperties": false,

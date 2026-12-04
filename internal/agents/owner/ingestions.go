@@ -35,20 +35,15 @@ type IngestionControl interface {
 }
 
 var ingestionTool = map[string]any{
-	"name": "ingestion",
-	"description": "This project's ingestions (sources that wake you, such as the board patrol) and their health. " +
-		"action=status lists them: health, why, last run, probe result and recent logs. " +
-		"action=restart kills a run in progress and runs it again now (needs name). " +
-		"action=probe checks its dependencies now (needs name). " +
-		"action=note records what you did in the Ingestions feed the person can look at (needs text; ref when it is about a thread). " +
-		"What you do with the thread tool about a finding is recorded for you; note the rest, e.g. \"board-patrol down → restarted\".",
+	"name":        "ingestion",
+	"description": "Project ingestions/patrols: status (optional name filter), restart (name), probe (name), note (text, optional ref; thread actions are noted automatically).",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"action": map[string]any{"type": "string", "enum": []string{"status", "restart", "probe", "note"}},
-			"name":   map[string]any{"type": "string", "description": "restart, probe: the ingestion, e.g. board-patrol."},
-			"text":   map[string]any{"type": "string", "description": "note: one line, e.g. \"FEN-318 stuck 25 min → retried\"."},
-			"ref":    map[string]any{"type": "string", "description": "note: the thread it is about, e.g. FEN-318."},
+			"name":   map[string]any{"type": "string", "description": "status/restart/probe: ingestion name, e.g. board-patrol."},
+			"text":   map[string]any{"type": "string", "description": "note: one-line action summary."},
+			"ref":    map[string]any{"type": "string", "description": "note: optional thread ref, e.g. FEN-318."},
 		},
 		"required":             []string{"action"},
 		"additionalProperties": false,
@@ -140,8 +135,24 @@ func (t Tools) ingestion(raw json.RawMessage) (string, error) {
 		}
 		var b strings.Builder
 		loc := t.zone()
+		matched := 0
 		for _, st := range list {
-			writeStatus(&b, st, 12, loc)
+			if name != "" && st.Name != name {
+				continue
+			}
+			matched++
+			logs, maxOut := 12, 4000
+			if name == "" {
+				if st.Health == ingestion.OK {
+					logs, maxOut = 3, 500
+				} else {
+					logs, maxOut = 12, 2000
+				}
+			}
+			writeStatusCapped(&b, st, logs, maxOut, loc)
+		}
+		if name != "" && matched == 0 {
+			return "", fmt.Errorf("no ingestion %q (action=status lists them)", name)
 		}
 		if book, err := t.Store.WatcherBook(t.Project); err == nil {
 			writeLedger(&b, book, list, time.Now())
@@ -195,6 +206,10 @@ func (t Tools) ingestion(raw json.RawMessage) (string, error) {
 
 // writeStatus spells out an ingestion's status, with up to logs log lines.
 func writeStatus(b *strings.Builder, st ingestion.Status, logs int, loc *time.Location) {
+	writeStatusCapped(b, st, logs, 4000, loc)
+}
+
+func writeStatusCapped(b *strings.Builder, st ingestion.Status, logs, maxOut int, loc *time.Location) {
 	fmt.Fprintf(b, "## %s (%s): %s", st.Title, st.Name, st.Health)
 	if st.Reason != "" {
 		fmt.Fprintf(b, " — %s", st.Reason)
@@ -219,7 +234,11 @@ func writeStatus(b *strings.Builder, st ingestion.Status, logs int, loc *time.Lo
 	}
 	b.WriteString("\n")
 	if st.Output != "" {
-		fmt.Fprintf(b, "Last output:\n```\n%s\n```\n", st.Output)
+		out := st.Output
+		if maxOut > 0 && len(out) > maxOut {
+			out = strings.ToValidUTF8(out[:maxOut], "") + fmt.Sprintf("\n… (%d bytes total; pass name=%s for more)", len(st.Output), st.Name)
+		}
+		fmt.Fprintf(b, "Last output:\n```\n%s\n```\n", out)
 	}
 	if n := len(st.Logs); n > 0 && logs > 0 {
 		b.WriteString("Recent logs:\n```\n")

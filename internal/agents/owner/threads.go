@@ -23,19 +23,18 @@ const (
 
 var threadLookupTools = []map[string]any{
 	{
-		"name": "thread_search",
-		"description": "Search this project's threads, done ones too, for words in their title, the person's request and every message of the thread (the agent's reports, follow-ups). Every word must appear (case-insensitive); threads with the words in the title come first, then newest update. " +
-			"Each result: ref, status, title, created/updated, and a snippet of where it matched. Use thread_read for a whole thread.",
+		"name":        "thread_search",
+		"description": "Search project threads (done included) for all words (case-insensitive; title matches first, then newest). Use thread_read for full text.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"query":      map[string]any{"type": "string", "description": "Words or a phrase, e.g. \"Mark done\". Try the words the thread itself would use, in English and in the person's language."},
+				"query":      map[string]any{"type": "string", "description": "Words/phrase (try English and person's language)."},
 				"status":     statusSchema,
-				"since":      map[string]any{"type": "string", "description": "Only threads updated (created, with by_created) at or after this: YYYY-MM-DD (a day in the person's time zone) or an RFC 3339 time."},
-				"until":      map[string]any{"type": "string", "description": "Only threads updated (created) before this: YYYY-MM-DD (that whole day is included) or an RFC 3339 time."},
-				"by_created": map[string]any{"type": "boolean", "description": "since/until apply to the creation time instead of the last update."},
-				"offset":     map[string]any{"type": "integer", "description": "Results to skip, for the next page."},
-				"limit":      map[string]any{"type": "integer", "description": "Results per page (default 10, at most 50)."},
+				"since":      map[string]any{"type": "string", "description": "YYYY-MM-DD or RFC 3339 (updated, or created if by_created)."},
+				"until":      map[string]any{"type": "string", "description": "YYYY-MM-DD (inclusive) or RFC 3339."},
+				"by_created": map[string]any{"type": "boolean"},
+				"offset":     map[string]any{"type": "integer"},
+				"limit":      map[string]any{"type": "integer", "description": "Default 10, max 50."},
 			},
 			"required":             []string{"query"},
 			"additionalProperties": false,
@@ -43,27 +42,27 @@ var threadLookupTools = []map[string]any{
 	},
 	{
 		"name":        "thread_list",
-		"description": "List this project's threads, newest update first, beyond the board in your prompt (which shows only open threads and the last few done): filter by status and time, page with offset/limit. Each line: ref, status, title, created/updated, and the latest message's start.",
+		"description": "List project threads newest-first with status/time filters and paging.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"status":     statusSchema,
-				"since":      map[string]any{"type": "string", "description": "YYYY-MM-DD (a day in the person's time zone) or RFC 3339; threads updated (created, with by_created) at or after it."},
-				"until":      map[string]any{"type": "string", "description": "YYYY-MM-DD (whole day included) or RFC 3339; threads updated (created) before it."},
+				"since":      map[string]any{"type": "string", "description": "YYYY-MM-DD or RFC 3339."},
+				"until":      map[string]any{"type": "string", "description": "YYYY-MM-DD (inclusive) or RFC 3339."},
 				"by_created": map[string]any{"type": "boolean"},
 				"offset":     map[string]any{"type": "integer"},
-				"limit":      map[string]any{"type": "integer", "description": "Default 10, at most 50."},
+				"limit":      map[string]any{"type": "integer", "description": "Default 10, max 50."},
 			},
 			"additionalProperties": false,
 		},
 	},
 	{
 		"name":        "thread_read",
-		"description": "Read a project thread: metadata, original request/images, waiting question and messages. For current status/outcome use view=latest: original request, latest agent report and all subsequent messages, without earlier reports/run history. Use view=full (default) for chronology or investigation. Both paginate complete text with offset (1-based line) and limit (default 400); continue with the same view. No report text is summarized.",
+		"description": "Read a thread: view=latest (request + latest report + subsequent messages) or view=full (default, full chronology). Paginates via offset (1-based line) and limit (default 400); keep same view.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"ref":    map[string]any{"type": "string", "description": "The thread, e.g. FEN-312."},
+				"ref":    map[string]any{"type": "string", "description": "Thread ref, e.g. FEN-312."},
 				"view":   map[string]any{"type": "string", "enum": []string{"full", "latest"}},
 				"offset": map[string]any{"type": "integer"},
 				"limit":  map[string]any{"type": "integer"},
@@ -76,7 +75,7 @@ var threadLookupTools = []map[string]any{
 
 var statusSchema = map[string]any{"type": "array", "items": map[string]any{"type": "string",
 	"enum": []string{"open", "working", "review", "needs-you", "failed", "unknown", "done"}},
-	"description": "Keep only threads in these statuses; open = every status but done. Default: all, done included."}
+	"description": "Filter statuses (open = all non-done; default all)."}
 
 // isLookup tells the read-only thread tools.
 func isLookup(name string) bool {

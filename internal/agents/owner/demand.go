@@ -14,20 +14,18 @@ import (
 // when human approval is required (direction, design, removal, spending,
 // publishing). Approving files the thread; rejecting records the reason.
 var demandTool = map[string]any{
-	"name": "demand",
-	"description": "Post a proposal card for a new thread when work needs the person's approval (direction, design, removal, spending, publishing). " +
-		"action=propose posts a card with title, what and evidence: the person approves (the thread is filed) or rejects with one tap. " +
-		"The card is the message: don't also describe it in a post.",
+	"name":        "demand",
+	"description": "Propose a new thread needing approval (direction/design/removal/spending/publishing). action=propose posts the card directly—don't repeat in post.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"action": map[string]any{"type": "string", "enum": []string{"propose"}},
-			"title":  map[string]any{"type": "string", "description": "propose: the thread's title, in the person's language, a few words."},
-			"what":   map[string]any{"type": "string", "description": "propose: one sentence of what the thread does, in the person's language, decidable in five seconds on a phone. No internal terms."},
-			"evidence": map[string]any{"type": "array", "description": "propose: 1 to 3 threads or messages it comes from, each with a short quote or summary in the person's language.",
+			"title":  map[string]any{"type": "string", "description": "Short title (person's language)."},
+			"what":   map[string]any{"type": "string", "description": "One plain sentence (person's language, no internal terms)."},
+			"evidence": map[string]any{"type": "array", "description": "1–3 source refs with short summary (person's language).",
 				"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ref", "text"},
 					"properties": map[string]any{
-						"ref":  map[string]any{"type": "string", "description": "FEN-12, or #12 for a channel message."},
+						"ref":  map[string]any{"type": "string", "description": "FEN-12 or #12."},
 						"text": map[string]any{"type": "string"},
 					}}},
 		},

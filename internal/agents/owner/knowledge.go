@@ -28,23 +28,25 @@ import (
 
 var knowledgeTool = map[string]any{
 	"name":        "knowledge",
-	"description": "Read/edit project knowledge. Fixed GLOBAL_TASTE, TASTE and AGENDA follow the system's Taste and agenda rules. list: ids/titles, optionally filtered by query; read: full note and recent changes; history: edits/reasons, optionally by id. append adds text under section (creates missing heading); replace swaps unique exact old for text (empty removes); replace_section rewrites a section; set changes metadata (status=deprecated retires); create adds a note. Edits require why and are logged visibly. Duplicate entries are refused. Notes cannot be deleted; fixed notes cannot be renamed.",
+	"description": "Read/edit project knowledge (GLOBAL_TASTE, TASTE, AGENDA, other notes). Actions: list (optional query), read (paginated via offset/limit), history, append, replace, replace_section, set (status=deprecated retires), create. Edits require why; duplicates refused; no delete/rename of fixed notes.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"action":      map[string]any{"type": "string", "enum": []string{"list", "read", "history", "append", "replace", "replace_section", "set", "create"}},
-			"id":          map[string]any{"type": "string", "description": "The note: GLOBAL_TASTE, TASTE, AGENDA, or a note's id from list (lowercase words with dashes, optionally in a folder, e.g. decisions/no-toasts)."},
-			"query":       map[string]any{"type": "string", "description": "list: only notes whose title, description or text contain all these words."},
-			"section":     map[string]any{"type": "string", "description": "append, replace_section: the heading of the section, without the #s."},
-			"text":        map[string]any{"type": "string", "description": "append: what to add, Markdown, concise (one line per entry, in the person's language or their own words). replace: the new passage. replace_section: the section's new content. create: the note's body."},
-			"old":         map[string]any{"type": "string", "description": "replace: the exact passage to replace, copied from read; it must occur once."},
-			"why":         map[string]any{"type": "string", "description": "Edits: why, in one line, with where it came from (e.g. \"#512: the person said …\", \"FEN-445 review\")."},
-			"title":       map[string]any{"type": "string", "description": "create, set: the note's title."},
-			"description": map[string]any{"type": "string", "description": "create, set: one line saying what the note holds."},
-			"type":        map[string]any{"type": "string", "description": "create, set: the kind of note, e.g. Decision, Playbook, Note."},
-			"status":      map[string]any{"type": "string", "description": "set: deprecated retires a note that turned out wrong; empty leaves it."},
+			"id":          map[string]any{"type": "string", "description": "GLOBAL_TASTE, TASTE, AGENDA, or note id from list."},
+			"query":       map[string]any{"type": "string", "description": "list: match all words in title/description/text."},
+			"offset":      map[string]any{"type": "integer", "description": "read: 1-based starting line."},
+			"limit":       map[string]any{"type": "integer", "description": "read: max lines (default 300)."},
+			"section":     map[string]any{"type": "string", "description": "append/replace_section: heading without #s."},
+			"text":        map[string]any{"type": "string", "description": "append/replace/replace_section/create: Markdown content (empty removes in replace)."},
+			"old":         map[string]any{"type": "string", "description": "replace: exact unique passage to replace."},
+			"why":         map[string]any{"type": "string", "description": "Edits: one-line reason with source (#N or FEN-N)."},
+			"title":       map[string]any{"type": "string", "description": "create/set: title."},
+			"description": map[string]any{"type": "string", "description": "create/set: one-line summary."},
+			"type":        map[string]any{"type": "string", "description": "create/set: Decision, Playbook, Note, etc."},
+			"status":      map[string]any{"type": "string", "description": "set: deprecated retires a note."},
 			"tags":        map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-			"sources":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, set: threads or messages it comes from, e.g. FEN-12."},
+			"sources":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create/set: source threads/messages."},
 		},
 		"required":             []string{"action"},
 		"additionalProperties": false,
@@ -54,10 +56,13 @@ var knowledgeTool = map[string]any{
 // ownerBy is who the owner agent's knowledge edits are by.
 const ownerBy = "owner agent"
 
+const knowledgeReadLines = 300
+
 type knowledgeInput struct {
 	Action, ID, Query, Section, Text, Old, Why string
 	Title, Description, Type, Status           string
 	Tags, Sources                              []string
+	Offset, Limit                              int
 }
 
 func (t Tools) knowledge(raw json.RawMessage) (string, error) {
@@ -84,7 +89,7 @@ func (t Tools) knowledge(raw json.RawMessage) (string, error) {
 			return "", err
 		}
 		var b strings.Builder
-		b.WriteString(text)
+		b.WriteString(pageKnowledgeText(text, in.Offset, in.Limit))
 		if c.ID == board.AgendaDoc {
 			fmt.Fprintf(&b, "\n\nreview_revision: %s\n", board.AgendaReviewRevision(c.Body))
 		}
@@ -196,6 +201,47 @@ func writeChanges(b *strings.Builder, changes []board.KnowledgeChange, max int, 
 		}
 		b.WriteString("\n")
 	}
+}
+
+// pageKnowledgeText paginates a knowledge note to at most knowledgeReadLines
+// lines and historyMaxOutput bytes so reading a huge note (e.g. 40+ KB) does
+// not blow up the conversation context (FEN-959).
+func pageKnowledgeText(text string, offset, limit int) string {
+	if offset <= 1 && limit <= 0 && len(text) <= historyMaxOutput {
+		return text
+	}
+	lines := strings.Split(text, "\n")
+	total := len(lines)
+	if offset < 1 {
+		offset = 1
+	}
+	if offset > total {
+		return fmt.Sprintf("(past end: %d lines total)", total)
+	}
+	if limit <= 0 {
+		limit = knowledgeReadLines
+	}
+	var b strings.Builder
+	end := offset - 1
+	for i := offset - 1; i < total && (i-(offset-1)) < limit; i++ {
+		line := lines[i]
+		add := len(line)
+		if b.Len() > 0 {
+			add++
+		}
+		if b.Len() > 0 && b.Len()+add > historyMaxOutput {
+			break
+		}
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(line)
+		end = i + 1
+	}
+	if end < total {
+		fmt.Fprintf(&b, "\n… (lines %d–%d of %d; pass offset=%d to read more)", offset, end, total, end+1)
+	}
+	return b.String()
 }
 
 // maxDocPrompt caps each fixed document in the prompt; the agent reads the

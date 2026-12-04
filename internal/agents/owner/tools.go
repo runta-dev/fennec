@@ -292,7 +292,7 @@ func personIDs(messages []board.MainMessage) []int {
 var toolList = []map[string]any{
 	{
 		"name":        "form",
-		"description": "Ask the person using an inline form. Use kind decision for approval, task for an action they must do (done/cannot), form for fields. Fields have id, label, kind (single/multi/text), required, options [{id,label}], other, format (email/url/number). Stepwise shows one field at a time. Optional number routes the response to a thread. Responses wake you as structured JSON. Do not request passwords, credentials or payment details.",
+		"description": "Ask via inline form: kind=decision (approval), task (manual step: done/cannot), or form (fields, optional stepwise). Optional number routes reply to a thread. Never request credentials or payment data.",
 		"inputSchema": map[string]any{
 			"type": "object", "required": []string{"question", "form"}, "additionalProperties": false,
 			"properties": map[string]any{
@@ -302,7 +302,7 @@ var toolList = []map[string]any{
 					"entry":  actionEntrySchema(),
 					"kind":   map[string]any{"type": "string", "enum": []string{"form", "decision", "task"}},
 					"number": map[string]any{"type": "integer"}, "stepwise": map[string]any{"type": "boolean"},
-					"question_id": map[string]any{"type": "string", "description": "For a thread waiting on a native question, use its exact question ID. Fields must preserve its question order, labels and option order, with required=true; a permission question needs kind=decision. Omitted IDs are captured from the current question."},
+					"question_id": map[string]any{"type": "string", "description": "Waiting thread's exact question ID (preserve order/labels/options, required=true; permission uses kind=decision)."},
 					"fields": map[string]any{"type": "array", "items": map[string]any{"type": "object", "required": []string{"id", "label", "kind"}, "properties": map[string]any{
 						"id": map[string]any{"type": "string"}, "label": map[string]any{"type": "string"},
 						"kind":     map[string]any{"type": "string", "enum": []string{"single", "multi", "text"}},
@@ -316,32 +316,32 @@ var toolList = []map[string]any{
 	},
 	{
 		"name":        "finish",
-		"description": "End this turn explicitly, without another model call. Put last in the same batch as final actions once no further results need inspection. Human messages must already be answered with post. Any tool error or refused review button cancels finish so you can recover. Do not use with lookups whose results you still need.",
+		"description": "End turn explicitly without another model call. Put last in final action batch when no results need inspection; errors or refused review buttons cancel it.",
 		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 	},
 	{
 		"name":        "post",
-		"description": "Post a message to the project's channel. This is the only way the person sees anything you say: your plain text output is never shown. Use Markdown; keep it short.",
+		"description": "Post a short Markdown reply to the project channel (plain text output is hidden).",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"text": map[string]any{"type": "string", "description": "The message, in the person's language."},
+				"text": map[string]any{"type": "string", "description": "Message in the person's language."},
 				"review": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
-					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message (\"✓ Done\" once it is done, also when it already is). Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only and give no items, all review events no earlier post covered; [] for none."},
+					"description": "Review-event thread refs (e.g. FEN-12) to attach Mark done buttons; [] for none."},
 				"items": map[string]any{"type": "array",
-					"description": "A list of threads, one item per thread, shown after text, each with its own button right after the item. For human review checklists (action=\"review\", default), each item gets Mark done (or \"✓ Done\" once done). For the daily summary of self-accepted threads, put the 2–3 sentence user-facing summary in text and pass the covered threads here with action=\"reopen\" (clients collapse them behind \"View all N items\" with one-click Reopen when expanded).",
+					"description": "Per-thread items after text: action=\"review\" (human review checklist, Mark done) or action=\"reopen\" (daily self-accepted summary, collapsed with Reopen).",
 					"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ref", "text"},
 						"properties": map[string]any{
-							"ref":    map[string]any{"type": "string", "description": "The thread, e.g. FEN-12."},
-							"text":   map[string]any{"type": "string", "description": "The item, Markdown: for action=\"review\", the thread and its title, background, what was done, and how to verify it; for action=\"reopen\" (daily self-accepted summary), only a single short result line with the thread ref and outcome — no background, no verification steps."},
-							"action": map[string]any{"type": "string", "enum": []string{"review", "reopen"}, "description": "Button action: \"review\" (default, Mark done) or \"reopen\" (one-click Reopen for self-accepted threads in the daily summary)."},
+							"ref":    map[string]any{"type": "string", "description": "Thread ref, e.g. FEN-12."},
+							"text":   map[string]any{"type": "string", "description": "Markdown: review=ref/title/background/result/verify; reopen=one short result line."},
+							"action": map[string]any{"type": "string", "enum": []string{"review", "reopen"}},
 						}}},
-				"after":       map[string]any{"type": "string", "description": "Text after the items, if any."},
-				"replace":     map[string]any{"description": "Edit an existing message in place instead of posting a new one. Pass \"review_list\" to update the active review checklist in place, or a message ID (e.g. 42 or \"#42\")."},
-				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of images or files to show with it: from the channel (including files a routine wake delivered, such as a Discord message's attachments), or from a thread's original request."},
-				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional ids of files or images to show with it: from the channel, or from a thread's original request."},
+				"after":       map[string]any{"type": "string", "description": "Optional text after items."},
+				"replace":     map[string]any{"description": "Edit in place: \"review_list\" or message ID (#42 / 42)."},
+				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Channel/request image or file IDs."},
+				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Channel/request file or image IDs."},
 				"previews":    previewSchema(),
-				"notify":      map[string]any{"type": "boolean", "description": "Play a notification sound when this message arrives (default false, silent). Set true ONLY when a genuinely new item needs the person to decide, review/accept work, supply missing credentials/input, or when answering a message the person just sent; keep false (silent) for routine progress, daily summaries, in-place edits without new items, and agenda updates."},
+				"notify":      map[string]any{"type": "boolean", "description": "Sound alert (default false); true only for new human action/review/decision or answering a new human message."},
 			},
 			"required":             []string{},
 			"additionalProperties": false,
@@ -349,32 +349,30 @@ var toolList = []map[string]any{
 	},
 	{
 		"name": "thread",
-		"description": "Act on this project's Fennec threads (requests) for the person. action=create files a new thread in the project, and an agent starts working on it (needs title, body; optional agent, and model with it). " +
-			"action=status changes a thread's status (needs ref and status: done = mark it done, stopping its session first if it is still running; stop = stop a running thread's session without closing it (it then needs the person); reopen = reopen a done thread; retry = start it again at once, stopping a running session first). " +
-			"action=follow_up sends a message to the agent working on a thread, as the person's reply (needs ref and text); a thread awaiting review or done goes back to work. " +
-			"action=answer answers the question or permission prompt a thread's agent is waiting on in its session, for the person (needs ref; answers: one entry per question, an option label or free text; for a permission prompt allow, plus text when denying). " +
-			"action=ask puts a decision or manual action request only the person can handle about a needs-you thread to them, as its own short channel message with semantic buttons (needs ref and question; kind = \"approve\" for Approve / Disagree [default], or \"action\" for I did it / Not now when asking the person to perform a step themselves; approve = the follow-up the primary button sends the thread, or, when its agent waits on a question in its session, answers / allow as for answer). The primary button sends that answer to the thread for them, so they type nothing; the secondary button sends nothing and tells you. One ask per thread; it replaces your earlier unanswered ask about it. Never put such a question inside a summary or another post.",
+		"description": "Act on this project's threads: create (title, body; optional agent, model), status (ref, status: done/stop/reopen/retry), " +
+			"follow_up (ref, text; reopens review/done), answer (ref; answers[] or allow+text for waiting session prompt), " +
+			"ask (ref, question, kind=approve|action, approve or answers/allow; posts one short button message per needs-you thread, replacing earlier unanswered ask).",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"action":   map[string]any{"type": "string", "enum": []string{"create", "status", "follow_up", "answer", "ask"}},
-				"kind":     map[string]any{"type": "string", "enum": []string{"approve", "action"}, "description": "ask: button semantics (default \"approve\"). Use \"approve\" (Approve / Disagree) when asking the person to approve a plan, choice, recommendation, or permission. Use \"action\" (I did it / Not now) when asking the person to perform a manual step themselves (sign in, open a link, change a setting, switch Wi-Fi, configure a dashboard) and confirm once done."},
+				"kind":     map[string]any{"type": "string", "enum": []string{"approve", "action"}, "description": "ask: approve (Approve/Disagree, default) or action (I did it/Not now for manual steps)."},
 				"entry":    actionEntrySchema(),
-				"question": map[string]any{"type": "string", "description": "ask: the message the person sees, in their language: one or two sentences with the exact decision/recommendation or manual step, at most 300 characters, no headings or lists (the details stay in the thread). Don't name the buttons."},
-				"approve":  map[string]any{"type": "string", "description": "ask: the follow-up the primary button (Approve or I did it) sends to the thread's agent as the person's reply, complete enough to act on (e.g. \"Approved: go ahead with the four-routine plan you proposed.\" or \"Done: renamed the device and disabled key expiry.\"). For a question waiting in the agent's session give answers / allow instead (approve then only adds words)."},
-				"answers":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "answer, ask: per question of the agent's question, in order: the chosen option's label (several labels joined with \" + \" for a multi-select), or the person's own words."},
-				"allow":    map[string]any{"type": "boolean", "description": "answer, ask, permission prompt: true allows it, false denies it."},
-				"title":    map[string]any{"type": "string", "description": "create: a short title, in the language the person wrote in."},
+				"question": map[string]any{"type": "string", "description": "ask: 1–2 sentences (<=300 chars) in person's language; no headings/lists; don't name buttons."},
+				"approve":  map[string]any{"type": "string", "description": "ask: follow-up text sent to worker on primary button (for session waits, pass answers/allow instead)."},
+				"answers":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "answer/ask: one answer per waiting question in order (multi-select joined with \" + \")."},
+				"allow":    map[string]any{"type": "boolean", "description": "answer/ask: permission prompt true/false."},
+				"title":    map[string]any{"type": "string", "description": "create: short title in person's language."},
 				"request_messages": map[string]any{"type": "array", "items": map[string]any{"type": "integer"},
-					"description": "create: ids (the #N after the person's name) of the person's channel messages this thread comes from; the thread keeps their exact words and images to show the person. Default: the person's messages you were started for. Name them when only some of those messages are about this thread, or when the request was made earlier."},
-				"body":        map[string]any{"type": "string", "description": "create: the request for the working agent, complete enough to act on without the main channel."},
-				"agent":       map[string]any{"type": "string", "description": "create: explicit agent to take it (claude, codex, ...), overriding project defaults and load balancing. Set when the person named one or when recovering from an unavailable agent; empty lets the project's setting pick."},
-				"model":       map[string]any{"type": "string", "description": "create: the model the agent runs, only with agent (claude, codex and kimi take one; e.g. codex gpt-6.2-sol, kimi kimi-code/k3). Set when the person named one, or to give a simple task a cheaper model and a hard one a stronger model. Empty uses the agent's default. A model the agent doesn't have is refused with the list it has; never retry with a different model than the one meant without saying so."},
-				"ref":         map[string]any{"type": "string", "description": "status, follow_up, answer, ask: the thread, e.g. FEN-12."},
+					"description": "create: human channel message IDs (#N) this thread originates from (default: current turn's human messages)."},
+				"body":        map[string]any{"type": "string", "description": "create: self-contained request body for the worker."},
+				"agent":       map[string]any{"type": "string", "description": "create: explicit agent (claude, codex, ...); empty uses project default/balancing."},
+				"model":       map[string]any{"type": "string", "description": "create: model for explicit agent (e.g. codex gpt-6.2-sol, kimi kimi-code/k3); empty uses default; invalid model is refused with list."},
+				"ref":         map[string]any{"type": "string", "description": "status/follow_up/answer/ask: thread ref, e.g. FEN-12."},
 				"status":      map[string]any{"type": "string", "enum": []string{"done", "stop", "reopen", "retry"}},
-				"text":        map[string]any{"type": "string", "description": "follow_up: the message for the thread's agent. answer: what to do instead of a denied permission."},
-				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of images or files the person posted in the channel, to give the thread's agent."},
-				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create, follow_up: ids of files or images the person posted in the channel or a routine wake delivered (such as a Discord message's attachments), to give the thread's agent."},
+				"text":        map[string]any{"type": "string", "description": "follow_up: reply to worker; answer: instruction when denying permission."},
+				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create/follow_up: channel image/file IDs."},
+				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "create/follow_up: channel/wake attachment IDs."},
 				"previews":    previewSchema(),
 			},
 			"required":             []string{"action"},
@@ -382,21 +380,19 @@ var toolList = []map[string]any{
 		},
 	},
 	{
-		"name": "activity",
-		"description": "Maintain the project's Wakeups Activity timeline so the person can see what you recently handled. " +
-			"action=add records one concise plain-language entry in the person's language (needs summary; optional threads like [\"FEN-926\"] and messages like [4205]). " +
-			"action=edit updates a recent entry by id. action=remove deletes an entry by id. action=list lists recent entries with their ids.",
+		"name":        "activity",
+		"description": "Maintain Wakeups Activity timeline: add (summary; optional detail, kind, highlight, threads, messages), edit (id), remove (id), list.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
 				"action":    map[string]any{"type": "string", "enum": []string{"add", "edit", "remove", "list"}},
-				"id":        map[string]any{"type": "string", "description": "edit, remove: the activity entry id (e.g. a-1)."},
-				"summary":   map[string]any{"type": "string", "description": "add, edit: short plain-language line in the person's language saying what was done or handled."},
-				"detail":    map[string]any{"type": "string", "description": "Optional short description shown in an embedded card for highlighted events."},
-				"kind":      map[string]any{"type": "string", "enum": []string{"highlight", "accepted", "filed", "answered", "fix", "decision", "update"}, "description": "Optional category used for timeline icon and routine aggregation."},
-				"highlight": map[string]any{"type": "boolean", "description": "Set true for important single events worth an embedded card (decisions raised, key fixes, findings, requests answered)."},
-				"threads":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional clickable thread refs (e.g. [\"FEN-926\"])."},
-				"messages":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Optional channel message numbers (#N)."},
+				"id":        map[string]any{"type": "string", "description": "edit/remove: entry id (e.g. a-1)."},
+				"summary":   map[string]any{"type": "string", "description": "add/edit: short line in person's language."},
+				"detail":    map[string]any{"type": "string", "description": "Optional short card detail for highlights."},
+				"kind":      map[string]any{"type": "string", "enum": []string{"highlight", "accepted", "filed", "answered", "fix", "decision", "update"}},
+				"highlight": map[string]any{"type": "boolean", "description": "True for key events worth an embedded card."},
+				"threads":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Thread refs (e.g. [\"FEN-926\"])."},
+				"messages":  map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Channel message IDs (#N)."},
 			},
 			"required":             []string{"action"},
 			"additionalProperties": false,
