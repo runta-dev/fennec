@@ -196,15 +196,23 @@ fn a_rows_icon_and_title_follow_the_program_and_folder(cx: &mut TestAppContext) 
     });
 }
 
-// FEN-749 (#3035): every row icon sits in the same box and its artwork is
-// drawn to one size: the terminal glyph (Lucide, ~2/3 of its grid) and
-// Codex (3/4 of its PNG) are drawn larger than full-bleed Python or Claude.
+// FEN-749 (#3035), FEN-875: every row icon sits in the same 16 pt box without
+// overflowing it, and its artwork is drawn to one 12 pt size matching the
+// sidebar's small icons (+ and search).
 #[test]
 fn row_icons_draw_their_artwork_at_one_size() {
+    use super::rail::{OTHER_ICON, ROW_GLYPH};
     use crate::ui::{agent_icon_fill, program_icon_fill, LUCIDE_FILL};
-    let drawn = |fill: f32| 16.0 / fill;
-    assert_eq!(drawn(program_icon_fill("icons/python.svg")), 16.0);
-    assert!((drawn(program_icon_fill("icons/shell.svg")) * LUCIDE_FILL - 16.0).abs() < 0.01);
+    let drawn = |fill: f32| ROW_GLYPH / fill;
+    assert_eq!(drawn(program_icon_fill("icons/python.svg")), ROW_GLYPH);
+    assert_eq!(drawn(program_icon_fill("icons/shell.svg")), OTHER_ICON);
+    assert!((drawn(program_icon_fill("icons/shell.svg")) * LUCIDE_FILL - ROW_GLYPH).abs() < 0.01);
     assert!(drawn(agent_icon_fill("codex")) > drawn(agent_icon_fill("claude")));
     assert_eq!(agent_icon_fill("zsh"), LUCIDE_FILL, "no agent icon: the terminal glyph");
+    for agent in ["claude", "codex", "kimi", "pi", "xai", "antigravity", "zsh"] {
+        assert!(drawn(agent_icon_fill(agent)) <= OTHER_ICON, "{agent} icon must stay inside its box");
+    }
+    for path in ["icons/shell.svg", "icons/python.svg", "icons/ssh.svg"] {
+        assert!(drawn(program_icon_fill(path)) <= OTHER_ICON, "{path} icon must stay inside its box");
+    }
 }

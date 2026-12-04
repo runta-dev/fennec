@@ -36,14 +36,14 @@ const ROW_INSET: f32 = 12.0;
 /// finding the slot under a dragged queue (FEN-281).
 const QUEUES_PAD: f32 = 4.0;
 const QUEUES_GAP: f32 = 2.0;
-/// FEN-749: an Other Sessions row (agent icon, title, status) and its icon,
-/// as dense as Fennec's early Sessions list (e0b8a066: 30 pt rows, 16 pt
-/// agent icons, 13 pt titles); the user found 40 / 22 too loose.
+/// FEN-749, FEN-875: an Other Sessions row (agent icon, title, status) and its
+/// icon, as dense as Fennec's early Sessions list (30 pt rows, 13 pt titles).
+/// Every row icon fits inside its 16 pt box without overflowing; its visible
+/// artwork is drawn at 12 pt so Lucide glyphs (like `>_` at 16 pt) match the
+/// sidebar's + and search icons in size and stroke weight.
 const OTHER_ROW_HEIGHT: f32 = 30.0;
-const OTHER_ICON: f32 = 18.0;
-/// FEN-749 (#3035): the longest side every row icon's artwork is drawn at,
-/// whatever empty margin its file has (`ui::icon_fill`).
-const ROW_GLYPH: f32 = 16.0;
+pub(super) const OTHER_ICON: f32 = 16.0;
+pub(super) const ROW_GLYPH: f32 = 12.0;
 
 /// FEN-749: where a Sessions row's icon comes from.
 #[derive(Debug, PartialEq)]
@@ -54,15 +54,16 @@ pub(super) enum RowIcon {
     Program,
 }
 
-/// FEN-749: a one-line sidebar row, the early Sessions list's: the icon
-/// at the row's padding, then the title.
+/// FEN-749, FEN-875: a one-line sidebar row: 1 px border + 7 px padding = 8 px
+/// inset (matching a Projects row's 8 px avatar inset), with the 12 pt artwork
+/// centered in its 16 pt box (aligned with the group labels at +10 px).
 fn rail_compact_row(icon: impl IntoElement, name: SharedString, bright: bool) -> Div {
     h_flex()
         .h(px(OTHER_ROW_HEIGHT))
-        .px(px(8.0))
+        .px(px(7.0))
         .border_1()
         .border_color(transparent_black())
-        .gap(px(9.0))
+        .gap(px(8.0))
         .rounded(px(7.0))
         .child(div().size(px(OTHER_ICON)).flex_none().flex().items_center().justify_center().child(icon))
         .child(

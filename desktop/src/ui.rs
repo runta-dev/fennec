@@ -418,11 +418,12 @@ pub fn icon_rect(name: &str, width: f32, height: f32, color: Hsla) -> Svg {
         .text_color(color)
 }
 
-/// FEN-749 (#3035): how much of its square an icon's artwork fills (longest
-/// side), measured from the files, so rows can draw every artwork at one
-/// size: Lucide outline glyphs (the terminal, `less`, `ssh`…) span ~16 of
-/// their 24 grid; brand icons fill theirs.
-pub const LUCIDE_FILL: f32 = 0.67;
+/// FEN-749 (#3035), FEN-875: how much of its square an icon's artwork fills
+/// (longest side including stroke), measured from the files, so rows can draw
+/// every artwork at one size without overflowing its box: Lucide outline
+/// glyphs (the terminal, `less`, `ssh`…) span ~18 of their 24 grid with
+/// stroke (0.75); brand icons fill theirs.
+pub const LUCIDE_FILL: f32 = 0.75;
 const LUCIDE_PROGRAMS: &[&str] = &["shell", "agent", "program", "less", "rg", "ssh", "lazygit", "htop", "make", "nano"];
 
 pub fn program_icon_fill(path: &str) -> f32 {
