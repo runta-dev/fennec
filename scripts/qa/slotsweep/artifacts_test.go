@@ -30,7 +30,7 @@ func TestParseListedArtifactsFiltersProtectedAndBooted(t *testing.T) {
 	wantThreads := map[string]int{
 		"worktree:/Users/jordan/repos/runta-dev/fennec-fen797":                 797,
 		"cache:/Users/jordan/.cache/fen639":                                    639,
-		"tmp:/private/tmp/fen769-dd":                                          769,
+		"tmp:/private/tmp/fen769-dd":                                           769,
 		"buildexec:/Users/jordan/.cache/fennec/build/fennec-fen806-c5106452f5": 806,
 		"sim:UDID-SHUT": 802,
 	}

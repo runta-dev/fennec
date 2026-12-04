@@ -23,7 +23,7 @@ func claudeDone(at time.Time) string {
 	return `{"type":"queue-operation","operation":"enqueue","timestamp":"` + at.UTC().Format(time.RFC3339Nano) + `","content":"<task-notification>\n<task-id>b2oyty1gs</task-id>\n<tool-use-id>toolu_ci</tool-use-id>\n<status>completed</status>\n</task-notification>"}` + "\n"
 }
 
-func codexCall(at time.Time, id, name, args string) string {
+func codexCallLine(at time.Time, id, name, args string) string {
 	return fmt.Sprintf(`{"timestamp":%q,"type":"response_item","payload":{"type":"function_call","name":%q,"arguments":%q,"call_id":%q}}`+"\n", at.UTC().Format(time.RFC3339Nano), name, args, id)
 }
 
@@ -37,9 +37,9 @@ func TestBackgroundTasks(t *testing.T) {
 	claude := claudeBackground(ci, "/tmp/claude-0/x/tasks/b2oyty1gs.output")
 	kimi := fmt.Sprintf(`{"type":"task.started","time":%d,"info":{"taskId":"bash-ci","kind":"process","status":"running","startedAt":%d,"timeoutMs":3600000,"command":"gh run watch 1","description":"Watch CI"}}`+"\n", ci.UnixMilli(), ci.UnixMilli())
 	kimiDone := fmt.Sprintf(`{"type":"task.terminated","time":%d,"info":{"taskId":"bash-ci","kind":"process","status":"completed"}}`+"\n", ci.Add(5*time.Minute).UnixMilli())
-	codexStart := codexCall(ci, "c1", "exec_command", `{"cmd":"scripts/wait-ci.sh","yield_time_ms":1000}`) +
+	codexStart := codexCallLine(ci, "c1", "exec_command", `{"cmd":"scripts/wait-ci.sh","yield_time_ms":1000}`) +
 		codexOutput(ci.Add(time.Second), "c1", "Chunk ID: a\nWall time: 1.0 seconds\nProcess running with session ID 90861\nOutput:\nWAITING")
-	codexPoll := codexCall(ci.Add(time.Minute), "c2", "write_stdin", `{"session_id":90861,"chars":""}`)
+	codexPoll := codexCallLine(ci.Add(time.Minute), "c2", "write_stdin", `{"session_id":90861,"chars":""}`)
 	for _, test := range []struct {
 		name, log string
 		want      []string // task IDs
@@ -56,7 +56,7 @@ func TestBackgroundTasks(t *testing.T) {
 		{"codex still running when polled", codexStart + codexPoll + codexOutput(ci.Add(61*time.Second), "c2", "Process running with session ID 90861\nOutput:\nWAITING"), []string{"codex-90861"}},
 		{"codex exited", codexStart + codexPoll + codexOutput(ci.Add(61*time.Second), "c2", "Process exited with code 0\nOutput:\nDONE"), nil},
 		// An unpolled process the agent moved on from is not its wait.
-		{"codex moved on", codexStart + codexCall(ci.Add(time.Minute), "c3", "exec_command", `{"cmd":"ls"}`) + codexOutput(ci.Add(61*time.Second), "c3", "Process exited with code 0\nOutput:\nx"), nil},
+		{"codex moved on", codexStart + codexCallLine(ci.Add(time.Minute), "c3", "exec_command", `{"cmd":"ls"}`) + codexOutput(ci.Add(61*time.Second), "c3", "Process exited with code 0\nOutput:\nx"), nil},
 		{"newest first", kimi + claudeBackground(ci.Add(time.Minute), "/tmp/o.output"), []string{"b2oyty1gs", "bash-ci"}},
 		{"partial line", claude + `{"type":"user"`, []string{"b2oyty1gs"}},
 	} {

@@ -24,20 +24,20 @@ func TestLinkMainReviewsFixesOldReplies(t *testing.T) {
 			return nil
 		})
 	}
-	s.PostMain(p.ID, "jordanlee", "the channel reloads", false)                                // 1
+	s.PostMain(p.ID, "jordanlee", "the channel reloads", false)                               // 1
 	ev(316)                                                                                   // 2
 	s.PostMain(p.ID, "owner", "Opened FEN-322.\nIt builds on FEN-316.", true)                 // 3: same run, other thing
 	s.PostMain(p.ID, "owner", "**FEN-316 → in review**", true)                                // 4
-	s.PostMain(p.ID, "jordanlee", "sending is slow", false)                                    // 5
+	s.PostMain(p.ID, "jordanlee", "sending is slow", false)                                   // 5
 	ev(324)                                                                                   // 6
 	s.PostMain(p.ID, "owner", "**FEN-324 → in review**, abb733e", true)                       // 7
-	s.PostMain(p.ID, "jordanlee", "no loading dots", false)                                    // 8
+	s.PostMain(p.ID, "jordanlee", "no loading dots", false)                                   // 8
 	s.PostMain(p.ID, "owner", "Opened FEN-336; FEN-324 may be the cause. FEN-316 too.", true) // 9
 
-	s.PostMain(p.ID, "jordanlee", "ok", false)                                         // 10
+	s.PostMain(p.ID, "jordanlee", "ok", false)                                        // 10
 	ev(336)                                                                           // 11
 	s.PostMain(p.ID, "owner", "The loading dots show again (FEN-336, 1a2b3c).", true) // 12: FEN-340 style
-	s.PostMain(p.ID, "jordanlee", "thanks", false)                                     // 13
+	s.PostMain(p.ID, "jordanlee", "thanks", false)                                    // 13
 	ev(337)                                                                           // 14
 	s.PostMain(p.ID, "owner", "Opened FEN-338.", true)                                // 15: never names it
 

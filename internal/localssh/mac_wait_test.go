@@ -174,9 +174,9 @@ func TestCallerSessionIsTheNearestAgentSessionDirectory(t *testing.T) {
 
 func TestMacDisplayName(t *testing.T) {
 	for alias, want := range map[string]string{
-		"Jordans-MacBook-Pro.local":   "Jordans-MacBook-Pro",
-		"JordansMac-mini.local.3bd":   "JordansMac-mini",
-		"studio":                      "studio",
+		"Jordans-MacBook-Pro.local": "Jordans-MacBook-Pro",
+		"JordansMac-mini.local.3bd": "JordansMac-mini",
+		"studio":                    "studio",
 		"fennec-device-5d4282fd9e41e0dc1f42f5ee126e6eb7": "Mac",
 	} {
 		if got := macDisplayName(alias); got != want {

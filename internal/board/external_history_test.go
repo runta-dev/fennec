@@ -158,7 +158,7 @@ func TestCleanDiscordName(t *testing.T) {
 	for in, want := range map[string]string{
 		"Sam Server Tag: RNTARNTA": "Sam",
 		"taylor, Riley":            "taylor, Riley",
-		"":                             "",
+		"":                         "",
 	} {
 		if got := CleanDiscordName(in); got != want {
 			t.Errorf("CleanDiscordName(%q) = %q, want %q", in, got, want)

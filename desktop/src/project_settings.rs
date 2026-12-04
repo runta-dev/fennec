@@ -588,7 +588,7 @@ fn refusal(error: &anyhow::Error) -> Option<String> {
 
 #[cfg(test)]
 mod refusal_tests {
-    use super::*;
+    use super::{refusal, t};
 
     #[test]
     fn a_taken_key_is_named() {
