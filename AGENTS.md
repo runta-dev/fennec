@@ -1,5 +1,7 @@
 # Fennec project conventions
 
+Read [the agent quick reference](docs/agent-quickref.md) before starting work for the module map, platform-specific commands, and sourced pitfalls; the conventions below remain authoritative.
+
 ## Commit and push workflow
 
 - Fennec Terminal, the desktop window in `desktop/` (formerly developed on `feat/fennec-desktop`), is part of `main`; develop it there like everything else. In builds that carry it, Settings › Fennec Desktop (`fennec_desktop`) turns it on; it is off by default (FEN-320, which brought back the switch FEN-171 had removed, under a new key). Its native build needs Rust, Zig 0.16 and the `desktop/vendor` submodules. Release builds always carry it (`scripts/package-release-macos.sh` sets `FENNEC_BUILD_DESKTOP=1` and fails without it), so every user gets it; local builds opt in with `FENNEC_BUILD_DESKTOP=1`, and CI's checks still omit it.
