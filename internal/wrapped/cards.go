@@ -80,18 +80,18 @@ func pick(r Report, values ...func(Stats) int) string {
 	return best
 }
 
-// Daypart maps a local hour: 5-11 morning, 12-16 afternoon, 17-20 evening,
-// 21-4 night.
+// Daypart maps a local hour: night is the persona's night window (see
+// IsNightHour, 19-5), then 6-11 morning, 12-16 afternoon, 17-18 evening.
 func Daypart(hour int) string {
 	switch {
-	case hour >= 5 && hour <= 11:
+	case IsNightHour(hour):
+		return "night"
+	case hour <= 11:
 		return "morning"
-	case hour >= 12 && hour <= 16:
+	case hour <= 16:
 		return "afternoon"
-	case hour >= 17 && hour <= 20:
-		return "evening"
 	}
-	return "night"
+	return "evening"
 }
 
 // HourLabel is a 12-hour clock label: 0 is "12 AM", 14 is "2 PM".
@@ -112,6 +112,26 @@ func grouped(n int) string {
 		s = s[:i] + "," + s[i:]
 	}
 	return s
+}
+
+// The words card's headline praises the way the person writes, whichever
+// way that is: it follows the persona's talk axis and never the word count.
+const (
+	WordsHeadlineBrief  = "You get straight to the point."
+	WordsHeadlineChatty = "You always give me the full picture."
+)
+
+// WordsHeadline is the words card's quote for r: the chatty line for a Chatty
+// persona, or with no persona chosen yet for a chatty median message.
+func WordsHeadline(r Report) string {
+	chatty := r.personaIn.isChatty()
+	if p := persona(r.Persona.Persona); p.ID != "" {
+		chatty = p.Chatty
+	}
+	if chatty {
+		return WordsHeadlineChatty
+	}
+	return WordsHeadlineBrief
 }
 
 func says(agent, quote string) string { return displayNames[agent] + " says... \"" + quote + "\"" }
@@ -371,7 +391,7 @@ func buildCards(r Report) []Card {
 	writer := pick(r, func(s Stats) int { return s.WordsFromMe })
 	w := r.Agents[writer].WordsFromMe
 	wordsCard := Card{ID: "words", Speaker: writer, TemplateID: "words_v8",
-		Lines:    []string{says(writer, "You never stop typing."), grouped(w) + " words to me.", "That's " + strings.TrimSuffix(WordEquation(w).Right, " \U0001F4D6") + "."},
+		Lines:    []string{says(writer, WordsHeadline(r)), grouped(w) + " words to me.", "That's " + strings.TrimSuffix(WordEquation(w).Right, " \U0001F4D6") + "."},
 		Footnote: "Book lengths are their published word counts.",
 		Vars:     map[string]any{"words": w, "book_eq": WordEquation(w)}}
 	if b, times, ok := WordBook(w); ok {
@@ -445,8 +465,11 @@ func buildCards(r Report) []Card {
 	crew := Card{ID: "crew", Speaker: lead, TemplateID: "crew_v8", Lines: []string{says(lead, soloPick(solo, crewHeadline, soloHeadline))},
 		Footnote: "Directed by you", Vars: map[string]any{"rows": rows}}
 
+	// The busiest agent speaks, but the card is the person's whole rhythm:
+	// every agent's activity combined, the same numbers rhythmBeat reads, so
+	// the headline and the insight under it never disagree.
 	beat := pick(r, func(s Stats) int { return s.Events })
-	b := r.Agents[beat]
+	b := r.Total
 	rhythm := Card{ID: "rhythm", Speaker: beat, TemplateID: "rhythm_v8", Footnote: displayNames[beat],
 		Vars: map[string]any{"busiest_weekday": b.BusiestWeekday, "busiest_hour_local": b.BusiestHour, "daypart": Daypart(b.BusiestHour),
 			"hour_histogram": b.HourHistogram, "busiest_month": b.BusiestMonth, "total_run_hours": hours(b.TotalRunMinutes)}}

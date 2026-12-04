@@ -21,7 +21,7 @@ func adviceReport(id string, median int) Report {
 	r := Report{
 		TokenSpread: &TokenSpread{WithCache: Spread{Sessions: MarathonMinSessions, Top10Percent: MarathonTopTenPercent,
 			DayNight: DayNight{NightPercent: NightTokenPercent, Total: 100},
-			ByAgent:  map[string]DayNight{"codex": {Total: 100}}}},
+			ByAgent:  map[string]DayNight{"codex": {Total: 90}, "claude": {Total: 10}}}},
 		Habits:  &Habits{Reexplain: &Reexplain{Continuations: ReexplainMinSessions, ContinuationLongOpening: ReexplainMinSessions}},
 		Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: 100},
 		Agents:  map[string]Stats{"codex": {Sessions: 100}},

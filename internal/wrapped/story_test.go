@@ -21,14 +21,14 @@ func localMS(t *testing.T, text string) int64 {
 func TestNightBoundary(t *testing.T) {
 	for text, night := range map[string]bool{
 		"2026-06-01 05:59": true, "2026-06-01 06:00": false, "2026-06-01 12:00": false,
-		"2026-06-01 17:59": false, "2026-06-01 18:00": true, "2026-06-01 23:59": true, "2026-06-01 00:00": true,
+		"2026-06-01 18:59": false, "2026-06-01 19:00": true, "2026-06-01 23:59": true, "2026-06-01 00:00": true,
 	} {
 		if got := isNight(localMS(t, text), pacific); got != night {
 			t.Errorf("%s night=%v, want %v", text, got, night)
 		}
 	}
-	// 02:00 UTC is 18:00 here: the local hour decides.
-	if !isNight(time.Date(2026, 6, 2, 2, 0, 0, 0, time.UTC).UnixMilli(), pacific) {
+	// 03:00 UTC is 19:00 here: the local hour decides.
+	if !isNight(time.Date(2026, 6, 2, 3, 0, 0, 0, time.UTC).UnixMilli(), pacific) {
 		t.Fatal("UTC hour used")
 	}
 }
@@ -42,7 +42,7 @@ func TestTokenSpread(t *testing.T) {
 	for i := int64(1); i <= 12; i++ {
 		all = append(all, taggedSession{"codex", session{tokens: []tokenEvent{tok("2026-06-01 12:00", i, 0)}}})
 	}
-	all = append(all, taggedSession{"claude", session{tokens: []tokenEvent{tok("2026-06-30 17:59", 100, 10), tok("2026-06-30 18:00", 100, 10)}}})
+	all = append(all, taggedSession{"claude", session{tokens: []tokenEvent{tok("2026-06-30 18:59", 100, 10), tok("2026-06-30 19:00", 100, 10)}}})
 	all = append(all, taggedSession{"claude", session{}}) // no tokens: not ranked
 	sp := computeTokenSpread(all, pacific)
 	w := sp.WithCache

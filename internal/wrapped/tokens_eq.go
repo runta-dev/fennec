@@ -30,11 +30,19 @@ var TokenRefs = []TokenRef{
 	{ID: "star_wars", Label: "the nine Star Wars saga scripts", Tagline: "A long time ago, in a terminal far, far away.", Tokens: 270_000, Title: "Star Wars"},
 	// A floppy disk: 1.44 MB at about 4 bytes a token, about 360,000 tokens.
 	{ID: "floppy", Label: "a floppy disk", Tagline: "That's a lot of save icons.", Tokens: 360_000},
-	// All seven Harry Potter books: about 1.08 million words, about 1.45 million tokens.
-	{ID: "harry_potter", Label: "all seven Harry Potter books", Tagline: "Mischief managed.", Tokens: 1_450_000, Title: "Harry Potter"},
+	// The complete works of Shakespeare: about 885,000 words, about 1.19 million tokens.
+	{ID: "shakespeare", Label: "the complete works of Shakespeare", Tagline: "All the world's a stage, and your agents are the players.", Tokens: 1_190_000},
 	// Apollo 11 flight software: about 145,000 lines at about 10 tokens a
 	// line, about 1.5 million tokens.
 	{ID: "apollo", Label: "Apollo 11 flight software", Tagline: "One small prompt for you, one giant leap for your agents.", Tokens: 1_500_000},
+	// The Encyclopaedia Britannica, last print edition (2010): 32 volumes,
+	// about 44 million words, about 59 million tokens.
+	{ID: "britannica", Label: "the Encyclopaedia Britannica", Tagline: "All 32 volumes, cover to cover.", Tokens: 59_000_000, Title: "Encyclopaedia Britannica"},
+	// The Linux kernel source: about 40 million lines (2025) at about 10
+	// tokens a line, about 400 million tokens.
+	{ID: "linux_kernel", Label: "the Linux kernel source", Tagline: "Decades of patches, in one sitting.", Tokens: 400_000_000},
+	// English Wikipedia: over 5 billion words (2025), about 6.7 billion tokens.
+	{ID: "wikipedia", Label: "all of English Wikipedia", Tagline: "Every article, citations included.", Tokens: 6_700_000_000},
 }
 
 // Landmark is something tall to stack printed tokens against, with its
@@ -74,7 +82,8 @@ func Multiple(k float64) string {
 }
 
 // PickTokenRef is the largest reference the tokens fill MinTimes times,
-// which is Apollo 11 whenever it fits; below that the smallest. ok is
+// so bigger years climb past Apollo 11 to the Britannica, the Linux kernel
+// and Wikipedia; below every reference the smallest. ok is
 // false when even the smallest would round below MinShownTimes.
 func PickTokenRef(tokens int64) (TokenRef, float64, bool) {
 	for i := len(TokenRefs) - 1; i >= 0; i-- {
@@ -100,7 +109,7 @@ func PickLandmark(meters float64) (Landmark, float64, bool) {
 	return Landmark{}, 0, false
 }
 
-// TokenEquation is "306,825,216 tokens ≈ Apollo 11 flight software × 205",
+// TokenEquation is "50,000,000 tokens ≈ Apollo 11 flight software × 33",
 // with "≥" in front when atLeast (some agent's tokens are not tracked).
 func TokenEquation(tokens int64, atLeast bool) (Equation, TokenRef, bool) {
 	ref, k, ok := PickTokenRef(tokens)

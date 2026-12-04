@@ -33,6 +33,13 @@ const (
 	ChattyMedianUnits      = 20
 )
 
+// IsNightHour is whether a local hour falls in the night window, NightFrom up
+// to NightTo. It is the one definition of night: the persona's time axis, the
+// rhythm card's daypart, the token day/night split and the late-night tips
+// all read it, so a night persona is never called an evening person on
+// another card.
+func IsNightHour(hour int) bool { return hour >= NightFrom || hour < NightTo }
+
 // isCJKish is a character that counts as one unit on its own: Han,
 // Hiragana, Katakana, Hangul or Thai.
 func isCJKish(r rune) bool {
@@ -93,7 +100,7 @@ var Personas = []Persona{
 	{"sprinter", "Sprinter", "Quick asks, fast ships. You make it look easy.", false, false, false},
 	{"storyteller", "Storyteller", "You give your agent the whole story, and it shows in every answer.", false, false, true},
 	{"conductor", "Conductor", "A few words from you and the whole crew moves in time.", false, true, false},
-	{"dungeon_master", "Dungeon Master", "You build the world, set the quest, and your crew plays it out.", false, true, true},
+	{"dungeon_master", "Game Master", "You build the world, set the quest, and your crew plays it out.", false, true, true},
 	{"midnight_tinker", "Midnight Tinker", "While the world sleeps, you quietly fix everything.", true, false, false},
 	{"night_philosopher", "Night Philosopher", "Big questions, late hours, and answers worth staying up for.", true, false, true},
 	{"dj", DJTitle, "You drop commands. Your agents drop results.", true, true, false},
@@ -310,7 +317,7 @@ func messageAxes(sessions []session, loc *time.Location) PersonaInput {
 				continue
 			}
 			in.TimedMessages++
-			if h := time.UnixMilli(ms).In(loc).Hour(); h >= NightFrom || h < NightTo {
+			if IsNightHour(time.UnixMilli(ms).In(loc).Hour()) {
 				in.NightMessages++
 			}
 		}

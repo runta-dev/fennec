@@ -299,7 +299,8 @@ func skipHintViews(skips []wrapped.AskSkip) []skipHintView {
 // highlight stays on one line across the 3-column grid; the unit word sits
 // in the playful line beneath it (except durations like "4h 15m" / "45 min").
 func highlightHeadline(id, display string) string {
-	if id == "longest_focus" {
+	// Durations and clock times ("3:47 AM") read whole.
+	if id == "longest_focus" || id == "latest_night" || id == "earliest_start" {
 		return display
 	}
 	if head, _, ok := strings.Cut(display, " "); ok && head != "" {
@@ -323,6 +324,10 @@ var highlightEmoji = map[string]template.HTML{
 	"agents_used_min_5":       "&#x1F3C6;",
 	"agents_used":             "&#x1F916;",
 	"models_used":             "&#x1F9E0;",
+	"leverage":                "&#x1FA84;",
+	"latest_night":            "&#x1F989;",
+	"earliest_start":          "&#x1F305;",
+	"days_together":           "&#x1F91D;",
 }
 
 type modelSeg struct {
@@ -364,7 +369,8 @@ var statLook = map[string]struct {
 
 // refIcons mark each token comparison.
 var refIcons = map[string]template.HTML{"left_pad": "&#x1F9E9;", "bee_movie": "&#x1F41D;", "context_window": "&#x1F9E0;",
-	"star_wars": "&#x2728;", "floppy": "&#x1F4BE;", "harry_potter": "&#x26A1;", "apollo": "&#x1F680;"}
+	"star_wars": "&#x2728;", "floppy": "&#x1F4BE;", "shakespeare": "&#x1F3AD;", "apollo": "&#x1F680;",
+	"britannica": "&#x1F4DA;", "linux_kernel": "&#x1F427;", "wikipedia": "&#x1F310;"}
 
 // modelColors color an agent's split in order; Others is gray.
 var modelColors = []string{"#f07818", "#7b4dff", "#18b37e", "#1fb6ff", "#e25c5c", "#c4a000", "#5a6bff", "#d946b5", "#007f86", "#97603c", "#526579", "#9b2547"}

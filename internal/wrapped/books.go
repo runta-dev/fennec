@@ -3,7 +3,7 @@ package wrapped
 // Book is a famous book and its widely cited word count, for the words
 // card's comparison (all sizes here are approximate). The counts are the commonly
 // published figures (for example wordcounttool.com/book-word-counts and
-// brokebybooks.com): War and Peace 587,287, Moby-Dick 206,052, The Hobbit
+// brokebybooks.com): The Lord of the Rings 481,103, Dune 187,240, The Hobbit
 // 95,356, The Great Gatsby 47,094 and The Little Prince 16,535.
 type Book struct {
 	Title string
@@ -11,7 +11,7 @@ type Book struct {
 }
 
 // Books is longest first.
-var Books = []Book{{"War and Peace", 587287}, {"Moby-Dick", 206052}, {"The Hobbit", 95356}, {"The Great Gatsby", 47094}, {"The Little Prince", 16535}}
+var Books = []Book{{"The Lord of the Rings", 481103}, {"Dune", 187240}, {"The Hobbit", 95356}, {"The Great Gatsby", 47094}, {"The Little Prince", 16535}}
 
 // Equation is a book comparison as "<count> <sign> <book>": the person's
 // real number, a big sign, then the book. These two lines are the only
@@ -54,7 +54,7 @@ func numberWord(n int) string {
 }
 
 // WordEquation is "106,232 words = more than The Hobbit 📖", or for
-// whole multiples "... = more than twice Moby-Dick 📖".
+// whole multiples "... = more than twice Dune 📖".
 func WordEquation(words int) Equation {
 	left := grouped(words) + " words"
 	b, times, ok := WordBook(words)

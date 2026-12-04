@@ -263,7 +263,7 @@ func TestSpeakersAndTies(t *testing.T) {
 		t.Fatalf("speakers %v %v %v %v", cards[0].Speaker, cards[1].Speaker, cards[2].Speaker, cards[3].Speaker)
 	}
 	// The speaker quotes its own words, not the total.
-	if cards[0].Lines[0] != `Codex says... "You never stop typing."` || cards[0].Lines[1] != "5 words to me." || cards[0].Lines[2] != "That's the start of a great short story." || cards[0].Vars["words"] != 5 {
+	if cards[0].Lines[0] != `Codex says... "`+WordsHeadlineBrief+`"` || cards[0].Lines[1] != "5 words to me." || cards[0].Lines[2] != "That's the start of a great short story." || cards[0].Vars["words"] != 5 {
 		t.Fatalf("words lines %q", cards[0].Lines)
 	}
 	solo := IsSolo(r)
@@ -378,9 +378,9 @@ func TestPiKimiAgy(t *testing.T) {
 func TestBookLines(t *testing.T) {
 	book := " \U0001F4D6"
 	for words, want := range map[int]string{16535: "16,535 words = more than The Little Prince" + book,
-		106232: "106,232 words = more than The Hobbit" + book, 190712: "190,712 words = more than twice The Hobbit" + book,
-		587287 * 3: "1,761,861 words = more than three times War and Peace" + book, 94188: "94,188 words = more than twice The Great Gatsby" + book,
-		587287 * 30: "17,618,610 words = more than 30 times War and Peace" + book} {
+		106232: "106,232 words = more than The Hobbit" + book, 190712: "190,712 words = more than Dune" + book, 187239: "187,239 words = more than The Hobbit" + book,
+		481103 * 3: "1,443,309 words = more than three times The Lord of the Rings" + book, 94188: "94,188 words = more than twice The Great Gatsby" + book,
+		481103 * 30: "14,433,090 words = more than 30 times The Lord of the Rings" + book} {
 		if got := WordEquation(words).String(); got != want {
 			t.Errorf("WordEquation(%d) = %q, want %q", words, got, want)
 		}
@@ -388,11 +388,11 @@ func TestBookLines(t *testing.T) {
 }
 
 func TestTokenEquivalences(t *testing.T) {
-	// Sample 306.8 million total: Apollo about 205 times; a stack about 61 m, about 12 giraffes.
+	// Sample 306.8 million total: the Britannica about 5.2 times; a stack about 61 m, about 12 giraffes.
 	user := int64(306825216)
-	if got, ref, _ := TokenEquation(user, true); got != (Equation{"\u2265 306,825,216 tokens", "\u2248", "Apollo 11 flight software \u00d7 205"}) ||
-		ref.Tagline != "One small prompt for you, one giant leap for your agents." {
-		t.Fatalf("apollo %+v", got)
+	if got, ref, _ := TokenEquation(user, true); got != (Equation{"\u2265 306,825,216 tokens", "\u2248", "the Encyclopaedia Britannica \u00d7 5.2"}) ||
+		ref.Tagline != "All 32 volumes, cover to cover." {
+		t.Fatalf("britannica %+v", got)
 	}
 	if got, _, _ := TokenEquation(user, false); got.Left != "306,825,216 tokens" {
 		t.Fatalf("plain %q", got.Left)
@@ -405,10 +405,10 @@ func TestTokenEquivalences(t *testing.T) {
 			t.Errorf("Multiple(%v) = %q, want %q", k, got, want)
 		}
 	}
-	// Selection at synthetic totals: the largest reference at two times or more, Apollo whenever it fits.
+	// Selection at synthetic totals: the largest reference at two times or more.
 	for tokens, want := range map[int64]string{1_000: "left-pad \u00d7 10", 50_000: "the Bee Movie script \u00d7 4.2", 1_000_000: "a floppy disk \u00d7 2.8",
-		50_000_000: "Apollo 11 flight software \u00d7 33", 2_000_000_000: "Apollo 11 flight software \u00d7 1,333", 3_000_000: "Apollo 11 flight software \u00d7 2",
-		2_999_999: "all seven Harry Potter books \u00d7 2.1", 199: "left-pad \u00d7 2", 150: "left-pad \u00d7 1.5"} {
+		50_000_000: "Apollo 11 flight software \u00d7 33", 2_000_000_000: "the Linux kernel source \u00d7 5", 180_000_000: "the Encyclopaedia Britannica \u00d7 3.1", 20_000_000_000: "all of English Wikipedia \u00d7 3", 3_000_000: "Apollo 11 flight software \u00d7 2",
+		2_999_999: "the complete works of Shakespeare \u00d7 2.5", 199: "left-pad \u00d7 2", 150: "left-pad \u00d7 1.5"} {
 		if got, _, ok := TokenEquation(tokens, false); !ok || got.Right != want {
 			t.Errorf("%d tokens: %q, want %q", tokens, got.Right, want)
 		}
@@ -440,7 +440,7 @@ func TestTokenEquivalences(t *testing.T) {
 }
 
 func TestDaypartEdges(t *testing.T) {
-	for hour, want := range map[int]string{4: "night", 5: "morning", 11: "morning", 12: "afternoon", 16: "afternoon", 17: "evening", 20: "evening", 21: "night", 0: "night"} {
+	for hour, want := range map[int]string{5: "night", 6: "morning", 11: "morning", 12: "afternoon", 16: "afternoon", 17: "evening", 18: "evening", 19: "night", 0: "night"} {
 		if got := Daypart(hour); got != want {
 			t.Errorf("Daypart(%d) = %s, want %s", hour, got, want)
 		}

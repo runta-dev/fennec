@@ -19,13 +19,13 @@ type Beat struct {
 const (
 	MarathonTopTenPercent  = 50  // the ten biggest sessions hold this share of tokens
 	MarathonMinSessions    = 20  // and there are enough sessions for that to mean something
-	NightTokenPercent      = 40  // tokens spent 18:00 to 06:00 (see TokenSpread)
+	NightTokenPercent      = 40  // tokens spent in the night window, 19:00 to 06:00 (see IsNightHour)
 	DominantAgentPercent   = 80  // one agent's share of tokens or sessions
 	ReexplainPercent       = 25  // continuations that open with a long first message
 	ReexplainMinSessions   = 5   // continuations needed before judging
 	BriefMedianUnits       = 8   // a median message below this is short and sharp
 	ParallelOverlapPercent = 50  // 2+ concurrent sessions hold this share of active time
-	NightActivityPercent   = 30  // timestamped activity from 21:00 to 05:00
+	NightActivityPercent   = 30  // timestamped activity in the night window, 19:00 to 06:00
 	WeekendActivityPercent = 35  // timestamped activity on Saturday and Sunday
 	LongFocusMinutes       = 180 // the longest focused stretch
 )
@@ -36,18 +36,16 @@ func tokensBeat(r Report) Beat {
 	if sp := r.TokenSpread; sp != nil {
 		w := sp.WithCache
 		if w.Sessions >= MarathonMinSessions && w.Top10Percent >= MarathonTopTenPercent {
-			return Beat{"marathon_sessions", "A handful of marathon sessions ate most of it.",
-				"Start fresh when a session drags on. Your agent re-reads everything each turn."}
+			return Beat{"marathon_sessions", "A few epic sessions did most of the work.",
+				"Start a fresh session when one runs long. Your agent re-reads everything each turn."}
 		}
 		if w.NightPercent >= NightTokenPercent {
-			return Beat{"night_tokens", "A big share of it burned after dark.",
+			return Beat{"night_tokens", "A big share of it lit up after dark.",
 				"Hand long jobs to your agents before bed and review them in the morning."}
 		}
-		for _, agent := range Agents {
-			if a, ok := w.ByAgent[agent]; ok && w.Total > 0 && a.Total*100 >= DominantAgentPercent*w.Total {
-				return Beat{"one_agent_tokens", displayNames[agent] + " did most of the heavy lifting.",
-					"Try another agent on your next long job and compare the bill."}
-			}
+		if agent := dominantAgent(r); agent != "" {
+			return Beat{"one_agent_tokens", displayNames[agent] + " did most of the heavy lifting.",
+				"Try another agent on your next long job and compare the bill."}
 		}
 	}
 	return Beat{"tokens_neutral", "Your agents re-read your context to keep up with you.",
@@ -60,7 +58,7 @@ func wordsBeat(r Report) Beat {
 	if h := r.Habits; h != nil && h.Reexplain != nil {
 		x := h.Reexplain
 		if x.Continuations >= ReexplainMinSessions && x.ContinuationLongOpening*100 >= ReexplainPercent*x.Continuations {
-			return Beat{"reexplaining", "You often re-explain the project when you pick it back up.",
+			return Beat{"reexplaining", "You always bring your agent back up to speed.",
 				"Keep a short notes file in the project and point your agent at it."}
 		}
 	}
@@ -115,11 +113,11 @@ func crewBeat(r Report) Beat {
 	if sessions > 0 && topSessions*100 >= DominantAgentPercent*sessions {
 		switch {
 		case who.ID != "" && !who.Squad:
-			return Beat{"one_agent_crew", "One agent carries most of your work.", "Keep each task small and name what done looks like."}
+			return Beat{"one_agent_crew", "You've found your go-to agent.", "Keep each task small and name what done looks like."}
 		case who.ID != "":
-			return Beat{"one_agent_crew", "One agent carries most of your work.", "Hand a side task to another agent on your crew to compare."}
+			return Beat{"one_agent_crew", "You've found your go-to agent.", "Hand a side task to another agent on your crew to compare."}
 		}
-		return Beat{"one_agent_crew", "One agent carries most of your work.", "Try a second agent on a side task to compare."}
+		return Beat{"one_agent_crew", "You've found your go-to agent.", "Try a second agent on a side task to compare."}
 	}
 	if who.ID != "" && !who.Squad {
 		return Beat{"crew_neutral", "You keep your agent work focused.", "Give each task one clear goal and name what done looks like."}
@@ -136,7 +134,7 @@ func rhythmBeat(r Report) Beat {
 	case weekendBuilds(r):
 		return Beat{"weekend_builds", "Weekends are when you build the most.", "Line up the week's tasks on Sunday so your agents start strong."}
 	case longFocus(r):
-		return Beat{"long_focus", "You settle into long, focused stretches.", "Take a break between stretches. Your next prompt will be sharper."}
+		return Beat{"long_focus", "You settle into long, focused stretches.", "That's real focus. A short break between stretches keeps your next prompt sharp."}
 	}
 	return Beat{"rhythm_neutral", "You work with your agents at a steady rhythm.", "Block a regular time for agent work and keep it."}
 }

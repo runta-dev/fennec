@@ -603,3 +603,168 @@ func TestVolumeCandidatesCompleteBelowTokenThreshold(t *testing.T) {
 		}
 	}
 }
+
+// TestRecordHighlight: the third place goes to a personal record that does
+// not grow with usage. It never touches the first two places, and each record
+// shows only past its own bar.
+func TestRecordHighlight(t *testing.T) {
+	light := func() Report {
+		return Report{
+			Agents:      map[string]Stats{"claude": {Sessions: 6, MessagesFromMe: 40, WordsFromMe: 400, ActiveDays: 5, Tokens: &Tokens{Total: 4_000_000}}},
+			Total:       Stats{Sessions: 6, MessagesFromMe: 40, WordsFromMe: 400, ActiveDays: 5, LongestFocusMinutes: 45, Tokens: &Tokens{Total: 4_000_000}},
+			highlightIn: highlightInput{longestStreak: 3, busiestDayMessages: 12},
+		}
+	}
+	// Leverage: 4M tokens over 400 words. The total stays hidden below its
+	// threshold, and the ratio leads in place of the message count.
+	got := computeHighlights(light())
+	if !slices.Equal(highlightIDs(got), []string{"leverage", "active_days", "longest_focus"}) || got[0].Display != "10,000 tokens" || got[0].Value != 10_000 {
+		t.Fatalf("leverage: %+v", got)
+	}
+	// With leverage in front, the third place goes to the next record.
+	both := light()
+	both.highlightIn.hasLateNight, both.highlightIn.lateNightMinute = true, 3*60+47
+	if ids := highlightIDs(computeHighlights(both)); !slices.Equal(ids, []string{"leverage", "active_days", "latest_night"}) {
+		t.Fatalf("leverage and a record: %v", ids)
+	}
+	// Too few words to judge, or too low a ratio: no leverage, and with no
+	// other record the old third pick stays.
+	few := light()
+	few.Agents["claude"] = Stats{Sessions: 6, MessagesFromMe: 40, WordsFromMe: leverageMinWords - 1, ActiveDays: 5, Tokens: &Tokens{Total: 4_000_000}}
+	low := light()
+	low.Agents["claude"] = Stats{Sessions: 6, MessagesFromMe: 40, WordsFromMe: 400, ActiveDays: 5, Tokens: &Tokens{Total: 400*leverageMinRatio - 1}}
+	for name, r := range map[string]Report{"few words": few, "low ratio": low} {
+		if ids := highlightIDs(computeHighlights(r)); !slices.Equal(ids, []string{"messages", "active_days", "longest_focus"}) {
+			t.Fatalf("%s: %v", name, ids)
+		}
+	}
+	// The clock record: a late night for a night person or with no timed
+	// messages, an early start for a day person who has one.
+	clock := few
+	clock.highlightIn.hasLateNight, clock.highlightIn.lateNightMinute = true, 3*60+47
+	clock.highlightIn.hasEarlyStart, clock.highlightIn.earlyStartMinute = true, 5*60+12
+	if got := computeHighlights(clock); got[2].ID != "latest_night" || got[2].Display != "3:47 AM" {
+		t.Fatalf("late night: %+v", got)
+	}
+	clock.personaIn = PersonaInput{TimedMessages: 10}
+	if got := computeHighlights(clock); got[2].ID != "earliest_start" || got[2].Display != "5:12 AM" {
+		t.Fatalf("early start: %+v", got)
+	}
+	clock.highlightIn.hasEarlyStart = false
+	if got := computeHighlights(clock); got[2].ID != "latest_night" {
+		t.Fatalf("day person with only a late night: %+v", got)
+	}
+	// Days together names the agent, from minDaysTogether days. It never sits
+	// beside another count of days: with active_days picked, the old third
+	// pick stays.
+	together := few
+	together.highlightIn.togetherAgent, together.highlightIn.togetherDays = "claude", 214
+	if ids := highlightIDs(computeHighlights(together)); !slices.Equal(ids, []string{"messages", "active_days", "longest_focus"}) {
+		t.Fatalf("days together beside active days: %v", ids)
+	}
+	// Four agents take the second place instead of a day count, so days
+	// together shows.
+	crew := Report{
+		Agents: map[string]Stats{"claude": {Sessions: 3}, "codex": {Sessions: 3}, "cursor": {Sessions: 3}, "kimi": {Sessions: 3}},
+		Total:  Stats{Sessions: 12, MessagesFromMe: 40, ActiveDays: 5, LongestFocusMinutes: 45},
+	}
+	crew.highlightIn.togetherAgent, crew.highlightIn.togetherDays = "claude", 214
+	got = computeHighlights(crew)
+	if !slices.Equal(highlightIDs(got), []string{"messages", "agents_used", "days_together"}) || got[2].Display != "214 days" ||
+		got[2].Line != "Days you and Claude have teamed up." || CaptionFor(got[2]).Bold != "Days" {
+		t.Fatalf("together: %+v", got)
+	}
+	crew.highlightIn.togetherDays = minDaysTogether - 1
+	if ids := highlightIDs(computeHighlights(crew)); !slices.Equal(ids, []string{"messages", "agents_used", "longest_focus"}) {
+		t.Fatalf("short span: %v", ids)
+	}
+	// A heavy year keeps total_tokens and agents_used in front. An agent
+	// without local token counts adds neither tokens nor words to the ratio.
+	heavy := Report{
+		Agents: map[string]Stats{
+			"claude": {Sessions: 3, WordsFromMe: 500, Tokens: &Tokens{Total: 1_000_000_000}},
+			"codex":  {Sessions: 3, WordsFromMe: 500, Tokens: &Tokens{Total: 1_000_000_000}},
+			"cursor": {Sessions: 3, WordsFromMe: 500, Tokens: &Tokens{Total: 1_000_000_000}},
+			"kimi":   {Sessions: 3, WordsFromMe: 100_000, Unavailable: []string{"tokens"}},
+		},
+		Total: Stats{Sessions: 12, MessagesFromMe: 300, WordsFromMe: 101_500, ActiveDays: 40, LongestFocusMinutes: 200, Tokens: &Tokens{Total: 3_000_000_000}},
+	}
+	got = computeHighlights(heavy)
+	if !slices.Equal(highlightIDs(got), []string{"total_tokens", "agents_used", "leverage"}) || got[2].Value != 2_000_000 || got[2].Display != "2M tokens" {
+		t.Fatalf("heavy: %+v", got)
+	}
+	// A night persona with a late night on record gets it ahead of leverage;
+	// the first two places stay.
+	heavy.personaIn = PersonaInput{TimedMessages: 10, NightMessages: 10}
+	heavy.highlightIn.hasLateNight, heavy.highlightIn.lateNightMinute = true, 3*60+47
+	if ids := highlightIDs(computeHighlights(heavy)); !slices.Equal(ids, []string{"total_tokens", "agents_used", "latest_night"}) {
+		t.Fatalf("night persona: %v", ids)
+	}
+	heavy.highlightIn.hasLateNight = false
+	if ids := highlightIDs(computeHighlights(heavy)); !slices.Equal(ids, []string{"total_tokens", "agents_used", "leverage"}) {
+		t.Fatalf("night persona without a late night: %v", ids)
+	}
+	for minute, want := range map[int]string{0: "12:00 AM", 3*60 + 47: "3:47 AM", 12 * 60: "12:00 PM", 13*60 + 5: "1:05 PM"} {
+		if got := clockLabel(minute); got != want {
+			t.Errorf("clockLabel(%d) = %q, want %q", minute, got, want)
+		}
+	}
+}
+
+// TestHighlightInputsRecords: the clock records read the person's own
+// messages, never an agent still running, and days together is the longest
+// first-to-last span of one agent.
+func TestHighlightInputsRecords(t *testing.T) {
+	tz := time.FixedZone("PT", -8*3600)
+	ts := func(s string) int64 {
+		tm, err := time.ParseInLocation("2006-01-02 15:04", s, tz)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tm.UnixMilli()
+	}
+	in := highlightInputs([]taggedSession{
+		{agent: "claude", s: session{
+			// The 04:30 record is the agent finishing a job, not a message.
+			times:     []int64{ts("2026-01-10 09:00"), ts("2026-05-01 04:30"), ts("2026-08-11 10:00")},
+			userTimes: []int64{ts("2026-05-01 01:10"), ts("2026-05-01 03:47"), ts("2026-05-02 05:12"), ts("2026-05-02 06:30")},
+		}},
+		{agent: "codex", s: session{times: []int64{ts("2026-03-01 12:00"), ts("2026-03-02 12:00")}, userTimes: []int64{ts("2026-03-01 12:00")}}},
+	}, tz)
+	if !in.hasLateNight || in.lateNightMinute != 3*60+47 || !in.hasEarlyStart || in.earlyStartMinute != 5*60+12 {
+		t.Fatalf("clock records %+v", in)
+	}
+	if in.togetherAgent != "claude" || in.togetherDays != 214 {
+		t.Fatalf("together %s %d", in.togetherAgent, in.togetherDays)
+	}
+	if none := highlightInputs([]taggedSession{{agent: "codex", s: session{times: []int64{ts("2026-03-01 12:00")}, userTimes: []int64{ts("2026-03-01 12:00")}}}}, tz); none.hasLateNight || none.hasEarlyStart || none.togetherDays != 1 {
+		t.Fatalf("no records %+v", none)
+	}
+	// The pause before a message tells still up from just up, and the latest
+	// night is the one furthest past NightFrom, through midnight.
+	clock := func(sent ...string) highlightInput {
+		var times []int64
+		for _, s := range sent {
+			times = append(times, ts(s))
+		}
+		return highlightInputs([]taggedSession{{agent: "claude", s: session{times: times, userTimes: times}}}, tz)
+	}
+	for name, c := range map[string]struct {
+		in          highlightInput
+		late, early int
+	}{
+		// An owl who never passes midnight still has a latest night.
+		"evenings": {clock("2026-06-01 20:00", "2026-06-01 23:52", "2026-06-02 21:10"), 23*60 + 52, -1},
+		// Up since ten: 05:40 is the end of the night, not an early start.
+		"all night": {clock("2026-06-01 22:00", "2026-06-02 01:30", "2026-06-02 03:10", "2026-06-02 05:40"), 5*60 + 40, -1},
+		// Asleep by evening: 04:50 is the start of the day, not a late night.
+		"early bird": {clock("2026-06-01 15:00", "2026-06-02 04:50", "2026-06-02 05:30"), -1, 4*60 + 50},
+		// Daytime only: neither record.
+		"daytime": {clock("2026-06-01 09:00", "2026-06-01 14:00"), -1, -1},
+	} {
+		if c.in.hasLateNight != (c.late >= 0) || c.in.hasLateNight && c.in.lateNightMinute != c.late ||
+			c.in.hasEarlyStart != (c.early >= 0) || c.in.hasEarlyStart && c.in.earlyStartMinute != c.early {
+			t.Errorf("%s: %+v, want late %d early %d", name, c.in, c.late, c.early)
+		}
+	}
+}

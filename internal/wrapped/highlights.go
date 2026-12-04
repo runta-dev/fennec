@@ -67,6 +67,10 @@ var highlightCaptions = map[string]Caption{
 	"agents_used_min_5":       {"Different ", "agents", " that earned a real roster spot."},
 	"agents_used":             {"Different ", "agents", " drafted onto your squad."},
 	"models_used":             {"Different ", "models", " put through their paces."},
+	"leverage":                {"", "Tokens of work", " for every word you typed."},
+	"latest_night":            {"", "Latest night", " you and your agents pulled."},
+	"earliest_start":          {"", "Earliest start", " you and your agents made."},
+	"days_together":           {"", "Days", " you and your agent have teamed up."},
 }
 
 // HighlightLines maps every candidate highlight ID to its plain-text caption.
@@ -108,6 +112,18 @@ type highlightInput struct {
 	// first record, as it belongs to the month in the story).
 	busiestDaySessions int
 	longestStreak      int
+	// lateNightMinute is how late the person stayed up at their latest, and
+	// earlyStartMinute how early they started at their earliest, as local
+	// clock times in minutes after midnight (see clockRecords). Each counts
+	// only with its has flag set.
+	hasLateNight     bool
+	lateNightMinute  int
+	hasEarlyStart    bool
+	earlyStartMinute int
+	// togetherAgent is the agent whose activity spans the most local days,
+	// first day to last, and togetherDays that span.
+	togetherAgent string
+	togetherDays  int
 }
 
 func dayNumber(t time.Time) int {
@@ -123,8 +139,26 @@ func highlightInputs(tagged []taggedSession, loc *time.Location) highlightInput 
 	daySet := map[int]bool{}
 	dayMsgs := map[string]int{}
 	daySessions := map[string]int{}
+	firstDay, lastDay := map[string]int{}, map[string]int{}
+	var sent []int64 // when the person sent each message, any agent
+	var in highlightInput
 	for _, t := range tagged {
 		s := t.s
+		for _, ms := range s.times {
+			if ms <= 0 {
+				continue
+			}
+			day := dayNumber(time.UnixMilli(ms).In(loc))
+			if first, seen := firstDay[t.agent]; !seen || day < first {
+				firstDay[t.agent] = day
+			}
+			lastDay[t.agent] = max(lastDay[t.agent], day)
+		}
+		for _, ms := range s.userTimes {
+			if ms > 0 {
+				sent = append(sent, ms)
+			}
+		}
 		first := int64(0)
 		for _, ms := range s.times {
 			if ms > 0 && (first == 0 || ms < first) {
@@ -157,7 +191,15 @@ func highlightInputs(tagged []taggedSession, loc *time.Location) highlightInput 
 			}
 		}
 	}
-	var in highlightInput
+	clockRecords(&in, sent, loc)
+	// The longest span wins; a tie goes to the earlier agent in Agents.
+	for _, agent := range Agents {
+		if first, seen := firstDay[agent]; seen {
+			if span := lastDay[agent] - first + 1; span > in.togetherDays {
+				in.togetherAgent, in.togetherDays = agent, span
+			}
+		}
+	}
 	for _, n := range dayMsgs {
 		in.busiestDayMessages = max(in.busiestDayMessages, n)
 	}
@@ -182,6 +224,43 @@ func highlightInputs(tagged []taggedSession, loc *time.Location) highlightInput 
 		in.longestStreak = best
 	}
 	return in
+}
+
+// clockRecords fills in the latest night and the earliest start from the
+// times the person sent their messages, never from an agent still running.
+//
+// The clock alone cannot tell 4:50 AM still up from 4:50 AM just up, so the
+// pause before a message decides. A message from recordEarlyFrom up to
+// recordEarlyBefore that follows a pause of recordSleepGap or more is the
+// start of a day, and so are the messages that follow it before the night
+// window ends. Any other message in the night window (see IsNightHour) is
+// the person staying up, and the latest of those is the one furthest into
+// the night, counted from NightFrom through midnight: 11:52 PM is later
+// than 9 PM, and 3:47 AM later than both.
+func clockRecords(in *highlightInput, sent []int64, loc *time.Location) {
+	slices.Sort(sent)
+	const day = 24 * 60
+	latest := -1
+	morning := false // inside a stretch that began with an early start
+	for i, ms := range sent {
+		at := time.UnixMilli(ms).In(loc)
+		hour, minute := at.Hour(), at.Hour()*60+at.Minute()
+		rested := i == 0 || ms-sent[i-1] >= recordSleepGap.Milliseconds()
+		if rested || !IsNightHour(hour) {
+			morning = false
+		}
+		switch {
+		case rested && hour >= recordEarlyFrom && hour < recordEarlyBefore:
+			morning = true
+			if !in.hasEarlyStart || minute < in.earlyStartMinute {
+				in.hasEarlyStart, in.earlyStartMinute = true, minute
+			}
+		case IsNightHour(hour) && !morning:
+			if into := (minute - NightFrom*60 + day) % day; into > latest {
+				latest, in.hasLateNight, in.lateNightMinute = into, true, minute
+			}
+		}
+	}
 }
 
 func groupedInt64(n int64) string {
@@ -399,6 +478,102 @@ func biggestCountHighlight(r Report) (Highlight, bool) {
 	return best, true
 }
 
+// Personal-record highlights do not grow with how much someone used their
+// agents, so a light year has something to show off too. Each one shows only
+// past a bar where it looks good.
+const (
+	// leverageMinWords and leverageMinRatio: enough words to judge, and at
+	// least this many tokens of agent work for each of them.
+	leverageMinWords = 200
+	leverageMinRatio = 1000
+	// An early start is a message from recordEarlyFrom up to
+	// recordEarlyBefore (local hours) after a pause of recordSleepGap or more
+	// (see clockRecords).
+	recordEarlyFrom   = 4
+	recordEarlyBefore = 8
+	recordSleepGap    = 4 * time.Hour
+	// minDaysTogether is the shortest first-to-last span worth showing.
+	minDaysTogether = 30
+)
+
+// clockLabel is minutes after midnight as a 12-hour clock time, "3:47 AM".
+func clockLabel(minute int) string {
+	h, m := minute/60, minute%60
+	suffix := "AM"
+	if h >= 12 {
+		suffix = "PM"
+	}
+	if h %= 12; h == 0 {
+		h = 12
+	}
+	return fmt.Sprintf("%d:%02d %s", h, m, suffix)
+}
+
+// leverageHighlight is the tokens of agent work per word the person typed.
+// It reads only agents whose tokens are counted locally, words and tokens
+// alike, so an agent without token logs cannot drag the ratio down.
+func leverageHighlight(r Report) (Highlight, bool) {
+	if !tokensAvailable(r) {
+		return Highlight{}, false
+	}
+	untracked := Untracked(r, "tokens")
+	var tokens, words int64
+	for agent, s := range r.Agents {
+		if s.Tokens == nil || slices.Contains(untracked, agent) {
+			continue
+		}
+		tokens += s.Tokens.Total
+		words += int64(s.WordsFromMe)
+	}
+	if words < leverageMinWords || tokens/words < leverageMinRatio {
+		return Highlight{}, false
+	}
+	v := tokens / words
+	display := fmtCount(v, "token", "tokens")
+	if v >= 1_000_000 {
+		display = formatTokensHighlight(v)
+	}
+	return Highlight{ID: "leverage", Category: CategoryVolume, Unit: "tokens_per_word", Value: v, Display: display, Line: HighlightLines["leverage"]}, true
+}
+
+// clockHighlight is the person's latest night or earliest start, whichever
+// suits them: the late night first for someone on the night side of the
+// persona's time axis, the early start first otherwise.
+func clockHighlight(r Report) (Highlight, bool) {
+	in := r.highlightIn
+	late := Highlight{ID: "latest_night", Category: CategoryTime, Unit: "clock", Value: int64(in.lateNightMinute),
+		Display: clockLabel(in.lateNightMinute), Line: HighlightLines["latest_night"]}
+	early := Highlight{ID: "earliest_start", Category: CategoryTime, Unit: "clock", Value: int64(in.earlyStartMinute),
+		Display: clockLabel(in.earlyStartMinute), Line: HighlightLines["earliest_start"]}
+	night := r.personaIn.TimedMessages == 0 || r.personaIn.isNightAxis()
+	switch {
+	case in.hasLateNight && (night || !in.hasEarlyStart):
+		return late, true
+	case in.hasEarlyStart:
+		return early, true
+	}
+	return Highlight{}, false
+}
+
+// togetherHighlight is how many days lie between the first and the latest
+// day with the agent the person has kept the longest, named in the line.
+func togetherHighlight(r Report) (Highlight, bool) {
+	in := r.highlightIn
+	if in.togetherDays < minDaysTogether {
+		return Highlight{}, false
+	}
+	line := HighlightLines["days_together"]
+	if name := displayNames[in.togetherAgent]; name != "" {
+		line = "Days you and " + name + " have teamed up."
+	}
+	v := int64(in.togetherDays)
+	return Highlight{ID: "days_together", Category: CategoryConsistency, Unit: "days", Value: v, Display: fmtCount(v, "day", "days"), Line: line}, true
+}
+
+// recordHighlights are the personal records in preference order: leverage,
+// then the latest night or earliest start, then days together.
+var recordHighlights = []func(Report) (Highlight, bool){leverageHighlight, clockHighlight, togetherHighlight}
+
 // computeHighlights selects up to 3 qualifying highlights in strict priority:
 //  1. volume (total_tokens > messages > sessions > longest_back_and_forth)
 //  2. agents_used (agents with Sessions >= 3 or ActiveDays >= 2; qualifies at >= 4)
@@ -407,6 +582,18 @@ func biggestCountHighlight(r Report) (Highlight, bool) {
 //  5. the biggest count (busiest_day_sessions, max_concurrent_sessions or
 //     agents_used_min_5, whichever is largest; see biggestCountHighlight)
 //  6. time (longest_focus, then busiest_day)
+//
+// Two rules sit on top of that order:
+//
+//   - total_tokens past its threshold always leads. Below the threshold the
+//     token total stays hidden, and leverage leads instead of a raw message or
+//     session count when it qualifies, as a ratio flatters a light year too.
+//   - The third place goes to the first personal record (see recordHighlights)
+//     that qualifies and is not shown yet: it takes the place of the third pick
+//     above, or joins when fewer than three were picked. The first two places
+//     are never touched. A night persona with a late night on record gets that
+//     ahead of leverage, as it is the record that sounds like them. Days
+//     together is skipped when active_days or longest_streak is already picked.
 //
 // Fewer than 2 qualifying highlights hides the section (returns nil).
 func computeHighlights(r Report) []Highlight {
@@ -421,7 +608,9 @@ func computeHighlights(r Report) []Highlight {
 	}
 
 	vol := volumeCandidates(r)
-	if len(vol) > 0 {
+	if lev, ok := leverageHighlight(r); ok && (len(vol) == 0 || vol[0].ID != "total_tokens") {
+		add(lev)
+	} else if len(vol) > 0 {
 		add(vol[0])
 	}
 
@@ -457,11 +646,32 @@ func computeHighlights(r Report) []Highlight {
 		add(h)
 	}
 
+	records := recordHighlights
+	if r.personaIn.TimedMessages > 0 && r.personaIn.isNightAxis() && r.highlightIn.hasLateNight {
+		records = []func(Report) (Highlight, bool){clockHighlight, leverageHighlight, togetherHighlight}
+	}
+	// Days together next to another count of days reads as the same number
+	// twice, so it yields when the picks already hold one.
+	daysShown := seen["active_days"] || seen["longest_streak"]
+	for _, record := range records {
+		rec, ok := record(r)
+		if !ok || seen[rec.ID] || rec.ID == "days_together" && daysShown {
+			continue
+		}
+		seen[rec.ID] = true
+		if len(picks) >= 3 {
+			picks[2] = rec
+		} else {
+			picks = append(picks, rec)
+		}
+		break
+	}
+
 	if len(picks) >= 2 {
 		return picks
 	}
-	if len(picks) == 1 && len(vol) > 1 {
-		for _, c := range vol[1:] {
+	if len(picks) == 1 {
+		for _, c := range vol {
 			if !seen[c.ID] {
 				return []Highlight{picks[0], c}
 			}

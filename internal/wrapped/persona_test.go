@@ -116,7 +116,7 @@ func TestEveryPersonaMapping(t *testing.T) {
 		{true, false, false}: "midnight_tinker", {true, false, true}: "night_philosopher",
 		{true, true, false}: "dj", {true, true, true}: "vampire_ceo",
 	}
-	names := map[string]string{"sprinter": "Sprinter", "storyteller": "Storyteller", "conductor": "Conductor", "dungeon_master": "Dungeon Master",
+	names := map[string]string{"sprinter": "Sprinter", "storyteller": "Storyteller", "conductor": "Conductor", "dungeon_master": "Game Master",
 		"midnight_tinker": "Midnight Tinker", "night_philosopher": "Night Philosopher", "dj": DJTitle, "vampire_ceo": "Vampire CEO"}
 	if len(Personas) != 8 {
 		t.Fatal("persona count")
@@ -369,6 +369,35 @@ func tipsFor(r Report) []string {
 	return ids
 }
 
+// TestPlaybookPicksOnePerTopicAndAdvice: every topic gets a tip before any
+// topic gets a second, the same advice never shows twice, and one agent
+// alone is never called the dominant one.
+func TestPlaybookPicksOnePerTopicAndAdvice(t *testing.T) {
+	r := Report{TokenSpread: &TokenSpread{WithCache: Spread{Sessions: MarathonMinSessions, Top10Percent: MarathonTopTenPercent, DayNight: DayNight{NightPercent: NightTokenPercent,
+		Total: 100}, ByAgent: map[string]DayNight{"codex": {Total: 90}, "claude": {Total: 10}}}},
+		Habits:  &Habits{Reexplain: &Reexplain{Continuations: ReexplainMinSessions, ContinuationLongOpening: ReexplainMinSessions}},
+		Overlap: &Overlap{ActiveMinutes: 100, OverlapMinutes: ParallelOverlapPercent},
+		Total:   Stats{Events: 100, LongestFocusMinutes: LongFocusMinutes}}
+	r.Total.HourHistogram[23] = 100
+	r.personaIn.Messages, r.personaIn.MedianUnits = 10, ChattyMedianUnits
+	// Everything fires: one tip each for tokens, words, crew and rhythm, and
+	// the card is full before any topic gets a second.
+	if got := tipsFor(r); !slices.Equal(got, []string{"marathon_sessions", "reexplaining", "parallel_sessions", "late_nights"}) {
+		t.Fatalf("one per topic: %v", got)
+	}
+	// With the night-token tip as the tokens pick, the rhythm slot moves past
+	// late_nights, which gives the same overnight advice, to the next rhythm tip.
+	r.TokenSpread.WithCache.Top10Percent = MarathonTopTenPercent - 1
+	if got := tipsFor(r); !slices.Equal(got, []string{"night_tokens", "reexplaining", "parallel_sessions", "long_focus"}) {
+		t.Fatalf("overnight advice once: %v", got)
+	}
+	// A single agent with recorded tokens is not a dominant agent.
+	alone := Report{TokenSpread: &TokenSpread{WithCache: Spread{DayNight: DayNight{Total: 100}, ByAgent: map[string]DayNight{"claude": {Total: 100}}}}}
+	if dominantAgent(alone) != "" || tokensBeat(alone).ID != "tokens_neutral" || len(tipsFor(alone)) != 0 {
+		t.Fatalf("single agent: dominant %q, beat %s, tips %v", dominantAgent(alone), tokensBeat(alone).ID, tipsFor(alone))
+	}
+}
+
 // TestTips: each tip shows only when its own trigger fires, at the exact
 // threshold, with a digit-free because line; none firing gives the fallback.
 func TestTips(t *testing.T) {
@@ -381,8 +410,10 @@ func TestTips(t *testing.T) {
 		Total: 100}, ByAgent: map[string]DayNight{"codex": {Total: DominantAgentPercent}, "claude": {Total: 100 - DominantAgentPercent}}}},
 		Habits: &Habits{Reexplain: &Reexplain{Continuations: ReexplainMinSessions, ContinuationLongOpening: 2}}}
 	at.personaIn.Messages, at.personaIn.MedianUnits = 10, ChattyMedianUnits
-	// Five tips fire at these thresholds; the card keeps the first four
-	// in Tips order so the playbook never overflows the footer.
+	// Five tips fire at these thresholds. Tokens and words each get their
+	// top tip first, spare room goes to the next ones in Tips order, and
+	// rich_context is left out: reexplaining already gives its advice (keep a
+	// notes file). Four fit, so the playbook never overflows the footer.
 	if got := tipsFor(at); !slices.Equal(got, []string{"marathon_sessions", "night_tokens", "one_agent_tokens", "reexplaining"}) {
 		t.Fatalf("at thresholds %v", got)
 	}
@@ -394,7 +425,7 @@ func TestTips(t *testing.T) {
 			t.Errorf("because %q", b)
 		}
 	}
-	if b := adviceCard(at).Vars["tips"].([]map[string]any)[2]["because"]; b != "Because Codex burned most of the tokens your logs recorded." {
+	if b := adviceCard(at).Vars["tips"].([]map[string]any)[2]["because"]; b != "Because Codex handled most of the tokens your logs recorded." {
 		t.Fatalf("one agent because %q", b)
 	}
 	var richBecause string

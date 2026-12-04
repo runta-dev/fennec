@@ -224,7 +224,7 @@ func TestTokensCard(t *testing.T) {
 	title := fmt.Sprintf(`<b>%02d</b> / Your title`, pos(r, "persona"))
 	models := fmt.Sprintf(`<b>%02d</b> / Your models`, pos(r, "models"))
 	for _, want := range []string{`id="card-1"><div class="wrap">`, `<b>01</b> / Your tokens`, `<b>02</b> / Your words`, models, title, playbook,
-		">903 million<", `<span class="sg">≈</span> <span class="r">Apollo 11 flight software × 602</span>`, "One small prompt for you, one giant leap for your agents.",
+		">903 million<", `<span class="sg">≈</span> <span class="r">the Linux kernel source × 2.3</span>`, "Decades of patches, in one sitting.",
 		"<div class=\"note\">Counted from local input, output and cached token logs.</div>"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("deck lacks %q", want)

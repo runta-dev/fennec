@@ -18,16 +18,15 @@ type tokenEvent struct {
 // TopSessions is how many of the biggest sessions TokenSpread sums.
 const TopSessions = 10
 
-// Night is 18:00 up to but not including 06:00 local time; 06:00 is day
-// and 18:00 is night.
+// Night for tokens is the persona's night window (see IsNightHour): 19:00 up
+// to but not including 06:00 local time; 06:00 is day and 19:00 is night.
 const (
-	NightStarts = 18
-	NightEnds   = 6
+	NightStarts = NightFrom
+	NightEnds   = NightTo
 )
 
 func isNight(ms int64, loc *time.Location) bool {
-	h := time.UnixMilli(ms).In(loc).Hour()
-	return h >= NightStarts || h < NightEnds
+	return IsNightHour(time.UnixMilli(ms).In(loc).Hour())
 }
 
 // DayNight splits tokens by the local hour of each token event.
