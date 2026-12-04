@@ -42,7 +42,7 @@ func EnsureAgentScript(agent Agent) (string, error) {
 	if agent.ID == "zcode" && agent.Version == "latest" {
 		return zcodeInstallScript, nil
 	}
-	if (agent.ID == "cursor" || agent.ID == "grok" || agent.ID == "agy" || agent.ID == "inkwell") && agent.Version == "latest" {
+	if (agent.ID == "cursor" || agent.ID == "grok" || agent.ID == "agy") && agent.Version == "latest" {
 		return ensureVendorAgentScript(agent.ID), nil
 	}
 	pkg, ok := map[string]string{"claude": "@anthropic-ai/claude-code", "codex": "@openai/codex", "pi": "@earendil-works/pi-coding-agent", "opencode": "@opencode/cli", "kimi": "@moonshot-ai/kimi-code"}[agent.ID]

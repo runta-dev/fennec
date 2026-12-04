@@ -109,8 +109,8 @@ func TestFennecDesktopEntriesOnlyWhileOn(t *testing.T) {
 	}
 
 	panel := readRepoFile(t, "native/macos/UI/panel.js")
-	if !strings.Contains(panel, "const fennecDesktopOn = () => fennecDesktopAvailable && fennecDesktopEnabled;") || !strings.Contains(panel, "if (!fennecDesktopOn()) return;") {
-		t.Error("the panel's Add my own agent row (opens the window) must be gated on Fennec Desktop being on")
+	if strings.Contains(panel, "add-own-agent") || strings.Contains(panel, "ui.add_my_own_agent") {
+		t.Error("the panel must not expose the removed Add my own agent row")
 	}
 	swift := readRepoFile(t, "native/macos/Fennec.swift")
 	menu := strings.Index(swift, `L10n.text("ui.open_fennec_window"`)

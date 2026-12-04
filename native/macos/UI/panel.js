@@ -50,7 +50,6 @@ function gatewayProviderIconSpec(provider) {
     xai: { src: 'icons/xai.svg', mono: true },
     grok: { src: 'icons/xai.svg', mono: true },
     agy: { src: 'icons/antigravity-color.svg', mono: false },
-    inkwell: { src: 'icons/inkwell.svg', mono: true },
     devin: { src: 'icons/devin.svg', mono: false },
     copilot: { src: 'icons/copilot-color.svg', mono: false },
     'github-copilot': { src: 'icons/copilot-color.svg', mono: false },
@@ -324,6 +323,7 @@ window.openAgentsTab = id => {
 };
 
 window.renderAgents = agents => {
+  agents = (agents || []).filter(agent => agent && agent.cloudSupported);
   detectedAgents = agents;
   if (agentFoldTimer !== null || agentLocationTimer !== null || agentEffortEditing || modelSaving) { pendingAgentRender = true; return; }
   const list = document.querySelector('#agent-list');
@@ -367,20 +367,9 @@ window.renderAgents = agents => {
     // agy only uses its own (the Mac's) Google sign-in: through Magpie it would be a
     // reverse proxy of Google's Gemini service, which can get the account suspended.
     const nativeOnly = configAgent === 'cursor' || configAgent === 'agy';
-    // inkwell has no account and no Magpie switch: it uses the model its own
-    // config names, which Fennec points at the Magpie gateway on first launch.
-    const plainAgent = configAgent === 'inkwell';
-    const nativeModelPicker = !['cursor','grok','opencode','agy','inkwell'].includes(configAgent);
-    const magpieAvailable = magpieEnabled && !nativeOnly && !plainAgent;
+    const nativeModelPicker = !['cursor','grok','opencode','agy'].includes(configAgent);
+    const magpieAvailable = magpieEnabled && !nativeOnly;
     const agentMagpie = magpieAvailable && !magpieOffAgents.has(configAgent);
-    if(!agent.cloudSupported){
-      head.disabled=true;
-      head.removeAttribute('aria-expanded');head.removeAttribute('aria-controls');
-      head.classList.add('agent-coming-soon');
-      state.textContent="[[i18n:ui.coming_soon]]";arrow.remove();
-      if(expandedAgent===agent.id)expandedAgent=null;
-      article.append(head);list.append(article);continue;
-    }
     const detail = document.createElement('div');
     detail.className = 'detail';
     detail.id = `detail-${agent.id}`;
@@ -397,7 +386,7 @@ window.renderAgents = agents => {
     head.onclick = () => {
       expandedAgent = expandedAgent === agent.id ? null : agent.id;
       if(expandedAgent && agentMagpie && !takeoverAgents.has(agent.id))loadLocalGatewayModel(configAgent);
-      if(expandedAgent && !agentMagpie && !plainAgent){loadNativeAccount(configAgent,takeoverAgents.has(agent.id)?'cloud':'local');if(takeoverAgents.has(agent.id)&&nativeModelPicker)loadNativeModel(configAgent);}
+      if(expandedAgent && !agentMagpie){loadNativeAccount(configAgent,takeoverAgents.has(agent.id)?'cloud':'local');if(takeoverAgents.has(agent.id)&&nativeModelPicker)loadNativeModel(configAgent);}
       list.querySelectorAll('.agent-head').forEach(button => {
         const body = document.getElementById(button.getAttribute('aria-controls'));
         if (!body) return;
@@ -479,7 +468,7 @@ window.renderAgents = agents => {
        }
       }
       if (agentMagpie && route?.status === 'model_selection_required') {statusNode.textContent='';statusNode.hidden=true;}
-      if(!agentMagpie && !plainAgent){
+      if(!agentMagpie){
         const location=enabled?'cloud':'local';const key=configAgent+':'+location;const account=nativeAccountStates.get(key);
         if(expandedAgent===agent.id&&!account&&!nativeAccountPending.has(key))loadNativeAccount(configAgent,location);
         statusNode.hidden=true;statusNode.textContent='';
@@ -632,19 +621,6 @@ window.renderAgents = agents => {
     article.append(head, fold);
     list.append(article);
   }
-  // JAR-13: the last row asks for an agent Fennec does not list yet. It opens
-  // the Fennec window's New Request box, where the person describes the agent,
-  // so it is there only while Fennec Desktop is on (FEN-320).
-  if (!fennecDesktopOn()) return;
-  const add = document.createElement('article');
-  add.className = 'agent agent-add';
-  const addHead = document.createElement('button');
-  addHead.type = 'button';
-  addHead.className = 'agent-head';
-  addHead.innerHTML = `<span class="agent-icon agent-add-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></svg></span><span class="agent-name">[[i18n:ui.add_my_own_agent]]</span><span class="chevron" style="margin-left:auto">${chevron}</span>`;
-  addHead.onclick = () => send('add-own-agent');
-  add.append(addHead);
-  list.append(add);
 };
 window.renderLogin = (message, busy) => {
   const notice = document.querySelector('#notice');
@@ -815,7 +791,7 @@ window.renderRuntimes = (rows, message) => {
       item.append(disclosure);
     }
     info.append(name);
-    const agentIcons={claude:"claudecode-color.svg",codex:"codex-color.svg",pi:"pi.svg",opencode:"opencode.svg",zcode:"zcode-color.svg",kimi:"kimi-color.svg",devin:"devin.svg",grok:"xai.svg",cursor:"cursor.svg",agy:"antigravity-color.svg",inkwell:"inkwell.svg"};
+    const agentIcons={claude:"claudecode-color.svg",codex:"codex-color.svg",pi:"pi.svg",opencode:"opencode.svg",zcode:"zcode-color.svg",kimi:"kimi-color.svg",grok:"xai.svg",cursor:"cursor.svg",agy:"antigravity-color.svg"};
     const identity=document.createElement('span');identity.className='session-agent-identity';
     if(agentIcons[row.agent]){const icon=document.createElement("img");icon.className="agent-icon session-agent-icon";icon.src="icons/"+agentIcons[row.agent];icon.alt=row.agent;icon.title=row.agent;icon.draggable=false;identity.append(icon);}
     else{identity.innerHTML='<svg class="session-agent-fallback" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="m5 7 3 3-3 3m6 0h4"/></svg>';}

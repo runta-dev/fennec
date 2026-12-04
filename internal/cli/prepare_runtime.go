@@ -38,7 +38,7 @@ type preparationRetainer struct {
 func preparedAgentIDs(cloudIDs []string, installed, selected map[string]bool) []string {
 	var ids []string
 	for _, id := range cloudIDs {
-		if len(installed) > 0 && !installed[id] && !selected[id] && id != "cursor" && id != "grok" && id != "opencode" && id != "agy" && id != "inkwell" {
+		if len(installed) > 0 && !installed[id] && !selected[id] && id != "cursor" && id != "grok" && id != "opencode" && id != "agy" {
 			continue
 		}
 		ids = append(ids, id)

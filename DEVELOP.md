@@ -27,9 +27,8 @@ submodules (see `desktop/README.md`). Without it the bundle has no
 it, Settings shows a **Fennec Desktop** switch (`fennec_desktop`, also
 `fen settings fennec-desktop on|off`), off by default (FEN-320). On, the window
 opens at launch, on reopening Fennec and from the menu bar's right-click menu
-("Open Fennec window"); off, nothing starts it, that menu item and the Agents
-tab's "Add my own agent" row are hidden, and turning it off closes a running
-window. Release builds always include it (see "Signed macOS releases"), so every
+("Open Fennec window"); off, nothing starts it, that menu item is hidden, and
+turning it off closes a running window. Release builds always include it (see "Signed macOS releases"), so every
 user has the switch.
 
 Local builds are versioned `0.3.<MMDDHHMM>-dev` (Singapore time), shown in the menu

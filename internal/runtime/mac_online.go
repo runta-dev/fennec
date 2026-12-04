@@ -230,5 +230,5 @@ func reportedAgent(app string) string {
 }
 
 func notificationAgent(agent string) bool {
-	return map[string]bool{"codex": true, "claude": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}[agent]
+	return map[string]bool{"codex": true, "claude": true, "pi": true, "opencode": true, "kimi": true, "cursor": true, "grok": true, "agy": true}[agent]
 }

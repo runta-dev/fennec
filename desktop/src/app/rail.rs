@@ -276,9 +276,7 @@ impl FennecWindow {
         cx.notify();
     }
 
-    /// What the menu bar app asks (commands.rs). New request: the panel's Add
-    /// my own agent row (JAR-13) lands in the channel's box, started with
-    /// the catalog's starter text when the box holds no draft of its own.
+    /// What the window command channel asks (commands.rs).
     pub(super) fn run_command(
         &mut self,
         command: crate::commands::Command,
@@ -287,18 +285,6 @@ impl FennecWindow {
     ) {
         match command {
             crate::commands::Command::Preview { url } => { self.open_file_preview(&url, window, cx); }
-            crate::commands::Command::NewRequest { starter } => {
-                self.focus_new_request(window, cx);
-                let target = self.main.input.clone();
-                if !starter.is_empty() && target.read(cx).value().trim().is_empty() {
-                    let text = crate::i18n::t(&starter);
-                    target.update(cx, |s, cx| {
-                        s.set_value("", window, cx);
-                        s.insert(text, window, cx);
-                    });
-                }
-                window.activate_window();
-            }
         }
     }
 

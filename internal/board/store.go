@@ -113,7 +113,7 @@ func (p Project) FirstWorker() string {
 }
 
 // Agents that can work on requests (the cloud runtime's launchable agents).
-var Agents = map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}
+var Agents = map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "agy": true}
 
 type Worker struct {
 	Agent string `json:"agent"`

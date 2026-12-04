@@ -215,7 +215,6 @@ pub fn agent_icon(agent: &str) -> Option<&'static str> {
         _ if a.contains("grok") || a.contains("xai") => "xai",
         _ if a == "pi" => "pi",
         _ if a == "agy" || a.contains("antigravity") => "antigravity",
-        _ if a.contains("inkwell") => "inkwell",
         _ => return None,
     })
 }
@@ -234,7 +233,6 @@ pub fn agent_name(agent: &str) -> &str {
         Some("xai") => "Grok",
         Some("pi") => "Pi",
         Some("antigravity") => "Antigravity CLI",
-        Some("inkwell") => "inkwell",
         _ => agent,
     }
 }

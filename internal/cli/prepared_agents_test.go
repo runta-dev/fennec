@@ -11,13 +11,13 @@ import (
 )
 
 func TestPreparedAgentIDs(t *testing.T) {
-	cloud := []string{"claude", "codex", "pi", "kimi", "cursor", "grok", "opencode", "agy", "inkwell"}
+	cloud := []string{"claude", "codex", "pi", "kimi", "cursor", "grok", "opencode", "agy"}
 	installed := map[string]bool{"cursor": true}
-	want := []string{"cursor", "grok", "opencode", "agy", "inkwell"}
+	want := []string{"cursor", "grok", "opencode", "agy"}
 	if got := preparedAgentIDs(cloud, installed, nil); !reflect.DeepEqual(got, want) {
 		t.Fatalf("unselected = %v, want %v", got, want)
 	}
-	want = []string{"codex", "cursor", "grok", "opencode", "agy", "inkwell"}
+	want = []string{"codex", "cursor", "grok", "opencode", "agy"}
 	if got := preparedAgentIDs(cloud, installed, map[string]bool{"codex": true}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("codex selected = %v, want %v", got, want)
 	}

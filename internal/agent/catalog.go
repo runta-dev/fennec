@@ -29,18 +29,12 @@ var catalog = []definition{
 	{"pi", "Pi", "pi.svg", []string{"pi"}, []string{".pi/agent/settings.json"}, nil, true},
 	{"kimi", "Kimi Code", "kimi-color.svg", []string{"kimi"}, []string{".kimi-code/config.toml"}, nil, true},
 	{"zcode", "ZCode", "zcode-color.svg", []string{"zcode"}, []string{".zcode/v2/provider_config.json"}, nil, true},
-	{"claude-desktop", "Claude Desktop", "claude-color.svg", nil, nil, []string{"Claude.app"}, false},
 	{"opencode", "OpenCode", "opencode.svg", []string{"opencode"}, []string{".config/opencode/opencode.json", ".config/opencode/opencode.jsonc"}, nil, true},
-	{"devin", "Devin", "devin.svg", []string{"devin"}, nil, nil, false},
 	// 'grok' is also an unrelated program: do not treat PATH alone as evidence.
 	{"grok", "Grok Build", "xai.svg", nil, []string{".grok/config.toml", ".grok/auth.json"}, nil, true},
-	{"gemini", "Gemini CLI", "geminicli-color.svg", []string{"gemini"}, []string{".gemini/settings.json"}, nil, false},
 	{"cursor", "Cursor CLI", "cursor.svg", []string{"cursor-agent"}, []string{".cursor/cli-config.json"}, nil, true},
-	{"copilot", "Copilot CLI", "copilot-color.svg", []string{"copilot"}, []string{".copilot/config.json"}, nil, false},
 	// Antigravity CLI keeps its files in ~/.gemini/antigravity-cli; ~/.gemini alone is also Gemini CLI's.
 	{"agy", "Antigravity CLI", "antigravity-color.svg", []string{"agy"}, []string{".gemini/antigravity-cli/settings.json"}, nil, true},
-	// inkwell (github.com/shiqimei/inkwell) runs on a local model through the Magpie gateway.
-	{"inkwell", "inkwell", "inkwell.svg", []string{"inkwell"}, []string{".inkwell/config.json"}, nil, true},
 }
 
 func searchPaths(home string) []string {
@@ -108,23 +102,17 @@ func Discover() []Agent {
 	return discoverAt(home, searchPaths(home), []string{"/Applications", filepath.Join(home, "Applications")})
 }
 
-// PanelCatalog keeps cloud entry points visible without claiming installation.
-// Local-only Claude Desktop and Devin require an installed application/binary;
-// a saved configuration or placeholder must not advertise them to every user.
+// PanelCatalog keeps supported cloud entry points visible without claiming installation.
 func PanelCatalog(discovered []Agent) []Agent {
-	fixed := map[string]bool{"claude": true, "codex": true, "pi": true, "kimi": true, "zcode": true, "opencode": true, "grok": true, "cursor": true, "agy": true, "inkwell": true}
 	byID := map[string]Agent{}
 	for _, item := range discovered {
-		if item.ID == "claude-desktop" && (!item.Installed || item.Evidence != "application") || item.ID == "devin" && (!item.Installed || item.Evidence != "executable") {
-			continue
-		}
 		byID[item.ID] = item
 	}
-	result := []Agent{}
+	result := make([]Agent, 0, len(catalog))
 	for _, definition := range catalog {
 		if item, ok := byID[definition.id]; ok {
 			result = append(result, item)
-		} else if fixed[definition.id] {
+		} else {
 			result = append(result, Agent{ID: definition.id, Name: definition.name, Icon: definition.icon, Cloud: definition.cloud})
 		}
 	}
@@ -133,7 +121,7 @@ func PanelCatalog(discovered []Agent) []Agent {
 
 // These cloud agents are available even when this Mac has no CLI installation.
 func CloudAgentIDs() []string {
-	return []string{"claude", "codex", "pi", "kimi", "zcode", "cursor", "grok", "opencode", "agy", "inkwell"}
+	return []string{"claude", "codex", "pi", "kimi", "zcode", "cursor", "grok", "opencode", "agy"}
 }
 
 // CodexDesktopID is ChatGPT.app's Codex (bundle com.openai.codex). Its codex

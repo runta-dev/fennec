@@ -13,11 +13,6 @@ struct AgentsView: View {
                         agentRow(agent, last: index == AgentKind.allCases.count - 1)
                     }
                 }
-                GroupHeader(title: L10n.text("ui.coming_soon")).padding(.horizontal, -18)
-                ListCard {
-                    ListRow(title: "Gemini CLI", titleColor: Theme.fg3)
-                    ListRow(title: "Copilot CLI", titleColor: Theme.fg3, showDivider: false)
-                }
             }
             .padding(16)
         }

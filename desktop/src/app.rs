@@ -583,7 +583,7 @@ impl FennecWindow {
         #[cfg(target_os = "macos")]
         this.follow_computer_endpoint(window, cx);
         if connect {this.follow_board(window, cx);}
-        // What the menu bar app asks (commands.rs): Add my own agent (JAR-13).
+        // What the window command channel asks (commands.rs).
         if let Some(commands) = connect.then(crate::commands::take).flatten() {
             this._tasks.push(cx.spawn_in(window, async move |this, cx| {
                 while let Ok(command) = commands.recv().await {

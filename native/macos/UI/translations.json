@@ -317,7 +317,6 @@
     "ui.fennec_desktop": {"en-US": "Fennec Desktop", "ja": "Fennec Desktop", "ko": "Fennec Desktop", "zh-CN": "Fennec Desktop", "zh-TW": "Fennec Desktop"},
     "ui.alpha": {"en-US": "Alpha", "en-GB": "Alpha", "zh-CN": "Alpha 版", "zh-TW": "Alpha 版", "ja": "アルファ版", "ko": "알파"},
     "desktop.add_worker": {"en-US": "Add worker…", "zh-CN": "添加 worker…"},
-    "desktop.add_own_agent_draft": {"en-US": "Add my own agent to Fennec: ", "zh-CN": "在 Fennec 里添加我自己的 agent："},
     "desktop.agents": {"en-US": "Agents", "zh-CN": "Agents"},
     "desktop.agent": {"en-US": "Agent", "zh-CN": "Agent"},
     "desktop.dispatch": {"en-US": "Scheduling", "zh-CN": "调度"},
@@ -2062,13 +2061,6 @@
       "zh-CN": "云端接管",
       "zh-TW": "雲端接管"
     },
-    "ui.cloud_takeover_coming_soon": {
-      "en-US": "Cloud takeover coming soon",
-      "ja": "クラウド移行は近日公開",
-      "ko": "클라우드 전환 준비 중",
-      "zh-CN": "云端接管即将开放",
-      "zh-TW": "雲端接管即將開放"
-    },
     "ui.cloud_takeover_is_not_available_yet": {
       "en-US": "Cloud takeover is not available yet",
       "ja": "クラウド移行はまだ利用できません",
@@ -2167,13 +2159,6 @@
       "ko": "ChatGPT.app이 다시 시작되어 이 Mac에서 다시 실행되며, 진행 중인 모든 대화가 중단됩니다.",
       "zh-CN": "ChatGPT.app 将重启并切回本机运行，所有正在进行的会话都会中断，是否继续？",
       "zh-TW": "ChatGPT.app 將重新啟動並切回本機執行，所有進行中的對話都會中斷，是否繼續？"
-    },
-    "ui.coming_soon": {
-      "en-US": "Coming soon",
-      "ja": "近日対応予定",
-      "ko": "곧 지원 예정",
-      "zh-CN": "即将支持",
-      "zh-TW": "即將支援"
     },
     "ui.command_copied_paste_it_into_your_terminal_to_connect": {
       "en-US": "Command copied. Paste it into your terminal to connect.",
@@ -4076,7 +4061,6 @@
       "zh-TW": "連線環境"
     },
     "ui.add_credits": {"en-GB": "Add credits", "en-US": "Add credits", "ja": "クレジットを追加", "ko": "크레딧 충전", "zh-CN": "充值", "zh-TW": "儲值"},
-    "ui.add_my_own_agent": {"en-GB": "Add my own agent", "en-US": "Add my own agent", "ja": "自分のエージェントを追加", "ko": "내 에이전트 추가", "zh-CN": "添加我自己的 agent", "zh-TW": "新增我自己的 agent"},
     "ui.new_size_after_idle_restart": {"en-GB": "new size after an idle restart", "en-US": "new size after an idle restart", "ja": "アイドル時の再起動後に新しいサイズ", "ko": "유휴 시 재시작 후 새 사양 적용", "zh-CN": "空闲重启后生效新规格", "zh-TW": "閒置重新啟動後套用新規格"},
     "ios.cloud_computer_paused": {"en-GB": "Cloud computer paused", "en-US": "Cloud computer paused", "ja": "クラウドコンピュータは一時停止中です", "ko": "클라우드 컴퓨터 일시 중지됨", "zh-CN": "云电脑已暂停", "zh-TW": "雲端電腦已暫停"},
     "ui.saving_plan_title": {"en-GB": "Runta saving plan", "en-US": "Runta saving plan", "ja": "Runta 月額節約プラン", "ko": "Runta 월간 절약 요금제", "zh-CN": "Runta 月度节省计划", "zh-TW": "Runta 月度節省計畫"},

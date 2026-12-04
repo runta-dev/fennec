@@ -33,7 +33,7 @@ func TestDiscoveryEvidence(t *testing.T) {
 }
 
 func TestCloudCatalogDoesNotDependOnInstallation(t *testing.T) {
-	expected := []string{"claude", "codex", "pi", "kimi", "zcode", "opencode", "grok", "cursor", "agy", "inkwell"}
+	expected := []string{"claude", "codex", "pi", "kimi", "zcode", "opencode", "grok", "cursor", "agy"}
 	empty := PanelCatalog(nil)
 	if len(empty) != len(expected) {
 		t.Fatal(empty)
@@ -92,22 +92,7 @@ func TestPanelListOrdersCodexDesktopFirst(t *testing.T) {
 	}
 }
 
-func TestComingSoonFollowsEverySupportedHarness(t *testing.T) {
-	panel := panelList([]Agent{{ID: "gemini", Installed: true}, {ID: "copilot", Installed: true}}, nil)
-	unsupported := false
-	for _, entry := range panel {
-		if !entry.Cloud {
-			unsupported = true
-		} else if unsupported {
-			t.Fatalf("supported harness %s follows Coming soon", entry.ID)
-		}
-	}
-	if !unsupported {
-		t.Fatal("missing Coming soon entries")
-	}
-}
-
-func TestLocalOnlyEntriesRequireInstalledApplicationsOrExecutables(t *testing.T) {
+func TestCatalogExcludesUnsupportedAgents(t *testing.T) {
 	home, apps := t.TempDir(), t.TempDir()
 	bin := filepath.Join(home, "bin")
 	write := func(path, data string, mode os.FileMode) {
@@ -119,49 +104,29 @@ func TestLocalOnlyEntriesRequireInstalledApplicationsOrExecutables(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	check := func(claude, devin bool) {
-		t.Helper()
-		entries := panelList(discoverAt(home, []string{bin}, []string{apps}), []string{apps})
-		found := map[string]bool{}
-		for _, item := range entries {
-			found[item.ID] = true
-		}
-		if found["claude-desktop"] != claude || found["devin"] != devin {
-			t.Fatalf("unexpected local-only entries: %+v", entries)
-		}
-	}
-	check(false, false)
-	// Configuration remnants and incomplete application bundles are not installs.
-	for _, file := range []string{"Library/Application Support/Claude/claude_desktop_config.json", ".config/devin/config.json", "Library/Application Support/devin/config.json"} {
-		write(filepath.Join(home, file), "{}", 0600)
-	}
 	write(filepath.Join(apps, "Claude.app/Contents/Info.plist"), "plist", 0600)
-	check(false, false)
-	claudeBinary := filepath.Join(apps, "Claude.app/Contents/MacOS/Claude")
-	devinBinary := filepath.Join(bin, "devin")
-	write(claudeBinary, "installed application", 0700)
-	write(devinBinary, "not executable yet", 0600)
-	check(true, false)
-	if err := os.Chmod(devinBinary, 0700); err != nil {
-		t.Fatal(err)
+	write(filepath.Join(apps, "Claude.app/Contents/MacOS/Claude"), "app", 0700)
+	for _, name := range []string{"devin", "gemini", "copilot", "inkwell"} {
+		write(filepath.Join(bin, name), "bin", 0700)
 	}
-	check(true, true)
-	if err := os.Remove(claudeBinary); err != nil {
-		t.Fatal(err)
+	discovered := discoverAt(home, []string{bin}, []string{apps})
+	if len(discovered) != 0 {
+		t.Fatalf("unsupported agents discovered: %+v", discovered)
 	}
-	write(devinBinary, "#!/bin/sh\n# Fennec managed launcher v1\n", 0700)
-	check(false, false)
-}
-
-func TestPanelRejectsLocalOnlyPlaceholdersAndConfigurationEvidence(t *testing.T) {
-	for _, evidence := range []string{"", "configuration"} {
-		for _, installed := range []bool{false, true} {
-			entries := PanelCatalog([]Agent{{ID: "claude-desktop", Installed: installed, Evidence: evidence}, {ID: "devin", Installed: installed, Evidence: evidence}})
-			for _, item := range entries {
-				if item.ID == "claude-desktop" || item.ID == "devin" {
-					t.Fatalf("unverified local entry: %+v", item)
-				}
-			}
+	panel := panelList([]Agent{
+		{ID: "claude-desktop", Installed: true, Evidence: "application"},
+		{ID: "devin", Installed: true, Evidence: "executable"},
+		{ID: "gemini", Installed: true, Evidence: "executable"},
+		{ID: "copilot", Installed: true, Evidence: "executable"},
+		{ID: "inkwell", Installed: true, Evidence: "executable"},
+	}, []string{apps})
+	for _, entry := range panel {
+		if !entry.Cloud {
+			t.Fatalf("unsupported entry in panel: %+v", entry)
+		}
+		switch entry.ID {
+		case "claude-desktop", "devin", "gemini", "copilot", "inkwell":
+			t.Fatalf("removed agent leaked into panel: %+v", entry)
 		}
 	}
 }

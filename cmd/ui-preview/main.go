@@ -130,8 +130,7 @@ const previewAgents=[
  {id:'claude',name:'Claude Code',icon:'claudecode-color.svg',installed:true,cloudSupported:true},
  {id:'pi',name:'Pi',icon:'pi.svg',installed:true,cloudSupported:true},
  {id:'kimi',name:'Kimi Code',icon:'kimi-color.svg',installed:true,cloudSupported:true},
- {id:'claude-desktop',name:'Claude Desktop',icon:'claude-color.svg',installed:false,cloudSupported:false},
- {id:'opencode',name:'OpenCode',icon:'opencode.svg',installed:false,cloudSupported:false}];
+ {id:'opencode',name:'OpenCode',icon:'opencode.svg',installed:false,cloudSupported:true}];
 const nowMS=Date.now();
 let previewAuditEntries=[
  {id:'aud-1',timestamp_ms:nowMS-45000,kind:'exec',command:'cat ~/.ssh/id_ed25519',workdir:'/Users/developer/repos/fennec',sandbox_mode:'workspace',network_allowed:false,decision:'sandbox_blocked',blocked:true,exit_code:1,duration_ms:9,detail:'sandbox-exec: /Users/developer/.ssh/id_ed25519: Operation not permitted'},

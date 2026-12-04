@@ -69,7 +69,7 @@ import re
 import statistics
 import sys
 
-AGENTS = {"claude", "codex", "pi", "opencode", "kimi", "zcode", "cursor", "grok", "agy", "inkwell"}
+AGENTS = {"claude", "codex", "pi", "opencode", "kimi", "zcode", "cursor", "grok", "agy"}
 NON_PEOPLE = {"system", "owner", "fennec"}
 NEEDS_YOU_ENDS = {"you", "asking", "stalled", "failed", "stopped", "unknown", "input_unknown", "not_started"}
 STUCK_ENDS = NEEDS_YOU_ENDS - {"you", "asking"}

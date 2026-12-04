@@ -12,8 +12,7 @@
     ['cursor', 'Cursor CLI', 'cursor.svg'],
     ['kimi', 'Kimi Code', 'kimi-color.svg'],
     ['zcode', 'ZCode', 'zcode-color.svg'],
-    ['claude-desktop', 'Claude Desktop', 'claude-color.svg'],
-  ].map(([id, name, icon], i) => ({ id, name, icon, installed: true, cloudSupported: i < 9 }));
+  ].map(([id, name, icon]) => ({ id, name, icon, installed: true, cloudSupported: true }));
   let prefs = { magpie: false, theme: 'light', language: 'en-US', permission_mode: 'auto', initialized: true, get_started_hidden: true };
   let selected = agents.filter(a => a.cloudSupported).map(a => a.id);
   let entries = [], currentTab = 'agents', automatic = false;

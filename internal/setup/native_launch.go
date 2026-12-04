@@ -55,9 +55,6 @@ func NativeAgent(home, agent string) bool {
 	if agents.NativeOnly(agent) {
 		return true
 	}
-	if agents.GatewayOnly(agent) {
-		return false
-	}
 	mode, ok := readAgentMode(home)
 	if !ok || mode.Native || slices.Contains(mode.NativeAgents, agent) {
 		return true

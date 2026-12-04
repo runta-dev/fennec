@@ -73,7 +73,7 @@ func TestOperationsGolden(t *testing.T) {
 		{name: "native_account opencode signed in", op: Operation{Kind: "native_account", NativeModel: &setup.NativeModelSelection{Agent: "opencode"}},
 			native: map[string]string{"opencode/data/opencode/auth.json": `{"openai":{"type":"oauth","access":"secret-access-token","refresh":"secret-refresh-token","expires":1},"anthropic":{"type":"api","key":"secret-api-key"},"empty":{"type":"api","key":""}}`},
 			secret: "secret-"},
-		{name: "native_account unsupported", op: Operation{Kind: "native_account", NativeModel: &setup.NativeModelSelection{Agent: "inkwell"}}},
+		{name: "native_account unsupported", op: Operation{Kind: "native_account", NativeModel: &setup.NativeModelSelection{Agent: "nope"}}},
 		{name: "native_account_logout codex", op: Operation{Kind: "native_account_logout", NativeModel: &setup.NativeModelSelection{Agent: "codex"}}, native: map[string]string{"codex/auth.json": `{"auth_mode":"chatgpt","tokens":{"access_token":"cloud-token"}}`}},
 		{name: "native_account_logout signed out", op: Operation{Kind: "native_account_logout", NativeModel: &setup.NativeModelSelection{Agent: "codex"}}},
 		{name: "native_account_logout unsupported", op: Operation{Kind: "native_account_logout", NativeModel: &setup.NativeModelSelection{Agent: "nope"}}},

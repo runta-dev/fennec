@@ -12,7 +12,7 @@ type CloudAgent struct {
 }
 
 // CloudAgentIDs are the agents a phone can start, by launcher ID.
-var CloudAgentIDs = []string{"claude", "codex", "pi", "kimi", "zcode", "cursor", "grok", "opencode", "agy", "inkwell"}
+var CloudAgentIDs = []string{"claude", "codex", "pi", "kimi", "zcode", "cursor", "grok", "opencode", "agy"}
 
 // CloudAgents reports CloudAgent for every agent in CloudAgentIDs.
 func CloudAgents(home string) map[string]CloudAgent {
@@ -24,9 +24,6 @@ func CloudAgents(home string) map[string]CloudAgent {
 			state.Account = "unavailable"
 		}
 		_, state.Magpie = readConfiguredMagpieModel(home, agent)
-		if agent == "inkwell" {
-			state.Magpie = inkwellReady(home)
-		}
 		state.Ready = state.Account == "signed_in" || state.Magpie
 		agents[agent] = state
 	}

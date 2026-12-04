@@ -1856,14 +1856,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "tailnet-open-login": if let url = tailnetAuthURL { NSWorkspace.shared.open(url) }
         case "open-remote-login": if let url = URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension") { NSWorkspace.shared.open(url) }
         case "export-logs": exportLogs()
-        // JAR-13: Add my own agent opens the Fennec window's New Request box.
-        case "add-own-agent":
-            if fennecDesktopOn {
-                popupPresentationID = nil
-                popup.orderOut(nil)
-                pushDesktopState()
-                desktop.newRequest(starter: "add_own_agent_draft")
-            }
         case "open-dashboard": if let url = URL(string: activeDashboardURL), url.scheme == "https" { NSWorkspace.shared.open(url) }
         // Fennec plans and top-ups live on the Runta dashboard billing page.
         case "open-billing":
