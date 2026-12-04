@@ -52,6 +52,9 @@ grep -E "Executed [0-9]+ tests" "$output/ui.log" | tail -1
 codesign -d --entitlements :- "$(find "$HOME/.cache/fennec-ios-push/DerivedData/Build/Products" -path '*iphonesimulator/Fennec.app' -maxdepth 3 | head -1)" 2>/dev/null \
     | grep -A1 aps-environment || echo "WARN: no aps-environment in the simulator build's entitlements"
 
+# xcodebuild may have shut the simulator down after the test.
+xcrun simctl boot "$device" 2>/dev/null || true
+xcrun simctl bootstatus "$device" -b >/dev/null
 container=$(xcrun simctl get_app_container "$device" com.runta.fennec.ios data)
 handle=$(cat "$container/Documents/push-handle.txt")
 echo "handle: ${#handle} characters (not printed)"
