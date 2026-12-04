@@ -17,12 +17,12 @@ import (
 // dark "<Name>," span, then gray "you are...". Blank stays "You are...".
 func TestPersonaPreRevealLede(t *testing.T) {
 	r := report(t)
-	deck, err := Deck(r, Options{Name: "Ke"})
+	deck, err := Deck(r, Options{Name: "Alex"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	page := string(deck)
-	if !strings.Contains(page, `<div class="lede"><span class="pre-lede"><span class="who">Ke,</span> you are&hellip;</span><span class="rev-lede"><span class="who">Ke,</span> you&#39;re the</span></div>`) {
+	if !strings.Contains(page, `<div class="lede"><span class="pre-lede"><span class="who">Alex,</span> you are&hellip;</span><span class="rev-lede"><span class="who">Alex,</span> you&#39;re the</span></div>`) {
 		t.Fatalf("named pre-lede missing: %s", ledeOf(page))
 	}
 	blank, err := Deck(r, Options{Name: "   "})
@@ -59,13 +59,13 @@ func ledeOf(page string) string {
 // frame: class pre, the named pre-lede, and the CSS that blacks out the art.
 func TestPersonaPreRevealCard(t *testing.T) {
 	r := report(t)
-	page, err := PersonaPreRevealCard(r, "Ke")
+	page, err := PersonaPreRevealCard(r, "Alex")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(page)
 	body := s[strings.Index(s, "<body"):]
-	for _, want := range []string{`<body class="single">`, `<section class="card c5 pre"`, `<span class="pre-lede"><span class="who">Ke,</span> you are&hellip;</span>`} {
+	for _, want := range []string{`<body class="single">`, `<section class="card c5 pre"`, `<span class="pre-lede"><span class="who">Alex,</span> you are&hellip;</span>`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("pre-reveal card lacks %q", want)
 		}
@@ -83,7 +83,7 @@ func TestPersonaPreRevealCard(t *testing.T) {
 		t.Fatal("blank pre-reveal card must stay You are... with no name")
 	}
 	// The revealed capture entry point is unchanged.
-	if p, _ := CardOpts(r, pos(r, "persona"), Options{Name: "Ke"}); strings.Contains(string(p)[strings.Index(string(p), "<body"):], "pre-lede") {
+	if p, _ := CardOpts(r, pos(r, "persona"), Options{Name: "Alex"}); strings.Contains(string(p)[strings.Index(string(p), "<body"):], "pre-lede") {
 		t.Fatal("CardOpts must stay the revealed persona")
 	}
 }
@@ -208,7 +208,7 @@ func TestStartCardCapturePaintsFoxAndHeadline(t *testing.T) {
 		t.Skipf("chrome did not start: %v", err)
 	}
 	defer b.Close()
-	page, err := StartCard(report(t), "Ke")
+	page, err := StartCard(report(t), "Alex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,17 +238,17 @@ func TestStartCardCapturePaintsFoxAndHeadline(t *testing.T) {
 // drops to lowercase unless the first word is I, an acronym or a name.
 func TestNamedNote(t *testing.T) {
 	for _, c := range []struct{ name, note, want string }{
-		{"Ke", "Working with you feels easy.", "Ke, working with you feels easy."},
-		{"Ke", "working with you feels easy.", "Ke, working with you feels easy."},
-		{"Ke", "It's always a good day.", "Ke, it's always a good day."},
-		{"Ke", "I love our late fixes.", "Ke, I love our late fixes."},
-		{"Ke", "I'm glad we ship together.", "Ke, I'm glad we ship together."},
-		{"Ke", "AI pairs well with you.", "Ke, AI pairs well with you."},
-		{"Ke", "GitHub knows your name by now.", "Ke, GitHub knows your name by now."},
-		{"Ke", "Claude says you keep it calm.", "Ke, Claude says you keep it calm."},
-		{"Ke", "\u00c9tonnant how calm you stay.", "Ke, \u00e9tonnant how calm you stay."},
-		{"Ke", "\u201cShip it\u201d is your motto.", "Ke, \u201cShip it\u201d is your motto."},
-		{"  Ke  ", "You make it easy.", "Ke, you make it easy."},
+		{"Alex", "Working with you feels easy.", "Alex, working with you feels easy."},
+		{"Alex", "working with you feels easy.", "Alex, working with you feels easy."},
+		{"Alex", "It's always a good day.", "Alex, it's always a good day."},
+		{"Alex", "I love our late fixes.", "Alex, I love our late fixes."},
+		{"Alex", "I'm glad we ship together.", "Alex, I'm glad we ship together."},
+		{"Alex", "AI pairs well with you.", "Alex, AI pairs well with you."},
+		{"Alex", "GitHub knows your name by now.", "Alex, GitHub knows your name by now."},
+		{"Alex", "Claude says you keep it calm.", "Alex, Claude says you keep it calm."},
+		{"Alex", "\u00c9tonnant how calm you stay.", "Alex, \u00e9tonnant how calm you stay."},
+		{"Alex", "\u201cShip it\u201d is your motto.", "Alex, \u201cShip it\u201d is your motto."},
+		{"  Alex  ", "You make it easy.", "Alex, you make it easy."},
 		{"", "You make it easy.", "You make it easy."},
 		{"   ", "You make it easy.", "You make it easy."},
 		{strings.Repeat("N", personaNameMax+5), "You rock.", TruncateName(strings.Repeat("N", personaNameMax+5), personaNameMax) + ", you rock."},
@@ -265,24 +265,24 @@ func TestNotesCardPrependsCoverName(t *testing.T) {
 	r := notesReport()
 	r.ApplyAskResults([]wrapped.AgentQuote{{Agent: "claude", Line: "You keep things calm."}, {Agent: "codex", Line: "I like how you plan."}}, nil)
 	n := pos(r, "notes")
-	named, err := CardOpts(r, n, Options{Name: "Ke"})
+	named, err := CardOpts(r, n, Options{Name: "Alex"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	deck, err := Deck(r, Options{Name: "Ke"})
+	deck, err := Deck(r, Options{Name: "Alex"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, page := range []string{string(named), string(deck)} {
-		if !strings.Contains(page, ">Ke, you keep things calm.</div>") || !strings.Contains(page, ">Ke, I like how you plan.</div>") {
+		if !strings.Contains(page, ">Alex, you keep things calm.</div>") || !strings.Contains(page, ">Alex, I like how you plan.</div>") {
 			t.Fatal("notes card lacks the named notes")
 		}
 	}
 	blank := notesPage(t, r)
-	if !strings.Contains(blank, ">You keep things calm.</div>") || !strings.Contains(blank, ">I like how you plan.</div>") || strings.Contains(blank, ">Ke,") {
+	if !strings.Contains(blank, ">You keep things calm.</div>") || !strings.Contains(blank, ">I like how you plan.</div>") || strings.Contains(blank, ">Alex,") {
 		t.Fatal("blank name must leave the notes unchanged")
 	}
-	if data, _ := wrapped.Encode(r); strings.Contains(string(data), "Ke, ") {
+	if data, _ := wrapped.Encode(r); strings.Contains(string(data), "Alex, ") {
 		t.Fatal("the named note must not reach the JSON report")
 	}
 }
@@ -299,7 +299,7 @@ func TestPersonaKickerName(t *testing.T) {
 		}
 		return string(page)
 	}
-	if p := card("Ke"); !strings.Contains(p, `<div class="lede"><span class="who">Ke,</span> you&#39;re the</div>`) {
+	if p := card("Alex"); !strings.Contains(p, `<div class="lede"><span class="who">Alex,</span> you&#39;re the</div>`) {
 		t.Error("named kicker missing")
 	}
 	if p := card(""); !strings.Contains(p, `<div class="lede">You&#39;re the</div>`) {

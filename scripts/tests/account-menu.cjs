@@ -177,10 +177,10 @@ function renderCursor(location, accountState) {
   return row;
 }
 
-const signedIn = { status: 'signed_in', accounts: [{ email: 'kefan@runta.com', provider: 'cursor', subscription: 'Ultra' }] };
+const signedIn = { status: 'signed_in', accounts: [{ email: 'alex@example.com', provider: 'cursor', subscription: 'Ultra' }] };
 for (const location of ['local', 'cloud']) {
   const row = renderCursor(location, signedIn);
-  assert.equal(row.querySelector('.native-account-name').textContent, 'kefan@runta.com');
+  assert.equal(row.querySelector('.native-account-name').textContent, 'alex@example.com');
   const button = row.querySelector('.native-account-menu-button');
   const menu = row.querySelector('.native-account-menu-list');
   assert.ok(button && menu, location + ': overflow menu attached to the account row');

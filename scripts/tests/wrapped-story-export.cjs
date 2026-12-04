@@ -57,7 +57,7 @@ vm.runInNewContext(story, ctx);
 for (const control of [save, second, all, share]) assert.equal(typeof control.click, "function");
 
 async function check() {
-  for (const typed of ['Ke', 'Renée', '  ']) {
+  for (const typed of ['Alex', 'Renée', '  ']) {
     field.value = typed;
     field.input(); // No control bridge, network, navigation or file APIs available.
     const name = typed.trim();

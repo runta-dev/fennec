@@ -822,7 +822,7 @@ func TestWrappedAskQuestionsWhenOneAskableCLIPresent(t *testing.T) {
 
 func TestAskSkipReasonMessages(t *testing.T) {
 	secret := &askRunError{err: errors.New("exit status 2"), exitCode: 2,
-		stderr: "\n  Error: request failed: Authorization: Bearer abc.def.ghi token=sk-live-123456789abcdef cookie=sid=xyz at /Users/kefan/.claude/creds.json\nsecond line\n"}
+		stderr: "\n  Error: request failed: Authorization: Bearer abc.def.ghi token=sk-live-123456789abcdef cookie=sid=xyz at /Users/alex/.claude/creds.json\nsecond line\n"}
 	for _, tc := range []struct {
 		name         string
 		err          error
@@ -846,7 +846,7 @@ func TestAskSkipReasonMessages(t *testing.T) {
 			if !strings.HasPrefix(detail, "exit 2: Error: request failed: ") {
 				t.Errorf("failed detail %q", detail)
 			}
-			for _, leak := range []string{"abc.def", "sk-live", "sid=xyz", "kefan", "creds.json", "second line"} {
+			for _, leak := range []string{"abc.def", "sk-live", "sid=xyz", "alex", "creds.json", "second line"} {
 				if strings.Contains(detail, leak) {
 					t.Errorf("detail leaks %q: %q", leak, detail)
 				}

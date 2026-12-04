@@ -76,7 +76,7 @@ func TestPersonalDMPersonAlreadyReplied(t *testing.T) {
 	archive := []board.ExternalMessage{
 		{Source: "discord_web", ConversationID: "999", ID: "1", Author: "Shiqi Mei", AuthorID: self, Outgoing: true, Text: "\u652f\u6301\u7684"},
 		{Source: "discord_web", ConversationID: "999", ID: "2", Author: "the person (sent by Fennec)", Outgoing: true, Text: "\u652f\u6301\u7684\uff0cZCode CLI \u521a\u63a5\u8fdb\u53bb\uff0c\u5df2\u7ecf\u5728 main \u4e0a\u4e86"},
-		{Source: "discord_web", ConversationID: "999", ID: "3", Author: "Ke", AuthorID: "7", Text: "not the person"},
+		{Source: "discord_web", ConversationID: "999", ID: "3", Author: "Alex", AuthorID: "7", Text: "not the person"},
 	}
 	ev := buildEvent(MessageData{
 		Source: "discord_web", Kind: "personal_dm", MessageID: msgs[3].ID, ChannelID: dmID, ChannelName: "Guanlan", AuthorName: "Guanlan",

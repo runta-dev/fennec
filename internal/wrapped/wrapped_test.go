@@ -389,16 +389,16 @@ func TestBookLines(t *testing.T) {
 
 func TestTokenEquivalences(t *testing.T) {
 	// Sample 306.8 million total: Apollo about 205 times; a stack about 61 m, about 12 giraffes.
-	ke := int64(306825216)
-	if got, ref, _ := TokenEquation(ke, true); got != (Equation{"\u2265 306,825,216 tokens", "\u2248", "Apollo 11 flight software \u00d7 205"}) ||
+	user := int64(306825216)
+	if got, ref, _ := TokenEquation(user, true); got != (Equation{"\u2265 306,825,216 tokens", "\u2248", "Apollo 11 flight software \u00d7 205"}) ||
 		ref.Tagline != "One small prompt for you, one giant leap for your agents." {
 		t.Fatalf("apollo %+v", got)
 	}
-	if got, _, _ := TokenEquation(ke, false); got.Left != "306,825,216 tokens" {
+	if got, _, _ := TokenEquation(user, false); got.Left != "306,825,216 tokens" {
 		t.Fatalf("plain %q", got.Left)
 	}
-	if m := StackMeters(ke); m < 61.3 || m > 61.4 || StackLine(ke) != "Printed out, that's a stack about 12 giraffes tall." {
-		t.Fatalf("stack %v %q", m, StackLine(ke))
+	if m := StackMeters(user); m < 61.3 || m > 61.4 || StackLine(user) != "Printed out, that's a stack about 12 giraffes tall." {
+		t.Fatalf("stack %v %q", m, StackLine(user))
 	}
 	for k, want := range map[float64]string{0.2: "0.2", 1: "1", 2.46: "2.5", 9.94: "9.9", 9.96: "10", 204.55: "205", 12345.6: "12,346"} {
 		if got := Multiple(k); got != want {
