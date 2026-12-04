@@ -454,21 +454,21 @@ func (s Store) Handler() http.Handler {
 	})
 	// A working agent records what it is waiting on without completing its run.
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/progress", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Session, Agent, Body string }
+		var body struct{ Session, Agent, Body, Key string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			value, err := s.Progress(r.PathValue("id"), n, body.Session, body.Agent, body.Body)
+			value, err := s.ProgressWithKey(r.PathValue("id"), n, body.Session, body.Agent, body.Body, body.Key)
 			reply(w, value, err)
 		}
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/complete", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Session, Agent, Body, Outcome, Reason string }
+		var body struct{ Session, Agent, Body, Outcome, Reason, Key string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
 			var value Request
 			var err error
 			if body.Outcome == Done {
-				value, err = s.Close(r.PathValue("id"), n, body.Session, body.Agent, body.Body, body.Reason)
+				value, err = s.CloseWithKey(r.PathValue("id"), n, body.Session, body.Agent, body.Body, body.Reason, body.Key)
 			} else {
-				value, err = s.Complete(r.PathValue("id"), n, body.Session, body.Agent, body.Body, body.Outcome)
+				value, err = s.CompleteWithKey(r.PathValue("id"), n, body.Session, body.Agent, body.Body, body.Outcome, body.Key)
 			}
 			reply(w, value, err)
 		}

@@ -170,6 +170,9 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 				launch.Prompt = ""
 			}
 		}
+		// FEN-937: the terminal does not exist yet, so a prompt given on the
+		// command line is journalled under the session it starts.
+		_ = board.RecordSent(store.Home, id, launch.Prompt)
 		terminal, err = runtime.Launch(ctx, launch)
 		if errors.Is(err, r.ErrResumeUnavailable) {
 			// The earlier run never got a conversation (FEN-11: its input was
@@ -179,6 +182,7 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 			launch.Device = store.Routing().Device
 			if launch.Prompt != "" {
 				launch.Prompt = launchPrompt(store, request, agent, prompt, false)
+				_ = board.RecordSent(store.Home, id, launch.Prompt)
 			}
 			terminal, err = runtime.Launch(ctx, launch)
 		}

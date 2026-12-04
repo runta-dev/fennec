@@ -30,7 +30,7 @@ func TestPreviewReferencesSurviveFormsPostsAndReplies(t *testing.T) {
 		t.Fatal(err)
 	}
 	payload, _ := json.Marshal(map[string]any{"body": "Ready", "previews": []PreviewReference{ref}})
-	request, err := store.Complete(project.ID, 1, "calm-fox", "codex", string(payload), Resolved)
+	request, err := store.CompleteWithKey(project.ID, 1, "calm-fox", "codex", string(payload), Resolved, "reply-1")
 	if err != nil || len(request.Messages) == 0 {
 		t.Fatalf("reply: %+v %v", request, err)
 	}
@@ -38,7 +38,7 @@ func TestPreviewReferencesSurviveFormsPostsAndReplies(t *testing.T) {
 	if last.Body != "Ready" || len(last.Previews) != 1 {
 		t.Fatalf("lost preview: %+v", last)
 	}
-	again, err := store.Complete(project.ID, 1, "calm-fox", "codex", string(payload), Resolved)
+	again, err := store.CompleteWithKey(project.ID, 1, "calm-fox", "codex", string(payload), Resolved, "reply-1")
 	if err != nil || len(again.Messages) != len(request.Messages) {
 		t.Fatalf("duplicate reply: %+v %v", again, err)
 	}

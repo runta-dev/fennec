@@ -59,12 +59,14 @@ func TestAgentResultAwaitsUserReview(t *testing.T) {
 	if _, err := s.CreateRequest(p.ID, "me", "Fix it", ""); err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.Complete(p.ID, 1, "calm-fox", "codex", "Fixed", Resolved)
+	r, err := s.CompleteWithKey(p.ID, 1, "calm-fox", "codex", "Fixed", Resolved, "reply-1")
 	if err != nil || r.Status != Review || r.Runs[0].State != Resolved {
 		t.Fatal("agent result skipped review", r.Status, err)
 	}
-	if r, err = s.Complete(p.ID, 1, "calm-fox", "codex", "Fixed", Resolved); err != nil || r.Status != Review {
-		t.Fatal("duplicate completion", r.Status, err)
+	// A retried command (same idempotency key) changes nothing (FEN-937).
+	n := len(r.Messages)
+	if r, err = s.CompleteWithKey(p.ID, 1, "calm-fox", "codex", "Fixed", Resolved, "reply-1"); err != nil || r.Status != Review || len(r.Messages) != n {
+		t.Fatal("duplicate completion", r.Status, len(r.Messages), err)
 	}
 	if r, err = s.FollowUp(p.ID, 1, "me", "Not quite", nil); err != nil || r.Status != Working || r.Session != "green-leaf" || !r.Starting() {
 		t.Fatal("reply did not send it back", r.Status, err)

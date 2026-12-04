@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -48,58 +47,6 @@ type BackgroundTask struct {
 	Updated time.Time
 }
 
-type backgroundCache struct {
-	modified time.Time
-	size     int64
-	started  time.Time
-	tasks    []BackgroundTask
-}
-
-// Background lists the background commands of a session's current run
-// (started: when the run began) that are still running, newest first.
-func (r *Reader) Background(address, session string, started time.Time) ([]BackgroundTask, error) {
-	path, err := r.path(address, session)
-	if err != nil || path == "" {
-		return nil, err
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	info, err := file.Stat()
-	if err != nil {
-		return nil, err
-	}
-	r.mu.Lock()
-	cached, ok := r.backgrounds[path]
-	r.mu.Unlock()
-	tasks := cached.tasks
-	if !ok || !cached.modified.Equal(info.ModTime()) || cached.size != info.Size() || !cached.started.Equal(started) {
-		if tasks, err = ReadBackground(file, filepath.Dir(path), started); err != nil {
-			return nil, err
-		}
-		r.mu.Lock()
-		if r.backgrounds == nil {
-			r.backgrounds = map[string]backgroundCache{}
-		}
-		r.backgrounds[path] = backgroundCache{info.ModTime(), info.Size(), started, tasks}
-		r.mu.Unlock()
-	}
-	// Output moves without the log changing: look at it every time.
-	out := make([]BackgroundTask, len(tasks))
-	copy(out, tasks)
-	for i := range out {
-		if out[i].Output == "" {
-			continue
-		}
-		if st, err := os.Stat(out[i].Output); err == nil {
-			out[i].Updated = st.ModTime()
-		}
-	}
-	return out, nil
-}
-
 var (
 	taskNotification = regexp.MustCompile(`<task-id>([A-Za-z0-9_.-]+)</task-id>`)
 	claudeOutputFile = regexp.MustCompile(`Output is being written to: (/\S+?\.output)\b`)
@@ -111,35 +58,39 @@ var (
 		[]byte(`exec_command`), []byte(`write_stdin`), []byte(`Process running with session ID`), []byte(`Process exited`), []byte(`"function_call_output"`)}
 )
 
+type codexCall struct {
+	name    string
+	command string
+	session string
+	at      time.Time
+}
+
+// backgroundScan collects the background commands of one run from a log,
+// line by line (see ReadBackground).
+type backgroundScan struct {
+	dir         string
+	started     time.Time
+	running     map[string]BackgroundTask
+	ended       map[string]bool
+	claudeCalls map[string]BackgroundTask // Bash tool_use id → what it runs
+	codexCalls  map[string]codexCall
+	codexLatest string // the process the newest Codex result reports running
+}
+
+func newBackgroundScan(dir string, started time.Time) *backgroundScan {
+	return &backgroundScan{dir: dir, started: started, running: map[string]BackgroundTask{}, ended: map[string]bool{},
+		claudeCalls: map[string]BackgroundTask{}, codexCalls: map[string]codexCall{}}
+}
+
 // ReadBackground reads an agent's log (dir: its folder, where Kimi keeps
 // task output) for the background commands started at or after started
 // that have not ended.
 func ReadBackground(input io.Reader, dir string, started time.Time) ([]BackgroundTask, error) {
-	running := map[string]BackgroundTask{}
-	ended := map[string]bool{}
-	claudeCalls := map[string]BackgroundTask{} // Bash tool_use id → what it runs
-	type codexCall struct {
-		name    string
-		command string
-		session string
-		at      time.Time
-	}
-	codexCalls := map[string]codexCall{}
-	codexLatest := "" // the process the newest Codex result reports running
+	scan := newBackgroundScan(dir, started)
 	reader := bufio.NewReaderSize(input, 64<<10)
 	for {
 		line, err := reader.ReadBytes('\n')
-		if len(line) > 0 && len(line) <= MaxLine && hasAny(line, backgroundMarks) {
-			readBackgroundLine(line, dir, started, running, ended, claudeCalls,
-				func(id, name, command, session string, at time.Time) {
-					codexCalls[id] = codexCall{name, command, session, at}
-				},
-				func(id string) (string, string, string, time.Time, bool) {
-					c, ok := codexCalls[id]
-					return c.name, c.command, c.session, c.at, ok
-				},
-				func(key string) { codexLatest = key })
-		}
+		scan.line(line)
 		if errors.Is(err, io.EOF) {
 			break
 		}
@@ -147,12 +98,32 @@ func ReadBackground(input io.Reader, dir string, started time.Time) ([]Backgroun
 			return nil, err
 		}
 	}
+	return scan.result(), nil
+}
+
+func (b *backgroundScan) line(line []byte) {
+	if len(line) == 0 || len(line) > MaxLine || !hasAny(line, backgroundMarks) {
+		return
+	}
+	readBackgroundLine(line, b.dir, b.started, b.running, b.ended, b.claudeCalls,
+		func(id, name, command, session string, at time.Time) {
+			b.codexCalls[id] = codexCall{name, command, session, at}
+		},
+		func(id string) (string, string, string, time.Time, bool) {
+			c, ok := b.codexCalls[id]
+			return c.name, c.command, c.session, c.at, ok
+		},
+		func(key string) { b.codexLatest = key })
+}
+
+// result lists the tasks still running, newest first.
+func (b *backgroundScan) result() []BackgroundTask {
 	var out []BackgroundTask
-	for id, task := range running {
-		if strings.HasPrefix(id, "codex-") && id != codexLatest {
+	for id, task := range b.running {
+		if strings.HasPrefix(id, "codex-") && id != b.codexLatest {
 			continue
 		}
-		if !ended[id] {
+		if !b.ended[id] {
 			out = append(out, task)
 		}
 	}
@@ -162,7 +133,7 @@ func ReadBackground(input io.Reader, dir string, started time.Time) ([]Backgroun
 		}
 		return out[i].ID < out[j].ID
 	})
-	return out, nil
+	return out
 }
 
 func hasAny(line []byte, marks [][]byte) bool {

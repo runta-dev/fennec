@@ -89,8 +89,8 @@ func TestLiveKimiBackgroundWaitReport(t *testing.T) {
 		}
 		for _, session := range listed {
 			if stopped(session.Status) && time.Since(session.StatusAt) > StallAfter {
-				wait, err := reader.LocalWait(session.Address, session.ID, request.Runs[0].Started)
-				if err == nil && time.Now().Before(wait.Until) {
+				pending, err := reader.Pending(session.Address, session.ID, request.Runs[0].Started)
+				if until, _ := pending.Until(); err == nil && time.Now().Before(until) {
 					sawPending = true
 				}
 			}

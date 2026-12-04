@@ -1,6 +1,7 @@
 package threadrunner
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -273,8 +274,10 @@ type backgroundFixture struct {
 	tasks []chatlog.BackgroundTask
 }
 
-func (f *backgroundFixture) Background(address, session string, started time.Time) ([]chatlog.BackgroundTask, error) {
-	return f.tasks, nil
+func (f *backgroundFixture) Pending(address, session string, started time.Time) (chatlog.Pending, error) {
+	p, err := chatlog.ReadPending(bytes.NewReader(f.data), "", started)
+	p.Tasks = append([]chatlog.BackgroundTask(nil), f.tasks...)
+	return p, err
 }
 
 // FEN-927, from FEN-828 (2026-12-04, UTC+8): at 20:22 the agent started a
@@ -331,5 +334,93 @@ func TestPatrolEndedBackgroundTaskIsNotRunning(t *testing.T) {
 	w := wakes(t, pt)
 	if len(w) != 1 || w[0].Wake.Running != "" || !strings.Contains(w[0].Body, "No command or background task is running") {
 		t.Fatalf("wakes %+v", w)
+	}
+}
+
+// FEN-937: the patrol read only Claude Code's tool calls, so a Codex, Kimi
+// or Antigravity agent in the middle of a long command was reported to the
+// owner as "No command is running in its session" (FEN-446, FEN-777,
+// FEN-828, FEN-927). Each agent's open call is now a running command,
+// whether the patrol reads the whole log or only its tail.
+func TestPatrolSeesRunningCommandsOfEveryAgent(t *testing.T) {
+	for _, test := range []struct {
+		agent, app string
+		call       func(at time.Time) string
+		result     func(at time.Time) string
+		running    string
+	}{
+		{"claude", "claude-code",
+			func(at time.Time) string {
+				return logLine("assistant", at, `[{"type":"tool_use","id":"c1","name":"Bash","input":{"command":"cargo test --workspace"}}]`)
+			},
+			func(at time.Time) string {
+				return logLine("user", at, `[{"type":"tool_result","tool_use_id":"c1","content":"ok"}]`)
+			},
+			"Bash: cargo test --workspace"},
+		{"codex", "codex",
+			func(at time.Time) string {
+				return fmt.Sprintf(`{"timestamp":%q,"type":"response_item","payload":{"type":"function_call","name":"exec_command","arguments":"{\"cmd\":\"cargo test --workspace\",\"yield_time_ms\":600000}","call_id":"call_7"}}`, at.UTC().Format(time.RFC3339Nano))
+			},
+			func(at time.Time) string {
+				return fmt.Sprintf(`{"timestamp":%q,"type":"response_item","payload":{"type":"function_call_output","call_id":"call_7","output":"Process exited with code 0"}}`, at.UTC().Format(time.RFC3339Nano))
+			},
+			"exec_command: cargo test --workspace"},
+		{"kimi", "kimi-code",
+			func(at time.Time) string {
+				return fmt.Sprintf(`{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.call","toolCallId":"toolu_9","name":"Bash","args":{"command":"go test ./..."}},"time":%d}`, at.UnixMilli())
+			},
+			func(at time.Time) string {
+				return fmt.Sprintf(`{"type":"context.append_loop_event","agentId":"main","event":{"type":"tool.result","toolCallId":"toolu_9","result":{"output":"ok","isError":false}},"time":%d}`, at.UnixMilli())
+			},
+			"Bash: go test ./..."},
+		{"agy", "antigravity",
+			func(at time.Time) string {
+				return fmt.Sprintf(`{"step_index":4,"type":"PLANNER_RESPONSE","status":"DONE","created_at":%q,"content":"","tool_calls":[{"name":"run_command","args":{"CommandLine":"npm run build"}}]}`, at.UTC().Format(time.RFC3339))
+			},
+			func(at time.Time) string {
+				return fmt.Sprintf(`{"step_index":5,"type":"GENERIC","status":"DONE","created_at":%q,"content":"built"}`, at.UTC().Format(time.RFC3339))
+			},
+			"run_command: npm run build"},
+	} {
+		for _, whole := range []bool{true, false} {
+			t.Run(fmt.Sprintf("%s/whole-log=%v", test.agent, whole), func(t *testing.T) {
+				pt, request, sessions := patrolOn(t, Session{State: "live", Status: "working", App: test.app, Address: "t1"}, 25*time.Minute)
+				started := request.Runs[len(request.Runs)-1].Started
+				at := started.Add(time.Minute)
+				(*sessions)[0].StatusAt = at
+				tail := tailFixture{data: []byte(test.call(at) + "\n")}
+				if whole {
+					pt.Log = &backgroundFixture{tailFixture: tail}
+				} else {
+					pt.Log = &tail
+				}
+				patrolRun(t, pt)
+				w := wakes(t, pt)
+				if len(w) != 1 || w[0].Wake.Running != test.running || !strings.Contains(w[0].Body, "A command is still running in its session") || strings.Contains(w[0].Body, "No command") {
+					t.Fatalf("wakes %+v", w)
+				}
+
+				// Once the call has its result, nothing is running.
+				pt.Store.DedupFindings(pt.Project, map[string]string{})
+				done := tailFixture{data: []byte(test.call(at) + "\n" + test.result(at.Add(time.Minute)) + "\n")}
+				if whole {
+					pt.Log = &backgroundFixture{tailFixture: done}
+				} else {
+					pt.Log = &done
+				}
+				patrolRun(t, pt)
+				w = wakes(t, pt)
+				if len(w) != 2 || w[1].Wake.Running != "" {
+					t.Fatalf("finished call still running: %+v", w)
+				}
+				want := "No foreground command is running in its session; its background tasks were not checked."
+				if whole {
+					want = "No command or background task is running in its session."
+				}
+				if !strings.Contains(w[1].Body, want) {
+					t.Fatalf("wake lacks %q:\n%s", want, w[1].Body)
+				}
+			})
+		}
 	}
 }

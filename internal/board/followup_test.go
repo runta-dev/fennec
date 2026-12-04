@@ -59,13 +59,17 @@ func TestReportedRunCanReplyAgain(t *testing.T) {
 	if err != nil || r.Status != Review {
 		t.Fatal(r, err)
 	}
-	r, err = s.Complete(p.ID, a.Number, "calm-fox", "claude", "Answer two", NeedsYou)
+	r, err = s.CompleteWithKey(p.ID, a.Number, "calm-fox", "claude", "Answer two", NeedsYou, "reply-2")
 	if err != nil || r.Status != NeedsYou || r.Messages[len(r.Messages)-1].Body != "Answer two" || r.Delivered != len(r.Messages) {
 		t.Fatal("second reply refused", r, err)
 	}
-	// A retried command adds nothing.
-	if r, _ = s.Complete(p.ID, a.Number, "calm-fox", "claude", "Answer two", NeedsYou); r.Messages[len(r.Messages)-2].Body == "Answer two" {
+	// A retried command (same idempotency key) adds nothing (FEN-937).
+	if r, _ = s.CompleteWithKey(p.ID, a.Number, "calm-fox", "claude", "Answer two", NeedsYou, "reply-2"); r.Messages[len(r.Messages)-2].Body == "Answer two" {
 		t.Fatal("duplicate reply")
+	}
+	// The same words in a new command are a new message.
+	if r, _ = s.CompleteWithKey(p.ID, a.Number, "calm-fox", "claude", "Answer two", NeedsYou, "reply-3"); r.Messages[len(r.Messages)-2].Body != "Answer two" || r.Messages[len(r.Messages)-1].Body != "Answer two" {
+		t.Fatal("a repeated reply was swallowed")
 	}
 	if _, err = s.Complete(p.ID, a.Number, "other", "claude", "Not mine", Resolved); !errors.Is(err, ErrConflict) {
 		t.Fatal("a foreign run replied", err)

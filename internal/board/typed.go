@@ -1,7 +1,6 @@
 package board
 
 import (
-	"fmt"
 	"strings"
 	"time"
 )
@@ -16,29 +15,8 @@ type Typed struct {
 	At     time.Time
 }
 
-// SessionInput reports whether text in the agent's log is something Fennec
-// typed into the session itself rather than the person: a run, follow-up or
-// steer prompt (each names this request's reply command), a Fennec event, or
-// a thread message or answer typed in on the person's behalf.
-func SessionInput(p Project, r Request, text string, at time.Time) bool {
-	text = strings.TrimSpace(text)
-	if strings.Contains(text, fmt.Sprintf(" reply %s %d ", p.ID, r.Number)) || strings.HasPrefix(text, "<fennec-event") {
-		return true
-	}
-	// FEN-862: follow-up and steer prompts end with the short reply command.
-	if strings.Contains(text, fmt.Sprintf("[%s-%d · ", p.Key, r.Number)) && strings.Contains(text, " reply resolved|you|failed") {
-		return true
-	}
-	if r.Answer != nil && strings.TrimSpace(r.Answer.Text) == text {
-		return true
-	}
-	for _, m := range r.Messages {
-		if !m.InSession && m.Agent == "" && strings.TrimSpace(m.Body) == text && !m.At.After(at.Add(time.Minute)) && at.Sub(m.At) < 10*time.Minute {
-			return true
-		}
-	}
-	return false
-}
+// Fennec's own input into a session is recognised by the deliveries it
+// journals (SentByFennec, sent.go), not here (FEN-937).
 
 // TypedInSession puts messages the person typed straight into a request's
 // session into its thread (FEN-279), so the thread stays the whole

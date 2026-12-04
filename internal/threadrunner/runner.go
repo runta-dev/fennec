@@ -166,8 +166,11 @@ type Runner struct {
 	// Typed, when set, copies what the person types straight into a
 	// request's session into its thread (FEN-279).
 	Typed *TypedMirror
+	// Waits reads what an agent that ended its turn still has under way
+	// (chatlog.Reader.Pending): the same reading the board patrol uses, for
+	// every agent (FEN-937).
 	Waits interface {
-		LocalWait(address, session string, started time.Time) (chatlog.WaitState, error)
+		Pending(address, session string, started time.Time) (chatlog.Pending, error)
 	}
 }
 
@@ -348,10 +351,10 @@ func (s Runner) step(ctx context.Context) (quiet bool, err error) {
 				s.report(err)
 			case r.Asking() && asking(agent):
 				s.askingStep(ctx, q.Project, r, sessions[r.ExecutionSession()])
-			case !r.Asking() && stopped(agent) && s.Waits != nil && (apps[r.ExecutionSession()] == "kimi-code" || apps[r.ExecutionSession()] == "claude-code"):
-				wait, err := s.Waits.LocalWait(sessions[r.ExecutionSession()].Address, r.ExecutionSession(), r.Runs[len(r.Runs)-1].Started)
+			case !r.Asking() && stopped(agent) && s.Waits != nil:
+				pending, err := s.Waits.Pending(sessions[r.ExecutionSession()].Address, r.ExecutionSession(), r.Runs[len(r.Runs)-1].Started)
 				s.report(err)
-				if err == nil && now.Before(wait.Until) {
+				if until, _ := pending.Until(); err == nil && now.Before(until) {
 					_, err = s.Store.ConfirmStarted(q.Project, r.Number, r.Session)
 					s.report(err)
 				}
@@ -414,8 +417,11 @@ func (s Runner) step(ctx context.Context) (quiet bool, err error) {
 				if now.Sub(idle) >= stallAfter(apps[r.ExecutionSession()]) {
 					reason := board.StalledFailure
 					report := ""
-					if s.Waits != nil && (apps[r.ExecutionSession()] == "kimi-code" || apps[r.ExecutionSession()] == "claude-code" || apps[r.ExecutionSession()] == "codex") {
-						wait, err := s.Waits.LocalWait(sessions[r.ExecutionSession()].Address, r.ExecutionSession(), r.Runs[len(r.Runs)-1].Started)
+					// One reading for every agent (FEN-937): what its log shows
+					// still under way, and until when that keeps it waiting.
+					if s.Waits != nil {
+						pending, err := s.Waits.Pending(sessions[r.ExecutionSession()].Address, r.ExecutionSession(), r.Runs[len(r.Runs)-1].Started)
+						until, why := pending.Until()
 						if err != nil {
 							s.report(fmt.Errorf("inspect pending work for %s: %w", r.Session, err))
 							if now.Sub(idle) < 2*stallAfter(apps[r.ExecutionSession()]) {
@@ -423,15 +429,15 @@ func (s Runner) step(ctx context.Context) (quiet bool, err error) {
 							}
 							reason = "The agent ended its turn without reporting; its pending work could not be verified from the session log"
 						}
-						if now.Before(wait.Until) {
+						if now.Before(until) {
 							continue
 						}
 						if err == nil {
-							report = wait.Report
+							report = pending.Wait.Report
 						}
-						if wait.Reason != "" {
-							reason = wait.Reason
-						} else if err == nil {
+						if why != "" {
+							reason = why
+						} else if err == nil && pending.Checked {
 							reason = "The agent ended its turn without reporting; no pending background task or scheduled wakeup was found"
 						}
 					}

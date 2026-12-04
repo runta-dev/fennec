@@ -200,7 +200,7 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 		if err != nil {
 			return err
 		}
-		r, err := s.Progress(args[1], n, args[4], args[3], string(b))
+		r, err := s.ProgressWithKey(args[1], n, args[4], args[3], string(b), IdempotencyKey())
 		if errors.Is(err, ErrConflict) {
 			return fmt.Errorf("%s %d is %s and this run no longer owns it", args[1], n, r.Status)
 		}
@@ -222,12 +222,12 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 	}
 	var r Request
 	if args[5] == Done {
-		r, err = s.Close(args[1], n, args[4], args[3], string(b), args[6])
+		r, err = s.CloseWithKey(args[1], n, args[4], args[3], string(b), args[6], IdempotencyKey())
 		if errors.Is(err, ErrInvalid) {
 			return errors.New(closeUsage)
 		}
 	} else {
-		r, err = s.Complete(args[1], n, args[4], args[3], string(b), args[5])
+		r, err = s.CompleteWithKey(args[1], n, args[4], args[3], string(b), args[5], IdempotencyKey())
 	}
 	if errors.Is(err, ErrOwnerRequest) {
 		return fmt.Errorf("%s %d was posted by the project's owner, not through a channel, so an agent cannot close it. Report resolved with your answer instead (or you for a question); the owner marks it done: thread reply %s %d %s %s resolved", args[1], n, args[1], n, args[3], args[4])

@@ -2,7 +2,7 @@ package board
 
 import (
 	"fennec/internal/preview"
-	"slices"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -222,7 +222,40 @@ func (s Store) Complete(project string, n int, session, agent, body, outcome str
 		// Closing needs a reason; that goes through Close.
 		return Request{}, ErrInvalid
 	}
-	return s.complete(project, n, session, agent, body, outcome, "")
+	return s.complete(project, n, session, agent, body, outcome, "", "")
+}
+
+// CompleteWithKey is Complete for one `thread reply` command: a retry with
+// the same idempotency key changes nothing, while the same words in a new
+// command are a new message (FEN-937).
+func (s Store) CompleteWithKey(project string, n int, session, agent, body, outcome, key string) (Request, error) {
+	if outcome == Done {
+		return Request{}, ErrInvalid
+	}
+	return s.complete(project, n, session, agent, body, outcome, "", key)
+}
+
+// IdempotencyKey is a new key for one agent command (FEN-937), unless the
+// caller set FENNEC_IDEMPOTENCY_KEY to retry an earlier one.
+func IdempotencyKey() string {
+	if key := strings.TrimSpace(os.Getenv("FENNEC_IDEMPOTENCY_KEY")); key != "" && validText(key, 128) {
+		return key
+	}
+	return randomID()
+}
+
+// hasKey reports whether a run already posted a message with this
+// idempotency key.
+func (r Request) hasKey(session, key string) bool {
+	if key == "" {
+		return false
+	}
+	for _, m := range r.Messages {
+		if m.RunID == session && m.Key == key {
+			return true
+		}
+	}
+	return false
 }
 
 // Close is an agent marking its request done itself, which it may do only
@@ -236,10 +269,20 @@ func (s Store) Close(project string, n int, session, agent, body, reason string)
 	if !validText(reason, maxReason) {
 		return Request{}, ErrInvalid
 	}
-	return s.complete(project, n, session, agent, strings.TrimSpace(body), Done, reason)
+	return s.complete(project, n, session, agent, strings.TrimSpace(body), Done, reason, "")
 }
 
-func (s Store) complete(project string, n int, session, agent, body, outcome, reason string) (Request, error) {
+// CloseWithKey is Close for one `thread reply … done` command (see
+// CompleteWithKey).
+func (s Store) CloseWithKey(project string, n int, session, agent, body, reason, key string) (Request, error) {
+	reason = strings.TrimSpace(reason)
+	if !validText(reason, maxReason) {
+		return Request{}, ErrInvalid
+	}
+	return s.complete(project, n, session, agent, strings.TrimSpace(body), Done, reason, key)
+}
+
+func (s Store) complete(project string, n int, session, agent, body, outcome, reason, key string) (Request, error) {
 	body, previews, decodeErr := preview.DecodeReply(body)
 	if decodeErr != nil {
 		return Request{}, ErrInvalid
@@ -275,19 +318,18 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 		}
 	}
 	previews = s.enrichPreviews(previews)
-	if r.Status == status && outcome != Done {
-		for _, m := range r.Messages {
-			if m.RunID == session && m.Agent == agent && m.Body == body && slices.Equal(m.Previews, previews) {
-				return r, nil
-			}
-		}
+	// A retried command (same idempotency key) changes nothing. The same
+	// words in a new command are a new message: matching by text swallowed a
+	// repeated "still waiting on CI" (FEN-937).
+	if r.hasKey(session, key) {
+		return r, nil
 	}
 	// The run that just reported may add to its reply while no newer run has
 	// taken the request (FEN-263): a message the person typed into its
 	// session near the end counts as delivered to this run, so the answer to
 	// it can only come from this run, after its first reply.
 	if outcome != Done && r.reportedBy(session) {
-		return s.addReply(project, n, r, agent, body, outcome, previews...)
+		return s.addReply(project, n, r, agent, body, outcome, key, previews...)
 	}
 	// A stalled run's agent may still answer late (e.g. after a background
 	// build it was waiting on); its reply supersedes the stall.
@@ -316,7 +358,7 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	id := r.Delivered
 	if body != "" {
 		id = len(r.Messages) + 1
-		r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews})
+		r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews, Key: key})
 	}
 	// The agent's reply proves the run started; an unconfirmed-input note is stale.
 	r.Status, r.Updated, r.Failure = status, now, ""
@@ -543,6 +585,13 @@ func (s Store) ConfirmStarted(project string, n int, session string) (Request, e
 // Resource and verification waits stay working; the agent remains responsible
 // for a native background completion or scheduled wakeup that resumes it.
 func (s Store) Progress(project string, n int, session, agent, body string) (Request, error) {
+	return s.ProgressWithKey(project, n, session, agent, body, "")
+}
+
+// ProgressWithKey is Progress for one `thread progress` command: a retry
+// with the same idempotency key adds nothing, while a repeated update (the
+// same "still waiting on CI" an hour later) is a new message (FEN-937).
+func (s Store) ProgressWithKey(project string, n int, session, agent, body, key string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return Request{}, err
@@ -558,14 +607,12 @@ func (s Store) Progress(project string, n int, session, agent, body string) (Req
 	if !validText(body, maxBody) || len(r.Messages) >= 2000 {
 		return r, ErrInvalid
 	}
-	for _, message := range r.Messages {
-		if message.RunID == session && message.Agent == agent && message.Body == body {
-			return r, nil
-		}
+	if r.hasKey(session, key) {
+		return r, nil
 	}
 	now := s.now()
 	id := r.Messages[len(r.Messages)-1].ID + 1
-	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now})
+	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Key: key})
 	r.Updated = now
 	if r.Delivered == id-1 {
 		r.Delivered = id
@@ -692,7 +739,7 @@ func (r Request) reportedBy(session string) bool {
 
 // addReply appends another reply from the run that already reported. Its
 // outcome replaces the earlier one.
-func (s Store) addReply(project string, n int, r Request, agent, body, outcome string, previews ...PreviewReference) (Request, error) {
+func (s Store) addReply(project string, n int, r Request, agent, body, outcome, key string, previews ...PreviewReference) (Request, error) {
 	if outcome != NeedsYou && outcome != Resolved && outcome != Failed {
 		return r, ErrInvalid
 	}
@@ -706,7 +753,7 @@ func (s Store) addReply(project string, n int, r Request, agent, body, outcome s
 	id := len(r.Messages) + 1
 	session := r.Runs[len(r.Runs)-1].ID
 	previews = s.enrichPreviews(previews)
-	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews})
+	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews, Key: key})
 	r.Updated = now
 	status := outcome
 	if outcome == Resolved {

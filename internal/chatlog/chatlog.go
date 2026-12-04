@@ -63,11 +63,11 @@ type Reader struct {
 	// the phone fetches an image with Image when it shows it.
 	LazyImages bool
 
-	mu          sync.Mutex
-	paths       map[string]string    // address/session -> conversation log
-	pathsAt     map[string]time.Time // when each was resolved
-	waits       map[string]waitCache
-	backgrounds map[string]backgroundCache
+	mu      sync.Mutex
+	paths   map[string]string    // address/session -> conversation log
+	pathsAt map[string]time.Time // when each was resolved
+	pending map[string]pendingCache
+	misses  map[string]time.Time // address/session -> when Pending found no log
 }
 
 func ShellQuote(value string) string {

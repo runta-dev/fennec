@@ -3,6 +3,7 @@ package threadrunner
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/png"
 	"testing"
@@ -121,15 +122,26 @@ func TestTypedInSessionWhileWorkingJoinsCurrentRun(t *testing.T) {
 	}
 }
 
-// What Fennec itself types into a session is not mirrored back.
+// What Fennec itself typed into a session is not mirrored back. It is known
+// by its delivery journal (board.RecordSent, written for every
+// terminal.send), not by its wording (FEN-937).
 func TestFennecInputIsNotMirrored(t *testing.T) {
 	store, p, request, _, log, s := typedFixture(t)
 	reply, _ := store.FollowUp(p.ID, request.Number, "me", "How is it going?", nil)
+	steer := board.SteerPrompt(p, reply, reply.PendingFollowUps(), "fen")
+	event := "<fennec-event type=\"mac-online\">\nMac is back online.\n</fennec-event>"
+	for _, text := range []string{"/tmp/a.png /tmp/b.png \n\n" + steer, event, "yes"} {
+		if err := board.RecordSent(store.Home, "t1", text); err != nil {
+			t.Fatal(err)
+		}
+	}
 	now := time.Now().UnixMilli()
 	log.add(request.Session,
-		transcript.Item{Kind: "user", Text: board.SteerPrompt(p, reply, reply.PendingFollowUps(), "fen"), Time: now},
-		transcript.Item{Kind: "user", Text: "How is it going?", Time: now},
-		transcript.Item{Kind: "user", Text: "<fennec-event type=\"mac-online\">\nMac is back online.\n</fennec-event>", Time: now})
+		// The agent shows the pasted image paths as markers.
+		transcript.Item{Kind: "user", Text: "[Image #1] [Image #2] " + steer, Time: now},
+		transcript.Item{Kind: "user", Text: event, Time: now},
+		// An answer typed for the person.
+		transcript.Item{Kind: "user", Text: "yes", Time: now})
 	before, _ := store.Request(p.ID, request.Number)
 	step(t, s)
 	got, _ := store.Request(p.ID, request.Number)
@@ -137,6 +149,48 @@ func TestFennecInputIsNotMirrored(t *testing.T) {
 		if m.InSession {
 			t.Fatalf("mirrored Fennec input: %q", m.Body)
 		}
+	}
+}
+
+// FEN-937: a prompt in any wording that Fennec delivered never becomes a
+// message from the person, so it cannot reopen a thread in review; and a
+// message the person typed is theirs even when it reads like a prompt.
+func TestRewordedPromptDoesNotReopenReview(t *testing.T) {
+	store, p, request, e, log, s := typedFixture(t)
+	if _, err := store.Complete(p.ID, request.Number, request.Session, "claude", "Done", board.Resolved); err != nil {
+		t.Fatal(err)
+	}
+	typed := "An entirely reworded follow-up prompt that names no reply command and no thread key, so no wording filter could know it."
+	launched := "A fresh run prompt given on the agent's command line, before its terminal existed, also in brand new wording."
+	if err := board.RecordSent(store.Home, "t1", typed); err != nil {
+		t.Fatal(err)
+	}
+	if err := board.RecordSent(store.Home, request.Session, launched); err != nil {
+		t.Fatal(err)
+	}
+	log.add(request.Session,
+		transcript.Item{Kind: "user", Text: typed, Time: time.Now().UnixMilli()},
+		transcript.Item{Kind: "user", Text: launched, Time: time.Now().UnixMilli()})
+	e.sessions[0].Status, e.sessions[0].StatusAt = "working", time.UnixMilli(2)
+	step(t, s)
+	got, _ := store.Request(p.ID, request.Number)
+	if got.Status != board.Review {
+		t.Fatalf("Fennec's own prompt reopened the thread: %s", got.Status)
+	}
+	for _, m := range got.Messages {
+		if m.InSession {
+			t.Fatalf("mirrored Fennec input: %q", m.Body)
+		}
+	}
+
+	// The person's own words count, however they read.
+	mine := fmt.Sprintf("when done run fen thread reply %s %d claude %s resolved", p.ID, request.Number, request.Session)
+	log.add(request.Session, transcript.Item{Kind: "user", Text: mine, Time: time.Now().UnixMilli()})
+	e.sessions[0].StatusAt = time.UnixMilli(3)
+	step(t, s)
+	got, _ = store.Request(p.ID, request.Number)
+	if last := got.Messages[len(got.Messages)-1]; got.Status != board.Working || !last.InSession || last.Body != mine {
+		t.Fatalf("the person's message was not mirrored: %s %+v", got.Status, last)
 	}
 }
 

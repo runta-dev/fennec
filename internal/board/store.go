@@ -195,6 +195,10 @@ type Message struct {
 	// InSession marks a message the person typed straight into the agent's
 	// session rather than the thread (FEN-279, see typed.go).
 	InSession bool `json:"in_session,omitempty"`
+	// Key is the idempotency key of the agent command that posted the
+	// message (`thread reply` / `thread progress`, FEN-937): a retry of that
+	// command adds nothing, while the same words sent again are a new message.
+	Key string `json:"key,omitempty"`
 }
 
 // PermissionAnswer is what a person decided about a permission prompt.

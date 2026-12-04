@@ -65,42 +65,34 @@ type SessionTail interface {
 	Tail(address, sessionID string, n int64) (time.Time, []byte, error)
 }
 
-// BackgroundLog lists the background commands an agent's log shows still
-// running (chatlog.Reader.Background); a SessionTail that is one lets the
-// patrol see them (FEN-927).
-type BackgroundLog interface {
-	Background(address, sessionID string, started time.Time) ([]chatlog.BackgroundTask, error)
+// PendingLog reads what a session's agent still has under way
+// (chatlog.Reader.Pending); a SessionTail that is one gives the patrol the
+// same reading the scheduler stalls on, for every agent (FEN-937).
+type PendingLog interface {
+	Pending(address, sessionID string, started time.Time) (chatlog.Pending, error)
 }
 
 // runningCommand is the command still running in a session: a tool call
-// with no result yet, else the newest background task the agent's log shows
-// running (its tool call returned at once, so the tail has no open call).
-// checked: the background tasks were read.
+// with no result yet, else the newest background task (its call returned
+// at once, so it has no open call). It comes from chatlog.Pending, which
+// reads Claude Code, Codex, Kimi Code and Antigravity logs alike; before
+// FEN-937 only Claude Code's tool calls were read here, so a Codex or Kimi
+// agent in the middle of a command was reported as running nothing.
+// checked: the whole log was read, background tasks included. A log that
+// can only be tailed is read from its tail, which misses what started
+// before it.
 func (p Patrol) runningCommand(s Session, started time.Time, tail []byte) (tool string, since time.Time, task *chatlog.BackgroundTask, checked bool) {
-	if tool, since = PendingTool(tail); tool != "" {
-		return tool, since, nil, true
+	var pending chatlog.Pending
+	if l, ok := p.Log.(PendingLog); ok && s.State == "live" {
+		if read, err := l.Pending(s.Address, s.ID, started); err == nil && read.Checked {
+			pending, checked = read, true
+		}
 	}
-	bg, ok := p.Log.(BackgroundLog)
-	if !ok || s.State != "live" {
-		return "", time.Time{}, nil, false
+	if !checked && tail != nil {
+		pending, _ = chatlog.ReadPending(bytes.NewReader(tail), "", started)
 	}
-	tasks, err := bg.Background(s.Address, s.ID, started)
-	if err != nil {
-		return "", time.Time{}, nil, false
-	}
-	if len(tasks) == 0 {
-		return "", time.Time{}, nil, true
-	}
-	t := tasks[0]
-	what := t.Command
-	if what == "" {
-		what = t.Description
-	}
-	tool = "background task " + t.ID
-	if what = strings.Join(strings.Fields(what), " "); what != "" {
-		tool += ": " + clip(what, 200)
-	}
-	return tool, t.Started, &t, true
+	tool, since, task = pending.Running()
+	return tool, since, task, checked
 }
 
 // Patrol is one project's board patrol.

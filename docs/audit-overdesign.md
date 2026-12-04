@@ -126,6 +126,7 @@ Evidence notes:
   - One `chatlog.Pending(session)` per agent, used by both the runner and the patrol.
   - One runner state machine marks a thread stalled; the patrol only escalates and has no thresholds of its own.
 - **Impact:** about -300 lines. Not user-visible; nudge timing changes slightly. Medium risk; the FEN-777 and FEN-927 tests cover it.
+- **Status (FEN-937):** detectors merged. `chatlog.Reader.Pending` reads one log pass for the open foreground call (Claude, Codex, Kimi, Antigravity, matched by call ID), background tasks and native waits; `Pending.Until` is the one deadline the runner stalls on and the patrol shows. The runner no longer limits the check to some agents; the patrol no longer uses the Claude-only `PendingTool`. Kept: the herdr status `N shells still running` (herdr-core gives no other "turn over, shells open" bit; per-task records are used for the done-root case), the runner's per-agent stall windows and the patrol's versioned stuck thresholds (changing either would change user-visible timing), and the Claude-only `RepeatedError` / `LogTurnEnded` / `SessionAfter` (herdr `error` covers ended turns for every agent).
 
 ### 4. Fennec's own prompts recognised by wording; replies deduplicated by text [Trick]
 - **Where:**
@@ -139,6 +140,7 @@ Evidence notes:
   - Record an ID or hash for every delivery Fennec sends and match it exactly; a delivery marker already exists in `image_paste.go`.
   - Give each reply or progress command an idempotency key.
 - **Impact:** about 50 lines plus plumbing. Fixes latent user-visible bugs. Low risk.
+- **Status (FEN-937):** done. Every `terminal.send` (and a prompt given on the command line) is journalled before it is sent (`board.RecordSent`, `internal/board/sent.go`); the typed-message mirror matches log messages against that journal (`board.SentByFennec`), so prompt wording no longer matters. `thread reply` / `thread progress` carry an idempotency key (`Message.Key`, `FENNEC_IDEMPOTENCY_KEY` to retry one command); identical text from a new command is a new message. The scheduler's recovered-response dedup (`StallWithReport`) is unchanged.
 
 ### 5. Clients turn the server's English sentences back into categories [Trick]
 - **Where:**

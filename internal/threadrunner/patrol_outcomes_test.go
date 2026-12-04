@@ -13,28 +13,7 @@ func logLine(kind string, at time.Time, content string) string {
 	return `{"type":"` + kind + `","timestamp":"` + at.UTC().Format(time.RFC3339Nano) + `","message":{"content":` + content + `}}`
 }
 
-var (
-	l0        = time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
-	buildCall = logLine("assistant", l0, `[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"cargo build --release","description":"Build"}}]`)
-	lsCall    = logLine("assistant", l0.Add(-time.Minute), `[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"ls"}}]`)
-	lsResult  = logLine("user", l0.Add(-50*time.Second), `[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]`)
-)
-
-// FEN-442: a tool call with no result yet is a command still running.
-func TestPendingTool(t *testing.T) {
-	tail := []byte("cut line\n" + lsCall + "\n" + lsResult + "\n" + buildCall + "\n")
-	if got, at := PendingTool(tail); got != "Bash: cargo build --release" || !at.Equal(l0) {
-		t.Fatalf("pending %q %v", got, at)
-	}
-	done := logLine("user", l0.Add(time.Minute), `[{"type":"tool_result","tool_use_id":"t2","content":"Finished"}]`)
-	if got, _ := PendingTool([]byte(string(tail) + done + "\n")); got != "" {
-		t.Fatalf("a finished command is still running: %q", got)
-	}
-	ask := logLine("assistant", l0, `[{"type":"tool_use","id":"t3","name":"AskUserQuestion","input":{}}]`)
-	if got, _ := PendingTool([]byte(ask)); got != "" {
-		t.Fatalf("a question is not a command: %q", got)
-	}
-}
+var l0 = time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 
 // Outcomes are judged from what the session shows after the nudge.
 func TestJudgeOutcome(t *testing.T) {

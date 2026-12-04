@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"time"
+
+	"fennec/internal/board"
 )
 
 const HerdrSendTimeout = 90 * time.Second
@@ -29,6 +31,15 @@ func herdrQuery(home string) func(context.Context, string, any) (json.RawMessage
 		if err != nil {
 			return nil, err
 		}
+		if method == "terminal.send" {
+			// FEN-937: journal what Fennec types before typing it, so the
+			// typed-message mirror knows it as Fennec's own input by what
+			// was sent, whatever its wording. Best effort: a journal that
+			// cannot be written must not hold up the delivery.
+			if terminal, text := sentInput(params); terminal != "" {
+				_ = board.RecordSent(home, terminal, text)
+			}
+		}
 		step, cancel := context.WithTimeout(ctx, HerdrQueryTimeout(method))
 		defer cancel()
 		command := exec.CommandContext(step, filepath.Join(home, ".local/bin/herdr-core"), "connect")
@@ -42,6 +53,17 @@ func herdrQuery(home string) func(context.Context, string, any) (json.RawMessage
 		}
 		return decodeHerdrReply(raw)
 	}
+}
+
+// sentInput is the terminal and text of a terminal.send request.
+func sentInput(params any) (terminal, text string) {
+	p, ok := params.(map[string]any)
+	if !ok {
+		return "", ""
+	}
+	terminal, _ = p["terminal"].(string)
+	text, _ = p["text"].(string)
+	return terminal, text
 }
 
 type herdrRefusal struct {

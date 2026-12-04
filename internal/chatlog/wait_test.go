@@ -38,7 +38,7 @@ func TestNativeWaitEvidence(t *testing.T) {
 	}
 }
 
-func TestLocalWaitRefreshesAfterTaskCompletion(t *testing.T) {
+func TestPendingWaitRefreshesAfterTaskCompletion(t *testing.T) {
 	started := time.Now().Add(-time.Minute)
 	path := filepath.Join(t.TempDir(), "wire.jsonl")
 	write := func(kind, status string) {
@@ -50,12 +50,14 @@ func TestLocalWaitRefreshesAfterTaskCompletion(t *testing.T) {
 	}
 	reader := &Reader{paths: map[string]string{"t1/calm-fox": path}, pathsAt: map[string]time.Time{"t1/calm-fox": time.Now()}}
 	write("task.started", "running")
-	first, err := reader.LocalWait("t1", "calm-fox", started)
+	p, err := reader.Pending("t1", "calm-fox", started)
+	first := p.Wait
 	if err != nil || time.Until(first.Until) < 50*time.Minute {
 		t.Fatalf("first: %+v %v", first, err)
 	}
 	write("task.terminated", "completed")
-	second, err := reader.LocalWait("t1", "calm-fox", started)
+	p, err = reader.Pending("t1", "calm-fox", started)
+	second := p.Wait
 	if err != nil || time.Until(second.Until) > 3*time.Minute {
 		t.Fatalf("second: %+v %v", second, err)
 	}

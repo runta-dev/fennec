@@ -5,7 +5,6 @@ import (
 	"errors"
 	"strings"
 	"testing"
-	"time"
 )
 
 // FEN-857: the run prompt points at `thread help form` instead of carrying the
@@ -112,9 +111,6 @@ func TestContinuedPromptsUseTheShortForm(t *testing.T) {
 	} {
 		if strings.Contains(got, "green-leaf") || strings.Contains(got, " "+p.ID+" 1 ") {
 			t.Errorf("%s spells out the run:\n%s", name, got)
-		}
-		if !SessionInput(p, r, got, time.Now()) {
-			t.Errorf("%s is not recognised as Fennec's own input", name)
 		}
 		for _, want := range []string{command + " reply resolved|you|failed", command + " progress (stdin)", "keep an agent-native wait", "do not close it with done", credentialHint} {
 			if !strings.Contains(got, want) {

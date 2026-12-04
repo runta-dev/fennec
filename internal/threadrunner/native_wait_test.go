@@ -12,11 +12,15 @@ import (
 
 type waitFixture struct {
 	state chatlog.WaitState
+	tasks []chatlog.BackgroundTask
 	err   error
 }
 
-func (fixture waitFixture) LocalWait(string, string, time.Time) (chatlog.WaitState, error) {
-	return fixture.state, fixture.err
+func (fixture waitFixture) Pending(string, string, time.Time) (chatlog.Pending, error) {
+	if fixture.err != nil {
+		return chatlog.Pending{}, fixture.err
+	}
+	return chatlog.Pending{Wait: fixture.state, Tasks: fixture.tasks, Checked: true}, nil
 }
 
 func TestNativeWaitSurvivesIdleThenReportsMissedWakeup(t *testing.T) {
@@ -107,5 +111,31 @@ func TestCodexFinalResponseSurvivesMissingThreadReply(t *testing.T) {
 	got, _ = scheduler.Store.Request(project.ID, request.Number)
 	if len(got.Messages) != len(request.Messages)+1 {
 		t.Fatal("recovered response duplicated after a resumed turn")
+	}
+}
+
+// FEN-937: one reading for every agent. A Codex (or any) agent that ended
+// its turn while a background process it started is still running is
+// waiting, not stalled; once the process has shown no sign of life for
+// chatlog.TaskLife, the run stalls and says why.
+func TestBackgroundTaskKeepsAnyAgentWaiting(t *testing.T) {
+	for _, app := range []string{"codex", "kimi-code", "antigravity"} {
+		t.Run(app, func(t *testing.T) {
+			scheduler, executor, project, request := runningOnCloud(t)
+			stoppedAt := time.Now()
+			executor.sessions = []Session{{ID: request.Session, State: "live", Status: "done", App: app, StatusAt: stoppedAt}}
+			scheduler.Waits = waitFixture{tasks: []chatlog.BackgroundTask{{ID: "codex-41", Command: "cargo test --workspace", Started: stoppedAt.Add(-time.Minute)}}}
+			scheduler.Now = func() time.Time { return stoppedAt.Add(StallAfter + time.Minute) }
+			step(t, scheduler)
+			if got, _ := scheduler.Store.Request(project.ID, request.Number); got.Status != board.Working {
+				t.Fatalf("a live background task stalled: %+v", got)
+			}
+			scheduler.Now = func() time.Time { return stoppedAt.Add(chatlog.TaskLife + time.Minute) }
+			step(t, scheduler)
+			got, _ := scheduler.Store.Request(project.ID, request.Number)
+			if !got.Stalled() || !strings.Contains(got.Failure, "background task wrote nothing") {
+				t.Fatalf("expired background task did not stall: %+v", got)
+			}
+		})
 	}
 }

@@ -150,20 +150,16 @@ func (s Runner) mirrorTyped(listed []Session, now time.Time) bool {
 			continue
 		}
 		var typed []board.Typed
-		if len(items) > 0 {
-			r, err := s.Store.Request(o.project.ID, o.number)
-			if err != nil {
-				s.report(err)
-				continue
+		for _, item := range items {
+			at := time.UnixMilli(item.Time)
+			if item.Time == 0 {
+				at = time.Time{}
 			}
-			for _, item := range items {
-				at := time.UnixMilli(item.Time)
-				if item.Time == 0 {
-					at = time.Time{}
-				}
-				if item.Kind == "user" && !board.SessionInput(o.project, r, item.Text, at) {
-					typed = append(typed, board.Typed{Body: item.Text, Images: s.importImages(item.Images), At: at})
-				}
+			// Fennec's own deliveries (prompts, steers, answers, events) are
+			// known by what was sent to this terminal or session, never by
+			// their wording (FEN-937).
+			if item.Kind == "user" && !board.SentByFennec(s.Store.Home, []string{v.Address, v.ID}, item.Text, at) {
+				typed = append(typed, board.Typed{Body: item.Text, Images: s.importImages(item.Images), At: at})
 			}
 		}
 		if len(typed) > 0 {

@@ -252,7 +252,7 @@ func fenThreadCommand(args []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
-		body = map[string]string{"agent": args[3], "session": args[4], "body": string(text)}
+		body = map[string]string{"agent": args[3], "session": args[4], "body": string(text), "key": board.IdempotencyKey()}
 		verb = "POST"
 		path += "/progress"
 	} else if args[0] == "reply" && (len(args) == 6 && args[5] != board.Done || len(args) == 7 && args[5] == board.Done) {
@@ -263,7 +263,7 @@ func fenThreadCommand(args []string, output io.Writer) error {
 		if err != nil {
 			return err
 		}
-		reply := map[string]string{"agent": args[3], "author": args[3], "session": args[4], "outcome": args[5], "body": string(text)}
+		reply := map[string]string{"agent": args[3], "author": args[3], "session": args[4], "outcome": args[5], "body": string(text), "key": board.IdempotencyKey()}
 		if args[5] == board.Done {
 			// Closing needs a reason (FEN-220).
 			if strings.TrimSpace(args[6]) == "" {

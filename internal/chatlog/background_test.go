@@ -99,25 +99,28 @@ func TestBackgroundReadsOutputProgress(t *testing.T) {
 	first := time.Now().Add(-10 * time.Minute)
 	os.Chtimes(output, first, first)
 	reader := &Reader{paths: map[string]string{"t1/calm-fox": logPath}, pathsAt: map[string]time.Time{"t1/calm-fox": time.Now()}}
-	got, err := reader.Background("t1", "calm-fox", started)
+	p, err := reader.Pending("t1", "calm-fox", started)
+	got := p.Tasks
 	if err != nil || len(got) != 1 || !got[0].Updated.Equal(first) {
 		t.Fatalf("first: %+v %v", got, err)
 	}
 	second := time.Now().Add(-time.Minute)
 	os.Chtimes(output, second, second)
-	got, err = reader.Background("t1", "calm-fox", started)
+	p, err = reader.Pending("t1", "calm-fox", started)
+	got = p.Tasks
 	if err != nil || len(got) != 1 || !got[0].Updated.Equal(second) {
 		t.Fatalf("second: %+v %v", got, err)
 	}
 	f, _ := os.OpenFile(logPath, os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString(claudeDone(time.Now()))
 	f.Close()
-	if got, err = reader.Background("t1", "calm-fox", started); err != nil || len(got) != 0 {
-		t.Fatalf("after notification: %+v %v", got, err)
+	if p, err = reader.Pending("t1", "calm-fox", started); err != nil || len(p.Tasks) != 0 {
+		t.Fatalf("after notification: %+v %v", p.Tasks, err)
 	}
 }
 
-// The board patrol is handed chatlog.Local(); it must see background tasks.
+// The scheduler and the board patrol are handed chatlog.Local(); both read
+// what is under way through it (FEN-937).
 var _ interface {
-	Background(address, sessionID string, started time.Time) ([]BackgroundTask, error)
+	Pending(address, sessionID string, started time.Time) (Pending, error)
 } = Local()
