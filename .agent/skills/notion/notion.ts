@@ -1,7 +1,7 @@
 import { readFile, writeFile, rename, mkdir, rm } from "node:fs/promises";
-import { rmSync } from "node:fs";
+import { rmSync, readFileSync, statSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, dirname } from "node:path";
+import { join, dirname, basename } from "node:path";
 const args = process.argv.slice(2);
 const action = args.find(value => !value.startsWith("-")) || "read";
 const flag = (name: string, fallback = "") => { const index = args.indexOf("--" + name); return index < 0 ? fallback : args[index + 1] || fallback; };
@@ -31,11 +31,28 @@ const jsonHeaders = (token:string, extra:Record<string,string>={}) => ({Authoriz
 const SERVICE="notion";
 
 
-async function withLock(path:string, operation:()=>Promise<any>){
+// The lock's owner, or null when the lock is stale: the scheduler stops runs with SIGKILL, which skips the SIGTERM cleanup.
+function lockOwner(lock:string):{pid:number,mode:string}|null{
+  let pid=0;try{pid=Number(readFileSync(join(lock,"pid"),"utf8"));}catch{}
+  if(!pid){try{return Date.now()-statSync(lock).mtimeMs<10000?{pid:0,mode:""}:null;}catch{return null;}}
+  try{process.kill(pid,0);}catch(error:any){if(error.code==="ESRCH")return null;}
+  try{if(!readFileSync("/proc/"+pid+"/cmdline","utf8").includes(basename(Bun.main)))return null;}catch(error:any){if(error.code==="ENOENT"&&existsSync("/proc/self"))return null;}
+  let mode="";try{mode=readFileSync(join(lock,"mode"),"utf8");}catch{}
+  return {pid,mode};
+}
+async function withLock(path:string, operation:()=>Promise<any>, mode="run"){
   const lock=path+".skill-lock";await mkdir(dirname(path),{recursive:true,mode:0o700});
-  try{await mkdir(lock,{mode:0o700});}catch(error:any){if(error.code!=="EEXIST")throw error;throw Error("Checkpoint is locked; verify its owner process before removing .skill-lock");}
+  for(let waited=0;;waited++){
+    try{await mkdir(lock,{mode:0o700});break;}catch(error:any){if(error.code!=="EEXIST")throw error;}
+    const owner=lockOwner(lock);
+    if(!owner){console.error(JSON.stringify({ok:true,service:SERVICE,note:"Removed a stale checkpoint lock; its process is gone"}));await rm(lock,{recursive:true,force:true});continue;}
+    // A handover capture yields the checkpoint to the live listener; a capture never displaces a live listener.
+    if(mode==="capture"&&owner.mode!=="capture"){console.log(JSON.stringify({ok:true,service:SERVICE,handover:"complete",note:"The live listener owns the checkpoint; capture stopped"}));return;}
+    if(mode!=="capture"&&owner.mode==="capture"&&owner.pid&&waited<50){try{process.kill(owner.pid,waited===25?"SIGKILL":waited===0?"SIGTERM":0);}catch{}await Bun.sleep(200);continue;}
+    throw Error("Checkpoint is locked by running process "+(owner.pid||"(starting)"));
+  }
   const stop=()=>{rmSync(lock,{recursive:true,force:true});process.exit(143);};process.once("SIGTERM",stop);process.once("SIGINT",stop);
-  try{await writeFile(join(lock,"pid"),String(process.pid),{mode:0o600});return await operation();}finally{process.removeListener("SIGTERM",stop);process.removeListener("SIGINT",stop);await rm(lock,{recursive:true,force:true});}
+  try{await writeFile(join(lock,"pid"),String(process.pid),{mode:0o600});await writeFile(join(lock,"mode"),mode,{mode:0o600});return await operation();}finally{process.removeListener("SIGTERM",stop);process.removeListener("SIGINT",stop);await rm(lock,{recursive:true,force:true});}
 }
 async function monitor(file:string,collect:(state:any,emit:(event:any)=>void)=>Promise<any>){
   if(has("shadow"))return monitorUnlocked(file,collect);
