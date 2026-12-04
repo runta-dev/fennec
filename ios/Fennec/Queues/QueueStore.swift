@@ -757,6 +757,18 @@ final class QueueStore {
         }
     }
 
+    func reorderAgendaObjectives(_ project: String, order: [String], reduceMotion: Bool = false) async throws {
+        agendaGeneration[project, default: 0] += 1
+        let endpoint = "/v1/projects/\(project)/agenda/objectives/order"
+        let data: Data
+        if let agendaWriter { data = try await agendaWriter(endpoint) }
+        else { data = try await call("POST", endpoint, ["order": order]) }
+        let note = try JSONDecoder().decode(KnowledgeConcept.self, from: data)
+        withAnimation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.24)) {
+            knowledgeNotes["\(project)/AGENDA"] = note
+        }
+    }
+
     private func readKnowledge<T: Decodable>(_ path: String) async throws -> T {
         if let knowledgeReader {
             return try JSONDecoder().decode(T.self, from: try await knowledgeReader(path))

@@ -40,8 +40,12 @@ fn okr_tree_nests_initiatives_threads_shipped_unlinked_and_backlog(cx: &mut Test
         }]}]}));
     assert!(cx.debug_bounds("agenda-okr-tree").is_some(), "nested OKR tree renders");
     let obj = cx.debug_bounds("agenda-objective-O1").expect("objective O1 visible");
-    let kr1 = cx.debug_bounds("agenda-kr-O1·KR1").expect("KR1 visible under open O1");
-    let kr2 = cx.debug_bounds("agenda-kr-O1·KR2").expect("KR2 visible under open O1");
+    assert!(cx.debug_bounds("agenda-objective-grip-O1").is_some(), "objective O1 has drag grip");
+    // Clicking an objective header does not collapse its KRs.
+    cx.simulate_click(obj.center(), Modifiers::default());
+    cx.run_until_parked();
+    let kr1 = cx.debug_bounds("agenda-kr-O1·KR1").expect("KR1 stays visible under O1");
+    let kr2 = cx.debug_bounds("agenda-kr-O1·KR2").expect("KR2 visible under O1");
     assert!(cx.debug_bounds("agenda-kr-done-O1·KR2").is_some(), "done KR shows check");
     assert!(obj.top() < kr1.top() && kr1.top() < kr2.top());
     // Initiatives under KR1 start folded until KR1 is clicked.

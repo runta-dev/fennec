@@ -16,7 +16,7 @@ final class RoadmapUITests: XCTestCase {
     }
 
     private func assertOkrTree(_ app: XCUIApplication, screenshotName: String) {
-        XCTAssertTrue(app.buttons["agenda-objective-O1"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["agenda-objective-O1"].waitForExistence(timeout: 5))
         let kr1 = app.buttons["agenda-kr-O1·KR1"]
         XCTAssertTrue(kr1.waitForExistence(timeout: 5))
         XCTAssertTrue(app.images["agenda-kr-done-O1·KR2"].exists)

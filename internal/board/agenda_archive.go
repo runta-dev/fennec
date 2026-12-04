@@ -56,3 +56,10 @@ func (s Store) ArchiveAgenda(project string) (Concept, error) {
 	}
 	return s.Agenda(project)
 }
+
+func (s Store) ReorderAgendaObjectives(project string, order []string) (Concept, error) {
+	if _, _, err := s.EditKnowledge(project, KnowledgeEdit{ID: AgendaDoc, Action: KnowledgeReorderObjectives, Order: order}); err != nil {
+		return Concept{}, err
+	}
+	return s.Agenda(project)
+}

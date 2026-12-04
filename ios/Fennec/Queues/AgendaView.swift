@@ -248,7 +248,8 @@ struct AgendaView: View {
     @State private var failedLong = false
     @State private var quoting: RoadmapQuoteSheet?
     @State private var expanded: Set<String> = []
-    @State private var collapsedObjectives: Set<String> = []
+    @State private var pendingObjectiveOrder: [String]? = nil
+    @State private var dropTargetObjectiveID: String? = nil
     @State private var expandedKRs: Set<String> = []
     @State private var expandedInitiatives: Set<String> = []
     @State private var expandedShipped: Set<String> = []
@@ -364,50 +365,58 @@ struct AgendaView: View {
         return isRunning(initItem.check, initItem.thread) || initItem.threads.contains(where: { isRunning($0.check, $0.thread) })
     }
 
+    private func orderedObjectives(_ objectives: [AgendaObjective]) -> [AgendaObjective] {
+        guard let pending = pendingObjectiveOrder else { return objectives }
+        return objectives.sorted { a, b in
+            let ia = pending.firstIndex(of: a.id) ?? Int.max
+            let ib = pending.firstIndex(of: b.id) ?? Int.max
+            return ia < ib
+        }
+    }
+
+    private func moveObjective(_ draggedID: String, to targetID: String, in objectives: [AgendaObjective]) {
+        guard draggedID != targetID else { return }
+        var ids = orderedObjectives(objectives).map(\.id)
+        guard let from = ids.firstIndex(of: draggedID), let to = ids.firstIndex(of: targetID) else { return }
+        let moved = ids.remove(at: from)
+        ids.insert(moved, at: to)
+        pendingObjectiveOrder = ids
+        Task {
+            do {
+                try await queues.reorderAgendaObjectives(projectID, order: ids, reduceMotion: reduceMotion)
+            } catch {
+                // Keep server state on next load.
+            }
+            if pendingObjectiveOrder == ids {
+                pendingObjectiveOrder = nil
+            }
+        }
+    }
+
     @ViewBuilder
     private func okrTreeView(_ tree: OkrTree) -> some View {
+        let objectives = orderedObjectives(tree.objectives)
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(tree.objectives) { objective in
-                let objOpen = !collapsedObjectives.contains(objective.id)
-                let doneKRs = objective.results.filter(\.done).count
-                let activeInits = objective.results.reduce(0) { acc, kr in
-                    acc + (tree.byKR[kr.id]?.filter { $0.status == .working }.count ?? 0)
-                }
-                let countText = activeInits > 0
-                    ? "\(doneKRs)/\(objective.results.count) · \(activeInits)"
-                    : "\(doneKRs)/\(objective.results.count)"
-
+            ForEach(objectives) { objective in
                 VStack(alignment: .leading, spacing: 4) {
-                    Button {
-                        if collapsedObjectives.contains(objective.id) {
-                            collapsedObjectives.remove(objective.id)
-                        } else {
-                            collapsedObjectives.insert(objective.id)
-                        }
-                    } label: {
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: objOpen ? "chevron.down" : "chevron.right")
-                                .font(.system(size: 10.5, weight: .medium))
-                                .foregroundStyle(Theme.fg3)
-                                .frame(width: 14, height: 20)
-                            outlineTag(objective.id)
-                                .padding(.top, 1)
-                            Text(objective.title)
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(Theme.fg)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Text(countText)
-                                .font(.system(size: 11).monospacedDigit())
-                                .foregroundStyle(Theme.fg3)
-                                .padding(.top, 2)
-                                .fixedSize()
-                        }
-                        .padding(.vertical, 4)
-                        .contentShape(Rectangle())
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Theme.fg3.opacity(0.6))
+                            .frame(width: 14, height: 20)
+                        outlineTag(objective.id)
+                            .padding(.top, 1)
+                        Text(objective.title)
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(Theme.fg)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .buttonStyle(.plain)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
+                    .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("agenda-objective-\(objective.id)")
+                    .draggable(objective.id)
                     .contextMenu {
                         let quoted = "\(objective.id) \(objective.title)"
                         Button { quoting = RoadmapQuoteSheet(text: quoted) } label: {
@@ -418,16 +427,31 @@ struct AgendaView: View {
                         }
                     }
 
-                    if objOpen {
-                        VStack(alignment: .leading, spacing: 2) {
-                            ForEach(objective.results) { result in
-                                okrKeyResultRow(result, inits: tree.byKR[result.id] ?? [], shipped: tree.shippedByKR[result.id] ?? [])
-                            }
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(objective.results) { result in
+                            okrKeyResultRow(result, inits: tree.byKR[result.id] ?? [], shipped: tree.shippedByKR[result.id] ?? [])
                         }
-                        .padding(.leading, 14)
                     }
+                    .padding(.leading, 14)
                 }
                 .padding(.vertical, 10)
+                .overlay(alignment: .top) {
+                    if dropTargetObjectiveID == objective.id {
+                        Rectangle().fill(Theme.accent).frame(height: 2)
+                    }
+                }
+                .dropDestination(for: String.self) { items, _ in
+                    dropTargetObjectiveID = nil
+                    guard let draggedID = items.first else { return false }
+                    moveObjective(draggedID, to: objective.id, in: objectives)
+                    return true
+                } isTargeted: { targeted in
+                    if targeted {
+                        dropTargetObjectiveID = objective.id
+                    } else if dropTargetObjectiveID == objective.id {
+                        dropTargetObjectiveID = nil
+                    }
+                }
                 Divider()
             }
 
@@ -561,22 +585,31 @@ struct AgendaView: View {
                     }
                     .frame(width: 14, height: 20)
 
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                            .fill(result.done ? Theme.working.opacity(0.14) : .clear)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                                    .strokeBorder(result.done ? Theme.working : Theme.fg3.opacity(0.55), lineWidth: 1)
-                            )
-                        if result.done {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 9, weight: .semibold))
-                                .foregroundStyle(Theme.working)
-                                .accessibilityIdentifier("agenda-kr-done-\(result.id)")
+                    if krRunning {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(Theme.accent)
+                            .frame(width: 14, height: 14)
+                            .padding(.top, 3)
+                            .accessibilityIdentifier("agenda-kr-spinner-\(result.id)")
+                    } else {
+                        ZStack {
+                            RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                                .fill(result.done ? Theme.working.opacity(0.14) : .clear)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                                        .strokeBorder(result.done ? Theme.working : Theme.fg3.opacity(0.55), lineWidth: 1)
+                                )
+                            if result.done {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 9, weight: .semibold))
+                                    .foregroundStyle(Theme.working)
+                                    .accessibilityIdentifier("agenda-kr-done-\(result.id)")
+                            }
                         }
+                        .frame(width: 14, height: 14)
+                        .padding(.top, 3)
                     }
-                    .frame(width: 14, height: 14)
-                    .padding(.top, 3)
 
                     outlineTag(result.localID)
                         .padding(.top, 1)
@@ -588,16 +621,11 @@ struct AgendaView: View {
                         .fixedSize(horizontal: false, vertical: true)
 
                     if hasChildren {
-                        HStack(spacing: 4) {
-                            if krRunning {
-                                ProgressView().controlSize(.mini).tint(Theme.accent)
-                            }
-                            Text("\(!inits.isEmpty ? inits.count : shipped.count)")
-                                .font(.system(size: 11).monospacedDigit())
-                                .foregroundStyle(Theme.fg3)
-                        }
-                        .padding(.top, 2)
-                        .fixedSize()
+                        Text("\(!inits.isEmpty ? inits.count : shipped.count)")
+                            .font(.system(size: 11).monospacedDigit())
+                            .foregroundStyle(Theme.fg3)
+                            .padding(.top, 2)
+                            .fixedSize()
                     }
                 }
                 .padding(.vertical, 4)

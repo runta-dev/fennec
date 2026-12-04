@@ -1177,6 +1177,14 @@ pub fn archive_agenda(project: &str) -> Result<Concept> {
     Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/agenda/archive"), Some(serde_json::json!({})))?)?)
 }
 
+pub fn reorder_agenda_objectives(project: &str, order: &[String]) -> Result<Concept> {
+    Ok(serde_json::from_value(call(
+        "POST",
+        &format!("/v1/projects/{project}/agenda/objectives/order"),
+        Some(serde_json::json!({ "order": order })),
+    )?)?)
+}
+
 /// FEN-454: the person rewrites a knowledge note from the Knowledge page
 /// (the shared TASTE as GLOBAL_TASTE); logged with `by` and `why`.
 pub fn rewrite_knowledge(project: &str, id: &str, body: &str, by: &str, why: &str) -> Result<Concept> {

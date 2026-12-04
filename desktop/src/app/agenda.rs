@@ -51,10 +51,6 @@ fn okr_ok_color() -> Hsla {
     }
 }
 
-fn okr_obj_closed_key(id: &str) -> String {
-    format!("okr:o:closed:{id}")
-}
-
 fn okr_kr_open_key(id: &str) -> String {
     format!("okr:kr:{id}")
 }
@@ -282,6 +278,67 @@ impl OkrTree {
 /// a section that has one.
 const FOLD: f32 = 28.0;
 
+/// An Objective row being dragged to reorder OKR objectives.
+#[derive(Clone)]
+pub(crate) struct OkrObjectiveDrag {
+    pub(crate) project: String,
+    pub(crate) id: String,
+    pub(crate) title: String,
+}
+
+fn okr_grip() -> Div {
+    let dot = || div().size(px(2.0)).rounded_full().bg(c("f_muted").opacity(0.8));
+    h_flex()
+        .flex_none()
+        .w(px(16.0))
+        .h(px(LINE))
+        .items_center()
+        .justify_center()
+        .gap(px(2.5))
+        .child(v_flex().gap(px(2.5)).child(dot()).child(dot()).child(dot()))
+        .child(v_flex().gap(px(2.5)).child(dot()).child(dot()).child(dot()))
+}
+
+impl Render for OkrObjectiveDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .max_w(px(360.0))
+            .items_center()
+            .gap(px(8.0))
+            .px(px(10.0))
+            .py(px(6.0))
+            .rounded(px(8.0))
+            .border_1()
+            .border_color(c("f_line"))
+            .bg(c("f_field"))
+            .shadow_lg()
+            .child(okr_grip())
+            .child(outline_label(self.id.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_size(px(13.0))
+                    .line_height(px(LINE))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(c("f_text"))
+                    .child(self.title.clone()),
+            )
+    }
+}
+
+fn reorder_objective_ids(ids: &[String], drag_id: &str, insert_before: usize) -> Vec<String> {
+    let Some(from) = ids.iter().position(|id| id == drag_id) else {
+        return ids.to_vec();
+    };
+    let mut out = ids.to_vec();
+    let item = out.remove(from);
+    let target = if insert_before > from { insert_before.saturating_sub(1) } else { insert_before };
+    out.insert(target.min(out.len()), item);
+    out
+}
+
 /// One project's agenda as last read.
 #[derive(Default)]
 pub(crate) struct Agenda {
@@ -296,6 +353,10 @@ pub(crate) struct Agenda {
     retrying: bool,
     collapse: Option<std::time::Instant>,
     heights: std::rc::Rc<std::cell::RefCell<HashMap<usize, f32>>>,
+    /// Dragged Objective ID and the slot index (0..=len) it would land before.
+    okr_drag_hover: Option<(String, usize)>,
+    /// Optimistic Objective order shown until the board saves AGENDA.md.
+    okr_pending_order: Option<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -608,36 +669,143 @@ impl FennecWindow {
         wrap.into_any_element()
     }
 
+    pub(super) fn cancel_okr_objective_drag(&mut self, cx: &mut Context<Self>) {
+        let mut changed = false;
+        for state in self.agenda.values_mut() {
+            if state.okr_drag_hover.take().is_some() {
+                changed = true;
+            }
+        }
+        if changed {
+            cx.notify();
+        }
+    }
+
+    fn hover_okr_objective(
+        &mut self,
+        project: &str,
+        obj_index: usize,
+        event: &DragMoveEvent<OkrObjectiveDrag>,
+        cx: &mut Context<Self>,
+    ) {
+        if !event.bounds.contains(&event.event.position) {
+            return;
+        }
+        let drag = event.drag(cx);
+        if drag.project != project {
+            return;
+        }
+        let mid = event.bounds.top() + event.bounds.size.height * 0.5;
+        let slot = if event.event.position.y < mid { obj_index } else { obj_index + 1 };
+        let next = Some((drag.id.clone(), slot));
+        let state = self.agenda.entry(project.to_owned()).or_default();
+        if state.okr_drag_hover != next {
+            state.okr_drag_hover = next;
+            cx.notify();
+        }
+    }
+
+    fn drop_okr_objective(&mut self, drag: &OkrObjectiveDrag, cx: &mut Context<Self>) {
+        let project = drag.project.clone();
+        let Some(state) = self.agenda.get_mut(&project) else { return };
+        let Some((drag_id, slot)) = state.okr_drag_hover.take().filter(|(id, _)| id == &drag.id) else {
+            return;
+        };
+        let mut current_ids: Vec<String> = state
+            .doc
+            .as_ref()
+            .map(|doc| {
+                doc.sections
+                    .iter()
+                    .flat_map(|s| s.objectives.iter().map(|o| o.id.clone()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(pending) = &state.okr_pending_order {
+            current_ids.sort_by_key(|id| pending.iter().position(|p| p == id).unwrap_or(usize::MAX));
+        }
+        let new_order = reorder_objective_ids(&current_ids, &drag_id, slot);
+        if new_order == current_ids || new_order.len() < 2 {
+            cx.notify();
+            return;
+        }
+        state.okr_pending_order = Some(new_order.clone());
+        cx.notify();
+        let scope = self.board_scope.clone();
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            let target = project.clone();
+            let sent = new_order.clone();
+            let result = cx
+                .background_spawn(async move {
+                    match scope {
+                        Some(scope) => scope.run(|| board::reorder_agenda_objectives(&target, &sent)),
+                        None => board::reorder_agenda_objectives(&target, &sent),
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                let state = this.agenda.entry(project.clone()).or_default();
+                if state.okr_pending_order.as_ref() != Some(&new_order) {
+                    return;
+                }
+                state.okr_pending_order = None;
+                match result {
+                    Ok(doc) => {
+                        state.doc = Some(doc);
+                        cx.notify();
+                        this.fetch_agenda(project, cx);
+                    }
+                    Err(error) => {
+                        tracing::warn!("reorder agenda objectives: {error}");
+                        cx.notify();
+                    }
+                }
+            });
+        }));
+    }
+
     fn agenda_okr_tree(&self, p: &Project, tree: &OkrTree, now: u64, cx: &mut Context<Self>) -> AnyElement {
         let open_set = self.agenda_open.get(&p.id);
         let ok = okr_ok_color();
         let state = self.agenda.get(&p.id);
         let archiving = state.is_some_and(|s| s.archiving);
         let archive_failed = state.is_some_and(|s| s.archive_failed);
-        let mut root = v_flex().id("agenda-okr-tree").debug_selector(|| "agenda-okr-tree".into()).w_full();
+        let active_hover = state.and_then(|s| s.okr_drag_hover.clone()).filter(|_| cx.has_active_drag());
+        let mut objectives: Vec<&board::AgendaObjective> = tree.objectives.iter().collect();
+        if let Some(pending) = state.and_then(|s| s.okr_pending_order.as_ref()) {
+            objectives.sort_by_key(|o| pending.iter().position(|id| id == &o.id).unwrap_or(usize::MAX));
+        }
+        let obj_count = objectives.len();
+        let mut root = v_flex()
+            .id("agenda-okr-tree")
+            .debug_selector(|| "agenda-okr-tree".into())
+            .w_full()
+            .on_drop(cx.listener(|this, drag: &OkrObjectiveDrag, _, cx| this.drop_okr_objective(drag, cx)));
 
-        for (oi, objective) in tree.objectives.iter().enumerate() {
-            let closed_key = okr_obj_closed_key(&objective.id);
-            let obj_open = !open_set.is_some_and(|o| o.contains(&closed_key));
-            let done_krs = objective.results.iter().filter(|r| r.done).count();
-            let active_inits: usize = objective
-                .results
-                .iter()
-                .map(|r| tree.by_kr.get(&r.id).map_or(0, |v| v.iter().filter(|i| i.status == InitiativeStatus::Working).count()))
-                .sum();
-            let count_text = if active_inits > 0 {
-                format!("{done_krs}/{} · {active_inits}", objective.results.len())
-            } else {
-                format!("{done_krs}/{}", objective.results.len())
-            };
+        for (oi, objective) in objectives.iter().enumerate() {
             let quoted = format!("{} {}", objective.id, objective.title);
             let obj_sel = format!("agenda-objective-{}", objective.id);
-            let project = p.id.clone();
-            let toggle_key = closed_key.clone();
+            let grip_sel = format!("agenda-objective-grip-{}", objective.id);
+            let group_name = SharedString::from(format!("okr-obj-{}", objective.id));
+            let is_dragged = active_hover.as_ref().is_some_and(|(id, _)| id == &objective.id);
+            let show_top_line = active_hover.as_ref().is_some_and(|(id, slot)| id != &objective.id && *slot == oi);
+            let show_bottom_line =
+                active_hover.as_ref().is_some_and(|(id, slot)| id != &objective.id && oi + 1 == obj_count && *slot == obj_count);
+            let drag_payload = OkrObjectiveDrag {
+                project: p.id.clone(),
+                id: objective.id.clone(),
+                title: objective.title.clone(),
+            };
+
+            let grip = okr_grip()
+                .id(SharedString::from(grip_sel.clone()))
+                .debug_selector(move || grip_sel.clone())
+                .when(!is_dragged, |g| g.opacity(0.0).group_hover(group_name.clone(), |s| s.opacity(1.0)));
 
             let header = h_flex()
                 .id(SharedString::from(obj_sel.clone()))
                 .debug_selector(move || obj_sel.clone())
+                .group(group_name)
                 .w_full()
                 .items_start()
                 .gap(px(8.0))
@@ -645,11 +813,11 @@ impl FennecWindow {
                 .px(px(6.0))
                 .py(px(4.0))
                 .rounded(px(6.0))
+                .cursor_grab()
                 .hover(|s| s.bg(c("f_line").opacity(0.5)))
-                .active(|s| s.bg(c("f_line")))
                 .capture_any_mouse_down(self.roadmap_menu_handler(&quoted, cx))
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle_agenda_item(&project, &toggle_key, cx)))
-                .child(Self::okr_chevron(obj_open))
+                .on_drag(drag_payload, |drag, _, _, cx| cx.new(|_| drag.clone()))
+                .child(grip)
                 .child(outline_label(objective.id.clone()))
                 .child(
                     div()
@@ -660,44 +828,64 @@ impl FennecWindow {
                         .font_weight(FontWeight::MEDIUM)
                         .text_color(c("f_text"))
                         .child(objective.title.clone()),
-                )
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(px(11.0))
-                        .line_height(px(LINE))
-                        .text_color(c("f_muted").opacity(0.7))
-                        .child(count_text),
                 );
 
+            let hover_project = p.id.clone();
             let mut group = v_flex()
+                .id(SharedString::from(format!("agenda-objective-group-{}", objective.id)))
+                .relative()
                 .w_full()
                 .pt(px(if oi == 0 { 2.0 } else { 10.0 }))
                 .pb(px(10.0))
                 .sep_b()
+                .when(is_dragged, |g| g.opacity(0.4))
+                .on_drag_move::<OkrObjectiveDrag>(cx.listener(move |this, event: &DragMoveEvent<OkrObjectiveDrag>, _, cx| {
+                    this.hover_okr_objective(&hover_project, oi, event, cx);
+                }))
+                .on_drop(cx.listener(|this, drag: &OkrObjectiveDrag, _, cx| this.drop_okr_objective(drag, cx)))
+                .when(show_top_line, |g| {
+                    g.child(div().absolute().top_0().left_0().right_0().h(px(2.0)).rounded_full().bg(c("accent")))
+                })
+                .when(show_bottom_line, |g| {
+                    g.child(div().absolute().bottom_0().left_0().right_0().h(px(2.0)).rounded_full().bg(c("accent")))
+                })
                 .child(header);
 
-            if obj_open {
-                let mut kr_list = v_flex().w_full().pl(px(14.0)).pt(px(4.0)).gap(px(2.0));
-                for result in &objective.results {
-                    let inits = tree.by_kr.get(&result.id).map(Vec::as_slice).unwrap_or(&[]);
-                    let shipped = tree.shipped_by_kr.get(&result.id).map(Vec::as_slice).unwrap_or(&[]);
-                    let has_children = !inits.is_empty() || !shipped.is_empty();
-                    let kr_key = okr_kr_open_key(&result.id);
-                    let kr_open = has_children && open_set.is_some_and(|o| o.contains(&kr_key));
-                    let kr_running = !kr_open && inits.iter().any(|i| self.okr_initiative_running(p, i));
-                    let text = key_result_text(result).to_owned();
-                    let quoted = format!("{} {}", result.id, text);
-                    let kr_sel = format!("agenda-kr-{}", result.id);
-                    let done_sel = format!("agenda-kr-done-{}", result.id);
+            let mut kr_list = v_flex().w_full().pl(px(14.0)).pt(px(4.0)).gap(px(2.0));
+            for result in &objective.results {
+                let inits = tree.by_kr.get(&result.id).map(Vec::as_slice).unwrap_or(&[]);
+                let shipped = tree.shipped_by_kr.get(&result.id).map(Vec::as_slice).unwrap_or(&[]);
+                let has_children = !inits.is_empty() || !shipped.is_empty();
+                let kr_key = okr_kr_open_key(&result.id);
+                let kr_open = has_children && open_set.is_some_and(|o| o.contains(&kr_key));
+                let kr_running = !kr_open && inits.iter().any(|i| self.okr_initiative_running(p, i));
+                let text = key_result_text(result).to_owned();
+                let quoted = format!("{} {}", result.id, text);
+                let kr_sel = format!("agenda-kr-{}", result.id);
+                let done_sel = format!("agenda-kr-done-{}", result.id);
 
-                    let lead: AnyElement = if has_children {
-                        Self::okr_chevron(kr_open)
-                    } else {
-                        div().flex_none().w(px(16.0)).h(px(LINE)).into_any_element()
-                    };
+                let lead: AnyElement = if has_children {
+                    Self::okr_chevron(kr_open)
+                } else {
+                    div().flex_none().w(px(16.0)).h(px(LINE)).into_any_element()
+                };
 
-                    let checkbox = div()
+                let status_mark: AnyElement = if kr_running {
+                    let spin_id = format!("agenda-kr-spinner-{}", result.id);
+                    let spin_sel = spin_id.clone();
+                    div()
+                        .id(SharedString::from(spin_id))
+                        .debug_selector(move || spin_sel.clone())
+                        .flex_none()
+                        .size(px(14.0))
+                        .mt(px(3.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(super::motion_layer::spinner(SharedString::from(format!("agenda-kr-spin-{}", result.id))))
+                        .into_any_element()
+                } else {
+                    div()
                         .flex_none()
                         .size(px(14.0))
                         .mt(px(3.0))
@@ -715,82 +903,79 @@ impl FennecWindow {
                                     .flex()
                                     .child(ui::icon("check", 10.0, ok)),
                             )
-                        });
+                        })
+                        .into_any_element()
+                };
 
-                    let kr_row = h_flex()
-                        .id(SharedString::from(kr_sel.clone()))
-                        .debug_selector(move || kr_sel.clone())
-                        .w_full()
-                        .items_start()
-                        .gap(px(7.0))
-                        .mx(px(-6.0))
-                        .px(px(6.0))
-                        .py(px(4.0))
-                        .rounded(px(6.0))
-                        .hover(|s| s.bg(c("f_line").opacity(0.5)))
-                        .capture_any_mouse_down(self.roadmap_menu_handler(&quoted, cx))
-                        .child(lead)
-                        .child(checkbox)
-                        .child(outline_label(key_result_label(result).to_owned()))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .text_size(px(13.0))
-                                .line_height(px(LINE))
-                                .text_color(if result.done { c("f_muted") } else { c("f_text") })
-                                .child(text),
+                let kr_row = h_flex()
+                    .id(SharedString::from(kr_sel.clone()))
+                    .debug_selector(move || kr_sel.clone())
+                    .w_full()
+                    .items_start()
+                    .gap(px(7.0))
+                    .mx(px(-6.0))
+                    .px(px(6.0))
+                    .py(px(4.0))
+                    .rounded(px(6.0))
+                    .hover(|s| s.bg(c("f_line").opacity(0.5)))
+                    .capture_any_mouse_down(self.roadmap_menu_handler(&quoted, cx))
+                    .child(lead)
+                    .child(status_mark)
+                    .child(outline_label(key_result_label(result).to_owned()))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(13.0))
+                            .line_height(px(LINE))
+                            .text_color(if result.done { c("f_muted") } else { c("f_text") })
+                            .child(text),
+                    )
+                    .when(has_children, |row| {
+                        let badge = if !inits.is_empty() {
+                            inits.len().to_string()
+                        } else {
+                            shipped.len().to_string()
+                        };
+                        row.child(
+                            h_flex()
+                                .flex_none()
+                                .h(px(LINE))
+                                .items_center()
+                                .child(
+                                    div()
+                                        .text_size(px(11.0))
+                                        .text_color(c("f_muted").opacity(0.65))
+                                        .child(badge),
+                                ),
                         )
-                        .when(has_children, |row| {
-                            let badge = if !inits.is_empty() {
-                                inits.len().to_string()
-                            } else {
-                                shipped.len().to_string()
-                            };
-                            row.child(
-                                h_flex()
-                                    .flex_none()
-                                    .h(px(LINE))
-                                    .items_center()
-                                    .gap(px(5.0))
-                                    .when(kr_running, |r| {
-                                        r.child(super::motion_layer::spinner(SharedString::from(format!("agenda-kr-spinner-{}", result.id))))
-                                    })
-                                    .child(
-                                        div()
-                                            .text_size(px(11.0))
-                                            .text_color(c("f_muted").opacity(0.65))
-                                            .child(badge),
-                                    ),
-                            )
-                        });
+                    });
 
-                    let kr_row = if has_children {
-                        let project = p.id.clone();
-                        let key = kr_key.clone();
-                        kr_row
-                            .active(|s| s.bg(c("f_line")))
-                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_agenda_item(&project, &key, cx)))
-                            .into_any_element()
-                    } else {
-                        kr_row.into_any_element()
-                    };
+                let kr_row = if has_children {
+                    let project = p.id.clone();
+                    let key = kr_key.clone();
+                    kr_row
+                        .active(|s| s.bg(c("f_line")))
+                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_agenda_item(&project, &key, cx)))
+                        .into_any_element()
+                } else {
+                    kr_row.into_any_element()
+                };
 
-                    let mut kr_item = v_flex().w_full().child(kr_row);
-                    if kr_open {
-                        let mut init_list = v_flex().w_full().ml(px(14.0)).pl(px(10.0)).pt(px(2.0)).gap(px(1.0)).sep_l();
-                        for init in inits {
-                            init_list = init_list.child(self.okr_initiative_view(p, &result.id, init, now, cx));
-                        }
-                        if !shipped.is_empty() {
-                            init_list = init_list.child(self.okr_shipped_fold(p, &result.id, shipped, cx));
-                        }
-                        kr_item = kr_item.child(init_list);
+                let mut kr_item = v_flex().w_full().child(kr_row);
+                if kr_open {
+                    let mut init_list = v_flex().w_full().ml(px(14.0)).pl(px(10.0)).pt(px(2.0)).gap(px(1.0)).sep_l();
+                    for init in inits {
+                        init_list = init_list.child(self.okr_initiative_view(p, &result.id, init, now, cx));
                     }
-                    kr_list = kr_list.child(kr_item);
+                    if !shipped.is_empty() {
+                        init_list = init_list.child(self.okr_shipped_fold(p, &result.id, shipped, cx));
+                    }
+                    kr_item = kr_item.child(init_list);
                 }
-                group = group.child(kr_list);
+                kr_list = kr_list.child(kr_item);
             }
+            group = group.child(kr_list);
             root = root.child(group);
         }
 
