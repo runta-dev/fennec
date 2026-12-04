@@ -1148,6 +1148,14 @@
       "en-US": "Sign in with Apple",
       "zh-CN": "通过 Apple 登录"
     },
+    "ios.access_approval_required": {
+      "en-US": "Your Runta account is waiting for access approval in this environment. Sign in to the Runta dashboard for this environment with the same account to complete any access request, then try again after approval.",
+      "zh-CN": "你的 Runta 账号正在等待当前环境的访问批准。请用同一账号登录当前环境的 Runta 网页控制台，完成所需的访问申请，获批后再重试。"
+    },
+    "ios.account_access_blocked": {
+      "en-US": "Access to your Runta account is blocked in this environment. Contact Runta support before trying again.",
+      "zh-CN": "你的 Runta 账号在当前环境的访问已受限。请联系 Runta 支持处理后再重试。"
+    },
     "ios.apple_session_email_required": {
       "en-US": "Apple provided your email, but your sign-in session is missing it. Please try again later. No second sign-in window will open automatically.",
       "zh-CN": "Apple 已提供邮箱，但登录会话未包含邮箱。请稍后重试，不会自动打开第二个登录窗口。"
