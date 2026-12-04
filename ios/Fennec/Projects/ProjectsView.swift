@@ -467,7 +467,7 @@ extension BoardRequest {
         if status_ == .you, let waiting, !waiting.isEmpty {
             return "\(status_.label) · \(waiting)"
         }
-        let text = (latest?.body ?? "").replacingOccurrences(of: "\n", with: " ")
+        let text = (latest?.displayBody ?? "").replacingOccurrences(of: "\n", with: " ")
         return status_.needsYou ? "\(status_.label) · \(text)" : text
     }
 }
@@ -632,7 +632,7 @@ struct DoneView: View {
                 let tailNumbers = Set(done.suffix(3).map(\.number))
                 ForEach(done) { r in
                     Button { path.append(.thread(projectID, r.number)) } label: {
-                        RequestRow(request: r, project: project, line: (r.latest?.body ?? "").replacingOccurrences(of: "\n", with: " "))
+                        RequestRow(request: r, project: project, line: (r.latest?.displayBody ?? "").replacingOccurrences(of: "\n", with: " "))
                     }
                     .buttonStyle(.plain)
                     .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Theme.bg)
@@ -744,8 +744,8 @@ struct RequestSearchResults: View {
                     requests.append((project, r))
                 }
                 let thread = projectStore.thread(project.id, r.number)
-                for message in thread?.messages ?? [r.latest].compactMap({ $0 }) where message.body.localizedCaseInsensitiveContains(q) {
-                    messages.append((project, r, snippet(message.body, q)))
+                for message in thread?.messages ?? [r.latest].compactMap({ $0 }) where message.displayBody.localizedCaseInsensitiveContains(q) {
+                    messages.append((project, r, snippet(message.displayBody, q)))
                 }
             }
         }

@@ -2208,6 +2208,9 @@ mod grow_tests;
 mod jump;
 mod proposal;
 mod forms;
+pub(super) fn shown_form_answer(field: &board::FormField, text: &str) -> String {
+    forms::shown_answer(field, text)
+}
 #[cfg(test)]
 mod jump_tests;
 mod quote;

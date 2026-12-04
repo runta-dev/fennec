@@ -312,26 +312,35 @@ pub(super) fn question_preview(q: Option<&crate::board::Question>) -> String {
 /// panel. This is what they answered, in words: Completed / Ignored (FEN-643), the
 /// typed answers, else Submitted. Other bodies are returned unchanged.
 pub(super) fn readable_body(body: &str) -> String {
-    let Some(rest) = body.trim_start().strip_prefix("Form response: ") else {
+    let Some(rest) = body.trim_start().strip_prefix("Form response:") else {
         return body.to_owned();
     };
-    let json = rest.lines().next().unwrap_or_default();
+    let json = rest.trim().lines().next().unwrap_or_default();
     let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else {
-        return body.to_owned();
+        return crate::i18n::t("form_submitted");
     };
     // The channel's copy wraps the response with its message and fields.
     let response = v.get("response").filter(|r| r.is_object()).unwrap_or(&v);
     match response["action"].as_str().unwrap_or_default() {
         "done" => return crate::i18n::t("form_done"),
-        "cannot" => return crate::i18n::t("form_ignored"),
+        "cannot" | "ignored" => return crate::i18n::t("form_ignored"),
         _ => {}
     }
     let mut answers: Vec<String> = Vec::new();
     if let Some(values) = response["values"].as_object() {
-        for value in values.values() {
+        for (id, value) in values {
+            let field = v["fields"].as_array().and_then(|fields| fields.iter().find(|field| field["id"].as_str() == Some(id.as_str())));
             for key in ["text", "other"] {
                 if let Some(text) = value[key].as_str().map(str::trim).filter(|t| !t.is_empty()) {
-                    answers.push(text.to_owned());
+                    let hint = format!("{} {}", id.replace('_', " "), field.and_then(|field| field["label"].as_str()).unwrap_or_default());
+                    let label = hint.as_str();
+                    let numeric_code = field.is_none() && (4..=10).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit());
+                    let label = if (field.is_none() && id == "code") || numeric_code { "verification code" } else { label };
+                    let password = field.and_then(|field| field["kind"].as_str()) == Some("password")
+                        || value["secret_ref"].as_str().is_some_and(|value| !value.is_empty());
+                    answers.push(if password { "\u{2022}".repeat(6) } else {
+                        super::main_channel::shown_form_answer(&crate::board::FormField { label: label.to_owned(), ..Default::default() }, text)
+                    });
                 }
             }
         }
@@ -447,6 +456,35 @@ mod tests {
     }
 
     #[test]
+    fn form_response_actions_and_secrets_are_safe() {
+        for (action, key) in [("ignored", "form_ignored"), ("approve", "form_submitted"), ("reject", "form_submitted")] {
+            let response = format!(r#"{{"action":"{action}"}}"#);
+            for payload in [response.clone(), format!(r#"{{"message":3,"response":{response}}}"#)] {
+                assert_eq!(readable_body(&format!("Form response:{payload}\nAgent guidance")), crate::i18n::t(key));
+            }
+        }
+        let mask = "\u{2022}".repeat(6);
+        for payload in [
+            r#"{"values":{"code":{"text":"123456"}}}"#,
+            r#"{"values":{"answer":{"other":"123456"}}}"#,
+            r#"{"fields":[{"id":"answer","label":"Verification code"}],"response":{"values":{"answer":{"text":"123456"}}}}"#,
+        ] {
+            assert_eq!(readable_body(&format!("Form response: {payload}")), format!("1{mask}6"));
+        }
+        for payload in [
+            r#"{"values":{"api_token":{"text":"abc"}}}"#,
+            r#"{"fields":[{"id":"answer","kind":"password"}],"values":{"answer":{"text":"private"}}}"#,
+            r#"{"values":{"answer":{"text":"private","secret_ref":"private-ref"}}}"#,
+        ] {
+            assert_eq!(readable_body(&format!("Form response: {payload}")), mask);
+        }
+        assert_eq!(readable_body(r#"Form response: {"values":{"why":{"text":"abcd1234567890123456wxyz"}}}"#), format!("abc{mask}xyz"));
+        assert_eq!(readable_body(r#"Form response: {"fields":[{"id":"postal","label":"Postal code"}],"values":{"postal":{"text":"018956"}}}"#), "018956");
+        assert_eq!(readable_body(r#"Form response: {"values":{"token":{"secret_ref":"private-ref"}}}"#), crate::i18n::t("form_submitted"));
+        assert_eq!(readable_body("Form response: []"), crate::i18n::t("form_submitted"));
+    }
+
+    #[test]
     fn form_responses_read_as_words() {
         let done = r#"Form response: {"action":"done","by":"shiqimei","at":"2026-12-02T14:58:42Z"}"#;
         assert_eq!(readable_body(done), crate::i18n::t("form_done"));
@@ -460,6 +498,6 @@ mod tests {
         let channel = r#"Form response: {"message":3,"response":{"action":"done","by":"a","at":"x"}}"#;
         assert_eq!(readable_body(channel), crate::i18n::t("form_done"));
         assert_eq!(readable_body("**Done.** Pushed"), "**Done.** Pushed");
-        assert_eq!(readable_body("Form response: not json"), "Form response: not json");
+        assert_eq!(readable_body("Form response: not json"), crate::i18n::t("form_submitted"));
     }
 }

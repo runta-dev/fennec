@@ -388,7 +388,7 @@ struct ChannelReplyQuote: Equatable {
 
     init(message: RoutineMessage) {
         self.messageID = message.id
-        self.body = message.body ?? ""
+        self.body = FormResponseText.readable(message.body ?? "")
     }
 
     init(text: String) {
@@ -440,7 +440,7 @@ struct RoutineChannelView: View {
                             if let summary = message.reopenSummaryLayout(projectKey: projectKey) {
                                 reopenSummaryView(message.id, summary)
                             } else if message.form?.fields?.count != 1 || message.form?.fields?.first?.label.trimmingCharacters(in: .whitespacesAndNewlines) != message.body?.trimmingCharacters(in: .whitespacesAndNewlines) {
-                                MarkdownText(text: message.body ?? "").textSelection(.enabled)
+                                MarkdownText(text: FormResponseText.readable(message.body ?? "")).textSelection(.enabled)
                             }
                             ChannelMessageImages(projectID: projectID, message: message)
                             if let form = message.form {
@@ -467,7 +467,7 @@ struct RoutineChannelView: View {
                                 Button { UIPasteboard.general.string = channelPlainText(message.body ?? "") } label: {
                                     Label(L10n.text("desktop.context_copy_text"), systemImage: "doc.on.doc")
                                 }
-                                ForEach(channelLinks(message.body ?? ""), id: \.self) { link in
+                                ForEach(channelLinks(FormResponseText.readable(message.body ?? "")), id: \.self) { link in
                                     Button { UIPasteboard.general.url = link } label: {
                                         Label(L10n.text("desktop.context_copy_link"), systemImage: "link")
                                     }
@@ -727,7 +727,7 @@ struct RoutineChannelView: View {
 }
 
 @MainActor func channelPlainText(_ source: String) -> String {
-    MarkdownBlock.blocks(source).map { block in
+    MarkdownBlock.blocks(FormResponseText.readable(source)).map { block in
         switch block {
         case .paragraph(let text), .heading(_, let text), .quote(let text):
             return String(MarkdownBlock.inline(text).characters)

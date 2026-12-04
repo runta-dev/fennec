@@ -126,6 +126,7 @@ struct BoardMessage: Codable, Hashable, Identifiable {
     var author: String?
     var agent: String?
     var body: String
+    var displayBody: String { FormResponseText.readable(body) }
     var at: String?
     var attachments: [BoardAttachment]?
     var follow_up: Bool?

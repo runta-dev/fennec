@@ -504,7 +504,10 @@ func (s Store) appendFormResponse(project string, message MainMessage) error {
 	if request.Session != form.Session || request.Status == Resolved {
 		return ErrConflict
 	}
-	payload, err := json.Marshal(form.Response)
+	payload, err := json.Marshal(struct {
+		*FormResponse
+		Fields []FormField `json:"fields,omitempty"`
+	}{form.Response, form.Fields})
 	if err != nil {
 		return err
 	}

@@ -442,7 +442,7 @@ struct ThreadMessage: View {
                     if let date = message.date { Text(shortTime(date)) }
                 }
                 .font(.system(size: 12.5)).foregroundStyle(Theme.fg2)
-                PreviewMessageText(text: message.body)
+                PreviewMessageText(text: message.displayBody)
                     .font(.system(size: 15.5)).textSelection(.enabled)
                 AttachmentThumbnails(attachments: message.attachments ?? [], trailing: false)
                 if !external.details.isEmpty {
@@ -462,7 +462,7 @@ struct ThreadMessage: View {
                 .font(.system(size: 12.5)).foregroundStyle(Theme.fg2)
                 // Same size as agent replies in a session (PreviewMessageText) and
                 // the bubbles here; unsized it fell back to 17pt .body (FEN-56).
-                PreviewMessageText(text: message.body)
+                PreviewMessageText(text: message.displayBody)
                     .font(.system(size: 15.5)).textSelection(.enabled)
                     .environment(\.openURL, OpenURLAction { url in route(url) })
                 AttachmentThumbnails(attachments: message.attachments ?? [], trailing: false)
@@ -472,8 +472,8 @@ struct ThreadMessage: View {
             VStack(alignment: .trailing, spacing: 6) {
                 if showOwner { MessageChip(text: L10n.text("desktop.owner_badge"), color: Theme.accent) }
                 AttachmentThumbnails(attachments: message.attachments ?? [], trailing: true)
-                if !message.body.isEmpty {
-                    Text(message.body)
+                if !message.displayBody.isEmpty {
+                    Text(message.displayBody)
                         .font(.system(size: 15.5))
                         .textSelection(.enabled)
                         .padding(.horizontal, 14).padding(.vertical, 10)
