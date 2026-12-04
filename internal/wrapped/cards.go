@@ -120,7 +120,7 @@ func says(agent, quote string) string { return displayNames[agent] + " says... \
 // opener; the persona reveal carries the share action and the advice card
 // after it collects the takeaways. A card with nothing to show (no
 // recorded tokens, no recorded models) is left out.
-var CardOrder = []string{"tokens", "words", "long_form", "crew", "rhythm", "models", "models_by_agent", "persona", "notes", "advice"}
+var CardOrder = []string{"tokens", "words", "crew", "rhythm", "models", "models_by_agent", "persona", "notes", "advice"}
 
 // Compact writes a large count the way a headline says it: 2.4 billion,
 // 316 million, or the grouped number below a million.
@@ -471,9 +471,6 @@ func buildCards(r Report) []Card {
 	byID := map[string]Card{"words": wordsCard, "crew": crew, "rhythm": rhythm, "persona": persona}
 	if tokens, ok := tokensCard(r); ok {
 		byID["tokens"] = tokens
-	}
-	if lf, ok := longFormCard(r); ok {
-		byID["long_form"] = lf
 	}
 	if models, ok := modelsCard(r); ok {
 		byID["models"] = models

@@ -46,7 +46,6 @@ var fixtures = map[string]string{
 	"internal/board/push_test.go":                   "Chinese Mac wait push assertions (FEN-830)",
 	"website/deploy/push.test.js":                   "Chinese push payload fixture (FEN-830)",
 	"scripts/qa/ios-push.sh":                        "Chinese push sent in simulator acceptance (FEN-830)",
-	"internal/wrapped/longform_test.go":             "CJK unit counting and Long-form writer badge fixtures",
 	"internal/board/links_test.go":                  "multilingual request reference fixtures",
 	"desktop/src/app/card_preview.rs":               "multilingual request card preview fixtures",
 	"desktop/src/app/main_channel/proposal.rs":      "Chinese watcher card copy fixtures",

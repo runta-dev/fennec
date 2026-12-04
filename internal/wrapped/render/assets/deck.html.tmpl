@@ -24,14 +24,6 @@
  {{template "insight" index .Beats "words"}}
  <div class="note">{{.Words.Footnote}}</div></div>
  {{template "ftr" (frame . "words" "")}}</section>{{end}}
-{{define "long_form"}}<section class="card ct cl" id="card-{{index .Pos "long_form"}}"><div class="wrap">{{template "hdr" (frame . "long_form" "Long-form writer")}}
- <div class="q">{{.LongForm.Lead}}</div>
- <div class="big"><span class="o">{{.LongForm.Count}}</span></div>
- <div class="t">{{.LongForm.Unit}}</div>
- <div class="bk eq"><span class="r" lang="zh-Hans">{{.LongForm.Name}}</span></div>
- {{template "insight" index .Beats "long_form"}}
- <div class="note">{{.LongForm.Footnote}}</div></div>
- {{template "ftr" (frame . "long_form" "")}}</section>{{end}}
 {{define "crew"}}<section class="card c3" id="card-{{index .Pos "crew"}}"><div class="wrap">{{template "hdr" (frame . "crew" "Your crew")}}
  {{template "speaker" .Crew.Speaker}}
  <div class="q">&ldquo;{{.Crew.Quote}}&rdquo;</div>
@@ -67,7 +59,7 @@
 </div>
  {{template "ftr" (frame . "notes" "")}}</section>
 <script>(function(){function fitWrappedNotes(){document.querySelectorAll(".cn .npatch").forEach(function(p){var t=p.querySelector(".ntext"),sig=p.querySelector(".nsig"),board=p.closest(".nboard");if(!t||!sig)return;var n=(board&&(/\bn([123])\b/.exec(board.className)||[])[1])|0;n=n||1;var max={1:64,2:48,3:38}[n]||38,min={1:30,2:24,3:20}[n]||20;var start=parseFloat(t.style.fontSize)||max;if(start>max)start=max;for(var fs=Math.round(start);fs>=min;fs--){t.style.fontSize=fs+"px";if(t.scrollHeight<=t.clientHeight+1&&t.scrollWidth<=t.clientWidth+1)break;}});}window.fitWrappedNotes=fitWrappedNotes;function runFit(){(document.fonts&&document.fonts.load?document.fonts.load('28px "Caveat"'):Promise.resolve()).catch(function(){}).then(function(){return(document.fonts&&document.fonts.ready)?document.fonts.ready:Promise.resolve();}).then(function(){fitWrappedNotes();});}runFit();})();</script>{{end}}
-{{define "slot"}}{{with .V}}{{if eq $.ID "opening"}}{{template "opening" .}}{{else if eq $.ID "tokens"}}{{template "tokens" .}}{{else if eq $.ID "words"}}{{template "words" .}}{{else if eq $.ID "long_form"}}{{template "long_form" .}}{{else if eq $.ID "crew"}}{{template "crew" .}}{{else if eq $.ID "rhythm"}}{{template "rhythm" .}}{{else if eq $.ID "models"}}{{template "models" .}}{{else if eq $.ID "models_by_agent"}}{{template "models_by_agent" .}}{{else if eq $.ID "persona"}}{{template "persona" .}}{{else if eq $.ID "notes"}}{{template "notes" .}}{{else if eq $.ID "advice"}}{{template "advice" .}}{{end}}{{end}}{{end}}
+{{define "slot"}}{{with .V}}{{if eq $.ID "opening"}}{{template "opening" .}}{{else if eq $.ID "tokens"}}{{template "tokens" .}}{{else if eq $.ID "words"}}{{template "words" .}}{{else if eq $.ID "crew"}}{{template "crew" .}}{{else if eq $.ID "rhythm"}}{{template "rhythm" .}}{{else if eq $.ID "models"}}{{template "models" .}}{{else if eq $.ID "models_by_agent"}}{{template "models_by_agent" .}}{{else if eq $.ID "persona"}}{{template "persona" .}}{{else if eq $.ID "notes"}}{{template "notes" .}}{{else if eq $.ID "advice"}}{{template "advice" .}}{{end}}{{end}}{{end}}
 {{define "tokens"}}<section class="card ct" id="card-{{index .Pos "tokens"}}"><div class="wrap">{{template "hdr" (frame . "tokens" "Your tokens")}}
  <div class="q">{{.Tokens.Lead}}</div>
  {{if .Tokens.AtLeast}}<div class="atl">at least</div>{{end}}<div class="big{{if .Tokens.AtLeast}} lb{{end}}"><span class="o">{{.Tokens.Head}}</span></div>

@@ -533,6 +533,3 @@ cite{font-style:italic;font-weight:inherit;color:inherit}
 .card .wrap .ic.full{background:transparent;border:0;border-radius:0;overflow:visible}
 .card .wrap .ic.full img{width:116%;height:116%;object-fit:contain;display:block}
 .card .wrap .ic.full.fit img{width:100%;height:100%}
-/* Long-form writer: the tokens card layout, a smaller unit line and one flat name chip. */
-.cl .t{font-size:56px;letter-spacing:-1.5px;line-height:1.15}
-.cl .bk{display:inline-block;margin-top:44px}
