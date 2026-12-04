@@ -196,8 +196,9 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 	if !dispatch.IdleSince.IsZero() && now.Sub(dispatch.IdleSince) >= dispatchGap && now.Sub(a.Woke) >= r.Agenda.minGap() && !r.dispatchPending(project) {
 		why = append(why, "unused dispatch capacity")
 	}
-	// FEN-484 / FEN-919: an agenda not yet in the four-section format gets a
-	// session to migrate it, at most once a day (until the owner agent has).
+	// FEN-484 / FEN-919 / FEN-926: an agenda not yet in the three-section
+	// format gets a session to migrate it, at most once a day (until the owner
+	// agent has).
 	oldFormat := ""
 	if text != "" {
 		oldFormat = board.AgendaOldFormat(text)
@@ -205,7 +206,7 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 			if oldFormat != "" {
 				oldFormat += "; "
 			}
-			oldFormat += "review four-section Roadmap format for this content revision"
+			oldFormat += "review three-section Roadmap format for this content revision"
 		}
 	}
 	reviewRevision := board.AgendaReviewRevision(text)
@@ -288,7 +289,7 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 const reformatGap = 24 * time.Hour
 
 // formatSection asks the owner agent to migrate an agenda that is not in
-// the four-section format yet (FEN-919).
+// the three-section format yet (FEN-919 / FEN-926).
 func formatSection(why string, ask bool) string {
 	if !ask || why == "" {
 		return ""
@@ -439,7 +440,7 @@ func (r Runner) agendaStatus(project string, now time.Time, woke bool) {
 // agendaTool acknowledges a completed AGENDA.md format migration review.
 var agendaTool = map[string]any{
 	"name":        "agenda",
-	"description": "Acknowledge an AGENDA.md four-section format review after reading the final content (action=reviewed with its review_revision).",
+	"description": "Acknowledge an AGENDA.md three-section format review after reading the final content (action=reviewed with its review_revision).",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -482,7 +483,7 @@ func (t Tools) agenda(raw json.RawMessage) (string, error) {
 const agendaGuide = `Your agenda: AGENDA.md is the project's Roadmap. The person owns Goals; you advance Working and Next.
 {AGENDA_FORMAT}
 Work sessions run around the clock after changes or unused capacity.
-- On "## Agenda format", migrate legacy content losslessly to the four-section format: collapse old objectives into concise priority-ordered lines under Goals preserving original intent, strip all [O·KR] labels, merge Backlog/Later into Next, and keep every open item, dependency and thread link. Read the final AGENDA and call agenda action=reviewed with its review_revision after actually reviewing it.
+- On "## Agenda format", migrate legacy content losslessly to the three-section format: collapse old objectives into concise priority-ordered lines under Goals preserving original intent, strip all [O·KR] labels, merge Backlog/Later into Next, drop any legacy Shipped section, and keep every open item, dependency and thread link. Read the final AGENDA and call agenda action=reviewed with its review_revision after actually reviewing it.
 - Before creating a thread, search existing threads with thread_search. Advance Working items by priority, follow up or retry stalled threads, and never restart work already moving. Remove completed items from Working instead of moving them to a Shipped section (completed activity appears in Wakeups). Only change or close Goals when the person confirms.
 Accepting threads: verify implementation yourself and close within TASTE authorization. Human-owned Goals and work explicitly reserved for personal inspection stay for human confirmation. Keep human-review items in one checklist edited in place (replace="review_list").
 Quota: use the supplied dispatchable subscription allowance. Plenty: keep three independent threads moving where code does not overlap; normal/unknown: one; tight: necessary repairs and human requests. Leave agent empty unless the person named one. Review, decisions and credentials block only dependent work. Promote Next items into Working when capacity permits, and replenish Next within the project's Goals. A capacity wake requires dispatching available work or recording a concrete dependency for every remaining candidate. Never expose quota figures unless asked.

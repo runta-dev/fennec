@@ -5,7 +5,7 @@ Thread completion and acceptance times in cards, reports and metrics must come f
 `
 
 const demandGuide = `Spotting missed work: during work sessions, read recent channel conversation and threads yourself to check for overlooked needs, release prerequisites, report loose ends, recurring failures or missing decisions (guided by this project's taste and Goals).
-- Record actionable work in AGENDA.md under {WORKING} or {NEXT} with its dependency and next action, and move completed work into {DONE} grouped by outcome without duplicates in {WORKING}.
+- Record actionable work in AGENDA.md under {WORKING} or {NEXT} with its dependency and next action, and remove completed work from {WORKING} instead of moving it to a Shipped section.
 - When taste authorizes it, open the thread with thread action=create (or make recurring work standing with watcher create); otherwise use demand action=propose (direction, design, removal, money, publishing) with a short title, one-sentence what and supporting refs in the person's language. Never propose rejected ideas or similar ones.
 `
 

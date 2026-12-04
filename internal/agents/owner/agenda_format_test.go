@@ -17,7 +17,7 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 	if !strings.Contains(sys, board.AgendaFormat()) {
 		t.Fatal("the system prompt lacks the agenda's format")
 	}
-	for _, want := range []string{"Four sections", `"## Agenda format"`, "migrate legacy content losslessly", "agenda action=reviewed", "Goals / Working / Next / Shipped"} {
+	for _, want := range []string{"Three sections", `"## Agenda format"`, "migrate legacy content losslessly", "agenda action=reviewed", "Goals / Working / Next"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}
@@ -49,7 +49,7 @@ func TestAgendaOutcomeReviewMigration(t *testing.T) {
 	}
 	tick(runner, project, *now)
 	wakes := agendaWakes(t, store, project)
-	if len(wakes) != 1 || !strings.Contains(wakes[0].Body, "review four-section Roadmap format") {
+	if len(wakes) != 1 || !strings.Contains(wakes[0].Body, "review three-section Roadmap format") {
 		t.Fatalf("existing project did not get a semantic review: %+v", wakes)
 	}
 	if book(t, store, project).Reviewed != "" {
@@ -75,7 +75,7 @@ func TestAgendaOutcomeReviewMigration(t *testing.T) {
 	if _, err := tools.agenda(json.RawMessage(`{"action":"reviewed","revision":"stale"}`)); err == nil {
 		t.Fatal("stale content acknowledged")
 	}
-	repaired := "## Goals\n1. Watch TV at home\n## Working\n- [ ] The TV connects remotely through the tailnet\n  - [ ] Connect the TV to the tailnet (TV-9)\n## Next\n## Shipped\n- [x] The repository matches upstream\n  - [x] Fast-forward the repository (TV-8)\n"
+	repaired := "## Goals\n1. Watch TV at home\n## Working\n- [ ] The TV connects remotely through the tailnet\n  - [ ] Connect the TV to the tailnet (TV-9)\n## Next\n"
 	withAgenda(t, store, project, repaired)
 	acknowledge, _ := json.Marshal(map[string]string{"action": "reviewed", "revision": board.AgendaReviewRevision(repaired)})
 	if _, err := tools.agenda(acknowledge); err != nil {

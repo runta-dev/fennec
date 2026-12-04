@@ -32,17 +32,14 @@ func withAgenda(t *testing.T, s board.Store, p board.Project, body string) {
 
 const testAgenda = `# Agenda
 
-## OKR
-- [ ] O1 Responsive desktop
-  - [ ] KR1 daemon 空闲 CPU: 5% → 1%
-  - [ ] KR2 发送延迟 p50: 200 ms → 100 ms
-  - [x] KR3 冷启动 1 s 以内
+## Goals
+1. Responsive desktop
+
 ## Working
-- [ ] [O1·KR1] Keep idle CPU low
+- [ ] Keep idle CPU low
   - [ ] 留下的 flaky test (FEN-12)
+
 ## Next
-## Backlog
-## Shipped
 `
 
 func agendaRunner(t *testing.T, level string) (Runner, board.Store, board.Project, *time.Time, *string) {
@@ -189,7 +186,7 @@ func TestWorkSessionFollowsChanges(t *testing.T) {
 	if len(w) != 1 {
 		t.Fatalf("no session 5 min after the change: %d", len(w))
 	}
-	for _, want := range []string{"NR-" + itoa(req.Number) + " done: Lower idle CPU", "daemon 空闲 CPU: 5% → 1% — no trigger measures it yet", "Quota: tight"} {
+	for _, want := range []string{"NR-" + itoa(req.Number) + " done: Lower idle CPU", "Quota: tight"} {
 		if !strings.Contains(w[0].Body, want) {
 			t.Errorf("body lacks %q:\n%s", want, w[0].Body)
 		}
@@ -257,7 +254,7 @@ func TestAgendaPrompt(t *testing.T) {
 			t.Fatalf("removed action %s accepted", action)
 		}
 	}
-	for _, want := range []string{"Your agenda: AGENDA.md", "Goals / Working / Next / Shipped", "Self-acceptance", "Quota:", "tight: necessary repairs", "Review, decisions and credentials", "Promote Next items into Working"} {
+	for _, want := range []string{"Your agenda: AGENDA.md", "Goals / Working / Next", "Self-acceptance", "Quota:", "tight: necessary repairs", "Review, decisions and credentials", "Promote Next items into Working"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}
