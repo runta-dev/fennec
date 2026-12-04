@@ -19,7 +19,7 @@
 
 import { sshTunnel } from './ssh-tunnel.js';
 import { handleTelemetry } from './telemetry.js';
-import { handlePush } from './push.js';
+import { handlePush, limited } from './push.js';
 
 // The push rate limiter's Durable Object class (FEN-849).
 export { PushLimiter } from './push.js';
@@ -33,6 +33,62 @@ const PRODUCTS = {
     checksums: 'checksums',
   },
 };
+// Download rate limits (FEN-876). Each caller IP (an IPv6 caller by its /64)
+// gets three budgets per 60 s window, counted by the PushLimiter Durable
+// Object (FEN-849 found Workers' rate-limiting binding counts per machine).
+// Over a budget the request gets 429 with retry-after and never reaches R2.
+//
+//   meta   latest.json, latest/nightly redirects, SHA256SUMS and other
+//          checksum/provenance files. A Mac checks every 5 minutes with two
+//          requests (latest.json, SHA256SUMS): 0.4 a minute. 300 a minute is
+//          about 750 Macs behind one address (an office NAT).
+//   file   versioned DMG, ZIP and fen archives. One install or update is 1 to
+//          3 requests (a 302 plus the file, a retried range). 30 a minute lets
+//          a shared address start 30 installs a minute; past that the updater
+//          falls back to GitHub (fallback_urls below) and install.sh retries.
+//   cloud  fennec-terminal-linux-*.gz. Every cloud computer leaves through the
+//          same Runta egress address and fetches one when its Mac's version
+//          changes, so a release makes a burst; over the limit preparation
+//          falls back to uploading from the Mac (FEN-792), slower but whole.
+//
+// The free zone WAF rule (scripts/cloudflare-waf.sh) is a coarser ceiling in
+// front of this one that stops floods before they cost a Worker request.
+export const DOWNLOAD_LIMITS = { meta: 300, file: 30, cloud: 300 };
+export const DOWNLOAD_PERIOD = 60;
+const CLOUD_BINARY = /^fennec-terminal-linux-(amd64|arm64)\.gz$/;
+const SMALL_FILE = /(^|-)SHA256SUMS$|\.sha256$|\.json$/;
+
+// downloadBudget names the budget a /download/ request counts against.
+export function downloadBudget(parts) {
+  const name = parts.length === 3 ? parts[2] : '';
+  if (!name || name === 'latest.json' || parts[1] === 'latest' || parts[1] === 'nightly') return 'meta';
+  if (CLOUD_BINARY.test(name)) return 'cloud';
+  return SMALL_FILE.test(name) ? 'meta' : 'file';
+}
+
+// clientKey is the caller's address; IPv6 callers count by their /64, which
+// one machine can otherwise rotate through freely.
+export function clientKey(ip) {
+  if (!ip || !ip.includes(':')) return ip || 'unknown';
+  const [head, tail = ''] = ip.toLowerCase().split('::');
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const groups = ip.includes('::') ? [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill('0'), ...right] : left;
+  return groups.slice(0, 4).map(g => g.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
+
+function tooManyDownloads(budget) {
+  return new Response('Too many requests; retry later\n', {
+    status: 429,
+    headers: {
+      'content-type': 'text/plain; charset=utf-8',
+      'cache-control': 'no-store',
+      'retry-after': String(DOWNLOAD_PERIOD),
+      'x-fennec-limit': budget,
+    },
+  });
+}
+
 const VERSION = /^v[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9]{8}\.[0-9a-f]{12})?$/;
 const FILE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -62,9 +118,12 @@ async function updateFeed(env, request) {
     || info.files?.zip !== `Fennec-${info.version}-macos-arm64.zip`
     || info.files?.checksums !== 'SHA256SUMS') return notFound();
   const base = `https://runfennec.com/download/fennec/v${info.version}`;
+  const github = `https://github.com/runta-dev/fennec/releases/download/v${info.version}`;
   const assets = {};
+  // GitHub holds the same release files: a client limited (429) or failing
+  // here retries them there (FEN-876).
   for (const name of [info.files.zip, info.files.checksums]) {
-    assets[name] = { url: `${base}/${name}` };
+    assets[name] = { url: `${base}/${name}`, fallback_urls: [`${github}/${name}`] };
   }
   const body = JSON.stringify({
     version: info.version,
@@ -180,6 +239,11 @@ export default {
     const parts = url.pathname.slice('/download/'.length).split('/').filter(Boolean);
     const product = parts[0];
     if (!Object.hasOwn(PRODUCTS, product)) return notFound();
+    const budget = downloadBudget(parts);
+    const caller = clientKey(request.headers.get('cf-connecting-ip'));
+    if (await limited(env.PUSH_LIMITER, `download:${budget}:${caller}`, DOWNLOAD_LIMITS[budget], DOWNLOAD_PERIOD)) {
+      return tooManyDownloads(budget);
+    }
     if (product === 'fennec' && parts[1] === 'latest.json' && parts.length === 2) return updateFeed(env, request);
     if (parts[1] === 'latest' && parts.length <= 3) return latest(env, url, product, parts[2]);
     if (product === 'fennec' && parts[1] === 'nightly' && parts.length <= 3) return latest(env, url, product, parts[2], 'nightly');

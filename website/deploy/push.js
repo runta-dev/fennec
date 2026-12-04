@@ -184,14 +184,15 @@ async function sha256(text) {
   return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-// limited asks the PushLimiter for key whether this request is over limit; a
-// missing binding or a failing limiter lets it through (fail open: the limit
-// guards against abuse, not normal sends).
-async function limited(namespace, key, limit) {
+// limited asks the PushLimiter for key whether this request is over limit in
+// a window of period seconds; a missing binding or a failing limiter lets it
+// through (fail open: the limit guards against abuse, not normal use). The
+// download limits in worker.js (FEN-876) share it.
+export async function limited(namespace, key, limit, period = LIMIT_PERIOD) {
   if (!namespace) return false;
   try {
     const stub = namespace.get(namespace.idFromName(await sha256(key)));
-    const res = await stub.fetch('https://push-limiter/', { method: 'POST', body: JSON.stringify({ limit, period: LIMIT_PERIOD }) });
+    const res = await stub.fetch('https://push-limiter/', { method: 'POST', body: JSON.stringify({ limit, period }) });
     const { success } = await res.json();
     return success === false;
   } catch {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import worker from '../../website/deploy/worker.js';
+import worker, { clientKey, DOWNLOAD_LIMITS, downloadBudget } from '../../website/deploy/worker.js';
+import { PushLimiter } from '../../website/deploy/push.js';
 
 test('update metadata uses the stable R2 pointer and version-pinned checksums', async () => {
   const reads = [];
@@ -20,6 +21,9 @@ test('update metadata uses the stable R2 pointer and version-pinned checksums', 
       assert.equal(feed.version, '0.5.38');
       assert.equal(feed.assets.SHA256SUMS.url, 'https://runfennec.com/download/fennec/v0.5.38/SHA256SUMS');
       assert.equal(feed.assets['Fennec-0.5.38-macos-arm64.zip'].url, 'https://runfennec.com/download/fennec/v0.5.38/Fennec-0.5.38-macos-arm64.zip');
+      // FEN-876: a limited or failing runfennec.com falls back to GitHub.
+      assert.deepEqual(feed.assets['Fennec-0.5.38-macos-arm64.zip'].fallback_urls, ['https://github.com/runta-dev/fennec/releases/download/v0.5.38/Fennec-0.5.38-macos-arm64.zip']);
+      assert.deepEqual(feed.assets.SHA256SUMS.fallback_urls, ['https://github.com/runta-dev/fennec/releases/download/v0.5.38/SHA256SUMS']);
     }
   }
   assert.deepEqual(reads, ['fennec/latest.json', 'fennec/latest.json']);
@@ -110,4 +114,101 @@ test('fen CLI has no default file, no nightly channel, and refuses a nightly poi
   }
   const response = await worker.fetch(new Request('https://fennec.runta.com/download/fen/latest/linux-amd64'), fenEnvironment(nightly));
   assert.equal(response.status, 404);
+});
+
+// limiterNamespace runs real PushLimiter objects in memory, one per name.
+function limiterNamespace() {
+  const objects = new Map();
+  return {
+    names: [],
+    idFromName(name) { this.names.push(name); return name; },
+    get(id) {
+      if (!objects.has(id)) {
+        const data = new Map();
+        const storage = {
+          get: async k => data.get(k), put: async (k, v) => { data.set(k, v); },
+          setAlarm: async () => {}, deleteAll: async () => { data.clear(); },
+        };
+        const limiter = new PushLimiter({ storage });
+        objects.set(id, { fetch: (url, init) => limiter.fetch(new Request(url, init)) });
+      }
+      return objects.get(id);
+    },
+  };
+}
+
+function fileEnv() {
+  const reads = [];
+  return {
+    reads,
+    PUSH_LIMITER: limiterNamespace(),
+    RELEASES: {
+      async get(key) {
+        reads.push(key);
+        return { json: async () => ({ version: '0.5.39', files: { zip: 'Fennec-0.5.39-macos-arm64.zip', dmg: 'Fennec-0.5.39-macos-arm64.dmg', checksums: 'SHA256SUMS' } }),
+          httpEtag: '"e"', size: 1, body: 'x', writeHttpMetadata() {} };
+      },
+      async head() { return { httpEtag: '"e"', size: 1, writeHttpMetadata() {} }; },
+    },
+  };
+}
+
+const get = (path, ip = '203.0.113.7') => new Request(`https://runfennec.com/download/${path}`, { headers: { 'cf-connecting-ip': ip } });
+
+test('download paths count against the meta, file, and cloud budgets', () => {
+  const cases = {
+    'fennec/latest.json': 'meta', 'fennec/latest': 'meta', 'fennec/latest/zip': 'meta', 'fennec/nightly/checksums': 'meta',
+    'fen/latest/linux-amd64': 'meta', 'fennec/v0.5.39/SHA256SUMS': 'meta', 'fen/v0.5.39/fen-0.5.39-SHA256SUMS': 'meta',
+    'computer-use/v0.1.0/Computer-Use-0.1.0-full.zip.sha256': 'meta', 'fennec/v0.5.39/provenance.json': 'meta',
+    'fennec/v0.5.39/Fennec-0.5.39-macos-arm64.dmg': 'file', 'fennec/v0.5.39/Fennec-0.5.39-macos-arm64.zip': 'file',
+    'fen/v0.5.39/fen-0.5.39-linux-arm64.tar.gz': 'file',
+    'fennec/v0.5.39/fennec-terminal-linux-amd64.gz': 'cloud', 'fennec/v0.5.39/fennec-terminal-linux-arm64.gz': 'cloud',
+  };
+  for (const [path, budget] of Object.entries(cases)) assert.equal(downloadBudget(path.split('/')), budget, path);
+});
+
+test('IPv6 callers count by their /64', () => {
+  assert.equal(clientKey('198.51.100.4'), '198.51.100.4');
+  assert.equal(clientKey('2001:db8:0:1::5'), clientKey('2001:0db8:0000:0001:ffff:1:2:3'));
+  assert.notEqual(clientKey('2001:db8:0:1::5'), clientKey('2001:db8:0:2::5'));
+  assert.equal(clientKey(null), 'unknown');
+});
+
+test('over a budget a caller gets 429 with retry-after and R2 is not read', async () => {
+  const env = fileEnv();
+  const path = 'fennec/v0.5.39/Fennec-0.5.39-macos-arm64.zip';
+  for (let i = 0; i < DOWNLOAD_LIMITS.file; i++) {
+    assert.equal((await worker.fetch(get(path), env)).status, 200);
+  }
+  const reads = env.reads.length;
+  const over = await worker.fetch(get(path), env);
+  assert.equal(over.status, 429);
+  assert.equal(over.headers.get('retry-after'), '60');
+  assert.equal(over.headers.get('cache-control'), 'no-store');
+  assert.equal(over.headers.get('x-fennec-limit'), 'file');
+  assert.equal(env.reads.length, reads, 'nothing over the limit reaches R2');
+  // The other budgets and other callers are unaffected.
+  assert.equal((await worker.fetch(get('fennec/latest.json'), env)).status, 200);
+  assert.equal((await worker.fetch(get('fennec/v0.5.39/fennec-terminal-linux-amd64.gz'), env)).status, 200);
+  assert.equal((await worker.fetch(get(path, '198.51.100.9'), env)).status, 200);
+  // Keys are hashes, never the address.
+  assert.ok(env.PUSH_LIMITER.names.every(n => /^[0-9a-f]{64}$/.test(n)));
+});
+
+test('the meta budget limits update checks and redirects', async () => {
+  const env = fileEnv();
+  for (let i = 0; i < DOWNLOAD_LIMITS.meta; i++) {
+    assert.notEqual((await worker.fetch(get(i % 2 ? 'fennec/latest.json' : 'fennec/latest'), env)).status, 429);
+  }
+  const over = await worker.fetch(get('fennec/v0.5.39/SHA256SUMS'), env);
+  assert.equal(over.status, 429);
+  assert.equal(over.headers.get('x-fennec-limit'), 'meta');
+});
+
+test('a missing or failing limiter never blocks a download', async () => {
+  const env = fileEnv();
+  delete env.PUSH_LIMITER;
+  assert.equal((await worker.fetch(get('fennec/latest.json'), env)).status, 200);
+  env.PUSH_LIMITER = { idFromName: n => n, get: () => ({ fetch: async () => { throw new Error('limiter down'); } }) };
+  assert.equal((await worker.fetch(get('fennec/v0.5.39/Fennec-0.5.39-macos-arm64.dmg'), env)).status, 200);
 });

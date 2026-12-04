@@ -157,7 +157,9 @@ func decodeReleaseFeed(ctx context.Context, httpClient *http.Client, raw []byte)
 	}
 
 	trimmedAssets := bytes.TrimSpace(probe.Assets)
-	var sumsURL string
+	// sumsURLs lists where SHA256SUMS can be read, in order: a limited (429)
+	// or failing runfennec.com falls back to its GitHub copy (FEN-876).
+	var sumsURLs []string
 	if len(trimmedAssets) > 0 && trimmedAssets[0] == '{' {
 		var byName map[string]Asset
 		if err := json.Unmarshal(trimmedAssets, &byName); err != nil {
@@ -168,7 +170,7 @@ func decodeReleaseFeed(ctx context.Context, httpClient *http.Client, raw []byte)
 			asset.SHA256 = normalizeSHA256(asset.SHA256)
 			rel.Assets[name] = asset
 			if name == "SHA256SUMS" {
-				sumsURL = asset.URL
+				sumsURLs = assetURLs(asset)
 			}
 		}
 	} else if len(trimmedAssets) > 0 && trimmedAssets[0] == '[' {
@@ -204,7 +206,7 @@ func decodeReleaseFeed(ctx context.Context, httpClient *http.Client, raw []byte)
 				SHA256:       sum,
 			}
 			if item.Name == "SHA256SUMS" {
-				sumsURL = downloadURL
+				sumsURLs = []string{downloadURL}
 			}
 		}
 	}
@@ -216,15 +218,22 @@ func decodeReleaseFeed(ctx context.Context, httpClient *http.Client, raw []byte)
 			break
 		}
 	}
-	if needSums && sumsURL != "" {
-		sums, err := fetchSHA256Sums(ctx, httpClient, sumsURL)
-		if err == nil {
+	if needSums {
+		for _, sumsURL := range sumsURLs {
+			sums, err := fetchSHA256Sums(ctx, httpClient, sumsURL)
+			if err != nil {
+				if ctx.Err() != nil {
+					break
+				}
+				continue
+			}
 			for name, sum := range sums {
 				if asset, exists := rel.Assets[name]; exists && asset.SHA256 == "" {
 					asset.SHA256 = sum
 					rel.Assets[name] = asset
 				}
 			}
+			break
 		}
 	}
 	return rel, nil

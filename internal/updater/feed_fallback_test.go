@@ -165,3 +165,40 @@ func TestLiveFeedFallback(t *testing.T) {
 	}
 	t.Logf("update.check(download=false): %+v", snapshot)
 }
+
+// TestRateLimitedR2ChecksumsFallBackToGitHub: when runfennec.com answers 429
+// for SHA256SUMS (the download rate limit, FEN-876), the feed's fallback_urls
+// give the GitHub copy, so the update keeps its verified digest, and the ZIP
+// keeps GitHub as its download fallback.
+func TestRateLimitedR2ChecksumsFallBackToGitHub(t *testing.T) {
+	checksum := strings.Repeat("b", 64)
+	github := "https://github.com/runta-dev/fennec/releases/download/v0.5.40/"
+	var requests []string
+	client := &http.Client{Transport: feedTransport(func(request *http.Request) (*http.Response, error) {
+		requests = append(requests, request.URL.String())
+		switch request.URL.String() {
+		case DefaultFeedURL:
+			return feedResponse(200, `{"version":"0.5.40","assets":{`+
+				`"Fennec-0.5.40-macos-arm64.zip":{"url":"https://runfennec.com/download/fennec/v0.5.40/Fennec-0.5.40-macos-arm64.zip","fallback_urls":["`+github+`Fennec-0.5.40-macos-arm64.zip"]},`+
+				`"SHA256SUMS":{"url":"https://runfennec.com/download/fennec/v0.5.40/SHA256SUMS","fallback_urls":["`+github+`SHA256SUMS"]}}}`), nil
+		case DefaultR2BaseURL + "/v0.5.40/SHA256SUMS":
+			return feedResponse(429, "Too many requests; retry later\n"), nil
+		case github + "SHA256SUMS":
+			return feedResponse(200, checksum+"  Fennec-0.5.40-macos-arm64.zip\n"), nil
+		default:
+			t.Fatalf("unexpected request %s", request.URL)
+			return nil, fmt.Errorf("unexpected request")
+		}
+	})}
+	release, err := FetchLatest(context.Background(), client, DefaultFeedURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset := release.Assets[AppAssetName("0.5.40", "arm64")]
+	if asset.SHA256 != checksum || len(requests) != 3 {
+		t.Fatalf("asset=%+v requests=%v", asset, requests)
+	}
+	if urls := assetURLs(asset); len(urls) != 2 || urls[1] != github+"Fennec-0.5.40-macos-arm64.zip" {
+		t.Fatalf("download URLs = %v", urls)
+	}
+}

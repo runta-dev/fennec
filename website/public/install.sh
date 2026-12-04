@@ -48,12 +48,16 @@ tmp="$(mktemp -d 2>/dev/null || mktemp -d -t fen)"
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 1' INT TERM
 
+# Downloads retry twice: curl waits out a 429's retry-after (the download
+# rate limit, FEN-876) and other transient failures before giving up.
+retry="--retry 2"
+
 # Resolve the version once, then fetch everything from that version, so a
 # release published mid-install cannot mix files from two versions.
 version="${FEN_VERSION:-}"
 version="${version#v}"
 if [ -z "$version" ]; then
-  url="$(curl -fsSL -o /dev/null -w '%{url_effective}' "$base/latest/checksums")" ||
+  url="$(curl -fsSL $retry -o /dev/null -w '%{url_effective}' "$base/latest/checksums")" ||
     fail "could not reach $base/latest/checksums"
   version="$(printf '%s\n' "$url" | sed -n 's#.*/v\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)/[^/]*$#\1#p')"
   [ -n "$version" ] || fail "could not tell the latest version from $url"
@@ -63,11 +67,11 @@ printf '%s\n' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || fail "not a st
 archive="fen-$version-$os-$arch.tar.gz"
 sums="fen-$version-SHA256SUMS"
 echo "Downloading fen $version for $os/$arch"
-curl -fsSL -o "$tmp/$sums" "$base/v$version/$sums" || fail "could not download $sums"
+curl -fsSL $retry -o "$tmp/$sums" "$base/v$version/$sums" || fail "could not download $sums"
 # A progress bar only when a person watches; agents capture plain output.
 progress=-s
 [ -t 2 ] && progress=--progress-bar
-curl -fSL "$progress" -o "$tmp/$archive" "$base/v$version/$archive" || fail "could not download $archive"
+curl -fSL $retry "$progress" -o "$tmp/$archive" "$base/v$version/$archive" || fail "could not download $archive"
 
 expected="$(awk -v f="$archive" '$2 == f || $2 == "*" f { print $1; exit }' "$tmp/$sums")"
 [ -n "$expected" ] || fail "$archive is not listed in $sums"
