@@ -21,36 +21,49 @@ type MacWait struct {
 // waiting for the Mac device (waiting) or reached it again (!waiting), with a
 // notice in the thread each time it changes. A request that is not working,
 // or no request for session, is ErrNotFound: nothing to show the wait on.
+// A wait that starts also goes to the person's phones (FEN-830).
 func (s Store) SetMacWait(session, device, name string, waiting bool) (Request, error) {
-	if session == "" || !validText(session, 128) || !hexID(device) || !validText(name, 120) {
-		return Request{}, ErrInvalid
+	r, project, started, err := s.setMacWait(session, device, name, waiting)
+	if err == nil && started {
+		// Best effort, after the board lock: the thread already shows it.
+		_ = s.Notify(macWaitNotification(s, r, project, name))
 	}
-	unlock, err := s.lock()
-	if err != nil {
-		return Request{}, err
+	return r, err
+}
+
+// setMacWait records the change; started is a wait that begins now.
+func (s Store) setMacWait(session, device, name string, waiting bool) (r Request, project string, started bool, err error) {
+	if session == "" || !validText(session, 128) || !hexID(device) || !validText(name, 120) {
+		return Request{}, "", false, ErrInvalid
+	}
+	unlock, lockErr := s.lock()
+	if lockErr != nil {
+		return Request{}, "", false, lockErr
 	}
 	defer unlock()
-	project, n, err := s.workingRequestOf(session)
+	var n int
+	project, n, err = s.workingRequestOf(session)
 	if err != nil {
-		return Request{}, err
+		return Request{}, "", false, err
 	}
-	r, err := s.Request(project, n)
+	r, err = s.Request(project, n)
 	if err != nil {
-		return r, err
+		return r, "", false, err
 	}
 	if r.Session != session || r.Status != Working || len(r.Messages) == 0 || len(r.Messages) >= 2000 {
-		return r, ErrNotFound
+		return r, "", false, ErrNotFound
 	}
 	now := s.now()
 	var body string
 	switch {
 	case waiting && r.MacWait != nil && r.MacWait.Device == device:
-		return r, nil
+		return r, project, false, nil
 	case waiting:
 		r.MacWait = &MacWait{Device: device, Name: name, Since: now}
+		started = true
 		body = macWaitNotice(r, name)
 	case r.MacWait == nil || r.MacWait.Device != device:
-		return r, nil
+		return r, project, false, nil
 	default:
 		r.MacWait = nil
 		body = macBackNotice(r, name)
@@ -62,7 +75,7 @@ func (s Store) SetMacWait(session, device, name string, waiting bool) (Request, 
 	if r.Delivered == id-1 {
 		r.Delivered = id
 	}
-	return r, s.commit(s.requestPath(project, n), r)
+	return r, project, started, s.commit(s.requestPath(project, n), r)
 }
 
 // workingRequestOf finds the working request whose current run is session.

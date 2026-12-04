@@ -101,6 +101,11 @@ final class QueueStore {
     /// True when the store has either a live Go core or an injected board caller.
     private var hasBackend: Bool { core != nil || boardCaller != nil }
 
+    /// FEN-830: where this phone's notifications go (PushNotifications).
+    func registerPushDevice(device: String, handle: String, name: String) async throws {
+        _ = try await call("POST", "/v1/push/devices", ["device": device, "handle": handle, "name": name])
+    }
+
     private func call(_ method: String, _ path: String, _ body: Any? = nil) async throws -> Data {
         let sending = method == "POST" && (path.hasSuffix("/messages") || path.hasSuffix("/continue") || path.hasSuffix("/requests"))
         let span = sending ? Telemetry.shared.begin(.messageSend) : nil

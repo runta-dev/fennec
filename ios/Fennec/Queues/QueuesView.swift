@@ -132,6 +132,13 @@ struct QueuesView: View {
                     queues.startWatching() // reopens a stream that went quiet
                 }
             }
+            // FEN-830: a tapped notification opens its thread.
+            .onChange(of: PushNotifications.shared.openThread, initial: true) { _, thread in
+                guard let thread else { return }
+                PushNotifications.shared.openThread = nil
+                queues.selectedID = thread.project
+                path = [.thread(thread.project, thread.number)]
+            }
             .onChange(of: scenePhase) { _, phase in
                 // The stream closes a little after the app leaves the screen
                 // (BackgroundGrace in FennecApp, FEN-234), not here.

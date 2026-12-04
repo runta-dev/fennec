@@ -9,7 +9,7 @@ binding = "ASSETS"
 directory = "../dist/client"
 not_found_handling = "404-page"
 # Release downloads come from R2 (worker.js); everything else is static.
-run_worker_first = ["/download/*", "/connect/ssh", "/connect/ssh/*", "/api/preparation-failure", "/api/telemetry"]
+run_worker_first = ["/download/*", "/connect/ssh", "/connect/ssh/*", "/api/preparation-failure", "/api/telemetry", "/api/push/*"]
 
 # Keep console.log output (POST /api/preparation-failure reports, FEN-702) in
 # Workers Logs; without this they are only visible to a live `wrangler tail`.

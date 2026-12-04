@@ -408,6 +408,19 @@ func (s Store) Handler() http.Handler {
 			reply(w, value, err)
 		}
 	})
+	// Fennec for iPhone registers where its notifications go (FEN-830, push.go).
+	mux.HandleFunc("POST /v1/push/devices", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Device, Handle, Name string }
+		if decode(w, r, &body) {
+			reply(w, map[string]bool{"registered": true}, s.RegisterPushDevice(body.Device, body.Handle, body.Name))
+		}
+	})
+	mux.HandleFunc("DELETE /v1/push/devices/{device}", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"removed": true}, s.RemovePushDevice(r.PathValue("device")))
+	})
+	mux.HandleFunc("GET /v1/push/devices", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, s.PushDeviceNames(), nil)
+	})
 	// A working agent records what it is waiting on without completing its run.
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/progress", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Session, Agent, Body string }

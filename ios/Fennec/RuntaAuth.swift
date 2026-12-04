@@ -284,6 +284,7 @@ final class RuntaAuth {
 
     func signOut() {
         profileGeneration = UUID()
+        PushNotifications.shared.forget()
         Telemetry.shared.identify(nil)
         let core = self.core
         profile = nil

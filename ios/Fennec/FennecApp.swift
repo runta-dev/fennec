@@ -3,6 +3,8 @@ import FennecCore
 
 @main
 struct FennecApp: App {
+    /// APNs tokens and notification taps (FEN-830, PushNotifications).
+    @UIApplicationDelegateAdaptor(FennecAppDelegate.self) private var delegate
     @State private var app: AppModel
     /// Keeps the board stream open for a moment after leaving the app (FEN-234).
     @State private var grace = BackgroundGrace()
@@ -43,6 +45,16 @@ struct FennecApp: App {
                 }
             }
             .dismissesKeyboardOnOutsideTap()
+            #if DEBUG
+            .overlay(alignment: .bottom) {
+                if PushNotifications.selfTest {
+                    Text(PushNotifications.shared.selfTestState)
+                        .font(.caption).padding(8)
+                        .accessibilityIdentifier("push-self-test")
+                        .task { PushNotifications.shared.startSelfTest() }
+                }
+            }
+            #endif
             .id(app.environment)
             .environment(app)
             .environment(app.auth)
@@ -77,6 +89,7 @@ struct FennecApp: App {
                 // Signed in (or restored at launch): connect while the home
                 // screen appears, and time the first list from here.
                 guard signedIn, let core = app.store.core else { return }
+                PushNotifications.shared.start(app)
                 app.store.startedAt = .now
                 app.store.firstListSeconds = nil
                 Task.detached { core.warm() }
