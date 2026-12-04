@@ -191,3 +191,4 @@ judges `build.disk_guard_runs` (budget 6 a day).
 
 
 Reproduced on 2026-12-04 under a manually started Nightly tests run: a main push while Jarvis was over the load gate (FEN-829).
+A second push while the batch service was idle and Jarvis over the gate measured admission through the reserved lane.
