@@ -1,5 +1,6 @@
 import { Download } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
+import PersonaMarquee from '../../components/PersonaMarquee';
 import './wrapped.css';
 
 const title = 'Agents Wrapped | Fennec';
@@ -16,10 +17,7 @@ export const metadata = {
 const download = '/download/fennec/latest';
 
 // 720x1280 sample cards, added to public/wrapped by the maintainer.
-const cards = [
-  { src: '/wrapped/wrapped-persona.webp', alt: 'Sample Agents Wrapped card: your title' },
-  { src: '/wrapped/wrapped-by-agent.webp', alt: 'Sample Agents Wrapped card: by agent' },
-];
+const tokensCard = { src: '/wrapped/wrapped-tokens.webp', alt: 'Sample Agents Wrapped tokens card for a Conductor: 12 million tokens' };
 
 // Titles, praise lines and art keys from internal/wrapped/persona.go (Personas).
 const personas = [
@@ -44,9 +42,13 @@ export default function Wrapped() {
         <span className="platform-note">macOS · Apple Silicon · Free</span>
       </section>
 
-      <ul className="wrapped-personas">{personas.map((p) => <li key={p.id}><img src={'/wrapped/personas/' + p.id + '.webp'} width="256" height="256" alt=""/> <div><h2>{p.name}</h2><p>{p.line}</p></div></li>)}</ul>
+      <PersonaMarquee personas={personas}/>
 
-      <ul className="wrapped-cards">{cards.map((c, i) => <li key={c.src}><img src={c.src} width="720" height="1280" alt={c.alt} loading={i === 0 ? undefined : 'lazy'}/></li>)}</ul>
+      <section className="wrapped-recap">
+        <p className="wrapped-recap-lead">What your recap looks like</p>
+        <p className="wrapped-recap-sub">A sample year from a Conductor.</p>
+        <figure className="wrapped-cards"><img src={tokensCard.src} width="720" height="1280" alt={tokensCard.alt}/></figure>
+      </section>
 
       <section className="wrapped-steps">
         <ol>
@@ -62,8 +64,8 @@ export default function Wrapped() {
             <div>
               <h2>Open the app and click the gift icon</h2>
               <figure className="wrapped-step-shot">
-                <img src="/wrapped/open-gift-placeholder.png" width="1100" height="200" alt="Placeholder showing the gift icon in the Fennec header, to the left of the bell"/>
-                <figcaption>Placeholder. The source screenshot was not available. The gift icon sits to the left of the bell in the Fennec header.</figcaption>
+                <img src="/wrapped/open-gift.png" width="1440" height="908" alt="The Fennec app header, with the gift icon highlighted to the left of the bell"/>
+                <figcaption>In the Fennec header, click the gift icon to the left of the bell.</figcaption>
               </figure>
             </div>
           </li>

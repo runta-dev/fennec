@@ -1,12 +1,26 @@
 /* Agents Wrapped page (app/wrapped). Hero, buttons and footer use the shared styles. */
-.wrapped-cards, .wrapped-steps, .wrapped-made, .wrapped-personas { width:calc(100% - 2 * var(--site-gutter)); margin-inline:auto; }
-.wrapped-personas { max-width:var(--site-width); padding:0; margin-block:8px 56px; list-style:none; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:16px; }
-.wrapped-personas li { display:flex; align-items:center; gap:16px; padding:14px 16px; border:1px solid var(--border); border-radius:16px; background:color-mix(in srgb, var(--amber, #f07818) 8%, var(--surface, #fff)); }
-.wrapped-personas img { width:72px; height:72px; flex-shrink:0; object-fit:contain; }
-.wrapped-personas h2 { margin:0 0 4px; font-size:18px; font-weight:600; letter-spacing:-.02em; }
-.wrapped-personas p { margin:0; color:var(--muted); font-size:14px; line-height:1.4; }
-.wrapped-cards { max-width:640px; padding:0; margin-block:8px 72px; list-style:none; display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:24px; }
+.wrapped-cards, .wrapped-steps, .wrapped-made, .wrapped-recap { width:calc(100% - 2 * var(--site-gutter)); margin-inline:auto; }
+
+/* One shared wash behind the persona row; the art, not boxes, tells them apart. */
+.wrapped-personas-section { background:var(--surface-subtle); margin:8px 0 56px; padding:48px 0 28px; }
+.wrapped-personas { overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scroll-padding-inline:var(--site-gutter); scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+.wrapped-personas::-webkit-scrollbar { display:none; }
+.wrapped-personas ul { display:flex; gap:36px; width:max-content; list-style:none; margin:0; padding:0 var(--site-gutter) 8px; }
+/* Desktop: about three cards plus a peek of the fourth. */
+.wrapped-personas li { flex:0 0 calc((100vw - 2 * var(--site-gutter) - 2 * 36px) / 3.28); max-width:420px; scroll-snap-align:start; text-align:center; background:none; border:0; padding:0; }
+.wrapped-personas img { display:block; width:min(320px, 86%); height:auto; aspect-ratio:1; margin:0 auto 18px; object-fit:contain; pointer-events:none; }
+.wrapped-personas h2 { margin:0 0 6px; font-size:22px; font-weight:600; letter-spacing:-.02em; }
+.wrapped-personas p { margin:0 auto; max-width:28ch; color:var(--muted); font-size:15px; line-height:1.35; }
+.wrapped-persona-dots { display:flex; justify-content:center; gap:7px; margin-top:22px; }
+.wrapped-persona-dots button { width:6px; height:6px; padding:0; border:0; border-radius:999px; background:var(--border-strong, #ccc); opacity:.55; cursor:pointer; }
+.wrapped-persona-dots button.on { width:16px; opacity:1; background:var(--text); }
+
+.wrapped-recap { max-width:var(--site-width); }
+.wrapped-recap-lead { margin:0 auto 6px; text-align:center; color:var(--text); font-size:16px; }
+.wrapped-recap-sub { margin:0 auto 24px; text-align:center; color:var(--muted); font-size:14px; }
+.wrapped-cards { max-width:360px; padding:0; margin:0 auto 72px; }
 .wrapped-cards img { display:block; width:100%; height:auto; aspect-ratio:9 / 16; border-radius:20px; border:1px solid var(--border); background:var(--surface-subtle); box-shadow:0 12px 40px rgb(0 0 0 / .1); }
+
 .wrapped-steps, .wrapped-made { max-width:var(--site-width); border-top:1px solid var(--border); }
 .wrapped-steps ol { list-style:none; margin:0; padding:56px 0; display:grid; gap:32px; }
 .wrapped-steps li { display:flex; align-items:flex-start; gap:14px; }
@@ -19,11 +33,18 @@
 .wrapped-made h2 { max-width:760px; margin:0 auto; font-size:clamp(28px, 3vw + 14px, 40px); font-weight:400; line-height:1.1; letter-spacing:-.03em; }
 .wrapped-made p { max-width:520px; margin:16px auto 24px; color:var(--muted); }
 :root .wrapped-privacy.platform-note { text-align:center; font-size:13px; margin:0 auto; padding:0 var(--site-gutter) 56px; max-width:640px; }
+
 @media (max-width:760px) {
-  .wrapped-personas { grid-template-columns:1fr; margin-block:0 40px; }
-  .wrapped-cards { display:flex; width:100%; margin-block:0 48px; padding-inline:var(--site-gutter); gap:14px; overflow-x:auto; scroll-snap-type:x mandatory; scroll-padding-inline:var(--site-gutter); scrollbar-width:none; }
-  .wrapped-cards::-webkit-scrollbar { display:none; }
-  .wrapped-cards li { flex:0 0 68%; max-width:280px; scroll-snap-align:center; }
+  .wrapped-personas-section { margin-block:0 40px; padding-block:32px 20px; }
+  /* Mobile: one full card plus the edge of the next. */
+  .wrapped-personas ul { gap:20px; }
+  .wrapped-personas li { flex-basis:calc(100vw - 2 * var(--site-gutter) - 56px); max-width:none; }
+  .wrapped-personas img { width:min(260px, 78%); }
+  .wrapped-personas h2 { font-size:20px; }
+  .wrapped-cards { max-width:280px; margin-block:0 48px; }
   .wrapped-steps ol { gap:28px; padding-block:40px; }
   .wrapped-made { padding-top:48px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .wrapped-personas { scroll-behavior:auto; }
 }
