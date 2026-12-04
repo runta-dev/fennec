@@ -73,10 +73,11 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
   const goTo = useCallback((index: number, instant = false) => {
     const el = scroller.current;
     if (!el) return;
+    const target = centerLeft(el, index);
     pos.current = index;
-    setArrivedSlot(-1);
-    pending.current = !instant && !reduce.current ? index : -1;
-    el.scrollTo({ left: centerLeft(el, index), behavior: instant || reduce.current ? "auto" : "smooth" });
+    pending.current = !instant && !reduce.current && Math.abs(target - el.scrollLeft) > 2 ? index : -1;
+    if (instant || reduce.current) setArrivedSlot(-1);
+    el.scrollTo({ left: target, behavior: instant || reduce.current ? "auto" : "smooth" });
     setActive(wrap(index, count));
     setCycle((c) => c + 1);
   }, [count]);
@@ -93,12 +94,15 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
     if (shot) return;
     let timer = 0;
     const settle = () => {
+      window.clearTimeout(timer);
       const next = nearestCenter(el);
       if (pending.current >= 0) {
         const slot = pending.current;
         pending.current = -1;
-        if (next === slot && !reduce.current) setArrivedSlot(slot);
-        return;
+        if (next === slot) {
+          if (!reduce.current) setArrivedSlot(slot);
+          return;
+        }
       }
       if (next === pos.current) return;
       pos.current = next;
@@ -107,23 +111,17 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
       if (!reduce.current) setArrivedSlot(pos.current);
     };
     const onScroll = () => {
-      if (pending.current >= 0) {
-        const target = el.querySelectorAll("li")[pending.current];
-        if (target && Math.abs(centerDelta(el, target)) <= 2) {
-          const slot = pending.current;
-          pending.current = -1;
-          setArrivedSlot(slot);
-        }
-      }
       window.clearTimeout(timer);
       timer = window.setTimeout(settle, 120);
     };
     const onResize = () => { el.scrollLeft = centerLeft(el, pos.current); };
     el.addEventListener("scroll", onScroll, { passive: true });
+    el.addEventListener("scrollend", settle, { passive: true });
     window.addEventListener("resize", onResize);
     return () => {
       window.clearTimeout(timer);
       el.removeEventListener("scroll", onScroll);
+      el.removeEventListener("scrollend", settle);
       window.removeEventListener("resize", onResize);
     };
   }, [count, goTo, personas, rebase]);
