@@ -3,7 +3,7 @@
 //! line `{version, id, result | error}`. Same protocol as
 //! native/macos/ControlClient.swift.
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, bail};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -116,18 +116,41 @@ pub fn call(method: &str, params: Value) -> Result<Value> {
             if let Some(cost) = cost {
                 cost.done(bytes);
             }
-            return Err(anyhow!(
-                "{}",
-                error["message"]
+            return Err(Fault {
+                code: error["code"].as_str().unwrap_or_default().to_owned(),
+                message: error["message"]
                     .as_str()
                     .unwrap_or("Fennec could not do that")
-            ));
+                    .to_owned(),
+            }
+            .into());
         }
         if let Some(cost) = cost {
             cost.done(bytes);
         }
         return Ok(reply.get_mut("result").map(Value::take).unwrap_or(Value::Null));
     }
+}
+
+/// A refusal from the daemon. It reads as its message; a caller that has
+/// words for a case matches `code` (FEN-960: `key_taken`).
+#[derive(Debug)]
+pub struct Fault {
+    pub code: String,
+    pub message: String,
+}
+
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Fault {}
+
+/// The daemon's code for why a call failed, or "" (no answer, another error).
+pub fn fault_code(error: &anyhow::Error) -> &str {
+    error.downcast_ref::<Fault>().map_or("", |fault| fault.code.as_str())
 }
 
 #[cfg(not(unix))]

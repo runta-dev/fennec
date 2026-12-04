@@ -150,7 +150,10 @@ impl FennecWindow {
                     }
                     this.refresh_now(window, cx);
                 }
-                Err(_) => this.say(t("try_again"), cx),
+                Err(error) => match refusal(&error) {
+                    Some(text) => this.inform(text, cx),
+                    None => this.say(t("try_again"), cx),
+                },
             } });
         }));
     }
@@ -570,5 +573,31 @@ impl FennecWindow {
             .px(px(14.0))
             .py(px(4.0))
             .children(rows.into_iter().enumerate().map(|(i, r)| r.when(i > 0, |r| r.sep_t())))
+    }
+}
+
+/// Why Settings didn't save a change, when the person can act on it: a key
+/// another project (live or deleted) already has (FEN-960). None for the
+/// rest, which get the generic "try again" notice.
+fn refusal(error: &anyhow::Error) -> Option<String> {
+    match crate::control::fault_code(error) {
+        "key_taken" => Some(t("key_taken")),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod refusal_tests {
+    use super::*;
+
+    #[test]
+    fn a_taken_key_is_named() {
+        let fault = |code: &str| -> anyhow::Error {
+            crate::control::Fault { code: code.into(), message: "refused".into() }.into()
+        };
+        assert_eq!(refusal(&fault("key_taken")), Some(t("key_taken")));
+        assert_ne!(t("key_taken"), t("action_failed"));
+        assert_eq!(refusal(&fault("conflict")), None);
+        assert_eq!(refusal(&anyhow::anyhow!("Fennec isn't running")), None);
     }
 }

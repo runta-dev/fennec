@@ -296,6 +296,9 @@ func (b boardClient) call(ctx context.Context, method, path string, body any) (j
 	switch {
 	case status == http.StatusNotFound:
 		return nil, &control.Fault{Code: "not_found", Message: "Not found"}
+	case status == http.StatusConflict && answerCode(data) == board.KeyTaken:
+		// FEN-960: a key another project has, from this Mac's replica or the cloud.
+		return nil, &control.Fault{Code: board.KeyTaken, Message: "Another project already uses this key"}
 	case status == http.StatusConflict:
 		return nil, &control.Fault{Code: "conflict", Message: "Changed elsewhere; refresh"}
 	case status == http.StatusBadRequest && refusedModel(data) != "":
@@ -307,6 +310,13 @@ func (b boardClient) call(ctx context.Context, method, path string, body any) (j
 		return nil, &control.Fault{Code: "board_failed", Message: "Could not save this", Retryable: true}
 	}
 	return data, nil
+}
+
+// answerCode is the code field of a board error answer, or "".
+func answerCode(data []byte) string {
+	var answer struct{ Code string }
+	_ = json.Unmarshal(data, &answer)
+	return answer.Code
 }
 
 // refusedModel is the board's reason for refusing an agent and model

@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fennec/internal/board"
+	"fennec/internal/control"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -416,5 +418,35 @@ func TestLocalBoardRoutesToCloudUntilInitialSyncDone(t *testing.T) {
 		if got := client.forCall(c.method, c.path).local; got != c.wantLocal {
 			t.Errorf("after initial sync %s %s: local = %v, want %v", c.method, c.path, got, c.wantLocal)
 		}
+	}
+}
+
+// FEN-960: on this Mac's replica a new project skips taken keys, and a
+// rename to one is refused as key_taken, a fault the app can name, not the
+// generic conflict.
+func TestLocalBoardProjectKeys(t *testing.T) {
+	client := boardClient{s: &daemonServices{home: t.TempDir()}, local: true}
+	ctx := context.Background()
+	create := func(body map[string]string) (p struct{ ID, Key string }) {
+		t.Helper()
+		raw, err := client.call(ctx, http.MethodPost, "/v1/projects", body)
+		if err != nil || json.Unmarshal(raw, &p) != nil {
+			t.Fatalf("create %v: %s, %v", body, raw, err)
+		}
+		return p
+	}
+	create(map[string]string{"name": "Fennec"})
+	second := create(map[string]string{"name": "Fennec check"})
+	third := create(map[string]string{"name": "Fennec key", "key": "FEN"})
+	if second.Key != "FEN2" || third.Key != "FEN3" {
+		t.Fatalf("keys %s %s, want FEN2 FEN3", second.Key, third.Key)
+	}
+	_, err := client.call(ctx, http.MethodPatch, "/v1/projects/"+second.ID, map[string]string{"key": "FEN"})
+	var fault *control.Fault
+	if !errors.As(err, &fault) || fault.Code != board.KeyTaken {
+		t.Fatalf("rename to a taken key: %v", err)
+	}
+	if _, err := client.call(ctx, http.MethodPatch, "/v1/projects/"+second.ID, map[string]string{"key": "FEN2", "name": "Renamed"}); err != nil {
+		t.Fatalf("own key: %v", err)
 	}
 }

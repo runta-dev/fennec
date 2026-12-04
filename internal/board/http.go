@@ -817,6 +817,13 @@ func writeError(w http.ResponseWriter, err error) {
 		json.NewEncoder(w).Encode(map[string]string{"error": choice.Reason, "code": ModelRefused})
 		return
 	}
+	if errors.Is(err, ErrKeyTaken) {
+		// FEN-960: the app says the key is taken, not "try again".
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		json.NewEncoder(w).Encode(map[string]string{"error": "another project already uses this key", "code": KeyTaken})
+		return
+	}
 	switch {
 	case errors.Is(err, ErrNotFound):
 		code, message = http.StatusNotFound, "not found"
@@ -886,6 +893,10 @@ func (pipeAddr) String() string  { return "board" }
 
 // ModelRefused is the error code of a refused agent and model choice.
 const ModelRefused = "unsupported_model"
+
+// KeyTaken is the error code of a project key another project, live or
+// deleted, already has (ErrKeyTaken).
+const KeyTaken = "key_taken"
 
 // AgentModels lists the agents requests can ask for on this computer, with
 // their models and efforts (FEN-145). The program sets it; the board has no

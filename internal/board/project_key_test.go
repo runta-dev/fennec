@@ -3,7 +3,10 @@ package board
 import (
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -127,5 +130,30 @@ func TestRefsResolveInTheirOwnProject(t *testing.T) {
 	}
 	if _, _, err := s.Find("OTH-9"); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
+	}
+}
+
+// TestTakenKeyAnswerHasItsCode: the board answers a rename to a taken key
+// with 409 and code key_taken, on a Mac replica as on the cloud, so the app
+// can say the key is taken instead of "try again" (FEN-960).
+func TestTakenKeyAnswerHasItsCode(t *testing.T) {
+	for _, role := range []string{"cloud", "local"} {
+		s := Store{Home: t.TempDir(), Role: role}
+		if _, err := s.CreateProject(Project{Name: "Alpha"}); err != nil {
+			t.Fatal(err)
+		}
+		b, err := s.CreateProject(Project{Name: "Beta"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest("PATCH", "/v1/projects/"+b.ID, strings.NewReader(`{"key":"ALP"}`))
+		request.Host = "board.fennec"
+		s.Handler().ServeHTTP(recorder, request)
+		var answer struct{ Error, Code string }
+		json.Unmarshal(recorder.Body.Bytes(), &answer)
+		if recorder.Code != http.StatusConflict || answer.Code != KeyTaken {
+			t.Fatalf("%s: HTTP %d %s", role, recorder.Code, recorder.Body.String())
+		}
 	}
 }

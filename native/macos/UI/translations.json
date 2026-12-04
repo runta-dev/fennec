@@ -464,6 +464,7 @@
     "desktop.k_retry": {"en-US": "Retry", "zh-CN": "重试"},
     "desktop.key": {"en-US": "Key", "zh-CN": "编号前缀"},
     "desktop.key_hint": {"en-US": "Requests are numbered {key}-1, {key}-2, …", "zh-CN": "请求编号为 {key}-1、{key}-2…"},
+    "desktop.key_taken": {"en-US": "Another project already uses this key (deleted projects keep theirs). Choose a different one.", "zh-CN": "这个编号前缀已被其他项目使用（已删除的项目也会保留前缀），请换一个。"},
     "desktop.loading": {"en-US": "Loading…", "zh-CN": "加载中…"},
     "desktop.load_failed": {"en-US": "Can't load right now", "zh-CN": "暂时无法加载"},
     "desktop.minutes": {"en-US": "{n}m", "zh-CN": "{n} 分钟"},
