@@ -17,7 +17,7 @@ func TestPromptsTellAgentToStartSignInOnMissingCredentials(t *testing.T) {
 	command := "fennec-terminal queue"
 
 	full := RunPrompt(p, r, command)
-	for _, want := range []string{"Credentials:", "restore it yourself", "gh auth login --web", "device-code", "`fennec-terminal computer start`", "could not read Username", "Never ask for passwords or tokens", command + " form " + p.ID + " 1 claude green-leaf", command + " reply " + p.ID + " 1 claude green-leaf you"} {
+	for _, want := range []string{"Credentials:", "restore it yourself", "gh auth login --web", "device-code", "`fennec-terminal computer start`", "could not read Username", "Never ask for passwords or tokens", command + " form " + p.ID + " 1 claude green-leaf", command + " reply " + p.ID + " 1 claude green-leaf resolved", "the reply command below with you"} {
 		if !strings.Contains(full, want) {
 			t.Errorf("RunPrompt lacks %q", want)
 		}

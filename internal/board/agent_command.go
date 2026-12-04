@@ -12,7 +12,14 @@ import (
 // closeUsage explains `queue reply … done`, which needs a reason (FEN-220).
 const closeUsage = `usage: queue reply <queue> <number> <agent> <run> done "<reason>" (an optional last message on stdin); the reason must not be empty. Close only requests that came in through a channel and needed no code change; the owner's own requests and work that changed code are reported with resolved`
 
-const agentUsage = "usage: queue read <queue> <number> | queue progress <queue> <number> <agent> <run> (text on stdin) | queue reply <queue> <number> <agent> <run> <you|resolved|failed> (text on stdin) | queue reply <queue> <number> <agent> <run> done <reason> (optional message on stdin) | queue new <queue> <number> <agent> <run> (title line, then body, on stdin) | queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none] | queue merge <queue> <number> <agent> <run> <KEY-n> | queue released <queue> <number> <agent> <run> <version> | queue project <queue> | queue describe <queue> <number> <agent> <run> (description on stdin) | queue icon <queue> <number> <agent> <run> <file.svg> [colour] | queue threads <queue> | queue list <queue> | queue retry <queue> <number>"
+const agentUsage = "usage: queue read <queue> <number> | queue help form | queue progress <queue> <number> <agent> <run> (text on stdin) | queue reply <queue> <number> <agent> <run> <you|resolved|failed> (text on stdin) | queue reply <queue> <number> <agent> <run> done <reason> (optional message on stdin) | queue new <queue> <number> <agent> <run> (title line, then body, on stdin) | queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none] | queue merge <queue> <number> <agent> <run> <KEY-n> | queue released <queue> <number> <agent> <run> <version> | queue project <queue> | queue describe <queue> <number> <agent> <run> (description on stdin) | queue icon <queue> <number> <agent> <run> <file.svg> [colour] | queue threads <queue> | queue list <queue> | queue retry <queue> <number>"
+
+// FormHelp is the inline form format for `queue form`. Run prompts point at
+// `queue help form` instead of carrying it (FEN-857); it keeps every rule
+// the prompt used to state.
+const FormHelp = `queue form <queue> <number> <agent> <run> posts a question with an inline form in the channel. Send JSON on stdin:
+{"question":"...","form":{"kind":"form","fields":[{"id":"choice","label":"...","kind":"single","options":[{"id":"a","label":"..."}],"other":true}]}}
+Use kind decision for approval and task for an action the person must complete (done/cannot). Field kinds: single, multi, text; options are {id,label}, other permits a custom answer, stepwise asks one field at a time. For a native waiting question preserve its exact question_id and question/option order; its reply uses the existing thread answer path automatically. Password entry is unavailable; never request credentials or payment data in forms or messages.`
 
 // QueueItem is one request in `queue list`: enough to see what is
 // waiting, running or stuck, without its thread (read that with queue read).
@@ -48,6 +55,12 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 	if ok, err := agentProjectCommand(s, args, in, out); ok {
 		return err
 	}
+	// queue help form: the inline form format, read on demand instead of
+	// sent in every run prompt (FEN-857).
+	if len(args) == 2 && args[0] == "help" && args[1] == "form" {
+		_, err := fmt.Fprintln(out, FormHelp)
+		return err
+	}
 	if len(args) != 3 && len(args) != 5 && len(args) != 6 && len(args) != 7 {
 		return errors.New(agentUsage)
 	}
@@ -72,7 +85,7 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 			Previews []PreviewReference
 		}
 		if json.NewDecoder(io.LimitReader(in, maxBody+1)).Decode(&input) != nil {
-			return ErrInvalid
+			return fmt.Errorf("%w: stdin is not a form.\n%s", ErrInvalid, FormHelp)
 		}
 		origin, err := s.Request(args[1], n)
 		if err != nil {
