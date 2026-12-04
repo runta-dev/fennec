@@ -14,6 +14,9 @@ import { SiteHeader, SiteFooter, repo } from '../components/SiteChrome';
 import './landing.css';
 
 const download = '/download/fennec/latest';
+// The Fennec vs Cursor vs Codex comparison (components/Comparison.tsx) is
+// hidden for now; set this to true to show it again.
+const showComparison = false;
 // The build is for Apple Silicon Macs, so every Download button says so.
 function Start() {
   return <a className="button primary download-button" href={download}><Download size={17}/><span className="download-label">Download<small>Apple Silicon</small></span></a>;
@@ -88,10 +91,10 @@ export default function Home() {
         <div className="setup-actions"><Start/><a className="text-link" href={repo + '/releases?q=v0.&expanded=true'}>Release notes <ArrowUpRight size={15}/></a></div>
       </section>
 
-      <section className="landing-compare" id="compare" aria-labelledby="compare-title" data-reveal>
+      {showComparison && <section className="landing-compare" id="compare" aria-labelledby="compare-title" data-reveal>
         <div className="landing-section-heading"><h2 id="compare-title">All your computers, working for you.<br/><span>How Fennec compares.</span></h2></div>
         <Comparison/>
-      </section>
+      </section>}
 
       <section className="landing-routing" id="model-routing" aria-labelledby="routing-title" data-reveal>
         <div className="landing-section-heading"><h2 id="routing-title">Any agent. Any provider.<br/><span>Optional routing with Magpie.</span></h2></div>
