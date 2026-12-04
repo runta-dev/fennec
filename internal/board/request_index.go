@@ -76,7 +76,7 @@ func (s Store) RequestIndex(project string, offset int, revision string, since i
 			return 2
 		case "unknown":
 			return 3
-		case Working, Delivering:
+		case Working:
 			return 4
 		default:
 			return 5

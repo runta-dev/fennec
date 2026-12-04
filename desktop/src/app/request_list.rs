@@ -42,7 +42,7 @@ fn merge(list: &mut Vec<Request>, page: &mut Page, replace: bool, delta: bool) {
 /// Running), then newest first.
 pub(super) fn sort(list: &mut [Request]) {
     let group = |status: &str| match status {
-        "you" => 0, "failed" => 1, "review" => 2, "unknown" => 3, "working" | "delivering" => 4, _ => 5,
+        "you" => 0, "failed" => 1, "review" => 2, "unknown" => 3, "working" => 4, _ => 5,
     };
     list.sort_by_cached_key(|request| (group(&request.status),
         std::cmp::Reverse(chrono::DateTime::parse_from_rfc3339(order_time(request)).ok()),

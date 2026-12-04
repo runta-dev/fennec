@@ -69,9 +69,7 @@ func TestRunPromptKeepsRulesWithoutRepeatingThem(t *testing.T) {
 	if n := strings.Count(prompt, " s1"); n != 1 {
 		t.Errorf("run token appears %d times", n)
 	}
-	// Each command form once; `reply pushed` (FEN-878) and `reply resolved`
-	// are two different reports.
-	for _, verb := range []string{"form`", "reply pushed", "reply resolved"} {
+	for _, verb := range []string{"form`", "reply resolved"} {
 		if n := strings.Count(prompt, "`"+ShortCommand+" "+verb); n != 1 {
 			t.Errorf("%s command appears %d times", verb, n)
 		}

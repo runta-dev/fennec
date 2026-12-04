@@ -345,7 +345,7 @@ struct ProjectsView: View {
 
     private func projectSummary(_ project: BoardProject) -> String {
         let list = projectStore.list(project.id)
-        let working = list.filter { $0.status_.inProgress }.count
+        let working = list.filter { $0.status_.running }.count
         return L10n.text("desktop.in_progress", values: ["n": String(working)])
     }
 
@@ -354,7 +354,7 @@ struct ProjectsView: View {
     private func list(_ project: BoardProject) -> some View {
         let all = projectStore.list(project.id)
         let needs = all.filter { $0.status_.needsYou }.sorted { $0.updatedDate > $1.updatedDate }
-        let running = all.filter { $0.status_.inProgress }.sorted { ($0.createdDate, $0.number) > ($1.createdDate, $1.number) }
+        let running = all.filter { $0.status_.running }.sorted { ($0.createdDate, $0.number) > ($1.createdDate, $1.number) }
         let doneCount = projectStore.doneCount(project.id)
         return List {
             if needs.isEmpty && running.isEmpty {

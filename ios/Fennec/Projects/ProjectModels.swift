@@ -307,8 +307,6 @@ struct BoardRequest: Codable, Hashable, Identifiable {
 
 enum RequestStatus: String, CaseIterable {
     case working, unknown, you, review, failed, resolved
-    /// Pushed to main, waiting for the batch build to be installed (FEN-878).
-    case delivering
 
     /// The board's status word. There is no Queued status any more (FEN-332):
     /// a request is working from the moment it is created, so a legacy
@@ -326,23 +324,18 @@ enum RequestStatus: String, CaseIterable {
         case .review: L10n.text("desktop.review")
         case .failed: L10n.text("desktop.failed")
         case .resolved: L10n.text("desktop.resolved")
-        case .delivering: L10n.text("desktop.delivering")
         }
     }
     var color: Color {
         switch self {
         case .resolved: Theme.fg3
-        case .working, .unknown, .delivering: Theme.working
+        case .working, .unknown: Theme.working
         case .you, .review: Theme.accent
         case .failed: Theme.danger
         }
     }
     var needsYou: Bool { self == .you || self == .review || self == .failed }
     var running: Bool { self == .working || self == .unknown }
-    /// FEN-885: the list's Running section. A delivering thread's agent has
-    /// ended (so it is not `running`: no live session), but the work is not
-    /// done until its build is installed; without this it showed nowhere.
-    var inProgress: Bool { running || self == .delivering }
     var canMarkDone: Bool { needsYou }
 }
 

@@ -170,16 +170,14 @@ previous run:
    computer: `build_id`, `source_sha`, `installed_sha`, `version`, `built_at`,
    `delivery_started_at`, `installed_at` (UTC+8) and `covered_threads`.
 
-5. The service then runs `fennec-terminal thread delivered fennec-c98514
-   <installed-sha> <version> <build_id>` from its checkout: every thread in
-   `delivering` (its agent replied `thread reply pushed <sha>` and ended)
-   whose commit the installed commit contains moves to review, with
-   "✓ Installed <version>" in the thread (FEN-878). A failed batch build is
-   reported with `thread build-failed`, which wakes only the thread(s) whose
-   commit it first included (narrowed by the files the log names).
+5. The coding agent waits on `scripts/wait-delivered.sh <sha>`, verifies that
+   the installed commit contains the pushed commit, and reports resolved with
+   the installed version and both commits. It inspects and fixes build failures
+   itself. The delivery service does not change thread status, append installation
+   comments or issue failure follow-ups (FEN-907, user #4062).
 
-`scripts/wait-delivered.sh <sha>` still reads that ledger for manual
-diagnosis; threads never run it. A MacBook that is offline makes the
+`scripts/wait-delivered.sh <sha>` reads that ledger and prints
+`DELIVERED <installed-sha> <version> <installed_at> <build_id>`. A MacBook that is offline makes the
 service exit 75 and retry; a package whose install failed twice is skipped
 until a newer one exists. Packages touching `ios/` still go to TestFlight from
 the thread. Build-to-installed time is `installed_at - built_at` in the ledger.

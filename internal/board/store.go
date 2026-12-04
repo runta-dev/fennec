@@ -155,11 +155,6 @@ type Project struct {
 	// the person chose them (FEN-491, #896): threads never go outside
 	// them. Empty (projects from before) picks among the turned-on workers.
 	Agents []string `json:"agents,omitempty"`
-	// Delivery is the project's delivery lane (FEN-878, delivery.go):
-	// "batch" when a shared main batch build installs main for the person,
-	// so a pushed thread waits in Delivering until its build is installed;
-	// empty sends a pushed thread straight to review.
-	Delivery string `json:"delivery,omitempty"`
 	// Position is where the project sits in the project list, from 1; 0 is
 	// unplaced, after the placed ones by creation time (FEN-281: dragged in
 	// the desktop rail).
@@ -273,9 +268,6 @@ type Request struct {
 	// MacWait is the person's Mac this working request is waiting for
 	// (FEN-830, mac_wait.go).
 	MacWait *MacWait `json:"mac_wait,omitempty"`
-	// Push is the commit the agent pushed and its delivery (FEN-878,
-	// delivery.go).
-	Push *Push `json:"push,omitempty"`
 }
 
 // Summary is a request without its thread, for lists.
@@ -733,7 +725,7 @@ func validProject(p Project) error {
 		(p.CreatedBy == "" || validText(p.CreatedBy, 80)) &&
 		(p.Language == "" || (len(p.Language) <= 32 && !strings.ContainsAny(p.Language, " \x00\r\n"))) &&
 		(p.Dispatch == "" || p.Dispatch == DispatchSingle || p.Dispatch == DispatchMultiple) && (p.Agent == "" || Agents[p.Agent]) &&
-		len(p.Agents) <= len(Agents) && (p.Delivery == "" || p.Delivery == DeliveryBatch)
+		len(p.Agents) <= len(Agents)
 	if !ok {
 		return ErrInvalid
 	}
@@ -1334,7 +1326,7 @@ func (s Store) Change(project string, n int, status string) (Request, error) {
 	case Resolved:
 		// A person may close a request whose run could not be confirmed
 		// (unknown) too; reclaim then ends its session.
-		if r.Status != NeedsYou && r.Status != Review && r.Status != Delivering && r.Status != Failed && r.Status != Unknown && r.Status != Resolved {
+		if r.Status != NeedsYou && r.Status != Review && r.Status != Failed && r.Status != Unknown && r.Status != Resolved {
 			return r, ErrConflict
 		}
 		if r.Status == Resolved {

@@ -659,13 +659,6 @@ pub fn status_pill(status: &str) -> Div {
             c("f_line"),
             gpui::transparent_black(),
         ),
-        // FEN-878: pushed, waiting for the batch build to be installed.
-        "delivering" => (
-            crate::i18n::t("delivering"),
-            c("ok"),
-            gpui::transparent_black(),
-            c("f_field"),
-        ),
         _ => (
             crate::i18n::t("working"),
             c("ok"),

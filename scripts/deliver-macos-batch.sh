@@ -2,9 +2,9 @@
 # Install the newest successful main batch package on the user's MacBook
 # (FEN-847). Runs on the cloud computer from fennec-macos-delivery.timer.
 #
-# This is the delivery step: once the package is installed and the installed
-# commit contains a thread's commit, the thread goes to review and the user
-# accepts it on the installed app. There is no agent-side acceptance,
+# The coding agent waits for the verified installation receipt and reports
+# the installed version and commit itself. This service only installs packages.
+# There is no automated thread reporting,
 # screenshot check, Jarvis capacity wait or nightly wait before delivery.
 #
 #   1. Read the newest successful Desktop package on main from Jarvis's build
@@ -16,11 +16,7 @@
 #      window activation, theme or input change).
 #   4. Verify the installed commit contains the package commit, then append
 #      one line to $state/deliveries.jsonl (scripts/wait-delivered.sh reads
-#      it for manual diagnosis).
-#   5. Report the installed build to the board (`thread delivered`, FEN-878):
-#      threads waiting in "delivering" whose commit it contains go to review.
-#      A newer failed batch build is reported with `thread build-failed`, which
-#      wakes only the thread whose commit broke it. Threads never wait here.
+#      it to confirm installation).
 #
 # Exit 75 means "try again on the next tick" (MacBook offline, Jarvis
 # unreachable, another delivery running); systemd treats it as success.
@@ -37,44 +33,6 @@ exec 9>"$state/lock"
 flock -n 9 || exit 75
 ssh_mac() { timeout "$1" ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=no -o ControlPath=none "$mac" "$2"; }
 ssh_worker() { timeout "$1" ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=no -o ControlPath=none "$worker" "$2"; }
-project=${FENNEC_DELIVERY_PROJECT:-fennec-c98514}
-# The board answers from this checkout which threads a build contains.
-board_thread() { (cd "$repo" && timeout 180 fennec-terminal thread "$@"); }
-# FEN-878: the newest installed build moves every "delivering" thread whose
-# commit it contains to review. Repeated each tick: a thread may report
-# `pushed` after the build that contains it was installed.
-report_delivered() {
-  last=$(grep '"status":"installed"' "$state/deliveries.jsonl" 2>/dev/null | tail -n 1)
-  [ -n "$last" ] || return 0
-  d_sha=$(printf '%s' "$last" | jq -r '.installed_sha // empty')
-  d_version=$(printf '%s' "$last" | jq -r '.version // empty')
-  d_build=$(printf '%s' "$last" | jq -r '.build_id // empty')
-  case "$d_sha" in *[!0-9a-f]*|'') return 0 ;; esac
-  if [ -n "$d_version" ]; then
-    board_thread delivered "$project" "$d_sha" "$d_version" ${d_build:+"$d_build"} >&2 || true
-  else
-    board_thread delivered "$project" "$d_sha" >&2 || true
-  fi
-}
-# FEN-878: the newest finished Desktop batch build failed after the newest
-# good package ($1): wake only the thread whose commit the log points at.
-report_build_failure() {
-  good=$1
-  last=$(ssh_worker 60 'grep "\"event\":\"finish\"" "$HOME/.cache/fennec-dev-install/builds.jsonl" | grep "\"desktop\":true" | grep -v "\"preempted\":true" | tail -n 1') || return 0
-  [ -n "$last" ] || return 0
-  printf '%s' "$last" | jq -e '(.exit_code // 0) != 0 or ((.failure_reason // "") != "")' >/dev/null 2>&1 || return 0
-  f_build=$(printf '%s' "$last" | jq -r '.build_id // empty')
-  f_sha=$(printf '%s' "$last" | jq -r '.source_sha // empty')
-  f_reason=$(printf '%s' "$last" | jq -r '.failure_reason // empty')
-  case "$f_build" in *[!A-Za-z0-9_.-]*|'') return 0 ;; esac
-  case "$f_sha" in *[!0-9a-f]*|'') return 0 ;; esac
-  [ "$f_sha" != "$good" ] || return 0
-  ! grep -qxF "$f_build" "$state/failed-reported" 2>/dev/null || return 0
-  f_log=$(ssh_worker 60 "tail -c 60000 \$HOME/.cache/fennec-dev-install/attempts/$f_build.log" 2>/dev/null || true)
-  { printf 'failure: %s\n' "$f_reason"; printf '%s\n' "$f_log"; } |
-    board_thread build-failed "$project" "$f_sha" "${good:--}" "$f_build" >&2 &&
-    printf '%s\n' "$f_build" >> "$state/failed-reported"
-}
 log() {
   at=$(TZ=Asia/Singapore date +%Y-%m-%dT%H:%M:%S%:z)
   printf '%s %s\n' "$at" "$*" >&2
@@ -98,8 +56,6 @@ case "$sha" in *[!0-9a-f]*) log "bad sha"; exit 2 ;; esac
 case "$app" in *[!A-Za-z0-9_./-]*|'') log "bad artifact path"; exit 2 ;; esac
 printf '%s\n' "$ready" > "$state/ready.tmp"
 mv "$state/ready.tmp" "$state/ready.json"
-report_build_failure "$sha" || true
-report_delivered || true
 [ "$(cat "$state/delivered-sha" 2>/dev/null || true)" != "$sha" ] || exit 0
 # A package whose installation failed twice waits for the next one.
 failures=$(cat "$state/failures-$sha" 2>/dev/null || echo 0)
@@ -341,4 +297,3 @@ git -C "$repo" merge-base --is-ancestor "$sha" "$installed" || {
 }
 record installed "$installed" "$version" "$started_at"
 log "installed $build_id on $mac: $version ($installed)"
-report_delivered || true
