@@ -158,15 +158,18 @@ async function listenDiscord(cfg:any,token:string){
   let state=await config(path);
   if(!state.initialized){if(!capture)throw Error("Start --capture before cutover and import delivered keys; missing Gateway handover checkpoint");state={initialized:true,started_at:new Date().toISOString(),seen:{},pending:[],channels:{},guilds:{},sequence:null};}
   if(!state.seen||!Array.isArray(state.pending)||!state.channels)throw Error("Invalid Discord handover checkpoint");
+  state.active=state.active||{};
   const api=async(route:string)=>request("https://discord.com/api/v10"+route,{headers:{Authorization:"Bot "+token}});
   const self=await api("/users/@me");if(state.bot_id&&state.bot_id!==self.id)throw Error("Discord bot identity mismatch");state.bot_id=self.id;
   const keyword=new RegExp(cfg.keyword||"fennec","i"),scan=new Set((flag("keyword-guilds")||cfg.keyword_guilds?.join(",")||"").split(",").filter(Boolean));
   const inGuild=(id:string)=>!cfg.guilds?.length||cfg.guilds.includes(id);
   const save=()=>atomic(path,JSON.stringify(state));
   let received=0,matched=0,resumed=0;
+  const historyFor=(message:any,info:any)=>({source:"discord",kind:message.guild_id?([10,11,12].includes(info?.type)?"thread":"channel"):"dm",conversation_id:message.channel_id,conversation:info?.name||"bot DM",id:message.id,author:message.member?.nick||message.author?.global_name||message.author?.username||"Discord user",author_id:message.author?.id,text:(message.content||"").trim(),files:(message.attachments||[]).map((item:any)=>item.filename),outgoing:message.author?.id===self.id,link:`https://discord.com/channels/${message.guild_id||"@me"}/${message.channel_id}/${message.id}`,at:new Date(snowTime(message.id)).toISOString()});
   const eventFor=async(message:any)=>{
     if(!/^\d{17,22}$/.test(message.id)||state.seen[message.id])return;
     state.seen[message.id]=true;
+    if(message.author?.id===self.id){state.active[message.channel_id]=true;state.pending.push({messages:[historyFor(message,state.channels[message.channel_id])]});return;}
     if(message.author?.bot||message.webhook_id||message.author?.id===self.id||![0,19].includes(message.type))return;
     let info=state.channels[message.channel_id];if(!info){info=await api("/channels/"+message.channel_id);state.channels[info.id]=info;}
     const mentioned=message.content?.includes("<@"+self.id+">")||message.content?.includes("<@!"+self.id+">");
@@ -176,13 +179,19 @@ async function listenDiscord(cfg:any,token:string){
     else if(inGuild(message.guild_id)&&thread&&cfg.forums?.includes(info.parent_id))kind=message.id===message.channel_id?"forum_post":"forum_reply";
     else if(inGuild(message.guild_id)&&mentioned&&allowed)kind="mention";
     else if(scan.has(message.guild_id)&&(mentioned||keyword.test(message.content||"")||message.attachments?.some((item:any)=>keyword.test(item.filename))||message.embeds?.some((item:any)=>keyword.test([item.title,item.description,item.author?.name,item.footer?.text,...(item.fields||[]).flatMap((field:any)=>[field.name,field.value])].join("\n")))))kind="keyword";
-    if(!kind)return;
+    if(!kind){if(state.active[message.channel_id])state.pending.push({messages:[historyFor(message,info)]});return;}
     const body=(message.content||"").replace(new RegExp("<@!?"+self.id+">","g"),"").trim();if(!body&&!message.attachments?.length)return;
     const link=`https://discord.com/channels/${message.guild_id||"@me"}/${message.channel_id}/${message.id}`;
     const author=message.member?.nick||message.author.global_name||message.author.username;
     const data={source:"discord",kind,message_id:message.id,channel_id:message.channel_id,guild_id:message.guild_id,channel_name:info.name,guild_name:state.guilds[message.guild_id],author_id:message.author.id,author_name:author,author_handle:message.author.username,reply_to:message.id,link};
     const attachmentURLs=(message.attachments||[]).map((item:any)=>item.url);
-    const history={source:"discord",kind:message.guild_id?(thread?"thread":"channel"):"dm",conversation_id:message.channel_id,conversation:info.name||"bot DM",id:message.id,author,author_id:message.author.id,text:body,files:(message.attachments||[]).map((item:any)=>item.filename),link,at:new Date(snowTime(message.id)).toISOString()};
+    const history=historyFor(message,info);
+    if(!state.active[message.channel_id]){
+      const earlier=await api(`/channels/${message.channel_id}/messages?limit=25&before=${message.id}`);
+      if(!Array.isArray(earlier))throw Error("Invalid Discord history response; checkpoint retained");
+      const messages=earlier.reverse().filter(item=>/^\d{17,22}$/.test(item.id)).map(item=>historyFor({...item,guild_id:item.guild_id||message.guild_id},info));
+      if(messages.length)state.pending.push({messages});state.active[message.channel_id]=true;
+    }
     state.pending.push({fire:"Discord "+kind+" from "+author,key:message.id,link,detail:external({body,...data}),data,messages:[history],attachment_urls:attachmentURLs});matched++;
   };
   const drain=async()=>{
