@@ -141,7 +141,7 @@ let previewAuditEntries=[
  {id:'aud-5',timestamp_ms:nowMS-93600000,kind:'tcp_forward',command:'tcp-forward 127.0.0.1:5432',sandbox_mode:'workspace',network_allowed:false,decision:'user_approved',blocked:false,exit_code:0,duration_ms:19}
 ];
 const computeAuditSummary=()=>({total_7d:previewAuditEntries.length,today_count:Math.min(previewAuditEntries.length,4),blocked_7d:previewAuditEntries.filter(e=>e.blocked).length,retention_days:7,latest_ms:Math.max(0,...previewAuditEntries.map(e=>e.timestamp_ms||0))});
-let previewPrefs={magpie:false,theme:'light',language:'en-US',sandbox_mode:'workspace',sandbox_network:false,sandbox_roots:['/Users/developer/repos/sandbox-demo'],effective_sandbox_roots:['/Users/developer/repos/fennec','/Users/developer/repos/sandbox-demo'],auto_access_granted:true,audit_summary:computeAuditSummary(),initialized:true};
+let previewPrefs={magpie:false,theme:'light',language:'en-US',sandbox_mode:'workspace',sandbox_network:false,sandbox_roots:['/Users/developer/repos/sandbox-demo'],effective_sandbox_roots:['/Users/developer/repos/fennec','/Users/developer/repos/sandbox-demo'],auto_access_granted:true,audit_summary:computeAuditSummary(),initialized:true,telemetry:true,telemetry_install_id:'3f1c2b9e-8a4d-4c1e-9f2a-6b7c8d9e0f1a'};
 let previewUpdate={state:'latest',current:'0.2.11121023',latest:'0.2.11121023'};
 const previewCloud=new Set(['claude','codex','pi']);
 const previewRoutes=()=>previewAgents.slice(0,3).map(a=>({agent:a.id,status:a.id==='codex'?'configured':'credentials_required',model:'codex/gpt-preview'}));
