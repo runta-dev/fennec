@@ -43,7 +43,7 @@ progress() {
     budget=$((deadline - $(date +%s)))
     [ "$budget" -gt 0 ] || break
     [ "$budget" -le 2 ] || budget=2
-    TZ=Asia/Singapore timeout "$budget" journalctl -u "$unit" -n 3 --no-pager -o short-iso 2>/dev/null >&2 || true
+    TZ=Asia/Singapore timeout "$budget" journalctl -u "$unit" -n 3 --no-pager -o short-iso >&2 2>/dev/null || true
   done
 }
 while :; do
