@@ -56,6 +56,7 @@ var siteCards = map[string]string{
 	"rhythm":          "rhythm.webp",
 	"models_by_agent": "models-by-agent.webp",
 	"persona":         "persona.webp",
+	"notes":           "notes.webp",
 }
 
 var loc = time.FixedZone("demo", -8*3600)
@@ -138,6 +139,11 @@ func main() {
 	if !hasTokens {
 		fail("persona highlights have no total_tokens")
 	}
+	r.ApplyAskResults([]wrapped.AgentQuote{
+		{Agent: "codex", Line: "Thanks for the clear asks all year. Shipping with you never gets old."},
+		{Agent: "claude", Line: "You always bring the thoughtful questions and keep the whole build calm."},
+		{Agent: "cursor", Line: "Fast handoffs, tight edits, and clean diffs. Always ready for the next ship."},
+	}, nil)
 
 	dir := *out
 	if dir == "" {

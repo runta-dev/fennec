@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { AppWindow, Download, FolderDown, Lock, Share } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
 import PersonaMarquee from '../../components/PersonaMarquee';
@@ -28,6 +29,7 @@ const recapCards = [
   { id: 'rhythm', src: '/year/rhythm.webp', alt: 'Sample rhythm card: busiest hour Tuesday 10 AM' },
   { id: 'models_by_agent', src: '/year/models-by-agent.webp', alt: 'Sample by-agent models card: The Matchmaker, 3 agents and 4 models' },
   { id: 'persona', src: '/year/persona.webp', alt: "Sample persona card: Alex, you're the Conductor. Highlights: 2B tokens, 210 days, 10 sessions in one day" },
+  { id: 'notes', src: '/year/notes.webp', alt: 'Sample notes card: Your agents signed your card, with notes from Codex, Claude, and Cursor' },
 ];
 
 // Titles, praise lines and art keys from internal/wrapped/persona.go (Personas).
@@ -46,19 +48,20 @@ export default function YearWithAgents() {
   return <>
     <SiteHeader cta={null}/>
     <main>
-      <section className="hero">
+      <section className="hero year-hero">
         <h1>Your Year with Agents.</h1>
         <p>{description}</p>
       </section>
 
+      <p className="year-personas-lead">Your recap names your persona. Which one are you?</p>
       <PersonaMarquee personas={personas}/>
 
       <section className="year-recap">
         <p className="year-recap-lead">This is your recap.</p>
         <p className="year-recap-sub">A sample year from a Conductor. Demo numbers, not a real person.</p>
-        <ul className="year-cards">
-          {recapCards.map((card) => (
-            <li key={card.id}><img src={card.src} width="720" height="1280" alt={card.alt}/></li>
+        <ul className="year-cards" style={{ '--n': recapCards.length } as CSSProperties}>
+          {recapCards.map((card, i) => (
+            <li key={card.id} style={{ '--i': i } as CSSProperties}><img src={card.src} width="720" height="1280" alt={card.alt}/></li>
           ))}
         </ul>
       </section>

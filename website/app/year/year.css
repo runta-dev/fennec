@@ -1,19 +1,29 @@
 /* Your Year with Agents page (app/year). Hero, buttons and footer use the shared styles. */
+@font-face {
+  font-family:'Bricolage Grotesque';
+  src:url('/fonts/BricolageGrotesque-Bold.woff2') format('woff2');
+  font-style:normal;
+  font-weight:700;
+  font-display:swap;
+}
 /* Every section sits on the site grid (design-system.css: --site-width, --site-gutter), so edges line up with the hero and header. */
 .year-personas-section, .year-recap, .year-how, .year-keep, .year-made { width:calc(100% - 2 * var(--site-gutter)); max-width:var(--site-width); margin-inline:auto; }
+:root .year-hero { padding-top:44px; padding-bottom:20px; }
+:root .year-hero > p { margin-bottom:0; }
+.year-personas-lead { margin:0 auto 14px; padding-inline:var(--site-gutter); text-align:center; color:var(--text); font-size:16px; }
 
 /* One shared wash behind the persona row; the art, not boxes, tells them apart. */
-.year-personas-section { background:var(--surface-subtle); border:1px solid var(--border); border-radius:12px; overflow:hidden; margin-block:8px 64px; padding:48px 0 24px; }
-.year-personas { --pgap:36px; --pcard:calc((100cqw - 2 * var(--site-gutter) - 2 * var(--pgap)) / 3.28); container-type:inline-size; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scroll-padding-inline:var(--site-gutter); scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+.year-personas-section { background:var(--surface-subtle); border:1px solid var(--border); border-radius:12px; overflow:hidden; margin-block:0 56px; padding:24px 0 20px; }
+.year-personas { --pgap:24px; --pcard:max(180px, calc((100cqw - 2 * var(--site-gutter) - 4 * var(--pgap)) / 5)); container-type:inline-size; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scroll-padding-inline:var(--site-gutter); scrollbar-width:none; -webkit-overflow-scrolling:touch; }
 .year-personas::-webkit-scrollbar { display:none; }
 /* The list repeats three times for a seamless loop, so no end padding is needed. */
 .year-personas ul { display:flex; gap:var(--pgap); width:max-content; list-style:none; margin:0; padding:0 var(--site-gutter) 8px; }
-/* Desktop: about three cards plus a peek of the fourth. */
+/* Desktop: five cards across the site grid. */
 .year-personas li { flex:0 0 var(--pcard); scroll-snap-align:start; text-align:center; background:none; border:0; padding:0; }
-.year-personas img { display:block; width:min(320px, 86%); height:auto; aspect-ratio:1; margin:0 auto 18px; object-fit:contain; pointer-events:none; }
-.year-personas h2 { margin:0 0 6px; font-size:22px; font-weight:600; letter-spacing:-.02em; }
-.year-personas p { margin:0 auto; max-width:28ch; color:var(--muted); font-size:15px; line-height:1.35; }
-.year-persona-nav { display:flex; align-items:center; justify-content:center; gap:16px; margin-top:18px; }
+.year-personas img { display:block; width:min(200px, 98%); height:auto; aspect-ratio:1; margin:0 auto 14px; object-fit:contain; pointer-events:none; }
+.year-personas h2 { margin:0 0 6px; font-family:'Bricolage Grotesque', var(--font-sans); font-size:20px; font-weight:700; letter-spacing:-.02em; }
+.year-personas p { margin:0 auto; max-width:24ch; color:var(--muted); font-size:14px; line-height:1.35; }
+.year-persona-nav { display:flex; align-items:center; justify-content:center; gap:16px; margin-top:14px; }
 .year-persona-arrow { display:inline-grid; place-items:center; width:34px; height:34px; padding:0; border:1px solid var(--border-strong); border-radius:999px; background:var(--bg); color:var(--text); cursor:pointer; }
 .year-persona-arrow:hover { background:var(--surface-hover); }
 .year-persona-arrow:focus-visible, .year-persona-dots button:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
@@ -28,19 +38,12 @@
 
 .year-recap-lead { margin:0 auto 6px; text-align:center; color:var(--text); font-size:16px; }
 .year-recap-sub { margin:0 auto 24px; text-align:center; color:var(--muted); font-size:14px; }
-/* Desktop: static fan of all six 9:16 cards, same size, each tucked under the next. No auto-scroll. */
-/* Six cards fill the row; side padding keeps the tilted corners on the site width, top and bottom leave room for the arc and the hover lift. */
-.year-cards { --overlap:64px; display:flex; justify-content:center; align-items:flex-end; list-style:none; margin:0 0 64px; padding:28px 52px 36px; }
-.year-cards li { --tilt:0deg; --drop:0px; position:relative; flex:0 0 calc((100% + 5 * var(--overlap)) / 6); margin-inline-start:calc(-1 * var(--overlap)); z-index:1; transform-origin:50% 100%; transform:translateY(var(--drop)) rotate(var(--tilt)); transition:transform .2s ease, z-index 0s; }
+/* Desktop: static fan of 9:16 cards, same size, each tucked under the next. No auto-scroll. */
+/* Count-driven from --n and --i (page.tsx); side padding keeps the tilted corners on the site width. */
+.year-cards { --n:7; --overlap:64px; display:flex; justify-content:center; align-items:flex-end; list-style:none; margin:0 0 64px; padding:28px 52px 36px; }
+.year-cards li { --i:0; --t:calc((2 * var(--i) - var(--n) + 1) / max(var(--n) - 1, 1)); --tilt:calc(var(--t) * 7deg); --drop:calc(var(--t) * var(--t) * 22px); position:relative; flex:0 0 calc((100% + (var(--n) - 1) * var(--overlap)) / var(--n)); margin-inline-start:calc(-1 * var(--overlap)); z-index:calc(var(--i) + 1); transform-origin:50% 100%; transform:translateY(var(--drop)) rotate(var(--tilt)); transition:transform .2s ease, z-index 0s; }
 .year-cards li:first-child { margin-inline-start:0; }
-/* A gentle, symmetric fan: outer cards tilt most and sit lowest. */
-.year-cards li:nth-child(1) { --tilt:-7deg; --drop:22px; }
-.year-cards li:nth-child(2) { --tilt:-4.2deg; --drop:8px; z-index:2; }
-.year-cards li:nth-child(3) { --tilt:-1.4deg; z-index:3; }
-.year-cards li:nth-child(4) { --tilt:1.4deg; z-index:4; }
-.year-cards li:nth-child(5) { --tilt:4.2deg; --drop:8px; z-index:5; }
-.year-cards li:nth-child(6) { --tilt:7deg; --drop:22px; z-index:6; }
-.year-cards li:hover, .year-cards li:focus-within { z-index:7; transform:translateY(calc(var(--drop) - 12px)) rotate(var(--tilt)); }
+.year-cards li:hover, .year-cards li:focus-within { z-index:calc(var(--n) + 1); transform:translateY(calc(var(--drop) - 12px)) rotate(var(--tilt)); }
 .year-cards img { display:block; width:100%; height:auto; aspect-ratio:9 / 16; border-radius:18px; border:1px solid var(--border-strong); background:var(--surface-subtle); pointer-events:none; }
 
 /* Three tiny inline steps, one Download button. Gift-header thumb only on the last step. */
@@ -69,10 +72,12 @@
 .year-made p { max-width:520px; margin:16px auto 24px; color:var(--muted); }
 
 @media (max-width:760px) {
-  .year-personas-section { margin-block:0 40px; padding-block:32px 20px; }
+  :root .year-hero { padding-top:32px; padding-bottom:16px; }
+  :root .year-hero > p { margin-bottom:0; }
+  .year-personas-section { margin-block:0 40px; padding-block:20px 18px; }
   /* Mobile: one full card plus the edge of the next. */
   .year-personas { --pgap:20px; --pcard:calc(100cqw - 2 * var(--site-gutter) - 40px); }
-  .year-personas img { width:min(260px, 78%); }
+  .year-personas img { width:min(220px, 78%); }
   .year-personas h2 { font-size:20px; }
   /* Recap strip: manual swipe only, no auto-advance, no overlap. */
   /* The strip bleeds to the screen edge so a swipe feels natural; the first card still starts on the gutter. */
@@ -80,8 +85,7 @@
   .year-recap-lead, .year-recap-sub { padding-inline:var(--site-gutter); }
   .year-cards { --overlap:0; justify-content:flex-start; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scroll-padding-inline:var(--site-gutter); -webkit-overflow-scrolling:touch; scrollbar-width:none; width:100%; margin-block:0 48px; padding:4px var(--site-gutter) 12px; }
   .year-cards::-webkit-scrollbar { display:none; }
-  .year-cards li { flex:0 0 calc(100vw - 2 * var(--site-gutter) - 48px); margin-inline-start:0; scroll-snap-align:start; transform:none; }
-  .year-cards li:nth-child(n) { --tilt:0deg; --drop:0px; }
+  .year-cards li { flex:0 0 calc(100vw - 2 * var(--site-gutter) - 48px); margin-inline-start:0; scroll-snap-align:start; transform:none; --tilt:0deg; --drop:0px; }
   .year-cards li + li { margin-inline-start:12px; }
   .year-cards li:hover, .year-cards li:focus-within { transform:none; }
   /* Phone: still one row of three. Each step stacks icon over label, so the gift step gets the room for a bigger thumb. */
