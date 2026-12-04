@@ -11,6 +11,8 @@ use serde_json::json;
 /// keeps at least `THREAD_MIN`.
 pub(crate) const LIST_MIN: f32 = 240.0;
 pub(crate) const LIST_MAX: f32 = 720.0;
+/// Added to the automatic 1/3 split for the right pane's default width (FEN-906).
+pub(crate) const LIST_DEFAULT_EXTRA: f32 = 50.0;
 const THREAD_MIN: f32 = 360.0;
 
 #[derive(Default)]
@@ -35,11 +37,12 @@ impl FennecWindow {
     fn list_max(&self, window: &Window) -> f32 {
         (self.main_width(window) - THREAD_MIN).clamp(LIST_MIN, LIST_MAX)
     }
-    /// 0 is the automatic width: the list and the thread split the main
-    /// area 1:2 (FEN-209).
+    /// 0 is the automatic width: a third of the main area (FEN-209) plus
+    /// `LIST_DEFAULT_EXTRA` (FEN-906), clamped so the thread keeps `THREAD_MIN`.
     pub(super) fn list_width(&self, window: &Window) -> f32 {
         match self.app_preferences.value.list_width {
-            0 => (self.main_width(window) / 3.0).round().clamp(LIST_MIN, self.list_max(window)),
+            0 => ((self.main_width(window) / 3.0).round() + LIST_DEFAULT_EXTRA)
+                .clamp(LIST_MIN, self.list_max(window)),
             w => (w as f32).clamp(LIST_MIN, self.list_max(window)),
         }
     }

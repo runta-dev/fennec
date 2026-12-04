@@ -23,7 +23,7 @@ pub struct Preferences {
     pub padding_x: u16,
     pub padding_y: u16,
     pub sidebar_width: u16,
-    /// The project's request list; 0 follows the window (a third of it, so list:thread is 1:2).
+    /// The project's request list; 0 follows the window (a third of it plus 50 px).
     pub list_width: u16,
     /// The sidebar, dragged wider or narrower (FEN-304); 0 is the default width.
     pub rail_width: u16,

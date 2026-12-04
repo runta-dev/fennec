@@ -58,14 +58,14 @@ fn resize_list(cx: &mut VisualTestContext, delta: f32) {
 fn list_edge_drag_resizes_clamps_and_saves_once(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     // Automatic: a third of the 880 px beside the 320 px sidebar (FEN-287,
-    // FEN-378; FEN-308 dropped the panel's inset), so list and thread split
-    // 1:2 (FEN-209).
-    assert_eq!(width(cx), 293.0);
+    // FEN-378; FEN-308 dropped the panel's inset) plus 50 px (FEN-906):
+    // round(880 / 3) + 50 = 293 + 50 = 343.
+    assert_eq!(width(cx), 343.0);
     resize_list(cx, 100.0);
-    assert_eq!(width(cx), 393.0);
+    assert_eq!(width(cx), 443.0);
     app.read_with(cx, |app, _| {
-        assert_eq!(app.app_preferences.value.list_width, 393);
-        assert_eq!(app.list_resize.pending, Some(393));
+        assert_eq!(app.app_preferences.value.list_width, 443);
+        assert_eq!(app.list_resize.pending, Some(443));
     });
     resize_list(cx, -1000.0);
     assert_eq!(width(cx), 240.0);
