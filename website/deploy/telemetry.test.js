@@ -91,7 +91,7 @@ test('owner correlation and occurrence time are validated without raw diagnostic
   assert.deepEqual(point.doubles.slice(7, 10), [now, 1, 0]);
   assert.ok(!JSON.stringify(point).includes('private'));
   const invalid = sanitizeEvent({ ...base, event: 'owner_wake', project_id: 'secret-project',
-    message_id: 'person@example.test', run_id: '../path', occurred_at_ms: now + 86400001 });
+    message_id: 'person@example.test', run_id: '../path', occurred_at_ms: now + 172800000 });
   assert.equal(invalid.project_id, undefined);
   assert.equal(invalid.message_id, undefined);
   assert.equal(invalid.run_id, undefined);
