@@ -109,7 +109,8 @@ stopping:` / `fennec daemon starting:`) are attributed to `upgrade_restart` in
 `outage_reason_counts` and summarized in `upgrade_restart_records` so daily
 reports separate planned upgrade restarts from unexplained online disconnects
 (FEN-855). During planned shutdown, the Mac daemon drains in-flight relay
-commands and transfers for up to 45 seconds before closing the link; `mac-relay-report`
+commands and transfers for up to 15 seconds (within launchd's default 20-second
+ExitTimeOut) before closing the link; `mac-relay-report`
 parses `device relay drain finished:` logs into `upgrade_restart_commands`
 (`drains`, `preserved`, `interrupted`, `timeouts`) and `upgrade_restart_records`
 (`commands_preserved`, `commands_interrupted`, `drain_timeouts`) to distinguish

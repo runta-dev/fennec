@@ -35,8 +35,10 @@ import (
 
 // relayDrainLimit bounds how long a stopping daemon waits for in-flight Mac
 // relay SSH commands and file transfers to complete before tearing down the
-// transport and process groups (FEN-863). Must stay under launchd ExitTimeOut.
-var relayDrainLimit = 45 * time.Second
+// transport and process groups (FEN-863). Stays under launchd's default 20 s
+// ExitTimeOut so existing plist registrations do not churn against older
+// long-lived `fen attach` shims.
+var relayDrainLimit = 15 * time.Second
 
 func controlSocket() (string, error) {
 	home, err := os.UserHomeDir()
