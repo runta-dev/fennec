@@ -117,6 +117,15 @@ parses `device relay drain finished:` logs into `upgrade_restart_commands`
 in-flight commands preserved across an upgrade from those interrupted at the
 drain cap (FEN-863).
 
+A same-build daemon is no longer replaced when its LaunchAgent differs only in
+`ExitTimeOut`/`ThrottleInterval` (FEN-953). In the first fixed window, live
+`fen attach` shims from builds before FEN-939 rewrote the plist without
+`ExitTimeOut` while new processes rewrote it with the key; each side booted the
+daemon out, giving 154 + 192 signal restarts between 2026-12-05 00:53 and 01:34
+(UTC+8) and about 44 minutes without health samples (the report's
+`unobserved_seconds`). Count `fennec daemon starting:` lines per build: dozens
+of starts for one build in minutes is this loop, not an upgrade.
+
 Classification uses the Mac's network-path flag and power events overlapping
 the failed probe. A known sleep or offline network path is `offline`; an awake
 Mac with an available network path is `online`; missing/conflicting evidence

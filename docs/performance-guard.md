@@ -123,7 +123,8 @@ outside this run rather than contributing a misleading baseline.
 When the Mac is online, `perf-guard stability -ssh <mac>` reads the daemon's
 `board sync failing/recovered` lines for the trailing 24 h and reports
 unexpected offline episodes (budget 10), the longest one (30 s) and the p95
-recovery time (15 s). Restarts for an installation are excluded. The daemon
+recovery time (15 s). Restarts for an installation are excluded. Logs before
+FEN-879 say `queue sync` instead of `board sync`; both are read (FEN-953). The daemon
 stamps its log in the Mac's local time, so the probe reads the Mac's offset
 (`date +%z`) with the logs; before FEN-836 it used the cloud's UTC, which
 moved the window 8 hours into the past on a UTC+8 Mac. A relay fix shows up

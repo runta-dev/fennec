@@ -262,7 +262,9 @@ func analyzeStabilityLogs(r io.Reader, from, to time.Time, loc *time.Location) s
 }
 
 func syncLogMarker(line, state string) string {
-	for _, prefix := range []string{"board sync "} {
+	// FEN-879 renamed "queue sync" to "board sync" on 2026-12-04; daily logs
+	// written before it keep the old prefix for the 7-day retention (FEN-953).
+	for _, prefix := range []string{"board sync ", "queue sync "} {
 		if strings.Contains(line, prefix+state) {
 			return prefix + state
 		}
