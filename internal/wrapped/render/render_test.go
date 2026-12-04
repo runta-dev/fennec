@@ -1413,6 +1413,78 @@ func TestPersonaTotalsNoteOnlyOnPersona(t *testing.T) {
 	}
 }
 
+// TestPersonaNoteClearsWrappedHighlights checks that the persona totals note
+// stays in flow above the footer without colliding with 3-line highlight
+// captions in both export and story renders.
+func TestPersonaNoteClearsWrappedHighlights(t *testing.T) {
+	css, err := assets.ReadFile("assets/style.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(css), ".c5 .wrap>.excl{position:absolute") {
+		t.Fatal(".c5 .wrap>.excl must not be absolutely positioned over highlights")
+	}
+	chrome := FindChrome(os.Getenv("HOME"), "")
+	if chrome == "" {
+		t.Skip("no local Chrome for layout assertion")
+	}
+	r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+		ID: "persona", Lines: []string{"You're the Conductor", "A few words from you and the whole crew moves in time."},
+		Vars: map[string]any{
+			"persona": "conductor",
+			"stat_bars": []wrapped.StatBar{
+				{Axis: "time", Trait: "Day", Fill: 75, Marker: 75}, {Axis: "crew", Trait: "Squad", Fill: 92, Marker: 92}, {Axis: "talk", Trait: "Brief", Fill: 68, Marker: 32},
+			},
+			"highlights": []wrapped.Highlight{
+				{ID: "total_tokens", Display: "2B tokens", Line: wrapped.HighlightLines["total_tokens"]},
+				{ID: "agents_used", Display: "5 agents", Line: wrapped.HighlightLines["agents_used"]},
+				{ID: "longest_focus", Display: "4h 15m", Line: wrapped.HighlightLines["longest_focus"]},
+			},
+		},
+	}}}
+	browser, err := startChrome(chrome)
+	if err != nil {
+		t.Fatalf("chrome: %v", err)
+	}
+	defer browser.Close()
+	_ = browser.setDeadline(time.Minute)
+	const probe = `(()=>{const c=document.querySelector('.c5');if(document.body.classList.contains('story')){const st=document.getElementById('start');if(st)st.style.display='none';c.classList.add('on','skip');c.classList.remove('pre');}const cr=c.getBoundingClientRect(),s=cr.width/1080,r=el=>{const b=el.getBoundingClientRect();return {t:(b.top-cr.top)/s,b:(b.bottom-cr.top)/s,h:b.height/s};},hts=[...c.querySelectorAll('.ht')].map(r);return {w:cr.width/s,h:cr.height/s,hlBottom:Math.max(...hts.map(x=>x.b)),maxCaptionH:Math.max(...hts.map(x=>x.h)),excl:r(c.querySelector('.wrap>.excl')),foot:r(c.querySelector('.foot'))};})()`
+	single, _ := Card(r, 1)
+	deck, _ := Deck(r, Options{PNG: true})
+	dir := t.TempDir()
+	for name, page := range map[string][]byte{"export": single, "story": deck} {
+		file := filepath.Join(dir, name+".html")
+		if err := os.WriteFile(file, page, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := browser.navigateFile(file); err != nil {
+			t.Fatalf("%s navigate: %v", name, err)
+		}
+		if err := browser.call("Runtime.evaluate", map[string]any{"expression": captureReadyJS, "awaitPromise": true}, nil, nil); err != nil {
+			t.Fatalf("%s ready: %v", name, err)
+		}
+		var eval struct {
+			Result struct{ Value json.RawMessage }
+		}
+		if err := browser.call("Runtime.evaluate", map[string]any{"expression": probe, "returnByValue": true}, &eval, nil); err != nil {
+			t.Fatalf("%s probe: %v", name, err)
+		}
+		var m struct {
+			W, H, HLBottom, MaxCaptionH float64
+			Excl, Foot                  struct{ T, B, H float64 }
+		}
+		if err := json.Unmarshal(eval.Result.Value, &m); err != nil {
+			t.Fatalf("%s decode: %v", name, err)
+		}
+		if m.W < 1079 || m.H < 1919 || m.MaxCaptionH < 90 {
+			t.Fatalf("%s unexpected frame or unwrapped captions: %+v", name, m)
+		}
+		if m.HLBottom > m.Excl.T-0.5 || m.Excl.B > m.Foot.T-0.5 || m.Foot.B > m.H+1 {
+			t.Errorf("%s layout collision: hlBottom=%.1f excl=%.1f..%.1f foot=%.1f..%.1f frame=%.1f", name, m.HLBottom, m.Excl.T, m.Excl.B, m.Foot.T, m.Foot.B, m.H)
+		}
+	}
+}
+
 // Every card header (story deck, exported card, start cover) carries
 // runfennec.com under the logo; the footer URL stays as it was.
 func TestHeaderSiteUnderLogo(t *testing.T) {
