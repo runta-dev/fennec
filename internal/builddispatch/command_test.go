@@ -464,3 +464,61 @@ func TestReservedLaneRunsOnALoadedWorkerOnce(t *testing.T) {
 		t.Fatalf("memory gate must still apply: %d %+v", code, record)
 	}
 }
+
+// FEN-851: git worktrees of the same repository must share one worker build
+// cache key so per-thread worktrees do not multiply full mirrors and targets.
+func TestWorktreesShareWorkerCacheKey(t *testing.T) {
+	mainRepo := filepath.Join(t.TempDir(), "fennec")
+	if err := os.MkdirAll(mainRepo, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.name", "Test"},
+		{"config", "user.email", "test@example.com"},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", mainRepo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(mainRepo, "a.txt"), []byte("ok\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"add", "a.txt"},
+		{"commit", "-q", "-m", "init"},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", mainRepo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	wt := filepath.Join(t.TempDir(), "fennec-fen851-wt")
+	if out, err := exec.Command("git", "-C", mainRepo, "worktree", "add", "--detach", wt, "HEAD").CombinedOutput(); err != nil {
+		t.Fatalf("worktree add: %v %s", err, out)
+	}
+	t.Cleanup(func() {
+		_ = exec.Command("git", "-C", mainRepo, "worktree", "remove", "--force", wt).Run()
+	})
+	prev, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(prev) })
+	if err := os.Chdir(mainRepo); err != nil {
+		t.Fatal(err)
+	}
+	mainSnap, err := takeSnapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(wt); err != nil {
+		t.Fatal(err)
+	}
+	wtSnap, err := takeSnapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mainSnap.key() != wtSnap.key() {
+		t.Fatalf("worktree key %q must match main repo key %q", wtSnap.key(), mainSnap.key())
+	}
+}

@@ -254,7 +254,7 @@ func (executor runner) runCloud(ctx context.Context, home string, command []stri
 // tracked change and untracked, unignored file, made with a private index
 // so the caller's own index and files are left alone.
 type source struct {
-	top, prefix, revision string
+	top, commonDir, prefix, revision string
 	// origin is the checkout's origin URL when it carries no credentials:
 	// the worker fetches it first, so the push only sends what is local.
 	origin string
@@ -280,6 +280,13 @@ func takeSnapshot(ctx context.Context) (source, error) {
 	}
 	if s.top, err = git(ctx, cwd, nil, "rev-parse", "--show-toplevel"); err != nil {
 		return s, fmt.Errorf("not in a git checkout")
+	}
+	if common, err := git(ctx, s.top, nil, "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil && common != "" {
+		if filepath.Base(common) == ".git" {
+			s.commonDir = filepath.Dir(common)
+		} else {
+			s.commonDir = common
+		}
 	}
 	if s.prefix, err = git(ctx, cwd, nil, "rev-parse", "--show-prefix"); err != nil {
 		return s, err
@@ -345,11 +352,16 @@ func publicURL(url string) string {
 
 var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-// key names a checkout's place on a worker: its folder name and a hash of
-// its path on the cloud computer.
+// key names a repository's shared cache directory on a worker: all git
+// worktrees of the same repository reuse one mirror and slot pool instead of
+// duplicating full mirrors and build caches per thread worktree (FEN-851).
 func (s source) key() string {
-	sum := sha256.Sum256([]byte(s.top))
-	base := unsafeKey.ReplaceAllString(filepath.Base(s.top), "-")
+	root := s.commonDir
+	if root == "" {
+		root = s.top
+	}
+	sum := sha256.Sum256([]byte(root))
+	base := unsafeKey.ReplaceAllString(filepath.Base(root), "-")
 	if len(base) > 40 {
 		base = base[:40]
 	}

@@ -10,6 +10,12 @@ mv "$HOME/.local/bin/fennec-test-slot.new" "$HOME/.local/bin/fennec-test-slot"
 tools="$state/tools/$(git rev-parse HEAD)"
 mkdir -p "$tools"
 GOMAXPROCS=2 go build -p 2 -o "$tools/" ./cmd/dev-build-batch ./cmd/dev-build-record ./cmd/dev-build-metrics ./cmd/dev-build-ready
+# Keep only the 5 newest compiled tool snapshots so main pushes do not grow
+# tools/ unbounded (FEN-851).
+ls -dt "$state/tools"/* 2>/dev/null | tail -n +6 | while IFS= read -r old_tools; do
+  [ "$old_tools" != "$tools" ] || continue
+  rm -rf "$old_tools" 2>/dev/null || true
+done
 controller="$tools/dev-build-batch"
 slots=${FENNEC_BATCH_SLOTS:-3}
 # Admitted through build-exec's reserved lane while Jarvis was over its load
