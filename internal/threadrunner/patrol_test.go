@@ -22,6 +22,10 @@ func (f *tailFixture) Tail(address, session string, n int64) (time.Time, []byte,
 	return f.at, f.data, nil
 }
 
+func logLine(kind string, at time.Time, content string) string {
+	return `{"type":"` + kind + `","timestamp":"` + at.UTC().Format(time.RFC3339Nano) + `","message":{"content":` + content + `}}`
+}
+
 // patrolOn returns a patrol over a project with one running thread, whose
 // session the test describes, and a clock d after the run started.
 func patrolOn(t *testing.T, session Session, d time.Duration) (Patrol, board.Request, *[]Session) {
