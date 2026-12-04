@@ -37,12 +37,8 @@ const (
 	AgendaLater   = "later"
 )
 
-// agendaRoles are the sections in display order (FEN-557, FEN-628).
-var agendaRoles = []string{AgendaNow, AgendaWorking, AgendaNext, AgendaLater, AgendaDone}
-
-// agendaRolesFEN484 is the prior section order accepted without forcing a
-// rewrite of existing AGENDA.md files (FEN-557, FEN-628).
-var agendaRolesFEN484 = []string{AgendaGoal, AgendaDone, AgendaNow, AgendaWorking, AgendaNext, AgendaLater}
+// agendaRoles are the four sections in display order (FEN-919).
+var agendaRoles = []string{AgendaGoal, AgendaWorking, AgendaNext, AgendaDone}
 
 // agendaTitles are the sections' titles by language, and the title of
 // Working's maintenance parent.
@@ -50,36 +46,30 @@ var agendaTitles = map[string]struct {
 	sections    []string
 	maintenance string
 }{
-	"en": {[]string{"OKR", "Working", "Next", "Backlog", "Shipped"}, "Maintenance"},
-	"zh": {[]string{"OKR", "进行中", "接下来", "暂缓", "已交付"}, "维护"},
+	"en": {[]string{"Goals", "Working", "Next", "Shipped"}, "Maintenance"},
+	"zh": {[]string{"目标", "进行中", "接下来", "已交付"}, "维护"},
 }
 
 // agendaCompat maps earlier section titles to their role without marking
-// existing AGENDA.md files as legacy (FEN-557, FEN-788).
+// existing AGENDA.md files as legacy.
 var agendaCompat = map[string]string{
-	"goal":                AgendaGoal,
-	"now":                 AgendaNow,
-	"现在":                  AgendaNow,
-	"next":                AgendaNext,
-	"接下来":                 AgendaNext,
-	"upcoming milestones": AgendaNext,
-	"后续里程碑":               AgendaNext,
-	"later":               AgendaLater,
-	"deferred":            AgendaLater,
-	"以后":                  AgendaLater,
-	"recently done":       AgendaDone,
-	"最近完成":                AgendaDone,
-	"done":                AgendaDone,
+	"goal":          AgendaGoal,
+	"recently done": AgendaDone,
+	"最近完成":          AgendaDone,
+	"done":          AgendaDone,
 }
 
-// agendaLegacy maps the titles of agendas written before FEN-484 (and
-// GOAL.md's, FEN-449) to the role they become.
+// agendaLegacy maps the titles of older agendas (OKR, 5-section, pre-FEN-484,
+// GOAL.md) to the role they become during migration.
 var agendaLegacy = map[string]string{
-	"goals": AgendaGoal, "目标": AgendaGoal, "priorities": AgendaNow, "当前优先级": AgendaNow,
+	"okr": AgendaGoal, "priorities": AgendaWorking, "当前优先级": AgendaWorking,
+	"now": AgendaWorking, "现在": AgendaWorking,
 	"direction": AgendaGoal, "方向": AgendaGoal, "what the project is for": AgendaGoal,
-	"focus": AgendaNow, "重点": AgendaNow, "焦点": AgendaNow, "current priorities": AgendaNow,
+	"focus": AgendaWorking, "重点": AgendaWorking, "焦点": AgendaWorking, "current priorities": AgendaWorking,
 	"routines": AgendaWorking, "dirty work": AgendaWorking,
-	"not now": AgendaLater, "parking lot": AgendaLater,
+	"upcoming milestones": AgendaNext, "后续里程碑": AgendaNext,
+	"backlog": AgendaNext, "暂缓": AgendaNext, "later": AgendaNext, "以后": AgendaNext,
+	"deferred": AgendaNext, "not now": AgendaNext, "parking lot": AgendaNext,
 }
 
 // AgendaTitles is the agenda's section titles in a language ("zh" or
@@ -94,12 +84,6 @@ func AgendaTitles(lang string) []string {
 
 // AgendaTitle is a section's title in a language.
 func AgendaTitle(lang, role string) string {
-	if role == AgendaGoal {
-		if lang == "zh" {
-			return "目标草案"
-		}
-		return "Objective drafts"
-	}
 	for i, r := range agendaRoles {
 		if r == role {
 			return AgendaTitles(lang)[i]
@@ -109,13 +93,13 @@ func AgendaTitle(lang, role string) string {
 }
 
 // AgendaRole is the role of an agenda section heading: AgendaGoal,
-// AgendaNow, AgendaNext, AgendaLater or AgendaDone, in either language
-// (including FEN-484 titles), or an older pre-FEN-484 title's role; "" for
-// any other heading. legacy reports a pre-FEN-484 title.
+// AgendaWorking, AgendaNext or AgendaDone, in either language, or an older
+// title's role; "" for any other heading. legacy reports an older title that
+// should be migrated to the four-section format.
 func AgendaRole(heading string) (role string, legacy bool) {
 	h := strings.ToLower(strings.TrimSpace(heading))
 	if h == "okr" || strings.HasPrefix(h, "okr (") || strings.HasPrefix(h, "okr（") {
-		return AgendaNow, h != "okr"
+		return AgendaGoal, true
 	}
 	for _, t := range agendaTitles {
 		for i, s := range t.sections {
@@ -125,7 +109,7 @@ func AgendaRole(heading string) (role string, legacy bool) {
 		}
 	}
 	if r, ok := agendaCompat[h]; ok {
-		return r, r == AgendaGoal || r == AgendaNow
+		return r, false
 	}
 	if r, ok := agendaLegacy[h]; ok {
 		return r, true
@@ -230,44 +214,43 @@ func AgendaText(s string) string {
 func AgendaFormat() string { return AgendaText("{AGENDA_FORMAT}") }
 
 // agendaFormat is the format rules, with placeholders AgendaText fills.
-const agendaFormat = `Roadmap is OKR + Initiatives for every project and person. Five sections: {SECTIONS}, localized as {SECTIONS_ZH}. OKR is always first. There is no Goals or Direction section.
-- {NOW}: human-owned objectives and key results. The heading is exactly "## OKR", with no dates or cycle label. Each objective: "- [ ] O1 A meaningful outcome", with two or three children: "  - [ ] KR1 Response time: 600 ms → 200 ms (baseline: 1000 ms)". Keep stable O/KR identifiers. Numeric KR lines carry current → target, plus an explicit baseline when known. Without a trustworthy baseline show current/target, not an invented percentage. Qualitative KRs have checkable completion criteria. Only human confirmation authorizes changing objectives, targets, criteria or closing them. Agents discuss proposed changes in ordinary conversation. Monitors may update current measured values with evidence, preserving the approved target and baseline.
-- {WORKING}: initiatives the owner agent executes. Every initiative begins with its approved KR label, e.g. "- [ ] [O1·KR1] Reduce cold start latency". Concrete second-level tasks end with thread keys: "  - [ ] Cache downloads (FEN-14)" and are folded by default. Before opening a thread or adding an initiative, decide which approved KR it serves, and keep [O1·KR1] labels strictly on Roadmap initiatives in AGENDA.md—never in thread titles, bodies, or follow-ups. If none fits, ask the person in ordinary conversation; retain unmatched work pending that decision, never invent an approved KR. CI, small bugs and loose ends belong under their related KR; no separate maintenance bucket.
-- {NEXT} and {LATER}: queued and deferred initiatives, each with a KR label and no thread keys. Preserve dependencies. Each piece of work appears once.
-- {DONE}: outcomes grouped by KR with the change in KR numbers; second-level delivered results may carry thread keys. Move completed initiative work here and remove duplicates from Working. Leave human-owned KRs open until human confirmation. Clear after human alignment; retain at most seven days, with older content preserved in history.
-- Top-level initiatives read on their own as outcomes, never area labels. Nested "- [ ]" tasks, two spaces per level, one short item per line. No message numbers (#N). No thread keys in Direction or OKR or at the top level.
-- Migration next work session: retain every goal, priority, open/deferred task, dependency and thread link. Represent already approved priorities as objectives without changing meaning; propose any new KR targets or criteria for confirmation before adopting them. Redistribute maintenance under related KRs. Retain unmatched legacy content visibly pending alignment until the person decides; never drop it for format compliance.
+const agendaFormat = `Roadmap has four sections for every project and person: {SECTIONS}, localized as {SECTIONS_ZH}.
+- {GOAL}: a few priority-ordered lines of direction written by the person, plain text (numbered lines or plain bullets, no checkboxes, no sub-results, no numeric targets, no cycle dates). Only change Goals after human confirmation, and only close a Goal when the person says it is reached.
+- {WORKING}: what the owner agent is actively advancing. Top-level items are outcomes ("- [ ] ..."); second-level items are concrete threads ending with thread keys ("  - [ ] Fix reconnect (FEN-14)"), folded by default.
+- {NEXT}: queued and deferred work to tackle next ("- [ ] ..."), no thread keys. Preserve dependencies. Each piece of work appears once.
+- {DONE}: delivered outcomes grouped by outcome; second-level items may carry thread keys. Move completed work here, remove duplicates from Working, and retain at most seven days (older content stays in history).
+- Top-level items read on their own as outcomes, never bare area labels like Maintenance. Two spaces per indent level, one short item per line. No message numbers (#N). Thread keys appear only on Working and Shipped second-level items.
 Example:
-## {NOW}
-- [ ] O1 Work finishes reliably
-  - [ ] KR1 Human rescues per week: 3 → 1 (baseline: 5)
-  - [ ] KR2 Recovery works after a disconnected session
+## {GOAL}
+1. Work finishes reliably without manual rescues.
+2. Mobile experience stays fast and dependable.
 ## {WORKING}
-- [ ] [O1·KR1] Recover stalled work automatically
+- [ ] Recover stalled work automatically
   - [ ] Retry interrupted dispatch (FEN-14)
 ## {NEXT}
-- [ ] [O1·KR2] Verify recovery on mobile
-## {LATER}
+- [ ] Verify recovery on mobile
 ## {DONE}
-- [x] [O1·KR1] Human rescues fell from 5 to 3
-  - [x] Resume after reconnect (FEN-11)
+- [x] Resume work cleanly after reconnect
+  - [x] Reconnect handler (FEN-11)
 `
 
-const AgendaReviewVersion = "okr-v1:"
+const AgendaReviewVersion = "roadmap-v2:"
 
 func AgendaReviewRevision(body string) string {
 	return fmt.Sprintf("%s%x", AgendaReviewVersion, sha256.Sum256([]byte(strings.TrimSpace(body))))
 }
 
+// agendaLegacyKRTag detects leftover [O1·KR1] labels from the retired OKR format.
+var agendaLegacyKRTag = regexp.MustCompile(`\[O[1-9][0-9]*[·.\-/\s]KR[1-9][0-9]*\]`)
+
 // agendaLongItem: an item longer than this many characters is a sentence,
 // not one short thing.
 const agendaLongItem = 120
 
-// AgendaOldFormat reports why an agenda body is not yet in the format
-// (FEN-484): sections under older titles, plain bullets or paragraphs in
-// Now or Next, or items written as long sentences. "" means it is in the
-// format (an empty agenda is too). The owner agent rewrites such an agenda
-// in its next work session.
+// AgendaOldFormat reports why an agenda body is not yet in the four-section
+// format (FEN-919): sections under older titles (OKR, Backlog, Focus, ...),
+// leftover [O1·KR1] labels, plain bullets in Working or Next, or checkboxes
+// in Goals. "" means it is in the format (an empty agenda is too).
 func AgendaOldFormat(body string) string {
 	if _, rest, ok := splitFrontMatter(body); ok {
 		body = rest
@@ -275,7 +258,7 @@ func AgendaOldFormat(body string) string {
 	role := ""
 	var legacy []string
 	var seen []string
-	plain, long, refs, goalTasks, labels := 0, 0, 0, 0, 0
+	plain, long, refs, goalTasks, labels, krTags := 0, 0, 0, 0, 0, 0
 	for _, l := range strings.Split(body, "\n") {
 		if m := headingRE.FindStringSubmatch(l); m != nil {
 			role = ""
@@ -294,9 +277,12 @@ func AgendaOldFormat(body string) string {
 		if role == "" || t == "" || strings.HasPrefix(t, "<!--") {
 			continue
 		}
+		if agendaLegacyKRTag.MatchString(t) {
+			krTags++
+		}
 		text, task, _, item := AgendaItem(t)
 		top := l == strings.TrimLeft(l, " \t")
-		if (role == AgendaNow || role == AgendaWorking || role == AgendaNext) && (!item || !task) {
+		if (role == AgendaWorking || role == AgendaNext) && (!item || !task) {
 			plain++
 		}
 		if role == AgendaGoal && task {
@@ -305,55 +291,30 @@ func AgendaOldFormat(body string) string {
 		if item && top && IsAgendaMaintenance(text) {
 			labels++
 		}
-		// #790 & FEN-628: thread keys only at the end of Shipped's, Priorities'
-		// and Working's second-level items; message numbers nowhere.
+		// #790 & FEN-628: thread keys only at the end of Shipped's and
+		// Working's second-level items; message numbers nowhere.
 		if agendaMessageRef.MatchString(t) || (agendaThreadRef.MatchString(t) && (top || (role != AgendaDone && role != AgendaWorking))) {
 			refs++
 		}
-		if utf8.RuneCountInString(text) > agendaLongItem {
+		if role != AgendaGoal && utf8.RuneCountInString(text) > agendaLongItem {
 			long++
 		}
 	}
 	var why []string
-	validKR := map[string]bool{}
-	for _, section := range agendaSections(body) {
-		for _, objective := range section.Objectives {
-			if len(objective.Results) < 2 || len(objective.Results) > 3 {
-				why = append(why, objective.ID+" needs two or three KRs")
-			}
-			for _, result := range objective.Results {
-				if validKR[result.ID] {
-					why = append(why, "duplicate KR: "+result.ID)
-				}
-				validKR[result.ID] = true
-			}
-		}
-	}
-	for _, section := range agendaSections(body) {
-		if section.Role != AgendaWorking && section.Role != AgendaNext && section.Role != AgendaLater {
-			continue
-		}
-		for _, line := range strings.Split(section.Body, "\n") {
-			if line != strings.TrimLeft(line, " \t") {
-				continue
-			}
-			text, _, _, item := AgendaItem(line)
-			if item && !validKR[AgendaKRRef(text)] {
-				why = append(why, "initiative needs an approved KR: "+text)
-			}
-		}
-	}
 	if !agendaOrderOK(seen) {
 		why = append(why, "sections out of order")
 	}
 	if len(legacy) > 0 {
 		why = append(why, "older section titles ("+strings.Join(legacy, ", ")+")")
 	}
+	if krTags > 0 {
+		why = append(why, strconv.Itoa(krTags)+" lines with legacy OKR/KR tags")
+	}
 	if plain > 0 {
-		why = append(why, strconv.Itoa(plain)+" lines in OKR, Working or Next that aren't \"- [ ]\" tasks")
+		why = append(why, strconv.Itoa(plain)+" lines in Working or Next that aren't \"- [ ]\" tasks")
 	}
 	if goalTasks > 0 {
-		why = append(why, strconv.Itoa(goalTasks)+" checkboxes in legacy Goals")
+		why = append(why, strconv.Itoa(goalTasks)+" checkboxes in Goals")
 	}
 	if labels > 0 {
 		why = append(why, strconv.Itoa(labels)+" top-level items that are bare labels (Maintenance)")

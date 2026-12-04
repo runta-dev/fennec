@@ -15,11 +15,11 @@ func TestAgendaCandidates(t *testing.T) {
 		want       int
 	}{
 		{"next milestone", "## Next\n- [ ] Deliver next milestone", 1},
-		{"linked children", "## Now\n- [ ] Milestone\n  - [ ] Review (NR-1)\n  - [ ] Decision (NR-2)", 0},
-		{"unlinked child", "## Now\n- [ ] Milestone\n  - [x] Done\n  - [ ] New task\n## Next\n- [ ] Next milestone", 2},
-		{"working section", "## Priorities\n- [ ] Priority\n  - [ ] Tracked (NR-1)\n## Working\n- [ ] Agent outcome\n  - [ ] Unlinked task\n## Next\n- [ ] Queued", 2},
-		{"completed parent", "## Now\n- [x] Done\n  - [ ] Obsolete child", 0},
-		{"later only", "## Goal\n- [ ] Goal\n## Later\n- [ ] Future", 0},
+		{"linked children", "## Working\n- [ ] Milestone\n  - [ ] Review (NR-1)\n  - [ ] Decision (NR-2)", 0},
+		{"unlinked child", "## Working\n- [ ] Milestone\n  - [x] Done\n  - [ ] New task\n## Next\n- [ ] Next milestone", 2},
+		{"working section", "## Working\n- [ ] Priority\n  - [ ] Tracked (NR-1)\n- [ ] Agent outcome\n  - [ ] Unlinked task\n## Next\n- [ ] Queued", 2},
+		{"completed parent", "## Working\n- [x] Done\n  - [ ] Obsolete child", 0},
+		{"goals only", "## Goals\n1. Long term direction\n## Shipped\n- [x] Done", 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := agendaCandidates(test.body); got != test.want {
@@ -84,7 +84,7 @@ func TestWorkSessionDispatchesWithoutChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.Usage = func() *Usage { return quotaOf(*now, map[string]float64{"claude": 95, "codex": 5}) }
-	withAgenda(t, store, project, "## OKR\n- [ ] O1 Ship useful work\n  - [ ] KR1 Acceptance verified\n  - [ ] KR2 Independent delivery verified\n## Working\n- [ ] [O1·KR1] Await acceptance\n  - [ ] Review (NR-1)\n## Next\n- [ ] [O1·KR2] Deliver an independent milestone\n## Backlog\n## Shipped\n")
+	withAgenda(t, store, project, "## Goals\n1. Ship useful work\n## Working\n- [ ] Await acceptance\n  - [ ] Review (NR-1)\n## Next\n- [ ] Deliver an independent milestone\n## Shipped\n")
 	reviewEvents(t, store, project, "Await acceptance")
 	drain(t, store, project)
 	store.ChangeAgenda(project.ID, func(book *board.AgendaBook) error {
@@ -122,7 +122,7 @@ func TestWorkSessionDispatchesWithoutChanges(t *testing.T) {
 	if len(agendaWakes(t, store, project)) != 1 {
 		t.Fatal("did not retry after a session left capacity unused")
 	}
-	withAgenda(t, store, project, "## Goal\n- Ship useful work\n## Recently done\n## Now\n- [ ] Milestone\n  - [ ] Dispatched (NR-2)\n## Next\n## Later\n")
+	withAgenda(t, store, project, "## Goals\n1. Ship useful work\n## Working\n- [ ] Milestone\n  - [ ] Dispatched (NR-2)\n## Next\n## Shipped\n")
 	*now = now.Add(time.Minute)
 	r.tickAgenda(*now, []string{project.ID})
 	if state := book(t, store, project).Dispatch; !state.IdleSince.IsZero() || state.IdleSeconds != 0 {

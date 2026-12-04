@@ -740,18 +740,6 @@ final class ProjectStore {
         }
     }
 
-    func reorderAgendaObjectives(_ project: String, order: [String], reduceMotion: Bool = false) async throws {
-        agendaGeneration[project, default: 0] += 1
-        let endpoint = "/v1/projects/\(project)/agenda/objectives/order"
-        let data: Data
-        if let agendaWriter { data = try await agendaWriter(endpoint) }
-        else { data = try await call("POST", endpoint, ["order": order]) }
-        let note = try JSONDecoder().decode(KnowledgeConcept.self, from: data)
-        withAnimation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.24)) {
-            knowledgeNotes["\(project)/AGENDA"] = note
-        }
-    }
-
     private func readKnowledge<T: Decodable>(_ path: String) async throws -> T {
         if let knowledgeReader {
             return try JSONDecoder().decode(T.self, from: try await knowledgeReader(path))
@@ -1234,17 +1222,10 @@ extension ProjectStore {
         store.knowledgeNotes["fennec/AGENDA"] = KnowledgeConcept(
             id: "AGENDA", type: "Agenda", title: "AGENDA.md", fixed: true,
             sections: [
-                AgendaSection(title: "OKR (12-04 → 12-17)", role: "now", body: "", objectives: [
-                    AgendaObjective(id: "O1", title: "Trust agents to finish the work", results: [
-                        AgendaKeyResult(id: "O1·KR1", title: "Human rescues per week", line: "KR1 Human rescues per week: 3 → 1 (baseline: 5)", current: "3", target: "1", progress: 0.5, done: false),
-                        AgendaKeyResult(id: "O1·KR2", title: "Recovery after disconnect verified", line: "KR2 Recovery after disconnect verified", progress: 1, done: true),
-                        AgendaKeyResult(id: "O1·KR3", title: "Time to review", line: "KR3 Time to review: 8 h → 4 h (baseline: 16 h)", current: "8 h", target: "4 h", progress: 2.0 / 3.0, done: false),
-                    ]),
-                ]),
-                AgendaSection(title: "Working", role: "working", body: "- [ ] [O1·KR1] Recover interrupted work\n  - [ ] Retry stalled dispatch (THI-121)"),
-                AgendaSection(title: "Next", role: "next", body: "- [ ] [O1·KR3] Shorten the review loop"),
-                AgendaSection(title: "Backlog", role: "later", body: "- [ ] [O1·KR1] Tune recovery under load"),
-                AgendaSection(title: "Shipped", role: "done", body: "- [x] [O1·KR2] Recovery verified on mobile\n  - [x] Reconnect after sleep (THI-115)"),
+                AgendaSection(title: "Goals", role: "goal", body: "1. Trust agents to finish the work without manual rescues.\n2. Keep mobile recovery and review fast."),
+                AgendaSection(title: "Working", role: "working", body: "- [ ] Recover interrupted work\n  - [ ] Retry stalled dispatch (THI-121)"),
+                AgendaSection(title: "Next", role: "next", body: "- [ ] Shorten the review loop\n- [ ] Tune recovery under load"),
+                AgendaSection(title: "Shipped", role: "done", body: "- [x] Recovery verified on mobile\n  - [x] Reconnect after sleep (THI-115)"),
             ]
         )
         store.me = "you"

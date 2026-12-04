@@ -113,9 +113,6 @@ var ErrDemandDay = fmt.Errorf("%w: enough proposals went out today; keep this on
 // rejected (or a title like a rejected one) is refused.
 func (s Store) ProposeDemand(project string, idea DemandIdea, body string, seen int) (MainMessage, error) {
 	idea.Title = strings.TrimSpace(idea.Title)
-	if stripped := StripOKRPrefix(idea.Title); stripped != "" {
-		idea.Title = stripped
-	}
 	idea.Key = strings.TrimSpace(idea.Key)
 	body = strings.TrimSpace(body)
 	switch {

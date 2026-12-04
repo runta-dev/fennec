@@ -12,96 +12,18 @@ use serde_json::json;
 const PROJECT: &str = "fen470-agenda";
 
 #[gpui::test]
-fn okr_tree_nests_initiatives_threads_shipped_unlinked_and_backlog(cx: &mut TestAppContext) {
-    let body = "\
-## OKR
-- [ ] O1 Reliable work
-  - [ ] KR1 Rescues: 3 → 1
-  - [x] KR2 Recovery verified
-## Working
-- [ ] [O1·KR1] Retry work
-  - [ ] Implement retry (FEN-6)
-- [ ] Orphan initiative
-  - [ ] Track orphan work (FEN-5)
-## Next
-- [ ] [O1·KR1] Add monitor
-## Backlog
-- [ ] [O1·KR2] Later polish
-## Shipped
-- [x] [O1·KR1] First recovery fix
-  - [x] Shipped thread (FEN-6)
-";
-    let (app, cx) = window_with(cx, "fen866-okr", json!({"id":"AGENDA", "body":body,
-        "sections":[{"title":"OKR", "role":"now", "body":"", "objectives":[{
-            "id":"O1", "title":"Reliable work", "results":[
-                {"id":"O1·KR1", "title":"Rescues", "line":"KR1 Rescues: 3 → 1", "current":"3", "target":"1", "progress":0.5, "done":false},
-                {"id":"O1·KR2", "title":"Recovery verified", "line":"KR2 Recovery verified", "done":true}
-            ]
-        }]}]}));
-    assert!(cx.debug_bounds("agenda-okr-tree").is_some(), "nested OKR tree renders");
-    let obj = cx.debug_bounds("agenda-objective-O1").expect("objective O1 visible");
-    assert!(cx.debug_bounds("agenda-objective-grip-O1").is_some(), "objective O1 has drag grip");
-    // Clicking an objective header does not collapse its KRs.
-    cx.simulate_click(obj.center(), Modifiers::default());
-    cx.run_until_parked();
-    let kr1 = cx.debug_bounds("agenda-kr-O1·KR1").expect("KR1 stays visible under O1");
-    let kr2 = cx.debug_bounds("agenda-kr-O1·KR2").expect("KR2 visible under O1");
-    assert!(cx.debug_bounds("agenda-kr-done-O1·KR2").is_some(), "done KR shows check");
-    assert!(obj.top() < kr1.top() && kr1.top() < kr2.top());
-    // Initiatives under KR1 start folded until KR1 is clicked.
-    assert!(cx.debug_bounds("agenda-init-5").is_none(), "initiatives start folded under KR");
-    // Unlinked group is visible so unmatched items are never dropped.
-    assert!(cx.debug_bounds("agenda-unlinked").is_some(), "unlinked group visible");
-    // Backlog footer starts collapsed as a one-liner.
-    assert!(cx.debug_bounds("agenda-backlog-toggle").is_some(), "backlog one-liner");
-    assert!(cx.debug_bounds("agenda-backlog-12").is_none(), "backlog items start collapsed");
-
-    // Expand KR1 to reveal its Working, Next, and Shipped fold.
-    cx.simulate_click(kr1.center(), Modifiers::default());
-    cx.run_until_parked();
-    let init = cx.debug_bounds("agenda-init-5").expect("Working initiative under KR1");
-    let next_init = cx.debug_bounds("agenda-init-10").expect("Next initiative under KR1");
-    let shipped_fold = cx.debug_bounds("agenda-shipped-O1·KR1").expect("Shipped fold under KR1");
-    assert!(init.top() < next_init.top() && next_init.top() < shipped_fold.top());
-    assert!(cx.debug_bounds("agenda-item-6").is_none(), "threads start folded under initiative");
-
-    // Expand initiative to reveal its second-level thread FEN-6 and click to open it.
-    cx.simulate_click(init.center(), Modifiers::default());
-    cx.run_until_parked();
-    let thread_ref = cx.debug_bounds("agenda-ref-6").expect("FEN-6 ref visible");
-
-    // Expand the backlog one-liner. Its place is read again: the expanded
-    // KR and initiative pushed it down, and the thread opened below covers
-    // the panel (FEN-828).
-    let backlog_toggle = cx.debug_bounds("agenda-backlog-toggle").expect("backlog one-liner");
-    cx.simulate_click(backlog_toggle.center(), Modifiers::default());
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("agenda-backlog-12").is_some(), "backlog item visible after expand");
-
-    cx.simulate_click(thread_ref.center(), Modifiers::default());
-    cx.run_until_parked();
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.session_modal.as_ref().and_then(|m| m.thread.clone()), Some(("fen866-okr".to_owned(), 6)));
-    });
-}
-
-#[gpui::test]
-fn legacy_headings_render_in_roadmap_order_with_archive_on_shipped(cx: &mut TestAppContext) {
-    let body = "\n# Agenda\n\n## 目标\n\n- Keep things fast\n\n## 最近完成\n\n- [x] Shipped item\n\n## 现在\n\n- [ ] Current priority\n\n## 进行中\n\n- [ ] Agent-driven work\n\n## 后续里程碑\n\n- [ ] Legacy milestone\n\n## 以后\n\n- Deferred idea\n";
-    let (_, cx) = window_with(cx, "fen557-order", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
-    // Blocks: 0 Goal, 1 item, 2 Done, 3 item, 4 Now, 5 item, 6 Working, 7 item, 8 Next, 9 item, 10 Later, 11 item.
+fn four_section_roadmap_renders_in_order_with_archive_on_shipped(cx: &mut TestAppContext) {
+    let body = "\n# Agenda\n\n## 目标\n\n1. Keep things fast\n\n## 已交付\n\n- [x] Shipped item\n\n## 进行中\n\n- [ ] Agent-driven work\n\n## 接下来\n\n- [ ] Next milestone\n";
+    let (_, cx) = window_with(cx, "fen919-order", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    // Blocks: 0 Goal, 1 text, 2 Done, 3 item, 4 Working, 5 item, 6 Next, 7 item.
     let goal = cx.debug_bounds("agenda-heading-0").expect("goal heading");
-    let now = cx.debug_bounds("agenda-heading-4").expect("now heading");
-    let working = cx.debug_bounds("agenda-heading-6").expect("working heading");
-    let next = cx.debug_bounds("agenda-heading-8").expect("next heading");
-    let later = cx.debug_bounds("agenda-heading-10").expect("later heading");
+    let working = cx.debug_bounds("agenda-heading-4").expect("working heading");
+    let next = cx.debug_bounds("agenda-heading-6").expect("next heading");
     let done = cx.debug_bounds("agenda-heading-2").expect("done heading");
     let archive = cx.debug_bounds("agenda-archive").expect("archive button on Shipped");
-    assert!(now.origin.y < goal.origin.y, "OKR before legacy objective drafts");
-    assert!(now.origin.y < working.origin.y, "Priorities before Working");
+    assert!(goal.origin.y < working.origin.y, "Goals before Working");
     assert!(working.origin.y < next.origin.y, "Working before Next");
-    assert!(next.origin.y < later.origin.y, "Next before Backlog");
-    assert!(later.origin.y < done.origin.y, "Backlog before Shipped");
+    assert!(next.origin.y < done.origin.y, "Next before Shipped");
     assert!(archive.center().y >= done.top() && archive.center().y <= done.bottom(), "archive button sits on Shipped heading");
 }
 

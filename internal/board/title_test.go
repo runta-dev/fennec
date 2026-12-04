@@ -111,37 +111,3 @@ func TestSnippetFallsBackToTheFirstMessage(t *testing.T) {
 		t.Fatalf("snippets = %v", got)
 	}
 }
-
-// FEN-908: leading OKR/KR labels are stripped from thread titles while keeping
-// legitimate mentions of OKR in the title text.
-func TestStripOKRPrefixAndCreateRequest(t *testing.T) {
-	for _, c := range []struct{ in, want string }{
-		{"[O3·KR1] Fix login", "Fix login"},
-		{"[O4·KR1]Fix login", "Fix login"},
-		{"[O1-KR2] [O2·KR1] Fix login", "Fix login"},
-		{"O2·KR1: Fix login", "Fix login"},
-		{"O2.KR1 - Fix login", "Fix login"},
-		{"[O3·KR1]", ""},
-		{"Fix OKR rendering", "Fix OKR rendering"},
-	} {
-		if got := StripOKRPrefix(c.in); got != c.want {
-			t.Errorf("StripOKRPrefix(%q) = %q, want %q", c.in, got, c.want)
-		}
-	}
-	s := Store{Home: t.TempDir()}
-	p, _ := s.CreateProject(Project{Name: "Work"})
-	r, err := s.CreateRequest(p.ID, "me", "[O2·KR1] Fix Apple native login", "Investigate 403 at device_key.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r.Title != "Fix Apple native login" {
-		t.Fatalf("title = %q, want %q", r.Title, "Fix Apple native login")
-	}
-	kept, err := s.CreateRequest(p.ID, "me", "Fix OKR rendering", "Keep Roadmap OKR labels intact.")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if kept.Title != "Fix OKR rendering" {
-		t.Fatalf("title = %q, want %q", kept.Title, "Fix OKR rendering")
-	}
-}

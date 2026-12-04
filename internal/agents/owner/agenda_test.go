@@ -243,44 +243,6 @@ func TestWorkSessionFollowsChanges(t *testing.T) {
 	}
 }
 
-// A Focus trigger measures a Focus; its fire wakes the next session with
-// the new number.
-func TestWorkSessionFocusTrigger(t *testing.T) {
-	r, s, p, now, _ := agendaRunner(t, QuotaPlenty)
-	withAgenda(t, s, p, testAgenda)
-	tick(r, p, *now)
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
-	out, err := tools.Call("watcher", json.RawMessage(`{"action":"create","name":"idle-cpu","title":"空闲 CPU","what":"空闲 CPU 变化时","why":"量 Focus","run":"echo 4.2%","focus":"O1·KR1 daemon 空闲 CPU: 5% → 1%"}`))
-	if err != nil {
-		t.Fatalf("create: %v", err)
-	}
-	f, _ := s.Watchers(p.ID)
-	if w := f.Find("idle-cpu"); w == nil || w.Focus == "" {
-		t.Fatalf("focus not kept: %s", out)
-	}
-	drain(t, s, p)
-	if _, err := s.AddIngestionEvent(p.ID, board.IngestionEvent{At: now.Add(30 * time.Second), Ingestion: "idle-cpu", Kind: "finding", Text: "idle CPU 4.2% → 3.1%"}); err != nil {
-		t.Fatal(err)
-	}
-	start := *now
-	for m := 1; m <= 6; m++ {
-		*now = start.Add(time.Duration(m) * time.Minute)
-		tick(r, p, *now)
-	}
-	w := agendaWakes(t, s, p)
-	if len(w) != 1 {
-		t.Fatalf("wakes: %d", len(w))
-	}
-	for _, want := range []string{"Milestone trigger idle-cpu fired", "daemon 空闲 CPU: 5% → 1% — trigger idle-cpu, last", "3.1%", "发送延迟 p50: 200 ms → 100 ms — no trigger"} {
-		if !strings.Contains(w[0].Body, want) {
-			t.Errorf("body lacks %q:\n%s", want, w[0].Body)
-		}
-	}
-	if b := book(t, s, p); b.Sessions[len(b.Sessions)-1].Why[0] != "a milestone number moved" {
-		t.Fatalf("why: %+v", b.Sessions)
-	}
-}
-
 // The system prompt tells the owner agent about its agenda, the quota and
 // accepting threads itself; a trigger's wake carries the quota.
 func TestAgendaPrompt(t *testing.T) {
@@ -295,7 +257,7 @@ func TestAgendaPrompt(t *testing.T) {
 			t.Fatalf("removed action %s accepted", action)
 		}
 	}
-	for _, want := range []string{"Your agenda: AGENDA.md", "ordinary conversation", "Self-acceptance", "Quota:", "tight: necessary repairs", "Review, decisions and credentials", "Promote approved KR-linked Next initiatives"} {
+	for _, want := range []string{"Your agenda: AGENDA.md", "Goals / Working / Next / Shipped", "Self-acceptance", "Quota:", "tight: necessary repairs", "Review, decisions and credentials", "Promote Next items into Working"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}

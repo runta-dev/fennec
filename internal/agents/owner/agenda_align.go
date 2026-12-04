@@ -5,72 +5,15 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"fennec/internal/board"
 )
 
-// measurable reports whether a Focus entry carries a number (a measure to
-// read and a target), as opposed to a done criterion or milestone judged by
-// the threads done and the person's word (#697).
-var focusIdentifier = regexp.MustCompile(`\b(?:O[0-9]+[·.])?KR[0-9]+\b`)
-
-func measurable(focus string) bool {
-	return strings.ContainsFunc(focusIdentifier.ReplaceAllString(focus, ""), unicode.IsDigit)
-}
-
-func agendaOKRLines(body string) []string {
-	var lines []string
-	in := false
-	for _, line := range strings.Split(body, "\n") {
-		if strings.HasPrefix(line, "## ") {
-			role, _ := board.AgendaRole(strings.TrimPrefix(line, "## "))
-			in = role == board.AgendaNow
-			continue
-		}
-		if in {
-			lines = append(lines, line)
-		}
-	}
-	return lines
-}
-
-// agendaSection is the open top-level entries of AGENDA.md's sections
-// with one of the roles (board.AgendaGoal, AgendaNow, ...; FEN-484), their
-// checkboxes cut off. Ticked items, a bare "Maintenance" item and an older
-// agenda's Routines and Dirty work are not entries.
-func agendaSection(body string, roles ...string) []string {
-	var out []string
-	in, level := false, 0
-	for _, l := range strings.Split(body, "\n") {
-		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "#") {
-			n := len(t) - len(strings.TrimLeft(t, "#"))
-			head := strings.TrimSpace(t[n:])
-			if in && n <= level {
-				in = false
-			}
-			if role, _ := board.AgendaRole(head); slices.Contains(roles, role) && !board.AgendaUpkeepHeading(head) {
-				in, level = true, n
-			}
-			continue
-		}
-		if !in || t == "" || strings.HasPrefix(l, " ") || strings.HasPrefix(l, "\t") {
-			continue
-		}
-		text, _, done, _ := board.AgendaItem(t)
-		if done || text == "" || board.IsAgendaMaintenance(text) {
-			continue
-		}
-		out = append(out, text)
-	}
-	return out
-}
-
+// projectFacts is what the project says about itself, for onboarding:
+// its name, description and repository, and the start of its README when
+// the repository is checked out here.
 func (r Runner) projectFacts(project string) string {
 	p, err := r.Store.Project(project)
 	if err != nil {
@@ -145,10 +88,9 @@ func checkout(repos, repository string) string {
 	return dir
 }
 
-// agendaEmpty reports whether AGENDA.md has neither Goal nor Now/Working entries.
+// agendaEmpty reports whether AGENDA.md has no entries.
 func (r Runner) agendaEmpty(project string) bool {
-	focus, text := r.agendaFocus(project)
-	return text == "" || (len(focus) == 0 && len(agendaSection(text, board.AgendaGoal)) == 0)
+	return r.agendaText(project) == ""
 }
 
 // hasChannelMessages reports whether the channel already has any visible message.

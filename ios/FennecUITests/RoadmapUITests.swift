@@ -15,21 +15,19 @@ final class RoadmapUITests: XCTestCase {
         return app
     }
 
-    private func assertOkrTree(_ app: XCUIApplication, screenshotName: String) {
-        XCTAssertTrue(app.descendants(matching: .any)["agenda-objective-O1"].waitForExistence(timeout: 5))
-        let kr1 = app.buttons["agenda-kr-O1·KR1"]
-        XCTAssertTrue(kr1.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.images["agenda-kr-done-O1·KR2"].exists)
-        XCTAssertFalse(app.staticTexts["50%"].exists)
-        XCTAssertFalse(app.staticTexts["In progress"].exists)
-        XCTAssertFalse(app.staticTexts["agenda-section-goal"].exists)
-        kr1.tap()
-        let initiative = app.buttons["Recover interrupted work"]
-        XCTAssertTrue(initiative.waitForExistence(timeout: 5))
-        initiative.tap()
-        XCTAssertTrue(app.staticTexts["agenda-thread-THI-121"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.descendants(matching: .any)["agenda-running-121"].exists)
-        XCTAssertTrue(app.buttons["agenda-backlog-toggle"].exists)
+    private func assertRoadmapSections(_ app: XCUIApplication, screenshotName: String) {
+        let goal = app.staticTexts["agenda-section-goal"]
+        let working = app.staticTexts["agenda-section-working"]
+        let next = app.staticTexts["agenda-section-next"]
+        let done = app.staticTexts["agenda-section-done"]
+        XCTAssertTrue(goal.waitForExistence(timeout: 5))
+        XCTAssertTrue(working.waitForExistence(timeout: 5))
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertLessThan(goal.frame.minY, working.frame.minY)
+        XCTAssertLessThan(working.frame.minY, next.frame.minY)
+        XCTAssertLessThan(next.frame.minY, done.frame.minY)
+        XCTAssertTrue(app.buttons["agenda-archive"].exists)
         let screenshot = app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = screenshotName
@@ -43,14 +41,14 @@ final class RoadmapUITests: XCTestCase {
     }
 
     func testEnglishRoadmapSectionsAndOrder() {
-        let app = openRoadmap(language: "en-US", menuTitle: "OKR")
-        XCTAssertTrue(app.navigationBars["OKR"].waitForExistence(timeout: 5))
-        assertOkrTree(app, screenshotName: "ios-roadmap-light")
+        let app = openRoadmap(language: "en-US", menuTitle: "Roadmap")
+        XCTAssertTrue(app.navigationBars["Roadmap"].waitForExistence(timeout: 5))
+        assertRoadmapSections(app, screenshotName: "ios-roadmap-light")
     }
 
     func testChineseRoadmapSectionsAndOrder() {
-        let app = openRoadmap(language: "zh-CN", menuTitle: "OKR")
-        XCTAssertTrue(app.navigationBars["OKR"].waitForExistence(timeout: 5))
-        assertOkrTree(app, screenshotName: "ios-roadmap-dark")
+        let app = openRoadmap(language: "zh-CN", menuTitle: "路线图")
+        XCTAssertTrue(app.navigationBars["路线图"].waitForExistence(timeout: 5))
+        assertRoadmapSections(app, screenshotName: "ios-roadmap-dark")
     }
 }

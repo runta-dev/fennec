@@ -20,8 +20,6 @@ var (
 	titleSuffix = regexp.MustCompile(`\s*[|·]\s*(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{8,64}(?:\.{3}|…)?)\s*$`)
 	// An id on its own is no title.
 	technicalTitle = regexp.MustCompile(`(?i)^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{24,64}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$`)
-	// Leading OKR/KR labels such as "[O3·KR1] ", "[O2.KR1]: ", or "O4·KR1 - " (FEN-908).
-	okrPrefix = regexp.MustCompile(`(?i)^(?:\[\s*O[1-9][0-9]*\s*[·.\-/\s]\s*KR[1-9][0-9]*\s*\](?:\s*[:：\-–—·|]\s*|\s*)|O[1-9][0-9]*\s*[·.\-]\s*KR[1-9][0-9]*(?:\s*[:：\-–—·|]\s*|\s+|$))`)
 	// What agents and shells show before they have named the work.
 	defaultTitles = map[string]bool{
 		"claude": true, "claude code": true, "claude-code": true, "codex": true, "openai codex": true,
@@ -30,19 +28,6 @@ var (
 		"bash": true, "zsh": true, "sh": true, "fish": true, "node": true,
 	}
 )
-
-// StripOKRPrefix removes leading OKR/KR labels such as "[O3·KR1]" or
-// "O3·KR1:" from a thread or session title (FEN-908).
-func StripOKRPrefix(title string) string {
-	title = strings.TrimSpace(title)
-	for {
-		loc := okrPrefix.FindStringIndex(title)
-		if loc == nil {
-			return title
-		}
-		title = strings.TrimSpace(title[loc[1]:])
-	}
-}
 
 func stripKeyPrefix(title, key string) string {
 	if key != "" && len(title) >= len(key) && strings.EqualFold(title[:len(key)], key) {
@@ -71,13 +56,7 @@ func SessionTitle(title, session, key string) string {
 		}
 	}
 	title = strings.TrimSpace(titleSuffix.ReplaceAllString(title, ""))
-	for {
-		next := StripOKRPrefix(stripKeyPrefix(title, key))
-		if next == title {
-			break
-		}
-		title = next
-	}
+	title = stripKeyPrefix(title, key)
 	if title == "" || strings.EqualFold(title, session) || technicalTitle.MatchString(title) ||
 		defaultTitles[strings.ToLower(title)] || strings.HasPrefix(title, "/") || strings.HasPrefix(title, "~") {
 		return ""

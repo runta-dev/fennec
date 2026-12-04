@@ -176,7 +176,7 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 	if since.IsZero() {
 		since = now.Add(-24 * time.Hour)
 	}
-	focus, text := r.agendaFocus(project)
+	text := r.agendaText(project)
 	quota := r.dispatchQuota(project, now)
 	level := quota.Level(now)
 	dispatch, err := r.dispatchProgress(project, text, level, a.Dispatch, now)
@@ -196,8 +196,8 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 	if !dispatch.IdleSince.IsZero() && now.Sub(dispatch.IdleSince) >= dispatchGap && now.Sub(a.Woke) >= r.Agenda.minGap() && !r.dispatchPending(project) {
 		why = append(why, "unused dispatch capacity")
 	}
-	// FEN-484: an agenda not yet in the format gets a session to rewrite
-	// it, at most once a day (until the owner agent has).
+	// FEN-484 / FEN-919: an agenda not yet in the four-section format gets a
+	// session to migrate it, at most once a day (until the owner agent has).
 	oldFormat := ""
 	if text != "" {
 		oldFormat = board.AgendaOldFormat(text)
@@ -205,7 +205,7 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 			if oldFormat != "" {
 				oldFormat += "; "
 			}
-			oldFormat += "review OKR ownership and KR-linked initiatives for this content revision"
+			oldFormat += "review four-section Roadmap format for this content revision"
 		}
 	}
 	reviewRevision := board.AgendaReviewRevision(text)
@@ -260,7 +260,7 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 		return now.Add(time.Minute), err
 	}
 	m.first, m.last = time.Time{}, time.Time{}
-	body := r.agendaBody(project, now, since, changed, lines, focus) + dispatchSection(dispatch) + formatSection(oldFormat, reformat) + "\n" + quota.Line(now, loc) + "\n"
+	body := r.agendaBody(project, now, since, changed, lines) + dispatchSection(dispatch) + formatSection(oldFormat, reformat) + "\n" + quota.Line(now, loc) + "\n"
 	if digest {
 		body += digestSection(activity, loc)
 	}
@@ -287,13 +287,13 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 // rewritten again after this.
 const reformatGap = 24 * time.Hour
 
-// formatSection asks the owner agent to rewrite an agenda that is not in
-// the format yet (FEN-484): why, what to do is in the system prompt.
+// formatSection asks the owner agent to migrate an agenda that is not in
+// the four-section format yet (FEN-919).
 func formatSection(why string, ask bool) string {
 	if !ask || why == "" {
 		return ""
 	}
-	return "\n## Agenda format\n\nAGENDA.md needs an OKR migration and initiative review (" + why + "). Read it with knowledge action=read. Preserve all legacy Goals as O drafts for human confirmation; do not silently drop them or invent approved targets. Preserve priorities, dependencies, open/deferred work and thread links. Map every initiative, including CI and small bugs, to an approved KR; ask the person in ordinary conversation where none fits. Move completed initiatives to Shipped grouped by KR and measurement deltas, removing duplicates. Rewrite as Your agenda says. Read the final AGENDA and call agenda action=reviewed with its review_revision only after actually reviewing it. Then continue the work session.\n"
+	return "\n## Agenda format\n\nAGENDA.md needs migration to the four-section Roadmap format (Goals / Working / Next / Shipped) (" + why + "). Read it with knowledge action=read. Collapse legacy objectives/OKRs into concise priority-ordered lines under Goals preserving original intent, strip all [O·KR] labels, merge Backlog/Later into Next, and keep every open item, dependency and thread link intact. Rewrite as Your agenda says. Read the final AGENDA and call agenda action=reviewed with its review_revision only after actually reviewing it. Then continue the work session.\n"
 }
 
 // hasActivity: the project has a thread, a message from the person, or an
@@ -369,104 +369,29 @@ func (r Runner) agendaChanges(project string, since, now time.Time) (why, lines 
 			why = append(why, "the agenda was edited")
 		}
 	}
-	if f, err := r.Store.Watchers(project); err == nil {
-		focus := map[string]bool{}
-		for _, w := range f.Active() {
-			if w.Focus != "" {
-				focus[w.Name] = true
-			}
-		}
-		if feed, err := r.Store.Ingestions(project); err == nil && len(focus) > 0 {
-			n := 0
-			for _, e := range feed.Events {
-				if focus[e.Ingestion] && e.Kind == "finding" && e.At.After(since) {
-					n++
-					lines = append(lines, fmt.Sprintf("Milestone trigger %s fired %s: %s", e.Ingestion, stamp(e.At, loc, "01-02 15:04"), oneLine(e.Text, 160)))
-				}
-			}
-			if n > 0 {
-				why = append(why, "a milestone number moved")
-			}
-		}
-	}
 	return why, lines
 }
 
-// agendaFocus is the milestones in AGENDA.md › Priorities and Working that
-// are not done yet (FEN-484, FEN-628: what the Focus was; a bare "Maintenance"
-// item is not one), and the agenda's text ("" when it has no entries at all).
-func (r Runner) agendaFocus(project string) ([]string, string) {
+// agendaText returns AGENDA.md's body when it has any non-heading entries, or "".
+func (r Runner) agendaText(project string) string {
 	c, _, err := r.Store.KnowledgeDoc(project, agendaDoc())
 	if err != nil {
-		return nil, ""
+		return ""
 	}
-	entries := false
 	for _, l := range strings.Split(c.Body, "\n") {
 		if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "#") {
-			entries = true
-			break
+			return c.Body
 		}
 	}
-	if !entries {
-		return nil, ""
-	}
-	var focus []string
-	objectives, _ := board.AgendaObjectives(strings.Join(agendaOKRLines(c.Body), "\n"))
-	for _, objective := range objectives {
-		for _, result := range objective.Results {
-			if !result.Done {
-				focus = append(focus, result.ID+" "+result.Line)
-			}
-		}
-	}
-	legacy := true
-	for _, line := range strings.Split(c.Body, "\n") {
-		if strings.HasPrefix(line, "## ") {
-			if role, old := board.AgendaRole(strings.TrimPrefix(line, "## ")); role == board.AgendaNow && !old {
-				legacy = false
-			}
-		}
-	}
-	if len(objectives) == 0 && legacy {
-		focus = agendaSection(c.Body, board.AgendaNow, board.AgendaWorking)
-	}
-	return focus, c.Body
+	return ""
 }
 
 // agendaDoc is the agenda's note, AGENDA.md (FEN-470).
 func agendaDoc() string { return board.AgendaDoc }
 
-// focusWatcher is the active trigger that measures a Focus entry.
-func focusWatcher(f board.WatcherFile, entry string) *board.Watcher {
-	norm := func(s string) string { return strings.ToLower(strings.Join(strings.Fields(s), " ")) }
-	e := norm(entry)
-	for _, w := range f.Active() {
-		if w.Focus == "" {
-			continue
-		}
-		fw := norm(w.Focus)
-		if key := board.AgendaKRRef(entry); key != "" {
-			watcherKey := board.AgendaKRRef(w.Focus)
-			if watcherKey == key {
-				copy := w
-				return &copy
-			}
-			if watcherKey != "" {
-				continue
-			}
-		}
-		if fw == e || strings.Contains(e, fw) || strings.Contains(fw, e) || (len([]rune(fw)) >= 12 && len([]rune(e)) >= 12 && string([]rune(fw)[:12]) == string([]rune(e)[:12])) {
-			w := w
-			return &w
-		}
-	}
-	return nil
-}
-
-// agendaBody is the wake: what changed, Now's milestones and what measures each,
-// and the open threads. The instructions
-// are in the (cached) system prompt.
-func (r Runner) agendaBody(project string, now, since time.Time, why, lines, focus []string) string {
+// agendaBody is the wake: what changed and the open threads count.
+// The instructions are in the (cached) system prompt.
+func (r Runner) agendaBody(project string, now, since time.Time, why, lines []string) string {
 	var b strings.Builder
 	loc := r.zone(project)
 	fmt.Fprintf(&b, "## Work session (%s)\n\n", stamp(now, loc, "01-02 15:04"))
@@ -477,36 +402,6 @@ func (r Runner) agendaBody(project string, now, since time.Time, why, lines, foc
 		}
 	} else {
 		b.WriteString("Nothing changed since your last session.\n")
-	}
-	b.WriteString("\nApproved KRs and their measurement monitors:\n")
-	if len(focus) == 0 {
-		b.WriteString("- (no approved KR yet: preserve existing intent and continue already authorized independent work)\n")
-	}
-	if f, err := r.Store.Watchers(project); err == nil {
-		var feed board.IngestionFeed
-		if fd, err := r.Store.Ingestions(project); err == nil {
-			feed = fd
-		}
-		for _, e := range focus {
-			w := focusWatcher(f, e)
-			if w == nil && !measurable(e) {
-				// #697: a done criterion; no trigger to ask for.
-				fmt.Fprintf(&b, "- %s — no number: judge it by the threads done and the person's word\n", oneLine(e, 160))
-				continue
-			}
-			if w == nil {
-				fmt.Fprintf(&b, "- %s — no trigger measures it yet: create one (watcher create, focus=this entry)\n", oneLine(e, 160))
-				continue
-			}
-			last := "no reading yet"
-			for i := len(feed.Events) - 1; i >= 0; i-- {
-				if ev := feed.Events[i]; ev.Ingestion == w.Name && ev.Kind == "finding" {
-					last = fmt.Sprintf("last %s: %s", stamp(ev.At, loc, "01-02 15:04"), oneLine(ev.Text, 120))
-					break
-				}
-			}
-			fmt.Fprintf(&b, "- %s — trigger %s, %s\n", oneLine(e, 160), w.Name, last)
-		}
 	}
 	if list, err := r.Store.Requests(project); err == nil {
 		counts := map[string]int{}
@@ -541,16 +436,17 @@ func (r Runner) agendaStatus(project string, now time.Time, woke bool) {
 	}
 }
 
+// agendaTool acknowledges a completed AGENDA.md format migration review.
 var agendaTool = map[string]any{
 	"name":        "agenda",
-	"description": "Acknowledge the current Roadmap format review after reading AGENDA.md. This does not post a message.",
+	"description": "Acknowledge an AGENDA.md four-section format review after reading the final content (action=reviewed with its review_revision).",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"action":   map[string]any{"type": "string", "enum": []string{"reviewed"}},
-			"revision": map[string]any{"type": "string", "description": "reviewed only: the review_revision of the final AGENDA content you reviewed."},
+			"revision": map[string]any{"type": "string", "description": "the review_revision of the final AGENDA content you reviewed."},
 		},
-		"required":             []string{"action"},
+		"required":             []string{"action", "revision"},
 		"additionalProperties": false,
 	},
 }
@@ -562,36 +458,34 @@ func (t Tools) agenda(raw json.RawMessage) (string, error) {
 	if json.Unmarshal(raw, &in) != nil {
 		return "", errors.New("invalid arguments")
 	}
-	if in.Action == "reviewed" {
-		concept, _, err := t.Store.KnowledgeDoc(t.Project, agendaDoc())
-		if err != nil {
-			return "", err
-		}
-		if in.Revision != board.AgendaReviewRevision(concept.Body) {
-			return "", errors.New("agenda changed or revision missing: read AGENDA again and review the current content")
-		}
-		if why := board.AgendaOldFormat(concept.Body); why != "" {
-			return "", fmt.Errorf("fix agenda format before acknowledging review: %s", why)
-		}
-		_, err = t.Store.ChangeAgenda(t.Project, func(agenda *board.AgendaBook) error {
-			agenda.Reviewed = in.Revision
-			return nil
-		})
-		return "Agenda outcome review recorded. No post needed.", err
+	if in.Action != "reviewed" {
+		return "", errors.New("action is reviewed; Roadmap cards are no longer supported")
 	}
-	return "", errors.New("action is reviewed; Roadmap cards are no longer supported")
+	concept, _, err := t.Store.KnowledgeDoc(t.Project, agendaDoc())
+	if err != nil {
+		return "", err
+	}
+	if in.Revision != board.AgendaReviewRevision(concept.Body) {
+		return "", errors.New("agenda changed or revision missing: read AGENDA again and review the current content")
+	}
+	if why := board.AgendaOldFormat(concept.Body); why != "" {
+		return "", fmt.Errorf("fix agenda format before acknowledging review: %s", why)
+	}
+	_, err = t.Store.ChangeAgenda(t.Project, func(agenda *board.AgendaBook) error {
+		agenda.Reviewed = in.Revision
+		return nil
+	})
+	return "Agenda format review recorded. No post needed.", err
 }
 
-// agendaGuide is the system prompt's part on the roadmap/agenda (FEN-471, FEN-557, FEN-628).
-const agendaGuide = `Your agenda: AGENDA.md is the project's Roadmap. The person owns OKR; you own execution through KR-linked initiatives in Working, Next and Backlog.
+// agendaGuide is the system prompt's part on the roadmap/agenda (FEN-919).
+const agendaGuide = `Your agenda: AGENDA.md is the project's Roadmap. The person owns Goals; you advance Working, Next and Shipped.
 {AGENDA_FORMAT}
-Work sessions run around the clock after changes or unused capacity. There are no scheduled Roadmap cards or cycle deadlines. Discuss changes in ordinary conversation when needed.
-- On "## Agenda format", migrate legacy content losslessly as the format rules specify. Preserve existing approved intent, dependencies and thread links. Ask for approval of new O/KR drafts; do not silently turn agent execution tasks into human-approved targets. Read the final agenda and acknowledge its review_revision with agenda action=reviewed after actually reviewing it.
-- Before creating a thread, use thread_search and choose the approved KR it serves. Record that [O1·KR1] attribution only on the Roadmap initiative in AGENDA.md—never include OKR/KR labels or terms (such as [O1·KR1], O1·KR1, KR, OKR, or objective) in thread titles, bodies, or follow-ups. For unmatched initiatives, ask the person in ordinary conversation and retain the work pending their decision. Maintenance goes under the related KR, never a separate upkeep bucket.
-- Execute Working initiatives by their contribution to approved KRs. Follow up or retry stalled threads; never restart work already moving. Update initiative tasks and merge delivered outcomes into Shipped grouped by KR, including measurement deltas, without duplicates. The human alone changes objectives, targets and acceptance criteria or closes KRs.
-- Every numeric KR needs a monitor, including a numeric target awaiting its first reading. Retarget an existing relevant monitor to its KR rather than duplicating it; otherwise watcher action=create, focus = the full O·KR identifier and its KR line. Use a cheap measurement and key findings by value. On a finding update only the current value in that KR, preserving target, baseline and units, with evidence in the edit reason. Do not fabricate readings. Qualitative KRs use checkable completion criteria and do not need a numeric monitor.
-Accepting threads: verify implementation yourself and close within TASTE authorization. Human-owned objectives/KRs and work explicitly reserved for personal inspection stay for human confirmation. Keep human-review items in one checklist edited in place (replace="review_list").
-Quota: use the supplied dispatchable subscription allowance. Plenty: keep three independent threads moving where code does not overlap; normal/unknown: one; tight: necessary repairs and human requests. Leave agent empty unless the person named one. Review, decisions and credentials block only dependent work. Promote approved KR-linked Next initiatives into Working when capacity permits, and replenish Next within approved direction and OKRs. A capacity wake requires dispatching available work or recording a concrete dependency for every remaining candidate. Never expose quota figures unless asked.
+Work sessions run around the clock after changes or unused capacity.
+- On "## Agenda format", migrate legacy content losslessly to the four-section format: collapse old objectives into concise priority-ordered lines under Goals preserving original intent, strip all [O·KR] labels, merge Backlog/Later into Next, and keep every open item, dependency and thread link. Read the final AGENDA and call agenda action=reviewed with its review_revision after actually reviewing it.
+- Before creating a thread, search existing threads with thread_search. Advance Working items by priority, follow up or retry stalled threads, and never restart work already moving. Move delivered outcomes into Shipped grouped by outcome without duplicates in Working, and drop Shipped entries older than seven days. Only change or close Goals when the person confirms.
+Accepting threads: verify implementation yourself and close within TASTE authorization. Human-owned Goals and work explicitly reserved for personal inspection stay for human confirmation. Keep human-review items in one checklist edited in place (replace="review_list").
+Quota: use the supplied dispatchable subscription allowance. Plenty: keep three independent threads moving where code does not overlap; normal/unknown: one; tight: necessary repairs and human requests. Leave agent empty unless the person named one. Review, decisions and credentials block only dependent work. Promote Next items into Working when capacity permits, and replenish Next within the project's Goals. A capacity wake requires dispatching available work or recording a concrete dependency for every remaining candidate. Never expose quota figures unless asked.
 `
 
 func init() {

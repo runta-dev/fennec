@@ -27,17 +27,6 @@ func takeAll(t *testing.T, s board.Store, p board.Project) {
 	s.TakeMainThrough(p.ID, mustMain(t, s, p).Next-1, false)
 }
 
-const fullAgenda = `# Agenda
-
-## 目标
-- 让人把工作异步交给 agent
-- owner agent 自己派任务、自己验收
-- 桌面端空闲 CPU 低
-
-## 现在
-- [ ] daemon 空闲 CPU 从 5% 降到 1% 以下
-`
-
 func onboardWakes(t *testing.T, s board.Store, p board.Project) []board.MainMessage {
 	t.Helper()
 	var out []board.MainMessage

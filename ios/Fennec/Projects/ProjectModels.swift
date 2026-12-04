@@ -365,35 +365,33 @@ struct AgendaSection: Codable, Hashable {
     var title: String
     var role: String
     var body: String
-    var objectives: [AgendaObjective]?
-    var remainder: String?
 
     var canonicalRole: String {
         let normalized = role.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if ["goal", "now", "working", "next", "later", "done"].contains(normalized) { return normalized }
-        return Self.role(forHeading: title)
+        switch normalized {
+        case "goal": return "goal"
+        case "working", "now": return "working"
+        case "next", "later": return "next"
+        case "done": return "done"
+        default: return Self.role(forHeading: title)
+        }
     }
 
     var displayOrder: Int {
         switch canonicalRole {
-        case "goal": 1
-        case "now": 0
-        case "working": 2
-        case "next": 3
-        case "later": 4
-        case "done": 5
-        default: 6
+        case "goal": 0
+        case "working": 1
+        case "next": 2
+        case "done": 3
+        default: 4
         }
     }
 
     var displayTitle: String {
-        if canonicalRole == "now", title.lowercased().hasPrefix("okr") { return L10n.text("desktop.agenda_section_now") }
-        return switch canonicalRole {
+        switch canonicalRole {
         case "goal": L10n.text("desktop.agenda_section_goal")
-        case "now": L10n.text("desktop.agenda_section_now")
         case "working": L10n.text("desktop.agenda_section_working")
         case "next": L10n.text("desktop.agenda_section_next")
-        case "later": L10n.text("desktop.agenda_section_later")
         case "done": L10n.text("desktop.agenda_section_done")
         default: title
         }
@@ -412,54 +410,21 @@ struct AgendaSection: Codable, Hashable {
 
     static func role(forHeading heading: String) -> String {
         let normalized = heading.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        if normalized == "okr" || normalized.hasPrefix("okr (") || normalized.hasPrefix("okr（") { return "now" }
         switch normalized {
         case "goals", "goal", "目标": return "goal"
-        case "priorities", "当前优先级", "now", "现在": return "now"
         case "working", "进行中": return "working"
-        case "upcoming milestones", "后续里程碑", "next", "接下来": return "next"
-        case "backlog", "deferred", "暂缓", "later", "以后": return "later"
+        case "next", "接下来": return "next"
         case "shipped", "已交付", "recently done", "最近完成", "done": return "done"
         default: break
         }
         let legacy: [(String, String)] = [
             ("direction", "goal"), ("方向", "goal"), ("what the project is for", "goal"),
-            ("focus", "now"), ("重点", "now"), ("焦点", "now"), ("current priorities", "now"),
             ("routines", "working"), ("dirty work", "working"),
-            ("not now", "later"), ("parking lot", "later"),
+            ("upcoming milestones", "next"), ("后续里程碑", "next"), ("not now", "next"),
         ]
         if let hit = legacy.first(where: { normalized == $0.0 }) { return hit.1 }
         if let hit = legacy.first(where: { normalized.contains($0.0) }) { return hit.1 }
         return ""
-    }
-}
-
-struct AgendaObjective: Codable, Hashable, Identifiable {
-    var id: String
-    var title: String
-    var results: [AgendaKeyResult]
-}
-
-struct AgendaKeyResult: Codable, Hashable, Identifiable {
-    var id: String
-    var title: String
-    var line: String
-    var current: String?
-    var target: String?
-    var progress: Double?
-    var done: Bool
-
-    var localID: String {
-        id.components(separatedBy: "·").last ?? id
-    }
-
-    var cleanText: String {
-        let local = localID
-        return line.hasPrefix(local) ? line.dropFirst(local.count).trimmingCharacters(in: .whitespaces) : line
-    }
-
-    var displayLine: String {
-        "\(id) \(cleanText)"
     }
 }
 

@@ -7,23 +7,20 @@ import (
 	"testing"
 )
 
-// A project's agenda as the person shaped it (FEN-484, #772–#790): Goal
-// on top, then Recently done, Now, Next, Later; nested tasks; thread keys
-// only at the end of Recently done's and Now's second-level items.
+// A project's agenda in the four-section Roadmap format (FEN-919): Goals,
+// Working, Next, Shipped.
 const agendaInFormat = `# Agenda
 
-## OKR
-- [ ] O1 可靠交付
-  - [ ] KR1 人工恢复次数：3 → 1 (baseline: 5)
-  - [ ] KR2 离线恢复通过实测
+## 目标
+1. 外部用户能放心用 Fennec，可靠交付。
+2. 移动端保持流畅稳定。
 ## 进行中
-- [ ] [O1·KR1] 自动恢复中断任务
+- [ ] 自动恢复中断任务
   - [ ] 重试中断任务 (FEN-468)
 ## 接下来
-- [ ] [O1·KR2] 验证手机离线恢复
-## 暂缓
+- [ ] 验证手机离线恢复
 ## 已交付
-- [x] [O1·KR1] 人工恢复从 5 次降到 3 次
+- [x] 断线重连后自动恢复
   - [x] 重连恢复 (FEN-480)
 `
 
@@ -50,39 +47,36 @@ const agendaBefore = `# Agenda
 `
 
 func TestAgendaSections(t *testing.T) {
-	if got := strings.Join(AgendaTitles("zh"), " / "); got != "OKR / 进行中 / 接下来 / 暂缓 / 已交付" {
+	if got := strings.Join(AgendaTitles("zh"), " / "); got != "目标 / 进行中 / 接下来 / 已交付" {
 		t.Fatal(got)
 	}
-	if got := strings.Join(AgendaTitles("en"), " / "); got != "OKR / Working / Next / Backlog / Shipped" {
+	if got := strings.Join(AgendaTitles("en"), " / "); got != "Goals / Working / Next / Shipped" {
 		t.Fatal(got)
 	}
-	if got := strings.Join(AgendaTitles("fr"), " / "); got != "OKR / Working / Next / Backlog / Shipped" {
+	if got := strings.Join(AgendaTitles("fr"), " / "); got != "Goals / Working / Next / Shipped" {
 		t.Fatal("an unknown language is English:", got)
 	}
 	for head, want := range map[string]string{
 		"目标": AgendaGoal, "Goals": AgendaGoal, "Goal": AgendaGoal,
-		"当前优先级": AgendaNow, "Priorities": AgendaNow, "现在": AgendaNow, "Now": AgendaNow,
 		"进行中": AgendaWorking, "Working": AgendaWorking,
-		"后续里程碑": AgendaNext, "Upcoming milestones": AgendaNext, "接下来": AgendaNext, "Next": AgendaNext,
-		"暂缓": AgendaLater, "Backlog": AgendaLater, "Deferred": AgendaLater, "以后": AgendaLater, "Later": AgendaLater,
+		"接下来": AgendaNext, "Next": AgendaNext,
 		"已交付": AgendaDone, "Shipped": AgendaDone, "最近完成": AgendaDone, "recently done": AgendaDone,
 	} {
-		if role, legacy := AgendaRole(head); role != want || legacy != (want == AgendaGoal || want == AgendaNow) {
+		if role, legacy := AgendaRole(head); role != want || legacy {
 			t.Errorf("%s: %q %v", head, role, legacy)
 		}
 	}
-	// The older pre-FEN-484 titles are still read, for the migration.
-	for head, want := range map[string]string{"Direction": AgendaGoal, "方向": AgendaGoal, "Focus": AgendaNow, "Current priorities": AgendaNow,
-		"Dirty work": AgendaWorking, "Routines": AgendaWorking, "Not now": AgendaLater, "Parking lot": AgendaLater} {
+	// Legacy headings (OKR, Backlog, Focus, Direction, etc.) still map for migration.
+	for head, want := range map[string]string{
+		"OKR": AgendaGoal, "OKR (2026-12-04 → 2026-12-17)": AgendaGoal,
+		"Direction": AgendaGoal, "方向": AgendaGoal,
+		"Focus": AgendaWorking, "Current priorities": AgendaWorking, "Priorities": AgendaWorking, "Now": AgendaWorking,
+		"Dirty work": AgendaWorking, "Routines": AgendaWorking,
+		"Backlog": AgendaNext, "暂缓": AgendaNext, "Later": AgendaNext, "以后": AgendaNext, "Not now": AgendaNext, "Parking lot": AgendaNext,
+	} {
 		if role, legacy := AgendaRole(head); role != want || !legacy {
 			t.Errorf("%s: %q %v", head, role, legacy)
 		}
-	}
-	if role, legacy := AgendaRole("OKR (2026-12-04 → 2026-12-17)"); role != AgendaNow || !legacy {
-		t.Fatalf("dated OKR heading must migrate: %q %v", role, legacy)
-	}
-	if role, legacy := AgendaRole("OKR"); role != AgendaNow || legacy {
-		t.Fatalf("plain OKR heading is current: %q %v", role, legacy)
 	}
 	if role, _ := AgendaRole("Users"); role != "" {
 		t.Fatal(role)
@@ -111,33 +105,32 @@ func TestAgendaOldFormat(t *testing.T) {
 	if why := AgendaOldFormat(agendaInFormat); why != "" {
 		t.Fatalf("current format: %s", why)
 	}
-	for _, body := range []string{agendaBefore, "## Goals\n- Long term direction\n## Priorities\n- [ ] Ship\n", "## Direction\n- Direction\n"} {
+	for _, body := range []string{agendaBefore, "## OKR\n- [ ] O1 Ship\n", "## Backlog\n- [ ] Later\n", "## Direction\n- Direction\n"} {
 		if why := AgendaOldFormat(body); !strings.Contains(why, "older section titles") {
 			t.Fatalf("legacy must migrate: %s", why)
 		}
 	}
-	for _, body := range []string{"## Working\n- [ ] Unlinked initiative\n", "## OKR\n- [ ] O1 Ship\n  - [ ] KR1 One result\n", "## Next\n- [ ] [O1·KR1] Thread list (FEN-1)\n", "## Shipped\n- [x] Result\n## Working\n- [ ] Work\n"} {
+	for _, body := range []string{"## Working\n- [ ] [O1·KR1] Tagged item\n", "## Goals\n- [ ] Checkbox in goal\n", "## Next\n- [ ] Thread list (FEN-1)\n", "## Shipped\n- [x] Result\n## Working\n- [ ] Work\n"} {
 		if why := AgendaOldFormat(body); why == "" {
 			t.Fatalf("invalid format accepted: %s", body)
 		}
 	}
 }
 
-// The rules every owner agent gets: the order, nesting, checkboxes, short
-// lines, meaningful top-level items and where thread keys go.
+// The rules every owner agent gets: four sections, plain-text Goals,
+// nested Working/Next/Shipped tasks, and where thread keys go.
 func TestAgendaFormatRules(t *testing.T) {
 	f := AgendaFormat()
 	for _, want := range []string{
-		"OKR / Working / Next / Backlog / Shipped", "OKR / 进行中 / 接下来 / 暂缓 / 已交付",
-		"Only human confirmation", "two or three children", "[O1·KR1]", "no separate maintenance bucket",
-		"seven days", "retain every goal", "never drop", "baseline", "two spaces per level",
+		"Goals / Working / Next / Shipped", "目标 / 进行中 / 接下来 / 已交付",
+		"human confirmation", "seven days", "Two spaces per indent level",
 	} {
 		if !strings.Contains(f, want) {
 			t.Errorf("format lacks %q", want)
 		}
 	}
-	if strings.Contains(f, "{") || strings.Contains(f, "Focus") || strings.Contains(f, "Dirty work") {
-		t.Fatalf("placeholders or older sections left:\n%s", f)
+	if strings.Contains(f, "{") || strings.Contains(f, "Focus") || strings.Contains(f, "Dirty work") || strings.Contains(f, "[O1·KR1]") {
+		t.Fatalf("placeholders or retired sections left:\n%s", f)
 	}
 	// The example in the rules is in the format itself.
 	ex := f[strings.Index(f, "Example:"):]
@@ -150,7 +143,7 @@ func TestAgendaFormatRules(t *testing.T) {
 func TestAgendaTemplateLanguage(t *testing.T) {
 	s := testStore(t)
 	en, _ := s.CreateProject(Project{Name: "Tiles"})
-	if c, err := s.Agenda(en.ID); err != nil || !strings.Contains(c.Body, "## OKR\n\n## Working\n\n## Next\n\n## Backlog\n\n## Shipped\n") {
+	if c, err := s.Agenda(en.ID); err != nil || !strings.Contains(c.Body, "## Goals\n\n## Working\n\n## Next\n\n## Shipped\n") {
 		t.Fatalf("%q %v", c.Body, err)
 	}
 	zh, _ := s.CreateProject(Project{Name: "Kiln"})
@@ -159,7 +152,7 @@ func TestAgendaTemplateLanguage(t *testing.T) {
 		t.Fatal(err)
 	}
 	c, err := s.Agenda(zh.ID)
-	if err != nil || !strings.Contains(c.Body, "## OKR\n\n## 进行中\n\n## 接下来\n\n## 暂缓\n\n## 已交付\n") {
+	if err != nil || !strings.Contains(c.Body, "## 目标\n\n## 进行中\n\n## 接下来\n\n## 已交付\n") {
 		t.Fatalf("%q %v", c.Body, err)
 	}
 	if AgendaOldFormat(c.Body) != "" {

@@ -31,14 +31,10 @@ func agendaCandidates(body string) int {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "## ") {
 			flush(-1)
-			var legacy bool
-			role, legacy = board.AgendaRole(strings.TrimPrefix(trimmed, "## "))
-			if role == board.AgendaNow && !legacy {
-				role = ""
-			}
+			role, _ = board.AgendaRole(strings.TrimPrefix(trimmed, "## "))
 			continue
 		}
-		if role != board.AgendaNow && role != board.AgendaWorking && role != board.AgendaNext {
+		if role != board.AgendaWorking && role != board.AgendaNext {
 			continue
 		}
 		text, _, done, ok := board.AgendaItem(line)
@@ -103,5 +99,5 @@ func (r Runner) dispatchPending(project string) bool {
 }
 
 func dispatchSection(state *board.AgendaDispatch) string {
-	return fmt.Sprintf("\n## Dispatch capacity\n\n%d unthreaded agenda candidates, %d working threads, target %d concurrent threads; spare capacity has persisted for %d seconds. Review and requests awaiting a decision or credentials block only their own dependent work. Search existing threads, then dispatch independent KR-linked initiatives from Working, then Next until capacity is filled. Break Next initiatives into threads without carrying [O1·KR1] or other OKR/KR terms into thread titles or bodies; when Working has no actionable work, promote the next approved initiative into Working and replenish Next within the approved OKRs. Never dispatch an objective or KR as an execution task. If no approved KR fits, ask the person in ordinary conversation. If a candidate is blocked, record its concrete dependency and continue with others.\n", state.Candidates, state.Running, state.Capacity, state.IdleSeconds)
+	return fmt.Sprintf("\n## Dispatch capacity\n\n%d unthreaded agenda candidates, %d working threads, target %d concurrent threads; spare capacity has persisted for %d seconds. Review and requests awaiting a decision or credentials block only their own dependent work. Search existing threads, then dispatch independent work from Working, then Next until capacity is filled. When Working has no actionable work, promote the next item from Next into Working and replenish Next within the project's Goals. If a candidate is blocked, record its concrete dependency and continue with others.\n", state.Candidates, state.Running, state.Capacity, state.IdleSeconds)
 }

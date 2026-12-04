@@ -152,7 +152,7 @@ func TestGlobalTasteIsShared(t *testing.T) {
 func TestSystemPromptNamesTheKnowledgeTool(t *testing.T) {
 	sp := systemPrompt
 	if !strings.Contains(sp, "- knowledge: ") || !strings.Contains(sp, "Taste and agenda:") ||
-		!strings.Contains(sp, "Five sections") || strings.Contains(sp+demandGuide, "GOAL") {
+		!strings.Contains(sp, "Four sections") || strings.Contains(sp+demandGuide, "GOAL") {
 		t.Fatal("system prompt doesn't describe the knowledge tool")
 	}
 	found := false

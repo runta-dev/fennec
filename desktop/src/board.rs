@@ -174,28 +174,6 @@ pub struct AgendaSection {
     pub title: String,
     pub role: String,
     pub body: String,
-    pub objectives: Vec<AgendaObjective>,
-    pub remainder: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct AgendaObjective {
-    pub id: String,
-    pub title: String,
-    pub results: Vec<AgendaKeyResult>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct AgendaKeyResult {
-    pub id: String,
-    pub title: String,
-    pub line: String,
-    pub current: String,
-    pub target: String,
-    pub progress: Option<f64>,
-    pub done: bool,
 }
 
 /// The project colors new projects take in turn (the mockup's).
@@ -1106,14 +1084,6 @@ pub fn agenda(project: &str) -> Result<Concept> {
 
 pub fn archive_agenda(project: &str) -> Result<Concept> {
     Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/agenda/archive"), Some(serde_json::json!({})))?)?)
-}
-
-pub fn reorder_agenda_objectives(project: &str, order: &[String]) -> Result<Concept> {
-    Ok(serde_json::from_value(call(
-        "POST",
-        &format!("/v1/projects/{project}/agenda/objectives/order"),
-        Some(serde_json::json!({ "order": order })),
-    )?)?)
 }
 
 // What the window asks the Mac daemon besides the board.

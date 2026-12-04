@@ -68,7 +68,7 @@ var fixedTemplates = map[string]struct {
 		sections:    []string{"Design", "Wording", "How work is done", "Rejected proposals"},
 	},
 	AgendaDoc: {
-		description: "Human-owned objectives and key results, followed by KR-linked initiatives in Working, Next, Backlog and Shipped. The owner agent executes initiatives and monitors measurements; only the person confirms objectives, targets and completion criteria.",
+		description: "The project's Roadmap in four sections: Goals (human-written direction), Working (active outcomes and threads), Next (queued and deferred work), and Shipped (delivered outcomes, kept up to 7 days).",
 		heading:     "Agenda",
 		// sections: AgendaTitles, in the person's language (FEN-484).
 	},
@@ -229,7 +229,6 @@ func agendaFromGoal(goal string, now time.Time, lang string) string {
 	for i, r := range agendaRoles {
 		title[r] = titles[i]
 	}
-	title[AgendaGoal] = title[AgendaNow]
 	// Each section's chunks: a GOAL.md section moved into it is one.
 	content := map[string][]string{}
 	var extra []string // other sections, in their order
@@ -237,9 +236,6 @@ func agendaFromGoal(goal string, now time.Time, lang string) string {
 	chunk := []string{}
 	flush := func() {
 		if text := strings.Trim(strings.Join(chunk, "\n"), "\n"); strings.TrimSpace(text) != "" {
-			if role == AgendaGoal {
-				text = "Objective draft (awaiting confirmation):\n" + text
-			}
 			content[section] = append(content[section], text)
 		}
 		chunk = nil
@@ -390,8 +386,7 @@ const (
 	// FEN-454 added it for the person's edits on the Knowledge page, which
 	// FEN-916 removed with its HTTP route; agents make targeted edits.
 	KnowledgeRewrite           = "rewrite"
-	KnowledgeArchiveDone       = "archive_done"
-	KnowledgeReorderObjectives = "reorder_objectives"
+	KnowledgeArchiveDone = "archive_done"
 )
 
 // A KnowledgeEdit is a targeted change to one knowledge document. Nothing
@@ -503,12 +498,6 @@ func (s Store) EditKnowledge(project string, e KnowledgeEdit) (Concept, Knowledg
 		}
 		e.By, e.Why = "user", "用户在议程里归档了最近完成"
 	}
-	if e.Action == KnowledgeReorderObjectives {
-		if e.ID != AgendaDoc {
-			return Concept{}, KnowledgeChange{}, ErrInvalid
-		}
-		e.By, e.Why = "user", "Reordered OKR objectives"
-	}
 	if !ValidKnowledgeID(e.ID) {
 		return Concept{}, KnowledgeChange{}, errKnowledgeID
 	}
@@ -562,7 +551,7 @@ func (s Store) EditKnowledge(project string, e KnowledgeEdit) (Concept, Knowledg
 		}
 		text = setGenerated(b.String()+body+"\n", e.By, now)
 		change.Summary = oneLine(title, 160)
-	case KnowledgeAppend, KnowledgeReplace, KnowledgeReplaceSection, KnowledgeSet, KnowledgeRewrite, KnowledgeArchiveDone, KnowledgeReorderObjectives:
+	case KnowledgeAppend, KnowledgeReplace, KnowledgeReplaceSection, KnowledgeSet, KnowledgeRewrite, KnowledgeArchiveDone:
 		if !exists {
 			return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: no knowledge document %s; create it first", ErrNotFound, e.ID)
 		}
@@ -577,11 +566,6 @@ func (s Store) EditKnowledge(project string, e KnowledgeEdit) (Concept, Knowledg
 				c, _ := parseConcept(e.ID, cur)
 				c.Fixed = true
 				return c, KnowledgeChange{}, s.alignArchivedAgenda(project, now)
-			}
-			if e.Action == KnowledgeReorderObjectives {
-				c, _ := parseConcept(e.ID, cur)
-				c.Fixed = true
-				return c, KnowledgeChange{}, nil
 			}
 			return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: that changes nothing in %s", ErrConflict, e.ID)
 		}
@@ -643,8 +627,6 @@ func applyKnowledgeEdit(text string, e KnowledgeEdit) (string, string, error) {
 			body = body[:section.start] + "\n" + body[section.end:]
 		}
 		return join(front, body), "Archived recently done", nil
-	case KnowledgeReorderObjectives:
-		return join(front, reorderAgendaObjectivesBody(body, e.Order)), "Reordered OKR objectives", nil
 	case KnowledgeAppend:
 		if strings.TrimSpace(e.Text) == "" {
 			return "", "", fmt.Errorf("%w: append needs text", ErrInvalid)

@@ -362,10 +362,6 @@ type Watcher struct {
 	// files a thread to fix what it saw (fix.go), without waking the owner
 	// agent, unless a thread already works on the same failure.
 	Fix *FixRule `json:"fix,omitempty"`
-	// Focus is the agenda's milestone this trigger measures (FEN-471; its
-	// line in Now since FEN-484):
-	// it fires when the number moves.
-	Focus string `json:"focus,omitempty"`
 
 	State     string     `json:"state"`
 	Created   time.Time  `json:"created"`

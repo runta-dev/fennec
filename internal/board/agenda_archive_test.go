@@ -101,37 +101,3 @@ func TestArchiveAgendaRejectsUnknownProjectAndOtherDocuments(t *testing.T) {
 		t.Fatal("archived taste")
 	}
 }
-
-func TestReorderAgendaObjectivesPreservesIDsAndFormatting(t *testing.T) {
-	store := testStore(t)
-	project, _ := store.CreateProject(Project{Name: "OKR"})
-	body := "# Agenda\n\n## OKR\n\n- [ ] O1 First objective\n  - [ ] KR1 Metric one\n  - [x] KR2 Metric two\n- [ ] O2 Second objective\n  - [ ] KR1 Metric three\n- [ ] O3 Third objective\n  - [ ] KR1 Metric four\n\n## Working\n\n- [ ] [O1·KR1] Work item\n"
-	if _, _, err := store.EditKnowledge(project.ID, KnowledgeEdit{ID: AgendaDoc, Action: KnowledgeRewrite, Text: body, Why: "fixture"}); err != nil {
-		t.Fatal(err)
-	}
-	req := httptest.NewRequest(http.MethodPost, "/v1/projects/"+project.ID+"/agenda/objectives/order", strings.NewReader(`{"order":["O3","O1","O2"]}`))
-	req.Host = "board.fennec"
-	resp := httptest.NewRecorder()
-	store.Handler().ServeHTTP(resp, req)
-	if resp.Code != http.StatusOK {
-		t.Fatalf("%d: %s", resp.Code, resp.Body.String())
-	}
-	var doc Concept
-	if err := json.Unmarshal(resp.Body.Bytes(), &doc); err != nil {
-		t.Fatal(err)
-	}
-	if len(doc.Sections) == 0 || len(doc.Sections[0].Objectives) != 3 {
-		t.Fatalf("objectives: %+v", doc.Sections)
-	}
-	got := []string{doc.Sections[0].Objectives[0].ID, doc.Sections[0].Objectives[1].ID, doc.Sections[0].Objectives[2].ID}
-	if strings.Join(got, ",") != "O3,O1,O2" {
-		t.Fatalf("order=%v, body=%s", got, doc.Body)
-	}
-	if !strings.Contains(doc.Body, "## Working\n\n- [ ] [O1·KR1] Work item") {
-		t.Fatalf("working section altered: %s", doc.Body)
-	}
-	// Repeat with same order is idempotent and does not error.
-	if _, err := store.ReorderAgendaObjectives(project.ID, []string{"O3", "O1", "O2"}); err != nil {
-		t.Fatalf("repeat reorder failed: %v", err)
-	}
-}

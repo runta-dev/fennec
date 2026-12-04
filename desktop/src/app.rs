@@ -3475,8 +3475,6 @@ impl Render for FennecWindow {
             .on_drop(cx.listener(|this, _: &rail::ProjectDrag, _, cx| this.cancel_project_drag(cx)))
             // FEN-650: so does a model dragged off its list in Settings.
             .on_drop(cx.listener(|this, _: &model_order::ModelDrag, _, cx| this.cancel_model_drag(cx)))
-            // FEN-866: so does an OKR objective dragged off the OKR tree.
-            .on_drop(cx.listener(|this, _: &agenda::OkrObjectiveDrag, _, cx| this.cancel_okr_objective_drag(cx)))
             .capture_any_mouse_up(cx.listener(|this,event:&MouseUpEvent,window,cx| {
                 if event.button==MouseButton::Left {this.finish_list_resize(window,cx);this.finish_rail_resize(window,cx);}
             }))
@@ -3493,7 +3491,6 @@ impl Render for FennecWindow {
                 if k.key == "escape" && cx.has_active_drag() {
                     this.cancel_list_resize(window,cx);
                     this.cancel_rail_resize(window,cx);
-                    this.cancel_okr_objective_drag(cx);
                     cx.stop_active_drag(window);
                     this.layout.hover = None;
                     cx.stop_propagation();

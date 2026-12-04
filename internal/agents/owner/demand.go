@@ -22,8 +22,8 @@ var demandTool = map[string]any{
 		"type": "object",
 		"properties": map[string]any{
 			"action": map[string]any{"type": "string", "enum": []string{"propose"}},
-			"title":  map[string]any{"type": "string", "description": "propose: the thread's title, in the person's language, a few words. Never include OKR/KR labels or terms (such as [O1·KR1], O1·KR1, KR, OKR, or objective)."},
-			"what":   map[string]any{"type": "string", "description": "propose: one sentence of what the thread does, in the person's language, decidable in five seconds on a phone. No internal terms or OKR/KR labels."},
+			"title":  map[string]any{"type": "string", "description": "propose: the thread's title, in the person's language, a few words."},
+			"what":   map[string]any{"type": "string", "description": "propose: one sentence of what the thread does, in the person's language, decidable in five seconds on a phone. No internal terms."},
 			"evidence": map[string]any{"type": "array", "description": "propose: 1 to 3 threads or messages it comes from, each with a short quote or summary in the person's language.",
 				"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"ref", "text"},
 					"properties": map[string]any{

@@ -35,301 +35,10 @@ const LINE: f32 = 20.0;
 /// column (14) and the gap after it (8) (#796).
 const INDENT: f32 = 22.0;
 
-fn key_result_label(result: &board::AgendaKeyResult) -> &str {
-    result.id.rsplit('·').next().unwrap_or(&result.id)
-}
-
-fn key_result_text(result: &board::AgendaKeyResult) -> &str {
-    result.line.strip_prefix(key_result_label(result)).map(str::trim_start).unwrap_or(&result.line)
-}
-
-fn okr_kr_open_key(id: &str) -> String {
-    format!("okr:kr:{id}")
-}
-
-fn okr_init_open_key(scope: &str, title: &str) -> String {
-    format!("okr:init:{scope}\u{1f}{}", strip_refs(&thread_link(title).0))
-}
-
-fn okr_shipped_open_key(scope: &str) -> String {
-    format!("okr:shipped:{scope}")
-}
-
-const OKR_UNLINKED_CLOSED_KEY: &str = "okr:unlinked:closed";
-const OKR_BACKLOG_OPEN_KEY: &str = "okr:backlog";
-
-fn outline_label(label: String) -> impl IntoElement {
-    div().flex_none().h(px(18.0)).px(px(5.0)).mt(px(1.0)).rounded(px(4.0))
-        .border_1().border_color(c("f_line"))
-        .text_size(px(10.0)).line_height(px(16.0)).font_weight(FontWeight::MEDIUM)
-        .text_color(c("f_muted")).child(label)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum InitiativeStatus {
-    Working,
-    Next,
-    Done,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct OkrThreadItem {
-    pub(crate) block_index: usize,
-    pub(crate) text: String,
-    pub(crate) check: Option<bool>,
-    pub(crate) thread: Option<u64>,
-    pub(crate) time: Option<u64>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct OkrInitiative {
-    pub(crate) block_index: usize,
-    pub(crate) kr_tag: Option<String>,
-    pub(crate) title: String,
-    pub(crate) status: InitiativeStatus,
-    pub(crate) check: Option<bool>,
-    pub(crate) thread: Option<u64>,
-    pub(crate) time: Option<u64>,
-    pub(crate) threads: Vec<OkrThreadItem>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct OkrBacklogItem {
-    pub(crate) block_index: usize,
-    pub(crate) kr_tag: Option<String>,
-    pub(crate) title: String,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct OkrTree {
-    pub(crate) objectives: Vec<board::AgendaObjective>,
-    pub(crate) remainder: String,
-    pub(crate) by_kr: HashMap<String, Vec<OkrInitiative>>,
-    pub(crate) shipped_by_kr: HashMap<String, Vec<OkrInitiative>>,
-    pub(crate) unlinked_active: Vec<OkrInitiative>,
-    pub(crate) unlinked_shipped: Vec<OkrInitiative>,
-    pub(crate) backlog: Vec<OkrBacklogItem>,
-    pub(crate) has_shipped: bool,
-}
-
-pub(crate) fn parse_kr_tag(text: &str) -> (Option<String>, String) {
-    let trimmed = text.trim();
-    if let Some(rest) = trimmed.strip_prefix('[') {
-        if let Some((tag, after)) = rest.split_once(']') {
-            let tag = tag.trim();
-            if !tag.is_empty() {
-                return (Some(tag.to_owned()), after.trim_start().to_owned());
-            }
-        }
-    }
-    (None, trimmed.to_owned())
-}
-
-fn resolve_kr_id(tag: Option<&str>, known_krs: &HashSet<String>) -> Option<String> {
-    let tag = tag?.trim();
-    if known_krs.contains(tag) {
-        return Some(tag.to_owned());
-    }
-    let normalized = tag.replace(['.', '-', ' '], "·");
-    if known_krs.contains(&normalized) {
-        return Some(normalized);
-    }
-    if let Some((primary, _)) = normalized.split_once('/') {
-        if known_krs.contains(primary) {
-            return Some(primary.to_owned());
-        }
-    }
-    None
-}
-
-impl OkrTree {
-    pub(crate) fn build(
-        doc: &board::Concept,
-        blocks: &[Block],
-        times: &[Option<u64>],
-        project_key: &str,
-    ) -> Option<Self> {
-        let mut objectives = Vec::new();
-        let mut remainder = String::new();
-        for section in &doc.sections {
-            if !section.objectives.is_empty() {
-                objectives.extend(section.objectives.iter().cloned());
-                if !section.remainder.trim().is_empty() {
-                    if !remainder.is_empty() {
-                        remainder.push('\n');
-                    }
-                    remainder.push_str(section.remainder.trim());
-                }
-            }
-        }
-        if objectives.is_empty() {
-            return None;
-        }
-        let known_krs: HashSet<String> = objectives
-            .iter()
-            .flat_map(|o| o.results.iter().map(|r| r.id.clone()))
-            .collect();
-
-        let mut tree = Self { objectives, remainder, ..Default::default() };
-        let mut role = SectionRole::Other;
-        let mut in_okr_section = false;
-        let mut current: Option<OkrInitiative> = None;
-
-        let flush = |current: &mut Option<OkrInitiative>, tree: &mut OkrTree| {
-            let Some(init) = current.take() else { return };
-            let matched = resolve_kr_id(init.kr_tag.as_deref(), &known_krs);
-            match (init.status, matched) {
-                (InitiativeStatus::Done, Some(kr)) => {
-                    tree.has_shipped = true;
-                    tree.shipped_by_kr.entry(kr).or_default().push(init);
-                }
-                (InitiativeStatus::Done, None) => {
-                    tree.has_shipped = true;
-                    tree.unlinked_shipped.push(init);
-                }
-                (_, Some(kr)) => {
-                    tree.by_kr.entry(kr).or_default().push(init);
-                }
-                (_, None) => {
-                    tree.unlinked_active.push(init);
-                }
-            }
-        };
-
-        for (i, block) in blocks.iter().enumerate() {
-            match block {
-                Block::Heading(h) => {
-                    flush(&mut current, &mut tree);
-                    role = section_role(h, &doc.sections);
-                    in_okr_section = doc.sections.iter().any(|s| s.title == *h && !s.objectives.is_empty());
-                }
-                Block::Item { depth, check, text } => {
-                    if in_okr_section {
-                        continue;
-                    }
-                    let (clean_md, thread) = item_thread(text, project_key);
-                    if role == SectionRole::Later {
-                        if *depth == 0 {
-                            let (kr_tag, title) = parse_kr_tag(&clean_md);
-                            tree.backlog.push(OkrBacklogItem { block_index: i, kr_tag, title });
-                        }
-                        continue;
-                    }
-                    let status = match role {
-                        SectionRole::Next => InitiativeStatus::Next,
-                        SectionRole::Done => InitiativeStatus::Done,
-                        _ => InitiativeStatus::Working,
-                    };
-                    if *depth == 0 {
-                        flush(&mut current, &mut tree);
-                        let (kr_tag, title) = parse_kr_tag(&clean_md);
-                        current = Some(OkrInitiative {
-                            block_index: i,
-                            kr_tag,
-                            title,
-                            status,
-                            check: *check,
-                            thread,
-                            time: times.get(i).copied().flatten(),
-                            threads: Vec::new(),
-                        });
-                    } else if let Some(init) = current.as_mut() {
-                        init.threads.push(OkrThreadItem {
-                            block_index: i,
-                            text: clean_md,
-                            check: *check,
-                            thread,
-                            time: times.get(i).copied().flatten(),
-                        });
-                    }
-                }
-                Block::Text(_) => {
-                    flush(&mut current, &mut tree);
-                }
-            }
-        }
-        flush(&mut current, &mut tree);
-
-        // Keep Working initiatives ahead of Next within each KR and unlinked group.
-        for list in tree.by_kr.values_mut() {
-            list.sort_by_key(|init| init.status == InitiativeStatus::Next);
-        }
-        tree.unlinked_active.sort_by_key(|init| init.status == InitiativeStatus::Next);
-        // Sort Shipped newest first (#868).
-        for list in tree.shipped_by_kr.values_mut() {
-            list.sort_by_key(|init| std::cmp::Reverse(init.time));
-        }
-        tree.unlinked_shipped.sort_by_key(|init| std::cmp::Reverse(init.time));
-
-        Some(tree)
-    }
-}
-
 /// #786: the fold control's column before a top-level item (a 20 px round
 /// button, one line tall, #794, and the gap after it), kept by every item of
 /// a section that has one.
 const FOLD: f32 = 28.0;
-
-/// An Objective row being dragged to reorder OKR objectives.
-#[derive(Clone)]
-pub(crate) struct OkrObjectiveDrag {
-    pub(crate) project: String,
-    pub(crate) id: String,
-    pub(crate) title: String,
-}
-
-fn okr_grip() -> Div {
-    let dot = || div().size(px(2.0)).rounded_full().bg(c("f_muted").opacity(0.8));
-    h_flex()
-        .flex_none()
-        .w(px(16.0))
-        .h(px(LINE))
-        .items_center()
-        .justify_center()
-        .gap(px(2.5))
-        .child(v_flex().gap(px(2.5)).child(dot()).child(dot()).child(dot()))
-        .child(v_flex().gap(px(2.5)).child(dot()).child(dot()).child(dot()))
-}
-
-impl Render for OkrObjectiveDrag {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        h_flex()
-            .max_w(px(360.0))
-            .items_center()
-            .gap(px(8.0))
-            .px(px(10.0))
-            .py(px(6.0))
-            .rounded(px(8.0))
-            .border_1()
-            .border_color(c("f_line"))
-            .bg(c("f_field"))
-            .shadow_lg()
-            .child(okr_grip())
-            .child(outline_label(self.id.clone()))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(13.0))
-                    .line_height(px(LINE))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(c("f_text"))
-                    .child(self.title.clone()),
-            )
-    }
-}
-
-fn reorder_objective_ids(ids: &[String], drag_id: &str, insert_before: usize) -> Vec<String> {
-    let Some(from) = ids.iter().position(|id| id == drag_id) else {
-        return ids.to_vec();
-    };
-    let mut out = ids.to_vec();
-    let item = out.remove(from);
-    let target = if insert_before > from { insert_before.saturating_sub(1) } else { insert_before };
-    out.insert(target.min(out.len()), item);
-    out
-}
 
 /// One project's agenda as last read.
 #[derive(Default)]
@@ -345,10 +54,6 @@ pub(crate) struct Agenda {
     retrying: bool,
     collapse: Option<std::time::Instant>,
     heights: std::rc::Rc<std::cell::RefCell<HashMap<usize, f32>>>,
-    /// Dragged Objective ID and the slot index (0..=len) it would land before.
-    okr_drag_hover: Option<(String, usize)>,
-    /// Optimistic Objective order shown until the board saves AGENDA.md.
-    okr_pending_order: Option<Vec<String>>,
 }
 
 #[derive(Default)]
@@ -365,764 +70,6 @@ impl Agenda {
 }
 
 impl FennecWindow {
-    fn okr_chevron(open: bool) -> AnyElement {
-        let chevron = ui::icon("chevron", 12.0, c("f_muted").opacity(0.75));
-        div()
-            .flex_none()
-            .w(px(16.0))
-            .h(px(LINE))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(if open {
-                chevron
-            } else {
-                chevron.with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2)))
-            })
-            .into_any_element()
-    }
-
-    fn okr_thread_row(
-        &self,
-        p: &Project,
-        item: &OkrThreadItem,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let request = item.thread.and_then(|n| self.requests.get(&p.id)?.iter().find(|r| r.number == n));
-        let mark = item_mark_kind(item.check, request);
-        let done = mark == ItemMark::Checkbox(true);
-        let idx = item.block_index;
-        let mark_el: AnyElement = match mark {
-            ItemMark::Running => div()
-                .id(SharedString::from(format!("agenda-running-{idx}")))
-                .debug_selector(move || format!("agenda-running-{idx}"))
-                .flex_none()
-                .w(px(14.0))
-                .h(px(18.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(super::motion_layer::spinner(SharedString::from(format!("agenda-spinner-{idx}"))))
-                .into_any_element(),
-            ItemMark::Checkbox(true) => div()
-                .id(SharedString::from(format!("agenda-ticked-{idx}")))
-                .debug_selector(move || format!("agenda-ticked-{idx}"))
-                .flex_none()
-                .w(px(14.0))
-                .h(px(18.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(ui::icon("check", 11.0, c("f_muted").opacity(0.75)))
-                .into_any_element(),
-            ItemMark::Checkbox(false) | ItemMark::Bullet => div()
-                .flex_none()
-                .w(px(14.0))
-                .h(px(18.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(div().size(px(5.0)).rounded_full().border_1().border_color(c("f_muted").opacity(0.55)))
-                .into_any_element(),
-        };
-        let label = item.thread.map(|n| format!("{}-{n}", p.key));
-        let row = h_flex()
-            .id(SharedString::from(format!("agenda-item-{idx}")))
-            .debug_selector(move || format!("agenda-item-{idx}"))
-            .w_full()
-            .items_start()
-            .gap(px(6.0))
-            .mx(px(-6.0))
-            .px(px(6.0))
-            .py(px(3.0))
-            .rounded(px(5.0))
-            .hover(|s| s.bg(c("f_line").opacity(0.5)))
-            .capture_any_mouse_down(self.roadmap_menu_handler(&item.text, cx))
-            .child(mark_el)
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(12.0))
-                    .line_height(px(18.0))
-                    .text_color(if done { c("f_muted").opacity(0.7) } else { c("f_muted") })
-                    .child(item.text.clone()),
-            )
-            .when_some(label, |row, label| {
-                row.child(
-                    div()
-                        .id(SharedString::from(format!("agenda-ref-{idx}")))
-                        .debug_selector(move || format!("agenda-ref-{idx}"))
-                        .flex_none()
-                        .h(px(18.0))
-                        .flex()
-                        .items_center()
-                        .whitespace_nowrap()
-                        .text_size(px(10.5))
-                        .text_color(c("f_muted").opacity(0.75))
-                        .child(label),
-                )
-            });
-        if let Some(n) = item.thread {
-            let project = p.id.clone();
-            row.active(|s| s.bg(c("f_line")))
-                .on_click(cx.listener(move |this, _, window, cx| this.open_thread(project.clone(), n, window, cx)))
-                .into_any_element()
-        } else {
-            row.into_any_element()
-        }
-    }
-
-    fn okr_initiative_running(&self, p: &Project, init: &OkrInitiative) -> bool {
-        let requests = self.requests.get(&p.id);
-        let is_running = |check: Option<bool>, thread: Option<u64>| {
-            let req = thread.and_then(|n| requests?.iter().find(|r| r.number == n));
-            item_mark_kind(check, req) == ItemMark::Running
-        };
-        is_running(init.check, init.thread) || init.threads.iter().any(|th| is_running(th.check, th.thread))
-    }
-
-    fn okr_initiative_view(
-        &self,
-        p: &Project,
-        scope: &str,
-        init: &OkrInitiative,
-        now: u64,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let open_set = self.agenda_open.get(&p.id);
-        let has_threads = !init.threads.is_empty();
-        let fold_key = okr_init_open_key(scope, &init.title);
-        let is_open = has_threads && open_set.is_some_and(|o| o.contains(&fold_key));
-        let is_running = self.okr_initiative_running(p, init);
-        let idx = init.block_index;
-
-        let lead: AnyElement = if has_threads {
-            Self::okr_chevron(is_open)
-        } else {
-            div().flex_none().w(px(16.0)).h(px(19.0)).into_any_element()
-        };
-
-        let row = h_flex()
-            .id(SharedString::from(format!("agenda-init-{idx}")))
-            .debug_selector(move || format!("agenda-init-{idx}"))
-            .w_full()
-            .items_start()
-            .gap(px(6.0))
-            .mx(px(-6.0))
-            .px(px(6.0))
-            .py(px(3.5))
-            .rounded(px(6.0))
-            .hover(|s| s.bg(c("f_line").opacity(0.5)))
-            .capture_any_mouse_down(self.roadmap_menu_handler(&init.title, cx))
-            .child(lead)
-            .when(is_running, |row| {
-                row.child(
-                    div()
-                        .flex_none()
-                        .w(px(14.0))
-                        .h(px(19.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(super::motion_layer::spinner(SharedString::from(format!("agenda-init-spinner-{idx}")))),
-                )
-            })
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_size(px(12.5))
-                    .line_height(px(19.0))
-                    .text_color(c("f_text"))
-                    .child(init.title.clone()),
-            )
-            .when(init.status == InitiativeStatus::Next || init.time.is_some(), |row| {
-                row.child(
-                    h_flex()
-                        .flex_none()
-                        .items_center()
-                        .gap(px(6.0))
-                        .when(init.status == InitiativeStatus::Next, |meta| {
-                            meta.child(
-                                div()
-                                    .flex_none()
-                                    .px(px(4.0))
-                                    .rounded(px(4.0))
-                                    .border_1()
-                                    .border_color(c("f_sep"))
-                                    .text_size(px(10.5))
-                                    .line_height(px(16.0))
-                                    .text_color(c("f_muted").opacity(0.8))
-                                    .child(t("agenda_section_next")),
-                            )
-                        })
-                        .when_some(init.time, |meta, ms| {
-                            meta.child(
-                                div()
-                                    .flex_none()
-                                    .h(px(19.0))
-                                    .flex()
-                                    .items_center()
-                                    .whitespace_nowrap()
-                                    .text_size(px(11.0))
-                                    .text_color(c("f_muted").opacity(0.7))
-                                    .child(crate::local_time::relative(ms, now)),
-                            )
-                        }),
-                )
-            });
-
-        let row = if has_threads {
-            let project = p.id.clone();
-            let key = fold_key.clone();
-            row.active(|s| s.bg(c("f_line")))
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle_agenda_item(&project, &key, cx)))
-                .into_any_element()
-        } else if let Some(n) = init.thread {
-            let project = p.id.clone();
-            row.active(|s| s.bg(c("f_line")))
-                .on_click(cx.listener(move |this, _, window, cx| this.open_thread(project.clone(), n, window, cx)))
-                .into_any_element()
-        } else {
-            row.into_any_element()
-        };
-
-        let mut wrap = v_flex().w_full().child(row);
-        if is_open {
-            let mut list = v_flex().w_full().pl(px(18.0)).pt(px(1.0)).gap(px(1.0));
-            for th in &init.threads {
-                list = list.child(self.okr_thread_row(p, th, cx));
-            }
-            wrap = wrap.child(list);
-        }
-        wrap.into_any_element()
-    }
-
-    fn okr_shipped_fold(
-        &self,
-        p: &Project,
-        scope: &str,
-        shipped: &[OkrInitiative],
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let key = okr_shipped_open_key(scope);
-        let is_open = self.agenda_open.get(&p.id).is_some_and(|o| o.contains(&key));
-        let project = p.id.clone();
-        let toggle_key = key.clone();
-        let toggle_id = format!("agenda-shipped-{scope}");
-        let toggle_sel = toggle_id.clone();
-
-        let toggle = h_flex()
-            .id(SharedString::from(toggle_id))
-            .debug_selector(move || toggle_sel.clone())
-            .w_full()
-            .items_center()
-            .gap(px(6.0))
-            .mx(px(-6.0))
-            .px(px(6.0))
-            .py(px(3.0))
-            .rounded(px(5.0))
-            .hover(|s| s.bg(c("f_line").opacity(0.5)))
-            .active(|s| s.bg(c("f_line")))
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle_agenda_item(&project, &toggle_key, cx)))
-            .child(Self::okr_chevron(is_open))
-            .child(
-                div()
-                    .text_size(px(11.5))
-                    .text_color(c("f_muted").opacity(0.75))
-                    .child(format!("{} {}", t("agenda_section_done"), shipped.len())),
-            );
-
-        let mut wrap = v_flex().w_full().pt(px(2.0)).child(toggle);
-        if is_open {
-            let mut list = v_flex().w_full().pl(px(18.0)).pt(px(1.0)).gap(px(1.0));
-            for init in shipped {
-                let top = OkrThreadItem {
-                    block_index: init.block_index,
-                    text: init.title.clone(),
-                    check: Some(true),
-                    thread: init.thread.or_else(|| {
-                        if init.threads.len() == 1 { init.threads[0].thread } else { None }
-                    }),
-                    time: init.time,
-                };
-                list = list.child(self.okr_thread_row(p, &top, cx));
-                if init.threads.len() > 1 || (init.threads.len() == 1 && init.thread.is_some()) {
-                    let mut sub = v_flex().w_full().pl(px(14.0)).gap(px(1.0));
-                    for th in &init.threads {
-                        sub = sub.child(self.okr_thread_row(p, th, cx));
-                    }
-                    list = list.child(sub);
-                }
-            }
-            wrap = wrap.child(list);
-        }
-        wrap.into_any_element()
-    }
-
-    pub(super) fn cancel_okr_objective_drag(&mut self, cx: &mut Context<Self>) {
-        let mut changed = false;
-        for state in self.agenda.values_mut() {
-            if state.okr_drag_hover.take().is_some() {
-                changed = true;
-            }
-        }
-        if changed {
-            cx.notify();
-        }
-    }
-
-    fn hover_okr_objective(
-        &mut self,
-        project: &str,
-        obj_index: usize,
-        event: &DragMoveEvent<OkrObjectiveDrag>,
-        cx: &mut Context<Self>,
-    ) {
-        if !event.bounds.contains(&event.event.position) {
-            return;
-        }
-        let drag = event.drag(cx);
-        if drag.project != project {
-            return;
-        }
-        let mid = event.bounds.top() + event.bounds.size.height * 0.5;
-        let slot = if event.event.position.y < mid { obj_index } else { obj_index + 1 };
-        let next = Some((drag.id.clone(), slot));
-        let state = self.agenda.entry(project.to_owned()).or_default();
-        if state.okr_drag_hover != next {
-            state.okr_drag_hover = next;
-            cx.notify();
-        }
-    }
-
-    fn drop_okr_objective(&mut self, drag: &OkrObjectiveDrag, cx: &mut Context<Self>) {
-        let project = drag.project.clone();
-        let Some(state) = self.agenda.get_mut(&project) else { return };
-        let Some((drag_id, slot)) = state.okr_drag_hover.take().filter(|(id, _)| id == &drag.id) else {
-            return;
-        };
-        let mut current_ids: Vec<String> = state
-            .doc
-            .as_ref()
-            .map(|doc| {
-                doc.sections
-                    .iter()
-                    .flat_map(|s| s.objectives.iter().map(|o| o.id.clone()))
-                    .collect()
-            })
-            .unwrap_or_default();
-        if let Some(pending) = &state.okr_pending_order {
-            current_ids.sort_by_key(|id| pending.iter().position(|p| p == id).unwrap_or(usize::MAX));
-        }
-        let new_order = reorder_objective_ids(&current_ids, &drag_id, slot);
-        if new_order == current_ids || new_order.len() < 2 {
-            cx.notify();
-            return;
-        }
-        state.okr_pending_order = Some(new_order.clone());
-        cx.notify();
-        let scope = self.board_scope.clone();
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            let target = project.clone();
-            let sent = new_order.clone();
-            let result = cx
-                .background_spawn(async move {
-                    match scope {
-                        Some(scope) => scope.run(|| board::reorder_agenda_objectives(&target, &sent)),
-                        None => board::reorder_agenda_objectives(&target, &sent),
-                    }
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                let state = this.agenda.entry(project.clone()).or_default();
-                if state.okr_pending_order.as_ref() != Some(&new_order) {
-                    return;
-                }
-                state.okr_pending_order = None;
-                match result {
-                    Ok(doc) => {
-                        state.doc = Some(doc);
-                        cx.notify();
-                        this.fetch_agenda(project, cx);
-                    }
-                    Err(error) => {
-                        tracing::warn!("reorder agenda objectives: {error}");
-                        cx.notify();
-                    }
-                }
-            });
-        }));
-    }
-
-    fn agenda_okr_tree(&self, p: &Project, tree: &OkrTree, now: u64, cx: &mut Context<Self>) -> AnyElement {
-        let open_set = self.agenda_open.get(&p.id);
-        let state = self.agenda.get(&p.id);
-        let archiving = state.is_some_and(|s| s.archiving);
-        let archive_failed = state.is_some_and(|s| s.archive_failed);
-        let active_hover = state.and_then(|s| s.okr_drag_hover.clone()).filter(|_| cx.has_active_drag());
-        let mut objectives: Vec<&board::AgendaObjective> = tree.objectives.iter().collect();
-        if let Some(pending) = state.and_then(|s| s.okr_pending_order.as_ref()) {
-            objectives.sort_by_key(|o| pending.iter().position(|id| id == &o.id).unwrap_or(usize::MAX));
-        }
-        let obj_count = objectives.len();
-        let mut root = v_flex()
-            .id("agenda-okr-tree")
-            .debug_selector(|| "agenda-okr-tree".into())
-            .w_full()
-            .on_drop(cx.listener(|this, drag: &OkrObjectiveDrag, _, cx| this.drop_okr_objective(drag, cx)));
-
-        for (oi, objective) in objectives.iter().enumerate() {
-            let quoted = format!("{} {}", objective.id, objective.title);
-            let obj_sel = format!("agenda-objective-{}", objective.id);
-            let grip_sel = format!("agenda-objective-grip-{}", objective.id);
-            let group_name = SharedString::from(format!("okr-obj-{}", objective.id));
-            let is_dragged = active_hover.as_ref().is_some_and(|(id, _)| id == &objective.id);
-            let show_top_line = active_hover.as_ref().is_some_and(|(id, slot)| id != &objective.id && *slot == oi);
-            let show_bottom_line =
-                active_hover.as_ref().is_some_and(|(id, slot)| id != &objective.id && oi + 1 == obj_count && *slot == obj_count);
-            let drag_payload = OkrObjectiveDrag {
-                project: p.id.clone(),
-                id: objective.id.clone(),
-                title: objective.title.clone(),
-            };
-
-            let grip = okr_grip()
-                .id(SharedString::from(grip_sel.clone()))
-                .debug_selector(move || grip_sel.clone())
-                .when(!is_dragged, |g| g.opacity(0.0).group_hover(group_name.clone(), |s| s.opacity(1.0)));
-
-            let header = h_flex()
-                .id(SharedString::from(obj_sel.clone()))
-                .debug_selector(move || obj_sel.clone())
-                .group(group_name)
-                .w_full()
-                .items_start()
-                .gap(px(8.0))
-                .mx(px(-6.0))
-                .px(px(6.0))
-                .py(px(4.0))
-                .rounded(px(6.0))
-                .cursor_grab()
-                .hover(|s| s.bg(c("f_line").opacity(0.5)))
-                .capture_any_mouse_down(self.roadmap_menu_handler(&quoted, cx))
-                .on_drag(drag_payload, |drag, _, _, cx| cx.new(|_| drag.clone()))
-                .child(grip)
-                .child(outline_label(objective.id.clone()))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_size(px(13.5))
-                        .line_height(px(LINE))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(c("f_text"))
-                        .child(objective.title.clone()),
-                );
-
-            let hover_project = p.id.clone();
-            let mut group = v_flex()
-                .id(SharedString::from(format!("agenda-objective-group-{}", objective.id)))
-                .relative()
-                .w_full()
-                .pt(px(if oi == 0 { 2.0 } else { 10.0 }))
-                .pb(px(10.0))
-                .sep_b()
-                .when(is_dragged, |g| g.opacity(0.4))
-                .on_drag_move::<OkrObjectiveDrag>(cx.listener(move |this, event: &DragMoveEvent<OkrObjectiveDrag>, _, cx| {
-                    this.hover_okr_objective(&hover_project, oi, event, cx);
-                }))
-                .on_drop(cx.listener(|this, drag: &OkrObjectiveDrag, _, cx| this.drop_okr_objective(drag, cx)))
-                .when(show_top_line, |g| {
-                    g.child(div().absolute().top_0().left_0().right_0().h(px(2.0)).rounded_full().bg(c("accent")))
-                })
-                .when(show_bottom_line, |g| {
-                    g.child(div().absolute().bottom_0().left_0().right_0().h(px(2.0)).rounded_full().bg(c("accent")))
-                })
-                .child(header);
-
-            let mut kr_list = v_flex().w_full().pl(px(14.0)).pt(px(4.0)).gap(px(2.0));
-            for result in &objective.results {
-                let inits = tree.by_kr.get(&result.id).map(Vec::as_slice).unwrap_or(&[]);
-                let shipped = tree.shipped_by_kr.get(&result.id).map(Vec::as_slice).unwrap_or(&[]);
-                let has_children = !inits.is_empty() || !shipped.is_empty();
-                let kr_key = okr_kr_open_key(&result.id);
-                let kr_open = has_children && open_set.is_some_and(|o| o.contains(&kr_key));
-                let kr_running = !kr_open && inits.iter().any(|i| self.okr_initiative_running(p, i));
-                let text = key_result_text(result).to_owned();
-                let quoted = format!("{} {}", result.id, text);
-                let kr_sel = format!("agenda-kr-{}", result.id);
-                let done_sel = format!("agenda-kr-done-{}", result.id);
-
-                let lead: AnyElement = if has_children {
-                    Self::okr_chevron(kr_open)
-                } else {
-                    div().flex_none().w(px(16.0)).h(px(LINE)).into_any_element()
-                };
-
-                let status_mark: AnyElement = if kr_running {
-                    let spin_id = format!("agenda-kr-spinner-{}", result.id);
-                    let spin_sel = spin_id.clone();
-                    div()
-                        .id(SharedString::from(spin_id))
-                        .debug_selector(move || spin_sel.clone())
-                        .flex_none()
-                        .size(px(14.0))
-                        .mt(px(3.0))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(super::motion_layer::spinner(SharedString::from(format!("agenda-kr-spin-{}", result.id))))
-                        .into_any_element()
-                } else {
-                    div()
-                        .flex_none()
-                        .size(px(14.0))
-                        .mt(px(3.0))
-                        .rounded(px(3.5))
-                        .border_1()
-                        .border_color(if result.done { c("f_muted").opacity(0.0) } else { c("f_muted").opacity(0.35) })
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .when(result.done, |box_el| {
-                            box_el.bg(c("f_muted").opacity(0.55)).child(
-                                div()
-                                    .id(SharedString::from(done_sel.clone()))
-                                    .debug_selector(move || done_sel.clone())
-                                    .flex()
-                                    .child(ui::icon("check", 10.0, c("f_bg"))),
-                            )
-                        })
-                        .into_any_element()
-                };
-
-                let kr_row = h_flex()
-                    .id(SharedString::from(kr_sel.clone()))
-                    .debug_selector(move || kr_sel.clone())
-                    .w_full()
-                    .items_start()
-                    .gap(px(7.0))
-                    .mx(px(-6.0))
-                    .px(px(6.0))
-                    .py(px(4.0))
-                    .rounded(px(6.0))
-                    .hover(|s| s.bg(c("f_line").opacity(0.5)))
-                    .capture_any_mouse_down(self.roadmap_menu_handler(&quoted, cx))
-                    .child(lead)
-                    .child(status_mark)
-                    .child(outline_label(key_result_label(result).to_owned()))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(13.0))
-                            .line_height(px(LINE))
-                            .text_color(if result.done { c("f_muted") } else { c("f_text") })
-                            .child(text),
-                    )
-                    .when(has_children, |row| {
-                        let badge = if !inits.is_empty() {
-                            inits.len().to_string()
-                        } else {
-                            shipped.len().to_string()
-                        };
-                        row.child(
-                            h_flex()
-                                .flex_none()
-                                .h(px(LINE))
-                                .items_center()
-                                .child(
-                                    div()
-                                        .text_size(px(11.0))
-                                        .text_color(c("f_muted").opacity(0.65))
-                                        .child(badge),
-                                ),
-                        )
-                    });
-
-                let kr_row = if has_children {
-                    let project = p.id.clone();
-                    let key = kr_key.clone();
-                    kr_row
-                        .active(|s| s.bg(c("f_line")))
-                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_agenda_item(&project, &key, cx)))
-                        .into_any_element()
-                } else {
-                    kr_row.into_any_element()
-                };
-
-                let mut kr_item = v_flex().w_full().child(kr_row);
-                if kr_open {
-                    let mut init_list = v_flex().w_full().ml(px(14.0)).pl(px(10.0)).pt(px(2.0)).gap(px(1.0)).sep_l();
-                    for init in inits {
-                        init_list = init_list.child(self.okr_initiative_view(p, &result.id, init, now, cx));
-                    }
-                    if !shipped.is_empty() {
-                        init_list = init_list.child(self.okr_shipped_fold(p, &result.id, shipped, cx));
-                    }
-                    kr_item = kr_item.child(init_list);
-                }
-                kr_list = kr_list.child(kr_item);
-            }
-            group = group.child(kr_list);
-            root = root.child(group);
-        }
-
-        // Unlinked initiatives (not matched to any KR) remain visible so nothing is dropped.
-        if !tree.unlinked_active.is_empty() || !tree.unlinked_shipped.is_empty() {
-            let unlinked_open = !open_set.is_some_and(|o| o.contains(OKR_UNLINKED_CLOSED_KEY));
-            let project = p.id.clone();
-            let header = h_flex()
-                .id("agenda-unlinked")
-                .debug_selector(|| "agenda-unlinked".into())
-                .w_full()
-                .items_center()
-                .gap(px(8.0))
-                .mx(px(-6.0))
-                .px(px(6.0))
-                .py(px(4.0))
-                .rounded(px(6.0))
-                .hover(|s| s.bg(c("f_line").opacity(0.5)))
-                .active(|s| s.bg(c("f_line")))
-                .on_click(cx.listener(move |this, _, _, cx| this.toggle_agenda_item(&project, OKR_UNLINKED_CLOSED_KEY, cx)))
-                .child(Self::okr_chevron(unlinked_open))
-                .child(outline_label(t("agenda_unlinked")))
-                .child(div().flex_1())
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(px(11.0))
-                        .text_color(c("f_muted").opacity(0.7))
-                        .child((tree.unlinked_active.len() + tree.unlinked_shipped.len()).to_string()),
-                );
-            let mut group = v_flex().w_full().py(px(10.0)).sep_b().child(header);
-            if unlinked_open {
-                let mut init_list = v_flex().w_full().ml(px(14.0)).pl(px(10.0)).pt(px(2.0)).gap(px(1.0)).sep_l();
-                for init in &tree.unlinked_active {
-                    init_list = init_list.child(self.okr_initiative_view(p, "unlinked", init, now, cx));
-                }
-                if !tree.unlinked_shipped.is_empty() {
-                    init_list = init_list.child(self.okr_shipped_fold(p, "unlinked", &tree.unlinked_shipped, cx));
-                }
-                group = group.child(init_list);
-            }
-            root = root.child(group);
-        }
-
-        if !tree.remainder.is_empty() {
-            root = root.child(
-                div()
-                    .w_full()
-                    .pt(px(8.0))
-                    .text_size(px(12.5))
-                    .line_height(px(19.0))
-                    .text_color(c("f_muted"))
-                    .child(tree.remainder.clone()),
-            );
-        }
-
-        // Bottom backlog one-liner (collapsed by default) + quiet Archive button when shipped items exist.
-        if !tree.backlog.is_empty() || tree.has_shipped {
-            let backlog_open = open_set.is_some_and(|o| o.contains(OKR_BACKLOG_OPEN_KEY));
-            let mut footer = v_flex().w_full().pt(px(8.0));
-            let footer_row = h_flex()
-                .w_full()
-                .items_center()
-                .justify_between()
-                .gap(px(8.0))
-                .when(!tree.backlog.is_empty(), |row| {
-                    let project = p.id.clone();
-                    row.child(
-                        h_flex()
-                            .id("agenda-backlog-toggle")
-                            .debug_selector(|| "agenda-backlog-toggle".into())
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap(px(8.0))
-                            .mx(px(-6.0))
-                            .px(px(6.0))
-                            .py(px(6.0))
-                            .rounded(px(6.0))
-                            .hover(|s| s.bg(c("f_line").opacity(0.5)))
-                            .active(|s| s.bg(c("f_line")))
-                            .on_click(cx.listener(move |this, _, _, cx| this.toggle_agenda_item(&project, OKR_BACKLOG_OPEN_KEY, cx)))
-                            .child(Self::okr_chevron(backlog_open))
-                            .child(
-                                div()
-                                    .text_size(px(12.5))
-                                    .text_color(c("f_muted"))
-                                    .child(t("agenda_section_later")),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(c("f_muted").opacity(0.7))
-                                    .child(tree.backlog.len().to_string()),
-                            ),
-                    )
-                })
-                .when(tree.backlog.is_empty(), |row| row.child(div().flex_1()))
-                .when(tree.has_shipped, |row| {
-                    let project = p.id.clone();
-                    row.child(
-                        h_flex()
-                            .flex_none()
-                            .items_center()
-                            .gap(px(6.0))
-                            .when(archive_failed, |r| {
-                                r.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t("agenda_archive_failed")))
-                            })
-                            .child(
-                                ui::icon_button("agenda-archive", "archive")
-                                    .debug_selector(|| "agenda-archive".into())
-                                    .opacity(if archiving { 0.4 } else { 1.0 })
-                                    .tooltip(|_, cx| cx.new(|_| ArchiveTip).into())
-                                    .on_click(cx.listener(move |this, _, _, cx| this.archive_agenda(project.clone(), cx))),
-                            ),
-                    )
-                });
-            footer = footer.child(footer_row);
-
-            if backlog_open && !tree.backlog.is_empty() {
-                let mut items = v_flex().w_full().pl(px(22.0)).pb(px(6.0)).gap(px(4.0));
-                for item in &tree.backlog {
-                    let quoted = match &item.kr_tag {
-                        Some(tag) => format!("[{tag}] {}", item.title),
-                        None => item.title.clone(),
-                    };
-                    let idx = item.block_index;
-                    items = items.child(
-                        h_flex()
-                            .id(SharedString::from(format!("agenda-backlog-{idx}")))
-                            .debug_selector(move || format!("agenda-backlog-{idx}"))
-                            .w_full()
-                            .items_start()
-                            .gap(px(7.0))
-                            .py(px(2.5))
-                            .capture_any_mouse_down(self.roadmap_menu_handler(&quoted, cx))
-                            .when_some(item.kr_tag.clone(), |r, tag| r.child(outline_label(tag)))
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .text_size(px(12.0))
-                                    .line_height(px(18.0))
-                                    .text_color(c("f_muted").opacity(0.8))
-                                    .child(item.title.clone()),
-                            ),
-                    );
-                }
-                footer = footer.child(items);
-            }
-            root = root.child(footer);
-        }
-
-        root.into_any_element()
-    }
-
     fn archive_agenda(&mut self, project: String, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
         let state = self.agenda.entry(project.clone()).or_default();
@@ -1239,46 +186,13 @@ impl FennecWindow {
         cx.notify();
     }
 
-    /// Opens OKR and every top-level item that has sub-items (the `agenda-open`
+    /// Opens every top-level item that has sub-items (the `agenda-open`
     /// shot request, preview only).
     pub(super) fn open_all_agenda_items(&mut self, project: &str, cx: &mut Context<Self>) {
         let Some(doc) = self.agenda.get(project).and_then(|a| a.doc.as_ref()).cloned() else { return };
-        let project_key = self.projects.iter().find(|p| p.id == project).map_or("", |p| p.key.as_str()).to_owned();
         let blocks = blocks(&shown_body(&doc.body));
-        let times = vec![None; blocks.len()];
-        let open = self.agenda_open.entry(project.to_owned()).or_default();
-        if let Some(tree) = OkrTree::build(&doc, &blocks, &times, &project_key) {
-            open.retain(|k| !k.starts_with("okr:o:closed:") && k != OKR_UNLINKED_CLOSED_KEY);
-            for obj in &tree.objectives {
-                for kr in &obj.results {
-                    open.insert(okr_kr_open_key(&kr.id));
-                    if let Some(inits) = tree.by_kr.get(&kr.id) {
-                        for init in inits {
-                            if !init.threads.is_empty() {
-                                open.insert(okr_init_open_key(&kr.id, &init.title));
-                            }
-                        }
-                    }
-                    if tree.shipped_by_kr.get(&kr.id).is_some_and(|v| !v.is_empty()) {
-                        open.insert(okr_shipped_open_key(&kr.id));
-                    }
-                }
-            }
-            for init in &tree.unlinked_active {
-                if !init.threads.is_empty() {
-                    open.insert(okr_init_open_key("unlinked", &init.title));
-                }
-            }
-            if !tree.unlinked_shipped.is_empty() {
-                open.insert(okr_shipped_open_key("unlinked"));
-            }
-            if !tree.backlog.is_empty() {
-                open.insert(OKR_BACKLOG_OPEN_KEY.to_owned());
-            }
-        } else {
-            let keys: Vec<String> = folds(&blocks).into_iter().filter_map(|f| f.key).collect();
-            open.extend(keys);
-        }
+        let keys: Vec<String> = folds(&blocks).into_iter().filter_map(|f| f.key).collect();
+        self.agenda_open.entry(project.to_owned()).or_default().extend(keys);
         cx.notify();
     }
 
@@ -1386,11 +300,8 @@ impl FennecWindow {
                 |md| Some(sessions::rfc3339_ms(doc.line_times.get(md)?)).filter(|&ms| ms > 0),
             );
             let now = sessions::now_ms();
-            if let Some(tree) = OkrTree::build(doc, &blocks, &times, &p.key) {
-                page.child(self.agenda_okr_tree(p, &tree, now, cx))
-            } else {
             let folds = folds(&blocks);
-            // #868, FEN-557 & FEN-628: display order is OKR → Working → Next → Backlog → Shipped,
+            // #868, FEN-919: display order is Goals → Working → Next → Shipped,
             // with Shipped items sorted newest first by the times shown.
             let order = shown_order_with_sections(&blocks, &times, &doc.sections);
             let mut done = false;
@@ -1446,8 +357,6 @@ impl FennecWindow {
                     }
                     Block::Item { depth, check, text: md } => {
                         let (md, thread) = item_thread(&md, &p.key);
-                        let kr = md.strip_prefix('[').and_then(|rest| rest.split_once("] "))
-                            .filter(|(tag, _)| tag.starts_with('O') && tag.contains("·KR"));
                         // #790: a sub-item shows its thread's number at its end; a top-level item doesn't.
                         let label = thread.filter(|_| depth > 0).map(|n| format!("{}-{n}", p.key));
                         let request = thread.and_then(|n| self.requests.get(&p.id)?.iter().find(|r| r.number == n));
@@ -1508,11 +417,7 @@ impl FennecWindow {
                                             .flex_1()
                                             .flex_basis(px(180.0))
                                             .min_w_0()
-                                            .child(h_flex().w_full().items_start().gap(px(8.0))
-                                                .when_some(kr, |row, (tag, _)| row.child(div().flex_none().pt(px(2.0)).text_size(px(11.0))
-                                                    .font_weight(FontWeight::MEDIUM).text_color(c("f_muted")).child(tag.to_owned())))
-                                                .child(div().flex_1().min_w_0()
-                                                    .child(text(i, kr.map_or(md.as_str(), |(_, title)| title), color, cx)))),
+                                            .child(text(i, &md, color, cx)),
                                     )
                                     .when(label.is_some() || times[i].is_some(), |content| {
                                         content.child(
@@ -1597,7 +502,6 @@ impl FennecWindow {
                 doc_el = doc_el.child(row);
             }
             page.child(doc_el)
-            }
         };
         page.into_any_element()
     }
@@ -1920,15 +824,13 @@ pub(crate) fn row_times(
     out
 }
 
-/// FEN-557: canonical roadmap section roles, mapping both current and legacy
-/// AGENDA.md headings (Chinese and English) to localized titles and display order.
+/// FEN-919: canonical four-section roadmap roles (Goals, Working, Next, Shipped),
+/// mapping current and legacy AGENDA.md headings to localized titles and display order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SectionRole {
     Goal,
-    Now,
     Working,
     Next,
-    Later,
     Done,
     Other,
 }
@@ -1937,10 +839,8 @@ impl SectionRole {
     pub(crate) fn from_role_str(role: &str) -> Self {
         match role.trim().to_ascii_lowercase().as_str() {
             "goal" => Self::Goal,
-            "now" => Self::Now,
-            "working" => Self::Working,
-            "next" => Self::Next,
-            "later" => Self::Later,
+            "working" | "now" => Self::Working,
+            "next" | "later" => Self::Next,
             "done" => Self::Done,
             _ => Self::Other,
         }
@@ -1948,28 +848,22 @@ impl SectionRole {
 
     pub(crate) fn from_heading(heading: &str) -> Self {
         let h = heading.trim().to_lowercase();
-        if h == "okr" || h.starts_with("okr (") || h.starts_with("okr（") { return Self::Now; }
         match h.as_str() {
             "goals" | "goal" | "目标" => return Self::Goal,
-            "priorities" | "当前优先级" | "now" | "现在" => return Self::Now,
             "working" | "进行中" => return Self::Working,
-            "upcoming milestones" | "后续里程碑" | "next" | "接下来" => return Self::Next,
-            "backlog" | "deferred" | "暂缓" | "later" | "以后" => return Self::Later,
+            "next" | "接下来" => return Self::Next,
             "shipped" | "已交付" | "recently done" | "最近完成" | "done" => return Self::Done,
             _ => {}
         }
-        const LEGACY: [(&str, SectionRole); 11] = [
+        const LEGACY: [(&str, SectionRole); 8] = [
             ("direction", SectionRole::Goal),
             ("方向", SectionRole::Goal),
             ("what the project is for", SectionRole::Goal),
-            ("focus", SectionRole::Now),
-            ("重点", SectionRole::Now),
-            ("焦点", SectionRole::Now),
-            ("current priorities", SectionRole::Now),
             ("routines", SectionRole::Working),
             ("dirty work", SectionRole::Working),
-            ("not now", SectionRole::Later),
-            ("parking lot", SectionRole::Later),
+            ("upcoming milestones", SectionRole::Next),
+            ("后续里程碑", SectionRole::Next),
+            ("not now", SectionRole::Next),
         ];
         if let Some((_, role)) = LEGACY.iter().find(|(name, _)| h == *name) {
             return *role;
@@ -1982,24 +876,19 @@ impl SectionRole {
 
     pub(crate) fn rank(self) -> usize {
         match self {
-            Self::Goal => 1,
-            Self::Now => 0,
-            Self::Working => 2,
-            Self::Next => 3,
-            Self::Later => 4,
-            Self::Done => 5,
-            Self::Other => 6,
+            Self::Goal => 0,
+            Self::Working => 1,
+            Self::Next => 2,
+            Self::Done => 3,
+            Self::Other => 4,
         }
     }
 
     pub(crate) fn display_title(self, raw: &str) -> String {
-        if self == Self::Now && raw.to_lowercase().starts_with("okr") { return t("agenda_section_now"); }
         match self {
             Self::Goal => t("agenda_section_goal"),
-            Self::Now => t("agenda_section_now"),
             Self::Working => t("agenda_section_working"),
             Self::Next => t("agenda_section_next"),
-            Self::Later => t("agenda_section_later"),
             Self::Done => t("agenda_section_done"),
             Self::Other => raw.to_owned(),
         }
@@ -2305,52 +1194,32 @@ mod tests {
         assert_eq!(shown_order(&b, &t), vec![8, 9, 10, 0, 6, 7, 1, 3, 4, 2, 5]);
     }
 
-    #[test]
-    fn key_result_lines_keep_their_complete_text() {
-        let result = board::AgendaKeyResult {
-            id: "O3·KR2".into(),
-            title: "Rescues".into(),
-            line: "KR2 Rescues: 21 → at most 1, review within half a day".into(),
-            current: "21".into(),
-            target: "at most 1, review within half a day".into(),
-            ..Default::default()
-        };
-        assert_eq!(super::key_result_label(&result), "KR2");
-        assert_eq!(super::key_result_text(&result), "Rescues: 21 → at most 1, review within half a day");
-    }
-
-    /// FEN-557, FEN-628 & FEN-788: old and new headings in both languages map to the canonical
-    /// roles, render in OKR → Working → Next → Backlog → Shipped order, and carry localized titles.
+    /// FEN-919: headings in both languages map to the four canonical roles,
+    /// render in Goals → Working → Next → Shipped order, and carry localized titles.
     #[test]
     fn old_and_new_headings_map_to_roadmap_roles_and_order() {
         use super::{shown_order, SectionRole};
         for (heading, want) in [
             ("目标", SectionRole::Goal), ("Goal", SectionRole::Goal), ("Goals", SectionRole::Goal), ("Direction", SectionRole::Goal),
-            ("现在", SectionRole::Now), ("Now", SectionRole::Now), ("当前优先级", SectionRole::Now), ("Priorities", SectionRole::Now), ("Focus", SectionRole::Now),
             ("进行中", SectionRole::Working), ("Working", SectionRole::Working), ("Routines", SectionRole::Working), ("Dirty work", SectionRole::Working),
             ("接下来", SectionRole::Next), ("Next", SectionRole::Next), ("后续里程碑", SectionRole::Next), ("Upcoming milestones", SectionRole::Next),
-            ("以后", SectionRole::Later), ("Later", SectionRole::Later), ("暂缓", SectionRole::Later), ("Backlog", SectionRole::Later), ("Deferred", SectionRole::Later), ("Not now", SectionRole::Later),
             ("最近完成", SectionRole::Done), ("Recently done", SectionRole::Done), ("已交付", SectionRole::Done), ("Shipped", SectionRole::Done),
             ("Custom", SectionRole::Other),
         ] {
             assert_eq!(SectionRole::from_heading(heading), want, "{heading}");
         }
         assert_eq!(SectionRole::from_role_str("working"), SectionRole::Working);
-        assert_eq!(SectionRole::Now.display_title("OKR (12-04 → 12-17)"), "OKR");
-        let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 进行中\n- [ ] w\n## 现在\n- [ ] n\n## 接下来\n- [ ] nx\n## 以后\n- l\n");
-        // 0 Goal, 1 g, 2 Done, 3 d1, 4 d2, 5 Working, 6 w, 7 Now, 8 n, 9 Next, 10 nx, 11 Later, 12 l
-        let t = [None, None, None, Some(10), Some(50), None, None, None, None, None, None, None, None];
-        assert_eq!(shown_order(&b, &t), vec![7, 8, 0, 1, 5, 6, 9, 10, 11, 12, 2, 4, 3]);
+        let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 进行中\n- [ ] w\n## 接下来\n- [ ] nx\n");
+        // 0 Goal, 1 g, 2 Done, 3 d1, 4 d2, 5 Working, 6 w, 7 Next, 8 nx
+        let t = [None, None, None, Some(10), Some(50), None, None, None, None];
+        assert_eq!(shown_order(&b, &t), vec![0, 1, 5, 6, 7, 8, 2, 4, 3]);
         for (key, en, zh) in [
-            ("agenda", "OKR", "OKR"),
-            ("agenda_section_goal", "Objective drafts", "目标草案"),
-            ("agenda_section_now", "OKR", "OKR"),
+            ("agenda", "Roadmap", "路线图"),
+            ("agenda_section_goal", "Goals", "目标"),
             ("agenda_section_working", "Working", "进行中"),
             ("agenda_section_next", "Next", "接下来"),
-            ("agenda_section_later", "Backlog", "暂缓"),
             ("agenda_section_done", "Shipped", "已交付"),
-            ("agenda_unlinked", "Unlinked", "未挂 KR"),
-            ("agenda_metrics", "Roadmap alignment", "Roadmap 对齐"),
+            ("agenda_empty", "No roadmap yet", "还没有路线图"),
         ] {
             assert_eq!(crate::i18n::text_in(key, "en-US"), en, "{key} en-US");
             assert_eq!(crate::i18n::text_in(key, "zh-CN"), zh, "{key} zh-CN");
