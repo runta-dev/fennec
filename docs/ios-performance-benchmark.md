@@ -143,10 +143,10 @@ OS/Xcode, UTC sample timestamps, fixture workload and measurement boundary.
 The local-rendering test has no remote server/provider/region; client location
 and ISP are explicitly unknown. Do not report it as WAN or physical-device latency.
 
-The 04:30 (UTC+8) timer runs the new suite after the existing suites. The existing
-`ios-perf-guard-nightly` Routine consumes the same `status.txt` and automatically
-opens repair requests for budget failures, missing samples or sustained
-regressions. Worker exclusion covers the shared fixture/output paths. Harness
+The on-demand runner runs the new suite after the existing suites. FEN-936
+disables the 04:30 (UTC+8) timer; old `status.txt` reports describe their recorded
+commit and measurement window, not current main. Worker exclusion covers the
+shared fixture/output paths. Harness
 failures now write `FAIL` instead of leaving a stale previous `PASS`.
 The native-framework cache key includes `mobile`, shared `internal` packages,
 `third_party`, `go.mod` and `go.sum`; changing shared Go code cannot silently
@@ -167,9 +167,9 @@ Evaluated by `scripts/ios-perf-guard/judge.go`:
 - **Workload growth (`workload`, FEN-835)**: the nightly fixture is regenerated from the live board, so a regression can come from more data rather than slower code. Before judging, `nightly.sh` asks `judge -dry` for each two-run regression's last good commit (`since`) and measures that commit on the same fixture (results in `raw/<run>/ab-<sha>/`). A regression stays a failure only when the new median is still `> 20%` and over the slack above the old commit's median. Otherwise it is listed under "Workload growth" in `latest.md` (`GROWTH` in the table, `workload_growth=` in `status.txt`) and does not fail the run; the metric's baseline restarts at that run. Budgets are never relaxed: a p95 over budget fails regardless. If the old commit produces no samples, the regression stays a failure with the A/B note.
 - **Missing metric (`missing`)**: fails if any expected metric has zero samples.
 
-## 4. Nightly Guard & Result Files
+## 4. On-demand Guard & Result Files
 
-Runs nightly on the cloud computer via `ios-perf-guard.timer` (`04:30 UTC+8`), executing on Jarvis's dedicated `FennecPerfGuard` iPhone 18 Pro Simulator clone via `scripts/ios-perf-guard/nightly.sh`.
+Runs on demand on the cloud computer, executing on Jarvis's dedicated `FennecPerfGuard` iPhone 18 Pro Simulator clone via `scripts/ios-perf-guard/nightly.sh`. FEN-936 disables `ios-perf-guard.timer`; reproducible service/timer definitions and retirement instructions live in `deploy/perf-guard/`.
 
 Results are stored in `~/.fen/ios-perf-guard/` on the cloud computer:
 - `status.txt`: single-line summary (`PASS | ...` or `FAIL | ...`) suitable for a Routine monitor.

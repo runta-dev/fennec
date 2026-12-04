@@ -1,7 +1,7 @@
 name: Static checks
 on:
-  schedule:
-    - cron: '*/15 * * * *'
+  push:
+    branches: [main]
   workflow_dispatch:
 concurrency:
   group: static-checks-main

@@ -42,6 +42,7 @@ macos-run: macos
 
 .PHONY: check-ui test-connector
 check-ui:
+	python3 scripts/tests/ci-guard.py
 	node --test website/deploy/ssh-tunnel.test.js
 	node --test website/deploy/preparation-failure.test.js
 	node --test website/deploy/telemetry.test.js
@@ -67,28 +68,7 @@ check-ui:
 	node --check native/macos/UI/menus.js
 	node --check native/macos/UI/terminal.js
 	node --check native/macos/UI/terminal-links.js
-	node scripts/tests/terminal-bridge.cjs
-	node scripts/tests/terminal-localization.cjs
-	node scripts/tests/menu-state.cjs
-	node scripts/tests/session-status.cjs
-	node scripts/tests/session-detail.cjs
-	node scripts/tests/session-row.cjs
-	node scripts/tests/control-shape.cjs
-	node scripts/tests/preparation-state.cjs
-	node scripts/tests/login-state.cjs
-	node scripts/tests/appearance-state.cjs
-	node scripts/tests/account-menu.cjs
-	node scripts/tests/takeover-state.cjs
-	node scripts/tests/get-started-state.cjs
-	node scripts/tests/fox-motion.cjs
-	node scripts/tests/updater-state.cjs
-	node scripts/tests/browser-paste.cjs
-	node scripts/tests/developer-mode.cjs
-	node scripts/tests/agents-wrapped.cjs
-	node scripts/tests/sandbox-audit-state.cjs
-	node scripts/tests/onboarding-state.cjs
-	node scripts/tests/runtime-metrics.cjs
-	node scripts/tests/computers-page.cjs
+	@set -e; for test in scripts/tests/*.cjs; do node "$$test"; done
 	node desktop/src/app/computer_chrome.test.cjs
 	node --test internal/computer/web/client.test.cjs
 

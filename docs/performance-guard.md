@@ -9,7 +9,9 @@ sending + long-poll wake, Mark done status changes, Monitors, and Roadmap on a
 synthetic board sized like a real account (30 projects, 500-message channel with
 ~1.7 KB messages, 300 threads). Any median or worst time over budget fails CI.
 
-**Every night (cloud computer, `perf-guard.timer`, 04:10 UTC+8):**
+**On demand (cloud computer; timer disabled by FEN-936):**
+Unit definitions and retirement instructions live in `deploy/perf-guard/`.
+The historical reports are retained and are not a current health signal.
 `scripts/perf-guard/nightly.sh` measures `origin/main` end to end and appends to
 history. It needs no interactive account and wakes no owner agent.
 

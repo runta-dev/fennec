@@ -2,10 +2,12 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/bin:$HOME/go/bin:$PATH"
+if [ "${FENNEC_CI_GUARD_ACTIVE:-}" != 1 ]; then
+  exec sh scripts/ci-guard.sh --label ios -- bash scripts/check-ios.sh "$@"
+fi
 export FENNEC_TEST_MODE=1
 export GOMAXPROCS="${GOMAXPROCS:-2}"
 export GOFLAGS="${GOFLAGS:--p=2}"
-. ./scripts/macos-ci-cache.sh
 . ./scripts/ios-validation-settings.sh
 output="$ios_validation_root"
 mkdir -p "$output"
@@ -15,9 +17,9 @@ tag=ci-ios
 sha=$(git rev-parse HEAD)
 pool_acquire
 trap 'result=$?; pool_event "finished:$result"' EXIT
-command -v gomobile >/dev/null || go install golang.org/x/mobile/cmd/gomobile
-command -v gobind >/dev/null || go install golang.org/x/mobile/cmd/gobind
-bash scripts/long-verify.sh --startup 30m --total 40m -- make ios
+command -v gomobile >/dev/null || go install golang.org/x/mobile/cmd/gomobile 9>&-
+command -v gobind >/dev/null || go install golang.org/x/mobile/cmd/gobind 9>&-
+make ios 9>&-
 device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name == "Fennec Nightly Tests")][0].udid // empty')
 if [ -z "$device" ]; then
   device_type="${FENNEC_NIGHTLY_DEVICE_TYPE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}"
@@ -40,4 +42,4 @@ xcrun simctl erase "$device"
 # with its own fixture in /tmp/fennec-ios-perf (owned by that user, 0700).
 bash scripts/verify-ios.sh "$device" \
   -skip-testing:FennecTests/IOSPerformanceBenchmarkTests \
-  -skip-testing:FennecUITests/IOSLaunchPerformanceUITests
+  -skip-testing:FennecUITests/IOSLaunchPerformanceUITests 9>&-

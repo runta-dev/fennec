@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the Fennec iOS performance guard nightly at 04:30 (UTC+8)
+
+[Timer]
+OnCalendar=*-*-* 20:30:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target

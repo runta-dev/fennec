@@ -10,10 +10,10 @@ const byoc = fs.readFileSync(path.join(root, ".github/workflows/byoc-image.yml")
 const visuals = fs.readFileSync(path.join(root, ".github/workflows/desktop-archive-visual.yml"), "utf8");
 const staticChecks = fs.readFileSync(path.join(root, ".github/workflows/static-checks.yml"), "utf8");
 
-test("ordinary main pushes do not start per-change validation", () => {
+test("full test suites remain nightly", () => {
   assert.equal(fs.existsSync(path.join(root, ".github/workflows/ci.yml")), false);
   assert.doesNotMatch(nightly, /^  (push|pull_request):/m);
-  assert.doesNotMatch(staticChecks, /^  (push|pull_request):/m);
+  assert.doesNotMatch(staticChecks, /^  pull_request:/m);
   assert.doesNotMatch(visuals, /^  push:/m);
   assert.doesNotMatch(byoc, /^  pull_request:|branches: \[main\]/m);
   assert.match(byoc, /tags: \['byoc-v\*'\]/);
@@ -34,12 +34,13 @@ test("nightly runs main on existing machines and preserves failures", () => {
   assert.match(nightly, /run_tests: true/);
 });
 
-test("static checks run periodically on main without nightly in the name", () => {
+test("static checks run on main pushes without nightly in the name", () => {
   const nameMatch = staticChecks.match(/^name:\s*(.+)$/m);
   assert.ok(nameMatch, "static-checks.yml must declare a workflow name");
   assert.equal(nameMatch[1].trim(), "Static checks");
   assert.doesNotMatch(nameMatch[1], /nightly/i);
-  assert.match(staticChecks, /^  schedule:/m);
+  assert.doesNotMatch(staticChecks, /^  schedule:/m);
+  assert.match(staticChecks, /^  push:\n    branches: \[main\]/m);
   assert.match(staticChecks, /^  workflow_dispatch:/m);
   assert.match(staticChecks, /cancel-in-progress: false/);
   assert.match(staticChecks, /make check-gofmt/);

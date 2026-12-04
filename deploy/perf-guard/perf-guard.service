@@ -1,0 +1,11 @@
+[Unit]
+Description=Fennec nightly performance guard (FEN-600, docs/performance-guard.md)
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+# The script comes from origin/main each night, so changes to it ship with main.
+ExecStart=/bin/bash -c 'git -C /root/repos/runta-dev/fennec fetch -q origin main && git -C /root/repos/runta-dev/fennec show origin/main:scripts/perf-guard/nightly.sh > /root/.local/bin/perf-guard-nightly && exec bash /root/.local/bin/perf-guard-nightly'
+TimeoutStartSec=2h
+Nice=5
