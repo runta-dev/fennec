@@ -213,6 +213,9 @@ impl DerivedCache {
                 .collect();
             let body = if m.agent && m.author == "owner" && matches!(m.notice.as_str(), "reply_failed" | "reply_retrying") {
                 crate::i18n::t(&m.notice).into()
+            } else if m.agent && m.author == "owner" && m.notice == "agent_sign_in" {
+                // FEN-902: no agent account can answer on the cloud computer.
+                crate::i18n::t("channel_sign_in_agent_hint").into()
             } else if !m.agent {
                 // FEN-675: the person's own lines stay as they typed them.
                 super::bubbles::keep_typed_lines(rest).into()

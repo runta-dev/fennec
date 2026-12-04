@@ -5,11 +5,14 @@ import (
 	"testing"
 )
 
-func TestShouldSyncAgentToCloudOptInOnly(t *testing.T) {
+// FEN-902: the Mac's sign-ins reach the cloud computer (and its Magpie)
+// unless the person signed the agent out there; a Mac without Magpie used
+// to upload nothing, which left the owner agent with no model.
+func TestShouldSyncAgentToCloudUnlessOptedOut(t *testing.T) {
 	dir := t.TempDir()
 	home := t.TempDir()
-	if ShouldSyncAgentToCloud(dir, "owner", "runtime", home, "codex") {
-		t.Fatal("unset must not sync")
+	if !ShouldSyncAgentToCloud(dir, "owner", "runtime", home, "codex") {
+		t.Fatal("unset must sync")
 	}
 	if err := SetCloudSyncPreference(dir, "owner", "runtime", "codex", CloudSyncOptedIn); err != nil {
 		t.Fatal(err)
@@ -17,14 +20,14 @@ func TestShouldSyncAgentToCloudOptInOnly(t *testing.T) {
 	if !ShouldSyncAgentToCloud(dir, "owner", "runtime", home, "codex") {
 		t.Fatal("opted_in must sync")
 	}
-	if ShouldSyncAgentToCloud(dir, "owner", "runtime", home, "claude") {
-		t.Fatal("other agents stay unset")
-	}
 	if err := SetCloudSyncPreference(dir, "owner", "runtime", "codex", CloudSyncOptedOut); err != nil {
 		t.Fatal(err)
 	}
 	if ShouldSyncAgentToCloud(dir, "owner", "runtime", home, "codex") {
 		t.Fatal("opted_out must not sync")
+	}
+	if !ShouldSyncAgentToCloud(dir, "owner", "runtime", home, "claude") {
+		t.Fatal("other agents stay unset and sync")
 	}
 }
 

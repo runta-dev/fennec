@@ -117,7 +117,7 @@ Who measures what today:
 
 | Client | Operations and events |
 | --- | --- |
-| Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang` |
+| Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang` |
 | Fennec Desktop | `project_switch`, `channel_open`, and the service's operations above for the requests it makes |
 | `fen` command line | the same service operations, as `client` = `cli` |
 | iOS | nothing yet |
@@ -143,6 +143,24 @@ preparation, with `step` (the stage it is on: `allocating`,
 `migrating_credentials`, `installing_session_service`, `installing_magpie`,
 `starting_magpie`, `configuring_routes`, `agents_installed`, or one of the
 steps above), `duration_ms` and `attempts`.
+
+### `credential_import`
+
+Each preparation gives the cloud computer's agents, and the Magpie there that
+the project's agent answers through, the agent sign-ins found on this device
+(including when this Mac has no Magpie). Only these fields are sent, never an
+account name, an email or a credential:
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `step` | Whether any sign-in reached the cloud computer | `imported`, `no_credentials` |
+| `accounts` | How many agents are signed in on the cloud computer afterwards | number |
+| `magpie` | Whether a local Magpie's accounts were included | `true`, `false` |
+| `outcome`, `error`, `duration_ms` | as above | |
+
+`no_credentials` with `accounts` = 0 means no agent can answer on the cloud
+computer; the project channel then asks you to sign in to an agent in the
+menu bar (owner event `owner_notice`, see [Owner telemetry](owner-telemetry.md)).
 
 ### `ui_hang`
 

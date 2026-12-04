@@ -28,8 +28,10 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		mu.Lock()
 		defer mu.Unlock()
 		life, _, epoch, ok := s.account.Session()
-		if !ok || !settings.snapshot().(desktopPreferences).Magpie {
-			return nil, fmt.Errorf("Enable Magpie to open its control panel")
+		// FEN-902: this is the cloud computer's Magpie, which always runs,
+		// so a Mac without Magpie can still add accounts in Providers.
+		if !ok {
+			return nil, fmt.Errorf("Sign in to Runta first")
 		}
 		s.mu.Lock()
 		channel, current, id := s.channel, s.epoch, s.config.RuntimeID
@@ -41,7 +43,7 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 			s.mu.Lock()
 			same := s.epoch == epoch && s.config.RuntimeID == id
 			s.mu.Unlock()
-			return same && life.Err() == nil && settings.snapshot().(desktopPreferences).Magpie
+			return same && life.Err() == nil
 		}
 		dial := func(ctx context.Context) (net.Conn, error) {
 			if !valid() {

@@ -308,7 +308,13 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 			delete(running, d.project)
 			if d.unavailable != nil {
 				retries[d.project]++
-				if retries[d.project] > 3 && !errors.Is(d.unavailable, errUnavailable) {
+				if errors.Is(d.unavailable, errNoModel) {
+					// FEN-902: no usable model is the person's to fix, not
+					// a failure to retry quietly: say so once, keep the
+					// messages and look again until a sign-in arrives.
+					r.noteNoModel(d.project, d.traces)
+				}
+				if retries[d.project] > 3 && !errors.Is(d.unavailable, errUnavailable) && !errors.Is(d.unavailable, errNoModel) {
 					for _, trace := range d.traces {
 						fields := trace.Fields()
 						fields["attempts"] = retries[d.project]
@@ -381,6 +387,47 @@ func (r Runner) start(ctx context.Context, project string, c board.MainChannel, 
 		}
 	}
 	return runDone{project: project, through: through, unavailable: err, traces: traces.snapshot()}
+}
+
+// noteNoModel posts the sign-in notice when no model can answer, once
+// until the owner agent next replies: a retry does not repeat it, and a
+// restarted runner finds it already in the channel.
+func (r Runner) noteNoModel(project string, traces []telemetry.Trace) {
+	c, err := r.Store.Main(project)
+	if err != nil {
+		return
+	}
+	if noModelNoticed(c.Messages) {
+		return
+	}
+	started := time.Now()
+	_, err = r.Store.PostMainReply(project, board.MainReply{Text: board.MainSignInText, Notice: board.MainSignInNotice, Notify: true})
+	for _, trace := range traces {
+		fields := trace.Fields()
+		fields["step"] = "no_model"
+		telemetry.Lifecycle("owner_notice", started, err, fields)
+	}
+	if err != nil {
+		log.Printf("main channel %s: sign-in notice: %v", project, err)
+	}
+}
+
+// noModelNoticed reports whether the sign-in notice is in the channel since
+// the owner agent's last reply.
+func noModelNoticed(messages []board.MainMessage) bool {
+	for i := len(messages) - 1; i >= 0; i-- {
+		m := messages[i]
+		if !m.Agent || m.Author != "owner" || m.System {
+			continue
+		}
+		if m.Notice == board.MainSignInNotice {
+			return true
+		}
+		if m.Notice == "" {
+			return false
+		}
+	}
+	return false
 }
 
 func hasNewPersonMessage(messages []board.MainMessage, through int) bool {

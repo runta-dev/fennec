@@ -58,6 +58,17 @@ var ErrNotMagpie = errors.New("not the Magpie gateway")
 // errUnavailable is Magpie not answering: not running, or not yet up.
 var errUnavailable = errors.New("Magpie is unavailable")
 
+// errNoModel is Magpie answering with none of the owner's models: no agent
+// account or API key it can use has reached the cloud computer (FEN-902).
+// The runner keeps the messages, tells the person to sign in, and tries
+// again until a sign-in arrives.
+var errNoModel error = noModelError{}
+
+type noModelError struct{}
+
+func (noModelError) Error() string         { return "Magpie has no model the owner agent can use" }
+func (noModelError) TelemetryKind() string { return "no_model" }
+
 // checkMagpieURL accepts only Magpie's endpoint.
 func checkMagpieURL(raw string) error {
 	u, err := url.Parse(raw)
@@ -316,7 +327,7 @@ func (m *Magpie) verify(ctx context.Context) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: %s lists none of the models %s", ErrNotMagpie, MagpieURL, strings.Join(m.candidates(), ", "))
+	return fmt.Errorf("%w: %w: %s lists none of the models %s", errNoModel, ErrNotMagpie, MagpieURL, strings.Join(m.candidates(), ", "))
 }
 
 // chatMessage is one message of the OpenAI chat format.

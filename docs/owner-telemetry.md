@@ -31,13 +31,16 @@ mistaking a reply's board ID for the input message.
 | `owner_model_started/owner_model_finished` | Logical model call, including gateway checks and HTTP retries; completed counts include errors/cancellation, not just successful answers |
 | `owner_model_retry/owner_model_fallback` | Retryable HTTP response or model fallback; normalized error only, no model/provider/account names |
 | `owner_reply_persisted` | Reply persistence attempt, elapsed around the board write; only `outcome=ok` confirms persistence |
-| `owner_retry_scheduled/owner_retry_exhausted` | Runner retry decision; attempts and delay on scheduled retries; unavailable gateways retain the existing unbounded backoff policy |
+| `owner_retry_scheduled/owner_retry_exhausted` | Runner retry decision; attempts and delay on scheduled retries; unavailable gateways and `error=no_model` retain the unbounded backoff policy |
+| `owner_notice` | `step=no_model`: Magpie answers but lists none of the owner's models (no agent account or API key on the cloud computer); the owner posted the sign-in notice, once until its next reply (FEN-902) |
 | `owner_usage_finished` | Completion metadata for the local usage write: calls with usage, missing usage, and whether the file was written; the file itself is never sent |
 | `client_reply_received` | Desktop or iOS successfully decodes a traced reply; elapsed since original board acceptance |
 | `client_reply_displayed` | Desktop paint intersects the visible viewport, or iOS message view appears; elapsed since original board acceptance |
 
 `outcome` is `ok`, `failed`, `timeout`, or `canceled`. Errors use only schema
-enums, including `auth`, `quota`, `rate_limited`, and `provider`. Model call
+enums, including `auth`, `quota`, `rate_limited`, `provider`, and `no_model`
+(Magpie lists none of the owner's models: nothing to answer with, as opposed
+to `network`, Magpie not answering at all). Model call
 start/completion counters are cumulative within a run. A present completed
 run with zero calls is different from a missing completion event. Missing
 usage is also different from zero usage. A process crash cannot emit its own
@@ -79,7 +82,8 @@ Columns are appended, not reused. `blob16=user_id`, `blob17=project_id`,
 `double8=occurred_at_ms`, `double9=calls_started`, `double10=calls_completed`,
 `double11=calls_with_usage`, `double12=missing_usage`,
 `double13=usage_written`, `double14=retry_delay_ms`, `double15=in_flight`,
-`double16=last_completion_ms`, `double17=instrumentation`.
+`double16=last_completion_ms`, `double17=instrumentation`,
+`double18=accounts`, `double19=magpie` (Mac `credential_import`, FEN-902).
 Existing columns include `blob1=event`, `blob2=client`, `blob3=version`,
 `blob7=install_id`, `blob8=session_id`, `blob9=op`, `blob10=outcome`,
 `blob11=error`, `blob12=step`, `double2=duration_ms`, and `double5=attempts`.

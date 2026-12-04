@@ -26,7 +26,10 @@ type preparationCheckpoint struct {
 // an already prepared cloud environment on every application update.
 // v3 (THI-123): Antigravity CLI counts its migrated sign-in, so a checkpoint
 // that recorded its route as credentials_required is stale.
-const preparationSchema = "fennec-preparation-v3"
+// v4 (FEN-902): the cloud computer always runs Magpie and a Mac without
+// Magpie uploads its agents' sign-ins by default, so a runtime prepared
+// before (no gateway, nothing uploaded) prepares again after the upgrade.
+const preparationSchema = "fennec-preparation-v4"
 
 // A credential or model change does not change an installed gateway. Keep its
 // installation/service rules and authenticated scope independent of account data.

@@ -28,6 +28,8 @@ type fakeMagpie struct {
 	noLabel bool
 	// listed are the models /models names; nil is ClaudeModel alone.
 	listed []string
+	// listing, when set, replaces listed while the server runs.
+	listing atomic.Pointer[[]string]
 	// modelsDelay holds /models back, like a slow start-up check.
 	modelsDelay time.Duration
 
@@ -70,6 +72,9 @@ func newFakeMagpie(t *testing.T) *fakeMagpie {
 				label = ""
 			}
 			ids := f.listed
+			if now := f.listing.Load(); now != nil {
+				ids = *now
+			}
 			if ids == nil {
 				ids = []string{ClaudeModel}
 			}

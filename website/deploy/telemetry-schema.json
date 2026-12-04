@@ -31,7 +31,7 @@
     "$comment": "Where each field is stored in Workers Analytics Engine. A field an event does not have is stored as an empty string or -1. Columns are only ever appended, never reused. index1 is a random value made by the receiver for each event, not a field: Analytics Engine thins out writes that share an index, and a random one keeps every event. Queries still weight rows by _sample_interval.",
     "index1": "random",
     "blobs": ["event", "client", "version", "channel", "os", "arch", "install_id", "session_id", "op", "outcome", "error", "step", "route", "surface", "method", "user_id", "project_id", "message_id", "run_id", "message_kind"],
-    "doubles": ["schema", "duration_ms", "status", "exit_code", "attempts", "first", "retrying", "occurred_at_ms", "calls_started", "calls_completed", "calls_with_usage", "missing_usage", "usage_written", "retry_delay_ms", "in_flight", "last_completion_ms", "instrumentation"]
+    "doubles": ["schema", "duration_ms", "status", "exit_code", "attempts", "first", "retrying", "occurred_at_ms", "calls_started", "calls_completed", "calls_with_usage", "missing_usage", "usage_written", "retry_delay_ms", "in_flight", "last_completion_ms", "instrumentation", "accounts", "magpie"]
   },
   "enums": {
     "env": ["prod", "integration"],
@@ -41,9 +41,9 @@
     "arch": ["arm64", "amd64"],
     "op": ["login", "preparation", "project_create", "project_switch", "channel_open", "message_send", "projects_load", "threads_load", "messages_load", "reconnect", "request"],
     "outcome": ["ok", "failed", "timeout", "canceled"],
-    "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown", "quota", "provider"],
+    "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown", "quota", "provider", "no_model"],
     "message_kind": ["channel", "request", "followup"],
-    "step": ["resolve", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history"],
+    "step": ["resolve", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history", "imported", "no_credentials", "no_model"],
     "route": ["sign_in", "account", "runtime", "projects", "threads", "messages", "send", "computer"],
     "method": ["apple", "google", "github", "email", "browser"],
     "surface": ["panel", "channel", "thread", "terminal", "settings", "onboarding", "other"]
@@ -71,6 +71,7 @@
     "owner_reply_persisted": { "description": "A reply persistence attempt completed; failed outcomes are not saved replies.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
     "owner_retry_scheduled": { "description": "An owner execution will be retried.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error","attempts":"number","retry_delay_ms":"number"} },
     "owner_retry_exhausted": { "description": "Owner automatic retries exhausted; a new person message can unblock it.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error","attempts":"number"} },
+    "owner_notice": { "description": "The owner told the person in the channel why it cannot reply yet. step no_model: no agent account or API key on the cloud computer can answer (FEN-902).", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
     "owner_usage_finished": { "description": "Allowlisted usage completion counters; no raw usage file or provider details.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error","calls_with_usage":"number","missing_usage":"number","usage_written":"bool"} },
     "client_reply_received": { "description": "A client decoded a correlated reply; live is a message sent in this client session, history is a first observation of another message. Empty and repeated reads emit nothing.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
     "client_reply_displayed": { "description": "A reply entered the visible client view; live/history distinguishes this session's sends from other observations. Duration starts at server message acceptance.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
@@ -81,6 +82,10 @@
     "preparation_slow": {
       "description": "Preparation has not finished after 3 minutes. Sent once per preparation, with the stage it is on.",
       "fields": { "step": "enum:step", "duration_ms": "number", "attempts": "number" }
+    },
+    "credential_import": {
+      "description": "Preparation gave the cloud computer's agents and its Magpie this device's agent sign-ins. step imported or no_credentials; accounts is how many agents are signed in there now; magpie whether a local Magpie's accounts were included. Never an account name or a credential.",
+      "fields": { "step": "enum:step", "duration_ms": "number", "outcome": "enum:outcome", "error": "enum:error", "accounts": "number", "magpie": "bool" }
     },
     "ui_hang": {
       "description": "The app's interface did not respond for at least 1 second.",
