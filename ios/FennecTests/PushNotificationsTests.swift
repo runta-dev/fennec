@@ -31,6 +31,9 @@ final class PushNotificationsTests: XCTestCase {
         let store = QueueStore(core: nil)
         var calls: [String] = []
         store.boardCaller = { method, path, _ in
+            // The store syncs telemetry preferences with its first board call
+            // (40c09372); this test counts only its own calls (FEN-828).
+            if path == "/v1/telemetry/preferences" { return Data("{}".utf8) }
             calls.append("\(method) \(path)")
             return Data(#"{"removed":true}"#.utf8)
         }

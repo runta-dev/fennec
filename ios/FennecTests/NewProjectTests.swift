@@ -47,6 +47,9 @@ final class NewProjectTests: XCTestCase {
         var postedAgents: [String]?
         var postedWorkers: [String] = []
         store.boardCaller = { method, path, body in
+            // The store syncs telemetry preferences with its first board call
+            // (40c09372); this test counts only its own calls (FEN-828).
+            if path == "/v1/telemetry/preferences" { return Data("{}".utf8) }
             calls.append((method, path))
             if method == "GET", path == "/v1/agents" {
                 return Data(#"{"agents":[{"agent":"codex","models":[]},{"agent":"claude","models":[]},{"agent":"kimi","models":[]}]}"#.utf8)
