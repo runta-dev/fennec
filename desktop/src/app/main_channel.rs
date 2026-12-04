@@ -1593,10 +1593,19 @@ impl FennecWindow {
         let mut cache = self.main.derived.borrow_mut();
         cache.prune(&self.main.channel.messages);
         let accepts = cache.accepts(&self.main.channel.messages);
-        let visible = visible_channel_messages(
+        let mut visible = visible_channel_messages(
             &self.main.channel.messages,
             self.requests.get(&project).map(Vec::as_slice),
         );
+        // FEN-922: the hint under the list (FEN-609) already says to sign in,
+        // with its button; the owner's notice for the same unanswered
+        // messages (FEN-902) would repeat that sentence.
+        let local_agent_hint = !self.main.channel.working
+            && (self.main.channel.awaiting_agent() || self.main.pending.iter().any(|p| p.failed.is_none()))
+            && self.main.agent_readiness.is_blocked();
+        if local_agent_hint {
+            hide_sign_in_notices_under_hint(&mut visible, self.main.channel.handled);
+        }
         // FEN-676: fingerprint of everything that can shape messages, so
         // reopening the channel or switching back to a kept project can reuse
         // previously measured heights when nothing changed.
@@ -2258,6 +2267,13 @@ pub(super) fn agenda_event(message: &board::MainMessage) -> bool {
 
 fn reply_failure_notice(message: &board::MainMessage) -> bool {
     message.agent && message.author == "owner" && matches!(message.notice.as_str(), "reply_failed" | "reply_retrying")
+}
+
+/// FEN-922: drops the owner's sign-in notices about messages not yet
+/// answered (after `handled`) while the channel shows its own sign-in hint.
+pub(super) fn hide_sign_in_notices_under_hint(visible: &mut Vec<&board::MainMessage>, handled: Option<u64>) {
+    let handled = handled.unwrap_or(0);
+    visible.retain(|m| !(m.agent && m.author == "owner" && m.notice == "agent_sign_in" && m.id > handled));
 }
 
 fn resolved_event_status<'a>(requests: Option<&'a [board::Request]>, event: &'a board::MainEvent) -> &'a str {
