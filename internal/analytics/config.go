@@ -12,13 +12,14 @@ import (
 )
 
 const (
-	DefaultAPIBase     = "https://api.cloudflare.com/client/v4"
-	DefaultDataset     = "fennec_telemetry"
-	DefaultTestDataset = "fennec_telemetry_test"
-	AuthModeAPIToken   = "api_token"
-	AuthModeWrangler   = "wrangler_oauth"
-	wranglerOAuthURL   = "https://dash.cloudflare.com/oauth2/token"
-	wranglerClientID   = "54d11594-84e4-41aa-b438-e81b8fa78ee7"
+	DefaultAPIBase            = "https://api.cloudflare.com/client/v4"
+	DefaultDataset            = "fennec_telemetry"
+	DefaultIntegrationDataset = "fennec_telemetry_integration"
+	DefaultTestDataset        = "fennec_telemetry_test"
+	AuthModeAPIToken          = "api_token"
+	AuthModeWrangler          = "wrangler_oauth"
+	wranglerOAuthURL          = "https://dash.cloudflare.com/oauth2/token"
+	wranglerClientID          = "54d11594-84e4-41aa-b438-e81b8fa78ee7"
 )
 
 var (
@@ -34,9 +35,10 @@ type Config struct {
 	AccountID      string `json:"account_id"`
 	APIToken       string `json:"api_token,omitempty"`
 	WranglerConfig string `json:"wrangler_config,omitempty"`
-	Dataset        string `json:"dataset,omitempty"`
-	TestDataset    string `json:"test_dataset,omitempty"`
-	APIBase        string `json:"api_base,omitempty"`
+	Dataset            string `json:"dataset,omitempty"`
+	IntegrationDataset string `json:"integration_dataset,omitempty"`
+	TestDataset        string `json:"test_dataset,omitempty"`
+	APIBase            string `json:"api_base,omitempty"`
 }
 
 // EffectiveAuthMode returns the resolved auth mode.
@@ -82,10 +84,14 @@ func LoadConfig(path string) (Config, error) {
 	cfg.APIToken = strings.TrimSpace(cfg.APIToken)
 	cfg.WranglerConfig = strings.TrimSpace(cfg.WranglerConfig)
 	cfg.Dataset = strings.TrimSpace(cfg.Dataset)
+	cfg.IntegrationDataset = strings.TrimSpace(cfg.IntegrationDataset)
 	cfg.TestDataset = strings.TrimSpace(cfg.TestDataset)
 	cfg.APIBase = strings.TrimRight(strings.TrimSpace(cfg.APIBase), "/")
 	if cfg.Dataset == "" {
 		cfg.Dataset = DefaultDataset
+	}
+	if cfg.IntegrationDataset == "" {
+		cfg.IntegrationDataset = DefaultIntegrationDataset
 	}
 	if cfg.TestDataset == "" {
 		cfg.TestDataset = DefaultTestDataset

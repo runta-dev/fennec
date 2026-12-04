@@ -25,7 +25,7 @@ final class Telemetry {
     var cloudPreferences: [String: Any] {
         let source = defaults.string(forKey: "telemetry.preferenceID") ?? UUID().uuidString.lowercased()
         defaults.set(source, forKey: "telemetry.preferenceID")
-        return ["enabled": enabled && permitted, "user_id": userID ?? "", "source_id": source]
+        return ["enabled": enabled && permitted, "user_id": userID ?? "", "env": backendEnv, "source_id": source]
     }
 
     func reply(_ event: String, traces: [Trace]) {
@@ -74,6 +74,7 @@ final class Telemetry {
     private(set) var enabled: Bool
     private(set) var installID: String?
     private var userID: String?
+    private var backendEnv: String
     private let defaults: UserDefaults
     private let endpoint: URL
     private let session: URLSession
@@ -84,8 +85,9 @@ final class Telemetry {
     private var request: URLSessionDataTask?
     private let permitted: Bool
 
-    init(defaults: UserDefaults = .standard, endpoint: URL? = nil, session: URLSession? = nil) {
+    init(defaults: UserDefaults = .standard, endpoint: URL? = nil, session: URLSession? = nil, environment runtaEnv: RuntaEnvironment? = nil) {
         self.defaults = defaults
+        self.backendEnv = (runtaEnv ?? RuntaEnvironment.saved).telemetryEnv
         let environment = ProcessInfo.processInfo.environment
         #if DEBUG
         let testingEndpoint = environment["FENNEC_TELEMETRY_TEST"] == "1"
@@ -131,6 +133,13 @@ final class Telemetry {
     }
 
     func start() { record(event: "app_started", fields: [:], identity: userID) }
+
+    func setEnvironment(_ environment: RuntaEnvironment) {
+        let next = environment.telemetryEnv
+        guard backendEnv != next else { return }
+        backendEnv = next
+        Task { await syncCloud?() }
+    }
 
     func identify(_ id: String?) {
         userID = id.flatMap { UUID(uuidString: $0)?.uuidString.lowercased() }
@@ -193,7 +202,7 @@ final class Telemetry {
         let channel = "stable"
         #endif
         var payload: [String: Any] = [
-            "event": event, "schema": schemaVersion, "client": "ios", "os": "ios",
+            "event": event, "schema": schemaVersion, "client": "ios", "os": "ios", "env": backendEnv,
             "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0",
             "channel": channel, "arch": architecture, "install_id": installID, "session_id": sessionID,
             "occurred_at_ms": Int64(Date().timeIntervalSince1970 * 1000), "instrumentation": 1

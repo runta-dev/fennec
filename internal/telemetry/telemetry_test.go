@@ -20,10 +20,11 @@ import (
 )
 
 type schemaFile struct {
-	Schema int                 `json:"schema"`
-	Common map[string]string   `json:"common"`
-	Enums  map[string][]string `json:"enums"`
-	Events map[string]struct {
+	Schema  int                 `json:"schema"`
+	Common  map[string]string   `json:"common"`
+	Routing map[string]string   `json:"routing"`
+	Enums   map[string][]string `json:"enums"`
+	Events  map[string]struct {
 		Fields map[string]string `json:"fields"`
 	} `json:"events"`
 }
@@ -50,7 +51,9 @@ func checkEvent(t *testing.T, s schemaFile, e map[string]any) {
 		t.Fatalf("event %q is not in the schema", name)
 	}
 	for field, value := range e {
-		if _, common := s.Common[field]; common {
+		_, common := s.Common[field]
+		_, routing := s.Routing[field]
+		if common || routing {
 			if values, isEnum := s.Enums[field]; isEnum && !slices.Contains(values, value.(string)) {
 				t.Fatalf("%s.%s = %v is not a schema value", name, field, value)
 			}
@@ -328,5 +331,65 @@ func TestSignedInEventsCarryTheAccountID(t *testing.T) {
 		if got, _ := e["user_id"].(string); got != want {
 			t.Fatalf("event %d user_id = %q, want %q", i, got, want)
 		}
+	}
+}
+
+func TestEnvRouting(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"", "prod"},
+		{"production", "prod"},
+		{"prod", "prod"},
+		{"https://api.runta.com", "prod"},
+		{"integration", "integration"},
+		{"int", "integration"},
+		{"https://api.runta.xyz", "integration"},
+		{"https://api.runta.xyz/", "integration"},
+		{"api.runta.xyz", "integration"},
+		{"https://custom.example.com", "prod"},
+	} {
+		if got := EnvFromAPI(tc.in); got != tc.want {
+			t.Fatalf("EnvFromAPI(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	r, home := setup(t)
+	if err := os.MkdirAll(filepath.Join(home, ".config/fennec"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".config/fennec/settings.json"), []byte(`{"environment":"integration"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	Record("app_started", nil)
+	SetEnv("https://api.runta.com")
+	Record("app_started", nil)
+	SetEnv("https://api.runta.xyz")
+	RecordFrom("desktop", "app_started", nil)
+	Flush(context.Background())
+	events := r.take()
+	if len(events) != 3 {
+		t.Fatalf("events: %v", events)
+	}
+	want := []string{"integration", "prod", "integration"}
+	s := loadSchema(t)
+	for i, e := range events {
+		checkEvent(t, s, e)
+		if got, _ := e["env"].(string); got != want[i] {
+			t.Fatalf("event %d env = %q, want %q", i, got, want[i])
+		}
+	}
+
+	// Cloud sender reads env from synced CloudPreferences.
+	cloudHome := t.TempDir()
+	if err := SaveCloudPreferences(cloudHome, CloudPreferences{Enabled: true, Env: "integration", SourceID: newID()}); err != nil {
+		t.Fatal(err)
+	}
+	Configure(Options{Home: cloudHome, Client: "cloud", Version: "0.5.40", URL: global.url, Cloud: true})
+	Record("app_started", nil)
+	Flush(context.Background())
+	cloudEvents := r.take()
+	if len(cloudEvents) != 1 || cloudEvents[0]["env"] != "integration" {
+		t.Fatalf("cloud events: %v", cloudEvents)
 	}
 }

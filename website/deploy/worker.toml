@@ -29,10 +29,15 @@ bucket_name = "fennec-releases"
 remote = true
 
 # Usage telemetry (telemetry.js, docs/telemetry.md). Analytics Engine
-# keeps each data point for three months.
+# keeps each data point for three months. Production and integration Runta
+# backends write to separate datasets so metrics never mix (FEN-886).
 [[analytics_engine_datasets]]
 binding = "TELEMETRY"
 dataset = "fennec_telemetry"
+
+[[analytics_engine_datasets]]
+binding = "TELEMETRY_INTEGRATION"
+dataset = "fennec_telemetry_integration"
 
 # Push rate limits (push.js, FEN-849): one PushLimiter Durable Object per
 # phone and per caller IP. The test Worker gets its own objects.

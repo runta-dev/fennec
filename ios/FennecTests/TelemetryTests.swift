@@ -155,6 +155,22 @@ final class TelemetryTests: XCTestCase {
         let enums = try XCTUnwrap(schema["enums"] as? [String: [String]])
         let operations = try XCTUnwrap(enums["op"])
         XCTAssertTrue(Telemetry.Operation.allCases.allSatisfy { operations.contains($0.rawValue) })
+        let envs = try XCTUnwrap(enums["env"])
+        XCTAssertTrue(envs.contains("prod"))
+        XCTAssertTrue(envs.contains("integration"))
+    }
+
+    func testEnvironmentRouting() async throws {
+        telemetry.setEnvironment(.production)
+        telemetry.start()
+        telemetry.setEnvironment(.integration)
+        telemetry.start()
+        XCTAssertEqual(telemetry.cloudPreferences["env"] as? String, "integration")
+        telemetry.flush()
+        let events = try await capturedEvents()
+        XCTAssertEqual(events.count, 2)
+        XCTAssertEqual(events[0]["env"] as? String, "prod")
+        XCTAssertEqual(events[1]["env"] as? String, "integration")
     }
 
     func testTestWorkerDelivery() async throws {

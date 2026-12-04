@@ -66,6 +66,7 @@ Every event carries these:
 | `project_id`, `message_id`, `run_id` | Optional random correlation IDs for the owner lifecycle, unrelated to names, slugs or message text | version-4 UUID |
 | `occurred_at_ms` | Time the sender recorded the event, distinct from the collector's `timestamp` | Unix milliseconds |
 | `instrumentation` | Owner-lifecycle capability, absent on older schema-2 senders | `1` |
+| `env` *(routing only)* | Runta backend environment derived from the active Runta API domain; chooses the dataset (`fennec_telemetry` vs `fennec_telemetry_integration`) and is not stored as a column | `prod`, `integration` |
 
 ## Events
 
@@ -186,9 +187,10 @@ GROUP BY op, outcome
 
 Clients send events in small batches over HTTPS to
 `https://runfennec.com/api/telemetry`, a Cloudflare Worker run by the Fennec
-team. It writes them to Cloudflare Workers Analytics Engine, which keeps each
-event for **three months** and then deletes it. Only the Fennec team can query
-it. Nothing is sold or shared.
+team. It writes production events to `fennec_telemetry` and integration events
+(`api.runta.xyz`) to `fennec_telemetry_integration` in Cloudflare Workers
+Analytics Engine, which keeps each event for **three months** and then deletes
+it. Only the Fennec team can query it. Nothing is sold or shared.
 
 How each field is stored (for anyone reading queries or the receiver):
 `blob1`… are the text fields and `double1`… the numbers, in the order listed

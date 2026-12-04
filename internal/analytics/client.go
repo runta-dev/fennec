@@ -19,7 +19,7 @@ const (
 	maxResponseBytes = 8 << 20
 	defaultLimit     = 50
 	maxLimit         = 1000
-	integrationNote  = "fennec_telemetry does not yet carry a Runta backend env column, so prod and integration traffic share this dataset; filter by channel=dev or cross-reference signed-in user_id to approximate."
+	allEnvNote       = "Aggregated across prod (fennec_telemetry) and integration (fennec_telemetry_integration); distinct counts are summed per environment."
 )
 
 var (
@@ -53,13 +53,16 @@ func NewClient(cfg Config) (*Client, error) {
 	if cfg.Dataset == "" {
 		cfg.Dataset = DefaultDataset
 	}
+	if cfg.IntegrationDataset == "" {
+		cfg.IntegrationDataset = DefaultIntegrationDataset
+	}
 	if cfg.TestDataset == "" {
 		cfg.TestDataset = DefaultTestDataset
 	}
 	if cfg.APIBase == "" {
 		cfg.APIBase = DefaultAPIBase
 	}
-	if !datasetNamePattern.MatchString(cfg.Dataset) || !datasetNamePattern.MatchString(cfg.TestDataset) {
+	if !datasetNamePattern.MatchString(cfg.Dataset) || !datasetNamePattern.MatchString(cfg.IntegrationDataset) || !datasetNamePattern.MatchString(cfg.TestDataset) {
 		return nil, errors.New("analytics: invalid dataset name")
 	}
 	return &Client{
@@ -98,11 +101,12 @@ type QueryOptions struct {
 
 // StatusResult summarizes Analytics Engine API connectivity.
 type StatusResult struct {
-	Connected   bool   `json:"connected"`
-	AccountID   string `json:"account_id"`
-	Dataset     string `json:"dataset"`
-	TestDataset string `json:"test_dataset"`
-	CheckedAt   string `json:"checked_at"`
+	Connected          bool   `json:"connected"`
+	AccountID          string `json:"account_id"`
+	Dataset            string `json:"dataset"`
+	IntegrationDataset string `json:"integration_dataset"`
+	TestDataset        string `json:"test_dataset"`
+	CheckedAt          string `json:"checked_at"`
 }
 
 // SQLResult mirrors the Cloudflare Analytics Engine JSON response.
@@ -120,6 +124,7 @@ type SQLColumn struct {
 
 // EventBreakdown is one grouped count row from Events.
 type EventBreakdown struct {
+	Env     string `json:"env,omitempty"`
 	Event   string `json:"event"`
 	Client  string `json:"client"`
 	OS      string `json:"os"`
@@ -143,6 +148,7 @@ type EventsResult struct {
 
 // UserBreakdown is one grouped active-install/user row from Users.
 type UserBreakdown struct {
+	Env              string `json:"env,omitempty"`
 	Client           string `json:"client"`
 	OS               string `json:"os"`
 	Channel          string `json:"channel"`
@@ -363,27 +369,61 @@ func (c *Client) Status(ctx context.Context) (StatusResult, error) {
 		return StatusResult{}, err
 	}
 	return StatusResult{
-		Connected:   true,
-		AccountID:   c.cfg.AccountID,
-		Dataset:     c.cfg.Dataset,
-		TestDataset: c.cfg.TestDataset,
-		CheckedAt:   c.now().UTC().Format(time.RFC3339),
+		Connected:          true,
+		AccountID:          c.cfg.AccountID,
+		Dataset:            c.cfg.Dataset,
+		IntegrationDataset: c.cfg.IntegrationDataset,
+		TestDataset:        c.cfg.TestDataset,
+		CheckedAt:          c.now().UTC().Format(time.RFC3339),
 	}, nil
+}
+
+// DatasetForEnv returns the configured dataset name for env (prod, integration, or test).
+func (c *Client) DatasetForEnv(env string) (string, error) {
+	_, dataset, _, err := c.resolveEnv(env)
+	if err != nil {
+		return "", err
+	}
+	if strings.Contains(dataset, ",") {
+		return "", errors.New("analytics: env=all spans multiple datasets; specify prod, integration, or test")
+	}
+	return dataset, nil
+}
+
+// SQLForEnv executes a read-only SQL query, optionally substituting {{dataset}}
+// with the dataset selected by env (prod, integration, or test).
+func (c *Client) SQLForEnv(ctx context.Context, env, query string) (SQLResult, error) {
+	if strings.TrimSpace(env) != "" {
+		dataset, err := c.DatasetForEnv(env)
+		if err != nil {
+			return SQLResult{}, err
+		}
+		query = strings.ReplaceAll(query, "{{dataset}}", dataset)
+	}
+	return c.SQL(ctx, query)
 }
 
 func (c *Client) resolveEnv(env string) (resolvedEnv, dataset, note string, err error) {
 	switch strings.ToLower(strings.TrimSpace(env)) {
 	case "", "prod", "production":
 		return "prod", c.cfg.Dataset, "", nil
+	case "integration", "int":
+		return "integration", c.cfg.IntegrationDataset, "", nil
 	case "test":
 		return "test", c.cfg.TestDataset, "", nil
-	case "integration", "int":
-		return "integration", c.cfg.Dataset, integrationNote, nil
 	case "all":
-		return "all", c.cfg.Dataset, integrationNote, nil
+		return "all", c.cfg.Dataset + "," + c.cfg.IntegrationDataset, allEnvNote, nil
 	default:
 		return "", "", "", fmt.Errorf("analytics: unsupported env %q (use prod, integration, test, or all)", env)
 	}
+}
+
+func isMissingDatasetError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "does not exist") || strings.Contains(msg, "unknown table") || strings.Contains(msg, "not found")
 }
 
 func buildWhereClauses(opts QueryOptions) ([]string, error) {
@@ -471,6 +511,9 @@ func (c *Client) Events(ctx context.Context, opts QueryOptions) (EventsResult, e
 	if err != nil {
 		return EventsResult{}, err
 	}
+	if env == "all" {
+		return c.eventsAll(ctx, opts, dataset, note)
+	}
 	clauses, err := buildWhereClauses(opts)
 	if err != nil {
 		return EventsResult{}, err
@@ -478,26 +521,32 @@ func (c *Client) Events(ctx context.Context, opts QueryOptions) (EventsResult, e
 	where := whereSQL(clauses)
 	limit := clampLimit(opts.Limit)
 
+	out := EventsResult{
+		Env:       env,
+		Dataset:   dataset,
+		Note:      note,
+		QueriedAt: c.now().UTC().Format(time.RFC3339),
+		Breakdown: []EventBreakdown{},
+	}
 	totalQuery := fmt.Sprintf(
 		"SELECT COUNT() AS rows, SUM(_sample_interval) AS events, MIN(timestamp) AS first_ts, MAX(timestamp) AS last_ts FROM %s%s",
 		dataset, where,
 	)
 	totalRes, err := c.SQL(ctx, totalQuery)
 	if err != nil {
+		if env == "integration" && isMissingDatasetError(err) {
+			return out, nil
+		}
 		return EventsResult{}, err
-	}
-	out := EventsResult{
-		Env:       env,
-		Dataset:   dataset,
-		Note:      note,
-		QueriedAt: c.now().UTC().Format(time.RFC3339),
 	}
 	if len(totalRes.Data) > 0 {
 		row := totalRes.Data[0]
 		out.TotalRows = asInt64(row["rows"])
 		out.TotalEvents = asInt64(row["events"])
-		out.FirstEvent = asString(row["first_ts"])
-		out.LastEvent = asString(row["last_ts"])
+		if out.TotalRows > 0 || out.TotalEvents > 0 {
+			out.FirstEvent = asString(row["first_ts"])
+			out.LastEvent = asString(row["last_ts"])
+		}
 	}
 
 	breakdownQuery := fmt.Sprintf(
@@ -522,11 +571,49 @@ func (c *Client) Events(ctx context.Context, opts QueryOptions) (EventsResult, e
 	return out, nil
 }
 
+func (c *Client) eventsAll(ctx context.Context, opts QueryOptions, dataset, note string) (EventsResult, error) {
+	prodOpts := opts
+	prodOpts.Env = "prod"
+	prodRes, err := c.Events(ctx, prodOpts)
+	if err != nil {
+		return EventsResult{}, err
+	}
+	intOpts := opts
+	intOpts.Env = "integration"
+	intRes, err := c.Events(ctx, intOpts)
+	if err != nil {
+		return EventsResult{}, err
+	}
+	out := EventsResult{
+		Env:         "all",
+		Dataset:     dataset,
+		Note:        note,
+		QueriedAt:   c.now().UTC().Format(time.RFC3339),
+		TotalRows:   prodRes.TotalRows + intRes.TotalRows,
+		TotalEvents: prodRes.TotalEvents + intRes.TotalEvents,
+		FirstEvent:  minTimestamp(prodRes.FirstEvent, intRes.FirstEvent),
+		LastEvent:   maxTimestamp(prodRes.LastEvent, intRes.LastEvent),
+		Breakdown:   make([]EventBreakdown, 0, len(prodRes.Breakdown)+len(intRes.Breakdown)),
+	}
+	for _, row := range prodRes.Breakdown {
+		row.Env = "prod"
+		out.Breakdown = append(out.Breakdown, row)
+	}
+	for _, row := range intRes.Breakdown {
+		row.Env = "integration"
+		out.Breakdown = append(out.Breakdown, row)
+	}
+	return out, nil
+}
+
 // Users returns distinct install counts and distinct signed-in account counts.
 func (c *Client) Users(ctx context.Context, opts QueryOptions) (UsersResult, error) {
 	env, dataset, note, err := c.resolveEnv(opts.Env)
 	if err != nil {
 		return UsersResult{}, err
+	}
+	if env == "all" {
+		return c.usersAll(ctx, opts, dataset, note)
 	}
 	clauses, err := buildWhereClauses(opts)
 	if err != nil {
@@ -535,12 +622,22 @@ func (c *Client) Users(ctx context.Context, opts QueryOptions) (UsersResult, err
 	where := whereSQL(clauses)
 	limit := clampLimit(opts.Limit)
 
+	out := UsersResult{
+		Env:       env,
+		Dataset:   dataset,
+		Note:      note,
+		QueriedAt: c.now().UTC().Format(time.RFC3339),
+		Breakdown: []UserBreakdown{},
+	}
 	totalQuery := fmt.Sprintf(
 		"SELECT SUM(_sample_interval) AS events, COUNT(DISTINCT blob7) AS distinct_installs, MIN(timestamp) AS first_ts, MAX(timestamp) AS last_ts FROM %s%s",
 		dataset, where,
 	)
 	totalRes, err := c.SQL(ctx, totalQuery)
 	if err != nil {
+		if env == "integration" && isMissingDatasetError(err) {
+			return out, nil
+		}
 		return UsersResult{}, err
 	}
 
@@ -554,18 +651,14 @@ func (c *Client) Users(ctx context.Context, opts QueryOptions) (UsersResult, err
 		return UsersResult{}, err
 	}
 
-	out := UsersResult{
-		Env:       env,
-		Dataset:   dataset,
-		Note:      note,
-		QueriedAt: c.now().UTC().Format(time.RFC3339),
-	}
 	if len(totalRes.Data) > 0 {
 		row := totalRes.Data[0]
 		out.TotalEvents = asInt64(row["events"])
 		out.DistinctInstalls = asInt64(row["distinct_installs"])
-		out.FirstEvent = asString(row["first_ts"])
-		out.LastEvent = asString(row["last_ts"])
+		if out.TotalEvents > 0 {
+			out.FirstEvent = asString(row["first_ts"])
+			out.LastEvent = asString(row["last_ts"])
+		}
 	}
 	if len(usersRes.Data) > 0 {
 		out.DistinctUsers = asInt64(usersRes.Data[0]["distinct_users"])
@@ -610,6 +703,68 @@ func (c *Client) Users(ctx context.Context, opts QueryOptions) (UsersResult, err
 		})
 	}
 	return out, nil
+}
+
+func (c *Client) usersAll(ctx context.Context, opts QueryOptions, dataset, note string) (UsersResult, error) {
+	prodOpts := opts
+	prodOpts.Env = "prod"
+	prodRes, err := c.Users(ctx, prodOpts)
+	if err != nil {
+		return UsersResult{}, err
+	}
+	intOpts := opts
+	intOpts.Env = "integration"
+	intRes, err := c.Users(ctx, intOpts)
+	if err != nil {
+		return UsersResult{}, err
+	}
+	out := UsersResult{
+		Env:              "all",
+		Dataset:          dataset,
+		Note:             note,
+		QueriedAt:        c.now().UTC().Format(time.RFC3339),
+		DistinctInstalls: prodRes.DistinctInstalls + intRes.DistinctInstalls,
+		DistinctUsers:    prodRes.DistinctUsers + intRes.DistinctUsers,
+		TotalEvents:      prodRes.TotalEvents + intRes.TotalEvents,
+		FirstEvent:       minTimestamp(prodRes.FirstEvent, intRes.FirstEvent),
+		LastEvent:        maxTimestamp(prodRes.LastEvent, intRes.LastEvent),
+		Breakdown:        make([]UserBreakdown, 0, len(prodRes.Breakdown)+len(intRes.Breakdown)),
+	}
+	for _, row := range prodRes.Breakdown {
+		row.Env = "prod"
+		out.Breakdown = append(out.Breakdown, row)
+	}
+	for _, row := range intRes.Breakdown {
+		row.Env = "integration"
+		out.Breakdown = append(out.Breakdown, row)
+	}
+	return out, nil
+}
+
+func minTimestamp(a, b string) string {
+	if a == "" {
+		return b
+	}
+	if b == "" {
+		return a
+	}
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func maxTimestamp(a, b string) string {
+	if a == "" {
+		return b
+	}
+	if b == "" {
+		return a
+	}
+	if a > b {
+		return a
+	}
+	return b
 }
 
 func asString(v any) string {

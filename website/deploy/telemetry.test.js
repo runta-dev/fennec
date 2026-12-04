@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import schema from './telemetry-schema.json' with { type: 'json' };
-import { handleTelemetry, sanitizeEvent, dataPoint, MAX_TELEMETRY_EVENTS } from './telemetry.js';
+import { handleTelemetry, sanitizeEvent, dataPoint, resolveEnv, MAX_TELEMETRY_EVENTS } from './telemetry.js';
 
 const INSTALL = '3f1c2b9e-8a4d-4c1e-9f2a-6b7c8d9e0f1a';
 const SESSION = '7e0f4a51-2b6c-4d8e-a1f3-0c9b8a7d6e5f';
@@ -17,7 +17,15 @@ function post(body) {
 
 function recorder() {
   const points = [];
-  return { points, env: { TELEMETRY: { writeDataPoint: p => points.push(p) } } };
+  const integrationPoints = [];
+  return {
+    points,
+    integrationPoints,
+    env: {
+      TELEMETRY: { writeDataPoint: p => points.push(p) },
+      TELEMETRY_INTEGRATION: { writeDataPoint: p => integrationPoints.push(p) },
+    },
+  };
 }
 
 test('stores only schema fields in the documented columns', async () => {
@@ -137,4 +145,44 @@ test('keeps a lower-case account ID and drops anything else', () => {
     assert.equal(sanitizeEvent({ ...base, event: 'app_started', user_id: bad }).user_id, undefined, String(bad));
   }
   assert.equal(dataPoint(sanitizeEvent({ ...base, event: 'app_started' })).blobs[schema.columns.blobs.indexOf('user_id')], '');
+});
+
+test('routes integration events to TELEMETRY_INTEGRATION without using a blob column', async () => {
+  const { points, integrationPoints, env } = recorder();
+  const res = await handleTelemetry(post({
+    events: [
+      { ...base, event: 'app_started', env: 'integration' },
+      { ...base, event: 'app_started', env: 'prod' },
+      { ...base, event: 'app_started' },
+    ],
+  }), env);
+  assert.equal(res.status, 202);
+  assert.deepEqual(await res.json(), { accepted: 3, dropped: 0 });
+  assert.equal(integrationPoints.length, 1);
+  assert.equal(points.length, 2);
+  assert.equal(integrationPoints[0].blobs.length, 20);
+  assert.equal(integrationPoints[0].blobs.includes('integration'), false);
+
+  // Batch-level env and X-Fennec-Env header also route to integration.
+  const batchRes = await handleTelemetry(post({ env: 'integration', events: [{ ...base, event: 'app_started' }] }), env);
+  assert.equal(batchRes.status, 202);
+  assert.equal(integrationPoints.length, 2);
+
+  const headerReq = new Request('https://runfennec.com/api/telemetry', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-fennec-env': 'integration' },
+    body: JSON.stringify({ events: [{ ...base, event: 'app_started' }] }),
+  });
+  const headerRes = await handleTelemetry(headerReq, env);
+  assert.equal(headerRes.status, 202);
+  assert.equal(integrationPoints.length, 3);
+
+  // Test worker without TELEMETRY_INTEGRATION falls back to TELEMETRY.
+  const testOnly = [];
+  await handleTelemetry(post({ events: [{ ...base, event: 'app_started', env: 'integration' }] }), {
+    TELEMETRY: { writeDataPoint: p => testOnly.push(p) },
+  });
+  assert.equal(testOnly.length, 1);
+  assert.equal(resolveEnv({ env: 'integration' }, null, null), 'integration');
+  assert.equal(resolveEnv({ env: 'unknown' }, null, null), 'prod');
 });

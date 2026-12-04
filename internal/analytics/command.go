@@ -82,6 +82,7 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 		return json.NewEncoder(stdout).Encode(result)
 
 	case "sql":
+		env := fs.String("env", "", "optional environment (prod, integration, test) for {{dataset}} substitution")
 		query := fs.String("query", "", "read-only SELECT or WITH SQL query")
 		sqlFlag := fs.String("sql", "", "alias for --query")
 		if err := fs.Parse(args[1:]); err != nil {
@@ -101,7 +102,7 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 		if err != nil {
 			return err
 		}
-		res, err := client.SQL(ctx, q)
+		res, err := client.SQLForEnv(ctx, *env, q)
 		if err != nil {
 			return err
 		}
@@ -120,6 +121,7 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 		authMode := fs.String("auth-mode", AuthModeAPIToken, "authentication mode: api_token or wrangler_oauth")
 		wranglerConfig := fs.String("wrangler-config", DefaultWranglerConfigPath(home), "path to Wrangler default.toml when auth-mode=wrangler_oauth")
 		dataset := fs.String("dataset", DefaultDataset, "production Analytics Engine dataset")
+		integrationDataset := fs.String("integration-dataset", DefaultIntegrationDataset, "integration Analytics Engine dataset")
 		testDataset := fs.String("test-dataset", DefaultTestDataset, "test Analytics Engine dataset")
 		apiBase := fs.String("api-base", DefaultAPIBase, "Cloudflare API base URL")
 		verify := fs.Bool("verify", true, "verify token against Analytics Engine SQL API before saving")
@@ -131,11 +133,12 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 		}
 		mode := strings.ToLower(strings.TrimSpace(*authMode))
 		cfg := Config{
-			AuthMode:    mode,
-			AccountID:   strings.TrimSpace(*accountID),
-			Dataset:     strings.TrimSpace(*dataset),
-			TestDataset: strings.TrimSpace(*testDataset),
-			APIBase:     strings.TrimRight(strings.TrimSpace(*apiBase), "/"),
+			AuthMode:           mode,
+			AccountID:          strings.TrimSpace(*accountID),
+			Dataset:            strings.TrimSpace(*dataset),
+			IntegrationDataset: strings.TrimSpace(*integrationDataset),
+			TestDataset:        strings.TrimSpace(*testDataset),
+			APIBase:            strings.TrimRight(strings.TrimSpace(*apiBase), "/"),
 		}
 		switch mode {
 		case AuthModeAPIToken:
@@ -168,12 +171,13 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 			return err
 		}
 		return json.NewEncoder(stdout).Encode(map[string]any{
-			"saved":      true,
-			"auth_mode":  cfg.AuthMode,
-			"account_id": cfg.AccountID,
-			"dataset":    cfg.Dataset,
-			"verified":   *verify,
-			"status":     status,
+			"saved":               true,
+			"auth_mode":           cfg.AuthMode,
+			"account_id":          cfg.AccountID,
+			"dataset":             cfg.Dataset,
+			"integration_dataset": cfg.IntegrationDataset,
+			"verified":            *verify,
+			"status":              status,
 		})
 
 	case "setup":

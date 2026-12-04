@@ -9,6 +9,7 @@ import (
 	"fennec/internal/runta"
 	"fennec/internal/sandbox"
 	"fennec/internal/syncengine"
+	"fennec/internal/telemetry"
 	"fmt"
 	"os"
 	"os/exec"
@@ -525,6 +526,11 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			return nil, err
 		}
 		s.value = next
+		if request.Environment != nil && !importing {
+			if resolved, err := runta.ResolveEnvironment(next.Environment); err == nil {
+				telemetry.SetEnv(resolved.API)
+			}
+		}
 		s.notifyLocked()
 		return next, nil
 	}

@@ -85,23 +85,41 @@ func TestClientStatusEventsUsersAndSQL(t *testing.T) {
 	}
 
 	status, err := client.Status(context.Background())
-	if err != nil || !status.Connected || status.Dataset != "fennec_telemetry" {
+	if err != nil || !status.Connected || status.Dataset != "fennec_telemetry" || status.IntegrationDataset != "fennec_telemetry_integration" {
 		t.Fatalf("Status: %+v, %v", status, err)
 	}
 
 	events, err := client.Events(context.Background(), QueryOptions{Env: "prod", Days: 7, Platform: "darwin"})
-	if err != nil || events.TotalEvents != 120 || len(events.Breakdown) != 1 {
+	if err != nil || events.TotalEvents != 120 || events.Dataset != "fennec_telemetry" || len(events.Breakdown) != 1 {
 		t.Fatalf("Events: %+v, %v", events, err)
 	}
 
 	users, err := client.Users(context.Background(), QueryOptions{Env: "integration", Days: 7})
-	if err != nil || users.DistinctInstalls != 12 || users.DistinctUsers != 4 || users.Note == "" || len(users.Breakdown) != 1 || users.Breakdown[0].DistinctUsers != 3 {
-		t.Fatalf("Users: %+v, %v", users, err)
+	if err != nil || users.Dataset != "fennec_telemetry_integration" || users.Note != "" || users.DistinctInstalls != 12 || users.DistinctUsers != 4 || len(users.Breakdown) != 1 || users.Breakdown[0].DistinctUsers != 3 {
+		t.Fatalf("Users(integration): %+v, %v", users, err)
+	}
+	foundIntegrationQuery := false
+	for _, q := range queries {
+		if strings.Contains(q, "FROM fennec_telemetry_integration") {
+			foundIntegrationQuery = true
+			break
+		}
+	}
+	if !foundIntegrationQuery {
+		t.Fatalf("expected query against fennec_telemetry_integration, got %v", queries)
 	}
 
-	sqlRes, err := client.SQL(context.Background(), "SELECT COUNT() AS rows FROM fennec_telemetry")
+	allUsers, err := client.Users(context.Background(), QueryOptions{Env: "all", Days: 7})
+	if err != nil || allUsers.Env != "all" || allUsers.DistinctInstalls != 24 || allUsers.DistinctUsers != 8 || len(allUsers.Breakdown) != 2 {
+		t.Fatalf("Users(all): %+v, %v", allUsers, err)
+	}
+
+	sqlRes, err := client.SQLForEnv(context.Background(), "integration", "SELECT COUNT() AS rows FROM {{dataset}}")
 	if err != nil || sqlRes.Rows != 1 {
-		t.Fatalf("SQL: %+v, %v", sqlRes, err)
+		t.Fatalf("SQLForEnv: %+v, %v", sqlRes, err)
+	}
+	if last := queries[len(queries)-1]; !strings.Contains(last, "FROM fennec_telemetry_integration") {
+		t.Fatalf("SQLForEnv did not substitute dataset: %s", last)
 	}
 }
 

@@ -15,6 +15,8 @@ enum RuntaEnvironment: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var label: String { self == .production ? "Production" : "Integration" }
+    /// Telemetry routing environment (FEN-886): "prod" or "integration".
+    var telemetryEnv: String { self == .integration ? "integration" : "prod" }
     /// Short badge, as in the Mac panel header. Production shows none.
     var badge: String? { self == .production ? nil : "INT" }
     var keychainAccount: String { self == .production ? "runta" : "runta-\(rawValue)" }
@@ -72,6 +74,7 @@ final class AppModel {
         let environment = RuntaEnvironment.saved
         let auth = RuntaAuth(environment: environment)
         self.environment = environment
+        Telemetry.shared.setEnvironment(environment)
         self.auth = auth
         let store = preview ? SessionStore.demo() : SessionStore.live(auth: auth)
         self.store = store
@@ -162,6 +165,7 @@ final class AppModel {
         auth.close()
         let auth = RuntaAuth(environment: environment)
         self.environment = environment
+        Telemetry.shared.setEnvironment(environment)
         self.auth = auth
         self.store = preview ? SessionStore.demo() : SessionStore.live(auth: auth)
         if ReviewDemo.enabled { auth.showDemoProfile(true) }

@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -56,7 +57,10 @@ type Options struct {
 	// Version is the Fennec version; Channel is derived from it.
 	Version string
 	// URL overrides the receiver (tests).
-	URL   string
+	URL string
+	// Env optionally overrides the Runta backend environment ("prod" or "integration").
+	// When empty, it is derived from FENNEC_RUNTA_ENV, settings.json, or cloud preferences.
+	Env   string
 	Cloud bool
 }
 
@@ -66,6 +70,8 @@ type sender struct {
 	url             string
 	session         string
 	user            string
+	env             string
+	explicitEnv     string
 	cloudGeneration string
 	queue           []map[string]any
 	wake            chan struct{}
@@ -130,6 +136,13 @@ func (s *sender) configure(opts Options) {
 	defer s.mu.Unlock()
 	s.opts = opts
 	s.url = receiverURL(opts.URL)
+	if opts.Env != "" {
+		s.env = EnvFromAPI(opts.Env)
+		s.explicitEnv = s.env
+	} else {
+		s.env = ""
+		s.explicitEnv = ""
+	}
 	if s.session == "" {
 		s.session = newID()
 	}
@@ -169,8 +182,13 @@ func (s *sender) record(client, event string, fields Fields) {
 	if client == "" {
 		client = s.opts.Client
 	}
+	env := s.env
+	if env == "" {
+		env = "prod"
+	}
 	e := map[string]any{
 		"event": event, "schema": Schema, "client": client,
+		"env":     env,
 		"version": s.opts.Version, "channel": Channel(s.opts.Version),
 		"os": osName(), "arch": runtime.GOARCH,
 		"install_id": id, "session_id": s.session,
@@ -212,6 +230,17 @@ func (s *sender) isEnabled() bool {
 		}
 		s.enabled = s.enabled && prefs.Enabled
 		s.user = prefs.UserID
+		if prefs.Env != "" {
+			s.env = EnvFromAPI(prefs.Env)
+		} else if s.explicitEnv != "" {
+			s.env = s.explicitEnv
+		} else {
+			s.env = settingsEnv(s.opts.Home)
+		}
+	} else if s.explicitEnv != "" {
+		s.env = s.explicitEnv
+	} else {
+		s.env = settingsEnv(s.opts.Home)
 	}
 	s.checkedAt = time.Now()
 	if !s.enabled {
@@ -447,4 +476,58 @@ func SetUser(id string) {
 	global.mu.Lock()
 	global.user = id
 	global.mu.Unlock()
+}
+
+// EnvFromAPI maps a Runta API URL, hostname, or environment name to the
+// telemetry routing environment ("integration" or "prod").
+func EnvFromAPI(apiOrEnv string) string {
+	v := strings.ToLower(strings.TrimSpace(apiOrEnv))
+	switch v {
+	case "", "prod", "production":
+		return "prod"
+	case "integration", "int":
+		return "integration"
+	}
+	if !strings.Contains(v, "://") {
+		v = "https://" + v
+	}
+	parsed, err := url.Parse(v)
+	if err != nil {
+		return "prod"
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "runta.xyz" || strings.HasSuffix(host, ".runta.xyz") {
+		return "integration"
+	}
+	return "prod"
+}
+
+// SetEnv updates the active Runta backend environment used for routing
+// telemetry to fennec_telemetry (prod) or fennec_telemetry_integration.
+func SetEnv(apiOrEnv string) {
+	env := EnvFromAPI(apiOrEnv)
+	global.mu.Lock()
+	global.env = env
+	global.explicitEnv = env
+	global.mu.Unlock()
+}
+
+func settingsEnv(home string) string {
+	if override := strings.TrimSpace(os.Getenv("FENNEC_RUNTA_ENV")); override != "" {
+		return EnvFromAPI(override)
+	}
+	if home == "" {
+		return "prod"
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".config/fennec/settings.json"))
+	if err != nil || len(raw) > 1<<20 {
+		return "prod"
+	}
+	var prefs struct {
+		Environment string `json:"environment"`
+	}
+	if json.Unmarshal(raw, &prefs) != nil {
+		return "prod"
+	}
+	return EnvFromAPI(prefs.Environment)
 }

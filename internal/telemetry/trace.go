@@ -85,6 +85,7 @@ func Service(ctx context.Context) func() {
 type CloudPreferences struct {
 	Enabled  bool   `json:"enabled"`
 	UserID   string `json:"user_id,omitempty"`
+	Env      string `json:"env,omitempty"`
 	SourceID string `json:"source_id,omitempty"`
 }
 
@@ -97,7 +98,14 @@ type cloudState struct {
 func Preferences() CloudPreferences {
 	global.mu.Lock()
 	defer global.mu.Unlock()
-	home, user := global.opts.Home, global.user
+	home, user, env := global.opts.Home, global.user, global.env
+	if env == "" {
+		if global.opts.Env != "" {
+			env = EnvFromAPI(global.opts.Env)
+		} else {
+			env = settingsEnv(home)
+		}
+	}
 	path := filepath.Join(home, ".config/fennec/telemetry-preference-id")
 	raw, _ := os.ReadFile(path)
 	source := strings.TrimSpace(string(raw))
@@ -107,12 +115,15 @@ func Preferences() CloudPreferences {
 			source = ""
 		}
 	}
-	return CloudPreferences{Enabled: SettingEnabled(home), UserID: user, SourceID: source}
+	return CloudPreferences{Enabled: SettingEnabled(home), UserID: user, Env: env, SourceID: source}
 }
 
 func SaveCloudPreferences(home string, prefs CloudPreferences) error {
 	if !accountID.MatchString(prefs.UserID) {
 		prefs.UserID = ""
+	}
+	if prefs.Env != "" {
+		prefs.Env = EnvFromAPI(prefs.Env)
 	}
 	path := filepath.Join(home, ".config/fennec/telemetry-cloud.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -128,7 +139,7 @@ func SaveCloudPreferences(home string, prefs CloudPreferences) error {
 	}
 	defer syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 	state := cloudPreferences(home)
-	previousEnabled, previousUser := state.Enabled, state.UserID
+	previousEnabled, previousUser, previousEnv := state.Enabled, state.UserID, state.Env
 	if state.Sources == nil {
 		state.Sources = map[string]CloudPreferences{}
 	}
@@ -149,7 +160,7 @@ func SaveCloudPreferences(home string, prefs CloudPreferences) error {
 	for _, source := range state.Sources {
 		state.Enabled = state.Enabled && source.Enabled
 	}
-	if state.Generation == "" || state.Enabled != previousEnabled || state.UserID != previousUser {
+	if state.Generation == "" || state.Enabled != previousEnabled || state.UserID != previousUser || state.Env != previousEnv {
 		state.Generation = newID()
 	}
 	raw, err := json.Marshal(state)
@@ -179,6 +190,9 @@ func cloudPreferences(home string) cloudState {
 	}
 	if !accountID.MatchString(prefs.UserID) {
 		prefs.UserID = ""
+	}
+	if prefs.Env != "" {
+		prefs.Env = EnvFromAPI(prefs.Env)
 	}
 	return prefs
 }

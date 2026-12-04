@@ -18,6 +18,15 @@
     "occurred_at_ms": "Client occurrence time in Unix milliseconds. Analytics Engine timestamp is collector receipt time.",
     "instrumentation": "1 identifies senders with owner lifecycle support; absent on older schema-2 builds."
   },
+  "routing": {
+    "$comment": "Routing metadata accepted on the event, batch body, or X-Fennec-Env header to pick the Analytics Engine dataset. Never stored as a blob/double column (blobs are at the 20-column limit).",
+    "env": "Runta backend environment derived from the active Runta API domain (prod -> fennec_telemetry, integration -> fennec_telemetry_integration). Defaults to prod when absent."
+  },
+  "datasets": {
+    "prod": "fennec_telemetry",
+    "integration": "fennec_telemetry_integration",
+    "test": "fennec_telemetry_test"
+  },
   "columns": {
     "$comment": "Where each field is stored in Workers Analytics Engine. A field an event does not have is stored as an empty string or -1. Columns are only ever appended, never reused. index1 is a random value made by the receiver for each event, not a field: Analytics Engine thins out writes that share an index, and a random one keeps every event. Queries still weight rows by _sample_interval.",
     "index1": "random",
@@ -25,6 +34,7 @@
     "doubles": ["schema", "duration_ms", "status", "exit_code", "attempts", "first", "retrying", "occurred_at_ms", "calls_started", "calls_completed", "calls_with_usage", "missing_usage", "usage_written", "retry_delay_ms", "in_flight", "last_completion_ms", "instrumentation"]
   },
   "enums": {
+    "env": ["prod", "integration"],
     "client": ["menubar", "desktop", "ios", "cli", "cloud"],
     "channel": ["stable", "nightly", "dev"],
     "os": ["darwin", "linux", "ios"],

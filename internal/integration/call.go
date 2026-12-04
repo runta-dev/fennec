@@ -128,7 +128,7 @@ func Call(ctx context.Context, home, service, action string, params map[string]a
 			if q == "" {
 				q = text(params, "query")
 			}
-			return client.SQL(ctx, q)
+			return client.SQLForEnv(ctx, opts.Env, q)
 		}
 	default:
 		return nil, fmt.Errorf("integration %q is not supported", service)

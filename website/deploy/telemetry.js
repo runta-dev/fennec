@@ -10,8 +10,8 @@
 // signed-out events carry only the random install ID. docs/telemetry.md
 // explains each field.
 //
-// Events are written to Workers Analytics Engine (binding TELEMETRY), which
-// keeps them for three months.
+// Events are written to Workers Analytics Engine (binding TELEMETRY for prod,
+// TELEMETRY_INTEGRATION for integration), which keeps them for three months.
 
 import schema from './telemetry-schema.json' with { type: 'json' };
 
@@ -86,6 +86,16 @@ export function dataPoint(event) {
   };
 }
 
+// resolveEnv picks the target Runta backend environment ('prod' or 'integration')
+// from the event, batch envelope, or X-Fennec-Env header. Unknown or absent
+// values default to 'prod' so older clients keep writing to fennec_telemetry.
+export function resolveEnv(rawEvent, parsedBody, request) {
+  const candidate = rawEvent?.env ?? parsedBody?.env ?? request?.headers?.get('x-fennec-env');
+  const value = typeof candidate === 'string' ? candidate.trim().toLowerCase() : '';
+  if (value === 'integration' || value === 'int') return 'integration';
+  return 'prod';
+}
+
 export async function handleTelemetry(request, env) {
   if (request.method !== 'POST') {
     return new Response('Method not allowed\n', { status: 405, headers: { allow: 'POST', 'cache-control': 'no-store' } });
@@ -106,7 +116,11 @@ export async function handleTelemetry(request, env) {
   for (const item of list) {
     const event = sanitizeEvent(item);
     if (!event) continue;
-    if (env && env.TELEMETRY) env.TELEMETRY.writeDataPoint(dataPoint(event));
+    const targetEnv = resolveEnv(item, parsed, request);
+    const dataset = targetEnv === 'integration' && env && env.TELEMETRY_INTEGRATION
+      ? env.TELEMETRY_INTEGRATION
+      : env && env.TELEMETRY;
+    if (dataset) dataset.writeDataPoint(dataPoint(event));
     accepted++;
   }
   return noStore(202, JSON.stringify({ accepted, dropped: list.length - accepted }));
