@@ -149,7 +149,7 @@ function tab(name) {
     document.querySelector('#session-output').textContent='';
   }
   if (name === "account") send("load-billing");
-  if (name === "providers") send("load-providers");
+  if (name === "providers") { send("load-providers"); loadProviderManagement(); }
   document.querySelector('.header-login').setAttribute('aria-pressed', String(name === 'account'));
   if (name === "computers") send("load-metrics");
   if (name === "notifications") window.onNotificationsShown?.();
@@ -168,11 +168,12 @@ function tab(name) {
 let providerUsage = null;
 const expandedProviders = new Set();
 window.renderProvidersLoading = () => {
-  document.querySelector('#providers-refresh').disabled = true;
-  if (!providerUsage) document.querySelector('#providers-status').textContent = translate('[[i18n:ui.loading]]');
+  if (!providerUsage) {
+    document.querySelector('#providers-status').hidden = false;
+    document.querySelector('#providers-status').textContent = translate('[[i18n:ui.loading]]');
+  }
 };
 window.renderProviders = value => {
-  document.querySelector('#providers-refresh').disabled = false;
   if (Array.isArray(value?.providers)) providerUsage = value;
   const providers = providerUsage?.providers || [];
   const status = document.querySelector('#providers-status');
@@ -186,19 +187,27 @@ window.renderProviders = value => {
     if (!groups.has(account.provider)) groups.set(account.provider, []);
     groups.get(account.provider).push(account);
   }
+  for (const provider of providerManagement?.providers || []) {
+    const key = providerUsageKey(provider);
+    if (!groups.has(key)) groups.set(key, [{provider:key, name:provider.name, windows:[]}]);
+  }
+  document.querySelector('#provider-count').textContent = groups.size;
   const remaining = left => translate('[[i18n:ui.provider_remaining]]').replace('{percent}', Math.round(Math.max(0, Math.min(100, left))));
   for (const [provider, accounts] of groups) {
     const row = document.createElement('div');row.className = 'provider-row';
     const head = document.createElement('button');head.type = 'button';head.className = 'agent-head provider-head';head.dataset.provider = provider;
     head.setAttribute('aria-expanded', String(expandedProviders.has(provider)));
-    const icon = document.createElement('span');icon.className = 'agent-icon';
-    const spec = gatewayProviderIconSpec(provider);
-    if (spec.src) { const image = document.createElement('img');image.src = spec.src;image.alt = '';image.className = spec.mono ? 'model-provider-icon is-mono' : 'model-provider-icon';icon.append(image); }
+    const spec = providerIconSpec(provider);
+    const icon = document.createElement(spec.src ? 'img' : 'span');
+    icon.className = spec.src ? 'agent-icon' : 'provider-placeholder';
+    if (spec.src) { icon.src = spec.src;icon.alt = '';icon.draggable = false; }
     else icon.innerHTML = GENERIC_PROVIDER_SVG;
     const name = document.createElement('span');name.className = 'agent-name';name.textContent = accounts[0].name || provider;
     const state = document.createElement('span');state.className = 'provider-state';
     const windows = accounts.flatMap(account => account.error ? [] : (account.windows || []).filter(window => !window.aside && Number.isFinite(window.left)));
     state.textContent = accounts.some(account => account.error) ? translate('[[i18n:ui.provider_attention]]') : windows.length ? remaining(Math.min(...windows.map(window => window.left))) : translate('[[i18n:ui.provider_unknown]]');
+    const managed = (providerManagement?.providers || []).filter(item => providerUsageKey(item) === provider);
+    if (managed.length && managed.every(item => item.off || (item.account?.logins?.length && item.account.logins.every(login => !login.on)))) state.textContent = providerText('provider_disconnected');
     const arrow = document.createElement('span');arrow.className = 'chevron';arrow.innerHTML = chevron;
     head.append(icon, name, state, arrow);
     const detail = document.createElement('div');detail.className = 'provider-detail';detail.hidden = !expandedProviders.has(provider);
@@ -220,6 +229,7 @@ window.renderProviders = value => {
         }
       }
     }
+    appendProviderManagement(detail, provider);
     head.onclick = () => {
       const open = detail.hidden;detail.hidden = !open;head.setAttribute('aria-expanded', String(open));
       if (open) expandedProviders.add(provider);else expandedProviders.delete(provider);
@@ -228,7 +238,6 @@ window.renderProviders = value => {
     if (focused === provider) head.focus({preventScroll:true});
   }
 };
-document.querySelector('#providers-refresh').onclick = () => send('load-providers');
 const tabNavigation=document.querySelector('nav');
 const tabIndicator=document.createElement('span');tabIndicator.className='tab-indicator';tabIndicator.setAttribute('aria-hidden','true');
 tabIndicator.style.transition='none';tabNavigation.prepend(tabIndicator);
@@ -860,6 +869,8 @@ window.renderProfile = (name, fallback = false) => {
 };
 window.renderSignedOut = () => {
   window.resetSessionList?.();
+  resetProviderManagement();
+  expandedProviders.clear();
   currentProfileName = '';
   window.renderProviders?.({providers: []});
   selfHosted = false;
@@ -2062,17 +2073,6 @@ window.animateFox = motion => {
  tick();
 };
 
-document.querySelector('#magpie-panel').onclick=()=>{
- const button=document.querySelector('#magpie-panel');
- button.disabled=true;button.setAttribute('aria-busy','true');
- document.querySelector('#magpie-panel-status').textContent="[[i18n:ui.magpie_panel_opening]]";
- send('open-magpie-panel');
-};
-window.renderMagpiePanelResult=success=>{
- const button=document.querySelector('#magpie-panel');
- button.disabled=false;button.setAttribute('aria-busy','false');
- document.querySelector('#magpie-panel-status').textContent=success?'':"[[i18n:ui.magpie_panel_retry]]";
-};
 
 document.querySelector('#export-logs').onclick=()=>{
  const button=document.querySelector('#export-logs');

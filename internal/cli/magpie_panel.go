@@ -8,6 +8,7 @@ import (
 	"fennec/internal/terminalstream"
 	"fmt"
 	"net"
+	"regexp"
 	"sync"
 )
 
@@ -77,5 +78,33 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 			return nil, err
 		}
 		return map[string]string{"url": link}, nil
+	}
+	providerPath := regexp.MustCompile(`^/api/(providers|plugin-signin(/prompt)?|signin(/[a-zA-Z0-9_-]+(/(callback|cancel))?)?|login/(switch|forget|on|off)|provider/(on|off)|keys/(add|use|remove))$`)
+	c.Additional["magpie.providers"] = func(request context.Context, raw json.RawMessage) (any, error) {
+		var params struct {
+			Method string          `json:"method"`
+			Path   string          `json:"path"`
+			Body   json.RawMessage `json:"body"`
+		}
+		if json.Unmarshal(raw, &params) != nil || !providerPath.MatchString(params.Path) || (params.Method != "GET" && params.Method != "POST") {
+			return nil, fmt.Errorf("Unsupported provider operation")
+		}
+		if params.Path == "/api/signin/export" || params.Path == "/api/signin/import" || params.Path == "/api/signin/claude-token" {
+			return nil, fmt.Errorf("Unsupported provider operation")
+		}
+		s.mu.Lock()
+		epoch, runtimeID := s.epoch, s.config.RuntimeID
+		s.mu.Unlock()
+		if _, err := c.Additional["magpie.panel"](request, nil); err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		current := panel
+		same := owner == epoch && runtime == runtimeID
+		mu.Unlock()
+		if !same || current == nil {
+			return nil, fmt.Errorf("Provider account changed")
+		}
+		return current.Call(request, params.Method, params.Path, params.Body)
 	}
 }

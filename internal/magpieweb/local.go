@@ -1,7 +1,11 @@
 package magpieweb
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -9,6 +13,37 @@ import (
 	"sync"
 	"time"
 )
+
+func (s *Local) Call(ctx context.Context, method, path string, body json.RawMessage) (json.RawMessage, error) {
+	s.mu.Lock()
+	address, key := s.address, s.key
+	s.mu.Unlock()
+	if address == "" {
+		return nil, fmt.Errorf("Providers are unavailable")
+	}
+	request, err := http.NewRequestWithContext(ctx, method, "http://"+address+path, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.AddCookie(&http.Cookie{Name: "fennec_magpie", Value: key})
+	response, err := (&http.Client{Timeout: 60 * time.Second}).Do(request)
+	if err != nil {
+		return nil, fmt.Errorf("Providers are unavailable")
+	}
+	defer response.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(response.Body, 8<<20))
+	if err != nil || response.StatusCode < 200 || response.StatusCode >= 300 {
+		return nil, fmt.Errorf("Unable to update provider")
+	}
+	if response.StatusCode == http.StatusNoContent {
+		return json.RawMessage(`{}`), nil
+	}
+	if !json.Valid(data) {
+		return nil, fmt.Errorf("Invalid provider response")
+	}
+	return data, nil
+}
 
 type Local struct {
 	mu           sync.Mutex

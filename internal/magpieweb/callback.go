@@ -37,7 +37,7 @@ func (b *callbackBridge) close() {
 	b.flows = nil
 }
 func (b *callbackBridge) observe(r *http.Response) error {
-	if r.StatusCode != 200 || (r.Request.URL.Path != "/api/signin" && !strings.HasPrefix(r.Request.URL.Path, "/api/signin/")) {
+	if r.StatusCode != 200 || (r.Request.URL.Path != "/api/signin" && r.Request.URL.Path != "/api/plugin-signin" && !strings.HasPrefix(r.Request.URL.Path, "/api/signin/")) {
 		return nil
 	}
 	if r.Header.Get("Content-Encoding") != "" {

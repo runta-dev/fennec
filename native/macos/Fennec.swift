@@ -965,7 +965,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func pollState() {
         guard controlReady,!stateLoading else { return }
         if popup.isVisible { loadIOSUsage() }
-        if popup.isVisible, authorized, visibleRefreshTab == "providers", Date().timeIntervalSince(lastProvidersPoll) >= 120 { loadProviders() }
+        if popup.isVisible, authorized, Date().timeIntervalSince(lastProvidersPoll) >= 120 { loadProviders() }
         if popup.isVisible, authorized, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
         if popup.isVisible, authorized, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
             loadMetrics()
@@ -1547,6 +1547,22 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if action.hasPrefix("open-license:") { licenseViewer.open(String(action.dropFirst(13)), language: nativeLanguage); return }
         if action.hasPrefix("language:") { let language = String(action.dropFirst(9)); if ["system","zh-CN","zh-TW","en-US","en-GB","ja","ko"].contains(language) { nativeLanguage = L10n.shownLanguage(language); shownApprovalID = nil; renderApprovals();mutate("settings.set",["language":language]) }; return }
 	    if action.hasPrefix("settings:"),let data=String(action.dropFirst(9)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("settings.set",params);return}
+        if action.hasPrefix("provider-request:"), let data = String(action.dropFirst(17)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any], let id = params["id"] as? String {
+            let epoch = accountEpoch
+            guard authorized, isOnline else { render("providerResponse", [id, ["error": true]]); return }
+            control.call("magpie.providers", params, timeout: 65) { [weak self] result in
+                guard let self, self.accountEpoch == epoch else { return }
+                switch result {
+                case .success(let value): self.render("providerResponse", [id, value])
+                case .failure: self.render("providerResponse", [id, ["error": true]])
+                }
+            }
+            return
+        }
+        if action.hasPrefix("provider-open:"), let url = URL(string: String(action.dropFirst(14))), url.scheme == "https", url.host != nil {
+            NSWorkspace.shared.open(url)
+            return
+        }
         // Agents Wrapped: panel consent posts wrapped-open; the in-app story
         // page posts wrapped-ask. Open stays in-dialog until wrapped.status is done.
         if action.hasPrefix("wrapped-open:"),let data=String(action.dropFirst(13)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {openAgentsWrapped(params);return}
@@ -1819,6 +1835,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
         case "load-billing": loadBilling(); loadMetrics()
         case "load-providers": loadProviders()
+        case "provider-complete": if authorized { showPopupInForeground() }
         case "load-metrics": loadMetrics(); loadHostMetrics()
         case "tailnet-status": loadTailnet(probe: visibleRefreshTab == "computers")
         case "tailnet-login": startTailnetLogin()
