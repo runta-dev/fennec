@@ -289,3 +289,68 @@ func TestCallbackIgnoresNonLoopbackAndPasteKey(t *testing.T) {
 		t.Fatalf("pasteKey flow should not bind local port, got %d listeners", active)
 	}
 }
+
+func TestLocalCallSurfacesMagpieError(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(400)
+		io.WriteString(w, `{"error":"invalid API key"}`)
+	}))
+	defer upstream.Close()
+	local := &Local{}
+	defer local.Close()
+	if _, err := local.URL(context.Background(), func(ctx context.Context) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", strings.TrimPrefix(upstream.URL, "http://"))
+	}, func() bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	_, err := local.Call(context.Background(), "POST", "/api/provider/save", json.RawMessage(`{}`))
+	if err == nil || !strings.Contains(err.Error(), "invalid API key") {
+		t.Fatalf("expected Magpie error message, got %v", err)
+	}
+}
+
+func TestCallbackSurfacesOAuthPolicyError(t *testing.T) {
+	port := freeLoopbackPort(t)
+	authorization := "https://auth.openai.com/oauth/authorize?" + url.Values{
+		"redirect_uri": {"http://localhost:" + port + "/auth/callback"},
+		"state":        {"codex-policy-state"},
+	}.Encode()
+	const policyMsg = "Your organization restricts access to this open-source app (3p_delegated_access_policy_denied)."
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/signin":
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(map[string]any{
+				"id":            "codex-policy-flow",
+				"url":           authorization,
+				"state":         "waiting",
+				"pasteCallback": true,
+			})
+		case "/api/signin/codex-policy-flow/callback":
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(400)
+			json.NewEncoder(w).Encode(map[string]string{"error": policyMsg})
+		}
+	}))
+	defer upstream.Close()
+	local := &Local{}
+	defer local.Close()
+	if _, err := local.URL(context.Background(), func(ctx context.Context) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", strings.TrimPrefix(upstream.URL, "http://"))
+	}, func() bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := local.Call(context.Background(), "POST", "/api/signin", json.RawMessage(`{"agent":"codex"}`)); err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.Get("http://127.0.0.1:" + port + "/auth/callback?error=3p_delegated_access_policy_denied&error_description=" + url.QueryEscape(policyMsg) + "&state=codex-policy-state")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 400 || !strings.Contains(string(body), "3p_delegated_access_policy_denied") {
+		t.Fatalf("expected verbatim OAuth policy error, got %d %q", resp.StatusCode, string(body))
+	}
+}

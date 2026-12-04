@@ -1550,7 +1550,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 guard let self, self.accountEpoch == epoch else { return }
                 switch result {
                 case .success(let value): self.render("providerResponse", [id, value])
-                case .failure: self.render("providerResponse", [id, ["error": true]])
+                case .failure(let error):
+                    let message = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                    self.render("providerResponse", [id, ["error": message.isEmpty ? true : message]])
                 }
             }
             return

@@ -34,7 +34,13 @@ func (s *Local) Call(ctx context.Context, method, path string, body json.RawMess
 	}
 	defer response.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(response.Body, 8<<20))
-	if err != nil || response.StatusCode < 200 || response.StatusCode >= 300 {
+	if err != nil {
+		return nil, fmt.Errorf("Unable to update provider")
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		if msg := extractMagpieError(data); msg != "" {
+			return nil, fmt.Errorf("%s", msg)
+		}
 		return nil, fmt.Errorf("Unable to update provider")
 	}
 	if response.StatusCode == http.StatusNoContent {

@@ -3,6 +3,7 @@ package magpieweb
 import (
 	"bytes"
 	"encoding/json"
+	"html"
 	"io"
 	"net"
 	"net/http"
@@ -437,7 +438,27 @@ func (b *callbackBridge) complete(w http.ResponseWriter, r *http.Request) {
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		http.Error(w, "Sign-in was not accepted. Try again from Fennec.", 502)
+		body, _ := io.ReadAll(io.LimitReader(response.Body, 16<<10))
+		msg := extractMagpieError(body)
+		if msg == "" {
+			if desc := strings.TrimSpace(r.URL.Query().Get("error_description")); desc != "" {
+				msg = desc
+			} else if code := strings.TrimSpace(r.URL.Query().Get("error")); code != "" {
+				msg = code
+			}
+		}
+		if r.URL.Query().Get("error") != "" {
+			b.mu.Lock()
+			delete(b.flows, key)
+			b.closeUnusedListenersLocked()
+			b.mu.Unlock()
+		}
+		if msg == "" {
+			msg = "Sign-in was not accepted. Try again from Fennec."
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, "<!doctype html><title>Sign-in failed</title><p>"+html.EscapeString(msg)+"</p>")
 		return
 	}
 	b.mu.Lock()
@@ -446,4 +467,35 @@ func (b *callbackBridge) complete(w http.ResponseWriter, r *http.Request) {
 	b.mu.Unlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	io.WriteString(w, "<!doctype html><title>Signed in</title><p>Signed in. You can close this tab and return to Fennec.</p>")
+}
+
+func extractMagpieError(data []byte) string {
+	trimmed := strings.TrimSpace(string(data))
+	if trimmed == "" {
+		return ""
+	}
+	var payload struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(data, &payload) == nil {
+		if msg := strings.TrimSpace(payload.Error); msg != "" {
+			return truncateMagpieError(msg)
+		}
+		if msg := strings.TrimSpace(payload.Message); msg != "" {
+			return truncateMagpieError(msg)
+		}
+	}
+	if strings.HasPrefix(trimmed, "<") {
+		return ""
+	}
+	return truncateMagpieError(trimmed)
+}
+
+func truncateMagpieError(msg string) string {
+	msg = strings.Join(strings.Fields(msg), " ")
+	if len(msg) > 400 {
+		return msg[:400] + "..."
+	}
+	return msg
 }

@@ -3,13 +3,17 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fennec/internal/cloudops"
 	"fennec/internal/controlplane"
 	"fennec/internal/magpieweb"
+	"fennec/internal/setup"
 	"fennec/internal/terminalstream"
 	"fmt"
 	"net"
 	"regexp"
+	"strings"
 	"sync"
+	"time"
 )
 
 func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.Controller, settings *desktopSettings) {
@@ -110,8 +114,157 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		if !same || current == nil {
 			return nil, fmt.Errorf("Provider account changed")
 		}
-		return current.Call(request, params.Method, params.Path, params.Body)
+		result, err := current.Call(request, params.Method, params.Path, params.Body)
+		if err != nil {
+			return nil, err
+		}
+		if params.Method == "GET" && params.Path == "/api/providers" {
+			go refreshCloudModelCatalog(context.Background(), s, c, result)
+		} else if shouldRefreshCatalogAfterProviderCall(params.Method, params.Path, result) {
+			refreshCtx, cancel := context.WithTimeout(request, 3*time.Second)
+			refreshCloudModelCatalog(refreshCtx, s, c, nil)
+			cancel()
+		}
+		return result, nil
 	}
+}
+
+func shouldRefreshCatalogAfterProviderCall(method, path string, result json.RawMessage) bool {
+	if method == "POST" {
+		if strings.HasPrefix(path, "/api/provider/") || strings.HasPrefix(path, "/api/login/") || strings.HasPrefix(path, "/api/keys/") || strings.HasSuffix(path, "/callback") {
+			return true
+		}
+	}
+	if method == "GET" && strings.HasPrefix(path, "/api/signin/") {
+		var st struct {
+			State string `json:"state"`
+		}
+		return json.Unmarshal(result, &st) == nil && st.State == "done"
+	}
+	return false
+}
+
+// refreshCloudModelCatalog fetches the live cloud Magpie /v1/models list over
+// the resident channel and publishes an updated model_catalog runtime event.
+// When providersJSON is present (from GET /api/providers), it also builds
+// model display metadata so Macs without local Magpie get names and accounts.
+func refreshCloudModelCatalog(ctx context.Context, s *daemonServices, c *controlplane.Controller, providersJSON json.RawMessage) {
+	if s == nil || c == nil {
+		return
+	}
+	life, _, epoch, ok := s.account.Session()
+	if !ok || life.Err() != nil {
+		return
+	}
+	s.mu.Lock()
+	channel, currentEpoch, runtimeID, home := s.channel, s.epoch, s.config.RuntimeID, s.home
+	s.mu.Unlock()
+	if channel == nil || currentEpoch != epoch || runtimeID == "" {
+		return
+	}
+	opCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(life, cancel)
+	defer stop()
+	transport := channel.peekAlive()
+	if transport == nil {
+		var err error
+		transport, err = channel.get(opCtx)
+		if err != nil {
+			return
+		}
+	}
+	if transport == nil || !transport.Supports("model_catalog") {
+		return
+	}
+	raw, err := transport.Operate(opCtx, cloudops.Operation{Kind: "model_catalog"})
+	if err != nil {
+		return
+	}
+	var models []string
+	if json.Unmarshal(raw, &models) != nil {
+		return
+	}
+	modelsJSON, err := json.Marshal(models)
+	if err != nil {
+		return
+	}
+	catalog := buildGatewayCatalogFromProviders(providersJSON)
+	if len(catalog) == 0 {
+		catCtx, catCancel := context.WithTimeout(opCtx, 2*time.Second)
+		catalog, _ = setup.LocalGatewayCatalog(catCtx, home)
+		catCancel()
+	}
+	event := map[string]string{
+		"type":       "model_catalog",
+		"models":     string(modelsJSON),
+		"runtime_id": runtimeID,
+	}
+	if len(catalog) > 0 {
+		if catJSON, err := json.Marshal(catalog); err == nil {
+			event["catalog"] = string(catJSON)
+		}
+	}
+	c.RecordEvent(epoch, event)
+}
+
+func buildGatewayCatalogFromProviders(raw json.RawMessage) []setup.GatewayModelItem {
+	if len(raw) == 0 {
+		return nil
+	}
+	var resp struct {
+		Providers []struct {
+			ID      string `json:"id"`
+			Name    string `json:"name"`
+			Off     bool   `json:"off"`
+			Account *struct {
+				User string `json:"user"`
+			} `json:"account"`
+			Models []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+				On   bool   `json:"on"`
+			} `json:"models"`
+		} `json:"providers"`
+	}
+	if json.Unmarshal(raw, &resp) != nil {
+		return nil
+	}
+	var items []setup.GatewayModelItem
+	for _, p := range resp.Providers {
+		if p.Off || p.ID == "" {
+			continue
+		}
+		account := ""
+		if p.Account != nil {
+			account = p.Account.User
+		}
+		group := p.Name
+		if group == "" {
+			group = p.ID
+		}
+		for _, m := range p.Models {
+			if !m.On || m.ID == "" {
+				continue
+			}
+			id := m.ID
+			if !strings.Contains(id, "/") {
+				id = p.ID + "/" + id
+			}
+			name := m.Name
+			if name == "" {
+				name = m.ID
+			}
+			items = append(items, setup.GatewayModelItem{
+				ID:       id,
+				Name:     name,
+				Group:    group,
+				Provider: p.ID,
+				Account:  account,
+			})
+		}
+	}
+	return items
 }
 
 // providerSaveAllowed keeps Menubar saves to adding a preset with its key.

@@ -7,6 +7,7 @@ const providerRequests = new Map();
 const providerEditors = new Map();
 const providerFlows = new Set();
 const providerText = key => translate(`[[i18n:ui.${key}]]`);
+const providerErrorText = error => (typeof error?.message === 'string' && error.message.trim() && error.message !== 'Error' ? error.message.trim() : providerText('provider_action_failed'));
 
 function providerRequest(path, body) {
   return new Promise((resolve, reject) => {
@@ -25,7 +26,7 @@ window.providerResponse = (id, value) => {
   if (!pending) return;
   clearTimeout(pending.timer);
   providerRequests.delete(id);
-  if (value?.error) pending.reject(new Error(providerText('provider_action_failed')));
+  if (value?.error) pending.reject(new Error(typeof value.error === 'string' && value.error.trim() ? value.error.trim() : providerText('provider_action_failed')));
   else pending.resolve(value);
 };
 
@@ -109,6 +110,7 @@ async function loadProviderManagement() {
     if (generation !== providerManagementGeneration || revision !== providerManagementRevision) return;
     if (!Array.isArray(value?.providers) || value.fileError) throw new Error('Provider catalog unavailable');
     providerManagement = value;
+    syncGatewayModelsFromProviders(value.providers);
     for (const [key, editor] of providerEditors) {
       if (!editor.dataset.editing) providerEditors.delete(key);
     }
@@ -165,8 +167,8 @@ async function providerChange(parent, path, body) {
     if (generation !== providerManagementGeneration) return;
     send('load-providers');
     send('refresh');
-  } catch {
-    providerMessage(parent, providerText('provider_action_failed'));
+  } catch (error) {
+    providerMessage(parent, providerErrorText(error));
   } finally {
     delete parent.dataset.busy;
     parent.querySelectorAll('button').forEach(button => button.disabled = false);
@@ -324,7 +326,7 @@ function providerInput(parent, title, type, submit, options, submitLabel = 'cont
     event.preventDefault();
     button.disabled = true;
     try { await submit(input.value); input.value = ''; form.remove(); }
-    catch { providerMessage(form, providerText('provider_action_failed')); }
+    catch (error) { providerMessage(form, providerErrorText(error)); }
     finally { button.disabled = false; }
   };
   parent.append(form);
@@ -344,7 +346,7 @@ function providerSignIn(parent, agent, user = '', onDone = null, site = '') {
     const begin = async (method, spec) => {
       box.replaceChildren(providerButton('cancel', cancel));
       try { await providerPluginPrompt(box, plugin.pid, method, spec, {}, user, {}, onDone); }
-      catch { providerMessage(box, providerText('provider_action_failed')); }
+      catch (error) { providerMessage(box, providerErrorText(error)); }
     };
     if (methods.length === 1) { begin(0, methods[0]); return; }
     for (const [method, spec] of methods.entries()) {
@@ -356,7 +358,7 @@ function providerSignIn(parent, agent, user = '', onDone = null, site = '') {
   } else {
     const body = {agent, user, linkOnly:true};
     if (site) body.site = site;
-    providerRequest('/api/signin', body).then(state => providerFollowSignIn(box, state, onDone)).catch(() => providerMessage(box, providerText('provider_action_failed')));
+    providerRequest('/api/signin', body).then(state => providerFollowSignIn(box, state, onDone)).catch(error => providerMessage(box, providerErrorText(error)));
   }
   box.append(providerButton('cancel', cancel));
 }
@@ -454,7 +456,7 @@ async function providerFollowSignIn(box, initial, onDone = null) {
   const cancel = providerButton('cancel', async () => {
     flow.stopped = true;
     try { if (state.id) await providerRequest('/api/signin/' + encodeURIComponent(state.id) + '/cancel', {}); }
-    catch { providerMessage(box, providerText('provider_action_failed')); }
+    catch (error) { providerMessage(box, providerErrorText(error)); }
     const parent = box.closest('.provider-management');
     if (parent) delete parent.dataset.editing;
     box.remove();
@@ -475,7 +477,8 @@ async function providerFollowSignIn(box, initial, onDone = null) {
         return;
       }
       if (state.state === 'failed' || state.state === 'canceled') {
-        providerMessage(box, providerText('provider_action_failed'));
+        const reason = typeof state.error === 'string' && state.error.trim() ? state.error.trim() : providerText('provider_action_failed');
+        providerMessage(box, reason);
         return;
       }
       providerMessage(box, [providerText('provider_authorize'), state.code, state.instructions].filter(Boolean).join(' '));
@@ -493,8 +496,8 @@ async function providerFollowSignIn(box, initial, onDone = null) {
       if (flow.stopped || generation !== providerManagementGeneration) return;
       state = await providerRequest('/api/signin/' + encodeURIComponent(state.id));
     }
-  } catch {
-    if (!flow.stopped && generation === providerManagementGeneration) providerMessage(box, providerText('provider_action_failed'));
+  } catch (error) {
+    if (!flow.stopped && generation === providerManagementGeneration) providerMessage(box, providerErrorText(error));
   } finally { providerFlows.delete(flow); }
 }
 
@@ -597,7 +600,7 @@ function providerAddKeyForm(flow, presets) {
   flow.append(box);
   providerInput(box, preset.keyHint || providerText('provider_api_key'), 'password', async key => {
     if (!key.trim() && !preset.noKey) throw new Error('Missing key');
-    await providerRequest('/api/provider/save', {id:preset.id, name:preset.name, preset:preset.id, key:key.trim(), models:[], headers:[], new:true});
+    await providerRequest('/api/provider/save', {id:preset.id, name:preset.name, preset:preset.id, key:key.trim(), models:[], headers:{}, new:true});
     providerAddFinished(item => item.preset === preset.id || item.id === preset.id);
   }, null, 'provider_add_submit');
 }
@@ -671,7 +674,7 @@ function drawProviderAdd(sheet, searching = false) {
         tile.disabled = true;
         providerRequest('/api/provider/show', {id:item.provider})
           .then(() => providerAddFinished(found => found.id === item.provider))
-          .catch(() => { tile.disabled = false; providerMessage(grid.parentElement, providerText('provider_action_failed')); });
+          .catch(error => { tile.disabled = false; providerMessage(grid.parentElement, providerErrorText(error)); });
       });
       const back = document.createElement('span');
       back.className = 'provider-tile-action';
@@ -760,6 +763,25 @@ function appendProviderAdd(list) {
     row.append(providerAddSheet);
   }
   list.append(row);
+}
+
+function syncGatewayModelsFromProviders(providers) {
+  if (!Array.isArray(providers) || typeof window.renderModelCatalog !== 'function') return;
+  if (typeof gatewayModels !== 'undefined' && Array.isArray(gatewayModels) && gatewayModels.length > 0) return;
+  const models = [];
+  const catalog = [];
+  for (const provider of providers) {
+    if (!provider || provider.off || !provider.id) continue;
+    const group = provider.name || provider.id;
+    const account = provider.account?.user || '';
+    for (const model of provider.models || []) {
+      if (!model?.on || !model.id) continue;
+      const id = model.id.includes('/') ? model.id : `${provider.id}/${model.id}`;
+      models.push(id);
+      catalog.push({id, name:model.name || model.id, group, provider:provider.id, account});
+    }
+  }
+  if (models.length) window.renderModelCatalog(models, catalog);
 }
 
 function providerCount() {

@@ -96,6 +96,8 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 				if _, err := controller.Reconcile(ctx); err != nil {
 					return nil, err
 				}
+			} else if request.Enabled {
+				go refreshCloudModelCatalog(context.Background(), s, controller, nil)
 			}
 			return result, nil
 		},
