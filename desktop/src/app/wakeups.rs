@@ -166,7 +166,6 @@ impl FennecWindow {
             .pb(px(24.0))
             .gap(px(16.0))
             .child(self.wakeups_heatmap(feed, dark))
-            .child(div().w_full().h(px(1.0)).bg(c("f_line")))
             .child(self.wakeups_timeline(&project_owned, feed, loading_more, cx))
             .into_any_element()
     }
@@ -254,9 +253,26 @@ impl FennecWindow {
         } else {
             tf("wakeups_total", &[("n", &feed.total.to_string())])
         };
-        let max_hour = feed.max_hour.max(1);
         let today = Local::now().date_naive();
         let day_count = feed.heatmap.len();
+
+        // Merge 24 hourly cells into 12 two-hour buckets (0–2, 2–4, …, 22–24).
+        let mut max_bucket: u32 = 1;
+        let buckets: Vec<Vec<WakeHeatmapHour>> = feed
+            .heatmap
+            .iter()
+            .map(|day| {
+                (0..12usize)
+                    .map(|slot| {
+                        let merged = merge_two_hours(day.hours.get(slot * 2), day.hours.get(slot * 2 + 1));
+                        if merged.count > max_bucket {
+                            max_bucket = merged.count;
+                        }
+                        merged
+                    })
+                    .collect()
+            })
+            .collect();
 
         let date_headings: Vec<String> = feed
             .heatmap
@@ -312,19 +328,24 @@ impl FennecWindow {
                     })),
             );
 
-        // Y-axis: 24 hour rows (0–23) × 30 day columns (roughly square).
-        let rows = (0..24usize).map(|hour| {
-            let hour_label = match hour {
+        // Y-axis: 12 two-hour rows (0–2, 2–4, …, 22–24) × 30 day columns.
+        let rows = (0..12usize).map(|slot| {
+            let start_hour = slot * 2;
+            let hour_label = match slot {
                 0 => "0",
-                6 => "6",
-                12 => "12",
-                18 => "18",
-                23 => "23",
+                3 => "6",
+                6 => "12",
+                9 => "18",
+                11 => "22",
                 _ => "",
             };
             let cells = feed.heatmap.iter().enumerate().map(|(day_idx, day)| {
-                let cell = day.hours.get(hour).cloned().unwrap_or_default();
-                let level = heat_level(cell.count, max_hour);
+                let cell = buckets
+                    .get(day_idx)
+                    .and_then(|d| d.get(slot))
+                    .cloned()
+                    .unwrap_or_default();
+                let level = heat_level(cell.count, max_bucket);
                 let fill = heat_color(level, dark);
                 let tip_date = date_headings
                     .get(day_idx)
@@ -332,8 +353,8 @@ impl FennecWindow {
                     .unwrap_or_else(|| day.date.clone());
                 let tip_cell = cell.clone();
                 div()
-                    .id(SharedString::from(format!("wake-cell-{day_idx}-{hour}")))
-                    .debug_selector(move || format!("wake-cell-{day_idx}-{hour}"))
+                    .id(SharedString::from(format!("wake-cell-{day_idx}-{slot}")))
+                    .debug_selector(move || format!("wake-cell-{day_idx}-{slot}"))
                     .flex_1()
                     .h(px(8.5))
                     .rounded(px(2.0))
@@ -344,7 +365,7 @@ impl FennecWindow {
                     .tooltip(move |_, cx| {
                         let date = tip_date.clone();
                         let cell = tip_cell.clone();
-                        cx.new(move |_| WakeCellTip { date, hour, cell }).into()
+                        cx.new(move |_| WakeCellTip { date, start_hour, cell }).into()
                     })
             });
 
@@ -566,7 +587,8 @@ impl FennecWindow {
         ev: &WakeRecord,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let short_date = format_short_date(&ev.at);
+        let rel_time = format_relative_time(&ev.at);
+        let full_time = format_full_local_time(&ev.at);
         let primary_thread = ev.threads.first();
         let show_card = ev.highlight
             || !ev.detail.is_empty()
@@ -589,10 +611,16 @@ impl FennecWindow {
                 )
                 .child(
                     div()
+                        .id(SharedString::from(format!("wake-time-{}", ev.id)))
                         .flex_none()
+                        .whitespace_nowrap()
                         .text_size(px(11.5))
                         .text_color(c("f_muted"))
-                        .child(short_date),
+                        .tooltip(move |_, cx| {
+                            let label = full_time.clone();
+                            cx.new(move |_| WakeTimeTip(label)).into()
+                        })
+                        .child(rel_time),
                 ),
         );
 
@@ -701,7 +729,8 @@ impl FennecWindow {
                 RoutineGroupKind::Updated => tf("wakeups_agg_updated", &[("n", &count.to_string())]),
             }
         };
-        let date_str = items.first().map(|e| format_short_date(&e.at)).unwrap_or_default();
+        let rel_time = items.first().map(|e| format_relative_time(&e.at)).unwrap_or_default();
+        let full_time = items.first().map(|e| format_full_local_time(&e.at)).unwrap_or_default();
         let toggle_key = key.clone();
 
         let header = h_flex()
@@ -728,10 +757,16 @@ impl FennecWindow {
             )
             .child(
                 div()
+                    .id(SharedString::from(format!("wake-agg-time-{key}")))
                     .flex_none()
+                    .whitespace_nowrap()
                     .text_size(px(11.5))
                     .text_color(c("f_muted"))
-                    .child(date_str),
+                    .tooltip(move |_, cx| {
+                        let label = full_time.clone();
+                        cx.new(move |_| WakeTimeTip(label)).into()
+                    })
+                    .child(rel_time),
             )
             .when(count > 1, |row| {
                 row.child(ui::icon("chevron", 11.0, c("f_muted")))
@@ -776,7 +811,8 @@ impl FennecWindow {
             }
         } else if expanded || count == 1 {
             let rows = items.into_iter().enumerate().map(|(idx, ev)| {
-                let d = format_short_date(&ev.at);
+                let d = format_relative_time(&ev.at);
+                let full_d = format_full_local_time(&ev.at);
                 let links = ev.threads.iter().enumerate().map(|(ti, tr)| {
                     let p = project.to_owned();
                     let n = tr.number;
@@ -809,9 +845,15 @@ impl FennecWindow {
                     .children(links)
                     .child(
                         div()
+                            .id(SharedString::from(format!("wake-agg-item-time-{key}-{idx}")))
                             .flex_none()
+                            .whitespace_nowrap()
                             .text_size(px(11.0))
                             .text_color(c("f_muted"))
+                            .tooltip(move |_, cx| {
+                                let label = full_d.clone();
+                                cx.new(move |_| WakeTimeTip(label)).into()
+                            })
                             .child(d),
                     )
             });
@@ -924,14 +966,14 @@ fn build_month_nodes<'a>(month_idx: usize, events: &[&'a WakeRecord]) -> Vec<Tim
 
 struct WakeCellTip {
     date: String,
-    hour: usize,
+    start_hour: usize,
     cell: WakeHeatmapHour,
 }
 
 impl Render for WakeCellTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let next_hour = (self.hour + 1) % 24;
-        let range = format!("{}, {:02}:00–{:02}:00", self.date, self.hour, next_hour);
+        let end_hour = self.start_hour + 2;
+        let range = format!("{}, {:02}:00–{:02}:00", self.date, self.start_hour, end_hour);
         let header = if self.cell.count == 0 {
             format!("{} · {}", range, t("wakeups_cell_zero"))
         } else if self.cell.count == 1 {
@@ -1039,9 +1081,65 @@ fn month_group_label(rfc3339: &str) -> String {
     dt.with_timezone(&Local).format("%B %Y").to_string()
 }
 
-fn format_short_date(rfc3339: &str) -> String {
+struct WakeTimeTip(String);
+
+impl Render for WakeTimeTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.0))
+            .py(px(4.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(c("f_line"))
+            .bg(c("f_card"))
+            .text_size(px(11.0))
+            .text_color(c("f_text"))
+            .child(self.0.clone())
+    }
+}
+
+fn merge_two_hours(a: Option<&WakeHeatmapHour>, b: Option<&WakeHeatmapHour>) -> WakeHeatmapHour {
+    let mut out = WakeHeatmapHour::default();
+    for h in [a, b].into_iter().flatten() {
+        out.count += h.count;
+        for (cause, &n) in &h.causes {
+            *out.causes.entry(cause.clone()).or_insert(0) += n;
+        }
+    }
+    out
+}
+
+fn format_relative_time(rfc3339: &str) -> String {
     let Ok(dt) = chrono::DateTime::parse_from_rfc3339(rfc3339) else {
         return String::new();
     };
-    dt.with_timezone(&Local).format("%b %-d").to_string()
+    let local = dt.with_timezone(&Local);
+    let secs = Local::now().signed_duration_since(local).num_seconds();
+    if secs < 60 {
+        t("ago_now")
+    } else if secs < 3600 {
+        tf("ago_minutes", &[("n", &(secs / 60).to_string())])
+    } else if secs < 48 * 3600 {
+        tf("ago_hours", &[("n", &(secs / 3600).to_string())])
+    } else if secs < 14 * 86400 {
+        tf("ago_days", &[("n", &(secs / 86400).to_string())])
+    } else {
+        local.format("%b %-d").to_string()
+    }
+}
+
+fn format_full_local_time(rfc3339: &str) -> String {
+    let Ok(dt) = chrono::DateTime::parse_from_rfc3339(rfc3339) else {
+        return String::new();
+    };
+    let local = dt.with_timezone(&Local);
+    let offset_min = local.offset().local_minus_utc() / 60;
+    let sign = if offset_min >= 0 { "+" } else { "-" };
+    let abs_min = offset_min.abs();
+    let tz = if abs_min % 60 == 0 {
+        format!("UTC{sign}{}", abs_min / 60)
+    } else {
+        format!("UTC{sign}{}:{:02}", abs_min / 60, abs_min % 60)
+    };
+    format!("{} ({tz})", local.format("%Y-%m-%d %H:%M"))
 }

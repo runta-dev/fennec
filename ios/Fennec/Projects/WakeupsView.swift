@@ -109,7 +109,6 @@ struct WakeupsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let feed {
                     heatmapSection(feed)
-                    Divider()
                     timelineSection(feed)
                 } else if let loadError {
                     VStack(spacing: 8) {
@@ -188,8 +187,16 @@ struct WakeupsView: View {
     @ViewBuilder
     private func heatmapSection(_ feed: WakeupsFeed) -> some View {
         let total = feed.total ?? 0
-        let maxHour = max(feed.maxHour ?? 0, 1)
         let days = feed.heatmap ?? []
+        let mergedBuckets: [[WakeHeatmapHour]] = days.map { day in
+            (0..<12).map { slot in
+                mergeTwoHours(
+                    slot * 2 < day.hours.count ? day.hours[slot * 2] : nil,
+                    slot * 2 + 1 < day.hours.count ? day.hours[slot * 2 + 1] : nil
+                )
+            }
+        }
+        let maxBucket = max(mergedBuckets.flatMap { $0 }.compactMap(\.count).max() ?? 0, 1)
         let totalLabel = total == 1
             ? L10n.text("desktop.wakeups_total_one")
             : L10n.text("desktop.wakeups_total", values: ["n": String(total)])
@@ -220,12 +227,17 @@ struct WakeupsView: View {
                 }
             }
 
-            // Y-axis: 24 hour rows (0–23) × 30 day columns.
+            // Y-axis: 12 two-hour rows (0–2, 2–4, …, 22–24) × 30 day columns.
             VStack(spacing: 2) {
-                ForEach(0..<24, id: \.self) { hour in
+                ForEach(0..<12, id: \.self) { slot in
+                    let startHour = slot * 2
                     let hourLabel: String = {
-                        switch hour {
-                        case 0, 6, 12, 18, 23: return String(hour)
+                        switch slot {
+                        case 0: return "0"
+                        case 3: return "6"
+                        case 6: return "12"
+                        case 9: return "18"
+                        case 11: return "22"
                         default: return ""
                         }
                     }()
@@ -238,22 +250,22 @@ struct WakeupsView: View {
 
                         HStack(spacing: 2) {
                             ForEach(Array(days.enumerated()), id: \.offset) { dayIdx, day in
-                                let cell = hour < day.hours.count ? day.hours[hour] : WakeHeatmapHour(count: 0, causes: nil)
+                                let cell = mergedBuckets[dayIdx][slot]
                                 let count = cell.count ?? 0
-                                let selected = selectedCell?.dayIndex == dayIdx && selectedCell?.hour == hour
+                                let selected = selectedCell?.dayIndex == dayIdx && selectedCell?.hour == startHour
                                 let dateHeading = shortMonthDay(day.date)
                                 RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                    .fill(heatColor(level: heatLevel(count: count, maxHour: maxHour)))
+                                    .fill(heatColor(level: heatLevel(count: count, maxHour: maxBucket)))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 2, style: .continuous)
                                             .strokeBorder(selected ? Theme.fg.opacity(0.6) : .clear, lineWidth: 1)
                                     )
                                     .frame(height: 9)
                                     .onTapGesture {
-                                        toggleCell(dayIdx: dayIdx, hour: hour, dateLabel: dateHeading, cell: cell)
+                                        toggleCell(dayIdx: dayIdx, hour: startHour, dateLabel: dateHeading, cell: cell)
                                     }
                                     .onLongPressGesture(minimumDuration: 0.25) {
-                                        selectedCell = SelectedWakeCell(dayIndex: dayIdx, hour: hour, dateLabel: dateHeading, cell: cell)
+                                        selectedCell = SelectedWakeCell(dayIndex: dayIdx, hour: startHour, dateLabel: dateHeading, cell: cell)
                                     }
                             }
                         }
@@ -287,8 +299,8 @@ struct WakeupsView: View {
     @ViewBuilder
     private func cellBreakdown(_ sel: SelectedWakeCell) -> some View {
         let count = sel.cell.count ?? 0
-        let nextHour = (sel.hour + 1) % 24
-        let range = String(format: "%@, %02d:00–%02d:00", sel.dateLabel, sel.hour, nextHour)
+        let endHour = sel.hour + 2
+        let range = String(format: "%@, %02d:00–%02d:00", sel.dateLabel, sel.hour, endHour)
         let countText: String = {
             if count == 0 { return L10n.text("desktop.wakeups_cell_zero") }
             if count == 1 { return L10n.text("desktop.wakeups_cell_one") }
@@ -691,8 +703,33 @@ struct WakeupsView: View {
         return groups
     }
 
+    private func mergeTwoHours(_ a: WakeHeatmapHour?, _ b: WakeHeatmapHour?) -> WakeHeatmapHour {
+        var total = 0
+        var causes: [String: Int] = [:]
+        for item in [a, b].compactMap({ $0 }) {
+            total += item.count ?? 0
+            for (k, v) in item.causes ?? [:] {
+                causes[k, default: 0] += v
+            }
+        }
+        return WakeHeatmapHour(count: total, causes: causes.isEmpty ? nil : causes)
+    }
+
     private func formatShortDate(_ raw: String) -> String {
         guard let d = parseRFC3339(raw) else { return "" }
+        let secs = Int(Date().timeIntervalSince(d))
+        if secs < 60 {
+            return L10n.text("desktop.ago_now")
+        }
+        if secs < 3600 {
+            return L10n.text("desktop.ago_minutes", values: ["n": String(secs / 60)])
+        }
+        if secs < 48 * 3600 {
+            return L10n.text("desktop.ago_hours", values: ["n": String(secs / 3600)])
+        }
+        if secs < 14 * 86400 {
+            return L10n.text("desktop.ago_days", values: ["n": String(secs / 86400)])
+        }
         let f = DateFormatter()
         f.dateFormat = "MMM d"
         return f.string(from: d)
