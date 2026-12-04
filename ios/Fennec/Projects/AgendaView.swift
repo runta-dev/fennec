@@ -595,15 +595,15 @@ struct AgendaView: View {
                     } else {
                         ZStack {
                             RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                                .fill(result.done ? Theme.working.opacity(0.14) : .clear)
+                                .fill(result.done ? Theme.fg2.opacity(0.55) : Color.clear)
                                 .overlay(
                                     RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                                        .strokeBorder(result.done ? Theme.working : Theme.fg3.opacity(0.55), lineWidth: 1)
+                                        .strokeBorder(result.done ? Color.clear : Theme.fg3.opacity(0.55), lineWidth: 1)
                                 )
                             if result.done {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 9, weight: .semibold))
-                                    .foregroundStyle(Theme.working)
+                                    .foregroundStyle(Theme.bg)
                                     .accessibilityIdentifier("agenda-kr-done-\(result.id)")
                             }
                         }

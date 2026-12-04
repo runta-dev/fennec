@@ -43,14 +43,6 @@ fn key_result_text(result: &board::AgendaKeyResult) -> &str {
     result.line.strip_prefix(key_result_label(result)).map(str::trim_start).unwrap_or(&result.line)
 }
 
-fn okr_ok_color() -> Hsla {
-    if crate::settings::get().dark {
-        rgb(0x5fc081).into()
-    } else {
-        rgb(0x2f9a58).into()
-    }
-}
-
 fn okr_kr_open_key(id: &str) -> String {
     format!("okr:kr:{id}")
 }
@@ -766,7 +758,6 @@ impl FennecWindow {
 
     fn agenda_okr_tree(&self, p: &Project, tree: &OkrTree, now: u64, cx: &mut Context<Self>) -> AnyElement {
         let open_set = self.agenda_open.get(&p.id);
-        let ok = okr_ok_color();
         let state = self.agenda.get(&p.id);
         let archiving = state.is_some_and(|s| s.archiving);
         let archive_failed = state.is_some_and(|s| s.archive_failed);
@@ -891,17 +882,17 @@ impl FennecWindow {
                         .mt(px(3.0))
                         .rounded(px(3.5))
                         .border_1()
-                        .border_color(if result.done { ok } else { c("f_muted").opacity(0.35) })
+                        .border_color(if result.done { c("f_muted").opacity(0.0) } else { c("f_muted").opacity(0.35) })
                         .flex()
                         .items_center()
                         .justify_center()
                         .when(result.done, |box_el| {
-                            box_el.bg(ok.opacity(0.14)).child(
+                            box_el.bg(c("f_muted").opacity(0.55)).child(
                                 div()
                                     .id(SharedString::from(done_sel.clone()))
                                     .debug_selector(move || done_sel.clone())
                                     .flex()
-                                    .child(ui::icon("check", 10.0, ok)),
+                                    .child(ui::icon("check", 10.0, c("f_bg"))),
                             )
                         })
                         .into_any_element()
