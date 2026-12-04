@@ -582,10 +582,11 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			// FEN-294: images pasted into the main channel were imported
 			// into this Mac's board; the channel and its owner agent are on
 			// the cloud computer, so send the files there first. The same
-			// goes for a new request or follow-up (FEN-332).
-			if params.Method == "POST" && (mainPostPath.MatchString(params.Path) || startPath.MatchString(params.Path)) && !remote.local && body != nil {
+			// goes for a new request or follow-up (FEN-332), such as
+			// `fen session steer --attach`.
+			if !remote.local && body != nil {
 				if local, err := s.scopedBoard(params.Scope); err == nil {
-					if err := pushMainAttachments(ctx, remote, local, params.Body); err != nil {
+					if err := pushWriteAttachments(ctx, remote, local, params.Method, params.Path, params.Body); err != nil {
 						return nil, err
 					}
 				}

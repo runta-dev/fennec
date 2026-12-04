@@ -14,6 +14,17 @@ import (
 // still finishes each call well inside its deadline.
 const mainUploadChunk = 128 << 10
 
+// pushWriteAttachments sends the attachments of a cloud write that needs
+// them to be there first: a main channel post, or a new request or
+// follow-up (`fen session create|steer --attach`, POST .../continue). Any
+// other call sends nothing.
+func pushWriteAttachments(ctx context.Context, remote attachmentCaller, local board.Store, method, path string, raw json.RawMessage) error {
+	if method != "POST" || !mainPostPath.MatchString(path) && !startPath.MatchString(path) {
+		return nil
+	}
+	return pushMainAttachments(ctx, remote, local, raw)
+}
+
 // pushMainAttachments uploads the images of a main channel post (FEN-294)
 // from this Mac's board to the cloud board before the post itself goes
 // there. The channel is not replicated, so the replica loop, which only

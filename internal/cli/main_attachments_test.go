@@ -124,3 +124,35 @@ func TestMainPostSendsFilesAndPullsOnDemand(t *testing.T) {
 		t.Fatal("pulled file bytes differ")
 	}
 }
+
+// `fen session steer --attach` imports the file into this Mac's board, then
+// posts the follow-up to the cloud: the bytes must reach the cloud first.
+func TestSteerSendsItsFilesToTheCloudFirst(t *testing.T) {
+	mac := board.Store{Home: t.TempDir(), Role: "local"}
+	path := filepath.Join(t.TempDir(), "pr.diff")
+	if err := os.WriteFile(path, []byte("diff --git a/x b/x\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := mac.ImportFileNamed(path, "pr.diff")
+	if err != nil {
+		t.Fatal(err)
+	}
+	steer, _ := json.Marshal(map[string]any{"author": "p", "body": "see diff", "attachments": []board.Attachment{saved}})
+	for _, skip := range []struct{ method, path string }{
+		{"GET", "/v1/projects/p1/requests/7/continue"},
+		{"POST", "/v1/projects/p1/requests/7/links"},
+	} {
+		cloud := &cloudBoard{store: board.Store{Home: t.TempDir(), Role: "cloud"}}
+		if err := pushWriteAttachments(context.Background(), cloud, mac, skip.method, skip.path, steer); err != nil || cloud.calls != 0 {
+			t.Fatalf("%s %s: %v, %d calls", skip.method, skip.path, err, cloud.calls)
+		}
+	}
+	cloud := &cloudBoard{store: board.Store{Home: t.TempDir(), Role: "cloud"}}
+	if err := pushWriteAttachments(context.Background(), cloud, mac, "POST", "/v1/projects/p1/requests/7/continue", steer); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(cloud.store.AttachmentPath(saved))
+	if !cloud.store.HasAttachment(saved) || err != nil || string(got) != "diff --git a/x b/x\n" {
+		t.Fatalf("cloud lacks the steer file: %v", err)
+	}
+}
