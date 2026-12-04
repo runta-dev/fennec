@@ -113,7 +113,7 @@
 <div class="bars" aria-hidden="true">{{range .Segments}}<span class="seg"><i></i></span>{{end}}</div>
 {{if .HasMusic}}<audio id="music" loop preload="none" src="music.mp3"></audio><button type="button" id="mute" aria-label="Mute music">Sound on</button>{{end}}
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
-<div class="stage" id="stage">{{range .Order}}{{template "slot" (slot $ .)}}{{end}}</div>
+<div class="stage" id="stage"><button type="button" class="sarrow prev" aria-label="Previous" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 6.5 9 12l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>{{range .Order}}{{template "slot" (slot $ .)}}{{end}}<button type="button" class="sarrow next" aria-label="Next"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6.5 15 12l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button></div>
 {{template "start" .}}
 <script>{{.JS}}</script>
 </body></html>

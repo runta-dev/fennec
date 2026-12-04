@@ -70,6 +70,16 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
    the zoomed 1080x1920 card. */
 .story .card{position:relative;left:auto;top:auto;margin:0;zoom:var(--s,.4);display:none;border-radius:24px}
 .story .card.on{display:block}
+/* Live-only prev/next: thin light-gray outline circles beside the card.
+   Hidden under 700px and when the zoomed card leaves too little side room
+   (body.sarrows is set in fit()). Not in export markup. */
+.story .sarrow{position:absolute;top:0;bottom:0;margin:auto 0;z-index:4;box-sizing:border-box;width:52px;height:52px;padding:0;border:1.5px solid rgba(220,220,220,.55);border-radius:50%;background:transparent;color:rgba(220,220,220,.8);display:none;align-items:center;justify-content:center;cursor:pointer}
+.story .sarrow svg{width:20px;height:20px;display:block}
+.story .sarrow.prev{right:calc(50% + 540px * var(--s,.4) + 20px);left:auto}
+.story .sarrow.next{left:calc(50% + 540px * var(--s,.4) + 20px);right:auto}
+.story.sarrows .sarrow{display:flex}
+.story .sarrow:disabled{opacity:.35;cursor:default}
+@media (max-width:699px){.story .sarrow,.story.sarrows .sarrow{display:none}}
 .bars{position:fixed;top:10px;left:10px;right:10px;display:flex;gap:6px;z-index:3}
 .seg{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.3);overflow:hidden}
 .seg i{display:block;height:100%;width:0;background:#fff}
