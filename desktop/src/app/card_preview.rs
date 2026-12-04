@@ -478,7 +478,9 @@ mod tests {
         ] {
             assert_eq!(readable_body(&format!("Form response: {payload}")), mask);
         }
-        assert_eq!(readable_body(r#"Form response: {"values":{"why":{"text":"abcd1234567890123456wxyz"}}}"#), format!("abc{mask}xyz"));
+        // A 24-character credential keeps 24 / 6 = 4 characters at each end,
+        // as on the submitted card (forms::shown_answer).
+        assert_eq!(readable_body(r#"Form response: {"values":{"why":{"text":"abcd1234567890123456wxyz"}}}"#), format!("abcd{mask}wxyz"));
         assert_eq!(readable_body(r#"Form response: {"fields":[{"id":"postal","label":"Postal code"}],"values":{"postal":{"text":"018956"}}}"#), "018956");
         assert_eq!(readable_body(r#"Form response: {"values":{"token":{"secret_ref":"private-ref"}}}"#), crate::i18n::t("form_submitted"));
         assert_eq!(readable_body("Form response: []"), crate::i18n::t("form_submitted"));

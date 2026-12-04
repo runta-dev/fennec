@@ -576,7 +576,7 @@ fn roadmap_text_is_not_selectable_while_interactive_controls_keep_working(cx: &m
 #[gpui::test]
 fn multiline_roadmap_items_keep_full_height_without_clipping(cx: &mut TestAppContext) {
     let project = "fen646-multiline";
-    let body = "\n# Agenda\n\n## Priorities\n\n- [ ] Starter / Pro 套餐在 Integration 端到端验证通过\n  - [ ] sandbox $30/$50 已生效；首购及升级付款、额度与扩容通过，续费、赠金漏洞和生产只读核查待完成 (FEN-10)\n\n## Working\n\n- [ ] Next section item\n";
+    let body = "\n# Agenda\n\n## Priorities\n\n- [ ] Starter / Pro 套餐在 Integration 端到端验证通过\n  - [ ] sandbox $30/$50 已生效；首购及升级付款、额度与扩容通过，续费、赠金漏洞、发票抬头、退款回滚、团队席位迁移和生产只读核查待完成 (FEN-10)\n\n## Working\n\n- [ ] Next section item\n";
     let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
     app.update(cx, |app, cx| {
         app.requests.entry(project.into()).or_default().push(Request {

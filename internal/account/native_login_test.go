@@ -566,7 +566,10 @@ func TestNativeLoginClassifiesDeviceKeyAdmissionDenial(t *testing.T) {
 				case "/v1/auth/oauth/start":
 					ioJSON(w, `{"data":{"attempt_id":"attempt"}}`)
 				case "/auth/v1/token":
-					ioJSON(w, `{"access_token":"supabase-secret"}`)
+					// An Apple session carries the account's email; without it
+					// the login stops at the session step, before device_key
+					// (FEN-828).
+					ioJSON(w, `{"access_token":"supabase-secret","user":{"email":"private@example.com"}}`)
 				case "/v1/auth/session":
 					ioJSON(w, `{"data":{}}`)
 				case "/v1/organizations":

@@ -29,7 +29,7 @@ final class FormResponseTextTests: XCTestCase {
             XCTAssertEqual(FormResponseText.readable("Form response: " + payload), "1" + FormAnswer.mask + "6")
         }
         XCTAssertEqual(FormResponseText.readable(#"Form response: {"values":{"api_token":{"text":"abc"}}}"#), FormAnswer.mask)
-        XCTAssertEqual(FormResponseText.readable(#"Form response: {"values":{"why":{"text":"abcd1234567890123456wxyz"}}}"#), "abc" + FormAnswer.mask + "xyz")
+        XCTAssertEqual(FormResponseText.readable(#"Form response: {"values":{"why":{"text":"abcd1234567890123456wxyz"}}}"#), "abcd" + FormAnswer.mask + "wxyz")
         XCTAssertEqual(FormResponseText.readable(#"Form response: {"fields":[{"id":"postal","label":"Postal code"}],"values":{"postal":{"text":"018956"}}}"#), "018956")
         XCTAssertEqual(FormResponseText.readable(#"Form response: {"fields":[{"id":"answer","kind":"password"}],"values":{"answer":{"text":"private"}}}"#), FormAnswer.mask)
     }

@@ -820,6 +820,7 @@
       "en-US": "Running",
       "zh-CN": "运行中"
     },
+    "desktop.delivering": {"en-US": "Delivering", "zh-CN": "待交付"},
     "desktop.written_by": {"en-US": "Written by", "zh-CN": "作者"},
     "ios.projects": {"en-US": "Projects", "zh-CN": "项目"},
     "ios.notify_request": {"en-US": "A request needs you", "zh-CN": "有请求需要你处理"},
