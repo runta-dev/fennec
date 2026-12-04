@@ -340,9 +340,15 @@ func TestEndToEnd(t *testing.T) {
 			}
 		})
 	}
+	// FEN-828: this computer has no Magpie, and Magpie has no switch since
+	// FEN-843; preparation must still succeed on the computer's own accounts.
+	for _, dir := range []string{filepath.Dir(fen), "/usr/bin", "/bin", "/usr/sbin", "/sbin", "/opt/homebrew/bin", "/usr/local/bin", filepath.Join(home, ".local/bin")} {
+		if _, err := os.Stat(filepath.Join(dir, "magpie")); err == nil {
+			t.Fatalf("this test needs a computer without Magpie, found %s", filepath.Join(dir, "magpie"))
+		}
+	}
 	h.startDaemon()
 	t.Cleanup(h.stopDaemon)
-	h.must("settings", "magpie", "off")
 
 	// Deploy: the device key is authorized at container start.
 	var key struct {
