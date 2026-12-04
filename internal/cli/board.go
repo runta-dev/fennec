@@ -607,7 +607,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 	c.Additional["account.organizations"] = func(ctx context.Context, _ json.RawMessage) (any, error) {
 		return s.account.Organizations(ctx)
 	}
-	launcher := &boardLauncher{s: s, c: c, board: client}
+	starter := &boardLauncher{s: s, c: c, board: client}
 	c.Additional["board.session"] = func(ctx context.Context, raw json.RawMessage) (any, error) {
 		var params struct {
 			Project string `json:"project"`
@@ -703,7 +703,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		}
 		message := strings.TrimSpace(params.Message)
 		if params.Project != "" {
-			p, err := launcher.project(ctx, params.Project)
+			p, err := starter.project(ctx, params.Project)
 			if err != nil {
 				return nil, &control.Fault{Code: "not_found", Message: "Project not found"}
 			}
@@ -729,7 +729,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			arguments = launchArguments(board.Worker{Agent: params.Agent, Model: params.Model}, "")
 			arguments = arguments[:len(arguments)-1]
 		}
-		if err = launcher.launch(ctx, id, params.Agent, arguments); err != nil {
+		if err = starter.launch(ctx, id, params.Agent, arguments); err != nil {
 			return nil, &control.Fault{Code: "launch_failed", Message: "The session could not start", Retryable: true}
 		}
 		return map[string]string{"session_id": id}, nil
