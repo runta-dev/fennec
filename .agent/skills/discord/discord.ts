@@ -59,6 +59,29 @@ async function browserPage(url:string, operation:(evalJS:(source:string)=>Promis
     return await operation(evalJS,cdp,session);
   } finally {if(target)await cdp.call("Target.closeTarget",{targetId:target}).catch(()=>{});cdp.close();}
 }
+// The personal DM monitor keeps one connected Discord tab between runs (same ledger as the former Go web-poll) and switches DMs inside the app.
+// Every page load opens a new gateway session; after a fresh tab plus a reload per DM every 5 min, Cloudflare answered this host's
+// web gateway handshakes (Origin https://discord.com) with 403, while already-connected tabs kept working (FEN-945).
+async function keptDiscordPage(operation:(evalJS:(source:string)=>Promise<any>, fresh:boolean, drop:()=>Promise<void>)=>Promise<any>) {
+  const ledger=join(home,".fen/discord/web-poll-tab"),created=ledger+".created";
+  const cdp=new CDP(await endpoint());await cdp.ready();
+  try {
+    const {targetInfos}=await cdp.call("Target.getTargets");
+    let target=(await text(ledger).catch(()=>"")).trim();const owned=(await text(created).catch(()=>"")).trim();
+    // Only a tab this monitor created is reused or closed; other Discord tabs may be the person's or the send tool's.
+    const fresh=!(target&&target===owned&&targetInfos.some((info:any)=>info.targetId===target&&info.type==="page"&&/^https:\/\/discord\.com\//.test(info.url)));
+    if(fresh){target=(await cdp.call("Target.createTarget",{url:"about:blank",background:true})).targetId;await atomic(created,target+"\n");await atomic(ledger,target+"\n");}
+    const session=(await cdp.call("Target.attachToTarget",{targetId:target,flatten:true})).sessionId;
+    const drop=async()=>{await cdp.call("Target.closeTarget",{targetId:target}).catch(()=>{});await rm(ledger,{force:true});await rm(created,{force:true});};
+    try {
+      const evalJS=async(source:string)=>{const reply=await cdp.call("Runtime.evaluate",{expression:source,awaitPromise:true,returnByValue:true},session);if(reply.exceptionDetails)throw Error("Browser page operation failed");return reply.result?.value;};
+      if(fresh){await cdp.call("Page.navigate",{url:"https://discord.com/channels/@me"},session);for(let attempt=0;attempt<40;attempt++){await Bun.sleep(500);if(await evalJS("document.readyState === 'complete' && location.href !== 'about:blank'"))break;}}
+      return await operation(evalJS,fresh,drop);
+    } finally {await cdp.call("Target.detachFromTarget",{sessionId:session}).catch(()=>{});}
+  } finally {cdp.close();}
+}
+// In-app switch to a DM (sidebar link click, else router history); no page load, so no new gateway session.
+const discordOpenDMJS=(id:string)=>`(()=>{const a=document.querySelector('a[href="/channels/@me/${id}"]');if(a){a.click();return "link";}history.pushState(null,"","/channels/@me/${id}");dispatchEvent(new PopStateEvent("popstate"));return "history";})()`;
 async function browserRead(url:string, expectedHost:string) {
   return browserPage(url,async evalJS=>{
     for(let attempt=0;attempt<30;attempt++){const page=await evalJS("({host:location.hostname,path:location.pathname,title:document.title,text:document.body?.innerText||''})");
@@ -143,16 +166,19 @@ async function pollDiscordWeb(){
     const started=Date.now(),seen=new Set<string>(state.seen_ids),sent=new Set<string>();
     const receipts=process.env.DISCORD_SEND_RECEIPTS||join(home,".fen/discord/web-send-receipts");
     try{for(const name of await readdir(receipts)){if(!name.endsWith(".json"))continue;const value=await config(join(receipts,name));if(value.result?.status==="sent")sent.add(value.result.message_id);}}catch(error:any){if(error.code!=="ENOENT")throw error;}
-    return browserPage("https://discord.com/channels/@me",async(evalJS,cdp,session)=>{
+    return keptDiscordPage(async(evalJS,fresh,drop)=>{
       let identity:any;
-      for(let attempt=0;attempt<30;attempt++){identity=await evalJS(discordInspectJS);if(identity.logged_out)throw Error("Discord browser requires sign-in");if(identity.has_app&&identity.self_id)break;await Bun.sleep(1000);}
-      if(!identity.self_id||!state.identity.endsWith(":"+identity.self_id))throw Error("Discord account identity mismatch; checkpoint unchanged");
+      for(let attempt=0;attempt<30;attempt++){identity=await evalJS(discordInspectJS);if(identity.logged_out)throw Error("Discord browser requires sign-in");if(identity.has_app&&identity.self_id&&identity.dm_count)break;await Bun.sleep(1000);}
+      // No account ID means Discord Web never connected (e.g. gateway handshake refused), not a different account.
+      if(!identity.self_id||!identity.dm_count){if(!fresh)await drop();throw Error("Discord Web did not connect (account not identified"+(fresh?" in a new tab":"; kept tab replaced next run")+"); checkpoint unchanged");}
+      if(!state.identity.endsWith(":"+identity.self_id))throw Error("Discord account identity mismatch; checkpoint unchanged");
       const listed=await evalJS(discordListJS);const candidates=[...listed.filter((dm:any)=>dm.unread),...listed.filter((dm:any)=>!dm.unread)].slice(0,Number(flag("max-dms","5")));
       let messagesRead=0;const ids:string[]=[];
       for(const dm of candidates){
-        await cdp.call("Page.navigate",{url:"https://discord.com/channels/@me/"+dm.id},session);
+        if(!/^\d{17,22}$/.test(dm.id))continue;
+        await evalJS(discordOpenDMJS(dm.id));
         let messages:any[]=[];
-        for(let attempt=0;attempt<30;attempt++){await Bun.sleep(1000);if(await evalJS("location.pathname")!=="/channels/@me/"+dm.id)continue;messages=await evalJS(discordMessagesJS);if(messages.length)break;}
+        for(let attempt=0;attempt<30;attempt++){await Bun.sleep(1000);if(!await evalJS(`location.pathname==="/channels/@me/${dm.id}"&&!!document.querySelector('ol[data-list-id="chat-messages"] li[id^="chat-messages-${dm.id}-"]')`))continue;messages=await evalJS(discordMessagesJS);if(messages.length)break;}
         if(!messages.length)throw Error("Discord conversation not rendered; retaining watermark and seen IDs");
         for(const message of messages)message.content=message.content.replace(/\s*\(edited\)(\n[^\n]*)?\s*$/,"").trim();
         messagesRead+=messages.length;ids.push(...messages.map(message=>message.id));
