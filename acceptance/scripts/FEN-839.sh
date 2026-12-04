@@ -15,7 +15,7 @@ esac
 "$fen" control tailnet.status > "$output/tailnet-before.json"
 jq -e --arg id "$FENNEC_QA_WORKER_ID" '[.devices[] | select(.id == $id and .computer != null)] | length == 1' "$output/tailnet-before.json" >/dev/null
 request=$(jq -cn --arg id "$FENNEC_QA_WORKER_ID" '{id:$id}')
-"$fen" control tailnet.remove "$request" > "$output/removal.json"
+printf '%s' "$request" | "$fen" control tailnet.remove > "$output/removal.json"
 "$fen" control tailnet.status > "$output/tailnet-after.json"
 jq -e --arg id "$FENNEC_QA_WORKER_ID" '[.devices[] | select(.id == $id and .computer != null)] | length == 0' "$output/tailnet-after.json" >/dev/null
 echo 'Installed worker removal confirmed remote revocation and removed the local connection record.'
