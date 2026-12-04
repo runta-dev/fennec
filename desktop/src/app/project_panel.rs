@@ -1,5 +1,5 @@
 //! FEN-318: the project page's right pane, the project's details: a top row
-//! with Integrations, project settings (gear) and close, the Sessions /
+//! with project settings (gear) and close, the Sessions /
 //! Ingestions segment (FEN-296 had put it in the window's title bar, which is
 //! gone; since FEN-482 (#791) it stays put and only what is under it
 //! scrolls), then the threads grouped under status labels, with no cards
@@ -23,7 +23,6 @@ impl FennecWindow {
     /// buttons keep their clicks to themselves.
     pub(super) fn side_top(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement {
         let id = p.id.clone();
-        let integrations_id = id.clone();
         h_flex()
             .id("side-top")
             .debug_selector(|| "side-top".into())
@@ -40,18 +39,6 @@ impl FennecWindow {
             // click aimed at a tab landed on the list.
             .when(p.sync_status == "offline", |d| d.child(offline_badge(&p.synced_at, sessions::now_ms())))
             .child(div().flex_1())
-            .child(
-                ui::icon_button("side-integrations", "integrations")
-                    .debug_selector(|| "side-integrations".into())
-                    .when(matches!(self.route, Some(Route::Integrations(_))), |d| d.bg(c("f_line")))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        let route = match this.route {
-                            Some(Route::Integrations(_)) => Route::Project(integrations_id.clone()),
-                            _ => Route::Integrations(integrations_id.clone()),
-                        };
-                        this.go(route, window, cx)
-                    })),
-            )
             .child(
                 ui::icon_button("side-settings", "gear")
                     .debug_selector(|| "side-settings".into())

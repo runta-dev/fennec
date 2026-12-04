@@ -84,7 +84,7 @@ impl FennecWindow {
     /// The state as it stands now, including the shown channel's box.
     fn local_snapshot(&self, cx: &App) -> Saved {
         let last_project = match &self.route {
-            Some(Route::Project(id) | Route::Settings(id, _) | Route::Integrations(id)) => Some(id.clone()),
+            Some(Route::Project(id) | Route::Settings(id, _)) => Some(id.clone()),
             _ => self.local_state.last_project.clone(),
         };
         Saved {
@@ -150,7 +150,7 @@ impl FennecWindow {
         self.context_menu = None;
         self.opening_thread_session = false;
         self.main.restore_drafts(saved.main.clone(), window, cx);
-        if matches!(self.route, Some(Route::Project(_) | Route::Settings(_, _) | Route::Integrations(_))) {
+        if matches!(self.route, Some(Route::Project(_) | Route::Settings(_, _))) {
             self.route = None;
         }
         self.restored_project = None;

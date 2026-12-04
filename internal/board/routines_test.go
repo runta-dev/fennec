@@ -119,7 +119,7 @@ func TestRoutineSummaryKeepsScriptsInDetailAndLegacyList(t *testing.T) {
 		t.Fatal("legacy clients lost the script")
 	}
 	face := summary.Faces[declaration.Name]
-	if face.What != declaration.What || face.Connection != "connected" || len(summary.Integrations) != 1 {
+	if face.What != declaration.What || face.Connection != "connected" {
 		t.Fatalf("summary lost row metadata: %+v", summary)
 	}
 	var detail IngestionDetail

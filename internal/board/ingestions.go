@@ -495,8 +495,7 @@ func (s Store) TakeIngestionRequests(project string) ([]IngestionRequest, error)
 // Nothing is probed or checked to answer it; logs, runs and events come
 // with IngestionDetail when one is opened.
 type IngestionList struct {
-	Integrations []MonitorIntegration `json:"integrations,omitempty"`
-	Ingestions   []ingestion.Status   `json:"ingestions"`
+	Ingestions []ingestion.Status `json:"ingestions"`
 	// Caught is each ingestion's latest finding and what was done about it
 	// (FEN-388), so its card can say "FEN-362 was stuck; sent a follow-up"
 	// without reading the whole feed. Absent when it never found anything.
@@ -519,17 +518,15 @@ type IngestionRow struct {
 }
 
 type IngestionSummary struct {
-	Integrations []MonitorIntegration      `json:"integrations,omitempty"`
-	Ingestions   []IngestionRow            `json:"ingestions"`
-	Caught       map[string]IngestionCatch `json:"caught,omitempty"`
-	Faces        map[string]WatcherFace    `json:"faces,omitempty"`
+	Ingestions []IngestionRow            `json:"ingestions"`
+	Caught     map[string]IngestionCatch `json:"caught,omitempty"`
+	Faces      map[string]WatcherFace    `json:"faces,omitempty"`
 }
 
 func (l IngestionList) Summary() IngestionSummary {
 	out := IngestionSummary{
-		Integrations: l.Integrations,
-		Ingestions:   make([]IngestionRow, 0, len(l.Ingestions)),
-		Faces:        l.Faces,
+		Ingestions: make([]IngestionRow, 0, len(l.Ingestions)),
+		Faces:      l.Faces,
 	}
 	for _, status := range l.Ingestions {
 		out.Ingestions = append(out.Ingestions, IngestionRow{
@@ -606,10 +603,6 @@ func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 }
 
 func (l IngestionList) withFaces(f WatcherFile, scripts bool) IngestionList {
-	return l.withFacesAndTools(f, scripts, nil)
-}
-
-func (l IngestionList) withFacesAndTools(f WatcherFile, scripts bool, localTools map[string][]string) IngestionList {
 	for index, st := range l.Ingestions {
 		w := f.Find(st.Name)
 		l.Ingestions[index].Builtin = w == nil
@@ -637,7 +630,7 @@ func (l IngestionList) withFacesAndTools(f WatcherFile, scripts bool, localTools
 		}
 		l.Faces[st.Name] = face
 	}
-	return l.groupIntegrationsWithTools(localTools)
+	return l
 }
 
 // Declared makes the feed follow the project's declared watchers

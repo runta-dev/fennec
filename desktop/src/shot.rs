@@ -6,7 +6,6 @@
 //! `main[:<id>]` (a project's owner agent channel, FEN-298), `main-session:<n>`
 //! (the home project's channel with that card's session modal open, as a
 //! click on the card does),
-//! `integrations:<project>` (the project's Integrations page),
 //! `side-tab:<sessions|agenda|ingestions|usage>` (the column's tab beside a channel),
 //! `side-scroll:<px>` (its list scrolled down; preview/background only),
 //! `column-width:<pt>` (preview only),

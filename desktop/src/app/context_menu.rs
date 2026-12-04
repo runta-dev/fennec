@@ -604,7 +604,7 @@ impl FennecWindow {
         }
         self.projects[pos].archived = archived;
         if archived
-            && matches!(&self.route, Some(Route::Project(p) | Route::Settings(p, _) | Route::Integrations(p)) if p == &id)
+            && matches!(&self.route, Some(Route::Project(p) | Route::Settings(p, _)) if p == &id)
         {
             self.settings = Default::default();
             if let Some(home) = self.home_route() {

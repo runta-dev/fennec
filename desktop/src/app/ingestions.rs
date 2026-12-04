@@ -62,14 +62,6 @@ pub(crate) enum IngestionTab {
     Events,
 }
 
-/// FEN-689: a login asked for from a routine's status, while the request is
-/// on its way, or after it failed.
-pub(crate) struct RoutineLogin {
-    pub project: String,
-    pub name: String,
-    pub failed: bool,
-}
-
 pub(crate) struct IngestionModal {
     pub project: String,
     pub name: String,
@@ -80,7 +72,6 @@ pub(crate) struct IngestionModal {
     /// Read when the modal opens (and every 3 s while it is open); the tab
     /// list never carries it.
     pub detail: Option<IngestionDetail>,
-    pub group_details: Option<Vec<(String, Option<IngestionDetail>)>>,
     pub loading_older: bool,
     /// FEN-374: the Events row opened to its full text (`EventRow::key`).
     pub expanded: Option<String>,
@@ -119,7 +110,7 @@ impl FennecWindow {
             let mut prefetched: Option<String> = None;
             loop {
                 let Ok((list, open, shown)) = this.update(cx, |this, _| {
-                    (this.project_id(), this.ingestion_modal.is_some(), this.side_tab == SideTab::Ingestions || matches!(this.route, Some(Route::Integrations(_))))
+                    (this.project_id(), this.ingestion_modal.is_some(), this.side_tab == SideTab::Ingestions)
                 }) else {
                     return;
                 };
@@ -217,27 +208,6 @@ impl FennecWindow {
             return;
         };
         let (project, name) = (m.project.clone(), m.name.clone());
-        if let Some(id) = name.strip_prefix("integration:") {
-            let members = self.ingestion_feeds.get(&project)
-                .and_then(|feed| feed.integrations.iter().find(|group| group.id == id))
-                .map(|group| group.members.clone()).unwrap_or_default();
-            self._tasks.push(cx.spawn(async move |this, cx| {
-                let project_copy = project.clone();
-                let results = cx.background_spawn(async move {
-                    scope.run(|| members.into_iter().map(|member| {
-                        let detail = board::ingestion_detail(&project_copy, &member, 0).ok();
-                        (member, detail)
-                    }).collect())
-                }).await;
-                let _ = this.update(cx, |this, cx| {
-                    if let Some(modal) = this.ingestion_modal.as_mut().filter(|modal| modal.project == project && modal.name == name) {
-                        modal.group_details = Some(results);
-                        cx.notify();
-                    }
-                });
-            }));
-            return;
-        }
         self._tasks.push(cx.spawn(async move |this, cx| {
             let started = std::time::Instant::now();
             let (p, n) = (project.clone(), name.clone());
@@ -342,16 +312,11 @@ impl FennecWindow {
         face: Option<&board::WatcherFace>,
         archived: bool,
         has_next: bool,
-        is_integration: bool,
-        login_target: Option<&str>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let project_owned = project.to_owned();
         let name = st.name.clone();
-        // FEN-730: an integration row is one line (icon, name, status
-        // badge); what each member watches stays in the service detail.
-        let description = (!is_integration).then(|| what_of(st, face));
-        let badge_target = login_target.unwrap_or(&st.name);
+        let description = Some(what_of(st, face));
         // FEN-445 (second pass, like Grok Bot's Routines): only its
         // icon, title and what it watches. How it is doing, its last
         // catch and its ledger are in its modal, not here.
@@ -416,17 +381,7 @@ impl FennecWindow {
                                     .font_weight(FontWeight::MEDIUM)
                                     .text_color(c(if archived { "f_muted" } else { "f_text" }))
                                     .child(title_of(st)),
-                            )
-                            .when_some((!archived).then(|| face.and_then(connection_badge)).flatten(), |d, badge| {
-                                d.child(self.connection_badge_view(
-                                    project,
-                                    badge_target,
-                                    format!("ingestion-connection-{}", st.name),
-                                    badge,
-                                    true,
-                                    cx,
-                                ))
-                            }),
+                            ),
                     )
                     .when_some(description, |d, desc| {
                         d.child(
@@ -474,15 +429,13 @@ impl FennecWindow {
                 active.push((st, face));
             }
         }
-        let integrations = if builtins { &[][..] } else { feed.integrations.as_slice() };
-        active.retain(|(status, _)| !integrations.iter().any(|group| group.members.contains(&status.name)));
         let active_count = active.len();
         let archived_count = archived.len();
         let archived_open = !builtins && self.routine_archived_open.contains(project);
         let cards: Vec<_> = active
             .into_iter()
             .enumerate()
-            .map(|(index, (st, face))| self.routine_card(project, st, face, false, index + 1 < active_count, false, None, cx))
+            .map(|(index, (st, face))| self.routine_card(project, st, face, false, index + 1 < active_count, cx))
             .collect();
         let archived_cards: Vec<_> = if archived_open {
             archived
@@ -508,40 +461,6 @@ impl FennecWindow {
                     .children(archived_cards)
             })
             .when(!builtins, |view| view.child(self.routine_navigation(project, false, cx)))
-            .into_any_element()
-    }
-
-    pub(crate) fn integrations_view(&self, project: &str, cx: &mut Context<Self>) -> AnyElement {
-        let content = self.ingestion_feeds.get(project).map(|feed| {
-            let cards: Vec<_> = feed.integrations.iter().enumerate().filter_map(|(index, group)| {
-                let mut status = feed.ingestions.iter().find(|status| group.members.first() == Some(&status.name))?.clone();
-                status.title = group.title.clone();
-                status.name = format!("integration:{}", group.id);
-                let login_target = group
-                    .members
-                    .iter()
-                    .find(|member| feed.faces.get(*member).is_some_and(|f| matches!(f.connection.as_str(), "reauth" | "disconnected" | "error")))
-                    .or_else(|| group.members.first())
-                    .map(String::as_str);
-                Some(self.routine_card(project, &status, Some(&group.face), false, index + 1 < feed.integrations.len(), true, login_target, cx))
-            }).collect();
-            v_flex()
-                .debug_selector(|| "integrations-list".into())
-                .when(feed.integrations.is_empty(), |view| view.child(
-                    div().py(px(14.0)).text_size(px(13.0)).text_color(c("f_muted")).child(t("integrations_none"))
-                ))
-                .children(cards)
-                .into_any_element()
-        });
-        v_flex()
-            .child(super::skeleton::reveal(
-                format!("integrations-reveal-{project}"),
-                content,
-                self.load_failed.shown(&format!("ingestions:{project}")),
-                || super::skeleton::pulse("integrations-skeleton", "background", super::skeleton::ingestions()).into_any_element(),
-                || super::skeleton::ingestions().into_any_element(),
-            ))
-            .w_full()
             .into_any_element()
     }
 
@@ -612,7 +531,6 @@ impl FennecWindow {
             backdrop: None,
             asked: None,
             detail: None,
-            group_details: None,
             loading_older: false,
             expanded: None,
             advanced: false,
@@ -778,108 +696,6 @@ impl FennecWindow {
         }));
     }
 
-    /// FEN-689 / FEN-722: a service's connection status rendered as a right-aligned
-    /// badge matching `ui::status_pill`. Actionable states (reauth, disconnected,
-    /// error) ask Fennec for the service's login screen or authorization link and
-    /// show the channel; Connected stays quiet and lets the row open detail.
-    #[allow(clippy::too_many_arguments)]
-    fn connection_badge_view(
-        &self,
-        project: &str,
-        name: &str,
-        selector: String,
-        badge: ConnectionBadge,
-        compact: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let state = badge.actionable.then(|| {
-            self.routine_login.as_ref().filter(|l| l.project == project && l.name == name)
-        }).flatten();
-        let failed = state.is_some_and(|l| l.failed);
-        let pending = state.is_some_and(|l| !l.failed);
-        let label = if failed { t("connection_login_failed") } else { badge.label };
-        // FEN-730: a healthy connection is quiet muted text (no fill,
-        // border or padding), lighter than the service name; only states
-        // that need the person (re-login, disconnected, error) get a badge.
-        let quiet = connection_badge_quiet(badge.state, failed);
-        let (fg, bg, border) = if failed {
-            (c("f_muted"), c("f_line"), c("f_field"))
-        } else {
-            match badge.state {
-                "connected" => (c("f_muted"), gpui::transparent_black(), gpui::transparent_black()),
-                "error" => (c("bug"), gpui::transparent_black(), c("bug").opacity(0.6)),
-                _ => (c("accent_text"), c("tint"), c("orange").opacity(0.35)),
-            }
-        };
-        let (project, name) = (project.to_owned(), name.to_owned());
-        let id = SharedString::from(selector.clone());
-        let el = div()
-            .id(id)
-            .debug_selector(move || selector.clone())
-            .when(compact, |d| d.flex_shrink(1.0).min_w_0().max_w(relative(0.65)))
-            .when(!compact, |d| d.flex_none())
-            .h(px(if compact { 19.0 } else { 22.0 }))
-            .flex()
-            .items_center()
-            .text_size(px(if compact { 11.0 } else { 12.0 }))
-            .text_color(fg)
-            .when(!quiet, |d| {
-                d.px(px(7.0))
-                    .rounded(px(5.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .bg(bg)
-                    .border_1()
-                    .border_color(border)
-            })
-            .when(pending, |d| d.opacity(0.6))
-            .child(div().min_w_0().when(compact, |d| d.truncate()).child(label));
-        if badge.actionable {
-            el.cursor_pointer()
-                .hover(|s| s.bg(ui::secondary_fill(1.0)))
-                .active(|s| s.bg(ui::secondary_press()))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.request_routine_login(project.clone(), name.clone(), window, cx);
-                }))
-                .into_any_element()
-        } else {
-            el.into_any_element()
-        }
-    }
-
-    /// FEN-689: asks for a service's login in the channel, then shows the
-    /// channel at its newest message (the detail, if open, closes). A
-    /// failure says so on the status, which can be tapped again.
-    pub(super) fn request_routine_login(&mut self, project: String, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.routine_login.as_ref().is_some_and(|l| !l.failed && l.project == project && l.name == name) {
-            return;
-        }
-        let Some(scope) = self.board_scope.clone() else {
-            return;
-        };
-        self.routine_login = Some(RoutineLogin { project: project.clone(), name: name.clone(), failed: false });
-        cx.notify();
-        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
-            let (p, n) = (project.clone(), name.clone());
-            let answer = cx.background_spawn(async move { scope.run(|| board::request_routine_login(&p, &n)) }).await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                match answer {
-                    Ok(()) => {
-                        this.routine_login = None;
-                        this.close_ingestion_modal(cx);
-                        this.open_main(project.clone(), window, cx);
-                    }
-                    Err(e) => {
-                        tracing::warn!("routine {name}: login request failed: {e:#}");
-                        this.routine_login = Some(RoutineLogin { project, name, failed: true });
-                    }
-                }
-                cx.notify();
-            });
-        }));
-    }
-
     fn ingestion_tabs(&self, tab: IngestionTab, cx: &mut Context<Self>) -> impl IntoElement {
         let item = |id: &'static str, label: String, which: IngestionTab| {
             let on = tab == which;
@@ -913,59 +729,6 @@ impl FennecWindow {
         let (advanced, show_all) = (m.advanced, m.show_all);
         let expanded = m.expanded.clone();
         let detail = m.detail.clone();
-        let integration = m.name.strip_prefix("integration:").and_then(|id| self.ingestion_feeds.get(&m.project)?.integrations.iter().find(|group| group.id == id)).cloned();
-        let group_body = integration.as_ref().and_then(|group| m.group_details.as_ref().map(|details| (group, details))).map(|(group, details)| {
-            let mut credentials = v_flex().gap(px(8.0));
-            if let Some(badge) = connection_badge(&group.face) {
-                let target = group.members.first().map(String::as_str).unwrap_or(&group.id);
-                credentials = credentials.child(self.connection_badge_view(
-                    &m.project,
-                    target,
-                    "integration-detail-credentials".into(),
-                    badge,
-                    false,
-                    cx,
-                ));
-            }
-            if !group.face.connection_note.trim().is_empty() {
-                credentials = credentials.child(para(group.face.connection_note.clone()));
-            }
-            let events_label = match group.parts.events.state.as_str() {
-                "connected" => "integration_active",
-                "not_applicable" => "integration_not_applicable",
-                _ => "integration_unavailable",
-            };
-            let mut events = v_flex().gap(px(14.0)).child(para(t(events_label)));
-            for (member_index, (name, detail)) in details.iter().enumerate() {
-                let Some(feed) = self.ingestion_feeds.get(&m.project) else { continue };
-                let Some(status) = feed.ingestions.iter().find(|status| &status.name == name) else { continue };
-                credentials = credentials.child(self.routine_card(&m.project, status, feed.faces.get(name), false, false, false, None, cx));
-                if group.parts.events.state == "not_applicable" {
-                    continue;
-                }
-                if let Some(detail) = detail {
-                    let rows = event_rows(&detail.status, &detail.events);
-                    if rows.is_empty() { events = events.child(para(t("ingestion_woke_none"))); }
-                    for (index, row) in rows.iter().take(3).enumerate() {
-                        events = events.child(self.catch_row(member_index * 3 + index, row, index + 1 == rows.len().min(3), sessions::now_ms(), cx));
-                    }
-                } else {
-                    events = events.child(para(t("routine_failed")));
-                }
-            }
-            let mut tools = v_flex().gap(px(6.0))
-                .debug_selector(|| "integration-detail-tools".into())
-                .child(para(t(if group.parts.tools.state == "connected" { "integration_tools_available" } else { "integration_unavailable" })));
-            for tool in &group.parts.tools.items {
-                tools = tools.child(div().text_size(px(12.5)).font_family(crate::settings::DEFAULT_FONT).child(tool.clone()));
-            }
-            v_flex()
-                .gap(px(22.0))
-                .child(section(t("integration_credentials"), credentials.into_any_element()))
-                .child(section(t("integration_events"), events.into_any_element()))
-                .child(section(t("integration_tools"), tools.into_any_element()))
-                .into_any_element()
-        });
         // The header shows at once from the tab's list; the body waits for
         // the details (logs, runs, events).
         let listed = self
@@ -977,21 +740,21 @@ impl FennecWindow {
         // FEN-434: the skeleton crossfades into the body when it is read.
         let body = super::skeleton::reveal(
             format!("sense-body-{}", m.name),
-            group_body.or_else(|| match (&detail, tab) {
+            match (&detail, tab) {
                 (None, _) => None,
                 (Some(d), IngestionTab::Overview) => Some(self.ingestion_overview(d, advanced, asked, now, cx)),
                 (Some(d), IngestionTab::Events) => Some(self.ingestion_events(d, older, expanded.as_deref(), show_all, now, cx)),
-            }),
+            },
             self.load_failed.shown(&format!("ingestion:{}/{}", m.project, m.name)),
             || ingestion_body_bars(tab, true),
             move || ingestion_body_bars(tab, false),
         );
         // FEN-388: the header names it; how it is doing is the Overview's
         // first line, in words.
-        let title = integration.as_ref().map(|group| group.title.clone()).unwrap_or_else(|| st
+        let title = st
             .as_ref()
             .map(title_of)
-            .unwrap_or_else(|| builtin_title(&m.name).unwrap_or_else(|| m.name.clone())));
+            .unwrap_or_else(|| builtin_title(&m.name).unwrap_or_else(|| m.name.clone()));
         let header = h_flex()
             .h(px(44.0))
             .flex_none()
@@ -1002,7 +765,7 @@ impl FennecWindow {
             .bg(c("f_bg"))
             .sep_b()
             .child(div().min_w_0().flex_1().truncate().text_size(px(13.0)).font_weight(FontWeight::MEDIUM).text_color(c("f_text")).child(title))
-            .when(integration.is_none(), |header| header.child(self.ingestion_tabs(tab, cx)))
+            .child(self.ingestion_tabs(tab, cx))
             .child(
                 ui::icon_button("ingestion-modal-close", "close")
                     .on_click(cx.listener(|this, _, _, cx| {
@@ -1142,30 +905,10 @@ impl FennecWindow {
                 if advanced { chevron } else { chevron.with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2))) }
             })
             .child(div().text_size(px(12.5)).font_weight(FontWeight::MEDIUM).child(t("ingestion_implementation")));
-        let modal_project = self.ingestion_modal.as_ref().map(|m| m.project.clone()).unwrap_or_default();
-        let connection = face.and_then(connection_badge).map(|badge| {
-            let note = face.map(|f| f.connection_note.trim()).unwrap_or("");
-            section(
-                t("connection_label"),
-                v_flex()
-                    .gap(px(4.0))
-                    .items_start()
-                    .child(self.connection_badge_view(
-                        &modal_project,
-                        &st.name,
-                        "ingestion-detail-connection".into(),
-                        badge,
-                        false,
-                        cx,
-                    ))
-                    .when(!note.is_empty(), |d| d.child(para(note.to_owned()))),
-            )
-        });
         let name = title_of(st);
         v_flex()
             .gap(px(22.0))
             .children(trouble)
-            .children(connection)
             .child(section(t("ingestion_watches"), para(what_of(st, face))))
             .child(section(t("routine_when"), para(routine_schedule(st, face, now))))
             .child(section(t("ingestion_recent_catches"), recent))
@@ -1695,64 +1438,6 @@ const ICON_ALPHA: f32 = 0.68;
 
 fn is_retired(st: &IngestionStatus, face: Option<&board::WatcherFace>) -> bool {
     face.is_some_and(|face| face.state == "retired") || st.health == "retired"
-}
-
-/// The connection status a routine shows while its service needs the
-/// person (FEN-563: only then; connected shows nothing). FEN-689: a service
-/// whose parts connect separately says which part works and which waits,
-/// e.g. "Bot online, Personal DMs awaiting login".
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct ConnectionBadge {
-    pub label: String,
-    pub state: &'static str,
-    pub actionable: bool,
-}
-
-/// FEN-689 / FEN-722: connection status shown as a right-aligned badge.
-/// Connected shows a quiet badge; actionable states (reauth, disconnected,
-/// error) show each part when a service splits its login, else the state copy.
-/// FEN-730: whether a connection status is drawn as plain muted text
-/// rather than a badge: only a healthy connection, never a failed login.
-pub(super) fn connection_badge_quiet(state: &str, failed: bool) -> bool {
-    state == "connected" && !failed
-}
-
-pub(super) fn connection_badge(face: &board::WatcherFace) -> Option<ConnectionBadge> {
-    if face.connection == "connected" {
-        return Some(ConnectionBadge {
-            label: t("connection_connected"),
-            state: "connected",
-            actionable: false,
-        });
-    }
-    let (state, fallback) = match face.connection.as_str() {
-        "reauth" => ("reauth", "connection_reauth"),
-        "disconnected" => ("disconnected", "connection_disconnected"),
-        "error" => ("error", "connection_error"),
-        _ => return None,
-    };
-    let parts: Vec<(&str, String)> = face
-        .connection_parts
-        .iter()
-        .filter(|part| !part.name.trim().is_empty())
-        .filter_map(|part| {
-            let key = match part.state.as_str() {
-                "connected" => "connection_part_connected",
-                "reauth" => "connection_part_reauth",
-                "disconnected" => "connection_part_disconnected",
-                "error" => "connection_part_error",
-                _ => return None,
-            };
-            let name = part.name.trim();
-            Some((name, tf(key, &[("name", name)])))
-        })
-        .collect();
-    let label = if parts.len() > 1 || (parts.len() == 1 && !parts[0].0.eq_ignore_ascii_case(face.service_title.trim())) {
-        parts.into_iter().map(|(_, text)| text).collect::<Vec<_>>().join(&t("connection_part_separator"))
-    } else {
-        t(fallback)
-    };
-    Some(ConnectionBadge { label, state, actionable: true })
 }
 
 /// FEN-445: when a watcher last woke Fennec, as a Sessions card says an

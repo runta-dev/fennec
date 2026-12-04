@@ -11,9 +11,7 @@ struct RoutinesView: View {
     var body: some View {
         Group {
             if let feed {
-                let integrations = builtins ? [] : (feed.integrations ?? [])
-                let members = Set(integrations.flatMap(\.members))
-                let active = feed.activeRoutines(builtins: builtins).filter { !members.contains($0.name) }
+                let active = feed.activeRoutines(builtins: builtins)
                 let archived = builtins ? [] : feed.archivedRoutines()
                 List {
                     if active.isEmpty && archived.isEmpty {
@@ -88,11 +86,6 @@ struct RoutinesView: View {
                         Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
                             .foregroundStyle(archived ? .secondary : .primary)
                             .layoutPriority(1)
-                        if !archived, let badge = feed.faces?[routine.name]?.connectionBadge() {
-                            Spacer(minLength: 4)
-                            ConnectionStatusBadge(projectID: projectID, name: routine.name, badge: badge,
-                                                  size: 11, identifier: "routine-connection-\(routine.name)")
-                        }
                     }
                     Text(routine.summary(feed.faces?[routine.name])).font(.system(size: 13))
                         .foregroundStyle(.secondary).lineLimit(1)
@@ -103,155 +96,6 @@ struct RoutinesView: View {
 
     private func load() async {
         if let read = try? await projectStore.routines(projectID) { feed = read }
-    }
-}
-
-struct IntegrationsView: View {
-    var projectID: String
-    @Environment(ProjectStore.self) private var projectStore
-    @State private var feed: RoutineFeed?
-    @State private var failedLong = false
-
-    var body: some View {
-        Group {
-            if let feed {
-                let integrations = feed.integrations ?? []
-                List(integrations) { integration in
-                    NavigationLink {
-                        IntegrationDetailView(projectID: projectID, integration: integration, feed: feed)
-                    } label: {
-                        HStack(spacing: 10) {
-                            RoutineIcon(source: integration.face.icon ?? "").frame(width: 20)
-                            Text(integration.title).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                                .layoutPriority(1)
-                            if let badge = integration.face.connectionBadge() {
-                                Spacer(minLength: 4)
-                                ConnectionStatusBadge(
-                                    projectID: projectID,
-                                    name: integration.loginTarget(in: feed),
-                                    badge: badge,
-                                    size: 11,
-                                    identifier: "integration-connection-\(integration.id)"
-                                )
-                            }
-                        }.padding(.vertical, 4)
-                    }
-                }
-                .listStyle(.plain)
-                .overlay {
-                    if integrations.isEmpty {
-                        Text(L10n.text("desktop.integrations_none")).foregroundStyle(.secondary)
-                    }
-                }
-            } else if failedLong {
-                LoadFailedView()
-            } else {
-                ListSkeleton()
-            }
-        }
-        .navigationTitle(L10n.text("desktop.monitor_integrations"))
-        .task { await LoadFailure.keepReading({ await load(); return feed != nil }, long: { failedLong = $0 }) }
-        .refreshable { await load() }
-    }
-
-    private func load() async {
-        if let read = try? await projectStore.routines(projectID) { feed = read }
-    }
-}
-
-struct IntegrationDetailView: View {
-    var projectID: String
-    var integration: MonitorIntegration
-    var feed: RoutineFeed
-
-    var body: some View {
-        let routines = (feed.ingestions ?? []).filter { integration.members.contains($0.name) }
-        List {
-            Section(L10n.text("desktop.integration_credentials")) {
-                if let badge = integration.face.connectionBadge() {
-                    ConnectionStatusBadge(projectID: projectID, name: integration.loginTarget(in: feed), badge: badge,
-                                          size: 13, identifier: "integration-detail-credentials")
-                }
-                if let note = integration.face.connection_note, !note.isEmpty {
-                    Text(note).font(.system(size: 13)).foregroundStyle(.secondary)
-                }
-                ForEach(routines) { routine in
-                    IntegrationMemberView(projectID: projectID, routine: routine, face: feed.faces?[routine.name], showsResults: false)
-                }
-            }
-            Section(L10n.text("desktop.integration_events")) {
-                Text(L10n.text(integration.parts?.events.state == "connected" ? "desktop.integration_active" : "desktop.integration_unavailable"))
-                    .font(.system(size: 13)).foregroundStyle(.secondary)
-                ForEach(routines) { routine in
-                    IntegrationMemberView(projectID: projectID, routine: routine, face: feed.faces?[routine.name], showsResults: true)
-                }
-            }
-            if let tools = integration.parts?.tools {
-                Section(L10n.text("desktop.integration_tools")) {
-                    Text(L10n.text(tools.state == "connected" ? "desktop.integration_tools_available" : "desktop.integration_unavailable")).font(.system(size: 13)).foregroundStyle(.secondary)
-                    ForEach(tools.items ?? [], id: \.self) { tool in
-                        Text(tool).font(.system(size: 13, design: .monospaced))
-                    }
-                }
-            }
-        }.listStyle(.plain).navigationTitle(integration.title)
-    }
-}
-
-private struct IntegrationMemberView: View {
-    var projectID: String
-    var routine: RoutineStatus
-    var face: RoutineFace?
-    var showsResults: Bool
-    @Environment(ProjectStore.self) private var projectStore
-    @State private var detail: RoutineDetail?
-    @State private var failed = false
-
-    var body: some View {
-        Section {
-            NavigationLink {
-                RoutineDetailView(projectID: projectID, routine: routine, face: face)
-            } label: {
-                HStack(spacing: 10) {
-                    RoutineIcon(source: routine.icon(face)).frame(width: 20)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            Text(routine.displayTitle).font(.system(size: 15, weight: .medium)).lineLimit(1)
-                                .layoutPriority(1)
-                            if let badge = face?.connectionBadge() {
-                                Spacer(minLength: 4)
-                                ConnectionStatusBadge(projectID: projectID, name: routine.name, badge: badge,
-                                                      size: 11, identifier: "routine-connection-\(routine.name)")
-                            }
-                        }
-                        Text(routine.summary(face))
-                            .font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }
-            }
-            if showsResults {
-                if let detail {
-                if detail.results.isEmpty {
-                    Text(L10n.text("desktop.ingestion_woke_none")).foregroundStyle(.secondary)
-                }
-                ForEach(Array(detail.results.prefix(3))) { event in
-                    VStack(alignment: .leading, spacing: 5) {
-                        MarkdownText(text: event.text)
-                        Text(RoutineTime.relative(event.at)).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            } else if failed {
-                Button(L10n.text("desktop.k_retry")) { Task { await load() } }
-            } else {
-                ProgressView()
-            }
-            }
-        }.task { if showsResults { await load() } }
-    }
-
-    private func load() async {
-        do { detail = try await projectStore.routine(projectID, name: routine.name); failed = false }
-        catch { failed = true }
     }
 }
 
@@ -274,15 +118,6 @@ struct RoutineDetailView: View {
         Group {
             if let detail {
                 List {
-                    if let badge = face?.connectionBadge() {
-                        Section(L10n.text("desktop.connection_label")) {
-                            ConnectionStatusBadge(projectID: projectID, name: routine.name, badge: badge,
-                                                  size: 13, identifier: "routine-detail-connection")
-                            if let note = face?.connection_note, !note.isEmpty {
-                                Text(note).font(.system(size: 13)).foregroundStyle(.secondary)
-                            }
-                        }
-                    }
                     Section(L10n.text("desktop.ingestion_watches")) {
                         Text(detail.status.purpose(face))
                     }
@@ -777,79 +612,5 @@ private struct ChannelMessageImages: View {
                     }
                 }
             }
-    }
-}
-
-/// FEN-689 / FEN-722: a service's connection status rendered as a right-aligned
-/// badge. Actionable states (reauth, disconnected, error) ask Fennec for the
-/// service's login screen or authorization link and open the channel; Connected
-/// stays quiet so tapping the row opens detail.
-private struct ConnectionStatusBadge: View {
-    var projectID: String
-    var name: String
-    var badge: RoutineConnectionBadge
-    var size: CGFloat
-    var identifier: String
-    @Environment(ProjectStore.self) private var projectStore
-    @State private var requesting = false
-    @State private var failed = false
-    @State private var channel = false
-
-    private var pill: some View {
-        let style = badgeStyle(state: badge.state, failed: failed)
-        // FEN-730: Connected is quiet secondary text with no fill, border or
-        // padding; only states that need the person are drawn as a badge.
-        return Text(failed ? L10n.text("desktop.connection_login_failed") : badge.text)
-            .font(.system(size: size, weight: style.quiet ? .regular : .medium))
-            .foregroundStyle(style.foreground)
-            .lineLimit(size < 13 ? 1 : nil)
-            .padding(.horizontal, style.quiet ? 0 : 7)
-            .padding(.vertical, size < 13 ? 2.5 : 4)
-            .background(style.background, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 5, style: .continuous)
-                    .strokeBorder(style.border, lineWidth: 1)
-            )
-            .opacity(requesting ? 0.6 : 1)
-    }
-
-    var body: some View {
-        if badge.actionable {
-            Button { Task { await request() } } label: {
-                pill
-            }
-            .buttonStyle(.borderless)
-            .disabled(requesting)
-            .accessibilityIdentifier(identifier)
-            .sheet(isPresented: $channel) {
-                RoutineChannelView(projectID: projectID, draft: "")
-            }
-        } else {
-            pill
-                .accessibilityIdentifier(identifier)
-        }
-    }
-
-    private func request() async {
-        requesting = true; failed = false
-        defer { requesting = false }
-        do {
-            try await projectStore.requestRoutineLogin(projectID, name: name)
-            channel = true
-        } catch { failed = true }
-    }
-}
-
-func badgeStyle(state: String, failed: Bool) -> (foreground: Color, background: Color, border: Color, quiet: Bool) {
-    if failed {
-        return (.secondary, Color.secondary.opacity(0.12), Color.secondary.opacity(0.35), false)
-    }
-    switch state {
-    case "connected":
-        return (.secondary, .clear, .clear, true)
-    case "error":
-        return (.red, Color.red.opacity(0.10), Color.red.opacity(0.5), false)
-    default:
-        return (.orange, Color.orange.opacity(0.12), Color.orange.opacity(0.35), false)
     }
 }

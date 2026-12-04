@@ -31,7 +31,6 @@ func LocalIntegrationSpec(binPath string) integrationcatalog.LocalIntegration {
 		Title:   "Fennec Analytics",
 		Command: binPath,
 		Args:    []string{"call"},
-		Tools:   []string{"analytics status", "analytics events", "analytics users", "analytics sql"},
 		Description: "Fennec Analytics (service=fennec-analytics): action=events queries weighted event counts; " +
 			"action=users queries active installs and signed-in accounts (accepts env=prod|integration|test|all to select fennec_telemetry vs fennec_telemetry_integration vs fennec_telemetry_test, plus days, from, to, platform, client, channel, event, limit); " +
 			"action=sql runs one read-only SELECT/WITH query via sql or query (optional env substitutes {{dataset}}).",

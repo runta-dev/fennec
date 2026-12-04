@@ -17,7 +17,7 @@ type IntegrationCallFunc func(ctx context.Context, project, service, action stri
 
 var integrationTool = map[string]any{
 	"name": "integration",
-	"description": "Read a connected Integration directly, without opening a worker thread. " +
+	"description": "Read an external service directly, without opening a worker thread. " +
 		"Discord: action=list shows personal DM conversations; action=read reads one by channel_id or exact conversation name. " +
 		"Linear: action=read needs issue (identifier or UUID); action=search accepts query. " +
 		"Notion: action=read needs page_id (ID or URL) and returns the page and comments; action=search finds recently edited accessible pages. " +

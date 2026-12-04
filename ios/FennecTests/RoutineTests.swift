@@ -26,37 +26,10 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(player.currentTime, 0)
     }
 
-    func testIntegrationFeedPreservesMembersAndPartialConnection() throws {
-        let data = Data(#"{"ingestions":[{"name":"bot","builtin":false},{"name":"dm","builtin":false}],"faces":{"bot":{"what":"Server channels","connection":"connected"},"dm":{"what":"Personal messages","connection":"reauth"}},"integrations":[{"id":"chat","title":"Team chat","members":["bot","dm"],"face":{"what":"Server channels","connection":"reauth","connection_parts":[{"name":"Bot","state":"connected"},{"name":"Messages","state":"reauth"}]},"parts":{"credentials":{"state":"reauth"},"events":{"state":"connected"},"tools":{"state":"connected","items":["chat read"]}}}]}"#.utf8)
+    func testLegacyServiceGroupingDoesNotHideRoutines() throws {
+        let data = Data(#"{"ingestions":[{"name":"bot","builtin":false},{"name":"dm","builtin":false}],"integrations":[{"id":"chat","members":["bot","dm"]}]}"#.utf8)
         let feed = try JSONDecoder().decode(RoutineFeed.self, from: data)
-        let integration = try XCTUnwrap(feed.integrations?.first)
-        XCTAssertEqual(integration.members, ["bot", "dm"])
-        XCTAssertEqual(integration.face.connection, "reauth")
-        XCTAssertEqual(feed.activeRoutines(builtins: false).count, 2)
-        XCTAssertEqual(integration.loginTarget(in: feed), "dm")
-        XCTAssertEqual(integration.parts?.credentials.state, "reauth")
-        XCTAssertEqual(integration.parts?.events.state, "connected")
-        XCTAssertEqual(integration.parts?.tools.items, ["chat read"])
-        let badge = try XCTUnwrap(integration.face.connectionBadge(language: "en-US"))
-        XCTAssertTrue(badge.text.contains("Bot"))
-        XCTAssertTrue(badge.actionable)
-        XCTAssertNil(try JSONDecoder().decode(RoutineFeed.self, from: Data(#"{"ingestions":[]}"#.utf8)).integrations)
-    }
-    func testConnectedStatusIsQuietAndAttentionStatesAreBadges() {
-        XCTAssertTrue(badgeStyle(state: "connected", failed: false).quiet)
-        XCTAssertEqual(badgeStyle(state: "connected", failed: false).background, .clear)
-        XCTAssertFalse(badgeStyle(state: "connected", failed: true).quiet)
-        for state in ["reauth", "disconnected", "error"] {
-            XCTAssertFalse(badgeStyle(state: state, failed: false).quiet)
-            XCTAssertNotEqual(badgeStyle(state: state, failed: false).border, .clear)
-        }
-    }
-    @MainActor func testChannelCopyUsesPlainMessageContent() {
-        XCTAssertEqual(channelPlainText("## Heading\n\n**Bold** and `code`\n\n- [Read](https://example.com)\n- Second"), "Heading\nBold and code\nRead\nSecond")
-        XCTAssertEqual(channelLinks("[Read](https://example.com)"), [URL(string: "https://example.com")!])
-        for key in ["main_quote_reply", "context_copy_text", "context_copy_link", "context_copy_image"] {
-            XCTAssertNotEqual(L10n.text("desktop.\(key)", language: "en-US"), L10n.text("desktop.\(key)", language: "zh-CN"))
-        }
+        XCTAssertEqual(feed.activeRoutines(builtins: false).map(\.name), ["bot", "dm"])
     }
 
     func testBuiltinsHaveDistinctIconsAndConditionalSchedules() throws {
@@ -210,51 +183,6 @@ final class RoutineTests: XCTestCase {
         let face = try XCTUnwrap(feed.faces?["discord-server-monitor"])
         XCTAssertEqual(face.connection, "reauth")
         XCTAssertEqual(face.connection_note, "Awaiting QR login")
-        XCTAssertEqual(face.connectionKey, "desktop.connection_reauth")
-        XCTAssertEqual(face.connectionBadge(language: "en-US"), RoutineConnectionBadge(text: "Needs re-login", state: "reauth", actionable: true))
-
-        var connectedFace = face
-        connectedFace.connection = "connected"
-        XCTAssertEqual(connectedFace.connectionBadge(language: "en-US"), RoutineConnectionBadge(text: "Connected", state: "connected", actionable: false))
-        XCTAssertEqual(connectedFace.connectionBadge(language: "zh-CN"), RoutineConnectionBadge(text: "\u{5df2}\u{8fde}\u{63a5}", state: "connected", actionable: false))
-
-        var errorFace = face
-        errorFace.connection = "error"
-        XCTAssertEqual(errorFace.connectionBadge(language: "en-US"), RoutineConnectionBadge(text: "Connection error", state: "error", actionable: true))
-
-        var disconnectedFace = face
-        disconnectedFace.connection = "disconnected"
-        XCTAssertEqual(disconnectedFace.connectionBadge(language: "en-US"), RoutineConnectionBadge(text: "Disconnected", state: "disconnected", actionable: true))
-
-        var emptyFace = face
-        emptyFace.connection = ""
-        XCTAssertNil(emptyFace.connectionKey)
-        XCTAssertNil(emptyFace.connectionText)
-        XCTAssertNil(emptyFace.connectionBadge(language: "en-US"))
-
-        XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "en-US"), "Needs re-login")
-        XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "zh-CN"), "\u{9700}\u{8981}\u{91cd}\u{65b0}\u{767b}\u{5f55}")
-    }
-
-    /// FEN-689 / FEN-722: a service whose parts connect separately says which
-    /// part works and which waits, in the app's language; connected shows a
-    /// quiet non-actionable Connected badge.
-    func testConnectionStatusNamesEachPart() throws {
-        let json = """
-        {"what": "Server and DMs", "state": "active", "connection": "reauth",
-         "connection_parts": [{"name": "Bot", "state": "connected"}, {"name": "Personal DMs", "state": "reauth"}]}
-        """
-        var face = try JSONDecoder().decode(RoutineFace.self, from: Data(json.utf8))
-        XCTAssertEqual(face.connectionText(language: "en-US"), "Bot online, Personal DMs awaiting login")
-        face.connection_parts = [RoutineConnectionPart(name: "\u{673a}\u{5668}\u{4eba}", state: "connected"),
-                                 RoutineConnectionPart(name: "\u{4e2a}\u{4eba}\u{79c1}\u{4fe1}", state: "reauth")]
-        XCTAssertEqual(face.connectionText(language: "zh-CN"),
-                       "\u{673a}\u{5668}\u{4eba}\u{5728}\u{7ebf}\u{ff0c}\u{4e2a}\u{4eba}\u{79c1}\u{4fe1}\u{5f85}\u{767b}\u{5f55}")
-        face.connection_parts = []
-        XCTAssertEqual(face.connectionText(language: "en-US"), "Needs re-login")
-        face.connection = "connected"
-        face.connection_parts = [RoutineConnectionPart(name: "Bot", state: "connected")]
-        XCTAssertEqual(face.connectionBadge(language: "en-US"), RoutineConnectionBadge(text: "Connected", state: "connected", actionable: false))
     }
 
     func testRoutineMessageDecodesNotifyFlag() throws {

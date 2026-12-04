@@ -45,6 +45,7 @@ func skillRoots(home, agent string, p board.Project) []skillRoot {
 	native := filepath.Join(home, ".local/fennec/native")
 	roots := []skillRoot{}
 	if repo := projectCheckout(home, p.Repository); repo != "" {
+		roots = append(roots, skillRoot{dir: filepath.Join(repo, ".agent/skills"), source: "project"})
 		switch agent {
 		case "claude":
 			roots = append(roots, skillRoot{dir: filepath.Join(repo, ".claude/skills"), source: "project"})

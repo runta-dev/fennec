@@ -34,62 +34,6 @@ fn monitor_summary_and_detail_decode_independently() {
 }
 const NEW: &str = "ingestion-card-ci-main-standing-fix";
 
-#[gpui::test]
-fn integrations_have_a_chrome_entry_and_three_part_details(cx: &mut TestAppContext) {
-    let (app, cx) = window_in(cx, CHROME_PROJECT);
-    let list = json!({
-        "ingestions": [
-            {"name":"bot", "title":"Bot", "builtin":false},
-            {"name":"dm", "title":"Messages", "builtin":false},
-            {"name":"nightly", "title":"Nightly", "builtin":false}
-        ],
-        "faces":{"bot":{},"dm":{},"nightly":{}},
-        "integrations":[{
-            "id":"chat", "title":"Team chat", "members":["bot","dm"], "face":{"what":"Messages", "connection":"connected"},
-            "parts":{"credentials":{"state":"connected"},"events":{"state":"connected"},"tools":{"state":"connected","items":["chat read","chat send"]}}
-        }]
-    });
-    // The Integrations page reads the list again when it opens.
-    test_board::set(&format!("/v1/projects/{CHROME_PROJECT}/ingestions?include_retired=1&view=summary"), list.clone());
-    let feed: IngestionFeed = serde_json::from_value(list).unwrap();
-    for name in ["bot", "dm"] {
-        test_board::set(&format!("/v1/projects/{CHROME_PROJECT}/ingestions/{name}"), json!({"status":{"name":name,"title":name},"events":[]}));
-    }
-    cx.update(|_, cx| app.update(cx, |app, cx| {
-        app.board_scope = None;
-        app.ingestion_feeds.insert(CHROME_PROJECT.into(), feed);
-        cx.notify();
-    }));
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("side-group-integrations").is_none());
-    assert!(cx.debug_bounds("ingestion-card-integration:chat").is_none());
-    assert!(cx.debug_bounds("ingestion-card-bot").is_none());
-    assert!(cx.debug_bounds("ingestion-card-dm").is_none());
-    assert!(cx.debug_bounds("ingestion-card-nightly").is_some());
-    let entry = cx.debug_bounds("side-integrations").unwrap();
-    cx.simulate_click(entry.center(), Modifiers::default());
-    cx.run_until_parked();
-    app.read_with(cx, |app, _| assert!(matches!(app.route, Some(Route::Integrations(ref id)) if id == CHROME_PROJECT)));
-    let card = cx.debug_bounds("ingestion-card-integration:chat").unwrap();
-    cx.simulate_click(card.center(), Modifiers::default());
-    cx.run_until_parked();
-    app.update(cx, |app, cx| {
-        let modal = app.ingestion_modal.as_mut().unwrap();
-        assert_eq!(modal.name, "integration:chat");
-        modal.group_details = Some(["bot", "dm"].map(|name| {
-            (name.into(), Some(crate::board::IngestionDetail {
-                status: crate::board::IngestionStatus { name: name.into(), ..Default::default() },
-                ..Default::default()
-            }))
-        }).to_vec());
-        cx.notify();
-    });
-    assert!(cx.debug_bounds("integration-detail-credentials").is_some());
-    assert!(cx.debug_bounds("integration-detail-tools").is_some());
-    assert!(cx.debug_bounds("ingestion-card-bot").is_some());
-    assert!(cx.debug_bounds("ingestion-card-dm").is_some());
-}
-
 fn list(with_new: bool) -> serde_json::Value {
     let mut rows = vec![json!({"name": "board-patrol", "health": "ok"}), json!({"name": "watcher-review", "health": "ok"})];
     if with_new {
@@ -272,221 +216,25 @@ fn retired_routines_fold_into_archived_and_open_detail_when_expanded(cx: &mut Te
     });
 }
 
-fn discord_feed(parts: serde_json::Value) -> IngestionFeed {
-    serde_json::from_value(json!({
-        "ingestions": [{"name": "discord", "builtin": false, "title": "Discord", "health": "ok"}],
-        "faces": {"discord": {"what": "Server and DMs", "state": "active", "connection": "reauth", "connection_parts": parts}}
-    }))
-    .unwrap()
-}
-
-/// FEN-689 / FEN-722: a service's connection status renders as a right-aligned
-/// badge: Connected is quiet and non-actionable; reauth/disconnected/error are
-/// actionable and split by part when a service has multiple parts.
-#[test]
-fn connection_status_names_each_part() {
-    use super::ingestions::connection_badge;
-    use crate::i18n::tf;
-    let feed = discord_feed(json!([{"name": "Bot", "state": "connected"}, {"name": "Personal DMs", "state": "reauth"}]));
-    let badge = connection_badge(&feed.faces["discord"]).expect("partial login shows a badge");
-    assert_eq!(
-        badge.label,
-        format!(
-            "{}{}{}",
-            tf("connection_part_connected", &[("name", "Bot")]),
-            crate::i18n::t("connection_part_separator"),
-            tf("connection_part_reauth", &[("name", "Personal DMs")])
-        )
-    );
-    assert_eq!(badge.state, "reauth");
-    assert!(badge.actionable);
-    assert_eq!(crate::i18n::text_in("connection_part_connected", "zh-CN"), "{name}\u{5728}\u{7ebf}");
-    assert_eq!(crate::i18n::text_in("connection_part_reauth", "zh-CN"), "{name}\u{5f85}\u{767b}\u{5f55}");
-    let whole = discord_feed(json!([]));
-    let whole_badge = connection_badge(&whole.faces["discord"]).unwrap();
-    assert_eq!(whole_badge.label, crate::i18n::t("connection_reauth"));
-    assert!(whole_badge.actionable);
-
-    let mut online = discord_feed(json!([{"name": "Bot", "state": "connected"}]));
-    online.faces.get_mut("discord").unwrap().connection = "connected".into();
-    let online_badge = connection_badge(&online.faces["discord"]).expect("connected shows a quiet badge");
-    assert_eq!(online_badge.label, crate::i18n::t("connection_connected"));
-    assert_eq!(online_badge.state, "connected");
-    assert!(!online_badge.actionable);
-
-    let mut errored = discord_feed(json!([]));
-    errored.faces.get_mut("discord").unwrap().connection = "error".into();
-    let error_badge = connection_badge(&errored.faces["discord"]).expect("error shows a badge");
-    assert_eq!(error_badge.label, crate::i18n::t("connection_error"));
-    assert_eq!(error_badge.state, "error");
-    assert!(error_badge.actionable);
-
-    let mut none = discord_feed(json!([]));
-    none.faces.get_mut("discord").unwrap().connection.clear();
-    assert!(connection_badge(&none.faces["discord"]).is_none());
-    // FEN-730: Connected is quiet text; states needing the person stay badges.
-    use super::ingestions::connection_badge_quiet;
-    assert!(connection_badge_quiet(online_badge.state, false), "connected is plain text");
-    assert!(!connection_badge_quiet(online_badge.state, true), "a failed login request is a badge");
-    for state in ["reauth", "disconnected", "error"] {
-        assert!(!connection_badge_quiet(state, false), "{state} stays a badge");
-    }
-}
-
-/// FEN-722: integration rows show their connection status as a right-aligned
-/// badge; FEN-730 then dropped the description line, so a row is a single
-/// line with icon, name and badge centred on it. Tapping an actionable badge
-/// requests login for the member that needs it, while tapping Connected opens
-/// the integration detail.
 #[gpui::test]
-fn integration_rows_right_align_connection_badges_and_keep_login_tap(cx: &mut TestAppContext) {
-    let (app, cx) = window_in(cx, ROWS_PROJECT);
-    let list = json!({
+fn service_monitors_remain_visible_without_integrations(cx: &mut TestAppContext) {
+    let (app, cx) = window_in(cx, CHROME_PROJECT);
+    let feed: IngestionFeed = serde_json::from_value(json!({
         "ingestions": [
-            {"name": "discord-bot", "title": "Bot", "builtin": false},
-            {"name": "discord-dm", "title": "Personal DMs", "builtin": false},
-            {"name": "linear", "title": "Linear", "builtin": false},
-            {"name": "ci", "title": "Keep CI healthy", "builtin": false}
+            {"name":"bot", "title":"Server messages", "builtin":false},
+            {"name":"dm", "title":"Personal messages", "builtin":false}
         ],
-        "faces": {
-            "ci": {"what": "Check failing builds"},
-            "discord-bot": {"what": "Server and DMs", "connection": "connected"},
-            "discord-dm": {"what": "Personal DMs", "connection": "reauth"},
-            "linear": {"what": "New issues and comments", "connection": "connected"}
-        },
-        "integrations": [
-            {
-                "id": "discord",
-                "title": "Discord",
-                "members": ["discord-bot", "discord-dm"],
-                "face": {
-                    "what": "Server and DMs",
-                    "connection": "reauth",
-                    "connection_parts": [
-                        {"name": "Bot", "state": "connected"},
-                        {"name": "Personal DMs", "state": "reauth"}
-                    ]
-                }
-            },
-            {
-                "id": "linear",
-                "title": "Linear",
-                "members": ["linear"],
-                "face": {
-                    "what": "New issues and comments",
-                    "connection": "connected"
-                }
-            }
-        ]
-    });
-    // The Integrations page reads the list again when it opens.
-    test_board::set(&format!("/v1/projects/{ROWS_PROJECT}/ingestions?include_retired=1&view=summary"), list.clone());
-    let feed: IngestionFeed = serde_json::from_value(list).unwrap();
-    let dm_login = format!("/v1/projects/{ROWS_PROJECT}/ingestions/discord-dm/login");
-    test_board::set(&dm_login, json!({"requested": true}));
-    test_board::set(&format!("/v1/projects/{ROWS_PROJECT}/ingestions/linear"), json!({"status": {"name": "linear", "title": "Linear"}, "events": []}));
+        "faces":{"bot":{"connection":"connected"},"dm":{"connection":"reauth"}},
+        "integrations":[{"id":"chat","members":["bot","dm"]}]
+    })).unwrap();
     cx.update(|_, cx| app.update(cx, |app, cx| {
         app.board_scope = None;
-        app.ingestion_feeds.insert(ROWS_PROJECT.into(), feed);
+        app.ingestion_feeds.insert(CHROME_PROJECT.into(), feed);
         cx.notify();
     }));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("ingestion-card-integration:linear").is_none(), "Monitors contains no integration rows");
-    assert!(cx.debug_bounds("ingestion-what-ci").is_some(), "routine row keeps its description");
-    let routine_height = cx.debug_bounds("ingestion-card-ci").expect("routine row").size.height;
-    let entry = cx.debug_bounds("side-integrations").expect("Integrations chrome entry");
-    cx.simulate_click(entry.center(), Modifiers::default());
-    cx.run_until_parked();
-
-    let linear_card = cx.debug_bounds("ingestion-card-integration:linear").expect("linear integration row");
-    let linear_badge = cx.debug_bounds("ingestion-connection-integration:linear").expect("connected badge on linear");
-    assert!(linear_badge.left() > linear_card.center().x, "badge is right-aligned on the row");
-    // FEN-730: integration rows are a single line: no description under
-    // the name, and icon, name and badge share the row's vertical centre.
-    assert!(cx.debug_bounds("ingestion-what-integration:linear").is_none(), "integration row has no description line");
-    assert!(cx.debug_bounds("ingestion-what-integration:discord").is_none(), "integration row has no description line");
-    let linear_icon = cx.debug_bounds("ingestion-icon-integration:linear").expect("linear icon");
-    let row_mid = linear_card.center().y;
-    for (what, bounds) in [("icon", linear_icon), ("badge", linear_badge)] {
-        assert!((bounds.center().y - row_mid).abs() <= px(1.0), "{what} is vertically centred on the row");
-    }
-    let discord_card = cx.debug_bounds("ingestion-card-integration:discord").expect("discord integration row");
-    assert!(discord_card.size.height < routine_height, "integration row is shorter than a two-line routine row");
-
-    // Clicking the non-actionable Connected badge opens the integration detail.
-    cx.simulate_click(linear_badge.center(), Modifiers::default());
-    cx.run_until_parked();
-    app.read_with(cx, |app, _| {
-        assert_eq!(app.ingestion_modal.as_ref().map(|m| m.name.as_str()), Some("integration:linear"));
-    });
-    cx.update(|_, cx| app.update(cx, |app, cx| { app.close_ingestion_modal(cx); }));
-    cx.run_until_parked();
-
-    // Clicking the actionable Discord badge requests login for discord-dm without opening detail.
-    app.update(cx, |app, _| app.board_scope = Some(crate::board::Scope::default()));
-    let discord_badge = cx.debug_bounds("ingestion-connection-integration:discord").expect("reauth badge on discord");
-    cx.simulate_click(discord_badge.center(), Modifiers::default());
-    cx.run_until_parked();
-    app.read_with(cx, |app, _| {
-        assert!(app.ingestion_modal.is_none(), "actionable badge should not open detail");
-        assert!(app.routine_login.is_none(), "login request should succeed against discord-dm");
-    });
-}
-
-/// FEN-689: tapping the status asks for the login (the row's detail does
-/// not open) and shows the channel; from the detail it closes the detail.
-/// A failed request says so on the status and can be tapped again.
-#[gpui::test]
-fn tapping_connection_status_asks_for_the_login(cx: &mut TestAppContext) {
-    let (app, cx) = window(cx);
-    let login = format!("/v1/projects/{PROJECT}/ingestions/discord/login");
-    cx.update(|_, cx| app.update(cx, |app, cx| {
-        app.board_scope = Some(crate::board::Scope::default());
-        app.ingestion_feeds.insert(PROJECT.into(), discord_feed(json!([{"name": "Bot", "state": "connected"}, {"name": "Personal DMs", "state": "reauth"}])));
-        cx.notify();
-    }));
-    cx.run_until_parked();
-
-    test_board::set(&login, json!({"test_error": "offline"}));
-    let status = cx.debug_bounds("ingestion-connection-discord").expect("status in the row");
-    cx.simulate_click(status.center(), Modifiers::default());
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        assert!(app.ingestion_modal.is_none(), "the status's click opened the detail");
-        assert!(app.routine_login.as_ref().is_some_and(|l| l.failed && l.name == "discord"), "failure not shown");
-    });
-
-    test_board::set(&login, json!({"requested": true}));
-    let status = cx.debug_bounds("ingestion-connection-discord").expect("status still there");
-    cx.simulate_click(status.center(), Modifiers::default());
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let app = app.read(cx);
-        assert!(app.ingestion_modal.is_none());
-        assert!(app.routine_login.is_none(), "request not finished");
-        assert_eq!(app.main.project.as_deref(), Some(PROJECT), "channel not shown");
-    });
-
-    let card = cx.debug_bounds("ingestion-card-discord").unwrap();
-    cx.simulate_click(point_left_of(card), Modifiers::default());
-    cx.run_until_parked();
-    cx.update(|_, cx| app.update(cx, |app, cx| {
-        let m = app.ingestion_modal.as_mut().expect("the row opens the detail");
-        m.detail = Some(crate::board::IngestionDetail {
-            status: crate::board::IngestionStatus { builtin: Some(false), name: "discord".into(), title: "Discord".into(), health: "ok".into(), ..Default::default() },
-            ..Default::default()
-        });
-        cx.notify();
-    }));
-    cx.run_until_parked();
-    let status = cx.debug_bounds("ingestion-detail-connection").expect("status in the detail");
-    cx.simulate_click(status.center(), Modifiers::default());
-    cx.run_until_parked();
-    cx.update(|_, cx| assert!(app.read(cx).ingestion_modal.is_none(), "detail stayed over the channel"));
-}
-
-/// A point on the row away from its status (the icon side).
-fn point_left_of(bounds: gpui::Bounds<gpui::Pixels>) -> gpui::Point<gpui::Pixels> {
-    gpui::point(bounds.left() + px(20.0), bounds.center().y)
+    assert!(cx.debug_bounds("side-integrations").is_none());
+    assert!(cx.debug_bounds("ingestion-card-bot").is_some());
+    assert!(cx.debug_bounds("ingestion-card-dm").is_some());
+    assert!(cx.debug_bounds("ingestion-connection-dm").is_none());
 }

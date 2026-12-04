@@ -221,33 +221,7 @@ impl FennecWindow {
             )
     }
 
-    pub(crate) fn integrations_page(&self, p: &Project, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex()
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .bg(c("background"))
-            .child(self.page_head(p, "monitor_integrations", cx))
-            .child(
-                div()
-                    .id("integrations-body")
-                    .flex_1()
-                    .min_w_0()
-                    .min_h_0()
-                    .overflow_y_scroll()
-                    .child(
-                        div()
-                            .w_full()
-                            .max_w(px(760.0))
-                            .pb(px(40.0))
-                            .px(px(28.0))
-                            .pt(px(16.0))
-                            .child(self.integrations_view(&p.id, cx)),
-                    ),
-            )
-    }
-
-    /// The head of a project's Settings and Integrations pages.
+    /// The head of a project's Settings page.
     pub(crate) fn page_head(&self, p: &Project, subtitle: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let back = p.id.clone();
         h_flex()

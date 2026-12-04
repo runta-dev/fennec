@@ -103,8 +103,6 @@ pub(crate) enum Route {
     Session(String),
     /// A project's settings, on one of its tabs.
     Settings(String, crate::project_settings::Tab),
-    /// A project's integrations, opened from the right pane's plug icon.
-    Integrations(String),
 }
 
 /// The New project dialog's fields.
@@ -208,7 +206,6 @@ pub struct FennecWindow {
     /// FEN-334: an ingestion's modal (Overview / Events / Health).
     ingestion_modal: Option<ingestions::IngestionModal>,
     /// FEN-689: a login asked for from a routine's connection status.
-    routine_login: Option<ingestions::RoutineLogin>,
     /// FEN-410: watchers that just acted ("<project>/<name>" → when): their
     /// cards light up for `motion_layer::FLASH`.
     watcher_flash: HashMap<String, std::time::Instant>,
@@ -446,7 +443,6 @@ impl FennecWindow {
             agenda: HashMap::new(),
             agenda_open: Default::default(),
             ingestion_modal: None,
-            routine_login: None,
             watcher_flash: HashMap::new(),
             ingestions_opened: None,
             side_hidden: false,
@@ -894,9 +890,6 @@ impl FennecWindow {
                     self.watcher_flash.insert(format!("{project}/{name}"), std::time::Instant::now());
                     cx.notify();
                 }
-            }
-            (Some("integrations"), Some(id), _) if crate::preview::active() || crate::shot::background() => {
-                self.go(Route::Integrations(id.into()), window, cx);
             }
             // FEN-334: an ingestion's modal on a tab:
             // ingestion:<name>[:events|events-all|health]. FEN-388: health is
@@ -1515,7 +1508,7 @@ impl FennecWindow {
 
     pub(crate) fn project_id(&self) -> Option<String> {
         match &self.route {
-            Some(Route::Project(id) | Route::Settings(id, _) | Route::Integrations(id)) => Some(id.clone()),
+            Some(Route::Project(id) | Route::Settings(id, _)) => Some(id.clone()),
             _ => None,
         }
     }
@@ -1586,9 +1579,6 @@ impl FennecWindow {
             }
             if let Route::Settings(id, _) = &route {
                 self.open_settings(id.clone(), window, cx);
-            }
-            if let Route::Integrations(id) = &route {
-                self.fetch_ingestion_list(id.clone(), cx);
             }
             if let Route::Session(address) = &route {
                 self.pending_focus = Some(self.shown_tab(address));
@@ -3085,7 +3075,6 @@ impl FennecWindow {
                 "working" => "working",
                 "failed" => "failed",
                 "unknown" => "unknown",
-                "integrations" => "monitor_integrations",
                 "routines" => "monitor_routines",
                 "projects" => "projects",
                 "other_sessions" => "rail_sessions",
@@ -3401,12 +3390,6 @@ impl Render for FennecWindow {
                     Some(p) => self
                         .project_settings(&p, *tab, window, cx)
                         .into_any_element(),
-                    None => empty(),
-                }
-            }
-            Some(Route::Integrations(id)) => {
-                match self.projects.iter().find(|p| &p.id == id).cloned() {
-                    Some(p) => self.integrations_page(&p, cx).into_any_element(),
                     None => empty(),
                 }
             }

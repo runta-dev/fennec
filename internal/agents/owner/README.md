@@ -64,34 +64,9 @@ supervisor := &ingestion.Supervisor{Sink: threadscheduler.BoardSink{Store: store
 the ingestion types from Fennec. Only `cmd/fennec-terminal` imports this
 package. A new board call means a new method on `Board`.
 
-## Bundled integration best practices
+## Service skills
 
-`integration-guides/SKILL.md` and its seven service references are embedded by
-`integrations.go` into the owner package. The release build already compiles
-`cmd/fennec-terminal` for the cloud architectures in `scripts/build-macos.sh`
-and places those binaries in the app resources; no checkout, installer copy,
-marketplace publishing or per-project seeding is needed. The running owner must
-use that updated binary. Source edits alone do not upgrade an already running
-thread service.
-
-Every owner's system prompt advertises `manage-integrations`. The existing
-`knowledge` tool lists/searches and reads `builtin/integrations/SKILL.md` and
-`builtin/integrations/references/<service>.md`, loading full text only on demand.
-The bundled namespace is read-only; ordinary project knowledge, taste and
-private configuration remain separate. Worker agents receive relevant recipe
-text from the owner, not assumed access to the owner's tool. This is distinct
-from the worker skill discovery in `internal/threadscheduler/skills.go`.
-
-Run `go test ./internal/agents/owner -run 'TestIntegration' -count=1 -v`.
-The checks cover all embedded assets, reference resolution, synthetic leakage
-detection, path confinement, read-only access and a fresh isolated project's
-real owner/tool loop with a fake model endpoint. The redaction guard rejects
-concrete IDs, addresses, common credentials, private hosts/paths and unapproved
-URLs; new examples must use placeholders. Review prose for personal names and
-organization-specific assumptions too: pattern checks cannot prove arbitrary
-natural-language text contains no private information. Never add private
-source snapshots, configuration, browser state or credentials to this folder.
-The normal CI `make test` runs these checks without external service access.
+Service instructions live in the repository’s `.agent/skills/` directories. They are ordinary project skills, discovered by worker agents. The owner retains its scoped read-only service tool because its Go tool loop has no general shell; it uses the same CLI adapters as those skills. No service guides are embedded or exposed through the knowledge API. Live monitors retain their declarations, credentials and checkpoints.
 
 ## Source files
 
@@ -105,7 +80,7 @@ The normal CI `make test` runs these checks without external service access.
 | `magpie.go` | the Magpie-only model client |
 | `model.go` | which model a run takes: one per provider of Magpie's list (`board.ModelOptions`), in the order set in Settings (`board.Store.ModelOrder`, FEN-650; default `board.DefaultModelOrder`, Claude > Codex > others, #944), skipping a tight allowance, an unlisted or failing model (FEN-485); records the model in use for Settings (`noteModel`) |
 | `tools.go` | `post`, `thread`, explicit `finish` |
-| `integration_tools.go` | direct, scoped reads through connected Discord, Linear, Notion and GitHub Integrations |
+| `integration_tools.go` | direct, scoped reads through Discord, Linear, Notion and GitHub service adapters |
 | `threads.go` | `thread_search`, `thread_list`, `thread_read` |
 | `history.go` | `history_list`, `history_read`, `history_grep` |
 | `ingestions.go` | `ingestion` tool, findings and review prompts, `HealthBody` |

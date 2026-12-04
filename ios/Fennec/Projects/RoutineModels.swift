@@ -1,7 +1,6 @@
 import Foundation
 
 struct RoutineFeed: Decodable {
-    var integrations: [MonitorIntegration]?
     var ingestions: [RoutineStatus]?
     var faces: [String: RoutineFace]?
 
@@ -22,41 +21,6 @@ struct RoutineFeed: Decodable {
     }
 }
 
-struct MonitorIntegration: Decodable, Identifiable {
-    var id: String
-    var title: String
-    var members: [String]
-    var face: RoutineFace
-    var parts: IntegrationParts?
-
-    func loginTarget(in feed: RoutineFeed) -> String {
-        if let needingLogin = members.first(where: { member in
-            guard let state = feed.faces?[member]?.connection else { return false }
-            return ["reauth", "disconnected", "error"].contains(state)
-        }) {
-            return needingLogin
-        }
-        return members.first ?? id
-    }
-}
-
-struct IntegrationParts: Decodable, Equatable {
-    var credentials: IntegrationPart
-    var events: IntegrationPart
-    var tools: IntegrationPart
-}
-
-struct IntegrationPart: Decodable, Equatable {
-    var state: String
-    var items: [String]?
-}
-
-struct RoutineConnectionBadge: Equatable {
-    var text: String
-    var state: String
-    var actionable: Bool
-}
-
 struct RoutineFace: Decodable {
     var service: String?
     var service_title: String?
@@ -70,48 +34,6 @@ struct RoutineFace: Decodable {
     /// online, personal DMs awaiting login), each with its own state.
     var connection_parts: [RoutineConnectionPart]?
 
-    var connectionKey: String? {
-        switch connection {
-        case "connected": return "desktop.connection_connected"
-        case "reauth": return "desktop.connection_reauth"
-        case "disconnected": return "desktop.connection_disconnected"
-        case "error": return "desktop.connection_error"
-        default: return nil
-        }
-    }
-
-    var connectionText: String? { connectionText(language: nil) }
-
-    /// FEN-689 / FEN-722: connection status shown as a right-aligned badge.
-    /// Connected is quiet and non-actionable; reauth/disconnected/error are
-    /// actionable and split by part when a service has multiple parts.
-    func connectionBadge(language: String? = nil) -> RoutineConnectionBadge? {
-        guard let connection, let key = connectionKey else { return nil }
-        if connection == "connected" {
-            return RoutineConnectionBadge(
-                text: L10n.text(key, language: language),
-                state: connection,
-                actionable: false
-            )
-        }
-        let parts: [(String, String)] = (connection_parts ?? []).compactMap { part in
-            guard let name = part.name?.trimmingCharacters(in: .whitespaces), !name.isEmpty,
-                  let state = part.state, ["connected", "reauth", "disconnected", "error"].contains(state) else { return nil }
-            return (name, L10n.text("desktop.connection_part_\(state)", language: language, values: ["name": name]))
-        }
-        let title = (service_title ?? "").trimmingCharacters(in: .whitespaces)
-        let label: String
-        if parts.count > 1 || (parts.count == 1 && parts[0].0.caseInsensitiveCompare(title) != .orderedSame) {
-            label = parts.map(\.1).joined(separator: L10n.text("desktop.connection_part_separator", language: language))
-        } else {
-            label = L10n.text(key, language: language)
-        }
-        return RoutineConnectionBadge(text: label, state: connection, actionable: true)
-    }
-
-    func connectionText(language: String?) -> String? {
-        connectionBadge(language: language)?.text
-    }
 }
 
 struct RoutineConnectionPart: Decodable {
@@ -578,10 +500,7 @@ enum RoutineDemo {
             RoutineConnectionPart(name: "Bot", state: "connected"),
             RoutineConnectionPart(name: "Personal messages", state: "reauth")
         ])
-        let parts = IntegrationParts(credentials: IntegrationPart(state: "reauth"), events: IntegrationPart(state: "connected"),
-            tools: IntegrationPart(state: "connected", items: ["discord web-read", "discord web-send"]))
-        return RoutineFeed(integrations: [MonitorIntegration(id: "chat", title: "Discord", members: [bot.name, personal.name], face: connection, parts: parts)],
-            ingestions: [project, routine, bot, personal], faces: ["ci": RoutineFace(what: "Check failing builds"), bot.name: connection, personal.name: connection])
+        return RoutineFeed(ingestions: [project, routine, bot, personal], faces: ["ci": RoutineFace(what: "Check failing builds"), bot.name: connection, personal.name: connection])
     }
 }
 

@@ -440,7 +440,7 @@ impl FennecWindow {
             .map(|p| {
                 let selected = matches!(
                     route,
-                    Some(Route::Project(id) | Route::Settings(id, _) | Route::Integrations(id))
+                    Some(Route::Project(id) | Route::Settings(id, _))
                         if id == &p.id
                 );
                 let id = p.id.clone();
@@ -745,7 +745,7 @@ impl FennecWindow {
                 let ghost = dragging.as_ref().is_some_and(|(id, _)| id == &p.id);
                 let detail = detail(p);
                 let drag = ProjectDrag { id: p.id.clone(), project: p.clone(), detail: detail.clone(), width };
-                let selected = matches!(&route, Some(Route::Project(id) | Route::Settings(id, _) | Route::Integrations(id)) if id == &p.id);
+                let selected = matches!(&route, Some(Route::Project(id) | Route::Settings(id, _)) if id == &p.id);
                 let id = p.id.clone();
                 let needs_you = p.needs_you;
                 let unread = self.main_unread(&p.id);

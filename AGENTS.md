@@ -68,3 +68,7 @@ Read [the agent quick reference](docs/agent-quickref.md) before starting work fo
 - Every test, QA inspection, and external-client verification (Tart VMs, `fennecqa`, Grok Bot sandboxes, Lima VMs, performance guards) must use an independent machine and an independent cloud computer, and must never affect the user's normal production usage, routing, settings, device list, or MacBook windows (FEN-697).
 - Do not sign a test machine or external sandbox into the user's production account and shared `shared-v1` cloud computer. Use a dedicated test account with its own cloud computer or an isolated Integration runtime (`FENNEC_PURPOSE=isolated-v1`).
 - Keep `FENNEC_TEST_MODE=1` (or `~/.config/fennec/test-mode`) set in test environments so test daemons cannot publish `board/routing.json` or claim primary local scheduler ownership. Non-primary devices cannot modify `routing.json`, and the cloud board rejects `routing.json` updates from non-owner devices during replication.
+
+## Service skills
+
+Service instructions live under `.agent/skills/`: `discord`, `gmail`, `google-account`, `google-docs`, `notion`, `linear`, `github`, `stripe`, `metronome`, and `fennec-analytics`. Read the matching `SKILL.md` before using a service or changing its routines. Fennec Analytics is only for this project. Existing service monitors remain ordinary Routines; preserve their credentials, commands and checkpoints.

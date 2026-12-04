@@ -138,3 +138,15 @@ func TestCodexSkills(t *testing.T) {
 		t.Fatal("error answer: want an error")
 	}
 }
+
+func TestProjectAgentSkillsForEveryAgent(t *testing.T) {
+	home := t.TempDir()
+	writeSkill(t, filepath.Join(home, "repos/acme/app/.agent/skills/discord/SKILL.md"), "---\nname: discord\ndescription: Read conversations\n---\n")
+	for _, agent := range []string{"codex", "claude", "agy"} {
+		got := agentSkills(context.Background(), home, agent, board.Project{Repository: "acme/app"}).([]skill)
+		want := []skill{{Name: "discord", Description: "Read conversations", Source: "project"}}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s: got %+v, want %+v", agent, got, want)
+		}
+	}
+}

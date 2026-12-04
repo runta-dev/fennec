@@ -1731,7 +1731,6 @@ pub fn decide_proposal(project: &str, id: u64, decision: &str, author: &str, rea
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct IngestionFeed {
-    pub integrations: Vec<MonitorIntegration>,
     pub ingestions: Vec<IngestionStatus>,
     /// FEN-388: each ingestion's latest finding and what was done about it,
     /// by name (absent from older clouds and when nothing was found).
@@ -1765,31 +1764,6 @@ pub struct WatcherFace {
     /// FEN-689: the parts of a service that connect separately (Discord's
     /// bot online, personal DMs awaiting login), each with its own state.
     pub connection_parts: Vec<ConnectionPart>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct MonitorIntegration {
-    pub id: String,
-    pub title: String,
-    pub members: Vec<String>,
-    pub face: WatcherFace,
-    pub parts: IntegrationParts,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IntegrationParts {
-    pub credentials: IntegrationPart,
-    pub events: IntegrationPart,
-    pub tools: IntegrationPart,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IntegrationPart {
-    pub state: String,
-    pub items: Vec<String>,
 }
 
 /// FEN-689: one separately connected part of a service; `name` is in the

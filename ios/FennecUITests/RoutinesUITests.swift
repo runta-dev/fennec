@@ -1,38 +1,21 @@
 import XCTest
 
 final class RoutinesUITests: XCTestCase {
-    func testIntegrationGroupingAndMemberNavigation() {
+    func testServiceMonitorsRemainOrdinaryRoutines() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-appearance", "light"]
+        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "en-US"]
         app.launch()
         XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["integrations-button"].waitForExistence(timeout: 5))
-        app.buttons["integrations-button"].tap()
-        XCTAssertTrue(app.navigationBars["Integrations"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Discord"].exists)
-        // FEN-730: the integration row is one line without its description.
-        XCTAssertFalse(app.staticTexts["Server and direct messages"].exists)
-        // Routines are listed under Monitors, not on the Integrations page.
-        XCTAssertFalse(app.staticTexts["Keep CI healthy"].exists)
-        let title = app.staticTexts["Discord"].frame
-        let badge = app.descendants(matching: .any)["integration-connection-chat"].firstMatch
-        XCTAssertTrue(badge.exists)
-        XCTAssertLessThanOrEqual(abs(badge.frame.midY - title.midY), 2)
-        shot(app, "monitors-ios-integrations")
-        app.staticTexts["Discord"].tap()
-        XCTAssertTrue(app.staticTexts["Credential keep-alive"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Event delivery"].exists)
-        XCTAssertTrue(app.staticTexts["Tools"].exists)
-        XCTAssertTrue(app.staticTexts["discord web-read"].exists)
+        XCTAssertFalse(app.buttons["integrations-button"].exists)
+        app.buttons["project-menu"].tap()
+        app.buttons["Monitors"].tap()
         XCTAssertTrue(app.staticTexts["Server messages"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Server and direct messages"].firstMatch.exists)
         XCTAssertTrue(app.staticTexts["Personal messages"].exists)
-        shot(app, "monitors-ios-integration-members")
-        // Since c7c3089a a member is listed under both Credential keep-alive
-        // and Event delivery; either row opens the same routine.
-        app.staticTexts["Server messages"].firstMatch.tap()
+        app.staticTexts["Server messages"].tap()
         XCTAssertTrue(app.staticTexts["Latest results"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any)["routine-detail-connection"].exists)
     }
+
     override func setUp() { continueAfterFailure = false }
 
     func testRoutineNavigationAndChannelEditing() {

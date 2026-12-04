@@ -16,7 +16,6 @@ type LocalIntegration struct {
 	Title       string                    `json:"title,omitempty"`
 	Command     string                    `json:"command"`
 	Args        []string                  `json:"args,omitempty"`
-	Tools       []string                  `json:"tools,omitempty"`
 	Description string                    `json:"description,omitempty"`
 	Actions     []string                  `json:"actions,omitempty"`
 	Properties  map[string]map[string]any `json:"properties,omitempty"`
@@ -82,21 +81,6 @@ func FindLocal(home, project, service string) (LocalIntegration, bool) {
 		}
 	}
 	return LocalIntegration{}, false
-}
-
-// LocalToolsMap returns service -> tool labels for project-local integrations.
-func LocalToolsMap(home, project string) map[string][]string {
-	entries := LoadLocal(home, project)
-	if len(entries) == 0 {
-		return nil
-	}
-	out := make(map[string][]string, len(entries))
-	for _, entry := range entries {
-		if len(entry.Tools) > 0 {
-			out[entry.Service] = append([]string(nil), entry.Tools...)
-		}
-	}
-	return out
 }
 
 // UpsertLocal registers or updates a project-local CLI integration atomically.

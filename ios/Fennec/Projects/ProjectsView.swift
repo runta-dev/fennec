@@ -6,7 +6,6 @@ enum ProjectRoute: Hashable {
     case settings(String)
     case workers(String)
     case routines(String)
-    case integrations(String)
     case agenda(String)
     case chat(String)
     /// The blank page of a new request for an agent (FEN-110).
@@ -26,7 +25,6 @@ struct ProjectDestinations: ViewModifier {
             case .settings(let project): ProjectSettingsView(projectID: project, path: $path)
             case .workers(let project): ProjectWorkersView(projectID: project)
             case .routines(let project): RoutinesView(projectID: project)
-            case .integrations(let project): IntegrationsView(projectID: project)
             case .agenda(let project): AgendaView(projectID: project, openThread: { path.append(.thread(project, $0)) })
             case .chat(let id): ChatView(sessionID: id)
             case let .newRequest(project, agent): NewRequestView(projectID: project, agent: agent, path: $path)
@@ -166,13 +164,6 @@ struct ProjectsView: View {
                 ToolbarItem(placement: .principal) { projectMenu }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 16) {
-                        if let project = projectStore.selected {
-                            Button { path.append(.integrations(project.id)) } label: {
-                                Image(systemName: "puzzlepiece.extension").regularIconWeight()
-                            }
-                            .accessibilityLabel(L10n.text("desktop.monitor_integrations"))
-                            .accessibilityIdentifier("integrations-button")
-                        }
                         Button { searching = true } label: { Image(systemName: "magnifyingglass").regularIconWeight() }
                             .disabled(projectStore.projects.isEmpty)
                             .accessibilityLabel(L10n.text("ios.search_requests"))
