@@ -71,4 +71,4 @@ Read [the agent quick reference](docs/agent-quickref.md) before starting work fo
 
 ## Service skills
 
-Service instructions live under `.agent/skills/`: `discord`, `gmail`, `google-account`, `google-docs`, `notion`, `linear`, `github`, and `fennec-analytics`. Read the matching `SKILL.md` before using a service or changing its routines. Fennec Analytics is only for this project. Existing service monitors remain ordinary Routines; preserve their credentials, commands and checkpoints.
+Service instructions live under `.agent/skills/`: `discord`, `gmail`, `google-account`, `google-docs`, `notion`, `linear`, `github`, `fennec-analytics`, and `app-store-connect`. Read the matching `SKILL.md` before using a service or changing its routines. Fennec Analytics is only for this project. App Store Connect feedback is read-only and reuses the TestFlight release key. Existing service monitors remain ordinary Routines; preserve their credentials, commands and checkpoints.

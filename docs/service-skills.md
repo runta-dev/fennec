@@ -1,6 +1,6 @@
 # Service development skills
 
-FEN-915 removes the Integrations product feature. These eight repository tools
+FEN-915 removes the Integrations product feature. These repository tools
 are for developing runta-dev/fennec. Each directory under .agent/skills contains
 SKILL.md and its own executable Bun TypeScript file. Copy any directory outside
 this checkout and run it independently; it imports no product packages, invokes
@@ -17,8 +17,17 @@ Bun and the service credentials documented in that SKILL.md are sufficient.
 | linear | Viewer/teams or supplied GraphQL query | Explicit GraphQL mutation |
 | github | Repository issues/PRs or API path | Explicit GitHub API mutation |
 | fennec-analytics | Weighted Analytics Engine SQL | Read-only; this project only |
+| app-store-connect | TestFlight screenshot/crash feedback; App Store reviews | Read-only; existing TestFlight release key |
 
-All eight service reads succeeded. Seven were additionally repeated using copies
+FEN-941 adds the standalone `app-store-connect` skill. Its `read`, `poll` and
+`listen --scope-file` commands use the existing TestFlight API key, retain
+ID-based checkpoints and emit ordinary monitor JSON Lines. See its
+[SKILL.md](../.agent/skills/app-store-connect/SKILL.md) for credential boundaries,
+version mapping, privacy, replay and startup commands. It installs no monitor.
+Its separate [access report](app-store-connect-feedback-read-report.md) records
+the GitHub-only credential boundary and the pending live replay.
+
+The original eight service reads succeeded. Seven were additionally repeated using copies
 outside the repository; the repeated Google Docs listing hit shared API quota. Commands
 and redacted responses are in [service-skills-read-report.md](service-skills-read-report.md).
 Writes require --confirm and prior authorization. Read verification is not a
