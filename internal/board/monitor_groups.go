@@ -43,8 +43,6 @@ func monitorService(w Watcher) (string, string) {
 		return "google-account", "Google Account"
 	case "notion-monitor":
 		return "notion", "Notion"
-	case "fennec-analytics":
-		return "fennec-analytics", "Fennec Analytics"
 	}
 	if w.Connection != "" || len(w.ConnectionParts) > 0 {
 		return w.Name, w.Title
@@ -53,6 +51,10 @@ func monitorService(w Watcher) (string, string) {
 }
 
 func (list IngestionList) groupIntegrations() IngestionList {
+	return list.groupIntegrationsWithTools(nil)
+}
+
+func (list IngestionList) groupIntegrationsWithTools(localTools map[string][]string) IngestionList {
 	list.Integrations = nil
 	indices := map[string]int{}
 	for _, status := range list.Ingestions {
@@ -121,6 +123,9 @@ func (list IngestionList) groupIntegrations() IngestionList {
 			eventState = "not_applicable"
 		}
 		tools := integrationcatalog.Tools(group.ID)
+		if len(tools) == 0 && len(localTools) > 0 {
+			tools = localTools[group.ID]
+		}
 		toolState := "disconnected"
 		if len(tools) > 0 {
 			toolState = "connected"

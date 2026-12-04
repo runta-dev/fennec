@@ -71,12 +71,20 @@ var ownerTools = func() []map[string]any {
 	return out
 }()
 
+func (r Runner) toolsForProject(project string) []map[string]any {
+	if r.LocalIntegrations == nil {
+		return ownerTools
+	}
+	return ownerToolsFor(r.LocalIntegrations(project))
+}
+
 // run is one owner agent run for a project.
 type run struct {
-	magpie *Magpie
-	model  string // the model it runs on (FEN-485)
-	tools  Tools
-	dir    string
+	magpie     *Magpie
+	model      string // the model it runs on (FEN-485)
+	tools      Tools
+	modelTools []map[string]any
+	dir        string
 	// external is the outside channels' history (FEN-795).
 	external string
 	history  chan struct{} // closed once the history files are provisioned
@@ -115,7 +123,11 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 	for step := 0; step < maxSteps; step++ {
 		started := time.Now()
 		tracesIn(ctx).record("owner_model_started", started, nil)
-		reply, err := r.magpie.chatIn(ctx, r.model, r.session, r.messages, ownerTools, sent)
+		toolsDef := r.modelTools
+		if len(toolsDef) == 0 {
+			toolsDef = ownerTools
+		}
+		reply, err := r.magpie.chatIn(ctx, r.model, r.session, r.messages, toolsDef, sent)
 		tracesIn(ctx).record("owner_model_finished", started, err)
 		sent = nil
 		if err != nil {
@@ -332,7 +344,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	// FEN-485: the model by the provider order and the quota (model.go).
 	choice := r.Magpie.choose(r.modelQuota(), r.now())
 	r.noteModel(choice)
-	a := &run{magpie: r.Magpie, model: choice.Model, dir: dir, external: r.Store.ExternalHistoryDir(project), history: history, taken: taken, take: startBackground, now: r.now,
+	a := &run{magpie: r.Magpie, model: choice.Model, modelTools: r.toolsForProject(project), dir: dir, external: r.Store.ExternalHistoryDir(project), history: history, taken: taken, take: startBackground, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
 			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply, DiscordWebSend: r.DiscordWebSend, NotionReply: r.NotionReply, IntegrationCall: r.IntegrationCall, Outbound: r.Outbound}}
 	a.tools.Model = &a.model
@@ -686,7 +698,7 @@ func (r Runner) flushPendingFinish(parent context.Context, project string, kept 
 	}
 	ctx, cancel := context.WithTimeout(base, finishFlushTimeout)
 	defer cancel()
-	reply, err := r.Magpie.chatIn(ctx, kept.model, kept.id, msgs, ownerTools, nil)
+	reply, err := r.Magpie.chatIn(ctx, kept.model, kept.id, msgs, r.toolsForProject(project), nil)
 	if err != nil {
 		log.Printf("main channel %s: flush pending finish: %v", project, err)
 		return

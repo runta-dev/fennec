@@ -76,18 +76,27 @@ func TestIntegrationPartsMergeConservatively(t *testing.T) {
 	}
 }
 
-func TestIntegrationEventsNotApplicableAndAnalyticsTools(t *testing.T) {
-	list := IngestionList{Ingestions: []ingestion.Status{{Name: "fennec-analytics", Health: "ok"}}, Faces: map[string]WatcherFace{
-		"fennec-analytics": {Service: "fennec-analytics", ServiceTitle: "Fennec Analytics", Connection: "connected", Events: "not_applicable"},
-	}}.groupIntegrations()
-	if len(list.Integrations) != 1 {
-		t.Fatalf("integrations: %+v", list.Integrations)
+func TestIntegrationEventsNotApplicableAndLocalTools(t *testing.T) {
+	base := IngestionList{Ingestions: []ingestion.Status{{Name: "local-metrics", Health: "ok"}}, Faces: map[string]WatcherFace{
+		"local-metrics": {Service: "local-metrics", ServiceTitle: "Local Metrics", Connection: "connected", Events: "not_applicable"},
+	}}
+	// Without project-local tool declarations, custom services expose no built-in tools.
+	withoutLocal := base.groupIntegrations()
+	if len(withoutLocal.Integrations) != 1 {
+		t.Fatalf("integrations: %+v", withoutLocal.Integrations)
 	}
-	parts := list.Integrations[0].Parts
+	if parts := withoutLocal.Integrations[0].Parts; parts.Credentials.State != "connected" || parts.Events.State != "not_applicable" || parts.Tools.State != "disconnected" || len(parts.Tools.Items) != 0 {
+		t.Fatalf("parts without local tools: %+v", parts)
+	}
+	// With project-local tool declarations, the project's integration shows its tools.
+	withLocal := base.groupIntegrationsWithTools(map[string][]string{
+		"local-metrics": {"metrics status", "metrics query"},
+	})
+	parts := withLocal.Integrations[0].Parts
 	if parts.Credentials.State != "connected" || parts.Events.State != "not_applicable" || parts.Tools.State != "connected" {
-		t.Fatalf("parts: %+v", parts)
+		t.Fatalf("parts with local tools: %+v", parts)
 	}
-	if len(parts.Tools.Items) != 4 || parts.Tools.Items[0] != "analytics status" {
+	if len(parts.Tools.Items) != 2 || parts.Tools.Items[0] != "metrics status" {
 		t.Fatalf("tools: %+v", parts.Tools.Items)
 	}
 }

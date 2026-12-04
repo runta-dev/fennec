@@ -74,8 +74,8 @@ func TestLiveOwnerReadsIntegrationWithoutAWorker(t *testing.T) {
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	runOwner(t, ctx, Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}, IntegrationCall: func(ctx context.Context, service, action string, params map[string]any) (any, error) {
-		return integration.Call(ctx, home, service, action, params)
+	runOwner(t, ctx, Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}, IntegrationCall: func(ctx context.Context, project, service, action string, params map[string]any) (any, error) {
+		return integration.CallForProject(ctx, home, project, service, action, params)
 	}})
 	text := `Use the integration tool exactly once now: service=discord, action=read, conversation=` + conversation + `, limit=50. Read the current history directly. Report the latest text message and describe the newest image or images in that conversation. The tool result is followed by a user message containing its decoded images inline; inspect those images directly and describe their visible content. Do not create a thread or delegate any part.`
 	if _, err := s.PostMain(p.ID, "shiqimei", text, false); err != nil {

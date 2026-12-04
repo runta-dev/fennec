@@ -18,8 +18,8 @@ func TestConnectedIntegrationToolsLive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tools := Tools{IntegrationCall: func(ctx context.Context, service, action string, params map[string]any) (any, error) {
-		return integration.Call(ctx, home, service, action, params)
+	tools := Tools{IntegrationCall: func(ctx context.Context, project, service, action string, params map[string]any) (any, error) {
+		return integration.CallForProject(ctx, home, project, service, action, params)
 	}}
 	call := func(service, action, input string) string {
 		t.Helper()

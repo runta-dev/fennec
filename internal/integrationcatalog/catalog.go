@@ -1,4 +1,5 @@
-// Package integrationcatalog names the direct tools each Integration exposes.
+// Package integrationcatalog names the direct tools each Integration exposes
+// and loads optional project-local external CLI integrations.
 package integrationcatalog
 
 func Tools(service string) []string {
@@ -11,8 +12,6 @@ func Tools(service string) []string {
 		return []string{"notion read", "notion search"}
 	case "github":
 		return []string{"github issue", "github pr"}
-	case "fennec-analytics":
-		return []string{"analytics status", "analytics events", "analytics users", "analytics sql"}
 	default:
 		return nil
 	}

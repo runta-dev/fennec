@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/ingestion"
+	"fennec/internal/integrationcatalog"
 	"fennec/internal/telemetry"
 	"io"
 	"net"
@@ -759,7 +760,7 @@ func (s Store) Handler() http.Handler {
 			}
 		}
 		if werr == nil {
-			list = list.withFaces(wf, !summary)
+			list = list.withFacesAndTools(wf, !summary, integrationcatalog.LocalToolsMap(s.Home, project))
 		}
 		if summary {
 			reply(w, list.Summary(), err)

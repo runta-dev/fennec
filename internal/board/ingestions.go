@@ -620,6 +620,10 @@ func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 }
 
 func (l IngestionList) withFaces(f WatcherFile, scripts bool) IngestionList {
+	return l.withFacesAndTools(f, scripts, nil)
+}
+
+func (l IngestionList) withFacesAndTools(f WatcherFile, scripts bool, localTools map[string][]string) IngestionList {
 	for index, st := range l.Ingestions {
 		w := f.Find(st.Name)
 		l.Ingestions[index].Builtin = w == nil
@@ -647,7 +651,7 @@ func (l IngestionList) withFaces(f WatcherFile, scripts bool) IngestionList {
 		}
 		l.Faces[st.Name] = face
 	}
-	return l.groupIntegrations()
+	return l.groupIntegrationsWithTools(localTools)
 }
 
 // Declared makes the feed follow the project's declared watchers

@@ -2,19 +2,28 @@
 package integration
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os/exec"
+	"slices"
 	"strings"
 
-	"fennec/internal/analytics"
 	"fennec/internal/discord"
 	"fennec/internal/github"
+	"fennec/internal/integrationcatalog"
 	"fennec/internal/linear"
 	"fennec/internal/notion"
 )
 
 func Call(ctx context.Context, home, service, action string, params map[string]any) (any, error) {
+	return CallForProject(ctx, home, "", service, action, params)
+}
+
+// CallForProject routes built-in Integrations and optional project-local external CLI Integrations.
+func CallForProject(ctx context.Context, home, project, service, action string, params map[string]any) (any, error) {
 	service = strings.ToLower(strings.TrimSpace(service))
 	action = strings.ToLower(strings.TrimSpace(action))
 	switch service {
@@ -100,40 +109,50 @@ func Call(ctx context.Context, home, service, action string, params map[string]a
 		case "list", "search":
 			return client.List(ctx, text(params, "repo"), text(params, "query"), number(params, "limit"), boolean(params, "pull"))
 		}
-	case "fennec-analytics", "analytics":
-		client, err := analytics.Load(analytics.DefaultConfigPath(home))
-		if err != nil {
-			return nil, err
-		}
-		opts := analytics.QueryOptions{
-			Env:      text(params, "env"),
-			Days:     number(params, "days"),
-			From:     text(params, "from"),
-			To:       text(params, "to"),
-			Platform: text(params, "platform"),
-			Client:   text(params, "client"),
-			Channel:  text(params, "channel"),
-			Event:    text(params, "event"),
-			Limit:    number(params, "limit"),
-		}
-		switch action {
-		case "status":
-			return client.Status(ctx)
-		case "events", "list":
-			return client.Events(ctx, opts)
-		case "users":
-			return client.Users(ctx, opts)
-		case "sql", "read":
-			q := text(params, "sql")
-			if q == "" {
-				q = text(params, "query")
-			}
-			return client.SQLForEnv(ctx, opts.Env, q)
-		}
 	default:
+		if local, ok := integrationcatalog.FindLocal(home, project, service); ok {
+			return callLocalCLI(ctx, local, action, params)
+		}
 		return nil, fmt.Errorf("integration %q is not supported", service)
 	}
 	return nil, fmt.Errorf("%s does not support action %q", service, action)
+}
+
+func callLocalCLI(ctx context.Context, local integrationcatalog.LocalIntegration, action string, params map[string]any) (any, error) {
+	if len(local.Actions) > 0 && !slices.Contains(local.Actions, action) {
+		return nil, fmt.Errorf("%s does not support action %q", local.Service, action)
+	}
+	args := make([]string, 0, len(local.Args)+2)
+	args = append(args, local.Args...)
+	args = append(args, "--action", action)
+	if params == nil {
+		params = map[string]any{}
+	}
+	payload, err := json.Marshal(params)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.CommandContext(ctx, local.Command, args...)
+	cmd.Stdin = bytes.NewReader(payload)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return nil, fmt.Errorf("%s %s: %s", local.Service, action, msg)
+	}
+	raw := bytes.TrimSpace(stdout.Bytes())
+	if len(raw) == 0 {
+		return map[string]any{}, nil
+	}
+	var out any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("%s %s returned invalid JSON: %w", local.Service, action, err)
+	}
+	return out, nil
 }
 
 func text(params map[string]any, key string) string {

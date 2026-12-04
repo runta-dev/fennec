@@ -20,9 +20,14 @@ func TestIntegrationAnalyticsLive(t *testing.T) {
 	if err != nil {
 		t.Fatalf("UserHomeDir: %v", err)
 	}
+	project := os.Getenv("FENNEC_LIVE_ANALYTICS_PROJECT")
+	if project == "" {
+		project = "fennec-c98514"
+	}
 	tools := Tools{
-		IntegrationCall: func(ctx context.Context, service, action string, params map[string]any) (any, error) {
-			return integration.Call(ctx, home, service, action, params)
+		Project: project,
+		IntegrationCall: func(ctx context.Context, project, service, action string, params map[string]any) (any, error) {
+			return integration.CallForProject(ctx, home, project, service, action, params)
 		},
 	}
 	for _, call := range []string{

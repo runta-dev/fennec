@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"fennec/internal/board"
+	"fennec/internal/integrationcatalog"
 )
 
 // Runner answers the projects' channels with owner agents. It runs in the
@@ -65,6 +66,8 @@ type Runner struct {
 	NotionReply NotionReplyFunc
 	// IntegrationCall reads connected Integrations directly (FEN-780).
 	IntegrationCall IntegrationCallFunc
+	// LocalIntegrations lists project-local external CLI Integrations (FEN-903).
+	LocalIntegrations func(project string) []integrationcatalog.LocalIntegration
 	// review is the watcher review's state in memory.
 	review *watchReview
 	// FinishFlushAfter and FinishReuseLimit tune the pre-timeout flush and
