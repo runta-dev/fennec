@@ -467,7 +467,7 @@ impl FennecWindow {
                     format!("{} `{}`", if p.allow { "✓" } else { "✗" }, p.command)
                 }
                 _ if is_agent => msg.body.clone(),
-                _ => bubbles::keep_typed_lines(&msg.body),
+                _ => person_body(&msg.body),
             };
             if body.trim().is_empty() && msg.attachments.is_empty() {
                 continue;
@@ -977,10 +977,28 @@ fn box_pass(src: &[[f32; 4]], w: usize, h: usize, horizontal: bool) -> Vec<[f32;
     out
 }
 
+/// A person's (or the board's) message in the thread view. FEN-899: a
+/// submitted form is stored as `Form response: {json}` for the agent; show
+/// what the person answered (Completed / Ignored / their words), as the
+/// Sessions hover panel does since FEN-603, never the raw JSON.
+fn person_body(body: &str) -> String {
+    super::main_channel::bubbles::keep_typed_lines(&super::card_preview::readable_body(body))
+}
+
 #[cfg(test)]
 mod tests {
     // Not `super::*`: that brings gpui's `test` macro over the built-in one.
-    use super::blurred;
+    use super::{blurred, person_body};
+
+    #[test]
+    fn form_responses_read_as_words_in_the_thread() {
+        let done = r#"Form response: {"action":"done","by":"Fennec Patrol QA","at":"2026-12-03T04:32:25.205834845Z"}"#;
+        assert_eq!(person_body(done), crate::i18n::t("form_done"));
+        let typed = r#"Form response: {"values":{"why":{"text":"Use Codex"}},"by":"a","at":"x"}"#;
+        assert_eq!(person_body(typed), "Use Codex");
+        assert!(!person_body(done).contains('{'));
+        assert_eq!(person_body("Please ship it"), "Please ship it");
+    }
 
     #[test]
     fn blur_shrinks_and_swaps_to_bgra() {
