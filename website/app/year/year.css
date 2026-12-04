@@ -14,43 +14,17 @@
 
 /* One shared wash behind the persona row; the art, not boxes, tells them apart. */
 .year-personas-section { background:var(--surface-subtle); border:1px solid var(--border); border-radius:12px; overflow:hidden; margin-block:0 56px; padding:12px 0 20px; }
-.year-personas { --pgap:24px; --pcard:max(180px, calc((100cqw - 2 * var(--site-gutter) - 4 * var(--pgap)) / 5)); container-type:inline-size; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scrollbar-width:none; -webkit-overflow-scrolling:touch; }
-.year-personas::-webkit-scrollbar { display:none; }
-/* The list repeats three times for a seamless loop, so no end padding is needed. */
-.year-personas ul { display:flex; gap:var(--pgap); width:max-content; list-style:none; margin:0; padding:12px var(--site-gutter) 8px; }
+.year-personas { --pgap:24px; --pcard:max(180px, calc((100cqw - 2 * var(--site-gutter) - 4 * var(--pgap)) / 5)); container-type:inline-size; overflow:hidden; -webkit-mask-image:linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%); mask-image:linear-gradient(to right, transparent 0%, #000 9%, #000 91%, transparent 100%); }
+.year-personas:focus-visible { outline:2px solid var(--text); outline-offset:-2px; border-radius:10px; }
+/* Two copies in one flex track; trailing gap makes -50% land seamlessly on copy 2. */
+.year-personas ul { display:flex; gap:var(--pgap); width:max-content; list-style:none; margin:0; padding:12px var(--pgap) 8px 0; animation:year-persona-marquee var(--marquee-duration, 60s) linear infinite; will-change:transform; }
+.year-personas-section:hover .year-personas ul, .year-personas-section:focus-within .year-personas ul { animation-play-state:paused; }
+@keyframes year-persona-marquee { from { transform:translateX(0); } to { transform:translateX(-50%); } }
 /* Desktop: five cards across the site grid. */
-.year-personas li { flex:0 0 var(--pcard); scroll-snap-align:center; text-align:center; background:none; border:0; padding:0; }
-.year-personas img { display:block; width:min(200px, 98%); height:auto; aspect-ratio:1; margin:0 auto 14px; object-fit:contain; pointer-events:none; transform-origin:50% 85%; }
-.year-personas li.is-active[data-persona="sprinter"] img { animation:year-persona-sprinter 700ms cubic-bezier(.45, 0, .35, 1) 1; }
-.year-personas li.is-active[data-persona="storyteller"] img { animation:year-persona-storyteller 780ms cubic-bezier(.45, 0, .55, 1) 1; }
-.year-personas li.is-active[data-persona="conductor"] img { animation:year-persona-conductor 740ms cubic-bezier(.45, 0, .55, 1) 1; }
-.year-personas li.is-active[data-persona="dungeon_master"] img { animation:year-persona-dungeon-master 780ms cubic-bezier(.42, 0, .32, 1) 1; }
-.year-personas li.is-active[data-persona="midnight_tinker"] img { animation:year-persona-midnight-tinker 760ms cubic-bezier(.45, 0, .55, 1) 1; }
-.year-personas li.is-active[data-persona="night_philosopher"] img { animation:year-persona-night-philosopher 840ms cubic-bezier(.45, 0, .55, 1) 1; }
-.year-personas li.is-active[data-persona="dj"] img { animation:year-persona-dj 760ms cubic-bezier(.45, 0, .55, 1) 1; }
-.year-personas li.is-active[data-persona="vampire_ceo"] img { animation:year-persona-vampire-ceo 800ms cubic-bezier(.45, 0, .55, 1) 1; }
-@keyframes year-persona-sprinter { 0%, 100% { transform:translate(0, 0) rotate(0deg) scale(1); } 42% { transform:translate(3.5px, -3.5px) rotate(2.4deg) scale(1.015); } 74% { transform:translate(-1px, 0) rotate(-.6deg) scale(1); } }
-@keyframes year-persona-storyteller { 0%, 100% { transform:translateY(0) rotate(0deg) scale(1); } 42% { transform:translateY(-1.5px) rotate(-1.8deg) scale(1.01); } 76% { transform:translateY(0) rotate(1.1deg) scale(1); } }
-@keyframes year-persona-conductor { 0%, 100% { transform:translateY(0) rotate(0deg); } 38% { transform:translateY(-3px) rotate(-2deg); } 72% { transform:translateY(.5px) rotate(1.3deg); } }
-@keyframes year-persona-dungeon-master { 0%, 100% { transform:translateY(0) rotate(0deg) scale(1); } 26% { transform:translateY(1px) rotate(0deg) scale(1.005, .99); } 62% { transform:translateY(-3.5px) rotate(-1.2deg) scale(1.02); } }
-@keyframes year-persona-midnight-tinker { 0%, 100% { transform:rotate(0deg); } 38% { transform:rotate(-1.8deg); } 72% { transform:rotate(1.4deg); } }
-@keyframes year-persona-night-philosopher { 0%, 100% { transform:translateY(0) rotate(0deg) scale(1); } 52% { transform:translateY(-2.5px) rotate(-1.5deg) scale(1.012); } }
-@keyframes year-persona-dj { 0%, 100% { transform:translateY(0) rotate(0deg) scale(1); } 30% { transform:translateY(-3.5px) rotate(1.6deg) scale(1.015); } 56% { transform:translateY(.5px) rotate(-.4deg) scale(1); } 78% { transform:translateY(-2px) rotate(-1.2deg) scale(1.008); } }
-@keyframes year-persona-vampire-ceo { 0%, 100% { transform:translateY(0) scale(1); } 48% { transform:translateY(-3px) scale(1.02); } }
+.year-personas li { flex:0 0 var(--pcard); text-align:center; background:none; border:0; padding:0; }
+.year-personas img { display:block; width:min(200px, 98%); height:auto; aspect-ratio:1; margin:0 auto 14px; object-fit:contain; pointer-events:none; }
 .year-personas h2 { margin:0 0 6px; font-family:'Bricolage Grotesque', var(--font-sans); font-size:20px; font-weight:700; letter-spacing:-.02em; }
 .year-personas p { margin:0 auto; max-width:24ch; color:var(--muted); font-size:14px; line-height:1.35; }
-.year-persona-nav { display:flex; align-items:center; justify-content:center; gap:16px; margin-top:14px; }
-.year-persona-arrow { display:inline-grid; place-items:center; width:34px; height:34px; padding:0; border:1px solid var(--border-strong); border-radius:999px; background:var(--bg); color:var(--text); cursor:pointer; }
-.year-persona-arrow:hover { background:var(--surface-hover); }
-.year-persona-arrow:focus-visible, .year-persona-dots button:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
-.year-persona-dots { display:flex; justify-content:center; align-items:center; gap:7px; }
-.year-persona-dots button { position:relative; overflow:hidden; width:6px; height:6px; padding:0; border:0; border-radius:999px; background:var(--border-strong, #ccc); opacity:.55; cursor:pointer; }
-.year-persona-dots button.on { width:16px; opacity:1; }
-/* Active dot fills left to right like a story progress bar; static and full without autoplay. */
-.year-persona-dots i { position:absolute; inset:0; background:var(--text); }
-.year-persona-nav.auto .year-persona-dots i { animation:year-persona-fill var(--advance) linear forwards; }
-.year-persona-nav.held .year-persona-dots i { animation-play-state:paused; }
-@keyframes year-persona-fill { from { transform:translateX(-100%); } to { transform:none; } }
 
 .year-recap-lead { margin:0 auto 6px; text-align:center; color:var(--text); font-size:16px; }
 .year-recap-sub { margin:0 auto 24px; text-align:center; color:var(--muted); font-size:14px; }
@@ -117,8 +91,11 @@
   .year-made { padding-block:48px 56px; }
 }
 @media (prefers-reduced-motion:reduce) {
-  .year-personas { scroll-behavior:auto; }
-  .year-personas li.is-active[data-persona] img { animation:none; }
+  .year-personas { overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scrollbar-width:none; -webkit-overflow-scrolling:touch; -webkit-mask-image:none; mask-image:none; }
+  .year-personas::-webkit-scrollbar { display:none; }
+  .year-personas ul { animation:none; transform:none; padding:12px var(--site-gutter) 8px; }
+  .year-personas li { scroll-snap-align:center; }
+  .year-personas li[aria-hidden="true"] { display:none; }
   .year-cards li, .year-how-thumb { transition:none; }
   .year-cards li:hover, .year-cards li:focus-within { transform:translateY(var(--drop)) rotate(var(--tilt)); }
   .year-how-gift:hover .year-how-thumb, .year-how-gift:focus-within .year-how-thumb { transform:none; }
