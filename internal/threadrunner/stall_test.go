@@ -353,3 +353,56 @@ func TestAgentReplyAnswersAskingRun(t *testing.T) {
 		t.Fatalf("reply after a question not kept: %+v", got)
 	}
 }
+
+func runningCursorOnCloud(t *testing.T, agent *fakeAgent) (Runner, board.Project, board.Request) {
+	t.Helper()
+	store := board.Store{Home: t.TempDir(), Role: "cloud"}
+	p, err := store.CreateProject(board.Project{Name: "Work", Workers: []board.Worker{{Agent: "cursor", On: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.SetRouting(board.Routing{Locations: map[string]string{"cursor": "cloud"}}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := store.CreateRequest(p.ID, "me", "Tag threads", "")
+	ex := &agentSteerExecutor{agent: agent}
+	s := Runner{Store: store, Executor: ex}
+	step(t, s)
+	if r, err = store.Request(p.ID, r.Number); err != nil || r.Status != board.Working || r.Runs[len(r.Runs)-1].State != "running" {
+		t.Fatalf("not running: %+v %v", r, err)
+	}
+	ex.sessions = []Session{{ID: r.Session, State: "live", Address: "t1"}}
+	return s, p, r
+}
+
+func TestIdleCursorRunStalls(t *testing.T) {
+	agent := &fakeAgent{statusless: true, readable: true, chrome: "Done.\n\n  → Add a follow-up\n"}
+	s, p, r := runningCursorOnCloud(t, agent)
+	at := r.Updated.Add(board.ActivityEvery)
+	s.Now = func() time.Time { return at }
+	s.Store.Now = s.Now
+	step(t, s)
+	got, _ := s.Store.Request(p.ID, r.Number)
+	if got.Status != board.Working || !got.Updated.Equal(r.Updated) {
+		t.Fatalf("idle cursor run touched or stalled early: %+v", got)
+	}
+	at = r.Updated.Add(StallAfter + time.Minute)
+	step(t, s)
+	got, _ = s.Store.Request(p.ID, r.Number)
+	if got.Status != board.NeedsYou || got.Failure != board.StalledFailure || got.Runs[len(got.Runs)-1].State != "stalled" {
+		t.Fatalf("idle cursor run still shown as running: %+v", got)
+	}
+}
+
+func TestBusyCursorRunStaysWorking(t *testing.T) {
+	agent := &fakeAgent{statusless: true, readable: true, busy: true}
+	s, p, r := runningCursorOnCloud(t, agent)
+	at := r.Updated.Add(24 * time.Hour)
+	s.Now = func() time.Time { return at }
+	s.Store.Now = s.Now
+	step(t, s)
+	got, _ := s.Store.Request(p.ID, r.Number)
+	if got.Status != board.Working || got.Runs[len(got.Runs)-1].State != "running" || !got.Updated.Equal(at) || agent.reads == 0 {
+		t.Fatalf("busy cursor run stalled or went stale: %+v (reads=%d)", got, agent.reads)
+	}
+}
