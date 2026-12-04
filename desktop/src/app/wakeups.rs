@@ -468,14 +468,7 @@ impl FennecWindow {
             .id("wakeups-timeline")
             .debug_selector(|| "wakeups-timeline".into())
             .w_full()
-            .gap(px(14.0))
-            .child(
-                div()
-                    .text_size(px(13.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(c("f_text"))
-                    .child(t("wakeups_activity")),
-            );
+            .gap(px(14.0));
 
         for (month_idx, (month_label, events)) in months.into_iter().enumerate() {
             let nodes = build_month_nodes(month_idx, &events);

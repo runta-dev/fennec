@@ -344,10 +344,6 @@ struct WakeupsView: View {
         } else {
             let months = groupByMonth(events)
             VStack(alignment: .leading, spacing: 14) {
-                Text(L10n.text("desktop.wakeups_activity"))
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(Theme.fg)
-
                 ForEach(Array(months.enumerated()), id: \.offset) { monthIdx, month in
                     let nodes = buildMonthNodes(monthIdx: monthIdx, events: month.events)
                     VStack(alignment: .leading, spacing: 0) {
