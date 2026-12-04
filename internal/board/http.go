@@ -515,10 +515,6 @@ func (s Store) Handler() http.Handler {
 		c, err := s.Agenda(r.PathValue("id"))
 		reply(w, c, err)
 	})
-	mux.HandleFunc("POST /v1/projects/{id}/agenda/archive", func(w http.ResponseWriter, r *http.Request) {
-		c, err := s.ArchiveAgenda(r.PathValue("id"))
-		reply(w, c, err)
-	})
 	// FEN-291: the main channel, one per project since FEN-298. GET reads
 	// it; /wait/{stamp} answers once it differs from that stamp (or after
 	// 20 s); POST adds the person's message, which wakes the project's owner

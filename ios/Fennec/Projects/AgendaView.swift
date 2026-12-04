@@ -71,16 +71,11 @@ private struct RoadmapQuoteSheet: Identifiable {
 
 struct AgendaView: View {
     @Environment(ProjectStore.self) private var projectStore
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var archiveFailed = false
     @State private var failedLong = false
     @State private var quoting: RoadmapQuoteSheet?
     @State private var expanded: Set<String> = []
     let projectID: String
     var openThread: ((Int) -> Void)? = nil
-
-    private static let archiveIcon = Bundle.main.url(forResource: "archive", withExtension: "svg")
-        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
 
     var body: some View {
         ScrollView {
@@ -95,13 +90,6 @@ struct AgendaView: View {
                                             .font(.system(size: 15, weight: .semibold))
                                             .accessibilityIdentifier("agenda-section-\(section.canonicalRole.isEmpty ? "other" : section.canonicalRole)")
                                         Spacer()
-                                        if section.canArchive {
-                                            archiveButton
-                                        }
-                                    }
-                                    if section.canArchive && archiveFailed {
-                                        Text(L10n.text("desktop.agenda_archive_failed"))
-                                            .font(.caption).foregroundStyle(.secondary)
                                     }
                                     sectionContent(section.body)
                                 }
@@ -131,24 +119,6 @@ struct AgendaView: View {
         .sheet(item: $quoting) { item in
             RoutineChannelView(projectID: projectID, draft: "", initialQuote: ChannelReplyQuote(text: item.text))
         }
-    }
-
-    private var archiveButton: some View {
-        Button {
-            archiveFailed = false
-            Task {
-                do { try await projectStore.archiveAgenda(projectID, reduceMotion: reduceMotion) }
-                catch { archiveFailed = true }
-            }
-        } label: {
-            RoutineIcon(source: Self.archiveIcon)
-                .frame(width: 32, height: 32)
-        }
-        .buttonStyle(AgendaArchiveButtonStyle())
-        .disabled(projectStore.agendaArchiving.contains(projectID))
-        .accessibilityLabel(L10n.text("desktop.agenda_archive"))
-        .accessibilityIdentifier("agenda-archive")
-        .help(L10n.text("desktop.agenda_archive"))
     }
 
     private func visibleLines(_ lines: [AgendaLine]) -> [(offset: Int, element: AgendaLine)] {
@@ -267,14 +237,5 @@ private struct AgendaItemMenu: View {
                 Label(L10n.text("desktop.context_copy_link"), systemImage: "link")
             }
         }
-    }
-}
-
-private struct AgendaArchiveButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Color.primary.opacity(0.12) : .clear, in: Theme.controlShape(size: 32))
-            .contentShape(Theme.controlShape(size: 32))
-            .hoverEffect(.highlight)
     }
 }

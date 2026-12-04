@@ -37,8 +37,8 @@ const (
 	AgendaLater   = "later"
 )
 
-// agendaRoles are the four sections in display order (FEN-919).
-var agendaRoles = []string{AgendaGoal, AgendaWorking, AgendaNext, AgendaDone}
+// agendaRoles are the three sections in display order (FEN-926).
+var agendaRoles = []string{AgendaGoal, AgendaWorking, AgendaNext}
 
 // agendaTitles are the sections' titles by language, and the title of
 // Working's maintenance parent.
@@ -46,21 +46,19 @@ var agendaTitles = map[string]struct {
 	sections    []string
 	maintenance string
 }{
-	"en": {[]string{"Goals", "Working", "Next", "Shipped"}, "Maintenance"},
-	"zh": {[]string{"目标", "进行中", "接下来", "已交付"}, "维护"},
+	"en": {[]string{"Goals", "Working", "Next"}, "Maintenance"},
+	"zh": {[]string{"目标", "进行中", "接下来"}, "维护"},
 }
 
 // agendaCompat maps earlier section titles to their role without marking
 // existing AGENDA.md files as legacy.
 var agendaCompat = map[string]string{
-	"goal":          AgendaGoal,
-	"recently done": AgendaDone,
-	"最近完成":          AgendaDone,
-	"done":          AgendaDone,
+	"goal": AgendaGoal,
 }
 
 // agendaLegacy maps the titles of older agendas (OKR, 5-section, pre-FEN-484,
-// GOAL.md) to the role they become during migration.
+// GOAL.md) to the role they become during migration. Retired Shipped / Done
+// sections are recognized so they can be dropped silently without format errors.
 var agendaLegacy = map[string]string{
 	"okr": AgendaGoal, "priorities": AgendaWorking, "当前优先级": AgendaWorking,
 	"now": AgendaWorking, "现在": AgendaWorking,
@@ -70,6 +68,7 @@ var agendaLegacy = map[string]string{
 	"upcoming milestones": AgendaNext, "后续里程碑": AgendaNext,
 	"backlog": AgendaNext, "暂缓": AgendaNext, "later": AgendaNext, "以后": AgendaNext,
 	"deferred": AgendaNext, "not now": AgendaNext, "parking lot": AgendaNext,
+	"shipped": AgendaDone, "已交付": AgendaDone, "recently done": AgendaDone, "最近完成": AgendaDone, "done": AgendaDone,
 }
 
 // AgendaTitles is the agenda's section titles in a language ("zh" or
@@ -214,12 +213,12 @@ func AgendaText(s string) string {
 func AgendaFormat() string { return AgendaText("{AGENDA_FORMAT}") }
 
 // agendaFormat is the format rules, with placeholders AgendaText fills.
-const agendaFormat = `Roadmap has four sections for every project and person: {SECTIONS}, localized as {SECTIONS_ZH}.
+const agendaFormat = `Roadmap has three sections for every project and person: {SECTIONS}, localized as {SECTIONS_ZH}.
 - {GOAL}: a few priority-ordered lines of direction written by the person, plain text (numbered lines or plain bullets, no checkboxes, no sub-results, no numeric targets, no cycle dates). Only change Goals after human confirmation, and only close a Goal when the person says it is reached.
 - {WORKING}: what the owner agent is actively advancing. Top-level items are outcomes ("- [ ] ..."); second-level items are concrete threads ending with thread keys ("  - [ ] Fix reconnect (FEN-14)"), folded by default.
 - {NEXT}: queued and deferred work to tackle next ("- [ ] ..."), no thread keys. Preserve dependencies. Each piece of work appears once.
-- {DONE}: delivered outcomes grouped by outcome; second-level items may carry thread keys. Move completed work here, remove duplicates from Working, and retain at most seven days (older content stays in history).
-- Top-level items read on their own as outcomes, never bare area labels like Maintenance. Two spaces per indent level, one short item per line. No message numbers (#N). Thread keys appear only on Working and Shipped second-level items.
+- Completed work is no longer moved into Roadmap (people see completed activity in the Wakeups timeline). Drop any legacy Shipped section during migration.
+- Top-level items read on their own as outcomes, never bare area labels like Maintenance. Two spaces per indent level, one short item per line. No message numbers (#N). Thread keys appear only on Working second-level items.
 Example:
 ## {GOAL}
 1. Work finishes reliably without manual rescues.
@@ -229,9 +228,6 @@ Example:
   - [ ] Retry interrupted dispatch (FEN-14)
 ## {NEXT}
 - [ ] Verify recovery on mobile
-## {DONE}
-- [x] Resume work cleanly after reconnect
-  - [x] Reconnect handler (FEN-11)
 `
 
 const AgendaReviewVersion = "roadmap-v2:"
@@ -264,7 +260,13 @@ func AgendaOldFormat(body string) string {
 			role = ""
 			if len(m[1]) == 2 {
 				var old bool
-				if role, old = AgendaRole(m[2]); old {
+				role, old = AgendaRole(m[2])
+				// FEN-926: retired Shipped / Done sections are dropped
+				// silently during migration without reporting format errors.
+				if role == AgendaDone {
+					continue
+				}
+				if old {
 					legacy = append(legacy, strings.TrimSpace(m[2]))
 				}
 				if role != "" {
@@ -274,7 +276,7 @@ func AgendaOldFormat(body string) string {
 			continue
 		}
 		t := strings.TrimSpace(l)
-		if role == "" || t == "" || strings.HasPrefix(t, "<!--") {
+		if role == "" || role == AgendaDone || t == "" || strings.HasPrefix(t, "<!--") {
 			continue
 		}
 		if agendaLegacyKRTag.MatchString(t) {
@@ -291,9 +293,9 @@ func AgendaOldFormat(body string) string {
 		if item && top && IsAgendaMaintenance(text) {
 			labels++
 		}
-		// #790 & FEN-628: thread keys only at the end of Shipped's and
-		// Working's second-level items; message numbers nowhere.
-		if agendaMessageRef.MatchString(t) || (agendaThreadRef.MatchString(t) && (top || (role != AgendaDone && role != AgendaWorking))) {
+		// #790 & FEN-926: thread keys only at the end of Working's
+		// second-level items; message numbers nowhere.
+		if agendaMessageRef.MatchString(t) || (agendaThreadRef.MatchString(t) && (top || role != AgendaWorking)) {
 			refs++
 		}
 		if role != AgendaGoal && utf8.RuneCountInString(text) > agendaLongItem {
@@ -320,7 +322,7 @@ func AgendaOldFormat(body string) string {
 		why = append(why, strconv.Itoa(labels)+" top-level items that are bare labels (Maintenance)")
 	}
 	if refs > 0 {
-		why = append(why, strconv.Itoa(refs)+" lines with #N, or a thread key outside Working's and Shipped's second-level items")
+		why = append(why, strconv.Itoa(refs)+" lines with #N, or a thread key outside Working's second-level items")
 	}
 	if long > 0 {
 		why = append(why, strconv.Itoa(long)+" items written as long sentences")

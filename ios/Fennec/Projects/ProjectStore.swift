@@ -731,21 +731,6 @@ final class ProjectStore {
         }
     }
 
-    func archiveAgenda(_ project: String, reduceMotion: Bool = false) async throws {
-        guard !agendaArchiving.contains(project) else { return }
-        agendaArchiving.insert(project)
-        agendaGeneration[project, default: 0] += 1
-        defer { agendaArchiving.remove(project) }
-        let endpoint = "/v1/projects/\(project)/agenda/archive"
-        let data: Data
-        if let agendaWriter { data = try await agendaWriter(endpoint) }
-        else { data = try await call("POST", endpoint, [:]) }
-        let note = try JSONDecoder().decode(KnowledgeConcept.self, from: data)
-        withAnimation(reduceMotion ? nil : .timingCurve(0.23, 1, 0.32, 1, duration: 0.24)) {
-            knowledgeNotes["\(project)/AGENDA"] = note
-        }
-    }
-
     private func readKnowledge<T: Decodable>(_ path: String) async throws -> T {
         if let knowledgeReader {
             return try JSONDecoder().decode(T.self, from: try await knowledgeReader(path))
@@ -1231,7 +1216,6 @@ extension ProjectStore {
                 AgendaSection(title: "Goals", role: "goal", body: "1. Trust agents to finish the work without manual rescues.\n2. Keep mobile recovery and review fast."),
                 AgendaSection(title: "Working", role: "working", body: "- [ ] Recover interrupted work\n  - [ ] Retry stalled dispatch (THI-121)"),
                 AgendaSection(title: "Next", role: "next", body: "- [ ] Shorten the review loop\n- [ ] Tune recovery under load"),
-                AgendaSection(title: "Shipped", role: "done", body: "- [x] Recovery verified on mobile\n  - [x] Reconnect after sleep (THI-115)"),
             ]
         )
         store.me = "you"

@@ -46,14 +46,9 @@ pub(crate) struct Agenda {
     pub(crate) doc: Option<board::Concept>,
     glide: super::glide::Shared,
     text: std::cell::RefCell<AgendaText>,
-    archiving: bool,
-    archive_generation: u64,
-    archive_failed: bool,
     /// FEN-764: first reads failed in a row, and whether a retry waits.
     failures: usize,
     retrying: bool,
-    collapse: Option<std::time::Instant>,
-    heights: std::rc::Rc<std::cell::RefCell<HashMap<usize, f32>>>,
 }
 
 #[derive(Default)]
@@ -70,48 +65,6 @@ impl Agenda {
 }
 
 impl FennecWindow {
-    fn archive_agenda(&mut self, project: String, cx: &mut Context<Self>) {
-        let Some(scope) = self.board_scope.clone() else { return };
-        let state = self.agenda.entry(project.clone()).or_default();
-        if state.archiving { return; }
-        state.archiving = true;
-        state.archive_generation += 1;
-        state.archive_failed = false;
-        cx.notify();
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            let target = project.clone();
-            let result = cx.background_spawn(async move { scope.run(|| board::archive_agenda(&target)) }).await;
-            match result {
-                Ok(doc) => {
-                    let _ = this.update(cx, |this, cx| {
-                        let state = this.agenda.entry(project.clone()).or_default();
-                        state.collapse = Some(std::time::Instant::now());
-                        cx.notify();
-                    });
-                    cx.background_executor().timer(Duration::from_secs_f32(super::glide::SECONDS)).await;
-                    let _ = this.update(cx, |this, cx| {
-                        let state = this.agenda.entry(project.clone()).or_default();
-                        state.doc = Some(doc);
-                        state.archiving = false;
-                        state.collapse = None;
-                        state.glide = Default::default();
-                        state.heights.borrow_mut().clear();
-                        cx.notify();
-                        this.fetch_agenda(project.clone(), cx);
-                    });
-                }
-                Err(_) => {
-                    let _ = this.update(cx, |this, cx| {
-                        let state = this.agenda.entry(project).or_default();
-                        state.archiving = false;
-                        state.archive_failed = true;
-                        cx.notify();
-                    });
-                }
-            }
-        }));
-    }
-
     /// The tab was picked (or the channel moved while it is shown): read
     /// the agenda again; what was read before stays on screen meanwhile.
     pub(super) fn agenda_tab_opened(&mut self, cx: &mut Context<Self>) {
@@ -140,13 +93,11 @@ impl FennecWindow {
 
     fn fetch_agenda(&mut self, project: String, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
-        let generation = self.agenda.get(&project).map_or(0, |state| state.archive_generation);
         self._tasks.push(cx.spawn(async move |this, cx| {
             let p = project.clone();
             let read = cx.background_spawn(async move { scope.run(|| board::agenda(&p)) }).await;
             let _ = this.update(cx, |this, cx| {
                 let state = this.agenda.entry(project.clone()).or_default();
-                if state.archiving || state.archive_generation != generation { return; }
                 match read {
                     Ok(doc) => {
                         state.failures = 0;
@@ -235,13 +186,6 @@ impl FennecWindow {
         let glide = self.agenda.get(&p.id).map(|state| state.glide.clone()).unwrap_or_default();
         glide.borrow_mut().frame(ui::reduce_motion() || cfg!(test), false);
         let body = shown_body(&doc.body);
-        let state = self.agenda.get(&p.id);
-        let archiving = state.is_some_and(|state| state.archiving);
-        let archive_failed = state.is_some_and(|state| state.archive_failed);
-        let collapse = state.and_then(|state| state.collapse).map(|start| {
-            if ui::reduce_motion() { 1.0 } else { super::glide::CURVE.at((start.elapsed().as_secs_f32() / super::glide::SECONDS).min(1.0)) }
-        });
-        let heights = state.map(|state| state.heights.clone()).unwrap_or_default();
         let mut text_cache = self.agenda.get(&p.id).map(|state| state.text.borrow_mut());
         if let Some(cache) = text_cache.as_mut() {
             if cache.body != body {
@@ -301,18 +245,9 @@ impl FennecWindow {
             );
             let now = sessions::now_ms();
             let folds = folds(&blocks);
-            // #868, FEN-919: display order is Goals → Working → Next → Shipped,
-            // with Shipped items sorted newest first by the times shown.
+            // FEN-926: display order is Goals → Working → Next (Shipped retired).
             let order = shown_order_with_sections(&blocks, &times, &doc.sections);
-            let mut done = false;
-            let done_rows: HashSet<usize> = blocks.iter().enumerate().filter_map(|(index, block)| {
-                if let Block::Heading(title) = block {
-                    done = section_role(title, &doc.sections) == SectionRole::Done;
-                }
-                done.then_some(index)
-            }).collect();
             let first_shown = order.first().copied();
-            let first_remaining = order.iter().copied().find(|index| !done_rows.contains(index));
             let mut blocks: Vec<Option<Block>> = blocks.into_iter().map(Some).collect();
             let open = self.agenda_open.get(&p.id);
             let mut doc_el = v_flex().id("agenda-doc").w_full()
@@ -325,9 +260,7 @@ impl FennecWindow {
                     continue;
                 }
                 let lead = if fold.gutter { FOLD } else { 0.0 };
-                let heading_gap = if first_shown == Some(i) { 0.0 } else if first_remaining == Some(i) {
-                    14.0 * (1.0 - collapse.unwrap_or(0.0))
-                } else { 14.0 };
+                let heading_gap = if first_shown == Some(i) { 0.0 } else { 14.0 };
                 let row = match block {
                     Block::Heading(h) => {
                         let title = section_role(&h, &doc.sections).display_title(&h);
@@ -343,16 +276,7 @@ impl FennecWindow {
                             .line_height(px(22.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(c("f_text"))
-                            .child(title)
-                            .when(done_rows.contains(&i), |row| {
-                                let project = p.id.clone();
-                                row.child(ui::icon_button("agenda-archive", "archive")
-                                    .debug_selector(|| "agenda-archive".into())
-                                    .opacity(if archiving { 0.4 } else { 1.0 })
-                                    .tooltip(|_, cx| cx.new(|_| ArchiveTip).into())
-                                    .on_click(cx.listener(move |this, _, _, cx| this.archive_agenda(project.clone(), cx))))
-                                    .when(archive_failed, |row| row.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t("agenda_archive_failed"))))
-                            }))
+                            .child(title))
                         .into_any_element()
                     }
                     Block::Item { depth, check, text: md } => {
@@ -486,19 +410,8 @@ impl FennecWindow {
                 let row = div().w_full().opacity(opacity).child(row)
                     .when(opacity < 1.0, |row| row.child(canvas(|_, window, _| window.request_animation_frame(), |_, _, _, _| {}).absolute()));
                 let row = row.into_any_element();
-                let measured = heights.clone();
-                let row = div().relative().w_full().pb(px(5.0)).child(row)
-                    .when(collapse.is_none(), |row| row.child(canvas(move |bounds, _, _| {
-                        measured.borrow_mut().insert(i, f32::from(bounds.size.height));
-                    }, |_, _, _, _| {}).absolute().inset_0()));
-                let row = if let Some(progress) = collapse.filter(|_| done_rows.contains(&i)) {
-                    let height = heights.borrow().get(&i).copied().unwrap_or(25.0);
-                    div().w_full().h(px(height * (1.0 - progress))).overflow_hidden().opacity(1.0 - progress)
-                        .child(row.h(px(height)).flex_none())
-                        .child(canvas(|_, window, _| window.request_animation_frame(), |_, _, _, _| {}).absolute())
-                        .into_any_element()
-                } else { row.into_any_element() };
-                let row = if collapse.is_none() { super::glide::glided(&glide, key, row).into_any_element() } else { row };
+                let row = div().relative().w_full().pb(px(5.0)).child(row).into_any_element();
+                let row = super::glide::glided(&glide, key, row).into_any_element();
                 doc_el = doc_el.child(row);
             }
             page.child(doc_el)
@@ -506,14 +419,6 @@ impl FennecWindow {
         page.into_any_element()
     }
 
-}
-
-struct ArchiveTip;
-
-impl Render for ArchiveTip {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().px(px(8.0)).py(px(4.0)).bg(c("f_card")).text_size(px(12.0)).child(t("agenda_archive"))
-    }
 }
 
 /// #669: nothing on the agenda: a thin icon over one line, centred
@@ -889,8 +794,7 @@ impl SectionRole {
             Self::Goal => t("agenda_section_goal"),
             Self::Working => t("agenda_section_working"),
             Self::Next => t("agenda_section_next"),
-            Self::Done => t("agenda_section_done"),
-            Self::Other => raw.to_owned(),
+            Self::Done | Self::Other => raw.to_owned(),
         }
     }
 }
@@ -960,18 +864,13 @@ pub(crate) fn shown_order_with_sections(
         let mut indices = vec![i];
         i += 1;
         while i < blocks.len() && !matches!(blocks[i], Block::Heading(_)) {
-            if role == SectionRole::Done && matches!(blocks[i], Block::Item { .. }) {
-                let start = i;
-                while i < blocks.len() && matches!(blocks[i], Block::Item { .. }) {
-                    i += 1;
-                }
-                indices.extend(sorted(&(start..i).collect::<Vec<_>>(), blocks, times, 0));
-            } else {
-                indices.push(i);
-                i += 1;
-            }
+            indices.push(i);
+            i += 1;
         }
-        groups.push((role.rank(), indices));
+        // FEN-926: Shipped / Done sections are retired and omitted from Roadmap.
+        if role != SectionRole::Done {
+            groups.push((role.rank(), indices));
+        }
     }
     groups.sort_by_key(|(rank, _)| *rank);
     let mut out = Vec::with_capacity(blocks.len());
@@ -1067,40 +966,6 @@ mod tests {
     use super::{blocks, shown_body, Block};
     use crate::board;
 
-    #[gpui::test]
-    fn archive_collapse_endpoint_matches_the_committed_layout(cx: &mut gpui::TestAppContext) {
-        archive_endpoint(cx, "fen528-collapse-first", "", 0);
-    }
-
-    #[gpui::test]
-    fn archive_collapse_keeps_spacing_after_an_earlier_section(cx: &mut gpui::TestAppContext) {
-        archive_endpoint(cx, "fen528-collapse-middle", "## Goal\n\n- [ ] A lasting goal\n\n", 2);
-    }
-
-    fn archive_endpoint(cx: &mut gpui::TestAppContext, project: &'static str, prefix: &str, offset: usize) {
-        let before = serde_json::json!({"id":"AGENDA", "body":format!("{prefix}## Recently done\n\n- [x] Shipped\n\n## Now\n\n- [ ] Keep working\n")});
-        let after = serde_json::json!({"id":"AGENDA", "body":format!("{prefix}## Recently done\n\n## Now\n\n- [ ] Keep working\n")});
-        let (app, cx) = super::super::agenda_live_tests::window_with(cx, project, before);
-        app.update(cx, |app, cx| {
-            app.agenda.get_mut(project).unwrap().collapse = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
-            cx.notify();
-        });
-        cx.run_until_parked();
-        let endpoint = cx.debug_bounds(if offset == 0 { "agenda-item-3" } else { "agenda-item-5" }).unwrap();
-        app.update(cx, |app, cx| {
-            let state = app.agenda.get_mut(project).unwrap();
-            assert!(state.doc.as_ref().unwrap().body.contains("Shipped"));
-            state.doc = Some(serde_json::from_value(after).unwrap());
-            state.collapse = None;
-            state.glide = Default::default();
-            state.heights.borrow_mut().clear();
-            cx.notify();
-        });
-        cx.run_until_parked();
-        let committed = cx.debug_bounds(if offset == 0 { "agenda-item-1" } else { "agenda-item-3" }).unwrap();
-        assert_eq!(endpoint, committed, "removing the collapsed section must not shift the surviving row");
-    }
-
     fn item(depth: usize, check: Option<bool>, text: &str) -> Block {
         Block::Item { depth, check, text: text.into() }
     }
@@ -1182,20 +1047,8 @@ mod tests {
         );
     }
 
-    /// #868 & FEN-557: Shipped (Recently done) moves to the bottom and reads
-    /// newest first by the times shown, groups and the tickets in them alike;
-    /// other sections keep their priority order.
-    #[test]
-    fn recently_done_reads_newest_first() {
-        use super::shown_order;
-        let b = blocks("## 最近完成\n\n- [x] A\n  - [x] a1\n  - [x] a2\n    - [x] a2 detail\n- [x] B\n- [x] C\n  - [x] c1\n\n## Now\n\n- [ ] Old\n- [ ] New\n");
-        // 0 heading, 1 A, 2 a1, 3 a2, 4 a2 detail, 5 B, 6 C, 7 c1, 8 Now, 9 Old, 10 New
-        let t = [None, Some(10), Some(5), Some(10), None, None, Some(60), Some(60), None, Some(1), Some(99)];
-        assert_eq!(shown_order(&b, &t), vec![8, 9, 10, 0, 6, 7, 1, 3, 4, 2, 5]);
-    }
-
-    /// FEN-919: headings in both languages map to the four canonical roles,
-    /// render in Goals → Working → Next → Shipped order, and carry localized titles.
+    /// FEN-926: headings in both languages map to the three canonical roles
+    /// (Goals → Working → Next); retired Shipped / Recently done sections are omitted.
     #[test]
     fn old_and_new_headings_map_to_roadmap_roles_and_order() {
         use super::{shown_order, SectionRole};
@@ -1210,15 +1063,14 @@ mod tests {
         }
         assert_eq!(SectionRole::from_role_str("working"), SectionRole::Working);
         let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 进行中\n- [ ] w\n## 接下来\n- [ ] nx\n");
-        // 0 Goal, 1 g, 2 Done, 3 d1, 4 d2, 5 Working, 6 w, 7 Next, 8 nx
+        // 0 Goal, 1 g, 2 Done (omitted), 3 d1, 4 d2, 5 Working, 6 w, 7 Next, 8 nx
         let t = [None, None, None, Some(10), Some(50), None, None, None, None];
-        assert_eq!(shown_order(&b, &t), vec![0, 1, 5, 6, 7, 8, 2, 4, 3]);
+        assert_eq!(shown_order(&b, &t), vec![0, 1, 5, 6, 7, 8]);
         for (key, en, zh) in [
             ("agenda", "Roadmap", "路线图"),
             ("agenda_section_goal", "Goals", "目标"),
             ("agenda_section_working", "Working", "进行中"),
             ("agenda_section_next", "Next", "接下来"),
-            ("agenda_section_done", "Shipped", "已交付"),
             ("agenda_empty", "No roadmap yet", "还没有路线图"),
         ] {
             assert_eq!(crate::i18n::text_in(key, "en-US"), en, "{key} en-US");

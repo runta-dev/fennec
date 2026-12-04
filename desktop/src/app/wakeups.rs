@@ -61,7 +61,7 @@ impl FennecWindow {
                 .spawn(async move { board::wakeups(&p, tz, None, PAGE_LIMIT) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.board_scope.as_deref() != Some(scope.as_str()) {
+                if this.board_scope.as_ref() != Some(&scope) {
                     return;
                 }
                 let key = format!("wakeups:{project}");
@@ -119,7 +119,7 @@ impl FennecWindow {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.wakeups_loading_more.remove(&project);
-                if this.board_scope.as_deref() != Some(scope.as_str()) {
+                if this.board_scope.as_ref() != Some(&scope) {
                     return;
                 }
                 if let Ok(page) = res {
@@ -210,7 +210,7 @@ impl FennecWindow {
             let parsed = NaiveDate::parse_from_str(&day.date, "%Y-%m-%d").ok();
             let is_today = parsed == Some(today);
             let day_label = match parsed {
-                Some(d) if is_today => t("wakeups_today_short"),
+                Some(_) if is_today => t("wakeups_today_short"),
                 Some(d) => d.format("%a").to_string(),
                 None => day.date.clone(),
             };

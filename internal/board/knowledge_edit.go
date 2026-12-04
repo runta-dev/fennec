@@ -68,7 +68,7 @@ var fixedTemplates = map[string]struct {
 		sections:    []string{"Design", "Wording", "How work is done", "Rejected proposals"},
 	},
 	AgendaDoc: {
-		description: "The project's Roadmap in four sections: Goals (human-written direction), Working (active outcomes and threads), Next (queued and deferred work), and Shipped (delivered outcomes, kept up to 7 days).",
+		description: "The project's Roadmap in three sections: Goals (human-written direction), Working (active outcomes and threads), and Next (queued and deferred work).",
 		heading:     "Agenda",
 		// sections: AgendaTitles, in the person's language (FEN-484).
 	},
@@ -385,8 +385,7 @@ const (
 	// KnowledgeRewrite replaces a document's whole body, front matter kept.
 	// FEN-454 added it for the person's edits on the Knowledge page, which
 	// FEN-916 removed with its HTTP route; agents make targeted edits.
-	KnowledgeRewrite     = "rewrite"
-	KnowledgeArchiveDone = "archive_done"
+	KnowledgeRewrite = "rewrite"
 )
 
 // A KnowledgeEdit is a targeted change to one knowledge document. Nothing
@@ -492,12 +491,6 @@ func (s Store) EditKnowledge(project string, e KnowledgeEdit) (Concept, Knowledg
 		return Concept{}, KnowledgeChange{}, err
 	}
 	e.ID = normalizeKnowledgeID(e.ID)
-	if e.Action == KnowledgeArchiveDone {
-		if e.ID != AgendaDoc {
-			return Concept{}, KnowledgeChange{}, ErrInvalid
-		}
-		e.By, e.Why = "user", "用户在议程里归档了最近完成"
-	}
 	if !ValidKnowledgeID(e.ID) {
 		return Concept{}, KnowledgeChange{}, errKnowledgeID
 	}
@@ -551,7 +544,7 @@ func (s Store) EditKnowledge(project string, e KnowledgeEdit) (Concept, Knowledg
 		}
 		text = setGenerated(b.String()+body+"\n", e.By, now)
 		change.Summary = oneLine(title, 160)
-	case KnowledgeAppend, KnowledgeReplace, KnowledgeReplaceSection, KnowledgeSet, KnowledgeRewrite, KnowledgeArchiveDone:
+	case KnowledgeAppend, KnowledgeReplace, KnowledgeReplaceSection, KnowledgeSet, KnowledgeRewrite:
 		if !exists {
 			return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: no knowledge document %s; create it first", ErrNotFound, e.ID)
 		}
@@ -562,11 +555,6 @@ func (s Store) EditKnowledge(project string, e KnowledgeEdit) (Concept, Knowledg
 			return Concept{}, KnowledgeChange{}, err
 		}
 		if text == cur {
-			if e.Action == KnowledgeArchiveDone {
-				c, _ := parseConcept(e.ID, cur)
-				c.Fixed = true
-				return c, KnowledgeChange{}, s.alignArchivedAgenda(project, now)
-			}
 			return Concept{}, KnowledgeChange{}, fmt.Errorf("%w: that changes nothing in %s", ErrConflict, e.ID)
 		}
 		text = setGenerated(text, e.By, now)
@@ -595,11 +583,6 @@ func (s Store) EditKnowledge(project string, e KnowledgeEdit) (Concept, Knowledg
 	}
 	c, _ := parseConcept(e.ID, text)
 	c.Fixed, c.Global = IsFixedKnowledge(e.ID), e.ID == GlobalTasteDoc
-	if e.Action == KnowledgeArchiveDone {
-		if err := s.alignArchivedAgenda(project, now); err != nil {
-			return c, change, err
-		}
-	}
 	return c, change, nil
 }
 
@@ -617,16 +600,6 @@ func applyKnowledgeEdit(text string, e KnowledgeEdit) (string, string, error) {
 		return "---\n" + strings.TrimRight(front, "\n") + "\n---\n\n" + strings.TrimLeft(body, "\n")
 	}
 	switch e.Action {
-	case KnowledgeArchiveDone:
-		sections := agendaSections(body)
-		for index := len(sections) - 1; index >= 0; index-- {
-			section := sections[index]
-			if section.Role != AgendaDone || strings.TrimSpace(section.Body) == "" {
-				continue
-			}
-			body = body[:section.start] + "\n" + body[section.end:]
-		}
-		return join(front, body), "Archived recently done", nil
 	case KnowledgeAppend:
 		if strings.TrimSpace(e.Text) == "" {
 			return "", "", fmt.Errorf("%w: append needs text", ErrInvalid)

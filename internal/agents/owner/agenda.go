@@ -293,7 +293,7 @@ func formatSection(why string, ask bool) string {
 	if !ask || why == "" {
 		return ""
 	}
-	return "\n## Agenda format\n\nAGENDA.md needs migration to the four-section Roadmap format (Goals / Working / Next / Shipped) (" + why + "). Read it with knowledge action=read. Collapse legacy objectives/OKRs into concise priority-ordered lines under Goals preserving original intent, strip all [O·KR] labels, merge Backlog/Later into Next, and keep every open item, dependency and thread link intact. Rewrite as Your agenda says. Read the final AGENDA and call agenda action=reviewed with its review_revision only after actually reviewing it. Then continue the work session.\n"
+	return "\n## Agenda format\n\nAGENDA.md needs migration to the three-section Roadmap format (Goals / Working / Next) (" + why + "). Read it with knowledge action=read. Collapse legacy objectives/OKRs into concise priority-ordered lines under Goals preserving original intent, strip all [O·KR] labels, merge Backlog/Later into Next, drop any legacy Shipped section, and keep every open item, dependency and thread link intact. Rewrite as Your agenda says. Read the final AGENDA and call agenda action=reviewed with its review_revision only after actually reviewing it. Then continue the work session.\n"
 }
 
 // hasActivity: the project has a thread, a message from the person, or an
@@ -479,11 +479,11 @@ func (t Tools) agenda(raw json.RawMessage) (string, error) {
 }
 
 // agendaGuide is the system prompt's part on the roadmap/agenda (FEN-919).
-const agendaGuide = `Your agenda: AGENDA.md is the project's Roadmap. The person owns Goals; you advance Working, Next and Shipped.
+const agendaGuide = `Your agenda: AGENDA.md is the project's Roadmap. The person owns Goals; you advance Working and Next.
 {AGENDA_FORMAT}
 Work sessions run around the clock after changes or unused capacity.
 - On "## Agenda format", migrate legacy content losslessly to the four-section format: collapse old objectives into concise priority-ordered lines under Goals preserving original intent, strip all [O·KR] labels, merge Backlog/Later into Next, and keep every open item, dependency and thread link. Read the final AGENDA and call agenda action=reviewed with its review_revision after actually reviewing it.
-- Before creating a thread, search existing threads with thread_search. Advance Working items by priority, follow up or retry stalled threads, and never restart work already moving. Move delivered outcomes into Shipped grouped by outcome without duplicates in Working, and drop Shipped entries older than seven days. Only change or close Goals when the person confirms.
+- Before creating a thread, search existing threads with thread_search. Advance Working items by priority, follow up or retry stalled threads, and never restart work already moving. Remove completed items from Working instead of moving them to a Shipped section (completed activity appears in Wakeups). Only change or close Goals when the person confirms.
 Accepting threads: verify implementation yourself and close within TASTE authorization. Human-owned Goals and work explicitly reserved for personal inspection stay for human confirmation. Keep human-review items in one checklist edited in place (replace="review_list").
 Quota: use the supplied dispatchable subscription allowance. Plenty: keep three independent threads moving where code does not overlap; normal/unknown: one; tight: necessary repairs and human requests. Leave agent empty unless the person named one. Review, decisions and credentials block only dependent work. Promote Next items into Working when capacity permits, and replenish Next within the project's Goals. A capacity wake requires dispatching available work or recording a concrete dependency for every remaining candidate. Never expose quota figures unless asked.
 `

@@ -392,15 +392,13 @@ struct AgendaSection: Codable, Hashable {
         case "goal": L10n.text("desktop.agenda_section_goal")
         case "working": L10n.text("desktop.agenda_section_working")
         case "next": L10n.text("desktop.agenda_section_next")
-        case "done": L10n.text("desktop.agenda_section_done")
         default: title
         }
     }
 
-    var canArchive: Bool { canonicalRole == "done" && !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
     static func ordered(_ sections: [AgendaSection]) -> [AgendaSection] {
         sections.enumerated()
+            .filter { $0.element.canonicalRole != "done" }
             .sorted { left, right in
                 let leftRank = left.element.displayOrder, rightRank = right.element.displayOrder
                 return leftRank != rightRank ? leftRank < rightRank : left.offset < right.offset

@@ -58,7 +58,7 @@ struct WakeupsView: View {
     let projectID: String
     let openThread: (Int) -> Void
 
-    @EnvironmentObject private var projectStore: ProjectStore
+    @Environment(ProjectStore.self) private var projectStore
     @Environment(\.colorScheme) private var colorScheme
 
     @State private var feed: WakeupsFeed?
