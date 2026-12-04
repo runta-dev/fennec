@@ -1,4 +1,4 @@
-import { ArrowUpRight, Download, KeyRound, Server, Terminal, WifiOff } from 'lucide-react';
+import { ArrowUpRight, Download, KeyRound, Laptop, RefreshCw, Server, Terminal } from 'lucide-react';
 import { SiteHeader, SiteFooter, repo, fennecBrand } from '../../components/SiteChrome';
 
 export const metadata = {
@@ -26,11 +26,17 @@ export default function SelfHosted() {
 
       <section className="intro-section cu-intro">
         <h2>No account to make.<br/><span>Nothing in between.</span></h2>
-        <div className="feature-grid">
-          <article><KeyRound size={22} strokeWidth={1.5}/><h3>Server key pinned at pairing.</h3></article>
-          <article><Terminal size={22} strokeWidth={1.5}/><h3>Same Fennec, same commands.</h3></article>
-          <article><WifiOff size={22} strokeWidth={1.5}/><h3>Reconnects by itself.</h3></article>
-        </div>
+        {/* The picture is the claim: your Mac and your server, one SSH link, no
+            Runta account or relay between them. */}
+        <figure className="sh-link" aria-label="Your Mac connects straight to your server over SSH, with the server key pinned at pairing">
+          <div className="sh-end"><Laptop size={22} strokeWidth={1.5} aria-hidden="true"/><strong>Your Mac</strong></div>
+          <div className="sh-wire" aria-hidden="true"><span className="sh-wire-label"><KeyRound size={13} strokeWidth={1.75}/>SSH · key pinned</span></div>
+          <div className="sh-end"><Server size={22} strokeWidth={1.5} aria-hidden="true"/><strong>Your server</strong></div>
+        </figure>
+        <ul className="sh-points">
+          <li><Terminal size={16} strokeWidth={1.75} aria-hidden="true"/>Same Fennec, same commands</li>
+          <li><RefreshCw size={16} strokeWidth={1.75} aria-hidden="true"/>Reconnects by itself</li>
+        </ul>
       </section>
 
       <section className="getting-started" id="deploy">
