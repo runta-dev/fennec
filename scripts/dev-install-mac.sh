@@ -207,6 +207,14 @@ record_build() {
 checkout_build_dir() {
   build_previous_sha=
   if [ -e "$build_dir/.git" ]; then
+    # A preempted build killed mid-checkout or mid-submodule update can leave
+    # stale *.lock files (e.g. modules/.../config.lock) in this slot's private
+    # worktree gitdir. The build slot lock is already held exclusively here.
+    wt_git_dir=$(git -C "$build_dir" rev-parse --path-format=absolute --git-dir 2>/dev/null || true)
+    wt_common_dir=$(git -C "$build_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+    if [ -n "$wt_git_dir" ] && [ -d "$wt_git_dir" ] && [ "$wt_git_dir" != "$wt_common_dir" ]; then
+      find "$wt_git_dir" -type f -name '*.lock' -delete 2>/dev/null || true
+    fi
     build_previous_sha=$(git -C "$build_dir" rev-parse --verify --quiet HEAD 2>/dev/null || true)
   else
     step "creating the build worktree $build_dir"
