@@ -364,7 +364,7 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher, 
 	}
 	title := w.Fix.Title
 	if len(res.New) == 1 {
-		title = oneLine(title+": "+res.New[0].Line, maxTitle)
+		title = oneLine(title+": "+res.New[0].Line, maxTitle-1)
 	}
 	req, err := s.CreateRequest(project, s.fixAuthor(project, w.From, p.Key), title, fixBody(*w, res, p.Key, s.now().In(p.Location()), detail))
 	if err != nil {

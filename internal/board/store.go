@@ -1040,6 +1040,20 @@ func validText(text string, limit int) bool {
 	return strings.TrimSpace(text) != "" && len(text) <= limit && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
 }
 
+func validateRequestText(field, text string, limit int) error {
+	switch {
+	case strings.TrimSpace(text) == "":
+		return fmt.Errorf("%w: %s must not be blank", ErrInvalid, field)
+	case !utf8.ValidString(text):
+		return fmt.Errorf("%w: %s must be valid UTF-8", ErrInvalid, field)
+	case strings.ContainsRune(text, 0):
+		return fmt.Errorf("%w: %s must not contain NUL", ErrInvalid, field)
+	case len(text) > limit:
+		return fmt.Errorf("%w: %s is %d bytes; maximum is %d", ErrInvalid, field, len(text), limit)
+	}
+	return nil
+}
+
 // CreateRequest posts a request; its agent starts at once (FEN-332).
 func (s Store) CreateRequest(project, author, title, body string) (Request, error) {
 	return s.CreateRequestWithAttachments(project, author, title, body, nil)
@@ -1178,9 +1192,22 @@ func (s Store) createRequest(project, author, title string, body string, images 
 		return Request{}, err
 	}
 	title = strings.TrimSpace(title)
-	if !validText(title, maxTitle*4) || utf8.RuneCountInString(title) > maxTitle || strings.ContainsAny(title, "\r\n") ||
-		!validText(author, 80) || (body != "" && !validText(body, maxBody)) {
-		return Request{}, ErrInvalid
+	if err := validateRequestText("request title", title, maxTitle*4); err != nil {
+		return Request{}, err
+	}
+	if count := utf8.RuneCountInString(title); count > maxTitle {
+		return Request{}, fmt.Errorf("%w: request title is %d characters; maximum is %d", ErrInvalid, count, maxTitle)
+	}
+	if strings.ContainsAny(title, "\r\n") {
+		return Request{}, fmt.Errorf("%w: request title must be a single line", ErrInvalid)
+	}
+	if err := validateRequestText("request author", author, 80); err != nil {
+		return Request{}, err
+	}
+	if body != "" {
+		if err := validateRequestText("request body", body, maxBody); err != nil {
+			return Request{}, err
+		}
 	}
 	if body == "" {
 		body = title
