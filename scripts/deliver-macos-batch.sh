@@ -120,6 +120,13 @@ record() {
 }
 started_at=$(TZ=Asia/Singapore date +%Y-%m-%dT%H:%M:%S%:z)
 
+ssh_mac 60 'if [ -e "/Library/Application Support/Fennec/patrol-machine" ] || [ "$(scutil --get ComputerName 2>/dev/null)" = "Fennec Patrol QA" ]; then echo "ERROR: fennec-patrol requires notarized stable releases to preserve inspection login. Use disposable vm1/vm2 (acquire --slot vm without --persistent) for batch acceptance." >&2; exit 2; fi' || {
+  guard_status=$?
+  [ "$guard_status" != 2 ] || exit 2
+  log "$mac is unavailable; patrol protection could not be checked"
+  exit 75
+}
+
 installed=$(ssh_mac 60 'cat ~/.cache/fennec-dev-install/installed-commit 2>/dev/null || true') || {
   log "$mac is offline; delivery of $build_id waits"
   exit 75

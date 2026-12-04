@@ -55,6 +55,10 @@ main() {
   done
   want=${1:-origin/main}
 
+  if [ "$build_only" = 0 ] && { [ -e '/Library/Application Support/Fennec/patrol-machine' ] || [ "$(scutil --get ComputerName 2>/dev/null || true)" = 'Fennec Patrol QA' ]; }; then
+    fail 'fennec-patrol preserves hourly inspection login; development/batch installs can break keychain access. Install a notarized stable release, or acquire --holder FEN-<request> --slot vm without --persistent for disposable vm1/vm2 acceptance.'
+  fi
+
   export PATH="/opt/homebrew/bin:/usr/local/go/bin:$HOME/go/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
   source_repo=${FENNEC_DEV_SOURCE_REPO:-$HOME/repos/runta-dev/fennec}
   build_dir=${FENNEC_DEV_BUILD_DIR:-$HOME/repos/runta-dev/fennec-build}

@@ -233,6 +233,7 @@ Commands:
       Run SSH command in a held VM slot (vm1 or vm2).
 
   copy-app <slot> <local_Fennec.app> [remote_dest]
+      Persistent patrol accepts only notarized stable Fennec releases.
       Copy a macOS .app bundle into /Applications/Fennec.app (or remote_dest)
       inside a held VM slot, preserving symlinks and signatures.
 
@@ -248,6 +249,7 @@ Commands:
       Send remote pointer/keyboard input to a held VM slot (e.g. key vm1 Super_L+q).
 
   scp-to <slot> <local_path> <remote_path>
+      Disabled on persistent patrol; use copy-app for stable release updates.
   scp-from <slot> <remote_path> <local_path>
       Copy files to/from a held VM slot.
 EOF
@@ -398,6 +400,9 @@ boot_vm_slot() {
   # Mark the guest as an isolated test environment so Fennec never publishes
   # shared routing or claims primary execution on a user's board (FEN-697).
   ssh "${SSH_OPTS[@]}" "$VM_USER@$ip" "mkdir -p ~/.config/fennec && chmod 700 ~/.config/fennec && printf '1\n' > ~/.config/fennec/test-mode && chmod 600 ~/.config/fennec/test-mode" >/dev/null 2>&1 || true
+  if [ "$vm_name" = "$PERSISTENT_VM" ]; then
+    ssh "${SSH_OPTS[@]}" "$VM_USER@$ip" "sudo mkdir -p '/Library/Application Support/Fennec' && sudo touch '/Library/Application Support/Fennec/patrol-machine'" || return 1
+  fi
 
   local acquired_at
   acquired_at=$(now_sg)
@@ -673,7 +678,24 @@ cmd_ssh() {
 cmd_scp_to() {
   local slot="${1:-}" src="${2:-}" dst="${3:-}"
   load_vm_slot "$slot"
+  if [ "${VM_NAME:-}" = "$PERSISTENT_VM" ]; then
+    patrol_install_error "scp-to cannot verify bundles, archives or executable payloads."
+  fi
   exec scp "${SSH_OPTS[@]}" -r "$src" "$VM_USER@$VM_IP:$dst"
+}
+
+patrol_install_error() {
+  echo "ERROR: fennec-patrol preserves the hourly inspection login; development/batch packages can break its keychain access. $* Use copy-app with a notarized stable release from runfennec.com, or acquire --holder FEN-<request> --slot vm WITHOUT --persistent for disposable vm1/vm2 build acceptance." >&2
+  exit 1
+}
+
+require_patrol_release() {
+  [ "${VM_NAME:-}" = "$PERSISTENT_VM" ] || return 0
+  local version
+  version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$1/Contents/Info.plist" 2>/dev/null) || patrol_install_error "Missing release version."
+  [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || patrol_install_error "Version '$version' is not stable."
+  codesign --verify --deep --strict -R='anchor apple generic and identifier "com.runta.fennec" and certificate leaf[subject.OU] = "4J499G24H7" and certificate leaf[field.1.2.840.113635.100.6.1.13] exists' "$1" >/dev/null 2>&1 || patrol_install_error "Invalid Fennec Developer ID signature."
+  spctl --assess --type execute "$1" >/dev/null 2>&1 || patrol_install_error "Release is not accepted by Gatekeeper."
 }
 
 cmd_scp_from() {
@@ -689,6 +711,10 @@ cmd_copy_app() {
     echo "ERROR: app bundle not found: $app_path" >&2
     exit 1
   fi
+  require_patrol_release "$app_path"
+  if [ "${VM_NAME:-}" = "$PERSISTENT_VM" ] && [ "$dest" != /Applications/Fennec.app ]; then
+    patrol_install_error "Stable updates must target /Applications/Fennec.app."
+  fi
   local parent base
   parent=$(dirname "$app_path")
   base=$(basename "$app_path")
@@ -701,6 +727,9 @@ cmd_copy_app() {
 cmd_open_app() {
   local slot="${1:-}" app="${2:-/Applications/Fennec.app}"
   load_vm_slot "$slot"
+  if [ "${VM_NAME:-}" = "$PERSISTENT_VM" ] && [ "$app" != /Applications/Fennec.app ]; then
+    patrol_install_error "Only the installed stable app may be launched."
+  fi
   ssh "${SSH_OPTS[@]}" "$VM_USER@$VM_IP" "mkdir -p ~/.config/fennec && chmod 700 ~/.config/fennec && printf '1\n' > ~/.config/fennec/test-mode && chmod 600 ~/.config/fennec/test-mode; launchctl setenv FENNEC_TEST_MODE 1 2>/dev/null || true; open '$app'"
 }
 

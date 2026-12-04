@@ -77,6 +77,39 @@ cloud computer (never the user's production `shared-v1` cloud computer), and
 keep `~/.config/fennec/test-mode` present so the guest can never publish shared
 routing or claim primary execution.
 
+### Stable-only patrol machine (FEN-897)
+
+Never install development or batch packages on `fennec-patrol`, including signed
+development builds. Changing the credential helper's signing identity can make
+the saved test login unreadable. For build acceptance acquire
+`fennec-test-slot acquire --holder FEN-<request> --slot vm` **without**
+`--persistent`; use the returned disposable vm1/vm2 clone.
+
+`copy-app` checks the lease's actual VM name before any destination changes.
+Patrol updates require a numeric stable version, the Fennec Developer ID
+signature (team `4J499G24H7`), deep strict signature verification and Gatekeeper
+acceptance, and must target `/Applications/Fennec.app`. Download the current
+stable app from `https://runfennec.com/download/fennec/latest`.
+`scp-to` is disabled for patrol because arbitrary archives and executables cannot
+be verified as releases; `open-app` only accepts the installed app path.
+Do not bypass these guards through raw SSH, tar, curl, another installer, or a
+renamed bundle. SSH remains available for health checks and owner recovery;
+these safeguards prevent accidental installation, not malicious guest access.
+
+Persistent acquisition marks `/Library/Application Support/Fennec/patrol-machine`.
+`dev-install-mac.sh` and `deliver-macos-batch.sh` reject installation on marked
+machines or a guest named `Fennec Patrol QA`, including `--force` and reused
+batch artifacts. Keep the marker across upgrades.
+
+Owner recovery uses Jarvis's protected test account at
+`~/.local/state/fennec-patrol-test/account.json` (directory 0700, file 0600)
+with `FENNEC_PATROL_SLOT=<leased-slot> ~/.local/libexec/fennec-patrol/patrol-auth`.
+Its source lives beside the binary;
+the old `~/.cache/fen686/patrol-auth` location is not durable. Never print the
+account file or tokens. After stable reinstall and recovery, verify the expected
+Integration identity and isolated runtime, reboot the VM, verify `healthy` again,
+then call `record-auth healthy` against the existing daily-e2e-ux state directory.
+
 Install the latest notarized stable app inside the VM, not on the host. Sign in
 with a dedicated test account through the normal device flow. The owner agent
 approves it using protected test-account credentials. Never send a test login
