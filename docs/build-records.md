@@ -64,7 +64,12 @@ batch through `dev-install-mac.sh --build-only`. Run the controller inside
 the admitted macOS build pipeline. It takes `--repo`, `--state`, `--slots`,
 `--estimate`, `--poll`, `--stagger`, and `--preempt-below` (default 0.30).
 Its five-minute estimate and fifteen-second stagger are initial settings,
-not measured optimal values. Each new request is checked against both
+not measured optimal values. The batch uses three slots (FEN-829 benchmark,
+2026-12-04 09:06-09:38 UTC+8, Jarvis, one sample per N, incremental signed
+Desktop build after touching desktop/src/main.rs, two Cargo jobs per slot):
+N=2/3/4/5 finished all builds in 152/206/317/390 s, 47.3/52.3/45.4/46.1
+builds per hour. Throughput does not grow past three slots; four or five
+push each build past five minutes. Machine `slots` files on Jarvis say 3. Each new request is checked against both
 published artifacts and active batch SHAs. Unrelated pushes do not cause
 preemption. Builds below the configured fraction, or still waiting to
 start compiling, may be replaced; older builds finish. Only process groups

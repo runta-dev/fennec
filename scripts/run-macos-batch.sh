@@ -15,7 +15,7 @@ controller="$tools/dev-build-batch"
 mv "$state/metrics.json.tmp" "$state/metrics.json"
 "$controller" --repo "${FENNEC_DEV_SOURCE_REPO:-$HOME/repos/runta-dev/fennec}" \
   --state "$state" --installer "$PWD/scripts/dev-install-mac.sh" \
-  --slots "${FENNEC_BATCH_SLOTS:-2}" --estimate "${FENNEC_BATCH_ESTIMATE:-5m}" \
+  --slots "${FENNEC_BATCH_SLOTS:-3}" --estimate "${FENNEC_BATCH_ESTIMATE:-5m}" \
   --preempt-below "${FENNEC_BATCH_PREEMPT_BELOW:-0.30}" \
   --stagger "${FENNEC_BATCH_STAGGER:-15s}" --idle-exit "${FENNEC_BATCH_IDLE_EXIT:-1m}"
 "$tools/dev-build-metrics" --state "$state" --repo "${FENNEC_DEV_SOURCE_REPO:-$HOME/repos/runta-dev/fennec}" > "$state/metrics.json.tmp"
