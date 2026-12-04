@@ -11,14 +11,17 @@ import (
 	"time"
 )
 
-// ActivityEntry is one owner-maintained entry for the Wakeups Activity
+// ActivityEntry is one owner-maintained entry for the Wakeups Activities
 // timeline, written in the person's language to summarize user-meaningful work.
 type ActivityEntry struct {
-	ID       string          `json:"id"`
-	At       time.Time       `json:"at"`
-	Summary  string          `json:"summary"`
-	Threads  []WakeThreadRef `json:"threads,omitempty"`
-	Messages []int           `json:"messages,omitempty"`
+	ID        string          `json:"id"`
+	At        time.Time       `json:"at"`
+	Summary   string          `json:"summary"`
+	Detail    string          `json:"detail,omitempty"`
+	Kind      string          `json:"kind,omitempty"`
+	Highlight bool            `json:"highlight,omitempty"`
+	Threads   []WakeThreadRef `json:"threads,omitempty"`
+	Messages  []int           `json:"messages,omitempty"`
 }
 
 type activityFile struct {
@@ -143,7 +146,7 @@ func AddActivity(mainDir string, entry ActivityEntry) (ActivityEntry, error) {
 }
 
 // EditActivity updates an existing owner-written Activity entry by ID.
-func EditActivity(mainDir, id, summary string, threads []WakeThreadRef, replaceThreads bool, messages []int, replaceMessages bool) (ActivityEntry, error) {
+func EditActivity(mainDir, id, summary, detail, kind string, hasDetail, hasKind bool, highlight *bool, threads []WakeThreadRef, replaceThreads bool, messages []int, replaceMessages bool) (ActivityEntry, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return ActivityEntry{}, fmt.Errorf("%w: id is required", ErrInvalid)
@@ -160,6 +163,15 @@ func EditActivity(mainDir, id, summary string, threads []WakeThreadRef, replaceT
 		}
 		if s := strings.TrimSpace(summary); s != "" {
 			f.Entries[i].Summary = s
+		}
+		if hasDetail {
+			f.Entries[i].Detail = strings.TrimSpace(detail)
+		}
+		if hasKind {
+			f.Entries[i].Kind = strings.TrimSpace(kind)
+		}
+		if highlight != nil {
+			f.Entries[i].Highlight = *highlight
 		}
 		if replaceThreads {
 			f.Entries[i].Threads = threads

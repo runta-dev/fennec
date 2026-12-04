@@ -30,17 +30,21 @@ type WakeThreadRef struct {
 	Title  string `json:"title,omitempty"`
 }
 
-// WakeRecord is one persisted owner-agent wake in owner-wakes.jsonl (UTC).
+// WakeRecord is one persisted owner-agent wake in owner-wakes.jsonl (UTC),
+// also used for Activity timeline items served to clients.
 type WakeRecord struct {
-	ID       string          `json:"id"`
-	At       time.Time       `json:"at"`
-	Finished time.Time       `json:"finished,omitempty"`
-	Causes   []string        `json:"causes"`
-	Summary  string          `json:"summary"`
-	Threads  []WakeThreadRef `json:"threads,omitempty"`
-	Messages []int           `json:"messages,omitempty"`
-	Tokens   int             `json:"tokens,omitempty"`
-	Outcome  string          `json:"outcome,omitempty"`
+	ID        string          `json:"id"`
+	At        time.Time       `json:"at"`
+	Finished  time.Time       `json:"finished,omitempty"`
+	Causes    []string        `json:"causes,omitempty"`
+	Summary   string          `json:"summary"`
+	Detail    string          `json:"detail,omitempty"`
+	Kind      string          `json:"kind,omitempty"`
+	Highlight bool            `json:"highlight,omitempty"`
+	Threads   []WakeThreadRef `json:"threads,omitempty"`
+	Messages  []int           `json:"messages,omitempty"`
+	Tokens    int             `json:"tokens,omitempty"`
+	Outcome   string          `json:"outcome,omitempty"`
 }
 
 // WakeHeatmapHour is one 1-hour cell in the 7-day x 24-hour wake heatmap.
@@ -137,15 +141,16 @@ func isExternalIngestion(name string) bool {
 	return false
 }
 
-// Wakeups reads the last 7 days of owner wake records for project, builds the
-// 7x24 heatmap in the requested timezone offset (minutes east of UTC), and
-// returns a lazy-loaded page of timeline events.
+// Wakeups reads the last 30 days of owner wake records for project, builds the
+// 30x24 heatmap in the requested timezone offset (minutes east of UTC), and
+// returns a lazy-loaded page of Activities timeline events.
 func (s Store) Wakeups(project string, tzOffsetMinutes int, before time.Time, limit int, includeHeatmap bool) (WakeupsResponse, error) {
+	const windowDays = 30
 	if limit <= 0 {
-		limit = 30
+		limit = 50
 	}
-	if limit > 100 {
-		limit = 100
+	if limit > 150 {
+		limit = 150
 	}
 	// Clamp timezone offset to valid IANA bounds (-12h .. +14h).
 	if tzOffsetMinutes < -720 || tzOffsetMinutes > 840 {
@@ -153,15 +158,15 @@ func (s Store) Wakeups(project string, tzOffsetMinutes int, before time.Time, li
 	}
 	loc := time.FixedZone("", tzOffsetMinutes*60)
 	nowLocal := time.Now().In(loc)
-	startLocal := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, -6)
+	startLocal := time.Date(nowLocal.Year(), nowLocal.Month(), nowLocal.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, -(windowDays - 1))
 	startUTC := startLocal.UTC()
 
 	mainDir := s.MainDir(project)
 	records := readWakeLog(WakeFile(mainDir), startUTC)
 
-	// Backfill any earlier wakes in the 7-day window from owner-usage.jsonl so
+	// Backfill any earlier wakes in the 30-day window from owner-usage.jsonl so
 	// existing projects immediately show real history before owner-wakes.jsonl
-	// has accumulated a full week.
+	// has accumulated a full month.
 	usagePath := filepath.Join(mainDir, "owner-usage.jsonl")
 	if legacy := readLegacyUsageWakes(usagePath, startUTC, records, s, project); len(legacy) > 0 {
 		records = append(records, legacy...)
@@ -176,14 +181,14 @@ func (s Store) Wakeups(project string, tzOffsetMinutes int, before time.Time, li
 	})
 
 	resp := WakeupsResponse{
-		Days:     7,
+		Days:     windowDays,
 		TZOffset: tzOffsetMinutes,
 		Events:   []WakeRecord{},
 	}
 
 	if includeHeatmap {
-		heatmap := make([]WakeHeatmapDay, 7)
-		for d := 0; d < 7; d++ {
+		heatmap := make([]WakeHeatmapDay, windowDays)
+		for d := 0; d < windowDays; d++ {
 			dayDate := startLocal.AddDate(0, 0, d)
 			heatmap[d] = WakeHeatmapDay{
 				Date:  dayDate.Format("2006-01-02"),
@@ -193,7 +198,7 @@ func (s Store) Wakeups(project string, tzOffsetMinutes int, before time.Time, li
 		for _, rec := range records {
 			localAt := rec.At.In(loc)
 			dayIdx := int(localAt.Sub(startLocal) / (24 * time.Hour))
-			if dayIdx < 0 || dayIdx >= 7 {
+			if dayIdx < 0 || dayIdx >= windowDays {
 				continue
 			}
 			hour := localAt.Hour()
@@ -259,12 +264,15 @@ func ownerActivityRecords(mainDir string, since time.Time) []WakeRecord {
 	out := make([]WakeRecord, 0, len(entries))
 	for _, e := range entries {
 		out = append(out, WakeRecord{
-			ID:       e.ID,
-			At:       e.At,
-			Summary:  e.Summary,
-			Threads:  e.Threads,
-			Messages: e.Messages,
-			Outcome:  "ok",
+			ID:        e.ID,
+			At:        e.At,
+			Summary:   e.Summary,
+			Detail:    e.Detail,
+			Kind:      e.Kind,
+			Highlight: e.Highlight,
+			Threads:   e.Threads,
+			Messages:  e.Messages,
+			Outcome:   "ok",
 		})
 	}
 	return out

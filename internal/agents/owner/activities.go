@@ -12,11 +12,14 @@ import (
 
 func (t Tools) activity(raw json.RawMessage) (string, error) {
 	var in struct {
-		Action   string   `json:"action"`
-		ID       string   `json:"id"`
-		Summary  string   `json:"summary"`
-		Threads  []string `json:"threads"`
-		Messages []int    `json:"messages"`
+		Action    string   `json:"action"`
+		ID        string   `json:"id"`
+		Summary   string   `json:"summary"`
+		Detail    string   `json:"detail"`
+		Kind      string   `json:"kind"`
+		Highlight *bool    `json:"highlight"`
+		Threads   []string `json:"threads"`
+		Messages  []int    `json:"messages"`
 	}
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return "", errors.New("invalid arguments")
@@ -25,13 +28,15 @@ func (t Tools) activity(raw json.RawMessage) (string, error) {
 	_ = json.Unmarshal(raw, &rawMap)
 	_, hasThreads := rawMap["threads"]
 	_, hasMessages := rawMap["messages"]
+	_, hasDetail := rawMap["detail"]
+	_, hasKind := rawMap["kind"]
 
 	mainDir := t.Store.MainDir(t.Project)
 	switch in.Action {
 	case "list":
-		entries := board.ReadActivities(mainDir, time.Now().UTC().AddDate(0, 0, -7))
+		entries := board.ReadActivities(mainDir, time.Now().UTC().AddDate(0, 0, -30))
 		if len(entries) == 0 {
-			return "No activity entries in the last 7 days.", nil
+			return "No activity entries in the last 30 days.", nil
 		}
 		if len(entries) > 20 {
 			entries = entries[:20]
@@ -54,10 +59,13 @@ func (t Tools) activity(raw json.RawMessage) (string, error) {
 			return "", errors.New("add requires summary")
 		}
 		entry, err := board.AddActivity(mainDir, board.ActivityEntry{
-			At:       time.Now().UTC(),
-			Summary:  in.Summary,
-			Threads:  t.resolveActivityThreads(in.Threads),
-			Messages: in.Messages,
+			At:        time.Now().UTC(),
+			Summary:   in.Summary,
+			Detail:    strings.TrimSpace(in.Detail),
+			Kind:      strings.TrimSpace(in.Kind),
+			Highlight: in.Highlight != nil && *in.Highlight,
+			Threads:   t.resolveActivityThreads(in.Threads),
+			Messages:  in.Messages,
 		})
 		if err != nil {
 			return "", err
@@ -71,7 +79,7 @@ func (t Tools) activity(raw json.RawMessage) (string, error) {
 		if hasThreads {
 			threads = t.resolveActivityThreads(in.Threads)
 		}
-		entry, err := board.EditActivity(mainDir, in.ID, in.Summary, threads, hasThreads, in.Messages, hasMessages)
+		entry, err := board.EditActivity(mainDir, in.ID, in.Summary, in.Detail, in.Kind, hasDetail, hasKind, in.Highlight, threads, hasThreads, in.Messages, hasMessages)
 		if err != nil {
 			return "", err
 		}

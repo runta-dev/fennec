@@ -12,6 +12,9 @@ struct WakeRecord: Decodable, Identifiable, Hashable {
     var finished: String?
     var causes: [String]?
     var summary: String
+    var detail: String?
+    var kind: String?
+    var highlight: Bool?
     var threads: [WakeThreadRef]?
     var messages: [Int]?
     var tokens: Int?
@@ -54,6 +57,39 @@ private struct SelectedWakeCell: Equatable {
     var cell: WakeHeatmapHour
 }
 
+private enum RoutineGroupKind {
+    case accepted, filed, updated
+}
+
+private enum TimelineNode: Identifiable {
+    case highlight(WakeRecord)
+    case aggregate(key: String, kind: RoutineGroupKind, items: [WakeRecord])
+
+    var id: String {
+        switch self {
+        case .highlight(let ev): return "h-\(ev.id)"
+        case .aggregate(let key, _, _): return "a-\(key)"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .highlight(let ev):
+            switch ev.kind {
+            case "decision": return "exclamationmark.circle"
+            case "fix": return "checkmark"
+            default: return "bubble.left"
+            }
+        case .aggregate(_, let kind, _):
+            switch kind {
+            case .accepted: return "checkmark"
+            case .filed: return "plus"
+            case .updated: return "doc.text"
+            }
+        }
+    }
+}
+
 struct WakeupsView: View {
     let projectID: String
     let openThread: (Int) -> Void
@@ -66,6 +102,7 @@ struct WakeupsView: View {
     @State private var loadError: String?
     @State private var loadingMore = false
     @State private var selectedCell: SelectedWakeCell?
+    @State private var expandedGroups: Set<String> = []
 
     var body: some View {
         ScrollView {
@@ -123,7 +160,7 @@ struct WakeupsView: View {
         loadError = nil
         defer { loading = false }
         do {
-            feed = try await projectStore.wakeups(projectID)
+            feed = try await projectStore.wakeups(projectID, limit: 50)
         } catch {
             loadError = error.localizedDescription
         }
@@ -134,7 +171,7 @@ struct WakeupsView: View {
               let cursor = current.nextBefore, !cursor.isEmpty else { return }
         loadingMore = true
         defer { loadingMore = false }
-        if let page = try? await projectStore.wakeups(projectID, before: cursor) {
+        if let page = try? await projectStore.wakeups(projectID, before: cursor, limit: 50) {
             var updated = current
             var existing = Set((updated.events ?? []).map(\.id))
             var merged = updated.events ?? []
@@ -157,28 +194,33 @@ struct WakeupsView: View {
             ? L10n.text("desktop.wakeups_total_one")
             : L10n.text("desktop.wakeups_total", values: ["n": String(total)])
 
+        let axisIndices: [Int] = days.count >= 4
+            ? [0, days.count / 3, (days.count * 2) / 3, days.count - 1]
+            : (days.isEmpty ? [] : [0, days.count - 1])
+
         VStack(alignment: .leading, spacing: 6) {
             Text(totalLabel)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.fg)
 
-            // X-axis: 7 day columns (oldest → Today).
+            // X-axis: 30 day columns (oldest → Today), evenly spaced labels.
             HStack(spacing: 6) {
-                Color.clear.frame(width: 22, height: 1)
-                HStack(spacing: 3) {
-                    ForEach(Array(days.enumerated()), id: \.offset) { _, day in
+                Color.clear.frame(width: 20, height: 1)
+                HStack {
+                    ForEach(Array(axisIndices.enumerated()), id: \.offset) { idx, col in
+                        if idx > 0 { Spacer() }
+                        let day = days[col]
                         let isToday = isTodayDate(day.date)
-                        let label = isToday ? L10n.text("desktop.wakeups_today_short") : shortWeekday(day.date)
+                        let label = isToday ? L10n.text("desktop.wakeups_today_short") : shortMonthDay(day.date)
                         Text(label)
                             .font(.system(size: 10, weight: isToday ? .medium : .regular))
                             .foregroundStyle(isToday ? Theme.fg : Theme.fg3)
                             .lineLimit(1)
-                            .frame(maxWidth: .infinity)
                     }
                 }
             }
 
-            // Y-axis: 24 hour rows (0–23) × 7 day columns.
+            // Y-axis: 24 hour rows (0–23) × 30 day columns.
             VStack(spacing: 2) {
                 ForEach(0..<24, id: \.self) { hour in
                     let hourLabel: String = {
@@ -192,9 +234,9 @@ struct WakeupsView: View {
                             .font(.system(size: 9.5))
                             .monospacedDigit()
                             .foregroundStyle(Theme.fg3)
-                            .frame(width: 22, alignment: .trailing)
+                            .frame(width: 20, alignment: .trailing)
 
-                        HStack(spacing: 3) {
+                        HStack(spacing: 2) {
                             ForEach(Array(days.enumerated()), id: \.offset) { dayIdx, day in
                                 let cell = hour < day.hours.count ? day.hours[hour] : WakeHeatmapHour(count: 0, causes: nil)
                                 let count = cell.count ?? 0
@@ -292,29 +334,27 @@ struct WakeupsView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
                 .padding(.vertical, 24)
         } else {
-            let grouped = groupByLocalDay(events)
+            let months = groupByMonth(events)
             VStack(alignment: .leading, spacing: 14) {
                 Text(L10n.text("desktop.wakeups_activity"))
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Theme.fg3)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(Theme.fg)
 
-                ForEach(grouped, id: \.label) { group in
+                ForEach(Array(months.enumerated()), id: \.offset) { monthIdx, month in
+                    let nodes = buildMonthNodes(monthIdx: monthIdx, events: month.events)
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 8) {
-                            Text(group.label)
-                                .font(.system(size: 11.5, weight: .medium))
-                                .foregroundStyle(Theme.fg3)
+                            Text(month.label)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(Theme.fg)
                             Rectangle()
                                 .fill(Theme.line)
                                 .frame(height: 1)
                         }
-                        .padding(.bottom, 4)
+                        .padding(.bottom, 10)
 
-                        ForEach(Array(group.events.enumerated()), id: \.element.id) { idx, ev in
-                            wakeRow(ev)
-                            if idx + 1 < group.events.count {
-                                Divider()
-                            }
+                        ForEach(Array(nodes.enumerated()), id: \.element.id) { idx, node in
+                            timelineRow(node: node, isLast: idx + 1 == nodes.count)
                         }
                     }
                 }
@@ -337,29 +377,102 @@ struct WakeupsView: View {
     }
 
     @ViewBuilder
-    private func wakeRow(_ ev: WakeRecord) -> some View {
-        let causes = (ev.causes ?? []).map(causeLabel).joined(separator: " · ")
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .top, spacing: 8) {
-                Text(ev.summary)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(Theme.fg)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(formatLocalTime(ev.at))
-                    .font(.system(size: 11.5))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.fg3)
-            }
-            HStack(spacing: 8) {
-                if !causes.isEmpty {
-                    Text(causes)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.fg3)
+    private func timelineRow(node: TimelineNode, isLast: Bool) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            VStack(spacing: 0) {
+                ZStack {
+                    Circle()
+                        .fill(Theme.surface)
+                        .frame(width: 24, height: 24)
+                        .overlay(Circle().strokeBorder(Theme.line, lineWidth: 1))
+                    Image(systemName: node.systemImage)
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Theme.fg2)
                 }
-                ForEach(ev.threads ?? [], id: \.ref) { tr in
-                    Button {
-                        openThread(tr.number)
-                    } label: {
+                if !isLast {
+                    Rectangle()
+                        .fill(Theme.line)
+                        .frame(width: 1)
+                        .frame(maxHeight: .infinity)
+                        .padding(.vertical, 2)
+                }
+            }
+            .frame(width: 24)
+
+            VStack(alignment: .leading, spacing: 6) {
+                switch node {
+                case .highlight(let ev):
+                    highlightBody(ev)
+                case .aggregate(let key, let kind, let items):
+                    aggregateBody(key: key, kind: kind, items: items)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, isLast ? 4 : 16)
+        }
+    }
+
+    @ViewBuilder
+    private func highlightBody(_ ev: WakeRecord) -> some View {
+        let primaryThread = ev.threads?.first
+        let showCard = ev.highlight == true
+            || !(ev.detail ?? "").isEmpty
+            || !(primaryThread?.title ?? "").isEmpty
+
+        HStack(alignment: .top, spacing: 8) {
+            Text(ev.summary)
+                .font(.system(size: 13.5, weight: .medium))
+                .foregroundStyle(Theme.fg)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(formatShortDate(ev.at))
+                .font(.system(size: 11.5))
+                .foregroundStyle(Theme.fg3)
+        }
+        .padding(.top, 2)
+
+        if showCard {
+            VStack(alignment: .leading, spacing: 4) {
+                if let tr = primaryThread {
+                    Button { openThread(tr.number) } label: {
+                        Text((tr.title ?? "").isEmpty ? tr.ref : "\(tr.ref) · \(tr.title ?? "")")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.fg)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let detail = ev.detail, !detail.isEmpty {
+                    Text(detail)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.fg2)
+                }
+                if let extra = ev.threads?.dropFirst(), !extra.isEmpty {
+                    HStack(spacing: 8) {
+                        ForEach(Array(extra), id: \.ref) { tr in
+                            Button { openThread(tr.number) } label: {
+                                Text(tr.ref)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(Theme.fg2)
+                                    .underline()
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.top, 2)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Theme.line, lineWidth: 1)
+            )
+        } else if let threads = ev.threads, !threads.isEmpty {
+            HStack(spacing: 8) {
+                ForEach(threads, id: \.ref) { tr in
+                    Button { openThread(tr.number) } label: {
                         Text(tr.ref)
                             .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(Theme.fg2)
@@ -369,13 +482,127 @@ struct WakeupsView: View {
                 }
             }
         }
-        .padding(.vertical, 9)
+    }
+
+    @ViewBuilder
+    private func aggregateBody(key: String, kind: RoutineGroupKind, items: [WakeRecord]) -> some View {
+        let count = items.count
+        let expanded = expandedGroups.contains(key)
+        let headline: String = {
+            if count == 1 { return items[0].summary }
+            switch kind {
+            case .accepted: return L10n.text("desktop.wakeups_agg_accepted", values: ["n": String(count)])
+            case .filed: return L10n.text("desktop.wakeups_agg_filed", values: ["n": String(count)])
+            case .updated: return L10n.text("desktop.wakeups_agg_updated", values: ["n": String(count)])
+            }
+        }()
+
+        Button {
+            if expanded { expandedGroups.remove(key) } else { expandedGroups.insert(key) }
+        } label: {
+            HStack(spacing: 6) {
+                Text(headline)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(Theme.fg)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if let first = items.first {
+                    Text(formatShortDate(first.at))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Theme.fg3)
+                }
+                if count > 1 {
+                    Image(systemName: expanded ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Theme.fg3)
+                }
+            }
+            .padding(.top, 2)
+        }
+        .buttonStyle(.plain)
+
+        if expanded && count > 1 {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(items) { ev in
+                    HStack(alignment: .top, spacing: 6) {
+                        Text(ev.summary)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.fg2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if let tr = ev.threads?.first {
+                            Button { openThread(tr.number) } label: {
+                                Text(tr.ref)
+                                    .font(.system(size: 11.5, weight: .medium))
+                                    .foregroundStyle(Theme.fg2)
+                                    .underline()
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        Text(formatShortDate(ev.at))
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.fg3)
+                    }
+                }
+            }
+            .padding(.top, 2)
+        } else if count == 1, let threads = items[0].threads, !threads.isEmpty {
+            HStack(spacing: 8) {
+                ForEach(threads, id: \.ref) { tr in
+                    Button { openThread(tr.number) } label: {
+                        Text(tr.ref)
+                            .font(.system(size: 11.5, weight: .medium))
+                            .foregroundStyle(Theme.fg2)
+                            .underline()
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func classifyRecord(_ ev: WakeRecord) -> RoutineGroupKind? {
+        if ev.highlight == true || !(ev.detail ?? "").isEmpty { return nil }
+        switch ev.kind {
+        case "highlight", "decision", "fix", "answered": return nil
+        case "accepted": return .accepted
+        case "filed": return .filed
+        case "update": return .updated
+        default: break
+        }
+        let s = ev.summary
+        if s.contains("Answered your message") || s.contains("Asked a question") { return nil }
+        if s.hasPrefix("Self-accepted") || s.hasPrefix("Accepted") { return .accepted }
+        if s.hasPrefix("Filed ") { return .filed }
+        if s.hasPrefix("Followed up") || s.hasPrefix("Updated ") || s.hasPrefix("Acted on ") || s.hasPrefix("Reviewed ") {
+            return .updated
+        }
+        return nil
+    }
+
+    private func buildMonthNodes(monthIdx: Int, events: [WakeRecord]) -> [TimelineNode] {
+        var accepted: [WakeRecord] = []
+        var filed: [WakeRecord] = []
+        var updated: [WakeRecord] = []
+        var highlights: [WakeRecord] = []
+        for ev in events {
+            switch classifyRecord(ev) {
+            case .accepted: accepted.append(ev)
+            case .filed: filed.append(ev)
+            case .updated: updated.append(ev)
+            case nil: highlights.append(ev)
+            }
+        }
+        var nodes: [TimelineNode] = []
+        if !filed.isEmpty { nodes.append(.aggregate(key: "m\(monthIdx)-filed", kind: .filed, items: filed)) }
+        for ev in highlights { nodes.append(.highlight(ev)) }
+        if !accepted.isEmpty { nodes.append(.aggregate(key: "m\(monthIdx)-accepted", kind: .accepted, items: accepted)) }
+        if !updated.isEmpty { nodes.append(.aggregate(key: "m\(monthIdx)-updated", kind: .updated, items: updated)) }
+        return nodes
     }
 
     private var skeletonView: some View {
         VStack(alignment: .leading, spacing: 12) {
-            RoundedRectangle(cornerRadius: 4).fill(Theme.surface2).frame(width: 160, height: 14)
-            RoundedRectangle(cornerRadius: 6).fill(Theme.surface2).frame(height: 108)
+            RoundedRectangle(cornerRadius: 4).fill(Theme.surface2).frame(width: 170, height: 14)
+            RoundedRectangle(cornerRadius: 6).fill(Theme.surface2).frame(height: 230)
             Divider()
             ForEach(0..<4, id: \.self) { _ in
                 VStack(alignment: .leading, spacing: 6) {
@@ -442,13 +669,6 @@ struct WakeupsView: View {
         return Calendar.current.isDateInToday(d)
     }
 
-    private func shortWeekday(_ ymd: String) -> String {
-        guard let d = parseDay(ymd) else { return ymd }
-        let f = DateFormatter()
-        f.dateFormat = "EEE"
-        return f.string(from: d)
-    }
-
     private func shortMonthDay(_ ymd: String) -> String {
         guard let d = parseDay(ymd) else { return ymd }
         let f = DateFormatter()
@@ -465,24 +685,12 @@ struct WakeupsView: View {
         return f2.date(from: raw)
     }
 
-    private func groupByLocalDay(_ events: [WakeRecord]) -> [(label: String, events: [WakeRecord])] {
+    private func groupByMonth(_ events: [WakeRecord]) -> [(label: String, events: [WakeRecord])] {
         var groups: [(label: String, events: [WakeRecord])] = []
-        let cal = Calendar.current
         let f = DateFormatter()
-        f.dateFormat = "MMM d"
+        f.dateFormat = "MMMM yyyy"
         for ev in events {
-            let label: String
-            if let d = parseRFC3339(ev.at) {
-                if cal.isDateInToday(d) {
-                    label = L10n.text("desktop.wakeups_today")
-                } else if cal.isDateInYesterday(d) {
-                    label = L10n.text("desktop.wakeups_yesterday")
-                } else {
-                    label = f.string(from: d)
-                }
-            } else {
-                label = ""
-            }
+            let label = parseRFC3339(ev.at).map { f.string(from: $0) } ?? ""
             if let last = groups.last, last.label == label {
                 groups[groups.count - 1].events.append(ev)
             } else {
@@ -492,17 +700,10 @@ struct WakeupsView: View {
         return groups
     }
 
-    private func formatLocalTime(_ raw: String) -> String {
+    private func formatShortDate(_ raw: String) -> String {
         guard let d = parseRFC3339(raw) else { return "" }
-        let secs = Int(Date().timeIntervalSince(d))
-        if secs >= 0 && secs < 60 {
-            return L10n.text("desktop.wakeups_just_now")
-        }
-        if secs >= 60 && secs < 3600 {
-            return L10n.text("desktop.wakeups_min_ago", values: ["n": String(secs / 60)])
-        }
         let f = DateFormatter()
-        f.dateFormat = "HH:mm"
+        f.dateFormat = "MMM d"
         return f.string(from: d)
     }
 }

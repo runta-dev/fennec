@@ -199,6 +199,7 @@ pub struct FennecWindow {
     wakeups_feeds: HashMap<String, board::WakeupsFeed>,
     wakeups_loading_more: HashSet<String>,
     wakeups_errors: HashMap<String, String>,
+    wakeups_expanded: HashSet<String>,
     routine_builtins_project: Option<String>,
     routine_archived_open: HashSet<String>,
     /// FEN-619: whether the sidebar's Archived projects list is expanded.
@@ -445,6 +446,7 @@ impl FennecWindow {
             wakeups_feeds: HashMap::new(),
             wakeups_loading_more: HashSet::new(),
             wakeups_errors: HashMap::new(),
+            wakeups_expanded: HashSet::new(),
             routine_builtins_project: None,
             routine_archived_open: HashSet::new(),
             archived_projects_open: false,
