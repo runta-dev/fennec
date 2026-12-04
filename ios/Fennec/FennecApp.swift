@@ -51,7 +51,6 @@ struct FennecApp: App {
                     Text(PushNotifications.shared.selfTestState)
                         .font(.caption).padding(8)
                         .accessibilityIdentifier("push-self-test")
-                        .task { PushNotifications.shared.startSelfTest() }
                 }
             }
             #endif

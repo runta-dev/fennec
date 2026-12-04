@@ -30,6 +30,8 @@ final class PushNotifications {
     var selfTestState = "push: waiting"
 
     func startSelfTest() {
+        selfTestState = "push: asking"
+        NSLog("Fennec push self-test: requesting authorization")
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             Task { @MainActor in
                 PushNotifications.shared.selfTestState = granted ? "push: allowed" : "push: denied"
@@ -165,6 +167,11 @@ final class PushNotifications {
 final class FennecAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        #if DEBUG
+        if PushNotifications.selfTest {
+            Task { @MainActor in PushNotifications.shared.startSelfTest() }
+        }
+        #endif
         return true
     }
 
