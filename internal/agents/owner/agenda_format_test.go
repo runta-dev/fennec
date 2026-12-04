@@ -17,7 +17,7 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 	if !strings.Contains(sys, board.AgendaFormat()) {
 		t.Fatal("the system prompt lacks the agenda's format")
 	}
-	for _, want := range []string{"Five sections", `"## Agenda format"`, "migrate legacy content losslessly", "approved KR", "agenda action=reviewed", "no separate maintenance bucket", "Only human confirmation", "legacy Goals", "two weeks"} {
+	for _, want := range []string{"Five sections", `"## Agenda format"`, "migrate legacy content losslessly", "approved KR", "agenda action=reviewed", "no separate maintenance bucket", "Only human confirmation", "legacy Goals", "two weeks", "Never include OKR/KR labels or terms"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}

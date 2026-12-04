@@ -1192,6 +1192,9 @@ func (s Store) createRequest(project, author, title string, body string, images 
 		return Request{}, err
 	}
 	title = strings.TrimSpace(title)
+	if stripped := StripOKRPrefix(title); stripped != "" {
+		title = stripped
+	}
 	if err := validateRequestText("request title", title, maxTitle*4); err != nil {
 		return Request{}, err
 	}

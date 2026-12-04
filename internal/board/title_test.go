@@ -17,6 +17,13 @@ func TestSessionTitle(t *testing.T) {
 		{"THI-5 队列线程标题同步", "队列线程标题同步"},
 		{"thi-5: Sync titles", "Sync titles"},
 		{"THI-50 is another request", "THI-50 is another request"},
+		{"[O3·KR1] Fix login", "Fix login"},
+		{"[O2.KR1]: Sync titles", "Sync titles"},
+		{"THI-5 [O4·KR1] Fix login", "Fix login"},
+		{"[O4·KR1] THI-5 Fix login", "Fix login"},
+		{"O1·KR2: Fix login", "Fix login"},
+		{"[O3·KR1]", ""},
+		{"Fix OKR rendering in Roadmap", "Fix OKR rendering in Roadmap"},
 		{"(draft) plan", "(draft) plan"},
 		{"", ""},
 		{"✳ Claude Code", ""},
@@ -102,5 +109,39 @@ func TestSnippetFallsBackToTheFirstMessage(t *testing.T) {
 	}
 	if got["Fix login"] != "It fails on Safari." || got["Only a title"] != "" {
 		t.Fatalf("snippets = %v", got)
+	}
+}
+
+// FEN-908: leading OKR/KR labels are stripped from thread titles while keeping
+// legitimate mentions of OKR in the title text.
+func TestStripOKRPrefixAndCreateRequest(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"[O3·KR1] Fix login", "Fix login"},
+		{"[O4·KR1]Fix login", "Fix login"},
+		{"[O1-KR2] [O2·KR1] Fix login", "Fix login"},
+		{"O2·KR1: Fix login", "Fix login"},
+		{"O2.KR1 - Fix login", "Fix login"},
+		{"[O3·KR1]", ""},
+		{"Fix OKR rendering", "Fix OKR rendering"},
+	} {
+		if got := StripOKRPrefix(c.in); got != c.want {
+			t.Errorf("StripOKRPrefix(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+	s := Store{Home: t.TempDir()}
+	p, _ := s.CreateProject(Project{Name: "Work"})
+	r, err := s.CreateRequest(p.ID, "me", "[O2·KR1] Fix Apple native login", "Investigate 403 at device_key.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Title != "Fix Apple native login" {
+		t.Fatalf("title = %q, want %q", r.Title, "Fix Apple native login")
+	}
+	kept, err := s.CreateRequest(p.ID, "me", "Fix OKR rendering", "Keep Roadmap OKR labels intact.")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.Title != "Fix OKR rendering" {
+		t.Fatalf("title = %q, want %q", kept.Title, "Fix OKR rendering")
 	}
 }
