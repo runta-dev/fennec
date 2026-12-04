@@ -32,7 +32,7 @@ func TestParseListedArtifactsFiltersProtectedAndBooted(t *testing.T) {
 		"cache:/Users/shiqi/.cache/fen639":                                    639,
 		"tmp:/private/tmp/fen769-dd":                                          769,
 		"buildexec:/Users/shiqi/.cache/fennec/build/fennec-fen806-c5106452f5": 806,
-		"sim:UDID-SHUT":                                                       802,
+		"sim:UDID-SHUT": 802,
 	}
 	for _, a := range got {
 		k := a.Kind + ":" + a.Target
