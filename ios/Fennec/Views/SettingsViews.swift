@@ -266,15 +266,17 @@ struct TelemetrySettings: View {
     var body: some View {
         ListCard {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle(L10n.text("ios.share_usage_data"), isOn: Binding(
+                Toggle(L10n.text("ios.share_analytics"), isOn: Binding(
                     get: { telemetry.enabled }, set: { telemetry.setEnabled($0) }
                 ))
                 .tint(Theme.accent)
                 .font(.system(size: 15.5))
                 .accessibilityIdentifier("telemetry-toggle")
-                Text(L10n.text("ios.share_usage_data_detail"))
+                Text(L10n.text("ios.share_analytics_detail"))
                     .font(.system(size: 12)).foregroundStyle(Theme.fg2)
-                if let id = telemetry.installID {
+                // Signed in, events carry the account ID; the install ID only
+                // matters for signed-out reports (#3481).
+                if let id = telemetry.installID, !telemetry.identified {
                     Button { UIPasteboard.general.string = id } label: {
                         HStack(spacing: 8) {
                             VStack(alignment: .leading, spacing: 3) {

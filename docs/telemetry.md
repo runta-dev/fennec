@@ -146,8 +146,9 @@ account. Events from before you signed in (or while signed out) carry only
 
 - **Settings → Export logs** puts it in `telemetry.txt` inside the zip, with
   the current `session_id` (or says that telemetry is off).
-- **Settings** shows it under *Share usage data*, with a Copy
-  button.
+- **Settings** shows it under *Share analytics*, with a Copy
+  button, while you are signed out (signed in, your events carry the account
+  ID instead, so the install ID is not shown).
 - **`fen telemetry status`** prints it.
 
 Only then do we know that those events are yours, and only for that report.
@@ -191,7 +192,7 @@ only a sample of events when there are very many, so queries count with
 Any of these turns it off; when it is off nothing is sent and the
 `install_id` is deleted:
 
-- **Menu bar app:** Settings → *Share usage data*.
+- **Menu bar app:** Settings → *Share analytics*.
 - **Fennec Desktop:** uses the same setting as the menu bar app.
 - **`fen` command line and the cloud computer:** `fen telemetry off`
   (`fen telemetry on` to turn it back on, `fen telemetry status` to see the state and your `install_id`).

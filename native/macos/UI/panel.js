@@ -643,6 +643,7 @@ window.renderAuthorized = (isSelfHosted = false) => {
   window.renderPairingAvailable?.(!selfHosted);
   // iPhone pairing signs in with a Runta account; a self-hosted computer has none.
   window.renderIOSDownload?.();
+  window.syncTelemetryID?.();
   document.querySelector('#notice').hidden = true;
   const header = document.querySelector('.header-login');
   const headerKey = selfHosted ? 'ui.your_server' : 'ui.account';
@@ -867,6 +868,7 @@ window.renderSignedOut = () => {
   document.querySelector('#app-footer').hidden = true;
   window.resetAgentLogin?.();
   authorized = false;
+  window.syncTelemetryID?.();
   window.renderPairingAvailable?.(false);
   sessionListConnecting = true;
   visibleSessionCount = 0;
@@ -1007,21 +1009,28 @@ window.toggleFennecDesktop = () => {
   send('settings:' + JSON.stringify({fennec_desktop: !fennecDesktopEnabled}));
 };
 
-// FEN-785: usage telemetry, on by default (docs/telemetry.md). The
-// switch is the only setting; turning it off stops all sending at once.
+// FEN-785: analytics, on by default (docs/telemetry.md). The switch is the
+// only setting; turning it off stops all sending at once.
 const telemetrySwitch = document.querySelector('#telemetry');
 let telemetryEnabled = true;
+let telemetryInstallID = '';
+// The install ID is only for matching a report to events that carry no
+// account: signed out, or a self-hosted computer. Signed in to a Runta
+// account, events carry the account ID and the row stays hidden (#3481).
+window.syncTelemetryID = () => {
+  const row = document.querySelector('#telemetry-id-row');
+  const id = telemetryEnabled && !(authorized && !selfHosted) ? telemetryInstallID : '';
+  if (row) row.hidden = !id;
+  const code = document.querySelector('#telemetry-id');
+  if (code && code.textContent !== id) code.textContent = id;
+};
 window.renderTelemetryPreference = value => {
   if (!telemetrySwitch || !value) return;
   telemetryEnabled = value.telemetry !== false;
   telemetrySwitch.setAttribute('aria-checked', String(telemetryEnabled));
   telemetrySwitch.disabled = value.telemetry_forced_off === true;
-  // FEN-785: the ID to quote in a bug report; it is not linked to the account.
-  const row = document.querySelector('#telemetry-id-row');
-  const id = telemetryEnabled && typeof value.telemetry_install_id === 'string' ? value.telemetry_install_id : '';
-  if (row) row.hidden = !id;
-  const code = document.querySelector('#telemetry-id');
-  if (code && code.textContent !== id) code.textContent = id;
+  telemetryInstallID = typeof value.telemetry_install_id === 'string' ? value.telemetry_install_id : '';
+  window.syncTelemetryID();
 };
 const telemetryCopy = document.querySelector('#telemetry-id-copy');
 if (telemetryCopy) telemetryCopy.onclick = () => {
