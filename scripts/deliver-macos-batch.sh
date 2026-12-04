@@ -81,9 +81,9 @@ w=\$HOME/repos/runta-dev/fennec-delivery
 [ -e \"\$w/.git\" ] || git worktree add --quiet --detach \"\$w\" $sha
 git -C \"\$w\" checkout --quiet --detach --force $sha" || { log "could not prepare the MacBook worktree"; exit 75; }
 dest='$HOME/.cache/fennec-dev-install/delivered-artifacts'
-ssh_worker 900 "a=\$(dirname '$app'); [ \"\$(cat \"\$a/commit\")\" = $sha ] && tar -C \"\$a\" -cf - Fennec.app commit" |
+ssh_worker 900 "a=\$(dirname '$app'); [ \"\$(cat \"\$a/commit\")\" = $sha ] && tar -C \"\$a\" -czf - Fennec.app commit" |
   ssh_mac 900 "set -e; d=$dest/$sha-desktop1; if [ -d \"\$d/Fennec.app\" ]; then cat >/dev/null; exit 0; fi
-rm -rf \"\$d.part\"; mkdir -p \"\$d.part\"; tar -xf - -C \"\$d.part\"
+rm -rf \"\$d.part\"; mkdir -p \"\$d.part\"; tar -xzf - -C \"\$d.part\"
 [ \"\$(cat \"\$d.part/commit\")\" = $sha ]; codesign --verify --deep --strict \"\$d.part/Fennec.app\"
 mv \"\$d.part\" \"\$d\"
 ls -dt $dest/*-desktop1 | tail -n +4 | while read -r old; do rm -rf \"\$old\"; done" || {
