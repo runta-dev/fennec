@@ -548,9 +548,9 @@ pub(crate) fn spinner_phase() -> f32 {
     (elapsed % 900) as f32 / 900.0
 }
 
-/// FEN-444: what a Sessions card's status slot shows. A running thread
-/// whose agent stopped without reporting back sits in Needs you with
-/// `STALLED_FAILURE`; it gets its own still mark, not Needs you's dot.
+/// FEN-444 / FEN-938: what a Sessions card's status slot shows. A running
+/// thread whose agent stopped without reporting back sits in Needs you with
+/// `failure_code == "stalled"`; it gets its own still mark, not Needs you's dot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CardState {
     Running,
@@ -563,14 +563,14 @@ pub enum CardState {
 }
 
 impl CardState {
-    pub fn of(status: &str, failure: &str) -> Self {
+    pub fn of(status: &str, failure_code: &str) -> Self {
         match status {
             "review" => Self::Review,
             "failed" => Self::Failed,
             "resolved" => Self::Done,
             "unknown" | "input_unknown" => Self::Unknown,
             "stalled" => Self::Stalled,
-            "needs_you" | "you" if failure == crate::board::STALLED_FAILURE => Self::Stalled,
+            "needs_you" | "you" if failure_code == "stalled" => Self::Stalled,
             "needs_you" | "you" => Self::NeedsYou,
             _ => Self::Running,
         }
@@ -1004,15 +1004,14 @@ mod card_state_tests {
 
     #[test]
     fn a_stalled_thread_is_told_apart_from_one_asking_and_from_running() {
-        let stalled = crate::board::STALLED_FAILURE;
         assert_eq!(CardState::of("working", ""), CardState::Running);
         assert_eq!(CardState::of("queued", ""), CardState::Running, "status_pill's fallback");
-        assert_eq!(CardState::of("you", stalled), CardState::Stalled);
-        assert_eq!(CardState::of("you", crate::board::ASKING_FAILURE), CardState::NeedsYou);
+        assert_eq!(CardState::of("you", "stalled"), CardState::Stalled);
+        assert_eq!(CardState::of("you", "asking"), CardState::NeedsYou);
         assert_eq!(CardState::of("you", ""), CardState::NeedsYou);
         assert_eq!(CardState::of("review", ""), CardState::Review);
-        assert_eq!(CardState::of("failed", "boom"), CardState::Failed);
-        assert_eq!(CardState::of("resolved", stalled), CardState::Done);
+        assert_eq!(CardState::of("failed", "other"), CardState::Failed);
+        assert_eq!(CardState::of("resolved", "stalled"), CardState::Done);
         assert_eq!(CardState::of("input_unknown", ""), CardState::Unknown);
     }
 

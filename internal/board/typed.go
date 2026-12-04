@@ -93,12 +93,12 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
 	case r.Stalled():
 		// The agent works again on what was typed (see ConfirmStarted).
 		run.InputUIDs = append(run.InputUIDs, uids...)
-		r.Status, r.Failure = Working, ""
+		r.Status, r.Failure, r.FailureCode = Working, "", ""
 		run.State, run.Finished = "running", nil
 		clearQuestion(&r)
 	default:
 		r.Runs = append(r.Runs, Run{ID: r.Session, Agent: r.Agent, InputUIDs: uids, InputAfter: r.Delivered - len(uids), Session: session, Location: r.RunLocation, State: "running", Started: now})
-		r.Status, r.Failure = Working, ""
+		r.Status, r.Failure, r.FailureCode = Working, "", ""
 		r.Closed, r.Reclaim = nil, false
 		r.DoneAt = nil
 		clearQuestion(&r)

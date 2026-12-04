@@ -225,6 +225,7 @@ type Request struct {
 	DoneAt       *time.Time `json:"done_at,omitempty"`
 	RunningSince *time.Time `json:"running_since,omitempty"`
 	Failure      string     `json:"failure,omitempty"`
+	FailureCode  string     `json:"failure_code,omitempty"`
 	// The agent and session working on it, once a worker has taken it.
 	Agent string `json:"agent,omitempty"`
 	// Model and Effort are what the person picked in the composer with the
@@ -1026,6 +1027,14 @@ func (s Store) Request(project string, n int) (Request, error) {
 	if err == nil && r.Deleted {
 		return r, ErrNotFound
 	}
+	if err == nil && r.FailureCode == "" {
+		switch {
+		case r.Asking():
+			r.FailureCode = FailureCodeAsking
+		case r.Stalled():
+			r.FailureCode = FailureCodeStalled
+		}
+	}
 	return r, err
 }
 
@@ -1364,7 +1373,7 @@ func (s Store) Release(project string, n int, session string) (Request, error) {
 	}
 	r.Session, r.Delivered = "", 0
 	if r.Status == Working {
-		r.Status, r.Failure = Failed, "The session could not start"
+		r.Status, r.Failure, r.FailureCode = Failed, "The session could not start", FailureCodeCouldNotStart
 	}
 	r.Updated = s.now()
 	return r, s.commit(s.requestPath(project, n), r)

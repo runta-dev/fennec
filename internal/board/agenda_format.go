@@ -113,19 +113,7 @@ func AgendaRole(heading string) (role string, legacy bool) {
 	if r, ok := agendaLegacy[h]; ok {
 		return r, true
 	}
-	for name, r := range agendaLegacy {
-		if strings.Contains(h, name) {
-			return r, true
-		}
-	}
 	return "", false
-}
-
-// AgendaUpkeepHeading reports whether a heading is an older agenda's
-// Routines or Dirty work, which become Now's Maintenance item.
-func AgendaUpkeepHeading(heading string) bool {
-	h := strings.ToLower(heading)
-	return strings.Contains(h, "routines") || strings.Contains(h, "dirty work")
 }
 
 // IsAgendaMaintenance reports whether an item's text (its checkbox cut

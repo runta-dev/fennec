@@ -562,20 +562,11 @@ struct WakeupsView: View {
     private func classifyRecord(_ ev: WakeRecord) -> RoutineGroupKind? {
         if ev.highlight == true || !(ev.detail ?? "").isEmpty { return nil }
         switch ev.kind {
-        case "highlight", "decision", "fix", "answered": return nil
         case "accepted": return .accepted
         case "filed": return .filed
         case "update": return .updated
-        default: break
+        default: return nil
         }
-        let s = ev.summary
-        if s.contains("Answered your message") || s.contains("Asked a question") { return nil }
-        if s.hasPrefix("Self-accepted") || s.hasPrefix("Accepted") { return .accepted }
-        if s.hasPrefix("Filed ") { return .filed }
-        if s.hasPrefix("Followed up") || s.hasPrefix("Updated ") || s.hasPrefix("Acted on ") || s.hasPrefix("Reviewed ") {
-            return .updated
-        }
-        return nil
     }
 
     private func buildMonthNodes(monthIdx: Int, events: [WakeRecord]) -> [TimelineNode] {

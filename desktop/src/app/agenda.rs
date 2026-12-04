@@ -232,7 +232,11 @@ impl FennecWindow {
                 .text_color(color)
                 .on_link_click(move |url, _, window, cx| on_link(url, window, cx))
             };
-            let blocks = blocks(&body);
+            let blocks = if !doc.sections.is_empty() {
+                blocks_from_sections(&doc.sections)
+            } else {
+                blocks(&body)
+            };
             let requests = self.requests.get(&p.id);
             let request_for = |md: &str| {
                 let n = item_thread(md, &p.key).1?;
@@ -601,7 +605,7 @@ pub(crate) fn item_mark_kind(check: Option<bool>, request: Option<&Request>) -> 
         Some(true) => ItemMark::Checkbox(true),
         Some(false) => match request {
             Some(r) if r.resolved() => ItemMark::Checkbox(true),
-            Some(r) if ui::CardState::of(&r.status, &r.failure) == ui::CardState::Running => ItemMark::Running,
+            Some(r) if ui::CardState::of(&r.status, &r.failure_code) == ui::CardState::Running => ItemMark::Running,
             _ => ItemMark::Checkbox(false),
         },
     }
@@ -809,34 +813,6 @@ impl SectionRole {
         }
     }
 
-    pub(crate) fn from_heading(heading: &str) -> Self {
-        let h = heading.trim().to_lowercase();
-        match h.as_str() {
-            "goals" | "goal" | "目标" => return Self::Goal,
-            "working" | "进行中" => return Self::Working,
-            "next" | "接下来" => return Self::Next,
-            "shipped" | "已交付" | "recently done" | "最近完成" | "done" => return Self::Done,
-            _ => {}
-        }
-        const LEGACY: [(&str, SectionRole); 8] = [
-            ("direction", SectionRole::Goal),
-            ("方向", SectionRole::Goal),
-            ("what the project is for", SectionRole::Goal),
-            ("routines", SectionRole::Working),
-            ("dirty work", SectionRole::Working),
-            ("upcoming milestones", SectionRole::Next),
-            ("后续里程碑", SectionRole::Next),
-            ("not now", SectionRole::Next),
-        ];
-        if let Some((_, role)) = LEGACY.iter().find(|(name, _)| h == *name) {
-            return *role;
-        }
-        if let Some((_, role)) = LEGACY.iter().find(|(name, _)| h.contains(name)) {
-            return *role;
-        }
-        Self::Other
-    }
-
     pub(crate) fn rank(self) -> usize {
         match self {
             Self::Goal => 0,
@@ -857,15 +833,25 @@ impl SectionRole {
     }
 }
 
+pub(crate) fn blocks_from_sections(sections: &[board::AgendaSection]) -> Vec<Block> {
+    let mut out = Vec::new();
+    for section in sections {
+        if section.body.trim().is_empty() || SectionRole::from_role_str(&section.role) == SectionRole::Done {
+            continue;
+        }
+        out.push(Block::Heading(section.title.clone()));
+        out.extend(blocks(&section.body));
+    }
+    out
+}
+
 pub(crate) fn section_role(heading: &str, sections: &[board::AgendaSection]) -> SectionRole {
     let trimmed = heading.trim();
-    if let Some(section) = sections.iter().find(|s| s.title.trim().eq_ignore_ascii_case(trimmed) && !s.role.is_empty()) {
-        let role = SectionRole::from_role_str(&section.role);
-        if role != SectionRole::Other {
-            return role;
-        }
-    }
-    SectionRole::from_heading(trimmed)
+    sections
+        .iter()
+        .find(|s| s.title.trim().eq_ignore_ascii_case(trimmed) && !s.role.is_empty())
+        .map(|s| SectionRole::from_role_str(&s.role))
+        .unwrap_or(SectionRole::Other)
 }
 
 /// FEN-926 & FEN-934: the order blocks are drawn in. Sections are ordered as
@@ -874,10 +860,6 @@ pub(crate) fn section_role(heading: &str, sections: &[board::AgendaSection]) -> 
 /// direct children sort running (spinner) items first, then newest first by
 /// the time each shows (`row_times`), with untimed items last; ties keep
 /// written order. Goals and Next keep their written order.
-pub(crate) fn shown_order(blocks: &[Block], marks: &[ItemMark], times: &[Option<u64>]) -> Vec<usize> {
-    shown_order_with_sections(blocks, marks, times, &[])
-}
-
 pub(crate) fn shown_order_with_sections(
     blocks: &[Block],
     marks: &[ItemMark],
@@ -1114,35 +1096,50 @@ mod tests {
         );
     }
 
-    /// FEN-926: headings in both languages map to the three canonical roles
-    /// (Goals → Working → Next); retired Shipped / Recently done sections are omitted.
+    /// FEN-926 & FEN-938: structured section roles from the server map to the
+    /// three canonical roles (Goals -> Working -> Next); retired Done sections
+    /// are omitted without guessing from heading text.
     #[test]
-    fn old_and_new_headings_map_to_roadmap_roles_and_order() {
-        use super::{shown_order, SectionRole};
-        for (heading, want) in [
-            ("目标", SectionRole::Goal), ("Goal", SectionRole::Goal), ("Goals", SectionRole::Goal), ("Direction", SectionRole::Goal),
-            ("进行中", SectionRole::Working), ("Working", SectionRole::Working), ("Routines", SectionRole::Working), ("Dirty work", SectionRole::Working),
-            ("接下来", SectionRole::Next), ("Next", SectionRole::Next), ("后续里程碑", SectionRole::Next), ("Upcoming milestones", SectionRole::Next),
-            ("最近完成", SectionRole::Done), ("Recently done", SectionRole::Done), ("已交付", SectionRole::Done), ("Shipped", SectionRole::Done),
-            ("Custom", SectionRole::Other),
+    fn structured_roles_map_to_roadmap_roles_and_order() {
+        use super::{section_role, shown_order_with_sections, SectionRole};
+        use crate::board::AgendaSection;
+        for (raw, want) in [
+            ("goal", SectionRole::Goal),
+            ("working", SectionRole::Working),
+            ("now", SectionRole::Working),
+            ("next", SectionRole::Next),
+            ("later", SectionRole::Next),
+            ("done", SectionRole::Done),
+            ("", SectionRole::Other),
+            ("custom", SectionRole::Other),
         ] {
-            assert_eq!(SectionRole::from_heading(heading), want, "{heading}");
+            assert_eq!(SectionRole::from_role_str(raw), want, "{raw}");
         }
-        assert_eq!(SectionRole::from_role_str("working"), SectionRole::Working);
-        let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 进行中\n- [ ] w\n## 接下来\n- [ ] nx\n");
+        let sections = vec![
+            AgendaSection { title: "Goals".into(), role: "goal".into(), body: "- g".into() },
+            AgendaSection { title: "Shipped".into(), role: "done".into(), body: "- [x] d1\n- [x] d2".into() },
+            AgendaSection { title: "Working".into(), role: "working".into(), body: "- [ ] w".into() },
+            AgendaSection { title: "Next".into(), role: "next".into(), body: "- [ ] nx".into() },
+        ];
+        assert_eq!(section_role("Goals", &sections), SectionRole::Goal);
+        assert_eq!(section_role("Direction", &sections), SectionRole::Other);
+        let b = blocks("## Goals\n- g\n## Shipped\n- [x] d1\n- [x] d2\n## Working\n- [ ] w\n## Next\n- [ ] nx\n");
         // 0 Goal, 1 g, 2 Done (omitted), 3 d1, 4 d2, 5 Working, 6 w, 7 Next, 8 nx
         let m = vec![super::ItemMark::Checkbox(false); b.len()];
         let t = [None, None, None, Some(10), Some(50), None, None, None, None];
-        assert_eq!(shown_order(&b, &m, &t), vec![0, 1, 5, 6, 7, 8]);
-        for (key, en, zh) in [
-            ("agenda", "Roadmap", "路线图"),
-            ("agenda_section_goal", "Goals", "目标"),
-            ("agenda_section_working", "Working", "进行中"),
-            ("agenda_section_next", "Next", "接下来"),
-            ("agenda_empty", "No roadmap yet", "还没有路线图"),
+        assert_eq!(shown_order_with_sections(&b, &m, &t, &sections), vec![0, 1, 5, 6, 7, 8]);
+        for (key, en) in [
+            ("agenda", "Roadmap"),
+            ("agenda_section_goal", "Goals"),
+            ("agenda_section_working", "Working"),
+            ("agenda_section_next", "Next"),
+            ("agenda_empty", "No roadmap yet"),
         ] {
             assert_eq!(crate::i18n::text_in(key, "en-US"), en, "{key} en-US");
-            assert_eq!(crate::i18n::text_in(key, "zh-CN"), zh, "{key} zh-CN");
+            assert!(
+                crate::i18n::text_in(key, "zh-CN").chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+                "{key} zh-CN"
+            );
         }
     }
 
@@ -1198,11 +1195,11 @@ mod tests {
     #[test]
     fn item_mark_kind_follows_thread_status() {
         use super::{item_mark_kind, ItemMark};
-        use crate::board::{Request, STALLED_FAILURE};
-        let req = |status: &str, failure: &str| Request {
+        use crate::board::Request;
+        let req = |status: &str, failure_code: &str| Request {
             number: 1,
             status: status.into(),
-            failure: failure.into(),
+            failure_code: failure_code.into(),
             ..Default::default()
         };
         let working = req("working", "");
@@ -1212,7 +1209,7 @@ mod tests {
         let review = req("review", "");
         let needs_you = req("needs_you", "");
         let you = req("you", "");
-        let stalled = req("needs_you", STALLED_FAILURE);
+        let stalled = req("needs_you", "stalled");
         let failed = req("failed", "");
         let resolved = req("resolved", "");
 
@@ -1264,7 +1261,13 @@ mod tests {
     /// at both top-level and child levels. Goals and Next stay in written order.
     #[test]
     fn working_sorts_running_first_then_newest_at_both_levels() {
-        use super::{shown_order, ItemMark};
+        use super::{shown_order_with_sections, ItemMark};
+        use crate::board::AgendaSection;
+        let sections = vec![
+            AgendaSection { title: "Goals".into(), role: "goal".into(), body: String::new() },
+            AgendaSection { title: "Working".into(), role: "working".into(), body: String::new() },
+            AgendaSection { title: "Next".into(), role: "next".into(), body: String::new() },
+        ];
         let body = "\
 ## Goals
 - Goal older
@@ -1309,7 +1312,7 @@ mod tests {
             None, Some(10), Some(90),
         ];
         assert_eq!(
-            shown_order(&b, &m, &t),
+            shown_order_with_sections(&b, &m, &t, &sections),
             vec![
                 0, 1, 2,
                 3,

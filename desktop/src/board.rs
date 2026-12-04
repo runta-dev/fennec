@@ -312,46 +312,24 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
-/// `failure` of a request whose agent stopped without replying
-/// (board.StalledFailure); shown localized.
-pub const STALLED_FAILURE: &str = "The agent stopped without reporting back";
-
-/// `failure` of a request whose agent is waiting for an answer in its session
-/// (board.AskingFailure, THI-163); shown localized.
-pub const ASKING_FAILURE: &str = "The agent is asking a question in its session";
-
-/// What threadrunner's AgentNotSignedInFailure / AgentNotInstalledFailure
-/// say after the agent and the place it runs (FEN-910).
-const AGENT_SIGN_IN_FAILURE: &str = ". Sign in from the Fennec app";
-
-/// FEN-687: the catalog key (without `desktop.`) for a request's `failure`.
-/// The board keeps English reasons, some with the raw start or delivery
-/// error after them, for the agents that read it; the person sees fixed,
-/// translated copy instead. Values this client doesn't know get a generic
-/// line, never the raw text. iOS has the same table (`BoardRequest.failureKey`).
-pub fn failure_key(failure: &str) -> &'static str {
-    const PREFIXES: &[(&str, &str)] = &[
-        (STALLED_FAILURE, "stalled"),
-        ("Stopped before the agent reported back", "failure_stopped"),
-        ("The session ended without a result", "failure_session_ended"),
-        ("The agent could not start", "failure_could_not_start"),
-        ("The session could not start", "failure_could_not_start"),
-        ("Execution could not be confirmed", "failure_unconfirmed"),
-        ("queued, not submitted", "failure_not_submitted"),
-        ("No agent to work on it", "failure_no_agent"),
-        ("Its images did not reach", "failure_images_missing"),
-        ("Its messages did not reach", "failure_messages_missing"),
-    ];
-    // FEN-910: "<Agent> is not signed in on <where>. Sign in from the Fennec
-    // app or `fen agent login …`" (and "is not installed on") start with the
-    // agent's name, so they match on the shared advice, not a prefix.
-    if failure.contains(AGENT_SIGN_IN_FAILURE) {
-        return "failure_agent_sign_in";
+/// FEN-938: the catalog key (without `desktop.`) for a request's structured
+/// `failure_code`. The board keeps English `failure` text for agents and older
+/// clients; the person sees fixed, translated copy keyed by `failure_code`,
+/// never the raw error text. iOS has the same mapping (`BoardFailure.key`).
+pub fn failure_key(code: &str) -> &'static str {
+    match code {
+        "stalled" => "stalled",
+        "stopped" => "failure_stopped",
+        "session_ended" => "failure_session_ended",
+        "could_not_start" => "failure_could_not_start",
+        "unconfirmed" => "failure_unconfirmed",
+        "not_submitted" => "failure_not_submitted",
+        "no_agent" => "failure_no_agent",
+        "images_missing" => "failure_images_missing",
+        "messages_missing" => "failure_messages_missing",
+        "agent_sign_in" => "failure_agent_sign_in",
+        _ => "failure_other",
     }
-    PREFIXES
-        .iter()
-        .find(|(prefix, _)| failure.starts_with(prefix))
-        .map_or("failure_other", |(_, key)| key)
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -371,6 +349,7 @@ pub struct Request {
     pub session: String,
     pub run_location: String,
     pub failure: String,
+    pub failure_code: String,
     pub votes: u64,
     pub replies: u64,
     pub latest: Option<Message>,
@@ -648,28 +627,26 @@ mod failure_tests {
     use super::failure_key;
     use crate::i18n::text_in;
 
-    /// FEN-687: every reason the board writes (internal/board, threadrunner)
-    /// reads as fixed, translated copy; the raw error after a prefix never
-    /// reaches the person.
+    /// FEN-938: every structured failure_code the board sends reads as fixed,
+    /// translated copy; unknown or missing codes fall back to failure_other.
     #[test]
     fn board_failures_are_translated_and_hide_the_raw_error() {
         let cases = [
-            ("The agent stopped without reporting back", "stalled"),
-            ("Stopped before the agent reported back", "failure_stopped"),
-            ("The session ended without a result", "failure_session_ended"),
-            ("The agent could not start", "failure_could_not_start"),
-            ("The session could not start: exec: \"claude\": executable file not found in $PATH", "failure_could_not_start"),
-            ("Execution could not be confirmed", "failure_unconfirmed"),
-            ("queued, not submitted: tmux: pane %3 not found", "failure_not_submitted"),
-            ("No agent to work on it: pick one in the New Request box", "failure_no_agent"),
-            ("Its images did not reach the computer that runs it", "failure_images_missing"),
-            ("Its messages did not reach the computer that runs it", "failure_messages_missing"),
-            ("Inkwell is not signed in on cloud. Sign in from the Fennec app or `fen agent login inkwell`.", "failure_agent_sign_in"),
-            ("Claude is not installed on this Mac. Sign in from the Fennec app or `fen agent login claude`.", "failure_agent_sign_in"),
-            ("dial tcp 10.0.0.4:22: i/o timeout", "failure_other"),
+            ("stalled", "stalled"),
+            ("stopped", "failure_stopped"),
+            ("session_ended", "failure_session_ended"),
+            ("could_not_start", "failure_could_not_start"),
+            ("unconfirmed", "failure_unconfirmed"),
+            ("not_submitted", "failure_not_submitted"),
+            ("no_agent", "failure_no_agent"),
+            ("images_missing", "failure_images_missing"),
+            ("messages_missing", "failure_messages_missing"),
+            ("agent_sign_in", "failure_agent_sign_in"),
+            ("other", "failure_other"),
+            ("", "failure_other"),
         ];
-        for (failure, key) in cases {
-            assert_eq!(failure_key(failure), key, "{failure}");
+        for (code, key) in cases {
+            assert_eq!(failure_key(code), key, "{code}");
             for language in ["en-US", "zh-CN"] {
                 let shown = text_in(key, language);
                 assert_ne!(shown, key, "{key} has no {language} copy");

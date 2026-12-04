@@ -2850,7 +2850,7 @@ impl FennecWindow {
             return self.done_card(&p.key, r);
         }
         let age = sessions::age(sessions::rfc3339_ms(r.age_timestamp()), now);
-        let state = ui::CardState::of(&r.status, &r.failure);
+        let state = ui::CardState::of(&r.status, &r.failure_code);
         // FEN-444 (user: the right-hand column of spinner / blank / age read
         // as sparse filler): the state is a mark in a fixed slot left of
         // the title, aligned with its first line, Linear/Things style.

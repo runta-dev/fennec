@@ -91,11 +91,12 @@ impl FennecWindow {
             .filter(|b| !b.is_empty());
         // Why an open thread isn't moving (stalled agent, a question in its
         // session) says more than its last message, so it leads.
-        let reason = match r.failure.as_str() {
-            _ if r.resolved() => None,
-            "" => None,
-            board::ASKING_FAILURE => Some(super::card_preview::question_preview(r.asking())),
-            failure => Some(t(board::failure_key(failure))),
+        let reason = if r.resolved() || (r.failure_code.is_empty() && r.failure.is_empty()) {
+            None
+        } else if r.failure_code == "asking" {
+            Some(super::card_preview::question_preview(r.asking()))
+        } else {
+            Some(t(board::failure_key(&r.failure_code)))
         };
         if body.is_none() && reason.is_none() {
             return None;

@@ -63,6 +63,10 @@ type Tools struct {
 	// Usage reads the subscriptions' room (Runner.Usage), for the agent of
 	// a thread it files (dispatch.go, FEN-491); nil leaves it as asked.
 	Usage func() *Usage
+	// postRefused is set by the post tool when any requested Mark done button
+	// was refused (FEN-938), so direct.go checks a boolean instead of parsing
+	// postAnswer's English text.
+	postRefused *bool
 	// DiscordReply sends a reply to a Discord channel, thread, or DM (FEN-554).
 	DiscordReply DiscordReplyFunc
 	// DiscordWebSend sends a Discord message as the logged-in web user (FEN-554).
@@ -438,6 +442,9 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		}
 		return "Finished.", nil
 	case "post":
+		if t.postRefused != nil {
+			*t.postRefused = false
+		}
 		var in struct {
 			Text, After string
 			Review      []string
@@ -527,6 +534,9 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		var doneRefs []string
 		if !allReopen {
 			doneRefs = t.doneRefs(m.Reviews)
+		}
+		if t.postRefused != nil {
+			*t.postRefused = len(refused) > 0
 		}
 		return postAnswer(m, doneRefs, refused), nil
 	case "ingestion":

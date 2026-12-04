@@ -31,6 +31,8 @@ type MainEvent struct {
 	Previews []PreviewReference `json:"previews,omitempty"`
 	// Failure is why the run failed, when it did.
 	Failure string `json:"failure,omitempty"`
+	// FailureCode is the structured failure category (FEN-938).
+	FailureCode string `json:"failure_code,omitempty"`
 	// Reason is the agent's reason when it closed the thread itself.
 	Reason string `json:"reason,omitempty"`
 	// State is how the run ended when that says more than Status: "asking"
@@ -198,7 +200,7 @@ func sameEnds(a, b map[string]string) bool {
 }
 
 func eventOf(key string, r Request) MainEvent {
-	e := MainEvent{Ref: fmt.Sprintf("%s-%d", key, r.Number), Number: r.Number, Status: r.Status, Title: r.Title, Agent: r.Agent, Failure: r.Failure, Trigger: r.Trigger}
+	e := MainEvent{Ref: fmt.Sprintf("%s-%d", key, r.Number), Number: r.Number, Status: r.Status, Title: r.Title, Agent: r.Agent, Failure: r.Failure, FailureCode: r.FailureCode, Trigger: r.Trigger}
 	if at := r.CompletionTime(); !at.IsZero() {
 		e.DoneAt = &at
 	}

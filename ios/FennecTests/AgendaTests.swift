@@ -41,30 +41,23 @@ final class AgendaTests: XCTestCase {
         XCTAssertTrue(AgendaSection(title: "Localized title", role: "done", body: "Task").canArchive)
     }
 
-    func testLegacyAndNewHeadingsOrderAndMapToCanonicalRoles() {
+    func testStructuredRolesOrderAndMapToCanonicalRoles() {
         let sections = [
-            AgendaSection(title: "目标", role: "", body: "1. Direction"),
-            AgendaSection(title: "最近完成", role: "", body: "- [x] Shipped item"),
-            AgendaSection(title: "进行中", role: "", body: "- [ ] Agent work"),
-            AgendaSection(title: "接下来", role: "", body: "- [ ] Milestone"),
+            AgendaSection(title: "Next", role: "next", body: "- [ ] Milestone"),
+            AgendaSection(title: "Shipped", role: "done", body: "- [x] Shipped item"),
+            AgendaSection(title: "Goals", role: "goal", body: "1. Direction"),
+            AgendaSection(title: "Working", role: "working", body: "- [ ] Agent work"),
         ]
         let ordered = AgendaSection.ordered(sections)
-        XCTAssertEqual(ordered.map(\.canonicalRole), ["goal", "working", "next", "done"])
-        XCTAssertTrue(ordered.last?.canArchive == true)
-        XCTAssertEqual(AgendaSection(title: "Goal", role: "", body: "").canonicalRole, "goal")
-        XCTAssertEqual(AgendaSection(title: "Goals", role: "", body: "").canonicalRole, "goal")
-        XCTAssertEqual(AgendaSection(title: "Recently done", role: "", body: "").canonicalRole, "done")
-        XCTAssertEqual(AgendaSection(title: "Working", role: "", body: "").canonicalRole, "working")
-        XCTAssertEqual(AgendaSection(title: "Next", role: "", body: "").canonicalRole, "next")
-        XCTAssertEqual(AgendaSection(title: "Upcoming milestones", role: "", body: "").canonicalRole, "next")
-        XCTAssertEqual(AgendaSection(title: "Shipped", role: "", body: "").canonicalRole, "done")
-        XCTAssertEqual(AgendaSection(title: "进行中", role: "", body: "").canonicalRole, "working")
-        XCTAssertEqual(AgendaSection(title: "后续里程碑", role: "", body: "").canonicalRole, "next")
-        XCTAssertEqual(AgendaSection(title: "已交付", role: "", body: "").canonicalRole, "done")
+        XCTAssertEqual(ordered.map(\.canonicalRole), ["goal", "working", "next"])
+        XCTAssertEqual(AgendaSection(title: "Custom", role: "now", body: "").canonicalRole, "working")
+        XCTAssertEqual(AgendaSection(title: "Custom", role: "later", body: "").canonicalRole, "next")
+        XCTAssertEqual(AgendaSection(title: "Direction", role: "", body: "").canonicalRole, "")
+        XCTAssertEqual(AgendaSection(title: "Direction", role: "", body: "").displayTitle, "Direction")
         XCTAssertFalse(ordered[0].displayTitle.isEmpty)
         XCTAssertNotEqual(ordered[0].displayTitle, "desktop.agenda_section_goal")
         XCTAssertNotEqual(ordered[1].displayTitle, "desktop.agenda_section_working")
-        XCTAssertNotEqual(ordered[3].displayTitle, "desktop.agenda_section_done")
+        XCTAssertNotEqual(ordered[2].displayTitle, "desktop.agenda_section_next")
     }
 
     func testAgendaLineParsesTopLevelAndNestedItemsAndChannelQuote() {

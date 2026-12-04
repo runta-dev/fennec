@@ -24,6 +24,7 @@ type wakeTracker struct {
 	seenThreads  map[string]bool
 	summaries    []string
 	seenSummary  map[string]bool
+	kind         string
 	posted       bool
 }
 
@@ -88,6 +89,22 @@ func (w *wakeTracker) addSummary(s string) {
 	w.summaries = append(w.summaries, s)
 }
 
+func (w *wakeTracker) setKind(k string) {
+	if w == nil || k == "" {
+		return
+	}
+	// Highlight kinds ("answered", "decision") take precedence over routine group kinds.
+	if k == board.WakeKindAnswered || k == board.WakeKindDecision {
+		if w.kind != board.WakeKindAnswered && w.kind != board.WakeKindDecision {
+			w.kind = k
+		}
+		return
+	}
+	if w.kind == "" {
+		w.kind = k
+	}
+}
+
 func (w *wakeTracker) noteTool(name string, raw []byte, out string, err error) {
 	if w == nil || err != nil {
 		return
@@ -97,11 +114,13 @@ func (w *wakeTracker) noteTool(name string, raw []byte, out string, err error) {
 		w.posted = true
 		if len(w.personMsgIDs) > 0 {
 			w.addSummary(fmt.Sprintf("Answered your message #%d", w.personMsgIDs[0]))
+			w.setKind(board.WakeKindAnswered)
 		} else {
 			w.addSummary("Posted in channel")
 		}
 	case "form":
 		w.addSummary("Asked a question")
+		w.setKind(board.WakeKindDecision)
 	case "thread":
 		var in struct {
 			Action string `json:"action"`
@@ -122,6 +141,7 @@ func (w *wakeTracker) noteTool(name string, raw []byte, out string, err error) {
 			} else {
 				w.addSummary("Filed a thread")
 			}
+			w.setKind(board.WakeKindFiled)
 		case "status":
 			switch in.Status {
 			case "done":
@@ -130,6 +150,7 @@ func (w *wakeTracker) noteTool(name string, raw []byte, out string, err error) {
 				} else {
 					w.addSummary("Self-accepted thread")
 				}
+				w.setKind(board.WakeKindAccepted)
 			case "stop":
 				if ref.Ref != "" {
 					w.addSummary("Stopped " + ref.Ref)
@@ -146,6 +167,7 @@ func (w *wakeTracker) noteTool(name string, raw []byte, out string, err error) {
 		case "follow_up":
 			if ref.Ref != "" {
 				w.addSummary("Followed up on " + ref.Ref)
+				w.setKind(board.WakeKindUpdate)
 			}
 		}
 	case "knowledge":
@@ -163,6 +185,7 @@ func (w *wakeTracker) noteTool(name string, raw []byte, out string, err error) {
 			default:
 				w.addSummary("Updated project notes")
 			}
+			w.setKind(board.WakeKindUpdate)
 		}
 	case "discord_reply":
 		w.addSummary("Replied on Discord")
@@ -189,22 +212,30 @@ func (w *wakeTracker) build(finished time.Time, tokens int, outcome string) boar
 		causes = []string{board.WakeCauseScheduled}
 	}
 	summary := strings.Join(w.summaries, " · ")
+	kind := w.kind
+	noop := false
 	if summary == "" {
 		switch {
 		case len(w.personMsgIDs) > 0:
 			summary = fmt.Sprintf("Handled your message #%d", w.personMsgIDs[0])
 		case len(w.threads) > 0:
 			summary = "Reviewed " + w.threads[0].Ref
+			kind = board.WakeKindUpdate
 		case slices.Contains(causes, board.WakeCauseExternal):
 			summary = "Checked external messages"
+			noop = true
 		case slices.Contains(causes, board.WakeCauseMonitor):
 			summary = "Checked monitor event"
+			noop = true
 		case slices.Contains(causes, board.WakeCauseWorkSession):
 			summary = "Reviewed Roadmap"
+			noop = true
 		case slices.Contains(causes, board.WakeCauseThread):
 			summary = "Checked thread event"
+			noop = true
 		default:
 			summary = "Checked project"
+			noop = true
 		}
 	}
 	return board.WakeRecord{
@@ -213,6 +244,8 @@ func (w *wakeTracker) build(finished time.Time, tokens int, outcome string) boar
 		Finished: finished.UTC(),
 		Causes:   causes,
 		Summary:  summary,
+		Kind:     kind,
+		Noop:     noop,
 		Threads:  w.threads,
 		Messages: w.messageIDs,
 		Tokens:   tokens,

@@ -361,7 +361,7 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 		r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews, Key: key})
 	}
 	// The agent's reply proves the run started; an unconfirmed-input note is stale.
-	r.Status, r.Updated, r.Failure = status, now, ""
+	r.Status, r.Updated, r.Failure, r.FailureCode = status, now, "", ""
 	clearQuestion(&r)
 	if !pending {
 		r.Delivered = id
@@ -389,21 +389,42 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	return r, s.commit(s.requestPath(project, n), r)
 }
 
+// Structured failure_code values returned alongside human-readable Failure text (FEN-938).
+const (
+	FailureCodeStalled         = "stalled"
+	FailureCodeAsking          = "asking"
+	FailureCodeStopped         = "stopped"
+	FailureCodeSessionEnded    = "session_ended"
+	FailureCodeCouldNotStart   = "could_not_start"
+	FailureCodeUnconfirmed     = "unconfirmed"
+	FailureCodeNotSubmitted    = "not_submitted"
+	FailureCodeNoAgent         = "no_agent"
+	FailureCodeImagesMissing   = "images_missing"
+	FailureCodeMessagesMissing = "messages_missing"
+	FailureCodeAgentSignIn     = "agent_sign_in"
+	FailureCodeOther           = "other"
+)
+
 // Fail retains the session identity after an uncertain mutation. Only an
 // explicit retry may inspect and reuse it; a lost receipt never auto-launches.
 func (s Store) Fail(project string, n int, session string) (Request, error) {
-	return s.fail(project, n, session, false, "")
+	return s.fail(project, n, session, false, FailureCodeUnconfirmed, "")
 }
 
 // FailWith is Fail with the reason the run could not start, shown on the
 // request instead of the generic failure. The status and the retained session
 // are the same as Fail's, so retrying works the same way.
 func (s Store) FailWith(project string, n int, session, failure string) (Request, error) {
-	return s.fail(project, n, session, false, failure)
+	return s.fail(project, n, session, false, FailureCodeOther, failure)
+}
+
+// FailWithCode is FailWith with a structured failure_code (FEN-938).
+func (s Store) FailWithCode(project string, n int, session, code, failure string) (Request, error) {
+	return s.fail(project, n, session, false, code, failure)
 }
 
 func (s Store) FailInput(project string, n int, session string) (Request, error) {
-	return s.fail(project, n, session, true, "")
+	return s.fail(project, n, session, true, FailureCodeUnconfirmed, "")
 }
 
 // NotSubmittedPrefix starts the failure of a run whose typed input Cursor
@@ -422,13 +443,13 @@ func (s Store) FailInputWith(project string, n int, session, reason string) (Req
 	if reason == "" {
 		return s.FailInput(project, n, session)
 	}
-	return s.fail(project, n, session, true, NotSubmittedPrefix+reason)
+	return s.fail(project, n, session, true, FailureCodeNotSubmitted, NotSubmittedPrefix+reason)
 }
 
 // UnconfirmedFailure is shown on a run whose outcome is not known.
 const UnconfirmedFailure = "Execution could not be confirmed"
 
-func (s Store) fail(project string, n int, session string, input bool, failure string) (Request, error) {
+func (s Store) fail(project string, n int, session string, input bool, code, failure string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return Request{}, err
@@ -443,8 +464,11 @@ func (s Store) fail(project string, n int, session string, input bool, failure s
 	}
 	if failure == "" {
 		failure = UnconfirmedFailure
+		code = FailureCodeUnconfirmed
+	} else if code == "" {
+		code = FailureCodeOther
 	}
-	r.Status, r.Failure, r.Updated = Unknown, failure, s.now()
+	r.Status, r.Failure, r.FailureCode, r.Updated = Unknown, failure, code, s.now()
 	recordRun(&r, Unknown, r.Updated)
 	// Only an attempted input delivery is uncertain. A launch that failed
 	// before any input was sent is not, even when the thread has images
@@ -521,7 +545,11 @@ func (s Store) pauseWithReport(project string, n int, session, state, failure, r
 		return r, ErrConflict
 	}
 	now := s.now()
-	r.Status, r.Failure, r.Updated = NeedsYou, failure, now
+	code := FailureCodeStalled
+	if state == "asking" {
+		code = FailureCodeAsking
+	}
+	r.Status, r.Failure, r.FailureCode, r.Updated = NeedsYou, failure, code, now
 	run := &r.Runs[len(r.Runs)-1]
 	run.State, run.Finished = state, &now
 	if report != "" && len(r.Messages) < 2000 {
@@ -574,7 +602,7 @@ func (s Store) ConfirmStarted(project string, n int, session string) (Request, e
 		return r, ErrConflict
 	}
 	now := s.now()
-	r.Status, r.Failure, r.Updated = Working, "", now
+	r.Status, r.Failure, r.FailureCode, r.Updated = Working, "", "", now
 	clearQuestion(&r)
 	run := &r.Runs[len(r.Runs)-1]
 	run.State, run.Finished = "running", nil
@@ -674,6 +702,7 @@ func (s Store) Reconcile(project string, n int, session, state string) (Request,
 		// listing or a lost spawn receipt must never use this transition.
 		r.Status = Failed
 		r.Failure = "The agent could not start"
+		r.FailureCode = FailureCodeCouldNotStart
 		recordRun(&r, Failed, s.now())
 		if len(r.Runs) > 0 {
 			r.Runs[len(r.Runs)-1].State = "not_started"
@@ -684,10 +713,12 @@ func (s Store) Reconcile(project string, n int, session, state string) (Request,
 		}
 		r.Status = Working
 		r.Failure = ""
+		r.FailureCode = ""
 		recordRun(&r, "running", s.now())
 	case "finished":
 		r.Status = Failed
 		r.Failure = "The session ended without a result"
+		r.FailureCode = FailureCodeSessionEnded
 		recordRun(&r, Failed, s.now())
 	default:
 		return r, ErrInvalid
@@ -759,7 +790,7 @@ func (s Store) addReply(project string, n int, r Request, agent, body, outcome, 
 	if outcome == Resolved {
 		status = Review
 	}
-	r.Status, r.Failure, r.Delivered = status, "", id
+	r.Status, r.Failure, r.FailureCode, r.Delivered = status, "", "", id
 	clearQuestion(&r)
 	recordRun(&r, outcome, now)
 	return r, s.commit(s.requestPath(project, n), r)

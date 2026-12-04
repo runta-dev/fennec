@@ -446,8 +446,8 @@ struct ProjectBanner: View {
 extension BoardRequest {
     /// The second line of a row: who said what last.
     var latestLine: String {
-        if status_ == .failed, let failure, !failure.isEmpty {
-            return "\(status_.label) · \(BoardFailure.text(failure))"
+        if status_ == .failed, !(failure_code ?? "").isEmpty || !(failure ?? "").isEmpty {
+            return "\(status_.label) · \(BoardFailure.text(code: failure_code, failure: failure))"
         }
         // FEN-545: a request that needs you says what it is waiting on.
         if status_ == .you, let waiting, !waiting.isEmpty {

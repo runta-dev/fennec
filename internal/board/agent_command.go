@@ -54,6 +54,7 @@ type ThreadItem struct {
 	Title       string     `json:"title"`
 	Status      string     `json:"status"`
 	Failure     string     `json:"failure,omitempty"`
+	FailureCode string     `json:"failure_code,omitempty"`
 	Agent       string     `json:"agent,omitempty"`
 	Session     string     `json:"session,omitempty"`
 	RunLocation string     `json:"run_location,omitempty"`
@@ -304,7 +305,7 @@ func agentList(s Store, project string, out io.Writer) error {
 func ThreadItems(p Project, list []Summary) []ThreadItem {
 	items := make([]ThreadItem, 0, len(list))
 	for _, r := range list {
-		items = append(items, ThreadItem{Ref: fmt.Sprintf("%s-%d", p.Key, r.Number), Number: r.Number, Title: r.Title, Status: r.Status, Failure: r.Failure, Agent: r.Agent, Session: r.Session, RunLocation: r.RunLocation, Updated: r.Updated, DoneAt: r.DoneAt})
+		items = append(items, ThreadItem{Ref: fmt.Sprintf("%s-%d", p.Key, r.Number), Number: r.Number, Title: r.Title, Status: r.Status, Failure: r.Failure, FailureCode: r.FailureCode, Agent: r.Agent, Session: r.Session, RunLocation: r.RunLocation, Updated: r.Updated, DoneAt: r.DoneAt})
 	}
 	return items
 }

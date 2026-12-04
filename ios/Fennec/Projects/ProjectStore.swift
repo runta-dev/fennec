@@ -442,6 +442,7 @@ final class ProjectStore {
             guard let pending = pendingReplies["\(project)/\(list[i].number)"]?.filter({ !$0.sent }), !pending.isEmpty else { continue }
             list[i].status = "working"
             list[i].failure = nil
+            list[i].failure_code = nil
             if let last = pending.last?.message { list[i].latest = last }
         }
         // New requests still on their way, or posted after this list was
@@ -851,6 +852,7 @@ final class ProjectStore {
             request.status = "working"
             request.running_since = waiting.last?.message.at ?? request.running_since
             request.failure = nil
+            request.failure_code = nil
         }
     }
 
@@ -889,6 +891,7 @@ final class ProjectStore {
                 r.status = "working"
                 r.running_since = at
                 r.failure = nil
+                r.failure_code = nil
             }
         }
 
@@ -913,6 +916,7 @@ final class ProjectStore {
                 if pendingReplies[key]?.contains(where: { !$0.sent }) != true, let previous {
                     r.status = previous.status
                     r.failure = previous.failure
+                    r.failure_code = previous.failure_code
                 }
                 r.latest = r.messages?.last
             }
@@ -977,6 +981,7 @@ final class ProjectStore {
                 $0.updated = receipt.updated
                 $0.running_since = receipt.running_since
                 $0.failure = receipt.failure
+                $0.failure_code = receipt.failure_code
                 $0.closed = receipt.closed
             }
             saveCache()
@@ -1285,7 +1290,7 @@ extension ProjectStore {
         if !body.isEmpty || !images.isEmpty {
             append { BoardMessage(id: $0, author: author, body: body, at: at(), attachments: images.isEmpty ? nil : images) }
         }
-        demoUpdate(project, number) { $0.status = "working"; $0.running_since = at(); $0.failure = nil; $0.agent = agent }
+        demoUpdate(project, number) { $0.status = "working"; $0.running_since = at(); $0.failure = nil; $0.failure_code = nil; $0.agent = agent }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(4.5))
             guard let self, self.thread(project, number)?.status == "working" else { return }

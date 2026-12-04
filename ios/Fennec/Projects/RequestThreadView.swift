@@ -382,10 +382,9 @@ struct LiveCard: View {
 struct FailureCard: View {
     var request: BoardRequest
     var body: some View {
-        let failure = request.failure ?? ""
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.circle").regularIconWeight().foregroundStyle(Theme.danger)
-            Text(BoardFailure.text(failure))
+            Text(BoardFailure.text(code: request.failure_code, failure: request.failure))
                 .font(.system(size: 13.5)).foregroundStyle(Theme.fg)
             Spacer(minLength: 0)
         }

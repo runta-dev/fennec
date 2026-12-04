@@ -869,31 +869,13 @@ fn classify_record(ev: &WakeRecord) -> Option<RoutineGroupKind> {
         return None;
     }
     match ev.kind.as_str() {
-        "highlight" | "decision" | "fix" | "answered" => return None,
-        "accepted" => return Some(RoutineGroupKind::Accepted),
-        "filed" => return Some(RoutineGroupKind::Filed),
-        "update" => return Some(RoutineGroupKind::Updated),
-        _ => {}
+        "accepted" => Some(RoutineGroupKind::Accepted),
+        "filed" => Some(RoutineGroupKind::Filed),
+        "update" => Some(RoutineGroupKind::Updated),
+        // Highlights ("highlight", "decision", "fix", "answered") and any
+        // custom or untyped summary render as individual timeline items.
+        _ => None,
     }
-    let s = ev.summary.as_str();
-    if s.contains("Answered your message") || s.contains("Asked a question") {
-        return None;
-    }
-    if s.starts_with("Self-accepted") || s.starts_with("Accepted") {
-        return Some(RoutineGroupKind::Accepted);
-    }
-    if s.starts_with("Filed ") {
-        return Some(RoutineGroupKind::Filed);
-    }
-    if s.starts_with("Followed up")
-        || s.starts_with("Updated ")
-        || s.starts_with("Acted on ")
-        || s.starts_with("Reviewed ")
-    {
-        return Some(RoutineGroupKind::Updated);
-    }
-    // Any custom owner-written sentence is treated as a highlight.
-    None
 }
 
 fn build_month_nodes<'a>(month_idx: usize, events: &[&'a WakeRecord]) -> Vec<TimelineNode<'a>> {

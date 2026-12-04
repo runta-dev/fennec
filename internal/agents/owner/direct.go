@@ -162,6 +162,9 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 		}
 		done := []chatMessage{{Role: "assistant", Content: text, ToolCalls: m.ToolCalls}}
 		finished, failed, needsResults := false, false, false
+		if r.tools.postRefused == nil {
+			r.tools.postRefused = new(bool)
+		}
 		for index, call := range m.ToolCalls {
 			out, err := r.call(ctx, call.Function.Name, call.Function.Arguments)
 			if toolNeedsInspection(call.Function.Name, call.Function.Arguments) {
@@ -178,7 +181,7 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 				failed = true
 				out = "Error: " + err.Error()
 			}
-			if call.Function.Name == "post" && strings.Contains(out, " No Mark done for ") {
+			if call.Function.Name == "post" && r.tools.postRefused != nil && *r.tools.postRefused {
 				failed = true
 			}
 			if r.toolResults == nil {

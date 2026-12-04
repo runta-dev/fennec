@@ -41,7 +41,7 @@ func requestListSummary(summary Summary) RequestListSummary {
 		DoneAt:       request.DoneAt,
 		RunningSince: request.RunningSince,
 		Agent:        request.Agent, Session: request.Session, RunLocation: request.RunLocation,
-		Failure: request.Failure, Votes: request.Votes,
+		Failure: request.Failure, FailureCode: request.FailureCode, Votes: request.Votes,
 	}
 	if summary.Latest != nil {
 		latest := summary.Latest

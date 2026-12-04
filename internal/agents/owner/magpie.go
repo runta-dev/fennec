@@ -357,6 +357,8 @@ type chatReply struct {
 	} `json:"choices"`
 	Error *struct {
 		Message string `json:"message"`
+		Type    string `json:"type"`
+		Code    string `json:"code"`
 	} `json:"error"`
 }
 
@@ -462,7 +464,11 @@ func (m *Magpie) chatIn(ctx context.Context, model, session string, messages []c
 				return reply, &modelError{model: model, err: fmt.Errorf("Magpie's answer: %v", err)}
 			}
 			if reply.Error != nil {
-				return reply, &modelError{model: model, err: errors.New(reply.Error.Message)}
+				code := reply.Error.Code
+				if code == "" {
+					code = reply.Error.Type
+				}
+				return reply, &modelError{model: model, code: code, err: errors.New(reply.Error.Message)}
 			}
 			if len(reply.Choices) == 0 {
 				return reply, &modelError{model: model, err: errors.New("Magpie's answer has no choices")}
@@ -494,23 +500,23 @@ func (m *Magpie) chatIn(ctx context.Context, model, session string, messages []c
 type modelError struct {
 	model  string
 	status int
+	code   string
 	err    error
 }
 
 func (e *modelError) TelemetryKind() string {
-	text := strings.ToLower(e.err.Error())
-	switch {
-	case strings.Contains(text, "quota") || strings.Contains(text, "allowance") || strings.Contains(text, "credit"):
+	switch strings.ToLower(strings.TrimSpace(e.code)) {
+	case "insufficient_quota", "quota_exceeded", "billing_hard_limit_reached":
 		return "quota"
-	case e.status != 0:
-		return telemetry.StatusKind(e.status)
-	case strings.Contains(text, "auth") || strings.Contains(text, "signed out"):
+	case "authentication_error", "invalid_api_key", "unauthorized":
 		return "auth"
-	case strings.Contains(text, "rate limit"):
+	case "rate_limit_exceeded", "rate_limit_error":
 		return "rate_limited"
-	default:
-		return "provider"
 	}
+	if e.status != 0 {
+		return telemetry.StatusKind(e.status)
+	}
+	return "provider"
 }
 
 func (e *modelError) Error() string { return e.err.Error() }

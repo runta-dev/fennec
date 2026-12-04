@@ -50,18 +50,18 @@ func StartRun(ctx context.Context, store board.Store, executor Executor, command
 	defer func() { trace.log(fmt.Sprintf("%s-%d", p.Key, request.Number), time.Since(filed), err) }()
 	mark(ctx, "handoff")
 	if len(request.Messages) == 0 {
-		_, err := store.FailStart(p.ID, request.Number, request.Session, MissingMessagesFailure)
+		_, err := store.FailStartWithCode(p.ID, request.Number, request.Session, board.FailureCodeMessagesMissing, MissingMessagesFailure)
 		return err
 	}
 	if !store.AttachmentsReady(request) {
-		_, err := store.FailStart(p.ID, request.Number, request.Session, MissingImagesFailure)
+		_, err := store.FailStartWithCode(p.ID, request.Number, request.Session, board.FailureCodeImagesMissing, MissingImagesFailure)
 		return err
 	}
 	if failure := readinessFailure(store.Home, request.Agent, request.RunLocation); failure != "" {
 		if request.Model != "" {
 			failure = ModelAgentFailure(request.Agent, request.Model, failure)
 		}
-		_, err := store.FailStart(p.ID, request.Number, request.Session, failure)
+		_, err := store.FailStartWithCode(p.ID, request.Number, request.Session, board.FailureCodeAgentSignIn, failure)
 		return err
 	}
 	ref := fmt.Sprintf("%s-%d", p.Key, request.Number)
@@ -117,7 +117,11 @@ func startFailed(store board.Store, project string, number int, session string, 
 	}
 	// The run stays Unknown (a lost receipt is never replayed), but the
 	// request says why it did not start: the log of this process may be gone.
-	_, err = store.FailWith(project, number, session, StartFailure(err))
+	code := board.FailureCodeCouldNotStart
+	if err == nil {
+		code = board.FailureCodeUnconfirmed
+	}
+	_, err = store.FailWithCode(project, number, session, code, StartFailure(err))
 	return err
 }
 

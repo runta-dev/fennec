@@ -23,6 +23,17 @@ const (
 	WakeCauseScheduled   = "scheduled"
 )
 
+// Wake kind constants classifying timeline records without parsing English summaries (FEN-938).
+const (
+	WakeKindHighlight = "highlight"
+	WakeKindDecision  = "decision"
+	WakeKindFix       = "fix"
+	WakeKindAnswered  = "answered"
+	WakeKindAccepted  = "accepted"
+	WakeKindFiled     = "filed"
+	WakeKindUpdate    = "update"
+)
+
 // WakeThreadRef is a clickable thread reference associated with a wake.
 type WakeThreadRef struct {
 	Ref    string `json:"ref"`
@@ -41,6 +52,7 @@ type WakeRecord struct {
 	Detail    string          `json:"detail,omitempty"`
 	Kind      string          `json:"kind,omitempty"`
 	Highlight bool            `json:"highlight,omitempty"`
+	Noop      bool            `json:"noop,omitempty"`
 	Threads   []WakeThreadRef `json:"threads,omitempty"`
 	Messages  []int           `json:"messages,omitempty"`
 	Tokens    int             `json:"tokens,omitempty"`
@@ -233,7 +245,7 @@ func (s Store) Wakeups(project string, tzOffsetMinutes int, before time.Time, li
 	timeline := ownerActivityRecords(mainDir, startUTC)
 	if len(timeline) == 0 {
 		for _, rec := range records {
-			if isNoopAutoSummary(rec.Summary) {
+			if rec.Noop {
 				continue
 			}
 			timeline = append(timeline, rec)
@@ -276,15 +288,6 @@ func ownerActivityRecords(mainDir string, since time.Time) []WakeRecord {
 		})
 	}
 	return out
-}
-
-func isNoopAutoSummary(summary string) bool {
-	switch summary {
-	case "Checked monitor event", "Checked project", "Reviewed Roadmap", "Checked thread event", "Checked external messages":
-		return true
-	default:
-		return false
-	}
 }
 
 func readWakeLog(path string, since time.Time) []WakeRecord {
@@ -389,7 +392,7 @@ func legacyToWakeRecord(u legacyUsageLine, msgByID map[int]MainMessage) WakeReco
 			}
 		}
 	}
-	summary := summarizeLegacyWake(causes, personMsgIDs, threads, u.ToolResults)
+	summary, kind, noop := summarizeLegacyWake(causes, personMsgIDs, threads, u.ToolResults)
 	tokens := u.Usage.Input + u.Usage.CacheRead + u.Usage.CacheWrite + u.Usage.Output
 	return WakeRecord{
 		ID:       fmt.Sprintf("u-%d", u.At.UTC().UnixNano()),
@@ -397,6 +400,8 @@ func legacyToWakeRecord(u legacyUsageLine, msgByID map[int]MainMessage) WakeReco
 		Finished: u.Finished.UTC(),
 		Causes:   causes,
 		Summary:  summary,
+		Kind:     kind,
+		Noop:     noop,
 		Threads:  threads,
 		Messages: u.MessageIDs,
 		Tokens:   tokens,
@@ -441,7 +446,7 @@ func normalizeLegacyCauses(raw []string, msgIDs []int, msgByID map[int]MainMessa
 	return causes
 }
 
-func summarizeLegacyWake(causes []string, personMsgIDs []int, threads []WakeThreadRef, tools map[string]json.RawMessage) string {
+func summarizeLegacyWake(causes []string, personMsgIDs []int, threads []WakeThreadRef, tools map[string]json.RawMessage) (summary, kind string, noop bool) {
 	var parts []string
 	_, hasPost := tools["post"]
 	_, hasThread := tools["thread"]
@@ -453,14 +458,19 @@ func summarizeLegacyWake(causes []string, personMsgIDs []int, threads []WakeThre
 	if len(personMsgIDs) > 0 {
 		if hasPost {
 			parts = append(parts, fmt.Sprintf("Answered your message #%d", personMsgIDs[0]))
+			kind = WakeKindAnswered
 		} else {
 			parts = append(parts, fmt.Sprintf("Handled your message #%d", personMsgIDs[0]))
 		}
 	} else if slices.Contains(causes, WakeCausePerson) && hasPost {
 		parts = append(parts, "Answered your message")
+		kind = WakeKindAnswered
 	}
 	if hasForm {
 		parts = append(parts, "Asked a question")
+		if kind == "" {
+			kind = WakeKindDecision
+		}
 	}
 	if len(threads) > 0 {
 		if hasThread {
@@ -468,8 +478,14 @@ func summarizeLegacyWake(causes []string, personMsgIDs []int, threads []WakeThre
 		} else {
 			parts = append(parts, fmt.Sprintf("Reviewed %s", threads[0].Ref))
 		}
+		if kind == "" {
+			kind = WakeKindUpdate
+		}
 	} else if hasThread {
 		parts = append(parts, "Updated threads")
+		if kind == "" {
+			kind = WakeKindUpdate
+		}
 	}
 	if hasDiscord {
 		parts = append(parts, "Replied on Discord")
@@ -479,22 +495,25 @@ func summarizeLegacyWake(causes []string, personMsgIDs []int, threads []WakeThre
 	}
 	if hasKnowledge && len(parts) < 2 {
 		parts = append(parts, "Updated project notes")
+		if kind == "" {
+			kind = WakeKindUpdate
+		}
 	}
 	if len(parts) == 0 {
 		switch {
 		case slices.Contains(causes, WakeCauseExternal):
-			return "Checked external messages"
+			return "Checked external messages", "", true
 		case slices.Contains(causes, WakeCauseMonitor):
-			return "Checked monitor event"
+			return "Checked monitor event", "", true
 		case slices.Contains(causes, WakeCauseWorkSession):
-			return "Reviewed Roadmap"
+			return "Reviewed Roadmap", "", true
 		case slices.Contains(causes, WakeCauseThread):
-			return "Checked thread event"
+			return "Checked thread event", "", true
 		case hasPost:
-			return "Posted in channel"
+			return "Posted in channel", "", false
 		default:
-			return "Checked project"
+			return "Checked project", "", true
 		}
 	}
-	return strings.Join(parts, " · ")
+	return strings.Join(parts, " · "), kind, false
 }

@@ -207,34 +207,35 @@ struct BoardRelated: Codable, Hashable, Identifiable {
     }
 }
 
-/// FEN-687: the catalog key for a request's `failure`, the same table as
-/// Desktop's `board::failure_key`. The board keeps English reasons, some
-/// followed by the raw start or delivery error, for the agents that read it;
-/// the person sees fixed, translated copy, never the raw text.
+/// FEN-938: the catalog key for a request's structured `failure_code`, matching
+/// Desktop's `board::failure_key`. The board keeps English `failure` text for
+/// agents and older clients; the person sees fixed, translated copy keyed by
+/// `failure_code`, never the raw error text.
 enum BoardFailure {
-    static let prefixes: [(String, String)] = [
-        ("The agent stopped without reporting back", "desktop.stalled"),
-        ("Stopped before the agent reported back", "desktop.failure_stopped"),
-        ("The session ended without a result", "desktop.failure_session_ended"),
-        ("The agent could not start", "desktop.failure_could_not_start"),
-        ("The session could not start", "desktop.failure_could_not_start"),
-        ("Execution could not be confirmed", "desktop.failure_unconfirmed"),
-        ("queued, not submitted", "desktop.failure_not_submitted"),
-        ("No agent to work on it", "desktop.failure_no_agent"),
-        ("Its images did not reach", "desktop.failure_images_missing"),
-        ("Its messages did not reach", "desktop.failure_messages_missing"),
-    ]
-
-    /// An empty failure is the stalled one (the agent never said why).
-    static func key(_ failure: String) -> String {
-        if failure.isEmpty { return "desktop.stalled" }
-        // FEN-910: "<Agent> is not signed in on <where>. Sign in from the Fennec
-        // app or `fen agent login …`" starts with the agent's name.
-        if failure.contains(". Sign in from the Fennec app") { return "desktop.failure_agent_sign_in" }
-        return prefixes.first { failure.hasPrefix($0.0) }?.1 ?? "desktop.failure_other"
+    /// An empty failure_code with an empty failure is the stalled case (the agent
+    /// never said why); unknown or missing codes with a non-empty failure fall
+    /// back to generic copy.
+    static func key(code: String?, failure: String? = nil) -> String {
+        switch code ?? "" {
+        case "stalled": "desktop.stalled"
+        case "stopped": "desktop.failure_stopped"
+        case "session_ended": "desktop.failure_session_ended"
+        case "could_not_start": "desktop.failure_could_not_start"
+        case "unconfirmed": "desktop.failure_unconfirmed"
+        case "not_submitted": "desktop.failure_not_submitted"
+        case "no_agent": "desktop.failure_no_agent"
+        case "images_missing": "desktop.failure_images_missing"
+        case "messages_missing": "desktop.failure_messages_missing"
+        case "agent_sign_in": "desktop.failure_agent_sign_in"
+        case "":
+            (failure ?? "").isEmpty ? "desktop.stalled" : "desktop.failure_other"
+        default: "desktop.failure_other"
+        }
     }
 
-    static func text(_ failure: String) -> String { L10n.text(key(failure)) }
+    static func text(code: String?, failure: String? = nil) -> String {
+        L10n.text(key(code: code, failure: failure))
+    }
 }
 
 struct BoardRequestPage: Codable, Hashable {
@@ -253,6 +254,7 @@ struct BoardRequest: Codable, Hashable, Identifiable {
     var updated: String?
     var running_since: String?
     var failure: String?
+    var failure_code: String?
     var agent: String?
     /// The model the thread asked for with its agent (FEN-743); empty is
     /// the agent's own default.
@@ -374,7 +376,7 @@ struct AgendaSection: Codable, Hashable {
         case "working", "now": return "working"
         case "next", "later": return "next"
         case "done": return "done"
-        default: return Self.role(forHeading: title)
+        default: return ""
         }
     }
 
@@ -405,25 +407,6 @@ struct AgendaSection: Codable, Hashable {
                 return leftRank != rightRank ? leftRank < rightRank : left.offset < right.offset
             }
             .map(\.element)
-    }
-
-    static func role(forHeading heading: String) -> String {
-        let normalized = heading.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        switch normalized {
-        case "goals", "goal", "目标": return "goal"
-        case "working", "进行中": return "working"
-        case "next", "接下来": return "next"
-        case "shipped", "已交付", "recently done", "最近完成", "done": return "done"
-        default: break
-        }
-        let legacy: [(String, String)] = [
-            ("direction", "goal"), ("方向", "goal"), ("what the project is for", "goal"),
-            ("routines", "working"), ("dirty work", "working"),
-            ("upcoming milestones", "next"), ("后续里程碑", "next"), ("not now", "next"),
-        ]
-        if let hit = legacy.first(where: { normalized == $0.0 }) { return hit.1 }
-        if let hit = legacy.first(where: { normalized.contains($0.0) }) { return hit.1 }
-        return ""
     }
 }
 
