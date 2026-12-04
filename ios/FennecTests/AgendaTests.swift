@@ -95,4 +95,19 @@ final class AgendaTests: XCTestCase {
         XCTAssertNil(quote.messageID)
         XCTAssertEqual(quote.body, "Ship Apple Sign-In in production")
     }
+
+    func testRoadmapKeyResultsAndThreadsKeepReadableLines() {
+        let dated = AgendaSection(title: "OKR (12-04 → 12-17)", role: "now", body: "")
+        XCTAssertEqual(dated.displayTitle, "OKR")
+        let result = AgendaKeyResult(
+            id: "O1·KR1", title: "Rescues", line: "KR1 Rescues: 3 → 1 (baseline: 5)",
+            current: "3", target: "1", progress: 0.5, done: false
+        )
+        XCTAssertEqual(result.displayLine, "O1·KR1 Rescues: 3 → 1 (baseline: 5)")
+        XCTAssertEqual(
+            AgendaThread.parse("Retry stalled dispatch (FEN-814)"),
+            AgendaThread(text: "Retry stalled dispatch", reference: "FEN-814", number: 814)
+        )
+        XCTAssertNil(AgendaThread.parse("No thread reference"))
+    }
 }

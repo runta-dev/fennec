@@ -1083,17 +1083,17 @@ extension QueueStore {
         store.knowledgeNotes["fennec/AGENDA"] = KnowledgeConcept(
             id: "AGENDA", type: "Agenda", title: "AGENDA.md", fixed: true,
             sections: [
-                AgendaSection(title: "OKR", role: "now", body: "", objectives: [
+                AgendaSection(title: "OKR (12-04 → 12-17)", role: "now", body: "", objectives: [
                     AgendaObjective(id: "O1", title: "Trust agents to finish the work", results: [
                         AgendaKeyResult(id: "O1·KR1", title: "Human rescues per week", line: "KR1 Human rescues per week: 3 → 1 (baseline: 5)", current: "3", target: "1", progress: 0.5, done: false),
                         AgendaKeyResult(id: "O1·KR2", title: "Recovery after disconnect verified", line: "KR2 Recovery after disconnect verified", progress: 1, done: true),
                         AgendaKeyResult(id: "O1·KR3", title: "Time to review", line: "KR3 Time to review: 8 h → 4 h (baseline: 16 h)", current: "8 h", target: "4 h", progress: 2.0 / 3.0, done: false),
                     ]),
                 ]),
-                AgendaSection(title: "Working", role: "working", body: "- [ ] [O1·KR1] Recover interrupted work\n  - [ ] Retry stalled dispatch (FEN-814)"),
+                AgendaSection(title: "Working", role: "working", body: "- [ ] [O1·KR1] Recover interrupted work\n  - [ ] Retry stalled dispatch (THI-121)"),
                 AgendaSection(title: "Next", role: "next", body: "- [ ] [O1·KR3] Shorten the review loop"),
                 AgendaSection(title: "Backlog", role: "later", body: "- [ ] [O1·KR1] Tune recovery under load"),
-                AgendaSection(title: "Shipped", role: "done", body: "- [x] [O1·KR2] Recovery verified on mobile\n  - [x] Reconnect after sleep (FEN-813)"),
+                AgendaSection(title: "Shipped", role: "done", body: "- [x] [O1·KR2] Recovery verified on mobile\n  - [x] Reconnect after sleep (THI-115)"),
             ]
         )
         store.me = "you"

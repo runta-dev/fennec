@@ -19,8 +19,10 @@ final class RoadmapUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["agenda-section-now"].waitForExistence(timeout: 5))
         XCTAssertEqual(app.staticTexts["agenda-section-now"].label, "OKR")
         XCTAssertTrue(app.staticTexts["agenda-objective-O1"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["O1·KR1"].exists)
-        XCTAssertTrue(app.staticTexts["50%"].exists)
+        XCTAssertTrue(app.staticTexts["O1·KR1 Human rescues per week: 3 → 1 (baseline: 5)"].exists)
+        XCTAssertTrue(app.images["agenda-kr-done-O1·KR2"].exists)
+        XCTAssertFalse(app.staticTexts["50%"].exists)
+        XCTAssertFalse(app.staticTexts["In progress"].exists)
         XCTAssertFalse(app.staticTexts["agenda-section-goal"].exists)
         let screenshot = app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
@@ -37,6 +39,13 @@ final class RoadmapUITests: XCTestCase {
             for _ in 0..<4 where !heading.isHittable { app.swipeUp() }
             XCTAssertTrue(heading.exists)
             XCTAssertEqual(heading.label, title)
+            if id == "working" {
+                let initiative = app.buttons["[O1·KR1] Recover interrupted work"]
+                XCTAssertTrue(initiative.exists)
+                initiative.tap()
+                XCTAssertTrue(app.staticTexts["agenda-thread-THI-121"].exists)
+                XCTAssertTrue(app.descendants(matching: .any)["agenda-running-121"].exists)
+            }
         }
     }
 

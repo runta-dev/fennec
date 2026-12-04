@@ -27,7 +27,8 @@
 //! `t` of its ease, 0..1, `off` lets go; preview only),
 //! `motion-pin:<t>` (FEN-436: transitions started next hold at progress t,
 //! `off` lets go; preview only), `agenda-open` (FEN-482: every folding agenda item
-//! of the shown project opened; preview only), `theme:<dark|light>` (the theme switch, as
+//! of the shown project opened; preview only), `agenda-open:<block>` (one folding
+//! agenda item opened by its document block index), `theme:<dark|light>` (the theme switch, as
 //! Settings makes it; preview only),
 //! `language:<en-US|zh-CN>` (window-only language; preview/background shots),
 //! `main-wait:<loading|connecting|reveal>` (FEN-384: the shown channel

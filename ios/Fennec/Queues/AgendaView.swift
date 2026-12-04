@@ -48,6 +48,22 @@ enum AgendaLine: Equatable {
     }
 }
 
+struct AgendaThread: Equatable {
+    var text: String
+    var reference: String
+    var number: Int
+
+    static func parse(_ line: String) -> AgendaThread? {
+        guard line.last == ")", let open = line.lastIndex(of: "(") else { return nil }
+        let fields = line[line.index(after: open)..<line.index(before: line.endIndex)]
+        guard let field = fields.split(whereSeparator: { ",，、".contains($0) }).last else { return nil }
+        let reference = String(field).trimmingCharacters(in: .whitespaces)
+        let parts = reference.split(separator: "-")
+        guard parts.count == 2, !parts[0].isEmpty, let number = Int(parts[1]) else { return nil }
+        return AgendaThread(text: String(line[..<open]).trimmingCharacters(in: .whitespaces), reference: reference, number: number)
+    }
+}
+
 private struct RoadmapQuoteSheet: Identifiable {
     let id = UUID()
     let text: String
@@ -147,42 +163,28 @@ struct AgendaView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("agenda-objective-\(objective.id)")
                     ForEach(objective.results) { result in
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(result.id).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                                Text(result.title).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            HStack(spacing: 6) {
-                                if let current = result.current, let target = result.target {
-                                    Text(current).monospacedDigit()
-                                    Text("→").foregroundStyle(.secondary)
-                                    Text(target).monospacedDigit().fontWeight(.medium)
-                                }
-                                Spacer(minLength: 0)
-                                if let progress = result.progress {
-                                    Text(progress, format: .percent.precision(.fractionLength(0))).monospacedDigit()
-                                } else {
-                                    Text(L10n.text(result.done ? "desktop.agenda_kr_done" : "desktop.agenda_kr_pending"))
+                        HStack(alignment: .top, spacing: 8) {
+                            Group {
+                                if result.done {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 12, weight: .medium))
+                                        .foregroundStyle(.secondary)
+                                        .accessibilityIdentifier("agenda-kr-done-\(result.id)")
                                 }
                             }
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
-                            if let progress = result.progress {
-                                GeometryReader { geometry in
-                                    ZStack(alignment: .leading) {
-                                        Capsule().fill(Color.primary.opacity(0.08))
-                                        Capsule().fill(Color.primary.opacity(0.5))
-                                            .frame(width: geometry.size.width * min(1, max(0, progress)))
-                                    }
-                                }.frame(height: 3)
-                                .accessibilityValue(Text(progress, format: .percent))
-                            }
+                            .frame(width: 14, height: 20)
+                            Text(result.displayLine)
+                                .font(.system(size: 13))
+                                .foregroundStyle(result.done ? .secondary : .primary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(.vertical, 3)
                         .contextMenu {
-                            Button { quoting = RoadmapQuoteSheet(text: "\(result.id) \(result.line)") } label: {
+                            Button { quoting = RoadmapQuoteSheet(text: result.displayLine) } label: {
                                 Label(L10n.text("desktop.main_quote_reply"), systemImage: "arrowshape.turn.up.left")
                             }
-                            Button { UIPasteboard.general.string = "\(result.id) \(result.line)" } label: {
+                            Button { UIPasteboard.general.string = result.displayLine } label: {
                                 Label(L10n.text("desktop.context_copy_text"), systemImage: "doc.on.doc")
                             }
                         }
@@ -216,10 +218,12 @@ struct AgendaView: View {
     @ViewBuilder
     private func initiativeText(_ text: String) -> some View {
         if text.hasPrefix("[O"), let end = text.range(of: "] "), text[..<end.lowerBound].contains("·KR") {
-            VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top, spacing: 8) {
                 Text(String(text[text.index(after: text.startIndex)..<end.lowerBound]))
                     .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                    .padding(.top, 2).fixedSize()
                 MarkdownText(text: String(text[end.upperBound...]))
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
             MarkdownText(text: text)
@@ -236,6 +240,8 @@ struct AgendaView: View {
                 ForEach(visibleLines(lines), id: \.offset) { index, line in
                     switch line {
                     case let .item(depth, check, text):
+                        let thread = depth > 0 ? AgendaThread.parse(text) : nil
+                        let request = thread.flatMap { ref in queues.list(projectID).first { $0.number == ref.number } }
                         HStack(alignment: .top, spacing: 8) {
                             if hasChildren(lines, at: index) {
                                 Button {
@@ -248,10 +254,17 @@ struct AgendaView: View {
                                 .accessibilityLabel(text)
                                 .accessibilityValue(L10n.text(expanded.contains(text) ? "desktop.agenda_expanded" : "desktop.agenda_collapsed"))
                             }
-                            itemMark(check)
-                            initiativeText(text)
-                                .foregroundStyle(check == true ? .secondary : .primary)
+                            itemMark(check, request: request)
+                            initiativeText(thread?.text ?? text)
+                                .foregroundStyle(check == true || request?.status_ == .resolved ? .secondary : .primary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                            if let thread {
+                                Spacer(minLength: 4)
+                                Text(thread.reference)
+                                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                                    .fixedSize()
+                                    .accessibilityIdentifier("agenda-thread-\(thread.reference)")
+                            }
                         }
                         .padding(.leading, CGFloat(depth) * 18)
                         .padding(.vertical, 2)
@@ -269,12 +282,19 @@ struct AgendaView: View {
     }
 
     @ViewBuilder
-    private func itemMark(_ check: Bool?) -> some View {
-        if let checked = check {
-            Image(systemName: checked ? "checkmark.square.fill" : "square")
-                .font(.system(size: 13))
-                .foregroundStyle(.secondary)
-                .frame(width: 16, height: 20)
+    private func itemMark(_ check: Bool?, request: BoardRequest? = nil) -> some View {
+        if check != nil {
+            if check == false, request?.status_.running == true {
+                ProgressView().controlSize(.mini).tint(Theme.accent)
+                    .frame(width: 16, height: 20)
+                    .accessibilityIdentifier("agenda-running-\(request?.number ?? 0)")
+            } else {
+                let checked = check == true || request?.status_ == .resolved
+                Image(systemName: checked ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 13))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 20)
+            }
         } else {
             Circle()
                 .fill(.secondary)
