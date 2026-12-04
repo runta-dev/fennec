@@ -203,7 +203,13 @@ function providerInput(parent, title, type, submit, options) {
   label.append(input);
   const button = providerButton('continue', null);
   button.type = 'submit';
-  form.append(label, button, providerButton('cancel', () => { form.remove(); delete parent.dataset.editing; }));
+  form.append(label, button, providerButton('cancel', () => {
+    if (parent.classList.contains('provider-signin') && !parent.dataset.running) {
+      const owner = parent.closest('.provider-management');
+      if (owner) delete owner.dataset.editing;
+      parent.remove();
+    } else { form.remove(); delete parent.dataset.editing; }
+  }));
   form.onsubmit = async event => {
     event.preventDefault();
     button.disabled = true;
@@ -221,11 +227,12 @@ function providerSignIn(parent, agent, user = '') {
   const box = document.createElement('div');
   box.className = 'provider-signin';
   parent.append(box);
+  const cancel = () => { box.remove(); delete parent.dataset.editing; };
   const plugin = providerManagement?.plugins?.find(item => item.id === agent);
   if (plugin) {
     for (const [method, spec] of plugin.methods.entries()) {
       const button = providerButton('sign_in', async () => {
-        box.replaceChildren();
+        box.replaceChildren(providerButton('cancel', cancel));
         try { await providerPluginPrompt(box, plugin.pid, method, spec, {}, user); }
         catch { providerMessage(box, providerText('provider_action_failed')); }
       });
@@ -236,7 +243,7 @@ function providerSignIn(parent, agent, user = '') {
   } else {
     providerRequest('/api/signin', {agent, user, linkOnly:true}).then(state => providerFollowSignIn(box, state)).catch(() => providerMessage(box, providerText('provider_action_failed')));
   }
-  box.append(providerButton('cancel', () => { box.remove(); delete parent.dataset.editing; }));
+  box.append(providerButton('cancel', cancel));
 }
 
 async function providerPluginPrompt(box, provider, method, spec, inputs, user, answer = {}) {
@@ -258,6 +265,7 @@ async function providerFollowSignIn(box, initial) {
     return;
   }
   const flow = {stopped:false};
+  box.dataset.running = 'true';
   providerFlows.add(flow);
   let state = initial;
   let opened = '';
