@@ -16,7 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	"fennec/internal/agents/owner"
 	"fennec/internal/board"
 	"fennec/internal/telemetry"
 )
@@ -49,7 +48,7 @@ func serve() error {
 	model := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.URL.Path == "/v1/models" {
-			json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"id": owner.OwnerModels[0], "magpie_label": "QA model"}}})
+			json.NewEncoder(w).Encode(map[string]any{"data": []any{map[string]any{"id": board.PreferredModels["claude"], "magpie_label": "QA model"}}})
 			return
 		}
 		if r.URL.Path != "/v1/chat/completions" {

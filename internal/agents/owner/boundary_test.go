@@ -38,8 +38,6 @@ func TestOwnerImportsOnlyTheBoardAndIngestionTypes(t *testing.T) {
 
 // Only the queue service's entry point starts the owner agent; the queue
 // service's packages (board, queuescheduler, ingestion, …) never import it.
-// The owner telemetry QA harness (FEN-846), which runs only in its isolated
-// container, may read the owner's model list.
 func TestOnlyTheServiceEntryPointImportsOwner(t *testing.T) {
 	const self = "fennec/internal/agents/owner"
 	root, err := filepath.Abs("../../..")
@@ -84,11 +82,35 @@ func TestOnlyTheServiceEntryPointImportsOwner(t *testing.T) {
 		}
 	}
 	for dir := range importers {
-		if dir != "cmd/fennec-terminal" && dir != "cmd/owner-telemetry-qa" {
+		if dir != "cmd/fennec-terminal" {
 			t.Errorf("%s imports the owner agent; hand it what it needs through owner.Deps in cmd/fennec-terminal instead", dir)
 		}
 	}
 	if !importers["cmd/fennec-terminal"] {
 		t.Error("cmd/fennec-terminal no longer starts the owner agent")
+	}
+}
+
+// telemetry is allowed to the owner agent only as a leaf (FEN-828): it must
+// not import any Fennec package, or the owner could reach the queue service
+// through it.
+func TestTelemetryStaysALeaf(t *testing.T) {
+	files, _ := filepath.Glob("../../telemetry/*.go")
+	if len(files) == 0 {
+		t.Fatal("internal/telemetry not found")
+	}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, spec := range f.Imports {
+			if path, _ := strconv.Unquote(spec.Path.Value); strings.HasPrefix(path, "fennec/") {
+				t.Errorf("%s imports %s; telemetry must stay a leaf for the owner agent to use it", filepath.Base(file), path)
+			}
+		}
 	}
 }
