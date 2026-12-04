@@ -12,6 +12,6 @@ ExecStartPre=/bin/sh -c 'git diff --quiet && git diff --cached --quiet && git fe
 ExecStart=/bin/sh /root/repos/runta-dev/fennec-delivery-runtime/scripts/deliver-macos-batch.sh
 Environment=PATH=/root/.local/fennec/bin:/usr/local/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 SuccessExitStatus=75
-TimeoutStartSec=45min
+TimeoutStartSec=100min
 KillMode=control-group
 Nice=10

@@ -114,7 +114,7 @@ artifacts as fresh warm builds, or infer a zero waiting peak from an empty
 registry. Those metrics require a complete observation window.
 
 The batch setup builds `dev-build-record`, `dev-build-metrics` and
-`batch-acceptance` alongside the controller under `STATE/tools/SOURCE_SHA/`.
+`dev-build-ready` alongside the controller under `STATE/tools/SOURCE_SHA/`.
 Development threads reuse these binaries without compiling them. Run
 `dev-build-metrics --state STATE --window 24h` to produce one JSON line.
 It reports sample counts, warm-build and verified-push-to-ready p95 in
@@ -148,10 +148,17 @@ previous run:
 1. `dev-build-ready` on Jarvis, over a plain read-only ssh call (no build-exec
    admission, so a busy Jarvis never delays delivery), selects the newest
    successful Desktop package on main by ancestry.
-2. The signed bundle and its `commit` file stream by tar (symlinks and the
-   bundle seal survive) from Jarvis through the cloud computer into
-   `~/.cache/fennec-dev-install/delivered-artifacts/SHA-desktop1` on the
-   MacBook, where `codesign --verify --deep --strict` checks it.
+2. The signed bundle is staged on the cloud computer
+   (`~/.cache/fennec-delivery/stage/SHA-desktop1`, about two minutes from
+   Jarvis, kept for retries). The cloud-to-MacBook relay carries only about
+   125 KB/s (measured 2026-12-04), so the whole 150 MB bundle would take about
+   20 minutes. Instead the service hashes every file on both sides and sends
+   only the files that differ from the installed app, gzip-compressed, plus the
+   full file list. The MacBook rebuilds the bundle in
+   `~/.cache/fennec-dev-install/delivered-artifacts/SHA-desktop1` from an APFS
+   clone of `/Applications/Fennec.app`, applies the changed files, removes
+   files absent from the new bundle, and checks it with
+   `codesign --verify --deep --strict`. A broken transfer exits 75 and retries.
 3. The MacBook's worktree `~/repos/runta-dev/fennec-delivery`, checked out at
    the package commit, runs `dev-install-mac.sh` with
    `FENNEC_DEV_REUSE_ONLY=1` (never compiles on the MacBook) and
@@ -170,8 +177,9 @@ service exit 75 and retry; a package whose install failed twice is skipped
 until a newer one exists. Packages touching `ios/` still go to TestFlight from
 the thread. Build-to-installed time is `installed_at - built_at` in the ledger.
 
-`scripts/run-macos-acceptance.sh` (Tart VM, FEN-816 consumer) remains as an
-optional manual check with no timer; nothing waits for it.
+The former Tart VM acceptance service (`fennec-macos-acceptance`), its
+consumer `cmd/batch-acceptance` and the `acceptance/` manifests were removed in
+FEN-847.
 
 The cloud service bootstraps a private terminal binary through Linux build
 admission, then uses `build-exec --worker shiqis-jarvis` to keep the central
@@ -187,7 +195,7 @@ and disk, the command still runs, as the worker's single reserved run (a lock
 under `~/.local/state/fennec/build-reserve/` on the cloud computer). The
 command sees `FENNEC_BUILD_ADMISSION=reserved`; `run-macos-batch.sh` then
 packages with one slot instead of three. Every other build-exec caller,
-including the acceptance service and Nightly tests, keeps the normal gate.
+including Nightly tests, keeps the normal gate.
 The placement record's reason is `reserved_lane`.
 
 `scripts/macos-disk-guard.sh` runs as root on Jarvis from the LaunchDaemon

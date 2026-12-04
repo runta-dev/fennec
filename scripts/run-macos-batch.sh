@@ -9,7 +9,7 @@ install -m 755 scripts/qa/test-slot.sh "$HOME/.local/bin/fennec-test-slot.new"
 mv "$HOME/.local/bin/fennec-test-slot.new" "$HOME/.local/bin/fennec-test-slot"
 tools="$state/tools/$(git rev-parse HEAD)"
 mkdir -p "$tools"
-GOMAXPROCS=2 go build -p 2 -o "$tools/" ./cmd/dev-build-batch ./cmd/dev-build-record ./cmd/dev-build-metrics ./cmd/dev-build-ready ./cmd/batch-acceptance
+GOMAXPROCS=2 go build -p 2 -o "$tools/" ./cmd/dev-build-batch ./cmd/dev-build-record ./cmd/dev-build-metrics ./cmd/dev-build-ready
 controller="$tools/dev-build-batch"
 slots=${FENNEC_BATCH_SLOTS:-3}
 # Admitted through build-exec's reserved lane while Jarvis was over its load

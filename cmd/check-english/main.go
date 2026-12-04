@@ -20,8 +20,6 @@ import (
 
 var fixtures = map[string]string{
 	"scripts/thread-metrics.py":                       "patterns that match Chinese queue messages (FEN-815)",
-	"acceptance/fixtures/FEN-840.json":                 "real multilingual Fennec AGENDA snapshot (FEN-840)",
-	"acceptance/scripts/FEN-840.sh":                   "Chinese section heading selector for the real AGENDA snapshot (FEN-840)",
 	"internal/board/action_entry.go":                  "multilingual login intent detection (FEN-703)",
 	"internal/board/action_entry_test.go":             "multilingual login request fixtures (FEN-703)",
 	"internal/board/external_history_test.go":         "multilingual external-history formatting fixtures (FEN-795, FEN-818)",

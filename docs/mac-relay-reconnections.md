@@ -193,8 +193,6 @@ candidate, legacy/v2 interoperability, and report handling of gaps, sleep,
 unknown evidence, and cross-window recovery. Tests belong to nightly; do not
 claim they ran in the development thread.
 
-The installed acceptance script requires two hours of complete observations and
-the matching cloud log; missing evidence exits 75. Isolated batch acceptance
-does not replace the requested several-hour observation on the real MacBook.
+The requested several-hour observation runs on the real MacBook.
 Record the actual installed source/build ID and observation window before
 claiming deployment or a before/after improvement.

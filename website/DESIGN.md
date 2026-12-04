@@ -56,14 +56,8 @@ layered CSS radial gradients provide the soft light/shade treatment. No referenc
 image assets are copied. Dark mode uses the same layers with neutral dark values.
 The header and final CTA share the page canvas rather than separate color bands.
 
-`acceptance/scripts/FEN-826.cjs` verifies a locally served production export.
-Set `FENNEC_WEBSITE_PREVIEW_URL`, `FENNEC_BROWSER_CDP`, and
-`FENNEC_PLAYWRIGHT_MODULE` to the available Playwright installation. The script
-supports the batch acceptance theme/output environment. This is a website
-scenario: the native app installation is not evidence for this change.
-It checks all four requested widths, scrolls the page, samples the hero cycle,
-checks theme persistence, FAQ interaction, font loading, and captures desktop,
-phone, and architecture screenshots. Missing preview/browser resources exit 75.
+The website is checked by the person on the deployed preview; there is no
+scripted acceptance script.
 
 ## Deferred README images
 

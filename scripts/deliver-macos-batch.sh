@@ -9,7 +9,8 @@
 #
 #   1. Read the newest successful Desktop package on main from Jarvis's build
 #      log (dev-build-ready, read-only; no build slot or load admission).
-#   2. Stream that signed bundle to the MacBook through the cloud computer.
+#   2. Stage that signed bundle on the cloud computer, then send the MacBook
+#      only the files that differ from its installed app (the relay is slow).
 #   3. Install it there with scripts/dev-install-mac.sh in reuse-only mode
 #      (never compiles on the MacBook) and in the background (open -g: no
 #      window activation, theme or input change).
@@ -80,16 +81,67 @@ ssh_mac 300 "set -e; cd ~/repos/runta-dev/fennec && git fetch --quiet origin
 w=\$HOME/repos/runta-dev/fennec-delivery
 [ -e \"\$w/.git\" ] || git worktree add --quiet --detach \"\$w\" $sha
 git -C \"\$w\" checkout --quiet --detach --force $sha" || { log "could not prepare the MacBook worktree"; exit 75; }
-dest='$HOME/.cache/fennec-dev-install/delivered-artifacts'
-ssh_worker 900 "a=\$(dirname '$app'); [ \"\$(cat \"\$a/commit\")\" = $sha ] && tar -C \"\$a\" -czf - Fennec.app commit" |
-  ssh_mac 900 "set -e; d=$dest/$sha-desktop1; if [ -d \"\$d/Fennec.app\" ]; then cat >/dev/null; exit 0; fi
-rm -rf \"\$d.part\"; mkdir -p \"\$d.part\"; tar -xzf - -C \"\$d.part\"
-[ \"\$(cat \"\$d.part/commit\")\" = $sha ]; codesign --verify --deep --strict \"\$d.part/Fennec.app\"
-mv \"\$d.part\" \"\$d\"
-ls -dt $dest/*-desktop1 | tail -n +4 | while read -r old; do rm -rf \"\$old\"; done" || {
-  log "could not copy $build_id to $mac"
+# Stage the bundle here first: Jarvis -> cloud is fast (about 2 minutes for
+# 150 MB), and a staged copy survives a broken MacBook transfer.
+stage="$state/stage/$sha-desktop1"
+if [ ! -d "$stage/Fennec.app" ]; then
+  rm -rf "$stage.part"
+  mkdir -p "$stage.part"
+  ssh_worker 900 "a=\$(dirname '$app'); [ \"\$(cat \"\$a/commit\")\" = $sha ] && tar -C \"\$a\" -cf - Fennec.app commit | gzip -1" |
+    tar -xzf - -C "$stage.part" && [ "$(cat "$stage.part/commit" 2>/dev/null)" = "$sha" ] || {
+    rm -rf "$stage.part"
+    log "could not stage $build_id from $worker"
+    exit 75
+  }
+  mv "$stage.part" "$stage"
+  ls -dt "$state"/stage/*-desktop1 | tail -n +3 | while read -r old; do rm -rf "$old"; done
+fi
+# The cloud -> MacBook relay carries about 125 KB/s (2026-12-04), so the whole
+# bundle would take 20 minutes. Send only files that differ from the installed
+# app (gzip), plus the full file list; the MacBook rebuilds the bundle from an
+# APFS clone of the installed app and codesign checks the result.
+# The MacBook's relay refuses `rm -rf` on a path held in a shell variable, so
+# every path the MacBook deletes is resolved here and sent as a literal.
+mac_home=$(ssh_mac 60 'printf %s "$HOME"') || { log "$mac is offline"; exit 75; }
+case "$mac_home" in /Users/*) ;; *) log "unexpected MacBook home"; exit 2 ;; esac
+case "$mac_home" in *[!A-Za-z0-9_./-]*) log "unexpected MacBook home"; exit 2 ;; esac
+dest="$mac_home/.cache/fennec-dev-install/delivered-artifacts"
+target="$dest/$sha-desktop1"
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+ssh_mac 300 'cd /Applications/Fennec.app 2>/dev/null && find . -type f -exec shasum -a 256 {} + || true' > "$work/old" || {
+  log "could not read the installed bundle on $mac"
   exit 75
 }
+(cd "$stage/Fennec.app" && find . -type f -exec sha256sum {} +) > "$work/new"
+(cd "$stage/Fennec.app" && find . \( -type f -o -type l \)) > "$work/files"
+if grep -q "'" "$work/files" "$work/old"; then log "bundle path with a quote"; exit 2; fi
+awk 'NR == FNR { old[substr($0, 67)] = substr($0, 1, 64); next }
+  { path = substr($0, 67); if (old[path] != substr($0, 1, 64)) print path }' "$work/old" "$work/new" > "$work/changed"
+(cd "$stage/Fennec.app" && find . -type l) >> "$work/changed"
+# Files the installed app has and the new bundle does not, as literal paths.
+removed=$(awk -v root="$target.part/Fennec.app" 'NR == FNR { keep[$0] = 1; next }
+  { path = substr($0, 67); if (!keep[path]) printf " '\''%s/%s'\''", root, substr(path, 3) }' "$work/files" "$work/old")
+cp "$stage/commit" "$work/.delivery-commit"
+log "sending $(wc -l < "$work/changed") of $(wc -l < "$work/files") files of $build_id to $mac"
+tar -cf - -C "$work" .delivery-commit -C "$stage/Fennec.app" -T "$work/changed" | gzip -9 |
+  ssh_mac 3600 "set -e; if [ -d '$target/Fennec.app' ]; then cat >/dev/null; exit 0; fi
+rm -rf '$target.part'; mkdir -p '$target.part'
+if [ -d /Applications/Fennec.app ]; then cp -cR /Applications/Fennec.app '$target.part/Fennec.app'; else mkdir '$target.part/Fennec.app'; fi
+tar -xf - -C '$target.part/Fennec.app'
+mv '$target.part/Fennec.app/.delivery-commit' '$target.part/commit'
+${removed:+rm -f --$removed}
+[ \"\$(cat '$target.part/commit')\" = $sha ]
+codesign --verify --deep --strict '$target.part/Fennec.app'
+mv '$target.part' '$target'" || {
+  log "could not copy $build_id to $mac; retrying on the next tick"
+  exit 75
+}
+# Keep the newest three delivered packages on the MacBook.
+ssh_mac 60 "ls -dt '$dest'/*-desktop1 '$dest'/*.part 2>/dev/null" | grep -vxF "$target" | grep -E "^$dest/[0-9a-f]{40}-desktop1(\.part)?$" |
+  awk -v t="$target" '/\.part$/ { print; next } ++n > 2 { print }' | while read -r old; do
+    ssh_mac 120 "rm -rf '$old'" || true
+  done
 install_log=/tmp/fennec-dev-install-batch-$(printf '%s' "$sha" | cut -c1-12).log
 ssh_mac 60 "cd ~/repos/runta-dev/fennec-delivery && FENNEC_BUILD_DESKTOP=1 FENNEC_DEV_BACKGROUND=1 FENNEC_DEV_REUSE_ONLY=1 FENNEC_DEV_ARTIFACT_DIR=$dest nohup scripts/dev-install-mac.sh --tag batch $sha > $install_log 2>&1 < /dev/null & echo started" >/dev/null || {
   log "could not start the install on $mac"
