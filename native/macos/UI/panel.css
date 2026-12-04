@@ -855,13 +855,16 @@ nav button{padding:3px 7px}
 .header-login.account-link:active,.header-login.account-link[aria-pressed="true"]{background:var(--expanded);color:var(--text)}
 .provider-row{border-top:1px solid var(--line)}
 .provider-row:first-child{border-top:0}
-.provider-head{width:100%;text-align:left;background:transparent;border:0;border-radius:0}
+.provider-head{width:100%;min-height:58px;padding:10px 11px;text-align:left;background:transparent;border:0;border-radius:0}
 .provider-head:hover{background:var(--expanded)}
 .provider-head:active{background:var(--line)}
-.provider-head .agent-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.provider-identity{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.provider-title{display:flex;align-items:center;gap:6px;min-width:0}
+.provider-title .agent-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.provider-billing{flex:none;max-width:55%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-radius:4px;padding:1px 5px;font-size:10px;line-height:14px;font-weight:500;color:var(--muted);background:var(--line)}
+.provider-subtitle{color:var(--muted);font-size:11.5px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .provider-placeholder{width:18px;height:18px;flex:none}
 .provider-placeholder svg{width:100%;height:100%}
-.provider-state{color:var(--muted);font-size:12px;white-space:nowrap}
 .provider-detail{padding:0 14px 12px 42px}
 .provider-account{font-size:12px;color:var(--muted);padding:10px 0 5px;overflow-wrap:anywhere}
 .provider-window{display:flex;justify-content:space-between;gap:12px;padding:5px 0;font-size:12px}

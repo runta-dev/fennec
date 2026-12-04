@@ -60,6 +60,45 @@ function providerUsageKey(provider) {
   return provider.id;
 }
 
+function providerRowIdentity(provider, fallbackName) {
+  const identity = document.createElement('span');
+  identity.className = 'provider-identity';
+  const title = document.createElement('span');
+  title.className = 'provider-title';
+  const name = document.createElement('span');
+  name.className = 'agent-name';
+  name.textContent = provider?.name || fallbackName;
+  title.append(name);
+  const billing = {plan:'provider_billing_plan', payg:'provider_billing_payg', mixed:'provider_billing_mixed'}[provider?.billingKind];
+  if (billing) {
+    const badge = document.createElement('span');
+    badge.className = 'provider-billing';
+    badge.textContent = providerText(billing);
+    title.append(badge);
+  }
+  identity.append(title);
+  const parts = [];
+  if (provider?.account?.user) {
+    const active = (provider.account.logins || []).filter(login => login.on || login.active);
+    const lapsed = active.length > 0 && active.every(login => login.lapsed);
+    parts.push(providerText(lapsed ? 'provider_signed_out_as' : 'provider_signed_in_as').replace('{account}', provider.account.user));
+  } else if (!provider?.account && provider?.host) parts.push(provider.host);
+  if (Array.isArray(provider?.models)) {
+    const count = provider.models.filter(model => model.on).length;
+    if (count === 0 && provider.noModels) parts.push(providerText('provider_usage_only'));
+    else if (count === 0 && provider.draws > 0) parts.push(providerText('provider_image_models').replace('{count}', provider.draws));
+    else parts.push(providerText(count === 1 ? 'provider_model' : 'provider_models').replace('{count}', count));
+  }
+  if (parts.length) {
+    const subtitle = document.createElement('span');
+    subtitle.className = 'provider-subtitle';
+    subtitle.textContent = parts.join(' · ');
+    subtitle.title = subtitle.textContent;
+    identity.append(subtitle);
+  }
+  return identity;
+}
+
 function providerIconSpec(provider) {
   const plugin = providerManagement?.plugins?.find(item => item.id === provider);
   const brand = plugin?.pid || provider;

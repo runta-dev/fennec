@@ -205,14 +205,10 @@ window.renderProviders = value => {
     icon.className = spec.src ? 'agent-icon' : 'provider-placeholder';
     if (spec.src) { icon.src = spec.src;icon.alt = '';icon.draggable = false; }
     else icon.innerHTML = GENERIC_PROVIDER_SVG;
-    const name = document.createElement('span');name.className = 'agent-name';name.textContent = accounts[0].name || provider;
-    const state = document.createElement('span');state.className = 'provider-state';
-    const windows = accounts.flatMap(account => account.error ? [] : (account.windows || []).filter(window => !window.aside && Number.isFinite(window.left)));
-    state.textContent = accounts.some(account => account.error) ? translate('[[i18n:ui.provider_attention]]') : windows.length ? remaining(Math.min(...windows.map(window => window.left))) : translate('[[i18n:ui.provider_unknown]]');
     const managed = (providerManagement?.providers || []).filter(item => providerUsageKey(item) === provider);
-    if (managed.length && managed.every(item => item.off || (item.account?.logins?.length && item.account.logins.every(login => !login.on)))) state.textContent = providerText('provider_disconnected');
+    const identity = providerRowIdentity(managed[0], accounts[0].name || provider);
     const arrow = document.createElement('span');arrow.className = 'chevron';arrow.innerHTML = chevron;
-    head.append(icon, name, state, arrow);
+    head.append(icon, identity, arrow);
     const detail = document.createElement('div');detail.className = 'provider-detail';detail.hidden = !expandedProviders.has(provider);
     for (const account of accounts) {
       const title = document.createElement('div');title.className = 'provider-account';title.textContent = [account.account, account.plan].filter(Boolean).join(' · ') || account.name;detail.append(title);
