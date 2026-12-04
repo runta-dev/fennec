@@ -436,7 +436,7 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 				body += "\nThe board delivers this structured response to the requesting thread. Do not send it a second time. Secret references are opaque; never ask for or print their plaintext."
 			} else if onboardPending && form.Kind == "form" {
 				onboardAnswered = true
-				body += "\nThis answers the project onboarding form. Use the person's selections to propose initial O/KR drafts for human confirmation and KR-linked Working initiatives in AGENDA.md (via knowledge), briefly confirm what you will take on first, and offer a concrete next step in their language. Do not post a Roadmap metrics alignment card right away."
+				body += "\nThis answers the project onboarding form. Use the person's selections to propose initial O/KR drafts for human confirmation and KR-linked Working initiatives in AGENDA.md (via knowledge), briefly confirm what you will take on first, and offer a concrete next step in their language. Discuss proposed goals in ordinary conversation."
 			}
 			channel.Messages = append(channel.Messages, MainMessage{ID: channel.Next, Author: MainEventAuthor, System: true, Quiet: true, At: s.now(), Body: body,
 				Wake: &OwnerWake{Ingestion: "board-patrol", Kind: "form-response", Number: form.Number, Finding: "form " + strconv.Itoa(id) + " answered"}})
