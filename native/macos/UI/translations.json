@@ -820,7 +820,6 @@
       "en-US": "Running",
       "zh-CN": "运行中"
     },
-    "desktop.delivering": {"en-US": "Delivering", "zh-CN": "待交付"},
     "desktop.written_by": {"en-US": "Written by", "zh-CN": "作者"},
     "ios.projects": {"en-US": "Projects", "zh-CN": "项目"},
     "ios.notify_request": {"en-US": "A request needs you", "zh-CN": "有请求需要你处理"},
@@ -1148,13 +1147,17 @@
       "en-US": "Sign in with Apple",
       "zh-CN": "通过 Apple 登录"
     },
-    "ios.access_approval_required": {
-      "en-US": "Your Runta account is waiting for access approval in this environment. Sign in to the Runta dashboard for this environment with the same account to complete any access request, then try again after approval.",
-      "zh-CN": "你的 Runta 账号正在等待当前环境的访问批准。请用同一账号登录当前环境的 Runta 网页控制台，完成所需的访问申请，获批后再重试。"
+    "desktop.runta_admission_waiting_title": {
+      "en-US": "Your Runta workspace is queued."
     },
-    "ios.account_access_blocked": {
-      "en-US": "Access to your Runta account is blocked in this environment. Contact Runta support before trying again.",
-      "zh-CN": "你的 Runta 账号在当前环境的访问已受限。请联系 Runta 支持处理后再重试。"
+    "desktop.runta_admission_waiting_body": {
+      "en-US": "Runta is in high demand. We've received your request and will email you when your workspace is ready."
+    },
+    "desktop.runta_admission_blocked_title": {
+      "en-US": "Runta is unavailable for this account."
+    },
+    "desktop.runta_admission_blocked_body": {
+      "en-US": "This account cannot open a workspace right now."
     },
     "ios.apple_session_email_required": {
       "en-US": "Apple provided your email, but your sign-in session is missing it. Please try again later. No second sign-in window will open automatically.",

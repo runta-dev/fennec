@@ -193,6 +193,7 @@ pub struct FennecWindow {
     viewer_return: Option<FocusHandle>,
     viewer_refocus: bool,
     session_modal: Option<session_modal::SessionModal>,
+    login_admission: Option<String>,
     /// The last-saved project and drafts, kept across restarts (THI-121).
     local_state: local_state::Saved,
     /// FEN-296: the tab shown in the column beside a channel (saved).
@@ -297,18 +298,6 @@ pub struct FennecWindow {
     layout: tabs::Layout,
     pub(crate) _subs: Vec<Subscription>,
     pub(crate) _tasks: Vec<Task<()>>,
-}
-
-/// FEN-885: the Threads list's group for a status. FEN-878's "delivering"
-/// (pushed, waiting for the batch build to be installed) is still running
-/// work, so it sits under Running: grouping by the raw status split Running
-/// around each delivering thread, gave two headers the same glide key (drawn
-/// over each other, leaving blank gaps) and labelled delivering "Done".
-pub(crate) fn list_group(status: &str) -> &str {
-    match status {
-        "delivering" => "working",
-        other => other,
-    }
 }
 
 impl FennecWindow {
@@ -450,6 +439,7 @@ impl FennecWindow {
             viewer_return: None,
             viewer_refocus: false,
             session_modal: None,
+            login_admission: None,
             status_override: HashMap::new(),
             local_state: Default::default(),
             side_tab: Default::default(),
@@ -2624,7 +2614,7 @@ impl FennecWindow {
                     || r.waiting.to_lowercase().contains(&q)
             })
             .collect();
-        let group = |status: &str| match list_group(status) {
+        let group = |status: &str| match status {
             "you" => 0,
             "failed" => 1,
             "review" => 2,
@@ -2656,38 +2646,37 @@ impl FennecWindow {
             let just_done = self.is_just_done(&p.id, n);
             let card = self.session_card(p, r, appear(&card_key), just_done, true, now, cx);
             // FEN-430: the hairline under a card travels with it.
-            let status = list_group(&r.status);
-            let last = shown.get(index + 1).is_none_or(|next| list_group(&next.status) != status);
+            let last = shown.get(index + 1).is_none_or(|next| next.status != r.status);
             let card = v_flex()
                 .w_full()
                 .child(card)
                 .when(!last, |d| d.child(Self::card_hairline()));
             live.insert(card_key.clone());
             snapshots.insert(card_key.clone(), ListGhost::Card { request: (*r).clone(), done: just_done });
-            let first = index == 0 || list_group(&shown[index - 1].status) != status;
+            let first = index == 0 || shown[index - 1].status != r.status;
             let header = first.then(|| {
-                let header_key = format!("group-{status}");
+                let header_key = format!("group-{}", r.status);
                 // FEN-422: the group's size after its label ("Running 9"),
                 // one step quieter than the label. Counted from `shown` in
                 // this render, so it follows threads starting and stopping
                 // with no state or redraw of its own. FEN-430: a new number
                 // rolls in over the old one.
-                let count = shown[index..].iter().take_while(|s| list_group(&s.status) == status).count();
+                let count = shown[index..].iter().take_while(|s| s.status == r.status).count();
                 let roll = self.list_glide.borrow_mut().count(&glide_scope, &header_key, count, frame_at);
                 live.insert(header_key.clone());
                 snapshots.insert(header_key.clone(), ListGhost::Label {
-                    status: status.to_owned(),
+                    status: r.status.clone(),
                     count,
                     top: if index == 0 { 0.0 } else { SIDE_LIST_TOP },
                 });
                 glide::glided(
                     &self.list_glide,
                     header_key.clone(),
-                    Self::group_label(status, count, roll, if index == 0 { 0.0 } else { SIDE_LIST_TOP }).opacity(appear(&header_key)),
+                    Self::group_label(&r.status, count, roll, if index == 0 { 0.0 } else { SIDE_LIST_TOP }).opacity(appear(&header_key)),
                 )
                 .into_any_element()
             });
-            (header, glide::glided(&self.list_glide, card_key, card).group(status).into_any_element())
+            (header, glide::glided(&self.list_glide, card_key, card).group(r.status.clone()).into_any_element())
         })
         .collect::<Vec<_>>();
         // FEN-318: each group (Needs you, In review, Running, ...) is a block
@@ -3628,6 +3617,23 @@ impl Render for FennecWindow {
                     .flex_col()
                     .bg(c("background"))
                     .overflow_hidden()
+                    .when_some(self.login_admission.clone(), |panel, admission| {
+                        let (title, body) = if admission == "account_access_blocked" {
+                            (t("runta_admission_blocked_title"), t("runta_admission_blocked_body"))
+                        } else {
+                            (t("runta_admission_waiting_title"), t("runta_admission_waiting_body"))
+                        };
+                        panel.child(
+                            div()
+                                .id("runta-admission-notice")
+                                .flex_none()
+                                .p(px(16.0))
+                                .border_b_1()
+                                .border_color(c("f_line"))
+                                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                                .child(div().mt(px(8.0)).child(body)),
+                        )
+                    })
                     .child(div().flex_1().min_h_0().flex().child(main))
                     .when_some(self.notice.clone(), |d, text| {
                         d.child(

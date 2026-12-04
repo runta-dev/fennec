@@ -33,7 +33,7 @@ function uiCopy(text, locale) {
   return text.replace(/\.{3}/g,'…').replace(/[\u3002\uff0e](?=\S)/g,separator).replace(/[\u3002\uff0e]$/,'').replace(/\.\s+(?=\S)/g,separator).replace(/\.$/,'');
 }
 function translate(source) {
-  return source.replace(messageToken, (token, key) => {const text=messageText(key);return text===null?token:uiCopy(text,language);});
+  return source.replace(messageToken, (token, key) => {const text=messageText(key);return text===null?token:key.startsWith('desktop.runta_admission_')?text:uiCopy(text,language);});
 }
 function keyedSource(value, key) {
   if (!key || value.includes('[[i18n:')) return value;

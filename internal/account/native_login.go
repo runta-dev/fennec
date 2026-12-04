@@ -505,6 +505,14 @@ func (m *Manager) revokeNativeKeys(ctx context.Context, a *nativeAttempt, path, 
 
 func (m *Manager) failNativeRejection(epoch uint64, err error, fallback, stage string) {
 	var rejected loginRejected
+	if errors.As(err, &rejected) {
+		switch rejected.code {
+		case "approved_access_required", "access_approval_required":
+			fallback = "access_approval_required"
+		case "account_access_blocked":
+			fallback = "account_access_blocked"
+		}
+	}
 	if errors.As(err, &rejected) && rejected.code == "account_deletion_pending" {
 		m.failDetail(epoch, "account_deletion_pending", rejected.message)
 		return

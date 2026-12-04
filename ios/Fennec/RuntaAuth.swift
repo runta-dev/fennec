@@ -410,8 +410,10 @@ final class RuntaAuth {
         case "network_unavailable": "Can't reach Runta. Check your internet connection."
         case "credential_save_failed", "credentials_unavailable": "Couldn't save your sign-in on this iPhone. Try again."
         case "account_deletion_pending": L10n.text("ios.account_deletion_pending")
-        case "access_approval_required": L10n.text("ios.access_approval_required")
-        case "account_access_blocked": L10n.text("ios.account_access_blocked")
+        case "access_approval_required", "approved_access_required":
+            L10n.text("desktop.runta_admission_waiting_title") + "\n\n" + L10n.text("desktop.runta_admission_waiting_body")
+        case "account_access_blocked":
+            L10n.text("desktop.runta_admission_blocked_title") + "\n\n" + L10n.text("desktop.runta_admission_blocked_body")
         case "apple_email_required": L10n.text("ios.apple_email_required")
         case "apple_session_email_required": L10n.text("ios.apple_session_email_required")
         default: "Couldn't finish sign-in. Try again."

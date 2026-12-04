@@ -1087,7 +1087,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             let pending = account["status"] as? String == "authorizing"
             if pending { pendingInteractiveLogin = true }
             let code = account["user_code"] as? String ?? ""
-            let loginErrors = ["authorization_expired":"[[i18n:ui.code_expired_sign_in_again]]", "session_expired":"[[i18n:ui.session_expired_sign_in_again]]", "access_denied":"[[i18n:ui.authorization_cancelled]]", "network_unavailable":"[[i18n:ui.cant_reach_runta_check_connection]]"]
+            let waitingMessage = "[[i18n:desktop.runta_admission_waiting_title]]\n\n[[i18n:desktop.runta_admission_waiting_body]]"
+            let blockedMessage = "[[i18n:desktop.runta_admission_blocked_title]]\n\n[[i18n:desktop.runta_admission_blocked_body]]"
+            let loginErrors = ["authorization_expired":"[[i18n:ui.code_expired_sign_in_again]]", "session_expired":"[[i18n:ui.session_expired_sign_in_again]]", "access_denied":"[[i18n:ui.authorization_cancelled]]", "network_unavailable":"[[i18n:ui.cant_reach_runta_check_connection]]", "access_approval_required":waitingMessage, "approved_access_required":waitingMessage, "account_access_blocked":blockedMessage]
             let errorCode = account["error"] as? String
             if errorCode != nil { pendingInteractiveLogin = false }
             let message = pending ? (code.isEmpty ? "[[i18n:ui.connecting_to_runta]]" : "[[i18n:ui.confirm_this_code_in_your_browser]]" + code) : (errorCode.map { loginErrors[$0] ?? "[[i18n:ui.could_not_sign_in_try_again]]" } ?? "")

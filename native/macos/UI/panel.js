@@ -628,6 +628,7 @@ window.renderLogin = (message, busy) => {
   notice.hidden = !text;
   notice.classList.remove('loading-shimmer');
   const label = document.createElement('span');
+  label.style.whiteSpace = 'pre-line';
   label.classList.toggle('loading-shimmer', !!busy && !!text);
   label.textContent = busy ? text.replace(/(?:\.{3}|…)$/, '') : text;
   notice.replaceChildren(label);
