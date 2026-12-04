@@ -163,23 +163,23 @@ const context = vm.createContext({
 windowObj.window = windowObj;
 vm.runInContext(source, context, { filename: 'panel.js' });
 
-function renderCodexDesktop(location, accountState) {
+function renderCursor(location, accountState) {
   vm.runInContext(`
-    authorized = true; takeoverSelectionKnown = true; expandedAgent = 'codex-desktop';
-    takeoverAgents = new Set(${location === 'cloud' ? "['codex-desktop']" : '[]'});
+    authorized = true; takeoverSelectionKnown = true; expandedAgent = 'cursor';
+    takeoverAgents = new Set(${location === 'cloud' ? "['cursor']" : '[]'});
     activeTakeoverAgents = new Set(takeoverAgents);
     nativeAccountPending = new Set();
   `, context);
-  vm.runInContext('nativeAccountStates', context).set('codex:' + location, accountState);
-  context.window.renderAgents([{ id: 'codex-desktop', name: 'ChatGPT / Codex Desktop', icon: 'openai.svg', installed: true, cloudSupported: true }]);
-  const row = document.querySelector('#detail-codex-desktop .native-account-row');
+  vm.runInContext('nativeAccountStates', context).set('cursor:' + location, accountState);
+  context.window.renderAgents([{ id: 'cursor', name: 'Cursor', icon: 'cursor.svg', installed: true, cloudSupported: true }]);
+  const row = document.querySelector('#detail-cursor .native-account-row');
   assert.ok(row, location + ': account row rendered');
   return row;
 }
 
-const signedIn = { status: 'signed_in', accounts: [{ email: 'kefan@runta.com', provider: 'openai-codex', subscription: 'ChatGPT' }] };
+const signedIn = { status: 'signed_in', accounts: [{ email: 'kefan@runta.com', provider: 'cursor', subscription: 'Ultra' }] };
 for (const location of ['local', 'cloud']) {
-  const row = renderCodexDesktop(location, signedIn);
+  const row = renderCursor(location, signedIn);
   assert.equal(row.querySelector('.native-account-name').textContent, 'kefan@runta.com');
   const button = row.querySelector('.native-account-menu-button');
   const menu = row.querySelector('.native-account-menu-list');
@@ -206,7 +206,7 @@ for (const location of ['local', 'cloud']) {
   sent.length = 0;
   menu.querySelectorAll('.native-account-menu-item')[0].onclick({ stopPropagation() {} });
   assert.equal(menu.hidden, true, location + ': picking an item closes the menu');
-  assert.deepEqual(sent, ['get-agent-account:' + JSON.stringify({ agent: 'codex', location, refresh: true })], location + ': refresh reloads this location');
+  assert.deepEqual(sent, ['get-agent-account:' + JSON.stringify({ agent: 'cursor', location, refresh: true })], location + ': refresh reloads this location');
 
   button.disabled = false;
   button.onclick({ stopPropagation() {} });
@@ -216,7 +216,7 @@ for (const location of ['local', 'cloud']) {
 
 // Near the bottom of the panel the menu opens above the button rather than off screen.
 {
-  const row = renderCodexDesktop('cloud', signedIn);
+  const row = renderCursor('cloud', signedIn);
   const button = row.querySelector('.native-account-menu-button');
   const menu = row.querySelector('.native-account-menu-list');
   button.rect = { left: 302, top: 500, width: 24, height: 28 };

@@ -349,7 +349,6 @@ window.renderAgents = agents => {
     // config names, which Fennec points at the Magpie gateway on first launch.
     const plainAgent = configAgent === 'inkwell';
     const nativeModelPicker = !['cursor','grok','opencode','agy','inkwell'].includes(configAgent);
-    // Magpie can be on in Settings yet turned off for this agent alone.
     const magpieAvailable = magpieEnabled && !nativeOnly && !plainAgent;
     const agentMagpie = magpieAvailable && !magpieOffAgents.has(configAgent);
     if(!agent.cloudSupported){
