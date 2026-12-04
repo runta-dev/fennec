@@ -10,8 +10,15 @@ final class PushSelfTestUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-PushSelfTest", "YES", "-PushWorkerURL", worker, "-PreviewSignedIn", "YES"]
         app.launch()
-        let allow = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Allow"]
-        if allow.waitForExistence(timeout: 15) { allow.tap() }
+        // On a freshly erased simulator the permission alert can take most of
+        // a minute to appear; it may be hosted by SpringBoard or the app.
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let deadline = Date().addingTimeInterval(90)
+        while Date() < deadline {
+            if springboard.buttons["Allow"].exists { springboard.buttons["Allow"].tap(); break }
+            if app.alerts.buttons["Allow"].exists { app.alerts.buttons["Allow"].tap(); break }
+            Thread.sleep(forTimeInterval: 1)
+        }
         let state = app.staticTexts["push-self-test"]
         let registered = NSPredicate(format: "label == %@", "push: registered")
         expectation(for: registered, evaluatedWith: state)
