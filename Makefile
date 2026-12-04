@@ -1,4 +1,4 @@
-.PHONY: dev build test check
+.PHONY: dev build test check check-vet check-gofmt check-english
 .PHONY: preview-ui
 preview-ui:
 	go run ./cmd/ui-preview
@@ -16,12 +16,23 @@ test-board-performance:
 .PHONY: test-owner-performance
 test-owner-performance:
 	FENNEC_OWNER_PERF=1 go test ./internal/agents/owner -run '^TestOverheadUnderTenMilliseconds$$' -count=3 -v
-check:
+check-vet:
 	go vet ./...
+
+check-gofmt:
 	# website/demo/fixture is a separate module the landing demo's agents
 	# work on as recorded; it is kept as written.
-	test -z "$$(gofmt -l . | grep -v '^website/demo/fixture/')"
+	@unformatted="$$(gofmt -l . | grep -v '^website/demo/fixture/' || true)"; \
+	if [ -n "$$unformatted" ]; then \
+		printf 'gofmt failed — unformatted Go files:\n%s\n' "$$unformatted" >&2; \
+		printf '%s\n' "$$unformatted" | while IFS= read -r f; do gofmt -d "$$f" >&2; done; \
+		exit 1; \
+	fi
+
+check-english:
 	go run ./cmd/check-english
+
+check: check-vet check-gofmt check-english
 
 .PHONY: macos macos-run
 macos:

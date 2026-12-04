@@ -1,0 +1,47 @@
+name: Static checks
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+concurrency:
+  group: static-checks-main
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  linux:
+    name: Go and language checks
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, Linux, X64, fennec-ci]
+    timeout-minutes: 15
+    env:
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=2'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - id: setup
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: gofmt
+        run: make check-gofmt
+      - name: check-english
+        if: always() && !cancelled() && steps.setup.outcome == 'success'
+        run: make check-english
+      - name: go vet
+        if: always() && !cancelled() && steps.setup.outcome == 'success'
+        run: make check-vet
+  desktop-compile:
+    name: Desktop compile check
+    if: github.ref == 'refs/heads/main'
+    runs-on: [self-hosted, macOS, ARM64]
+    timeout-minutes: 20
+    env:
+      CARGO_BUILD_JOBS: '4'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Checkout native dependencies
+        run: git submodule update --init --depth 1 desktop/vendor/ghostty desktop/vendor/herdr-core
+      - name: Desktop cargo test --no-run
+        run: sh scripts/check-macos.sh desktop-compile

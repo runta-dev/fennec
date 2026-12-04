@@ -29,6 +29,11 @@ func TestSourceLanguageReportsAllViolations(t *testing.T) {
 					t.Fatalf("missing diagnostic at %s%s: %v", fixture.path, line, err)
 				}
 			}
+			for _, word := range []string{"中文", "日本語"} {
+				if !strings.Contains(err.Error(), word) {
+					t.Fatalf("missing rejected word %q in diagnostic: %v", word, err)
+				}
+			}
 		})
 	}
 }

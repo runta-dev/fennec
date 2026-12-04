@@ -154,7 +154,7 @@ func sourceLanguage(path string, data []byte) error {
 					break
 				}
 				if kind != token.STRING && kind != token.CHAR && strings.IndexFunc(literal, localization.IsCJK) >= 0 {
-					failures = append(failures, fmt.Errorf("%s: non-English code/comment outside a Unicode fixture", fset.Position(pos)))
+					failures = append(failures, fmt.Errorf("%s: non-English code/comment outside a Unicode fixture (found %q)", fset.Position(pos), cjkSnippet(literal)))
 				}
 			}
 			return errors.Join(failures...)
@@ -171,7 +171,7 @@ func sourceLanguage(path string, data []byte) error {
 					end = i + 2 + n + 2
 				}
 				if strings.IndexFunc(string(data[i:end]), localization.IsCJK) >= 0 {
-					failures = append(failures, fmt.Errorf("%s:%d: non-English fixture comment", path, bytes.Count(data[:i], []byte{'\n'})+1))
+					failures = append(failures, fmt.Errorf("%s:%d: non-English fixture comment (found %q)", path, bytes.Count(data[:i], []byte{'\n'})+1, cjkSnippet(string(data[i:end]))))
 				}
 				i = end - 1
 				continue
@@ -194,7 +194,7 @@ func sourceLanguage(path string, data []byte) error {
 			if data[i] >= utf8.RuneSelf {
 				r, n := utf8.DecodeRune(data[i:])
 				if localization.IsCJK(r) {
-					failures = append(failures, fmt.Errorf("%s:%d: non-English code/comment outside a Unicode fixture", path, bytes.Count(data[:i], []byte{'\n'})+1))
+					failures = append(failures, fmt.Errorf("%s:%d: non-English code/comment outside a Unicode fixture (found %q)", path, bytes.Count(data[:i], []byte{'\n'})+1, cjkSnippet(string(data[i:]))))
 				}
 				i += n - 1
 			}
@@ -203,10 +203,30 @@ func sourceLanguage(path string, data []byte) error {
 	}
 	for index, line := range bytes.Split(data, []byte{'\n'}) {
 		if strings.IndexFunc(string(line), localization.IsCJK) >= 0 {
-			failures = append(failures, fmt.Errorf("%s:%d: move translated copy to the catalog or write source/documentation in English", path, index+1))
+			failures = append(failures, fmt.Errorf("%s:%d: move translated copy to the catalog or write source/documentation in English (found %q)", path, index+1, cjkSnippet(string(line))))
 		}
 	}
 	return errors.Join(failures...)
+}
+
+func cjkSnippet(s string) string {
+	idx := strings.IndexFunc(s, localization.IsCJK)
+	if idx < 0 {
+		return ""
+	}
+	var b strings.Builder
+	count := 0
+	for _, r := range s[idx:] {
+		if r == '\n' || r == '\r' || count >= 32 {
+			break
+		}
+		if !localization.IsCJK(r) && count > 0 {
+			break
+		}
+		b.WriteRune(r)
+		count++
+	}
+	return b.String()
 }
 
 var referencePatterns = []*regexp.Regexp{
