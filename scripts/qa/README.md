@@ -66,7 +66,8 @@ Install the sweeper once on the cloud computer:
 
 Install `test-slot.sh` as `~/.local/bin/fennec-test-slot` on Jarvis. It retains
 the existing vm1/vm2/jarvis leases and never adds a third running VM. Acquire
-with `--holder FEN-<request> --slot vm --persistent`; inspect the returned SLOT.
+with `--holder FEN-<request> --slot vm --persistent [--timeout <sec>]`; it waits up to
+`--timeout` for another holder's patrol lease. Inspect the returned SLOT.
 Only one persistent lease can exist. A busy slot is not an authentication failure.
 
 The fixed VM `fennec-patrol` is cloned from the signed-out `fennec-base` once.

@@ -457,10 +457,21 @@ cmd_acquire() {
   if [ "$persistent" = 1 ]; then
     if [ "$want" = jarvis ]; then echo 'Persistent mode requires a VM slot' >&2; exit 2; fi
     if [ "$want" = any ]; then candidates=(vm1 vm2); fi
-    if ! mkdir "$PERSISTENT_LOCK" 2>/dev/null; then
-      echo 'The persistent inspection VM is already leased; do not reset it.' >&2
-      exit 1
-    fi
+    # Wait for the patrol lease like any slot (--timeout), reclaiming stale VM
+    # leases meanwhile: reclaiming the patrol VM's slot frees this lock too.
+    local pdeadline=$((SECONDS + timeout))
+    until mkdir "$PERSISTENT_LOCK" 2>/dev/null; do
+      for s in vm1 vm2; do
+        if [ -d "$(lock_dir "$s")" ] && stale_reason "$s" >/dev/null; then
+          reclaim_slot "$s" stale || true
+        fi
+      done
+      if [ "$SECONDS" -ge "$pdeadline" ]; then
+        echo 'The persistent inspection VM is already leased; do not reset it.' >&2
+        exit 1
+      fi
+      sleep 5
+    done
     printf '%s\n' "$holder" > "$PERSISTENT_LOCK/holder"
   fi
 
