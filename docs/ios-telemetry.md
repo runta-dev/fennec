@@ -7,8 +7,9 @@ It requires schema 2 or later; an absent or older bundled contract disables
 sending rather than labeling account-linked events as schema 1.
 
 Account settings contain **Share analytics**, enabled by default, a disclosure
-that signed-in events are associated with the internal account ID, and, only
-while no account is identified, a copyable installation ID. Turning reporting off deletes the installation ID,
+that signed-in events are associated with the internal account ID. Settings is
+only reachable while signed in, so it shows no installation ID; signed out, the
+sign-in failure Details include it for troubleshooting. Turning reporting off deletes the installation ID,
 discards the in-memory queue, cancels the active request, and invalidates
 operations started before the change. Turning it back on creates a new ID.
 Already delivered events cannot be recalled by canceling a request.
