@@ -6,8 +6,8 @@
 .wrapped-personas-section { background:var(--surface-subtle); border:1px solid var(--border); border-radius:12px; overflow:hidden; margin-block:8px 64px; padding:48px 0 24px; }
 .wrapped-personas { --pgap:36px; --pcard:calc((100cqw - 2 * var(--site-gutter) - 2 * var(--pgap)) / 3.28); container-type:inline-size; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scroll-padding-inline:var(--site-gutter); scrollbar-width:none; -webkit-overflow-scrolling:touch; }
 .wrapped-personas::-webkit-scrollbar { display:none; }
-/* End padding lets the last persona snap to the start, so autoplay and arrows reach all eight. */
-.wrapped-personas ul { display:flex; gap:var(--pgap); width:max-content; list-style:none; margin:0; padding:0 calc(100cqw - var(--pcard) - var(--site-gutter)) 8px var(--site-gutter); }
+/* The list repeats three times for a seamless loop, so no end padding is needed. */
+.wrapped-personas ul { display:flex; gap:var(--pgap); width:max-content; list-style:none; margin:0; padding:0 var(--site-gutter) 8px; }
 /* Desktop: about three cards plus a peek of the fourth. */
 .wrapped-personas li { flex:0 0 var(--pcard); scroll-snap-align:start; text-align:center; background:none; border:0; padding:0; }
 .wrapped-personas img { display:block; width:min(320px, 86%); height:auto; aspect-ratio:1; margin:0 auto 18px; object-fit:contain; pointer-events:none; }
@@ -18,8 +18,13 @@
 .wrapped-persona-arrow:hover { background:var(--surface-hover); }
 .wrapped-persona-arrow:focus-visible, .wrapped-persona-dots button:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
 .wrapped-persona-dots { display:flex; justify-content:center; align-items:center; gap:7px; }
-.wrapped-persona-dots button { width:6px; height:6px; padding:0; border:0; border-radius:999px; background:var(--border-strong, #ccc); opacity:.55; cursor:pointer; }
-.wrapped-persona-dots button.on { width:16px; opacity:1; background:var(--text); }
+.wrapped-persona-dots button { position:relative; overflow:hidden; width:6px; height:6px; padding:0; border:0; border-radius:999px; background:var(--border-strong, #ccc); opacity:.55; cursor:pointer; }
+.wrapped-persona-dots button.on { width:16px; opacity:1; }
+/* Active dot fills left to right like a story progress bar; static and full without autoplay. */
+.wrapped-persona-dots i { position:absolute; inset:0; background:var(--text); }
+.wrapped-persona-nav.auto .wrapped-persona-dots i { animation:wrapped-persona-fill var(--advance) linear forwards; }
+.wrapped-persona-nav.held .wrapped-persona-dots i { animation-play-state:paused; }
+@keyframes wrapped-persona-fill { from { transform:translateX(-100%); } to { transform:none; } }
 
 .wrapped-recap-lead { margin:0 auto 6px; text-align:center; color:var(--text); font-size:16px; }
 .wrapped-recap-sub { margin:0 auto 24px; text-align:center; color:var(--muted); font-size:14px; }

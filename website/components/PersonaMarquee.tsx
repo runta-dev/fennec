@@ -1,20 +1,29 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 
 export type PersonaTile = { id: string; name: string; line: string };
 
-const ADVANCE_MS = 4500;
+const ADVANCE_MS = 2500;
+const COPIES = 3;
+const wrap = (i: number, n: number) => ((i % n) + n) % n;
 
 // Horizontal, snap-to-card row of the eight Wrapped personas, in the
-// 16Personalities / Spotify Listening Personality style. Auto-advance
-// pauses on hover, focus or touch; reduced motion leaves manual snap only.
-// Arrows plus progress dots follow the in-app Wrapped story page.
+// 16Personalities / Spotify Listening Personality style. The list is
+// rendered three times and the row rests in the middle copy; after any
+// scroll settles outside it, the position jumps by one copy to the same
+// card, so the row loops with no end. The active dot fills like a story
+// progress bar and advances the row when full. Hover, focus or touch
+// pause the fill; reduced motion leaves manual snap only.
 export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const paused = useRef(false);
+  const pos = useRef(0);
   const reduce = useRef(false);
   const [active, setActive] = useState(0);
+  const [cycle, setCycle] = useState(0);
+  const [auto, setAuto] = useState(false);
+  const [paused, setPaused] = useState(false);
   const count = personas.length;
 
   const cardStep = () => {
@@ -26,21 +35,25 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
     return (item as HTMLElement).offsetWidth + gap;
   };
 
-  const syncActive = useCallback(() => {
+  // Move the resting index back into the middle copy without visible motion.
+  const rebase = useCallback(() => {
     const el = scroller.current;
     const step = cardStep();
     if (!el || !step) return;
-    const i = Math.round(el.scrollLeft / step) % count;
-    setActive((i + count) % count);
+    const mid = wrap(pos.current, count) + count;
+    // Shift by whole copies so an in-flight smooth scroll continues from the same view.
+    if (mid !== pos.current) el.scrollLeft += (mid - pos.current) * step;
+    pos.current = mid;
   }, [count]);
 
   const goTo = useCallback((index: number, instant = false) => {
     const el = scroller.current;
     const step = cardStep();
     if (!el || !step) return;
-    const target = ((index % count) + count) % count;
-    el.scrollTo({ left: target * step, behavior: instant || reduce.current ? "auto" : "smooth" });
-    setActive(target);
+    pos.current = index;
+    el.scrollTo({ left: index * step, behavior: instant || reduce.current ? "auto" : "smooth" });
+    setActive(wrap(index, count));
+    setCycle((c) => c + 1);
   }, [count]);
 
   useEffect(() => {
@@ -48,62 +61,53 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
     if (!el) return;
     reduce.current = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const shot = new URLSearchParams(window.location.search).get("shot") === "mid";
-    if (shot) {
-      // Conductor is the third persona; keep the row still for screenshots.
-      const conductor = Math.max(0, personas.findIndex((p) => p.id === "conductor"));
-      requestAnimationFrame(() => goTo(conductor, true));
-      paused.current = true;
-      return;
-    }
-    el.addEventListener("scroll", syncActive, { passive: true });
-    return () => el.removeEventListener("scroll", syncActive);
-  }, [goTo, personas, syncActive]);
-
-  useEffect(() => {
-    if (reduce.current) return;
-    if (new URLSearchParams(window.location.search).get("shot") === "mid") return;
-    const id = window.setInterval(() => {
-      if (paused.current) return;
-      const el = scroller.current;
+    // Conductor is the third persona; ?shot=mid keeps the row still on it for screenshots.
+    const start = shot ? Math.max(0, personas.findIndex((p) => p.id === "conductor")) : 0;
+    requestAnimationFrame(() => goTo(count + start, true));
+    setAuto(!shot && !reduce.current);
+    if (shot) return;
+    let timer = 0;
+    const settle = () => {
       const step = cardStep();
-      if (!el || !step) return;
-      const at = Math.round(el.scrollLeft / step);
-      const next = at + 1;
-      if (next >= count) {
-        el.scrollTo({ left: 0, behavior: "smooth" });
-        setActive(0);
-      } else {
-        el.scrollTo({ left: next * step, behavior: "smooth" });
-        setActive(next % count);
-      }
-    }, ADVANCE_MS);
-    return () => window.clearInterval(id);
-  }, [count]);
+      if (!step) return;
+      pos.current = Math.round(el.scrollLeft / step);
+      rebase();
+      setActive(wrap(pos.current, count));
+    };
+    const onScroll = () => { window.clearTimeout(timer); timer = window.setTimeout(settle, 120); };
+    const onResize = () => { el.scrollLeft = pos.current * cardStep(); };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.clearTimeout(timer);
+      el.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [count, goTo, personas, rebase]);
 
-  // Hover and focus each hold the row still; it resumes only when both end.
+  // Hover, touch and focus each hold the row still; it resumes only when all end.
   const held = useRef({ hover: false, focus: false });
-  const pause = () => { paused.current = true; };
   const hold = (key: "hover" | "focus", on: boolean) => {
     held.current[key] = on;
-    if (on) pause();
-    else if (!reduce.current && !held.current.hover && !held.current.focus) paused.current = false;
+    setPaused(held.current.hover || held.current.focus);
   };
-  const nudge = (by: number) => { pause(); goTo(active + by); };
+  const nudge = (by: number) => { rebase(); goTo(pos.current + by); };
+  const pick = (i: number) => { rebase(); goTo(count + i); };
 
   return (
     <section className="wrapped-personas-section" aria-label="Wrapped personas" onMouseEnter={() => hold("hover", true)} onMouseLeave={() => hold("hover", false)} onTouchStart={() => hold("hover", true)} onTouchEnd={() => hold("hover", false)} onFocus={() => hold("focus", true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold("focus", false); }}>
       <div className="wrapped-personas" ref={scroller}>
         <ul>
-          {personas.map((p) => (
-            <li key={p.id}>
+          {Array.from({ length: COPIES }, (_, copy) => personas.map((p) => (
+            <li key={copy + "-" + p.id} aria-hidden={copy === 1 ? undefined : true}>
               <img src={"/wrapped/personas/" + p.id + ".webp"} width="320" height="320" alt="" draggable={false} />
               <h2>{p.name}</h2>
               <p>{p.line}</p>
             </li>
-          ))}
+          )))}
         </ul>
       </div>
-      <div className="wrapped-persona-nav">
+      <div className={"wrapped-persona-nav" + (auto ? " auto" : "") + (paused ? " held" : "")} style={{ "--advance": ADVANCE_MS + "ms" } as CSSProperties}>
         <button type="button" className="wrapped-persona-arrow" aria-label="Previous persona" onClick={() => nudge(-1)}><ChevronLeft size={18} aria-hidden/></button>
         <div className="wrapped-persona-dots" role="tablist" aria-label="Personas">
         {personas.map((p, i) => (
@@ -114,8 +118,10 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
             aria-label={p.name}
             aria-selected={active === i}
             className={active === i ? "on" : undefined}
-            onClick={() => { pause(); goTo(i); }}
-          />
+            onClick={() => pick(i)}
+          >
+            {active === i && <i key={cycle} aria-hidden onAnimationEnd={() => { rebase(); goTo(pos.current + 1); }}/>}
+          </button>
         ))}
         </div>
         <button type="button" className="wrapped-persona-arrow" aria-label="Next persona" onClick={() => nudge(1)}><ChevronRight size={18} aria-hidden/></button>
