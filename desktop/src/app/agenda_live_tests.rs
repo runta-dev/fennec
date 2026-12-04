@@ -49,7 +49,7 @@ fn okr_tree_nests_initiatives_threads_shipped_unlinked_and_backlog(cx: &mut Test
     // Unlinked group is visible so unmatched items are never dropped.
     assert!(cx.debug_bounds("agenda-unlinked").is_some(), "unlinked group visible");
     // Backlog footer starts collapsed as a one-liner.
-    let backlog_toggle = cx.debug_bounds("agenda-backlog-toggle").expect("backlog one-liner");
+    assert!(cx.debug_bounds("agenda-backlog-toggle").is_some(), "backlog one-liner");
     assert!(cx.debug_bounds("agenda-backlog-12").is_none(), "backlog items start collapsed");
 
     // Expand KR1 to reveal its Working, Next, and Shipped fold.
@@ -65,16 +65,20 @@ fn okr_tree_nests_initiatives_threads_shipped_unlinked_and_backlog(cx: &mut Test
     cx.simulate_click(init.center(), Modifiers::default());
     cx.run_until_parked();
     let thread_ref = cx.debug_bounds("agenda-ref-6").expect("FEN-6 ref visible");
+
+    // Expand the backlog one-liner. Its place is read again: the expanded
+    // KR and initiative pushed it down, and the thread opened below covers
+    // the panel (FEN-828).
+    let backlog_toggle = cx.debug_bounds("agenda-backlog-toggle").expect("backlog one-liner");
+    cx.simulate_click(backlog_toggle.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agenda-backlog-12").is_some(), "backlog item visible after expand");
+
     cx.simulate_click(thread_ref.center(), Modifiers::default());
     cx.run_until_parked();
     app.read_with(cx, |app, _| {
         assert_eq!(app.session_modal.as_ref().and_then(|m| m.thread.clone()), Some(("fen866-okr".to_owned(), 6)));
     });
-
-    // Expand backlog one-liner.
-    cx.simulate_click(backlog_toggle.center(), Modifiers::default());
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("agenda-backlog-12").is_some(), "backlog item visible after expand");
 }
 
 #[gpui::test]

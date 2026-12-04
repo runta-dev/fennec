@@ -40,7 +40,10 @@ impl LocalPreview {
                 return super::motion::image_file(&format!("viewer:{}", path.display()), path.clone(), window, cx)
                     .size_full().object_fit(ObjectFit::Contain).into_any_element();
             }
-            #[cfg(target_os = "macos")]
+            // Not in unit tests: WebKit kills a process that starts it off
+            // the main thread without an app bundle, as gpui tests paint, and
+            // the rest of the Desktop suite never ran (FEN-828).
+            #[cfg(all(target_os = "macos", not(test)))]
             {
                 let slot = self.surface.clone();
                 let path = path.clone();
