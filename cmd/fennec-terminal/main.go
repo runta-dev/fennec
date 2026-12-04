@@ -13,6 +13,7 @@ import (
 	"fennec/internal/builddispatch"
 	"fennec/internal/chatlog"
 	"fennec/internal/clipboardbridge"
+	"fennec/internal/clocksync"
 	"fennec/internal/cloudarchive"
 	"fennec/internal/cloudops"
 	"fennec/internal/commandstream"
@@ -350,6 +351,13 @@ func run() (int, error) {
 		// The always-on, single resident: it confines every session's
 		// compilers, also while no Mac is connected.
 		go cpusched.ContainBuilds(ctx, time.Second)
+		// Keep KVM cloud VMs synchronized via chrony + /dev/ptp_kvm even when
+		// outbound UDP 123 (NTP) is blocked (FEN-955).
+		go func() {
+			if err := clocksync.Ensure(ctx); err != nil {
+				log.Printf("clock sync: %v", err)
+			}
+		}()
 		store := board.Store{Home: home, Role: "cloud", FormSecrets: board.ConfiguredFormSecrets()}
 		executor := threadrunner.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
 		runner := threadrunner.Runner{Store: store, Executor: executor, Command: threadCommand, OnError: func(err error) { log.Printf("thread runner: %v", err) }}
