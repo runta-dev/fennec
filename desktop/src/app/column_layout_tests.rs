@@ -406,7 +406,12 @@ fn a_typing_bubble_shows_while_the_owner_agent_works(cx: &mut TestAppContext) {
 /// pointer leaves the card, with no close delay, even onto the panel.
 #[gpui::test]
 fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppContext) {
-    let (_app, cx) = window(cx);
+    let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.side_tab = super::SideTab::Sessions;
+        cx.notify();
+    });
+    cx.run_until_parked();
     assert!(cx.debug_bounds("session-card-summary").is_none());
     let card = cx.debug_bounds("session-card-1").expect("card");
     let column = cx.debug_bounds("list-column").unwrap();
@@ -435,6 +440,11 @@ fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppCon
 #[gpui::test]
 fn the_summary_goes_when_its_card_leaves_the_list(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.side_tab = super::SideTab::Sessions;
+        cx.notify();
+    });
+    cx.run_until_parked();
     let card = cx.debug_bounds("session-card-1").expect("card");
     cx.simulate_mouse_move(card.center(), None, Modifiers::default());
     cx.run_until_parked();
@@ -542,15 +552,14 @@ fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("usage").is_none());
 }
 
-/// FEN-489: the tabs read Sessions, Agenda, Triggers, Usages, in one row,
-/// and the pane opens on Sessions.
+/// FEN-926 (#4317): the tabs read Activities, Threads, Roadmap, Usages, in one row,
+/// and the pane opens on Activities.
 #[gpui::test]
-fn the_pane_opens_on_sessions_first_of_its_tabs(cx: &mut TestAppContext) {
+fn the_pane_opens_on_activities_first_of_its_tabs(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, super::SideTab::Sessions));
-    assert!(cx.debug_bounds("session-card-1").is_some(), "the Sessions list shows");
+    cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, super::SideTab::Wakeups));
     assert!(cx.debug_bounds("agenda").is_none(), "not the agenda");
-    let tabs = ["tab-sessions", "tab-agenda", "tab-ingestions", "tab-usage"].map(|id| cx.debug_bounds(id).expect(id));
+    let tabs = ["tab-wakeups", "tab-sessions", "tab-agenda", "tab-usage"].map(|id| cx.debug_bounds(id).expect(id));
     for pair in tabs.windows(2) {
         assert!(pair[0].right() <= pair[1].left() && (pair[0].top() - pair[1].top()).abs() < px(1.0), "in order, in one row");
         assert!((pair[1].left() - pair[0].right() - px(super::project_panel::SIDE_TAB_GAP)).abs() < px(1.0), "tab gap preserved");
@@ -572,6 +581,7 @@ fn the_pane_opens_on_sessions_first_of_its_tabs(cx: &mut TestAppContext) {
 fn sessions_keep_the_tab_gap_when_scrolled(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     app.update(cx, |app, cx| {
+        app.side_tab = super::SideTab::Sessions;
         app.requests.insert("fennec".into(), (1..=40).map(request).collect());
         cx.notify();
     });
@@ -593,15 +603,15 @@ fn sessions_keep_the_tab_gap_when_scrolled(cx: &mut TestAppContext) {
     assert_eq!(cx.debug_bounds("side-group-working").unwrap().top(), first.top() - px(120.0));
 }
 
-/// FEN-489: the pick is kept under a new key, so a window saved while
-/// Agenda was the default (`side_view`) opens on Sessions once; after that
-/// the person's pick is remembered.
+/// FEN-926 (#4317): the pick is kept under a new key (`side_pane_v2`), so a
+/// window saved while Sessions was the default (`side_pane`) opens on
+/// Activities once; after that the person's pick is remembered.
 #[test]
-fn a_saved_pick_from_before_opens_on_sessions_once() {
+fn a_saved_pick_from_before_opens_on_activities_once() {
     use super::local_state::Saved;
     use super::SideTab;
-    let old: Saved = serde_json::from_str(r#"{"side_view": "agenda"}"#).unwrap();
-    assert_eq!(old.side_tab, SideTab::Sessions);
+    let old: Saved = serde_json::from_str(r#"{"side_pane": "sessions"}"#).unwrap();
+    assert_eq!(old.side_tab, SideTab::Wakeups);
     let picked = Saved { side_tab: SideTab::Agenda, ..Default::default() };
     let again: Saved = serde_json::from_str(&serde_json::to_string(&picked).unwrap()).unwrap();
     assert_eq!(again.side_tab, SideTab::Agenda);

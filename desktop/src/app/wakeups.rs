@@ -164,7 +164,7 @@ impl FennecWindow {
             .w_full()
             .px(px(12.0))
             .pb(px(24.0))
-            .gap(px(16.0))
+            .gap(px(14.0))
             .child(self.wakeups_heatmap(feed, dark))
             .child(self.wakeups_timeline(&project_owned, feed, loading_more, cx))
             .into_any_element()
@@ -232,17 +232,16 @@ impl FennecWindow {
             .id("wakeups-skeleton")
             .w_full()
             .px(px(12.0))
-            .gap(px(12.0))
-            .child(bar(170.0, 12.0))
-            .child(div().w_full().h(px(230.0)).rounded(px(6.0)).bg(c("f_field")))
-            .child(div().w_full().h(px(1.0)).bg(c("f_line")))
+            .gap(px(10.0))
+            .child(bar(150.0, 10.0))
+            .child(div().w_full().h(px(74.0)).rounded(px(6.0)).bg(c("f_field")))
             .children((0..4).map(|_| {
                 v_flex()
                     .w_full()
-                    .py(px(8.0))
-                    .gap(px(6.0))
-                    .child(bar(220.0, 12.0))
-                    .child(bar(120.0, 10.0))
+                    .py(px(6.0))
+                    .gap(px(5.0))
+                    .child(bar(210.0, 11.0))
+                    .child(bar(120.0, 9.5))
             }))
             .into_any_element()
     }
@@ -312,9 +311,9 @@ impl FennecWindow {
         let day_axis = h_flex()
             .w_full()
             .items_center()
-            .gap(px(6.0))
-            .pb(px(2.0))
-            .child(div().w(px(18.0)).flex_none())
+            .gap(px(5.0))
+            .pb(px(1.0))
+            .child(div().w(px(16.0)).flex_none())
             .child(
                 h_flex()
                     .flex_1()
@@ -322,9 +321,13 @@ impl FennecWindow {
                     .children(axis_labels.into_iter().map(|(label, is_today)| {
                         div()
                             .whitespace_nowrap()
-                            .text_size(px(10.0))
-                            .font_weight(if is_today { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                            .text_color(if is_today { c("f_text") } else { c("f_muted") })
+                            .text_size(px(9.5))
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(if is_today {
+                                c("f_muted")
+                            } else {
+                                c("f_muted").opacity(0.7)
+                            })
                             .child(label)
                     })),
             );
@@ -356,12 +359,12 @@ impl FennecWindow {
                     .id(SharedString::from(format!("wake-cell-{day_idx}-{slot}")))
                     .debug_selector(move || format!("wake-cell-{day_idx}-{slot}"))
                     .flex_1()
-                    .h(px(8.5))
-                    .rounded(px(2.0))
+                    .h(px(6.0))
+                    .rounded(px(1.5))
                     .bg(fill)
                     .border_1()
                     .border_color(transparent_black())
-                    .hover(|s| s.border_color(c("f_text").opacity(0.45)))
+                    .hover(|s| s.border_color(c("f_muted").opacity(0.6)))
                     .tooltip(move |_, cx| {
                         let date = tip_date.clone();
                         let cell = tip_cell.clone();
@@ -372,19 +375,19 @@ impl FennecWindow {
             h_flex()
                 .w_full()
                 .items_center()
-                .gap(px(6.0))
+                .gap(px(5.0))
                 .child(
                     div()
-                        .w(px(18.0))
+                        .w(px(16.0))
                         .flex_none()
                         .flex()
                         .justify_end()
-                        .text_size(px(9.5))
-                        .line_height(px(8.5))
-                        .text_color(c("f_muted"))
+                        .text_size(px(9.0))
+                        .line_height(px(6.0))
+                        .text_color(c("f_muted").opacity(0.65))
                         .child(hour_label),
                 )
-                .child(h_flex().flex_1().gap(px(2.0)).children(cells))
+                .child(h_flex().flex_1().gap(px(1.5)).children(cells))
         });
 
         // Less → More legend.
@@ -392,25 +395,25 @@ impl FennecWindow {
             .w_full()
             .justify_end()
             .items_center()
-            .gap(px(3.0))
-            .pt(px(4.0))
+            .gap(px(2.5))
+            .pt(px(2.0))
             .child(
                 div()
-                    .text_size(px(10.0))
-                    .text_color(c("f_muted"))
+                    .text_size(px(9.5))
+                    .text_color(c("f_muted").opacity(0.75))
                     .pr(px(2.0))
                     .child(t("wakeups_less")),
             )
             .children((0..=4u8).map(|lvl| {
                 div()
-                    .size(px(10.0))
-                    .rounded(px(2.0))
+                    .size(px(7.0))
+                    .rounded(px(1.5))
                     .bg(heat_color(lvl, dark))
             }))
             .child(
                 div()
-                    .text_size(px(10.0))
-                    .text_color(c("f_muted"))
+                    .text_size(px(9.5))
+                    .text_color(c("f_muted").opacity(0.75))
                     .pl(px(2.0))
                     .child(t("wakeups_more")),
             );
@@ -419,13 +422,13 @@ impl FennecWindow {
             .id("wakeups-heatmap")
             .debug_selector(|| "wakeups-heatmap".into())
             .w_full()
-            .gap(px(2.0))
+            .gap(px(1.5))
             .child(
                 div()
-                    .text_size(px(12.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(c("f_text"))
-                    .pb(px(4.0))
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(c("f_muted").opacity(0.85))
+                    .pb(px(2.0))
                     .child(total_label),
             )
             .child(day_axis)
@@ -479,16 +482,16 @@ impl FennecWindow {
                     .w_full()
                     .items_center()
                     .gap(px(8.0))
-                    .pb(px(10.0))
+                    .pb(px(8.0))
                     .child(
                         div()
                             .flex_none()
-                            .text_size(px(12.0))
+                            .text_size(px(11.0))
                             .font_weight(FontWeight::MEDIUM)
-                            .text_color(c("f_text"))
+                            .text_color(c("f_muted").opacity(0.85))
                             .child(month_label),
                     )
-                    .child(div().flex_1().h(px(1.0)).bg(c("f_line"))),
+                    .child(div().flex_1().h(px(ui::HAIRLINE)).bg(c("f_sep"))),
             );
 
             for (idx, node) in nodes.into_iter().enumerate() {
@@ -536,26 +539,27 @@ impl FennecWindow {
         is_last: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let icon_name = node.icon_name();
         let rail = v_flex()
-            .w(px(22.0))
+            .w(px(10.0))
             .flex_none()
             .items_center()
             .child(
                 div()
-                    .size(px(22.0))
+                    .mt(px(6.5))
+                    .size(px(4.5))
                     .flex_none()
                     .rounded_full()
-                    .bg(c("f_card"))
-                    .border_1()
-                    .border_color(c("f_line"))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(ui::icon(icon_name, 11.0, c("f_muted"))),
+                    .bg(c("f_muted").opacity(0.45)),
             )
             .when(!is_last, |d| {
-                d.child(div().w(px(1.0)).flex_1().min_h(px(14.0)).bg(c("f_line")))
+                d.child(
+                    div()
+                        .mt(px(4.0))
+                        .w(px(1.0))
+                        .flex_1()
+                        .min_h(px(10.0))
+                        .bg(c("f_sep")),
+                )
             });
 
         let content: AnyElement = match node {
@@ -568,9 +572,9 @@ impl FennecWindow {
         h_flex()
             .w_full()
             .items_stretch()
-            .gap(px(10.0))
+            .gap(px(8.0))
             .child(rail)
-            .child(div().flex_1().min_w_0().pb(px(if is_last { 4.0 } else { 14.0 })).child(content))
+            .child(div().flex_1().min_w_0().pb(px(if is_last { 4.0 } else { 11.0 })).child(content))
             .into_any_element()
     }
 
@@ -583,23 +587,19 @@ impl FennecWindow {
         let rel_time = format_relative_time(&ev.at);
         let full_time = format_full_local_time(&ev.at);
         let primary_thread = ev.threads.first();
-        let show_card = ev.highlight
-            || !ev.detail.is_empty()
-            || primary_thread.is_some_and(|t| !t.title.is_empty());
 
-        let mut body = v_flex().w_full().gap(px(6.0)).child(
+        let mut body = v_flex().w_full().gap(px(2.5)).child(
             h_flex()
                 .w_full()
                 .items_start()
                 .gap(px(8.0))
-                .pt(px(2.0))
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
-                        .text_size(px(13.0))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(c("f_text"))
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(c("f_text").opacity(0.82))
                         .child(ev.summary.clone()),
                 )
                 .child(
@@ -607,8 +607,9 @@ impl FennecWindow {
                         .id(SharedString::from(format!("wake-time-{}", ev.id)))
                         .flex_none()
                         .whitespace_nowrap()
-                        .text_size(px(11.5))
-                        .text_color(c("f_muted"))
+                        .pt(px(1.0))
+                        .text_size(px(10.5))
+                        .text_color(c("f_muted").opacity(0.65))
                         .tooltip(move |_, cx| {
                             let label = full_time.clone();
                             cx.new(move |_| WakeTimeTip(label)).into()
@@ -617,87 +618,56 @@ impl FennecWindow {
                 ),
         );
 
-        if show_card {
-            let mut card = v_flex()
-                .w_full()
-                .px(px(10.0))
-                .py(px(8.0))
-                .rounded(px(8.0))
-                .bg(c("f_card"))
-                .border_1()
-                .border_color(c("f_line"))
-                .gap(px(4.0));
+        if let Some(tr) = primary_thread {
+            let p = project.to_owned();
+            let n = tr.number;
+            let title_text = if tr.title.is_empty() {
+                tr.ref_key.clone()
+            } else {
+                format!("{} · {}", tr.ref_key, tr.title)
+            };
+            body = body.child(
+                div()
+                    .id(SharedString::from(format!("wake-card-thread-{}", ev.id)))
+                    .cursor_pointer()
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(c("f_muted").opacity(0.85))
+                    .hover(|s| s.text_color(c("f_text")).underline())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_thread(p.clone(), n, window, cx);
+                    }))
+                    .child(title_text),
+            );
+        }
 
-            if let Some(tr) = primary_thread {
-                let p = project.to_owned();
-                let n = tr.number;
-                let title_text = if tr.title.is_empty() {
-                    tr.ref_key.clone()
-                } else {
-                    format!("{} · {}", tr.ref_key, tr.title)
-                };
-                card = card.child(
-                    div()
-                        .id(SharedString::from(format!("wake-card-thread-{}", ev.id)))
-                        .cursor_pointer()
-                        .text_size(px(12.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(c("f_text"))
-                        .hover(|s| s.underline())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_thread(p.clone(), n, window, cx);
-                        }))
-                        .child(title_text),
-                );
-            }
+        if !ev.detail.is_empty() {
+            body = body.child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(c("f_muted").opacity(0.75))
+                    .child(ev.detail.clone()),
+            );
+        }
 
-            if !ev.detail.is_empty() {
-                card = card.child(
-                    div()
-                        .text_size(px(12.0))
-                        .text_color(c("f_muted"))
-                        .child(ev.detail.clone()),
-                );
-            }
-
-            if ev.threads.len() > 1 {
-                let extra = ev.threads.iter().skip(1).enumerate().map(|(i, tr)| {
-                    let p = project.to_owned();
-                    let n = tr.number;
-                    let ref_label = tr.ref_key.clone();
-                    div()
-                        .id(SharedString::from(format!("wake-card-extra-{}-{i}", ev.id)))
-                        .cursor_pointer()
-                        .text_size(px(11.5))
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(c("f_muted"))
-                        .hover(|s| s.text_color(c("f_text")).underline())
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.open_thread(p.clone(), n, window, cx);
-                        }))
-                        .child(ref_label)
-                });
-                card = card.child(h_flex().flex_wrap().gap(px(8.0)).pt(px(2.0)).children(extra));
-            }
-            body = body.child(card);
-        } else if !ev.threads.is_empty() {
-            let links = ev.threads.iter().enumerate().map(|(i, tr)| {
+        if ev.threads.len() > 1 {
+            let extra = ev.threads.iter().skip(1).enumerate().map(|(i, tr)| {
                 let p = project.to_owned();
                 let n = tr.number;
                 let ref_label = tr.ref_key.clone();
                 div()
-                    .id(SharedString::from(format!("wake-thread-{}-{i}", ev.id)))
+                    .id(SharedString::from(format!("wake-card-extra-{}-{i}", ev.id)))
                     .cursor_pointer()
-                    .text_size(px(11.5))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(c("f_muted"))
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(c("f_muted").opacity(0.75))
                     .hover(|s| s.text_color(c("f_text")).underline())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.open_thread(p.clone(), n, window, cx);
                     }))
                     .child(ref_label)
             });
-            body = body.child(h_flex().flex_wrap().gap(px(8.0)).children(links));
+            body = body.child(h_flex().flex_wrap().gap(px(8.0)).children(extra));
         }
 
         body.into_any_element()
@@ -731,7 +701,6 @@ impl FennecWindow {
             .w_full()
             .items_center()
             .gap(px(6.0))
-            .pt(px(2.0))
             .cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| {
                 if !this.wakeups_expanded.remove(&toggle_key) {
@@ -743,9 +712,9 @@ impl FennecWindow {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .text_size(px(13.0))
-                    .font_weight(FontWeight::MEDIUM)
-                    .text_color(c("f_text"))
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(c("f_text").opacity(0.78))
                     .child(headline),
             )
             .child(
@@ -753,8 +722,8 @@ impl FennecWindow {
                     .id(SharedString::from(format!("wake-agg-time-{key}")))
                     .flex_none()
                     .whitespace_nowrap()
-                    .text_size(px(11.5))
-                    .text_color(c("f_muted"))
+                    .text_size(px(10.5))
+                    .text_color(c("f_muted").opacity(0.65))
                     .tooltip(move |_, cx| {
                         let label = full_time.clone();
                         cx.new(move |_| WakeTimeTip(label)).into()
@@ -762,10 +731,10 @@ impl FennecWindow {
                     .child(rel_time),
             )
             .when(count > 1, |row| {
-                row.child(ui::icon("chevron", 11.0, c("f_muted")))
+                row.child(ui::icon("chevron", 10.0, c("f_muted").opacity(0.6)))
             });
 
-        let mut body = v_flex().w_full().gap(px(4.0)).child(header);
+        let mut body = v_flex().w_full().gap(px(2.5)).child(header);
 
         // When collapsed with >1 items, show compact inline thread refs preview (up to 4).
         if !expanded && count > 1 {
@@ -880,23 +849,6 @@ enum TimelineNode<'a> {
         kind: RoutineGroupKind,
         items: Vec<&'a WakeRecord>,
     },
-}
-
-impl<'a> TimelineNode<'a> {
-    fn icon_name(&self) -> &'static str {
-        match self {
-            TimelineNode::Highlight(ev) => match ev.kind.as_str() {
-                "decision" => "status-you",
-                "fix" => "check",
-                _ => "message-circle",
-            },
-            TimelineNode::Aggregate { kind, .. } => match kind {
-                RoutineGroupKind::Accepted => "check",
-                RoutineGroupKind::Filed => "plus",
-                RoutineGroupKind::Updated => "file-text",
-            },
-        }
-    }
 }
 
 fn classify_record(ev: &WakeRecord) -> Option<RoutineGroupKind> {
@@ -1042,16 +994,18 @@ fn heat_level(count: u32, max_hour: u32) -> u8 {
 }
 
 fn heat_color(level: u8, dark: bool) -> Hsla {
+    let base = c("f_text");
     match (level, dark) {
-        (0, _) => c("f_field"),
-        (1, true) => rgb(0x0e4429).into(),
-        (2, true) => rgb(0x006d32).into(),
-        (3, true) => rgb(0x26a641).into(),
-        (_, true) => rgb(0x39d353).into(),
-        (1, false) => rgb(0x9be9a8).into(),
-        (2, false) => rgb(0x40c463).into(),
-        (3, false) => rgb(0x30a14e).into(),
-        (_, false) => rgb(0x216e39).into(),
+        (0, true) => base.opacity(0.045),
+        (1, true) => base.opacity(0.13),
+        (2, true) => base.opacity(0.23),
+        (3, true) => base.opacity(0.35),
+        (_, true) => base.opacity(0.48),
+        (0, false) => base.opacity(0.05),
+        (1, false) => base.opacity(0.14),
+        (2, false) => base.opacity(0.25),
+        (3, false) => base.opacity(0.38),
+        (_, false) => base.opacity(0.52),
     }
 }
 

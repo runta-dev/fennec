@@ -71,23 +71,6 @@ private enum TimelineNode: Identifiable {
         case .aggregate(let key, _, _): return "a-\(key)"
         }
     }
-
-    var systemImage: String {
-        switch self {
-        case .highlight(let ev):
-            switch ev.kind {
-            case "decision": return "exclamationmark.circle"
-            case "fix": return "checkmark"
-            default: return "bubble.left"
-            }
-        case .aggregate(_, let kind, _):
-            switch kind {
-            case .accepted: return "checkmark"
-            case .filed: return "plus"
-            case .updated: return "doc.text"
-            }
-        }
-    }
 }
 
 struct WakeupsView: View {
@@ -202,14 +185,14 @@ struct WakeupsView: View {
             ? [0, days.count / 3, (days.count * 2) / 3, days.count - 1]
             : (days.isEmpty ? [] : [0, days.count - 1])
 
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(totalLabel)
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(Theme.fg)
+                .font(.system(size: 11, weight: .regular))
+                .foregroundStyle(Theme.fg3)
 
             // X-axis: 30 day columns (oldest → Today), evenly spaced labels.
-            HStack(spacing: 6) {
-                Color.clear.frame(width: 20, height: 1)
+            HStack(spacing: 5) {
+                Color.clear.frame(width: 18, height: 1)
                 HStack {
                     ForEach(Array(axisIndices.enumerated()), id: \.offset) { idx, col in
                         if idx > 0 { Spacer() }
@@ -217,15 +200,15 @@ struct WakeupsView: View {
                         let isToday = isTodayDate(day.date)
                         let label = isToday ? L10n.text("desktop.wakeups_today_short") : shortMonthDay(day.date)
                         Text(label)
-                            .font(.system(size: 10, weight: isToday ? .medium : .regular))
-                            .foregroundStyle(isToday ? Theme.fg : Theme.fg3)
+                            .font(.system(size: 9.5, weight: .regular))
+                            .foregroundStyle(isToday ? Theme.fg2 : Theme.fg3)
                             .lineLimit(1)
                     }
                 }
             }
 
             // Y-axis: 6 four-hour rows (0–4, 4–8, 8–12, 12–16, 16–20, 20–24) × 30 day columns.
-            VStack(spacing: 2) {
+            VStack(spacing: 1.5) {
                 ForEach(0..<6, id: \.self) { slot in
                     let startHour = slot * 4
                     let hourLabel: String = {
@@ -237,26 +220,26 @@ struct WakeupsView: View {
                         default: return ""
                         }
                     }()
-                    HStack(spacing: 6) {
+                    HStack(spacing: 5) {
                         Text(hourLabel)
-                            .font(.system(size: 9.5))
+                            .font(.system(size: 9))
                             .monospacedDigit()
-                            .foregroundStyle(Theme.fg3)
-                            .frame(width: 20, alignment: .trailing)
+                            .foregroundStyle(Theme.fg3.opacity(0.75))
+                            .frame(width: 18, alignment: .trailing)
 
-                        HStack(spacing: 2) {
+                        HStack(spacing: 1.5) {
                             ForEach(Array(days.enumerated()), id: \.offset) { dayIdx, day in
                                 let cell = mergedBuckets[dayIdx][slot]
                                 let count = cell.count ?? 0
                                 let selected = selectedCell?.dayIndex == dayIdx && selectedCell?.hour == startHour
                                 let dateHeading = shortMonthDay(day.date)
-                                RoundedRectangle(cornerRadius: 2, style: .continuous)
+                                RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                                     .fill(heatColor(level: heatLevel(count: count, maxHour: maxBucket)))
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 2, style: .continuous)
-                                            .strokeBorder(selected ? Theme.fg.opacity(0.6) : .clear, lineWidth: 1)
+                                        RoundedRectangle(cornerRadius: 1.5, style: .continuous)
+                                            .strokeBorder(selected ? Theme.fg2.opacity(0.6) : .clear, lineWidth: 1)
                                     )
-                                    .frame(height: 9)
+                                    .frame(height: 6.5)
                                     .onTapGesture {
                                         toggleCell(dayIdx: dayIdx, hour: startHour, dateLabel: dateHeading, cell: cell)
                                     }
@@ -269,19 +252,19 @@ struct WakeupsView: View {
                 }
             }
 
-            HStack(spacing: 4) {
+            HStack(spacing: 3) {
                 Spacer()
                 Text(L10n.text("desktop.wakeups_less"))
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.fg3)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(Theme.fg3.opacity(0.8))
                 ForEach(0...4, id: \.self) { lvl in
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
+                    RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                         .fill(heatColor(level: lvl))
-                        .frame(width: 10, height: 10)
+                        .frame(width: 7.5, height: 7.5)
                 }
                 Text(L10n.text("desktop.wakeups_more"))
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.fg3)
+                    .font(.system(size: 9.5))
+                    .foregroundStyle(Theme.fg3.opacity(0.8))
             }
             .padding(.top, 2)
 
@@ -349,13 +332,13 @@ struct WakeupsView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 8) {
                             Text(month.label)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundStyle(Theme.fg)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundStyle(Theme.fg3)
                             Rectangle()
-                                .fill(Theme.line)
-                                .frame(height: 1)
+                                .fill(Theme.line.opacity(0.6))
+                                .frame(height: 0.5)
                         }
-                        .padding(.bottom, 10)
+                        .padding(.bottom, 8)
 
                         ForEach(Array(nodes.enumerated()), id: \.element.id) { idx, node in
                             timelineRow(node: node, isLast: idx + 1 == nodes.count)
@@ -382,28 +365,23 @@ struct WakeupsView: View {
 
     @ViewBuilder
     private func timelineRow(node: TimelineNode, isLast: Bool) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 8) {
             VStack(spacing: 0) {
-                ZStack {
-                    Circle()
-                        .fill(Theme.surface)
-                        .frame(width: 24, height: 24)
-                        .overlay(Circle().strokeBorder(Theme.line, lineWidth: 1))
-                    Image(systemName: node.systemImage)
-                        .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(Theme.fg2)
-                }
+                Circle()
+                    .fill(Theme.fg3.opacity(0.5))
+                    .frame(width: 4.5, height: 4.5)
+                    .padding(.top, 6)
                 if !isLast {
                     Rectangle()
-                        .fill(Theme.line)
+                        .fill(Theme.line.opacity(0.6))
                         .frame(width: 1)
                         .frame(maxHeight: .infinity)
-                        .padding(.vertical, 2)
+                        .padding(.top, 4)
                 }
             }
-            .frame(width: 24)
+            .frame(width: 10)
 
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
                 switch node {
                 case .highlight(let ev):
                     highlightBody(ev)
@@ -412,74 +390,48 @@ struct WakeupsView: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.bottom, isLast ? 4 : 16)
+            .padding(.bottom, isLast ? 4 : 12)
         }
     }
 
     @ViewBuilder
     private func highlightBody(_ ev: WakeRecord) -> some View {
         let primaryThread = ev.threads?.first
-        let showCard = ev.highlight == true
-            || !(ev.detail ?? "").isEmpty
-            || !(primaryThread?.title ?? "").isEmpty
 
         HStack(alignment: .top, spacing: 8) {
             Text(ev.summary)
-                .font(.system(size: 13.5, weight: .medium))
-                .foregroundStyle(Theme.fg)
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(Theme.fg.opacity(0.85))
                 .frame(maxWidth: .infinity, alignment: .leading)
             Text(formatShortDate(ev.at))
-                .font(.system(size: 11.5))
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.fg3.opacity(0.75))
+                .padding(.top, 1)
+        }
+
+        if let tr = primaryThread {
+            Button { openThread(tr.number) } label: {
+                Text((tr.title ?? "").isEmpty ? tr.ref : "\(tr.ref) · \(tr.title ?? "")")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(Theme.fg2)
+                    .multilineTextAlignment(.leading)
+            }
+            .buttonStyle(.plain)
+        }
+
+        if let detail = ev.detail, !detail.isEmpty {
+            Text(detail)
+                .font(.system(size: 12))
                 .foregroundStyle(Theme.fg3)
         }
-        .padding(.top, 2)
 
-        if showCard {
-            VStack(alignment: .leading, spacing: 4) {
-                if let tr = primaryThread {
-                    Button { openThread(tr.number) } label: {
-                        Text((tr.title ?? "").isEmpty ? tr.ref : "\(tr.ref) · \(tr.title ?? "")")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Theme.fg)
-                            .multilineTextAlignment(.leading)
-                    }
-                    .buttonStyle(.plain)
-                }
-                if let detail = ev.detail, !detail.isEmpty {
-                    Text(detail)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.fg2)
-                }
-                if let extra = ev.threads?.dropFirst(), !extra.isEmpty {
-                    HStack(spacing: 8) {
-                        ForEach(Array(extra), id: \.ref) { tr in
-                            Button { openThread(tr.number) } label: {
-                                Text(tr.ref)
-                                    .font(.system(size: 11.5, weight: .medium))
-                                    .foregroundStyle(Theme.fg2)
-                                    .underline()
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.top, 2)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Theme.line, lineWidth: 1)
-            )
-        } else if let threads = ev.threads, !threads.isEmpty {
+        if let extra = ev.threads?.dropFirst(), !extra.isEmpty {
             HStack(spacing: 8) {
-                ForEach(threads, id: \.ref) { tr in
+                ForEach(Array(extra), id: \.ref) { tr in
                     Button { openThread(tr.number) } label: {
                         Text(tr.ref)
-                            .font(.system(size: 11.5, weight: .medium))
-                            .foregroundStyle(Theme.fg2)
+                            .font(.system(size: 11.5, weight: .regular))
+                            .foregroundStyle(Theme.fg3)
                             .underline()
                     }
                     .buttonStyle(.plain)
@@ -506,21 +458,20 @@ struct WakeupsView: View {
         } label: {
             HStack(spacing: 6) {
                 Text(headline)
-                    .font(.system(size: 13.5, weight: .medium))
-                    .foregroundStyle(Theme.fg)
+                    .font(.system(size: 13, weight: .regular))
+                    .foregroundStyle(Theme.fg.opacity(0.8))
                     .frame(maxWidth: .infinity, alignment: .leading)
                 if let first = items.first {
                     Text(formatShortDate(first.at))
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.fg3)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.fg3.opacity(0.75))
                 }
                 if count > 1 {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Theme.fg3)
+                        .font(.system(size: 9.5, weight: .regular))
+                        .foregroundStyle(Theme.fg3.opacity(0.75))
                 }
             }
-            .padding(.top, 2)
         }
         .buttonStyle(.plain)
 
@@ -595,16 +546,15 @@ struct WakeupsView: View {
     }
 
     private var skeletonView: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            RoundedRectangle(cornerRadius: 4).fill(Theme.surface2).frame(width: 170, height: 14)
-            RoundedRectangle(cornerRadius: 6).fill(Theme.surface2).frame(height: 230)
-            Divider()
+        VStack(alignment: .leading, spacing: 10) {
+            RoundedRectangle(cornerRadius: 4).fill(Theme.surface2).frame(width: 150, height: 11)
+            RoundedRectangle(cornerRadius: 6).fill(Theme.surface2).frame(height: 76)
             ForEach(0..<4, id: \.self) { _ in
-                VStack(alignment: .leading, spacing: 6) {
-                    RoundedRectangle(cornerRadius: 4).fill(Theme.surface2).frame(width: 220, height: 13)
-                    RoundedRectangle(cornerRadius: 4).fill(Theme.surface2).frame(width: 120, height: 11)
+                VStack(alignment: .leading, spacing: 5) {
+                    RoundedRectangle(cornerRadius: 4).fill(Theme.surface2).frame(width: 210, height: 12)
+                    RoundedRectangle(cornerRadius: 4).fill(Theme.surface2).frame(width: 120, height: 10)
                 }
-                .padding(.vertical, 6)
+                .padding(.vertical, 5)
             }
         }
     }
@@ -629,15 +579,16 @@ struct WakeupsView: View {
     private func heatColor(level: Int) -> Color {
         let dark = colorScheme == .dark
         switch (level, dark) {
-        case (0, _): return Theme.surface2
-        case (1, true): return Color(red: 0.055, green: 0.267, blue: 0.161)
-        case (2, true): return Color(red: 0.000, green: 0.427, blue: 0.196)
-        case (3, true): return Color(red: 0.149, green: 0.651, blue: 0.255)
-        case (_, true): return Color(red: 0.224, green: 0.827, blue: 0.325)
-        case (1, false): return Color(red: 0.608, green: 0.914, blue: 0.659)
-        case (2, false): return Color(red: 0.251, green: 0.769, blue: 0.388)
-        case (3, false): return Color(red: 0.188, green: 0.631, blue: 0.306)
-        case (_, false): return Color(red: 0.129, green: 0.431, blue: 0.224)
+        case (0, true): return Theme.fg.opacity(0.05)
+        case (1, true): return Theme.fg.opacity(0.13)
+        case (2, true): return Theme.fg.opacity(0.23)
+        case (3, true): return Theme.fg.opacity(0.35)
+        case (_, true): return Theme.fg.opacity(0.48)
+        case (0, false): return Theme.fg.opacity(0.05)
+        case (1, false): return Theme.fg.opacity(0.14)
+        case (2, false): return Theme.fg.opacity(0.25)
+        case (3, false): return Theme.fg.opacity(0.38)
+        case (_, false): return Theme.fg.opacity(0.52)
         }
     }
 

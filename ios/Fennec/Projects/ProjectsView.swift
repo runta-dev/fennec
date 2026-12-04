@@ -310,8 +310,8 @@ struct ProjectsView: View {
             }
             if let project = projectStore.selected {
                 Section {
-                    Button(L10n.text("desktop.agenda"), systemImage: "list.bullet") { path.append(.agenda(project.id)) }
                     Button(L10n.text("desktop.wakeups"), systemImage: "square.grid.3x3") { path.append(.wakeups(project.id)) }
+                    Button(L10n.text("desktop.agenda"), systemImage: "list.bullet") { path.append(.agenda(project.id)) }
                     Button(L10n.text("desktop.usages"), systemImage: "gauge.with.needle") { path.append(.usages) }
                     Button(L10n.text("desktop.project_settings"), systemImage: "gearshape") { path.append(.settings(project.id)) }
                 }

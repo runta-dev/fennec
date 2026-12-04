@@ -23,10 +23,11 @@ pub(crate) struct Saved {
     /// FEN-296: the tab last picked in the channel page's right column.
     /// FEN-470 (#659): saved under a new key, so everyone opens on Agenda,
     /// the pane's main view, once; the old `side_tab` key is ignored.
-    /// FEN-489: Sessions is first again and the default; a new key again,
-    /// so everyone opens on Sessions once (`side_view` is ignored), and the
-    /// pick is remembered from then on.
-    #[serde(rename = "side_pane")]
+    /// FEN-489: Sessions was first and default (`side_pane`).
+    /// FEN-926 (#4317): Activities (`Wakeups`) is first and default; saved
+    /// under a new key (`side_pane_v2`) so everyone opens on Activities once,
+    /// and their pick is remembered from then on.
+    #[serde(rename = "side_pane_v2")]
     pub side_tab: SideTab,
     /// FEN-318: the project details panel (right) is closed.
     pub side_hidden: bool,
@@ -42,15 +43,14 @@ pub(crate) struct Saved {
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum SideTab {
-    /// FEN-489: first, and where the pane opens.
+    /// FEN-926 (#4317): first, and where the pane opens.
     #[default]
-    Sessions,
-    /// FEN-470 (#659): the project's agenda (AGENDA.md), right of Sessions
-    /// since FEN-489.
-    Agenda,
-    /// FEN-926: owner-agent wake heatmap and activity timeline (replaces Monitors).
     #[serde(alias = "ingestions")]
     Wakeups,
+    /// Threads list.
+    Sessions,
+    /// FEN-470 (#659): the project's agenda (AGENDA.md).
+    Agenda,
     /// FEN-472 (#699): what is left of the agents' subscriptions.
     Usage,
 }

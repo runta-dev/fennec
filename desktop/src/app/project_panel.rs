@@ -159,9 +159,9 @@ impl FennecWindow {
                 .absolute()
                 .inset_0(),
             )
+            .child(tab("tab-wakeups", t("wakeups"), SideTab::Wakeups))
             .child(tab("tab-sessions", t("sessions"), SideTab::Sessions))
             .child(tab("tab-agenda", t("agenda"), SideTab::Agenda))
-            .child(tab("tab-wakeups", t("wakeups"), SideTab::Wakeups))
             .child(tab("tab-usage", t("usages"), SideTab::Usage))
     }
 
@@ -173,6 +173,9 @@ impl FennecWindow {
             .bg(c("f_card"))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.side_hidden = false;
+                if this.side_tab == SideTab::Wakeups {
+                    this.wakeups_tab_opened(cx);
+                }
                 super::screen_motion::side_toggled(true);
                 cx.notify();
             }))
@@ -182,9 +185,9 @@ impl FennecWindow {
 /// FEN-418: a side tab's place in the segment.
 pub(super) fn side_index(tab: SideTab) -> usize {
     match tab {
-        SideTab::Sessions => 0,
-        SideTab::Agenda => 1,
-        SideTab::Wakeups => 2,
+        SideTab::Wakeups => 0,
+        SideTab::Sessions => 1,
+        SideTab::Agenda => 2,
         SideTab::Usage => 3,
     }
 }
