@@ -95,27 +95,6 @@ func TestConfigurationErrorPreservesOtherAgents(t *testing.T) {
 	}
 }
 
-func TestUnsupportedDistributionDoesNotBlockConfiguredPeer(t *testing.T) {
-	results := map[string]string{}
-	agents := []setup.Agent{{ID: "opencode", Version: "3.0.0"}, {ID: "claude", Version: "2.1.318"}}
-	err := prepareAgentsIndependently(context.Background(), agents, []setup.AgentRoute{{Agent: "opencode"}, {Agent: "claude"}}, func(ctx context.Context, a setup.Agent) error {
-		_, err := setup.AgentInstallScript(a)
-		return err
-	}, func(ctx context.Context, r setup.AgentRoute) ([]setup.RouteResult, error) {
-		if r.Agent == "opencode" {
-			t.Error("unsupported distribution reached model configuration")
-		}
-		return []setup.RouteResult{{Agent: r.Agent, Status: "configured"}}, nil
-	}, func(rows []setup.RouteResult) {
-		for _, r := range rows {
-			results[r.Agent] = r.Status
-		}
-	})
-	if err != nil || results["claude"] != "configured" || results["opencode"] != "distribution_unsupported" {
-		t.Fatal(results, err)
-	}
-}
-
 func TestCanceledPreparationDoesNotPublishSuccess(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	configured, published := false, false

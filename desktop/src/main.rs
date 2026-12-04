@@ -45,16 +45,6 @@ mod bench {
     #[inline]
     pub fn rpc_start(_method: &str, _params: &serde_json::Value) -> Option<RpcCost> { None }
     #[inline]
-    pub fn no_cache() -> bool { false }
-    #[inline]
-    pub fn old_idle() -> bool { false }
-    #[inline]
-    pub fn no_native() -> bool { false }
-    #[inline]
-    pub fn gpui_caret() -> bool { false }
-    #[inline]
-    pub fn no_cull() -> bool { false }
-    #[inline]
     pub fn frame_start() {}
     #[inline]
     pub fn frame_end() -> impl gpui::IntoElement { gpui::Empty }

@@ -35,19 +35,11 @@ impl Render for Pane {
         if id == PaneId::Channel {
             crate::bench::channel_built();
         }
-        motion_layer::building(cached().then_some(id));
+        motion_layer::building(Some(id));
         let element = self.root.upgrade().map(|root| root.update(cx, |w, cx| w.pane_contents(id, window, cx)));
         motion_layer::building(None);
         element.unwrap_or_else(|| div().into_any_element())
     }
-}
-
-static CACHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-
-/// Whether the panes are cached (always, unless measuring the old way:
-/// `bench::no_cache`).
-pub(crate) fn cached() -> bool {
-    CACHED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 pub(crate) struct Panes {
@@ -113,26 +105,7 @@ impl FennecWindow {
                 cx.notify();
             });
         }
-        if !cached() {
-            // Measuring the old way (bench.rs): drawn on every frame.
-            return div().flex().child(pane).map(|mut d| {
-                d.style().refine(&style);
-                d
-            }).into_any_element();
-        }
         pane.cached(style).into_any_element()
-    }
-
-    /// Follows `bench::no_cache` between frames, drawing everything afresh
-    /// on a switch (a cache kept from before it would be stale).
-    pub(super) fn follow_cache_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let want = !crate::bench::no_cache();
-        if want != cached() {
-            cx.defer_in(window, move |_, window, _| {
-                CACHED.store(want, std::sync::atomic::Ordering::Relaxed);
-                window.refresh();
-            });
-        }
     }
 
     /// FEN-606: draws the channel's list again without notifying the
@@ -140,12 +113,8 @@ impl FennecWindow {
     /// of its messages (an earlier page, its spinner). A notify of the
     /// window would make the list build and measure every message.
     pub(super) fn notify_channel_pane(&mut self, cx: &mut Context<Self>) {
-        if cached() {
-            let pane = self.panes(cx).channel.clone();
-            pane.update(cx, |_, cx| cx.notify());
-        } else {
-            cx.notify();
-        }
+        let pane = self.panes(cx).channel.clone();
+        pane.update(cx, |_, cx| cx.notify());
     }
 
     /// FEN-658: draws the list pane again without notifying the window:
@@ -153,12 +122,8 @@ impl FennecWindow {
     /// on Usages and Roadmap). A notify of the window would also build the
     /// channel's list and every message's text afresh.
     pub(super) fn notify_list_pane(&mut self, cx: &mut Context<Self>) {
-        if cached() {
-            let pane = self.panes(cx).list.clone();
-            pane.update(cx, |_, cx| cx.notify());
-        } else {
-            cx.notify();
-        }
+        let pane = self.panes(cx).list.clone();
+        pane.update(cx, |_, cx| cx.notify());
     }
 
     /// A pane's view, for tests that notify it as a frame inside it would.

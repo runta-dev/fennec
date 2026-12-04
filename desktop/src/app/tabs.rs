@@ -313,7 +313,6 @@ impl FennecWindow {
                         && this.layout.pending.is_none()
                         && this.layout.selection.is_none()
                         && !this.layout.snapshot.is_null()
-                        && !crate::bench::old_idle()
                     {
                         return None;
                     }

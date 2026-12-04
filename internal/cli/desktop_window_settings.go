@@ -225,7 +225,7 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 func installDesktopWindowSettings(home string, c *controlplane.Controller, shared *desktopSettings) {
 	installDesktopLayout(home, c)
 	s := newDesktopWindowSettings(home, shared)
-	installDesktopActivity(home, c, s)
+	installDesktopActivity(c)
 	c.Additional["desktop.settings.get"] = func(context.Context, json.RawMessage) (any, error) { return s.get(), nil }
 	c.Additional["desktop.settings.set"] = s.set
 	c.Additional["desktop.settings.watch"] = s.watch

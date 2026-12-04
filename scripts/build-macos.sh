@@ -156,12 +156,8 @@ else
     if [ -e "$old_desktop_artifact" ]; then rm "$old_desktop_artifact"; fi
   done
 fi
-# Fennec CUA and the Chromium it drives ship on their own (fennec-cua-v*
-# releases), not inside Fennec.app: Chromium was about 170 MB of the 215 MB
-# bundle. With no nested components, components.json is empty and updates
-# download the full archive, now about the size of the core.
 rm -rf "$app/Contents/Helpers"
-go run ./cmd/release-components bundle -app "$app"
+rm -f "$app/Contents/Resources/components.json"
 /bin/chmod -R -P a+rX,go-w "$app"
 if [ -f "$app/Contents/MacOS/fennec-daemon" ]; then
   # Keep the stable helper byte-identical: the daemon satisfies the same

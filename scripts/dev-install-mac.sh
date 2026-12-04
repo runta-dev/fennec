@@ -73,8 +73,9 @@ main() {
     )
     export FENNEC_SIGN_KEYCHAIN="$HOME/Library/Keychains/fennec-macbook-dev.keychain-db"
   fi
-  if [ -z "${ZIG:-}" ] && [ -x "$HOME/.local/opt/zig-aarch64-macos-0.16.0/zig" ]; then
-    export ZIG="$HOME/.local/opt/zig-aarch64-macos-0.16.0/zig"
+  zig_version=$(cat "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/.zig-version")
+  if [ -z "${ZIG:-}" ] && [ -x "$HOME/.local/opt/zig-aarch64-macos-$zig_version/zig" ]; then
+    export ZIG="$HOME/.local/opt/zig-aarch64-macos-$zig_version/zig"
   fi
   installed_app=/Applications/Fennec.app
   mkdir -p "$state_dir"

@@ -1,10 +1,7 @@
 package setup
 
 import (
-	"context"
-	"errors"
 	"fmt"
-	"golang.org/x/crypto/ssh"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,12 +11,12 @@ import (
 
 func TestInstallAllowlist(t *testing.T) {
 	for _, a := range []Agent{{"evil", "1.0.0"}, {"claude", "1.0.0;id"}, {"codex", "$(id)"}} {
-		if _, err := AgentInstallScript(a); err == nil {
+		if _, err := EnsureAgentScript(a); err == nil {
 			t.Fatalf("accepted %+v", a)
 		}
 	}
-	s, err := AgentInstallScript(Agent{"codex", "0.166.0"})
-	if err != nil || !strings.Contains(s, "@openai/codex@0.166.0") || !strings.Contains(s, "--version") {
+	s, err := EnsureAgentScript(Agent{"codex", "latest"})
+	if err != nil || !strings.Contains(s, "@openai/codex@latest") || !strings.Contains(s, "--version") {
 		t.Fatalf("%v %s", err, s)
 	}
 }
@@ -81,94 +78,11 @@ chmod +x "$prefix/bin/codex"
 }
 
 func TestAdditionalAgentPackages(t *testing.T) {
-	for id, pkg := range map[string]string{"pi": "@earendil-works/pi-coding-agent", "opencode": "opencode-ai"} {
-		script, err := AgentInstallScript(Agent{ID: id, Version: "1.5.0"})
-		if err != nil || !strings.Contains(script, pkg+"@1.5.0") {
+	for id, pkg := range map[string]string{"pi": "@earendil-works/pi-coding-agent", "opencode": "@opencode/cli"} {
+		script, err := EnsureAgentScript(Agent{ID: id, Version: "latest"})
+		if err != nil || !strings.Contains(script, pkg+"@latest") {
 			t.Fatalf("%s: %v", id, err)
 		}
-	}
-}
-
-func TestAlreadyInstalledVersionSkipsNetwork(t *testing.T) {
-	home := t.TempDir()
-	bin := filepath.Join(home, ".local/fennec/agents/bin")
-	if err := os.MkdirAll(bin, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte("#!/bin/sh\nprintf 'codex-cli 0.166.0\\n'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tools := filepath.Join(home, "tools")
-	os.MkdirAll(tools, 0700)
-	// npm exists, but any invocation fails: a correct no-op must not call it.
-	linkInstallTestFlock(t, tools)
-	os.WriteFile(filepath.Join(tools, "npm"), []byte("#!/bin/sh\nexit 99\n"), 0700)
-	script, err := AgentInstallScript(Agent{ID: "codex", Version: "0.166.0"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	command := exec.Command("sh", "-s")
-	command.Stdin = strings.NewReader(script)
-	command.Env = append(os.Environ(), "HOME="+home, "PATH="+tools+":/usr/bin:/bin")
-	if output, err := command.CombinedOutput(); err != nil {
-		t.Fatalf("no-op failed: %v %s", err, output)
-	}
-	target, err := os.Readlink(filepath.Join(home, ".local/bin/codex"))
-	if err != nil || target != filepath.Join(bin, "codex") {
-		t.Fatalf("missing executable link: %s %v", target, err)
-	}
-}
-
-func TestUpgradePreservesActiveVersionUntilVerified(t *testing.T) {
-	for _, mode := range []string{"failure", "wrong-version", "success"} {
-		t.Run(mode, func(t *testing.T) {
-			home := t.TempDir()
-			bin := filepath.Join(home, ".local/fennec/agents/bin")
-			os.MkdirAll(bin, 0700)
-			active := filepath.Join(bin, "codex")
-			os.WriteFile(active, []byte("#!/bin/sh\necho 'codex-cli 0.165.0'\n"), 0700)
-			tools := filepath.Join(home, "tools")
-			os.MkdirAll(tools, 0700)
-			linkInstallTestFlock(t, tools)
-			npm := `#!/bin/sh
-while [ "$1" != --prefix ]; do shift; done
-shift
-prefix=$1
-mkdir -p "$prefix/bin"
-if [ "$INSTALL_MODE" = failure ]; then exit 42; fi
-version=0.166.0
-if [ "$INSTALL_MODE" = wrong-version ]; then version=0.164.0; fi
-printf '#!/bin/sh\necho "codex-cli v%s"\n' "$version" > "$prefix/bin/codex"
-chmod +x "$prefix/bin/codex"
-`
-			os.WriteFile(filepath.Join(tools, "npm"), []byte(npm), 0700)
-			script, err := AgentInstallScript(Agent{"codex", "0.166.0"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			cmd := exec.Command("sh", "-s")
-			cmd.Stdin = strings.NewReader(script)
-			cmd.Env = append(os.Environ(), "HOME="+home, "PATH="+tools+":/usr/bin:/bin", "INSTALL_MODE="+mode)
-			output, err := cmd.CombinedOutput()
-			if (err == nil) != (mode == "success") {
-				t.Fatalf("unexpected installation: %v %s", err, output)
-			}
-			current, err := exec.Command(active, "--version").Output()
-			if err != nil {
-				t.Fatal(err)
-			}
-			expected := "0.165.0"
-			if mode == "success" {
-				expected = "0.166.0"
-			}
-			if !strings.Contains(string(current), expected) {
-				t.Fatalf("active version damaged: %s", current)
-			}
-			dirs, _ := filepath.Glob(filepath.Join(home, ".local/fennec/agent-versions/*"))
-			if mode != "success" && len(dirs) != 0 {
-				t.Fatal("failed staging directory retained")
-			}
-		})
 	}
 }
 
@@ -188,7 +102,7 @@ printf '#!/bin/sh\necho "codex-cli 0.166.0"\n' > "$prefix/bin/codex"
 chmod +x "$prefix/bin/codex"
 `
 	os.WriteFile(filepath.Join(tools, "npm"), []byte(npm), 0700)
-	script, err := AgentInstallScript(Agent{"codex", "0.166.0"})
+	script, err := EnsureAgentScript(Agent{"codex", "latest"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,39 +141,5 @@ func linkInstallTestFlock(t *testing.T, directory string) {
 	}
 	if err := os.Symlink(path, filepath.Join(directory, "flock")); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func TestAgentFailureIsolationAndTransportAbort(t *testing.T) {
-	agents := []Agent{{"opencode", "1.18.18"}, {"codex", "0.166.0"}}
-	calls := 0
-	err := installAgentSet(context.Background(), agents, func(string) {}, func(string) error {
-		calls++
-		if calls == 1 {
-			return fmt.Errorf("package unavailable: %w", &ssh.ExitError{})
-		}
-		return nil
-	})
-	var partial *AgentInstallFailures
-	if !errors.As(err, &partial) || calls != 2 || len(partial.Agents) != 1 || partial.Agents["opencode"] == nil {
-		t.Fatalf("failure isolation: %v calls=%d", err, calls)
-	}
-	calls = 0
-	err = installAgentSet(context.Background(), agents, func(string) {}, func(string) error { calls++; return errors.New("connection lost") })
-	if err == nil || errors.As(err, &partial) || calls != 1 {
-		t.Fatal("transport error treated as partial", err, calls)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	calls = 0
-	err = installAgentSet(ctx, agents, func(string) {}, func(string) error { calls++; cancel(); return &ssh.ExitError{} })
-	if !errors.Is(err, context.Canceled) || calls != 1 {
-		t.Fatal("canceled install continued", err, calls)
-	}
-}
-
-func TestOpenCodeV2DoesNotUseV1Package(t *testing.T) {
-	script, err := AgentInstallScript(Agent{ID: "opencode", Version: "2.1.4"})
-	if err != nil || !strings.Contains(script, "@opencode/cli@2.1.4") || strings.Contains(script, "opencode-ai@2.1.4") {
-		t.Fatal("v2 routed to v1 installer", err)
 	}
 }

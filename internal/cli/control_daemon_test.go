@@ -74,6 +74,9 @@ func TestMovedApplicationRegistrationUsesNewEscapedPath(t *testing.T) {
 
 func TestDaemonRegistrationDoesNotBypassLoginPreference(t *testing.T) {
 	plist := daemonPlist("/Applications/Fennec.app/Contents/MacOS/fen", "/fixture/log")
+	if !bytes.Contains(plist, []byte("<key>ExitTimeOut</key><integer>60</integer>")) {
+		t.Fatal("daemon exit timeout does not cover the drain")
+	}
 	if !bytes.Contains(plist, []byte("<key>RunAtLoad</key><false/>")) || !bytes.Contains(plist, []byte("<key>AfterInitialDemand</key><true/>")) {
 		t.Fatal("daemon implicitly starts at login")
 	}

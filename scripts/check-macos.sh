@@ -44,7 +44,8 @@ case "$mode" in
     node scripts/tests/agents-wrapped.cjs
     ;;
   desktop|desktop-compile)
-    export ZIG="${ZIG:-$HOME/.local/opt/zig-aarch64-macos-0.16.0/zig}"
+    zig_version=$(cat .zig-version)
+    export ZIG="${ZIG:-$HOME/.local/opt/zig-aarch64-macos-$zig_version/zig}"
     export PATH="$(dirname "$ZIG"):$PATH"
     "$ZIG" version
     cd desktop

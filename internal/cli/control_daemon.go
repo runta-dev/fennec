@@ -28,7 +28,7 @@ const daemonLabel = "com.runta.fennec.daemon"
 func daemonTarget() string { return "gui/" + strconv.Itoa(os.Getuid()) + "/" + daemonLabel }
 func daemonPlist(binary, logPath string) []byte {
 	escape := func(s string) string { var out bytes.Buffer; xml.EscapeText(&out, []byte(s)); return out.String() }
-	return []byte(`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Label</key><string>` + daemonLabel + `</string><key>ProgramArguments</key><array><string>` + escape(binary) + `</string><string>control-daemon</string></array><key>RunAtLoad</key><false/><key>KeepAlive</key><dict><key>AfterInitialDemand</key><true/><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>5</integer><key>ProcessType</key><string>Background</string><key>StandardErrorPath</key><string>` + escape(logPath) + `</string></dict></plist>`)
+	return []byte(`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Label</key><string>` + daemonLabel + `</string><key>ProgramArguments</key><array><string>` + escape(binary) + `</string><string>control-daemon</string></array><key>RunAtLoad</key><false/><key>KeepAlive</key><dict><key>AfterInitialDemand</key><true/><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>5</integer><key>ExitTimeOut</key><integer>60</integer><key>ProcessType</key><string>Background</string><key>StandardErrorPath</key><string>` + escape(logPath) + `</string></dict></plist>`)
 }
 func ensureControl(ctx context.Context) error {
 	return ensureControlReplacing(ctx, 0)
@@ -124,13 +124,12 @@ func ensureControlReplacing(ctx context.Context, retiringPID int) error {
 	// answering ping. Replace its registration before bootstrapping the new path.
 	if exec.CommandContext(ctx, "/bin/launchctl", "print", daemonTarget()).Run() == nil {
 		_ = control.MarkRestarting(socket)
-		// Drain in-flight relay commands and ChatGPT requests before launchctl
-		// bootout so launchd's short Background ExitTimeOut cannot SIGKILL them
-		// mid-flight (FEN-863). Older daemons return method_not_found and fall
-		// through to bootout immediately.
-		drainCtx, cancelDrain := context.WithTimeout(ctx, 55*time.Second)
-		_ = (control.Client{Socket: socket}).Call(drainCtx, "daemon.drain", nil, nil)
-		cancelDrain()
+		registered, _ := os.ReadFile(plist)
+		if !bytes.Contains(registered, []byte("<key>ExitTimeOut</key><integer>60</integer>")) {
+			drainCtx, cancelDrain := context.WithTimeout(ctx, 55*time.Second)
+			_ = (control.Client{Socket: socket}).Call(drainCtx, "daemon.drain", nil, nil)
+			cancelDrain()
+		}
 		if exec.CommandContext(ctx, "/bin/launchctl", "bootout", daemonTarget()).Run() != nil {
 			return fmt.Errorf("unable to replace the previous Fennec service")
 		}

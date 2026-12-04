@@ -2,7 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:$PATH"
-export ZIG="$HOME/.local/opt/zig-aarch64-macos-0.16.0/zig"
+zig_version=$(cat .zig-version)
+export ZIG="${ZIG:-$HOME/.local/opt/zig-aarch64-macos-$zig_version/zig}"
 export FENNEC_TEST_MODE=1
 export GOMAXPROCS=2
 export GOFLAGS=-p=2

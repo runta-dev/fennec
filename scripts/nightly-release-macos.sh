@@ -82,7 +82,7 @@ if [[ -z "$existing" || "$draft" == true ]]; then
   jq -e --arg sha "$source_sha" --arg version "$version" '.source_sha == $sha and .version == $version and .notarized == true' "$work/provenance.json"
   for kind in app dmg; do jq -e '.status == "Accepted"' "$work/notarization-$kind.json"; done
   printf 'Nightly from main %s.\n\nBuilt, Developer ID signed, notarized, stapled and verified by the release pipeline.\n\n## Known limits\n\nApple Silicon only. Nightly builds are experimental. There is no in-app nightly channel selector; install manually.\n' "$source_sha" > "$work/notes.md"
-  assets=("$work"/*.dmg "$work"/*.zip "$work"/*-components.json "$work"/notarization-*.json "$work/provenance.json" "$work/SHA256SUMS")
+  assets=("$work"/*.dmg "$work"/*.zip "$work"/notarization-*.json "$work/provenance.json" "$work/SHA256SUMS")
   for binary in "$work"/fennec-terminal-linux-*.gz; do
     [[ ! -f "$binary" ]] || assets+=("$binary")
   done

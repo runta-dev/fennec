@@ -21,9 +21,7 @@ import (
 // the thread records the trigger (#570), and the owner agent closes it and
 // sums the day up at most once. A failure that a thread of this watcher is
 // still working on is not filed again; one that comes back after its
-// thread was done is filed again, naming that thread; one fixed
-// FixRootAfter times that comes back once more is raised as demand for a
-// fix at the root instead (#574).
+// thread was done is filed again, naming that thread.
 //
 // The watcher's command prints one failure per line, then the count (as
 // every command watcher does). A line may carry a link after a tab:
@@ -134,9 +132,6 @@ func (r FixResult) Outcome() (string, int) {
 	}
 	return "", 0
 }
-
-// FixRootAfter is kept for compatibility with historical recurring failure records.
-const FixRootAfter = 2
 
 var (
 	fixVolatile = regexp.MustCompile(`(?i)https?://\S+|\b[0-9a-f]{12,40}\b|\b\d{4}-\d\d-\d\dT[\d:.]+Z?\b|#\d+|\b\d+(\.\d+)?(ms|s)\b`)

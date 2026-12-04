@@ -8,7 +8,7 @@ import (
 	"fennec/internal/desktopactivity"
 )
 
-func installDesktopActivity(home string, c *controlplane.Controller, settings *desktopWindowSettings) {
+func installDesktopActivity(c *controlplane.Controller) {
 	c.Additional["desktop.activity.update"] = func(ctx context.Context, raw json.RawMessage) (any, error) {
 		var in desktopactivity.Input
 		if json.Unmarshal(raw, &in) != nil {
@@ -19,14 +19,5 @@ func installDesktopActivity(home string, c *controlplane.Controller, settings *d
 		}
 		return desktopactivity.Update(in), nil
 	}
-	// FEN-550: an owner agent message requested a notification sound.
-	c.Additional["desktop.notice.sound"] = func(ctx context.Context, _ json.RawMessage) (any, error) {
-		if err := ctx.Err(); err != nil {
-			return nil, err
-		}
-		if !settings.get().NotificationSounds {
-			return map[string]any{"played": false}, nil
-		}
-		return map[string]any{"played": desktopactivity.Play(home)}, nil
-	}
+
 }

@@ -110,15 +110,13 @@ func ServeWithDrain(ctx context.Context, draining <-chan struct{}, path string, 
 				response.Error = &Fault{Code: "version_mismatch", Message: "client and daemon protocol versions differ"}
 			case request.ID == "" || len(request.ID) > 64:
 				response.Error = &Fault{Code: "invalid_request", Message: "request identity required"}
-			case isChannelClosed(draining) && request.Method != "daemon.ping" && request.Method != "daemon.drain":
+			case isChannelClosed(draining) && request.Method != "daemon.ping":
 				response.Error = &Fault{Code: CodeDaemonRestarting, Message: "Fennec daemon is restarting", Retryable: true}
 			case handlers[request.Method] == nil:
 				response.Error = &Fault{Code: "method_not_found", Message: "unsupported control operation"}
 			default:
 				budget := 30 * time.Second
 				switch request.Method {
-				case "daemon.drain":
-					budget = 60 * time.Second
 				case "board.call", "board.local.call", "board.agent.call":
 					budget = boardBudget(request.Params)
 				case "hooks.execute":

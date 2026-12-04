@@ -1126,7 +1126,7 @@ impl FennecWindow {
                 }
             }
         }
-        if !same || self.main.pending.len() != pending || crate::bench::old_idle() {
+        if !same || self.main.pending.len() != pending {
             crate::bench::cause("channel_read");
             cx.notify();
         }
@@ -1660,7 +1660,7 @@ impl FennecWindow {
             }
             h.finish()
         };
-        let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, !crate::bench::no_cull(), toward, change, shape_stamp);
+        let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, true, toward, change, shape_stamp);
         let live_computer_msg = super::computer::live_message_id(&visible);
         let active_computers = super::computer::active_ids(&visible);
         super::computer::retain(&active_computers);

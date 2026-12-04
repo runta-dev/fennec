@@ -33,23 +33,21 @@ type progressSample struct {
 
 // Snapshot is the public, UI/CLI-consumable state of the auto updater.
 type Snapshot struct {
-	State   string   `json:"state"`             // "" | "checking" | "latest" | "found" | "downloading" | "ready" | "available" | "source" | "error"
-	Current string   `json:"current"`           // e.g. "0.2.11121023"
-	Latest  string   `json:"latest,omitempty"`  // e.g. "0.2.11121200"
-	Notes   string   `json:"notes,omitempty"`   // release notes markdown
-	URL     string   `json:"url,omitempty"`     // release web page
-	Stuck   string   `json:"stuck,omitempty"`   // why self-replacement is unavailable
-	Step    string   `json:"step,omitempty"`    // download | retry | verify | reuse | unpack | signature
-	Done    int64    `json:"done,omitempty"`    // downloaded bytes
-	Total   int64    `json:"total,omitempty"`   // bytes this update downloads; reused components excluded
-	Size    int64    `json:"size,omitempty"`    // bytes the update will download, when in found state
-	Reused  []string `json:"reused,omitempty"`  // components taken from the installed app, e.g. "chromium"
-	Saved   int64    `json:"saved,omitempty"`   // archive bytes not downloaded thanks to Reused
-	Speed   int64    `json:"speed,omitempty"`   // bytes/sec over trailing 5s window
-	Network bool     `json:"network,omitempty"` // true when download failed due to network
-	Retry   bool     `json:"retry,omitempty"`   // true when user can retry download
-	Error   string   `json:"error,omitempty"`   // sanitized human-readable error
-	Manual  string   `json:"manual,omitempty"`  // release download to install by hand after a failed install
+	State   string `json:"state"`             // "" | "checking" | "latest" | "found" | "downloading" | "ready" | "available" | "source" | "error"
+	Current string `json:"current"`           // e.g. "0.2.11121023"
+	Latest  string `json:"latest,omitempty"`  // e.g. "0.2.11121200"
+	Notes   string `json:"notes,omitempty"`   // release notes markdown
+	URL     string `json:"url,omitempty"`     // release web page
+	Stuck   string `json:"stuck,omitempty"`   // why self-replacement is unavailable
+	Step    string `json:"step,omitempty"`    // download | retry | verify | unpack | signature
+	Done    int64  `json:"done,omitempty"`    // downloaded bytes
+	Total   int64  `json:"total,omitempty"`   // bytes this update downloads
+	Size    int64  `json:"size,omitempty"`    // bytes the update will download, when in found state
+	Speed   int64  `json:"speed,omitempty"`   // bytes/sec over trailing 5s window
+	Network bool   `json:"network,omitempty"` // true when download failed due to network
+	Retry   bool   `json:"retry,omitempty"`   // true when user can retry download
+	Error   string `json:"error,omitempty"`   // sanitized human-readable error
+	Manual  string `json:"manual,omitempty"`  // release download to install by hand after a failed install
 }
 
 // Config configures the daemon-owned auto updater service.
@@ -87,8 +85,7 @@ type Service struct {
 	mu         sync.Mutex
 	state      string
 	latest     *Release
-	plan       UpdatePlan
-	reused     []string
+	download   int64
 	staged     string
 	stuck      string
 	step       string
@@ -201,17 +198,7 @@ func (s *Service) snapshotLocked(now time.Time) Snapshot {
 		snap.Latest = s.latest.Version
 		snap.Notes = s.latest.Notes
 		snap.URL = s.latest.URL
-		snap.Size = s.plan.Download
-		snap.Reused = s.plan.Reused
-		snap.Saved = s.plan.Saved
-		if s.state == "ready" && s.staged != "" {
-			// What staging actually did, which can differ from the plan when
-			// a reuse failed and the component was downloaded instead.
-			snap.Reused = s.reused
-			if len(s.reused) == 0 {
-				snap.Saved = 0
-			}
-		}
+		snap.Size = s.download
 	}
 	if s.state == "downloading" {
 		snap.Speed = speedFromSamples(s.rates, s.done, now)
@@ -243,13 +230,9 @@ func (s *Service) Check(ctx context.Context, downloadIfFound bool) Snapshot {
 
 	checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	rel, err := FetchLatest(checkCtx, s.cfg.HTTPClient, s.cfg.Feed())
-	var plan UpdatePlan
+	var download int64
 	if err == nil && Newer(rel.Version, s.cfg.Current) {
-		// A missing or invalid component manifest only costs the full archive.
-		if set, setErr := FetchComponents(checkCtx, s.cfg.HTTPClient, rel, s.cfg.Arch); setErr == nil {
-			rel.Components = set
-		}
-		plan = PlanUpdate(rel, s.cfg.Bundle, s.cfg.Arch)
+		download = rel.Assets[AppAssetName(rel.Version, s.cfg.Arch)].Size
 	}
 	cancel()
 
@@ -277,7 +260,7 @@ func (s *Service) Check(ctx context.Context, downloadIfFound bool) Snapshot {
 	// Keep an already staged newer/equal release if the CDN lagged behind.
 	if s.latest != nil && Newer(s.latest.Version, rel.Version) {
 		rel = s.latest
-		plan = s.plan
+		download = s.download
 	}
 	if s.staged != "" && s.latest != nil && !Newer(rel.Version, s.latest.Version) {
 		if _, statErr := os.Stat(s.staged); statErr == nil {
@@ -295,8 +278,7 @@ func (s *Service) Check(ctx context.Context, downloadIfFound bool) Snapshot {
 	}
 
 	s.latest = rel
-	s.plan = plan
-	s.reused = nil
+	s.download = download
 	switch {
 	case !Released(s.cfg.Current):
 		if Newer(rel.Version, s.cfg.Current) {
@@ -335,10 +317,9 @@ func (s *Service) Check(ctx context.Context, downloadIfFound bool) Snapshot {
 	s.rates = nil
 	bundle := s.cfg.Bundle
 	arch := s.cfg.Arch
-	plan = s.plan
 	s.mu.Unlock()
 
-	return s.stageRelease(ctx, rel, bundle, arch, plan)
+	return s.stageRelease(ctx, rel, bundle, arch)
 }
 
 // Download stages a previously discovered update (or checks & downloads if needed).
@@ -374,15 +355,14 @@ func (s *Service) Download(ctx context.Context) Snapshot {
 	s.networkErr = false
 	s.retryable = false
 	s.rates = nil
-	plan := s.plan
 	s.mu.Unlock()
 
-	return s.stageRelease(ctx, rel, bundle, arch, plan)
+	return s.stageRelease(ctx, rel, bundle, arch)
 }
 
-func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch string, plan UpdatePlan) Snapshot {
+func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch string) Snapshot {
 	s.closePrepared()
-	staged, reused, err := stageReleaseBundle(ctx, s.cfg.Transport, rel, bundle, arch, plan, progressOptions{
+	staged, err := StageBundle(ctx, s.cfg.Transport, rel, bundle, arch, progressOptions{
 		onProgress: func(done, total int64) {
 			now := time.Now()
 			s.mu.Lock()
@@ -431,7 +411,6 @@ func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch s
 	s.step = ""
 	s.staged = staged
 	s.prepared = prepared
-	s.reused = reused
 	s.errText = ""
 	s.networkErr = false
 	s.retryable = false

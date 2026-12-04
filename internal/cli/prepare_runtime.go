@@ -359,9 +359,6 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			{"cloud resource allocation has not taken effect", "capacity", func(stepCtx context.Context) error {
 				return setup.Exec(stepCtx, connection, setup.GuestCapacityScript)
 			}},
-			{"agent version manifest sync failed", "manifest", func(stepCtx context.Context) error {
-				return setup.SyncAgentManifest(stepCtx, connection, versions)
-			}},
 			{"session service reconciliation failed", "herdr", func(stepCtx context.Context) error {
 				return setup.Exec(stepCtx, connection, setup.HerdrSetupScript)
 			}},

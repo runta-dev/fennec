@@ -1170,7 +1170,7 @@ impl FennecWindow {
                         // Preserve intermediate status transitions even within one transport frame.
                         for line in bytes.split_inclusive(|b| *b == b'\n') {
                             let pushed = this.events.as_mut().map(|events| events.push(line)).unwrap_or_default();
-                            if pushed.shown || (pushed.terminals && crate::bench::old_idle()) {
+                            if pushed.shown {
                                 crate::bench::cause("terminal_event");
                                 this.terminals_event(window, cx);
                             } else if pushed.terminals {
@@ -1227,7 +1227,7 @@ impl FennecWindow {
         let shown = Self::terminals_shown(&records);
         // FEN-392: nothing shown changed (a 2 s cloud listing with only
         // turn counts moved): what follows would rebuild the same sessions.
-        if !always && !crate::bench::old_idle() && shown == self.terminals_shown {
+        if !always && shown == self.terminals_shown {
             self.queue_activity(window);
             return;
         }
@@ -1294,7 +1294,7 @@ impl FennecWindow {
             self.pending_focus = Some(s.address.clone());
             self.route = Some(Route::Session(s.address.clone()));
         }
-        if always || crate::bench::old_idle() || shown != self.terminals_shown || self.route != route_before {
+        if always || shown != self.terminals_shown || self.route != route_before {
             self.terminals_shown = shown;
             cx.notify();
         }
@@ -1331,7 +1331,7 @@ impl FennecWindow {
                 }) else {
                     break;
                 };
-                let read_at = requests_read.clone().filter(|_| have && !crate::bench::old_idle());
+                let read_at = requests_read.clone().filter(|_| have);
                 let fetched = cx
                     .background_spawn(async move {
 						let scope = board::Scope::current()?;
@@ -1477,7 +1477,7 @@ impl FennecWindow {
                 .first()
                 .map(|p| Route::Project(p.id.clone()));
         }
-        if changed || self.route != route || crate::bench::old_idle() {
+        if changed || self.route != route {
             crate::bench::cause("board");
             cx.notify();
         }
@@ -3298,8 +3298,7 @@ impl Render for FennecWindow {
         // Spinners in the window's own tree (the session tab row) are
         // painted by the motion layer too.
         motion_layer::present(motion_layer::PaneId::Window);
-        motion_layer::building(panes::cached().then_some(motion_layer::PaneId::Window));
-        self.follow_cache_switch(window, cx);
+        motion_layer::building(Some(motion_layer::PaneId::Window));
         // FEN-436: the pane's slide, a project's fade-in and the theme's
         // blend redraw the window only while they run. The theme applied
         // at launch (before this first draw) doesn't blend.

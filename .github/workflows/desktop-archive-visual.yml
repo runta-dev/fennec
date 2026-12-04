@@ -19,15 +19,18 @@ jobs:
           fetch-depth: 0
       - run: git submodule update --init --depth 1 desktop/vendor/ghostty
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - id: zig
+        run: echo "version=$(cat .zig-version)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         id: zig-cache
         with:
-          path: ~/.local/opt/zig-aarch64-macos-0.16.0
-          key: zig-macos-arm64-0.16.0
+          path: ~/.local/opt/zig-aarch64-macos-${{ steps.zig.outputs.version }}
+          key: zig-macos-arm64-${{ steps.zig.outputs.version }}
       - if: steps.zig-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$HOME/.local/opt"
-          curl -fsSL --retry 3 https://ziglang.org/download/0.16.0/zig-aarch64-macos-0.16.0.tar.xz | tar -xJ -C "$HOME/.local/opt"
+          zig_version=$(cat .zig-version)
+          curl -fsSL --retry 3 "https://ziglang.org/download/$zig_version/zig-aarch64-macos-$zig_version.tar.xz" | tar -xJ -C "$HOME/.local/opt"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: desktop -> target
@@ -39,7 +42,8 @@ jobs:
           AFTER_REF: ${{ github.sha }}
         run: |
           set -euo pipefail
-          export ZIG="$HOME/.local/opt/zig-aarch64-macos-0.16.0/zig"
+          zig_version=$(cat .zig-version)
+          export ZIG="$HOME/.local/opt/zig-aarch64-macos-$zig_version/zig"
           cp scripts/desktop-archive-shots.sh "$RUNNER_TEMP/shots.sh"
           jq '(.responses["/v1/projects"][] | select(.id == "website")).archived = true' desktop/fixtures/design.json > "$RUNNER_TEMP/archive.json"
           for revision in before after; do

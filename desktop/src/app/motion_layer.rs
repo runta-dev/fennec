@@ -252,7 +252,7 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
     // FEN-392: with nothing floating over the panes, macOS animates them
     // natively and this layer asks for no frames at all.
     #[cfg(target_os = "macos")]
-    if at_root() && !crate::bench::old_idle() && !crate::bench::no_native() {
+    if at_root() {
         if let Some(mut items) = native_items() {
             items.extend(caret_items(&carets));
             if super::native_motion::sync(window, &items, visible, still) {
@@ -323,9 +323,7 @@ fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
             });
         }
     }
-    if (moving || flashing) && crate::bench::old_idle() {
-        window.request_animation_frame();
-    } else if (moving || flashing) && visible {
+    if (moving || flashing) && visible {
         next_frame(layer, cx);
     } else if veiled && visible && !still {
         // FEN-398: a skeleton breathes on the same 30 fps frames.

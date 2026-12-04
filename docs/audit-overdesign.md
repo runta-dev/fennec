@@ -255,6 +255,7 @@ Evidence notes:
 - **Impact:** about -150 lines. Not user-visible. Low risk.
 
 ### 12. Delivery confirmed by scraping agents' terminal screens [Trick]
+- **Status (FEN-939):** Retained: the pinned herdr-core already supplies started/turn, but its draft_wait is a human-input timeout, not TUI draft confirmation. Dropping the screen fallback or changing dialog replies can change delivery behavior. See [the implementation and skip report](audit-overdesign-fen939.md).
 - **Where:**
   - `internal/agentinput/pending.go` matches Cursor's `┌─ follow-ups ─`, "Plan, search, build anything", its ASCII logo and `ctrl+c to stop`.
   - `kimi_ready.go` parses Kimi's input box and its "Never Ask" / "Ask When Needed" footer.
@@ -266,6 +267,7 @@ Evidence notes:
 - **Impact:** about -550 lines. Not user-visible unless delivery regresses. Medium risk for Cursor and Kimi.
 
 ### 13. Daemon restart handover by marker-file age and a drain race [Trick]
+- **Status (FEN-939):** Partially implemented: explicit LaunchAgent exit timeout and SIGTERM self-drain replace the current drain RPC, with a pre-drain call only for legacy registrations. Kept markers/client behavior: unconditional connection retries would turn a genuinely absent daemon's prompt failure into a 60-second wait. See [the implementation and skip report](audit-overdesign-fen939.md).
 - **Where:**
   - `internal/control/restart.go:32-61`, `control/client.go:30-60`, `cli/control_daemon.go:115-140`, `localssh/drain.go`, `cli/chatgpt_drain.go`.
   - Desktop copy in `desktop/src/control.rs:43-60,78-115`.
@@ -354,6 +356,7 @@ Evidence notes:
 - **Impact:** about -300 lines. Not user-visible as long as iOS keeps up.
 
 ### 21. Build and tool versions pinned implicitly in many places [Trick]
+- **Status (FEN-939):** Consolidated the existing Zig 0.16.0 pin in .zig-version and its workflow/script consumers; other toolchain selections remain unchanged. See [the implementation and skip report](audit-overdesign-fen939.md).
 - **Zig:** the path `~/.local/opt/zig-aarch64-macos-0.16.0` is hard-coded in `check-macos.sh:47`, `dev-install-mac.sh:76`, `check-owner-telemetry-desktop.sh:5`, `nightly-bisect/probe.go:76` and three times in `desktop-archive-visual.yml`. Only that workflow installs it.
 - **Rust:** no `rust-toolchain.toml`.
 - **Node:** `'22'` in three workflows vs `22.22.0` in the BYOC Dockerfile.
@@ -422,6 +425,7 @@ Evidence notes:
 - **Impact:** a few hundred lines changed. Not user-visible; lower idle CPU. Medium risk.
 
 ### 27. Desktop rendering tricks [Overdesign + Trick]
+- **Status (FEN-939):** Removed the five rendering kill switches and their old paths, plus the unused Go notification-sound RPC/player. The live Rust player, shared sound asset, modal appearance and window reveal behavior remain. See [the implementation and skip report](audit-overdesign-fen939.md).
 - **`/tmp` kill switches:** `bench.rs:208-247` keeps `old_idle` (12 sites), `no_native`, `no_cull`, `no_cache` and `gpui_caret`. The release stubs return `false`, but each call site still carries the pre-FEN-392/452/464 branch. Delete them (about -150 lines, zero risk).
 - **Window show:** `main.rs:~322-400`:
   - calls private `displayLayer:` and `viewDidChangeBackingProperties`;
@@ -479,6 +483,7 @@ Evidence notes:
 - **Impact:** medium refactor. Not user-visible.
 
 ### 32. Release-components pipeline with an empty manifest [Overdesign]
+- **Status (FEN-939):** Removed the component publishing and update/reassembly pipeline. Full ZIP verification/staging remains; older updaters use their existing missing-manifest full-download fallback. See [the implementation and skip report](audit-overdesign-fen939.md).
 - **Where:** `cmd/release-components` (403 lines), `internal/updater/components*.go`, `stage_components*.go` (about 1,500 lines). The tool runs in `build-macos.sh:159-164`, `verify-macos-package.sh:60`, `package-release-macos.sh:135-142` and `nightly-release-macos.sh:85`.
 - **Why:** this was built to avoid re-downloading `Chromium.app`, which has since left the app. The manifest is always empty (FEN-911 A3; FEN-913 skipped it only because the scripts still reference it).
 - **Do:** delete it and keep "missing manifest means full download" for old updaters.
@@ -542,6 +547,7 @@ Evidence notes:
 - **Impact:** about -300 lines. Only noticed when throttled.
 
 ### 39. Data migrations that run on every start [Overdesign]
+- **Status (FEN-939):** Removed the unread FixRootAfter constant. Kept board migrations because clean state cannot be established for all users and offline peers. See [the implementation and skip report](audit-overdesign-fen939.md).
 - **Where:**
   - `internal/board/tags_removed.go` (94, FEN-326) runs at every runner start (`runner.go:183`) and takes the board lock on every request file.
   - `migrateGoal` (GOAL.md → AGENDA.md, `knowledge_edit.go:141-210`).
@@ -550,6 +556,7 @@ Evidence notes:
 - **Impact:** about -150 lines. Faster start.
 
 ### 40. Dead code that still runs or ships [Overdesign]
+- **Status (FEN-939):** Removed the dead exact-version agent installer, unsupported-distribution branch and write-only cloud manifest. Retained development-binary patching, the exposed serve preview and historical iOS password-form rendering. See [the implementation and skip report](audit-overdesign-fen939.md).
 - **Dead agent install path:** `internal/setup/install.go:17-36,184-241`. `InstallAgents` has no caller outside tests, so `AgentInstallScript`, its zcode `0.18.0` pin and the opencode rename are dead. `ErrAgentDistributionUnsupported` is never returned on the live path.
 - **Manifest nothing reads:** `SyncAgentManifest` writes `~/.config/fennec/agents.json` on the cloud during every preparation (`prepare_runtime.go:363`).
 - **`fen serve` stub:** `internal/handoff`, `internal/daemon/server.go:26` and `fen serve` (`cli/cli.go:431`) always return "scaffold" / "not-connected".

@@ -56,8 +56,6 @@ if [[ "${FENNEC_RELEASE:-0}" == 1 ]]; then
     fi
   fi
 fi
-# components.json (read by incremental updates) must describe this bundle.
-go run ./cmd/release-components verify -app "$app"
 codesign --verify --deep --strict "$app"
 # Verify designated requirement stability and single-identity signing across all
 # bundled executables so macOS TCC / Keychain / Login Items recognize updates as
