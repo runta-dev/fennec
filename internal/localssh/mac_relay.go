@@ -66,6 +66,10 @@ type MacRelayOptions struct {
 	// connection reports: a ControlMaster relay outlives the command that
 	// started it and is shared by other sessions.
 	Wait func(waiting bool)
+	// OnMacReachability, when set, is called when a session's relay dial fails
+	// (false) or succeeds (true), so mac-online delivery only wakes sessions
+	// that actually depend on this Mac (FEN-872).
+	OnMacReachability func(reachable bool)
 }
 
 var (
@@ -138,7 +142,17 @@ func ServeMacRelay(ctx context.Context, home, device, port string, input io.Read
 		}
 		appendRelayLog(filepath.Join(home, ".local/fennec/relay-"+device), message)
 	}
-	options.Wait = macWaitReporter(home, device)
+	session := detectCallerSession(home)
+	options.Wait = macWaitReporterForSession(home, device, session)
+	if session != "" {
+		options.OnMacReachability = func(reachable bool) {
+			if reachable {
+				ClearMacOnlineInterest(home, device, session)
+			} else {
+				_ = MarkMacOnlineInterest(home, device, session)
+			}
+		}
+	}
 	return RunMacRelay(ctx, stdioConn{Reader: input, WriteCloser: output}, options)
 }
 
@@ -310,6 +324,11 @@ func (u *macUpstream) connect() (*gossh.Client, error) {
 // reached the Mac waits through relayReconnectGrace so commands survive a
 // daemon upgrade restart without failing or duplicating execution (FEN-855).
 func (u *macUpstream) dial() (*gossh.Client, error) {
+	notify := func(reachable bool) {
+		if u.options.OnMacReachability != nil {
+			u.options.OnMacReachability(reachable)
+		}
+	}
 	previouslyReached := u.hasReached()
 	client, err := u.dialRound()
 	wait := u.options.Wait
@@ -317,16 +336,21 @@ func (u *macUpstream) dial() (*gossh.Client, error) {
 		if !u.markReached() && wait != nil {
 			wait(false)
 		}
+		notify(true)
 		return client, nil
 	}
 	var unreachable macUnreachable
 	if !errors.As(err, &unreachable) {
+		notify(false)
 		return nil, err
 	}
 	if previouslyReached {
-		return u.waitReconnect(err)
+		client, err = u.waitReconnect(err)
+		notify(err == nil)
+		return client, err
 	}
 	if wait == nil {
+		notify(false)
 		return nil, err
 	}
 	deadline := time.Now().Add(macWaitGrace)
@@ -335,6 +359,7 @@ func (u *macUpstream) dial() (*gossh.Client, error) {
 		select {
 		case <-u.ctx.Done():
 			timer.Stop()
+			notify(false)
 			return nil, err
 		case <-timer.C:
 		}
@@ -342,14 +367,17 @@ func (u *macUpstream) dial() (*gossh.Client, error) {
 		if nextErr == nil {
 			u.markReached()
 			wait(false)
+			notify(true)
 			return next, nil
 		}
 		if !errors.As(nextErr, &unreachable) {
+			notify(false)
 			return nil, nextErr
 		}
 		err = nextErr
 	}
 	wait(true)
+	notify(false)
 	return nil, fmt.Errorf("the Mac is asleep or offline, so this command was not started; the request now shows it is waiting for this Mac. Keep the request working (queue progress), retry this command every few minutes, and continue once the Mac is back (last error: %w)", err)
 }
 

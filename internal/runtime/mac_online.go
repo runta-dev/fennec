@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/board"
 	"fennec/internal/localssh"
 	"fmt"
 	"os"
@@ -73,10 +74,11 @@ func (r *LocalRuntime) deliverMacOnline(ctx context.Context, h localssh.LinkHeal
 	if json.Unmarshal(listing, &result) != nil {
 		return nil, fmt.Errorf("invalid notification targets")
 	}
+	waitingSessions := r.macWaitingSessions(h.Device)
 	if state.Generation != h.Generation {
 		state = onlineDelivery{Generation: h.Generation, Since: h.Since, Targets: map[string]string{}}
 		for _, t := range result.Terminals {
-			if onlineTarget(t) {
+			if r.onlineTarget(t, h.Device, waitingSessions) {
 				state.Targets[t.Address] = "pending"
 			}
 		}
@@ -107,7 +109,7 @@ func (r *LocalRuntime) deliverMacOnline(ctx context.Context, h localssh.LinkHeal
 		if state.Targets[t.Address] != "pending" {
 			continue
 		}
-		if !onlineTarget(t) {
+		if !r.onlineTarget(t, h.Device, waitingSessions) {
 			state.Targets[t.Address] = "finished"
 			continue
 		}
@@ -134,6 +136,7 @@ func (r *LocalRuntime) deliverMacOnline(ctx context.Context, h localssh.LinkHeal
 		_, sendErr := r.Query(ctx, "terminal.send", map[string]any{"terminal": t.Address, "text": text, "force": false, "if": status.State})
 		if sendErr == nil {
 			state.Targets[t.Address] = "delivered"
+			localssh.ClearMacOnlineInterest(r.Home, h.Device, t.Labels["fennec.session"])
 		} else {
 			var refusal *herdrRefusal
 			if errors.As(sendErr, &refusal) && (refusal.Data.Kind == "blocked" || refusal.Data.Kind == "status_mismatch") {
@@ -155,9 +158,65 @@ func (r *LocalRuntime) deliverMacOnline(ctx context.Context, h localssh.LinkHeal
 	return json.Marshal(counts)
 }
 
-func onlineTarget(t LocalTerminal) bool {
-	return t.State == "live" && sessionIDPattern.MatchString(t.Labels["fennec.session"]) &&
-		notificationAgent(t.Labels["fennec.agent"])
+func (r *LocalRuntime) onlineTarget(t LocalTerminal, device string, waitingSessions map[string]bool) bool {
+	session := t.Labels["fennec.session"]
+	if t.State != "live" || !sessionIDPattern.MatchString(session) || !notificationAgent(t.Labels["fennec.agent"]) {
+		return false
+	}
+	return r.sessionDependsOnMac(t, device, waitingSessions)
+}
+
+// sessionDependsOnMac reports whether a live agent terminal explicitly depends
+// on the recovering Mac device (FEN-872):
+//  1. A recorded Mac relay failure or wait marker for (device, session),
+//  2. A working board request for session with MacWait on device (FEN-830), or
+//  3. An explicit terminal label (fennec.mac_device=<device>,
+//     fennec.mac_wait=<device>, or fennec.mac_wait=1/true).
+func (r *LocalRuntime) sessionDependsOnMac(t LocalTerminal, device string, waitingSessions map[string]bool) bool {
+	session := t.Labels["fennec.session"]
+	if localssh.HasMacOnlineInterest(r.Home, device, session) {
+		return true
+	}
+	if waitingSessions[session] {
+		return true
+	}
+	if t.Labels["fennec.mac_device"] == device {
+		return true
+	}
+	switch t.Labels["fennec.mac_wait"] {
+	case device, "1", "true":
+		return true
+	}
+	return false
+}
+
+func (r *LocalRuntime) macWaitingSessions(device string) map[string]bool {
+	waiting := map[string]bool{}
+	if r.Home == "" || device == "" {
+		return waiting
+	}
+	store := board.Store{Home: r.Home, Role: "cloud"}
+	projects, err := store.Projects()
+	if err != nil {
+		return waiting
+	}
+	for _, p := range projects {
+		requests, err := store.Requests(p.ID)
+		if err != nil {
+			continue
+		}
+		for _, req := range requests {
+			if req.Status == board.Working && req.MacWait != nil && req.MacWait.Device == device {
+				if req.Session != "" {
+					waiting[req.Session] = true
+				}
+				if execSession := req.ExecutionSession(); execSession != "" {
+					waiting[execSession] = true
+				}
+			}
+		}
+	}
+	return waiting
 }
 
 // reportedAgent maps the name an agent gives in its OSC 7501 status report to

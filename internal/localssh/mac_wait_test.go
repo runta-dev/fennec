@@ -184,3 +184,61 @@ func TestMacDisplayName(t *testing.T) {
 		}
 	}
 }
+
+func TestMacOnlineInterestMarkersAndCallerDetection(t *testing.T) {
+	home := t.TempDir()
+	const device = "5d4282fd9e41e0dc1f42f5ee126e6eb7"
+	for _, session := range []string{"4d9517ca2e225343ea4c97e7d5fb7c7a", "fresh-grade"} {
+		if HasMacOnlineInterest(home, device, session) {
+			t.Fatalf("unexpected initial interest for %s", session)
+		}
+		if err := MarkMacOnlineInterest(home, device, session); err != nil {
+			t.Fatal(err)
+		}
+		if !HasMacOnlineInterest(home, device, session) {
+			t.Fatalf("missing marked interest for %s", session)
+		}
+		ClearMacOnlineInterest(home, device, session)
+		if HasMacOnlineInterest(home, device, session) {
+			t.Fatalf("interest not cleared for %s", session)
+		}
+	}
+	if got := queueRunSession("fennec-c98514/872/agy/4d9517ca2e225343ea4c97e7d5fb7c7a"); got != "4d9517ca2e225343ea4c97e7d5fb7c7a" {
+		t.Fatalf("queueRunSession=%q", got)
+	}
+	if got := queueRunSession("fennec-c98514/872/agy/board"); got != "" {
+		t.Fatalf("invalid queueRunSession accepted: %q", got)
+	}
+}
+
+func TestMacRelayOnMacReachabilityTracksFailureAndRecovery(t *testing.T) {
+	shortMacWait(t, 50*time.Millisecond)
+	h := newMacServer(t, 0)
+	options := h.options()
+	dial := options.Dial
+	var fail atomic.Bool
+	fail.Store(true)
+	options.Dial = func(ctx context.Context) (net.Conn, error) {
+		if fail.Load() {
+			return closedRelayConnection(t), nil
+		}
+		return dial(ctx)
+	}
+	var reach waitLog
+	options.OnMacReachability = reach.wait
+	client := h.client(t, options)
+	if _, _, err := run(t, client, "offline", ""); err == nil {
+		t.Fatal("expected failure while Mac is offline")
+	}
+	if got := reach.got(); len(got) != 1 || got[0] {
+		t.Fatalf("reachability=%v, want [false]", got)
+	}
+	fail.Store(false)
+	out, stderr, err := run(t, client, "online", "")
+	if err != nil || out != "ran online\n" {
+		t.Fatal(out, stderr, err)
+	}
+	if got := reach.got(); len(got) != 2 || got[0] || !got[1] {
+		t.Fatalf("reachability=%v, want [false true]", got)
+	}
+}

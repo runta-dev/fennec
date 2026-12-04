@@ -72,7 +72,7 @@ func shellCommand(home string) ([]string, string) {
 
 // LaunchLabels are the labels a launch may set besides fennec.session and
 // fennec.agent.
-var LaunchLabels = map[string]bool{"fennec.queue": true, "fennec.request": true}
+var LaunchLabels = map[string]bool{"fennec.queue": true, "fennec.request": true, "fennec.mac_device": true, "fennec.mac_wait": true}
 
 // LoginLabel marks a native sign-in terminal, which is not a session the
 // person works in (FEN-749: clients leave it out of Other Sessions).

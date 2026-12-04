@@ -35,8 +35,12 @@ Recoveries less than thirty seconds apart
 share one batch (a sliding window). The Mac persists its batch identity across
 daemon restarts. This debounce affects notifications only, never repair.
 
-The cloud outbox records one delivery outcome per live Fennec agent terminal,
-including detached terminals. Ordinary shells and exited terminals are excluded.
+The cloud outbox records one delivery outcome per live Fennec agent terminal
+that explicitly depends on the recovering Mac device (a recorded Mac relay
+failure or wait marker for that device, a working board request with `mac_wait`
+for that device, or an explicit `fennec.mac_device` / `fennec.mac_wait`
+terminal label), including detached terminals. Pure cloud, worker-only,
+ordinary shell, and exited terminals are excluded.
 A batch reuses its outbox, so delivered terminals do not receive repeated prompts.
 Working agents receive the message immediately through Herdr so their own input
 queue handles it. Blocked or unreported terminals remain pending. Delivery uses

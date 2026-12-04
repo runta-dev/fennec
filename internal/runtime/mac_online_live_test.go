@@ -41,7 +41,11 @@ func TestLiveMacOnlineDelivery(t *testing.T) {
 			t.Errorf("fixture cleanup: %v", e)
 		}
 	}()
-	isolated := &LocalRuntime{Home: t.TempDir(), Query: func(c context.Context, method string, params any) (json.RawMessage, error) {
+	isolatedHome := t.TempDir()
+	if err := localssh.MarkMacOnlineInterest(isolatedHome, device, "relay-notice"); err != nil {
+		t.Fatal(err)
+	}
+	isolated := &LocalRuntime{Home: isolatedHome, Query: func(c context.Context, method string, params any) (json.RawMessage, error) {
 		if method == "terminal.list" {
 			raw, e := real.Run(c, "get", "--json", terminal.Address)
 			if e != nil {
