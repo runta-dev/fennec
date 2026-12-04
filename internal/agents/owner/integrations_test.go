@@ -97,7 +97,7 @@ func TestIntegrationKnowledgeNewProject(t *testing.T) {
 	if err != nil || strings.Count(list, integrationPrefix) != 9 || strings.Contains(list, "No note") {
 		t.Fatalf("fresh project catalog: %q, %v", list, err)
 	}
-	for _, name := range []string{"SKILL.md", "references/discord.md", "references/linear.md", "references/notion.md", "references/github.md", "references/google-account.md", "references/google-docs.md", "references/email.md", "references/fennec-analytics.md"} {
+	for _, name := range []string{"SKILL.md", "references/discord.md", "references/linear.md", "references/notion.md", "references/github.md", "references/google-account.md", "references/google-docs.md", "references/email.md"} {
 		args, _ := json.Marshal(map[string]string{"action": "read", "id": integrationPrefix + name})
 		text, err := tools.Call("knowledge", args)
 		if err != nil || len(text) < 100 {
