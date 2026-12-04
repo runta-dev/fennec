@@ -31,7 +31,7 @@ capture() {
 }
 capture main:fennec
 capture side-tab:ingestions
-capture ingestion:board-patrol
+capture ingestion:board-patrol:health
 capture language:en-US
 capture "theme:$theme"
 cp "$shot" "$output/task-recovery-en.png"
