@@ -102,6 +102,13 @@ func agentSkills(ctx context.Context, home, agent string, p board.Project) any {
 	dir := projectCheckout(home, p.Repository)
 	if dir == "" {
 		dir = home
+	} else {
+		for _, entry := range readSkills(skillRoot{dir: filepath.Join(dir, ".agent/skills"), source: "project"}) {
+			if !seen[entry.Name] {
+				seen[entry.Name] = true
+				out = append(out, entry)
+			}
+		}
 	}
 	if listed, ok := listedSkills(ctx, home, agent, dir); ok {
 		for _, s := range listed {
