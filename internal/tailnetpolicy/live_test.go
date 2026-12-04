@@ -121,8 +121,7 @@ unix_socket: /var/run/headscale/headscale.sock
 	write("policy.json", []byte(`{"grants":[],"ssh":[]}`))
 	require("create", "--name", controller, "--network", network, "--label", "fennec.task=FEN-839", "headscale/headscale@sha256:f549a444481d7ab0ad8b506a7ee43cadb00001a20fbaec34b56f8ccb136735e0", "serve")
 	containers = append(containers, controller)
-	require("cp", filepath.Join(directory, "config.yaml"), controller+":/etc/headscale/config.yaml")
-	require("cp", filepath.Join(directory, "policy.json"), controller+":/etc/headscale/policy.json")
+	require("cp", directory, controller+":/etc/headscale")
 	require("start", controller)
 	ready := false
 	for attempt := 0; attempt < 30; attempt++ {
