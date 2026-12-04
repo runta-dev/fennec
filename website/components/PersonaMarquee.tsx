@@ -21,6 +21,7 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
   const pos = useRef(0);
   const reduce = useRef(false);
   const [active, setActive] = useState(0);
+  const [arrived, setArrived] = useState(false);
   const [cycle, setCycle] = useState(0);
   const [auto, setAuto] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -53,6 +54,7 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
     pos.current = index;
     el.scrollTo({ left: index * step, behavior: instant || reduce.current ? "auto" : "smooth" });
     setActive(wrap(index, count));
+    if (!instant && !reduce.current) setArrived(true);
     setCycle((c) => c + 1);
   }, [count]);
 
@@ -98,8 +100,8 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
     <section className="year-personas-section" aria-label="Personas in Your Year with Agents" onMouseEnter={() => hold("hover", true)} onMouseLeave={() => hold("hover", false)} onTouchStart={() => hold("hover", true)} onTouchEnd={() => hold("hover", false)} onFocus={() => hold("focus", true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold("focus", false); }}>
       <div className="year-personas" ref={scroller}>
         <ul>
-          {Array.from({ length: COPIES }, (_, copy) => personas.map((p) => (
-            <li key={copy + "-" + p.id} aria-hidden={copy === 1 ? undefined : true}>
+          {Array.from({ length: COPIES }, (_, copy) => personas.map((p, i) => (
+            <li key={copy + "-" + p.id} className={arrived && active === i ? "is-active" : undefined} aria-hidden={copy === 1 ? undefined : true}>
               <img src={"/year/personas/" + p.id + ".webp"} width="320" height="320" alt="" draggable={false} />
               <h2>{p.name}</h2>
               <p>{p.line}</p>
