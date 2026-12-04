@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 )
@@ -111,8 +112,8 @@ func (s *Local) URL(ctx context.Context, dial func(context.Context) (net.Conn, e
 				return
 			}
 			// Cross-site OAuth navigation omits the Strict panel cookie. The
-			// short-lived state binds this route to an observed sign-in only.
-			if r.URL.Path == "/auth/callback" {
+			// short-lived state or flow token binds this route to an observed sign-in only.
+			if r.URL.Path == "/auth/callback" || strings.HasPrefix(r.URL.Path, "/auth/callback/") {
 				bridge.complete(w, r)
 				return
 			}

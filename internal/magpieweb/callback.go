@@ -7,36 +7,234 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-// callbackBridge keeps the vendor's fixed redirect URI, then hands the callback
-// to the authenticated cloud sign-in API over the existing resident transport.
+// callbackBridge listens on the Mac's loopback port for any observed cloud
+// Magpie sign-in whose authorization URL redirects to localhost/127.0.0.1
+// (Claude Code, Codex, ChatGPT API, Gemini/Antigravity, plugins), then hands
+// the callback to the authenticated cloud sign-in API over the resident tunnel.
 type callbackBridge struct {
 	mu        sync.Mutex
-	server    *http.Server
+	listeners map[string]*portListener
 	flows     map[string]callbackFlow
 	origin    string
 	transport http.RoundTripper
 	valid     func() bool
 }
+
+type portListener struct {
+	servers []*http.Server
+}
+
 type callbackFlow struct {
-	id      string
-	expires time.Time
+	id           string
+	token        string
+	port         string
+	redirectHost string
+	path         string
+	actualPath   string
+	state        string
+	expires      time.Time
+}
+
+type callbackTarget struct {
+	port         string
+	redirectHost string
+	path         string
+	state        string
+}
+
+func (pl *portListener) close() {
+	for _, srv := range pl.servers {
+		srv.Close()
+	}
 }
 
 func (b *callbackBridge) close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.server != nil {
-		b.server.Close()
-		b.server = nil
+	for port, pl := range b.listeners {
+		pl.close()
+		delete(b.listeners, port)
 	}
 	b.flows = nil
 }
+
+func (b *callbackBridge) pruneLocked(now time.Time) {
+	for key, flow := range b.flows {
+		if !now.Before(flow.expires) {
+			delete(b.flows, key)
+		}
+	}
+	b.closeUnusedListenersLocked()
+}
+
+func (b *callbackBridge) closeUnusedListenersLocked() {
+	if len(b.listeners) == 0 {
+		return
+	}
+	used := make(map[string]bool, len(b.flows))
+	for _, flow := range b.flows {
+		used[flow.port] = true
+	}
+	for port, pl := range b.listeners {
+		if !used[port] {
+			pl.close()
+			delete(b.listeners, port)
+		}
+	}
+}
+
+func (b *callbackBridge) removeByID(id string) {
+	if id == "" {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for key, flow := range b.flows {
+		if flow.id == id {
+			delete(b.flows, key)
+		}
+	}
+	b.closeUnusedListenersLocked()
+}
+
+func (b *callbackBridge) ensureListenerLocked(port string) error {
+	if b.listeners != nil {
+		if _, ok := b.listeners[port]; ok {
+			return nil
+		}
+	}
+	ln4, err := net.Listen("tcp4", "127.0.0.1:"+port)
+	if err != nil {
+		return err
+	}
+	srv4 := &http.Server{Handler: http.HandlerFunc(b.redirect), ReadHeaderTimeout: 5 * time.Second}
+	servers := []*http.Server{srv4}
+	go srv4.Serve(ln4)
+	if ln6, err6 := net.Listen("tcp6", "[::1]:"+port); err6 == nil {
+		srv6 := &http.Server{Handler: http.HandlerFunc(b.redirect), ReadHeaderTimeout: 5 * time.Second}
+		servers = append(servers, srv6)
+		go srv6.Serve(ln6)
+	}
+	if b.listeners == nil {
+		b.listeners = make(map[string]*portListener)
+	}
+	b.listeners[port] = &portListener{servers: servers}
+	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
+}
+
+func parseUnprivilegedPort(s string) (string, bool) {
+	if s == "" || len(s) > 5 {
+		return "", false
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n < 1024 || n > 65535 {
+		return "", false
+	}
+	return strconv.Itoa(n), true
+}
+
+func parseLoopbackCallbackURL(raw string) (port, host, path string, ok bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "http" || !isLoopbackHost(u.Hostname()) {
+		return "", "", "", false
+	}
+	p, ok := parseUnprivilegedPort(u.Port())
+	if !ok {
+		return "", "", "", false
+	}
+	path = u.Path
+	if path == "" {
+		path = "/"
+	}
+	return p, u.Host, path, true
+}
+
+func parseCallbackTarget(rawURL string) (callbackTarget, bool) {
+	u, err := url.Parse(rawURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return callbackTarget{}, false
+	}
+	target, ok := extractCallbackTarget(u, 2)
+	if !ok {
+		return callbackTarget{}, false
+	}
+	if target.state == "" {
+		target.state = u.Query().Get("state")
+	}
+	return target, true
+}
+
+func extractCallbackTarget(u *url.URL, depth int) (callbackTarget, bool) {
+	q := u.Query()
+	state := q.Get("state")
+	for _, key := range []string{"redirect_uri", "auth_callback_url", "callback"} {
+		for _, v := range q[key] {
+			if port, host, path, ok := parseLoopbackCallbackURL(v); ok {
+				return callbackTarget{port: port, redirectHost: host, path: path, state: state}, true
+			}
+		}
+	}
+	for _, vs := range q {
+		for _, v := range vs {
+			if port, host, path, ok := parseLoopbackCallbackURL(v); ok {
+				return callbackTarget{port: port, redirectHost: host, path: path, state: state}, true
+			}
+		}
+	}
+	for k, vs := range q {
+		if !strings.Contains(strings.ToLower(k), "port") {
+			continue
+		}
+		for _, v := range vs {
+			if port, ok := parseUnprivilegedPort(v); ok {
+				return callbackTarget{port: port, redirectHost: "127.0.0.1:" + port, state: state}, true
+			}
+		}
+	}
+	if depth > 1 {
+		for _, vs := range q {
+			for _, v := range vs {
+				nested, err := url.Parse(v)
+				if err != nil || (nested.Scheme != "https" && nested.Scheme != "http") || nested.Host == "" {
+					continue
+				}
+				if target, ok := extractCallbackTarget(nested, depth-1); ok {
+					if target.state == "" {
+						target.state = state
+					}
+					return target, true
+				}
+			}
+		}
+	}
+	return callbackTarget{}, false
+}
+
 func (b *callbackBridge) observe(r *http.Response) error {
+	if r.Request.Method == http.MethodPost && strings.HasPrefix(r.Request.URL.Path, "/api/signin/") && strings.HasSuffix(r.Request.URL.Path, "/cancel") {
+		if r.StatusCode >= 200 && r.StatusCode < 300 {
+			id := strings.TrimSuffix(strings.TrimPrefix(r.Request.URL.Path, "/api/signin/"), "/cancel")
+			if unescaped, err := url.PathUnescape(id); err == nil {
+				id = unescaped
+			}
+			b.removeByID(id)
+		}
+		return nil
+	}
 	if r.StatusCode != 200 || (r.Request.URL.Path != "/api/signin" && r.Request.URL.Path != "/api/plugin-signin" && !strings.HasPrefix(r.Request.URL.Path, "/api/signin/")) {
 		return nil
 	}
@@ -49,77 +247,184 @@ func (b *callbackBridge) observe(r *http.Response) error {
 	if err != nil {
 		return err
 	}
-	var st struct{ ID, URL, State string }
+	var st struct {
+		ID       string `json:"id"`
+		URL      string `json:"url"`
+		State    string `json:"state"`
+		PasteKey bool   `json:"pasteKey"`
+	}
 	if json.Unmarshal(data, &st) != nil || st.ID == "" {
 		return nil
 	}
-	u, err := url.Parse(st.URL)
-	if err != nil || u.Scheme != "https" || u.Host != "auth.openai.com" {
+	if st.State != "waiting" {
+		b.removeByID(st.ID)
 		return nil
 	}
-	if u.Query().Get("redirect_uri") != "http://localhost:1455/auth/callback" {
+	if st.PasteKey {
 		return nil
 	}
-	state := u.Query().Get("state")
-	if state == "" {
+	target, ok := parseCallbackTarget(st.URL)
+	if !ok {
 		return nil
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if st.State != "waiting" {
-		delete(b.flows, state)
-		return nil
-	}
-	if b.server == nil {
-		ln, err := net.Listen("tcp", "127.0.0.1:1455")
-		// Preserve Magpie's manual paste fallback if another app owns the port.
+	now := time.Now()
+	b.pruneLocked(now)
+	var key, tok string
+	if target.state != "" && target.path != "" {
+		key = "state:" + target.state
+		if existing, exists := b.flows[key]; exists && existing.id == st.ID && existing.port == target.port && existing.path == target.path {
+			return nil
+		}
+	} else {
+		for _, existing := range b.flows {
+			if existing.id == st.ID && existing.port == target.port && existing.path == target.path && existing.state == target.state {
+				return nil
+			}
+		}
+		tok, err = token()
 		if err != nil {
 			return nil
 		}
-		b.server = &http.Server{Handler: http.HandlerFunc(b.redirect), ReadHeaderTimeout: 5 * time.Second}
-		go b.server.Serve(ln)
+		key = "token:" + tok
+	}
+	if err := b.ensureListenerLocked(target.port); err != nil {
+		// Preserve Magpie's manual paste fallback if another app owns the port.
+		return nil
 	}
 	if b.flows == nil {
 		b.flows = make(map[string]callbackFlow)
 	}
-	for key, flow := range b.flows {
-		if time.Now().After(flow.expires) {
-			delete(b.flows, key)
-		}
+	b.flows[key] = callbackFlow{
+		id:           st.ID,
+		token:        tok,
+		port:         target.port,
+		redirectHost: target.redirectHost,
+		path:         target.path,
+		state:        target.state,
+		expires:      now.Add(10 * time.Minute),
 	}
-	if _, ok := b.flows[state]; !ok {
-		b.flows[state] = callbackFlow{st.ID, time.Now().Add(10 * time.Minute)}
-	}
+	time.AfterFunc(10*time.Minute+time.Second, func() {
+		b.mu.Lock()
+		b.pruneLocked(time.Now())
+		b.mu.Unlock()
+	})
 	return nil
 }
-func (b *callbackBridge) flow(r *http.Request) (callbackFlow, bool) {
+
+func (b *callbackBridge) matchRedirect(port, path, state string) (key string, flow callbackFlow, pathKnown bool, ok bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	f, ok := b.flows[r.URL.Query().Get("state")]
-	return f, ok && time.Now().Before(f.expires) && b.valid()
+	now := time.Now()
+	b.pruneLocked(now)
+	if !b.valid() {
+		return "", callbackFlow{}, false, false
+	}
+	if state != "" {
+		if f, exists := b.flows["state:"+state]; exists && f.port == port && (f.path == "" || f.path == path) {
+			return "state:" + state, f, true, true
+		}
+	}
+	for k, f := range b.flows {
+		if !strings.HasPrefix(k, "token:") || f.port != port {
+			continue
+		}
+		if f.path != "" && f.path != path {
+			continue
+		}
+		if f.state != "" && f.state != state {
+			pathKnown = true
+			continue
+		}
+		f.actualPath = path
+		b.flows[k] = f
+		return k, f, true, true
+	}
+	for _, f := range b.flows {
+		if f.port == port && (f.path == "" || f.path == path) {
+			pathKnown = true
+			break
+		}
+	}
+	return "", callbackFlow{}, pathKnown, false
 }
+
+func (b *callbackBridge) lookupComplete(r *http.Request) (string, callbackFlow, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	now := time.Now()
+	b.pruneLocked(now)
+	if !b.valid() {
+		return "", callbackFlow{}, false
+	}
+	var key string
+	if r.URL.Path == "/auth/callback" {
+		state := r.URL.Query().Get("state")
+		if state == "" {
+			return "", callbackFlow{}, false
+		}
+		key = "state:" + state
+	} else if strings.HasPrefix(r.URL.Path, "/auth/callback/") {
+		tok := strings.TrimPrefix(r.URL.Path, "/auth/callback/")
+		if tok == "" || strings.Contains(tok, "/") {
+			return "", callbackFlow{}, false
+		}
+		key = "token:" + tok
+	} else {
+		return "", callbackFlow{}, false
+	}
+	f, ok := b.flows[key]
+	return key, f, ok && now.Before(f.expires)
+}
+
 func (b *callbackBridge) redirect(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	if r.Method != "GET" || r.URL.Path != "/auth/callback" || (r.Host != "localhost:1455" && r.Host != "127.0.0.1:1455") {
+	host, port, err := net.SplitHostPort(r.Host)
+	if r.Method != http.MethodGet || err != nil || !isLoopbackHost(host) {
 		http.NotFound(w, r)
 		return
 	}
-	if _, ok := b.flow(r); !ok {
-		http.Error(w, "Sign-in expired. Start again from Fennec Settings.", 403)
+	key, f, pathKnown, ok := b.matchRedirect(port, r.URL.Path, r.URL.Query().Get("state"))
+	if !ok {
+		if pathKnown || r.URL.Path == "/auth/callback" || r.URL.Path == "/callback" || r.URL.Path == "/oauth-callback" || r.URL.Path == "/oauth2callback" {
+			http.Error(w, "Sign-in expired. Start again from Fennec.", 403)
+			return
+		}
+		http.NotFound(w, r)
 		return
 	}
-	http.Redirect(w, r, b.origin+"/auth/callback?"+r.URL.RawQuery, http.StatusSeeOther)
+	dest := b.origin + "/auth/callback"
+	if strings.HasPrefix(key, "token:") {
+		dest += "/" + url.PathEscape(f.token)
+	}
+	if r.URL.RawQuery != "" {
+		dest += "?" + r.URL.RawQuery
+	}
+	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
+
 func (b *callbackBridge) complete(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	f, ok := b.flow(r)
-	if r.Method != "GET" || !ok {
-		http.Error(w, "Sign-in expired. Start again from Fennec Settings.", 403)
+	key, f, ok := b.lookupComplete(r)
+	if r.Method != http.MethodGet || !ok {
+		http.Error(w, "Sign-in expired. Start again from Fennec.", 403)
 		return
 	}
-	data, _ := json.Marshal(map[string]string{"URL": "http://localhost:1455/auth/callback?" + r.URL.RawQuery})
-	req, err := http.NewRequestWithContext(r.Context(), "POST", "http://magpie/api/signin/"+url.PathEscape(f.id)+"/callback", bytes.NewReader(data))
+	callbackPath := f.path
+	if callbackPath == "" {
+		callbackPath = f.actualPath
+	}
+	if callbackPath == "" {
+		callbackPath = "/"
+	}
+	callbackURL := "http://" + f.redirectHost + callbackPath
+	if r.URL.RawQuery != "" {
+		callbackURL += "?" + r.URL.RawQuery
+	}
+	data, _ := json.Marshal(map[string]string{"URL": callbackURL})
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, "http://magpie/api/signin/"+url.PathEscape(f.id)+"/callback", bytes.NewReader(data))
 	if err != nil {
 		http.Error(w, "Could not complete sign-in", 502)
 		return
@@ -127,17 +432,18 @@ func (b *callbackBridge) complete(w http.ResponseWriter, r *http.Request) {
 	req.Header.Set("Content-Type", "application/json")
 	response, err := b.transport.RoundTrip(req)
 	if err != nil {
-		http.Error(w, "Could not complete sign-in. Try again from the control panel.", 502)
+		http.Error(w, "Could not complete sign-in. Try again from Fennec.", 502)
 		return
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		http.Error(w, "Sign-in was not accepted. Try again from the control panel.", 502)
+		http.Error(w, "Sign-in was not accepted. Try again from Fennec.", 502)
 		return
 	}
 	b.mu.Lock()
-	delete(b.flows, r.URL.Query().Get("state"))
+	delete(b.flows, key)
+	b.closeUnusedListenersLocked()
 	b.mu.Unlock()
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	io.WriteString(w, "<!doctype html><title>Signed in</title><p>Signed in. You can close this tab and return to Magpie.</p>")
+	io.WriteString(w, "<!doctype html><title>Signed in</title><p>Signed in. You can close this tab and return to Fennec.</p>")
 }
