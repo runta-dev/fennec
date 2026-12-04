@@ -48,6 +48,7 @@ final class MenubarBenchDelegate: NSObject, NSApplicationDelegate, WKNavigationD
         popup.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(self, name: "fennec")
         web = PanelWebView(frame: NSRect(x: 0, y: 0, width: 440, height: 470), configuration: configuration)
         web.navigationDelegate = self
