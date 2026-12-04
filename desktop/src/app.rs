@@ -49,6 +49,8 @@ mod rail_resize;
 #[cfg(test)]
 mod keyboard_tests;
 #[cfg(test)]
+mod preview_focus_tests;
+#[cfg(test)]
 mod copy_tests;
 #[cfg(test)]
 mod idle_redraw_tests;
@@ -184,6 +186,10 @@ pub struct FennecWindow {
     pub(crate) search: Entity<InputState>,
     request_images: request_attachments::Drafts,
     image_viewer: Option<request_attachments::Viewer>,
+    /// FEN-867: what had the keyboard focus when a preview or image opened,
+    /// given back when it closes (`viewer_refocus`, applied on the next render).
+    viewer_return: Option<FocusHandle>,
+    viewer_refocus: bool,
     session_modal: Option<session_modal::SessionModal>,
     /// The last-saved queue and drafts, kept across restarts (THI-121).
     local_state: local_state::Saved,
@@ -425,6 +431,8 @@ impl FennecWindow {
             search,
             request_images: Default::default(),
             image_viewer: None,
+            viewer_return: None,
+            viewer_refocus: false,
             session_modal: None,
             status_override: HashMap::new(),
             local_state: Default::default(),
@@ -3419,6 +3427,7 @@ impl Render for FennecWindow {
         let motion_layer = self.motion_layer(cx);
         let context_menu = self.context_menu_view(window, cx);
         let dialog = self.new_project_dialog(cx);
+        self.restore_viewer_focus(window, cx);
         let image_viewer = self.image_viewer_view(window, cx);
         let session_modal = self.session_modal_view(window, cx);
         let ingestion_modal = self.ingestion_modal_view(cx);

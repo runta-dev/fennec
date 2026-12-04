@@ -69,7 +69,7 @@ impl FennecWindow {
             surface: Rc::default(),
         };
         self.image_viewer = Some(request_attachments::Viewer::local(local));
-        self.focus.focus(window, cx);
+        self.focus_viewer(window, cx);
         cx.notify();
         self._tasks.push(cx.spawn(async move |this, cx| {
             loop {
@@ -103,7 +103,7 @@ impl FennecWindow {
             surface: Rc::default(),
         };
         self.image_viewer = Some(request_attachments::Viewer::local(local));
-        self.focus.focus(window, cx);
+        self.focus_viewer(window, cx);
         cx.notify();
         self._tasks.push(cx.spawn(async move |this, cx| {
             let mut finished = false;
@@ -179,6 +179,8 @@ mod native {
 
     pub(super) struct Surface {
         view: Retained<AnyObject>,
+        /// A `WKWebView` (HTML) rather than a `QLPreviewView` (everything else).
+        web: bool,
         monitor: Retained<AnyObject>,
         pub(super) escape: Rc<Cell<bool>>,
         entered: Instant,
@@ -226,11 +228,20 @@ mod native {
                     } else { event }
                 });
                 let monitor: Retained<AnyObject> = msg_send![class!(NSEvent), addLocalMonitorForEventsMatchingMask: 1024usize handler: &*handler];
-                Self { view, monitor, escape, entered: Instant::now(), closed: Cell::new(None) }
+                Self { view, web, monitor, escape, entered: Instant::now(), closed: Cell::new(None) }
             }
         }
 
-        pub(super) fn close(&self) { self.closed.set(Some(Instant::now())); }
+        /// The preview starts fading out. Keyboard focus goes back to the
+        /// window's GPUI view at once, so typing works during the fade.
+        pub(super) fn close(&self) {
+            self.closed.set(Some(Instant::now()));
+            unsafe {
+                let window: Option<Retained<AnyObject>> = msg_send![&*self.view, window];
+                let host: Option<Retained<AnyObject>> = msg_send![&*self.view, superview];
+                if let (Some(window), Some(host)) = (window, host) { reclaim_focus(&window, &host, Some(&self.view)); }
+            }
+        }
 
         pub(super) fn place(&self, bounds: Bounds<Pixels>, window: &mut Window) {
             let Ok(handle) = HasWindowHandle::window_handle(window) else { return; };
@@ -257,11 +268,52 @@ mod native {
         }
     }
 
+    /// FEN-867: GPUI's window view takes AppKit's first responder once, when
+    /// the window is made, and does not accept it on a click (`NSView`'s
+    /// default `acceptsFirstResponder` is NO). A click into a web or Quick
+    /// Look preview makes that preview the first responder; removing it then
+    /// leaves the bare window as first responder, and no later click on the
+    /// composer gives the key events back to GPUI. Typing went nowhere and
+    /// the input method drew its candidates at the window's origin (its
+    /// bottom-left corner). Hand the first responder back to the GPUI view
+    /// whenever the preview, or the bare window, holds it.
+    pub(super) fn reclaim_focus(window: &AnyObject, host: &AnyObject, preview: Option<&AnyObject>) {
+        unsafe {
+            let responder: Option<Retained<AnyObject>> = msg_send![window, firstResponder];
+            let reclaim = match &responder {
+                None => true,
+                Some(responder) if std::ptr::eq(&**responder, window) => true,
+                Some(responder) => preview.is_some_and(|preview| {
+                    let is_view: Bool = msg_send![&**responder, isKindOfClass: class!(NSView)];
+                    is_view.as_bool() && { let inside: Bool = msg_send![&**responder, isDescendantOf: preview]; inside.as_bool() }
+                }),
+            };
+            if reclaim {
+                let _: Bool = msg_send![window, makeFirstResponder: host];
+                let _: () = msg_send![window, invalidateCursorRectsForView: host];
+            }
+        }
+    }
+
     impl Drop for Surface {
         fn drop(&mut self) {
             unsafe {
                 let _: () = msg_send![class!(NSEvent), removeMonitor: &*self.monitor];
+                let window: Option<Retained<AnyObject>> = msg_send![&*self.view, window];
+                let host: Option<Retained<AnyObject>> = msg_send![&*self.view, superview];
+                if let (Some(window), Some(host)) = (&window, &host) { reclaim_focus(window, host, Some(&self.view)); }
+                // A Quick Look view not closed keeps its out-of-process
+                // preview (and that process's text input session) alive
+                // until the window closes; a web view keeps loading.
+                if self.web {
+                    let _: () = msg_send![&*self.view, stopLoading];
+                } else {
+                    let _: () = msg_send![&*self.view, close];
+                }
                 let _: () = msg_send![&*self.view, removeFromSuperview];
+                // Removing a view that still held the focus leaves the window
+                // as first responder.
+                if let (Some(window), Some(host)) = (&window, &host) { reclaim_focus(window, host, None); }
             }
         }
     }

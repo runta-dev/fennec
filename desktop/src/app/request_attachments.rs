@@ -1310,7 +1310,7 @@ impl FennecWindow {
             stage: Rc::default(),
         });
         // Keys go to the window while the viewer is up, not to the reply field.
-        self.focus.focus(window, cx);
+        self.focus_viewer(window, cx);
         self.load_viewer_image(cx);
         cx.notify();
     }
@@ -1347,8 +1347,28 @@ impl FennecWindow {
         }));
     }
 
+    /// FEN-867: a preview or image takes the keys while it is up; remember
+    /// what had them (the composer, usually) so closing gives them back.
+    pub(super) fn focus_viewer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.viewer_return.is_none() {
+            self.viewer_return = window.focused(cx).filter(|handle| *handle != self.focus);
+        }
+        self.viewer_refocus = false;
+        self.focus.focus(window, cx);
+    }
+
+    /// After the viewer closed: the keys go back to what had them before it
+    /// opened, or to the composer. A focus the person moved meanwhile (a
+    /// click elsewhere) is left alone.
+    pub(super) fn restore_viewer_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.image_viewer.is_some() || !std::mem::take(&mut self.viewer_refocus) { return; }
+        let target = self.viewer_return.take().unwrap_or_else(|| self.main.input.read(cx).focus_handle(cx));
+        if self.focus.is_focused(window) || window.focused(cx).is_none() { target.focus(window, cx); }
+    }
+
     pub(super) fn close_image_viewer(&mut self, cx: &mut Context<Self>) {
         if let Some(viewer) = self.image_viewer.take() {
+            self.viewer_refocus = true;
             if let Some(local) = &viewer.local { local.close(); }
             self.leave(super::leaving::Ghost::Image(viewer), cx);
         }
