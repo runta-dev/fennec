@@ -33,12 +33,16 @@ var (
 	pushHandle   = regexp.MustCompile(`^[A-Za-z0-9_-]{40,600}$`)
 )
 
-// PushURL is the Worker route that sends a notification.
+// PushURL is the Worker route that sends a notification. It is the Worker's
+// workers.dev address, not fennec.runta.com: from the custom domain the
+// Worker's call to APNs fails with Cloudflare 520, while the same Worker on
+// workers.dev reaches it (checked 2026-12-04). Both share PUSH_SEAL_KEY, so
+// handles the phone registered at fennec.runta.com open here.
 func PushURL() string {
 	if custom := strings.TrimSpace(os.Getenv("FENNEC_PUSH_URL")); custom != "" {
 		return custom
 	}
-	return "https://fennec.runta.com/api/push/send"
+	return "https://fennec-website.runta-inc.workers.dev/api/push/send"
 }
 
 func (s Store) pushPath() string { return filepath.Join(s.root(), "push-devices.json") }

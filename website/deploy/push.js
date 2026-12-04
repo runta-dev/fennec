@@ -12,6 +12,9 @@
 // is waiting for the person's Mac). The raw token never leaves the phone and
 // this Worker, and nothing here is stored: a handle carries all there is.
 //
+// Send through the workers.dev address: on the custom domains the fetch to
+// APNs fails with Cloudflare 520 (FEN-830, 2026-12-04). Register works on both.
+//
 // Secrets: APNS_KEY (the .p8, PEM), APNS_KEY_ID, APNS_TEAM_ID, PUSH_SEAL_KEY
 // (32 random bytes, base64). Without them both routes answer 503.
 
