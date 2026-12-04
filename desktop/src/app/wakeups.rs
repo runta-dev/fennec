@@ -994,18 +994,18 @@ fn heat_level(count: u32, max_hour: u32) -> u8 {
 }
 
 fn heat_color(level: u8, dark: bool) -> Hsla {
-    let base = c("f_text");
+    let accent = c("orange");
     match (level, dark) {
-        (0, true) => base.opacity(0.045),
-        (1, true) => base.opacity(0.13),
-        (2, true) => base.opacity(0.23),
-        (3, true) => base.opacity(0.35),
-        (_, true) => base.opacity(0.48),
-        (0, false) => base.opacity(0.05),
-        (1, false) => base.opacity(0.14),
-        (2, false) => base.opacity(0.25),
-        (3, false) => base.opacity(0.38),
-        (_, false) => base.opacity(0.52),
+        (0, true) => c("f_text").opacity(0.045),
+        (1, true) => accent.opacity(0.22),
+        (2, true) => accent.opacity(0.42),
+        (3, true) => accent.opacity(0.68),
+        (_, true) => accent.opacity(0.95),
+        (0, false) => c("f_text").opacity(0.05),
+        (1, false) => accent.opacity(0.20),
+        (2, false) => accent.opacity(0.42),
+        (3, false) => accent.opacity(0.70),
+        (_, false) => accent,
     }
 }
 

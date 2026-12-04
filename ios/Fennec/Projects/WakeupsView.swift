@@ -580,15 +580,15 @@ struct WakeupsView: View {
         let dark = colorScheme == .dark
         switch (level, dark) {
         case (0, true): return Theme.fg.opacity(0.05)
-        case (1, true): return Theme.fg.opacity(0.13)
-        case (2, true): return Theme.fg.opacity(0.23)
-        case (3, true): return Theme.fg.opacity(0.35)
-        case (_, true): return Theme.fg.opacity(0.48)
+        case (1, true): return Theme.accent.opacity(0.22)
+        case (2, true): return Theme.accent.opacity(0.42)
+        case (3, true): return Theme.accent.opacity(0.68)
+        case (_, true): return Theme.accent.opacity(0.95)
         case (0, false): return Theme.fg.opacity(0.05)
-        case (1, false): return Theme.fg.opacity(0.14)
-        case (2, false): return Theme.fg.opacity(0.25)
-        case (3, false): return Theme.fg.opacity(0.38)
-        case (_, false): return Theme.fg.opacity(0.52)
+        case (1, false): return Theme.accent.opacity(0.20)
+        case (2, false): return Theme.accent.opacity(0.42)
+        case (3, false): return Theme.accent.opacity(0.70)
+        case (_, false): return Theme.accent
         }
     }
 
