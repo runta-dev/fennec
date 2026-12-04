@@ -148,7 +148,7 @@ func TestAgendaTemplateLanguage(t *testing.T) {
 	}
 	zh, _ := s.CreateProject(Project{Name: "Kiln"})
 	os.Remove(filepath.Join(s.KnowledgePath(zh.ID), AgendaDoc+".md"))
-	if _, err := s.PostMain(zh.ID, "shiqimei", "议程格式太乱了，改成嵌套的 TODO 列表树", false); err != nil {
+	if _, err := s.PostMain(zh.ID, "jordanlee", "议程格式太乱了，改成嵌套的 TODO 列表树", false); err != nil {
 		t.Fatal(err)
 	}
 	c, err := s.Agenda(zh.ID)

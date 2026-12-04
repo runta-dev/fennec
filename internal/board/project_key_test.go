@@ -99,11 +99,11 @@ func TestRefsResolveInTheirOwnProject(t *testing.T) {
 	a, _ := s.CreateProject(Project{Name: "Fennec"})
 	b, _ := s.CreateProject(Project{Name: "Fennec test"})
 	for range 2 {
-		if _, err := s.CreateRequest(a.ID, "shiqi", "a", ""); err != nil {
+		if _, err := s.CreateRequest(a.ID, "jordan", "a", ""); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := s.CreateRequest(b.ID, "shiqi", "b", ""); err != nil {
+	if _, err := s.CreateRequest(b.ID, "jordan", "b", ""); err != nil {
 		t.Fatal(err)
 	}
 	setKey(t, s, b.ID, "FEN")
@@ -122,7 +122,7 @@ func TestRefsResolveInTheirOwnProject(t *testing.T) {
 	}
 	// Another key goes across the board as before.
 	c, _ := s.CreateProject(Project{Name: "Other"})
-	if _, err := s.CreateRequest(c.ID, "shiqi", "c", ""); err != nil {
+	if _, err := s.CreateRequest(c.ID, "jordan", "c", ""); err != nil {
 		t.Fatal(err)
 	}
 	if p, n, err := s.FindIn(a.ID, "OTH-1"); err != nil || p.ID != c.ID || n != 1 {

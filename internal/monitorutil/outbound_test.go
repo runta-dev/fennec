@@ -26,7 +26,7 @@ func testDraft(project string) OutboundDraft {
 		Service: "email",
 		Fields:  []OutboundField{{Key: "To", Value: "alice@example.com"}, {Key: "Subject", Value: "Re: Refund"}},
 		Target:  map[string]string{"to": "alice@example.com", "in_reply_to": "<a@b>"},
-		Text:    "Hi Alice,\n\nThe refund is on its way.\n\nShiqi",
+		Text:    "Hi Alice,\n\nThe refund is on its way.\n\nJordan",
 	}
 }
 
@@ -57,7 +57,7 @@ func TestOutboundNeedsApprovalAndSendsOnce(t *testing.T) {
 	}
 	c, _ := store.Main(project)
 	body := c.Messages[len(c.Messages)-1].Body
-	for _, want := range []string{"\u56de\u590d Alice \u7684\u90ae\u4ef6\uff1f", "**To:** alice@example.com", "> The refund is on its way.", "> Shiqi"} {
+	for _, want := range []string{"\u56de\u590d Alice \u7684\u90ae\u4ef6\uff1f", "**To:** alice@example.com", "> The refund is on its way.", "> Jordan"} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("preview lacks %q:\n%s", want, body)
 		}
@@ -69,7 +69,7 @@ func TestOutboundNeedsApprovalAndSendsOnce(t *testing.T) {
 	if _, err := ClaimOutbound(store, home, project, d.ID); !errors.Is(err, ErrOutboundPending) {
 		t.Fatalf("claim before approval: %v", err)
 	}
-	if _, err := store.SubmitForm(project, d.Message, board.FormSubmission{Action: "approve", Author: "Shiqi"}); err != nil {
+	if _, err := store.SubmitForm(project, d.Message, board.FormSubmission{Action: "approve", Author: "Jordan"}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := ClaimOutbound(store, home, project, d.ID)
@@ -109,7 +109,7 @@ func TestOutboundDeclinedNeverSends(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SubmitForm(project, d.Message, board.FormSubmission{Action: "decline", Author: "Shiqi"}); err != nil {
+	if _, err := store.SubmitForm(project, d.Message, board.FormSubmission{Action: "decline", Author: "Jordan"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ClaimOutbound(store, home, project, d.ID); !errors.Is(err, ErrOutboundDeclined) {
@@ -127,7 +127,7 @@ func TestOutboundRejectsChangedDraftAndForgedApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SubmitForm(project, d.Message, board.FormSubmission{Action: "approve", Author: "Shiqi"}); err != nil {
+	if _, err := store.SubmitForm(project, d.Message, board.FormSubmission{Action: "approve", Author: "Jordan"}); err != nil {
 		t.Fatal(err)
 	}
 	changed := d
@@ -196,7 +196,7 @@ func TestOutboundRejectsChangedPreview(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SubmitForm(project, draft.Message, board.FormSubmission{Action: "approve", Author: "Shiqi"}); err != nil {
+	if _, err := store.SubmitForm(project, draft.Message, board.FormSubmission{Action: "approve", Author: "Jordan"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := ClaimOutbound(changedPreviewBoard{store}, home, project, draft.ID); err == nil || !strings.Contains(err.Error(), "preview changed") {

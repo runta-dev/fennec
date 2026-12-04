@@ -186,7 +186,7 @@ func TestWorkSessionFollowsChanges(t *testing.T) {
 	if len(agendaWakes(t, s, p)) != 0 {
 		t.Fatal("a session with nothing new")
 	}
-	req, _ := s.CreateRequest(p.ID, "shiqimei", "Lower idle CPU", "do it")
+	req, _ := s.CreateRequest(p.ID, "jordanlee", "Lower idle CPU", "do it")
 	*now = start.Add(2 * time.Minute)
 	finishNum(t, s, p, req.Number)
 	at(3 * time.Minute)
@@ -212,7 +212,7 @@ func TestWorkSessionFollowsChanges(t *testing.T) {
 	// the last one (18), though it settled at 14.
 	*level = QuotaPlenty
 	*now = start.Add(9 * time.Minute)
-	s.PostMain(p.ID, "shiqimei", "顺便看看发送延迟", false)
+	s.PostMain(p.ID, "jordanlee", "顺便看看发送延迟", false)
 	at(9 * time.Minute)
 	at(14 * time.Minute)
 	at(17 * time.Minute)
@@ -230,7 +230,7 @@ func TestWorkSessionFollowsChanges(t *testing.T) {
 	for m := 30; m <= 45; m++ {
 		if m%4 == 2 {
 			*now = start.Add(time.Duration(m) * time.Minute)
-			s.PostMain(p.ID, "shiqimei", "still here", false)
+			s.PostMain(p.ID, "jordanlee", "still here", false)
 		}
 		at(time.Duration(m) * time.Minute)
 		if n := len(agendaWakes(t, s, p)); n > 0 {
@@ -281,7 +281,7 @@ func TestAgendaPrompt(t *testing.T) {
 	if !strings.Contains(b.String(), "Quota: tight") {
 		t.Fatalf("trigger wake lacks the quota:\n%s", b.String())
 	}
-	person, _ := s.PostMain(p.ID, "shiqimei", "hi", false)
+	person, _ := s.PostMain(p.ID, "jordanlee", "hi", false)
 	b.Reset()
 	r.writeTurn(&b, p.ID, board.MainChannel{}, []board.MainMessage{person})
 	if strings.Contains(b.String(), "Quota:") {

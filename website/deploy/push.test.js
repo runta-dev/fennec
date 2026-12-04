@@ -79,7 +79,7 @@ test('send posts one alert to the device on its APNs host with a signed token', 
   const handle = await register(env, TOKEN, 'production');
   const calls = [];
   const fetchFn = async (url, init) => { calls.push({ url, init }); return new Response(null, { status: 200 }); };
-  const res = await handlePush(post('/api/push/send', { handle, title: '在等 Shiqis-MacBook-Pro', body: 'FEN-830：开盖后自动继续', project: 'fennec-c98514', number: 830 }), env, fetchFn);
+  const res = await handlePush(post('/api/push/send', { handle, title: '在等 Jordans-MacBook-Pro', body: 'FEN-830：开盖后自动继续', project: 'fennec-c98514', number: 830 }), env, fetchFn);
   assert.equal(res.status, 200);
   assert.equal(calls.length, 1);
   const { url, init } = calls[0];
@@ -87,7 +87,7 @@ test('send posts one alert to the device on its APNs host with a signed token', 
   assert.equal(init.headers['apns-topic'], TOPIC);
   assert.equal(init.headers['apns-push-type'], 'alert');
   const sent = JSON.parse(init.body);
-  assert.deepEqual(sent.aps.alert, { title: '在等 Shiqis-MacBook-Pro', body: 'FEN-830：开盖后自动继续' });
+  assert.deepEqual(sent.aps.alert, { title: '在等 Jordans-MacBook-Pro', body: 'FEN-830：开盖后自动继续' });
   assert.equal(sent.aps['thread-id'], 'fennec-c98514/830');
   assert.deepEqual(sent.fennec, { project: 'fennec-c98514', number: 830 });
 

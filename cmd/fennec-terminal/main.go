@@ -372,7 +372,11 @@ func run() (int, error) {
 			p, _ := store.Project(st.Project)
 			return owner.HealthBody(st, p.Location())
 		}}}
-		go threadrunner.RunPatrols(ctx, supervisor, store, executor.List, chatlog.Local())
+		patrolsDone := make(chan struct{})
+		go func() {
+			defer close(patrolsDone)
+			threadrunner.RunPatrols(ctx, supervisor, store, executor.List, chatlog.Local())
+		}()
 		// The main channel's owner agents (FEN-291) run beside the runner.
 		// They are their own module (internal/agents/owner, FEN-443): they
 		// get the board and the supervisor, nothing else, and call the
@@ -411,9 +415,14 @@ func run() (int, error) {
 			},
 		})
 		runner.Run(ctx)
-		select {
-		case <-ownerDone:
-		case <-time.After(5 * time.Second):
+		deadline := time.NewTimer(5 * time.Second)
+		defer deadline.Stop()
+		for _, ch := range []<-chan struct{}{ownerDone, patrolsDone} {
+			select {
+			case <-ch:
+			case <-deadline.C:
+				return 0, nil
+			}
 		}
 		return 0, nil
 	}

@@ -17,10 +17,10 @@ func TestSearchThreads(t *testing.T) {
 		t.Fatal(err)
 	}
 	other, _ := s.CreateProject(Project{Name: "Blog", Key: "BL"})
-	a, _ := s.CreateRequest(p.ID, "shiqimei", "Mark done button visibility", "The button shows under every message.")
-	b, _ := s.CreateRequest(p.ID, "shiqimei", "Channel history files", "Provide day files for the owner agent.")
-	c, _ := s.CreateRequest(p.ID, "shiqimei", "Dark theme", "Use the new palette.")
-	s.CreateRequest(other.ID, "shiqimei", "Mark done in the blog", "Not this project's.")
+	a, _ := s.CreateRequest(p.ID, "jordanlee", "Mark done button visibility", "The button shows under every message.")
+	b, _ := s.CreateRequest(p.ID, "jordanlee", "Channel history files", "Provide day files for the owner agent.")
+	c, _ := s.CreateRequest(p.ID, "jordanlee", "Dark theme", "Use the new palette.")
+	s.CreateRequest(other.ID, "jordanlee", "Mark done in the blog", "Not this project's.")
 	if _, err := s.Reply(p.ID, b.Number, "claude", "claude", "Done: the history now has a Mark done note, see 5f0309a."); err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestSearchThreads(t *testing.T) {
 	}
 
 	// A change by anyone is seen: the cache keys on the file.
-	if _, err := s.FollowUp(p.ID, c.Number, "shiqimei", "Also the sidebar uses zircon blue.", nil); err != nil {
+	if _, err := s.FollowUp(p.ID, c.Number, "jordanlee", "Also the sidebar uses zircon blue.", nil); err != nil {
 		t.Fatal(err)
 	}
 	if hits, _, _ := s.SearchThreads(p.ID, ThreadQuery{Text: "zircon"}); len(hits) != 1 || hits[0].Number != c.Number {

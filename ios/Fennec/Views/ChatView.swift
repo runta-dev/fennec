@@ -46,6 +46,7 @@ struct ChatView: View {
     var body: some View {
         if let session = store.session(sessionID) {
             content(session)
+                .safeAreaInset(edge: .top, spacing: 0) { SessionFailureNotice(sessionID: sessionID) }
                 .environment(\.workspaceSessionID, sessionID)
                 .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
                     switch result {
@@ -80,8 +81,12 @@ struct ChatView: View {
                     draft = UserDefaults.standard.string(forKey: draftKey) ?? ""
                 }
         } else {
-            Text(L10n.text("ios.session_ended")).foregroundStyle(Theme.fg2)
-                .frame(maxWidth: .infinity, maxHeight: .infinity).pageBackground()
+            VStack(spacing: 0) {
+                SessionFailureNotice(sessionID: sessionID)
+                Text(L10n.text("ios.session_ended")).foregroundStyle(Theme.fg2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .pageBackground()
         }
     }
 
@@ -373,7 +378,7 @@ struct ChatView: View {
                     ForEach(attachments) { attachment in
                         HStack(spacing: 6) {
                             Image(systemName: attachment.isImage ? "photo" : "doc").regularIconWeight()
-                            Text(attachment.name).lineLimit(1).frame(maxWidth: 160)
+                            Text(attachment.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 160)
                             Button { store.removeAttachment(attachment, from: sessionID) } label: { Image(systemName: "xmark.circle.fill").regularIconWeight() }
                                 .accessibilityLabel(L10n.text("ios.remove_attachment"))
                                 .disabled(store.pendingSends[sessionID] != nil)

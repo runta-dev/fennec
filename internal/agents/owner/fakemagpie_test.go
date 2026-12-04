@@ -140,7 +140,7 @@ func toolAnswer(calls ...[2]string) map[string]any {
 func TestMain(m *testing.M) {
 	if home := os.Getenv("FAKE_POST_HOME"); home != "" {
 		s := board.Store{Home: home, Role: "cloud"}
-		if _, err := s.PostMain(os.Getenv("FAKE_POST_PROJECT"), "shiqimei", os.Getenv("FAKE_POST_BODY"), false); err != nil {
+		if _, err := s.PostMain(os.Getenv("FAKE_POST_PROJECT"), "jordanlee", os.Getenv("FAKE_POST_BODY"), false); err != nil {
 			os.Exit(1)
 		}
 		os.Exit(0)

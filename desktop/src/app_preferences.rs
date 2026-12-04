@@ -1133,13 +1133,13 @@ mod profile_tests {
     fn profile_reads_name_and_https_avatar_url() {
         let url = "https://lh3.googleusercontent.com/a/x=s96-c";
         assert_eq!(
-            parse_profile(&json!({"display_name": " Shiqi Mei ", "email": "s@x.com", "avatar_url": url})),
-            Profile { name: Some("Shiqi Mei".into()), avatar_url: Some(url.into()) }
+            parse_profile(&json!({"display_name": " Jordan Lee ", "email": "s@x.com", "avatar_url": url})),
+            Profile { name: Some("Jordan Lee".into()), avatar_url: Some(url.into()) }
         );
         // Email sign-in: Runta sends null; older daemons leave it out.
         for avatar in [json!(null), json!(""), json!("http://x/a.png"), json!("https://"), json!(7)] {
-            let read = parse_profile(&json!({"display_name": "", "email": "shiqi@x.com", "avatar_url": avatar}));
-            assert_eq!(read, Profile { name: Some("shiqi".into()), avatar_url: None }, "{avatar}");
+            let read = parse_profile(&json!({"display_name": "", "email": "jordan@example.com", "avatar_url": avatar}));
+            assert_eq!(read, Profile { name: Some("jordan".into()), avatar_url: None }, "{avatar}");
         }
         assert_eq!(parse_profile(&json!({})), Profile::default());
     }

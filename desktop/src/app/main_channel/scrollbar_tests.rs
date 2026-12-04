@@ -10,7 +10,7 @@ fn message(id: u64) -> MainMessage {
     MainMessage {
         id,
         agent: id % 2 == 0,
-        author: "shiqimei".into(),
+        author: "jordanlee".into(),
         at: "2026-12-01T03:00:00Z".into(),
         body: format!("Message {id}"),
         ..Default::default()

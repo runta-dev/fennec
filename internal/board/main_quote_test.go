@@ -14,9 +14,9 @@ import (
 // keeps the quoted message's id and start with the reply.
 func TestMainQuoteReply(t *testing.T) {
 	s := testStore(t)
-	a, _ := s.PostMain("p1", "shiqimei", "make the sidebar narrower", false)
+	a, _ := s.PostMain("p1", "jordanlee", "make the sidebar narrower", false)
 	r, _ := s.PostMain("p1", "owner", "Filed FEN-3.\n\nIt will take a while.", true)
-	m, err := s.PostMainQuoting("p1", "shiqimei", "why a while?", false, nil, r.ID)
+	m, err := s.PostMainQuoting("p1", "jordanlee", "why a while?", false, nil, r.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,10 +28,10 @@ func TestMainQuoteReply(t *testing.T) {
 	if got := c.Messages[len(c.Messages)-1].Quote; got == nil || got.ID != r.ID {
 		t.Fatalf("stored quote = %+v", got)
 	}
-	if mine, _ := s.PostMainQuoting("p1", "shiqimei", "again", false, nil, a.ID); mine.Quote == nil || mine.Quote.Agent || mine.Quote.Author != "shiqimei" {
+	if mine, _ := s.PostMainQuoting("p1", "jordanlee", "again", false, nil, a.ID); mine.Quote == nil || mine.Quote.Agent || mine.Quote.Author != "jordanlee" {
 		t.Fatalf("quote of the person's own message = %+v", mine.Quote)
 	}
-	if _, err := s.PostMainQuoting("p1", "shiqimei", "x", false, nil, 999); err != ErrInvalid {
+	if _, err := s.PostMainQuoting("p1", "jordanlee", "x", false, nil, 999); err != ErrInvalid {
 		t.Fatalf("missing quote: %v", err)
 	}
 	ev, err := s.changeMain("p1", func(c *MainChannel) error {
@@ -42,7 +42,7 @@ func TestMainQuoteReply(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reply, err := s.PostMainQuoting("p1", "shiqimei", "x", false, nil, ev.Next-1); err != nil || reply.Quote == nil || reply.Quote.Body != "FEN-3 → review" {
+	if reply, err := s.PostMainQuoting("p1", "jordanlee", "x", false, nil, ev.Next-1); err != nil || reply.Quote == nil || reply.Quote.Body != "FEN-3 → review" {
 		t.Fatalf("quote of an event: %+v, %v", reply.Quote, err)
 	}
 }
@@ -50,7 +50,7 @@ func TestMainQuoteReply(t *testing.T) {
 func TestMainQuoteKeepsTheStart(t *testing.T) {
 	s := testStore(t)
 	long, _ := s.PostMain("p1", "owner", strings.Repeat("\u957f", MainQuoteRunes+50), true)
-	m, err := s.PostMainQuoting("p1", "shiqimei", "ok", false, nil, long.ID)
+	m, err := s.PostMainQuoting("p1", "jordanlee", "ok", false, nil, long.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestMainQuoteHTTPAndPrompt(t *testing.T) {
 	}
 	first, _ := s.PostMain(p.ID, "owner", "Two options:\nA or B", true)
 	post := httptest.NewRequest("POST", "/v1/projects/"+p.ID+"/main/messages",
-		strings.NewReader(`{"author":"shiqimei","body":"B please","quote":`+strconv.Itoa(first.ID)+`}`))
+		strings.NewReader(`{"author":"jordanlee","body":"B please","quote":`+strconv.Itoa(first.ID)+`}`))
 	post.Host = "board.fennec"
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, post)
@@ -77,8 +77,8 @@ func TestMainQuoteHTTPAndPrompt(t *testing.T) {
 	}
 	// The owner agent (and the history files) read which message it answers.
 	var b strings.Builder
-	FormatMainMessage(&b, m, "shiqimei #2", time.UTC)
-	want := "shiqimei #2:\n(Replying to message #1 by the owner agent:)\n> Two options:\n> A or B\nB please\n"
+	FormatMainMessage(&b, m, "jordanlee #2", time.UTC)
+	want := "jordanlee #2:\n(Replying to message #1 by the owner agent:)\n> Two options:\n> A or B\nB please\n"
 	if !strings.Contains(b.String(), want) {
 		t.Fatalf("formatted:\n%s\nwant:\n%s", b.String(), want)
 	}
@@ -91,7 +91,7 @@ func TestMainQuoteTextHTTPAndPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	post := httptest.NewRequest("POST", "/v1/projects/"+p.ID+"/main/messages",
-		strings.NewReader(`{"author":"shiqimei","body":"Let's prioritize this","quote_text":"Ship Apple Sign-In in production"}`))
+		strings.NewReader(`{"author":"jordanlee","body":"Let's prioritize this","quote_text":"Ship Apple Sign-In in production"}`))
 	post.Host = "board.fennec"
 	w := httptest.NewRecorder()
 	s.Handler().ServeHTTP(w, post)
@@ -100,12 +100,12 @@ func TestMainQuoteTextHTTPAndPrompt(t *testing.T) {
 		t.Fatalf("post: %d %s", w.Code, w.Body)
 	}
 	var b strings.Builder
-	FormatMainMessage(&b, m, "shiqimei #1", time.UTC)
-	want := "shiqimei #1:\n(Quoting Roadmap item:)\n> Ship Apple Sign-In in production\nLet's prioritize this\n"
+	FormatMainMessage(&b, m, "jordanlee #1", time.UTC)
+	want := "jordanlee #1:\n(Quoting Roadmap item:)\n> Ship Apple Sign-In in production\nLet's prioritize this\n"
 	if !strings.Contains(b.String(), want) {
 		t.Fatalf("formatted:\n%s\nwant:\n%s", b.String(), want)
 	}
-	long, err := s.PostMainQuotingText(p.ID, "shiqimei", "trimmed", false, nil, 0, strings.Repeat("a", MainQuoteRunes+20))
+	long, err := s.PostMainQuotingText(p.ID, "jordanlee", "trimmed", false, nil, 0, strings.Repeat("a", MainQuoteRunes+20))
 	if err != nil {
 		t.Fatal(err)
 	}

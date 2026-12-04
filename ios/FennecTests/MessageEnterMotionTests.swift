@@ -62,7 +62,7 @@ final class MessageEnterMotionTests: XCTestCase {
                 ],
                 "/v1/projects/fennec-test/main/bare/last/80": [
                     "messages": [
-                        ["id": 2, "author": "Shiqi", "body": "Second message", "agent": false],
+                        ["id": 2, "author": "Jordan", "body": "Second message", "agent": false],
                         ["id": 1, "author": "Fennec", "body": "First message", "agent": true],
                     ],
                 ],

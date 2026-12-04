@@ -108,6 +108,17 @@ struct BoardAttachment: Codable, Hashable, Identifiable {
         (media_type ?? "").hasPrefix("audio/") || ["wav", "mp3", "m4a", "aac", "ogg", "oga", "flac", "aif", "aiff"].contains(URL(fileURLWithPath: name ?? "").pathExtension.lowercased())
     }
 
+    var displayName: String {
+        let trimmed = (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { return trimmed }
+        switch media_type {
+        case "image/png": return "image.png"
+        case "image/jpeg": return "image.jpg"
+        case "image/webp": return "image.webp"
+        default: return isImage ? "image.png" : L10n.text("ios.attachments")
+        }
+    }
+
     var thumbnailImage: UIImage? {
         guard let thumbnail, let comma = thumbnail.firstIndex(of: ","),
               let data = Data(base64Encoded: String(thumbnail[thumbnail.index(after: comma)...])) else { return nil }
@@ -212,9 +223,6 @@ struct BoardRelated: Codable, Hashable, Identifiable {
 /// agents and older clients; the person sees fixed, translated copy keyed by
 /// `failure_code`, never the raw error text.
 enum BoardFailure {
-    /// An empty failure_code with an empty failure is the stalled case (the agent
-    /// never said why); unknown or missing codes with a non-empty failure fall
-    /// back to generic copy.
     static func key(code: String?, failure: String? = nil) -> String {
         switch code ?? "" {
         case "stalled": "desktop.stalled"
@@ -227,8 +235,6 @@ enum BoardFailure {
         case "images_missing": "desktop.failure_images_missing"
         case "messages_missing": "desktop.failure_messages_missing"
         case "agent_sign_in": "desktop.failure_agent_sign_in"
-        case "":
-            (failure ?? "").isEmpty ? "desktop.stalled" : "desktop.failure_other"
         default: "desktop.failure_other"
         }
     }

@@ -72,7 +72,7 @@ func TestThreadCreateFollowsDispatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	room := dispatchUsage(map[string]float64{"claude": 90, "codex": 90})
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID, Usage: func() *Usage { return room }}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID, Usage: func() *Usage { return room }}
 	file := func(title string) board.Request {
 		t.Helper()
 		out, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"`+title+`","body":"b"}`))
@@ -194,7 +194,7 @@ func TestThreadDispatchBalancesConcurrentProjects(t *testing.T) {
 			if index%2 == 1 {
 				project = second
 			}
-			tools := Tools{Store: store, Project: project.ID, Author: "shiqimei"}
+			tools := Tools{Store: store, Project: project.ID, Author: "jordanlee"}
 			if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Concurrent","body":"Check sharing"}`)); err != nil {
 				t.Error(err)
 			}
@@ -223,7 +223,7 @@ func TestThreadDispatchRotatesAfterCompletion(t *testing.T) {
 	if _, err := store.UpdateProject(project.ID, json.RawMessage(`{"agents":["codex","claude","agy"]}`)); err != nil {
 		t.Fatal(err)
 	}
-	tools := Tools{Store: store, Project: project.ID, Author: "shiqimei"}
+	tools := Tools{Store: store, Project: project.ID, Author: "jordanlee"}
 	for index, want := range []string{"codex", "claude", "agy", "codex", "claude", "agy"} {
 		if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Short task","body":"Check rotation"}`)); err != nil {
 			t.Fatal(err)

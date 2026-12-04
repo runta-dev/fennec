@@ -15,7 +15,7 @@ import (
 func TestRunPromptKeepsRulesWithoutRepeatingThem(t *testing.T) {
 	p := Project{ID: "this", Key: "THI", Name: "Fennec"}
 	r := Request{Number: 29, Title: "Short", Status: Working, Agent: "agy", Session: "s1", RunLocation: "cloud",
-		Messages: []Message{{ID: 1, Author: "shiqi", Body: "Do it."}}}
+		Messages: []Message{{ID: 1, Author: "jordan", Body: "Do it."}}}
 	command := "/root/.local/fennec/bin/fennec-terminal thread"
 	prompt := RunPrompt(p, r, command)
 	for _, want := range []string{

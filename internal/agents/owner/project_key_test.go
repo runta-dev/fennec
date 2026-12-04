@@ -18,9 +18,9 @@ func TestOwnerRefsStayInItsProject(t *testing.T) {
 	a, _ := s.CreateProject(board.Project{Name: "Fennec"})
 	b, _ := s.CreateProject(board.Project{Name: "Fennec test"})
 	for range 2 {
-		s.CreateRequest(a.ID, "shiqimei", "a", "")
+		s.CreateRequest(a.ID, "jordanlee", "a", "")
 	}
-	s.CreateRequest(b.ID, "shiqimei", "b", "")
+	s.CreateRequest(b.ID, "jordanlee", "b", "")
 
 	path := filepath.Join(s.Home, ".fen", "board", "projects", b.ID, "project.json")
 	data, err := os.ReadFile(path)
@@ -33,7 +33,7 @@ func TestOwnerRefsStayInItsProject(t *testing.T) {
 	data, _ = json.Marshal(raw)
 	os.WriteFile(path, data, 0o600)
 
-	tools := Tools{Store: s, Author: "shiqimei", Project: b.ID}
+	tools := Tools{Store: s, Author: "jordanlee", Project: b.ID}
 	if p, n, err := tools.find("FEN-1"); err != nil || p.ID != b.ID || n != 1 {
 		t.Fatalf("find FEN-1 = %s %d %v", p.ID, n, err)
 	}

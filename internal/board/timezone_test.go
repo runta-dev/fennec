@@ -101,20 +101,20 @@ func TestHistoryFollowsTheTimeZone(t *testing.T) {
 	now := time.Date(2026, 12, 1, 12, 32, 0, 0, time.UTC)
 	s := Store{Home: t.TempDir(), Role: "cloud", Now: func() time.Time { now = now.Add(time.Minute); return now }}
 	p, _ := s.CreateProject(Project{Name: "A"})
-	s.PostMain(p.ID, "shiqimei", "hello", false)
+	s.PostMain(p.ID, "jordanlee", "hello", false)
 	dir := s.MainWorkDir(p.ID)
 	file := filepath.Join(dir, "2026-12-01")
 	if _, err := s.ProvisionMainHistory(p.ID, dir); err != nil {
 		t.Fatal(err)
 	}
-	if got := readText(t, file); got != "[2026-12-01 12:34 (UTC)] shiqimei:\nhello\n\n" {
+	if got := readText(t, file); got != "[2026-12-01 12:34 (UTC)] jordanlee:\nhello\n\n" {
 		t.Fatalf("utc = %q", got)
 	}
 	s.SetTimeZone("Asia/Singapore")
 	if pr, err := s.ProvisionMainHistory(p.ID, dir); err != nil || pr.Written != 1 {
 		t.Fatalf("provision = %+v, %v", pr, err)
 	}
-	if got := readText(t, file); got != "[2026-12-01 20:34 (UTC+8)] shiqimei:\nhello\n\n" {
+	if got := readText(t, file); got != "[2026-12-01 20:34 (UTC+8)] jordanlee:\nhello\n\n" {
 		t.Fatalf("local = %q", got)
 	}
 	if pr, _ := s.ProvisionMainHistory(p.ID, dir); pr.Written != 0 {
@@ -128,25 +128,25 @@ func TestThreadTimesFollowTheTimeZone(t *testing.T) {
 	now := time.Date(2026, 12, 1, 14, 30, 0, 0, time.UTC)
 	s := Store{Home: t.TempDir(), Role: "cloud", Now: func() time.Time { return now }}
 	p, _ := s.CreateProject(Project{Name: "A"})
-	r, err := s.CreateRequest(p.ID, "shiqimei", "Fix it", "please")
+	r, err := s.CreateRequest(p.ID, "jordanlee", "Fix it", "please")
 	if err != nil {
 		t.Fatal(err)
 	}
 	mirror := func() string { return readText(t, filepath.Join(s.ThreadsPath(p.ID), p.Key+"-1.md")) }
-	if got := Thread(p, r); !strings.Contains(got, "--- shiqimei, 2026-12-01 14:30 (UTC)\n") {
+	if got := Thread(p, r); !strings.Contains(got, "--- jordanlee, 2026-12-01 14:30 (UTC)\n") {
 		t.Fatalf("utc thread:\n%s", got)
 	}
 	if got := RunPrompt(p, r, "fennec-terminal thread"); strings.Contains(got, "time zone") {
 		t.Fatalf("utc prompt has a zone note:\n%s", got)
 	}
-	if got := mirror(); !strings.Contains(got, "## shiqimei, 2026-12-01 14:30 (UTC)\n") {
+	if got := mirror(); !strings.Contains(got, "## jordanlee, 2026-12-01 14:30 (UTC)\n") {
 		t.Fatalf("utc mirror:\n%s", got)
 	}
 	if _, err := s.SetTimeZone("Asia/Singapore"); err != nil {
 		t.Fatal(err)
 	}
 	p, _ = s.Project(p.ID)
-	if got := Thread(p, r); !strings.Contains(got, "--- shiqimei, 2026-12-01 22:30 (UTC+8)\n") || strings.Contains(got, " UTC\n") {
+	if got := Thread(p, r); !strings.Contains(got, "--- jordanlee, 2026-12-01 22:30 (UTC+8)\n") || strings.Contains(got, " UTC\n") {
 		t.Fatalf("local thread:\n%s", got)
 	}
 	if got := RunPrompt(p, r, "fennec-terminal thread"); !strings.Contains(got, "the person's time zone is Asia/Singapore (UTC+8)") {
@@ -154,7 +154,7 @@ func TestThreadTimesFollowTheTimeZone(t *testing.T) {
 	}
 	// The zone change alone renders the mirror again.
 	got := mirror()
-	if !strings.Contains(got, "## shiqimei, 2026-12-01 22:30 (UTC+8)\n") || !strings.Contains(got, "created: 2026-12-01T22:30:00+08:00\n") {
+	if !strings.Contains(got, "## jordanlee, 2026-12-01 22:30 (UTC+8)\n") || !strings.Contains(got, "created: 2026-12-01T22:30:00+08:00\n") {
 		t.Fatalf("local mirror:\n%s", got)
 	}
 }
@@ -166,18 +166,18 @@ func TestHistoryFilesAreLocalDays(t *testing.T) {
 	s := Store{Home: t.TempDir(), Role: "cloud", Now: func() time.Time { return now }}
 	p, _ := s.CreateProject(Project{Name: "A"})
 	s.SetTimeZone("Asia/Singapore")
-	s.PostMain(p.ID, "shiqimei", "evening", false)
+	s.PostMain(p.ID, "jordanlee", "evening", false)
 	now = now.Add(2 * time.Hour)
-	s.PostMain(p.ID, "shiqimei", "after midnight", false)
+	s.PostMain(p.ID, "jordanlee", "after midnight", false)
 	dir := s.MainWorkDir(p.ID)
 	pr, err := s.ProvisionMainHistory(p.ID, dir)
 	if err != nil || pr.Written != 2 || pr.Days != 2 {
 		t.Fatalf("provision = %+v, %v", pr, err)
 	}
-	if got := readText(t, filepath.Join(dir, "2026-12-01")); got != "[2026-12-01 23:00 (UTC+8)] shiqimei:\nevening\n\n" {
+	if got := readText(t, filepath.Join(dir, "2026-12-01")); got != "[2026-12-01 23:00 (UTC+8)] jordanlee:\nevening\n\n" {
 		t.Fatalf("12-01 = %q", got)
 	}
-	if got := readText(t, filepath.Join(dir, "2026-12-02")); got != "[2026-12-02 01:00 (UTC+8)] shiqimei:\nafter midnight\n\n" {
+	if got := readText(t, filepath.Join(dir, "2026-12-02")); got != "[2026-12-02 01:00 (UTC+8)] jordanlee:\nafter midnight\n\n" {
 		t.Fatalf("12-02 = %q", got)
 	}
 	if pr, _ := s.ProvisionMainHistory(p.ID, dir); pr.Written != 0 || pr.Removed != 0 {
@@ -185,7 +185,7 @@ func TestHistoryFilesAreLocalDays(t *testing.T) {
 	}
 	// A new message in the same UTC record renders only the day it is on.
 	now = now.Add(time.Hour)
-	s.PostMain(p.ID, "shiqimei", "later", false)
+	s.PostMain(p.ID, "jordanlee", "later", false)
 	if pr, _ := s.ProvisionMainHistory(p.ID, dir); pr.Written != 2 {
 		// Both local days come from the 12-01 UTC record, which changed.
 		t.Fatalf("after a post: %+v", pr)
@@ -198,7 +198,7 @@ func TestHistoryFilesAreLocalDays(t *testing.T) {
 	if pr, _ := s.ProvisionMainHistory(p.ID, dir); pr.Days != 1 || pr.Removed != 1 {
 		t.Fatalf("utc: %+v", pr)
 	}
-	if got := readText(t, filepath.Join(dir, "2026-12-01")); !strings.Contains(got, "[2026-12-01 17:00 (UTC)] shiqimei:\nafter midnight") {
+	if got := readText(t, filepath.Join(dir, "2026-12-01")); !strings.Contains(got, "[2026-12-01 17:00 (UTC)] jordanlee:\nafter midnight") {
 		t.Fatalf("utc 12-01 = %q", got)
 	}
 }

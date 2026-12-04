@@ -27,8 +27,9 @@ final class UsagesUITests: XCTestCase {
 
         let usages = app.buttons["用量"]
         XCTAssertTrue(usages.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["路线图"].exists)
-        XCTAssertTrue(app.buttons["活动"].exists)
+        XCTAssertFalse(app.buttons["路线图"].exists)
+        XCTAssertFalse(app.buttons["活动"].exists)
+        XCTAssertFalse(app.buttons["项目设置"].exists)
         XCTAssertFalse(app.buttons["监控"].exists)
         XCTAssertFalse(app.buttons["例行任务"].exists)
         saveScreenshot(app, name: "ios-project-menu-dark")
@@ -52,8 +53,9 @@ final class UsagesUITests: XCTestCase {
 
         let usages = app.buttons["Usages"]
         XCTAssertTrue(usages.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Roadmap"].exists)
-        XCTAssertTrue(app.buttons["Activities"].exists)
+        XCTAssertFalse(app.buttons["Roadmap"].exists)
+        XCTAssertFalse(app.buttons["Activities"].exists)
+        XCTAssertFalse(app.buttons["Project settings"].exists)
         XCTAssertFalse(app.buttons["Monitors"].exists)
         XCTAssertFalse(app.buttons["Routines"].exists)
 

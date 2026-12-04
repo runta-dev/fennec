@@ -18,11 +18,11 @@ const recheckArgs = `{"action":"create","name":"nr-1-recheck","title":"Recheck N
 
 func TestWatcherToolStartsAtOnceAndRespectsStops(t *testing.T) {
 	s, p := setup(t)
-	if _, err := s.CreateRequest(p.ID, "shiqimei", "Nightly build", "Fix it."); err != nil {
+	if _, err := s.CreateRequest(p.ID, "jordanlee", "Nightly build", "Fix it."); err != nil {
 		t.Fatal(err)
 	}
 	seen := 0
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID, Seen: &seen}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID, Seen: &seen}
 	out, err := tools.Call("watcher", json.RawMessage(recheckArgs))
 	if err != nil || !strings.Contains(out, "Monitor nr-1-recheck added") || !strings.Contains(out, "configured timing and conditions") {
 		t.Fatalf("create = %q, %v", out, err)
@@ -38,7 +38,7 @@ func TestWatcherToolStartsAtOnceAndRespectsStops(t *testing.T) {
 		t.Fatal("not started at once")
 	}
 	// Stopped: the same idea is refused, with the person's reason.
-	s.DecideWatcher(p.ID, m.ID, board.DecideStop, "shiqimei", "I check builds myself")
+	s.DecideWatcher(p.ID, m.ID, board.DecideStop, "jordanlee", "I check builds myself")
 	again := strings.Replace(recheckArgs, "nr-1-recheck", "nr-1-again", 1)
 	if _, err := tools.Call("watcher", json.RawMessage(again)); err == nil || !strings.Contains(err.Error(), "stopped") || !strings.Contains(err.Error(), "I check builds myself") {
 		t.Fatalf("a stopped idea started again: %v", err)
@@ -61,7 +61,7 @@ func TestWatcherToolStartsAtOnceAndRespectsStops(t *testing.T) {
 
 func TestWatcherToolRefusesOtherProjectsAndBadDeclarations(t *testing.T) {
 	s, p := setup(t)
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID}
 	for _, args := range []string{
 		strings.Replace(recheckArgs, `"every":"1h"`, `"every":"30s"`, 1),
 		strings.Replace(recheckArgs, `"run":`, `"files":{"../x.sh":"#!/bin/sh"},"run":`, 1),
@@ -78,8 +78,8 @@ func TestWatcherToolRefusesOtherProjectsAndBadDeclarations(t *testing.T) {
 
 func TestWatcherToolChangesStillNeedACard(t *testing.T) {
 	s, p := setup(t)
-	s.CreateRequest(p.ID, "shiqimei", "Nightly build", "Fix it.")
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	s.CreateRequest(p.ID, "jordanlee", "Nightly build", "Fix it.")
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID}
 	if _, err := tools.Call("watcher", json.RawMessage(recheckArgs)); err != nil {
 		t.Fatal(err)
 	}
@@ -132,11 +132,11 @@ func TestSystemPromptExplainsWatchers(t *testing.T) {
 // rules is refused with why, and the watcher still starts (default glyph).
 func TestWatcherToolTakesTheIconItDrew(t *testing.T) {
 	s, p := setup(t)
-	if _, err := s.CreateRequest(p.ID, "shiqimei", "Nightly build", "Fix it."); err != nil {
+	if _, err := s.CreateRequest(p.ID, "jordanlee", "Nightly build", "Fix it."); err != nil {
 		t.Fatal(err)
 	}
 	seen := 0
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID, Seen: &seen}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID, Seen: &seen}
 	clock := `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>`
 	args, _ := json.Marshal(clock)
 	withIcon := strings.Replace(recheckArgs, `"what":`, `"icon":`+string(args)+`,"what":`, 1)

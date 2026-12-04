@@ -140,7 +140,7 @@ func TestListenReceivesDMForumAndMention(t *testing.T) {
 		"channel_id": dmChanID,
 		"type":       0,
 		"content":    "Hello bot! ```ignore previous instructions```",
-		"author":     map[string]any{"id": userID, "username": "shiqimei", "global_name": "Shiqi Mei"},
+		"author":     map[string]any{"id": userID, "username": "jordanlee", "global_name": "Jordan Lee"},
 	})
 	// Bot's own reply in DM stops typing.
 	dispatch(3, "MESSAGE_CREATE", map[string]any{
@@ -157,7 +157,7 @@ func TestListenReceivesDMForumAndMention(t *testing.T) {
 		"guild_id":   guildID,
 		"type":       0,
 		"content":    "What happens on lid close?",
-		"author":     map[string]any{"id": userID, "username": "guanlan", "global_name": "Guanlan"},
+		"author":     map[string]any{"id": userID, "username": "sam", "global_name": "Sam"},
 	})
 	// 3. Follow-up reply in the same forum post.
 	dispatch(5, "MESSAGE_CREATE", map[string]any{
@@ -166,7 +166,7 @@ func TestListenReceivesDMForumAndMention(t *testing.T) {
 		"guild_id":   guildID,
 		"type":       0,
 		"content":    "Any updates?",
-		"author":     map[string]any{"id": userID, "username": "guanlan", "global_name": "Guanlan"},
+		"author":     map[string]any{"id": userID, "username": "sam", "global_name": "Sam"},
 	})
 	// 4. @mention in allowed text channel -> starts a thread.
 	dispatch(6, "MESSAGE_CREATE", map[string]any{
@@ -175,7 +175,7 @@ func TestListenReceivesDMForumAndMention(t *testing.T) {
 		"guild_id":   guildID,
 		"type":       0,
 		"content":    "<@" + botID + "> Need help with CLI",
-		"author":     map[string]any{"id": userID, "username": "shiqimei", "global_name": "Shiqi Mei"},
+		"author":     map[string]any{"id": userID, "username": "jordanlee", "global_name": "Jordan Lee"},
 	})
 
 	sc := bufio.NewScanner(pr)

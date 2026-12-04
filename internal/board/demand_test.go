@@ -33,7 +33,7 @@ func TestFixWatcherFilesOnceAndAgainWhenItComesBack(t *testing.T) {
 			t.Fatalf("body lacks %q:\n%s", want, body)
 		}
 	}
-	if r.Author != "shiqi" || r.Trigger != "ci-main" {
+	if r.Author != "jordan" || r.Trigger != "ci-main" {
 		t.Fatalf("author %q, trigger %q", r.Author, r.Trigger)
 	}
 	// The same failures in a later run (another link): already being fixed.
@@ -131,7 +131,7 @@ func TestDemandCardFilesTheThreadOnApproval(t *testing.T) {
 	if _, err := s.ProposeDemand(p.ID, demandIdea("tail:watch_linux.go"), "again", 0); err == nil {
 		t.Fatal("proposed twice")
 	}
-	out, err := s.DecideWatcher(p.ID, m.ID, DecideApprove, "shiqi", "")
+	out, err := s.DecideWatcher(p.ID, m.ID, DecideApprove, "jordan", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestDemandCardFilesTheThreadOnApproval(t *testing.T) {
 	if err != nil || r.Title != "Fix the watcher crash at shutdown" || !strings.Contains(r.Messages[0].Body, "FEN-1: watch_linux.go") || r.Trigger != DemandReviewName {
 		t.Fatalf("%d %+v %v", n, r, err)
 	}
-	if _, err := s.DecideWatcher(p.ID, m.ID, DecideReject, "shiqi", ""); !errors.Is(err, ErrDecided) {
+	if _, err := s.DecideWatcher(p.ID, m.ID, DecideReject, "jordan", ""); !errors.Is(err, ErrDecided) {
 		t.Fatalf("decided twice: %v", err)
 	}
 	b, _ := s.WatcherBook(p.ID)
@@ -155,11 +155,11 @@ func TestDemandRejectionKeepsTheReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DecideWatcher(p.ID, m.ID, DecideReject, "shiqi", ""); err != nil {
+	if _, err := s.DecideWatcher(p.ID, m.ID, DecideReject, "jordan", ""); err != nil {
 		t.Fatal(err)
 	}
 	// The reason, told afterwards (the "Say why" quote reply).
-	out, err := s.DecideWatcher(p.ID, m.ID, DecideReject, "shiqi", "test-only race, not worth a thread")
+	out, err := s.DecideWatcher(p.ID, m.ID, DecideReject, "jordan", "test-only race, not worth a thread")
 	if err != nil || out.Proposal.Reason != "test-only race, not worth a thread" {
 		t.Fatalf("%+v %v", out.Proposal, err)
 	}

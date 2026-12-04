@@ -17,7 +17,7 @@ func TestPostReplaceReviewListAndNoDuplicateBatch(t *testing.T) {
 	}
 	newReview := func(title string) int {
 		store.RunID = board.RunIDs("calm-fox")
-		r, err := store.CreateRequest(p.ID, "shiqi", title, "details")
+		r, err := store.CreateRequest(p.ID, "jordan", title, "details")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -29,7 +29,7 @@ func TestPostReplaceReviewListAndNoDuplicateBatch(t *testing.T) {
 	n1 := newReview("Priority 1")
 	n2 := newReview("Priority 2")
 
-	tools := Tools{Store: store, Author: "shiqi", Project: p.ID}
+	tools := Tools{Store: store, Author: "jordan", Project: p.ID}
 	callPost := func(payload map[string]any) string {
 		raw, _ := json.Marshal(payload)
 		out, err := tools.Call("post", raw)
@@ -80,7 +80,7 @@ func TestSelfAcceptedRecordedForDailySummaryWithReopen(t *testing.T) {
 		t.Fatal(err)
 	}
 	store.RunID = board.RunIDs("calm-fox")
-	r, err := store.CreateRequest(p.ID, "shiqi", "Fix typo", "body")
+	r, err := store.CreateRequest(p.ID, "jordan", "Fix typo", "body")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestSelfAcceptedRecordedForDailySummaryWithReopen(t *testing.T) {
 
 	// Event-only run (Given is empty): owner agent self-accepts the review thread.
 	given := []int{}
-	tools := Tools{Store: store, Author: "shiqi", Project: p.ID, Given: &given}
+	tools := Tools{Store: store, Author: "jordan", Project: p.ID, Given: &given}
 	raw, _ := json.Marshal(map[string]any{"action": "status", "ref": "FEN-1", "status": "done"})
 	if _, err := tools.Call("thread", raw); err != nil {
 		t.Fatal(err)

@@ -17,25 +17,25 @@ import (
 
 func TestThreadLookupTools(t *testing.T) {
 	s, p := setup(t)
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID}
 	var png bytes.Buffer
 	pngenc.Encode(&png, image.NewNRGBA(image.Rect(0, 0, 40, 30)))
 	shot, err := s.SaveAttachment(png.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := &board.Origin{Author: "shiqimei", Body: "Mark done 按钮只应该出现在验收消息下面", Channel: board.OriginChannel, Messages: []int{7},
+	origin := &board.Origin{Author: "jordanlee", Body: "Mark done 按钮只应该出现在验收消息下面", Channel: board.OriginChannel, Messages: []int{7},
 		Attachments: []board.Attachment{shot}, At: time.Now()}
-	a, err := s.CreateRequestFrom(p.ID, "shiqimei", "Mark done button visibility", "Show Mark done only under review replies.", nil, board.Choice{}, origin)
+	a, err := s.CreateRequestFrom(p.ID, "jordanlee", "Mark done button visibility", "Show Mark done only under review replies.", nil, board.Choice{}, origin)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, _ := s.CreateRequest(p.ID, "shiqimei", "Dark theme", "Use the new palette.")
+	b, _ := s.CreateRequest(p.ID, "jordanlee", "Dark theme", "Use the new palette.")
 	if _, err := s.Reply(p.ID, a.Number, "claude", "claude", "Pushed 01a2a08: Mark done is only under the reply that reports the review.\nInstalled 0.3.12011413-dev."); err != nil {
 		t.Fatal(err)
 	}
 	other, _ := s.CreateProject(board.Project{Name: "Blog", Key: "BL", Color: "#6b7cff"})
-	theirs, _ := s.CreateRequest(other.ID, "shiqimei", "Mark done for posts", "Not this project's.")
+	theirs, _ := s.CreateRequest(other.ID, "jordanlee", "Mark done for posts", "Not this project's.")
 
 	call := func(name, args string) string {
 		t.Helper()
@@ -87,10 +87,10 @@ func TestThreadLookupTools(t *testing.T) {
 	for _, want := range []string{
 		refA + ": Mark done button visibility",
 		"Status: needs you",
-		"## The person's request (shiqimei,",
+		"## The person's request (jordanlee,",
 		"  Mark done 按钮只应该出现在验收消息下面",
 		"[image " + shot.ID + ", 40×30]",
-		"#1 shiqimei, the request written for the agent",
+		"#1 jordanlee, the request written for the agent",
 		"#2 claude, the agent's report",
 		"  Installed 0.3.12011413-dev.",
 		"## Status history",
@@ -116,11 +116,11 @@ func TestThreadLookupTools(t *testing.T) {
 // message starts, and that line number is right.
 func TestThreadReadLong(t *testing.T) {
 	s, p := setup(t)
-	r, _ := s.CreateRequest(p.ID, "shiqimei", "Long one", strings.Repeat("line\n", 150))
+	r, _ := s.CreateRequest(p.ID, "jordanlee", "Long one", strings.Repeat("line\n", 150))
 	for i := 0; i < 3; i++ {
-		s.FollowUp(p.ID, r.Number, "shiqimei", fmt.Sprintf("more %d\n%s", i, strings.Repeat("x\n", 20)), nil)
+		s.FollowUp(p.ID, r.Number, "jordanlee", fmt.Sprintf("more %d\n%s", i, strings.Repeat("x\n", 20)), nil)
 	}
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID}
 	out, err := tools.Lookup("thread_read", json.RawMessage(fmt.Sprintf(`{"ref":"NR-%d","limit":6}`, r.Number)))
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestThreadReadLong(t *testing.T) {
 		fmt.Sscanf(out[i+len("starts at line "):], "%d", &at)
 	}
 	got, _ := tools.Lookup("thread_read", json.RawMessage(fmt.Sprintf(`{"ref":"NR-%d","offset":%d,"limit":1}`, r.Number, at)))
-	if !strings.HasPrefix(got, fmt.Sprintf("%d: ### #4 shiqimei, follow-up", at)) {
+	if !strings.HasPrefix(got, fmt.Sprintf("%d: ### #4 jordanlee, follow-up", at)) {
 		t.Fatalf("line %d is %q", at, got)
 	}
 }
@@ -180,8 +180,8 @@ func TestLookupIsNotActing(t *testing.T) {
 		}
 	}
 	s, p := setup(t)
-	r, _ := s.CreateRequest(p.ID, "shiqimei", "Something", "Do it.")
-	a := &run{tools: Tools{Store: s, Author: "shiqimei", Project: p.ID}}
+	r, _ := s.CreateRequest(p.ID, "jordanlee", "Something", "Do it.")
+	a := &run{tools: Tools{Store: s, Author: "jordanlee", Project: p.ID}}
 	out, err := a.call(context.Background(), "thread_list", "")
 	if err != nil || !strings.Contains(out, fmt.Sprintf("NR-%d [working] Something", r.Number)) || a.acted {
 		t.Fatalf("thread_list = %q, %v, acted %v", out, err, a.acted)
@@ -197,19 +197,19 @@ func TestLiveOwnerThreads(t *testing.T) {
 		t.Skip("set FENNEC_LIVE_OWNER=1 to run against the real Magpie")
 	}
 	s, p := setup(t)
-	old, _ := s.CreateRequest(p.ID, "shiqimei", "Mark done button visibility", "Mark done shows under every message that mentions a thread.")
+	old, _ := s.CreateRequest(p.ID, "jordanlee", "Mark done button visibility", "Mark done shows under every message that mentions a thread.")
 	s.Reply(p.ID, old.Number, "claude", "claude", strings.Repeat("Changed the channel bubbles so the button reads structured data. ", 4)+
 		"Pushed as commit c0ffee42 and installed build 0.3.12011413-dev.")
 	s.Change(p.ID, old.Number, board.Resolved)
 	for i := 0; i < 7; i++ {
-		r, _ := s.CreateRequest(p.ID, "shiqimei", fmt.Sprintf("Unrelated chore %d", i), "Tidy something.")
+		r, _ := s.CreateRequest(p.ID, "jordanlee", fmt.Sprintf("Unrelated chore %d", i), "Tidy something.")
 		s.Change(p.ID, r.Number, board.Resolved)
 	}
 	r := Runner{Store: s, Agenda: AgendaConfig{Off: true}} // no work session writing past the test
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	runOwner(t, ctx, r)
-	s.PostMain(p.ID, "shiqimei", "之前那个 Mark done 按钮的 thread 最后提交的 commit 是哪个？", false)
+	s.PostMain(p.ID, "jordanlee", "之前那个 Mark done 按钮的 thread 最后提交的 commit 是哪个？", false)
 	waitFor(t, 4*time.Minute, func() bool {
 		c, _ := s.Main(p.ID)
 		return !c.Working && len(c.MainPending()) == 0 && c.Messages[len(c.Messages)-1].Agent

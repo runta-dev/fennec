@@ -23,7 +23,7 @@ func fakeRunner(t *testing.T, s board.Store) (Runner, *fakeMagpie) {
 func finish(t *testing.T, s board.Store, p board.Project, title, session, body, outcome string) string {
 	t.Helper()
 	s.RunID = board.RunIDs(session)
-	r, err := s.CreateRequest(p.ID, "shiqimei", title, "body")
+	r, err := s.CreateRequest(p.ID, "jordanlee", title, "body")
 	if err != nil || r.Session != session || r.Agent != "claude" {
 		t.Fatal(r, err)
 	}
@@ -50,7 +50,7 @@ func TestThreadEventsStartOneOwnerRun(t *testing.T) {
 	b := finish(t, s, p, "Pick a colour", "bold-owl", "Blue or green?", board.NeedsYou)
 	waitFor(t, 15*time.Second, func() bool { c, _ := s.Main(p.ID); return c.Working })
 	time.Sleep(300 * time.Millisecond)
-	s.PostMain(p.ID, "shiqimei", "also bump the version", false)
+	s.PostMain(p.ID, "jordanlee", "also bump the version", false)
 	waitFor(t, 20*time.Second, func() bool {
 		c, _ := s.Main(p.ID)
 		return !c.Working && c.InFlight == nil && len(c.MainPending()) == 0
@@ -81,7 +81,7 @@ func TestThreadEventsStartOneOwnerRun(t *testing.T) {
 		lines = append(lines, fmt.Sprintf("%s: %s", m.Author, m.Body))
 	}
 	got := strings.Join(lines, "\n")
-	if !strings.HasPrefix(got, "system: "+a+" → review · Remove the toast\nsystem: "+b+" → needs you · Pick a colour\nshiqimei: also bump the version") {
+	if !strings.HasPrefix(got, "system: "+a+" → review · Remove the toast\nsystem: "+b+" → needs you · Pick a colour\njordanlee: also bump the version") {
 		t.Fatalf("channel:\n%s", got)
 	}
 }
@@ -119,7 +119,7 @@ func TestReady(t *testing.T) {
 	if !ready([]board.MainMessage{ev}, now.Add(3*time.Second)) {
 		t.Fatal("a settled event never started")
 	}
-	if !ready([]board.MainMessage{ev, {Author: "shiqimei", At: now}}, now) {
+	if !ready([]board.MainMessage{ev, {Author: "jordanlee", At: now}}, now) {
 		t.Fatal("a person's message waited")
 	}
 }
@@ -129,9 +129,9 @@ func TestReady(t *testing.T) {
 func TestAnswerTool(t *testing.T) {
 	s, p := setup(t)
 	s.RunID = board.RunIDs("calm-fox")
-	r, _ := s.CreateRequest(p.ID, "shiqimei", "Warm pool", "body")
+	r, _ := s.CreateRequest(p.ID, "jordanlee", "Warm pool", "body")
 	s.Reconcile(p.ID, r.Number, "calm-fox", "live")
-	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei"}
+	tools := Tools{Store: s, Project: p.ID, Author: "jordanlee"}
 	ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
 	if _, err := tools.Call("thread", json.RawMessage(`{"action":"answer","ref":"`+ref+`","answers":["2"]}`)); err == nil {
 		t.Fatal("answered a thread that asks nothing")
@@ -146,7 +146,7 @@ func TestAnswerTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _ := s.Request(p.ID, r.Number)
-	if a := got.Answer; a == nil || len(a.Picks) < 1 || len(a.Picks[0]) != 1 || a.Picks[0][0] != 1 || a.Text != "on the Mac, please" || a.Author != "shiqimei" {
+	if a := got.Answer; a == nil || len(a.Picks) < 1 || len(a.Picks[0]) != 1 || a.Picks[0][0] != 1 || a.Text != "on the Mac, please" || a.Author != "jordanlee" {
 		t.Fatalf("%s: answer = %+v", out, got.Answer)
 	}
 }
@@ -164,10 +164,10 @@ func TestLiveNeedsYou(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// Earlier talk, so the agent knows the person's language.
-	s.PostMain(p.ID, "shiqimei", "给 owner agent 加一个预热池，减少冷启动", false)
+	s.PostMain(p.ID, "jordanlee", "给 owner agent 加一个预热池，减少冷启动", false)
 	s.PostMain(p.ID, "owner", "已建 thread，开始做预热池。", true)
 	s.RunID = board.RunIDs("calm-fox")
-	req, _ := s.CreateRequest(p.ID, "shiqimei", "owner agent warm pool", "Keep warm owner agents ready.")
+	req, _ := s.CreateRequest(p.ID, "jordanlee", "owner agent warm pool", "Keep warm owner agents ready.")
 	c, _ := s.Main(p.ID)
 	s.TakeMain(p.ID)
 	s.SetMainWorking(p.ID, false)
@@ -202,7 +202,7 @@ func TestLiveNeedsYou(t *testing.T) {
 		}
 	}()
 	waitFor(t, 3*time.Minute, func() bool { c, _ := s.Main(p.ID); return agentReplies() >= 2 && !c.Working })
-	s.PostMain(p.ID, "shiqimei", "就按推荐的来，1 个", false)
+	s.PostMain(p.ID, "jordanlee", "就按推荐的来，1 个", false)
 	waitFor(t, 3*time.Minute, func() bool {
 		got, _ := s.Request(p.ID, req.Number)
 		c, _ := s.Main(p.ID)
@@ -228,9 +228,9 @@ func TestLiveNeedsYou(t *testing.T) {
 func TestAskTool(t *testing.T) {
 	s, p := setup(t)
 	s.RunID = board.RunIDs("calm-fox")
-	r, _ := s.CreateRequest(p.ID, "shiqimei", "Warm pool", "body")
+	r, _ := s.CreateRequest(p.ID, "jordanlee", "Warm pool", "body")
 	s.Reconcile(p.ID, r.Number, "calm-fox", "live")
-	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei"}
+	tools := Tools{Store: s, Project: p.ID, Author: "jordanlee"}
 	ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
 	if _, err := tools.Call("thread", json.RawMessage(`{"action":"ask","ref":"`+ref+`","question":"Pool size 2? I recommend it.","approve":"Yes, 2."}`)); err == nil {
 		t.Fatal("asked about a working thread")
@@ -251,7 +251,7 @@ func TestAskTool(t *testing.T) {
 	if m.Proposal == nil || m.Proposal.Decision == nil || m.Body != "Pool size 2? I recommend it." || !strings.Contains(out, "Approve") {
 		t.Fatalf("%s: %+v", out, m)
 	}
-	if _, err := s.DecideWatcher(p.ID, m.ID, board.DecideApprove, "shiqimei", ""); err != nil {
+	if _, err := s.DecideWatcher(p.ID, m.ID, board.DecideApprove, "jordanlee", ""); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.Request(p.ID, r.Number)
@@ -264,9 +264,9 @@ func TestAskTool(t *testing.T) {
 // manual user steps, while defaulting to kind="approve" (Approve / Disagree).
 func TestAskToolActionKind(t *testing.T) {
 	s, p := setup(t)
-	r, _ := s.CreateRequest(p.ID, "shiqimei", "Tailscale setup", "body")
+	r, _ := s.CreateRequest(p.ID, "jordanlee", "Tailscale setup", "body")
 	s.Complete(p.ID, r.Number, r.Session, r.Agent, "Please disable key expiry in Tailscale admin.", board.NeedsYou)
-	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei"}
+	tools := Tools{Store: s, Project: p.ID, Author: "jordanlee"}
 	ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
 
 	out, err := tools.Call("thread", json.RawMessage(`{"action":"ask","ref":"`+ref+`","kind":"action","question":"Open Tailscale admin and turn off key expiry.","approve":"Done: key expiry is off."}`))
@@ -289,7 +289,7 @@ func TestAskToolActionKind(t *testing.T) {
 func TestQuietRoutineThreadEventPromptedAsThreadEvent(t *testing.T) {
 	s, p := setup(t)
 	s.RunID = board.RunIDs("run-1")
-	req, err := s.CreateRequest(p.ID, "shiqi", "Fix main CI", "ci red")
+	req, err := s.CreateRequest(p.ID, "jordan", "Fix main CI", "ci red")
 	if err != nil {
 		t.Fatal(err)
 	}

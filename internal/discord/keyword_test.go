@@ -105,7 +105,7 @@ func (f *fakeGateway) send(typ string, d any) {
 func (f *fakeGateway) message(id, guild, channel, content string, extra map[string]any) {
 	m := map[string]any{
 		"id": id, "channel_id": channel, "guild_id": guild, "type": 0, "content": content,
-		"author": map[string]any{"id": kwUserID, "username": "guanlan", "global_name": "Guanlan"},
+		"author": map[string]any{"id": kwUserID, "username": "sam", "global_name": "Sam"},
 	}
 	for k, v := range extra {
 		m[k] = v
@@ -224,7 +224,7 @@ func TestKeywordServersFireOnlyOnFennec(t *testing.T) {
 	if first.Data.GuildName != "Runta" || first.Data.ChannelName != "general" {
 		t.Errorf("first event guild/channel = %q/%q", first.Data.GuildName, first.Data.ChannelName)
 	}
-	if first.Fire != "Discord keyword hit in Runta #general from Guanlan: anyone tried fennec on linux?" {
+	if first.Fire != "Discord keyword hit in Runta #general from Sam: anyone tried fennec on linux?" {
 		t.Errorf("fire = %q", first.Fire)
 	}
 	if first.Link != "https://discord.com/channels/"+kwRunta+"/"+kwGeneral+"/700000000000000001" {
@@ -235,7 +235,7 @@ func TestKeywordServersFireOnlyOnFennec(t *testing.T) {
 		"source: keyword match (text)\n",
 		"guild_name: Runta\n",
 		"channel_name: general\n",
-		"author: Guanlan\n",
+		"author: Sam\n",
 		"\nanyone tried fennec on linux?\n```",
 	} {
 		if !strings.Contains(first.Detail, want) {
@@ -275,7 +275,7 @@ func TestKeywordServersKeepSupportEntries(t *testing.T) {
 	// A DM fires without the keyword.
 	f.send("MESSAGE_CREATE", map[string]any{
 		"id": "710000000000000003", "channel_id": "222222222222222222", "type": 0, "content": "hi",
-		"author": map[string]any{"id": kwUserID, "username": "guanlan"},
+		"author": map[string]any{"id": kwUserID, "username": "sam"},
 	})
 
 	evs := read(3)

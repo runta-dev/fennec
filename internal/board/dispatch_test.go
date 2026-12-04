@@ -35,7 +35,7 @@ func TestPromptsKeepResourceWaitsRunning(t *testing.T) {
 func TestRunPromptNamesOnlyTheKnowledgeRoot(t *testing.T) {
 	p := Project{ID: "this", Key: "THI", Name: "Fennec"}
 	r := Request{Number: 29, Title: "Knowledge", Status: Working, Agent: "claude", Session: "s1",
-		Messages: []Message{{ID: 1, Author: "shiqi", Body: "Remember this."}}}
+		Messages: []Message{{ID: 1, Author: "jordan", Body: "Remember this."}}}
 	prompt := RunPrompt(p, r, "fennec-terminal thread")
 	for _, want := range []string{"~/.fen/board/projects/this/knowledge/", "OKF bundle", "asks you to remember", "Remember this.", "reply this 29 claude s1 resolved"} {
 		if !strings.Contains(prompt, want) {

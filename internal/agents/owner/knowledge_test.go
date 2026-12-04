@@ -10,7 +10,7 @@ import (
 
 func TestKnowledgeTool(t *testing.T) {
 	s, p := setup(t)
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID}
 	call := func(args string) (string, error) {
 		t.Helper()
 		return tools.Call("knowledge", json.RawMessage(args))
@@ -55,7 +55,7 @@ func TestKnowledgeTool(t *testing.T) {
 func TestTasteAndGoalShapeThePrompt(t *testing.T) {
 	s, p := setup(t)
 	r := Runner{Store: s}
-	m, _ := s.PostMain(p.ID, "shiqimei", "hi", false)
+	m, _ := s.PostMain(p.ID, "jordanlee", "hi", false)
 	text := r.firstPrompt(p.ID, []board.MainMessage{m})
 	if !strings.HasPrefix(text, "# The person's taste (in all projects, then this project's) and your agenda for the project") ||
 		!strings.Contains(text, "## GLOBAL_TASTE (the person's taste in all their projects)\n(empty so far)\n## TASTE.md (this project's own taste; it wins over GLOBAL_TASTE where they differ)\n(empty so far)\n## AGENDA.md (your agenda for this project)\n(empty so far)\n") {
@@ -71,7 +71,7 @@ func TestTasteAndGoalShapeThePrompt(t *testing.T) {
 	// A kept conversation gets them again only when they changed.
 	c, _ := s.Main(p.ID)
 	o := &ownerSession{board: r.boardContext(p.ID), knowledge: r.knowledgeDocuments(p.ID), seen: m.ID}
-	m2, _ := s.PostMain(p.ID, "shiqimei", "next", false)
+	m2, _ := s.PostMain(p.ID, "jordanlee", "next", false)
 	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); strings.Contains(next, "taste or the project's agenda changed") {
 		t.Fatalf("unchanged knowledge sent again:\n%s", next)
 	}
@@ -129,7 +129,7 @@ func TestKnowledgeDeltaReplacements(t *testing.T) {
 func TestGlobalTasteIsShared(t *testing.T) {
 	s, p := setup(t)
 	q, _ := s.CreateProject(board.Project{Name: "Blog"})
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID}
 	out, err := tools.Call("knowledge", json.RawMessage(`{"action":"append","id":"GLOBAL_TASTE","section":"How work is done","text":"- owner agent may mark done (#561)","why":"#563"}`))
 	if err != nil || !strings.HasPrefix(out, "Added to GLOBAL_TASTE › How work is done") {
 		t.Fatalf("append = %q, %v", out, err)
@@ -138,7 +138,7 @@ func TestGlobalTasteIsShared(t *testing.T) {
 	if know := r.knowledgeContext(q.ID); !strings.Contains(know, "## GLOBAL_TASTE (the person's taste in all their projects)\n# Taste\n## Design\n## Wording\n## How work is done\n- owner agent may mark done (#561)\n") {
 		t.Fatalf("other project's context:\n%s", know)
 	}
-	other := Tools{Store: s, Author: "shiqimei", Project: q.ID}
+	other := Tools{Store: s, Author: "jordanlee", Project: q.ID}
 	if out, _ := other.Call("knowledge", json.RawMessage(`{"action":"history","id":"GLOBAL_TASTE"}`)); !strings.Contains(out, "append GLOBAL_TASTE › How work is done by owner agent") || !strings.Contains(out, "why: #563") {
 		t.Fatalf("history = %q", out)
 	}

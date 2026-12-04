@@ -66,7 +66,7 @@ func TestReviewListOnlyAtTheCap(t *testing.T) {
 	}
 	// No list when nothing entered review in this run (e.g. a person's message).
 	s.TakeMain(p.ID)
-	s.PostMain(p.ID, "shiqimei", "hi", false)
+	s.PostMain(p.ID, "jordanlee", "hi", false)
 	c := mustMain(t, s, p)
 	if text := r.firstPromptIn(p.ID, c, c.MainPending()); strings.Contains(text, "List every thread") {
 		t.Fatal("listed without a review event")
@@ -86,7 +86,7 @@ func TestActionOnAFindingIsRecorded(t *testing.T) {
 	s, p := setup(t)
 	ref := finish(t, s, p, "Stuck one", "calm-fox", "working on it", board.Resolved)
 	n, _ := refNumber(ref, p.Key)
-	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei", Findings: map[int]board.OwnerWake{n: {Ref: ref, Kind: "stuck", Finding: "stuck 25 min", Minutes: 25}}}
+	tools := Tools{Store: s, Project: p.ID, Author: "jordanlee", Findings: map[int]board.OwnerWake{n: {Ref: ref, Kind: "stuck", Finding: "stuck 25 min", Minutes: 25}}}
 	raw, _ := json.Marshal(map[string]any{"action": "follow_up", "ref": ref, "text": "Where are you? Carry on or report."})
 	if _, err := tools.Call("thread", raw); err != nil {
 		t.Fatal(err)
@@ -126,7 +126,7 @@ func TestWatcherWokenReplyIsTagged(t *testing.T) {
 	if !ok || !slices.Equal(names, []string{"board-patrol", "inbox"}) {
 		t.Fatalf("watchers %v %v", names, ok)
 	}
-	if _, ok := watchersOf(names, []board.MainMessage{quiet("x"), {Author: "shiqimei", Body: "hi"}}); ok {
+	if _, ok := watchersOf(names, []board.MainMessage{quiet("x"), {Author: "jordanlee", Body: "hi"}}); ok {
 		t.Fatal("a run the person joined is not a watcher's")
 	}
 	if _, ok := watchersOf(nil, []board.MainMessage{{System: true, Event: &board.MainEvent{}}}); ok {
@@ -135,7 +135,7 @@ func TestWatcherWokenReplyIsTagged(t *testing.T) {
 
 	s, p := setup(t)
 	watchers := []string{"board-patrol"}
-	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei", Watchers: &watchers}
+	tools := Tools{Store: s, Project: p.ID, Author: "jordanlee", Watchers: &watchers}
 	m, _ := post(t, tools, map[string]any{"text": "Noticed FEN-1 was stuck and nudged it."})
 	if !slices.Equal(m.Watchers, []string{"board-patrol"}) {
 		t.Fatalf("watchers %v", m.Watchers)
@@ -145,7 +145,7 @@ func TestWatcherWokenReplyIsTagged(t *testing.T) {
 	if len(m.Watchers) != 0 {
 		t.Fatalf("watchers %v", m.Watchers)
 	}
-	m, _ = post(t, Tools{Store: s, Project: p.ID, Author: "shiqimei"}, map[string]any{"text": "plain"})
+	m, _ = post(t, Tools{Store: s, Project: p.ID, Author: "jordanlee"}, map[string]any{"text": "plain"})
 	if len(m.Watchers) != 0 {
 		t.Fatalf("watchers %v", m.Watchers)
 	}
@@ -181,7 +181,7 @@ func TestAgendaWakeRecordsCreateFollowUpAndClose(t *testing.T) {
 	s, p := setup(t)
 	wakes := []board.OwnerWake{{Ingestion: board.AgendaName, Kind: "agenda"}}
 	watchers := []string{board.AgendaName}
-	tools := Tools{Store: s, Project: p.ID, Author: "shiqimei", Watchers: &watchers, Wakes: &wakes}
+	tools := Tools{Store: s, Project: p.ID, Author: "jordanlee", Watchers: &watchers, Wakes: &wakes}
 
 	// 1. Create a thread during an agenda wake.
 	if _, err := tools.thread("create", "Fix routine results", "Do the fix", "", "", "", "", nil, nil); err != nil {
@@ -197,7 +197,7 @@ func TestAgendaWakeRecordsCreateFollowUpAndClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 4. Close a person-opened thread during an agenda wake (must also record).
-	r2, err := s.CreateRequest(p.ID, "shiqimei", "User task", "Body")
+	r2, err := s.CreateRequest(p.ID, "jordanlee", "User task", "Body")
 	if err != nil {
 		t.Fatal(err)
 	}

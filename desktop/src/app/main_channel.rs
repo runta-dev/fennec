@@ -1967,7 +1967,15 @@ impl FennecWindow {
             let at_bottom = follow::near_bottom(&self.main.scroll);
             // A glide on its way already ends at the bottom, bubble included;
             // FEN-432: a jump to a message keeps going there.
-            if at_bottom && self.main.follow.get().is_none() && !self.main.seek_moving() {
+            // FEN-964 (from FEN-922): a channel that came back scrolled up
+            // (FEN-322) stays put. On its first frame `max_offset` is still the
+            // previous project's layout, so `near_bottom` can be wrong, and
+            // the bubble or sign-in hint "appearing" pulled it to the bottom.
+            if at_bottom
+                && !self.main.hold_scroll
+                && self.main.follow.get().is_none()
+                && !self.main.seek_moving()
+            {
                 self.main.scroll.scroll_to_bottom();
             }
         }

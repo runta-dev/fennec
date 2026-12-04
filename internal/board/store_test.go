@@ -28,17 +28,17 @@ func TestRequestLifecycle(t *testing.T) {
 		t.Fatal(again.ID)
 	}
 	s.RunID = RunIDs("cone-leaf", "dreamy-meadow")
-	r, err := s.CreateRequest("fennec", "shiqi", "Projects page overflows", "On iPhone it scrolls sideways.")
+	r, err := s.CreateRequest("fennec", "jordan", "Projects page overflows", "On iPhone it scrolls sideways.")
 	if err != nil || r.Number != 1 || r.Status != Working || r.Session != "cone-leaf" || r.Agent != "claude" || r.Delivered != 1 || !r.Starting() {
 		t.Fatal(r, err)
 	}
-	if r2, _ := s.CreateRequest("fennec", "shiqi", "Second", ""); r2.Number != 2 || r2.Messages[0].Body != "Second" || r2.Session != "dreamy-meadow" {
+	if r2, _ := s.CreateRequest("fennec", "jordan", "Second", ""); r2.Number != 2 || r2.Messages[0].Body != "Second" || r2.Session != "dreamy-meadow" {
 		t.Fatal(r2)
 	}
 	if r, err = s.Reply("fennec", 1, "claude", "claude", "Fixed."); err != nil || r.Status != NeedsYou || r.Delivered != 2 {
 		t.Fatal(r, err)
 	}
-	if r, err = s.Reply("fennec", 1, "shiqi", "", "Also Chrome?"); err != nil || r.Status != NeedsYou || r.Session != "cone-leaf" {
+	if r, err = s.Reply("fennec", 1, "jordan", "", "Also Chrome?"); err != nil || r.Status != NeedsYou || r.Session != "cone-leaf" {
 		t.Fatal(r, err)
 	}
 	if r, err = s.Release("fennec", 1, "cone-leaf"); err != nil || r.Session != "" || r.Status != NeedsYou {
@@ -144,7 +144,7 @@ func TestHandlerOverSocket(t *testing.T) {
 	if code, body := call("POST", "/v1/projects", `{"name":"Fennec"}`); code != 200 || !strings.Contains(body, `"key":"FEN"`) {
 		t.Fatal(code, body)
 	}
-	if code, _ := call("POST", "/v1/projects/fennec/requests", `{"author":"shiqi","title":"Hi"}`); code != 200 {
+	if code, _ := call("POST", "/v1/projects/fennec/requests", `{"author":"jordan","title":"Hi"}`); code != 200 {
 		t.Fatal(code)
 	}
 	if code, body := call("GET", "/v1/projects", ""); code != 200 || !strings.Contains(body, `"open":1`) {
@@ -167,7 +167,7 @@ func TestHandlerOverSocket(t *testing.T) {
 func TestCommandReplies(t *testing.T) {
 	s := testStore(t)
 	s.CreateProject(Project{Name: "Fennec"})
-	s.CreateRequestForAgent("fennec", "shiqi", "Hi", "", nil, "codex")
+	s.CreateRequestForAgent("fennec", "jordan", "Hi", "", nil, "codex")
 	var out bytes.Buffer
 	if err := Command(s.Home, "reply", []string{"FEN-1", "-"}, strings.NewReader("Done.\n"), &out); err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func TestProjectDispatch(t *testing.T) {
 	if err != nil || p.FixedAgent() != "codex" {
 		t.Fatalf("single: %q, %v", p.FixedAgent(), err)
 	}
-	r, err := s.CreateRequest(p.ID, "shiqimei", "Nobody asked", "b")
+	r, err := s.CreateRequest(p.ID, "jordanlee", "Nobody asked", "b")
 	if err != nil || r.Agent != "codex" {
 		t.Fatalf("request agent %q, %v", r.Agent, err)
 	}
@@ -213,7 +213,7 @@ func TestProjectDispatch(t *testing.T) {
 	if err != nil || p.FixedAgent() != "" {
 		t.Fatalf("multiple: %q, %v", p.FixedAgent(), err)
 	}
-	r, _ = s.CreateRequest(p.ID, "shiqimei", "Back to the first", "b")
+	r, _ = s.CreateRequest(p.ID, "jordanlee", "Back to the first", "b")
 	if r.Agent != "claude" {
 		t.Fatalf("multiple request agent %q", r.Agent)
 	}
@@ -231,7 +231,7 @@ func TestProjectDispatch(t *testing.T) {
 	if p, _ = s.Project(p.ID); len(p.Agents) != 2 || p.Agents[0] != "kimi" || p.DefaultAgent() != "kimi" {
 		t.Fatalf("reloaded agents %v, default %q", p.Agents, p.DefaultAgent())
 	}
-	r, _ = s.CreateRequest(p.ID, "shiqimei", "First chosen", "b")
+	r, _ = s.CreateRequest(p.ID, "jordanlee", "First chosen", "b")
 	if r.Agent != "kimi" {
 		t.Fatalf("chosen request agent %q", r.Agent)
 	}

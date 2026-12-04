@@ -266,7 +266,7 @@ func TestApprovedChangeRunsAtOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DecideWatcher(p.ID, m.ID, board.DecideApprove, "shiqi", ""); err != nil {
+	if _, err := s.DecideWatcher(p.ID, m.ID, board.DecideApprove, "jordan", ""); err != nil {
 		t.Fatal(err)
 	}
 	f, _ := s.Watchers(p.ID)

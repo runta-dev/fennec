@@ -29,7 +29,7 @@ func watcherProject(t *testing.T) (Store, Project) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateRequest(p.ID, "shiqi", "Deploy fix", "Fix the deploy."); err != nil {
+	if _, err := s.CreateRequest(p.ID, "jordan", "Deploy fix", "Fix the deploy."); err != nil {
 		t.Fatal(err)
 	}
 	return s, p
@@ -141,10 +141,10 @@ func TestCreateStartsAtOnceWithANotice(t *testing.T) {
 	if _, err := s.ProposeWatcher(p.ID, ProposeCreate, recheck("fen-1-recheck"), "again", 0); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("a second watcher with the same name: %v", err)
 	}
-	if _, err := s.DecideWatcher(p.ID, m.ID, DecideApprove, "shiqi", ""); !errors.Is(err, ErrDecided) {
+	if _, err := s.DecideWatcher(p.ID, m.ID, DecideApprove, "jordan", ""); !errors.Is(err, ErrDecided) {
 		t.Fatalf("approving a notice: %v", err)
 	}
-	if _, err := s.DecideWatcher(p.ID, m.ID, DecideReject, "shiqi", ""); !errors.Is(err, ErrDecided) {
+	if _, err := s.DecideWatcher(p.ID, m.ID, DecideReject, "jordan", ""); !errors.Is(err, ErrDecided) {
 		t.Fatalf("rejecting a notice (Stop is its only button): %v", err)
 	}
 }
@@ -152,27 +152,27 @@ func TestCreateStartsAtOnceWithANotice(t *testing.T) {
 func TestStopIsKeptAndCountsAgainstTheWatcher(t *testing.T) {
 	s, p := watcherProject(t)
 	m, _ := s.ProposeWatcher(p.ID, ProposeCreate, recheck("fen-1-recheck"), "why", 0)
-	if _, err := s.DecideWatcher(p.ID, m.ID, DecideStop, "shiqi", ""); err != nil {
+	if _, err := s.DecideWatcher(p.ID, m.ID, DecideStop, "jordan", ""); err != nil {
 		t.Fatal(err)
 	}
 	f, _ := s.Watchers(p.ID)
 	if w := f.Find("fen-1-recheck"); w == nil || w.State != WatcherRetired || w.RetiredWhy != "stopped by the person" || len(f.Rejected) != 1 || !f.Rejected[0].Stopped {
 		t.Fatalf("after stop: %+v", f)
 	}
-	if _, err := s.DecideWatcher(p.ID, m.ID, DecideStop, "shiqi", ""); err != nil {
+	if _, err := s.DecideWatcher(p.ID, m.ID, DecideStop, "jordan", ""); err != nil {
 		t.Fatalf("a second click only keeps it stopped: %v", err)
 	}
 	// The one-click stop comes first; the reason may follow.
-	if _, err := s.DecideWatcher(p.ID, m.ID, DecideReject, "shiqi", "部署后我自己会看，不用提醒"); err != nil {
+	if _, err := s.DecideWatcher(p.ID, m.ID, DecideReject, "jordan", "部署后我自己会看，不用提醒"); err != nil {
 		t.Fatal(err)
 	}
-	if pr := card(t, s, p, m.ID); pr.State != ProposalStopped || pr.Reason != "部署后我自己会看，不用提醒" || pr.By != "shiqi" {
+	if pr := card(t, s, p, m.ID); pr.State != ProposalStopped || pr.Reason != "部署后我自己会看，不用提醒" || pr.By != "jordan" {
 		t.Fatalf("notice %+v", pr)
 	}
-	if _, err := s.DecideWatcher(p.ID, m.ID, DecideApprove, "shiqi", ""); !errors.Is(err, ErrDecided) {
+	if _, err := s.DecideWatcher(p.ID, m.ID, DecideApprove, "jordan", ""); !errors.Is(err, ErrDecided) {
 		t.Fatalf("approving a stopped notice: %v", err)
 	}
-	s.DecideWatcher(p.ID, m.ID, DecideStop, "shiqi", "")
+	s.DecideWatcher(p.ID, m.ID, DecideStop, "jordan", "")
 	if pr := card(t, s, p, m.ID); pr.Reason == "" {
 		t.Fatal("a repeated click lost the reason")
 	}
@@ -213,13 +213,13 @@ func TestRetireAndUpdateNeedApprovalAndKeepStats(t *testing.T) {
 	if cur := f.Find("a"); cur.Every.D() != 24*time.Hour || cur.State != WatcherActive || cur.Proposal != up.ID {
 		t.Fatalf("changed before approval: %+v", cur)
 	}
-	s.DecideWatcher(p.ID, up.ID, DecideApprove, "shiqi", "")
+	s.DecideWatcher(p.ID, up.ID, DecideApprove, "jordan", "")
 	f, _ = s.Watchers(p.ID)
 	cur := f.Find("a")
 	if cur.Every.D() != 6*time.Hour || cur.Stats.Checks != 1 || cur.Rev != 2 || cur.Activated == nil {
 		t.Fatalf("after the update: %+v", cur)
 	}
-	if _, err := s.DecideWatcher(p.ID, up.ID, DecideStop, "shiqi", ""); !errors.Is(err, ErrDecided) {
+	if _, err := s.DecideWatcher(p.ID, up.ID, DecideStop, "jordan", ""); !errors.Is(err, ErrDecided) {
 		t.Fatalf("Stop on a card: %v", err)
 	}
 	// A second retire card replaces one still waiting.
@@ -228,10 +228,10 @@ func TestRetireAndUpdateNeedApprovalAndKeepStats(t *testing.T) {
 	if pr := card(t, s, p, first.ID); pr.State != ProposalSuperseded {
 		t.Fatalf("older card %+v", pr)
 	}
-	if _, err := s.DecideWatcher(p.ID, first.ID, DecideApprove, "shiqi", ""); !errors.Is(err, ErrDecided) {
+	if _, err := s.DecideWatcher(p.ID, first.ID, DecideApprove, "jordan", ""); !errors.Is(err, ErrDecided) {
 		t.Fatalf("approving a replaced card: %v", err)
 	}
-	s.DecideWatcher(p.ID, second.ID, DecideApprove, "shiqi", "")
+	s.DecideWatcher(p.ID, second.ID, DecideApprove, "jordan", "")
 	f, _ = s.Watchers(p.ID)
 	if cur := f.Find("a"); cur.State != WatcherRetired || cur.Retired == nil || len(f.Active()) != 0 {
 		t.Fatalf("after retire: %+v", cur)
@@ -255,16 +255,16 @@ func TestProposalCardsInHistoryAndOverHTTP(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	if w := post("/v1/projects/"+p.ID+"/main/proposals/999", `{"decision":"stop","author":"shiqi"}`); w.Code != http.StatusNotFound {
+	if w := post("/v1/projects/"+p.ID+"/main/proposals/999", `{"decision":"stop","author":"jordan"}`); w.Code != http.StatusNotFound {
 		t.Fatalf("unknown notice: %d", w.Code)
 	}
 	if w := post("/v1/projects/"+p.ID+"/main/proposals/"+strconv.Itoa(m.ID), `{"decision":"maybe"}`); w.Code != http.StatusBadRequest {
 		t.Fatalf("bad decision: %d", w.Code)
 	}
-	if w := post("/v1/projects/"+p.ID+"/main/proposals/"+strconv.Itoa(m.ID), `{"decision":"approve","author":"shiqi"}`); w.Code != http.StatusConflict {
+	if w := post("/v1/projects/"+p.ID+"/main/proposals/"+strconv.Itoa(m.ID), `{"decision":"approve","author":"jordan"}`); w.Code != http.StatusConflict {
 		t.Fatalf("approving a notice: %d", w.Code)
 	}
-	w := post("/v1/projects/"+p.ID+"/main/proposals/"+strconv.Itoa(m.ID), `{"decision":"stop","author":"shiqi"}`)
+	w := post("/v1/projects/"+p.ID+"/main/proposals/"+strconv.Itoa(m.ID), `{"decision":"stop","author":"jordan"}`)
 	var got MainMessage
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &got) != nil || got.Proposal == nil || got.Proposal.State != ProposalStopped {
 		t.Fatalf("stop: %d %s", w.Code, w.Body)
@@ -294,12 +294,12 @@ func TestStopWatcherFromItsDetailPage(t *testing.T) {
 	if w := post("/v1/projects/"+p.ID+"/ingestions/nope/stop", `{}`); w.Code != http.StatusNotFound {
 		t.Fatalf("unknown trigger: %d", w.Code)
 	}
-	if w := post("/v1/projects/"+p.ID+"/ingestions/a/stop", `{"author":"shiqi"}`); w.Code != http.StatusOK {
+	if w := post("/v1/projects/"+p.ID+"/ingestions/a/stop", `{"author":"jordan"}`); w.Code != http.StatusOK {
 		t.Fatalf("stop: %d %s", w.Code, w.Body)
 	}
 	c, _ := s.Main(p.ID)
 	for _, msg := range c.Messages {
-		if msg.ID == m.ID && (msg.Proposal == nil || msg.Proposal.State != ProposalStopped || msg.Proposal.By != "shiqi") {
+		if msg.ID == m.ID && (msg.Proposal == nil || msg.Proposal.State != ProposalStopped || msg.Proposal.By != "jordan") {
 			t.Fatalf("notice after stop: %+v", msg.Proposal)
 		}
 	}
@@ -316,7 +316,7 @@ func TestStopWatcherFromItsDetailPage(t *testing.T) {
 	b.Watch.Ref = "FEN-2"
 	s.ProposeWatcher(p.ID, ProposeCreate, b, "why", 0)
 	s.changeWatchers(p.ID, func(f *WatcherFile) error { f.Find("b").Proposal = 0; return nil })
-	if err := s.StopWatcher(p.ID, "b", "shiqi"); err != nil {
+	if err := s.StopWatcher(p.ID, "b", "jordan"); err != nil {
 		t.Fatal(err)
 	}
 	f, _ = s.Watchers(p.ID)
@@ -358,7 +358,7 @@ func TestRetireAndStopClosePendingProposals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.StopWatcher(p.ID, "b", "shiqi"); err != nil {
+	if err := s.StopWatcher(p.ID, "b", "jordan"); err != nil {
 		t.Fatal(err)
 	}
 	if pr := card(t, s, p, upB.ID); pr.State != ProposalClosed {
@@ -386,7 +386,7 @@ func TestApproveStalePendingProposalAfterWatcherRetired(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	out, err := s.DecideWatcher(p.ID, up.ID, DecideApprove, "shiqi", "")
+	out, err := s.DecideWatcher(p.ID, up.ID, DecideApprove, "jordan", "")
 	if err != nil {
 		t.Fatalf("approving stale pending proposal: %v", err)
 	}

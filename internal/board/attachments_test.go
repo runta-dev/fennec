@@ -362,3 +362,46 @@ func TestFileAttachmentsPersistReplicateAndRejectOversized(t *testing.T) {
 		t.Fatalf("expected no thumbnails for non-image files, got %+v", thumbs)
 	}
 }
+
+func TestImportImageNamedPreservesFilename(t *testing.T) {
+	a, b := testStore(t), testStore(t)
+	data := attachmentFixture(t)
+	dir := t.TempDir()
+	imgPath := filepath.Join(dir, "fennec-request-123.image")
+	if err := os.WriteFile(imgPath, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	named, err := a.ImportAttachmentNamed(imgPath, "dashboard-before.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !named.IsImage() || named.Name != "dashboard-before.png" {
+		t.Fatalf("named image = %+v, want dashboard-before.png", named)
+	}
+
+	// Replicating an image chunk preserves its display filename on the peer.
+	for offset := int64(0); offset < named.Size; {
+		chunk, err := a.ReadAttachmentChunk(named.ID, offset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := b.WriteAttachmentChunk(chunk); err != nil {
+			t.Fatal(err)
+		}
+		offset += int64(len(chunk.Data))
+	}
+	replicated, err := b.attachment(named.ID)
+	if err != nil || replicated.Name != "dashboard-before.png" {
+		t.Fatalf("replicated image = %+v (err=%v), want dashboard-before.png", replicated, err)
+	}
+
+	// Empty name keeps the default image.<ext> name instead of blank.
+	unnamed, err := a.ImportAttachmentNamed(imgPath, "   ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unnamed.Name == "" || unnamed.Name == "file" {
+		t.Fatalf("unnamed image = %q, want default image.<ext>", unnamed.Name)
+	}
+}

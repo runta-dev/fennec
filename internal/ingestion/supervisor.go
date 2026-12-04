@@ -164,13 +164,26 @@ func (s *Supervisor) Run(ctx context.Context) {
 		s.Check(ctx)
 		select {
 		case <-ctx.Done():
+			var waiting []<-chan struct{}
 			s.mu.Lock()
 			for _, e := range s.items {
 				if e.cancel != nil {
 					e.cancel()
 				}
+				if e.done != nil {
+					waiting = append(waiting, e.done)
+				}
 			}
 			s.mu.Unlock()
+			deadline := time.NewTimer(3 * time.Second)
+			defer deadline.Stop()
+			for _, ch := range waiting {
+				select {
+				case <-ch:
+				case <-deadline.C:
+					return
+				}
+			}
 			return
 		case <-t.C:
 		}
@@ -215,10 +228,10 @@ func (s *Supervisor) Check(ctx context.Context) {
 			}
 			go s.abandon(e, e.gen, grace)
 		}
-		if e.running.IsZero() && !now.Before(e.nextRun) {
+		if ctx.Err() == nil && e.running.IsZero() && !now.Before(e.nextRun) {
 			s.start(ctx, e, now)
 		}
-		if !e.probing && (e.probeAt.IsZero() || now.Sub(e.probeAt) >= e.probeEvery()) {
+		if ctx.Err() == nil && !e.probing && (e.probeAt.IsZero() || now.Sub(e.probeAt) >= e.probeEvery()) {
 			e.probing, e.probeAt = true, now
 			go s.runProbe(ctx, e)
 		}
@@ -308,6 +321,12 @@ func (s *Supervisor) finish(e *entry, gen int, res Result, err error) {
 	s.mu.Lock()
 	now := s.now()
 	if e.gen != gen || e.running.IsZero() {
+		s.mu.Unlock()
+		return
+	}
+	if s.ctx != nil && s.ctx.Err() != nil {
+		e.cancel()
+		e.running, e.cancel = time.Time{}, nil
 		s.mu.Unlock()
 		return
 	}

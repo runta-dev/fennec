@@ -105,7 +105,7 @@ struct BoardFileCard: View {
                 Image(systemName: attachment.isAudio ? "waveform" : "doc")
                     .font(.system(size: 22)).foregroundStyle(Theme.fg2)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    Text(name).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
                     if selected && audio.duration > 0 {
                         Text("\(time(audio.elapsed)) / \(time(audio.duration))")
                             .font(.system(size: 11.5)).foregroundStyle(Theme.fg3)

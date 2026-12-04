@@ -80,7 +80,11 @@ func RunPatrols(ctx context.Context, sup *ingestion.Supervisor, store board.Stor
 		}
 	}
 	sync()
-	go sup.Run(ctx)
+	supDone := make(chan struct{})
+	go func() {
+		defer close(supDone)
+		sup.Run(ctx)
+	}()
 	t := time.NewTicker(time.Minute)
 	defer t.Stop()
 	asked := time.NewTicker(requestPoll)
@@ -88,6 +92,7 @@ func RunPatrols(ctx context.Context, sup *ingestion.Supervisor, store board.Stor
 	for {
 		select {
 		case <-ctx.Done():
+			<-supDone
 			return
 		case <-t.C:
 			sync()

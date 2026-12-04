@@ -39,7 +39,7 @@ func TestWorkingEndsWithTheReply(t *testing.T) {
 	runOwner(t, ctx, Runner{Store: s, Magpie: f.magpie(), Agenda: AgendaConfig{Off: true}})
 	working := func() bool { c, _ := s.Main(p.ID); return c.Working }
 
-	s.PostMain(p.ID, "shiqimei", "Check the build.", false)
+	s.PostMain(p.ID, "jordanlee", "Check the build.", false)
 	waitFor(t, 5*time.Second, func() bool {
 		c, _ := s.Main(p.ID)
 		return c.Messages[len(c.Messages)-1].Body == "On it."
@@ -58,7 +58,7 @@ func TestWorkingEndsWithTheReply(t *testing.T) {
 	hold = make(chan struct{})
 	release := hold
 	mu.Unlock()
-	s.PostMain(p.ID, "shiqimei", "Never mind.", false)
+	s.PostMain(p.ID, "jordanlee", "Never mind.", false)
 	// The take that turns it on runs beside the model request.
 	waitFor(t, 5*time.Second, func() bool { return len(f.calls()) == 3 && working() })
 	close(release)
@@ -72,7 +72,7 @@ func TestUnverifiedMagpieNeverSetsWorking(t *testing.T) {
 	s, p := setup(t)
 	f := newFakeMagpie(t)
 	f.listed = []string{} // no owner models listed
-	msg, err := s.PostMain(p.ID, "shiqimei", "Hello", false)
+	msg, err := s.PostMain(p.ID, "jordanlee", "Hello", false)
 	if err != nil {
 		t.Fatalf("post: %v", err)
 	}

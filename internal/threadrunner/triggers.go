@@ -284,11 +284,27 @@ func (w Watcher) runScript(parent context.Context, d board.Watcher) (ingestion.R
 	cmd.Env = append(os.Environ(), "PATH="+scriptPath(), "FENNEC_TRIGGER="+d.Name, "FENNEC_PROJECT="+w.Project,
 		"FENNEC_TRIGGER_STATE="+state, "FENNEC_TRIGGER_SINCE="+strconv.FormatInt(since.Unix(), 10), "FENNEC_TRIGGER_LAST_FIRE="+lastFire)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	var stopOnce sync.Once
+	exited := make(chan struct{})
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {
 			return nil
 		}
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+		pid := cmd.Process.Pid
+		err := syscall.Kill(-pid, syscall.SIGTERM)
+		if errors.Is(err, syscall.ESRCH) {
+			return os.ErrProcessDone
+		}
+		stopOnce.Do(func() {
+			go func() {
+				select {
+				case <-exited:
+				case <-time.After(1500 * time.Millisecond):
+					_ = syscall.Kill(-pid, syscall.SIGKILL)
+				}
+			}()
+		})
+		return err
 	}
 	cmd.WaitDelay = 2 * time.Second
 	stdout, err := cmd.StdoutPipe()
@@ -303,6 +319,9 @@ func (w Watcher) runScript(parent context.Context, d board.Watcher) (ingestion.R
 	defer out.close()
 	started := w.now()
 	if err := cmd.Start(); err != nil {
+		if parent.Err() != nil {
+			return ingestion.Result{}, fmt.Errorf("killed: %w", parent.Err())
+		}
 		w.Store.RecordTriggerRun(w.Project, d.Name, 0, true, time.Time{})
 		return ingestion.Result{Next: w.backoff(st, 0)}, fmt.Errorf("start: %w", err)
 	}
@@ -351,6 +370,7 @@ func (w Watcher) runScript(parent context.Context, d board.Watcher) (ingestion.R
 	})
 	errWait.Wait()
 	werr := cmd.Wait()
+	close(exited)
 	ran := w.now().Sub(started)
 	res := ingestion.Result{Items: fires, Output: out.lines()}
 	switch {

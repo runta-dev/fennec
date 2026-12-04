@@ -79,7 +79,7 @@ func TestMacWaitPushesOnceWhenTheWaitStarts(t *testing.T) {
 	}
 	sent := recordPushes(t, nil)
 	for range 2 {
-		if _, err := store.SetMacWait("calm-fox", testMac, "Shiqis-MacBook-Pro", true); err != nil {
+		if _, err := store.SetMacWait("calm-fox", testMac, "Jordans-MacBook-Pro", true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -87,20 +87,20 @@ func TestMacWaitPushesOnceWhenTheWaitStarts(t *testing.T) {
 		t.Fatalf("pushed %d times, want once: %+v", len(*sent), *sent)
 	}
 	got := (*sent)[0]
-	if got.Handle != testHandle || got.Title != "Waiting for Shiqis-MacBook-Pro" || got.Project != p.ID || got.Number != r.Number {
+	if got.Handle != testHandle || got.Title != "Waiting for Jordans-MacBook-Pro" || got.Project != p.ID || got.Number != r.Number {
 		t.Fatalf("push %+v", got)
 	}
 	if !strings.Contains(got.Body, "Tag threads") || !strings.Contains(got.Body, "continues automatically") {
 		t.Fatalf("body %q", got.Body)
 	}
-	if _, err := store.SetMacWait("calm-fox", testMac, "Shiqis-MacBook-Pro", false); err != nil {
+	if _, err := store.SetMacWait("calm-fox", testMac, "Jordans-MacBook-Pro", false); err != nil {
 		t.Fatal(err)
 	}
 	if len(*sent) != 1 {
 		t.Fatal("the Mac coming back pushed")
 	}
 	// A new wait after the Mac came back is a new episode.
-	if _, err := store.SetMacWait("calm-fox", testMac, "Shiqis-MacBook-Pro", true); err != nil || len(*sent) != 2 {
+	if _, err := store.SetMacWait("calm-fox", testMac, "Jordans-MacBook-Pro", true); err != nil || len(*sent) != 2 {
 		t.Fatalf("second episode: %v, %d", err, len(*sent))
 	}
 }
@@ -113,11 +113,11 @@ func TestMacWaitPushIsInThePersonsLanguageAndNamesTheRequest(t *testing.T) {
 	}
 	store.RegisterPushDevice("phone", testHandle, "")
 	sent := recordPushes(t, nil)
-	if _, err := store.SetMacWait("green-leaf", testMac, "Shiqis-MacBook-Pro", true); err != nil {
+	if _, err := store.SetMacWait("green-leaf", testMac, "Jordans-MacBook-Pro", true); err != nil {
 		t.Fatal(err)
 	}
 	got := (*sent)[0]
-	if got.Title != "在等 Shiqis-MacBook-Pro" || !strings.HasPrefix(got.Body, p.Key+"-") || !strings.Contains(got.Body, "等 Mac 时推送提醒") || !strings.Contains(got.Body, "自动继续") {
+	if got.Title != "在等 Jordans-MacBook-Pro" || !strings.HasPrefix(got.Body, p.Key+"-") || !strings.Contains(got.Body, "等 Mac 时推送提醒") || !strings.Contains(got.Body, "自动继续") {
 		t.Fatalf("push %+v", got)
 	}
 }
@@ -196,7 +196,7 @@ func TestPushSendTellsGoneFromRateLimitedAtTheWorker(t *testing.T) {
 
 func TestSignOutRemovesOnlyThatPhone(t *testing.T) {
 	store := Store{Home: t.TempDir()}
-	store.RegisterPushDevice("ios-a", testHandle, "Shiqi's iPhone")
+	store.RegisterPushDevice("ios-a", testHandle, "Jordan's iPhone")
 	store.RegisterPushDevice("ios-b", testHandle+"b", "iPad")
 	if err := store.RemovePushDevice("ios-a"); err != nil {
 		t.Fatal(err)

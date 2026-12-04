@@ -1,0 +1,49 @@
+{
+  "source": "FEN-949 local discarded compatibility pilots; not formal memory trials",
+  "observations": [
+    {
+      "agent": "codex",
+      "version": "0.172.0",
+      "configuration": "-c check_for_update_on_startup=false -c analytics.enabled=false",
+      "result": "ordinary CLI config overrides exclude implicit daemon reuse, selecting an embedded backend",
+      "action": "Discard the confounded attempt; put the settings into each private trial config instead and verify frontend plus app-server remain."
+    },
+    {
+      "agent": "pi",
+      "version": "1.6.1 / Node v22.22.0",
+      "configuration": "NODE_OPTIONS=--lite-mode",
+      "result": "startup rejected",
+      "message": "node: --lite-mode is not allowed in NODE_OPTIONS",
+      "action": "Formal untouched trials pass --lite-mode directly to the Node executable."
+    },
+    {
+      "agent": "pi",
+      "version": "1.6.1 / Node v22.22.0",
+      "configuration": "Node --lite-mode, or NODE_OPTIONS=--jitless",
+      "result": "TUI starts; model request fails, including retries",
+      "message": "WebAssembly is not supported in this environment, but is required for HTTP/1 parsing (ERR_WEBASSEMBLY_NOT_SUPPORTED)",
+      "action": "Report untouched 300-second memory separately; no successful response latency or after-reply memory."
+    },
+    {
+      "agent": "claude",
+      "version": "2.1.332 native Bun",
+      "configuration": "--inspect=127.0.0.1:6499",
+      "result": "unknown CLI option",
+      "action": "Use proc/smaps categories; exact JS heap and wasm allocations remain unmeasured."
+    },
+    {
+      "agent": "claude",
+      "version": "2.1.332 native Bun",
+      "configuration": "BUN_OPTIONS=--fen949-invalid-runtime-option with --version",
+      "result": "exit 0, ordinary version output",
+      "action": "Do not assume BUN_OPTIONS=--smol is applied just because startup succeeds. Label the memory condition an unverified attempt."
+    },
+    {
+      "agent": "agy",
+      "version": "1.5.24",
+      "configuration": "acp, default session/new",
+      "result": "default model differs from the TUI's selected Neon model",
+      "action": "Explicit session/set_model to gemini-4-neon-medium before every measured ACP conversation; discard the default-model pilot."
+    }
+  ]
+}

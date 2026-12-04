@@ -19,7 +19,7 @@ fn message(id: u64, agent: bool) -> MainMessage {
     MainMessage {
         id,
         agent,
-        author: if agent { "owner agent" } else { "shiqimei" }.into(),
+        author: if agent { "owner agent" } else { "jordanlee" }.into(),
         at: "2026-12-01T03:00:00Z".into(),
         body: format!("Message {id}"),
         ..Default::default()

@@ -160,7 +160,7 @@ func TestGatewayDMCarriesDownloadedAttachments(t *testing.T) {
 	var events []RoutineEvent
 	var m gatewayMessage
 	json.Unmarshal([]byte(`{"id":"`+tMsg+`","channel_id":"`+tChan+`","type":0,"content":"",
-		"author":{"id":"111111111111111111","username":"guanlan"},
+		"author":{"id":"111111111111111111","username":"sam"},
 		"attachments":[{"id":"`+tAtt1+`","filename":"shot.png","content_type":"image/png","size":12,"url":"https://cdn.discordapp.com/attachments/`+tChan+`/`+tAtt1+`/shot.png?ex=1"},
 		{"id":"`+tAtt2+`","filename":"movie.mov","content_type":"video/quicktime","size":31457280,"url":"https://cdn.discordapp.com/attachments/`+tChan+`/`+tAtt2+`/movie.mov?ex=1"}]}`), &m)
 	ctx, cancel := context.WithCancel(context.Background())

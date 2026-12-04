@@ -11,10 +11,10 @@ func TestMainEventsFromFinishedRuns(t *testing.T) {
 	s := testStore(t)
 	s.RunID = RunIDs("quiet-elk", "calm-fox", "bold-owl")
 	p, _ := s.CreateProject(Project{Name: "Fennec"})
-	old, _ := s.CreateRequest(p.ID, "shiqi", "Old work", "done long ago")
+	old, _ := s.CreateRequest(p.ID, "jordan", "Old work", "done long ago")
 	s.Complete(p.ID, old.Number, "quiet-elk", "claude", "old", Resolved)
-	a, _ := s.CreateRequest(p.ID, "shiqi", "Remove the toast", "body")
-	b, _ := s.CreateRequest(p.ID, "shiqi", "Ask something", "body")
+	a, _ := s.CreateRequest(p.ID, "jordan", "Remove the toast", "body")
+	b, _ := s.CreateRequest(p.ID, "jordan", "Ask something", "body")
 
 	// The first look only records where things are: no flood of old news.
 	if n, err := s.NoteMainEvents(p.ID); err != nil || n != 0 {
@@ -55,7 +55,7 @@ func TestMainEventsFromFinishedRuns(t *testing.T) {
 		t.Fatalf("second reply of a run: %d", n)
 	}
 	// A person's message alongside events still counts as the person's.
-	s.PostMain(p.ID, "shiqi", "thanks", false)
+	s.PostMain(p.ID, "jordan", "thanks", false)
 	c, _ = s.Main(p.ID)
 	if !HasPersonMessage(c.MainPending()) {
 		t.Fatal("person's message lost among events")
@@ -68,8 +68,8 @@ func TestMainEventsForAskingAndStalled(t *testing.T) {
 	s := testStore(t)
 	s.RunID = RunIDs("calm-fox", "bold-owl")
 	p, _ := s.CreateProject(Project{Name: "Fennec"})
-	a, _ := s.CreateRequest(p.ID, "shiqi", "Warm pool", "body")
-	b, _ := s.CreateRequest(p.ID, "shiqi", "Quiet one", "body")
+	a, _ := s.CreateRequest(p.ID, "jordan", "Warm pool", "body")
+	b, _ := s.CreateRequest(p.ID, "jordan", "Quiet one", "body")
 	for _, x := range []struct {
 		n       int
 		session string
@@ -122,8 +122,8 @@ func TestMainEventsRoutineHiddenAndConsecutiveDedup(t *testing.T) {
 	s := testStore(t)
 	s.RunID = RunIDs("run-1", "run-2", "run-3", "run-4")
 	p, _ := s.CreateProject(Project{Name: "Fennec"})
-	human, _ := s.CreateRequest(p.ID, "shiqi", "Fix login", "body")
-	routine, _ := s.CreateRequest(p.ID, "shiqi", "Fix main CI", "body")
+	human, _ := s.CreateRequest(p.ID, "jordan", "Fix login", "body")
+	routine, _ := s.CreateRequest(p.ID, "jordan", "Fix main CI", "body")
 	if err := s.SetRequestTrigger(p.ID, routine.Number, "ci-main-standing-fix"); err != nil {
 		t.Fatal(err)
 	}
@@ -179,14 +179,14 @@ func TestMainEventsRoutineHiddenAndConsecutiveDedup(t *testing.T) {
 	// VisibleMain, and repeated events for one thread within a contiguous run
 	// of thread-event rows collapse to its newest position (even across
 	// interleaved threads or differing stored statuses).
-	other, _ := s.CreateRequest(p.ID, "shiqi", "VNC frame", "body")
-	third, _ := s.CreateRequest(p.ID, "shiqi", "Browser profile", "body")
+	other, _ := s.CreateRequest(p.ID, "jordan", "VNC frame", "body")
+	third, _ := s.CreateRequest(p.ID, "jordan", "Browser profile", "body")
 	legacy := MainChannel{
 		Messages: []MainMessage{
 			{ID: 10, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Unknown, Title: human.Title}},
 			{ID: 11, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-2", Number: routine.Number, Status: Unknown, Title: routine.Title}},
 			{ID: 12, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Unknown, Title: human.Title}},
-			{ID: 13, Author: "shiqi", Body: "hello"},
+			{ID: 13, Author: "jordan", Body: "hello"},
 			{ID: 14, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-1", Number: human.Number, Status: Failed, Title: human.Title}},
 			{ID: 15, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-4", Number: third.Number, Status: Failed, Title: third.Title}},
 			{ID: 16, Author: MainEventAuthor, System: true, Event: &MainEvent{Ref: "FEN-3", Number: other.Number, Status: Review, Title: other.Title}},

@@ -6,7 +6,7 @@ import XCTest
 final class BoardFailureTests: XCTestCase {
     func testBoardFailuresAreTranslatedAndHideTheRawError() {
         let cases: [(String?, String?, String)] = [
-            (nil, nil, "desktop.stalled"),
+            (nil, nil, "desktop.failure_other"),
             ("stalled", nil, "desktop.stalled"),
             ("stopped", nil, "desktop.failure_stopped"),
             ("session_ended", nil, "desktop.failure_session_ended"),

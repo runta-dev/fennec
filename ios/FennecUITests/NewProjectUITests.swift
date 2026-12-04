@@ -6,7 +6,6 @@ final class NewProjectUITests: XCTestCase {
     private func verifyNewProject(
         language: String,
         newProjectMenuTitle: String,
-        settingsMenuTitle: String,
         defaultAgentLabel: String,
         screenshotName: String
     ) {
@@ -49,24 +48,13 @@ final class NewProjectUITests: XCTestCase {
 
         createButton.tap()
         XCTAssertTrue(nameField.waitForNonExistence(timeout: 5))
-
-        // Open project settings on the newly created project and confirm
-        // Multiple agents includes the ready agents from /v1/agents.
         XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 5))
-        app.buttons["project-menu"].tap()
-        let settings = app.buttons[settingsMenuTitle]
-        XCTAssertTrue(settings.waitForExistence(timeout: 5))
-        settings.tap()
-        XCTAssertTrue(app.staticTexts["Codex"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Claude Code"].exists)
-        XCTAssertTrue(app.staticTexts["Kimi Code"].exists)
     }
 
     func testNewProjectEnglish() {
         verifyNewProject(
             language: "en-US",
             newProjectMenuTitle: "New project",
-            settingsMenuTitle: "Project settings",
             defaultAgentLabel: "Default agent",
             screenshotName: "ios-new-project-en"
         )
@@ -76,7 +64,6 @@ final class NewProjectUITests: XCTestCase {
         verifyNewProject(
             language: "zh-CN",
             newProjectMenuTitle: "新建项目",
-            settingsMenuTitle: "项目设置",
             defaultAgentLabel: "默认 Agent",
             screenshotName: "ios-new-project-zh"
         )

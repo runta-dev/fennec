@@ -80,7 +80,7 @@ func TestIngestionListFollowsDeclaredWatchers(t *testing.T) {
 	}
 
 	// Stopped: gone from the list at once, though its status is still stored.
-	if _, err := s.DecideWatcher(p.ID, m.ID, DecideStop, "shiqi", ""); err != nil {
+	if _, err := s.DecideWatcher(p.ID, m.ID, DecideStop, "jordan", ""); err != nil {
 		t.Fatal(err)
 	}
 	if l := list(); find(l, "ci-main") != nil || len(l.Ingestions) != 2 {

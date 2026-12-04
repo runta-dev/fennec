@@ -78,11 +78,11 @@ func TestDecisionApproveSendsTheAnswer(t *testing.T) {
 	if got := listed(t, store, project.ID, request.Number).Waiting; got != body {
 		t.Fatalf("waiting = %q, want the ask", got)
 	}
-	out, err := store.DecideWatcher(project.ID, m.ID, DecideApprove, "shiqi", "")
+	out, err := store.DecideWatcher(project.ID, m.ID, DecideApprove, "jordan", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.Proposal.State != ProposalApproved || !out.Proposal.Decision.Sent || out.Proposal.By != "shiqi" {
+	if out.Proposal.State != ProposalApproved || !out.Proposal.Decision.Sent || out.Proposal.By != "jordan" {
 		t.Fatalf("decided: %+v", out.Proposal)
 	}
 	r, err := store.Request(project.ID, request.Number)
@@ -90,13 +90,13 @@ func TestDecisionApproveSendsTheAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 	last := r.Messages[len(r.Messages)-1]
-	if r.Status == NeedsYou || last.Author != "shiqi" || last.Body != "Approved: go ahead with the four routines." {
+	if r.Status == NeedsYou || last.Author != "jordan" || last.Body != "Approved: go ahead with the four routines." {
 		t.Fatalf("thread: %s, last %+v", r.Status, last)
 	}
 	if got := listed(t, store, project.ID, request.Number).Waiting; got != "" {
 		t.Fatalf("waiting after the answer = %q", got)
 	}
-	if _, err := store.DecideWatcher(project.ID, m.ID, DecideApprove, "shiqi", ""); !errors.Is(err, ErrConflict) {
+	if _, err := store.DecideWatcher(project.ID, m.ID, DecideApprove, "jordan", ""); !errors.Is(err, ErrConflict) {
 		t.Fatalf("second click: %v", err)
 	}
 }
@@ -109,7 +109,7 @@ func TestDecisionDisagreeWakesTheOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := store.DecideWatcher(project.ID, m.ID, DecideReject, "shiqi", "")
+	out, err := store.DecideWatcher(project.ID, m.ID, DecideReject, "jordan", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,10 +159,10 @@ func TestDecisionSupersededAndClosed(t *testing.T) {
 		t.Fatalf("expected no follow-up wake for pending ask, fired=%v err=%v", fired, err)
 	}
 	// The person answered in the thread instead.
-	if _, err := store.FollowUp(project.ID, request.Number, "shiqi", "B, please", nil); err != nil {
+	if _, err := store.FollowUp(project.ID, request.Number, "jordan", "B, please", nil); err != nil {
 		t.Fatal(err)
 	}
-	out, err := store.DecideWatcher(project.ID, second.ID, DecideApprove, "shiqi", "")
+	out, err := store.DecideWatcher(project.ID, second.ID, DecideApprove, "jordan", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestDecisionActionKindAndDeferral(t *testing.T) {
 	if m.Proposal.Decision.Kind != DecisionAction || !m.Proposal.Decision.IsAction() {
 		t.Fatalf("kind = %q, want %q", m.Proposal.Decision.Kind, DecisionAction)
 	}
-	out, err := store.DecideWatcher(project.ID, m.ID, DecideReject, "shiqi", "")
+	out, err := store.DecideWatcher(project.ID, m.ID, DecideReject, "jordan", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -275,7 +275,7 @@ func TestDecisionAnswersTheSessionQuestion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := store.DecideWatcher(project.ID, m.ID, DecideApprove, "shiqi", "")
+	out, err := store.DecideWatcher(project.ID, m.ID, DecideApprove, "jordan", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestDecisionAnswersTheSessionQuestion(t *testing.T) {
 		t.Fatalf("decided: %+v", out.Proposal)
 	}
 	r, _ := store.Request(project.ID, request.Number)
-	if r.Answer == nil || r.Answer.Author != "shiqi" || len(r.Answer.Picks) != 1 || r.Answer.Picks[0][0] != 0 {
+	if r.Answer == nil || r.Answer.Author != "jordan" || len(r.Answer.Picks) != 1 || r.Answer.Picks[0][0] != 0 {
 		t.Fatalf("answer: %+v", r.Answer)
 	}
 }

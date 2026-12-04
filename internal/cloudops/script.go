@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"strings"
+
+	"fennec/internal/tailnet"
 )
 
 func operationScript(operation Operation) (string, error) {
@@ -16,6 +18,15 @@ func operationScript(operation Operation) (string, error) {
 	}
 	return "exec \"$HOME/.local/fennec/bin/fennec-terminal\" operation " + base64.StdEncoding.EncodeToString(data) + "\n", nil
 }
+
+// TailnetStatusScript prints the cloud computer's tailnet with its worker
+// computers. With probe it signs in to each online worker first, so the
+// result carries fresh metrics; that takes up to a few seconds per worker.
+func TailnetStatusScript(probe bool) string {
+	script, _ := operationScript(Operation{Kind: "tailnet_status", Tailnet: &tailnet.Request{Probe: probe, Wait: probe}})
+	return script
+}
+
 func ReadScript(address, sessionID string) (string, error) {
 	return operationScript(Operation{Kind: "read", Address: address, SessionID: sessionID})
 }

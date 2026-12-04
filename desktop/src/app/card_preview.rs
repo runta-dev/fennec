@@ -488,7 +488,7 @@ mod tests {
 
     #[test]
     fn form_responses_read_as_words() {
-        let done = r#"Form response: {"action":"done","by":"shiqimei","at":"2026-12-02T14:58:42Z"}"#;
+        let done = r#"Form response: {"action":"done","by":"jordanlee","at":"2026-12-02T14:58:42Z"}"#;
         assert_eq!(readable_body(done), crate::i18n::t("form_done"));
         let cannot = "Form response: {\"action\":\"cannot\",\"by\":\"a\",\"at\":\"x\"}\nThe person cannot complete this action.";
         assert_eq!(readable_body(cannot), crate::i18n::t("form_ignored"));

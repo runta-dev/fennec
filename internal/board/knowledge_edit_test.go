@@ -178,14 +178,14 @@ func TestGlobalTaste(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A whole rewrite (the store action FEN-454 added for people).
-	c, ch, err := s.EditKnowledge(b.ID, KnowledgeEdit{ID: GlobalTasteDoc, Action: KnowledgeRewrite, Text: "# Taste\n\n## Wording\n\n- Follow my language\n", Why: "edited in Fennec", By: "human:shiqimei"})
+	c, ch, err := s.EditKnowledge(b.ID, KnowledgeEdit{ID: GlobalTasteDoc, Action: KnowledgeRewrite, Text: "# Taste\n\n## Wording\n\n- Follow my language\n", Why: "edited in Fennec", By: "human:jordanlee"})
 	if err != nil || !strings.Contains(c.Body, "- Follow my language") || strings.Contains(c.Body, "mark done") || !strings.Contains(ch.Summary, "+ - Follow my language") || !strings.Contains(ch.Summary, "− - May mark done") || ch.Before == "" {
 		t.Fatalf("%+v %+v %v", c, ch, err)
 	}
 	if _, text, _ := s.KnowledgeDoc(a.ID, GlobalTasteDoc); !strings.HasPrefix(text, "---\ntype: Taste\n") {
 		t.Fatalf("front matter lost: %q", text)
 	}
-	if changes, _ := s.KnowledgeChanges(a.ID, ""); len(changes) != 2 || changes[1].By != "human:shiqimei" {
+	if changes, _ := s.KnowledgeChanges(a.ID, ""); len(changes) != 2 || changes[1].By != "human:jordanlee" {
 		t.Fatalf("%+v", changes)
 	}
 }

@@ -17,7 +17,8 @@
 //! picture (a grey panel with square corners) for its outline, and the
 //! radius seems to cut at random places.
 use super::super::request_attachments::{
-    file_format_kind, file_format_thumb, file_url_path, truncate_middle_filename,
+    attachment_display_name, file_format_kind, file_format_thumb, file_url_path,
+    image_name_max_units, truncate_middle_filename,
 };
 use super::*;
 
@@ -255,35 +256,58 @@ impl FennecWindow {
                     body: AnyElement,
                     cx: &mut Context<Self>| {
             let viewer = viewer.clone();
-            div()
-                .id(SharedString::from(format!("chat-image-{key}-{index}")))
-                .debug_selector({
-                    let id = image.id.clone();
-                    move || format!("chat-image-{id}")
-                })
-                .relative()
+            let display_name = truncate_middle_filename(
+                attachment_display_name(image),
+                image_name_max_units(w),
+            );
+            let name_selector = format!("chat-image-name-{}", image.id);
+            v_flex()
                 .w(px(w))
-                .h(px(h))
                 .flex_none()
-                .rounded(px(radius))
-                .bg(c("f_card"))
-                .cursor_pointer()
-                .hover(|s| s.opacity(0.92))
-                .active(|s| s.opacity(ui::PRESS_OPACITY))
-                .child(body)
-                // Drawn over the image, on exactly its rect and radius, so
-                // the edge and the corners show on any picture and theme.
+                .gap(px(4.0))
                 .child(
                     div()
-                        .absolute()
-                        .inset_0()
+                        .id(SharedString::from(format!("chat-image-{key}-{index}")))
+                        .debug_selector({
+                            let id = image.id.clone();
+                            move || format!("chat-image-{id}")
+                        })
+                        .relative()
+                        .w(px(w))
+                        .h(px(h))
+                        .flex_none()
                         .rounded(px(radius))
-                        .border(px(RING))
-                        .border_color(c("f_text").opacity(RING_ALPHA)),
+                        .bg(c("f_card"))
+                        .cursor_pointer()
+                        .hover(|s| s.opacity(0.92))
+                        .active(|s| s.opacity(ui::PRESS_OPACITY))
+                        .child(body)
+                        // Drawn over the image, on exactly its rect and radius, so
+                        // the edge and the corners show on any picture and theme.
+                        .child(
+                            div()
+                                .absolute()
+                                .inset_0()
+                                .rounded(px(radius))
+                                .border(px(RING))
+                                .border_color(c("f_text").opacity(RING_ALPHA)),
+                        )
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_request_image(viewer.clone(), index, window, cx)
+                        })),
                 )
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_request_image(viewer.clone(), index, window, cx)
-                }))
+                .child(
+                    div()
+                        .debug_selector(move || name_selector.clone())
+                        .w(px(w))
+                        .px(px(2.0))
+                        .text_size(px(11.5))
+                        .line_height(px(15.0))
+                        .text_color(c("f_muted"))
+                        .whitespace_nowrap()
+                        .truncate()
+                        .child(display_name),
+                )
                 .into_any_element()
         };
         // FEN-372: each image fades in (180 ms) when it finishes loading.

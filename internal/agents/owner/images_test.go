@@ -24,7 +24,7 @@ func TestOwnerAgentGetsImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := s.PostMainWith(p.ID, "shiqimei", "this button is broken", false, []board.Attachment{{ID: shot.ID}})
+	m, err := s.PostMainWith(p.ID, "jordanlee", "this button is broken", false, []board.Attachment{{ID: shot.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestOwnerAgentGetsImages(t *testing.T) {
 	if plain := r.content("hi", nil); len(plain) != 1 || plain[0]["text"] != "hi" {
 		t.Fatalf("text-only content = %v", plain)
 	}
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID}
 	if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Fix the button","body":"See the image.","images":["`+shot.ID+`"]}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestOwnerImageFormatsNormalizedToPNGOrJPEG(t *testing.T) {
 		{"heic", heicAtt, "image/png"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			msg := board.MainMessage{ID: 1, Author: "shiqimei", Body: "check screenshot", Attachments: []board.Attachment{tc.att}}
+			msg := board.MainMessage{ID: 1, Author: "jordanlee", Body: "check screenshot", Attachments: []board.Attachment{tc.att}}
 			blocks := r.content(r.firstPrompt(p.ID, []board.MainMessage{msg}), []board.MainMessage{msg})
 			if len(blocks) != 3 || blocks[2]["type"] != "image_url" {
 				t.Fatalf("blocks = %#v, want inline image_url", blocks)

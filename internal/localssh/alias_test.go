@@ -9,8 +9,8 @@ import (
 )
 
 func TestDeviceAliases(t *testing.T) {
-	a, e := DeviceAlias("Shiqi’s MacBook", "aabbccdd11223344")
-	if e != nil || a != "Shiqi-s-MacBook" {
+	a, e := DeviceAlias("Jordan’s MacBook", "aabbccdd11223344")
+	if e != nil || a != "Jordan-s-MacBook" {
 		t.Fatalf("%s %v", a, e)
 	}
 	b, _ := DeviceAlias("中文电脑", "11223344")

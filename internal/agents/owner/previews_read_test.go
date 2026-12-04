@@ -18,7 +18,7 @@ import (
 func TestReplyPreviewsReachTheOwner(t *testing.T) {
 	s, p := setup(t)
 	s.RunID = board.RunIDs("calm-fox", "quiet-elk")
-	r, err := s.CreateRequest(p.ID, "shiqimei", "Settings screenshot", "Attach the new settings screen.")
+	r, err := s.CreateRequest(p.ID, "jordanlee", "Settings screenshot", "Attach the new settings screen.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestReplyPreviewsReachTheOwner(t *testing.T) {
 	}
 	want, _ := json.Marshal([]board.PreviewReference{ref})
 
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID}
 	threadRef := fmt.Sprintf("NR-%d", r.Number)
 	for _, view := range []string{"full", "latest"} {
 		out, err := tools.Lookup("thread_read", json.RawMessage(fmt.Sprintf(`{"ref":%q,"view":%q}`, threadRef, view)))
@@ -74,7 +74,7 @@ func TestReplyPreviewsReachTheOwner(t *testing.T) {
 	}
 
 	// A reply without previews adds no previews line.
-	plain, _ := s.CreateRequest(p.ID, "shiqimei", "Plain", "Nothing attached.")
+	plain, _ := s.CreateRequest(p.ID, "jordanlee", "Plain", "Nothing attached.")
 	if _, err := s.Complete(p.ID, plain.Number, "quiet-elk", "claude", "Nothing to show.", board.Resolved); err != nil {
 		t.Fatal(err)
 	}
