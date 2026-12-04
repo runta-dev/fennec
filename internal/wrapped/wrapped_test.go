@@ -786,8 +786,12 @@ func TestAgentStyle(t *testing.T) {
 		t.Fatalf("two loyal agents: %s %s", name, line)
 	}
 	name, line = agentPersona([]AgentModels{row("codex", m("a", 50), m("b", 30)), row("cursor", m("c", 100))})
+	if name != MatchmakerName || line != MatchmakerLine {
+		t.Fatalf("one explorer among two (exactly half): %s %s", name, line)
+	}
+	name, line = agentPersona([]AgentModels{row("codex", m("a", 50), m("b", 30)), row("claude", m("c", 60), m("d", 40)), row("cursor", m("e", 100))})
 	if name != AllRounderName || line != AllRounderLine {
-		t.Fatalf("one explorer among two: %s %s", name, line)
+		t.Fatalf("two explorers among three: %s %s", name, line)
 	}
 	name, line = agentPersona([]AgentModels{row("codex", m("a", 40), m("b", 35), m("c", 25))})
 	if name != DeepDiverName {
