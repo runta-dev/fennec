@@ -607,8 +607,8 @@ fn a_saved_pick_from_before_opens_on_sessions_once() {
     assert_eq!(again.side_tab, SideTab::Agenda);
 }
 
-/// A connection-bearing monitor without grouped service metadata remains in
-/// Monitors for compatibility and keeps its status in the row and detail.
+/// An external-service monitor is an ordinary routine in Monitors; FEN-915
+/// removed the connection badge from its row and detail.
 #[gpui::test]
 fn external_service_remains_an_ordinary_routine(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
@@ -652,7 +652,7 @@ fn external_service_remains_an_ordinary_routine(cx: &mut TestAppContext) {
     assert_eq!(tab.bottom() + px(super::SIDE_LIST_TOP), head.bottom());
     assert_eq!(head.bottom(), pane.top());
     assert_eq!(group.top(), pane.top(), "the fixed head owns the gap above Monitors");
-    assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_some(), "connection status in list row");
+    assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_none(), "no connection badge in list row");
     let card = cx.debug_bounds("ingestion-card-discord-server-monitor").expect("Discord card");
     cx.simulate_click(card.center(), Modifiers::default());
     app.update(cx, |app, cx| {
@@ -671,23 +671,5 @@ fn external_service_remains_an_ordinary_routine(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("ingestion-detail-connection").is_some(), "connection status in detail modal");
-    for connection in ["connected", "disconnected", "error"] {
-        app.update(cx, |app, cx| {
-            let face = app.ingestion_feeds.get_mut("fennec").unwrap().faces.get_mut("discord-server-monitor").unwrap();
-            face.connection = connection.into();
-            cx.notify();
-        });
-        cx.run_until_parked();
-        assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_some(), "show {connection} badge in list row");
-        assert!(cx.debug_bounds("ingestion-detail-connection").is_some(), "show {connection} badge in detail modal");
-    }
-    app.update(cx, |app, cx| {
-        let face = app.ingestion_feeds.get_mut("fennec").unwrap().faces.get_mut("discord-server-monitor").unwrap();
-        face.connection.clear();
-        cx.notify();
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_none(), "hide empty connection in list row");
-    assert!(cx.debug_bounds("ingestion-detail-connection").is_none(), "hide empty connection in detail modal");
+    assert!(cx.debug_bounds("ingestion-detail-connection").is_none(), "no connection badge in detail modal");
 }

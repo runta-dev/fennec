@@ -153,7 +153,6 @@ fn retired_routines_fold_into_archived_and_open_detail_when_expanded(cx: &mut Te
     cx.run_until_parked();
     assert!(cx.debug_bounds("ingestion-card-ci").is_some());
     assert!(cx.debug_bounds("ingestion-card-discord").is_some());
-    assert!(cx.debug_bounds("ingestion-connection-discord").is_some(), "re-login routine stays in active list");
     assert!(cx.debug_bounds("routine-archived").is_none(), "no archived group when none are retired");
 
     // Add two retired routines (goal reached / stopped by person): they fold into Archived by default.
