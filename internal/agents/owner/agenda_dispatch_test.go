@@ -100,7 +100,7 @@ func TestWorkSessionDispatchesWithoutChanges(t *testing.T) {
 	if len(agendaWakes(t, store, project)) != 0 {
 		t.Fatal("woke early")
 	}
-	r.review = newWatchReview()
+	r.agenda = newAgendaState()
 	*now = now.Add(time.Minute)
 	r.tickAgenda(*now, []string{project.ID})
 	wakes := agendaWakes(t, store, project)

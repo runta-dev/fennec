@@ -41,9 +41,6 @@ type Runner struct {
 	// clock, in the token benchmark, is its simulated time; nil is
 	// time.Now. It only times the reuse decision.
 	clock func() time.Time
-	// Watch paces the watcher review (FEN-442, watchreview.go); the thread
-	// service reads it from the environment.
-	Watch WatchReviewConfig
 	// Agenda paces the work sessions (FEN-471, agenda.go).
 	Agenda AgendaConfig
 	// Usage reads the subscriptions' quota (usage.go): Start sets it from
@@ -61,8 +58,8 @@ type Runner struct {
 	Outbound *Outbound
 	// NotionReply posts comments to Notion pages or discussions (FEN-714).
 	NotionReply NotionReplyFunc
-	// review is the watcher review's state in memory.
-	review *watchReview
+	// agenda is the work-session and onboarding deadline state in memory.
+	agenda *agendaState
 	// FinishFlushAfter and FinishReuseLimit tune the pre-timeout flush and
 	// reuse guard for parked finish tool calls (FEN-579); zero uses defaults,
 	// negative FinishFlushAfter disables the background timer in tests.
@@ -156,8 +153,8 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 		r.sessions = newSessionStore()
 	}
 	defer r.sessions.stopAll()
-	if r.review == nil {
-		r.review = newWatchReview()
+	if r.agenda == nil {
+		r.agenda = newAgendaState()
 	}
 	if moved, err := r.Store.MigrateMain(); err != nil {
 		log.Printf("main channel: migrate: %v", err)
@@ -288,10 +285,7 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 			stamp, scanned = now, time.Now()
 			r.noteEvents()
 		}
-		// FEN-442: start the watcher reviews that are due (compares a
-		// deadline in memory until one passes or a trigger comes in).
-		r.tickReviews(time.Now(), active)
-		// FEN-471: the work sessions, on their own deadlines.
+		// FEN-471: the work sessions and onboarding, on their own deadlines.
 		r.tickAgenda(time.Now(), active)
 		first = ""
 		select {
@@ -437,7 +431,6 @@ func (r Runner) noteEvents() {
 		if p.Archived {
 			continue
 		}
-		r.noteThreadChanges(p.ID, p.Key)
 		if n, err := r.Store.NoteMainEvents(p.ID); err != nil {
 			log.Printf("main channel %s: thread events: %v", p.ID, err)
 		} else if n > 0 {
@@ -631,7 +624,7 @@ func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainCh
 	case !hasEvent(taken) && onlyOnboard(taken):
 		b.WriteString("\nThis is a new project onboarding. Follow the onboarding instructions above: post one short greeting message (post with notify=false) and one multi-select form (form tool), then call finish.")
 	case !hasEvent(taken) && onlyReview(taken):
-		b.WriteString("\nNo message from the person: this is a review (watcher or demand), a work session. Do what the system prompt says for it; propose only what the evidence supports, and end without posting if you reach no conclusion.")
+		b.WriteString("\nNo message from the person: this is a work session. Do what the system prompt says for it; propose only what the evidence supports, and end without posting if you reach no conclusion.")
 	case !hasEvent(taken):
 		b.WriteString("\nNo message from the person: you were started by your ingestions' findings above. Act on them as the system prompt says. Post only when the person needs to know or decide something now: monitor actions stay in the monitor's activity and the day's one summary.")
 	case r.onlyTriggerThreads(project, taken):

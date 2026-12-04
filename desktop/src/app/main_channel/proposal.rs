@@ -25,6 +25,9 @@ impl FennecWindow {
     /// the agent's why, and for a thread proposal the lines it comes from
     /// (one short line each; the whole text is in the thread it names).
     pub(super) fn proposal_text(&self, key: &str, m: &board::MainMessage, p: &board::WatcherProposal) -> String {
+        if p.action == "logic" {
+            return m.body.trim().to_owned();
+        }
         let demand = p.demand.as_ref().filter(|_| p.action == "request");
         let title = proposal_title_in(p, crate::i18n::language());
         let mut text = if title.is_empty() { String::new() } else { format!("**{title}**\n\n") };
@@ -55,7 +58,7 @@ impl FennecWindow {
         window: &mut Window,
         cx: &Context<Self>,
     ) -> Vec<AnyElement> {
-        if p.action == "agenda" { return vec![]; }
+        if matches!(p.action.as_str(), "agenda" | "logic") { return vec![]; }
         if p.action == "create" && matches!(p.state.as_str(), "started" | "stopped") {
             if p.state != "stopped" {
                 return vec![];
@@ -309,7 +312,7 @@ fn proposal_title_in(p: &board::WatcherProposal, language: &str) -> String {
             return d.title.trim().to_owned();
         }
     }
-    if matches!(p.action.as_str(), "create" | "update" | "retire" | "logic") {
+    if matches!(p.action.as_str(), "create" | "update" | "retire") {
         if let Some(title) = crate::app::ingestions::builtin_title_in(&p.watcher.name, language) {
             return title;
         }
@@ -358,11 +361,10 @@ mod tests {
         let han = |s: &str| s.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
         let builtins = [
             ("board-patrol", "board_patrol", "Board patrol"),
-            ("watcher-review", "watcher_review", "Routine review"),
             ("demand-review", "demand_review", "Demand review"),
             ("agenda", "agenda", "Agenda"),
         ];
-        for action in ["logic", "update", "create", "retire"] {
+        for action in ["update", "create", "retire"] {
             for (name, key, legacy_title) in builtins {
                 for stored_title in [legacy_title, ""] {
                     let p = crate::board::WatcherProposal {

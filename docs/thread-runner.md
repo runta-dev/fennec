@@ -48,7 +48,6 @@ from `internal/threadscheduler`. Tests follow the same boundary as their code.
 | `trace.go` | Record launch timing and failure diagnostics. |
 | `patrol.go`, `patrol_test.go`, `patrol_needs_test.go` | Detect stuck or blocked work and notify the owner. |
 | `patrol_ended.go`, `patrol_ended_test.go`, `native_wait_test.go`, `native_wait_live_test.go` | Inspect finished turns and native pending work so background waits are not mistaken for abandoned work. |
-| `patrol_outcomes.go`, `patrol_outcomes_test.go` | Observe outcomes of owner actions; does not perform retries. |
 | `ingestions.go` | Supervise patrols and deliver health findings to the owner. |
 | `watchers.go`, `watchers_test.go` | Execute declared observation sources and wake the owner, without starting thread runs. |
 | `triggers.go`, `triggers_test.go` | Supervise monitor processes and parse their events. Restarting a monitor process is source maintenance, not a thread retry. |

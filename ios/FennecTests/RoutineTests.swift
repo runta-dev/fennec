@@ -33,13 +33,13 @@ final class RoutineTests: XCTestCase {
     }
 
     func testBuiltinsHaveDistinctIconsAndConditionalSchedules() throws {
-        let names = ["agenda", "board-patrol", "watcher-review"]
+        let names = ["agenda", "board-patrol"]
         let rows = try names.map { name in
             try JSONDecoder().decode(RoutineStatus.self, from: Data("{\"name\":\"\(name)\",\"builtin\":true,\"cadence\":600000000000}".utf8))
         }
         let icons = rows.compactMap { $0.icon(nil) }
-        XCTAssertEqual(icons.count, 3)
-        XCTAssertEqual(Set(icons).count, 3)
+        XCTAssertEqual(icons.count, 2)
+        XCTAssertEqual(Set(icons).count, 2)
         XCTAssertNotEqual(rows[0].displayTitle, "Agenda")
         XCTAssertNotEqual(rows[0].schedule(nil), L10n.text("desktop.routine_every", values: ["every": RoutineTime.span(600)]))
     }
@@ -47,7 +47,6 @@ final class RoutineTests: XCTestCase {
     func testBuiltinRoutineProposalAndStatusTitlesLocalizeInBothLanguages() throws {
         let builtins: [(name: String, key: String, legacyTitle: String)] = [
             ("board-patrol", "board_patrol", "Board patrol"),
-            ("watcher-review", "watcher_review", "Routine review"),
             ("demand-review", "demand_review", "Demand review"),
             ("agenda", "agenda", "Agenda"),
         ]

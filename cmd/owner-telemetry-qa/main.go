@@ -71,7 +71,7 @@ func serve() error {
 		return err
 	}
 	service := exec.Command(binary, "thread-service", "run")
-	service.Env = append(os.Environ(), "FENNEC_AGENDA=off", "FENNEC_WATCHER_REVIEW=off", "FENNEC_DEMAND_REVIEW=off")
+	service.Env = append(os.Environ(), "FENNEC_AGENDA=off", "FENNEC_DEMAND_REVIEW=off")
 	service.Stdout, service.Stderr = io.Discard, io.Discard
 	if err := service.Start(); err != nil {
 		return err

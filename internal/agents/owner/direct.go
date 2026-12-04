@@ -338,18 +338,8 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	a.wake.addMessages(pending)
 	a.tools.Model = &a.model
 	a.tools.traces = tracesIn(ctx)
-	// Off the critical path as well (FEN-511): the watcher and demand
-	// bookkeeping writes board files under the board lock and compares the
-	// message with the channel's history; the request doesn't wait for it.
-	noted := make(chan struct{})
-	go func() {
-		<-background
-		defer close(noted)
-		r.noteTaken(project, c, pending)
-	}()
 	settled := false
 	settle := func() {
-		<-noted // the ledger is settled after the run's triggers are in
 		if !settled {
 			settled = true
 			r.settleLedger(project, a, wakes, quiet)
@@ -595,7 +585,6 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 				watchers = nil // the person or a thread joined in
 			}
 		}
-		r.noteTaken(project, now, taken)
 		rec.addWakes(taken)
 		a.wake.addMessages(taken)
 		wakes = append(wakes, wakesOf(taken)...)

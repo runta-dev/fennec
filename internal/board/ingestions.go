@@ -1,7 +1,6 @@
 package board
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -286,10 +285,7 @@ type OwnerWake struct {
 	Count       int      `json:"count,omitempty"`
 	Other       string   `json:"other,omitempty"`
 	Connections []string `json:"connections,omitempty"`
-	// FEN-442: the version of the watcher's logic that found it, and the
-	// command still running in the thread's session then ("" for none),
-	// so what the finding leads to can be judged later.
-	Version int    `json:"version,omitempty"`
+	// Running is the command still running in the thread's session then ("" for none).
 	Running string `json:"running,omitempty"`
 }
 
@@ -720,7 +716,7 @@ func (f IngestionFeed) List() IngestionList {
 	out := IngestionList{Ingestions: make([]ingestion.Status, 0, len(f.Ingestions))}
 	for _, st := range f.Ingestions {
 		st.Logs, st.Runs, st.Output = nil, nil, ""
-		if st.Name == DemandReviewName || st.Name == AgendaAlignName {
+		if st.Name == DemandReviewName || st.Name == AgendaAlignName || st.Name == "watcher-review" {
 			continue
 		}
 		out.Ingestions = append(out.Ingestions, st)
@@ -761,43 +757,8 @@ type IngestionDetail struct {
 	Status ingestion.Status `json:"status"`
 	Events []IngestionEvent `json:"events"`
 	More   bool             `json:"more"`
-	// Ledger is its counts and, for the watcher review, Reviews its latest
-	// reviews, newest first (FEN-442).
-	Ledger  *WatcherLedger  `json:"ledger,omitempty"`
-	Reviews []WatcherReview `json:"reviews,omitempty"`
-	// Logic is its versioned logic and what its actions led to, when it
-	// has any (FEN-442).
-	Logic *LogicSummary `json:"logic,omitempty"`
-}
-
-// LogicSummary is a watcher's logic in force and its outcomes per version.
-type LogicSummary struct {
-	Active   int                  `json:"active"`
-	Describe string               `json:"describe,omitempty"`
-	Tally    map[int]VersionTally `json:"tally,omitempty"`
-}
-
-// WithLogic adds the watcher's logic and outcomes.
-func (d IngestionDetail) WithLogic(f WatcherLogicFile) IngestionDetail {
-	tally := f.Tally(d.Status.Name)
-	h := f.Logic[d.Status.Name]
-	if h == nil && len(tally) == 0 {
-		return d
-	}
-	sum := &LogicSummary{Active: 1, Tally: tally}
-	if h != nil {
-		sum.Active = h.Active
-		if v, ok := h.ActiveLogic(); ok {
-			var l PatrolLogic
-			if json.Unmarshal(v.Logic, &l) == nil {
-				sum.Describe = l.Describe()
-			}
-		}
-	} else if d.Status.Name == "board-patrol" {
-		sum.Describe = DefaultPatrolLogic.Describe()
-	}
-	d.Logic = sum
-	return d
+	// Ledger is its counts.
+	Ledger *WatcherLedger `json:"ledger,omitempty"`
 }
 
 // WithLedger adds the watchers' counts from a project's ledger.
@@ -813,20 +774,11 @@ func (l IngestionList) WithLedger(b WatcherBook) IngestionList {
 	return l
 }
 
-// detailReviews is how many reviews the watcher review's modal gets.
-const detailReviews = 20
-
-// WithLedger adds the watcher's counts and, for the watcher review, its
-// latest reviews.
+// WithLedger adds the watcher's counts.
 func (d IngestionDetail) WithLedger(b WatcherBook) IngestionDetail {
 	if e := b.Ledger[d.Status.Name]; e != nil {
 		c := routineLedger(d.Status.Name, *e, b)
 		d.Ledger = &c
-	}
-	if d.Status.Name == WatcherReviewName {
-		for i := len(b.Reviews) - 1; i >= 0 && len(d.Reviews) < detailReviews; i-- {
-			d.Reviews = append(d.Reviews, b.Reviews[i])
-		}
 	}
 	return d
 }

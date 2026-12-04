@@ -28,12 +28,12 @@
 //! The board stores events with structured parts (code, minutes, verb...)
 //! so they are worded here in the person's language; `text` is the English
 //! fallback for anything this build doesn't know.
-mod watcher_ledger;
-
 use super::*;
 use crate::board::{IngestionBeat, IngestionCatch, IngestionDetail, IngestionEvent, IngestionStatus, is_set};
 use crate::ui::c;
 use gpui::{ImageSource, ObjectFit, RenderImage};
+
+const DEMAND: &str = "demand-review";
 
 /// Rows shown in the Events tab at most.
 const SHOWN: usize = 120;
@@ -912,7 +912,6 @@ impl FennecWindow {
             .child(section(t("ingestion_watches"), para(what_of(st, face))))
             .child(section(t("routine_when"), para(routine_schedule(st, face, now))))
             .child(section(t("ingestion_recent_catches"), recent))
-            .children(watcher_ledger::reviews_section(d, now))
             .child(h_flex().gap(px(8.0))
                 .child(secondary_button("routine-edit", t("routine_edit"), false)
                     .on_click(cx.listener(move |this, _, window, cx| this.compose_routine(name.clone(), window, cx))))
@@ -1195,8 +1194,7 @@ fn health_word(health: &str) -> String {
 pub(in crate::app) fn builtin_title_in(name: &str, language: &str) -> Option<String> {
     let key = match name {
         "board-patrol" => "ingestion_title_board_patrol",
-        watcher_ledger::REVIEW => "ingestion_title_watcher_review",
-        watcher_ledger::DEMAND => "ingestion_title_demand_review",
+        DEMAND => "ingestion_title_demand_review",
         "agenda" => "ingestion_title_agenda",
         _ => return None,
     };
@@ -1220,8 +1218,7 @@ fn about_of(st: &IngestionStatus) -> String {
             "ingestion_about_board_patrol",
             &[("every", &span(st.cadence_ms()))],
         ),
-        watcher_ledger::REVIEW => tf("ingestion_about_watcher_review", &[("every", &span(st.cadence_ms()))]),
-        watcher_ledger::DEMAND => tf("ingestion_about_demand_review", &[("every", &span(st.cadence_ms()))]),
+        DEMAND => tf("ingestion_about_demand_review", &[("every", &span(st.cadence_ms()))]),
         "agenda" => t("ingestion_about_agenda"),
         _ => tf("ingestion_about", &[("every", &span(st.cadence_ms()))]),
     }
@@ -1419,8 +1416,7 @@ fn status_mark(fine: bool, size: f32) -> AnyElement {
 fn watcher_icon(st: &IngestionStatus, face: Option<&board::WatcherFace>, color: Hsla) -> Svg {
     let builtin = match st.name.as_str() {
         "board-patrol" => "routine-recovery",
-        watcher_ledger::REVIEW => "routine-upkeep",
-        "agenda" | watcher_ledger::DEMAND => "routine-progress",
+        "agenda" | DEMAND => "routine-progress",
         _ => "watcher-default",
     };
     ui::watcher_icon(face.map(|f| f.icon.as_str()).unwrap_or(""), builtin, WATCHER_ICON, color)
@@ -1459,8 +1455,7 @@ fn last_seen(st: &IngestionStatus, ledger: Option<&board::WatcherLedger>, now: u
 fn what_of(st: &IngestionStatus, face: Option<&board::WatcherFace>) -> String {
     match st.name.as_str() {
         "board-patrol" => t("ingestion_line_board_patrol"),
-        watcher_ledger::REVIEW => t("ingestion_line_watcher_review"),
-        watcher_ledger::DEMAND => t("ingestion_line_demand_review"),
+        DEMAND => t("ingestion_line_demand_review"),
         "agenda" => t("ingestion_line_agenda"),
         _ => face.map(|f| f.what.trim()).filter(|w| !w.is_empty()).map(str::to_owned).unwrap_or_else(|| t("ingestion_line_other")),
     }
@@ -1510,7 +1505,6 @@ fn routine_schedule(st: &IngestionStatus, face: Option<&board::WatcherFace>, now
     }
     match st.name.as_str() {
         "agenda" => return t("routine_schedule_agenda"),
-        watcher_ledger::REVIEW => return t("routine_schedule_watcher_review"),
         _ => {}
     }
     let mut text = if st.cadence_ms() > 0 {
@@ -1836,8 +1830,8 @@ mod tests {
     #[test]
     fn builtin_copy_and_schedules_follow_the_catalog() {
         let han = |s: &str| s.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
-        let names = ["agenda", "board-patrol", "watcher-review", "demand-review"];
-        let keys = ["agenda", "board_patrol", "watcher_review", "demand_review"];
+        let names = ["agenda", "board-patrol", "demand-review"];
+        let keys = ["agenda", "board_patrol", "demand_review"];
         for (name, key) in names.into_iter().zip(keys) {
             let status = crate::board::IngestionStatus { name: name.into(), cadence: 600_000_000_000, ..Default::default() };
             assert_eq!(super::title_of(&status), crate::i18n::t(&format!("ingestion_title_{key}")));

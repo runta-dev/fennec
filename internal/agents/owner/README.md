@@ -56,7 +56,7 @@ supervisor := &ingestion.Supervisor{Sink: threadrunner.BoardSink{Store: store, B
   1 s fallback poll.
 - **Out:** `HealthBody`, the text of an ingestion health wake, which the thread
   service's sink posts.
-- Settings come from the environment (`FENNEC_OWNER_REUSE`, `FENNEC_WATCHER_REVIEW*`,
+- Settings come from the environment (`FENNEC_OWNER_REUSE`,
   `FENNEC_OWNER_CACHE_TTL`, `FENNEC_AGENDA*`, `FENNEC_OWNER_MAX_CONTEXT`, `FENNEC_OWNER_PRICES`;
   see `cost.go`).
 
@@ -80,7 +80,7 @@ package. A new board call means a new method on `Board`.
 | `history.go` | `history_list`, `history_read`, `history_grep` |
 | `ingestions.go` | `ingestion` tool, findings and review prompts, `HealthBody` |
 | `watchers.go` | `watcher` tool: watchers it declares, proposal cards (FEN-441) |
-| `watchreview.go` | watcher ledger and the event-driven watcher review (FEN-442) |
+| `ledger.go` | watcher ledger accounting, wake helpers, and agenda/onboarding state |
 | `knowledge.go` | `knowledge` tool: the project knowledge, the shared GLOBAL_TASTE (all projects), TASTE.md, AGENDA.md |
 | `agenda.go` | work sessions on AGENDA.md paced by quota, KR monitors and format review acknowledgments (`agenda action=reviewed`) (FEN-471) |
 | `usage.go` | the subscriptions' quota (level and Quota line) from the board's Magpie reading, `Board.SubscriptionUsage` (FEN-471, FEN-472) |

@@ -760,9 +760,6 @@ func (s Store) Handler() http.Handler {
 		if b, e := s.WatcherBook(project); e == nil && err == nil {
 			d = d.WithLedger(b)
 		}
-		if l, e := s.WatcherLogic(project); e == nil && err == nil {
-			d = d.WithLogic(l)
-		}
 		reply(w, d, err)
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/ingestions/{name}/{action}", func(w http.ResponseWriter, r *http.Request) {

@@ -44,7 +44,6 @@ struct RoutineStatus: Decodable, Identifiable {
 
     private static let builtinKeys = [
         "board-patrol": "board_patrol",
-        "watcher-review": "watcher_review",
         "demand-review": "demand_review",
         "agenda": "agenda",
     ]
@@ -79,14 +78,14 @@ struct RoutineStatus: Decodable, Identifiable {
 
     func icon(_ face: RoutineFace?) -> String? {
         if let icon = face?.icon, !icon.isEmpty { return icon }
-        let resources = ["board-patrol": "routine-recovery", "watcher-review": "routine-upkeep", "agenda": "routine-progress", "demand-review": "routine-progress"]
+        let resources = ["board-patrol": "routine-recovery", "agenda": "routine-progress", "demand-review": "routine-progress"]
         let resource = resources[name] ?? "watcher-default"
         return RoutineIcons.sources[resource]
     }
 
     func schedule(_ face: RoutineFace?) -> String {
         if face?.state == "retired" { return L10n.text("desktop.ingestion_stopped") }
-        let schedules = ["agenda": "agenda", "watcher-review": "watcher_review"]
+        let schedules = ["agenda": "agenda"]
         if let key = schedules[name] { return L10n.text("desktop.routine_schedule_\(key)") }
         let seconds = (cadence ?? 0) / 1_000_000_000
         var text = seconds > 0
@@ -436,7 +435,7 @@ struct RoutineProposal: Decodable {
     var state: String?
     var watcher: RoutineReference?
     var decision: RoutineDecision?
-    var isRoutine: Bool { ["create", "update", "retire", "logic"].contains(action ?? "") }
+    var isRoutine: Bool { ["create", "update", "retire"].contains(action ?? "") }
     /// FEN-545: a decision about a thread: Approve sends the prepared answer.
     var isDecision: Bool { action == "decision" }
     /// FEN-571: a decision asking the person to perform a manual action ("I did it" / "Not now").

@@ -440,7 +440,7 @@ func (s Store) recordFixFire(project string, w Watcher, res FixResult, fire FixF
 		log.Printf("watcher ledger %s: %v", project, err)
 	}
 	if verb != FixHeld {
-		if _, err := s.LedgerActed(project, w.Name, true, 0); err != nil {
+		if err := s.LedgerActed(project, w.Name, true); err != nil {
 			log.Printf("watcher ledger %s: %v", project, err)
 		}
 	}

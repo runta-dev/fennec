@@ -41,18 +41,14 @@ var ingestionTool = map[string]any{
 		"action=restart kills a run in progress and runs it again now (needs name). " +
 		"action=probe checks its dependencies now (needs name). " +
 		"action=note records what you did in the Ingestions feed the person can look at (needs text; ref when it is about a thread). " +
-		"What you do with the thread tool about a finding is recorded for you; note the rest, e.g. \"board-patrol down → restarted\". " +
-		"action=outcomes shows a watcher's logic versions and what its actions led to, each with its context (needs name). " +
-		"action=lesson writes what a watcher review learned to the project's knowledge (needs name, text, evidence; version when it is about one).",
+		"What you do with the thread tool about a finding is recorded for you; note the rest, e.g. \"board-patrol down → restarted\".",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"action":   map[string]any{"type": "string", "enum": []string{"status", "restart", "probe", "note", "outcomes", "lesson"}},
-			"name":     map[string]any{"type": "string", "description": "restart, probe: the ingestion, e.g. board-patrol."},
-			"text":     map[string]any{"type": "string", "description": "note: one line, e.g. \"FEN-318 stuck 25 min → retried\"."},
-			"ref":      map[string]any{"type": "string", "description": "note: the thread it is about, e.g. FEN-318."},
-			"evidence": map[string]any{"type": "string", "description": "lesson: the outcomes it rests on, with numbers, e.g. \"6 of the last 8 nudges interrupted a running build\"."},
-			"version":  map[string]any{"type": "integer", "description": "lesson: the logic version it is about."},
+			"action": map[string]any{"type": "string", "enum": []string{"status", "restart", "probe", "note"}},
+			"name":   map[string]any{"type": "string", "description": "restart, probe: the ingestion, e.g. board-patrol."},
+			"text":   map[string]any{"type": "string", "description": "note: one line, e.g. \"FEN-318 stuck 25 min → retried\"."},
+			"ref":    map[string]any{"type": "string", "description": "note: the thread it is about, e.g. FEN-318."},
 		},
 		"required":             []string{"action"},
 		"additionalProperties": false,
@@ -116,25 +112,6 @@ func (t Tools) noteAction(n int, ref, verb, code, detail string) {
 		return
 	}
 	t.Credit.give(w.Ingestion)
-	// FEN-442: what this action leads to is judged later (the patrol
-	// looks at the session after it).
-	if code == "follow_up" || code == "retry" || code == "answer" {
-		title := ""
-		if req, err := t.Store.Request(t.Project, n); err == nil {
-			title = req.Title
-		}
-		version := w.Version
-		if version == 0 {
-			version = 1
-		}
-		if _, err := t.Store.AddWatcherOutcome(t.Project, board.WatcherOutcome{Watcher: w.Ingestion, Version: version, Ref: ref, Number: n,
-			Kind: w.Kind, Verb: code, Title: title, Gap: w.Minutes, Running: w.Running}); err != nil {
-			log.Printf("main channel %s: watcher outcome: %v", t.Project, err)
-		}
-	}
-	if code == "follow_up" {
-		t.Credit.trigger(board.WatcherTrigger{Kind: "thread_nudged", Watcher: w.Ingestion, Ref: ref, Text: ref + " " + w.Finding + " → nudged"})
-	}
 	if _, err := t.Store.AddIngestionEvent(t.Project, board.IngestionEvent{Ingestion: "owner-agent", Kind: board.IngestionAction,
 		Ref: ref, Number: n, Text: w.Ref + " " + w.Finding + " → " + verb, Code: w.Kind, Minutes: w.Minutes, Count: w.Count, Other: w.Other,
 		Verb: code, Detail: detail}); err != nil {
@@ -144,8 +121,7 @@ func (t Tools) noteAction(n int, ref, verb, code, detail string) {
 
 func (t Tools) ingestion(raw json.RawMessage) (string, error) {
 	var in struct {
-		Action, Name, Text, Ref, Evidence string
-		Version                           int
+		Action, Name, Text, Ref string
 	}
 	if json.Unmarshal(raw, &in) != nil {
 		return "", errors.New("invalid arguments")
@@ -213,21 +189,8 @@ func (t Tools) ingestion(raw json.RawMessage) (string, error) {
 			return "", err
 		}
 		return "Noted in the Ingestions feed.", nil
-	case "outcomes":
-		if name == "" {
-			return "", errors.New("outcomes needs name")
-		}
-		return t.outcomes(name)
-	case "lesson":
-		if name == "" {
-			return "", errors.New("lesson needs name")
-		}
-		if err := t.Store.AddWatcherLesson(t.Project, board.WatcherLesson{Watcher: name, Version: in.Version, Lesson: in.Text, Evidence: in.Evidence}); err != nil {
-			return "", err
-		}
-		return "Written to the project's knowledge (watcher-lessons).", nil
 	}
-	return "", errors.New("action is status, restart, probe, note, outcomes or lesson")
+	return "", errors.New("action is status, restart, probe or note")
 }
 
 // writeStatus spells out an ingestion's status, with up to logs log lines.
@@ -430,60 +393,4 @@ func init() {
 	ownerTools = append(ownerTools, map[string]any{"type": "function", "function": map[string]any{
 		"name": ingestionTool["name"], "description": ingestionTool["description"], "parameters": ingestionTool["inputSchema"],
 	}})
-}
-
-// outcomes spells out a watcher's logic versions and its outcomes, newest
-// first, with everything kept about each (FEN-442).
-func (t Tools) outcomes(name string) (string, error) {
-	f, err := t.Store.WatcherLogic(t.Project)
-	if err != nil {
-		return "", err
-	}
-	loc := t.zone()
-	var b strings.Builder
-	if h := f.Logic[name]; h != nil {
-		fmt.Fprintf(&b, "## %s logic (v%d in force)\n", name, h.Active)
-		for _, v := range h.Versions {
-			var l board.PatrolLogic
-			desc := string(v.Logic)
-			if json.Unmarshal(v.Logic, &l) == nil {
-				desc = l.Describe() + " — " + string(v.Logic)
-			}
-			fmt.Fprintf(&b, "- v%d (%s, by %s): %s. %s\n", v.V, day(v.At, loc, "2006-01-02"), v.By, desc, v.Why)
-		}
-	} else if name == "board-patrol" {
-		raw, _ := json.Marshal(board.DefaultPatrolLogic)
-		fmt.Fprintf(&b, "## %s logic (v1, built in)\n- v1: %s — %s\n", name, board.DefaultPatrolLogic.Describe(), raw)
-	}
-	tally := f.Tally(name)
-	if len(tally) == 0 {
-		b.WriteString("No outcomes recorded yet.\n")
-		return b.String(), nil
-	}
-	b.WriteString("\n## Outcomes per version\n")
-	for v, c := range tally {
-		fmt.Fprintf(&b, "- v%d: %d positive, %d negative, %d unclear, %d waiting\n", v, c.Positive, c.Negative, c.Unclear, c.Pending)
-	}
-	b.WriteString("\n## Latest outcomes\n")
-	shown := 0
-	for i := len(f.Outcomes) - 1; i >= 0 && shown < 30; i-- {
-		o := f.Outcomes[i]
-		if o.Watcher != name {
-			continue
-		}
-		shown++
-		running := "nothing running"
-		if o.Running != "" {
-			running = "running: " + o.Running
-		}
-		fmt.Fprintf(&b, "- #%d %s v%d %s %s %s: %s, %d min silent, %s, thread %q", o.ID, stamp(o.At, loc, "01-02 15:04"), o.Version, o.Ref, o.Kind, o.Verb, o.Verdict, o.Gap, running, o.Title)
-		if o.Why != "" {
-			fmt.Fprintf(&b, "; %s", o.Why)
-		}
-		if o.Reply != "" {
-			fmt.Fprintf(&b, "; agent: %q", o.Reply)
-		}
-		b.WriteString("\n")
-	}
-	return b.String(), nil
 }

@@ -2,7 +2,6 @@ package owner
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"fennec/internal/board"
@@ -121,25 +120,17 @@ type WatcherBoard interface {
 	UpdateWatcher(project, name string, change func(*board.Watcher)) (board.Watcher, error)
 	DecideWatcher(project string, id int, decision, by, reason string) (board.MainMessage, error)
 
-	// The watchers' ledger, logic and reviews (FEN-442).
+	// The watchers' ledger.
 	WatcherBook(project string) (board.WatcherBook, error)
 	ChangeLedger(project string, change func(*board.WatcherBook) error) (board.WatcherBook, error)
-	LedgerFile(project string) string
-	LedgerActed(project, watcher string, acted bool, streak int) (bool, error)
-	AddWatcherOutcome(project string, o board.WatcherOutcome) (board.WatcherOutcome, error)
-	AddWatcherLesson(project string, l board.WatcherLesson) error
-	AddWatcherTriggers(project string, triggers ...board.WatcherTrigger) error
+	LedgerActed(project, watcher string, acted bool) error
 	// Demand proposals and daily summaries (FEN-451).
 	ChangeDemand(project string, change func(*board.DemandBook) error) (board.DemandBook, error)
 	ProposeDemand(project string, idea board.DemandIdea, body string, seen int) (board.MainMessage, error)
 	// FEN-471: the work sessions and the weekly agenda card.
 	ChangeAgenda(project string, change func(*board.AgendaBook) error) (board.AgendaBook, error)
 	FinishAgendaSession(project string, actions []string) error
-	WatcherLogic(project string) (board.WatcherLogicFile, error)
-	ProposeWatcherLogic(project, watcher string, logic json.RawMessage, body string, seen int) (board.MainMessage, error)
-	FinishWatcherReview(project string, actions []string) error
-	// WakeOwner posts a quiet message that wakes the owner agent (the
-	// watcher review's own wake).
+	// WakeOwner posts a quiet message that wakes the owner agent.
 	WakeOwner(project string, w board.OwnerWake, body string) (board.MainMessage, error)
 }
 

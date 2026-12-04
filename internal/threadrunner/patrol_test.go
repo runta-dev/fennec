@@ -3,7 +3,6 @@ package threadrunner
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -113,7 +112,7 @@ func TestPatrolRepeatsStuckStagesAfterIgnoredWakes(t *testing.T) {
 		if got := len(wakes(t, pt)); got != stage+1 {
 			t.Fatalf("duplicate in stage %d: got %d wakes", stage, got)
 		}
-		if _, err := pt.Store.LedgerActed(pt.Project, PatrolName, false, 3); err != nil {
+		if err := pt.Store.LedgerActed(pt.Project, PatrolName, false); err != nil {
 			t.Fatal(err)
 		}
 		now = now.Add(PatrolCadence)
@@ -288,9 +287,6 @@ func (f *backgroundFixture) Pending(address, session string, started time.Time) 
 // is stuck only after command_after, and never "with no command running".
 func TestPatrolBackgroundTaskIsARunningCommand(t *testing.T) {
 	pt, request, sessions := patrolOn(t, Session{State: "live", Status: "working"}, 25*time.Minute)
-	if _, err := pt.Store.ApplyWatcherLogic(pt.Project, PatrolName, json.RawMessage(`{"stuck":{"after":"20m","command_running":"longer","command_after":"1h"}}`), 0, "shiqimei", "test"); err != nil {
-		t.Fatal(err)
-	}
 	started := request.Runs[len(request.Runs)-1].Started
 	ci := started.Add(time.Minute)
 	now := pt.now()
@@ -384,7 +380,7 @@ func TestPatrolSeesRunningCommandsOfEveryAgent(t *testing.T) {
 	} {
 		for _, whole := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s/whole-log=%v", test.agent, whole), func(t *testing.T) {
-				pt, request, sessions := patrolOn(t, Session{State: "live", Status: "working", App: test.app, Address: "t1"}, 25*time.Minute)
+				pt, request, sessions := patrolOn(t, Session{State: "live", Status: "working", App: test.app, Address: "t1"}, 65*time.Minute)
 				started := request.Runs[len(request.Runs)-1].Started
 				at := started.Add(time.Minute)
 				(*sessions)[0].StatusAt = at
@@ -396,7 +392,7 @@ func TestPatrolSeesRunningCommandsOfEveryAgent(t *testing.T) {
 				}
 				patrolRun(t, pt)
 				w := wakes(t, pt)
-				if len(w) != 1 || w[0].Wake.Running != test.running || !strings.Contains(w[0].Body, "A command is still running in its session") || strings.Contains(w[0].Body, "No command") {
+				if len(w) != 1 || w[0].Wake.Running != test.running || !strings.Contains(w[0].Body, "command still running") || strings.Contains(w[0].Body, "No command") {
 					t.Fatalf("wakes %+v", w)
 				}
 

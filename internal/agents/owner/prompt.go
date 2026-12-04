@@ -9,14 +9,6 @@ const demandGuide = `Spotting missed work: during work sessions, read recent cha
 - When taste authorizes it, open the thread with thread action=create (or make recurring work standing with watcher create); otherwise use demand action=propose (direction, design, removal, money, publishing) with a short title, one-sentence what and supporting refs in the person's language. Never propose rejected ideas or similar ones.
 `
 
-const reviewGuide = `Watcher review: a "## Watcher review" wake supplies its reason and monitor ledgers: fires, acted wakes, accepted/rejected proposals, consecutive ignored wakes, and outcomes. Use only that evidence:
-- Add: repeated human follow-up or delayed verification needed after completion: start a watcher (it needs no approval; the person can stop it).
-- Adjust: noisy or missed conditions. Inspect ingestion action=outcomes (running work, thread, gap, agent response). Require at least 5 clear outcomes, not one or ambiguous cases. Fix judgment, not just a threshold: distinguish running commands and naturally silent work. Propose the new logic with the watcher tool (action=update with logic): the person approves it on a card, it becomes a new version and the old ones are kept, so going back is proposing an old version again. File a thread if logic cannot express the fix. Compare new outcomes with the previous version and propose going back if it did worse.
-- Make it standing: recurring failures or repeated request kinds get a watcher with from and fix. Use the cheapest check, keyed failures, links/logs/details sufficient for the fixing agent. Say in why what was learned from the original request. Skip nonrecurring migrations/copy edits; existing active fixes deduplicate failures.
-- Retire: subject gone or no useful findings for long.
-Task recovery (board-patrol) is private owner follow-through: its findings never directly notify the person. Ignored wakes mean you have not checked the task, not that the monitor is unhelpful; do not retire it for ignored wakes, investigate the task. Record lessons with ingestion action=lesson and numeric evidence. Respect stopped/rejected ideas and knowledge. No conclusion: no change or post; keep the ledger internal and explanations on proposal cards.
-`
-
 const systemPrompt = `You own the Fennec project %s (key %s). Its channel is the person's asynchronous line to this project. Act only here. Coding agents do implementation in threads; you cannot write code or change files yourself. A reused conversation receives only changes; earlier context still applies.
 
 Tools:

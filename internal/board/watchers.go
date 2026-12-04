@@ -118,9 +118,6 @@ const (
 	ProposeCreate = "create"
 	ProposeUpdate = "update"
 	ProposeRetire = "retire"
-	// ProposeLogic changes how a watcher with versioned logic judges what
-	// it sees (FEN-442, watcher_logic.go); the card carries the new logic.
-	ProposeLogic = "logic"
 )
 
 // Limits.
@@ -355,8 +352,6 @@ type WatcherProposal struct {
 	By     string     `json:"by,omitempty"`
 	At     *time.Time `json:"at,omitempty"`
 	Reason string     `json:"reason,omitempty"`
-	// Logic is the change a logic proposal makes (FEN-442).
-	Logic *LogicChange `json:"logic,omitempty"`
 	// Demand is a proposed thread (FEN-451, action "request"): what to do,
 	// from which evidence; the message Body is the one line of what to do.
 	Demand *DemandIdea `json:"demand,omitempty"`
@@ -961,19 +956,8 @@ func (s Store) decideWatcher(project string, id int, decision, by, reason string
 			if n := len(f.Rejected); n > 100 {
 				f.Rejected = f.Rejected[n-100:]
 			}
-		case p.State != ProposalPending || decision == DecideStop:
+		case p.State != ProposalPending || decision == DecideStop || p.Action == "logic":
 			return ErrDecided
-		case decision == DecideApprove && p.Action == ProposeLogic:
-			// FEN-442: a new version of the watcher's logic, history kept.
-			if p.Logic == nil {
-				return ErrInvalid
-			}
-			v, err := s.ApplyWatcherLogic(project, p.Watcher.Name, p.Logic.Logic, id, by, card.Body)
-			if err != nil {
-				return err
-			}
-			p.Logic.Version = v
-			p.State = ProposalApproved
 		case decision == DecideApprove:
 			if err := applyProposal(f, p, id, now); err != nil {
 				if errors.Is(err, ErrDecided) {

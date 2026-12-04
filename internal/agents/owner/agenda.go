@@ -101,37 +101,38 @@ type agendaMem struct {
 	first, last time.Time
 }
 
-func (w *watchReview) agendaOf(project string) *agendaMem {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.agenda == nil {
-		w.agenda = map[string]*agendaMem{}
-	}
-	m := w.agenda[project]
-	if m == nil {
-		m = &agendaMem{}
-		w.agenda[project] = m
-	}
-	return m
-}
-
-// tickAgenda runs the work sessions that are due; it reads nothing for a
-// project before its next look.
+// tickAgenda runs the work sessions and project onboarding that are due;
+// it reads nothing for a project before its next look.
 func (r Runner) tickAgenda(now time.Time, projects []string) {
-	if r.Agenda.Off || r.review == nil {
+	if r.Agenda.Off || r.agenda == nil {
 		return
 	}
 	for _, p := range projects {
-		m := r.review.agendaOf(p)
-		if now.Before(m.next) {
-			continue
+		m := r.agenda.agendaOf(p)
+		if !now.Before(m.next) {
+			next, err := r.agendaIfDue(p, m, now)
+			if err != nil {
+				log.Printf("work session %s: %v", p, err)
+				next = now.Add(time.Minute)
+			}
+			m.next = next
 		}
-		next, err := r.agendaIfDue(p, m, now)
-		if err != nil {
-			log.Printf("work session %s: %v", p, err)
-			next = now.Add(time.Minute)
+		if r.agenda.onboardDue(p, now) {
+			if book, err := r.Store.WatcherBook(p); err == nil {
+				var agenda board.AgendaBook
+				if book.Agenda != nil {
+					agenda = *book.Agenda
+				}
+				if _, next, err := r.onboardIfDue(p, agenda, now); err != nil {
+					log.Printf("project onboarding %s: %v", p, err)
+					r.agenda.setOnboardNext(p, now.Add(time.Minute))
+				} else if !next.IsZero() {
+					r.agenda.setOnboardNext(p, next)
+				} else {
+					r.agenda.setOnboardNext(p, now.Add(4*time.Hour))
+				}
+			}
 		}
-		m.next = next
 	}
 }
 

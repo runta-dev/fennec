@@ -25,7 +25,7 @@ var watcherTool = map[string]any{
 	"name": "watcher",
 	"description": "Manage cloud-script Monitors; see Your watchers for policy. Scripts may exit and repeat or run continuously, in any installed language. " +
 		board.TriggerProtocol + " " +
-		"list: monitors, fires, pending proposals and stopped/rejected reasons; read before creating. show: script/state/log tail. create: starts without approval and posts a notice; actual action depends on first/events/script conditions, not necessarily immediately. update: run/files/every changes require approval; metadata (title/what/icon/why/expect/note) applies immediately. retire: propose retirement (name, why). update logic for board-patrol proposes a version; ingestion outcomes shows earlier versions, which can be proposed again. reason: save rejection/stop feedback to knowledge (proposal message id, text). Notices/cards are the message; do not repeat in post.",
+		"list: monitors, fires, pending proposals and stopped/rejected reasons; read before creating. show: script/state/log tail. create: starts without approval and posts a notice; actual action depends on first/events/script conditions, not necessarily immediately. update: run/files/every changes require approval; metadata (title/what/icon/why/expect/note) applies immediately. retire: propose retirement (name, why). reason: save rejection/stop feedback to knowledge (proposal message id, text). Notices/cards are the message; do not repeat in post.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
@@ -51,8 +51,6 @@ var watcherTool = map[string]any{
 					"known": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "failures already known (e.g. agents reported them failing on main), one line each with where (FEN-450); its first thread includes them."},
 				}},
 			"expect": map[string]any{"type": "string", "description": "create, update: roughly how often you expect it to fire, in the person's language, e.g. \"about once, tomorrow\"."},
-			"logic": map[string]any{"type": "object",
-				"description": "update, name=board-patrol: its whole stuck logic, e.g. {\"stuck\": {\"after\": \"20m\", \"command_running\": \"longer\", \"command_after\": \"90m\", \"slow\": [{\"words\": [\"profil\", \"CPU\"], \"after\": \"1h\", \"why\": \"profiling runs are silent for long\"}]}}. after: no output this long means stuck; command_running: what a command still running changes (same, longer = stuck only after command_after, skip = never stuck while it runs); slow: kinds of threads, by words in their title, that may be silent longer."},
 		},
 		"required":             []string{"action"},
 		"additionalProperties": false,
@@ -65,7 +63,6 @@ type watcherInput struct {
 	Files                                                                 map[string]string
 	Fix                                                                   *board.FixRule
 	Proposal                                                              int
-	Logic                                                                 json.RawMessage
 }
 
 func (t Tools) watcher(raw json.RawMessage) (string, error) {
@@ -119,17 +116,6 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		}
 		return fmt.Sprintf("Monitor %s added (watcher action=show name=%s shows its log). Notice #%d tells the person; they manage it from Monitors. Its first run follows its configured timing and conditions. Don't repeat it in a post.", w.Name, w.Name, m.ID) + drew, nil
 	case "update":
-		if len(in.Logic) > 0 && string(in.Logic) != "null" {
-			// FEN-442: a new version of a built-in watcher's logic.
-			if strings.TrimSpace(in.Why) == "" {
-				return "", errors.New("a logic change needs why, for the card: the outcomes it rests on")
-			}
-			m, err := t.Store.ProposeWatcherLogic(t.Project, name, in.Logic, in.Why, seen)
-			if err != nil {
-				return "", err
-			}
-			return fmt.Sprintf("Proposal card #%d posted; %s keeps its current logic (v%d) until the person approves the change. Don't repeat it in a post.", m.ID, name, m.Proposal.Logic.From), nil
-		}
 		cur := f.Find(name)
 		if cur == nil || cur.State != board.WatcherActive {
 			return "", fmt.Errorf("no active watcher %q (action=list)", name)

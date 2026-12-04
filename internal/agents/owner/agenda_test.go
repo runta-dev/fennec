@@ -42,13 +42,26 @@ const testAgenda = `# Agenda
 ## Next
 `
 
+var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+func reviewRunner(t *testing.T) (Runner, board.Store, board.Project, *time.Time) {
+	t.Helper()
+	now := t0
+	s := board.Store{Home: t.TempDir(), Role: "cloud", Now: func() time.Time { return now }}
+	p, err := s.CreateProject(board.Project{Name: "Nebula Run", Key: "NR", Color: "#6b7cff"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := Runner{Store: s, agenda: newAgendaState(), sessions: newSessionStore(), Agenda: AgendaConfig{Off: true}, clock: func() time.Time { return now }}
+	return r, s, p, &now
+}
+
 func agendaRunner(t *testing.T, level string) (Runner, board.Store, board.Project, *time.Time, *string) {
 	t.Helper()
 	r, s, p, now := reviewRunner(t)
 	r.Agenda = AgendaConfig{}
 	lv := level
 	r.Usage = func() *Usage { return fakeUsage(lv, *now) }
-	r.Watch = WatchReviewConfig{}
 	return r, s, p, now, &lv
 }
 

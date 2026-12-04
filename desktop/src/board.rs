@@ -1204,8 +1204,6 @@ pub struct WatcherProposal {
     pub state: String,
     pub by: String,
     pub reason: String,
-    /// FEN-442: a logic proposal's change (action "logic").
-    pub logic: Option<LogicChange>,
     /// FEN-451: a proposed thread (action "request"): its title, the
     /// evidence it comes from, and the thread filed once approved.
     pub demand: Option<DemandIdea>,
@@ -1274,16 +1272,6 @@ pub struct DemandEvidence {
 #[serde(default)]
 pub struct FixRule {
     pub title: String,
-}
-
-/// FEN-442: a new version of a watcher's logic, proposed on a card: the
-/// version it replaces, the logic, and the version it became once approved.
-#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
-#[serde(default)]
-pub struct LogicChange {
-    pub from: u64,
-    pub version: u64,
-    pub logic: serde_json::Value,
 }
 
 /// FEN-441: one watcher's declaration, as far as the card shows it.
@@ -1715,34 +1703,6 @@ pub struct WatcherLedger {
     pub last_fired: String,
 }
 
-/// FEN-442: one watcher review: when, how it ended (pending, silent,
-/// proposed, skipped) and what started it.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct WatcherReview {
-    pub at: String,
-    pub outcome: String,
-    pub triggers: Vec<String>,
-}
-
-/// FEN-442: a watcher's logic version in force and what its actions led to,
-/// per version.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct LogicSummary {
-    pub active: u64,
-    pub tally: std::collections::BTreeMap<String, VersionTally>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct VersionTally {
-    pub positive: u64,
-    pub negative: u64,
-    pub unclear: u64,
-    pub pending: u64,
-}
-
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct IngestionCatch {
@@ -1760,11 +1720,7 @@ pub struct IngestionDetail {
     pub status: IngestionStatus,
     pub events: Vec<IngestionEvent>,
     pub more: bool,
-    /// FEN-442: its ledger; the watcher review's latest reviews, newest
-    /// first; its logic and outcomes.
     pub ledger: Option<WatcherLedger>,
-    pub reviews: Vec<WatcherReview>,
-    pub logic: Option<LogicSummary>,
 }
 
 /// Go durations arrive as nanoseconds.
