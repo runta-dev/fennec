@@ -218,3 +218,71 @@ func writeFixture(t *testing.T, file, content string, modified time.Time) {
 		os.Chtimes(file, modified, modified)
 	}
 }
+
+// FEN-862: the agent of a thread starts with a run handle naming the terminal
+// session its run is bound to, so `fennec-terminal queue reply resolved`
+// reaches this run.
+func TestContinueThreadGivesTheAgentItsRunHandle(t *testing.T) {
+	home := t.TempDir()
+	store := board.Store{Home: home}
+	store.SetRouting(board.Routing{Device: "1234abcd"})
+	store.RunID = board.RunIDs(strings.Repeat("a", 32))
+	p, _ := store.CreateProject(board.Project{Name: "Thread"})
+	request, _ := store.CreateRequest(p.ID, "me", "Question", "Ask")
+	var command string
+	backend := &cloudruntime.LocalRuntime{Home: home, Lookup: func(string) (string, error) { return "/bin/echo", nil }, Run: func(_ context.Context, args ...string) ([]byte, error) {
+		if args[0] == "ls" {
+			return []byte(`{"terminals":[]}`), nil
+		}
+		command = strings.Join(args, " ")
+		return json.Marshal(cloudruntime.LocalTerminal{Address: "t1", State: "live"})
+	}}
+	backend.Query = func(_ context.Context, method string, _ any) (json.RawMessage, error) {
+		if method == "terminal.list" {
+			return json.RawMessage(`{"terminals":[]}`), nil
+		}
+		return json.RawMessage(`{}`), nil
+	}
+	if _, _, err := ContinueThread(context.Background(), backend, store, p.ID, request.Number); err != nil {
+		t.Fatal(err)
+	}
+	bound, _ := store.Request(p.ID, request.Number)
+	handle := board.RunHandle{Project: p.ID, Number: request.Number, Agent: bound.Agent, Session: bound.ExecutionSession()}
+	if bound.Agent == "" || !strings.Contains(command, board.RunHandleEnv+"="+handle.String()+" ") {
+		t.Fatalf("launch lacks %s: %s", handle, command)
+	}
+	args, err := board.ExpandRunArgs([]string{"reply", "resolved"}, handle, func() (board.Request, error) { return store.Request(p.ID, request.Number) })
+	if err != nil || strings.Join(args, " ") != "reply "+p.ID+" 1 "+bound.Agent+" "+bound.Session+" resolved" {
+		t.Fatal(args, err)
+	}
+}
+
+// FEN-862: an agent started before launches carried the run handle gets it
+// from its herdr terminal's labels.
+func TestRunHandleFromTerminalLabels(t *testing.T) {
+	query := func(_ context.Context, method string, _ any) (json.RawMessage, error) {
+		return json.RawMessage(`{"terminals":[{"address":"t1","labels":{"fennec.session":"s0"}},{"address":"t875","labels":{"fennec.queue":"fennec-c98514","fennec.request":"862","fennec.agent":"claude","fennec.session":"c6c9"}}]}`), nil
+	}
+	h, err := RunHandleFromTerminal(context.Background(), query, "t875")
+	if err != nil || h != (board.RunHandle{Project: "fennec-c98514", Number: 862, Agent: "claude", Session: "c6c9"}) {
+		t.Fatal(h, err)
+	}
+	if _, err := RunHandleFromTerminal(context.Background(), query, "t1"); err == nil {
+		t.Fatal("a terminal outside the queue got a handle")
+	}
+	t.Setenv(board.RunHandleEnv, "")
+	t.Setenv(TerminalIDEnv, "t875")
+	SetRunHandleFromTerminal(query, []string{"reply", "p", "1", "claude", "s", "resolved"})
+	if os.Getenv(board.RunHandleEnv) != "" {
+		t.Fatal("set a handle for a full command")
+	}
+	SetRunHandleFromTerminal(query, []string{"reply", "resolved"})
+	if os.Getenv(board.RunHandleEnv) != "fennec-c98514/862/claude/c6c9" {
+		t.Fatal(os.Getenv(board.RunHandleEnv))
+	}
+	t.Setenv(board.RunHandleEnv, "p/1/kimi/s")
+	SetRunHandleFromTerminal(query, []string{"reply", "resolved"})
+	if os.Getenv(board.RunHandleEnv) != "p/1/kimi/s" {
+		t.Fatal("replaced the launch's own handle")
+	}
+}

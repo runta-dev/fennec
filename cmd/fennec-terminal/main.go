@@ -294,6 +294,8 @@ func run() (int, error) {
 	}
 	if len(os.Args) >= 2 && os.Args[1] == "queue" {
 		board.RenderIcon = projecticon.FromSVG // `queue icon` (FEN-267)
+		// FEN-862: an agent started before run handles still gets the short form.
+		queuescheduler.SetRunHandleFromTerminal(cloudruntime.NewLocalRuntime(home).Query, os.Args[2:])
 		err := board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
 		board.WaitLaunches()
 		return 0, err

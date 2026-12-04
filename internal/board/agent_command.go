@@ -6,20 +6,45 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"strings"
 	"time"
 )
 
 // closeUsage explains `queue reply … done`, which needs a reason (FEN-220).
 const closeUsage = `usage: queue reply <queue> <number> <agent> <run> done "<reason>" (an optional last message on stdin); the reason must not be empty. Close only requests that came in through a channel and needed no code change; the owner's own requests and work that changed code are reported with resolved`
 
-const agentUsage = "usage: queue read <queue> <number> | queue help form | queue progress <queue> <number> <agent> <run> (text on stdin) | queue reply <queue> <number> <agent> <run> <you|resolved|failed> (text on stdin) | queue reply <queue> <number> <agent> <run> done <reason> (optional message on stdin) | queue new <queue> <number> <agent> <run> (title line, then body, on stdin) | queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none] | queue merge <queue> <number> <agent> <run> <KEY-n> | queue released <queue> <number> <agent> <run> <version> | queue project <queue> | queue describe <queue> <number> <agent> <run> (description on stdin) | queue icon <queue> <number> <agent> <run> <file.svg> [colour] | queue threads <queue> | queue list <queue> | queue retry <queue> <number>"
+const agentUsage = "usage: queue read <queue> <number> | queue help [form|threads] | queue progress <queue> <number> <agent> <run> (text on stdin) | queue reply <queue> <number> <agent> <run> <you|resolved|failed> (text on stdin) | queue reply <queue> <number> <agent> <run> done <reason> (optional message on stdin) | queue new <queue> <number> <agent> <run> (title line, then body, on stdin) | queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none] | queue merge <queue> <number> <agent> <run> <KEY-n> | queue released <queue> <number> <agent> <run> <version> | queue project <queue> | queue describe <queue> <number> <agent> <run> (description on stdin) | queue icon <queue> <number> <agent> <run> <file.svg> [colour] | queue threads <queue> | queue list <queue> | queue retry <queue> <number>"
 
 // FormHelp is the inline form format for `queue form`. Run prompts point at
 // `queue help form` instead of carrying it (FEN-857); it keeps every rule
 // the prompt used to state.
-const FormHelp = `queue form <queue> <number> <agent> <run> posts a question with an inline form in the channel. Send JSON on stdin:
+const FormHelp = `queue form <queue> <number> <agent> <run> (in a queue run with FENNEC_QUEUE_RUN set, just queue form) posts a question with an inline form in the channel. Send JSON on stdin:
 {"question":"...","form":{"kind":"form","fields":[{"id":"choice","label":"...","kind":"single","options":[{"id":"a","label":"..."}],"other":true}]}}
 Use kind decision for approval and task for an action the person must complete (done/cannot). Field kinds: single, multi, text; options are {id,label}, other permits a custom answer, stepwise asks one field at a time. For a native waiting question preserve its exact question_id and question/option order; its reply uses the existing thread answer path automatically. Password entry is unavailable; never request credentials or payment data in forms or messages.`
+
+// ThreadsHelp is how a run links its request to others, merges a repeat and
+// files a new request (`queue help threads`). Run prompts keep only "search
+// the thread mirror first; merge a repeat" (FEN-862).
+const ThreadsHelp = `Commands for this run's request; with FENNEC_QUEUE_RUN set (queue runs) leave out <queue> <number> <agent> <run>:
+queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none]
+  links this request to another request of its queue (default related; none removes the link). Mentioning KEY-n in your reply also links them.
+queue merge <queue> <number> <agent> <run> <KEY-n>
+  this request repeats KEY-n: merge it into that one instead of working on it twice.
+queue new <queue> <number> <agent> <run>
+  files a new request in this queue for the person: work they ask you to queue, or a follow-up you both agreed on. Its title is the first line on stdin, its body the rest. It is theirs, starts at once, and links to this request.`
+
+// helpTopics are what `queue help <topic>` prints, read on demand instead of
+// sent in every run prompt.
+var helpTopics = map[string]string{"form": FormHelp, "threads": ThreadsHelp}
+
+// QueueHelp is `queue help [topic]`.
+func QueueHelp(topic string) (string, bool) {
+	if topic == "" {
+		return "queue help form | queue help threads", true
+	}
+	text, ok := helpTopics[topic]
+	return text, ok
+}
 
 // QueueItem is one request in `queue list`: enough to see what is
 // waiting, running or stuck, without its thread (read that with queue read).
@@ -38,6 +63,23 @@ type QueueItem struct {
 
 func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error {
 	s := Store{Home: home, Role: "cloud", FormSecrets: ConfiguredFormSecrets()}
+	// queue help [topic]: formats read on demand (FEN-857, FEN-862).
+	if len(args) >= 1 && len(args) <= 2 && args[0] == "help" {
+		text, ok := QueueHelp(strings.Join(args[1:], ""))
+		if !ok {
+			return fmt.Errorf("no help on %q; %s", args[1], "topics: form, threads")
+		}
+		_, err := fmt.Fprintln(out, text)
+		return err
+	}
+	// A queue run's short form (FEN-862): fill in the run from its handle.
+	if h, ok, err := EnvRunHandle(); ok && ShortRunArgs(args) > 0 {
+		if args, err = ExpandRunArgs(args, h, func() (Request, error) { return s.Request(h.Project, h.Number) }); err != nil {
+			return err
+		}
+	} else if err != nil && ShortRunArgs(args) > 0 {
+		return err
+	}
 	// queue threads <queue>: refresh the thread mirror and print its folder.
 	if len(args) == 2 && args[0] == "threads" {
 		if err := s.MirrorThreads(args[1]); err != nil {
@@ -53,12 +95,6 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 	// queue project / describe / icon: the project's description and icon
 	// (FEN-267).
 	if ok, err := agentProjectCommand(s, args, in, out); ok {
-		return err
-	}
-	// queue help form: the inline form format, read on demand instead of
-	// sent in every run prompt (FEN-857).
-	if len(args) == 2 && args[0] == "help" && args[1] == "form" {
-		_, err := fmt.Fprintln(out, FormHelp)
 		return err
 	}
 	if len(args) != 3 && len(args) != 5 && len(args) != 6 && len(args) != 7 {

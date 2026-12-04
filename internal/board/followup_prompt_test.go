@@ -18,7 +18,7 @@ func TestFollowUpPromptIsOnlyTheNewMessages(t *testing.T) {
 		t.Fatal(r, err)
 	}
 	got := FollowUpPrompt(p, r, "fen")
-	if !strings.HasPrefix(got, "\u53d1\u65b0\u7684 testflight\n\n") || !strings.Contains(got, "fen reply "+p.ID+" 1 claude green-leaf resolved|you|failed") {
+	if !strings.HasPrefix(got, "\u53d1\u65b0\u7684 testflight\n\n") || !strings.Contains(got, "fen reply resolved|you|failed") {
 		t.Fatalf("%q", got)
 	}
 	for _, old := range []string{"First ask", "agent reply", "Queue knowledge"} {

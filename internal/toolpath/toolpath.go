@@ -1,7 +1,7 @@
 // Package toolpath builds the PATH that Fennec gives cloud sessions and the
 // services that start them.
 //
-// Fennec's own directories (Node.js, agent CLIs, user binaries) come first so
+// Fennec's own directories (Node.js, agent CLIs, fennec-terminal, user binaries) come first so
 // its pinned tools win. The inherited PATH follows, then the standard language
 // toolchain directories. The toolchain directories come last so a system tool
 // that is already on PATH is never shadowed, and they are listed even when
@@ -18,13 +18,16 @@ import (
 // HOME set. It has the same order as Join. Fennec's directories come first
 // and the toolchain directories last. An empty PATH adds no empty entry,
 // which a shell reads as the current directory.
-const ShellExport = `export PATH="$HOME/.local/fennec/node/bin:$HOME/.local/fennec/agents/bin:$HOME/.local/bin:${PATH:+$PATH:}/usr/local/go/bin:$HOME/go/bin:$HOME/.cargo/bin"`
+const ShellExport = `export PATH="$HOME/.local/fennec/node/bin:$HOME/.local/fennec/agents/bin:$HOME/.local/fennec/bin:$HOME/.local/bin:${PATH:+$PATH:}/usr/local/go/bin:$HOME/go/bin:$HOME/.cargo/bin"`
 
 // FennecDirs lists Fennec's own binary directories in lookup order.
+// .local/fennec/bin holds fennec-terminal, so queue runs (and every cloud
+// session) can call it by name, as run prompts and AGENTS.md do (FEN-862).
 func FennecDirs(home string) []string {
 	return []string{
 		filepath.Join(home, ".local/fennec/node/bin"),
 		filepath.Join(home, ".local/fennec/agents/bin"),
+		filepath.Join(home, ".local/fennec/bin"),
 		filepath.Join(home, ".local/bin"),
 	}
 }

@@ -18,7 +18,9 @@ import (
 
 func init() {
 	if os.Getenv("FENNEC_TEST_QUEUE_AGENT") == "1" && len(os.Args) > 1 && os.Args[1] == "local-agent" {
-		fmt.Println("Fennec queue fixture ready")
+		// FEN-862: show the run handle and the fennec-terminal on PATH.
+		wrapper, _ := exec.LookPath("fennec-terminal")
+		fmt.Println("Fennec queue fixture ready", "run="+os.Getenv(board.RunHandleEnv), "fennec-terminal="+wrapper)
 		io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
 	}
@@ -97,6 +99,11 @@ func TestLiveQueueUsesRealHerdrSession(t *testing.T) {
 			t.Fatal(err)
 		}
 		if bytes.Contains(screen, []byte("No inference: subprocess fixture")) && bytes.Contains(screen, []byte("image.png")) {
+			handle := board.RunHandle{Project: p.ID, Number: 1, Agent: "codex", Session: r.Session, Scope: store.Namespace}.String()
+			wrapper := filepath.Join(home, ".local/share/fennec/queue-bin/fennec-terminal")
+			if !bytes.Contains(screen, []byte("run="+handle)) || !bytes.Contains(screen, []byte("fennec-terminal="+wrapper)) {
+				t.Fatalf("the agent lacks its run handle or fennec-terminal:\n%s", screen)
+			}
 			break
 		}
 		if time.Now().After(deadline) {

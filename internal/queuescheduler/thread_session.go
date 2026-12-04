@@ -160,6 +160,9 @@ func continueThread(ctx context.Context, runtime *r.LocalRuntime, store board.St
 		}
 		// FEN-749: the thread's labels from the start, not only after launch.
 		launch := r.LocalLaunch{ID: id, ResumeFrom: previous, Agent: agent, Device: device, LocalDirectory: "/", Arguments: args, Labels: map[string]string{"fennec.queue": project, "fennec.request": fmt.Sprint(number)}}
+		// FEN-862: the run handle names this terminal's session, which every
+		// run continued in it is bound to.
+		launch.QueueRun = board.RunHandle{Project: project, Number: number, Agent: agent, Session: id}.String()
 		launch.Prompt = launchPrompt(store, request, agent, prompt, continued)
 		if launch.Prompt != "" {
 			// Journalled like a typed delivery, so nothing types it again.

@@ -167,6 +167,37 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		}
 		method = "board.agent.call"
 	}
+	// fen queue help [topic]: formats read on demand (FEN-857, FEN-862).
+	if len(args) >= 1 && len(args) <= 2 && args[0] == "help" {
+		text, ok := board.QueueHelp(strings.Join(args[1:], ""))
+		if !ok {
+			return fmt.Errorf("no help on %q; topics: form, threads", args[1])
+		}
+		_, err := fmt.Fprintln(output, text)
+		return err
+	}
+	// A queue run's short form (FEN-862): `fennec-terminal queue reply
+	// resolved` from an agent the Mac scheduler started with a run handle.
+	if board.ShortRunArgs(args) > 0 {
+		h, ok, err := board.EnvRunHandle()
+		if err != nil {
+			return err
+		}
+		if ok {
+			if scope == "" && h.Scope != "" && method == "board.local.call" {
+				if !boardScopeID.MatchString(h.Scope) {
+					return board.ErrInvalid
+				}
+				scope, method = h.Scope, "board.agent.call"
+			}
+			args, err = board.ExpandRunArgs(args, h, func() (board.Request, error) {
+				return fenQueueRequest(method, scope, h.Project, h.Number)
+			})
+			if err != nil {
+				return err
+			}
+		}
+	}
 	// fen queue threads <queue>: the folder this computer mirrors the queue's
 	// threads into (THI-103); the board refreshes it on every change.
 	if len(args) == 2 && args[0] == "threads" {
@@ -196,8 +227,8 @@ func fenQueueCommand(args []string, output io.Writer) error {
 	if len(args) == 2 && args[0] == "project" || len(args) == 5 && args[0] == "describe" || (len(args) == 6 || len(args) == 7) && args[0] == "icon" {
 		return fenQueueProject(method, scope, args, output)
 	}
-	if len(args) != 3 && len(args) != 6 && len(args) != 7 && !(len(args) == 5 && (args[0] == "form" || args[0] == "secret-use" || args[0] == "progress")) {
-		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | progress <queue> <number> <agent> <session> (text on stdin) | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | project <queue> | describe <queue> <number> <agent> <session> (description on stdin) | icon <queue> <number> <agent> <session> <file.svg> [colour] | threads <queue> | list <queue> | retry <queue> <number>")
+	if len(args) != 3 && len(args) != 6 && len(args) != 7 && !(len(args) == 5 && (args[0] == "form" || args[0] == "secret-use" || args[0] == "progress" || args[0] == "new")) {
+		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | help [form|threads] | progress <queue> <number> <agent> <session> (text on stdin) | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | project <queue> | describe <queue> <number> <agent> <session> (description on stdin) | icon <queue> <number> <agent> <session> <file.svg> [colour] | threads <queue> | list <queue> | retry <queue> <number>")
 	}
 	n, err := strconv.Atoi(args[2])
 	if err != nil || n < 1 {
@@ -293,6 +324,24 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		return fmt.Errorf("invalid request reply")
 	}
 	return json.NewEncoder(output).Encode(board.RequestForAgent(request))
+}
+
+// fenQueueRequest reads one request through the daemon, as `queue read`.
+func fenQueueRequest(method, scope, project string, number int) (board.Request, error) {
+	socket, err := controlSocket()
+	if err != nil {
+		return board.Request{}, err
+	}
+	var raw json.RawMessage
+	path := fmt.Sprintf("/v1/projects/%s/requests/%d", project, number)
+	if err := (control.Client{Socket: socket}).Call(context.Background(), method, map[string]any{"method": "GET", "path": path, "scope": scope}, &raw); err != nil {
+		return board.Request{}, err
+	}
+	var request board.Request
+	if json.Unmarshal(raw, &request) != nil || request.Number < 1 {
+		return board.Request{}, fmt.Errorf("invalid request reply")
+	}
+	return request, nil
 }
 
 // fenQueueLink is the body of `fen queue link|merge`: the run working on a

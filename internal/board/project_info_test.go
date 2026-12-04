@@ -22,7 +22,7 @@ func TestAgentKeepsItsProjectDescriptionAndIcon(t *testing.T) {
 	r, _ = s.Request(p.ID, r.Number)
 
 	prompt := RunPrompt(p, r, "fennec-terminal queue")
-	for _, want := range []string{"no description and no icon yet", "fennec-terminal queue describe " + p.ID + " 1 claude calm-fox", "fennec-terminal queue icon " + p.ID + " 1 claude calm-fox <file.svg> <colour>", `viewBox="0 0 24 24"`, `fill="currentColor"`, `fill="background"`, "indigo", DefaultIconColor(p.ID)} {
+	for _, want := range []string{"no description and no icon yet", ShortCommand + " describe", ShortCommand + " icon <file.svg> <colour>", `viewBox="0 0 24 24"`, `fill="currentColor"`, `fill="background"`, "indigo", DefaultIconColor(p.ID)} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, prompt)
 		}
@@ -66,7 +66,7 @@ func TestAgentKeepsItsProjectDescriptionAndIcon(t *testing.T) {
 	if err := AgentCommand(s.Home, []string{"icon", p.ID, "1", "claude", "calm-fox", filled}, nil, &out); err == nil {
 		t.Fatal("a custom-colour glyph was accepted")
 	}
-	if note := projectInfoNote(p, r, "fen queue"); strings.Contains(note, "yet") || !strings.Contains(note, "fen queue project "+p.ID) {
+	if note := projectInfoNote(p, r, "fen queue"); strings.Contains(note, "yet") || !strings.Contains(note, "`"+ShortCommand+" project`") {
 		t.Fatal(note)
 	}
 

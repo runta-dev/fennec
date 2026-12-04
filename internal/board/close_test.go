@@ -185,7 +185,7 @@ func TestQueueReplyDoneCommand(t *testing.T) {
 func TestRunPromptTellsWhenToClose(t *testing.T) {
 	_, p, r := workingRun(t)
 	got := RunPrompt(p, r, "fennec-terminal queue")
-	if !strings.Contains(got, "fennec-terminal queue reply "+p.ID+" "+strconv.Itoa(r.Number)+" claude calm-fox done \"<reason>\"") || !strings.Contains(got, "If you changed code, never close it") {
+	if !strings.Contains(got, "`"+ShortCommand+" reply done \"<reason>\"`") || !strings.Contains(got, "fennec-terminal queue reply "+p.ID+" "+strconv.Itoa(r.Number)+" claude calm-fox resolved") || !strings.Contains(got, "If you changed code, never close it") {
 		t.Fatal(got)
 	}
 }
@@ -196,7 +196,7 @@ func TestRunPromptTellsWhenToClose(t *testing.T) {
 func TestFeedbackRequestClosesWithoutRelease(t *testing.T) {
 	s, p := feedbackStore(t)
 	r, _ := s.Request(p.ID, 1)
-	if prompt := RunPrompt(p, r, "fen queue"); !strings.Contains(prompt, "fen queue reply "+p.ID+" 1 claude calm-fox done \"<reason>\"") {
+	if prompt := RunPrompt(p, r, "fen queue"); !strings.Contains(prompt, ShortCommand+" reply done \"<reason>\"") {
 		t.Fatal(prompt)
 	}
 	got, err := s.Close(p.ID, 1, "calm-fox", "claude", "", "Not a bug: works as designed")

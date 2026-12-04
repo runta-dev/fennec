@@ -25,6 +25,10 @@ func SessionInput(p Project, r Request, text string, at time.Time) bool {
 	if strings.Contains(text, fmt.Sprintf(" reply %s %d ", p.ID, r.Number)) || strings.HasPrefix(text, "<fennec-event") {
 		return true
 	}
+	// FEN-862: follow-up and steer prompts end with the short reply command.
+	if strings.Contains(text, fmt.Sprintf("[%s-%d · ", p.Key, r.Number)) && strings.Contains(text, " reply resolved|you|failed") {
+		return true
+	}
 	if r.Answer != nil && strings.TrimSpace(r.Answer.Text) == text {
 		return true
 	}

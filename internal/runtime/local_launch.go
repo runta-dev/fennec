@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	agents "fennec/internal/agentcmd"
+	"fennec/internal/board"
 	"fennec/internal/clipboardbridge"
 	"fennec/internal/cpusched"
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
 	"fennec/internal/setup"
+	"fennec/internal/toolpath"
 	"fmt"
 	"maps"
 	"os"
@@ -43,6 +45,10 @@ type LocalLaunch struct {
 	// no listing shows a thread's session as one outside every project
 	// before the scheduler labels it. Only LaunchLabels keys are kept.
 	Labels map[string]string `json:"labels,omitempty"`
+	// QueueRun is the board.RunHandle of the queue run this agent starts for
+	// (FEN-862). It reaches the agent as board.RunHandleEnv, with
+	// fennec-terminal on its PATH, so its queue commands take the short form.
+	QueueRun string `json:"queue_run,omitempty"`
 	// Background: no person is at this run's terminal (a program ran the
 	// agent command with no terminal attached, such as Codex's app-server
 	// updater). Clients leave it out of the sessions they list (FEN-773).
@@ -419,7 +425,12 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 			return LocalTerminal{}, err
 		}
 		bin, _ := clipboardbridge.Bin(runtime.Home, request.ID)
-		command = append([]string{"env", clipboardbridge.SessionEnv + "=" + request.ID, "XDG_SESSION_TYPE=wayland", "PATH=" + bin + ":" + os.Getenv("PATH")}, command...)
+		command = append([]string{"env", clipboardbridge.SessionEnv + "=" + request.ID, "XDG_SESSION_TYPE=wayland", "PATH=" + bin + ":" + toolpath.Join(runtime.Home, os.Getenv("PATH"))}, command...)
+	}
+	if request.QueueRun != "" && !request.NativeLogin {
+		// Outermost. Herdr's server keeps the PATH it started with, so name
+		// fennec-terminal's folder here too, not only in toolpath.
+		command = append([]string{"env", board.RunHandleEnv + "=" + request.QueueRun, "PATH=" + toolpath.Join(runtime.Home, os.Getenv("PATH"))}, command...)
 	}
 	if err := ctx.Err(); err != nil {
 		return LocalTerminal{}, err

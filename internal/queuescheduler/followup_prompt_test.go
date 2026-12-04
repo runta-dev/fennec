@@ -45,7 +45,7 @@ func TestContinuedFollowUpSendsOnlyTheNewMessage(t *testing.T) {
 		t.Fatal(request, err)
 	}
 	text := sentText(t, store, p, request, `{"terminals":[{"address":"t1","state":"live","labels":{"fennec.session":"calm-fox","fennec.agent":"claude"}}]}`)
-	if !strings.Contains(text, "\u53d1\u65b0\u7684 testflight") || !strings.Contains(text, "green-leaf resolved|you|failed") {
+	if !strings.Contains(text, "\u53d1\u65b0\u7684 testflight") || !strings.Contains(text, " reply resolved|you|failed") || strings.Contains(text, "green-leaf") {
 		t.Fatalf("%q", text)
 	}
 	for _, old := range []string{"Original long request", "Long agent reply", "Queue knowledge"} {

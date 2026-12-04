@@ -40,7 +40,7 @@ func TestReplyWhileWorkingIsTypedIntoTheSession(t *testing.T) {
 	store.FollowUp(p.ID, request.Number, "me", "How is it going?", nil)
 	step(t, s)
 	step(t, s)
-	if len(e.sent) != 1 || !strings.Contains(e.sent[0], "How is it going?") || !strings.Contains(e.sent[0], request.Session+" resolved|you|failed") {
+	if len(e.sent) != 1 || !strings.Contains(e.sent[0], "How is it going?") || !strings.Contains(e.sent[0], " reply resolved|you|failed") || strings.Contains(e.sent[0], request.Session) {
 		t.Fatalf("%q", e.sent)
 	}
 	if e.starts != 1 {

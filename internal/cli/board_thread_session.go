@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fennec/internal/board"
 	r "fennec/internal/runtime"
 	"fennec/internal/setup"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -159,7 +161,19 @@ func (e queueMacExecutor) continueThread(ctx context.Context, project string, nu
 		if shell == "" {
 			shell = "/bin/zsh"
 		}
-		argv := []string{shell, "-lc", `exec "$@"`, "fennec-queue", e.exe, "local-agent", agent}
+		env := map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor"}
+		script := `exec "$@"`
+		// FEN-862: the run handle, and fennec-terminal (a wrapper for this
+		// app's executable) on PATH after the login shell's profile, so the
+		// agent's queue commands take the short form.
+		env[board.RunHandleEnv] = board.RunHandle{Project: project, Number: number, Agent: agent, Session: id, Scope: store.Namespace}.String()
+		if bin, err := queueCommandBin(e.home, e.exe); err == nil {
+			env[queueBinEnv] = bin
+			script = `export PATH="$` + queueBinEnv + `:$PATH"; exec "$@"`
+		} else {
+			log.Printf("queue run %s %d: no fennec-terminal on PATH: %v", project, number, err)
+		}
+		argv := []string{shell, "-lc", script, "fennec-queue", e.exe, "local-agent", agent}
 		p, err := store.Project(project)
 		if err != nil {
 			return r.LocalTerminal{}, false, err
@@ -173,7 +187,7 @@ func (e queueMacExecutor) continueThread(ctx context.Context, project string, nu
 		argv = append(argv, args...)
 		labels := map[string]string{"fennec.session": id, "fennec.agent": agent, "fennec.queue": project, "fennec.request": fmt.Sprint(number), "fennec.directory": cwd}
 		labels["fennec.board"] = store.Namespace
-		run := map[string]any{"argv": argv, "cwd": cwd, "env": map[string]string{"TERM": "xterm-256color", "COLORTERM": "truecolor"}, "labels": labels, "size": map[string]int{"cols": 120, "rows": 40}}
+		run := map[string]any{"argv": argv, "cwd": cwd, "env": env, "labels": labels, "size": map[string]int{"cols": 120, "rows": 40}}
 		// Nobody is attached yet; answer the agent's color queries with the
 		// last viewer's theme instead of herdr-core's dark default (FEN-33).
 		if display := r.LastDisplay(e.home); display != nil {
@@ -192,6 +206,41 @@ func (e queueMacExecutor) continueThread(ctx context.Context, project string, nu
 		return r.LocalTerminal{}, false, err
 	}
 	return terminal, continued, nil
+}
+
+// queueBinEnv names the folder with the fennec-terminal wrapper in a Mac
+// queue run's environment.
+const queueBinEnv = "FENNEC_QUEUE_BIN"
+
+// queueCommandBin writes the folder that puts fennec-terminal on a Mac queue
+// run's PATH: a script that runs this app's executable, which takes the same
+// `queue` commands as fennec-terminal on the cloud computer (FEN-862). It is
+// rewritten when the app moved.
+func queueCommandBin(home, exe string) (string, error) {
+	dir := filepath.Join(home, ".local/share/fennec/queue-bin")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "fennec-terminal")
+	script := "#!/bin/sh\nexec " + shellArgument(exe) + " \"$@\"\n"
+	if current, err := os.ReadFile(path); err == nil && string(current) == script {
+		return dir, nil
+	}
+	temporary, err := os.CreateTemp(dir, ".fennec-terminal-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(temporary.Name())
+	if _, err = temporary.WriteString(script); err == nil {
+		err = temporary.Chmod(0700)
+	}
+	if closeErr := temporary.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return "", err
+	}
+	return dir, os.Rename(temporary.Name(), path)
 }
 
 // launchedLocally reports whether continueThread ever launched this session.
