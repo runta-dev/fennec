@@ -99,6 +99,24 @@ func TestCloudTelemetrySecondDevicePreservesQueuedGeneration(t *testing.T) {
 	}
 }
 
+func TestTelemetryPreferenceSourceIsStableDuringConcurrentFirstSend(t *testing.T) {
+	Configure(Options{Home: t.TempDir()})
+	t.Cleanup(func() { Configure(Options{}) })
+	sources := make(chan string, 32)
+	for range 32 {
+		go func() { sources <- Preferences().SourceID }()
+	}
+	first := <-sources
+	if !validID(first) {
+		t.Fatal("missing preference source")
+	}
+	for range 31 {
+		if source := <-sources; source != first {
+			t.Fatal("concurrent first sends created multiple opt-out sources")
+		}
+	}
+}
+
 func TestCloudStatusDistinguishesMissingSenderAndOffConsumer(t *testing.T) {
 	home := t.TempDir()
 	status := CloudStatus(home)

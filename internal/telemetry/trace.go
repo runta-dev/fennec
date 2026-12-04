@@ -96,8 +96,8 @@ type cloudState struct {
 
 func Preferences() CloudPreferences {
 	global.mu.Lock()
+	defer global.mu.Unlock()
 	home, user := global.opts.Home, global.user
-	global.mu.Unlock()
 	path := filepath.Join(home, ".config/fennec/telemetry-preference-id")
 	raw, _ := os.ReadFile(path)
 	source := strings.TrimSpace(string(raw))
