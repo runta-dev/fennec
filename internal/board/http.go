@@ -653,8 +653,9 @@ func (s Store) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/main/messages", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Author, Body string
-			Attachments  []Attachment
+			TelemetryPreferences *telemetry.CloudPreferences `json:"telemetry_preferences"`
+			Author, Body         string
+			Attachments          []Attachment
 			// FEN-366: the id of the message this one quotes.
 			Quote int
 			// FEN-728: quoted text from outside the channel (e.g. a Roadmap item).
@@ -665,6 +666,9 @@ func (s Store) Handler() http.Handler {
 			if _, err := s.Project(project); err != nil {
 				reply(w, nil, err)
 				return
+			}
+			if body.TelemetryPreferences != nil {
+				_ = telemetry.SaveCloudPreferences(s.Home, *body.TelemetryPreferences)
 			}
 			m, err := s.PostMainQuotingText(project, body.Author, body.Body, false, body.Attachments, body.Quote, body.QuoteText)
 			reply(w, m, err)

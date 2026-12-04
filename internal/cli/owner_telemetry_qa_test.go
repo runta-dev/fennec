@@ -106,8 +106,9 @@ func TestInstalledDesktopOwnerTelemetry(t *testing.T) {
 		t.Fatal(err)
 	}
 	shot := filepath.Join(output, "desktop.png")
+	_ = os.Remove(shot)
 	command := exec.CommandContext(ctx, binary, "--cloud")
-	command.Env = append(os.Environ(), "HOME="+home, "FENNEC_DESKTOP_SHOT="+shot, "FENNEC_DESKTOP_SHOT_BACKGROUND=0", "FENNEC_TEST_MODE=1")
+	command.Env = append(os.Environ(), "HOME="+home, "FENNEC_DESKTOP_SHOT="+shot, "FENNEC_DESKTOP_SHOT_BACKGROUND=1", "FENNEC_TELEMETRY_TEST=1", "FENNEC_TEST_MODE=1")
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -127,24 +128,8 @@ func TestInstalledDesktopOwnerTelemetry(t *testing.T) {
 		}
 	}
 	time.Sleep(time.Second)
-	typeScript := `import Cocoa
-import CoreGraphics
-let process = pid_t(CommandLine.arguments[1])!
-let source = CGEventSource(stateID: .privateState)
-let text = Array("Desktop owner telemetry acceptance".utf16)
-let input = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true)!
-input.keyboardSetUnicodeString(stringLength: text.count, unicodeString: text)
-input.postToPid(process)
-Thread.sleep(forTimeInterval: 0.5)
-CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: true)!.postToPid(process)
-CGEvent(keyboardEventSource: source, virtualKey: 36, keyDown: false)!.postToPid(process)
-`
-	script := filepath.Join(home, "type.swift")
-	if err := os.WriteFile(script, []byte(typeScript), 0600); err != nil {
+	if err := os.WriteFile(shot+".request", []byte("measure-interaction:send:Desktop owner telemetry acceptance"), 0600); err != nil {
 		t.Fatal(err)
-	}
-	if raw, err := exec.CommandContext(ctx, "swift", script, fmt.Sprint(command.Process.Pid)).CombinedOutput(); err != nil {
-		t.Fatalf("native input: %v: %s", err, raw)
 	}
 	select {
 	case event := <-shown:

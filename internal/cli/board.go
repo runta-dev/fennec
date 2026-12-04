@@ -572,6 +572,13 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 				callMethod = ""
 			}
 			remote := service.forCall(callMethod, params.Path)
+			if !remote.local && params.Method == "POST" && mainPostPath.MatchString(params.Path) {
+				var fields map[string]any
+				if json.Unmarshal(params.Body, &fields) == nil && fields != nil {
+					fields["telemetry_preferences"] = telemetry.Preferences()
+					body = fields
+				}
+			}
 			// FEN-294: images pasted into the main channel were imported
 			// into this Mac's board; the channel and its owner agent are on
 			// the cloud computer, so send the files there first. The same

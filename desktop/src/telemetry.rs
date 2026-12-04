@@ -66,7 +66,8 @@ pub fn reply(event: &'static str, traces: &[Trace]) {
 
 /// Hands an event to the Fennec service in the background.
 pub fn record(event: &'static str, fields: Value) {
-    if cfg!(test) || crate::preview::active() || crate::shot::background() {
+    let qa = cfg!(debug_assertions) && std::env::var("FENNEC_TELEMETRY_TEST").as_deref() == Ok("1");
+    if cfg!(test) || crate::preview::active() || (crate::shot::background() && !qa) {
         return;
     }
     std::thread::spawn(move || {

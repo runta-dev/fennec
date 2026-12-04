@@ -128,7 +128,9 @@ network benchmark. Do not infer a stall from one delayed batch.
 The installed queue-service configures `Client=cloud`, with cloud consent
 required. The existing authenticated board transport carries the analysis
 switch and validated internal account UUID, never an email. Preference
-sources are independent random IDs stored privately; any explicit opt-out
+metadata also travels with a Mac channel send and is applied before board
+acceptance, so the first message need not wait for the background sync tick.
+Preference sources are independent random IDs stored privately; any explicit opt-out
 vetoes another installation's opt-in. The sender checks current preferences
 before recording and flushing, and clears queued events when their generation
 changes. Environment opt-outs remain authoritative. No raw service.log,
@@ -160,6 +162,9 @@ Interpretation requires both transport status and instrumentation status:
   opt-out. An offline client updates its guest only after reconnection.
 - Service heartbeat without a ready consumer: service liveness does not
   establish owner readiness.
+- Fresh local service/consumer snapshots with consent enabled but no AE
+  heartbeat after its indexing delay: investigate the telemetry delivery
+  path; this alone does not establish a stalled owner.
 - Fresh consumer heartbeat with persistent in-flight work and no new
   completion: inspect the latest correlated model/persistence events. This
   indicates unfinished observed work, not its root cause.
@@ -193,8 +198,10 @@ and require the same original message ID from send to visible reply.
 
 For Desktop, run `scripts/check-owner-telemetry-desktop.sh` through the same
 macOS build executor. It starts an isolated control socket and the real
-Desktop binary, uses native keyboard input in that process, and waits for a
-live reply paint. The control adapter replaces account authentication and
+Desktop binary, uses its existing composer automation entry point, and waits
+for a live reply paint. Debug builds explicitly opt into telemetry in this
+background QA window with `FENNEC_TELEMETRY_TEST=1`; other background captures
+remain silent. The control adapter replaces account authentication and
 cloud transport with the loopback bridge; it calls the production daemon's
 board-operation and telemetry handlers. Thus its `menubar` send label tests
 the shared daemon reporting path, not a separate Menubar renderer. The
