@@ -241,12 +241,32 @@ func (s Store) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/requests", func(w http.ResponseWriter, r *http.Request) {
 		list, err := s.Requests(r.PathValue("id"))
-		if r.URL.Query().Get("view") == "mobile" {
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		query := r.URL.Query()
+		mobile := query.Get("view") == "mobile"
+		if query.Get("paged") == "1" {
+			page, pageErr := paginateMobileRequests(list, query)
+			if pageErr != nil {
+				writeError(w, pageErr)
+				return
+			}
+			if mobile {
+				for index := range page.Items {
+					page.Items[index].Request = requestForMobile(page.Items[index].Request)
+				}
+			}
+			reply(w, page, nil)
+			return
+		}
+		if mobile {
 			for index := range list {
 				list[index].Request = requestForMobile(list[index].Request)
 			}
 		}
-		reply(w, list, err)
+		reply(w, list, nil)
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/requests/index", func(w http.ResponseWriter, r *http.Request) {
 		page, err := s.RequestIndex(r.PathValue("id"), 0, "", 0)

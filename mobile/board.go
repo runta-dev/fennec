@@ -31,7 +31,7 @@ var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.?=&%-]*$`)
 // requestList is a queue's whole request list, a few hundred KB. It is read
 // on its own SSH channel: the resident server paces bulk output for terminals
 // that share the link, which took the list 2.3 s instead of 1.1 s (FEN-248).
-var requestList = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/requests(?:\?view=mobile)?$`)
+var requestList = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/requests(?:\?[A-Za-z0-9_=&%-]+)?$`)
 
 var knowledgeRead = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/knowledge/(index(?:/[0-9]+)?|doc/[A-Za-z0-9/_.%-]+)$`)
 

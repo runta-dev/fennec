@@ -15,6 +15,14 @@ final class QueueStore {
     let core: FennecmobileSessions?
     var projects: [BoardProject] = []
     var requests: [String: [BoardRequest]] = [:]
+    /// Total resolved count reported by the server when requests are paginated (FEN-853).
+    var doneTotal: [String: Int] = [:]
+    /// Offset for the next page of resolved threads (FEN-853).
+    var doneNext: [String: Int] = [:]
+    /// Whether older resolved threads remain on the server (FEN-853).
+    var hasMoreDone: [String: Bool] = [:]
+    /// Projects currently loading an older page of resolved threads (FEN-853).
+    var loadingMoreDone: Set<String> = []
     /// Full threads (messages, links), by "project/number".
     var threads: [String: BoardRequest] = [:]
     /// Threads whose first reads have failed for `LoadFailure.after` (FEN-398,
@@ -100,6 +108,14 @@ final class QueueStore {
         if selected?.id != previous { sendFollow() }
     }
     func list(_ project: String) -> [BoardRequest] { requests[project] ?? [] }
+    static let initialDoneLimit = 20
+    static let moreDonePageSize = 30
+    func doneCount(_ project: String) -> Int {
+        max(doneTotal[project] ?? 0, list(project).filter { $0.status_ == .resolved }.count)
+    }
+    func hasMoreDoneRequests(_ project: String) -> Bool {
+        hasMoreDone[project] == true
+    }
     func thread(_ project: String, _ number: Int) -> BoardRequest? {
         let number = boardNumber(project, number)
         return threads["\(project)/\(number)"] ?? list(project).first { $0.number == number }
@@ -274,9 +290,32 @@ final class QueueStore {
     @ObservationIgnored private var refreshingFor: String?
     @ObservationIgnored private var reportingTimeZone = false
 
-    private func readRequests(_ project: String?) async throws -> [BoardRequest]? {
+    private struct RequestPageResult {
+        var items: [BoardRequest]
+        var doneTotal: Int?
+        var doneNext: Int
+        var hasMoreDone: Bool
+    }
+
+    private func decodeRequestPage(_ data: Data) throws -> RequestPageResult {
+        let decoder = JSONDecoder()
+        if let page = try? decoder.decode(BoardRequestPage.self, from: data) {
+            return RequestPageResult(
+                items: page.items,
+                doneTotal: page.done_total,
+                doneNext: page.done_next ?? 0,
+                hasMoreDone: page.has_more_done ?? false
+            )
+        }
+        // Compatibility with older servers that ignore paged=1 and return a JSON array.
+        let items = try decoder.decode([BoardRequest].self, from: data)
+        return RequestPageResult(items: items, doneTotal: nil, doneNext: 0, hasMoreDone: false)
+    }
+
+    private func readRequests(_ project: String?) async throws -> RequestPageResult? {
         guard let project else { return nil }
-        return try await get("/v1/projects/\(project)/requests?view=mobile", as: [BoardRequest].self)
+        let data = try await call("GET", "/v1/projects/\(project)/requests?view=mobile&paged=1&done_limit=\(Self.initialDoneLimit)")
+        return try decodeRequestPage(data)
     }
 
     private func readBoard() async {
@@ -289,9 +328,9 @@ final class QueueStore {
             async let early = readRequests(guess)
             applyProjects(try await projectList)
             loaded = true
-            let rows = try await early
+            let page = try await early
             if let id = selected?.id {
-                if id == guess, let rows { applyRequests(id, rows) } else { try await loadRequests(id) }
+                if id == guess, let page { applyRequestPage(id, page) } else { try await loadRequests(id) }
             }
             unavailable = false
             lastSync = .now
@@ -327,7 +366,69 @@ final class QueueStore {
     }
 
     func loadRequests(_ project: String) async throws {
-        applyRequests(project, try await get("/v1/projects/\(project)/requests?view=mobile", as: [BoardRequest].self))
+        let data = try await call("GET", "/v1/projects/\(project)/requests?view=mobile&paged=1&done_limit=\(Self.initialDoneLimit)")
+        applyRequestPage(project, try decodeRequestPage(data))
+    }
+
+    private func applyRequestPage(_ project: String, _ page: RequestPageResult) {
+        let freshNumbers = Set(page.items.map(\.number))
+        var merged = page.items
+        if let doneTotalValue = page.doneTotal {
+            // Preserve older resolved rows already paginated into memory so a
+            // refresh does not collapse DoneView back to the first page.
+            if let existing = boardRows[project] {
+                let olderDone = existing.filter { $0.status_ == .resolved && !freshNumbers.contains($0.number) }
+                merged.append(contentsOf: olderDone)
+            }
+            let loadedDoneCount = merged.filter { $0.status_ == .resolved }.count
+            doneTotal[project] = max(doneTotalValue, loadedDoneCount)
+            let more = page.hasMoreDone && loadedDoneCount < doneTotalValue
+            doneNext[project] = more ? max(page.doneNext, loadedDoneCount) : 0
+            hasMoreDone[project] = more
+        } else {
+            doneTotal[project] = merged.filter { $0.status_ == .resolved }.count
+            doneNext[project] = 0
+            hasMoreDone[project] = false
+        }
+        applyRequests(project, merged)
+    }
+
+    /// Loads the next page of older resolved threads for `project` (FEN-853).
+    func loadMoreDone(_ project: String) async {
+        guard hasBackend, !loadingMoreDone.contains(project), hasMoreDone[project] == true else { return }
+        let loadedDone = (boardRows[project] ?? list(project)).filter { $0.status_ == .resolved }.count
+        let offset = max(doneNext[project] ?? 0, loadedDone)
+        loadingMoreDone.insert(project)
+        defer { loadingMoreDone.remove(project) }
+        do {
+            let data = try await call("GET", "/v1/projects/\(project)/requests?view=mobile&paged=1&status=resolved&offset=\(offset)&limit=\(Self.moreDonePageSize)")
+            let page = try decodeRequestPage(data)
+            var existing = boardRows[project] ?? list(project)
+            var byNumber = Dictionary(existing.enumerated().map { ($0.element.number, $0.offset) }, uniquingKeysWith: { first, _ in first })
+            for item in page.items {
+                if let index = byNumber[item.number] {
+                    existing[index] = item
+                } else {
+                    byNumber[item.number] = existing.count
+                    existing.append(item)
+                }
+            }
+            let newLoadedDone = existing.filter { $0.status_ == .resolved }.count
+            if let doneTotalValue = page.doneTotal {
+                doneTotal[project] = max(doneTotalValue, newLoadedDone)
+                let more = page.hasMoreDone && !page.items.isEmpty && newLoadedDone < doneTotalValue
+                doneNext[project] = more ? page.doneNext : 0
+                hasMoreDone[project] = more
+            } else {
+                doneTotal[project] = newLoadedDone
+                doneNext[project] = 0
+                hasMoreDone[project] = false
+            }
+            applyRequests(project, existing)
+            saveCache()
+        } catch {
+            // Keep existing rows; scrolling again retries.
+        }
     }
 
     private func applyRequests(_ project: String, _ read: [BoardRequest]) {
@@ -481,6 +582,9 @@ final class QueueStore {
                 for row in changed { byNumber[row.number] = row }
                 rows = order.compactMap { byNumber[$0] }
             } else { return }
+            doneTotal[event.project] = rows.filter { $0.status_ == .resolved }.count
+            doneNext[event.project] = 0
+            hasMoreDone[event.project] = false
             withAnimation(.smooth(duration: 0.25)) { applyRequests(event.project, rows) }
             markSynced()
         case "thread":
@@ -510,6 +614,9 @@ final class QueueStore {
         var projects: [BoardProject]
         var project: String
         var requests: [BoardRequest]
+        var doneTotal: Int?
+        var doneNext: Int?
+        var hasMoreDone: Bool?
     }
 
     static func cacheURL(_ environment: RuntaEnvironment) -> URL {
@@ -526,6 +633,9 @@ final class QueueStore {
               let saved = try? JSONDecoder().decode(Cached.self, from: data), !saved.projects.isEmpty else { return }
         projects = saved.projects.filter { !$0.isArchived }
         requests[saved.project] = saved.requests
+        if let savedDoneTotal = saved.doneTotal { doneTotal[saved.project] = savedDoneTotal }
+        if let savedDoneNext = saved.doneNext { doneNext[saved.project] = savedDoneNext }
+        if let savedHasMore = saved.hasMoreDone { hasMoreDone[saved.project] = savedHasMore }
         self.saved = saved
         loaded = true
     }
@@ -533,7 +643,14 @@ final class QueueStore {
     private func saveCache() {
         guard let cache, let id = selected?.id, let rows = requests[id] else { return }
         // Only what the board said: no stand-ins for requests still being sent.
-        let current = Cached(projects: projects, project: id, requests: rows.filter { $0.number > 0 })
+        let current = Cached(
+            projects: projects,
+            project: id,
+            requests: rows.filter { $0.number > 0 },
+            doneTotal: doneTotal[id],
+            doneNext: doneNext[id],
+            hasMoreDone: hasMoreDone[id]
+        )
         guard current != saved, let data = try? JSONEncoder().encode(current) else { return }
         saved = current
         Task.detached(priority: .utility) { try? data.write(to: cache, options: .atomic) }
@@ -874,6 +991,11 @@ final class QueueStore {
         guard thread(project, number)?.status != status else { return }
         while pendingStatus.contains(key) { try? await Task.sleep(for: .milliseconds(100)) }
         guard let previous = thread(project, number)?.status, previous != status else { return }
+        let wasResolved = previous == "resolved"
+        let willResolve = status == "resolved"
+        if wasResolved != willResolve, let currentDone = doneTotal[project] {
+            doneTotal[project] = max(0, currentDone + (willResolve ? 1 : -1))
+        }
         withAnimation(.smooth(duration: 0.3)) { demoUpdate(project, number) { $0.status = status } }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         justResolved = status == "resolved" ? key : nil
@@ -904,6 +1026,9 @@ final class QueueStore {
             pendingStatus.remove(key)
             actionError = error.localizedDescription
             if justResolved == key { justResolved = nil }
+            if wasResolved != willResolve, let currentDone = doneTotal[project] {
+                doneTotal[project] = max(0, currentDone + (wasResolved ? 1 : -1))
+            }
             withAnimation(.smooth(duration: 0.3)) { demoUpdate(project, number) { $0.status = previous } }
             UINotificationFeedbackGenerator().notificationOccurred(.error)
         }

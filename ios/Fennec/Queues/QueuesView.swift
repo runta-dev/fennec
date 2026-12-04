@@ -355,7 +355,7 @@ struct QueuesView: View {
         let all = queues.list(project.id)
         let needs = all.filter { $0.status_.needsYou }.sorted { $0.updatedDate > $1.updatedDate }
         let running = all.filter { $0.status_.running }.sorted { ($0.createdDate, $0.number) > ($1.createdDate, $1.number) }
-        let done = all.filter { $0.status_ == .resolved }
+        let doneCount = queues.doneCount(project.id)
         return List {
             if needs.isEmpty && running.isEmpty {
                 Text(L10n.text("desktop.queue_empty")).font(.rowBody).foregroundStyle(Theme.fg2)
@@ -367,7 +367,7 @@ struct QueuesView: View {
             Button { path.append(.done(project.id)) } label: {
                 HStack(spacing: 6) {
                     Text(L10n.text("desktop.done")).foregroundStyle(Theme.fg2)
-                    Text("\(done.count)").foregroundStyle(Theme.fg3).monospacedDigit()
+                    Text("\(doneCount)").foregroundStyle(Theme.fg3).monospacedDigit()
                     Spacer()
                     Image(systemName: "chevron.right").regularIconWeight().font(.system(size: 13)).foregroundStyle(Theme.fg3)
                 }
@@ -624,11 +624,12 @@ struct DoneView: View {
             .sorted { $0.updatedDate > $1.updatedDate }
         List {
             if let project {
-                if done.isEmpty {
+                if done.isEmpty && !queues.hasMoreDoneRequests(projectID) && !queues.loadingMoreDone.contains(projectID) {
                     Text(L10n.text("desktop.nothing_resolved")).font(.rowBody).foregroundStyle(Theme.fg2)
                         .frame(maxWidth: .infinity).padding(.vertical, 40)
                         .listRowSeparator(.hidden).listRowBackground(Theme.bg)
                 }
+                let tailNumbers = Set(done.suffix(3).map(\.number))
                 ForEach(done) { r in
                     Button { path.append(.thread(projectID, r.number)) } label: {
                         RequestRow(request: r, project: project, line: (r.latest?.body ?? "").replacingOccurrences(of: "\n", with: " "))
@@ -636,7 +637,26 @@ struct DoneView: View {
                     .buttonStyle(.plain)
                     .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Theme.bg)
                     .requestActions(r, project: project, link: { linking = r })
+                    .onAppear {
+                        if tailNumbers.contains(r.number), queues.hasMoreDoneRequests(projectID) {
+                            Task { await queues.loadMoreDone(projectID) }
+                        }
+                    }
                 }
+                if queues.loadingMoreDone.contains(projectID) {
+                    HStack {
+                        Spacer()
+                        ProgressView()
+                        Spacer()
+                    }
+                    .padding(.vertical, 12)
+                    .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Theme.bg)
+                }
+            }
+        }
+        .task(id: projectID) {
+            if done.isEmpty && queues.hasMoreDoneRequests(projectID) {
+                await queues.loadMoreDone(projectID)
             }
         }
         .listStyle(.plain)

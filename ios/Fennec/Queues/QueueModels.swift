@@ -233,6 +233,13 @@ enum BoardFailure {
     static func text(_ failure: String) -> String { L10n.text(key(failure)) }
 }
 
+struct BoardRequestPage: Codable, Hashable {
+    var items: [BoardRequest]
+    var done_total: Int
+    var done_next: Int?
+    var has_more_done: Bool?
+}
+
 struct BoardRequest: Codable, Hashable, Identifiable {
     var number: Int
     var title: String

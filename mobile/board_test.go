@@ -26,7 +26,12 @@ func TestKnowledgeReadRoutes(t *testing.T) {
 }
 
 func TestMobileProjectionKeepsDedicatedListChannel(t *testing.T) {
-	for _, path := range []string{"/v1/projects/fennec/requests", "/v1/projects/fennec/requests?view=mobile"} {
+	for _, path := range []string{
+		"/v1/projects/fennec/requests",
+		"/v1/projects/fennec/requests?view=mobile",
+		"/v1/projects/fennec/requests?view=mobile&paged=1&done_limit=20",
+		"/v1/projects/fennec/requests?view=mobile&paged=1&status=resolved&offset=20&limit=30",
+	} {
 		if !requestList.MatchString(path) {
 			t.Fatalf("bulk list lost its dedicated channel: %s", path)
 		}

@@ -57,7 +57,7 @@ final class NewProjectTests: XCTestCase {
                 postedWorkers = workers.compactMap { $0["agent"] as? String }
                 return Data(#"{"id":"mobile","key":"MOB","name":"Mobile","agents":["codex","claude","kimi"],"workers":[{"agent":"codex","on":true},{"agent":"claude","on":true},{"agent":"kimi","on":true}]}"#.utf8)
             }
-            if method == "GET", path == "/v1/projects/mobile/requests?view=mobile" {
+            if method == "GET", path == "/v1/projects/mobile/requests?view=mobile&paged=1&done_limit=\(QueueStore.initialDoneLimit)" {
                 return Data("[]".utf8)
             }
             throw URLError(.badURL)
@@ -67,7 +67,7 @@ final class NewProjectTests: XCTestCase {
         XCTAssertEqual(calls.map { "\($0.0) \($0.1)" }, [
             "GET /v1/agents",
             "POST /v1/projects",
-            "GET /v1/projects/mobile/requests?view=mobile",
+            "GET /v1/projects/mobile/requests?view=mobile&paged=1&done_limit=\(QueueStore.initialDoneLimit)",
         ])
         XCTAssertEqual(postedAgents, ["codex", "claude", "kimi"])
         XCTAssertEqual(postedWorkers, ["codex", "claude", "kimi"])
@@ -90,7 +90,7 @@ final class NewProjectTests: XCTestCase {
                 postedWorkers = workers.compactMap { $0["agent"] as? String }
                 return Data(#"{"id":"fallback","key":"FAL","name":"Fallback","workers":[{"agent":"claude","on":true}]}"#.utf8)
             }
-            if method == "GET", path == "/v1/projects/fallback/requests?view=mobile" {
+            if method == "GET", path == "/v1/projects/fallback/requests?view=mobile&paged=1&done_limit=\(QueueStore.initialDoneLimit)" {
                 return Data("[]".utf8)
             }
             throw URLError(.badURL)
@@ -116,7 +116,7 @@ final class NewProjectTests: XCTestCase {
                 postedWorkers = workers.compactMap { $0["agent"] as? String }
                 return Data(#"{"id":"empty","key":"EMP","name":"Empty","workers":[{"agent":"claude","on":true}]}"#.utf8)
             }
-            if method == "GET", path == "/v1/projects/empty/requests?view=mobile" {
+            if method == "GET", path == "/v1/projects/empty/requests?view=mobile&paged=1&done_limit=\(QueueStore.initialDoneLimit)" {
                 return Data("[]".utf8)
             }
             throw URLError(.badURL)
