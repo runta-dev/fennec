@@ -32,6 +32,11 @@ type monitor struct {
 var testStart = regexp.MustCompile(`Test [Cc]ase ['"](.+?)['"] started`)
 var testEnd = regexp.MustCompile(`Test [Cc]ase ['"](.+?)['"] (passed|failed|skipped)`)
 
+// Xcode's own per-test timeout ends a test with this line and no
+// passed/failed line, then relaunches the runner for the next test; the
+// watchdog must let that test go, not end the round for it (FEN-864).
+var testTimedOut = regexp.MustCompile(`Test [Cc]ase ['"](.+?)['"] exceeded execution time allowance`)
+
 func (state *monitor) observe(line string, now time.Time) {
 	line = strings.TrimSpace(line)
 	if line == "" || line == state.lastLine {
@@ -51,6 +56,9 @@ func (state *monitor) observe(line string, now time.Time) {
 		}
 		state.tests[match[1]] = now
 		phase, progress = "testing", true
+	} else if match := testTimedOut.FindStringSubmatch(line); match != nil {
+		delete(state.tests, match[1])
+		phase, progress = "failure-report", true
 	} else if match := testEnd.FindStringSubmatch(line); match != nil {
 		delete(state.tests, match[1])
 		phase, progress = "testing", true

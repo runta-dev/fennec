@@ -55,6 +55,24 @@ func TestNoiseDoesNotHideStallOrResetTest(t *testing.T) {
 	}
 }
 
+// FEN-864: Xcode timing a test out (its allowance) fails only that test; the
+// watchdog's own per-test deadline must not then end the whole round.
+func TestXcodeTestTimeoutEndsOnlyThatTest(t *testing.T) {
+	started := time.Now()
+	budget := limits{startup: time.Hour, test: 3 * time.Minute, total: time.Hour, idle: time.Hour, report: time.Hour, diagnostics: time.Hour}
+	state := monitor{phase: "startup", phaseAt: started, progress: started, tests: map[string]time.Time{}, xcode: true}
+	state.observe("Test Case '-[UITests.Chat testLong]' started.", started)
+	at := started.Add(3*time.Minute - time.Second)
+	state.observe("Test Case '-[UITests.Chat testLong]' exceeded execution time allowance of 3 minutes. The test may have hung; check Xcode's test report for additional diagnostics.", at)
+	if len(state.tests) != 0 || state.phase != "failure-report" {
+		t.Fatalf("timed-out test still active: %v, phase %s", state.tests, state.phase)
+	}
+	state.observe("Test Case '-[UITests.Chat testNext]' started.", at.Add(5*time.Second))
+	if got := state.expired(at.Add(10*time.Second), started, budget); got != "" {
+		t.Fatalf("round ended after Xcode timed out one test: %s", got)
+	}
+}
+
 func TestHangingFixture(t *testing.T) {
 	mode := os.Getenv("FENNEC_WATCHDOG_FIXTURE")
 	if mode == "" {

@@ -16,9 +16,15 @@ for argument in "$@"; do
   esac
 done
 run_dir=$(mktemp -d "$ios_validation_root/run.XXXXXXXX")
+# Xcode fails a test that runs past its allowance and moves on to the next.
+# The watchdog's per-test deadline sits a minute later, so it only
+# catches a test Xcode itself failed to stop (FEN-864: with both at 180 s, one
+# slow test ended the whole nightly iOS round with 124).
+test_seconds="${FENNEC_VERIFY_TEST_SECONDS:-180}"
+watchdog_test_seconds=$((test_seconds + 60))
 exec bash scripts/long-verify.sh --xcode --device "$device" \
   --startup "${FENNEC_VERIFY_STARTUP:-20m}" --total "${FENNEC_VERIFY_TOTAL:-60m}" \
-  --idle "${FENNEC_VERIFY_IDLE:-5m}" --test "${FENNEC_VERIFY_TEST_SECONDS:-180}s" \
+  --idle "${FENNEC_VERIFY_IDLE:-5m}" --test "${watchdog_test_seconds}s" \
   --diagnostics "${FENNEC_VERIFY_DIAGNOSTICS:-30s}" --output "$run_dir/watchdog" -- \
   bash scripts/with-ios-simulator.sh "$device" xcodebuild \
   -project ios/Fennec.xcodeproj -scheme Fennec \
@@ -27,7 +33,7 @@ exec bash scripts/long-verify.sh --xcode --device "$device" \
   -parallel-testing-enabled NO -jobs 4 \
   -skipPackagePluginValidation -skipMacroValidation \
   -test-timeouts-enabled YES \
-  -default-test-execution-time-allowance "${FENNEC_VERIFY_TEST_SECONDS:-180}" \
-  -maximum-test-execution-time-allowance "${FENNEC_VERIFY_TEST_SECONDS:-180}" \
+  -default-test-execution-time-allowance "$test_seconds" \
+  -maximum-test-execution-time-allowance "$test_seconds" \
   -collect-test-diagnostics never CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- \
   "$@" test
