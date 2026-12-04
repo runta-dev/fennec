@@ -100,3 +100,89 @@
   .year-cards li:hover, .year-cards li:focus-within { transform:translateY(var(--drop)) rotate(var(--tilt)); }
   .year-how-gift:hover .year-how-thumb, .year-how-gift:focus-within .year-how-thumb { transform:none; }
 }
+
+/* Persona lineup (components/YearPersonas.tsx): eight personas in one row, one in the spotlight. */
+.year-lineup { width:calc(100% - 2 * var(--site-gutter)); max-width:var(--site-width); margin:0 auto 48px; }
+.year-lineup ul { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:4px; list-style:none; margin:0; padding:30px 0 0; }
+.year-lineup button { display:flex; flex-direction:column; align-items:center; width:100%; padding:0 0 6px; border:0; border-radius:10px; background:none; font:inherit; color:var(--muted); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.year-lineup button:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
+.year-lineup-art { display:block; width:100%; max-width:132px; }
+.year-lineup-art img { display:block; width:100%; height:auto; aspect-ratio:1; object-fit:contain; pointer-events:none; opacity:.55; filter:saturate(.75); transform-origin:50% 100%; transition:transform .5s cubic-bezier(.2, .9, .25, 1.2), opacity .3s ease, filter .3s ease; }
+.year-lineup-ground { width:54%; max-width:70px; height:8px; margin-top:2px; border-radius:50%; background:radial-gradient(closest-side, color-mix(in srgb, var(--text) 22%, transparent), transparent); opacity:0; transform:scaleX(.6); transition:opacity .3s ease, transform .5s cubic-bezier(.2, .9, .25, 1.2); }
+.year-lineup-name { margin-top:8px; font-family:'Bricolage Grotesque', var(--font-sans); font-size:14px; font-weight:700; letter-spacing:-.01em; line-height:1.2; text-align:center; transition:color .3s ease; }
+.year-lineup button[aria-pressed="true"] { color:var(--text); }
+.year-lineup button[aria-pressed="true"] .year-lineup-art { animation:year-lineup-bob 3.2s ease-in-out .5s infinite; }
+.year-lineup button[aria-pressed="true"] .year-lineup-art img { opacity:1; filter:none; transform:translateY(-4px) scale(1.26); }
+.year-lineup button[aria-pressed="true"] .year-lineup-ground { opacity:1; transform:scaleX(1.25); }
+@keyframes year-lineup-bob { 0%, 100% { transform:translateY(0); } 50% { transform:translateY(-4px); } }
+/* Fixed slot, so switching personas shifts nothing below. */
+.year-lineup-detail { margin-top:22px; text-align:center; }
+.year-lineup-detail > div { min-height:62px; animation:year-lineup-detail-in .35s ease both; }
+.year-lineup-detail h2 { margin:0 0 6px; font-family:'Bricolage Grotesque', var(--font-sans); font-size:24px; font-weight:700; letter-spacing:-.02em; }
+.year-lineup-detail p { margin:0 auto; max-width:46ch; color:var(--muted); font-size:15px; line-height:1.4; }
+.year-lineup-detail .year-lineup-guess { max-width:none; margin-top:10px; font-size:14px; }
+.year-lineup-detail a { color:var(--text); text-decoration:underline; text-underline-offset:3px; }
+@keyframes year-lineup-detail-in { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:none; } }
+
+/* Persona card stand-in in the recap fan: sized in cqw so it scales with the card. */
+.year-card-standin { container-type:inline-size; display:block; aspect-ratio:9 / 16; border-radius:18px; border:1px solid var(--border-strong); background:#fff; color:#17171a; overflow:hidden; animation:year-card-swap-in .45s cubic-bezier(.2, .9, .25, 1.1) both; }
+.year-card-swap { animation:year-card-swap-in .45s cubic-bezier(.2, .9, .25, 1.1) both; }
+/* Rhythm, crew and by-agent cards change quietly; only the persona card pops. */
+.year-card-fade { animation:year-card-fade-in .3s ease both; }
+@keyframes year-card-fade-in { from { opacity:.55; } to { opacity:1; } }
+@keyframes year-card-swap-in { from { opacity:.2; transform:scale(.94); } to { opacity:1; transform:none; } }
+.year-card-standin > * { display:block; margin-inline:9cqw; }
+.year-card-standin-label { margin-top:22cqw; font-size:3.6cqw; letter-spacing:.14em; color:#55555c; }
+.year-card-standin-label i { font-style:normal; color:#b8530c; }
+.year-cards .year-card-standin img { width:62cqw; margin:9cqw auto 7cqw; aspect-ratio:1; object-fit:contain; border:0; border-radius:0; background:none; }
+.year-card-standin-you { font-size:6.4cqw; color:#55555c; }
+.year-card-standin-you b { font-weight:700; color:#17171a; }
+.year-card-standin strong { margin-top:1cqw; font-family:'Bricolage Grotesque', var(--font-sans); font-size:14.5cqw; font-weight:700; line-height:1; letter-spacing:-.03em; color:#d9661c; }
+.year-card-standin-line { margin-top:4cqw; font-size:5.4cqw; line-height:1.3; color:#17171a; }
+
+/* The visitor's undealt persona card above the steps: same card as the stand-in, art replaced by the eight silhouettes taking turns. */
+.year-yours { width:188px; transform:rotate(-4deg); margin-bottom:8px; animation:none; }
+.year-yours .year-card-standin-label { margin-top:12cqw; }
+.year-yours-art { position:relative; width:46cqw; aspect-ratio:1; margin:4cqw auto; }
+.year-yours-art img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; filter:brightness(0); opacity:0; animation:year-yours-shuffle 6.4s linear calc(var(--i) * .8s) infinite; }
+.year-yours-art b { position:absolute; inset:14% 0 0; display:grid; place-items:center; font-family:'Bricolage Grotesque', var(--font-sans); font-size:26cqw; font-weight:700; color:#3f3f46; }
+@keyframes year-yours-shuffle { 0% { opacity:0; } 3%, 12.5% { opacity:.2; } 15.5%, 100% { opacity:0; } }
+.year-yours-blank { width:58cqw; height:11cqw; margin-top:2cqw; border-radius:3cqw; background:#ececef; }
+.year-yours .year-yours-lines { display:grid; gap:2.5cqw; margin-top:4cqw; }
+.year-yours-lines i, .year-yours-stats i { display:block; height:3.6cqw; border-radius:2cqw; background:#ececef; }
+/* The three persona axes as on the real card (thin track, center tick, emoji ends). The marker still slides, and the end it is nearer to turns dark. */
+.year-yours .year-yours-axes { display:grid; gap:2.6cqw; margin-top:6cqw; }
+.year-yours-axes > span { --d:3.4s; --o:-1s; display:grid; gap:1.6cqw; }
+.year-yours-axes > span:nth-child(2) { --d:4.7s; --o:-3s; }
+.year-yours-axes > span:nth-child(3) { --d:2.8s; --o:-.4s; }
+.year-yours-axes i { position:relative; display:block; height:.7cqw; border-radius:1cqw; background:#e5e5e5; }
+.year-yours-axes i::before { content:""; position:absolute; left:50%; top:-.8cqw; bottom:-.8cqw; width:.4cqw; background:#d4d4d4; }
+.year-yours-axes u { position:absolute; top:-1.1cqw; left:0; width:2.9cqw; height:2.9cqw; border-radius:50%; background:#4b5567; animation:year-yours-slide var(--d) ease-in-out var(--o) infinite alternate; }
+.year-yours-axes > span > span { display:flex; justify-content:space-between; }
+.year-yours-axes em { font-style:normal; font-size:2.9cqw; font-weight:600; letter-spacing:.06em; color:#a3a3a3; animation:year-yours-near var(--d) ease-in-out var(--o) infinite alternate; }
+.year-yours-axes em:last-child { animation-name:year-yours-far; }
+@keyframes year-yours-slide { from { left:0; } to { left:calc(100% - 2.9cqw); } }
+@keyframes year-yours-near { 0%, 38% { color:#17171a; } 50%, 100% { color:#a3a3a3; } }
+@keyframes year-yours-far { 0%, 50% { color:#a3a3a3; } 62%, 100% { color:#17171a; } }
+.year-yours-label { margin-top:7cqw; font-size:3.4cqw; font-weight:700; letter-spacing:.1em; color:#17171a; }
+.year-yours .year-yours-stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:5cqw; margin-top:3cqw; }
+.year-yours-stats span { display:grid; gap:2cqw; }
+.year-yours-stats b { font-family:'Bricolage Grotesque', var(--font-sans); font-size:6cqw; font-weight:700; line-height:1; white-space:nowrap; }
+.year-yours-stats s { font-size:10cqw; text-decoration:none; color:#e8741c; }
+.year-yours-stats i { height:3cqw; }
+
+@media (max-width:760px) {
+  .year-lineup { margin-bottom:40px; }
+  .year-lineup ul { grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px 4px; padding-top:24px; }
+  .year-lineup-name { font-size:12.5px; }
+  .year-lineup-art { max-width:104px; }
+  .year-lineup button[aria-pressed="true"] .year-lineup-art img { transform:translateY(-2px) scale(1.14); }
+  .year-lineup-detail > div { min-height:84px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  .year-lineup-art img, .year-lineup-ground { transition:none; }
+  .year-lineup button[aria-pressed="true"] .year-lineup-art, .year-lineup-detail > div, .year-card-standin, .year-card-swap, .year-card-fade { animation:none; }
+  .year-yours-art img, .year-yours-axes u, .year-yours-axes em { animation:none; }
+  .year-yours-axes u { left:calc(50% - 1.45cqw); }
+  .year-yours-art img:first-child { opacity:.2; }
+}

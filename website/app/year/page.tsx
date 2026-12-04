@@ -1,7 +1,9 @@
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import type { CSSProperties } from 'react';
 import { AppWindow, Download, FolderDown, Lock, Share } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
-import PersonaMarquee from '../../components/PersonaMarquee';
+import YearPersonas from '../../components/YearPersonas';
 import './year.css';
 
 const title = 'Your Year with Agents | Fennec';
@@ -44,6 +46,11 @@ const personas = [
   { id: 'vampire_ceo', name: 'Vampire CEO', line: 'You run the whole company before the sun comes up.' },
 ];
 
+// Personas whose own sample cards exist (public/year/<id>/, written by
+// `go run website/scripts/year-sample/main.go -persona <id>`). The page swaps
+// those in when that persona is picked; the rest keep the Conductor cards.
+const sampled = personas.filter((p) => existsSync(join(process.cwd(), 'public/year', p.id, 'tokens.webp'))).map((p) => p.id);
+
 export default function YearWithAgents() {
   return <>
     <SiteHeader cta={null}/>
@@ -53,20 +60,29 @@ export default function YearWithAgents() {
         <p>{description}</p>
       </section>
 
-      <p className="year-personas-lead">Your recap names your persona. Which one are you?</p>
-      <PersonaMarquee personas={personas}/>
+      <YearPersonas personas={personas} cards={recapCards} sampled={sampled}/>
 
-      <section className="year-recap">
-        <p className="year-recap-lead">This is your recap.</p>
-        <p className="year-recap-sub">A sample year from a Conductor. Demo numbers, not a real person.</p>
-        <ul className="year-cards" style={{ '--n': recapCards.length } as CSSProperties}>
-          {recapCards.map((card, i) => (
-            <li key={card.id} style={{ '--i': i } as CSSProperties}><img src={card.src} width="720" height="1280" alt={card.alt}/></li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="year-how">
+      <section className="year-how" id="year-get">
+        {/* The visitor's own persona card, not dealt yet: the eight silhouettes shuffle under a question mark, the praise line is a blank, the three axis markers have not settled, and the highlights are question marks. */}
+        <div className="year-card-standin year-yours" role="img" aria-label="Your persona card, not revealed yet">
+          <span className="year-card-standin-label"><i>07</i> / YOUR TITLE</span>
+          <span className="year-yours-art">
+            {personas.map((p, i) => <img key={p.id} src={'/year/personas/' + p.id + '.webp'} width="320" height="320" alt="" style={{ '--i': i } as CSSProperties}/>)}
+            <b>?</b>
+          </span>
+          <span className="year-card-standin-you">You&rsquo;re the</span>
+          <span className="year-yours-blank"/>
+          <span className="year-yours-lines"><i/></span>
+          <span className="year-yours-axes" aria-hidden>
+            {[['🌙 NIGHT', '☀️ DAY'], ['🗡️ SOLO', '🛡️ SQUAD'], ['⚡ BRIEF', '📜 CHATTY']].map(([from, to]) => <span key={from}><i><u/></i><span><em>{from}</em><em>{to}</em></span></span>)}
+          </span>
+          <span className="year-yours-label">HIGHLIGHTS</span>
+          <span className="year-yours-stats">
+            <span><b>⚡ <s>?</s></b><i/></span>
+            <span><b>🤖 <s>?</s></b><i/></span>
+            <span><b>🚀 <s>?</s></b><i/></span>
+          </span>
+        </div>
         <ol>
           <li><Download size={16} strokeWidth={2} aria-hidden/>Download</li>
           <li><AppWindow size={16} strokeWidth={2} aria-hidden/>Open Fennec</li>

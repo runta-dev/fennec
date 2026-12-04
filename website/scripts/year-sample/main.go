@@ -7,6 +7,13 @@
 // render.Write, and converts six of the PNG cards to webp with local Chrome.
 // Every number is demo data, not a real person.
 //
+// -persona picks another of the eight personas. The year keeps the same 2B
+// tokens and the same agents, and changes only what the persona rule reads:
+// the hours (night), whether sessions overlap across agents (squad) and how
+// long the prompts are (chatty). For those it writes only the cards that
+// differ by persona (tokens, persona, rhythm, crew, by-agent) into
+// <site>/<persona>/; the page shares the Conductor's words and notes cards.
+//
 // From the repo root:
 //
 //	go run website/scripts/year-sample/main.go
@@ -49,6 +56,11 @@ var tokenTarget = map[string]int64{
 }
 
 // webp files on the site, by card ID.
+// personaCards are the cards that differ by persona; other personas get only
+// these. Tokens is here because its lead line drops "crew" for a solo persona
+// (the total is the same 2B in every year).
+var personaCards = map[string]bool{"tokens": true, "persona": true, "rhythm": true, "crew": true, "models_by_agent": true}
+
 var siteCards = map[string]string{
 	"tokens":          "tokens.webp",
 	"words":           "words.webp",
@@ -83,7 +95,12 @@ func main() {
 	out := flag.String("out", "", "PNG output dir (outside the repo or gitignored); default a temp dir")
 	chrome := flag.String("chrome", "", "Chrome path; default render.FindChrome")
 	site := flag.String("site", "website/public/year", "where the webp cards go")
+	want := flag.String("persona", "conductor", "persona ID from internal/wrapped/persona.go")
 	flag.Parse()
+	who := wrapped.PersonaByID(*want)
+	if who.ID == "" {
+		fail("unknown persona %q", *want)
+	}
 
 	// Keep the fixture hermetic: no agent home overrides from this machine.
 	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME", "CURSOR_CONFIG_DIR"} {
@@ -93,7 +110,7 @@ func main() {
 	check(err)
 	defer os.RemoveAll(home)
 
-	sessions := plan()
+	sessions := plan(who)
 	assistant := map[string]int{}
 	for _, s := range sessions {
 		assistant[s.agent] += len(s.msgs)
@@ -136,8 +153,8 @@ func main() {
 		fmt.Printf("highlight: %s %q\n", h.ID, h.Display)
 		hasTokens = hasTokens || h.ID == "total_tokens"
 	}
-	if r.Persona.Persona != "conductor" {
-		fail("persona is %q, want conductor", r.Persona.Persona)
+	if r.Persona.Persona != who.ID {
+		fail("persona is %q, want %s", r.Persona.Persona, who.ID)
 	}
 	if r.Total.Tokens.Total != 2_000_000_000 {
 		fail("total tokens %d, want 2000000000", r.Total.Tokens.Total)
@@ -162,26 +179,43 @@ func main() {
 		fail("no local Chrome; pass -chrome")
 	}
 	check(render.Write(r, dir, path, "Alex", os.Stdout))
+	dstDir := *site
+	if who.ID != "conductor" {
+		dstDir = filepath.Join(*site, who.ID)
+		check(os.MkdirAll(dstDir, 0o755))
+	}
 	for n, c := range r.Cards {
+		fmt.Printf("card %d: %s\n", n+1, c.ID)
 		name, ok := siteCards[c.ID]
-		if !ok {
+		if !ok || who.ID != "conductor" && !personaCards[c.ID] {
 			continue
 		}
 		png := filepath.Join(dir, fmt.Sprintf("card-%d.png", n+1))
-		dst := filepath.Join(*site, name)
+		dst := filepath.Join(dstDir, name)
 		toWebP(path, png, dst)
 		fmt.Printf("%s -> %s\n", png, dst)
 	}
 }
 
-// plan lays out one Conductor year: short daytime prompts (mostly 9 AM to
-// 5 PM, busiest Tuesday at 10 AM, March the busiest month), spread across
-// Codex, Claude and Cursor sessions that run side by side.
-func plan() []sess {
+// plan lays out one year for persona p. The Conductor year is short daytime
+// prompts (mostly 9 AM to 5 PM, busiest Tuesday at 10 AM, March the busiest
+// month), spread across Codex, Claude and Cursor sessions that run side by
+// side. A night persona moves the same days to the evening and small hours
+// (busiest at 10 PM), a chatty one writes long prompts, and a solo one goes
+// through planSolo instead.
+func plan(p wrapped.Persona) []sess {
 	rng := rand.New(rand.NewPCG(2026, 141))
+	if !p.Squad {
+		return planSolo(rng, p)
+	}
 	var out []sess
 	n := 0
 	hours := []int{8, 9, 9, 10, 10, 10, 10, 11, 11, 13, 14, 14, 15, 16, 17, 20}
+	peak := 10
+	if p.Night {
+		hours = []int{20, 21, 21, 22, 22, 22, 22, 23, 23, 24, 25, 25, 26, 27, 14, 16}
+		peak = 22
+	}
 	for d := time.Date(2026, 1, 5, 0, 0, 0, 0, loc); d.Before(time.Date(2026, 11, 26, 0, 0, 0, 0, loc)); d = d.AddDate(0, 0, 1) {
 		wd := d.Weekday()
 		if wd == time.Sunday || wd == time.Saturday && rng.IntN(6) != 0 || wd != time.Saturday && rng.IntN(100) < 14 {
@@ -202,7 +236,7 @@ func plan() []sess {
 				n++
 				start := hours[rng.IntN(len(hours))]
 				if i == 0 && (wd == time.Tuesday || rng.IntN(3) == 0) {
-					start = 10
+					start = peak
 				}
 				t := d.Add(time.Duration(start)*time.Hour + time.Duration(rng.IntN(40))*time.Minute)
 				turns := 2 + rng.IntN(4)
@@ -218,7 +252,7 @@ func plan() []sess {
 				}
 				s := sess{agent: agent, id: fmt.Sprintf("%s-%04d", agent, n)}
 				for k := 0; k < turns; k++ {
-					s.msgs = append(s.msgs, msg{when: t, text: prompt(rng, agent, k == 0), model: model(agent, rng)})
+					s.msgs = append(s.msgs, msg{when: t, text: prompt(rng, agent, k == 0, p.Chatty), model: model(agent, rng)})
 					t = t.Add(time.Duration(4+rng.IntN(8)) * time.Minute)
 				}
 				out = append(out, s)
@@ -228,11 +262,61 @@ func plan() []sess {
 	return out
 }
 
+// planSolo is a year with one agent at a time: sessions on a day run back to
+// back, never side by side, and Codex takes most of the prompts, so no squad
+// rule holds. Claude, Cursor and Kimi still get a little work, which keeps the
+// agents and token totals the same as the squad years.
+func planSolo(rng *rand.Rand, p wrapped.Persona) []sess {
+	var out []sess
+	n := 0
+	for d := time.Date(2026, 1, 5, 0, 0, 0, 0, loc); d.Before(time.Date(2026, 11, 26, 0, 0, 0, 0, loc)); d = d.AddDate(0, 0, 1) {
+		wd := d.Weekday()
+		if wd == time.Sunday || wd == time.Saturday && rng.IntN(6) != 0 || wd != time.Saturday && rng.IntN(100) < 14 {
+			continue
+		}
+		day := []string{"codex", "codex", "claude", "codex", "cursor", "codex"}
+		if wd == time.Tuesday || d.Month() == time.March {
+			day = append(day, "codex")
+		}
+		if rng.IntN(3) == 0 {
+			day = append(day, "kimi")
+		}
+		start := 9 + rng.IntN(2)
+		if p.Night {
+			start = 20 + rng.IntN(3)
+		}
+		t := d.Add(time.Duration(start)*time.Hour + time.Duration(rng.IntN(40))*time.Minute)
+		for _, agent := range day {
+			n++
+			turns := 2 + rng.IntN(3)
+			switch agent {
+			case "cursor":
+				turns = 1 + rng.IntN(2)
+			case "codex":
+				turns = 5 + rng.IntN(4)
+			case "kimi":
+				turns = 1
+			}
+			s := sess{agent: agent, id: fmt.Sprintf("%s-%04d", agent, n)}
+			for k := 0; k < turns; k++ {
+				s.msgs = append(s.msgs, msg{when: t, text: prompt(rng, agent, k == 0, p.Chatty), model: model(agent, rng)})
+				t = t.Add(time.Duration(4+rng.IntN(5)) * time.Minute)
+			}
+			t = t.Add(12 * time.Minute)
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // prompt is mostly short; a session opens short (a Conductor hands off, it
-// does not re-explain), while Kimi gets longer research briefs.
-func prompt(rng *rand.Rand, agent string, opening bool) string {
+// does not re-explain), while Kimi gets longer research briefs. A chatty
+// persona writes every prompt long.
+func prompt(rng *rand.Rand, agent string, opening, chatty bool) string {
 	n := 5 + rng.IntN(11)
-	if agent == "kimi" {
+	if chatty && agent != "kimi" {
+		n = 30 + rng.IntN(50)
+	} else if agent == "kimi" {
 		n = 90 + rng.IntN(60)
 	} else if !opening && rng.IntN(10) < 2 {
 		n = 30 + rng.IntN(50)
