@@ -18,17 +18,17 @@ export const metadata = {
 // Download is the page's only one: no header button, no hero button.
 const download = '/download/fennec/latest';
 
-// Sample pages from render.Write of a made-up Conductor year (name Alex, 2B
-// tokens: Codex 1B, Claude 600M, Cursor 400M). Regenerate them with
-// `go run website/scripts/year-sample/main.go` from the repo root.
+// Sample pages from render.Write of a made-up Conductor year (name Alex, at
+// least 2B tokens: Codex 1B, Claude 600M, Cursor 400M, plus Kimi without local
+// token counts). Regenerate them with `go run website/scripts/year-sample/main.go`.
 // Card IDs are from internal/wrapped/cards.go CardOrder.
 const recapCards = [
-  { id: 'tokens', src: '/year/tokens.webp', alt: 'Sample tokens card: 2 billion tokens across Codex, Claude, and Cursor' },
-  { id: 'words', src: '/year/words.webp', alt: 'Sample words card: 71,910 words to Codex, more than The Great Gatsby' },
-  { id: 'crew', src: '/year/crew.webp', alt: 'Sample crew card: Codex, Claude, and Cursor' },
-  { id: 'rhythm', src: '/year/rhythm.webp', alt: 'Sample rhythm card: busiest hour Tuesday 10 AM' },
-  { id: 'models_by_agent', src: '/year/models-by-agent.webp', alt: 'Sample by-agent models card: The Matchmaker, 3 agents and 4 models' },
-  { id: 'persona', src: '/year/persona.webp', alt: "Sample persona card: Alex, you're the Conductor. Highlights: 2B tokens, 210 days, 10 sessions in one day" },
+  { id: 'tokens', src: '/year/tokens.webp', alt: 'Sample tokens card: at least 2 billion tokens across Codex, Claude, and Cursor, with Kimi not tracked locally' },
+  { id: 'words', src: '/year/words.webp', alt: 'Sample words card: Kimi says 91,825 words to me, more than The Great Gatsby' },
+  { id: 'crew', src: '/year/crew.webp', alt: 'Sample crew card: Cursor says you run a whole crew, listing Cursor, Codex, Claude, and Kimi' },
+  { id: 'rhythm', src: '/year/rhythm.webp', alt: 'Sample rhythm card: Codex says busiest hour Tuesday 10 AM' },
+  { id: 'models_by_agent', src: '/year/models-by-agent.webp', alt: 'Sample by-agent models card: The All-Rounder, 3 agents and 4 models' },
+  { id: 'persona', src: '/year/persona.webp', alt: "Sample persona card: Alex, you're the Conductor. Highlights: 2B tokens, 4 agents, 13 sessions in one day" },
   { id: 'notes', src: '/year/notes.webp', alt: 'Sample notes card: Your agents signed your card, with notes from Codex, Claude, and Cursor' },
 ];
 

@@ -111,6 +111,8 @@ func main() {
 			writeClaude(home, s, share["claude"])
 		case "cursor":
 			writeCursor(db, s, share["cursor"])
+		case "kimi":
+			writeKimi(home, s)
 		}
 	}
 	check(db.Close())
@@ -118,9 +120,13 @@ func main() {
 	r := wrapped.Collect(home, wrapped.Options{Year: 2026, Location: loc})
 	fmt.Printf("persona: %s\n", r.Persona.Persona)
 	fmt.Printf("total tokens: %d\n", r.Total.Tokens.Total)
-	for _, a := range []string{"codex", "claude", "cursor"} {
+	for _, a := range []string{"codex", "claude", "cursor", "kimi"} {
 		st := r.Agents[a]
-		fmt.Printf("  %-6s tokens=%d prompts=%d sessions=%d\n", a, st.Tokens.Total, st.MessagesFromMe, st.Sessions)
+		var tok int64
+		if st.Tokens != nil {
+			tok = st.Tokens.Total
+		}
+		fmt.Printf("  %-6s tokens=%d prompts=%d words=%d sessions=%d\n", a, tok, st.MessagesFromMe, st.WordsFromMe, st.Sessions)
 	}
 	fmt.Printf("prompts=%d words=%d sessions=%d days=%d run=%dh busiest=%s %d:00 month=%s\n",
 		r.Total.MessagesFromMe, r.Total.WordsFromMe, r.Total.Sessions, r.Total.ActiveDays,
@@ -181,16 +187,17 @@ func plan() []sess {
 		if wd == time.Sunday || wd == time.Saturday && rng.IntN(6) != 0 || wd != time.Saturday && rng.IntN(100) < 14 {
 			continue
 		}
-		perAgent := map[string]int{"codex": 3, "claude": 2, "cursor": 1}
+		perAgent := map[string]int{"cursor": 3, "codex": 2, "claude": 2, "kimi": 1}
 		if wd == time.Tuesday {
 			perAgent["codex"]++
 		}
 		if d.Month() == time.March {
+			perAgent["cursor"]++
 			perAgent["codex"]++
 			perAgent["claude"]++
-			perAgent["cursor"]++
+			perAgent["kimi"]++
 		}
-		for _, agent := range []string{"codex", "claude", "cursor"} {
+		for _, agent := range []string{"cursor", "codex", "claude", "kimi"} {
 			for i := 0; i < perAgent[agent]; i++ {
 				n++
 				start := hours[rng.IntN(len(hours))]
@@ -198,13 +205,20 @@ func plan() []sess {
 					start = 10
 				}
 				t := d.Add(time.Duration(start)*time.Hour + time.Duration(rng.IntN(40))*time.Minute)
-				turns := 2 + rng.IntN(5)
-				if agent == "claude" && rng.IntN(40) == 0 {
-					turns = 18 + rng.IntN(8)
+				turns := 2 + rng.IntN(4)
+				switch agent {
+				case "cursor":
+					turns = 1 + rng.IntN(3)
+				case "codex":
+					turns = 5 + rng.IntN(4)
+				case "claude":
+					if rng.IntN(40) == 0 {
+						turns = 18 + rng.IntN(8)
+					}
 				}
 				s := sess{agent: agent, id: fmt.Sprintf("%s-%04d", agent, n)}
 				for k := 0; k < turns; k++ {
-					s.msgs = append(s.msgs, msg{when: t, text: prompt(rng, k == 0), model: model(agent, rng)})
+					s.msgs = append(s.msgs, msg{when: t, text: prompt(rng, agent, k == 0), model: model(agent, rng)})
 					t = t.Add(time.Duration(4+rng.IntN(8)) * time.Minute)
 				}
 				out = append(out, s)
@@ -215,11 +229,13 @@ func plan() []sess {
 }
 
 // prompt is mostly short; a session opens short (a Conductor hands off, it
-// does not re-explain), and about a third of follow-ups are long briefs.
-func prompt(rng *rand.Rand, opening bool) string {
+// does not re-explain), while Kimi gets longer research briefs.
+func prompt(rng *rand.Rand, agent string, opening bool) string {
 	n := 5 + rng.IntN(11)
-	if !opening && rng.IntN(10) < 3 {
-		n = 40 + rng.IntN(80)
+	if agent == "kimi" {
+		n = 90 + rng.IntN(60)
+	} else if !opening && rng.IntN(10) < 2 {
+		n = 30 + rng.IntN(50)
 	}
 	w := make([]string, n)
 	for i := range w {
@@ -341,6 +357,20 @@ func writeCursor(db *sql.DB, s sess, tok *splitter) {
 		put(fmt.Sprintf("bubbleId:%s:a%d", s.id, i), map[string]any{"type": 2, "createdAt": iso(m.when.Add(2 * time.Minute)), "text": "Done.",
 			"tokenCount": map[string]int64{"inputTokens": in, "outputTokens": o, "cacheReadTokens": x - o - cw - in, "cacheWriteTokens": cw}})
 	}
+}
+
+func writeKimi(home string, s sess) {
+	file := filepath.Join(home, ".kimi-code/sessions/demo", "session_"+s.id, "agents/main/wire.jsonl")
+	var lines []string
+	for _, m := range s.msgs {
+		lines = append(lines,
+			line(map[string]any{"type": "context.append_message", "agentId": "main", "time": m.when.UnixMilli(),
+				"message": map[string]any{"role": "user", "content": []any{map[string]any{"type": "text", "text": m.text}}, "origin": map[string]any{"kind": "user"}}}),
+			line(map[string]any{"type": "context.append_loop_event", "agentId": "main", "time": m.when.Add(2 * time.Minute).UnixMilli(),
+				"event": map[string]any{"type": "content.part", "part": map[string]any{"type": "text", "text": "Done."}}}),
+		)
+	}
+	writeFile(file, lines)
 }
 
 var dataURL = regexp.MustCompile(`data:image/webp;base64,[A-Za-z0-9+/=]+`)
