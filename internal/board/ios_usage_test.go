@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 )
 
@@ -32,6 +33,31 @@ func TestIOSUsagePersistsOnAccountCloudBoard(t *testing.T) {
 	}
 	checkCloudRead(Store{Home: account.Home, Role: "cloud"}, true)
 	checkCloudRead(otherAccount, false)
+}
+
+func TestIOSUsageRecognizesLegacyPushDeviceAndSurvivesRemoval(t *testing.T) {
+	store := Store{Home: t.TempDir(), Role: "cloud"}
+	if err := store.writePushDevices([]PushDevice{{Device: "phone", Handle: testHandle}}); err != nil {
+		t.Fatal(err)
+	}
+	checkUsed := func() {
+		t.Helper()
+		var output bytes.Buffer
+		if err := Call(store.Home, http.MethodGet, IOSUsagePath, nil, &output); err != nil {
+			t.Fatal(err)
+		}
+		if output.String() != "{\"used\":true}\n" {
+			t.Fatalf("usage = %s", output.String())
+		}
+	}
+	checkUsed()
+	if _, err := os.Stat(store.iosUsagePath()); !os.IsNotExist(err) {
+		t.Fatalf("GET modified marker state: %v", err)
+	}
+	if err := store.RemovePushDevice("phone"); err != nil {
+		t.Fatal(err)
+	}
+	checkUsed()
 }
 
 func TestIOSUsageIsUnavailableOnLocalReplica(t *testing.T) {

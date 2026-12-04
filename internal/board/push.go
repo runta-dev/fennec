@@ -89,7 +89,13 @@ func (s Store) RegisterPushDevice(device, handle, name string) error {
 			list = append(list, d)
 		}
 	}
-	return s.writePushDevices(list)
+	if err = s.writePushDevices(list); err != nil {
+		return err
+	}
+	if s.Role == "cloud" {
+		_ = s.recordIOSUsage()
+	}
+	return nil
 }
 
 // RemovePushDevice stops notifications to one phone (sign out, switched off).
@@ -104,6 +110,9 @@ func (s Store) RemovePushDevice(device string) error {
 
 func (s Store) dropPushDevice(device, handle string) error {
 	list := s.pushDevices()
+	if s.Role == "cloud" && len(list) != 0 {
+		_ = s.recordIOSUsage()
+	}
 	kept := list[:0]
 	for _, d := range list {
 		if d.Device != device || (handle != "" && d.Handle != handle) {

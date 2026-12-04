@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"fennec/internal/account"
-	"fennec/internal/board"
 	"fennec/internal/chatlog"
 	"fennec/internal/cli"
 	"fennec/internal/commandstream"
@@ -253,6 +252,7 @@ type Sessions struct {
 
 	mu             sync.Mutex
 	client         *ssh.Client
+	iosUsage       *iosUsageAttempt
 	runtimeID      string
 	token          string
 	log            *chatlog.Reader // reads chats when the cloud's fennec-terminal is older
@@ -371,6 +371,7 @@ func (s *Sessions) connect(ctx context.Context) (*ssh.Client, string, error) {
 		return nil, "", err
 	}
 	if s.client != nil && s.token == token {
+		s.reportIOSUsageLocked(s.client)
 		return s.client, s.runtimeID, nil
 	}
 	if s.client != nil {
@@ -382,6 +383,7 @@ func (s *Sessions) connect(ctx context.Context) (*ssh.Client, string, error) {
 		return nil, "", err
 	}
 	s.client, s.runtimeID, s.token = connection, sharedID, token
+	s.reportIOSUsageLocked(connection)
 	s.oldTerminal = false // the Mac may have updated it since
 	s.rememberRuntime(sharedID)
 	return connection, sharedID, nil
@@ -521,6 +523,7 @@ func (s *Sessions) recheck(old *ssh.Client, done chan struct{}) {
 	if adopted {
 		old.Close()
 		s.client, s.runtimeID, s.token = d.client, d.id, d.token
+		s.reportIOSUsageLocked(d.client)
 		s.oldTerminal = false
 	}
 	s.mu.Unlock()
@@ -555,16 +558,7 @@ func (s *Sessions) Warm() {
 	defer cancel()
 	if client, _, err := s.connect(ctx); err == nil {
 		s.warmResident(client)
-		s.recordIOSUsage(ctx)
 	}
-}
-
-func (s *Sessions) recordIOSUsage(ctx context.Context) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	_, _, _ = s.runOnContext(ctx, func(string) (string, error) {
-		return boardScript(http.MethodPost, board.IOSUsagePath)
-	}, nil, false)
 }
 
 // warmResident starts the resident command server in the background. Until it
