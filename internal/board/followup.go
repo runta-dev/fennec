@@ -48,7 +48,7 @@ func (s Store) StartLeftovers() (int, error) {
 			item := c.sum
 			switch item.Status {
 			case LegacyQueued:
-			case NeedsYou, Review, Failed, Resolved:
+			case NeedsYou, Review, Delivering, Failed, Resolved:
 				// The cached summary says whether a follow-up is pending, so
 				// only those requests are read in full (FEN-275).
 				if !c.followUp {

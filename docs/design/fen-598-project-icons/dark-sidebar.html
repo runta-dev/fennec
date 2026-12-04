@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { overflow: hidden; }
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Noto Sans CJK SC", "Helvetica Neue", sans-serif;
+    padding: 28px 32px 32px;
+    -webkit-font-smoothing: antialiased;
+}
+.page-header {
+    margin-bottom: 22px;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 24px;
+}
+.page-title { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.page-desc { font-size: 13px; margin-top: 4px; opacity: 0.72; }
+.meta-tag { font-size: 12px; opacity: 0.6; white-space: nowrap; }
+.grid {
+    display: grid;
+    grid-template-columns: repeat(4, 308px);
+    gap: 20px;
+}
+.col-header { margin-bottom: 10px; min-height: 46px; }
+.col-title-row { display: flex; align-items: center; gap: 8px; }
+.col-title { font-size: 14.5px; font-weight: 700; }
+.badge {
+    font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 99px;
+    background: #f97316; color: #fff;
+}
+.col-sub { font-size: 12px; opacity: 0.68; margin-top: 3px; line-height: 1.35; }
+.sidebar {
+    border-radius: 14px;
+    border: 1px solid;
+    padding: 12px 10px 10px;
+}
+.traffic {
+    display: flex; gap: 7px; padding: 2px 6px 12px;
+}
+.traffic span {
+    width: 11px; height: 11px; border-radius: 50%; display: block;
+}
+.rail-list { display: flex; flex-direction: column; gap: 2px; }
+.rail-row {
+    height: 54px;
+    padding: 0 8px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+.icon-wrap {
+    width: 38px; height: 38px;
+    display: flex; align-items: center; justify-content: center;
+    position: relative; flex-shrink: 0;
+}
+.dot {
+    position: absolute;
+    right: 0px; bottom: 0px;
+    width: 8px; height: 8px;
+    border-radius: 50%;
+}
+.row-text { min-width: 0; flex: 1; }
+.row-name {
+    font-size: 13.5px; font-weight: 500;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    line-height: 1.3;
+}
+.row-preview {
+    font-size: 12px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    margin-top: 2px;
+    line-height: 1.3;
+}
+.fallback-strip {
+    margin-top: 10px;
+    padding: 10px 8px 2px;
+    border-top: 1px solid;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+}
+</style>
+</head>
+<body style="background:#070708;color:#f5f5f7;">
+    <div class="page-header">
+        <div>
+            <div class="page-title">FEN-598 项目图标高对比度方案 — 深色侧栏对比（#0e0e0e）</div>
+            <div class="page-desc">保留扁平矢量 SVG、50% 正圆、无阴影；主体放大至 62% 直径、增强圆润实心质感与底色饱和度（36 px 实际侧栏尺寸）</div>
+        </div>
+        <div class="meta-tag">7 个现有项目 · 实际尺寸 36 px</div>
+    </div>
+    <div class="grid">
+        
+    <div class="col">
+        <div class="col-header">
+            <div class="col-title-row">
+                <span class="col-title">旧版现状</span>
+                
+            </div>
+            <div class="col-sub">低饱和暗底/浅底 + 细线小图（50% 占比），对比度弱</div>
+        </div>
+        <div class="sidebar" style="background:#0e0e0e;border-color:#242424;">
+            <div class="traffic">
+                <span style="background:#ff5f57;"></span>
+                <span style="background:#febc2e;"></span>
+                <span style="background:#28c840;"></span>
+            </div>
+            <div class="rail-list">
+                
+            <div class="rail-row" style="background:#1f1f1f;">
+                <div class="icon-wrap"><img src="data:image/png;base64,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" width="36" height="36" style="border-radius:50%;display:block;flex-shrink:0;" /></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">Fennec</div>
+                    <div class="row-preview" style="color:#adadad;">我们生成的图标比较圆润，但是对比度不够…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><img src="data:image/png;base64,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" width="36" height="36" style="border-radius:50%;display:block;flex-shrink:0;" /><span class="dot" style="background:#f38d25;"></span></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">MacOS 配置</div>
+                    <div class="row-preview" style="color:#adadad;">剩下几项都要你亲手做或你来定，我这边…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><img src="data:image/png;base64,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" width="36" height="36" style="border-radius:50%;display:block;flex-shrink:0;" /></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">PrismTV</div>
+                    <div class="row-preview" style="color:#adadad;">Yes, in normal standby we can. The TV…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><img src="data:image/png;base64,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" width="36" height="36" style="border-radius:50%;display:block;flex-shrink:0;" /><span class="dot" style="background:#f38d25;"></span></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">DeepSeek部署</div>
+                    <div class="row-preview" style="color:#adadad;">好，这个项目先停下，在你说恢复之前我…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><img src="data:image/png;base64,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" width="36" height="36" style="border-radius:50%;display:block;flex-shrink:0;" /></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">Blog</div>
+                    <div class="row-preview" style="color:#adadad;">手机溢出检查已改成直接查 /zh/ 地址…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><div style="width:36px;height:36px;border-radius:50%;background:#45301c;color:#f6bd86;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:500;flex-shrink:0;line-height:1;">C</div></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">CLI acceptance FEN-551</div>
+                    <div class="row-preview" style="color:#adadad;">Correction on CLI-3: there won't be a F…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><div style="width:36px;height:36px;border-radius:50%;background:#45301c;color:#f6bd86;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:500;flex-shrink:0;line-height:1;">B</div><span class="dot" style="background:#5fc081;"></span></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">Browser acceptance</div>
+                    <div class="row-preview" style="color:#adadad;">这个项目看起来只是 FEN-559 的临时浏…</div>
+                </div>
+            </div>
+        
+            </div>
+            <div class="fallback-strip" style="border-color:#242424;color:#adadad;">
+                <span>无图标首字母：</span>
+                <div style="width:28px;height:28px;border-radius:50%;background:#45301c;color:#f6bd86;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;flex-shrink:0;line-height:1;">C</div>
+                <div style="width:28px;height:28px;border-radius:50%;background:#45301c;color:#f6bd86;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:500;flex-shrink:0;line-height:1;">B</div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col">
+        <div class="col-header">
+            <div class="col-title-row">
+                <span class="col-title">方案 A · 饱满纯色 + 白色实心</span>
+                <span class="badge">推荐</span>
+            </div>
+            <div class="col-sub">高饱和纯色正圆 + 62% 圆润白实心剪影，深浅通用</div>
+        </div>
+        <div class="sidebar" style="background:#0e0e0e;border-color:#242424;">
+            <div class="traffic">
+                <span style="background:#ff5f57;"></span>
+                <span style="background:#febc2e;"></span>
+                <span style="background:#28c840;"></span>
+            </div>
+            <div class="rail-list">
+                
+            <div class="rail-row" style="background:#1f1f1f;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#F97316"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <path fill="#FFFFFF" d="M4.2 3.2C3.3 2.7 2.4 3.4 2.6 4.4L4.3 12.1C4.5 16.3 7.8 20.6 12 21.4C16.2 20.6 19.5 16.3 19.7 12.1L21.4 4.4C21.6 3.4 20.7 2.7 19.8 3.2L14.5 6.4C13.7 6.1 12.9 6.0 12 6.0C11.1 6.0 10.3 6.1 9.5 6.4L4.2 3.2Z"/>
+        <circle cx="8.9" cy="12.6" r="1.45" fill="#F97316"/>
+        <circle cx="15.1" cy="12.6" r="1.45" fill="#F97316"/>
+        <ellipse cx="12" cy="16.5" rx="1.6" ry="1.15" fill="#F97316"/>
+    </g>
+    </svg></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">Fennec</div>
+                    <div class="row-preview" style="color:#adadad;">我们生成的图标比较圆润，但是对比度不够…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#526071"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="4" y="4.5" width="16" height="11.2" rx="2.4" fill="#FFFFFF"/>
+        <rect x="6.5" y="7" width="11" height="6.2" rx="1.1" fill="#526071"/>
+        <rect x="2" y="17.2" width="20" height="2.6" rx="1.3" fill="#FFFFFF"/>
+    </g>
+    </svg><span class="dot" style="background:#f38d25;"></span></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">MacOS 配置</div>
+                    <div class="row-preview" style="color:#adadad;">剩下几项都要你亲手做或你来定，我这边…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#EF4444"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="2.5" y="4" width="19" height="13.5" rx="3.2" fill="#FFFFFF"/>
+        <path fill="#EF4444" d="M12 7.5L15.8 14H8.2L12 7.5Z"/>
+        <rect x="7.5" y="19" width="9" height="2.2" rx="1.1" fill="#FFFFFF"/>
+    </g>
+    </svg></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">PrismTV</div>
+                    <div class="row-preview" style="color:#adadad;">Yes, in normal standby we can. The TV…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#2563EB"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="5.8" y="5.8" width="12.4" height="12.4" rx="2.8" fill="#FFFFFF"/>
+        <rect x="9.2" y="9.2" width="5.6" height="5.6" rx="1.2" fill="#2563EB"/>
+        <rect x="8.3" y="2.2" width="2.2" height="3.2" rx="1.1" fill="#FFFFFF"/>
+        <rect x="13.5" y="2.2" width="2.2" height="3.2" rx="1.1" fill="#FFFFFF"/>
+        <rect x="8.3" y="18.6" width="2.2" height="3.2" rx="1.1" fill="#FFFFFF"/>
+        <rect x="13.5" y="18.6" width="2.2" height="3.2" rx="1.1" fill="#FFFFFF"/>
+        <rect x="2.2" y="8.3" width="3.2" height="2.2" rx="1.1" fill="#FFFFFF"/>
+        <rect x="2.2" y="13.5" width="3.2" height="2.2" rx="1.1" fill="#FFFFFF"/>
+        <rect x="18.6" y="8.3" width="3.2" height="2.2" rx="1.1" fill="#FFFFFF"/>
+        <rect x="18.6" y="13.5" width="3.2" height="2.2" rx="1.1" fill="#FFFFFF"/>
+    </g>
+    </svg><span class="dot" style="background:#f38d25;"></span></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">DeepSeek部署</div>
+                    <div class="row-preview" style="color:#adadad;">好，这个项目先停下，在你说恢复之前我…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#16A34A"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <path fill="#FFFFFF" d="M16.2 3.1C17.1 2.2 18.6 2.2 19.5 3.1L20.9 4.5C21.8 5.4 21.8 6.9 20.9 7.8L10.2 18.5C9.7 19.0 9.1 19.3 8.4 19.5L4.1 20.6C3.3 20.8 2.6 20.1 2.8 19.3L3.9 15.0C4.1 14.3 4.4 13.7 4.9 13.2L16.2 3.1Z"/>
+        <line x1="13.4" y1="5.7" x2="18.3" y2="10.6" stroke="#16A34A" stroke-width="1.8" stroke-linecap="round"/>
+    </g>
+    </svg></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">Blog</div>
+                    <div class="row-preview" style="color:#adadad;">手机溢出检查已改成直接查 /zh/ 地址…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#DF9400"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="2.5" y="4" width="19" height="16" rx="3.4" fill="#FFFFFF"/>
+        <path fill="none" stroke="#DF9400" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" d="M6.8 9.2L10.3 12L6.8 14.8"/>
+        <line x1="12.2" y1="14.8" x2="17.2" y2="14.8" stroke="#DF9400" stroke-width="2.3" stroke-linecap="round"/>
+    </g>
+    </svg></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">CLI acceptance FEN-551</div>
+                    <div class="row-preview" style="color:#adadad;">Correction on CLI-3: there won't be a F…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#7C3AED"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="2.5" y="4" width="19" height="16" rx="3.4" fill="#FFFFFF"/>
+        <circle cx="6.2" cy="7.3" r="1.0" fill="#7C3AED"/>
+        <circle cx="9.2" cy="7.3" r="1.0" fill="#7C3AED"/>
+        <rect x="5" y="10.2" width="14" height="7.3" rx="1.5" fill="#7C3AED"/>
+    </g>
+    </svg><span class="dot" style="background:#5fc081;"></span></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">Browser acceptance</div>
+                    <div class="row-preview" style="color:#adadad;">这个项目看起来只是 FEN-559 的临时浏…</div>
+                </div>
+            </div>
+        
+            </div>
+            <div class="fallback-strip" style="border-color:#242424;color:#adadad;">
+                <span>无图标首字母：</span>
+                <div style="width:28px;height:28px;border-radius:50%;background:#DF9400;color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;line-height:1;">C</div>
+                <div style="width:28px;height:28px;border-radius:50%;background:#7C3AED;color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;line-height:1;">B</div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col">
+        <div class="col-header">
+            <div class="col-title-row">
+                <span class="col-title">方案 B · 高亮糖果底 + 深墨实心</span>
+                
+            </div>
+            <div class="col-sub">Grok Bot 质感：高亮糖果纯色 + #141416 深墨实心</div>
+        </div>
+        <div class="sidebar" style="background:#0e0e0e;border-color:#242424;">
+            <div class="traffic">
+                <span style="background:#ff5f57;"></span>
+                <span style="background:#febc2e;"></span>
+                <span style="background:#28c840;"></span>
+            </div>
+            <div class="rail-list">
+                
+            <div class="rail-row" style="background:#1f1f1f;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#FF9B38"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <path fill="#141416" d="M4.2 3.2C3.3 2.7 2.4 3.4 2.6 4.4L4.3 12.1C4.5 16.3 7.8 20.6 12 21.4C16.2 20.6 19.5 16.3 19.7 12.1L21.4 4.4C21.6 3.4 20.7 2.7 19.8 3.2L14.5 6.4C13.7 6.1 12.9 6.0 12 6.0C11.1 6.0 10.3 6.1 9.5 6.4L4.2 3.2Z"/>
+        <circle cx="8.9" cy="12.6" r="1.45" fill="#FF9B38"/>
+        <circle cx="15.1" cy="12.6" r="1.45" fill="#FF9B38"/>
+        <ellipse cx="12" cy="16.5" rx="1.6" ry="1.15" fill="#FF9B38"/>
+    </g>
+    </svg></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">Fennec</div>
+                    <div class="row-preview" style="color:#adadad;">我们生成的图标比较圆润，但是对比度不够…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#9BA8B8"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="4" y="4.5" width="16" height="11.2" rx="2.4" fill="#141416"/>
+        <rect x="6.5" y="7" width="11" height="6.2" rx="1.1" fill="#9BA8B8"/>
+        <rect x="2" y="17.2" width="20" height="2.6" rx="1.3" fill="#141416"/>
+    </g>
+    </svg><span class="dot" style="background:#f38d25;"></span></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">MacOS 配置</div>
+                    <div class="row-preview" style="color:#adadad;">剩下几项都要你亲手做或你来定，我这边…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#FF5A67"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="2.5" y="4" width="19" height="13.5" rx="3.2" fill="#141416"/>
+        <path fill="#FF5A67" d="M12 7.5L15.8 14H8.2L12 7.5Z"/>
+        <rect x="7.5" y="19" width="9" height="2.2" rx="1.1" fill="#141416"/>
+    </g>
+    </svg></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">PrismTV</div>
+                    <div class="row-preview" style="color:#adadad;">Yes, in normal standby we can. The TV…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#4DA6FF"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="5.8" y="5.8" width="12.4" height="12.4" rx="2.8" fill="#141416"/>
+        <rect x="9.2" y="9.2" width="5.6" height="5.6" rx="1.2" fill="#4DA6FF"/>
+        <rect x="8.3" y="2.2" width="2.2" height="3.2" rx="1.1" fill="#141416"/>
+        <rect x="13.5" y="2.2" width="2.2" height="3.2" rx="1.1" fill="#141416"/>
+        <rect x="8.3" y="18.6" width="2.2" height="3.2" rx="1.1" fill="#141416"/>
+        <rect x="13.5" y="18.6" width="2.2" height="3.2" rx="1.1" fill="#141416"/>
+        <rect x="2.2" y="8.3" width="3.2" height="2.2" rx="1.1" fill="#141416"/>
+        <rect x="2.2" y="13.5" width="3.2" height="2.2" rx="1.1" fill="#141416"/>
+        <rect x="18.6" y="8.3" width="3.2" height="2.2" rx="1.1" fill="#141416"/>
+        <rect x="18.6" y="13.5" width="3.2" height="2.2" rx="1.1" fill="#141416"/>
+    </g>
+    </svg><span class="dot" style="background:#f38d25;"></span></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">DeepSeek部署</div>
+                    <div class="row-preview" style="color:#adadad;">好，这个项目先停下，在你说恢复之前我…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#34D97B"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <path fill="#141416" d="M16.2 3.1C17.1 2.2 18.6 2.2 19.5 3.1L20.9 4.5C21.8 5.4 21.8 6.9 20.9 7.8L10.2 18.5C9.7 19.0 9.1 19.3 8.4 19.5L4.1 20.6C3.3 20.8 2.6 20.1 2.8 19.3L3.9 15.0C4.1 14.3 4.4 13.7 4.9 13.2L16.2 3.1Z"/>
+        <line x1="13.4" y1="5.7" x2="18.3" y2="10.6" stroke="#34D97B" stroke-width="1.8" stroke-linecap="round"/>
+    </g>
+    </svg></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">Blog</div>
+                    <div class="row-preview" style="color:#adadad;">手机溢出检查已改成直接查 /zh/ 地址…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#FFD13B"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="2.5" y="4" width="19" height="16" rx="3.4" fill="#141416"/>
+        <path fill="none" stroke="#FFD13B" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" d="M6.8 9.2L10.3 12L6.8 14.8"/>
+        <line x1="12.2" y1="14.8" x2="17.2" y2="14.8" stroke="#FFD13B" stroke-width="2.3" stroke-linecap="round"/>
+    </g>
+    </svg></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">CLI acceptance FEN-551</div>
+                    <div class="row-preview" style="color:#adadad;">Correction on CLI-3: there won't be a F…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#B794FF"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="2.5" y="4" width="19" height="16" rx="3.4" fill="#141416"/>
+        <circle cx="6.2" cy="7.3" r="1.0" fill="#B794FF"/>
+        <circle cx="9.2" cy="7.3" r="1.0" fill="#B794FF"/>
+        <rect x="5" y="10.2" width="14" height="7.3" rx="1.5" fill="#B794FF"/>
+    </g>
+    </svg><span class="dot" style="background:#5fc081;"></span></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">Browser acceptance</div>
+                    <div class="row-preview" style="color:#adadad;">这个项目看起来只是 FEN-559 的临时浏…</div>
+                </div>
+            </div>
+        
+            </div>
+            <div class="fallback-strip" style="border-color:#242424;color:#adadad;">
+                <span>无图标首字母：</span>
+                <div style="width:28px;height:28px;border-radius:50%;background:#FFD13B;color:#141416;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;line-height:1;">C</div>
+                <div style="width:28px;height:28px;border-radius:50%;background:#B794FF;color:#141416;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;line-height:1;">B</div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col">
+        <div class="col-header">
+            <div class="col-title-row">
+                <span class="col-title">方案 C · 纯色底 + 粗圆双层描边</span>
+                
+            </div>
+            <div class="col-sub">高饱和纯色正圆 + 2.2 粗白描边与 24% 柔白填充</div>
+        </div>
+        <div class="sidebar" style="background:#0e0e0e;border-color:#242424;">
+            <div class="traffic">
+                <span style="background:#ff5f57;"></span>
+                <span style="background:#febc2e;"></span>
+                <span style="background:#28c840;"></span>
+            </div>
+            <div class="rail-list">
+                
+            <div class="rail-row" style="background:#1f1f1f;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#F76B15"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <path fill="#FFFFFF" fill-opacity="0.24" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+              d="M4.2 3.8L5.2 12.2C5.4 16.0 8.3 19.6 12 20.4C15.7 19.6 18.6 16.0 18.8 12.2L19.8 3.8L14.4 7.2C13.6 7.0 12.8 6.9 12 6.9C11.2 6.9 10.4 7.0 9.6 7.2L4.2 3.8Z"/>
+        <circle cx="9.2" cy="12.8" r="1.1" fill="#FFFFFF"/>
+        <circle cx="14.8" cy="12.8" r="1.1" fill="#FFFFFF"/>
+    </g>
+    </svg></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">Fennec</div>
+                    <div class="row-preview" style="color:#adadad;">我们生成的图标比较圆润，但是对比度不够…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#586575"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="4.5" y="5" width="15" height="10.5" rx="2" fill="#FFFFFF" fill-opacity="0.24" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+        <line x1="2.5" y1="18.8" x2="21.5" y2="18.8" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round"/>
+    </g>
+    </svg><span class="dot" style="background:#f38d25;"></span></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">MacOS 配置</div>
+                    <div class="row-preview" style="color:#adadad;">剩下几项都要你亲手做或你来定，我这边…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#E5484D"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="3" y="4.5" width="18" height="12.5" rx="2.6" fill="#FFFFFF" fill-opacity="0.24" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
+        <path fill="#FFFFFF" d="M12 7.8L15.1 13.4H8.9L12 7.8Z"/>
+        <line x1="8" y1="20" x2="16" y2="20" stroke="#FFFFFF" stroke-width="2.3" stroke-linecap="round"/>
+    </g>
+    </svg></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">PrismTV</div>
+                    <div class="row-preview" style="color:#adadad;">Yes, in normal standby we can. The TV…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#2578F5"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="6.5" y="6.5" width="11" height="11" rx="2.2" fill="#FFFFFF" fill-opacity="0.24" stroke="#FFFFFF" stroke-width="2.2"/>
+        <rect x="10" y="10" width="4" height="4" rx="0.8" fill="#FFFFFF"/>
+        <path stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" d="M9.5 3V6M14.5 3V6M9.5 18V21M14.5 18V21M3 9.5H6M3 14.5H6M18 9.5H21M18 14.5H21"/>
+    </g>
+    </svg><span class="dot" style="background:#f38d25;"></span></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">DeepSeek部署</div>
+                    <div class="row-preview" style="color:#adadad;">好，这个项目先停下，在你说恢复之前我…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#1FA855"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <path fill="#FFFFFF" fill-opacity="0.24" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"
+              d="M16.5 3.6C17.3 2.8 18.6 2.8 19.4 3.6L20.4 4.6C21.2 5.4 21.2 6.7 20.4 7.5L9.8 18.1L4 19.8L5.7 14L16.5 3.6Z"/>
+        <line x1="13.8" y1="6.3" x2="17.7" y2="10.2" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/>
+    </g>
+    </svg></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">Blog</div>
+                    <div class="row-preview" style="color:#adadad;">手机溢出检查已改成直接查 /zh/ 地址…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#E5A000"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="3" y="4.5" width="18" height="15" rx="2.8" fill="#FFFFFF" fill-opacity="0.24" stroke="#FFFFFF" stroke-width="2.2"/>
+        <path fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M7.2 9.6L10.4 12.1L7.2 14.6"/>
+        <line x1="12.4" y1="14.6" x2="16.8" y2="14.6" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+    </g>
+    </svg></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">CLI acceptance FEN-551</div>
+                    <div class="row-preview" style="color:#adadad;">Correction on CLI-3: there won't be a F…</div>
+                </div>
+            </div>
+        
+            <div class="rail-row" style="background:transparent;">
+                <div class="icon-wrap"><svg xmlns="http://www.w3.org/2000/svg" width="36" height="36" viewBox="0 0 256 256" style="border-radius:50%;display:block;flex-shrink:0;">
+        <circle cx="128" cy="128" r="128" fill="#8E4EC6"/>
+        <g transform="translate(48 48) scale(6.666667)">
+        <rect x="3" y="4.5" width="18" height="15" rx="2.8" fill="#FFFFFF" fill-opacity="0.24" stroke="#FFFFFF" stroke-width="2.2"/>
+        <line x1="3.5" y1="9.5" x2="20.5" y2="9.5" stroke="#FFFFFF" stroke-width="2.0"/>
+        <circle cx="6.6" cy="7" r="0.9" fill="#FFFFFF"/>
+        <circle cx="9.6" cy="7" r="0.9" fill="#FFFFFF"/>
+    </g>
+    </svg><span class="dot" style="background:#5fc081;"></span></div>
+                <div class="row-text">
+                    <div class="row-name" style="color:#fafafa;">Browser acceptance</div>
+                    <div class="row-preview" style="color:#adadad;">这个项目看起来只是 FEN-559 的临时浏…</div>
+                </div>
+            </div>
+        
+            </div>
+            <div class="fallback-strip" style="border-color:#242424;color:#adadad;">
+                <span>无图标首字母：</span>
+                <div style="width:28px;height:28px;border-radius:50%;background:#E5A000;color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;line-height:1;">C</div>
+                <div style="width:28px;height:28px;border-radius:50%;background:#8E4EC6;color:#FFFFFF;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex-shrink:0;line-height:1;">B</div>
+            </div>
+        </div>
+    </div>
+    
+    </div>
+</body>
+</html>

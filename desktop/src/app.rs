@@ -2613,7 +2613,7 @@ impl FennecWindow {
             "failed" => 1,
             "review" => 2,
             "unknown" => 3,
-            "working" => 4,
+            "working" | "delivering" => 4,
             _ => 5,
         };
         shown.sort_by_key(|r| group(&r.status));

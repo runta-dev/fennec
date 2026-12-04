@@ -10,10 +10,13 @@ Preserve existing source changes, user credentials, cloud sessions, and unrelate
 For feature and bug-fix threads, write and review code, then push main without
 running tests or compiling. Compilation belongs to the shared main batch
 pipeline, and `fennec-macos-delivery` installs each successful package on the
-user's MacBook in the background. Wait with `scripts/wait-delivered.sh <sha>`,
-then hand the thread to the user with the installed version; they accept on the
-installed app. Do not wait for scripted screenshots, installed acceptance,
-Jarvis capacity or nightly. Complete tests run only in `Nightly tests`, whose
+user's MacBook in the background. Report `fennec-terminal thread reply pushed
+<sha>` right after the push and end the session; do not wait for the build or
+its installation (no `scripts/wait-delivered.sh`). Fennec moves the thread to
+review once the installed build contains the commit, and wakes only the thread
+whose commit broke a batch build (FEN-878); the user accepts on the installed
+app. Do not wait for scripted screenshots, installed acceptance, Jarvis
+capacity or nightly. Complete tests run only in `Nightly tests`, whose
 failures file their own fixes. This supersedes per-change build/test and
 acceptance steps elsewhere in this skill (FEN-789, FEN-847).
 

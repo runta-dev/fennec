@@ -13,7 +13,7 @@ import (
 // closeUsage explains `thread reply … done`, which needs a reason (FEN-220).
 const closeUsage = `usage: thread reply <project> <number> <agent> <run> done "<reason>" (an optional last message on stdin); the reason must not be empty. Close only requests that came in through a channel and needed no code change; the owner's own requests and work that changed code are reported with resolved`
 
-const agentUsage = "usage: thread read <project> <number> | thread help [form|threads] | thread progress <project> <number> <agent> <run> (text on stdin) | thread reply <project> <number> <agent> <run> <you|resolved|failed> (text on stdin) | thread reply <project> <number> <agent> <run> done <reason> (optional message on stdin) | thread new <project> <number> <agent> <run> (title line, then body, on stdin) | thread link <project> <number> <agent> <run> <KEY-n> [related|duplicate|none] | thread merge <project> <number> <agent> <run> <KEY-n> | thread released <project> <number> <agent> <run> <version> | thread project <project> | thread describe <project> <number> <agent> <run> (description on stdin) | thread icon <project> <number> <agent> <run> <file.svg> [colour] | thread threads <project> | thread list <project> | thread retry <project> <number>"
+const agentUsage = "usage: thread read <project> <number> | thread help [form|threads] | thread progress <project> <number> <agent> <run> (text on stdin) | thread reply <project> <number> <agent> <run> <you|resolved|failed> (text on stdin) | thread reply <project> <number> <agent> <run> pushed <sha> (report on stdin) | thread reply <project> <number> <agent> <run> done <reason> (optional message on stdin) | thread new <project> <number> <agent> <run> (title line, then body, on stdin) | thread link <project> <number> <agent> <run> <KEY-n> [related|duplicate|none] | thread merge <project> <number> <agent> <run> <KEY-n> | thread released <project> <number> <agent> <run> <version> | thread project <project> | thread describe <project> <number> <agent> <run> (description on stdin) | thread icon <project> <number> <agent> <run> <file.svg> [colour] | thread threads <project> | thread list <project> | thread retry <project> <number>"
 
 // FormHelp is the inline form format for `thread form`. Run prompts point at
 // `thread help form` instead of carrying it (FEN-857); it keeps every rule
@@ -95,6 +95,10 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 	// thread project / describe / icon: the project's description and icon
 	// (FEN-267).
 	if ok, err := agentProjectCommand(s, args, in, out); ok {
+		return err
+	}
+	// thread delivered / build-failed: the delivery lane (FEN-878).
+	if ok, err := deliveryCommand(s, args, in, out); ok {
 		return err
 	}
 	if len(args) != 3 && len(args) != 5 && len(args) != 6 && len(args) != 7 {
@@ -210,7 +214,10 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 		return json.NewEncoder(out).Encode(RequestForAgent(r))
 	}
 	// `reply` takes an outcome; only done also takes a reason (FEN-220).
-	if args[0] != "reply" || len(args) < 6 || (len(args) == 7) != (args[5] == Done) {
+	if args[0] != "reply" || len(args) < 6 || (len(args) == 7) != (args[5] == Done || args[5] == Pushed) {
+		if args[0] == "reply" && len(args) >= 6 && args[5] == Pushed {
+			return fmt.Errorf("usage: thread reply pushed <sha> (report on stdin): the commit you pushed to main")
+		}
 		if args[0] == "reply" && len(args) >= 6 && args[5] == Done {
 			return errors.New(closeUsage)
 		}
@@ -221,7 +228,12 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 		return err
 	}
 	var r Request
-	if args[5] == Done {
+	if args[5] == Pushed {
+		r, err = s.CompletePushed(args[1], n, args[4], args[3], string(b), args[6])
+		if errors.Is(err, ErrInvalid) && !ValidCommit(args[6]) {
+			return fmt.Errorf("%q is not a commit sha: thread reply pushed <sha>, with the full or short lowercase sha you pushed to main", args[6])
+		}
+	} else if args[5] == Done {
 		r, err = s.Close(args[1], n, args[4], args[3], string(b), args[6])
 		if errors.Is(err, ErrInvalid) {
 			return errors.New(closeUsage)

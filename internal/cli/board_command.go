@@ -228,7 +228,7 @@ func fenThreadCommand(args []string, output io.Writer) error {
 		return fenThreadProject(method, scope, args, output)
 	}
 	if len(args) != 3 && len(args) != 6 && len(args) != 7 && !(len(args) == 5 && (args[0] == "form" || args[0] == "secret-use" || args[0] == "progress" || args[0] == "new")) {
-		return fmt.Errorf("usage: fen thread [--cloud] read <project> <number> | help [form|threads] | progress <project> <number> <agent> <session> (text on stdin) | reply <project> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <project> <number> <agent> <session> done <reason> (optional message on stdin) | new <project> <number> <agent> <session> (title line, then body, on stdin) | link <project> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <project> <number> <agent> <session> <KEY-n> | released <project> <number> <agent> <session> <version> | project <project> | // fen thread project|describe|icon: <project> <number> <agent> <session> (description on stdin) | icon <project> <number> <agent> <session> <file.svg> [colour] | threads <project> | list <project> | retry <project> <number>")
+		return fmt.Errorf("usage: fen thread [--cloud] read <project> <number> | help [form|threads] | progress <project> <number> <agent> <session> (text on stdin) | reply <project> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <project> <number> <agent> <session> pushed <sha> (text on stdin) | reply <project> <number> <agent> <session> done <reason> (optional message on stdin) | new <project> <number> <agent> <session> (title line, then body, on stdin) | link <project> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <project> <number> <agent> <session> <KEY-n> | released <project> <number> <agent> <session> <version> | project <project> | // fen thread project|describe|icon: <project> <number> <agent> <session> (description on stdin) | icon <project> <number> <agent> <session> <file.svg> [colour] | threads <project> | list <project> | retry <project> <number>")
 	}
 	n, err := strconv.Atoi(args[2])
 	if err != nil || n < 1 {
@@ -255,7 +255,7 @@ func fenThreadCommand(args []string, output io.Writer) error {
 		body = map[string]string{"agent": args[3], "session": args[4], "body": string(text)}
 		verb = "POST"
 		path += "/progress"
-	} else if args[0] == "reply" && (len(args) == 6 && args[5] != board.Done || len(args) == 7 && args[5] == board.Done) {
+	} else if args[0] == "reply" && (len(args) == 6 && args[5] != board.Done && args[5] != board.Pushed || len(args) == 7 && (args[5] == board.Done || args[5] == board.Pushed)) {
 		if !board.Agents[args[3]] {
 			return fmt.Errorf("invalid agent")
 		}
@@ -270,6 +270,10 @@ func fenThreadCommand(args []string, output io.Writer) error {
 				return fmt.Errorf("thread reply ... done needs a reason")
 			}
 			reply["reason"] = args[6]
+		}
+		if args[5] == board.Pushed {
+			// The commit pushed to main (FEN-878).
+			reply["commit"] = args[6]
 		}
 		body = reply
 		verb = "POST"

@@ -306,6 +306,8 @@ struct BoardRequest: Codable, Hashable, Identifiable {
 
 enum RequestStatus: String, CaseIterable {
     case working, unknown, you, review, failed, resolved
+    /// Pushed to main, waiting for the batch build to be installed (FEN-878).
+    case delivering
 
     /// The board's status word. There is no Queued status any more (FEN-332):
     /// a request is working from the moment it is created, so a legacy
@@ -323,12 +325,13 @@ enum RequestStatus: String, CaseIterable {
         case .review: L10n.text("desktop.review")
         case .failed: L10n.text("desktop.failed")
         case .resolved: L10n.text("desktop.resolved")
+        case .delivering: L10n.text("desktop.delivering")
         }
     }
     var color: Color {
         switch self {
         case .resolved: Theme.fg3
-        case .working, .unknown: Theme.working
+        case .working, .unknown, .delivering: Theme.working
         case .you, .review: Theme.accent
         case .failed: Theme.danger
         }

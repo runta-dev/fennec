@@ -75,7 +75,7 @@ func recordRun(r *Request, state string, now time.Time) {
 	}
 	run := &r.Runs[len(r.Runs)-1]
 	run.State = state
-	if state == Resolved || state == Failed || state == NeedsYou {
+	if state == Resolved || state == Failed || state == NeedsYou || state == Pushed {
 		run.Finished = &now
 	}
 }
@@ -97,7 +97,7 @@ func requestBefore(a, b Summary) bool {
 			return 1
 		case Review:
 			return 2
-		case Working:
+		case Working, Delivering:
 			return 3
 		default:
 			return 4
@@ -225,6 +225,16 @@ func (s Store) Complete(project string, n int, session, agent, body, outcome str
 	return s.complete(project, n, session, agent, body, outcome, "")
 }
 
+// CompletePushed is the agent's report that it pushed commit to main
+// (FEN-878, delivery.go): the thread waits for delivery, or goes to review
+// at once in a project without a delivery lane.
+func (s Store) CompletePushed(project string, n int, session, agent, body, commit string) (Request, error) {
+	if !ValidCommit(commit) {
+		return Request{}, ErrInvalid
+	}
+	return s.complete(project, n, session, agent, body, Pushed, commit)
+}
+
 // Close is an agent marking its request done itself, which it may do only
 // when the request needed no code change: already fixed, a duplicate, spam,
 // not a bug (FEN-220). Work that changed code goes to Review through
@@ -258,9 +268,24 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	if r.Session != session || r.Agent != agent || r.Stop != nil && r.Stop.Session == r.ExecutionSession() {
 		return r, ErrConflict
 	}
+	// A pushed commit (FEN-878) carries its sha in reason's place; without a
+	// delivery lane it is an ordinary hand-over for review.
+	commit := ""
+	if outcome == Pushed {
+		commit, reason = reason, ""
+		p, err := s.Project(project)
+		if err != nil {
+			return r, err
+		}
+		if p.Delivery != DeliveryBatch {
+			outcome = Resolved
+		}
+	}
 	// An agent cannot mark a request done; its finished work awaits review.
 	status := outcome
 	switch outcome {
+	case Pushed:
+		status = Delivering
 	case Resolved:
 		status = Review
 	case Done:
@@ -286,6 +311,9 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	// session near the end counts as delivered to this run, so the answer to
 	// it can only come from this run, after its first reply.
 	if outcome != Done && r.reportedBy(session) {
+		if commit != "" {
+			r.Push = &Push{Commit: commit, At: s.now()}
+		}
 		return s.addReply(project, n, r, agent, body, outcome, previews...)
 	}
 	// A stalled run's agent may still answer late (e.g. after a background
@@ -293,12 +321,12 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	if r.Status != Working && r.Status != Unknown && !r.Stalled() {
 		return r, ErrConflict
 	}
-	if outcome != NeedsYou && outcome != Resolved && outcome != Failed && outcome != Done {
+	if outcome != NeedsYou && outcome != Resolved && outcome != Failed && outcome != Done && outcome != Pushed {
 		return r, ErrInvalid
 	}
 	// Only handing over for review waits on the release and replies; a
 	// close with a reason (Done) does not (FEN-230).
-	if outcome == Resolved && FeedbackMissing(r) != "" {
+	if (outcome == Resolved || outcome == Pushed) && FeedbackMissing(r) != "" {
 		return r, ErrFeedbackPending
 	}
 	if (outcome != Done || body != "") && !validText(body, maxBody) || len(r.Messages) >= 2000 {
@@ -319,6 +347,10 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	}
 	// The agent's reply proves the run started; an unconfirmed-input note is stale.
 	r.Status, r.Updated, r.Failure = status, now, ""
+	r.Push = nil
+	if commit != "" {
+		r.Push = &Push{Commit: commit, At: now}
+	}
 	clearQuestion(&r)
 	if !pending {
 		r.Delivered = id
@@ -678,12 +710,12 @@ func (r Request) reportedBy(session string) bool {
 		return false
 	}
 	switch last.State {
-	case Resolved, Failed, NeedsYou:
+	case Resolved, Failed, NeedsYou, Pushed:
 	default:
 		return false
 	}
 	switch r.Status {
-	case Review, NeedsYou, Failed:
+	case Review, NeedsYou, Failed, Delivering:
 		return true
 	}
 	return false
@@ -692,13 +724,13 @@ func (r Request) reportedBy(session string) bool {
 // addReply appends another reply from the run that already reported. Its
 // outcome replaces the earlier one.
 func (s Store) addReply(project string, n int, r Request, agent, body, outcome string, previews ...PreviewReference) (Request, error) {
-	if outcome != NeedsYou && outcome != Resolved && outcome != Failed {
+	if outcome != NeedsYou && outcome != Resolved && outcome != Failed && outcome != Pushed {
 		return r, ErrInvalid
 	}
 	if !validText(body, maxBody) || len(r.Messages) >= 2000 {
 		return r, ErrInvalid
 	}
-	if outcome == Resolved && FeedbackMissing(r) != "" {
+	if (outcome == Resolved || outcome == Pushed) && FeedbackMissing(r) != "" {
 		return r, ErrFeedbackPending
 	}
 	now := s.now()
@@ -707,8 +739,13 @@ func (s Store) addReply(project string, n int, r Request, agent, body, outcome s
 	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews})
 	r.Updated = now
 	status := outcome
-	if outcome == Resolved {
+	switch outcome {
+	case Resolved:
 		status = Review
+	case Pushed:
+		status = Delivering
+	default:
+		r.Push = nil
 	}
 	r.Status, r.Failure, r.Delivered = status, "", id
 	clearQuestion(&r)
