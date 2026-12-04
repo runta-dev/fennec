@@ -1552,7 +1552,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 case .success(let value): self.render("providerResponse", [id, value])
                 case .failure(let error):
                     let message = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-                    self.render("providerResponse", [id, ["error": message.isEmpty ? true : message]])
+                    let payload: [String: Any] = message.isEmpty ? ["error": true] : ["error": message]
+                    self.render("providerResponse", [id, payload])
                 }
             }
             return
