@@ -23,6 +23,7 @@ var fixtures = map[string]string{
 	"internal/board/action_entry.go":                   "multilingual login intent detection (FEN-703)",
 	"internal/board/action_entry_test.go":              "multilingual login request fixtures (FEN-703)",
 	"internal/board/external_history_test.go":          "multilingual external-history formatting fixtures (FEN-795, FEN-818)",
+	"internal/board/fix_title_test.go":                 "multibyte monitor fix titles cut on UTF-8 boundaries (FEN-888)",
 	"internal/agents/owner/action_entry_test.go":       "worker-to-owner language handoff fixtures (FEN-703)",
 	"desktop/src/app/main_channel/forms_tests.rs":      "multilingual message form wrapping fixtures (FEN-556)",
 	"ios/Fennec/Projects/MessageFormView.swift":        "debug-only multilingual message form wrapping fixture (FEN-556)",
