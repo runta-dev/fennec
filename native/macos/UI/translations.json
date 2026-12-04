@@ -42,8 +42,6 @@
     "ui.provider_kind_removed_hint": {"en-US":"still signed in","zh-CN":"仍保持登录","zh-TW":"仍保持登入","ja":"サインインしたまま","ko":"로그인 유지 중"},
     "ui.provider_add_back": {"en-US":"Add it back","zh-CN":"重新添加","zh-TW":"重新新增","ja":"元に戻す","ko":"다시 추가"},
     "ui.provider_add_back_title": {"en-US":"Its accounts and model picks as they were","zh-CN":"恢复原来的账号和模型选择","zh-TW":"恢復原本的帳號和模型選擇","ja":"アカウントとモデルの選択を元どおりに","ko":"계정과 모델 선택을 그대로 복원"},
-    "ui.provider_kind_partners": {"en-US":"Partners","zh-CN":"合作伙伴","zh-TW":"合作夥伴","ja":"パートナー","ko":"파트너"},
-    "ui.provider_kind_partners_hint": {"en-US":"Magpie's sponsors","zh-CN":"Magpie 的赞助商","zh-TW":"Magpie 的贊助商","ja":"Magpie のスポンサー","ko":"Magpie 후원사"},
     "ui.provider_kind_vendors": {"en-US":"Vendors","zh-CN":"模型厂商","zh-TW":"模型廠商","ja":"ベンダー","ko":"공급업체"},
     "ui.provider_kind_vendors_hint": {"en-US":"the makers' own APIs","zh-CN":"厂商官方 API","zh-TW":"廠商官方 API","ja":"メーカー公式 API","ko":"제조사 공식 API"},
     "ui.provider_kind_relays": {"en-US":"Relays","zh-CN":"中转","zh-TW":"中轉","ja":"リレー","ko":"릴레이"},

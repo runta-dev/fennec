@@ -563,9 +563,9 @@ function providerAddSection(parent, title, hint) {
 // Only presets Magpie adds from a key alone: endpoints, Vertex AI, local
 // servers and another computer's Magpie need its full editor.
 function providerKeyPreset(preset) {
-  if (!['vendor', 'relay', 'partner'].includes(preset.kind)) return false;
+  // Magpie's sponsors (kind "partner") are never listed: Fennec doesn't advertise for Magpie (#3855)
+  if (!['vendor', 'relay'].includes(preset.kind)) return false;
   if (preset.endpoint || preset.vertex || preset.id === 'remote-magpie') return false;
-  if (preset.kind === 'partner' && preset.langs?.length && !preset.langs.some(item => item === language || item === language.split('-')[0])) return false;
   return Boolean(preset.chat || preset.responses || preset.anthropic || preset.gemini);
 }
 
@@ -683,7 +683,7 @@ function drawProviderAdd(sheet, searching = false) {
   const presets = (providerManagement?.presets || []).filter(providerKeyPreset);
   const chinaOf = preset => presets.find(item => item.id === preset.id + '-cn');
   const globalOf = preset => preset.id.endsWith('-cn') && presets.find(item => item.id === preset.id.slice(0, -3));
-  for (const [kind, title, hint] of [['partner', 'provider_kind_partners', 'provider_kind_partners_hint'], ['vendor', 'provider_kind_vendors', 'provider_kind_vendors_hint'], ['relay', 'provider_kind_relays', 'provider_kind_relays_hint']]) {
+  for (const [kind, title, hint] of [['vendor', 'provider_kind_vendors', 'provider_kind_vendors_hint'], ['relay', 'provider_kind_relays', 'provider_kind_relays_hint']]) {
     const rows = presets.filter(preset => preset.kind === kind && !globalOf(preset))
       .map(preset => [preset, chinaOf(preset)].filter(Boolean))
       .filter(pair => pair.some(preset => matches(preset.name, preset.short, preset.id, preset.chat || preset.responses || preset.anthropic)));
