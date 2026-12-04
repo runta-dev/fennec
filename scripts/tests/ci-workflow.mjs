@@ -41,6 +41,7 @@ test("static checks run periodically on main without nightly in the name", () =>
   assert.doesNotMatch(nameMatch[1], /nightly/i);
   assert.match(staticChecks, /^  schedule:/m);
   assert.match(staticChecks, /^  workflow_dispatch:/m);
+  assert.match(staticChecks, /cancel-in-progress: false/);
   assert.match(staticChecks, /make check-gofmt/);
   assert.match(staticChecks, /make check-english/);
   assert.match(staticChecks, /make check-vet/);
