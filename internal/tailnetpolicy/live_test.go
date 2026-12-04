@@ -242,9 +242,6 @@ unix_socket: /var/run/headscale/headscale.sock
 			t.Fatalf("peer isolation failed for %s: got %v want %v", source.name, visible, expected)
 		}
 		t.Logf("%s %s: exactly %d own-tenant peers", source.tenant, source.role, len(visible))
-		if source.role == "personal" && source.tenant != "unassigned-admin" {
-			continue
-		}
 		for _, target := range endpoints {
 			if target.name == source.name {
 				continue
