@@ -9,8 +9,8 @@ const ADVANCE_MS = 2500;
 const COPIES = 3;
 const wrap = (i: number, n: number) => ((i % n) + n) % n;
 
-// Horizontal, snap-to-card row of the eight Wrapped personas, in the
-// 16Personalities / Spotify Listening Personality style. The list is
+// Horizontal, snap-to-card row of the eight personas of Your Year with
+// Agents, in the 16Personalities / Spotify Listening Personality style. The list is
 // rendered three times and the row rests in the middle copy; after any
 // scroll settles outside it, the position jumps by one copy to the same
 // card, so the row loops with no end. The active dot fills like a story
@@ -95,21 +95,21 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
   const pick = (i: number) => { rebase(); goTo(count + i); };
 
   return (
-    <section className="wrapped-personas-section" aria-label="Wrapped personas" onMouseEnter={() => hold("hover", true)} onMouseLeave={() => hold("hover", false)} onTouchStart={() => hold("hover", true)} onTouchEnd={() => hold("hover", false)} onFocus={() => hold("focus", true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold("focus", false); }}>
-      <div className="wrapped-personas" ref={scroller}>
+    <section className="year-personas-section" aria-label="Personas in Your Year with Agents" onMouseEnter={() => hold("hover", true)} onMouseLeave={() => hold("hover", false)} onTouchStart={() => hold("hover", true)} onTouchEnd={() => hold("hover", false)} onFocus={() => hold("focus", true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold("focus", false); }}>
+      <div className="year-personas" ref={scroller}>
         <ul>
           {Array.from({ length: COPIES }, (_, copy) => personas.map((p) => (
             <li key={copy + "-" + p.id} aria-hidden={copy === 1 ? undefined : true}>
-              <img src={"/wrapped/personas/" + p.id + ".webp"} width="320" height="320" alt="" draggable={false} />
+              <img src={"/year/personas/" + p.id + ".webp"} width="320" height="320" alt="" draggable={false} />
               <h2>{p.name}</h2>
               <p>{p.line}</p>
             </li>
           )))}
         </ul>
       </div>
-      <div className={"wrapped-persona-nav" + (auto ? " auto" : "") + (paused ? " held" : "")} style={{ "--advance": ADVANCE_MS + "ms" } as CSSProperties}>
-        <button type="button" className="wrapped-persona-arrow" aria-label="Previous persona" onClick={() => nudge(-1)}><ChevronLeft size={18} aria-hidden/></button>
-        <div className="wrapped-persona-dots" role="tablist" aria-label="Personas">
+      <div className={"year-persona-nav" + (auto ? " auto" : "") + (paused ? " held" : "")} style={{ "--advance": ADVANCE_MS + "ms" } as CSSProperties}>
+        <button type="button" className="year-persona-arrow" aria-label="Previous persona" onClick={() => nudge(-1)}><ChevronLeft size={18} aria-hidden/></button>
+        <div className="year-persona-dots" role="tablist" aria-label="Personas">
         {personas.map((p, i) => (
           <button
             key={p.id}
@@ -124,7 +124,7 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
           </button>
         ))}
         </div>
-        <button type="button" className="wrapped-persona-arrow" aria-label="Next persona" onClick={() => nudge(1)}><ChevronRight size={18} aria-hidden/></button>
+        <button type="button" className="year-persona-arrow" aria-label="Next persona" onClick={() => nudge(1)}><ChevronRight size={18} aria-hidden/></button>
       </div>
     </section>
   );

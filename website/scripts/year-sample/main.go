@@ -1,7 +1,7 @@
 //go:build ignore
 
-// Command wrapped-sample regenerates the demo cards on the website's Wrapped
-// page (website/public/wrapped/wrapped-*.webp). It writes synthetic Codex,
+// Command year-sample regenerates the demo cards on the website's Your Year
+// with Agents page (website/public/year/*.webp). It writes synthetic Codex,
 // Claude Code and Cursor logs for one made-up Conductor year (2B tokens) into
 // a temporary home, runs them through the real wrapped.Collect and
 // render.Write, and converts six of the PNG cards to webp with local Chrome.
@@ -9,10 +9,13 @@
 //
 // From the repo root:
 //
-//	go run website/scripts/wrapped-sample/main.go
+//	go run website/scripts/year-sample/main.go
+//
+// Run it from a checkout whose internal/wrapped is the shipping renderer
+// (the current cards come from main 60fea2a7), then copy the webps here.
 //
 // Flags: -out (PNG dir, outside the repo; default a temp dir), -chrome (path),
-// -site (where the webps go; default website/public/wrapped). On Linux the
+// -site (where the webps go; default website/public/year). On Linux the
 // cards fall back to Inter (trailer/web/fonts), loaded through a temporary
 // fontconfig so nothing is installed.
 package main
@@ -47,12 +50,12 @@ var tokenTarget = map[string]int64{
 
 // webp files on the site, by card ID.
 var siteCards = map[string]string{
-	"tokens":          "wrapped-tokens.webp",
-	"words":           "wrapped-words.webp",
-	"crew":            "wrapped-crew.webp",
-	"rhythm":          "wrapped-rhythm.webp",
-	"models_by_agent": "wrapped-models-by-agent.webp",
-	"persona":         "wrapped-persona.webp",
+	"tokens":          "tokens.webp",
+	"words":           "words.webp",
+	"crew":            "crew.webp",
+	"rhythm":          "rhythm.webp",
+	"models_by_agent": "models-by-agent.webp",
+	"persona":         "persona.webp",
 }
 
 var loc = time.FixedZone("demo", -8*3600)
@@ -78,14 +81,14 @@ type sess struct {
 func main() {
 	out := flag.String("out", "", "PNG output dir (outside the repo or gitignored); default a temp dir")
 	chrome := flag.String("chrome", "", "Chrome path; default render.FindChrome")
-	site := flag.String("site", "website/public/wrapped", "where the webp cards go")
+	site := flag.String("site", "website/public/year", "where the webp cards go")
 	flag.Parse()
 
 	// Keep the fixture hermetic: no agent home overrides from this machine.
 	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "GROK_HOME", "CURSOR_CONFIG_DIR"} {
 		os.Setenv(k, "")
 	}
-	home, err := os.MkdirTemp("", "wrapped-sample-home-")
+	home, err := os.MkdirTemp("", "year-sample-home-")
 	check(err)
 	defer os.RemoveAll(home)
 
@@ -138,7 +141,7 @@ func main() {
 
 	dir := *out
 	if dir == "" {
-		dir, err = os.MkdirTemp("", "wrapped-sample-out-")
+		dir, err = os.MkdirTemp("", "year-sample-out-")
 		check(err)
 	}
 	useInter(home)
@@ -361,13 +364,13 @@ func toWebP(chrome, png, dst string) {
 const i=new Image();i.onload=()=>{const c=document.createElement('canvas');c.width=720;c.height=1280;
 const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(i,0,0,720,1280);document.getElementById('o').textContent=c.toDataURL('image/webp',0.82)};
 i.src='data:image/png;base64,` + base64.StdEncoding.EncodeToString(raw) + `';</script>`
-	tmp, err := os.CreateTemp("", "wrapped-webp-*.html")
+	tmp, err := os.CreateTemp("", "year-webp-*.html")
 	check(err)
 	defer os.Remove(tmp.Name())
 	_, err = tmp.WriteString(page)
 	check(err)
 	check(tmp.Close())
-	profile, err := os.MkdirTemp("", "wrapped-webp-profile-")
+	profile, err := os.MkdirTemp("", "year-webp-profile-")
 	check(err)
 	defer os.RemoveAll(profile)
 	dom, err := exec.Command(chrome, "--headless=new", "--no-sandbox", "--disable-gpu", "--user-data-dir="+profile,
@@ -389,6 +392,6 @@ func check(err error) {
 }
 
 func fail(format string, args ...any) {
-	fmt.Fprintf(os.Stderr, "wrapped-sample: "+format+"\n", args...)
+	fmt.Fprintf(os.Stderr, "year-sample: "+format+"\n", args...)
 	os.Exit(1)
 }
