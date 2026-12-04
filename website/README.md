@@ -89,6 +89,7 @@ UI themes; its blue accent must remain blue.
 
 ## Hosting
 
-Production domains are https://fennec.runta.com (canonical) and
-https://runfennec.com (alias), managed by `deploy/worker.toml`.
+Production domains are https://runfennec.com (canonical: page metadata, the
+sitemap and share previews all use it) and https://fennec.runta.com (alias),
+managed by `deploy/worker.toml`.
 `npm run preview` serves built assets through local Wrangler on port 4188.

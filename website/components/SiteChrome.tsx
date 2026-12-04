@@ -9,10 +9,10 @@ export type Brand = { name: string; sub?: string; logo: string; home: string; na
 
 // Links are absolute ("/self-hosted/") so they work from every page. Fennec's
 // header shows no nav links (only the wordmark, theme toggle and Download);
-// its footer links Year with Agents, Self-hosted, GitHub, Runta and Privacy.
+// its footer links Self-hosted, Year with Agents, GitHub, Runta and Privacy.
 export const fennecBrand: Brand = {
   name: 'Fennec', logo: '/fennec.svg', home: '/',
-  nav: [{ label: 'Year with Agents', href: '/year/', tag: 'New' }, { label: 'Self-hosted', href: '/self-hosted/' }],
+  nav: [{ label: 'Self-hosted', href: '/self-hosted/' }, { label: 'Year with Agents', href: '/year/' }],
 };
 
 function Wordmark({ brand, size }: { brand: Brand; size: number }) {

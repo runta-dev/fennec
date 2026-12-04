@@ -85,7 +85,7 @@ body { overflow-x:clip; }
   footer > div { flex-wrap:wrap; gap:12px 20px; }
 }
 /* "New" pill after a header nav label (SiteChrome nav item `tag`). */
-.nav-tag { font-size:10px; font-weight:500; line-height:1; padding:3px 6px; border-radius:999px; color:color-mix(in srgb, var(--amber) 55%, var(--text)); background:color-mix(in srgb, var(--amber) 16%, transparent); }
+.nav-tag { margin-left:6px; font-size:10px; font-weight:500; line-height:1; padding:3px 6px; border-radius:999px; color:color-mix(in srgb, var(--amber) 55%, var(--text)); background:color-mix(in srgb, var(--amber) 16%, transparent); }
 
 /* Self-hosted intro (app/self-hosted/page.tsx): your Mac and your server as two
    flat cards joined by one SSH line, labelled with the pinned key, with a dot

@@ -80,7 +80,8 @@ new_sqlite_classes = ["DownloadLimiter", "UsageMeter"]
 pattern = "fennec.runta.com"
 custom_domain = true
 
-# runfennec.com is the same site (an alias; fennec.runta.com stays canonical).
+# runfennec.com is the same site and the canonical address (see README.md);
+# fennec.runta.com above stays as an alias.
 [[routes]]
 pattern = "runfennec.com"
 custom_domain = true

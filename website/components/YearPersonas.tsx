@@ -2,18 +2,29 @@
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
-export type PersonaTile = { id: string; name: string; line: string };
+export type PersonaTile = { id: string; name: string; line: string; set: string; rest: string };
 export type RecapCard = { id: string; src: string; alt: string };
 
 const ADVANCE_MS = 3200;
 // The generated sample cards (public/year/*.webp) are a Conductor year.
 const SAMPLE_PERSONA = "conductor";
 
-// Cards that differ by persona; a persona's own copies live in /year/<id>/.
-// Tokens is one of them because a solo persona's card does not say "crew";
-// the token total is the same in every sample year, since a persona does not
-// depend on how much anyone used their agents. Words and notes are shared.
-const PERSONA_CARDS: Record<string, string> = { tokens: "tokens", persona: "persona", rhythm: "rhythm", crew: "crew", models_by_agent: "by-agent models" };
+// A persona's own cards live in /year/<id>/. The persona and words cards are
+// each persona's own (how much someone writes is the brief/chatty axis), and
+// so is the playbook, whose tips fire on that year's numbers;
+// tokens, crew and rhythm come from its set and by-agent and notes from its
+// rest (both in page.tsx), so a step along the row swaps only the cards that
+// read differently.
+const OWN_CARDS = ["persona", "words", "advice"];
+const SET_CARDS = ["tokens", "crew", "rhythm"];
+const CARD_NAMES: Record<string, string> = { tokens: "tokens", words: "words", crew: "crew", rhythm: "rhythm", models_by_agent: "by-agent models", persona: "persona", notes: "notes", advice: "playbook" };
+
+// The picture of card for persona p: its own copy when have lists one, else null (the Conductor's).
+const ownSrc = (card: RecapCard, p: PersonaTile, have: string[]) => {
+  const from = OWN_CARDS.includes(card.id) ? p.id : SET_CARDS.includes(card.id) ? p.set : p.rest;
+  const file = card.src.slice(card.src.lastIndexOf("/") + 1);
+  return from !== SAMPLE_PERSONA && have.includes(from + "/" + file) ? "/year/" + from + "/" + file : null;
+};
 
 const art = (id: string) => "/year/personas/" + id + ".webp";
 const article = (name: string) => (/^[aeiou]/i.test(name) ? "an" : "a");
@@ -23,7 +34,7 @@ const article = (name: string) => (/^[aeiou]/i.test(name) ? "an" : "a");
 // below. The spotlight walks the row until the visitor hovers, focuses or
 // taps a persona, then it stays where they put it. The recap's subtitle and persona
 // card follow the spotlight.
-export default function YearPersonas({ personas, cards, sampled }: { personas: PersonaTile[]; cards: RecapCard[]; sampled: string[] }) {
+export default function YearPersonas({ personas, cards, have }: { personas: PersonaTile[]; cards: RecapCard[]; have: string[] }) {
   const [active, setActive] = useState(SAMPLE_PERSONA);
   const touched = useRef(false);
   const visible = useRef(true);
@@ -46,6 +57,17 @@ export default function YearPersonas({ personas, cards, sampled }: { personas: P
     return () => window.clearInterval(timer);
   }, [personas]);
 
+  // Fetch every card a pick can show ahead of time, so a swap never shows a gap.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      for (const p of personas) for (const card of cards) {
+        const src = ownSrc(card, p, have);
+        if (src) new Image().src = src;
+      }
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [personas, cards, have]);
+
   const shown = personas.find((p) => p.id === active) ?? personas[0];
 
   const pick = (id: string) => {
@@ -55,8 +77,8 @@ export default function YearPersonas({ personas, cards, sampled }: { personas: P
 
   // The card as this persona's year shows it, or null to keep the Conductor one.
   const own = (card: RecapCard) => {
-    if (shown.id === SAMPLE_PERSONA || !PERSONA_CARDS[card.id] || !sampled.includes(shown.id)) return null;
-    return { src: card.src.replace("/year/", "/year/" + shown.id + "/"), alt: "Sample " + PERSONA_CARDS[card.id] + " card from " + article(shown.name) + " " + shown.name + " year" };
+    const src = ownSrc(card, shown, have);
+    return src ? { src, alt: "Sample " + CARD_NAMES[card.id] + " card from " + article(shown.name) + " " + shown.name + " year" } : null;
   };
 
   return <>
@@ -78,20 +100,16 @@ export default function YearPersonas({ personas, cards, sampled }: { personas: P
           <h2>{shown.name}</h2>
           <p>{shown.line}</p>
         </div>
-        <p className="year-lineup-guess">Big year or small, one of these is you. <a href="#year-get">Get your recap</a></p>
       </div>
     </section>
 
     <section className="year-recap">
-      <p className="year-recap-lead">This is your recap.</p>
       <p className="year-recap-sub">A sample year from {article(shown.name)} {shown.name}. Demo numbers, not a real person.</p>
       <ul className="year-cards" style={{ "--n": cards.length } as CSSProperties}>
         {cards.map((card, i) => (
           <li key={card.id} style={{ "--i": i } as CSSProperties}>
-            {own(card) ? (
-              <img key={shown.id} className={card.id === "persona" ? "year-card-swap" : "year-card-fade"} src={own(card)!.src} width="720" height="1280" alt={own(card)!.alt}/>
-            ) : card.id === "persona" && shown.id !== SAMPLE_PERSONA ? (
-              // Stand-in until this persona has its own generated cards.
+            {card.id === "persona" && shown.id !== SAMPLE_PERSONA && !own(card) ? (
+              // Stand-in for a persona whose own cards have not been generated.
               <div className="year-card-standin" key={shown.id} role="img" aria-label={"Sample persona card: Alex, you're the " + shown.name}>
                 <span className="year-card-standin-label"><i>07</i> / YOUR TITLE</span>
                 <img src={art(shown.id)} width="320" height="320" alt="" draggable={false}/>
@@ -100,7 +118,9 @@ export default function YearPersonas({ personas, cards, sampled }: { personas: P
                 <span className="year-card-standin-line">{shown.line}</span>
               </div>
             ) : (
-              <img className={card.id === "persona" ? "year-card-swap" : undefined} src={card.src} width="720" height="1280" alt={card.alt}/>
+              // Only the persona card remounts (and so animates); the others keep
+              // their element, so a new picture replaces the old one in place.
+              <img key={card.id === "persona" ? shown.id : undefined} className={card.id === "persona" ? "year-card-swap" : undefined} src={own(card)?.src ?? card.src} width="720" height="1280" alt={own(card)?.alt ?? card.alt}/>
             )}
           </li>
         ))}

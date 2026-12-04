@@ -5,7 +5,7 @@ export const metadata = {
   alternates: { canonical: '/privacy/' },
   title: 'Privacy Policy — Fennec',
   description: 'What Fennec for Mac, Fennec for iPhone and the Fennec cloud computer collect, why, who else handles it, and how to delete it.',
-  openGraph: { url: 'https://fennec.runta.com/privacy/', title: 'Fennec Privacy Policy', description: 'What Fennec collects, why, and how to delete it.', type: 'website', siteName: 'Fennec', images: [{ url: '/fennec.svg', alt: 'Fennec' }] },
+  openGraph: { url: 'https://runfennec.com/privacy/', title: 'Fennec Privacy Policy', description: 'What Fennec collects, why, and how to delete it.', type: 'website', siteName: 'Fennec', images: [{ url: '/fennec.svg', alt: 'Fennec' }] },
 };
 
 // Keep this page true to the code: ios/Fennec (camera, Keychain, UserDefaults,

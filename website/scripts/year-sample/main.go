@@ -7,12 +7,17 @@
 // render.Write, and converts six of the PNG cards to webp with local Chrome.
 // Every number is demo data, not a real person.
 //
-// -persona picks another of the eight personas. The year keeps the same 2B
-// tokens and the same agents, and changes only what the persona rule reads:
-// the hours (night), whether sessions overlap across agents (squad) and how
-// long the prompts are (chatty). For those it writes only the cards that
-// differ by persona (tokens, persona, rhythm, crew, by-agent) into
-// <site>/<persona>/; the page shares the Conductor's words and notes cards.
+// -persona all regenerates every card on the page in one go:
+//
+//	go run website/scripts/year-sample/main.go -persona all
+//
+// -persona picks another of the eight personas and writes its cards
+// into <site>/<persona>/. The token total differs by year and on purpose does
+// not follow the persona (see yearTokens). What makes the persona is what the
+// persona rule reads: the hours (night), how long the prompts are
+// (chatty), and the crew. A squad year runs Codex, Claude, Cursor and Kimi side
+// by side. A solo year is one agent, one session after another (Claude Code by
+// day, Codex by night), so a person with a single agent sees a year like theirs.
 //
 // From the repo root:
 //
@@ -48,19 +53,27 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// Token totals per agent; they add up to exactly 2B.
-var tokenTarget = map[string]int64{
-	"codex":  1_000_000_000,
-	"claude": 600_000_000,
-	"cursor": 400_000_000,
+// tokenTarget is the token total per agent; main sets it from yearTokens.
+var tokenTarget map[string]int64
+
+// yearTokens is the year's token total for persona p. The totals are mixed on
+// purpose so that they do not follow the persona: the biggest year is a solo
+// one, and two of the four fall under a billion, where the recap keeps the
+// total off the persona card and leads with leverage instead. A brief persona
+// and its chatty twin share a total, as they share their tokens card on the page.
+func yearTokens(p wrapped.Persona) int64 {
+	switch {
+	case !p.Night && !p.Squad:
+		return 180_000_000
+	case !p.Night:
+		return 2_000_000_000
+	case p.Squad:
+		return 650_000_000
+	}
+	return 4_100_000_000
 }
 
 // webp files on the site, by card ID.
-// personaCards are the cards that differ by persona; other personas get only
-// these. Tokens is here because its lead line drops "crew" for a solo persona
-// (the total is the same 2B in every year).
-var personaCards = map[string]bool{"tokens": true, "persona": true, "rhythm": true, "crew": true, "models_by_agent": true}
-
 var siteCards = map[string]string{
 	"tokens":          "tokens.webp",
 	"words":           "words.webp",
@@ -69,6 +82,7 @@ var siteCards = map[string]string{
 	"models_by_agent": "models-by-agent.webp",
 	"persona":         "persona.webp",
 	"notes":           "notes.webp",
+	"advice":          "playbook.webp",
 }
 
 var loc = time.FixedZone("demo", -8*3600)
@@ -95,8 +109,12 @@ func main() {
 	out := flag.String("out", "", "PNG output dir (outside the repo or gitignored); default a temp dir")
 	chrome := flag.String("chrome", "", "Chrome path; default render.FindChrome")
 	site := flag.String("site", "website/public/year", "where the webp cards go")
-	want := flag.String("persona", "conductor", "persona ID from internal/wrapped/persona.go")
+	want := flag.String("persona", "conductor", "persona ID from internal/wrapped/persona.go, or all for every persona in turn")
 	flag.Parse()
+	if *want == "all" {
+		all(*out, *chrome, *site)
+		return
+	}
 	who := wrapped.PersonaByID(*want)
 	if who.ID == "" {
 		fail("unknown persona %q", *want)
@@ -110,6 +128,14 @@ func main() {
 	check(err)
 	defer os.RemoveAll(home)
 
+	// A squad splits the year's tokens across Codex, Claude and Cursor (Kimi
+	// keeps no local token counts); a solo year gives them all to its one agent.
+	only := soloAgent(who)
+	total := yearTokens(who)
+	tokenTarget = map[string]int64{"codex": total / 2, "claude": total * 3 / 10, "cursor": total - total/2 - total*3/10}
+	if only != "" {
+		tokenTarget = map[string]int64{only: total}
+	}
 	sessions := plan(who)
 	assistant := map[string]int{}
 	for _, s := range sessions {
@@ -138,7 +164,10 @@ func main() {
 	fmt.Printf("persona: %s\n", r.Persona.Persona)
 	fmt.Printf("total tokens: %d\n", r.Total.Tokens.Total)
 	for _, a := range []string{"codex", "claude", "cursor", "kimi"} {
-		st := r.Agents[a]
+		st, ok := r.Agents[a]
+		if !ok {
+			continue
+		}
 		var tok int64
 		if st.Tokens != nil {
 			tok = st.Tokens.Total
@@ -156,18 +185,24 @@ func main() {
 	if r.Persona.Persona != who.ID {
 		fail("persona is %q, want %s", r.Persona.Persona, who.ID)
 	}
-	if r.Total.Tokens.Total != 2_000_000_000 {
-		fail("total tokens %d, want 2000000000", r.Total.Tokens.Total)
+	if r.Total.Tokens.Total != total {
+		fail("total tokens %d, want %d", r.Total.Tokens.Total, total)
 	}
-	if !hasTokens {
-		fail("persona highlights have no total_tokens")
+	// The total shows on the persona card only from a billion up.
+	if hasTokens != (total >= 1_000_000_000) {
+		fail("total_tokens on the persona card: %v, with %d tokens", hasTokens, total)
 	}
-	r.ApplyAskResults([]wrapped.AgentQuote{
+	var quotes []wrapped.AgentQuote
+	for _, q := range []wrapped.AgentQuote{
 		{Agent: "codex", Line: "Thanks for the clear asks all year. Shipping with you never gets old."},
 		{Agent: "claude", Line: "You always bring the thoughtful questions and keep the whole build calm."},
 		{Agent: "cursor", Line: "Fast handoffs, tight edits, and clean diffs. Always ready for the next ship."},
-	}, nil)
-
+	} {
+		if only == "" || q.Agent == only {
+			quotes = append(quotes, q)
+		}
+	}
+	r.ApplyAskResults(quotes, nil)
 	dir := *out
 	if dir == "" {
 		dir, err = os.MkdirTemp("", "year-sample-out-")
@@ -187,13 +222,32 @@ func main() {
 	for n, c := range r.Cards {
 		fmt.Printf("card %d: %s\n", n+1, c.ID)
 		name, ok := siteCards[c.ID]
-		if !ok || who.ID != "conductor" && !personaCards[c.ID] {
+		if !ok {
 			continue
 		}
 		png := filepath.Join(dir, fmt.Sprintf("card-%d.png", n+1))
 		dst := filepath.Join(dstDir, name)
 		toWebP(path, png, dst)
 		fmt.Printf("%s -> %s\n", png, dst)
+	}
+}
+
+// all regenerates every persona's cards, one run of this program each, so
+// each year starts from a clean slate. It stops at the first that fails.
+func all(out, chrome, site string) {
+	for _, p := range wrapped.Personas {
+		args := []string{"-persona", p.ID, "-site", site}
+		if out != "" {
+			args = append(args, "-out", filepath.Join(out, p.ID))
+		}
+		if chrome != "" {
+			args = append(args, "-chrome", chrome)
+		}
+		cmd := exec.Command(os.Args[0], args...)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			fail("%s: %v", p.ID, err)
+		}
 	}
 }
 
@@ -206,7 +260,7 @@ func main() {
 func plan(p wrapped.Persona) []sess {
 	rng := rand.New(rand.NewPCG(2026, 141))
 	if !p.Squad {
-		return planSolo(rng, p)
+		return planSolo(rng, p, soloAgent(p))
 	}
 	var out []sess
 	n := 0
@@ -262,11 +316,21 @@ func plan(p wrapped.Persona) []sess {
 	return out
 }
 
-// planSolo is a year with one agent at a time: sessions on a day run back to
-// back, never side by side, and Codex takes most of the prompts, so no squad
-// rule holds. Claude, Cursor and Kimi still get a little work, which keeps the
-// agents and token totals the same as the squad years.
-func planSolo(rng *rand.Rand, p wrapped.Persona) []sess {
+// soloAgent is the one agent of a solo persona's year, or "" for a squad.
+func soloAgent(p wrapped.Persona) string {
+	switch {
+	case p.Squad:
+		return ""
+	case p.Night:
+		return "codex"
+	}
+	return "claude"
+}
+
+// planSolo is a year with one agent: every session is agent's, and the
+// sessions on a day run back to back, never side by side, so no squad rule
+// holds.
+func planSolo(rng *rand.Rand, p wrapped.Persona, agent string) []sess {
 	var out []sess
 	n := 0
 	for d := time.Date(2026, 1, 5, 0, 0, 0, 0, loc); d.Before(time.Date(2026, 11, 26, 0, 0, 0, 0, loc)); d = d.AddDate(0, 0, 1) {
@@ -274,29 +338,18 @@ func planSolo(rng *rand.Rand, p wrapped.Persona) []sess {
 		if wd == time.Sunday || wd == time.Saturday && rng.IntN(6) != 0 || wd != time.Saturday && rng.IntN(100) < 14 {
 			continue
 		}
-		day := []string{"codex", "codex", "claude", "codex", "cursor", "codex"}
+		sessions := 5 + rng.IntN(2)
 		if wd == time.Tuesday || d.Month() == time.March {
-			day = append(day, "codex")
-		}
-		if rng.IntN(3) == 0 {
-			day = append(day, "kimi")
+			sessions++
 		}
 		start := 9 + rng.IntN(2)
 		if p.Night {
 			start = 20 + rng.IntN(3)
 		}
 		t := d.Add(time.Duration(start)*time.Hour + time.Duration(rng.IntN(40))*time.Minute)
-		for _, agent := range day {
+		for i := 0; i < sessions; i++ {
 			n++
-			turns := 2 + rng.IntN(3)
-			switch agent {
-			case "cursor":
-				turns = 1 + rng.IntN(2)
-			case "codex":
-				turns = 5 + rng.IntN(4)
-			case "kimi":
-				turns = 1
-			}
+			turns := 4 + rng.IntN(4)
 			s := sess{agent: agent, id: fmt.Sprintf("%s-%04d", agent, n)}
 			for k := 0; k < turns; k++ {
 				s.msgs = append(s.msgs, msg{when: t, text: prompt(rng, agent, k == 0, p.Chatty), model: model(agent, rng)})

@@ -5,7 +5,7 @@ export const metadata = {
   alternates: { canonical: '/self-hosted/' },
   title: 'Fennec Self-hosted — Run cloud agents on a machine you control.',
   description: 'Run a self-hosted Fennec deployment on Linux with Docker. No Runta account needed: your Mac connects straight to the server over SSH.',
-  openGraph: { url: 'https://fennec.runta.com/self-hosted/', title: 'Fennec Self-hosted', description: 'Run self-hosted cloud agents on Linux, paired with your Mac in one command.', type: 'website', siteName: 'Fennec', images: [{ url: '/fennec.svg', alt: 'Fennec' }] },
+  openGraph: { url: 'https://runfennec.com/self-hosted/', title: 'Fennec Self-hosted', description: 'Run self-hosted cloud agents on Linux, paired with your Mac in one command.', type: 'website', siteName: 'Fennec', images: [{ url: '/fennec.svg', alt: 'Fennec' }] },
 };
 
 // Self-hosting is part of Fennec, not a separate app: the same header,
