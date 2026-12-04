@@ -27,7 +27,7 @@ impl FennecWindow {
         if status(&computer.state) != Status::Live {
             return None;
         }
-        if self.covers_panes() {
+        if self.covers_inline_computers() {
             return Some(div().w(px(640.0)).max_w_full().aspect_ratio(16.0 / 9.0).rounded(px(12.0)).bg(c("f_line")).into_any_element());
         }
         let id = computer.id.clone();

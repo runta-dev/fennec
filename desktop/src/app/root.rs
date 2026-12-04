@@ -82,9 +82,14 @@ impl FennecWindow {
     /// the panes. The Sessions summary doesn't count: it sits beside the
     /// list, over the channel. FEN-430 lifts a sliding card only when false.
     pub(crate) fn covers_panes(&self) -> bool {
-        self.prefix
+        self.covers_inline_computers()
             || !self.leaving.is_empty()
             || self.context_menu.is_some()
+    }
+
+    pub(super) fn covers_inline_computers(&self) -> bool {
+        self.prefix
+            || self.leaving.iter().any(|leaving| leaving.covers_inline_computers())
             || self.new_project.is_some()
             || self.session_modal.is_some()
             || self.ingestion_modal.is_some()

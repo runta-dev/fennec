@@ -29,6 +29,12 @@ pub(super) struct Leaving {
     duration: Duration,
 }
 
+impl Leaving {
+    pub(super) fn covers_inline_computers(&self) -> bool {
+        !matches!(&self.ghost, Ghost::Menu(_))
+    }
+}
+
 /// Puts `value` in the field `slot` picks while `draw` runs, then takes it
 /// back out, restoring what the field held. None if `draw` cleared it.
 fn lend<T>(

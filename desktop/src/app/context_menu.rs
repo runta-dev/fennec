@@ -778,9 +778,9 @@ impl FennecWindow {
                 .bg(c("popover"))
                 .border_1()
                 .border_color(c("border"))
+                .child(canvas(|_, _, _| {}, |bounds, _, window, _| super::computer::occlude_menu(Some(bounds), window)).absolute().inset_0())
                 .when(live, |d| {
                     d.occlude()
-                        .child(canvas(|_, _, _| {}, |bounds, _, window, _| super::computer::occlude_menu(Some(bounds), window)).absolute().inset_0())
                         .on_mouse_down_out(
                             cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)),
                         )
@@ -873,9 +873,9 @@ impl FennecWindow {
             .border_1()
             .border_color(c("f_text").opacity(0.08))
             .shadow_lg()
+            .child(canvas(|_, _, _| {}, |bounds, _, window, _| super::computer::occlude_menu(Some(bounds), window)).absolute().inset_0())
             .when(live, |d| {
                 d.occlude()
-                    .child(canvas(|_, _, _| {}, |bounds, _, window, _| super::computer::occlude_menu(Some(bounds), window)).absolute().inset_0())
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)))
             })
             .children(menu.items.iter().enumerate().map(|(index, item)| {
