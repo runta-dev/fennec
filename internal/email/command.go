@@ -87,10 +87,10 @@ func pollCommand(ctx context.Context, home string, args []string, stdout io.Writ
 	switch {
 	case errors.Is(err, ErrSignedOut):
 		fmt.Fprintln(os.Stderr, "gmail: signed out; waiting for sign-in")
-		return nil
+		return err
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "gmail: %v\n", err)
-		return nil
+		return err
 	}
 	var skipped []string
 	for why, n := range res.Skipped {

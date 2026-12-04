@@ -52,6 +52,8 @@ browser-keepalive-google and fennec-analytics. All nine remained active and thei
 watch declarations matched the pre-change SHA256 values. No command, cadence,
 state directory, checkpoint, pending event or delivery receipt was reset.
 Their existing supervisor and message ingestion continue running them as Routines.
+Gmail poll failures now return an error to ordinary routine health instead of
+depending on the deleted connection-status writer to expose a failed read.
 Old connection JSON is ignored; no connection state is emitted by the new board.
 Private deployment scripts may still write legacy metadata; it is no longer read
 or used by the product. Existing private connection-followup and local-registration
