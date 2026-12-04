@@ -19,14 +19,14 @@ const wrap = (i: number, n: number) => ((i % n) + n) % n;
 export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }) {
   const scroller = useRef<HTMLDivElement>(null);
   const pos = useRef(0);
+  const pending = useRef(-1);
   const reduce = useRef(false);
   const count = personas.length;
-  const [activeSlot, setActiveSlot] = useState(count);
-  const [arrived, setArrived] = useState(false);
+  const [active, setActive] = useState(0);
+  const [arrivedSlot, setArrivedSlot] = useState(-1);
   const [cycle, setCycle] = useState(0);
   const [auto, setAuto] = useState(false);
   const [paused, setPaused] = useState(false);
-  const active = wrap(activeSlot, count);
 
   const cardStep = () => {
     const el = scroller.current;
@@ -37,19 +37,23 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
     return (item as HTMLElement).offsetWidth + gap;
   };
 
+  const centerDelta = (el: HTMLDivElement, item: Element) => {
+    const er = el.getBoundingClientRect();
+    const ir = item.getBoundingClientRect();
+    return ir.left + ir.width / 2 - (er.left + er.width / 2);
+  };
+
   const centerLeft = (el: HTMLDivElement, index: number) => {
-    const item = el.querySelectorAll("li")[index] as HTMLElement | undefined;
-    return item ? item.offsetLeft + item.offsetWidth / 2 - el.clientWidth / 2 : 0;
+    const item = el.querySelectorAll("li")[index];
+    return item ? el.scrollLeft + centerDelta(el, item) : 0;
   };
 
   const nearestCenter = (el: HTMLDivElement) => {
     const items = el.querySelectorAll("li");
-    const mid = el.scrollLeft + el.clientWidth / 2;
     let best = pos.current;
     let bestDist = Infinity;
     for (let i = 0; i < items.length; i++) {
-      const li = items[i] as HTMLElement;
-      const dist = Math.abs(li.offsetLeft + li.offsetWidth / 2 - mid);
+      const dist = Math.abs(centerDelta(el, items[i]));
       if (dist < bestDist) { bestDist = dist; best = i; }
     }
     return best;
@@ -70,11 +74,12 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
     const el = scroller.current;
     if (!el) return;
     pos.current = index;
+    setArrivedSlot(-1);
+    pending.current = !instant && !reduce.current ? index : -1;
     el.scrollTo({ left: centerLeft(el, index), behavior: instant || reduce.current ? "auto" : "smooth" });
-    setActiveSlot(index);
-    if (!instant && !reduce.current) setArrived(true);
+    setActive(wrap(index, count));
     setCycle((c) => c + 1);
-  }, []);
+  }, [count]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -89,13 +94,30 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
     let timer = 0;
     const settle = () => {
       const next = nearestCenter(el);
+      if (pending.current >= 0) {
+        const slot = pending.current;
+        pending.current = -1;
+        if (next === slot && !reduce.current) setArrivedSlot(slot);
+        return;
+      }
       if (next === pos.current) return;
       pos.current = next;
       rebase();
-      setActiveSlot(pos.current);
-      if (!reduce.current) setArrived(true);
+      setActive(wrap(pos.current, count));
+      if (!reduce.current) setArrivedSlot(pos.current);
     };
-    const onScroll = () => { window.clearTimeout(timer); timer = window.setTimeout(settle, 120); };
+    const onScroll = () => {
+      if (pending.current >= 0) {
+        const target = el.querySelectorAll("li")[pending.current];
+        if (target && Math.abs(centerDelta(el, target)) <= 2) {
+          const slot = pending.current;
+          pending.current = -1;
+          setArrivedSlot(slot);
+        }
+      }
+      window.clearTimeout(timer);
+      timer = window.setTimeout(settle, 120);
+    };
     const onResize = () => { el.scrollLeft = centerLeft(el, pos.current); };
     el.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onResize);
@@ -122,7 +144,7 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
           {Array.from({ length: COPIES }, (_, copy) => personas.map((p, i) => {
             const slot = copy * count + i;
             return (
-              <li key={copy + "-" + p.id} data-persona={p.id} className={arrived && activeSlot === slot ? "is-active" : undefined} aria-hidden={copy === 1 ? undefined : true}>
+              <li key={copy + "-" + p.id} data-persona={p.id} className={arrivedSlot === slot ? "is-active" : undefined} aria-hidden={copy === 1 ? undefined : true}>
                 <img src={"/year/personas/" + p.id + ".webp"} width="320" height="320" alt="" draggable={false} />
                 <h2>{p.name}</h2>
                 <p>{p.line}</p>

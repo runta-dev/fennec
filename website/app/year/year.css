@@ -21,14 +21,14 @@
 /* Desktop: five cards across the site grid. */
 .year-personas li { flex:0 0 var(--pcard); scroll-snap-align:center; text-align:center; background:none; border:0; padding:0; }
 .year-personas img { display:block; width:min(200px, 98%); height:auto; aspect-ratio:1; margin:0 auto 14px; object-fit:contain; pointer-events:none; transform-origin:50% 85%; }
-.year-personas li.is-active[data-persona="sprinter"] img { animation:year-persona-sprinter 460ms 180ms cubic-bezier(.22, 1, .36, 1) 1; }
-.year-personas li.is-active[data-persona="storyteller"] img { animation:year-persona-storyteller 560ms 180ms ease-in-out 1; }
-.year-personas li.is-active[data-persona="conductor"] img { animation:year-persona-conductor 500ms 180ms cubic-bezier(.25, .8, .25, 1) 1; }
-.year-personas li.is-active[data-persona="dungeon_master"] img { animation:year-persona-dungeon-master 560ms 180ms ease-out 1; }
-.year-personas li.is-active[data-persona="midnight_tinker"] img { animation:year-persona-midnight-tinker 500ms 180ms ease-in-out 1; }
-.year-personas li.is-active[data-persona="night_philosopher"] img { animation:year-persona-night-philosopher 600ms 180ms ease-in-out 1; }
-.year-personas li.is-active[data-persona="dj"] img { animation:year-persona-dj 480ms 180ms cubic-bezier(.22, 1, .36, 1) 1; }
-.year-personas li.is-active[data-persona="vampire_ceo"] img { animation:year-persona-vampire-ceo 560ms 180ms ease-in-out 1; }
+.year-personas li.is-active[data-persona="sprinter"] img { animation:year-persona-sprinter 460ms cubic-bezier(.22, 1, .36, 1) 1; }
+.year-personas li.is-active[data-persona="storyteller"] img { animation:year-persona-storyteller 560ms ease-in-out 1; }
+.year-personas li.is-active[data-persona="conductor"] img { animation:year-persona-conductor 500ms cubic-bezier(.25, .8, .25, 1) 1; }
+.year-personas li.is-active[data-persona="dungeon_master"] img { animation:year-persona-dungeon-master 560ms ease-out 1; }
+.year-personas li.is-active[data-persona="midnight_tinker"] img { animation:year-persona-midnight-tinker 500ms ease-in-out 1; }
+.year-personas li.is-active[data-persona="night_philosopher"] img { animation:year-persona-night-philosopher 600ms ease-in-out 1; }
+.year-personas li.is-active[data-persona="dj"] img { animation:year-persona-dj 480ms cubic-bezier(.22, 1, .36, 1) 1; }
+.year-personas li.is-active[data-persona="vampire_ceo"] img { animation:year-persona-vampire-ceo 560ms ease-in-out 1; }
 @keyframes year-persona-sprinter { 0%, 100% { transform:none; } 32% { transform:translate(6px, -7px) rotate(4.5deg) scale(1.03); } 68% { transform:translate(-2px, 0) rotate(-1.5deg); } }
 @keyframes year-persona-storyteller { 0%, 100% { transform:none; } 40% { transform:translateY(-2px) rotate(-3deg) scale(1.02); } 75% { transform:rotate(2deg); } }
 @keyframes year-persona-conductor { 0%, 100% { transform:none; } 30% { transform:translateY(-5px) rotate(-3.5deg); } 62% { transform:translateY(1px) rotate(2.5deg); } }
