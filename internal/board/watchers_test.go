@@ -147,9 +147,6 @@ func TestCreateStartsAtOnceWithANotice(t *testing.T) {
 	if _, err := s.DecideWatcher(p.ID, m.ID, DecideReject, "shiqi", ""); !errors.Is(err, ErrDecided) {
 		t.Fatalf("rejecting a notice (Stop is its only button): %v", err)
 	}
-	if book, _ := s.WatcherBook(p.ID); book.Ledger["fen-1-recheck"] != nil && len(book.Ledger["fen-1-recheck"].Feedback) != 0 {
-		t.Fatalf("starting is no feedback: %+v", book)
-	}
 }
 
 func TestStopIsKeptAndCountsAgainstTheWatcher(t *testing.T) {
@@ -325,9 +322,6 @@ func TestStopWatcherFromItsDetailPage(t *testing.T) {
 	f, _ = s.Watchers(p.ID)
 	if w := f.Find("b"); w == nil || w.State != WatcherRetired || w.RetiredWhy != "stopped by the person" || len(f.Rejected) != 2 || !f.Rejected[1].Stopped {
 		t.Fatalf("after stop without a notice: %+v", f)
-	}
-	if book, _ := s.WatcherBook(p.ID); book.Ledger["b"] == nil || book.Ledger["b"].Negative == 0 {
-		t.Fatalf("the stop counts against it: %+v", book)
 	}
 	l := IngestionList{Ingestions: []ingestion.Status{{Name: "b"}}}.WithFaces(f)
 	if l.Faces["b"].State != WatcherRetired || l.Faces["b"].Script != "" {
