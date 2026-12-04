@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 export type PersonaTile = { id: string; name: string; line: string };
 
@@ -7,7 +8,8 @@ const ADVANCE_MS = 4500;
 
 // Horizontal, snap-to-card row of the eight Wrapped personas, in the
 // 16Personalities / Spotify Listening Personality style. Auto-advance
-// pauses on hover or touch; reduced motion leaves manual snap only.
+// pauses on hover, focus or touch; reduced motion leaves manual snap only.
+// Arrows plus progress dots follow the in-app Wrapped story page.
 export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }) {
   const scroller = useRef<HTMLDivElement>(null);
   const paused = useRef(false);
@@ -37,7 +39,7 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
     const step = cardStep();
     if (!el || !step) return;
     const target = ((index % count) + count) % count;
-    el.scrollTo({ left: target * step, behavior: instant ? "auto" : "smooth" });
+    el.scrollTo({ left: target * step, behavior: instant || reduce.current ? "auto" : "smooth" });
     setActive(target);
   }, [count]);
 
@@ -78,11 +80,18 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
     return () => window.clearInterval(id);
   }, [count]);
 
+  // Hover and focus each hold the row still; it resumes only when both end.
+  const held = useRef({ hover: false, focus: false });
   const pause = () => { paused.current = true; };
-  const resume = () => { if (!reduce.current) paused.current = false; };
+  const hold = (key: "hover" | "focus", on: boolean) => {
+    held.current[key] = on;
+    if (on) pause();
+    else if (!reduce.current && !held.current.hover && !held.current.focus) paused.current = false;
+  };
+  const nudge = (by: number) => { pause(); goTo(active + by); };
 
   return (
-    <section className="wrapped-personas-section" onMouseEnter={pause} onMouseLeave={resume} onTouchStart={pause} onTouchEnd={resume}>
+    <section className="wrapped-personas-section" aria-label="Wrapped personas" onMouseEnter={() => hold("hover", true)} onMouseLeave={() => hold("hover", false)} onTouchStart={() => hold("hover", true)} onTouchEnd={() => hold("hover", false)} onFocus={() => hold("focus", true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold("focus", false); }}>
       <div className="wrapped-personas" ref={scroller}>
         <ul>
           {personas.map((p) => (
@@ -94,7 +103,9 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
           ))}
         </ul>
       </div>
-      <div className="wrapped-persona-dots" role="tablist" aria-label="Personas">
+      <div className="wrapped-persona-nav">
+        <button type="button" className="wrapped-persona-arrow" aria-label="Previous persona" onClick={() => nudge(-1)}><ChevronLeft size={18} aria-hidden/></button>
+        <div className="wrapped-persona-dots" role="tablist" aria-label="Personas">
         {personas.map((p, i) => (
           <button
             key={p.id}
@@ -106,6 +117,8 @@ export default function PersonaMarquee({ personas }: { personas: PersonaTile[] }
             onClick={() => { pause(); goTo(i); }}
           />
         ))}
+        </div>
+        <button type="button" className="wrapped-persona-arrow" aria-label="Next persona" onClick={() => nudge(1)}><ChevronRight size={18} aria-hidden/></button>
       </div>
     </section>
   );

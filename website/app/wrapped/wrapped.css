@@ -1,50 +1,88 @@
 /* Agents Wrapped page (app/wrapped). Hero, buttons and footer use the shared styles. */
-.wrapped-cards, .wrapped-steps, .wrapped-made, .wrapped-recap { width:calc(100% - 2 * var(--site-gutter)); margin-inline:auto; }
+/* Every section sits on the site grid (design-system.css: --site-width, --site-gutter), so edges line up with the hero and header. */
+.wrapped-personas-section, .wrapped-recap, .wrapped-how, .wrapped-keep, .wrapped-made { width:calc(100% - 2 * var(--site-gutter)); max-width:var(--site-width); margin-inline:auto; }
 
 /* One shared wash behind the persona row; the art, not boxes, tells them apart. */
-.wrapped-personas-section { background:var(--surface-subtle); margin:8px 0 56px; padding:48px 0 28px; }
-.wrapped-personas { overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scroll-padding-inline:var(--site-gutter); scrollbar-width:none; -webkit-overflow-scrolling:touch; }
+.wrapped-personas-section { background:var(--surface-subtle); border:1px solid var(--border); border-radius:12px; overflow:hidden; margin-block:8px 64px; padding:48px 0 24px; }
+.wrapped-personas { --pgap:36px; --pcard:calc((100cqw - 2 * var(--site-gutter) - 2 * var(--pgap)) / 3.28); container-type:inline-size; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scroll-padding-inline:var(--site-gutter); scrollbar-width:none; -webkit-overflow-scrolling:touch; }
 .wrapped-personas::-webkit-scrollbar { display:none; }
-.wrapped-personas ul { display:flex; gap:36px; width:max-content; list-style:none; margin:0; padding:0 var(--site-gutter) 8px; }
+/* End padding lets the last persona snap to the start, so autoplay and arrows reach all eight. */
+.wrapped-personas ul { display:flex; gap:var(--pgap); width:max-content; list-style:none; margin:0; padding:0 calc(100cqw - var(--pcard) - var(--site-gutter)) 8px var(--site-gutter); }
 /* Desktop: about three cards plus a peek of the fourth. */
-.wrapped-personas li { flex:0 0 calc((100vw - 2 * var(--site-gutter) - 2 * 36px) / 3.28); max-width:420px; scroll-snap-align:start; text-align:center; background:none; border:0; padding:0; }
+.wrapped-personas li { flex:0 0 var(--pcard); scroll-snap-align:start; text-align:center; background:none; border:0; padding:0; }
 .wrapped-personas img { display:block; width:min(320px, 86%); height:auto; aspect-ratio:1; margin:0 auto 18px; object-fit:contain; pointer-events:none; }
 .wrapped-personas h2 { margin:0 0 6px; font-size:22px; font-weight:600; letter-spacing:-.02em; }
 .wrapped-personas p { margin:0 auto; max-width:28ch; color:var(--muted); font-size:15px; line-height:1.35; }
-.wrapped-persona-dots { display:flex; justify-content:center; gap:7px; margin-top:22px; }
+.wrapped-persona-nav { display:flex; align-items:center; justify-content:center; gap:16px; margin-top:18px; }
+.wrapped-persona-arrow { display:inline-grid; place-items:center; width:34px; height:34px; padding:0; border:1px solid var(--border-strong); border-radius:999px; background:var(--bg); color:var(--text); cursor:pointer; }
+.wrapped-persona-arrow:hover { background:var(--surface-hover); }
+.wrapped-persona-arrow:focus-visible, .wrapped-persona-dots button:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
+.wrapped-persona-dots { display:flex; justify-content:center; align-items:center; gap:7px; }
 .wrapped-persona-dots button { width:6px; height:6px; padding:0; border:0; border-radius:999px; background:var(--border-strong, #ccc); opacity:.55; cursor:pointer; }
 .wrapped-persona-dots button.on { width:16px; opacity:1; background:var(--text); }
 
-.wrapped-recap { max-width:var(--site-width); }
 .wrapped-recap-lead { margin:0 auto 6px; text-align:center; color:var(--text); font-size:16px; }
 .wrapped-recap-sub { margin:0 auto 24px; text-align:center; color:var(--muted); font-size:14px; }
-.wrapped-cards { max-width:360px; padding:0; margin:0 auto 72px; }
-.wrapped-cards img { display:block; width:100%; height:auto; aspect-ratio:9 / 16; border-radius:20px; border:1px solid var(--border); background:var(--surface-subtle); box-shadow:0 12px 40px rgb(0 0 0 / .1); }
+/* Desktop: static row, all six 9:16 cards visible, slightly overlapped. No auto-scroll. */
+/* Six cards fill the site width exactly; top padding leaves room for the hover lift, bottom for the border. */
+.wrapped-cards { --overlap:18px; display:flex; justify-content:center; align-items:flex-end; list-style:none; margin:0 0 72px; padding:12px 0 8px; }
+.wrapped-cards li { position:relative; flex:0 0 calc((100% + 5 * var(--overlap)) / 6); margin-inline-start:calc(-1 * var(--overlap)); z-index:1; transition:transform .2s ease, z-index 0s; }
+.wrapped-cards li:first-child { margin-inline-start:0; }
+.wrapped-cards li:hover, .wrapped-cards li:focus-within { z-index:6; transform:translateY(-8px); }
+.wrapped-cards img { display:block; width:100%; height:auto; aspect-ratio:9 / 16; border-radius:18px; border:1px solid var(--border-strong); background:var(--surface-subtle); pointer-events:none; }
 
-.wrapped-steps, .wrapped-made { max-width:var(--site-width); border-top:1px solid var(--border); }
-.wrapped-steps ol { list-style:none; margin:0; padding:56px 0; display:grid; gap:32px; }
-.wrapped-steps li { display:flex; align-items:flex-start; gap:14px; }
-.wrapped-steps li > span { display:grid; place-items:center; width:27px; height:27px; flex-shrink:0; margin-top:2px; border:1px solid var(--border); border-radius:50%; font-size:12px; }
-.wrapped-steps h2 { font-size:16px; font-weight:500; margin:0 0 12px; }
-.wrapped-step-shot { margin:0; max-width:720px; }
-.wrapped-step-shot img { display:block; width:100%; height:auto; border:1px solid var(--border); border-radius:12px; background:var(--surface-subtle); }
-.wrapped-step-shot figcaption { margin-top:8px; color:var(--muted); font-size:13px; }
-.wrapped-made { padding:72px 0 40px; text-align:center; }
+/* Three tiny inline steps, one Download button. Gift-header thumb only on the last step. */
+.wrapped-how { border-top:1px solid var(--border); display:flex; flex-direction:column; align-items:center; gap:22px; padding:48px 0 56px; }
+.wrapped-how ol { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px 0; list-style:none; margin:0; padding:0; }
+.wrapped-how li { display:flex; align-items:center; gap:8px; font-size:15px; font-weight:500; white-space:nowrap; color:var(--text); }
+.wrapped-how li svg { flex-shrink:0; color:var(--muted); }
+.wrapped-how li + li::before { content:""; width:22px; height:1px; margin:0 14px; background:var(--border); flex-shrink:0; }
+.wrapped-how-gift { position:relative; }
+.wrapped-how-gift-label { display:flex; align-items:center; gap:8px; }
+.wrapped-how-thumb { width:120px; height:auto; margin-left:8px; border-radius:8px; border:1px solid var(--border); background:#111; transition:transform .2s ease; }
+.wrapped-how-gift:hover .wrapped-how-thumb, .wrapped-how-gift:focus-within .wrapped-how-thumb { transform:scale(1.85); transform-origin:center bottom; z-index:2; position:relative; }
+
+/* After the steps: save/share on the left, privacy on the right. Not numbered, so it does not read as step 4. */
+.wrapped-keep { display:grid; grid-template-columns:1fr 1fr; gap:48px; border-top:1px solid var(--border); padding:48px 0 56px; }
+.wrapped-keep h2 { display:flex; align-items:center; gap:8px; margin:0 0 10px; font-size:20px; font-weight:500; letter-spacing:-.02em; }
+.wrapped-keep p { margin:0; max-width:52ch; color:var(--muted); font-size:15px; line-height:1.5; }
+.wrapped-keep-actions { display:flex; flex-wrap:wrap; gap:8px; list-style:none; margin:16px 0 0; padding:0; }
+.wrapped-keep-actions li { display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border:1px solid var(--border-strong); border-radius:999px; font-size:14px; color:var(--text); }
+.wrapped-keep-actions svg { color:var(--muted); }
+
+.wrapped-made { border-top:1px solid var(--border); }
+.wrapped-made { padding:72px 0 72px; text-align:center; }
 .wrapped-made h2 { max-width:760px; margin:0 auto; font-size:clamp(28px, 3vw + 14px, 40px); font-weight:400; line-height:1.1; letter-spacing:-.03em; }
 .wrapped-made p { max-width:520px; margin:16px auto 24px; color:var(--muted); }
-:root .wrapped-privacy.platform-note { text-align:center; font-size:13px; margin:0 auto; padding:0 var(--site-gutter) 56px; max-width:640px; }
 
 @media (max-width:760px) {
   .wrapped-personas-section { margin-block:0 40px; padding-block:32px 20px; }
   /* Mobile: one full card plus the edge of the next. */
-  .wrapped-personas ul { gap:20px; }
-  .wrapped-personas li { flex-basis:calc(100vw - 2 * var(--site-gutter) - 56px); max-width:none; }
+  .wrapped-personas { --pgap:20px; --pcard:calc(100cqw - 2 * var(--site-gutter) - 40px); }
   .wrapped-personas img { width:min(260px, 78%); }
   .wrapped-personas h2 { font-size:20px; }
-  .wrapped-cards { max-width:280px; margin-block:0 48px; }
-  .wrapped-steps ol { gap:28px; padding-block:40px; }
-  .wrapped-made { padding-top:48px; }
+  /* Recap strip: manual swipe only, no auto-advance, no overlap. */
+  /* The strip bleeds to the screen edge so a swipe feels natural; the first card still starts on the gutter. */
+  .wrapped-recap { width:100%; }
+  .wrapped-recap-lead, .wrapped-recap-sub { padding-inline:var(--site-gutter); }
+  .wrapped-cards { --overlap:0; justify-content:flex-start; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scroll-padding-inline:var(--site-gutter); -webkit-overflow-scrolling:touch; scrollbar-width:none; width:100%; margin-block:0 48px; padding:4px var(--site-gutter) 12px; }
+  .wrapped-cards::-webkit-scrollbar { display:none; }
+  .wrapped-cards li { flex:0 0 calc(100vw - 2 * var(--site-gutter) - 48px); margin-inline-start:0; scroll-snap-align:start; }
+  .wrapped-cards li + li { margin-inline-start:12px; }
+  .wrapped-cards li:hover, .wrapped-cards li:focus-within { transform:none; }
+  .wrapped-how { padding-block:32px 40px; gap:18px; }
+  .wrapped-how ol { flex-wrap:nowrap; align-items:flex-start; gap:0; }
+  .wrapped-how li { font-size:13px; align-items:flex-start; }
+  .wrapped-how li + li::before { width:12px; margin:11px 8px 0; }
+  .wrapped-how-gift-label { flex-direction:column; align-items:flex-start; gap:8px; }
+  .wrapped-how-thumb { width:110px; margin-left:0; }
+  .wrapped-how-gift:hover .wrapped-how-thumb, .wrapped-how-gift:focus-within .wrapped-how-thumb { transform:none; }
+  .wrapped-keep { grid-template-columns:1fr; gap:28px; padding-block:36px 40px; }
+  .wrapped-made { padding-block:48px 56px; }
 }
 @media (prefers-reduced-motion:reduce) {
   .wrapped-personas { scroll-behavior:auto; }
+  .wrapped-cards li, .wrapped-how-thumb { transition:none; }
+  .wrapped-cards li:hover, .wrapped-cards li:focus-within { transform:none; }
+  .wrapped-how-gift:hover .wrapped-how-thumb, .wrapped-how-gift:focus-within .wrapped-how-thumb { transform:none; }
 }

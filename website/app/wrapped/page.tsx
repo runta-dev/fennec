@@ -1,4 +1,4 @@
-import { Download } from 'lucide-react';
+import { AppWindow, Download, FolderDown, Lock, Share } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
 import PersonaMarquee from '../../components/PersonaMarquee';
 import './wrapped.css';
@@ -16,8 +16,16 @@ export const metadata = {
 // Same URL as the homepage Download button (website/app/page.tsx).
 const download = '/download/fennec/latest';
 
-// 720x1280 sample cards, added to public/wrapped by the maintainer.
-const tokensCard = { src: '/wrapped/wrapped-tokens.webp', alt: 'Sample Agents Wrapped tokens card for a Conductor: 12 million tokens' };
+// Sample pages from render.Write of a fake Conductor fixture (name Alex).
+// Card IDs are from internal/wrapped/cards.go CardOrder.
+const recapCards = [
+  { id: 'tokens', src: '/wrapped/wrapped-tokens.webp', alt: 'Sample tokens card: 12 million tokens' },
+  { id: 'words', src: '/wrapped/wrapped-words.webp', alt: 'Sample words card: 50,000 words, more than The Great Gatsby' },
+  { id: 'crew', src: '/wrapped/wrapped-crew.webp', alt: 'Sample crew card: Codex, Claude, and Cursor' },
+  { id: 'rhythm', src: '/wrapped/wrapped-rhythm.webp', alt: 'Sample rhythm card: busiest hour Tuesday 10 AM' },
+  { id: 'models_by_agent', src: '/wrapped/wrapped-models-by-agent.webp', alt: 'Sample by-agent models card: The All-Rounder, 3 agents and 4 models' },
+  { id: 'persona', src: '/wrapped/wrapped-persona.webp', alt: "Sample persona card: Alex, you're the Conductor" },
+];
 
 // Titles, praise lines and art keys from internal/wrapped/persona.go (Personas).
 const personas = [
@@ -45,37 +53,44 @@ export default function Wrapped() {
       <PersonaMarquee personas={personas}/>
 
       <section className="wrapped-recap">
-        <p className="wrapped-recap-lead">What your recap looks like</p>
-        <p className="wrapped-recap-sub">A sample year from a Conductor.</p>
-        <figure className="wrapped-cards"><img src={tokensCard.src} width="720" height="1280" alt={tokensCard.alt}/></figure>
+        <p className="wrapped-recap-lead">This is your recap.</p>
+        <p className="wrapped-recap-sub">A sample year from a Conductor. Demo numbers, not a real person.</p>
+        <ul className="wrapped-cards">
+          {recapCards.map((card) => (
+            <li key={card.id}><img src={card.src} width="720" height="1280" alt={card.alt}/></li>
+          ))}
+        </ul>
       </section>
 
-      <section className="wrapped-steps">
+      <section className="wrapped-how">
         <ol>
-          <li>
-            <span>1</span>
-            <div>
-              <h2>Download Fennec</h2>
-              <a className="button primary" href={download}><Download size={17}/>Download</a>
-            </div>
-          </li>
-          <li>
-            <span>2</span>
-            <div>
-              <h2>Open the app and click the gift icon</h2>
-              <figure className="wrapped-step-shot">
-                <img src="/wrapped/open-gift.png" width="1440" height="908" alt="The Fennec app header, with the gift icon highlighted to the left of the bell"/>
-                <figcaption>In the Fennec header, click the gift icon to the left of the bell.</figcaption>
-              </figure>
-            </div>
-          </li>
-          <li>
-            <span>3</span>
-            <div>
-              <h2>Save or share your cards</h2>
-            </div>
+          <li><Download size={16} strokeWidth={2} aria-hidden/>Download</li>
+          <li><AppWindow size={16} strokeWidth={2} aria-hidden/>Open Fennec</li>
+          <li className="wrapped-how-gift">
+            <span className="wrapped-how-gift-label">
+              Tap 🎁
+              <img className="wrapped-how-thumb" src="/wrapped/open-gift-thumb.webp" width="560" height="220" alt="The gift icon in the Fennec header, to the left of the bell"/>
+            </span>
           </li>
         </ol>
+        <a className="button primary" href={download}><Download size={17}/>Download</a>
+      </section>
+
+      {/* Save/share and privacy: what happens after the 3 steps, not a 4th step. Buttons mirror the story page (render/assets/deck.html.tmpl). */}
+      <section className="wrapped-keep">
+        <div>
+          <h2>Keep it, share it.</h2>
+          <p>Every card has its own save button, and Save all downloads the whole year as images. Share sends your persona card.</p>
+          <ul className="wrapped-keep-actions" aria-label="On every card">
+            <li><Download size={15} aria-hidden/>Save image</li>
+            <li><FolderDown size={15} aria-hidden/>Save all</li>
+            <li><Share size={15} aria-hidden/>Share</li>
+          </ul>
+        </div>
+        <div>
+          <h2><Lock size={18} aria-hidden/>Stays on your Mac.</h2>
+          <p>Wrapped is built on your computer and makes no network requests of its own. Optional: you can let your agents write you a short note. They get only a fixed, generic question, never your usage history. Skip it and nothing is sent.</p>
+        </div>
       </section>
 
       <section className="wrapped-made">
@@ -84,7 +99,6 @@ export default function Wrapped() {
         <a className="button secondary" href="/">Learn more</a>
       </section>
 
-      <p className="platform-note wrapped-privacy">Wrapped is built on your computer and makes no network requests of its own. Optional: you can let your agents write you a short note. They get only a fixed, generic question, never your usage history. Skip it and nothing is sent.</p>
     </main>
     <SiteFooter/>
   </>;
