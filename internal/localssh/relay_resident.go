@@ -32,6 +32,11 @@ func DialExistingRelay(ctx context.Context, home, device string) (net.Conn, erro
 // claim it before it is closed and reopened. A variable for tests.
 var bridgeIdleLimit = 60 * time.Second
 
+// relayFlushGrace is how long a draining relay lets an active stream deliver
+// what the Mac already wrote (a command's last output and exit status) before
+// closing it (FEN-828).
+var relayFlushGrace = time.Second
+
 // serveResidentRelay preserves parked-bridge capacity, cancellation and local
 // SSH authentication while carrying bytes through the prioritized resident
 // protocol. A stopped link closes only its streams, never the shared transport.
@@ -76,12 +81,26 @@ func serveResidentRelayWithDrain(ctx context.Context, dial func(context.Context)
 			return
 		}
 		defer target.Close()
-		stop := context.AfterFunc(ctx, func() { target.Close(); remote.Close() })
-		defer stop()
 		done := make(chan struct{})
+		stop := context.AfterFunc(ctx, func() {
+			// Retiring after a drain: the command finished, but its exit status
+			// may still be on its way to the client. Tell the local server the
+			// client is done and let it flush, then close.
+			if drain.Draining() {
+				closeWrite(target)
+				select {
+				case <-done:
+				case <-time.After(relayFlushGrace):
+				}
+			}
+			target.Close()
+			remote.Close()
+		})
+		defer stop()
 		go func() { io.Copy(remote, target); remote.Close(); close(done) }()
 		io.Copy(target, remote)
-		target.Close()
+		// Half-close: what the server still sends reaches the client.
+		closeWrite(target)
 		<-done
 	}
 	for range parkedBridges {
@@ -168,4 +187,13 @@ func serveResidentRelayWithDrain(ctx context.Context, dial func(context.Context)
 	<-ctx.Done()
 	workers.Wait()
 	return fmt.Errorf("device relay disconnected")
+}
+
+// closeWrite half-closes a TCP connection, or closes any other.
+func closeWrite(conn net.Conn) {
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.CloseWrite()
+		return
+	}
+	conn.Close()
 }
