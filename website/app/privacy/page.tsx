@@ -13,7 +13,7 @@ export const metadata = {
 // ios/Fennec/PrivacyInfo.xcprivacy. It supplements the Runta Privacy Notice
 // (runtaNotice): keep the operator, contact, named providers, retention,
 // changes and transfers wording in step with it. Change the date when the text changes.
-const updated = 'November 25, 2026';
+const updated = 'December 3, 2026';
 const contact = 'support@runta.com';
 const runtaNotice = 'https://runta.com/privacy-policy/';
 
@@ -71,6 +71,7 @@ export default function Privacy() {
 
       <Section id="technical" title="Technical and website data">
         <p>Like most online services, our servers and Cloudflare, which hosts this website and app downloads, log technical data such as IP addresses, request times, app version and errors. We use it to run, secure and fix the service. Our use of cookies and similar technologies is described in the <a href={runtaNotice}>Runta Privacy Notice</a>.</p>
+        <p>This website uses Google Analytics to count visits and see which pages people use: pages viewed, how visitors arrived, their approximate location and device, scrolling and outbound clicks. It doesn&apos;t use advertising features. Visitors in the European Economic Area, the United Kingdom and Switzerland are measured without analytics cookies. Google&apos;s handling of this data is described at <a href="https://policies.google.com/technologies/partner-sites">How Google uses information from sites that use its services</a>.</p>
         <p>If you install a beta through TestFlight and choose to send feedback or crash reports, Apple shares them with us.</p>
       </Section>
 
@@ -80,6 +81,7 @@ export default function Privacy() {
           <li>Supabase, for sign-in and account data.</li>
           <li>Google Cloud and object-storage providers, which host your cloud computer, our databases, logs and backups.</li>
           <li>Cloudflare, for this website, downloads, Turnstile and security.</li>
+          <li>Google Analytics, to measure visits to this website.</li>
           <li>Google and GitHub, if you sign in with them.</li>
           <li>Resend, to send sign-in codes and other email.</li>
           <li>Stripe for payments and Metronome for usage billing.</li>

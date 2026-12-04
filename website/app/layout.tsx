@@ -17,12 +17,26 @@ export const metadata = {
 
 const themeScript = `(function(){try{var s=localStorage.getItem('fennec-theme');var t=(s==='dark'||s==='light')?s:(window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');document.documentElement.dataset.theme=t;document.documentElement.style.colorScheme=t;}catch(e){}})();`;
 
+// Google Analytics (Runta account, Fennec property, runfennec.com stream).
+// Ads storage is never used. Visitors in the EEA, the UK and Switzerland get
+// analytics_storage denied by default (Consent Mode: cookieless pings only);
+// elsewhere analytics cookies are on. Only the production hosts report, so
+// local and preview builds stay out of the stats. app/privacy says so.
+const gaId = 'G-WGERJQENR1';
+const consentRegions = ['AT', 'BE', 'BG', 'HR', 'CY', 'CZ', 'DK', 'EE', 'FI', 'FR', 'DE', 'GR', 'HU', 'IE', 'IT', 'LV', 'LT', 'LU', 'MT', 'NL', 'PL', 'PT', 'RO', 'SK', 'SI', 'ES', 'SE', 'IS', 'LI', 'NO', 'GB', 'CH'];
+const gaScript = `window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
+gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'denied',region:${JSON.stringify(consentRegions)}});
+gtag('consent','default',{ad_storage:'denied',ad_user_data:'denied',ad_personalization:'denied',analytics_storage:'granted'});
+if(/(^|\\.)runfennec\\.com$|^fennec\\.runta\\.com$/.test(location.hostname)){gtag('js',new Date());gtag('config','${gaId}');}`;
+
 export default function Layout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
         <link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossOrigin="anonymous"/>
         <script dangerouslySetInnerHTML={{ __html: themeScript }}/>
+        <script dangerouslySetInnerHTML={{ __html: gaScript }}/>
+        <script async src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`}/>
       </head>
       <body>{children}</body>
     </html>
