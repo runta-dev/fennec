@@ -28,6 +28,8 @@ final class Telemetry {
     private(set) var enabled: Bool
     private(set) var installID: String?
     private var userID: String?
+    /// Whether events now carry the account ID (signed in, profile resolved).
+    var identified: Bool { userID != nil }
     private let defaults: UserDefaults
     private let endpoint: URL
     private let session: URLSession
