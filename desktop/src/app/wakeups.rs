@@ -276,9 +276,10 @@ impl FennecWindow {
         };
         let axis_labels: Vec<(String, bool)> = label_indices
             .iter()
+            .copied()
             .enumerate()
-            .filter(|(idx, &col)| *idx == 0 || col != label_indices[idx - 1])
-            .filter_map(|(_, &col)| {
+            .filter(|(idx, col)| *idx == 0 || *col != label_indices[*idx - 1])
+            .filter_map(|(_, col)| {
                 let day = feed.heatmap.get(col)?;
                 let parsed = NaiveDate::parse_from_str(&day.date, "%Y-%m-%d").ok();
                 let is_today = parsed == Some(today);
