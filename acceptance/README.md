@@ -1,13 +1,15 @@
-# Installed batch acceptance
+# Installed batch acceptance (optional)
 
-Development finishes when task code reaches `origin/main`. Do not compile, run
-tests, wait for CI, install a personal build, or reserve an acceptance slot in a
-development thread. Report the merged SHA and hand off to the batch lane. Full
-tests run nightly; installed-app acceptance is a separate batch operation.
+Since FEN-847 this is an optional manual tool, not part of delivery. A thread
+is delivered when the batch package containing its commit is installed on the
+user's MacBook (`scripts/deliver-macos-batch.sh`; wait with
+`scripts/wait-delivered.sh <sha>`), and the user accepts on that installed app.
+Nothing waits for these scripts, a test VM, screenshots or nightly, and a
+thread does not need a manifest to be delivered. Full tests run nightly.
 
-## Before merging
+## Manifest contract
 
-Add `acceptance/FEN-N.json` in the same commit as the change. Use this contract:
+When a scripted check is useful, add `acceptance/FEN-N.json`. Use this contract:
 
 ```json
 {

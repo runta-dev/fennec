@@ -1,9 +1,10 @@
 #!/bin/sh
-# Install the newest successful main batch package in a disposable Tart VM and
-# run the registered acceptance scripts (FEN-816 consumer). Runs from its own
-# cloud service, fennec-macos-acceptance, separately from packaging
-# (scripts/run-macos-batch.sh), so a push never waits for a VM (FEN-829).
-# The oneshot cloud unit is its only caller, so runs never overlap.
+# Optional, manual: install the newest successful main batch package in a
+# disposable Tart VM and run the registered acceptance scripts (FEN-816
+# consumer). Since FEN-847 it is not part of delivery and has no timer:
+# packages go straight to the user's MacBook (scripts/deliver-macos-batch.sh)
+# and the user accepts there. Run it by hand on Jarvis when a scripted check
+# is wanted; nothing waits for it.
 set -eu
 cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 export PATH="/opt/homebrew/bin:/usr/local/go/bin:$HOME/.cargo/bin:$HOME/go/bin:$PATH"

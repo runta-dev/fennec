@@ -111,6 +111,9 @@ main() {
     record_cache=reused
     record_build reuse
   else
+    # Batch delivery (FEN-847) installs a package built on Jarvis and must
+    # never fall back to compiling on the user's MacBook.
+    [ "${FENNEC_DEV_REUSE_ONLY:-0}" != 1 ] || fail "no signed package for $sha in $artifact_root; refusing to build here"
     if [ -e "$artifact_dir" ]; then
       mv "$artifact_dir" "$artifact_dir.invalid-$(date +%s)-$$"
     fi

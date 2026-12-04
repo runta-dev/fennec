@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a newer main batch package to install on the user's MacBook
+
+[Timer]
+OnBootSec=1m
+OnUnitInactiveSec=30s
+Unit=fennec-macos-delivery.service
+
+[Install]
+WantedBy=timers.target

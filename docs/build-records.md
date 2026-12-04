@@ -137,29 +137,41 @@ instances from building the same queue. Installation and acceptance are
 separate from a successful package record; never report either as complete
 merely because this service exits successfully.
 
-Since FEN-829, installation and acceptance run from their own cloud service,
-`deploy/ci/fennec-macos-acceptance.{service,timer}`
-(`scripts/run-macos-acceptance-cloud.sh` admits
-`scripts/run-macos-acceptance.sh` on Jarvis from the clean checkout
-`/root/repos/runta-dev/fennec-acceptance-runtime`), every two minutes after
-the previous run. Packaging no longer waits for a VM. `dev-build-ready` selects the newest
-successful Desktop artifact on main by ancestry, preserving its exact JSON
-record. `scripts/accept-macos-batch.sh` installs that artifact in a leased
-disposable Tart VM, verifies signatures and source identity, runs the
-prebuilt FEN-816 consumer, copies evidence to
-`STATE/acceptance/BUILD_ID/evidence`, and releases the VM on exit. Each VM
-uses two CPUs and 6144 MiB, leaving the persistent authenticated patrol VM
-unchanged. Source and signed bundles travel by tar so symlinks survive;
-plain recursive SCP does not preserve the bundle seal. The guest receives
-the host's existing standalone Git binary for source verification, without
-installing Xcode or compiling anything in the guest.
+## Delivery to the user's MacBook (FEN-847)
 
-A completed blocked report is retained rather than repeatedly installing
-the same package. Missing manifests, unavailable iOS artifacts and failed
-publication/session fences remain blocked; none count as acceptance passes.
-The cloud owner publishes the copied evidence with the prebuilt
-`batch-acceptance --mode publish` consumer. Installation automation does
-not bypass its session fences or close an owner-posted development request.
+There is no acceptance step between a package and the user. The cloud service
+`deploy/ci/fennec-macos-delivery.{service,timer}` runs
+`scripts/deliver-macos-batch.sh` from the clean checkout
+`/root/repos/runta-dev/fennec-delivery-runtime`, 30 seconds after the
+previous run:
+
+1. `dev-build-ready` on Jarvis, over a plain read-only ssh call (no build-exec
+   admission, so a busy Jarvis never delays delivery), selects the newest
+   successful Desktop package on main by ancestry.
+2. The signed bundle and its `commit` file stream by tar (symlinks and the
+   bundle seal survive) from Jarvis through the cloud computer into
+   `~/.cache/fennec-dev-install/delivered-artifacts/SHA-desktop1` on the
+   MacBook, where `codesign --verify --deep --strict` checks it.
+3. The MacBook's worktree `~/repos/runta-dev/fennec-delivery`, checked out at
+   the package commit, runs `dev-install-mac.sh` with
+   `FENNEC_DEV_REUSE_ONLY=1` (never compiles on the MacBook) and
+   `FENNEC_DEV_BACKGROUND=1` (`open -g --background`: no window activation,
+   theme or input change). The installer keeps its lock, backups, SKIP and
+   ancestry checks, signature checks and daemon verification.
+4. After the installed commit is confirmed to contain the package commit, one
+   line goes to `~/.cache/fennec-delivery/deliveries.jsonl` on the cloud
+   computer: `build_id`, `source_sha`, `installed_sha`, `version`, `built_at`,
+   `delivery_started_at`, `installed_at` (UTC+8) and `covered_threads`.
+
+`scripts/wait-delivered.sh <sha>` waits on that local ledger and prints
+`DELIVERED <installed-sha> <version> <installed_at> <build_id>`; the thread
+then goes to review with that version. A MacBook that is offline makes the
+service exit 75 and retry; a package whose install failed twice is skipped
+until a newer one exists. Packages touching `ios/` still go to TestFlight from
+the thread. Build-to-installed time is `installed_at - built_at` in the ledger.
+
+`scripts/run-macos-acceptance.sh` (Tart VM, FEN-816 consumer) remains as an
+optional manual check with no timer; nothing waits for it.
 
 The cloud service bootstraps a private terminal binary through Linux build
 admission, then uses `build-exec --worker shiqis-jarvis` to keep the central
