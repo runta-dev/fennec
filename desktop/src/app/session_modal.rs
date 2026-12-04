@@ -62,6 +62,7 @@ pub(crate) struct SessionModal {
     brief_open: bool,
     pub backdrop: Option<Arc<RenderImage>>,
     focused: bool,
+    retrying: bool,
 }
 
 /// Each side of the window is shrunk this many times before blurring; the
@@ -79,6 +80,43 @@ pub(super) const INNER_RADIUS: f32 = RADIUS - 1.0;
 const CORNER_INSET: f32 = 4.0;
 
 impl FennecWindow {
+    fn retry_failed_session(&mut self, project: String, number: u64, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else { return; };
+        let Some(modal) = self.session_modal.as_mut().filter(|modal| !modal.retrying) else { return; };
+        modal.retrying = true;
+        let modal_target = (modal.thread.clone(), modal.address.clone());
+        let worker = scope.clone();
+        let author = self.author();
+        cx.notify();
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let target = project.clone();
+            let result = cx.background_spawn(async move {
+                worker.run(|| board::call("POST", &format!("/v1/projects/{target}/requests/{number}/continue"),
+                    Some(serde_json::json!({"body": "", "author": author, "attachments": []}))))
+            }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.board_scope.as_ref() != Some(&scope) { return; }
+                if let Some(modal) = this.session_modal.as_mut().filter(|modal| (modal.thread.clone(), modal.address.clone()) == modal_target) {
+                    modal.retrying = false;
+                    if result.is_ok() {
+                        if let Some(detail) = modal.detail.as_mut() {
+                            detail.status = "working".into();
+                        }
+                        modal.fetched = None;
+                    }
+                }
+                if let Err(error) = result {
+                    tracing::warn!("thread retry failed: {error:#}");
+                    this.say(t("failure_other"), cx);
+                } else {
+                    this.show_status(&project, number, "working");
+                }
+                this.refresh_now(window, cx);
+                cx.notify();
+            });
+        }));
+    }
+
     /// FEN-316: opening a thread, from anywhere (a Sessions card, a channel
     /// event line, a `KEY-n` link, the request list in Settings), shows it in this
     /// modal over the project's channel. There is no thread page any more.
@@ -162,6 +200,7 @@ impl FennecWindow {
             brief_open: false,
             backdrop: None,
             focused: false,
+            retrying: false,
         });
         if let Some(frame) = frame {
             self._tasks.push(cx.spawn(async move |this, cx| {
@@ -636,6 +675,7 @@ impl FennecWindow {
         let thread = modal.thread.clone();
         let tab = modal.tab;
         let resuming = modal.resuming;
+        let retrying = modal.retrying;
         let on_session = tab == ModalTab::Session;
         // The terminal streams only while the Session tab shows it.
         let view = match (&address, on_session) {
@@ -672,6 +712,10 @@ impl FennecWindow {
             .as_ref()
             .or(detail.as_ref())
             .is_none_or(|r| !r.runs.is_empty());
+        let failure = summary.as_ref().or(detail.as_ref()).or_else(|| {
+            let (project, number, _) = request.as_ref()?;
+            self.requests.get(project)?.iter().find(|r| r.number == *number)
+        }).filter(|r| r.status == "failed").cloned();
         let connecting = on_session && view.is_none() && !cloud_failed && (address.is_some() || resuming);
         // FEN-302: Mark done, only while the session's thread is In review.
         // FEN-316: just marked done, "✓ Done" stands there (FEN-342: no Undo).
@@ -782,7 +826,7 @@ impl FennecWindow {
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(c("f_text"))
                     .child(if agent.is_empty() {
-                        address.clone().unwrap_or_default()
+                        t("thread_session")
                     } else {
                         sessions::agent_name(&agent).to_owned()
                     }),
@@ -865,6 +909,27 @@ impl FennecWindow {
             .on_click(|_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(header)
+            .when_some(failure.filter(|_| on_session), |panel, failure| {
+                panel.child(
+                    h_flex()
+                        .debug_selector(|| "session-failure".into())
+                        .flex_none()
+                        .px(px(14.0)).py(px(12.0)).gap(px(12.0))
+                        .bg(c("f_bg")).sep_b()
+                        .child(div().flex_1().min_w_0().text_size(px(13.0))
+                            .text_color(c("f_text")).child(t(board::failure_key(&failure.failure_code))))
+                        .when(matches!(failure.failure_code.as_str(), "agent_sign_in" | "no_agent"), |row| {
+                            row.child(ui::key_stop(secondary_button("session-failure-sign-in", t("channel_open_menubar"), true), ui::tab_tier::OVERLAY, false)
+                                .on_click(|_, _, _| super::main_channel::readiness::open_menubar_panel(None)))
+                        })
+                        .when_some(request.clone(), |row, (project, number, _)| {
+                            row.child(ui::key_stop(secondary_button("session-failure-retry", t("retry_request"), !retrying), ui::tab_tier::OVERLAY, false)
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.retry_failed_session(project.clone(), number, window, cx);
+                                })))
+                        }),
+                )
+            })
             .child(body);
         Some(
             div()

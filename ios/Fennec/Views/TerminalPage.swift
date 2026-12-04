@@ -35,6 +35,7 @@ struct TerminalPage: View {
                 .environment(\.colorScheme, .dark)
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { SessionFailureNotice(sessionID: session.id) }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .principal) { TitlePill(session: session) } }
         .toolbarBackground(.hidden, for: .navigationBar)

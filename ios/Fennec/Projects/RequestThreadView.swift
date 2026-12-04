@@ -383,13 +383,48 @@ struct FailureCard: View {
     var request: BoardRequest
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "exclamationmark.circle").regularIconWeight().foregroundStyle(Theme.danger)
             Text(BoardFailure.text(code: request.failure_code, failure: request.failure))
                 .font(.system(size: 13.5)).foregroundStyle(Theme.fg)
             Spacer(minLength: 0)
         }
         .padding(12)
         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.danger))
+    }
+}
+
+struct SessionFailureNotice: View {
+    @Environment(ProjectStore.self) private var projects
+    var sessionID: String
+    @State private var retrying = false
+
+    private var failedThread: (String, BoardRequest)? {
+        for (project, requests) in projects.requests {
+            for summary in requests {
+                let request = projects.thread(project, summary.number) ?? summary
+                if request.status_ == .failed && request.runSessions.contains(sessionID) { return (project, request) }
+            }
+        }
+        return nil
+    }
+
+    var body: some View {
+        if let (project, request) = failedThread {
+            VStack(alignment: .leading, spacing: 10) {
+                FailureCard(request: request)
+                Button(L10n.text("desktop.retry_request")) {
+                    retrying = true
+                    Task {
+                        _ = await projects.reply(project, request.number, text: "")
+                        retrying = false
+                    }
+                }
+                .buttonStyle(GlassCapsuleButtonStyle())
+                .disabled(retrying)
+            }
+            .padding(12)
+            .background(Theme.bg)
+            .accessibilityIdentifier("session-failure")
+        }
     }
 }
 
