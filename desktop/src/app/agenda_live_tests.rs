@@ -12,25 +12,69 @@ use serde_json::json;
 const PROJECT: &str = "fen470-agenda";
 
 #[gpui::test]
-fn okr_tree_starts_folded_and_opens_before_initiatives(cx: &mut TestAppContext) {
-    let body = "## Working\n- [ ] [O1·KR1] Retry work\n  - [ ] Implement retry (FEN-814)\n## OKR\n- [ ] O1 Reliable work\n  - [ ] KR1 Rescues: 3 → 1\n  - [ ] KR2 Recovery verified\n";
-    let (app, cx) = window_with(cx, "fen814-okr", json!({"id":"AGENDA", "body":body,
+fn okr_tree_nests_initiatives_threads_shipped_unlinked_and_backlog(cx: &mut TestAppContext) {
+    let body = "\
+## OKR
+- [ ] O1 Reliable work
+  - [ ] KR1 Rescues: 3 → 1
+  - [x] KR2 Recovery verified
+## Working
+- [ ] [O1·KR1] Retry work
+  - [ ] Implement retry (FEN-6)
+- [ ] Orphan initiative
+  - [ ] Track orphan work (FEN-5)
+## Next
+- [ ] [O1·KR1] Add monitor
+## Backlog
+- [ ] [O1·KR2] Later polish
+## Shipped
+- [x] [O1·KR1] First recovery fix
+  - [x] Shipped thread (FEN-6)
+";
+    let (app, cx) = window_with(cx, "fen866-okr", json!({"id":"AGENDA", "body":body,
         "sections":[{"title":"OKR", "role":"now", "body":"", "objectives":[{
             "id":"O1", "title":"Reliable work", "results":[
                 {"id":"O1·KR1", "title":"Rescues", "line":"KR1 Rescues: 3 → 1", "current":"3", "target":"1", "progress":0.5, "done":false},
-                {"id":"O1·KR2", "title":"Recovery verified", "line":"KR2 Recovery verified", "done":false}
+                {"id":"O1·KR2", "title":"Recovery verified", "line":"KR2 Recovery verified", "done":true}
             ]
         }]}]}));
-    assert!(cx.debug_bounds("agenda-okr-fold").is_some());
-    assert!(cx.debug_bounds("agenda-kr-O1·KR1").is_none(), "OKR starts folded");
-    app.update(cx, |app, cx| app.open_agenda_item("fen814-okr", 3, cx));
+    assert!(cx.debug_bounds("agenda-okr-tree").is_some(), "nested OKR tree renders");
+    let obj = cx.debug_bounds("agenda-objective-O1").expect("objective O1 visible");
+    let kr1 = cx.debug_bounds("agenda-kr-O1·KR1").expect("KR1 visible under open O1");
+    let kr2 = cx.debug_bounds("agenda-kr-O1·KR2").expect("KR2 visible under open O1");
+    assert!(cx.debug_bounds("agenda-kr-done-O1·KR2").is_some(), "done KR shows check");
+    assert!(obj.top() < kr1.top() && kr1.top() < kr2.top());
+    // Initiatives under KR1 start folded until KR1 is clicked.
+    assert!(cx.debug_bounds("agenda-init-5").is_none(), "initiatives start folded under KR");
+    // Unlinked group is visible so unmatched items are never dropped.
+    assert!(cx.debug_bounds("agenda-unlinked").is_some(), "unlinked group visible");
+    // Backlog footer starts collapsed as a one-liner.
+    let backlog_toggle = cx.debug_bounds("agenda-backlog-toggle").expect("backlog one-liner");
+    assert!(cx.debug_bounds("agenda-backlog-12").is_none(), "backlog items start collapsed");
+
+    // Expand KR1 to reveal its Working, Next, and Shipped fold.
+    cx.simulate_click(kr1.center(), Modifiers::default());
     cx.run_until_parked();
-    let result = cx.debug_bounds("agenda-kr-O1·KR1").expect("structured KR row");
-    let other = cx.debug_bounds("agenda-kr-O1·KR2").expect("qualitative KR row");
-    let working = cx.debug_bounds("agenda-heading-0").expect("Working heading");
-    assert!(result.top() < other.top() && other.bottom() < working.top());
-    assert!(cx.debug_bounds("agenda-item-2").is_none(), "initiative children start folded");
-    assert!(cx.debug_bounds("agenda-item-5").is_none(), "KR must not also render as a Markdown item");
+    let init = cx.debug_bounds("agenda-init-5").expect("Working initiative under KR1");
+    let next_init = cx.debug_bounds("agenda-init-10").expect("Next initiative under KR1");
+    let shipped_fold = cx.debug_bounds("agenda-shipped-O1·KR1").expect("Shipped fold under KR1");
+    assert!(init.top() < next_init.top() && next_init.top() < shipped_fold.top());
+    assert!(cx.debug_bounds("agenda-item-6").is_none(), "threads start folded under initiative");
+
+    // Expand initiative to reveal its second-level thread FEN-6 and click to open it.
+    cx.simulate_click(init.center(), Modifiers::default());
+    cx.run_until_parked();
+    let thread_ref = cx.debug_bounds("agenda-ref-6").expect("FEN-6 ref visible");
+    cx.simulate_click(thread_ref.center(), Modifiers::default());
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.session_modal.as_ref().and_then(|m| m.thread.clone()), Some(("fen866-okr".to_owned(), 6)));
+    });
+
+    // Expand backlog one-liner.
+    cx.simulate_click(backlog_toggle.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agenda-backlog-12").is_some(), "backlog item visible after expand");
 }
 
 #[gpui::test]

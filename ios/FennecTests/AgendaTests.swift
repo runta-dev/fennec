@@ -110,4 +110,49 @@ final class AgendaTests: XCTestCase {
         )
         XCTAssertNil(AgendaThread.parse("No thread reference"))
     }
+
+    func testOkrTreeNestsInitiativesShippedUnlinkedAndBacklog() {
+        let sections = [
+            AgendaSection(
+                title: "OKR",
+                role: "now",
+                body: "",
+                objectives: [
+                    AgendaObjective(id: "O1", title: "Reliable work", results: [
+                        AgendaKeyResult(id: "O1·KR1", title: "Rescues", line: "KR1 Rescues: 3 → 1", current: "3", target: "1", progress: 0.5, done: false),
+                        AgendaKeyResult(id: "O1·KR2", title: "Recovery verified", line: "KR2 Recovery verified", current: nil, target: nil, progress: nil, done: true),
+                    ])
+                ]
+            ),
+            AgendaSection(
+                title: "Working",
+                role: "working",
+                body: "- [ ] [O1·KR1] Retry work\n  - [ ] Implement retry (FEN-814)\n- [ ] Orphan initiative\n"
+            ),
+            AgendaSection(
+                title: "Next",
+                role: "next",
+                body: "- [ ] [O1·KR1] Add monitor\n"
+            ),
+            AgendaSection(
+                title: "Backlog",
+                role: "later",
+                body: "- [ ] [O1·KR2] Later polish\n"
+            ),
+            AgendaSection(
+                title: "Shipped",
+                role: "done",
+                body: "- [x] [O1·KR1] First recovery fix\n  - [x] Shipped thread (FEN-800)\n"
+            ),
+        ]
+        let tree = try? XCTUnwrap(OkrTree.build(sections: sections))
+        XCTAssertEqual(tree?.objectives.count, 1)
+        XCTAssertEqual(tree?.byKR["O1·KR1"]?.map(\.title), ["Retry work", "Add monitor"])
+        XCTAssertEqual(tree?.byKR["O1·KR1"]?.map(\.status), [.working, .next])
+        XCTAssertEqual(tree?.byKR["O1·KR1"]?.first?.threads.first?.thread?.reference, "FEN-814")
+        XCTAssertEqual(tree?.shippedByKR["O1·KR1"]?.map(\.title), ["First recovery fix"])
+        XCTAssertEqual(tree?.unlinkedActive.map(\.title), ["Orphan initiative"])
+        XCTAssertEqual(tree?.backlog.map(\.title), ["Later polish"])
+        XCTAssertEqual(tree?.hasShipped, true)
+    }
 }

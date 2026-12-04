@@ -133,6 +133,10 @@ func sourceLanguage(path string, data []byte) error {
 	if path == "ios/DESIGN.html" {
 		return nil
 	}
+	// OKR view design mockups (FEN-856, FEN-866) show real Chinese AGENDA.md sample content.
+	if strings.HasPrefix(path, "design/okr-view/") && strings.HasSuffix(path, ".html") {
+		return nil
+	}
 	if path == "README.md" {
 		data = readmeLanguageLink.ReplaceAll(data, nil)
 	}

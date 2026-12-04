@@ -30,7 +30,7 @@ struct QueueDestinations: ViewModifier {
             case .routines(let project): RoutinesView(projectID: project)
             case .integrations(let project): IntegrationsView(projectID: project)
             case let .concept(project, id):
-                if id == "AGENDA" { AgendaView(projectID: project) }
+                if id == "AGENDA" { AgendaView(projectID: project, openThread: { path.append(.thread(project, $0)) }) }
                 else { ConceptView(projectID: project, conceptID: id, path: $path) }
             case .chat(let id): ChatView(sessionID: id)
             case let .newRequest(project, agent): NewRequestView(projectID: project, agent: agent, path: $path)

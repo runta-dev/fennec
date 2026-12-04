@@ -445,10 +445,17 @@ struct AgendaKeyResult: Codable, Hashable, Identifiable {
     var progress: Double?
     var done: Bool
 
+    var localID: String {
+        id.components(separatedBy: "·").last ?? id
+    }
+
+    var cleanText: String {
+        let local = localID
+        return line.hasPrefix(local) ? line.dropFirst(local.count).trimmingCharacters(in: .whitespaces) : line
+    }
+
     var displayLine: String {
-        let localID = id.components(separatedBy: "·").last ?? ""
-        let text = line.hasPrefix(localID) ? line.dropFirst(localID.count).trimmingCharacters(in: .whitespaces) : line
-        return "\(id) \(text)"
+        "\(id) \(cleanText)"
     }
 }
 
