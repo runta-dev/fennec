@@ -495,28 +495,28 @@ func usedModels(a AgentModels) int {
 
 // agentPersona is the by-agent headline and line. An agent is loyal when
 // exactly one named model is used (>= modelUsedMin); otherwise they are
-// an explorer. Overall loyal means every counted agent is loyal.
+// an explorer. Multi-agent rows are The All-Rounder only when more than half
+// are explorers.
 func agentPersona(rows []AgentModels) (name, line string) {
 	if len(rows) == 0 {
 		return "", ""
 	}
-	loyal := true
+	explorers := 0
 	for _, a := range rows {
 		if usedModels(a) != 1 {
-			loyal = false
-			break
+			explorers++
 		}
 	}
 	one := len(rows) == 1
 	switch {
-	case one && loyal:
+	case one && explorers == 0:
 		return PuristName, PuristLine
-	case one && !loyal:
+	case one:
 		return DeepDiverName, DeepDiverLine
-	case loyal:
-		return MatchmakerName, MatchmakerLine
-	default:
+	case explorers*2 > len(rows):
 		return AllRounderName, AllRounderLine
+	default:
+		return MatchmakerName, MatchmakerLine
 	}
 }
 

@@ -27,7 +27,7 @@ const recapCards = [
   { id: 'words', src: '/year/words.webp', alt: 'Sample words card: Kimi says 91,825 words to me, more than The Great Gatsby' },
   { id: 'crew', src: '/year/crew.webp', alt: 'Sample crew card: Cursor says you run a whole crew, listing Cursor, Codex, Claude, and Kimi' },
   { id: 'rhythm', src: '/year/rhythm.webp', alt: 'Sample rhythm card: Codex says busiest hour Tuesday 10 AM' },
-  { id: 'models_by_agent', src: '/year/models-by-agent.webp', alt: 'Sample by-agent models card: The All-Rounder, 3 agents and 4 models' },
+  { id: 'models_by_agent', src: '/year/models-by-agent.webp', alt: 'Sample by-agent models card: The Matchmaker, 3 agents and 4 models' },
   { id: 'persona', src: '/year/persona.webp', alt: "Sample persona card: Alex, you're the Conductor. Highlights: 2B tokens, 4 agents, 13 sessions in one day" },
   { id: 'notes', src: '/year/notes.webp', alt: 'Sample notes card: Your agents signed your card, with notes from Codex, Claude, and Cursor' },
 ];
