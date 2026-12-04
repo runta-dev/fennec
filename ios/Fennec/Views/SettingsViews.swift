@@ -66,6 +66,7 @@ struct AccountView: View {
     var openAgents: () -> Void
     @Environment(\.openURL) private var openURL
     @State private var usage = AccountUsage()
+    @State private var workers = WorkerComputers()
     @State private var confirmingDeletion = false
     @State private var deletionURL: IdentifiableURL?
     @AppStorage("notifyApproval") private var notifyApproval = true
@@ -114,6 +115,9 @@ struct AccountView: View {
                     }
                 }
                 CloudComputerCard(metrics: usage.metrics)
+                if !workers.workers.isEmpty {
+                    WorkerComputersCard(workers: workers.workers)
+                }
                 BillingCard(billing: usage.billing, failed: usage.billingFailed) {
                     if let url = URL(string: auth.core.dashboardURL()) { openURL(url) }
                 } openBilling: {
@@ -176,7 +180,11 @@ struct AccountView: View {
         .pageBackground()
         .navigationTitle(L10n.text("ui.account"))
         .navigationBarTitleDisplayMode(.inline)
-        .task { if app.preview { usage.showDemo() } else { await usage.loadBilling(auth.core) } }
+        .task { if app.preview { usage.showDemo(); workers.showDemo() } else { await usage.loadBilling(auth.core) } }
+        .task {
+            guard !app.preview, let core = store.core else { return }
+            await workers.watch(core)
+        }
         .task {
             guard let core = store.core else { return }
             await usage.watchMetrics(core)

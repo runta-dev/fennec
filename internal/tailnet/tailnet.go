@@ -24,6 +24,10 @@ type Request struct {
 	User string `json:"user,omitempty"`
 	// Probe asks Status to sign in to added computers for fresh metrics.
 	Probe bool `json:"probe,omitempty"`
+	// Wait, with Probe, holds Status until those sign-ins finish. A caller
+	// whose operation runs in a process of its own (the iPhone) needs it:
+	// otherwise the checks end with that process and leave no metrics.
+	Wait bool `json:"wait,omitempty"`
 	// Port is the SSH port on that computer; 0 means 22.
 	Port int `json:"port,omitempty"`
 	// Password or PrivateKey (with Passphrase if it is encrypted) signs in

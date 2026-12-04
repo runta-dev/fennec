@@ -46,7 +46,12 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 	case "system_metrics":
 		return json.Marshal(runtime.CollectSystemMetrics())
 	case "tailnet_status":
-		status := tailnet.ReadStatus(ctx, r.Home, o.Tailnet != nil && o.Tailnet.Probe)
+		var status tailnet.Status
+		if o.Tailnet != nil && o.Tailnet.Probe && o.Tailnet.Wait {
+			status = tailnet.ReadStatusProbed(ctx, r.Home)
+		} else {
+			status = tailnet.ReadStatus(ctx, r.Home, o.Tailnet != nil && o.Tailnet.Probe)
+		}
 		// Which requests build on each worker now (FEN-771).
 		placement.InUse(r.Home, &status)
 		return json.Marshal(status)
