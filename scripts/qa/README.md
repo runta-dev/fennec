@@ -197,6 +197,12 @@ ssh -o BatchMode=yes -o ConnectTimeout=10 shiqis-jarvis \
   '~/.local/bin/fennec-patrol-pass-rate'
 ```
 
+`scripts/qa/patrol-kr-monitor.sh` wraps this read-only SSH call as a Fennec
+script trigger (hourly, `O4.KR1`): it validates the JSON payload, exits
+non-zero when Jarvis or the ledger is unavailable, uses the reading itself
+(without `as_of`) as the trigger `key`, and emits a fire line only when the
+reading changes relative to `FENNEC_TRIGGER_STATE/last-reading.key`.
+
 `last_24h` and `last_7d` use `(as_of - duration, as_of]`. `pass_rate` is a fraction
 `pass/(pass+fail)`, not a percentage. `blocked` is excluded from that denominator.
 `covered_scenes` counts distinct scenes with pass/fail evidence; `recorded_scenes`
