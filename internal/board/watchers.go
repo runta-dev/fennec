@@ -132,9 +132,6 @@ var (
 	ScriptMinEvery = time.Minute
 )
 
-// MaxWatchers caps a project's active and proposed watchers.
-const MaxWatchers = 20
-
 // Span is a duration written for people: "30m", "24h", "7d", "1d12h".
 type Span time.Duration
 
@@ -868,15 +865,6 @@ func (s Store) ProposeWatcher(project, action string, w Watcher, body string, se
 			}
 			if cur != nil && (cur.State == WatcherActive || cur.State == WatcherProposed) {
 				return fmt.Errorf("%w: watcher %q already exists (%s); update or retire it", ErrInvalid, w.Name, cur.State)
-			}
-			live := 0
-			for _, x := range f.Watchers {
-				if x.State == WatcherActive || x.State == WatcherProposed {
-					live++
-				}
-			}
-			if live >= MaxWatchers {
-				return fmt.Errorf("%w: this project already has %d watchers; retire one first", ErrInvalid, live)
 			}
 		case ProposeUpdate:
 			if cur == nil || cur.State != WatcherActive {

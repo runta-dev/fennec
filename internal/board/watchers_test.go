@@ -35,6 +35,30 @@ func watcherProject(t *testing.T) (Store, Project) {
 	return s, p
 }
 
+func TestCreateWatchersBeyondFormerProjectLimit(t *testing.T) {
+	store, project := watcherProject(t)
+	for index := 1; index <= 25; index++ {
+		name := "recheck-" + strconv.Itoa(index)
+		message, err := store.ProposeWatcher(project.ID, ProposeCreate, recheck(name), "Check the deploy", 0)
+		if err != nil {
+			t.Fatalf("create watcher %d: %v", index, err)
+		}
+		if proposal := card(t, store, project, message.ID); proposal.State != ProposalStarted {
+			t.Fatalf("watcher %d did not start: %+v", index, proposal)
+		}
+	}
+	file, err := store.Watchers(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(file.Active()); got != 25 {
+		t.Fatalf("active watchers = %d, want 25", got)
+	}
+	if _, err := store.ProposeWatcher(project.ID, ProposeCreate, recheck("recheck-21"), "Duplicate", 0); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("duplicate watcher: %v", err)
+	}
+}
+
 func TestSpanReadsDaysAndWritesThemBack(t *testing.T) {
 	for in, want := range map[string]time.Duration{"7d": 7 * 24 * time.Hour, "1d12h": 36 * time.Hour, "90m": 90 * time.Minute, "2h30m": 150 * time.Minute, "": 0} {
 		got, err := ParseSpan(in)
