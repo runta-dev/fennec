@@ -22,14 +22,19 @@ final class DesktopWindow: NSObject {
 
     var isVisible: Bool { process?.isRunning == true }
 
-    func show() {
+    func show(background: Bool = false) {
         if let process, process.isRunning {
-            NSRunningApplication(processIdentifier: process.processIdentifier)?.activate()
+            if !background {
+                NSRunningApplication(processIdentifier: process.processIdentifier)?.activate()
+            }
             return
         }
         let contents = fen().deletingLastPathComponent().deletingLastPathComponent()
         let process = Process()
         process.executableURL = contents.appendingPathComponent("MacOS/fennec-desktop")
+        if background {
+            process.arguments = ["--background"]
+        }
         var environment = ProcessInfo.processInfo.environment
         // Markers of a launch by a dispatched agent or the cloud relay
         // (launcher.DispatchedEnv, launcher.RelayEnv) describe whatever started

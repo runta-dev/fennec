@@ -141,6 +141,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var launchedByUser = true
     private var signInOffered = false
     private var desktopAwaitingSignIn = false
+    private var desktopLaunchInBackground = false
+    private var launchedInBackground: Bool { CommandLine.arguments.contains("--background") }
     private var lastSessionsData: Data?
     private var terminalTransport: TerminalPTY?
     private var terminalGeneration: String?
@@ -284,10 +286,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
 
     @objc private func openDesktop() {
-        popupPresentationID = nil
-        popup.orderOut(nil)
+        openDesktop(background: false)
+    }
+
+    private func openDesktop(background: Bool) {
+        if !background {
+            popupPresentationID = nil
+            popup.orderOut(nil)
+        }
         pushDesktopState()
-        desktop.show()
+        desktop.show(background: background)
     }
 
     // What the desktop window shows that the menu bar app already knows.
@@ -1005,11 +1013,11 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        let desktopWanted = preferences["fennec_desktop"] as? Bool == true
 	        if desktopWanted != fennecDesktopEnabled {
 	            fennecDesktopEnabled = desktopWanted
-	            if !fennecDesktopOn { desktop.close() } else if !fennecDesktopLaunchPending { if authorized { openDesktop() } else { desktopAwaitingSignIn = true } }
+	            if !fennecDesktopOn { desktop.close(); desktopAwaitingSignIn = false; desktopLaunchInBackground = false } else if !fennecDesktopLaunchPending { desktopLaunchInBackground = false; if authorized { openDesktop() } else { desktopAwaitingSignIn = true } }
 	        }
 	        if fennecDesktopLaunchPending {
 	            fennecDesktopLaunchPending = false
-	            if fennecDesktopOn && !CommandLine.arguments.contains("--background") { if authorized { openDesktop() } else { desktopAwaitingSignIn = true } }
+	            if fennecDesktopOn { if authorized { openDesktop(background: launchedInBackground) } else { desktopAwaitingSignIn = true; desktopLaunchInBackground = launchedInBackground } }
 	        }
 	        render("renderFennecDesktopAvailable", [fennecDesktopAvailable])
 	        render("renderPreferences",[preferences])
@@ -1048,8 +1056,13 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             // Sign out it kept the account's projects, avatar and name. It
             // runs only while signed in: closed on sign-out, opened with the
             // sign-in.
-            if wasAuthorized && !authorized && fennecDesktopOn { desktop.close(); desktopAwaitingSignIn = true }
-            if authorized && desktopAwaitingSignIn { desktopAwaitingSignIn = false; if fennecDesktopOn { openDesktop() } }
+            if wasAuthorized && !authorized && fennecDesktopOn { desktop.close(); desktopAwaitingSignIn = true; desktopLaunchInBackground = false }
+            if authorized && desktopAwaitingSignIn {
+                let inBackground = desktopLaunchInBackground
+                desktopAwaitingSignIn = false
+                desktopLaunchInBackground = false
+                if fennecDesktopOn { openDesktop(background: inBackground) }
+            }
             selfHosted = isSelfHosted
             if !selfHosted { selfHostedMachine = "" }
             if !authorized { profileLoaded = false; lastSessionsData = nil; desktopAccountName = "" }

@@ -153,7 +153,7 @@ fn main() {
                 window_min_size: Some(size(px(900.0), px(560.0))),
                 // On macOS the window is shown by `show_after_first_frame`.
                 show: !cfg!(target_os = "macos"),
-                focus: !shot::background(),
+                focus: !launch_background(),
                 inactive_frame_interval: if shot::background() && std::env::var_os("FENNEC_DESKTOP_BACKGROUND_FRAMES").is_some() { None } else { Some(std::time::Duration::from_micros(33_333)) },
                 ..Default::default()
             };
@@ -178,7 +178,7 @@ fn main() {
             show_after_first_frame(handle, cx);
             #[cfg(not(target_os = "macos"))]
             let _ = handle;
-            if !shot::background() {
+            if !launch_background() {
                 cx.activate(true);
             }
             // The window is the program: closing it ends it (the menu bar app starts it again).
@@ -229,7 +229,9 @@ fn show_after_first_frame(handle: WindowHandle<app::root::Root>, cx: &mut App) {
         .flatten();
     let Some(view) = view else {
         // Not an AppKit view (never expected): show it the ordinary way.
-        let _ = handle.update(cx, |_, window, _| window.activate_window());
+        if !launch_background() {
+            let _ = handle.update(cx, |_, window, _| window.activate_window());
+        }
         return;
     };
     // Draws and presents a frame into the (hidden) window now: `displayLayer:`
@@ -256,7 +258,7 @@ fn show_after_first_frame(handle: WindowHandle<app::root::Root>, cx: &mut App) {
         draw();
         unsafe {
             let window: *mut AnyObject = msg_send![view as *mut AnyObject, window];
-            if shot::background() {
+            if launch_background() {
                 let _: () = msg_send![window, orderBack: std::ptr::null_mut::<AnyObject>()];
             } else {
                 let _: () = msg_send![window, makeKeyAndOrderFront: std::ptr::null_mut::<AnyObject>()];
@@ -288,4 +290,31 @@ fn show_after_first_frame(handle: WindowHandle<app::root::Root>, cx: &mut App) {
         }
     })
     .detach();
+}
+
+/// True when the window should open without activating or stealing focus from
+/// the user's current application (e.g., background dev-build upgrades or
+/// off-focus screenshot runs).
+fn launch_background() -> bool {
+    launch_background_from(shot::background(), std::env::args())
+}
+
+fn launch_background_from<I, S>(shot_background: bool, args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    shot_background || args.into_iter().any(|arg| arg.as_ref() == "--background")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::launch_background_from;
+
+    #[test]
+    fn launch_background_accepts_cli_flag_or_shot_background() {
+        assert!(!launch_background_from(false, ["fennec-desktop"]));
+        assert!(launch_background_from(false, ["fennec-desktop", "--background"]));
+        assert!(launch_background_from(true, ["fennec-desktop"]));
+    }
 }
