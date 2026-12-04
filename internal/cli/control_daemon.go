@@ -124,6 +124,13 @@ func ensureControlReplacing(ctx context.Context, retiringPID int) error {
 	// answering ping. Replace its registration before bootstrapping the new path.
 	if exec.CommandContext(ctx, "/bin/launchctl", "print", daemonTarget()).Run() == nil {
 		_ = control.MarkRestarting(socket)
+		// Drain in-flight relay commands and ChatGPT requests before launchctl
+		// bootout so launchd's short Background ExitTimeOut cannot SIGKILL them
+		// mid-flight (FEN-863). Older daemons return method_not_found and fall
+		// through to bootout immediately.
+		drainCtx, cancelDrain := context.WithTimeout(ctx, 55*time.Second)
+		_ = (control.Client{Socket: socket}).Call(drainCtx, "daemon.drain", nil, nil)
+		cancelDrain()
 		if exec.CommandContext(ctx, "/bin/launchctl", "bootout", daemonTarget()).Run() != nil {
 			return fmt.Errorf("unable to replace the previous Fennec service")
 		}

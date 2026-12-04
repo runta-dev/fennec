@@ -13,6 +13,7 @@ import (
 	"fennec/internal/controlplane"
 	"fennec/internal/installation"
 	"fennec/internal/launchprofile"
+	"fennec/internal/localssh"
 	"fennec/internal/runta"
 	"fennec/internal/sandbox"
 	"fennec/internal/sshcarrier"
@@ -35,10 +36,10 @@ import (
 
 // relayDrainLimit bounds how long a stopping daemon waits for in-flight Mac
 // relay SSH commands and file transfers to complete before tearing down the
-// transport and process groups (FEN-863). Stays under launchd's default 20 s
-// ExitTimeOut so existing plist registrations do not churn against older
-// long-lived `fen attach` shims.
-var relayDrainLimit = 15 * time.Second
+// transport and process groups (FEN-863). ensureControlReplacing calls
+// daemon.drain before launchctl bootout so draining is not cut off by launchd's
+// 5-second Background ExitTimeOut.
+var relayDrainLimit = 45 * time.Second
 
 func controlSocket() (string, error) {
 	home, err := os.UserHomeDir()
@@ -101,11 +102,15 @@ func serveControl(arguments []string) error {
 	// the still-open cloud link up to their drain limits, then stops everything;
 	// a second signal stops at once.
 	draining := make(chan struct{})
-	go func() {
-		select {
-		case <-signals.Done():
-			stopSignals()
-			log.Printf("fennec daemon stopping: pid=%d build=%.12s version=%s reason=signal", os.Getpid(), control.BuildID(), updater.BundleVersion(updater.BundlePath(executable)))
+	var (
+		drainStartOnce sync.Once
+		drainDone      = make(chan struct{})
+		drainResult    localssh.RelayDrainResult
+	)
+	runDrain := func(reason string) localssh.RelayDrainResult {
+		drainStartOnce.Do(func() {
+			defer close(drainDone)
+			log.Printf("fennec daemon draining: pid=%d build=%.12s version=%s reason=%s", os.Getpid(), control.BuildID(), updater.BundleVersion(updater.BundlePath(executable)), reason)
 			_ = control.MarkRestarting(socket)
 			close(draining)
 			var drainWait sync.WaitGroup
@@ -116,9 +121,30 @@ func serveControl(arguments []string) error {
 			}()
 			go func() {
 				defer drainWait.Done()
-				services.drainRelay(relayDrainLimit)
+				drainResult = services.drainRelay(relayDrainLimit)
 			}()
 			drainWait.Wait()
+		})
+		<-drainDone
+		return drainResult
+	}
+	controller.Additional["daemon.drain"] = func(_ context.Context, _ json.RawMessage) (any, error) {
+		res := runDrain("rpc")
+		return map[string]any{
+			"drained":     true,
+			"initial":     res.Initial,
+			"preserved":   res.Preserved,
+			"interrupted": res.Interrupted,
+			"elapsed_ms":  res.Elapsed.Milliseconds(),
+			"timed_out":   res.TimedOut,
+		}, nil
+	}
+	go func() {
+		select {
+		case <-signals.Done():
+			stopSignals()
+			log.Printf("fennec daemon stopping: pid=%d build=%.12s version=%s reason=signal", os.Getpid(), control.BuildID(), updater.BundleVersion(updater.BundlePath(executable)))
+			runDrain("signal")
 			cancel()
 		case <-ctx.Done():
 		}

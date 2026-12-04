@@ -31,7 +31,7 @@ func (client Client) Call(ctx context.Context, method string, params any, result
 		if err == nil {
 			return nil
 		}
-		if ctx.Err() != nil || method == "daemon.ping" || !client.shouldWaitForRestart(err) {
+		if ctx.Err() != nil || method == "daemon.ping" || method == "daemon.drain" || !client.shouldWaitForRestart(err) {
 			return err
 		}
 		if deadline.IsZero() {
