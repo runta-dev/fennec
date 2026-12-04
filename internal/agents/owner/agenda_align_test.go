@@ -134,7 +134,7 @@ func TestNewProjectOnboarding(t *testing.T) {
 func TestOldEmptyProjectSkipsOnboarding(t *testing.T) {
 	r, s, p, _, _ := agendaRunner(t, QuotaPlenty)
 	later := p.Created.Add(48 * time.Hour)
-	if _, _, err := r.onboardIfDue(p.ID, book(t, s, p), later); err != nil {
+	if _, _, err := r.onboardIfDue(p.ID, board.AgendaBook{}, later); err != nil {
 		t.Fatal(err)
 	}
 	if len(onboardWakes(t, s, p)) != 0 || len(alignWakes(t, s, p)) != 0 {
