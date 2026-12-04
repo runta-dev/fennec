@@ -24,8 +24,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -116,6 +118,7 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 	submodules := flags.Bool("submodules", false, "check out submodules on the worker")
 	wait := flags.Duration("wait", 10*time.Minute, "how long to wait for a computer with room")
 	workerAlias := flags.String("worker", "", "restrict execution to this already-configured worker alias")
+	reserve := flags.Bool("reserve", false, "with --worker: when that worker is busy only on CPU/load, take its single reserved run (memory and disk gates still apply); the command sees FENNEC_BUILD_ADMISSION=reserved")
 	flags.String("worker-dir", "", "ignored: the source is synced automatically")
 	if err := flags.Parse(args); err != nil {
 		return 1, err
@@ -127,6 +130,11 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 	if *portable {
 		*platform = placement.PlatformAny
 	}
+	if *reserve && *workerAlias == "" {
+		return 1, fmt.Errorf("--reserve needs --worker")
+	}
+	releaseReserve := func() {}
+	defer func() { releaseReserve() }()
 	switch *platform {
 	case placement.PlatformAny, placement.PlatformLinux, placement.PlatformMacOS:
 	default:
@@ -161,6 +169,18 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 		if *workerAlias != "" && (plan.Destination == placement.Cloud || plan.Destination == placement.Unavailable) {
 			plan.Destination = placement.Deferred
 			plan.Reason = placement.ReasonWorkersBusy
+		}
+		if *reserve && plan.Destination == placement.Deferred {
+			for _, worker := range placement.Rank(workers, "") {
+				if worker.Alias != *workerAlias || !placement.ReservedRoom(worker) {
+					continue
+				}
+				if release, ok := acquireReserve(home, worker.Alias); ok {
+					releaseReserve = release
+					plan = placement.Plan{Destination: worker.Alias, Reason: placement.ReasonReserved, Order: []placement.Worker{worker}}
+					command = append([]string{"env", "FENNEC_BUILD_ADMISSION=reserved"}, command...)
+				}
+			}
 		}
 		record.Cloud, record.Workers = cloud, placement.Rank(workers, need.Prefer)
 		record.Destination, record.Reason = plan.Destination, plan.Reason
@@ -480,4 +500,35 @@ func (s *startWatch) started() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.seen
+}
+
+// acquireReserve takes the single reserved run for a worker, held by this
+// process until release. A lock left by a process that exited is taken over.
+func acquireReserve(home, alias string) (func(), bool) {
+	directory := filepath.Join(home, ".local", "state", "fennec", "build-reserve")
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		return nil, false
+	}
+	lock := filepath.Join(directory, alias+".lock")
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := os.Mkdir(lock, 0700); err == nil {
+			_ = os.WriteFile(filepath.Join(lock, "pid"), []byte(strconv.Itoa(os.Getpid())), 0600)
+			return func() { _ = os.RemoveAll(lock) }, true
+		}
+		data, err := os.ReadFile(filepath.Join(lock, "pid"))
+		pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err == nil && pid > 0 && processAlive(pid) {
+			return nil, false
+		}
+		_ = os.RemoveAll(lock)
+	}
+	return nil, false
+}
+
+func processAlive(pid int) bool {
+	process, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	return process.Signal(syscall.Signal(0)) == nil
 }

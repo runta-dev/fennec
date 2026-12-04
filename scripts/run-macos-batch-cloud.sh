@@ -33,5 +33,7 @@ sync_pushes() {
   printf '%s\n' "$digest" > "$runtime/pushes.synced"
 }
 sync_pushes || echo "push time sync failed; continuing" >&2
-exec "$runtime/fennec-terminal" build-exec --platform macos --worker shiqis-jarvis --wait 5m -- \
+# --reserve (FEN-829): when Jarvis is over the load gate the batch still gets
+# its one reserved run (memory/disk gates apply); it then packages with one slot.
+exec "$runtime/fennec-terminal" build-exec --platform macos --worker shiqis-jarvis --reserve --wait 5m -- \
   env GOMAXPROCS=2 GOFLAGS=-p=2 FENNEC_BUILD_DESKTOP=1 sh scripts/run-macos-batch.sh

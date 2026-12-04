@@ -11,11 +11,15 @@ tools="$state/tools/$(git rev-parse HEAD)"
 mkdir -p "$tools"
 GOMAXPROCS=2 go build -p 2 -o "$tools/" ./cmd/dev-build-batch ./cmd/dev-build-record ./cmd/dev-build-metrics ./cmd/dev-build-ready ./cmd/batch-acceptance
 controller="$tools/dev-build-batch"
+slots=${FENNEC_BATCH_SLOTS:-3}
+# Admitted through build-exec's reserved lane while Jarvis was over its load
+# gate: bounded to one build slot (FEN-829).
+if [ "${FENNEC_BUILD_ADMISSION:-}" = reserved ]; then slots=1; fi
 "$tools/dev-build-metrics" --state "$state" --repo "${FENNEC_DEV_SOURCE_REPO:-$HOME/repos/runta-dev/fennec}" > "$state/metrics.json.tmp"
 mv "$state/metrics.json.tmp" "$state/metrics.json"
 "$controller" --repo "${FENNEC_DEV_SOURCE_REPO:-$HOME/repos/runta-dev/fennec}" \
   --state "$state" --installer "$PWD/scripts/dev-install-mac.sh" \
-  --slots "${FENNEC_BATCH_SLOTS:-3}" --estimate "${FENNEC_BATCH_ESTIMATE:-5m}" \
+  --slots "$slots" --estimate "${FENNEC_BATCH_ESTIMATE:-5m}" \
   --preempt-below "${FENNEC_BATCH_PREEMPT_BELOW:-0.30}" \
   --stagger "${FENNEC_BATCH_STAGGER:-15s}" --idle-exit "${FENNEC_BATCH_IDLE_EXIT:-1m}"
 "$tools/dev-build-metrics" --state "$state" --repo "${FENNEC_DEV_SOURCE_REPO:-$HOME/repos/runta-dev/fennec}" > "$state/metrics.json.tmp"

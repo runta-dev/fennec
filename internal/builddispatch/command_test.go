@@ -434,3 +434,33 @@ func TestExitCodeKeepsDeferral(t *testing.T) {
 		t.Fatal("exit codes")
 	}
 }
+
+// FEN-829: the main batch lane takes one reserved run on its worker when it
+// is busy only on CPU/load; a second reserved run, or a worker short of
+// memory, still waits.
+func TestReservedLaneRunsOnALoadedWorkerOnce(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", tight)
+	s.set("mini", mac(95, 40, 20))
+	s.set("box", busyBox)
+	code, err, out, record := s.run("--platform", "macos", "--worker", "mini", "--reserve", "--wait", "1m")
+	if code != 0 || err != nil || record.Destination != "mini" || record.Reason != placement.ReasonReserved || len(s.ran()) != 1 {
+		t.Fatalf("%d %v %+v %s", code, err, record, out)
+	}
+
+	release, ok := acquireReserve(s.home, "mini")
+	if !ok {
+		t.Fatal("the reserved run must be released when the command ends")
+	}
+	code, _, _, record = s.run("--platform", "macos", "--worker", "mini", "--reserve", "--wait", "1m")
+	release()
+	if code != ExitDeferred || record.Started || len(s.ran()) != 1 {
+		t.Fatalf("a second reserved run must wait: %d %+v", code, record)
+	}
+
+	s.set("mini", busyMac)
+	code, _, _, record = s.run("--platform", "macos", "--worker", "mini", "--reserve", "--wait", "1m")
+	if code != ExitDeferred || record.Started {
+		t.Fatalf("memory gate must still apply: %d %+v", code, record)
+	}
+}

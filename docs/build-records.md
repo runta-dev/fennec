@@ -166,3 +166,26 @@ admission, then uses `build-exec --worker shiqis-jarvis` to keep the central
 registry on its established machine. This optional selector accepts only
 configured workers and retains all resource gates; it never falls back to
 another computer. The globally installed terminal is left intact.
+
+## Reserved admission and the internal-disk guard (FEN-829)
+
+`build-exec --worker ALIAS --reserve` is the main batch lane. When that worker
+is over the CPU/load gate (CPU 70%, load 0.8 x cores) but has memory headroom
+and disk, the command still runs, as the worker's single reserved run (a lock
+under `~/.local/state/fennec/build-reserve/` on the cloud computer). The
+command sees `FENNEC_BUILD_ADMISSION=reserved`; `run-macos-batch.sh` then
+packages with one slot instead of three. Every other build-exec caller,
+including the acceptance service and Nightly tests, keeps the normal gate.
+The placement record's reason is `reserved_lane`.
+
+`scripts/macos-disk-guard.sh` runs as root on Jarvis from the LaunchDaemon
+`deploy/macos/com.fennec.disk-guard.plist` (installed as
+`/usr/local/libexec/fennec-disk-guard`, every five minutes). Below 15 GiB free
+on the internal disk it removes the least recently used fennecci CI caches
+(`~/.cache/fennec-ci-internal`: cargo targets, iOS DerivedData, .xcresult)
+and Xcode DerivedData project folders until 17 GiB is free, skipping anything
+used in the last hour and anything of a user whose compilers or xcodebuild
+are running. Removals go to `/Users/Shared/fennec-build-pool/disk-guard.jsonl`;
+`dev-build-metrics` reports them as `disk_guard`, and the nightly perf-guard
+judges `build.disk_guard_runs` (budget 6 a day).
+
