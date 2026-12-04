@@ -26,7 +26,7 @@ final class PushNotifications {
     /// `-PushSelfTest YES` (simulator acceptance, scripts/qa/ios-push.sh):
     /// register without signing in and save the handle to
     /// Documents/push-handle.txt instead of giving it to a board.
-    static var selfTest: Bool { UserDefaults.standard.bool(forKey: "PushSelfTest") }
+    nonisolated static var selfTest: Bool { UserDefaults.standard.bool(forKey: "PushSelfTest") }
     var selfTestState = "push: waiting"
 
     func startSelfTest() {
@@ -43,7 +43,7 @@ final class PushNotifications {
 
     /// Where the phone trades its token for a handle; the board sends through
     /// the same Worker. Debug builds can point at the test Worker.
-    static var registerURL: URL {
+    nonisolated static var registerURL: URL {
         #if DEBUG
         if let custom = UserDefaults.standard.string(forKey: "PushWorkerURL"), let url = URL(string: custom) { return url }
         #endif
@@ -52,7 +52,7 @@ final class PushNotifications {
 
     /// Debug builds are signed for APNs' sandbox; TestFlight and App Store
     /// builds for production.
-    static var apnsEnvironment: String {
+    nonisolated static var apnsEnvironment: String {
         #if DEBUG
         return "sandbox"
         #else
@@ -61,7 +61,7 @@ final class PushNotifications {
     }
 
     /// This phone on the board: stable across launches and reinstalls.
-    static var deviceID: String { "ios-\(DeviceIdentity.suffix)" }
+    nonisolated static var deviceID: String { "ios-\(DeviceIdentity.suffix)" }
 
     /// Signed in: ask for permission if it was never asked, then register.
     func start(_ app: AppModel) {
