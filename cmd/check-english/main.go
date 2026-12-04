@@ -31,6 +31,7 @@ var fixtures = map[string]string{
 	"ios/FennecUITests/QueueHomeSupport.swift":        "localized Account and Sign out labels in the shared sign-out step (FEN-828)",
 	"desktop/src/app/agenda.rs":                       "legacy Chinese AGENDA.md section heading parser (FEN-557)",
 	"desktop/src/app/agenda_live_tests.rs":            "multilingual agenda wrapping fixtures",
+	"desktop/src/app/preview_focus_tests.rs":          "CJK text typed into the composer after previews close (FEN-867)",
 	"ios/Fennec/Queues/QueueModels.swift":             "legacy Chinese AGENDA.md section heading parser (FEN-557)",
 	"ios/FennecTests/AgendaTests.swift":               "multilingual roadmap section heading fixtures (FEN-557)",
 	"ios/FennecUITests/RoadmapUITests.swift":          "localized OKR section assertions (FEN-814)",
