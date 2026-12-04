@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"fennec/internal/board"
+	"fennec/internal/chatlog"
 	"fennec/internal/ingestion"
 )
 
@@ -62,6 +63,44 @@ const (
 // SessionTail reads the end of a session's own log (chatlog.Reader.Tail).
 type SessionTail interface {
 	Tail(address, sessionID string, n int64) (time.Time, []byte, error)
+}
+
+// BackgroundLog lists the background commands an agent's log shows still
+// running (chatlog.Reader.Background); a SessionTail that is one lets the
+// patrol see them (FEN-927).
+type BackgroundLog interface {
+	Background(address, sessionID string, started time.Time) ([]chatlog.BackgroundTask, error)
+}
+
+// runningCommand is the command still running in a session: a tool call
+// with no result yet, else the newest background task the agent's log shows
+// running (its tool call returned at once, so the tail has no open call).
+// checked: the background tasks were read.
+func (p Patrol) runningCommand(s Session, started time.Time, tail []byte) (tool string, since time.Time, task *chatlog.BackgroundTask, checked bool) {
+	if tool, since = PendingTool(tail); tool != "" {
+		return tool, since, nil, true
+	}
+	bg, ok := p.Log.(BackgroundLog)
+	if !ok || s.State != "live" {
+		return "", time.Time{}, nil, false
+	}
+	tasks, err := bg.Background(s.Address, s.ID, started)
+	if err != nil {
+		return "", time.Time{}, nil, false
+	}
+	if len(tasks) == 0 {
+		return "", time.Time{}, nil, true
+	}
+	t := tasks[0]
+	what := t.Command
+	if what == "" {
+		what = t.Description
+	}
+	tool = "background task " + t.ID
+	if what = strings.Join(strings.Fields(what), " "); what != "" {
+		tool += ": " + clip(what, 200)
+	}
+	return tool, t.Started, &t, true
 }
 
 // Patrol is one project's board patrol.
@@ -267,8 +306,22 @@ func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.S
 				tail = data
 			}
 		}
+		var tool string
+		var since time.Time
+		var task *chatlog.BackgroundTask
+		checked := false
+		if listed {
+			tool, since, task, checked = p.runningCommand(s, run.Started, tail)
+		}
+		// A background task writing output is making progress.
+		progress := ""
+		if task != nil && !task.Updated.IsZero() {
+			if task.Updated.After(activity) && !task.Updated.After(now) {
+				activity = task.Updated
+			}
+			progress = fmt.Sprintf(" Its output last changed %s ago.", minutes(now.Sub(task.Updated)))
+		}
 		f := Finding{Ref: ref, Number: r.Number, Activity: activity, Version: version}
-		tool, since := PendingTool(tail)
 		var ended TurnEnd
 		isEnded := false
 		if listed {
@@ -295,7 +348,7 @@ func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.S
 			f.Kind, f.Activity, f.Running = "stuck", since, tool
 			f.Minutes = mins(now.Sub(since))
 			f.Short = "command running " + minutes(now.Sub(since))
-			f.Detail = fmt.Sprintf("%s has a command still running after %s: %s. Check whether it is making progress before intervening.", ref, minutes(now.Sub(since)), tool)
+			f.Detail = fmt.Sprintf("%s has a command still running after %s: %s.%s Check whether it is making progress before intervening.", ref, minutes(now.Sub(since)), tool, progress)
 		default:
 			if e, n, at := RepeatedError(tail); n >= PatrolRepeats && now.Sub(at) <= patrolLoopWindow {
 				f.Kind, f.Short, f.Error, f.Count = "looping", fmt.Sprintf("same error %d×", n), e, n
@@ -303,10 +356,13 @@ func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.S
 			} else if after := logic.StuckAfter(r.Title, tool != ""); listed && s.Status == "working" && after > 0 && now.Sub(activity) >= after {
 				f.Kind, f.Short, f.Minutes, f.Running = "stuck", "stuck "+minutes(now.Sub(activity)), mins(now.Sub(activity)), tool
 				f.Detail = fmt.Sprintf("%s's agent reports working but has written nothing for %s (last activity %s).", ref, minutes(now.Sub(activity)), board.LocalTime(activity, proj.Location(), "15:04"))
-				if tool != "" {
-					f.Detail += fmt.Sprintf(" A command is still running in its session, started %s ago: %s", minutes(now.Sub(since)), tool)
-				} else if tail != nil {
-					f.Detail += " No command is running in its session."
+				switch {
+				case tool != "":
+					f.Detail += fmt.Sprintf(" A command is still running in its session, started %s ago: %s.%s", minutes(now.Sub(since)), tool, progress)
+				case tail != nil && checked:
+					f.Detail += " No command or background task is running in its session."
+				case tail != nil:
+					f.Detail += " No foreground command is running in its session; its background tasks were not checked."
 				}
 			}
 		}
@@ -393,6 +449,9 @@ func (p Patrol) report(proj board.Project, f Finding) error {
 			label = "What its last turn ended with"
 		}
 		fmt.Fprintf(&b, "\n%s:\n```\n%s\n```\n", label, f.Error)
+	}
+	if f.Kind == "stuck" {
+		b.WriteString("\nBefore a nudge, check what it is waiting on: a native background task, its output, or a scheduled wakeup that will resume it is a valid wait; leave it while that wait is alive or its output still advances. Never tell the agent to replace a native background wait with a foreground or more frequent polling loop; if a nudge is needed, ask for its status and let it keep the existing wait.\n")
 	}
 	if f.Kind == "ended" {
 		b.WriteString("\nDo not send another identical follow-up to this session. First investigate the root cause of the error (for example gateway/magpie logs or the session state). If the session itself is broken or keeps failing with the same error, close this thread and open a fresh thread to continue with the original request, context, and progress instead of retrying the broken session in place. Only ask the person when the error requires something only they can provide (credits, a login, a decision).\n")

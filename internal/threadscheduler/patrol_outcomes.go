@@ -227,7 +227,11 @@ func (p Patrol) JudgeOutcomes(proj board.Project, list []board.Summary, sessions
 				if _, tail, err := p.Log.Tail(s.Address, s.ID, patrolTailBytes); err == nil {
 					ev.Seen = true
 					ev.Reply, ev.Moved = SessionAfter(tail, o.At)
-					ev.Running, _ = PendingTool(tail)
+					var started time.Time
+					if n := len(r.Runs); n > 0 {
+						started = r.Runs[n-1].Started
+					}
+					ev.Running, _, _, _ = p.runningCommand(s, started, tail)
 				}
 			}
 			// What the agent wrote to the thread after it counts as its answer.

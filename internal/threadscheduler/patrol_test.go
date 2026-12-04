@@ -2,12 +2,14 @@ package threadscheduler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"fennec/internal/board"
+	"fennec/internal/chatlog"
 	"fennec/internal/ingestion"
 )
 
@@ -262,5 +264,72 @@ func TestPersonRequestsRestartAndProbe(t *testing.T) {
 	f, _ := s.Store.Ingestions(p.ID)
 	if len(f.Events) != 2 || f.Events[1].Verb != "probe" || f.Events[1].Detail != "ssh: connect refused" || len(f.Requests) != 0 {
 		t.Fatalf("%+v", f)
+	}
+}
+
+// backgroundFixture is a session log whose agent runs background tasks.
+type backgroundFixture struct {
+	tailFixture
+	tasks []chatlog.BackgroundTask
+}
+
+func (f *backgroundFixture) Background(address, session string, started time.Time) ([]chatlog.BackgroundTask, error) {
+	return f.tasks, nil
+}
+
+// FEN-927, from FEN-828 (2026-12-04, UTC+8): at 20:22 the agent started a
+// native background task polling CI every 2 minutes, whose tool call
+// returned at once; its log stayed silent while the task's output moved,
+// and at 20:47 the patrol reported that no command was running. A live
+// background task is a running command: under command_running "longer" it
+// is stuck only after command_after, and never "with no command running".
+func TestPatrolBackgroundTaskIsARunningCommand(t *testing.T) {
+	pt, request, sessions := patrolOn(t, Session{State: "live", Status: "working"}, 25*time.Minute)
+	if _, err := pt.Store.ApplyWatcherLogic(pt.Project, PatrolName, json.RawMessage(`{"stuck":{"after":"20m","command_running":"longer","command_after":"1h"}}`), 0, "shiqimei", "test"); err != nil {
+		t.Fatal(err)
+	}
+	started := request.Runs[len(request.Runs)-1].Started
+	ci := started.Add(time.Minute)
+	now := pt.now()
+	pt.Now = func() time.Time { return now }
+	// The call and its immediate result are all the log shows.
+	log := &backgroundFixture{tailFixture: tailFixture{at: ci, data: []byte(logLine("assistant", ci,
+		`[{"type":"tool_use","id":"ci","name":"Bash","input":{"command":"gh run view 47333631815","run_in_background":true}}]`) + "\n" + logLine("user", ci,
+		`[{"type":"tool_result","tool_use_id":"ci","content":"Command running in background with ID: b2oyty1gs."}]`) + "\n")},
+		tasks: []chatlog.BackgroundTask{{ID: "b2oyty1gs", Command: "gh run view 47333631815", Started: ci, Output: "/tmp/b2oyty1gs.output", Updated: now.Add(-2 * time.Minute)}}}
+	pt.Log = log
+	(*sessions)[0].StatusAt = ci
+	patrolRun(t, pt)
+	if w := wakes(t, pt); len(w) != 0 {
+		t.Fatalf("nudged a live background task after 24 min: %+v", w)
+	}
+	// Silent output for over an hour: stuck, as a running command.
+	log.tasks[0].Updated = ci.Add(2 * time.Minute)
+	now = ci.Add(70 * time.Minute)
+	patrolRun(t, pt)
+	w := wakes(t, pt)
+	if len(w) != 1 || w[0].Wake.Kind != "stuck" || !strings.Contains(w[0].Wake.Running, "background task b2oyty1gs") {
+		t.Fatalf("long background task: %+v", w)
+	}
+	for _, want := range []string{"command still running", "Its output last changed 68 min ago", "Never tell the agent to replace a native background wait"} {
+		if !strings.Contains(w[0].Body, want) {
+			t.Fatalf("wake lacks %q:\n%s", want, w[0].Body)
+		}
+	}
+	if strings.Contains(w[0].Body, "No command") {
+		t.Fatalf("wake says nothing runs:\n%s", w[0].Body)
+	}
+}
+
+// Once the task has ended, silence is judged as before.
+func TestPatrolEndedBackgroundTaskIsNotRunning(t *testing.T) {
+	pt, request, sessions := patrolOn(t, Session{State: "live", Status: "working"}, 25*time.Minute)
+	started := request.Runs[len(request.Runs)-1].Started
+	pt.Log = &backgroundFixture{tailFixture: tailFixture{at: started, data: []byte(logLine("assistant", started, `[{"type":"text","text":"waiting"}]`) + "\n")}}
+	(*sessions)[0].StatusAt = started
+	patrolRun(t, pt)
+	w := wakes(t, pt)
+	if len(w) != 1 || w[0].Wake.Running != "" || !strings.Contains(w[0].Body, "No command or background task is running") {
+		t.Fatalf("wakes %+v", w)
 	}
 }

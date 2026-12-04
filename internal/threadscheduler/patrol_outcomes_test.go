@@ -92,7 +92,7 @@ func TestPatrolStuckFollowsItsLogic(t *testing.T) {
 	pt.Log = &tailFixture{data: []byte(call + "\n" + logLine("user", started.Add(6*time.Minute), `[{"type":"tool_result","tool_use_id":"t9","content":"ok"}]`) + "\n")}
 	patrolRun(t, pt)
 	w = wakes(t, pt)
-	if len(w) != 2 || w[1].Wake.Running != "" || w[1].Wake.Version != 2 || !strings.Contains(w[1].Body, "No command is running") {
+	if len(w) != 2 || w[1].Wake.Running != "" || w[1].Wake.Version != 2 || !strings.Contains(w[1].Body, "No foreground command is running") {
 		t.Fatalf("v2 finding %+v", w)
 	}
 }
