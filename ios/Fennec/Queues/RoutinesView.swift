@@ -353,7 +353,12 @@ struct RoutineDetailView: View {
         do {
             let read = try await queues.routine(projectID, name: routine.name)
             detail = read
-            face = read.face ?? face
+            if let loadedFace = read.face {
+                face = loadedFace
+            } else if face != nil {
+                let legacy = try await queues.routines(projectID)
+                face = legacy.faces?[routine.name] ?? face
+            }
         } catch {}
     }
 
