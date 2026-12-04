@@ -610,7 +610,7 @@ fn a_saved_pick_from_before_opens_on_sessions_once() {
 /// A connection-bearing monitor without grouped service metadata remains in
 /// Monitors for compatibility and keeps its status in the row and detail.
 #[gpui::test]
-fn ungrouped_external_service_shows_connection_status_in_list_and_detail(cx: &mut TestAppContext) {
+fn external_service_remains_an_ordinary_routine(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     assert!(cx.debug_bounds("tab-integrations").is_none(), "no separate Integrations tab");
     let tab = cx.debug_bounds("tab-ingestions").expect("Ingestions tab");
@@ -624,9 +624,6 @@ fn ungrouped_external_service_shows_connection_status_in_list_and_detail(cx: &mu
                 icon: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" ry="3"/></svg>"#.into(),
                 state: "active".into(),
                 script: String::new(),
-                connection: "reauth".into(),
-                connection_note: "Awaiting QR login".into(),
-                connection_parts: Vec::new(),
                 ..Default::default()
             },
         );

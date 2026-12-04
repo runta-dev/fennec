@@ -894,11 +894,6 @@ impl FennecWindow {
             // FEN-334: an ingestion's modal on a tab:
             // ingestion:<name>[:events|events-all|health]. FEN-388: health is
             // the Overview with Advanced open; events-all shows routine rows.
-            (Some("integration"), Some(id), _) if crate::preview::active() || crate::shot::background() => {
-                if let Some(project) = self.project_id() {
-                    self.open_ingestion(project, format!("integration:{id}"), window, cx);
-                }
-            }
             (Some("ingestion"), Some(name), tab) => {
                 if let Some(project) = self.project_id() {
                     self.open_ingestion(project, name.into(), window, cx);

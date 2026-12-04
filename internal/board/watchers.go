@@ -269,60 +269,7 @@ type WatcherStats struct {
 	Ext map[string]json.RawMessage `json:"ext,omitempty"`
 }
 
-// ConnectionPart is one separately connected part of an external service
-// (FEN-689): its name for people, in their language, and its state.
-type ConnectionPart struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-}
-
-// MaxConnectionParts bounds the parts one status line has to name.
-const MaxConnectionParts = 4
-
-var connectionStates = []string{"connected", "reauth", "disconnected", "error"}
-
-// overallConnection is the state that asks the most of the person: a part
-// awaiting login makes the whole service need one.
-func overallConnection(parts []ConnectionPart) string {
-	for _, state := range []string{"reauth", "disconnected", "error"} {
-		if slices.ContainsFunc(parts, func(part ConnectionPart) bool { return part.State == state }) {
-			return state
-		}
-	}
-	return "connected"
-}
-
-// keepConnection makes a whole-service connection change written without
-// parts win over the parts it would otherwise be derived from (FEN-689):
-// connected marks every part connected; another state drops the split,
-// since which part it concerns is unknown.
-func keepConnection(before, after *Watcher) {
-	if after.Connection == before.Connection || len(after.ConnectionParts) == 0 || !slices.Equal(after.ConnectionParts, before.ConnectionParts) {
-		return
-	}
-	if after.Connection == "connected" {
-		parts := slices.Clone(after.ConnectionParts)
-		for i := range parts {
-			parts[i].State = "connected"
-		}
-		after.ConnectionParts = parts
-		return
-	}
-	after.ConnectionParts = nil
-}
-
-// SetConnection sets a declaration's whole connection state as
-// UpdateWatcher would, keeping its parts consistent.
-func (w *Watcher) SetConnection(state string) {
-	before := *w
-	w.Connection = state
-	keepConnection(&before, w)
-}
-
-// Watcher is one declaration.
 type Watcher struct {
-	Service      string `json:"service,omitempty"`
-	ServiceTitle string `json:"service_title,omitempty"`
 	// Name identifies it in the project: lowercase letters, digits, dashes.
 	Name string `json:"name"`
 	// Title and What are for people, in their language: its name, and what
@@ -331,19 +278,8 @@ type Watcher struct {
 	What  string `json:"what,omitempty"`
 	// Icon is the SVG the owner agent drew for it (FEN-445), as
 	// SanitizeWatcherIcon rebuilt it; empty shows the default glyph.
-	Icon string `json:"icon,omitempty"`
-	// Connection is an optional external-service connection state (FEN-555):
-	// connected, reauth, disconnected, or error; empty for non-external tasks.
-	Connection     string `json:"connection,omitempty"`
-	ConnectionNote string `json:"connection_note,omitempty"`
-	// Events is an optional integration event-delivery declaration (FEN-882):
-	// "not_applicable" marks credential-only integrations that do not push events.
-	Events string `json:"events,omitempty"`
-	// ConnectionParts split a service whose parts connect separately
-	// (FEN-689), e.g. Discord's bot online while personal DMs await login;
-	// Connection is then derived from them.
-	ConnectionParts []ConnectionPart `json:"connection_parts,omitempty"`
-	Watch           WatchSource      `json:"watch"`
+	Icon  string      `json:"icon,omitempty"`
+	Watch WatchSource `json:"watch"`
 	// Every is how often it checks; First, how long after it becomes active
 	// it checks the first time (default: Every).
 	Every  Span       `json:"every"`
@@ -490,41 +426,6 @@ func (w *Watcher) Normalize() error {
 	w.Name = strings.TrimSpace(strings.ToLower(w.Name))
 	w.Title = strings.TrimSpace(w.Title)
 	w.What = strings.TrimSpace(w.What)
-	w.Service = strings.ToLower(strings.TrimSpace(w.Service))
-	w.ServiceTitle = strings.TrimSpace(w.ServiceTitle)
-	if len(w.Service) > 80 || strings.ContainsAny(w.Service, " /\\\n\r\t") {
-		return errors.New("service: use a short stable ID without spaces or slashes")
-	}
-	if utf8.RuneCountInString(w.ServiceTitle) > 80 {
-		return errors.New("service_title: at most 80 characters")
-	}
-	w.Connection = strings.TrimSpace(strings.ToLower(w.Connection))
-	w.ConnectionNote = strings.TrimSpace(w.ConnectionNote)
-	switch w.Connection {
-	case "", "connected", "reauth", "disconnected", "error":
-	default:
-		return fmt.Errorf("connection: unsupported state %q (connected, reauth, disconnected, error)", w.Connection)
-	}
-	if utf8.RuneCountInString(w.ConnectionNote) > 300 {
-		return errors.New("connection_note: at most 300 characters")
-	}
-	if len(w.ConnectionParts) > MaxConnectionParts {
-		return fmt.Errorf("connection_parts: at most %d", MaxConnectionParts)
-	}
-	for i := range w.ConnectionParts {
-		part := &w.ConnectionParts[i]
-		part.Name = strings.TrimSpace(part.Name)
-		part.State = strings.TrimSpace(strings.ToLower(part.State))
-		if part.Name == "" || utf8.RuneCountInString(part.Name) > 30 {
-			return errors.New("connection_parts: each name is a short phrase, at most 30 characters")
-		}
-		if !slices.Contains(connectionStates, part.State) {
-			return fmt.Errorf("connection_parts: unsupported state %q (connected, reauth, disconnected, error)", part.State)
-		}
-	}
-	if len(w.ConnectionParts) > 0 {
-		w.Connection = overallConnection(w.ConnectionParts)
-	}
 	// An icon that doesn't pass is dropped, not an error: the default
 	// glyph shows (the owner agent's tool reports why before this).
 	if icon, err := SanitizeWatcherIcon(w.Icon); err == nil {
@@ -753,9 +654,6 @@ func (s Store) Watchers(project string) (WatcherFile, error) {
 	}
 	for index := range f.Watchers {
 		watcher := &f.Watchers[index]
-		if watcher.Service == "" {
-			watcher.Service, watcher.ServiceTitle = monitorService(*watcher)
-		}
 	}
 	return f, nil
 }
@@ -1268,27 +1166,20 @@ func (s Store) RetireWatcher(project, name, why string) (bool, error) {
 // wake.note), without a proposal.
 func (s Store) UpdateWatcher(project, name string, change func(*Watcher)) (Watcher, error) {
 	var out Watcher
-	connectionChanged := false
 	_, err := s.changeWatchers(project, func(f *WatcherFile) error {
 		w := f.Find(name)
 		if w == nil || w.State != WatcherActive {
 			return fmt.Errorf("%w: no active watcher %q", ErrInvalid, name)
 		}
 		next := *w
-		next.ConnectionParts = slices.Clone(w.ConnectionParts)
 		change(&next)
-		keepConnection(w, &next)
 		if err := next.Normalize(); err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
-		connectionChanged = next.Connection != w.Connection
 		*w = next
 		out = next
 		return nil
 	})
-	if err == nil && connectionChanged {
-		_, err = s.FollowUpRoutineConnections(project, "board-patrol", s.now())
-	}
 	return out, err
 }
 

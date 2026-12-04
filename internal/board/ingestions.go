@@ -555,10 +555,8 @@ func (l IngestionList) Summary() IngestionSummary {
 
 // WatcherFace is a declared watcher's description and icon for its row.
 type WatcherFace struct {
-	Service      string `json:"service,omitempty"`
-	ServiceTitle string `json:"service_title,omitempty"`
-	What         string `json:"what,omitempty"`
-	Icon         string `json:"icon,omitempty"`
+	What string `json:"what,omitempty"`
+	Icon string `json:"icon,omitempty"`
 	// State is the declaration's (active, retired, …): the detail page
 	// offers Stop only while it is active (FEN-456).
 	State string `json:"state,omitempty"`
@@ -566,14 +564,6 @@ type WatcherFace struct {
 	// page's "View implementation" (FEN-456): today a command trigger's
 	// command; FEN-458's script triggers put their source here.
 	Script string `json:"script,omitempty"`
-	// Connection and ConnectionNote report an external service's connection
-	// state (connected, reauth, disconnected, error) when applicable (FEN-555).
-	Connection     string `json:"connection,omitempty"`
-	ConnectionNote string `json:"connection_note,omitempty"`
-	// Events is "not_applicable" when the integration has no event push (FEN-882).
-	Events string `json:"events,omitempty"`
-	// ConnectionParts: which parts work and which await login (FEN-689).
-	ConnectionParts []ConnectionPart `json:"connection_parts,omitempty"`
 }
 
 // scriptFaceMax bounds a script shown in the list (prefetched every few
@@ -625,8 +615,7 @@ func (l IngestionList) withFaces(f WatcherFile, scripts bool) IngestionList {
 		if err != nil {
 			icon = ""
 		}
-		service, serviceTitle := monitorService(*w)
-		face := WatcherFace{Service: service, ServiceTitle: serviceTitle, What: w.What, Icon: icon, State: w.State, Connection: w.Connection, ConnectionNote: w.ConnectionNote, Events: w.Events, ConnectionParts: w.ConnectionParts}
+		face := WatcherFace{What: w.What, Icon: icon, State: w.State}
 		if scripts {
 			switch w.Watch.Kind {
 			case WatchCommand:

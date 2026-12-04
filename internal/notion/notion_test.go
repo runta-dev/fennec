@@ -161,15 +161,12 @@ func TestRESTClientAndPollLifecycle(t *testing.T) {
 		t.Fatalf("CreateProject: %v", err)
 	}
 	w := board.Watcher{
-		Name:         "notion-monitor",
-		Title:        "Notion",
-		Service:      "notion",
-		ServiceTitle: "Notion",
-		What:         "Notion comments and feedback database",
-		Watch:        board.WatchSource{Kind: board.WatchScript, Run: "echo ok"},
-		Wake:         board.WakeRule{On: board.WakeFire, Note: "Handle Notion feedback"},
-		Why:          "Collect Notion feedback",
-		Connection:   "reauth",
+		Name:  "notion-monitor",
+		Title: "Notion",
+		What:  "Notion comments and feedback database",
+		Watch: board.WatchSource{Kind: board.WatchScript, Run: "echo ok"},
+		Wake:  board.WakeRule{On: board.WakeFire, Note: "Handle Notion feedback"},
+		Why:   "Collect Notion feedback",
 	}
 	if err := w.Normalize(); err != nil {
 		t.Fatalf("Normalize: %v", err)
@@ -201,10 +198,6 @@ func TestRESTClientAndPollLifecycle(t *testing.T) {
 	}
 	if out1.Len() != 0 {
 		t.Fatalf("expected 0 events on baseline poll, got: %s", out1.String())
-	}
-	wf, _ := store.Watchers(proj.ID)
-	if wf.Watchers[0].Connection != "connected" || !strings.Contains(wf.Watchers[0].ConnectionNote, "Runta") {
-		t.Fatalf("unexpected connection state: %+v", wf.Watchers[0])
 	}
 
 	// Second poll sees 1 new database entry and 1 new external comment (own comment ignored).
@@ -257,13 +250,12 @@ func TestPollAuthExpiredSetsReauthOncePerDay(t *testing.T) {
 	store := board.Store{Home: home}
 	proj, _ := store.CreateProject(board.Project{Name: "Fennec"})
 	w := board.Watcher{
-		Name:       "notion-monitor",
-		Title:      "Notion",
-		What:       "Notion",
-		Watch:      board.WatchSource{Kind: board.WatchScript, Run: "echo ok"},
-		Wake:       board.WakeRule{On: board.WakeFire, Note: "Check"},
-		Why:        "Test",
-		Connection: "connected",
+		Name:  "notion-monitor",
+		Title: "Notion",
+		What:  "Notion",
+		Watch: board.WatchSource{Kind: board.WatchScript, Run: "echo ok"},
+		Wake:  board.WakeRule{On: board.WakeFire, Note: "Check"},
+		Why:   "Test",
 	}
 	_ = w.Normalize()
 	_, _ = store.ProposeWatcher(proj.ID, board.ProposeCreate, w, "Test", 0)
@@ -281,10 +273,6 @@ func TestPollAuthExpiredSetsReauthOncePerDay(t *testing.T) {
 	}
 	if !strings.Contains(out1.String(), "notion-auth-expired-2026-12-03") {
 		t.Fatalf("expected auth expired event, got: %s", out1.String())
-	}
-	wf, _ := store.Watchers(proj.ID)
-	if wf.Watchers[0].Connection != "reauth" {
-		t.Fatalf("expected reauth, got %q", wf.Watchers[0].Connection)
 	}
 
 	// Second poll same day must not emit duplicate auth alert.

@@ -160,10 +160,6 @@ func (p Patrol) Run(ctx context.Context) (ingestion.Result, error) {
 		}
 	}
 	res := ingestion.Result{Items: len(list)}
-	connections, err := p.Store.FollowUpRoutineConnections(p.Project, PatrolName, p.now())
-	if err != nil {
-		return res, err
-	}
 	followedUp, err := p.Store.FollowUpNeedsYou(p.Project, PatrolName, p.now())
 	if err != nil {
 		return res, err
@@ -171,10 +167,6 @@ func (p Patrol) Run(ctx context.Context) (ingestion.Result, error) {
 	if len(running) == 0 {
 		res.Output = fmt.Sprintf("%d threads, none running", len(list))
 		res.Counts = map[string]int{"threads": len(list)}
-		if connections {
-			res.Output += "; following up on service setup"
-			res.Counts["connection_wakes"] = 1
-		}
 		if followedUp {
 			res.Output += "; following up on unanswered requests"
 			res.Counts["needs_you_wakes"] = 1
@@ -222,10 +214,6 @@ func (p Patrol) Run(ctx context.Context) (ingestion.Result, error) {
 	}
 	res.Output = fmt.Sprintf("%d threads, %d running, %d abnormal", len(list), len(running), len(findings))
 	res.Counts = map[string]int{"threads": len(list), "running": len(running), "abnormal": len(findings), "reported": len(fresh)}
-	if connections {
-		res.Output += "; following up on service setup"
-		res.Counts["connection_wakes"] = 1
-	}
 	if followedUp {
 		res.Output += "; following up on unanswered requests"
 		res.Counts["needs_you_wakes"] = 1

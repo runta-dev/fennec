@@ -25,8 +25,6 @@ import (
 	"fennec/internal/github"
 	"fennec/internal/hookbridge"
 	"fennec/internal/ingestion"
-	"fennec/internal/integration"
-	"fennec/internal/integrationcatalog"
 	"fennec/internal/linear"
 	"fennec/internal/localssh"
 	"fennec/internal/magpieweb"
@@ -381,12 +379,6 @@ func run() (int, error) {
 			Board:      store,
 			Ingestions: supervisor,
 			Outbound:   &owner.Outbound{Draft: outbound.Draft, Send: outbound.Send},
-			IntegrationCall: func(ctx context.Context, project, service, action string, params map[string]any) (any, error) {
-				return integration.CallForProject(ctx, home, project, service, action, params)
-			},
-			LocalIntegrations: func(project string) []integrationcatalog.LocalIntegration {
-				return integrationcatalog.LoadLocal(home, project)
-			},
 			DiscordReply: func(ctx context.Context, channelID, mentionUserID, replyToMessageID, text string) error {
 				return discord.ReplyWithConfig(ctx, home, channelID, mentionUserID, replyToMessageID, text)
 			},

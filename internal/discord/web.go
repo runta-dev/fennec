@@ -390,7 +390,6 @@ func WebPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 		log.Printf("discord web: %v; incomplete run %d/%d, will retry next run (watermark kept)", transient.err, streak, webRetryableRuns)
 		return nil
 	}
-	updateWatchersConnection(opts.Home, opts.Project, collectWatchers(opts.Watcher, opts.SyncWatchers), "reauth", "Discord Web keeps failing to load personal DMs; check the cloud browser")
 	return fmt.Errorf("%w (%d incomplete runs in a row)", transient.err, streak)
 }
 
@@ -566,9 +565,7 @@ func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 			return transient("discord web: page not ready within the %s run limit (dms=%d, account id read=%t): %w", webPollHardLimit, st.DMCount, st.SelfID != "", err)
 		}
 	}
-	watchersToUpdate := collectWatchers(opts.Watcher, opts.SyncWatchers)
 	if st.LoggedOut {
-		updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "reauth", "Discord Web session expired; re-login required")
 		ev := sessionExpiredEvent(time.Now().UTC())
 		raw, _ := json.Marshal(ev)
 		_, _ = stdout.Write(append(raw, '\n'))
@@ -586,7 +583,6 @@ func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 
 	var dms []webDMChannel
 	if err := session.evalJSON(ctx, jsListDMs, &dms); err != nil {
-		updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "reauth", "Unable to read Discord personal DMs; check login state")
 		return fmt.Errorf("discord web: list DMs: %w", err)
 	}
 	for i := range dms {
@@ -598,7 +594,6 @@ func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
 	if opts.Project != "" {
 		archive, _ = board.Store{Home: opts.Home, Role: "cloud"}.RecentExternal(opts.Project, 3)
 	}
-	updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "connected", "Personal DMs connected")
 
 	// Prioritize unread DMs first, then recent DMs, capped at opts.MaxDMs.
 	var candidates []webDMChannel
@@ -770,53 +765,6 @@ func sessionExpiredEvent(now time.Time) RoutineEvent {
 			Kind:   "session_expired",
 			Link:   webLoginURL,
 		},
-	}
-}
-
-func collectWatchers(primary string, extra []string) []string {
-	var out []string
-	seen := map[string]bool{}
-	for _, name := range append([]string{primary}, extra...) {
-		name = strings.TrimSpace(name)
-		if name == "" || seen[name] {
-			continue
-		}
-		seen[name] = true
-		out = append(out, name)
-	}
-	return out
-}
-
-func updateWatchersConnection(home, project string, watchers []string, state, note string) {
-	for _, watcher := range watchers {
-		updateWatcherConnection(home, project, watcher, state, note)
-	}
-}
-
-func updateWatcherConnection(home, project, watcher, state, note string) {
-	home = strings.TrimSpace(home)
-	project = strings.TrimSpace(project)
-	watcher = strings.TrimSpace(watcher)
-	if home == "" || project == "" || watcher == "" {
-		return
-	}
-	store := board.Store{Home: home, Role: "cloud"}
-	file, err := store.Watchers(project)
-	if err != nil {
-		return
-	}
-	existing := file.Find(watcher)
-	if existing == nil || existing.State != board.WatcherActive {
-		return
-	}
-	if existing.Connection == state && existing.ConnectionNote == note {
-		return
-	}
-	if _, err := store.UpdateWatcher(project, watcher, func(w *board.Watcher) {
-		w.Connection = state
-		w.ConnectionNote = note
-	}); err != nil {
-		log.Printf("discord web: update watcher %s/%s connection=%s: %v", project, watcher, state, err)
 	}
 }
 

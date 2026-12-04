@@ -71,13 +71,6 @@ var ownerTools = func() []map[string]any {
 	return out
 }()
 
-func (r Runner) toolsForProject(project string) []map[string]any {
-	if r.LocalIntegrations == nil {
-		return ownerTools
-	}
-	return ownerToolsFor(r.LocalIntegrations(project))
-}
-
 // run is one owner agent run for a project.
 type run struct {
 	magpie     *Magpie
@@ -167,7 +160,6 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 			return turnResult{text: text}
 		}
 		done := []chatMessage{{Role: "assistant", Content: text, ToolCalls: m.ToolCalls}}
-		var integrationImages []chatMessage
 		finished, failed, needsResults := false, false, false
 		for index, call := range m.ToolCalls {
 			out, err := r.call(ctx, call.Function.Name, call.Function.Arguments)
@@ -195,19 +187,9 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 			stat.Add(out)
 			r.toolResults[call.Function.Name] = stat
 			done = append(done, chatMessage{Role: "tool", ToolCallID: call.ID, Content: out})
-			if call.Function.Name == "integration" && err == nil && hasIntegrationImages(out) {
-				if message, ok := integrationImageMessage(ctx, out); ok {
-					integrationImages = append(integrationImages, message)
-				}
-			}
+
 		}
 		r.messages = append(r.messages, done...)
-		if len(integrationImages) > 0 {
-			// Some Magpie routes only decode image blocks reliably at the start of
-			// a user turn, not after tool messages. Keep the same owner run and
-			// model, but present the Integration result and images together.
-			r.messages = []chatMessage{r.messages[0], integrationImages[len(integrationImages)-1]}
-		}
 		if ctx.Err() != nil {
 			return turnResult{err: ctx.Err()}
 		}
@@ -264,9 +246,6 @@ func toolNeedsInspection(name, arguments string) bool {
 	}
 	var input struct{ Action string }
 	json.Unmarshal([]byte(arguments), &input)
-	if name == "integration" {
-		return true
-	}
 	switch name + ":" + input.Action {
 	case "knowledge:list", "knowledge:read", "knowledge:history", "watcher:list", "watcher:show",
 		"ingestion:status", "ingestion:probe", "ingestion:outcomes":
@@ -344,9 +323,9 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	// FEN-485: the model by the provider order and the quota (model.go).
 	choice := r.Magpie.choose(r.modelQuota(), r.now())
 	r.noteModel(choice)
-	a := &run{magpie: r.Magpie, model: choice.Model, modelTools: r.toolsForProject(project), dir: dir, external: r.Store.ExternalHistoryDir(project), history: history, taken: taken, take: startBackground, now: r.now,
+	a := &run{magpie: r.Magpie, model: choice.Model, modelTools: ownerTools, dir: dir, external: r.Store.ExternalHistoryDir(project), history: history, taken: taken, take: startBackground, now: r.now,
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
-			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply, DiscordWebSend: r.DiscordWebSend, NotionReply: r.NotionReply, IntegrationCall: r.IntegrationCall, Outbound: r.Outbound}}
+			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply, DiscordWebSend: r.DiscordWebSend, NotionReply: r.NotionReply, Outbound: r.Outbound}}
 	a.tools.Model = &a.model
 	a.tools.traces = tracesIn(ctx)
 	// Off the critical path as well (FEN-511): the watcher and demand
@@ -698,7 +677,7 @@ func (r Runner) flushPendingFinish(parent context.Context, project string, kept 
 	}
 	ctx, cancel := context.WithTimeout(base, finishFlushTimeout)
 	defer cancel()
-	reply, err := r.Magpie.chatIn(ctx, kept.model, kept.id, msgs, r.toolsForProject(project), nil)
+	reply, err := r.Magpie.chatIn(ctx, kept.model, kept.id, msgs, ownerTools, nil)
 	if err != nil {
 		log.Printf("main channel %s: flush pending finish: %v", project, err)
 		return

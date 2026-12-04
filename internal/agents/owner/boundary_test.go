@@ -14,11 +14,10 @@ import (
 // The owner agent is its own module (FEN-443). It knows the thread service
 // only through Board and IngestionControl: of Fennec's packages it imports
 // the board (its data types and Board's implementation), the ingestion
-// types, telemetry (for its lifecycle traces, FEN-846) and integrationcatalog
-// (project-local integration declarations, FEN-903), both leaf packages
-// with no Fennec imports; never the scheduler, executors or runtimes.
+// types and telemetry (a leaf package for lifecycle traces, FEN-846);
+// never the scheduler, executors or runtimes.
 func TestOwnerImportsOnlyTheBoardAndIngestionTypes(t *testing.T) {
-	allowed := map[string]bool{"fennec/internal/board": true, "fennec/internal/ingestion": true, "fennec/internal/telemetry": true, "fennec/internal/integrationcatalog": true}
+	allowed := map[string]bool{"fennec/internal/board": true, "fennec/internal/ingestion": true, "fennec/internal/telemetry": true}
 	files, _ := filepath.Glob("*.go")
 	for _, file := range files {
 		if strings.HasSuffix(file, "_test.go") {
@@ -92,11 +91,11 @@ func TestOnlyTheServiceEntryPointImportsOwner(t *testing.T) {
 	}
 }
 
-// telemetry and integrationcatalog are allowed to the owner agent only as
-// leaves (FEN-828): neither may import a Fennec package, or the owner could
+// Telemetry is allowed to the owner agent only as a
+// leaf (FEN-828): it may not import a Fennec package, or the owner could
 // reach the thread service through it.
 func TestOwnerLeafImportsStayLeaves(t *testing.T) {
-	for _, dir := range []string{"telemetry", "integrationcatalog"} {
+	for _, dir := range []string{"telemetry"} {
 		files, _ := filepath.Glob("../../" + dir + "/*.go")
 		if len(files) == 0 {
 			t.Fatalf("internal/%s not found", dir)

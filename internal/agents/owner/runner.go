@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"fennec/internal/board"
-	"fennec/internal/integrationcatalog"
 )
 
 // Runner answers the projects' channels with owner agents. It runs in the
@@ -62,10 +61,6 @@ type Runner struct {
 	Outbound *Outbound
 	// NotionReply posts comments to Notion pages or discussions (FEN-714).
 	NotionReply NotionReplyFunc
-	// IntegrationCall reads connected Integrations directly (FEN-780).
-	IntegrationCall IntegrationCallFunc
-	// LocalIntegrations lists project-local external CLI Integrations (FEN-903).
-	LocalIntegrations func(project string) []integrationcatalog.LocalIntegration
 	// review is the watcher review's state in memory.
 	review *watchReview
 	// FinishFlushAfter and FinishReuseLimit tune the pre-timeout flush and
@@ -621,7 +616,6 @@ func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainCh
 			fmt.Fprintf(b, "\nActive login screen: entry.computer_message=%d, title=%q. Attach the request here only if it is the relevant service; never ask the person to find this message.\n", message.ID, oneLine(message.Body, 160))
 		}
 	}
-	b.WriteString(r.routineConnectionContext(project, taken))
 	if needs, err := r.Store.NeedsYouContextIn(project, c, r.now()); err == nil && needs != "" {
 		if prevNeedsYou == "" || hasNeedsYouWake(taken) || normalizeNeedsYou(needs) != prevNeedsYou {
 			b.WriteString(needs)
@@ -887,7 +881,6 @@ func hasEvent(messages []board.MainMessage) bool {
 func (r Runner) followPrompt(project string, more []board.MainMessage, interrupted bool) string {
 	loc := r.zone(project)
 	text := followPrompt(more, interrupted, loc)
-	text += r.routineConnectionContext(project, more)
 	if board.HasPersonMessage(more) || hasNeedsYouWake(more) {
 		if needs, err := r.Store.NeedsYouContext(project, r.now()); err == nil {
 			text += needs
@@ -897,19 +890,6 @@ func (r Runner) followPrompt(project string, more []board.MainMessage, interrupt
 	writeFindings(&b, more, loc)
 	r.writeReview(&b, project, more, true)
 	return text + b.String()
-}
-
-func (r Runner) routineConnectionContext(project string, messages []board.MainMessage) string {
-	for _, message := range messages {
-		if message.Wake != nil && message.Wake.Kind == "routine-connection" {
-			text, err := r.Store.RoutineConnectionContext(project)
-			if err != nil {
-				return "\nCurrent service connections could not be read. Inspect monitors before acting; do not send a reminder based on stale state.\n"
-			}
-			return text
-		}
-	}
-	return ""
 }
 
 func followPrompt(more []board.MainMessage, interrupted bool, loc *time.Location) string {

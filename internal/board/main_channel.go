@@ -89,7 +89,6 @@ type MainMessage struct {
 	// posted this owner agent reply (FEN-410), e.g. ["board-patrol"]:
 	// retained for trigger history and feedback attribution.
 	Watchers []string `json:"watchers,omitempty"`
-	Setup    []string `json:"setup,omitempty"`
 	// Proposal makes an owner agent's message a watcher proposal card
 	// (FEN-441): Body says why; the person approves or rejects it.
 	Proposal *WatcherProposal `json:"proposal,omitempty"`
@@ -141,10 +140,9 @@ type ReviewItem struct {
 
 // MainChannel is the channel as clients read it.
 type MainChannel struct {
-	TelemetryID         string                        `json:"telemetry_id,omitempty"`
-	Messages            []MainMessage                 `json:"messages"`
-	NeedsFollowups      map[string]NeedsFollowup      `json:"needs_followups,omitempty"`
-	ConnectionFollowups map[string]ConnectionFollowup `json:"connection_followups,omitempty"`
+	TelemetryID    string                   `json:"telemetry_id,omitempty"`
+	Messages       []MainMessage            `json:"messages"`
+	NeedsFollowups map[string]NeedsFollowup `json:"needs_followups,omitempty"`
 	// Working: an owner agent is handling the channel right now.
 	Working bool `json:"working"`
 	// Handled is the last person's message an owner agent was given.
@@ -260,24 +258,6 @@ func (s Store) readMain(project string) (MainChannel, error) {
 			return c, stateErr
 		}
 	}
-	if err == nil {
-		// The newest sidecar wins: builds before it rewrite the older ones
-		// without the fields they do not know (FEN-563 v2, FEN-689 v3).
-		for _, name := range []string{connectionFollowupsFile, "connection-followups-v2.json"} {
-			var state map[string]ConnectionFollowup
-			if stateErr := readJSON(filepath.Join(s.MainDir(project), name), &state); stateErr == nil {
-				c.ConnectionFollowups = state
-				break
-			} else if !errors.Is(stateErr, ErrNotFound) {
-				return c, stateErr
-			}
-		}
-	}
-	if err == nil && c.ConnectionFollowups == nil {
-		if stateErr := readJSON(filepath.Join(s.MainDir(project), "connection-followups.json"), &c.ConnectionFollowups); stateErr != nil && !errors.Is(stateErr, ErrNotFound) {
-			return c, stateErr
-		}
-	}
 	if c.Messages == nil {
 		c.Messages = []MainMessage{}
 	}
@@ -345,15 +325,6 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 		return err
 	}
 	if err := writeJSON(filepath.Join(s.MainDir(project), "needs-followups.json"), bare.NeedsFollowups); err != nil {
-		return err
-	}
-	if err := writeJSON(filepath.Join(s.MainDir(project), "connection-followups.json"), bare.ConnectionFollowups); err != nil {
-		return err
-	}
-	if err := writeJSON(filepath.Join(s.MainDir(project), "connection-followups-v2.json"), bare.ConnectionFollowups); err != nil {
-		return err
-	}
-	if err := writeJSON(filepath.Join(s.MainDir(project), connectionFollowupsFile), bare.ConnectionFollowups); err != nil {
 		return err
 	}
 	*channel = bare

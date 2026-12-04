@@ -403,7 +403,7 @@ func (client *Client) Setup(ctx context.Context, home, project, monitor, config,
 	if titleContains != "" {
 		command += " --title-contains " + shellQuote(titleContains)
 	}
-	watcher := board.Watcher{Name: monitor, Title: "Linear", Service: "linear", ServiceTitle: "Linear", What: "New issues and comments in " + identity.Organization.Name, Connection: "connected", Watch: board.WatchSource{Kind: board.WatchScript, Run: command}, Every: board.Span(time.Minute), First: board.Span(time.Second), Wake: board.WakeRule{On: board.WakeFire}, Why: "Forward new Linear feedback, attachments and source links to this project. Ask before sending replies or creating issues."}
+	watcher := board.Watcher{Name: monitor, Title: "Linear", What: "New issues and comments in " + identity.Organization.Name, Watch: board.WatchSource{Kind: board.WatchScript, Run: command}, Every: board.Span(time.Minute), First: board.Span(time.Second), Wake: board.WakeRule{On: board.WakeFire}, Why: "Forward new Linear feedback, attachments and source links to this project. Ask before sending replies or creating issues."}
 	store := board.Store{Home: home, Role: "cloud"}
 	file, err := store.Watchers(project)
 	if err != nil {

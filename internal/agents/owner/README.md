@@ -64,10 +64,6 @@ supervisor := &ingestion.Supervisor{Sink: threadscheduler.BoardSink{Store: store
 the ingestion types from Fennec. Only `cmd/fennec-terminal` imports this
 package. A new board call means a new method on `Board`.
 
-## Service skills
-
-Service instructions live in the repository’s `.agent/skills/` directories. They are ordinary project skills, discovered by worker agents. The owner retains its scoped read-only service tool because its Go tool loop has no general shell; it uses the same CLI adapters as those skills. No service guides are embedded or exposed through the knowledge API. Live monitors retain their declarations, credentials and checkpoints.
-
 ## Source files
 
 | file | what |
@@ -80,7 +76,6 @@ Service instructions live in the repository’s `.agent/skills/` directories. Th
 | `magpie.go` | the Magpie-only model client |
 | `model.go` | which model a run takes: one per provider of Magpie's list (`board.ModelOptions`), in the order set in Settings (`board.Store.ModelOrder`, FEN-650; default `board.DefaultModelOrder`, Claude > Codex > others, #944), skipping a tight allowance, an unlisted or failing model (FEN-485); records the model in use for Settings (`noteModel`) |
 | `tools.go` | `post`, `thread`, explicit `finish` |
-| `integration_tools.go` | direct, scoped reads through Discord, Linear, Notion and GitHub service adapters |
 | `threads.go` | `thread_search`, `thread_list`, `thread_read` |
 | `history.go` | `history_list`, `history_read`, `history_grep` |
 | `ingestions.go` | `ingestion` tool, findings and review prompts, `HealthBody` |

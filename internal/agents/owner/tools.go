@@ -71,8 +71,6 @@ type Tools struct {
 	Outbound *Outbound
 	// NotionReply posts a comment to a Notion page or discussion thread (FEN-714).
 	NotionReply NotionReplyFunc
-	// IntegrationCall reads a connected Integration directly (FEN-780).
-	IntegrationCall IntegrationCallFunc
 }
 
 // Reviews tracks the "→ review" events handed to one run and which of
@@ -323,9 +321,7 @@ var toolList = []map[string]any{
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"text":       map[string]any{"type": "string", "description": "The message, in the person's language."},
-				"setup":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Monitor identifiers whose login/setup reminder this message delivers (from a service setup wake). Counts as delivered only when the message has the service's authorization link or a login screen (fen computer start) is open in the channel; otherwise it records the message as a blocker and the reminder stays due. Unrelated updates do not count."},
-				"blocked_on": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "With setup, when this message can offer no login entry yet: the thread numbers (e.g. 559 for FEN-559) that will provide it; you are woken again as soon as they finish."},
+				"text": map[string]any{"type": "string", "description": "The message, in the person's language."},
 				"review": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 					"description": "Threads (e.g. FEN-12) that went to review which this message reports, so the person can accept them: each gets a Mark done button under the message (\"✓ Done\" once it is done, also when it already is). Only threads whose review event you were given; never a thread you merely mention. Default: when you were started for thread events only and give no items, all review events no earlier post covered; [] for none."},
 				"items": map[string]any{"type": "array",
@@ -422,8 +418,6 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return "Finished.", nil
 	case "post":
 		var in struct {
-			Setup       []string
-			BlockedOn   []int `json:"blocked_on"`
 			Text, After string
 			Review      []string
 			Items       []struct{ Ref, Text, Action string }
@@ -473,7 +467,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 			return "", fmt.Errorf("at most %d attachments", board.MaxAttachments)
 		}
 		numbers, events, refused := t.claim(refs)
-		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events, Notify: in.Notify, Setup: in.Setup, BlockedOn: in.BlockedOn, Replace: replaceID, ReplaceReviewList: replaceReviewList, Previews: in.Previews}
+		reply := board.MainReply{Text: in.Text, After: in.After, Reviews: numbers, ReplyTo: events, Notify: in.Notify, Replace: replaceID, ReplaceReviewList: replaceReviewList, Previews: in.Previews}
 		if t.Model != nil {
 			reply.Model = *t.Model
 		}
@@ -513,7 +507,7 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		if !allReopen {
 			doneRefs = t.doneRefs(m.Reviews)
 		}
-		return postAnswer(m, doneRefs, refused) + t.setupAnswer(m), nil
+		return postAnswer(m, doneRefs, refused), nil
 	case "ingestion":
 		return t.ingestion(raw)
 	case "watcher":
@@ -528,8 +522,6 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.discordReply(raw)
 	case "notion_reply":
 		return t.notionReply(raw)
-	case "integration":
-		return t.integration(raw)
 	case "outbound":
 		return t.outbound(raw)
 	case "thread":
@@ -944,26 +936,4 @@ func takenBy(r board.Request) string {
 		return " for " + r.Agent + " on " + r.Model
 	}
 	return " for " + r.Agent
-}
-
-// setupAnswer tells the owner agent which setup reminders its post did not
-// deliver because it carried no login entry (FEN-689).
-func (t Tools) setupAnswer(m board.MainMessage) string {
-	if len(m.Setup) == 0 {
-		return ""
-	}
-	c, err := t.Store.Main(t.Project)
-	if err != nil {
-		return ""
-	}
-	var blocked []string
-	for _, name := range m.Setup {
-		if state, ok := c.ConnectionFollowups[name]; ok && state.Blocker != "" && state.BlockedAt.Equal(m.At) {
-			blocked = append(blocked, name)
-		}
-	}
-	if len(blocked) == 0 {
-		return ""
-	}
-	return fmt.Sprintf(" Not counted as a login reminder for %s: the message has no authorization link and no login screen is open in the channel. It is recorded as a blocker; the reminder stays due until you post a real login entry.", strings.Join(blocked, ", "))
 }

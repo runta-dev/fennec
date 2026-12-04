@@ -69,7 +69,6 @@ func (k BoardSink) Alert(st ingestion.Status) {
 // supervisor until ctx ends.
 func RunPatrols(ctx context.Context, sup *ingestion.Supervisor, store board.Store, sessions func(context.Context) ([]Session, error), tail SessionTail) {
 	var watchers watcherSync
-	connections := connectionSync{stamps: make(map[string]string)}
 	var ids []string
 	sync := func() {
 		projects, err := store.Projects()
@@ -90,7 +89,6 @@ func RunPatrols(ctx context.Context, sup *ingestion.Supervisor, store board.Stor
 		}
 		// FEN-441: the owner agents' declared watchers.
 		watchers.sync(sup, store, ids, want)
-		connections.sync(store, ids, time.Now())
 		for _, k := range sup.Keys() {
 			if !want[k] {
 				sup.Unregister(k)
@@ -110,27 +108,8 @@ func RunPatrols(ctx context.Context, sup *ingestion.Supervisor, store board.Stor
 		case <-t.C:
 			sync()
 		case <-asked.C:
-			connections.sync(store, ids, time.Now())
 			HandleRequests(ctx, sup, store)
 		}
-	}
-}
-
-type connectionSync struct {
-	stamps map[string]string
-}
-
-func (sync *connectionSync) sync(store board.Store, projects []string, now time.Time) {
-	for _, project := range projects {
-		stamp := store.RoutineConnectionsStamp(project)
-		if previous, exists := sync.stamps[project]; exists && previous == stamp {
-			continue
-		}
-		if _, err := store.FollowUpRoutineConnections(project, PatrolName, now); err != nil {
-			log.Printf("routine connections %s: %v", project, err)
-			continue
-		}
-		sync.stamps[project] = stamp
 	}
 }
 

@@ -3,8 +3,6 @@ package owner
 import (
 	"context"
 	"log"
-
-	"fennec/internal/integrationcatalog"
 )
 
 // Deps is what the thread service hands the owner agent (FEN-443): the
@@ -24,10 +22,6 @@ type Deps struct {
 	DiscordWebSend DiscordWebSendFunc
 	// NotionReply posts comments to Notion pages or discussions (FEN-714).
 	NotionReply NotionReplyFunc
-	// IntegrationCall reads connected Integrations directly (FEN-780).
-	IntegrationCall IntegrationCallFunc
-	// LocalIntegrations lists project-local external CLI Integrations (FEN-903).
-	LocalIntegrations func(project string) []integrationcatalog.LocalIntegration
 	// Outbound drafts messages to outside people and sends them once the
 	// person approved (FEN-715).
 	Outbound *Outbound
@@ -39,7 +33,7 @@ type Deps struct {
 // WatchReviewConfigFromEnv).
 func Start(ctx context.Context, d Deps) <-chan struct{} {
 	done := make(chan struct{})
-	r := Runner{Store: d.Board, Ingestions: d.Ingestions, DiscordReply: d.DiscordReply, DiscordWebSend: d.DiscordWebSend, NotionReply: d.NotionReply, IntegrationCall: d.IntegrationCall, LocalIntegrations: d.LocalIntegrations, Outbound: d.Outbound, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
+	r := Runner{Store: d.Board, Ingestions: d.Ingestions, DiscordReply: d.DiscordReply, DiscordWebSend: d.DiscordWebSend, NotionReply: d.NotionReply, Outbound: d.Outbound, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
 	go func() {
 		defer close(done)
 		if err := r.Run(ctx); err != nil {

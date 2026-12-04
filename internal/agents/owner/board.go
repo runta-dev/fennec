@@ -38,8 +38,6 @@ type ChannelBoard interface {
 	MainWorkDir(project string) string
 	Main(project string) (board.MainChannel, error)
 	NeedsYouContext(project string, now time.Time) (string, error)
-	RoutineConnectionContext(project string) (string, error)
-	BlockRoutineLogin(project, name, blocker string, on []int) error
 	NeedsYouContextIn(project string, channel board.MainChannel, now time.Time) (string, error)
 	// ChangeStamp changes on every board write, from any process.
 	ChangeStamp() string

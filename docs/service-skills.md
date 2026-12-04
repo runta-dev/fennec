@@ -1,55 +1,77 @@
-# Service skills and ordinary routines
+# Service development skills
 
-FEN-915 removes the Integrations product surface. Desktop and iOS no longer
-offer its entry or grouped detail pages. Monitors show each active service
-routine alongside other project routines, without connection badges. The board
-no longer emits the `integrations` group or computes credential/event/tool parts.
-Menubar has no corresponding service page; its terminal integration settings are
-unrelated and remain.
+FEN-915 removes the Integrations product feature. These eight repository tools
+are for developing runta-dev/fennec. Each directory under .agent/skills contains
+SKILL.md and its own executable Bun TypeScript file. Copy any directory outside
+this checkout and run it independently; it imports no product packages, invokes
+no Fennec/private executable and needs no sibling skill or package install.
+Bun and the service credentials documented in that SKILL.md are sufficient.
 
-Project skills live in `.agent/skills/`. The skill picker scans this directory
-for every agent, and AGENTS.md points agents to it. These skills are repository
-content, not embedded `builtin/integrations` knowledge.
+| Skill | Read | Authorized writes |
+| --- | --- | --- |
+| discord | Bot guilds/channel messages; personal browser conversations | Bot message with stable nonce |
+| gmail | OAuth messages or existing browser inbox | Gmail API send with gmail.send grant |
+| google-account | Existing Google account page | Refresh existing browser session only |
+| google-docs | Drive document listing; Docs document | Create and batchUpdate |
+| notion | REST pages/search or direct MCP OAuth search/fetch | REST request or MCP tool |
+| linear | Viewer/teams or supplied GraphQL query | Explicit GraphQL mutation |
+| github | Repository issues/PRs or API path | Explicit GitHub API mutation |
+| fennec-analytics | Weighted Analytics Engine SQL | Read-only; this project only |
 
-| Skill | Existing execution path |
-| --- | --- |
-| discord | `fennec-terminal discord listen`, `web-read`, `web-poll`, `web-send` |
-| gmail | `fennec-terminal email gmail-poll`, `gmail-send` |
-| google-account | Skill `scripts/check.sh` delegates to the shared browser keepalive helper |
-| google-docs | Existing private, scoped Drive/Docs OAuth adapter |
-| notion | `fennec-terminal notion read`, `search`, `poll`, `reply` |
-| linear | `fennec-terminal linear issue`, `issues`, `poll`, `draft`, `send` |
-| github | `fennec-terminal github issue`, `pr`, `issues`, `prs`, existing `gh` credentials |
-| stripe | Skill `scripts/check.sh` delegates to the dashboard keepalive helper |
-| metronome | Skill `scripts/check.sh` delegates to the dashboard keepalive helper |
-| fennec-analytics | Project-local `fennec-analytics`; only for runta-dev/fennec |
+All eight service reads succeeded. Seven were additionally repeated using copies
+outside the repository; the repeated Google Docs listing hit shared API quota. Commands
+and redacted responses are in [service-skills-read-report.md](service-skills-read-report.md).
+Writes require --confirm and prior authorization. Read verification is not a
+claim that writes were exercised against real customers. Gmail browser login
+does not grant Gmail API sending permission; OAuth token refresh requires the
+matching client credentials. No credential values are committed.
 
-No live watcher declaration, cadence, command, credential, state directory,
-checkpoint, pending event, or delivery receipt is migrated or reset. The same
-supervisor continues polling or listening and delivering ordinary routine events.
-Skill scripts reuse existing adapters rather than replacing live deployments.
-Private Google Docs and GitHub deployment scripts are not copied into the public
-repository. Stripe and Metronome recipes cover existing helper capabilities;
-their presence does not create or activate new routines.
+## Product removal
 
-## Compatibility retained deliberately
+Removed Desktop/iOS plug entries, routes/pages, grouped service detail and
+connection badges; the preview-only integration deep link is removed too.
+Menubar had no equivalent service page. Removed board service inference/groups,
+connection/parts/note/event-capability fields, connection follow-up sidecars and
+login endpoint, scheduler connection polling/patrol wakes, owner login-blocked
+and setup bookkeeping, embedded integration guides and their prompt text.
+Removed the owner integration read/image tool, external CLI registration/catalog,
+project-specific tool schema and Analytics registration/call bridge.
 
-- The owner's `integration` read-only tool, image handling, service adapters and
-  project-local CLI registrations remain. The owner is a restricted Go tool loop
-  without a shell. Removing this adapter would break direct reads. Workers use
-  corresponding CLI commands in the skills. No worker is needed merely to read
-  Discord conversations, Linear issues, Notion pages or GitHub issues/PRs.
-- Watcher `service`, `service_title`, `connection`, `connection_parts`, notes and
-  authentication follow-up state remain compatible with running pollers, setup
-  commands, login recovery and older clients. They no longer drive a service UI.
-  Legacy `events` metadata is tolerated without computing group event state.
-- Shared browser keepalive, service commands, outbound approval and receipts,
-  secret storage, ingestion supervision and ordinary routine health remain.
-  No monitor is retired by this change.
-- Fennec Analytics stays a project-local CLI registration. Its credentials and
-  admin functionality are not distributed to other projects.
+Reverted the migration's .agent/skills discovery additions. Product source does
+not reference, package or discover these repository tools. AGENTS.md is the
+repository instruction entry; normal coding agents read the relevant SKILL.md.
+The owner uses its existing thread delegation to request service reads from a
+coding agent. That agent can use these standalone scripts. No product skill
+loader or replacement integration tool was added.
 
-Obsolete embedded knowledge, group aggregation/catalog labels and page/badge
-tests are removed. Regression fixtures cover service routines remaining visible
-when an older server sends legacy groups, and `.agent/skills` discovery across
-agent types. Compilation belongs to shared delivery builds; full tests run nightly.
+## Ordinary routines and retained shared code
+
+The nine active declarations are discord-server-monitor, discord-personal-dm,
+gmail-inbox, linear-feedback, notion-monitor, google-docs, pr-review-comments,
+browser-keepalive-google and fennec-analytics. All nine remained active and their
+watch declarations matched the pre-change SHA256 values. No command, cadence,
+state directory, checkpoint, pending event or delivery receipt was reset.
+Their existing supervisor and message ingestion continue running them as Routines.
+Old connection JSON is ignored; no connection state is emitted by the new board.
+Private deployment scripts may still write legacy metadata; it is no longer read
+or used by the product.
+
+Retained because it serves live message intake or other product functionality:
+
+- Existing Discord/Gmail/Notion/Linear/GitHub CLI adapters and their private
+  authentication configuration, polling/Gateway deduplication and checkpoints.
+  They are used by live routines and approved outbound replies, not by these
+  skills. Removing them now would stop existing commands or break reply receipts.
+- Generic browser automation/login screens, ingestion supervision, routine
+  health, outbound approvals and receipts. Existing owner discord_reply,
+  notion_reply and outbound tools remain for authorized responses.
+- Admin-only Analytics CLI/check and private Google Docs/GitHub monitor scripts;
+  the Analytics owner-registration bridge is deleted. The CLI is not distributed
+  as a product service integration and the skill does not invoke it.
+- Native agent skill support in existing .agents/.claude/config locations,
+  terminal integrations and the isolated environment named integration are
+  unrelated. There is no .agent/skills source reference in product directories.
+
+Compilation is performed by the shared main delivery build; full tests remain
+nightly. Obsolete connection tests were removed and ordinary routine assertions
+were preserved. Installation/cloud verification must use the final pushed source.

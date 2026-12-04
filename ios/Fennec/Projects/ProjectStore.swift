@@ -224,12 +224,6 @@ final class ProjectStore {
         return try await get("/v1/projects/\(project)/ingestions/\(name)\(query)", as: RoutineDetail.self)
     }
 
-    /// FEN-689: the person tapped a routine's connection status; Fennec
-    /// posts that service's login screen or authorization link in the channel.
-    func requestRoutineLogin(_ project: String, name: String) async throws {
-        _ = try await call("POST", "/v1/projects/\(project)/ingestions/\(name)/login", [String: String]())
-    }
-
     func stopRoutine(_ project: String, name: String) async throws {
         _ = try await call("POST", "/v1/projects/\(project)/ingestions/\(name)/stop", ["author": author])
     }

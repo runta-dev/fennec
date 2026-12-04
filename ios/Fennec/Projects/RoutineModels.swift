@@ -22,23 +22,10 @@ struct RoutineFeed: Decodable {
 }
 
 struct RoutineFace: Decodable {
-    var service: String?
-    var service_title: String?
     var what: String?
     var icon: String?
     var state: String?
     var script: String?
-    var connection: String?
-    var connection_note: String?
-    /// FEN-689: the parts of a service that connect separately (the bot
-    /// online, personal DMs awaiting login), each with its own state.
-    var connection_parts: [RoutineConnectionPart]?
-
-}
-
-struct RoutineConnectionPart: Decodable {
-    var name: String?
-    var state: String?
 }
 
 struct RoutineStatus: Decodable, Identifiable {
@@ -511,11 +498,7 @@ enum RoutineDemo {
         let project = RoutineStatus(name: "ci", builtin: false, title: "Keep CI healthy", health: "ok")
         let bot = RoutineStatus(name: "chat-bot", builtin: false, title: "Server messages", health: "ok")
         let personal = RoutineStatus(name: "chat-personal", builtin: false, title: "Personal messages", health: "ok")
-        let connection = RoutineFace(what: "Server and direct messages", connection: "reauth", connection_parts: [
-            RoutineConnectionPart(name: "Bot", state: "connected"),
-            RoutineConnectionPart(name: "Personal messages", state: "reauth")
-        ])
-        return RoutineFeed(ingestions: [project, routine, bot, personal], faces: ["ci": RoutineFace(what: "Check failing builds"), bot.name: connection, personal.name: connection])
+        return RoutineFeed(ingestions: [project, routine, bot, personal], faces: ["ci": RoutineFace(what: "Check failing builds"), bot.name: RoutineFace(what: "Server messages"), personal.name: RoutineFace(what: "Personal messages")])
     }
 }
 

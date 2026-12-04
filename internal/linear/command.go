@@ -7,8 +7,6 @@ import (
 	"flag"
 	"io"
 	"os"
-
-	"fennec/internal/monitorutil"
 )
 
 func Command(ctx context.Context, home string, args []string, input io.Reader, output io.Writer) (err error) {
@@ -34,18 +32,6 @@ func Command(ctx context.Context, home string, args []string, input io.Reader, o
 	if flags.NArg() != 0 {
 		return errors.New("linear: unexpected arguments")
 	}
-	defer func() {
-		if *project == "" || *monitor == "" || (args[0] != "poll" && args[0] != "status" && args[0] != "setup") {
-			return
-		}
-		status, note := "connected", ""
-		if errors.Is(err, ErrAuth) {
-			status, note = "reauth", "Connect Linear in the cloud browser: https://linear.app/settings/account/security"
-		} else if err != nil {
-			status, note = "error", "Linear check failed; retrying on the next check"
-		}
-		monitorutil.UpdateWatchersConnection(home, *project, []string{*monitor}, status, note)
-	}()
 	client, err := Load(*config)
 	if err != nil {
 		return err

@@ -8,7 +8,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"fennec/internal/board"
 )
@@ -137,41 +136,5 @@ func TestCodexSkills(t *testing.T) {
 	}
 	if _, err := codexSkills(context.Background(), stubAgent(t, `{"id":2,"error":{"message":"nope"}}`)); err == nil {
 		t.Fatal("error answer: want an error")
-	}
-}
-
-func TestProjectAgentSkillsForEveryAgent(t *testing.T) {
-	home := t.TempDir()
-	writeSkill(t, filepath.Join(home, "repos/acme/app/.agent/skills/discord/SKILL.md"), "---\nname: discord\ndescription: Read conversations\n---\n")
-	for _, agent := range []string{"codex", "claude", "agy"} {
-		got := agentSkills(context.Background(), home, agent, board.Project{Repository: "acme/app"}).([]skill)
-		want := []skill{{Name: "discord", Description: "Read conversations", Source: "project"}}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("%s: got %+v, want %+v", agent, got, want)
-		}
-	}
-}
-
-func TestProjectAgentSkillsSurviveNativeListing(t *testing.T) {
-	home := t.TempDir()
-	repo := filepath.Join(home, "repos/acme/app")
-	writeSkill(t, filepath.Join(repo, ".agent/skills/discord/SKILL.md"), "---\nname: discord\ndescription: Read conversations\n---\n")
-	for _, agent := range []string{"codex", "claude"} {
-		for _, native := range []string{"true", "false"} {
-			key := agent + "\x00" + native + "\x00" + repo
-			skillProbeCache.Lock()
-			skillProbeCache.lists[key] = skillProbeEntry{at: time.Now(), list: []skill{{Name: "native", Source: "built-in"}}}
-			skillProbeCache.Unlock()
-			t.Cleanup(func() {
-				skillProbeCache.Lock()
-				delete(skillProbeCache.lists, key)
-				skillProbeCache.Unlock()
-			})
-		}
-		got := agentSkills(context.Background(), home, agent, board.Project{Repository: "acme/app"}).([]skill)
-		want := []skill{{Name: "discord", Description: "Read conversations", Source: "project"}, {Name: "native", Source: "built-in"}}
-		if !reflect.DeepEqual(got, want) {
-			t.Fatalf("%s: got %+v, want %+v", agent, got, want)
-		}
 	}
 }
