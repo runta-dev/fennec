@@ -26,11 +26,14 @@ between computers without authorization. GitHub secrets cannot be downloaded
 through the GitHub API.
 
 For Fennec, the credential inventory currently records the key only in errand's
-`apple-release` environment, not on Jarvis. The inert
-`replay-workflow.example.yml` can perform a metadata-only read there if running
-an Actions job is explicitly authorized. Do not install or dispatch it when the
-task forbids CI waits. See `docs/app-store-connect-feedback-read-report.md` in
-the Fennec repository for the actual replay/access status, not an assumed count.
+`apple-release` environment, not on Jarvis. The owner authorized the manual
+workflow installed in errand at `.github/workflows/fennec-feedback.yml`; the
+adjacent `replay-workflow.example.yml` is its portable example. It uses only
+`workflow_dispatch`, with no schedule. FEN-941 clarifies that the no-CI-wait
+instruction concerns test/build delivery gates, not an explicitly requested
+live data read. No credential migration is authorized. See
+`docs/app-store-connect-feedback-read-report.md` in the Fennec repository for
+the completed replay's counts and limits.
 
 HTTP 401/403 fails with the affected GET path, status, and Apple's error codes;
 no response body or token is printed. A 403 requires checking the existing key's

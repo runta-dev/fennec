@@ -25,7 +25,9 @@ ID-based checkpoints and emit ordinary monitor JSON Lines. See its
 [SKILL.md](../.agent/skills/app-store-connect/SKILL.md) for credential boundaries,
 version mapping, privacy, replay and startup commands. It installs no monitor.
 Its separate [access report](app-store-connect-feedback-read-report.md) records
-the GitHub-only credential boundary and the pending live replay.
+the GitHub-only credential boundary and the successful manual live replay:
+zero screenshot submissions, zero crash submissions, and zero reviews. Errand's
+`fennec-feedback.yml` remains manual-only; no monitor or schedule was installed.
 
 The original eight service reads succeeded. Seven were additionally repeated using copies
 outside the repository; the repeated Google Docs listing hit shared API quota. Commands
