@@ -1878,6 +1878,66 @@ pub struct IngestionEvent {
     pub until: String,
 }
 
+/// FEN-926: owner-agent wake records for the Wakeups tab (7-day hourly
+/// heatmap + lazy-loaded activity timeline).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WakeThreadRef {
+    #[serde(rename = "ref")]
+    pub ref_key: String,
+    pub number: u64,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WakeRecord {
+    pub id: String,
+    pub at: String,
+    pub finished: String,
+    pub causes: Vec<String>,
+    pub summary: String,
+    pub threads: Vec<WakeThreadRef>,
+    pub messages: Vec<u64>,
+    pub tokens: u64,
+    pub outcome: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WakeHeatmapHour {
+    pub count: u32,
+    pub causes: std::collections::BTreeMap<String, u32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WakeHeatmapDay {
+    pub date: String,
+    pub hours: Vec<WakeHeatmapHour>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WakeupsFeed {
+    pub days: u32,
+    pub total: u32,
+    pub max_hour: u32,
+    pub tz_offset: i32,
+    pub heatmap: Vec<WakeHeatmapDay>,
+    pub events: Vec<WakeRecord>,
+    pub next_before: String,
+    pub has_more: bool,
+}
+
+pub fn wakeups(project: &str, tz_offset: i32, before: Option<&str>, limit: usize) -> Result<WakeupsFeed> {
+    let mut path = format!("/v1/projects/{project}/wakeups?tz_offset={tz_offset}&limit={limit}");
+    if let Some(cursor) = before.filter(|s| !s.is_empty()) {
+        path.push_str(&format!("&before={cursor}&heatmap=0"));
+    }
+    Ok(serde_json::from_value(call("GET", &path, None)?)?)
+}
+
 pub fn ingestions(project: &str) -> Result<IngestionFeed> {
     Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions?include_retired=1&view=summary"), None)?)?)
 }

@@ -110,7 +110,7 @@ impl FennecWindow {
             let mut prefetched: Option<String> = None;
             loop {
                 let Ok((list, open, shown)) = this.update(cx, |this, _| {
-                    (this.project_id(), this.ingestion_modal.is_some(), this.side_tab == SideTab::Ingestions)
+                    (this.project_id(), this.ingestion_modal.is_some(), false)
                 }) else {
                     return;
                 };

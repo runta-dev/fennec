@@ -49,8 +49,9 @@ pub(crate) enum SideTab {
     /// FEN-470 (#659): the project's agenda (AGENDA.md), right of Sessions
     /// since FEN-489.
     Agenda,
-    /// What it lists is still to be decided by the user; a placeholder.
-    Ingestions,
+    /// FEN-926: owner-agent wake heatmap and activity timeline (replaces Monitors).
+    #[serde(alias = "ingestions")]
+    Wakeups,
     /// FEN-472 (#699): what is left of the agents' subscriptions.
     Usage,
 }

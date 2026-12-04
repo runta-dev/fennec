@@ -679,6 +679,30 @@ func (s Store) Handler() http.Handler {
 		f, err := s.Watchers(project)
 		reply(w, f, err)
 	})
+	// FEN-926: owner-agent wake records (7-day hourly heatmap + lazy-loaded timeline).
+	mux.HandleFunc("GET /v1/projects/{id}/wakeups", func(w http.ResponseWriter, r *http.Request) {
+		project := r.PathValue("id")
+		if _, err := s.Project(project); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		q := r.URL.Query()
+		tzOffset, _ := strconv.Atoi(q.Get("tz_offset"))
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		includeHeatmap := q.Get("heatmap") != "0"
+		var before time.Time
+		if raw := strings.TrimSpace(q.Get("before")); raw != "" {
+			if ns, err := strconv.ParseInt(raw, 10, 64); err == nil && ns > 0 {
+				before = time.Unix(0, ns).UTC()
+			} else if parsed, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+				before = parsed
+			} else if parsed, err := time.Parse(time.RFC3339, raw); err == nil {
+				before = parsed
+			}
+		}
+		resp, err := s.Wakeups(project, tzOffset, before, limit, includeHeatmap)
+		reply(w, resp, err)
+	})
 	// FEN-334: a project's ingestions, their health and their events.
 	mux.HandleFunc("GET /v1/projects/{id}/ingestions", func(w http.ResponseWriter, r *http.Request) {
 		project := r.PathValue("id")

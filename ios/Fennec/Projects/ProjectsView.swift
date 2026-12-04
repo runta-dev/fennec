@@ -5,7 +5,7 @@ enum ProjectRoute: Hashable {
     case done(String)
     case settings(String)
     case workers(String)
-    case routines(String)
+    case wakeups(String)
     case agenda(String)
     case chat(String)
     /// The blank page of a new request for an agent (FEN-110).
@@ -24,7 +24,7 @@ struct ProjectDestinations: ViewModifier {
             case .done(let project): DoneView(projectID: project, path: $path)
             case .settings(let project): ProjectSettingsView(projectID: project, path: $path)
             case .workers(let project): ProjectWorkersView(projectID: project)
-            case .routines(let project): RoutinesView(projectID: project)
+            case .wakeups(let project): WakeupsView(projectID: project, openThread: { path.append(.thread(project, $0)) })
             case .agenda(let project): AgendaView(projectID: project, openThread: { path.append(.thread(project, $0)) })
             case .chat(let id): ChatView(sessionID: id)
             case let .newRequest(project, agent): NewRequestView(projectID: project, agent: agent, path: $path)
@@ -309,7 +309,7 @@ struct ProjectsView: View {
             if let project = projectStore.selected {
                 Section {
                     Button(L10n.text("desktop.agenda"), systemImage: "list.bullet") { path.append(.agenda(project.id)) }
-                    Button(L10n.text("desktop.ingestions"), systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { path.append(.routines(project.id)) }
+                    Button(L10n.text("desktop.wakeups"), systemImage: "square.grid.3x3") { path.append(.wakeups(project.id)) }
                     Button(L10n.text("desktop.project_settings"), systemImage: "gearshape") { path.append(.settings(project.id)) }
                 }
             }

@@ -211,6 +211,18 @@ final class ProjectStore {
         return try JSONDecoder().decode(ModelOrderList.self, from: try await call("POST", "/v1/model_order", ["providers": providers]))
     }
 
+    func wakeups(_ project: String, before: String? = nil, limit: Int = 30) async throws -> WakeupsFeed {
+        if !hasBackend {
+            return WakeupsFeed(days: 7, total: 0, maxHour: 0, tzOffset: 0, heatmap: [], events: [], nextBefore: nil, hasMore: false)
+        }
+        let tz = TimeZone.current.secondsFromGMT() / 60
+        var path = "/v1/projects/\(project)/wakeups?tz_offset=\(tz)&limit=\(limit)"
+        if let before, !before.isEmpty {
+            path += "&before=\(before)&heatmap=0"
+        }
+        return try await get(path, as: WakeupsFeed.self)
+    }
+
     func routines(_ project: String) async throws -> RoutineFeed {
         if !hasBackend { return RoutineDemo.feed }
         return try await get("/v1/projects/\(project)/ingestions?include_retired=1&view=summary", as: RoutineFeed.self)

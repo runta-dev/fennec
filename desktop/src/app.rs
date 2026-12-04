@@ -41,6 +41,7 @@ pub(crate) mod screen_motion;
 mod summary_panel;
 mod request_list;
 mod ingestions;
+mod wakeups;
 mod main_composer;
 mod nav_history;
 mod keyboard;
@@ -194,6 +195,9 @@ pub struct FennecWindow {
     side_tab: local_state::SideTab,
     /// FEN-334: each project's Ingestions feed, as last polled.
     ingestion_feeds: HashMap<String, board::IngestionFeed>,
+    /// FEN-926: each project's Wakeups feed (heatmap + lazy-loaded timeline).
+    wakeups_feeds: HashMap<String, board::WakeupsFeed>,
+    wakeups_loading_more: HashSet<String>,
     routine_builtins_project: Option<String>,
     routine_archived_open: HashSet<String>,
     /// FEN-619: whether the sidebar's Archived projects list is expanded.
@@ -437,6 +441,8 @@ impl FennecWindow {
             local_state: Default::default(),
             side_tab: Default::default(),
             ingestion_feeds: HashMap::new(),
+            wakeups_feeds: HashMap::new(),
+            wakeups_loading_more: HashSet::new(),
             routine_builtins_project: None,
             routine_archived_open: HashSet::new(),
             archived_projects_open: false,
@@ -502,7 +508,7 @@ impl FennecWindow {
             this.start_local_state(window, cx);
             this.start_activity(window, cx);
             this.follow_main_heads(window, cx);
-            this.follow_ingestions(window, cx);
+            this.follow_wakeups(window, cx);
             this.start_layout(window, cx);
             this.follow_cloud(window, cx);
             this.follow_billing(window, cx);
@@ -648,7 +654,7 @@ impl FennecWindow {
             (Some("measure-interaction"), Some("tab"), Some(which)) if crate::shot::background() => {
                 let (operation, marker, tab) = match which {
                     "agenda" => ("roadmap", "agenda-reveal-", SideTab::Agenda),
-                    "ingestions" => ("routines", "senses-reveal-", SideTab::Ingestions),
+                    "wakeups" | "ingestions" => ("wakeups", "wakeups-view", SideTab::Wakeups),
                     "usage" => ("usages", "usage-reveal", SideTab::Usage),
                     _ => ("sessions", "sessions-reveal-", SideTab::Sessions),
                 };
@@ -656,7 +662,7 @@ impl FennecWindow {
                     crate::interaction::begin_view(operation, &project, marker, false);
                     self.side_tab = tab;
                     match tab {
-                        SideTab::Ingestions => self.ingestions_tab_opened(cx),
+                        SideTab::Wakeups => self.wakeups_tab_opened(cx),
                         SideTab::Agenda => self.agenda_tab_opened(cx),
                         SideTab::Usage => self.usage_tab_opened(cx),
                         _ => self.sessions_tab_opened(cx),
@@ -910,13 +916,13 @@ impl FennecWindow {
             // FEN-296: a tab of the column beside the channel.
             (Some("side-tab"), Some(which), _) => {
                 self.side_tab = match which {
-                    "ingestions" | "builtins" | "archived" => SideTab::Ingestions,
+                    "wakeups" | "ingestions" | "builtins" | "archived" => SideTab::Wakeups,
                     "agenda" => SideTab::Agenda,
                     "usage" => SideTab::Usage,
                     _ => SideTab::Sessions,
                 };
                 match self.side_tab {
-                    SideTab::Ingestions => self.ingestions_tab_opened(cx),
+                    SideTab::Wakeups => self.wakeups_tab_opened(cx),
                     SideTab::Agenda => self.agenda_tab_opened(cx),
                     SideTab::Usage => self.usage_tab_opened(cx),
                     SideTab::Sessions => self.sessions_tab_opened(cx),
@@ -2558,7 +2564,7 @@ impl FennecWindow {
         // is no New Request box, no Active/Done switch and no tag filter.
         // FEN-316: there is no thread page any more, so the project page is
         // always the channel and this list; a card opens its session modal.
-        let ingestions = self.side_tab == SideTab::Ingestions;
+        let wakeups = self.side_tab == SideTab::Wakeups;
         let agenda = self.side_tab == SideTab::Agenda;
         let sessions = self.side_tab == SideTab::Sessions;
         let usage = self.side_tab == SideTab::Usage;
@@ -2753,8 +2759,8 @@ impl FennecWindow {
                                 };
                                 d.opacity(tab * project_in)
                             })
-                    // FEN-334: ingestions' health and their feed.
-                    .when(ingestions, |d| d.child(self.ingestions_view(&p.id, now, cx)))
+                    // FEN-926: owner-agent wake heatmap and activity timeline.
+                    .when(wakeups, |d| d.child(self.wakeups_view(&p.id, cx)))
                     // FEN-470: the project's agenda.
                     .when(agenda, |d| d.child(self.agenda_view(p, cx)))
                     // FEN-472 (#699): the subscriptions' usage.

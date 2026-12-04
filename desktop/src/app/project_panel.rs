@@ -107,7 +107,7 @@ impl FennecWindow {
                     // FEN-334: the list shows from what was prefetched, and
                     // is read again at once.
                     match which {
-                        SideTab::Ingestions => this.ingestions_tab_opened(cx),
+                        SideTab::Wakeups => this.wakeups_tab_opened(cx),
                         SideTab::Agenda => this.agenda_tab_opened(cx),
                         SideTab::Usage => this.usage_tab_opened(cx),
                         SideTab::Sessions => this.sessions_tab_opened(cx),
@@ -161,7 +161,7 @@ impl FennecWindow {
             )
             .child(tab("tab-sessions", t("sessions"), SideTab::Sessions))
             .child(tab("tab-agenda", t("agenda"), SideTab::Agenda))
-            .child(tab("tab-ingestions", t("ingestions"), SideTab::Ingestions))
+            .child(tab("tab-wakeups", t("wakeups"), SideTab::Wakeups))
             .child(tab("tab-usage", t("usages"), SideTab::Usage))
     }
 
@@ -184,7 +184,7 @@ pub(super) fn side_index(tab: SideTab) -> usize {
     match tab {
         SideTab::Sessions => 0,
         SideTab::Agenda => 1,
-        SideTab::Ingestions => 2,
+        SideTab::Wakeups => 2,
         SideTab::Usage => 3,
     }
 }

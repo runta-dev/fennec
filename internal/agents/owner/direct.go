@@ -101,6 +101,7 @@ type run struct {
 	toolResults   map[string]ToolResultStatistic
 	missingUsage  int
 	pendingFinish bool // true when the last turn returned early on finish
+	wake          *wakeTracker
 }
 
 type turnResult struct {
@@ -237,7 +238,9 @@ func (r *run) call(ctx context.Context, name, args string) (string, error) {
 	}
 	r.acted = true
 	r.actions = append(r.actions, actionName(name, raw))
-	return r.tools.Call(name, raw)
+	out, err := r.tools.Call(name, raw)
+	r.wake.noteTool(name, raw, out, err)
+	return out, err
 }
 
 func toolNeedsInspection(name, arguments string) bool {
@@ -326,9 +329,10 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 	// FEN-485: the model by the provider order and the quota (model.go).
 	choice := r.Magpie.choose(r.modelQuota(), r.now())
 	r.noteModel(choice)
-	a := &run{magpie: r.Magpie, model: choice.Model, modelTools: ownerTools, dir: dir, external: r.Store.ExternalHistoryDir(project), history: history, taken: taken, take: startBackground, now: r.now,
+	a := &run{magpie: r.Magpie, model: choice.Model, modelTools: ownerTools, dir: dir, external: r.Store.ExternalHistoryDir(project), history: history, taken: taken, take: startBackground, now: r.now, wake: newWakeTracker(r.now()),
 		tools: Tools{Store: r.Store, Author: r.authorIn(project, c, pending), Project: project, Given: &given, Seen: &seen, Reviews: reviews,
 			Findings: findingsOf(pending), Ingestions: r.Ingestions, Watchers: &watchers, Wakes: &wakes, Credit: r.newCredit(project), Usage: r.Usage, DiscordReply: r.DiscordReply, DiscordWebSend: r.DiscordWebSend, NotionReply: r.NotionReply, Outbound: r.Outbound}}
+	a.wake.addMessages(pending)
 	a.tools.Model = &a.model
 	a.tools.traces = tracesIn(ctx)
 	// Off the critical path as well (FEN-511): the watcher and demand
@@ -590,6 +594,7 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		}
 		r.noteTaken(project, now, taken)
 		rec.addWakes(taken)
+		a.wake.addMessages(taken)
 		wakes = append(wakes, wakesOf(taken)...)
 		quiet = quiet && allQuiet(taken)
 		a.add(r.contentWith(r.followPrompt(project, taken, interrupted), taken, r.reviewImages(project, taken)))
@@ -650,6 +655,16 @@ func (r Runner) account(project string, a *run, rec *usageRecord, turns, freshBy
 	log.Printf("main channel %s: owner agent tokens (%s, %s): %d calls, %d tool calls, input %d, cache read %d, cache write %d, output %d; %.0f base tokens (%.0f without output)",
 		project, a.session, map[bool]string{true: "reused", false: "fresh"}[rec.Reused], u.Calls, u.ToolCalls, u.Input, u.CacheRead, u.CacheWrite, u.Output, rec.Cost, rec.Prompt)
 	err := appendUsage(UsageFile(r.Store.MainDir(project)), *rec)
+	if a.wake != nil {
+		tokens := u.Input + u.CacheRead + u.CacheWrite + u.Output
+		outcome := "ok"
+		if !a.acted {
+			outcome = "noop"
+		}
+		if wakeErr := board.AppendWake(r.Store.MainDir(project), a.wake.build(r.now(), tokens, outcome)); wakeErr != nil {
+			log.Printf("main channel %s: wake log: %v", project, wakeErr)
+		}
+	}
 	a.tools.traces.usage(a.usage.Calls, a.missingUsage, err == nil, err)
 	if err != nil {
 		log.Printf("main channel %s: usage log: %v", project, err)
