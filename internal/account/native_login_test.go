@@ -561,6 +561,7 @@ func TestNativeLoginClassifiesDeviceKeyAdmissionDenial(t *testing.T) {
 		t.Run(scenario.name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			var keyCreations, profileLookups atomic.Int32
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
 				case "/v1/auth/oauth/start":
@@ -579,9 +580,14 @@ func TestNativeLoginClassifiesDeviceKeyAdmissionDenial(t *testing.T) {
 						ioJSON(w, `{"data":[]}`)
 						return
 					}
+					if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer supabase-secret" {
+						t.Error("key creation must POST using the authenticated session")
+					}
+					keyCreations.Add(1)
 					w.WriteHeader(http.StatusForbidden)
 					ioJSON(w, `{"error":{"code":"permission_denied","message":"principal's role does not allow this organization action"}}`)
 				case "/v1/me":
+					profileLookups.Add(1)
 					if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer supabase-secret" {
 						t.Error("profile lookup must use the authenticated session")
 					}
@@ -604,6 +610,9 @@ func TestNativeLoginClassifiesDeviceKeyAdmissionDenial(t *testing.T) {
 				t.Fatal("callback rejected")
 			}
 			state = waitNative(t, manager, func(snapshot Snapshot) bool { return snapshot.Error != "" })
+			if keyCreations.Load() != 1 || profileLookups.Load() != 1 {
+				t.Fatalf("login must reach device-key denial and profile classification: key creations=%d profile lookups=%d state=%+v", keyCreations.Load(), profileLookups.Load(), state)
+			}
 			if state.Status != "signed_out" || state.Error != scenario.wantError || !strings.Contains(state.Detail, "stage=device_key http=403 code="+scenario.wantReason+" time=") {
 				t.Fatalf("unexpected state: %+v", state)
 			}
