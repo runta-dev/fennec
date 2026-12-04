@@ -9,7 +9,7 @@
 // (otherwise the dialog says nothing about asking). Its prompt hides behind a
 // "See the prompt" disclosure. Opening keeps the dialog in a loading state
 // (stage copy plus a Step line) until the page opens or an error lands.
-// Success (and a persisted ready record) shows Open again / Regenerate / Done;
+// Success (and a persisted ready record) shows Regenerate / Open and a close button;
 // every time the dialog opens it asks native for a fresh askable lookup and
 // the ready record (wrapped.refresh).
 (() => {
@@ -106,9 +106,15 @@
     '</div>' +
     '<div class="wrapped-pane" data-pane="success" hidden>' +
       '<div class="wrapped-body">' +
-        '<div class="wrapped-head"><strong class="wrapped-success-title"></strong><p class="wrapped-success-error" hidden></p></div>' +
+        '<div class="wrapped-head">' +
+          '<div class="wrapped-success-head">' +
+            '<strong class="wrapped-success-title"></strong>' +
+            '<button type="button" class="icon ios-app-close wrapped-close" aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8"/></svg></button>' +
+          '</div>' +
+          '<p class="wrapped-success-error" hidden></p>' +
+        '</div>' +
       '</div>' +
-      '<div class="wrapped-actions"><button type="button" class="wrapped-open-again"></button><button type="button" class="wrapped-regenerate"></button><button type="button" class="wrapped-done"></button></div>' +
+      '<div class="wrapped-actions"><button type="button" class="wrapped-regenerate"></button><button type="button" class="wrapped-reopen"></button></div>' +
     '</div>' +
     '<div class="wrapped-pane" data-pane="error" hidden>' +
       '<div class="wrapped-body">' +
@@ -140,9 +146,9 @@
   const promptBlock = dialog.querySelector('.wrapped-prompt');
   const stepNode = dialog.querySelector('.wrapped-step');
   const witNode = dialog.querySelector('.wrapped-wit');
-  const openAgainBtn = dialog.querySelector('.wrapped-open-again');
+  const reopenBtn = dialog.querySelector('.wrapped-reopen');
   const regenerateBtn = dialog.querySelector('.wrapped-regenerate');
-  const doneBtn = dialog.querySelector('.wrapped-done');
+  const closeBtn = dialog.querySelector('.wrapped-close');
   const successTitle = dialog.querySelector('.wrapped-success-title');
   const successError = dialog.querySelector('.wrapped-success-error');
   const errorTitle = dialog.querySelector('.wrapped-error-title');
@@ -172,9 +178,8 @@
   askSub.textContent = copy.ask_sub;
   promptBlock.textContent = '"' + copy.ask_prompt + '"';
   successTitle.textContent = copy.success;
-  openAgainBtn.textContent = copy.open_again;
+  reopenBtn.textContent = copy.reopen;
   regenerateBtn.textContent = copy.regenerate;
-  doneBtn.textContent = copy.done;
   openBtn.textContent = copy.open;
   laterBtn.textContent = copy.later;
   errorLaterBtn.textContent = copy.later;
@@ -312,7 +317,7 @@
     }
     if (next === 'success') {
       reopening = false;
-      openAgainBtn.disabled = false;
+      reopenBtn.disabled = false;
       successError.hidden = true;
       successError.textContent = '';
     }
@@ -341,6 +346,7 @@
     setDialogState(ready ? 'success' : 'consent');
     if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
     if (state === 'consent') openBtn.focus?.();
+    else if (state === 'success') reopenBtn.focus?.();
     post('wrapped-refresh:');
   }
 
@@ -396,7 +402,7 @@
 
   // Backing out of a Regenerate consent (Not now or Escape) without a new run
   // forgets the old result here and in settings.json (the page file stays), so
-  // the next entry click starts a fresh generate. Done on the ready screen
+  // the next entry click starts a fresh generate. Closing the ready screen
   // never gets here: regenerating is only true after Regenerate.
   function forgetRegenerated() {
     if (!regenerating || opening) return;
@@ -430,12 +436,12 @@
   };
   showLogBtn.onclick = () => post('wrapped-show-log:');
   promptToggle.onclick = () => setPromptOpen(promptBlock.hidden === true);
-  // Open again re-opens the same page: no new run, so no wrapped-open post.
+  // Open re-opens the same page: no new run, so no wrapped-open post.
   // One reopen at a time until native answers with renderWrappedReopen.
-  openAgainBtn.onclick = () => {
+  reopenBtn.onclick = () => {
     if (state !== 'success' || reopening) return;
     reopening = true;
-    openAgainBtn.disabled = true;
+    reopenBtn.disabled = true;
     successError.hidden = true;
     successError.textContent = '';
     post('wrapped-reopen:');
@@ -456,7 +462,7 @@
     setDialogState('consent');
     post('wrapped-refresh:');
   };
-  doneBtn.onclick = () => {
+  closeBtn.onclick = () => {
     reopening = false;
     askBox.checked = false;
     setDialogState(ready ? 'success' : 'consent');
@@ -557,7 +563,7 @@
   // A failed open stays in the success state with the error shown.
   window.renderWrappedReopen = result => {
     reopening = false;
-    openAgainBtn.disabled = false;
+    reopenBtn.disabled = false;
     if (result && result.ok === false) {
       const mapped = mapFault(result.code, result.message);
       successError.textContent = mapped.title + '. ' + mapped.message;
