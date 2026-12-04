@@ -128,7 +128,7 @@ func (s *daemonServices) channelSetLocked() {
 	}
 }
 
-var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.-]{0,200}(\?(include_retired=1(&view=summary)?|view=summary|before=[0-9]{1,20}))?$`)
+var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.-]{0,200}(\?(include_retired=1(&view=summary)?|view=summary|before=[0-9]{1,20}|tz_offset=-?[0-9]{1,4}(&limit=[0-9]{1,3})?(&before=[0-9]{1,20})?(&heatmap=[01])?))?$`)
 
 // knowledgePath matches a project's knowledge endpoints, the Agenda tab's
 // read (FEN-470) included. The bundle is files agents write on the cloud
@@ -156,8 +156,8 @@ const modelOrderPath = "/v1/model_order"
 
 // mainPath is a project's main channel (FEN-291, per project since
 // FEN-298): it lives on the cloud computer, where its owner agents run, and
-// is not replicated. So does its Ingestions feed (FEN-334).
-var mainPath = regexp.MustCompile(`^(?:/v1/projects/[^/]+/(?:main|ingestions)(?:/|$)|/v1/main/heads(?:\?|$))`)
+// is not replicated. So do its Ingestions feed (FEN-334) and Wakeups (FEN-926).
+var mainPath = regexp.MustCompile(`^(?:/v1/projects/[^/]+/(?:main|ingestions|wakeups)(?:/|$)|/v1/main/heads(?:\?|$))`)
 
 // mainPostPath is a post to a project's main channel.
 var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)

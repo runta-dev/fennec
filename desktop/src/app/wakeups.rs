@@ -83,12 +83,15 @@ impl FennecWindow {
                                 feed.has_more = prev.has_more;
                             }
                         }
-                        this.wakeups_feeds.insert(project, feed);
+                        this.wakeups_feeds.insert(project.clone(), feed);
+                        this.wakeups_errors.remove(&project);
                         this.load_failed.remove(&key);
                         cx.notify();
                     }
                     Err(err) => {
-                        eprintln!("wakeups: fetch {project} failed: {err}");
+                        let detail = err.to_string();
+                        eprintln!("wakeups: fetch {project} failed: {detail}");
+                        this.wakeups_errors.insert(project, detail);
                         this.load_failed.insert(key);
                         cx.notify();
                     }
@@ -170,6 +173,7 @@ impl FennecWindow {
 
     fn wakeups_error(&self, project: &str, cx: &mut Context<Self>) -> AnyElement {
         let p = project.to_owned();
+        let detail = self.wakeups_errors.get(project).cloned();
         v_flex()
             .id("wakeups-error")
             .debug_selector(|| "wakeups-error".into())
@@ -177,17 +181,29 @@ impl FennecWindow {
             .py(px(36.0))
             .px(px(16.0))
             .items_center()
-            .gap(px(10.0))
+            .gap(px(8.0))
             .child(
                 div()
                     .text_size(px(13.0))
-                    .text_color(c("f_muted"))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(c("f_text"))
                     .child(t("load_failed")),
             )
+            .when_some(detail.filter(|s| !s.is_empty()), |d, msg| {
+                d.child(
+                    div()
+                        .max_w(px(300.0))
+                        .text_center()
+                        .text_size(px(11.5))
+                        .text_color(c("f_muted"))
+                        .child(msg),
+                )
+            })
             .child(
                 div()
                     .id("wakeups-retry")
                     .debug_selector(|| "wakeups-retry".into())
+                    .mt(px(4.0))
                     .px(px(12.0))
                     .py(px(5.0))
                     .rounded(px(6.0))
@@ -202,6 +218,7 @@ impl FennecWindow {
                     .active(|s| s.bg(ui::press_bg()))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.load_failed.remove(&format!("wakeups:{p}"));
+                        this.wakeups_errors.remove(&p);
                         this.fetch_wakeups(p.clone(), cx);
                         cx.notify();
                     }))

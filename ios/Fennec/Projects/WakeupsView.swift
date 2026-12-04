@@ -63,7 +63,7 @@ struct WakeupsView: View {
 
     @State private var feed: WakeupsFeed?
     @State private var loading = false
-    @State private var loadFailed = false
+    @State private var loadError: String?
     @State private var loadingMore = false
     @State private var selectedCell: SelectedWakeCell?
 
@@ -74,11 +74,17 @@ struct WakeupsView: View {
                     heatmapSection(feed)
                     Divider()
                     timelineSection(feed)
-                } else if loadFailed {
-                    VStack(spacing: 10) {
+                } else if let loadError {
+                    VStack(spacing: 8) {
                         Text(L10n.text("desktop.load_failed"))
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.fg3)
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Theme.fg)
+                        if !loadError.isEmpty {
+                            Text(loadError)
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(Theme.fg3)
+                                .multilineTextAlignment(.center)
+                        }
                         Button {
                             Task { await reload() }
                         } label: {
@@ -94,6 +100,7 @@ struct WakeupsView: View {
                                 )
                         }
                         .buttonStyle(.plain)
+                        .padding(.top, 4)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 36)
@@ -113,12 +120,12 @@ struct WakeupsView: View {
 
     private func reload() async {
         loading = true
-        loadFailed = false
+        loadError = nil
         defer { loading = false }
         do {
             feed = try await projectStore.wakeups(projectID)
         } catch {
-            loadFailed = true
+            loadError = error.localizedDescription
         }
     }
 
