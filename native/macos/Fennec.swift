@@ -1856,14 +1856,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "tailnet-open-login": if let url = tailnetAuthURL { NSWorkspace.shared.open(url) }
         case "open-remote-login": if let url = URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension") { NSWorkspace.shared.open(url) }
         case "export-logs": exportLogs()
-        case "open-magpie-panel":
-            control.call("magpie.panel") { [weak self] result in
-                DispatchQueue.main.async {
-                    var opened = false
-                    if case .success(let value) = result, let reply = value as? [String:Any], let text = reply["url"] as? String, let url = URL(string:text), url.scheme == "http", url.host == "127.0.0.1" { opened = NSWorkspace.shared.open(url) }
-                    self?.render("renderMagpiePanelResult", [opened])
-                }
-            }
         // JAR-13: Add my own agent opens the Fennec window's New Request box.
         case "add-own-agent":
             if fennecDesktopOn {

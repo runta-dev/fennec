@@ -8,19 +8,6 @@ const providerEditors = new Map();
 const providerFlows = new Set();
 const providerText = key => translate(`[[i18n:ui.${key}]]`);
 
-document.querySelector('#magpie-panel').onclick = () => {
-  const button = document.querySelector('#magpie-panel');
-  button.disabled = true;
-  button.querySelector('span').textContent = providerText('magpie_panel_opening');
-  send('open-magpie-panel');
-};
-
-window.renderMagpiePanelResult = opened => {
-  const button = document.querySelector('#magpie-panel');
-  button.disabled = false;
-  button.querySelector('span').textContent = opened ? 'Magpie' : providerText('magpie_panel_retry');
-};
-
 function providerRequest(path, body) {
   return new Promise((resolve, reject) => {
     const id = String(++providerRequestSequence);
