@@ -44,7 +44,16 @@ The owner uses its existing thread delegation to request service reads from a
 coding agent. That agent can use these standalone scripts. No product skill
 loader or replacement integration tool was added.
 
-## Ordinary routines and retained shared code
+## Project collectors and retained shared code
+
+User #4159 classifies all nine account/project-specific collectors as project
+tools. Their executable monitoring modes now live in the corresponding skills.
+See [project-monitor-migration.md](project-monitor-migration.md) for the nine
+proposed commands/cadences, real shadow reads, copied-checkpoint comparisons and
+approved cutover procedure. The existing declarations have not been switched;
+the owner will propose command-change cards. Old execution dependencies are
+temporary compatibility until that approval and successful handover, not a
+replacement product service layer.
 
 The nine active declarations are discord-server-monitor, discord-personal-dm,
 gmail-inbox, linear-feedback, notion-monitor, google-docs, pr-review-comments,
@@ -60,7 +69,7 @@ or used by the product. Existing private connection-followup and local-registrat
 JSON files are inert historical files; this change does not erase credentials or
 routine state from disk.
 
-Retained because it serves live message intake or other product functionality:
+Retained until approved cutover, or because it serves shared functionality:
 
 - Existing Discord/Gmail/Notion/Linear/GitHub CLI adapters and their private
   authentication configuration, polling/Gateway deduplication and checkpoints.
