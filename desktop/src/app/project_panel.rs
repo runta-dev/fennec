@@ -94,10 +94,14 @@ impl FennecWindow {
     fn side_tabs(&self, slide: segment_slide::Frame, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: String, which: SideTab| {
             let i = side_index(which);
-            let on = self.side_tab == which;
             let lit = slide.emphasis(i);
             // FEN-677: a Tab stop; its clear 1 px edge comes out of the
             // padding, so the tab keeps its size.
+            // FEN-883: match Menubar's `nav button` + `nav .tab-indicator` —
+            // the tabs themselves never paint a hover/active/selected
+            // background or snap text color on hover; only the sliding pill
+            // behind them carries the background, and label color cross-fades
+            // strictly through `slide.emphasis(i)`.
             ui::key_stop(div().id(id), ui::tab_tier::PANE, true)
                 .debug_selector(move || id.into())
                 .relative()
@@ -107,11 +111,10 @@ impl FennecWindow {
                 .flex()
                 .items_center()
                 .rounded(px(13.0))
+                .cursor_pointer()
                 .text_size(px(SIDE_TAB_FONT_SIZE))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(c("f_muted").blend(c("f_text").opacity(lit)))
-                .hover(|s| s.text_color(c("f_text")))
-                .when(!on, |d| d.active(|s| s.bg(c("f_line"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     segment_slide::side_go(i);
                     this.side_tab = which;

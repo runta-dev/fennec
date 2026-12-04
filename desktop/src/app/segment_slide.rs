@@ -22,10 +22,16 @@ use gpui::{Bounds, Pixels};
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-/// How long the pill takes from one tab to the next.
-pub(super) const DURATION: Duration = Duration::from_millis(220);
-/// Grok Bot's strong ease-out.
+/// How long the pill takes from one tab to the next (matches Menubar's
+/// `nav .tab-indicator`: 0.24s cubic-bezier(.23,1,.32,1)).
+pub(super) const DURATION: Duration = Duration::from_millis(240);
+/// Menubar's strong ease-out for the sliding pill.
 pub(super) const CURVE: Bezier = Bezier(0.23, 1.0, 0.32, 1.0);
+/// How long tab label colors cross-fade (matches Menubar's
+/// `nav button`: color 0.18s cubic-bezier(.2,.8,.2,1)).
+pub(super) const TEXT_DURATION: Duration = Duration::from_millis(180);
+/// Menubar's ease-out for tab label color transitions.
+pub(super) const TEXT_CURVE: Bezier = Bezier(0.2, 0.8, 0.2, 1.0);
 /// The panel's opacity when a switch starts (it fades up to 1).
 pub(super) const CONTENT_FROM: f32 = 0.5;
 
@@ -52,8 +58,10 @@ pub(super) struct Frame {
     from_bounds: Option<Bounds<Pixels>>,
     /// Starting emphasis of each tab when the slide began.
     from_emphasis: [f32; TAB_COUNT],
-    /// Eased progress along `CURVE` in `0.0..=1.0` (1.0 at rest).
+    /// Eased pill progress along `CURVE` in `0.0..=1.0` (1.0 at rest).
     pub(super) progress: f32,
+    /// Eased label-color progress along `TEXT_CURVE` in `0.0..=1.0` (1.0 at rest).
+    pub(super) text_progress: f32,
     /// Whether frames are still needed.
     pub(super) running: bool,
 }
@@ -65,7 +73,7 @@ impl Frame {
     pub(super) fn emphasis(&self, i: usize) -> f32 {
         let start = self.from_emphasis.get(i).copied().unwrap_or(0.0);
         let target = if i == self.to { 1.0 } else { 0.0 };
-        (start + (target - start) * self.progress).clamp(0.0, 1.0)
+        (start + (target - start) * self.text_progress).clamp(0.0, 1.0)
     }
 
     /// The pill's bounds on this frame, interpolating directly from the start
@@ -119,17 +127,21 @@ impl Slide {
                 from_bounds: None,
                 from_emphasis: resting_emphasis(self.to),
                 progress: 1.0,
+                text_progress: 1.0,
                 running: false,
             };
         };
-        let t = now.saturating_duration_since(since).as_secs_f32() / DURATION.as_secs_f32();
-        if t >= 1.0 {
+        let elapsed = now.saturating_duration_since(since).as_secs_f32();
+        let t_pill = elapsed / DURATION.as_secs_f32();
+        let t_text = elapsed / TEXT_DURATION.as_secs_f32();
+        if t_pill >= 1.0 && t_text >= 1.0 {
             return Frame {
                 from: self.to,
                 to: self.to,
                 from_bounds: None,
                 from_emphasis: resting_emphasis(self.to),
                 progress: 1.0,
+                text_progress: 1.0,
                 running: false,
             };
         }
@@ -138,7 +150,8 @@ impl Slide {
             to: self.to,
             from_bounds: self.from_bounds,
             from_emphasis: self.from_emphasis,
-            progress: CURVE.at(t),
+            progress: CURVE.at(t_pill),
+            text_progress: TEXT_CURVE.at(t_text),
             running: true,
         }
     }
@@ -200,6 +213,7 @@ pub(super) fn side(selected: usize, now: Instant) -> Frame {
             from_bounds: None,
             from_emphasis: resting_emphasis(lo),
             progress,
+            text_progress: progress,
             running: false,
         };
     }
@@ -344,6 +358,7 @@ mod tests {
             from_bounds: None,
             from_emphasis: resting_emphasis(0),
             progress: 0.5,
+            text_progress: 0.5,
             running: true,
         };
         let p = half.pill(&tabs).unwrap();
@@ -359,12 +374,31 @@ mod tests {
             to: 2,
             from_bounds: None,
             from_emphasis: resting_emphasis(0),
-            progress: 0.25,
+            progress: 0.5,
+            text_progress: 0.25,
             running: true,
         };
         assert_eq!(f.emphasis(0), 0.75);
         assert_eq!(f.emphasis(1), 0.0);
         assert_eq!(f.emphasis(2), 0.25);
         assert_eq!(f.emphasis(3), 0.0);
+    }
+
+    #[test]
+    fn text_color_settles_at_menubar_180ms_while_pill_finishes_at_240ms() {
+        let t0 = Instant::now();
+        let tabs = four_tabs();
+        let mut s = Slide::resting(0);
+        s.go(2, &tabs, t0, false);
+        let at_text_end = s.at(t0 + TEXT_DURATION);
+        assert!(at_text_end.running, "pill still gliding past 180 ms until 240 ms");
+        assert_eq!(at_text_end.text_progress, 1.0);
+        assert_eq!(at_text_end.emphasis(2), 1.0);
+        assert_eq!(at_text_end.emphasis(0), 0.0);
+        assert!(at_text_end.progress < 1.0, "pill has not landed yet at 180 ms");
+        let at_pill_end = s.at(t0 + DURATION);
+        assert!(!at_pill_end.running);
+        assert_eq!(at_pill_end.progress, 1.0);
+        assert_eq!(at_pill_end.text_progress, 1.0);
     }
 }
