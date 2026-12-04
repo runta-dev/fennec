@@ -119,11 +119,15 @@ final class ProjectsUITests: XCTestCase {
 
     /// The project menu has no Pause project or Reorder queued (FEN-332),
     /// and no Knowledge (FEN-916: the knowledge bundle is for agents only).
+    /// Activities, Roadmap and Project settings are hidden on iOS.
     func testProjectMenuHasNoPauseOrReorder() {
         let app = launch()
         XCTAssertTrue(app.descendants(matching: .any)["request-117"].firstMatch.waitForExistence(timeout: 10))
         app.buttons["project-menu"].tap()
-        XCTAssertTrue(app.buttons["Project settings"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Usages"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Activities"].exists)
+        XCTAssertFalse(app.buttons["Roadmap"].exists)
+        XCTAssertFalse(app.buttons["Project settings"].exists)
         XCTAssertFalse(app.buttons["Knowledge"].exists)
         XCTAssertFalse(app.buttons["Pause project"].exists)
         XCTAssertFalse(app.buttons["Resume project"].exists)
