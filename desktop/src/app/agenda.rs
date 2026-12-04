@@ -35,10 +35,23 @@ const LINE: f32 = 20.0;
 /// column (14) and the gap after it (8) (#796).
 const INDENT: f32 = 22.0;
 
-fn key_result_line(result: &board::AgendaKeyResult) -> String {
-    let local_id = result.id.rsplit('·').next().unwrap_or("");
-    let text = result.line.strip_prefix(local_id).map(str::trim_start).unwrap_or(&result.line);
-    format!("{} {}", result.id, text)
+fn key_result_label(result: &board::AgendaKeyResult) -> &str {
+    result.id.rsplit('·').next().unwrap_or(&result.id)
+}
+
+fn key_result_text(result: &board::AgendaKeyResult) -> &str {
+    result.line.strip_prefix(key_result_label(result)).map(str::trim_start).unwrap_or(&result.line)
+}
+
+fn okr_fold_key(section: &str) -> String {
+    format!("{section}\u{1f}OKR")
+}
+
+fn outline_label(label: String) -> impl IntoElement {
+    div().flex_none().h(px(18.0)).px(px(4.0)).rounded(px(4.0))
+        .border_1().border_color(c("f_line"))
+        .text_size(px(10.0)).line_height(px(16.0)).font_weight(FontWeight::MEDIUM)
+        .text_color(c("f_muted")).child(label)
 }
 
 /// #786: the fold control's column before a top-level item (a 20 px round
@@ -76,35 +89,60 @@ impl Agenda {
 }
 
 impl FennecWindow {
-    fn agenda_objectives(&self, section: &board::AgendaSection, cx: &mut Context<Self>) -> AnyElement {
-        let mut content = v_flex().w_full().gap(px(16.0))
+    fn agenda_objectives(&self, p: &Project, section: &board::AgendaSection, cx: &mut Context<Self>) -> AnyElement {
+        let fold = okr_fold_key(&section.title);
+        let shown = self.agenda_open.get(&p.id).is_some_and(|open| open.contains(&fold));
+        let (project, key) = (p.id.clone(), fold.clone());
+        let chevron = ui::icon("chevron", 13.0, c("f_muted"));
+        let heading = h_flex().w_full().items_center().gap(px(8.0))
+            .child(ui::round_button("agenda-okr-fold", FOLD - 8.0)
+                .debug_selector(|| "agenda-okr-fold".into())
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    cx.stop_propagation();
+                    this.toggle_agenda_item(&project, &key, cx);
+                }))
+                .child(if shown { chevron } else {
+                    chevron.with_transformation(Transformation::rotate(radians(-std::f32::consts::FRAC_PI_2)))
+                }))
             .child(div().text_size(px(15.0)).font_weight(FontWeight::MEDIUM)
                 .text_color(c("f_text")).child(SectionRole::Now.display_title(&section.title)));
-        for objective in &section.objectives {
-            let mut group = v_flex().w_full().gap(px(12.0)).pb(px(16.0))
-                .border_b_1().border_color(c("f_line"))
-                .child(div().text_size(px(14.0)).font_weight(FontWeight::MEDIUM)
-                    .text_color(c("f_text")).child(format!("{}  {}", objective.id, objective.title)));
-            for result in &objective.results {
-                let line = key_result_line(result);
-                let selector = format!("agenda-kr-{}", result.id);
-                let done_selector = format!("agenda-kr-done-{}", result.id);
-                let color = if result.done { c("f_muted") } else { c("f_text") };
-                let row = h_flex().id(SharedString::from(format!("agenda-kr-{}", result.id)))
-                    .debug_selector(move || selector.clone())
-                    .w_full().items_start().gap(px(8.0))
-                    .capture_any_mouse_down(self.roadmap_menu_handler(&line, cx))
-                    .child(div().flex_none().w(px(14.0)).h(px(LINE)).flex().items_center().justify_center()
-                        .when(result.done, |mark| {
-                            mark.child(div().id(SharedString::from(format!("agenda-kr-done-{}", result.id)))
+        let mut content = v_flex().w_full().gap(px(16.0)).child(heading);
+        if shown {
+            for objective in &section.objectives {
+                let quoted = format!("{} {}", objective.id, objective.title);
+                let title = h_flex().w_full().items_center().gap(px(8.0))
+                    .mx(px(-6.0)).px(px(6.0)).rounded(px(6.0))
+                    .hover(|row| row.bg(c("f_line").opacity(0.5)))
+                    .capture_any_mouse_down(self.roadmap_menu_handler(&quoted, cx))
+                    .child(outline_label(objective.id.clone()))
+                    .child(div().flex_1().min_w_0().text_size(px(14.0)).font_weight(FontWeight::MEDIUM)
+                        .text_color(c("f_text")).child(objective.title.clone()));
+                let mut group = v_flex().w_full().gap(px(12.0)).pb(px(16.0))
+                    .border_b_1().border_color(c("f_line")).child(title);
+                for result in &objective.results {
+                    let text = key_result_text(result).to_owned();
+                    let quoted = format!("{} {}", result.id, text);
+                    let selector = format!("agenda-kr-{}", result.id);
+                    let done_selector = format!("agenda-kr-done-{}", result.id);
+                    let color = if result.done { c("f_muted") } else { c("f_text") };
+                    let row = h_flex().id(SharedString::from(format!("agenda-kr-{}", result.id)))
+                        .debug_selector(move || selector.clone())
+                        .w_full().items_center().gap(px(8.0))
+                        .mx(px(-6.0)).pl(px(28.0)).pr(px(6.0)).rounded(px(6.0))
+                        .hover(|row| row.bg(c("f_line").opacity(0.5)))
+                        .capture_any_mouse_down(self.roadmap_menu_handler(&quoted, cx))
+                        .when(result.done, |row| {
+                            row.child(div().id(SharedString::from(format!("agenda-kr-done-{}", result.id)))
                                 .debug_selector(move || done_selector.clone())
                                 .child(ui::icon("check", 12.0, c("f_muted"))))
-                        }))
-                    .child(div().flex_1().min_w_0().text_size(px(13.0)).line_height(px(LINE))
-                        .text_color(color).child(line));
-                group = group.child(row);
+                        })
+                        .child(outline_label(key_result_label(result).to_owned()))
+                        .child(div().flex_1().min_w_0().text_size(px(13.0)).line_height(px(LINE))
+                            .text_color(color).child(text));
+                    group = group.child(row);
+                }
+                content = content.child(group);
             }
-            content = content.child(group);
         }
         content.into_any_element()
     }
@@ -225,11 +263,13 @@ impl FennecWindow {
         cx.notify();
     }
 
-    /// Opens every top-level item that has sub-items (the `agenda-open`
+    /// Opens OKR and every top-level item that has sub-items (the `agenda-open`
     /// shot request, preview only).
     pub(super) fn open_all_agenda_items(&mut self, project: &str, cx: &mut Context<Self>) {
         let Some(doc) = self.agenda.get(project).and_then(|a| a.doc.as_ref()) else { return };
-        let keys: Vec<String> = folds(&blocks(&shown_body(&doc.body))).into_iter().filter_map(|f| f.key).collect();
+        let mut keys: Vec<String> = folds(&blocks(&shown_body(&doc.body))).into_iter().filter_map(|f| f.key).collect();
+        keys.extend(doc.sections.iter().filter(|section| !section.objectives.is_empty())
+            .map(|section| okr_fold_key(&section.title)));
         self.agenda_open.entry(project.to_owned()).or_default().extend(keys);
         cx.notify();
     }
@@ -237,7 +277,11 @@ impl FennecWindow {
     pub(super) fn open_agenda_item(&mut self, project: &str, index: usize, cx: &mut Context<Self>) {
         let Some(doc) = self.agenda.get(project).and_then(|a| a.doc.as_ref()) else { return };
         let blocks = blocks(&shown_body(&doc.body));
-        let Some(key) = folds(&blocks).get(index).and_then(|fold| fold.key.clone()) else { return };
+        let key = match blocks.get(index) {
+            Some(Block::Heading(title)) if title.to_lowercase().starts_with("okr") => Some(okr_fold_key(title)),
+            _ => folds(&blocks).get(index).and_then(|fold| fold.key.clone()),
+        };
+        let Some(key) = key else { return };
         self.agenda_open.entry(project.to_owned()).or_default().insert(key);
         cx.notify();
     }
@@ -367,7 +411,7 @@ impl FennecWindow {
                 let Some(block) = blocks[i].take() else { continue };
                 if let Some(section) = structured_rows.get(&i) {
                     if matches!(block, Block::Heading(_)) {
-                        doc_el = doc_el.child(self.agenda_objectives(section, cx));
+                        doc_el = doc_el.child(self.agenda_objectives(p, section, cx));
                         if !section.remainder.is_empty() {
                             doc_el = doc_el.child(text(i, &section.remainder, c("f_text"), cx));
                         }
@@ -1279,7 +1323,8 @@ mod tests {
             target: "at most 1, review within half a day".into(),
             ..Default::default()
         };
-        assert_eq!(super::key_result_line(&result), "O3·KR2 Rescues: 21 → at most 1, review within half a day");
+        assert_eq!(super::key_result_label(&result), "KR2");
+        assert_eq!(super::key_result_text(&result), "Rescues: 21 → at most 1, review within half a day");
     }
 
     /// FEN-557, FEN-628 & FEN-788: old and new headings in both languages map to the canonical

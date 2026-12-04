@@ -12,15 +12,19 @@ use serde_json::json;
 const PROJECT: &str = "fen470-agenda";
 
 #[gpui::test]
-fn okr_rows_are_structured_visible_and_first(cx: &mut TestAppContext) {
+fn okr_tree_starts_folded_and_opens_before_initiatives(cx: &mut TestAppContext) {
     let body = "## Working\n- [ ] [O1·KR1] Retry work\n  - [ ] Implement retry (FEN-814)\n## OKR\n- [ ] O1 Reliable work\n  - [ ] KR1 Rescues: 3 → 1\n  - [ ] KR2 Recovery verified\n";
-    let (_, cx) = window_with(cx, "fen814-okr", json!({"id":"AGENDA", "body":body,
+    let (app, cx) = window_with(cx, "fen814-okr", json!({"id":"AGENDA", "body":body,
         "sections":[{"title":"OKR", "role":"now", "body":"", "objectives":[{
             "id":"O1", "title":"Reliable work", "results":[
                 {"id":"O1·KR1", "title":"Rescues", "line":"KR1 Rescues: 3 → 1", "current":"3", "target":"1", "progress":0.5, "done":false},
                 {"id":"O1·KR2", "title":"Recovery verified", "line":"KR2 Recovery verified", "done":false}
             ]
         }]}]}));
+    assert!(cx.debug_bounds("agenda-okr-fold").is_some());
+    assert!(cx.debug_bounds("agenda-kr-O1·KR1").is_none(), "OKR starts folded");
+    app.update(cx, |app, cx| app.open_agenda_item("fen814-okr", 3, cx));
+    cx.run_until_parked();
     let result = cx.debug_bounds("agenda-kr-O1·KR1").expect("structured KR row");
     let other = cx.debug_bounds("agenda-kr-O1·KR2").expect("qualitative KR row");
     let working = cx.debug_bounds("agenda-heading-0").expect("Working heading");

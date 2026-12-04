@@ -33,6 +33,7 @@ capture column-width:520
 capture side-tab:agenda
 capture language:zh-CN
 capture "theme:$theme"
+capture agenda-open:0
 capture side-scroll:0
 cp "$shot" "$output/roadmap-okr.png"
 index=$(jq -r '.responses["/v1/projects/fennec/agenda"].body' "$fixture" | awk '

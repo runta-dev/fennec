@@ -6,7 +6,7 @@
   "human_review": true,
   "steps": [
     "Open the isolated Desktop preview with the real Fennec AGENDA and its referenced thread states, then select Roadmap in the right column.",
-    "Capture the OKR section with the fixed OKR title, complete naturally wrapped KR lines, no progress badges, and only completed KRs checked.",
+    "Capture the OKR section starting folded, then expand its standard chevron to inspect outline O/KR labels, complete naturally wrapped KR lines without O prefixes, row hover, and only completed KRs checked.",
     "Expand the first top-level Initiative in Working and capture the Initiatives area with second-level thread references; verify running threads retain their spinner behavior in both themes."
   ],
   "command": ["bash", "acceptance/scripts/FEN-840.sh"],
