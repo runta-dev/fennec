@@ -1,12 +1,34 @@
 #!/bin/sh
 set -eu
+runtime="$HOME/.cache/fennec-batch-runtime"
+mkdir -p "$runtime"
+volume_failure="$runtime/worker-volume-unavailable"
+[ ! -e "$volume_failure" ] || exit 75
+if ! timeout --kill-after=5 25 ssh -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none shiqis-jarvis /bin/sh -s <<'PROBE'
+cd / || exit 1
+(
+  /sbin/mount | /usr/bin/grep -q ' on /Volumes/JarvisData (apfs,' || exit 1
+  exec /bin/ls -f /Volumes/JarvisData/FennecBuilds-FEN789/shiqi >/dev/null
+) &
+probe=$!
+(sleep 15; kill -KILL "$probe" 2>/dev/null) &
+watchdog=$!
+wait "$probe"
+result=$?
+kill "$watchdog" 2>/dev/null || true
+wait "$watchdog" 2>/dev/null || true
+exit "$result"
+PROBE
+then
+  printf '%s\n' 'JarvisData is unavailable or its read probe timed out. Batch paused; recover the volume, then remove this file to resume.' > "$volume_failure"
+  printf 'macOS batch: JarvisData probe failed; retries paused. After recovery remove %s\n' "$volume_failure" >&2
+  exit 1
+fi
 cd "${FENNEC_BATCH_CHECKOUT:-/root/repos/runta-dev/fennec-batch-runtime}"
 git diff --quiet
 git diff --cached --quiet
 git fetch --quiet origin main
 git checkout --quiet --detach origin/main
-runtime="$HOME/.cache/fennec-batch-runtime"
-mkdir -p "$runtime"
 revision=$(git rev-parse HEAD)
 if [ "$(cat "$runtime/source" 2>/dev/null || true)" != "$revision" ] || [ ! -x "$runtime/fennec-terminal" ]; then
   /root/.local/fennec/bin/fennec-terminal build-exec --platform linux --wait 5m -- \
