@@ -71,7 +71,7 @@ func TestPassingMentionCarriesNoReview(t *testing.T) {
 	s, p := setup(t)
 	events := reviewEvents(t, s, p, "Send latency")
 	n := events[0].Event.Number
-	person, _ := s.PostMain(p.ID, "shiqimei", "the loading dots are gone", false)
+	person, _ := s.PostMain(p.ID, "jordanlee", "the loading dots are gone", false)
 	reviews := &Reviews{}
 	reviews.Add([]board.MainMessage{person})
 	tools := Tools{Store: s, Project: p.ID, Reviews: reviews}
@@ -92,8 +92,8 @@ func TestReplyNamingSomeOfSeveralThreads(t *testing.T) {
 	s, p := setup(t)
 	events := reviewEvents(t, s, p, "One", "Two")
 	a, b := events[0].Event.Number, events[1].Event.Number
-	other, _ := s.CreateRequest(p.ID, "shiqimei", "Three", "body") // working, not in review
-	person, _ := s.PostMain(p.ID, "shiqimei", "and file a thread for X", false)
+	other, _ := s.CreateRequest(p.ID, "jordanlee", "Three", "body") // working, not in review
+	person, _ := s.PostMain(p.ID, "jordanlee", "and file a thread for X", false)
 	reviews := &Reviews{}
 	reviews.Add(append(events, person))
 	tools := Tools{Store: s, Project: p.ID, Reviews: reviews}
@@ -133,7 +133,7 @@ func TestReviewListAnchorsEachItem(t *testing.T) {
 	s, p := setup(t)
 	events := reviewEvents(t, s, p, "One", "Two")
 	a, b := events[0].Event.Number, events[1].Event.Number
-	filed, _ := s.CreateRequest(p.ID, "shiqimei", "Three", "body")
+	filed, _ := s.CreateRequest(p.ID, "jordanlee", "Three", "body")
 	ref := func(n int) string { return fmt.Sprintf("%s-%d", p.Key, n) }
 	// A patrol run (FEN-334) was given no events: items still count.
 	tools := Tools{Store: s, Project: p.ID, Reviews: &Reviews{}}
@@ -179,7 +179,7 @@ func TestReviewListKeepsAnAlreadyDoneThread(t *testing.T) {
 	if _, err := s.Change(p.ID, done, board.Resolved); err != nil {
 		t.Fatal(err)
 	}
-	working, _ := s.CreateRequest(p.ID, "shiqimei", "Working again", "body")
+	working, _ := s.CreateRequest(p.ID, "jordanlee", "Working again", "body")
 	ref := func(n int) string { return fmt.Sprintf("%s-%d", p.Key, n) }
 	item := func(n int) map[string]any { return map[string]any{"ref": ref(n), "text": "**" + ref(n) + "** · item"} }
 	tools := Tools{Store: s, Project: p.ID, Reviews: &Reviews{}}

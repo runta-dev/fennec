@@ -1789,7 +1789,7 @@ mod tests {
             let channel = MainChannel {
                 messages: vec![MainMessage {
                     id: 1,
-                    author: "shiqimei".into(),
+                    author: "jordanlee".into(),
                     body: "See attached spec".into(),
                     at: "2026-12-02T05:50:00Z".into(),
                     attachments: vec![Attachment {

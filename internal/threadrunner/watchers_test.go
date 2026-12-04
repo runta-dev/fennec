@@ -27,7 +27,7 @@ func watcherBoard(t *testing.T) (board.Store, board.Project, board.Request) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := s.CreateRequest(p.ID, "shiqi", "Deploy fix", "Fix the deploy.")
+	r, err := s.CreateRequest(p.ID, "jordan", "Deploy fix", "Fix the deploy.")
 	if err != nil {
 		t.Fatal(err)
 	}

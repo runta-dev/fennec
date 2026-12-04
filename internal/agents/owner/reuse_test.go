@@ -107,7 +107,7 @@ func TestOwnerReusesWarmConversation(t *testing.T) {
 	ask := func(body string) fakeRequest {
 		t.Helper()
 		before := len(f.calls())
-		s.PostMain(p.ID, "shiqimei", body, false)
+		s.PostMain(p.ID, "jordanlee", body, false)
 		c, _ := s.Main(p.ID)
 		if err := r.answer(context.Background(), p.ID, c, time.Now()); err != nil {
 			t.Fatal(err)
@@ -116,7 +116,7 @@ func TestOwnerReusesWarmConversation(t *testing.T) {
 	}
 	first := ask("first question")
 	advance(2 * time.Minute)
-	s.CreateRequest(p.ID, "shiqimei", "Dark mode", "Add it.")
+	s.CreateRequest(p.ID, "jordanlee", "Dark mode", "Add it.")
 	second := ask("second question")
 	if len(second.Messages) <= len(first.Messages) || !strings.Contains(second.lastText(), "# Next turn") ||
 		!strings.Contains(second.lastText(), "second question") || !strings.Contains(second.lastText(), "Dark mode") {
@@ -197,9 +197,9 @@ func TestBoardDeltaAndCompactBoard(t *testing.T) {
 	}
 
 	s, p := setup(t)
-	open, _ := s.CreateRequest(p.ID, "shiqimei", "Open one", "body")
+	open, _ := s.CreateRequest(p.ID, "jordanlee", "Open one", "body")
 	s.Reply(p.ID, open.Number, "claude", "claude", "## Done\n\n**Changed** the `sidebar`, see [the commit](https://example.com/c/abc). "+strings.Repeat("More words here. ", 20))
-	done, _ := s.CreateRequest(p.ID, "shiqimei", "Done one", "body")
+	done, _ := s.CreateRequest(p.ID, "jordanlee", "Done one", "body")
 	s.Reply(p.ID, done.Number, "claude", "claude", "All finished, a long report.")
 	s.Change(p.ID, done.Number, board.Resolved)
 	r := Runner{Store: s}

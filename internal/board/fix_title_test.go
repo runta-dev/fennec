@@ -37,7 +37,7 @@ func TestFixFireLongFailurePreservesDetail(t *testing.T) {
 
 func TestCreateRequestExplainsTitleLimit(t *testing.T) {
 	store, project := watcherProject(t)
-	_, err := store.CreateRequest(project.ID, "shiqi", strings.Repeat("x", maxTitle)+"…", "Inspect.")
+	_, err := store.CreateRequest(project.ID, "jordan", strings.Repeat("x", maxTitle)+"…", "Inspect.")
 	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "request title is 201 characters; maximum is 200") {
 		t.Fatalf("title validation: %v", err)
 	}

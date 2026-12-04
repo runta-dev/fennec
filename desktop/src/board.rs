@@ -665,19 +665,19 @@ mod thread_tests {
     fn own_messages_show_the_account_name_fen631() {
         use super::{External, Message};
         let from_mac = Message { author: "fenqa608".into(), ..Default::default() };
-        assert_eq!(from_mac.shown_author(Some("Shiqi Mei")), "Shiqi Mei");
+        assert_eq!(from_mac.shown_author(Some("Jordan Lee")), "Jordan Lee");
         assert_eq!(from_mac.shown_author(Some("  ")), "fenqa608", "no account name: the recorded author");
         assert_eq!(from_mac.shown_author(None), "fenqa608");
         let agent = Message { author: "claude".into(), agent: "claude".into(), ..Default::default() };
-        assert_eq!(agent.shown_author(Some("Shiqi Mei")), "claude");
+        assert_eq!(agent.shown_author(Some("Jordan Lee")), "claude");
         let outside = Message {
-            author: "Edward".into(),
-            external: Some(External { name: "Edward".into(), channel: "discord".into(), context: None }),
+            author: "Casey".into(),
+            external: Some(External { name: "Casey".into(), channel: "discord".into(), context: None }),
             ..Default::default()
         };
-        assert_eq!(outside.shown_author(Some("Shiqi Mei")), "Edward");
-        assert_eq!(super::person_name("system", Some("Shiqi Mei")), "system");
-        assert_eq!(super::person_name("shiqimei", Some("Shiqi Mei")), "Shiqi Mei");
+        assert_eq!(outside.shown_author(Some("Jordan Lee")), "Casey");
+        assert_eq!(super::person_name("system", Some("Jordan Lee")), "system");
+        assert_eq!(super::person_name("jordanlee", Some("Jordan Lee")), "Jordan Lee");
     }
 
     #[test]

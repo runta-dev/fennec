@@ -286,7 +286,7 @@ func benchBoard(t testing.TB, home string, seed int64) (board.Store, board.Proje
 	}
 	statuses := []string{board.Working, board.Review, board.NeedsYou, board.Working, board.Review}
 	for i := 0; i < 225; i++ {
-		r, err := s.CreateRequest(p.ID, "shiqimei", cjk(rng, 8+rng.Intn(22)), cjk(rng, 40+rng.Intn(300)))
+		r, err := s.CreateRequest(p.ID, "jordanlee", cjk(rng, 8+rng.Intn(22)), cjk(rng, 40+rng.Intn(300)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -302,7 +302,7 @@ func benchBoard(t testing.TB, home string, seed int64) (board.Store, board.Proje
 	for i := 0; i < 350; i++ {
 		switch i % 5 {
 		case 0, 3:
-			s.PostMain(p.ID, "shiqimei", cjk(rng, 10+rng.Intn(60)), false)
+			s.PostMain(p.ID, "jordanlee", cjk(rng, 10+rng.Intn(60)), false)
 		case 1, 4:
 			s.PostMain(p.ID, "owner", cjk(rng, 150+rng.Intn(500))+" FB-12", true)
 		case 2:
@@ -515,7 +515,7 @@ func (e benchEnv) run(t testing.TB, sc scenario, st benchStrategy, ttl time.Dura
 		events++
 		sess := fmt.Sprintf("bench-%d", events)
 		s.RunID = board.RunIDs(sess)
-		req, err := s.CreateRequest(p.ID, "shiqimei", cjk(rng, 14), cjk(rng, 80))
+		req, err := s.CreateRequest(p.ID, "jordanlee", cjk(rng, 14), cjk(rng, 80))
 		if err == nil {
 			s.Complete(p.ID, req.Number, sess, "claude", "## Done\n\n"+cjk(rng, 300)+"\n\nCommit abc1234, installed 0.3.1-dev.", board.Resolved)
 		}
@@ -534,7 +534,7 @@ func (e benchEnv) run(t testing.TB, sc scenario, st benchStrategy, ttl time.Dura
 				event()
 				continue
 			}
-			s.PostMain(p.ID, "shiqimei", fmt.Sprintf("(ask:%s) %s", step.Ask, cjk(rng, step.Chars)), false)
+			s.PostMain(p.ID, "jordanlee", fmt.Sprintf("(ask:%s) %s", step.Ask, cjk(rng, step.Chars)), false)
 			during = during || step.During
 		}
 		if during {
@@ -1043,7 +1043,7 @@ func TestTokenBenchLive(t *testing.T) {
 				if i > 0 {
 					time.Sleep(gap)
 				}
-				s.PostMain(p.ID, "shiqimei", questions[i%len(questions)], false)
+				s.PostMain(p.ID, "jordanlee", questions[i%len(questions)], false)
 				c, _ := s.Main(p.ID)
 				began := time.Now()
 				if err := r.answer(context.Background(), p.ID, c, time.Now()); err != nil {

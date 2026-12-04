@@ -16,9 +16,9 @@ func TestHistoryToolsReadTheExternalHistory(t *testing.T) {
 	s := board.Store{Home: t.TempDir(), Now: func() time.Time { return time.Date(2026, 12, 3, 13, 0, 0, 0, time.UTC) }}
 	at := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
 	s.RecordExternal("p1",
-		board.ExternalMessage{Source: "discord_web", ConversationID: "153", Conversation: "xieydd", ID: "1", Author: "xieydd", Text: "are you free?", At: at},
-		board.ExternalMessage{Source: "discord", ConversationID: "999", Conversation: "Runta #feedback", ID: "2", Author: "yifan", Text: "free trial?", At: at.Add(time.Minute)},
-		board.ExternalMessage{Source: "discord_web", ConversationID: "153", Conversation: "xieydd", ID: "3", Author: "xieydd", Text: "ok later", At: at.Add(2 * time.Minute)},
+		board.ExternalMessage{Source: "discord_web", ConversationID: "153", Conversation: "taylor", ID: "1", Author: "taylor", Text: "are you free?", At: at},
+		board.ExternalMessage{Source: "discord", ConversationID: "999", Conversation: "Runta #feedback", ID: "2", Author: "riley", Text: "free trial?", At: at.Add(time.Minute)},
+		board.ExternalMessage{Source: "discord_web", ConversationID: "153", Conversation: "taylor", ID: "3", Author: "taylor", Text: "ok later", At: at.Add(2 * time.Minute)},
 	)
 	call := func(name, args string) string {
 		t.Helper()

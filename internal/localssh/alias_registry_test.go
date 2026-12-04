@@ -16,7 +16,7 @@ func TestRegisterHostnameAliases(t *testing.T) {
 	home := t.TempDir()
 	pub, _, _ := ed25519.GenerateKey(rand.Reader)
 	key, _ := ssh.NewPublicKey(pub)
-	request := AliasRegistration{Alias: "Shiqis-MacBook-Pro.local", Address: "127.0.0.1:3022", Device: "aabbccdd", HostKey: string(ssh.MarshalAuthorizedKey(key))}
+	request := AliasRegistration{Alias: "Jordans-MacBook-Pro.local", Address: "127.0.0.1:3022", Device: "aabbccdd", HostKey: string(ssh.MarshalAuthorizedKey(key))}
 	alias, err := RegisterAlias(home, request)
 	if err != nil || alias != request.Alias {
 		t.Fatalf("%s %v", alias, err)
@@ -25,7 +25,7 @@ func TestRegisterHostnameAliases(t *testing.T) {
 		t.Fatal(got)
 	}
 	request.Device = "11223344"
-	request.Alias = "shiqis-macbook-pro.local"
+	request.Alias = "jordans-macbook-pro.local"
 	second, err := RegisterAlias(home, request)
 	if err != nil || !strings.HasPrefix(second, request.Alias+".") {
 		t.Fatalf("%s %v", second, err)

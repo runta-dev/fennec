@@ -67,7 +67,7 @@ func TestWakesCarryTheQuotaFromTheBoard(t *testing.T) {
 	if !strings.Contains(text, "Quota: tight — ") || !strings.Contains(text, "Claude Code tight (5 hours 97% left, resets ") || strings.Contains(text, "Grok") {
 		t.Fatalf("prompt:\n%s", text)
 	}
-	if _, err := s.PostMain(p.ID, "shiqimei", "hi", false); err != nil {
+	if _, err := s.PostMain(p.ID, "jordanlee", "hi", false); err != nil {
 		t.Fatal(err)
 	}
 	c = mustMain(t, s, p)

@@ -136,7 +136,7 @@
         "messages": [
           {
             "at": "2026-11-19T09:12:29Z",
-            "author": "shiqi",
+            "author": "jordan",
             "body": "On iPhone the Projects page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
             "id": 1
           },
@@ -159,14 +159,14 @@
         "agent": "codex",
         "latest": {
           "at": "2026-11-19T09:12:29Z",
-          "author": "shiqi",
+          "author": "jordan",
           "body": "+1. It would also help if the agent’s reply showed who +1’d it.",
           "id": 1
         },
         "messages": [
           {
             "at": "2026-11-19T09:12:29Z",
-            "author": "shiqi",
+            "author": "jordan",
             "body": "+1. It would also help if the agent’s reply showed who +1’d it.",
             "id": 1
           }
@@ -184,14 +184,14 @@
         "agent": "claude",
         "latest": {
           "at": "2026-11-19T09:12:29Z",
-          "author": "shiqi",
+          "author": "jordan",
           "body": "`fen attach cone-leaf` sometimes hangs at `ssh: handshake failed: EOF`; it takes three retries to connect.",
           "id": 1
         },
         "messages": [
           {
             "at": "2026-11-19T09:12:29Z",
-            "author": "shiqi",
+            "author": "jordan",
             "body": "`fen attach cone-leaf` sometimes hangs at `ssh: handshake failed: EOF`; it takes three retries to connect.",
             "id": 1
           }
@@ -208,14 +208,14 @@
         "agent": "",
         "latest": {
           "at": "2026-11-19T09:12:29Z",
-          "author": "shiqi",
+          "author": "jordan",
           "body": "If I don’t use it for a week, are my sessions and worktrees still on the cloud computer? Is anything cleaned up automatically?",
           "id": 1
         },
         "messages": [
           {
             "at": "2026-11-19T09:12:29Z",
-            "author": "shiqi",
+            "author": "jordan",
             "body": "If I don’t use it for a week, are my sessions and worktrees still on the cloud computer? Is anything cleaned up automatically?",
             "id": 1
           }
@@ -230,14 +230,14 @@
         "agent": "claude",
         "latest": {
           "at": "2026-11-19T09:12:29Z",
-          "author": "shiqi",
+          "author": "jordan",
           "body": "Changed it to Choose models with Magpie in both languages",
           "id": 1
         },
         "messages": [
           {
             "at": "2026-11-19T09:12:29Z",
-            "author": "shiqi",
+            "author": "jordan",
             "body": "Changed it to Choose models with Magpie in both languages",
             "id": 1
           }
@@ -253,14 +253,14 @@
       "agent": "claude",
       "latest": {
         "at": "2026-11-19T09:12:29Z",
-        "author": "shiqi",
+        "author": "jordan",
         "body": "Changed it to Choose models with Magpie in both languages",
         "id": 1
       },
       "messages": [
         {
           "at": "2026-11-19T09:12:29Z",
-          "author": "shiqi",
+          "author": "jordan",
           "body": "Changed it to Choose models with Magpie in both languages",
           "id": 1
         }
@@ -275,14 +275,14 @@
       "agent": "",
       "latest": {
         "at": "2026-11-19T09:12:29Z",
-        "author": "shiqi",
+        "author": "jordan",
         "body": "If I don’t use it for a week, are my sessions and worktrees still on the cloud computer? Is anything cleaned up automatically?",
         "id": 1
       },
       "messages": [
         {
           "at": "2026-11-19T09:12:29Z",
-          "author": "shiqi",
+          "author": "jordan",
           "body": "If I don’t use it for a week, are my sessions and worktrees still on the cloud computer? Is anything cleaned up automatically?",
           "id": 1
         }
@@ -305,7 +305,7 @@
       "messages": [
         {
           "at": "2026-11-19T09:12:29Z",
-          "author": "shiqi",
+          "author": "jordan",
           "body": "`fen attach cone-leaf` sometimes hangs at `ssh: handshake failed: EOF`; it takes three retries to connect.",
           "id": 1
         },
@@ -318,7 +318,7 @@
         },
         {
           "at": "2026-11-19T09:40:02Z",
-          "author": "shiqi",
+          "author": "jordan",
           "body": "Keep 30 s, no setting. Please push the relay change too.",
           "id": 3
         },
@@ -337,7 +337,7 @@
       "title": "fen attach sometimes hangs at handshake",
       "updated": "2026-11-19T09:01:29Z",
       "origin": {
-        "author": "shiqi",
+        "author": "jordan",
         "body": "`fen attach` on my laptop hangs again, see the screenshot. It usually works after three tries.\n\nCan you find out why?",
         "channel": "main",
         "messages": [
@@ -350,26 +350,26 @@
       "agent": "codex",
       "latest": {
         "at": "2026-11-19T09:12:29Z",
-        "author": "shiqi",
+        "author": "jordan",
         "body": "+1. It would also help if the agent’s reply showed who +1’d it.",
         "id": 1
       },
       "messages": [
         {
           "at": "2026-11-19T09:12:29Z",
-          "author": "shiqi",
+          "author": "jordan",
           "body": "People should be able to +1 each other’s requests in a project.\n\n- A +1 button on each thread, counted next to its title.\n- The agent’s reply shows who +1’d it.\n- Votes sync to the iPhone app.",
           "id": 1
         },
         {
           "at": "2026-11-19T09:14:03Z",
-          "author": "shiqi",
+          "author": "jordan",
           "body": "+1. It would also help if the agent’s reply showed who +1’d it.",
           "id": 2
         }
       ],
       "origin": {
-        "author": "shiqi",
+        "author": "jordan",
         "body": "Do all of it",
         "channel": "main",
         "messages": [
@@ -397,7 +397,7 @@
       "messages": [
         {
           "at": "2026-11-19T09:12:29Z",
-          "author": "shiqi",
+          "author": "jordan",
           "body": "On iPhone the Projects page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
           "id": 1
         },
@@ -434,7 +434,7 @@
       "messages": [
         {
           "id": 1,
-          "author": "shiqimei",
+          "author": "jordanlee",
           "body": "The iPhone app logs me out after a day. Can you look into it? Also the website pricing page still says $15.",
           "at": "2026-11-30T09:12:00Z"
         },
@@ -447,7 +447,7 @@
         },
         {
           "id": 3,
-          "author": "shiqimei",
+          "author": "jordanlee",
           "body": "FEN-302 is done, close it. And tell the FEN-301 agent to check the keychain access group too.",
           "at": "2026-11-30T09:20:00Z"
         },
@@ -482,7 +482,7 @@
         },
         {
           "id": 7,
-          "author": "shiqimei",
+          "author": "jordanlee",
           "body": "Why overnight? Can't I check it sooner?",
           "at": "2026-11-30T10:44:00Z",
           "quote": {

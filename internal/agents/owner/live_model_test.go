@@ -136,7 +136,7 @@ func TestLiveOwnerOnItsModel(t *testing.T) {
 		return reply
 	}
 	say := func(text string) func() (board.MainMessage, error) {
-		return func() (board.MainMessage, error) { return s.PostMain(p.ID, "shiqimei", text, false) }
+		return func() (board.MainMessage, error) { return s.PostMain(p.ID, "jordanlee", text, false) }
 	}
 
 	hello := ask("model", say("Which model are you running on? Answer with the model id only."), "post")
@@ -156,7 +156,7 @@ func TestLiveOwnerOnItsModel(t *testing.T) {
 	// A quote reply: "this" is the quoted message.
 	quoted, _ := s.PostMain(p.ID, "owner", "The Lantern build failed on the signing step; the rest passed.", true)
 	q := ask("quote", func() (board.MainMessage, error) {
-		return s.PostMainQuoting(p.ID, "shiqimei", "Which step failed in this? One word.", false, nil, quoted.ID)
+		return s.PostMainQuoting(p.ID, "jordanlee", "Which step failed in this? One word.", false, nil, quoted.ID)
 	}, "post")
 	if !strings.Contains(strings.ToLower(q.Body), "sign") {
 		t.Errorf("quote reply missed the quoted message: %q", q.Body)
@@ -176,7 +176,7 @@ func TestLiveOwnerOnItsModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	pic := ask("image", func() (board.MainMessage, error) {
-		return s.PostMainWith(p.ID, "shiqimei", "What color is this image? One word.", false, []board.Attachment{{ID: shot.ID}})
+		return s.PostMainWith(p.ID, "jordanlee", "What color is this image? One word.", false, []board.Attachment{{ID: shot.ID}})
 	}, "post")
 	if !strings.Contains(strings.ToLower(pic.Body), "red") && !strings.Contains(pic.Body, "\u7ea2") { // "\u7ea2" is Chinese for red
 		t.Errorf("image not seen: %q", pic.Body)

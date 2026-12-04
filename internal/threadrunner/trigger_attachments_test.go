@@ -31,7 +31,7 @@ func TestScriptFireCarriesAttachments(t *testing.T) {
 	w := script(t, s, p.ID, board.Watcher{Name: "dm", Title: "DM", Watch: board.WatchSource{Run: `set -e
 d="$FENNEC_TRIGGER_STATE/attachments/1"; mkdir -p "$d"
 cp '` + src + `' "$d/01-shot.png"; printf 'hello' > "$d/02-notes.txt"
-echo '{"fire":"Discord DM from Guanlan: [4 attachment(s)]","key":"m1","attachments":[` +
+echo '{"fire":"Discord DM from Sam: [4 attachment(s)]","key":"m1","attachments":[` +
 		`{"path":"'"$d"'/01-shot.png","name":"Screenshot 10.36.png","media_type":"image/png"},` +
 		`{"path":"'"$d"'/02-notes.txt","name":"notes.txt","media_type":"text/plain"},` +
 		`{"path":"` + outside + `","name":"secret.txt"},` +

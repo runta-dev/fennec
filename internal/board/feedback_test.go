@@ -12,17 +12,17 @@ func TestFeedbackOpensARequestAndJoinsThreads(t *testing.T) {
 	if _, err := s.CreateProject(Project{Name: "Nebula"}); err != nil {
 		t.Fatal(err)
 	}
-	edward := External{Name: "Edward", Channel: "discord", ReplyRef: "dc:123/456",
+	casey := External{Name: "Casey", Channel: "discord", ReplyRef: "dc:123/456",
 		Context: &FeedbackContext{Version: "1.4.1", Device: "iPhone 11", OS: "iOS 18.2"}}
-	r, err := s.PostFeedback("nebula", edward, "Boss phase two crashes", "Crashed halfway through the boss fight, third time!")
+	r, err := s.PostFeedback("nebula", casey, "Boss phase two crashes", "Crashed halfway through the boss fight, third time!")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.Status != Working || !r.Starting() || r.Agent != "claude" || !r.IsFeedback() || !r.FromChannel() || r.Author != "Edward" {
+	if r.Status != Working || !r.Starting() || r.Agent != "claude" || !r.IsFeedback() || !r.FromChannel() || r.Author != "Casey" {
 		t.Fatalf("%+v", r)
 	}
 	m := r.Messages[0]
-	if m.External == nil || m.External.ReplyRef != "dc:123/456" || m.Author != "Edward" || m.Agent != "" {
+	if m.External == nil || m.External.ReplyRef != "dc:123/456" || m.Author != "Casey" || m.Agent != "" {
 		t.Fatalf("%+v", m)
 	}
 	p, _ := s.Project("nebula")
@@ -39,12 +39,12 @@ func TestFeedbackOpensARequestAndJoinsThreads(t *testing.T) {
 
 	// Agents see who is external, never the reply handle.
 	text := Thread(p, r)
-	if !strings.Contains(text, "--- Edward (external user via Discord; iPhone 11 · iOS 18.2 · 1.4.1), ") ||
+	if !strings.Contains(text, "--- Casey (external user via Discord; iPhone 11 · iOS 18.2 · 1.4.1), ") ||
 		!strings.Contains(text, "--- Anonymous #a91f (external user via Widget; iPhone SE 2 · 1.4.1), ") ||
 		strings.Contains(text, "dc:123") {
 		t.Fatal(text)
 	}
-	if mirror := threadMarkdown(p, r, nil); strings.Contains(mirror, "dc:123") || !strings.Contains(mirror, "## Edward (external user via Discord") {
+	if mirror := threadMarkdown(p, r, nil); strings.Contains(mirror, "dc:123") || !strings.Contains(mirror, "## Casey (external user via Discord") {
 		t.Fatal(mirror)
 	}
 
@@ -61,11 +61,11 @@ func TestFeedbackRejectsUnknownChannelsAndBadNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, from := range []External{
-		{Name: "Edward", Channel: "email"},
+		{Name: "Casey", Channel: "email"},
 		{Name: "", Channel: "discord"},
-		{Name: "Ed\nward", Channel: "discord"},
-		{Name: "Edward", Channel: "x", Context: &FeedbackContext{Device: "a\nb"}},
-		{Name: "Edward", Channel: "x", ReplyRef: strings.Repeat("r", maxReplyRef+1)},
+		{Name: "Ca\nsey", Channel: "discord"},
+		{Name: "Casey", Channel: "x", Context: &FeedbackContext{Device: "a\nb"}},
+		{Name: "Casey", Channel: "x", ReplyRef: strings.Repeat("r", maxReplyRef+1)},
 	} {
 		if _, err := s.PostFeedback("nebula", from, "Title", "body"); !errors.Is(err, ErrInvalid) {
 			t.Fatalf("%+v: %v", from, err)
@@ -74,7 +74,7 @@ func TestFeedbackRejectsUnknownChannelsAndBadNames(t *testing.T) {
 }
 
 func TestPeopleAndAgentsKeepTheirNames(t *testing.T) {
-	if who := (Message{Author: "shiqi"}).Who(); who != "shiqi" {
+	if who := (Message{Author: "jordan"}).Who(); who != "jordan" {
 		t.Fatal(who)
 	}
 	if who := (Message{Author: "claude", Agent: "claude"}).Who(); who != "claude (agent)" {

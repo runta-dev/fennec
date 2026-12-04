@@ -24,7 +24,7 @@ func setup(t *testing.T) (board.Store, board.Project) {
 
 func TestThreadTool(t *testing.T) {
 	s, p := setup(t)
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID}
 	out, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Dark mode","body":"Add a dark mode toggle."}`))
 	var n int
 	if err != nil || !strings.HasPrefix(out, "Filed NR-") {
@@ -33,12 +33,12 @@ func TestThreadTool(t *testing.T) {
 	fmt.Sscanf(out, "Filed NR-%d", &n)
 	ref := fmt.Sprintf("NR-%d", n)
 	r, err := s.Request(p.ID, n)
-	if err != nil || r.Author != "shiqimei" || r.Title != "Dark mode" || r.Status != board.Working || !r.Starting() {
+	if err != nil || r.Author != "jordanlee" || r.Title != "Dark mode" || r.Status != board.Working || !r.Starting() {
 		t.Fatalf("filed %+v, %v", r, err)
 	}
 	// FEN-298: another project's threads belong to its own owner agent.
 	other, _ := s.CreateProject(board.Project{Name: "Blog", Key: "BL", Color: "#6b7cff"})
-	theirs, _ := s.CreateRequest(other.ID, "shiqimei", "Post", "Write it.")
+	theirs, _ := s.CreateRequest(other.ID, "jordanlee", "Post", "Write it.")
 	if _, err := tools.Call("thread", json.RawMessage(fmt.Sprintf(`{"action":"follow_up","ref":"BL-%d","text":"x"}`, theirs.Number))); err == nil || !strings.Contains(err.Error(), "own owner agent") {
 		t.Fatalf("follow-up in another project: %v", err)
 	}
@@ -49,7 +49,7 @@ func TestThreadTool(t *testing.T) {
 		t.Fatalf("follow_up = %q, %v", out, err)
 	}
 	r, _ = s.Request(p.ID, n)
-	if last := r.Messages[len(r.Messages)-1]; last.Body != "Use the system setting too." || last.Author != "shiqimei" {
+	if last := r.Messages[len(r.Messages)-1]; last.Body != "Use the system setting too." || last.Author != "jordanlee" {
 		t.Fatalf("follow-up message %+v", last)
 	}
 	// FEN-615: a running thread is never refused. reopen leaves it open,
@@ -108,7 +108,7 @@ func TestThreadTool(t *testing.T) {
 
 func TestPostNotifyParameter(t *testing.T) {
 	s, p := setup(t)
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID}
 	if _, err := tools.Call("post", json.RawMessage(`{"text":"Routine update."}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -150,11 +150,11 @@ func TestLiveOwnerAgent(t *testing.T) {
 	start, _ := s.Requests(p.ID)
 	before := len(start)
 	runOwner(t, ctx, r)
-	s.PostMain(p.ID, "shiqimei", "File a thread to add a dark mode toggle to the settings screen. Before you file it, think carefully about the exact acceptance criteria.", false)
+	s.PostMain(p.ID, "jordanlee", "File a thread to add a dark mode toggle to the settings screen. Before you file it, think carefully about the exact acceptance criteria.", false)
 	// Interrupt it as soon as it is working.
 	waitFor(t, 60*time.Second, func() bool { c, _ := s.Main(p.ID); return c.Working })
 	time.Sleep(1500 * time.Millisecond)
-	s.PostMain(p.ID, "shiqimei", "Also file a second, separate thread: the app icon looks blurry on iPad.", false)
+	s.PostMain(p.ID, "jordanlee", "Also file a second, separate thread: the app icon looks blurry on iPad.", false)
 	waitFor(t, 4*time.Minute, func() bool {
 		c, _ := s.Main(p.ID)
 		list, _ := s.Requests(p.ID)
@@ -189,10 +189,10 @@ func TestLiveOwnerHistory(t *testing.T) {
 	s, p := setup(t)
 	day := time.Date(2026, 11, 2, 8, 0, 0, 0, time.UTC)
 	s.Now = func() time.Time { day = day.Add(time.Minute); return day }
-	s.PostMain(p.ID, "shiqimei", "For the record: the codename of the iPad redesign is Marmalade Heron.", false)
+	s.PostMain(p.ID, "jordanlee", "For the record: the codename of the iPad redesign is Marmalade Heron.", false)
 	s.PostMain(p.ID, "owner", "Noted.", true)
 	for i := 0; i < 2*recentMessages; i++ {
-		s.PostMain(p.ID, "shiqimei", fmt.Sprintf("unrelated note %d", i), i%2 == 1)
+		s.PostMain(p.ID, "jordanlee", fmt.Sprintf("unrelated note %d", i), i%2 == 1)
 	}
 	s.TakeMain(p.ID)
 	s.SetMainWorking(p.ID, false)
@@ -201,7 +201,7 @@ func TestLiveOwnerHistory(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	runOwner(t, ctx, r)
-	asked, _ := s.PostMain(p.ID, "shiqimei", "What codename did I give the iPad redesign at the start of November? Just the name.", false)
+	asked, _ := s.PostMain(p.ID, "jordanlee", "What codename did I give the iPad redesign at the start of November? Just the name.", false)
 	today := board.MainHistoryFile(asked.At.Format("2006-01-02"))
 	waitFor(t, 4*time.Minute, func() bool {
 		c, _ := s.Main(p.ID)

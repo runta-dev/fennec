@@ -24,20 +24,20 @@ func TestLinkMainReviewsFixesOldReplies(t *testing.T) {
 			return nil
 		})
 	}
-	s.PostMain(p.ID, "shiqimei", "the channel reloads", false)                                // 1
+	s.PostMain(p.ID, "jordanlee", "the channel reloads", false)                                // 1
 	ev(316)                                                                                   // 2
 	s.PostMain(p.ID, "owner", "Opened FEN-322.\nIt builds on FEN-316.", true)                 // 3: same run, other thing
 	s.PostMain(p.ID, "owner", "**FEN-316 → in review**", true)                                // 4
-	s.PostMain(p.ID, "shiqimei", "sending is slow", false)                                    // 5
+	s.PostMain(p.ID, "jordanlee", "sending is slow", false)                                    // 5
 	ev(324)                                                                                   // 6
 	s.PostMain(p.ID, "owner", "**FEN-324 → in review**, abb733e", true)                       // 7
-	s.PostMain(p.ID, "shiqimei", "no loading dots", false)                                    // 8
+	s.PostMain(p.ID, "jordanlee", "no loading dots", false)                                    // 8
 	s.PostMain(p.ID, "owner", "Opened FEN-336; FEN-324 may be the cause. FEN-316 too.", true) // 9
 
-	s.PostMain(p.ID, "shiqimei", "ok", false)                                         // 10
+	s.PostMain(p.ID, "jordanlee", "ok", false)                                         // 10
 	ev(336)                                                                           // 11
 	s.PostMain(p.ID, "owner", "The loading dots show again (FEN-336, 1a2b3c).", true) // 12: FEN-340 style
-	s.PostMain(p.ID, "shiqimei", "thanks", false)                                     // 13
+	s.PostMain(p.ID, "jordanlee", "thanks", false)                                     // 13
 	ev(337)                                                                           // 14
 	s.PostMain(p.ID, "owner", "Opened FEN-338.", true)                                // 15: never names it
 
@@ -72,9 +72,9 @@ func TestLinkMainReviewsFixesOldReplies(t *testing.T) {
 func TestReplyEndsWorking(t *testing.T) {
 	s := Store{Home: t.TempDir(), Role: "cloud"}
 	p, _ := s.CreateProject(Project{Name: "Nebula Run", Key: "NR", Color: "#6b7cff"})
-	a, _ := s.PostMain(p.ID, "shiqimei", "one", false)
+	a, _ := s.PostMain(p.ID, "jordanlee", "one", false)
 	s.TakeMainThrough(p.ID, a.ID, true)
-	b, _ := s.PostMain(p.ID, "shiqimei", "two", false)
+	b, _ := s.PostMain(p.ID, "jordanlee", "two", false)
 	s.TakeMainThrough(p.ID, b.ID, true)
 	working := func() bool { c, _ := s.Main(p.ID); return c.Working }
 	if _, err := s.PostMainReply(p.ID, MainReply{Text: "about one", Seen: a.ID}); err != nil || !working() {
@@ -89,7 +89,7 @@ func TestReplyEndsWorking(t *testing.T) {
 	if working() {
 		t.Fatal("a thread event turned working back on")
 	}
-	c, _ := s.PostMain(p.ID, "shiqimei", "three", false)
+	c, _ := s.PostMain(p.ID, "jordanlee", "three", false)
 	s.TakeMainThrough(p.ID, c.ID, true)
 	if !working() {
 		t.Fatal("a person's message did not turn working on")
@@ -110,7 +110,7 @@ func TestAnchorMainItemsRepairsDroppedDoneItems(t *testing.T) {
 	var n [5]int
 	for i := range n {
 		s.RunID = RunIDs("calm-fox")
-		r, err := s.CreateRequest(p.ID, "shiqimei", "T"+strconv.Itoa(i), "body")
+		r, err := s.CreateRequest(p.ID, "jordanlee", "T"+strconv.Itoa(i), "body")
 		if err != nil {
 			t.Fatal(err)
 		}

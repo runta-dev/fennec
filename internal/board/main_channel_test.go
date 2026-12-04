@@ -19,11 +19,11 @@ func TestMainChannelPendingAndTake(t *testing.T) {
 	if err != nil || len(c.Messages) != 0 || c.Next != 1 || c.Working {
 		t.Fatalf("empty channel = %+v, %v", c, err)
 	}
-	if _, err := s.PostMain("p1", "shiqimei", "  ", false); err != ErrInvalid {
+	if _, err := s.PostMain("p1", "jordanlee", "  ", false); err != ErrInvalid {
 		t.Fatalf("blank message: %v", err)
 	}
-	a, _ := s.PostMain("p1", "shiqimei", "fix the login bug", false)
-	b, _ := s.PostMain("p1", "shiqimei", "and the logo", false)
+	a, _ := s.PostMain("p1", "jordanlee", "fix the login bug", false)
+	b, _ := s.PostMain("p1", "jordanlee", "and the logo", false)
 	taken, err := s.TakeMain("p1")
 	if err != nil || len(taken) != 2 || taken[0].ID != a.ID || taken[1].ID != b.ID {
 		t.Fatalf("take = %+v, %v", taken, err)
@@ -36,7 +36,7 @@ func TestMainChannelPendingAndTake(t *testing.T) {
 	if c, _ = s.Main("p1"); len(c.MainPending()) != 0 {
 		t.Fatalf("agent reply pending: %+v", c.MainPending())
 	}
-	more, _ := s.PostMain("p1", "shiqimei", "actually only the logo", false)
+	more, _ := s.PostMain("p1", "jordanlee", "actually only the logo", false)
 	if taken, _ = s.TakeMain("p1"); len(taken) != 1 || taken[0].ID != more.ID {
 		t.Fatalf("second take = %+v", taken)
 	}
@@ -85,7 +85,7 @@ func TestMainChannelHTTP(t *testing.T) {
 	if w.Code == http.StatusOK {
 		t.Fatalf("post to a missing project: %d %s", w.Code, w.Body)
 	}
-	post := httptest.NewRequest("POST", "/v1/projects/"+p.ID+"/main/messages", strings.NewReader(`{"author":"shiqimei","body":"hello"}`))
+	post := httptest.NewRequest("POST", "/v1/projects/"+p.ID+"/main/messages", strings.NewReader(`{"author":"jordanlee","body":"hello"}`))
 	post.Host = "board.fennec"
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, post)
@@ -97,7 +97,7 @@ func TestMainChannelHTTP(t *testing.T) {
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, get)
 	var c MainChannel
-	if json.Unmarshal(w.Body.Bytes(), &c) != nil || len(c.Messages) != 1 || c.Messages[0].Body != "hello" || c.Messages[0].Author != "shiqimei" {
+	if json.Unmarshal(w.Body.Bytes(), &c) != nil || len(c.Messages) != 1 || c.Messages[0].Body != "hello" || c.Messages[0].Author != "jordanlee" {
 		t.Fatalf("get: %d %s", w.Code, w.Body)
 	}
 }
@@ -110,7 +110,7 @@ func TestMainChannelImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m, err := s.PostMainWith("p1", "shiqimei", "", false, []Attachment{{ID: image.ID}})
+	m, err := s.PostMainWith("p1", "jordanlee", "", false, []Attachment{{ID: image.ID}})
 	if err != nil || len(m.Attachments) != 1 || m.Attachments[0].Width != 384 || m.Attachments[0].Thumbnail == "" {
 		t.Fatalf("image message = %+v, %v", m, err)
 	}
@@ -118,7 +118,7 @@ func TestMainChannelImages(t *testing.T) {
 		t.Fatalf("main attachment = %+v, %v", got, err)
 	}
 	other := testStore(t)
-	if _, err := other.PostMainWith("p1", "shiqimei", "look", false, []Attachment{image}); err == nil {
+	if _, err := other.PostMainWith("p1", "jordanlee", "look", false, []Attachment{image}); err == nil {
 		t.Fatal("an image this computer lacks was accepted")
 	}
 	if _, err := other.MainAttachment("p1", image.ID); err == nil {
@@ -133,9 +133,9 @@ func TestMainChannelImages(t *testing.T) {
 // another's owner agent.
 func TestMainChannelPerProject(t *testing.T) {
 	s := testStore(t)
-	s.PostMain("p1", "shiqimei", "fix the login bug", false)
-	s.PostMain("p2", "shiqimei", "new blog post", false)
-	s.PostMain("p2", "shiqimei", "and a photo", false)
+	s.PostMain("p1", "jordanlee", "fix the login bug", false)
+	s.PostMain("p2", "jordanlee", "new blog post", false)
+	s.PostMain("p2", "jordanlee", "and a photo", false)
 	if taken, _ := s.TakeMain("p1"); len(taken) != 1 || taken[0].Body != "fix the login bug" {
 		t.Fatalf("p1 took %+v", taken)
 	}
@@ -199,8 +199,8 @@ func TestMainHeadPreview(t *testing.T) {
 func TestTakeMainThroughLeavesLaterPending(t *testing.T) {
 	s := Store{Home: t.TempDir(), Role: "cloud"}
 	p, _ := s.CreateProject(Project{Name: "Nebula Run", Key: "NR", Color: "#6b7cff"})
-	a, _ := s.PostMain(p.ID, "shiqimei", "one", false)
-	s.PostMain(p.ID, "shiqimei", "two", false)
+	a, _ := s.PostMain(p.ID, "jordanlee", "one", false)
+	s.PostMain(p.ID, "jordanlee", "two", false)
 	taken, err := s.TakeMainThrough(p.ID, a.ID, true)
 	if err != nil || len(taken) != 1 || taken[0].Body != "one" {
 		t.Fatalf("taken %+v %v", taken, err)
@@ -218,7 +218,7 @@ func TestProjectStampMovesWithRequests(t *testing.T) {
 	if s.ProjectStamp(p.ID) != before {
 		t.Fatal("stamp moved with no change")
 	}
-	if _, err := s.CreateRequest(p.ID, "shiqimei", "Post", "Write it."); err != nil {
+	if _, err := s.CreateRequest(p.ID, "jordanlee", "Post", "Write it."); err != nil {
 		t.Fatal(err)
 	}
 	if s.ProjectStamp(p.ID) == before {
@@ -236,7 +236,7 @@ func TestMainChannelAfter(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, body := range []string{"one", "two", "three"} {
-		if _, err := s.PostMain(p.ID, "shiqimei", body, false); err != nil {
+		if _, err := s.PostMain(p.ID, "jordanlee", body, false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -278,7 +278,7 @@ func TestMainChannelPage(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 1; i <= 5; i++ {
-		if _, err := s.PostMain(p.ID, "shiqimei", strconv.Itoa(i), false); err != nil {
+		if _, err := s.PostMain(p.ID, "jordanlee", strconv.Itoa(i), false); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -335,10 +335,10 @@ func TestMainChannelBareAndThumbnails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PostMain("p1", "shiqimei", "text only", false); err != nil {
+	if _, err := s.PostMain("p1", "jordanlee", "text only", false); err != nil {
 		t.Fatal(err)
 	}
-	m, err := s.PostMainWith("p1", "shiqimei", "look", false, []Attachment{{ID: one.ID}})
+	m, err := s.PostMainWith("p1", "jordanlee", "look", false, []Attachment{{ID: one.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -410,18 +410,18 @@ func TestVisibleMainPageAndAfterMatchFullFilter(t *testing.T) {
 	if err := s.SetRequestTrigger(p.ID, routineReq.Number, "patrol"); err != nil {
 		t.Fatal(err)
 	}
-	normalReq, err := s.CreateRequest(p.ID, "shiqimei", "Normal task", "body")
+	normalReq, err := s.CreateRequest(p.ID, "jordanlee", "Normal task", "body")
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherReq, err := s.CreateRequest(p.ID, "shiqimei", "Interleaved task", "body")
+	otherReq, err := s.CreateRequest(p.ID, "jordanlee", "Interleaved task", "body")
 	if err != nil {
 		t.Fatal(err)
 	}
 	raw := MainChannel{
 		Next: 15,
 		Messages: []MainMessage{
-			{ID: 1, Author: "shiqimei", Body: "first"},
+			{ID: 1, Author: "jordanlee", Body: "first"},
 			{ID: 2, Author: MainEventAuthor, System: true, Quiet: true, Body: "quiet wake"},
 			{ID: 3, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: routineReq.Number, Status: "working"}},
 			{ID: 4, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "failed"}},
@@ -432,7 +432,7 @@ func TestVisibleMainPageAndAfterMatchFullFilter(t *testing.T) {
 			{ID: 9, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "failed"}},
 			{ID: 10, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: otherReq.Number, Status: "review"}},
 			{ID: 11, Author: MainEventAuthor, System: true, Event: &MainEvent{Number: normalReq.Number, Status: "resolved"}},
-			{ID: 12, Author: "shiqimei", Body: "latest"},
+			{ID: 12, Author: "jordanlee", Body: "latest"},
 			{ID: 13, Author: "owner", Agent: true, Body: "latest reply"},
 		},
 	}
@@ -497,7 +497,7 @@ func TestMainHeadNotify(t *testing.T) {
 func TestMainChannelHeadlinesDropEventDetail(t *testing.T) {
 	full := &MainEvent{Ref: "FEN-1", Number: 1, Status: Review, Title: "Fix it", Agent: "claude", State: "asking", Trigger: "nightly",
 		Summary: strings.Repeat("done ", 1000), Failure: "exit 1", Reason: "duplicate", Question: &Question{Text: "Which?"}}
-	c := MainChannel{Messages: []MainMessage{{ID: 1, Author: "shiqimei", Body: "hi"}, {ID: 2, Author: MainEventAuthor, System: true, Event: full}}}
+	c := MainChannel{Messages: []MainMessage{{ID: 1, Author: "jordanlee", Body: "hi"}, {ID: 2, Author: MainEventAuthor, System: true, Event: full}}}
 	got := c.Headlines()
 	e := got.Messages[1].Event
 	if e.Summary != "" || e.Failure != "" || e.Reason != "" || e.Question != nil {

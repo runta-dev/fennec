@@ -16,7 +16,7 @@ fn message(id: u64) -> MainMessage {
     MainMessage {
         id,
         agent: id % 2 == 0,
-        author: if id % 2 == 0 { "owner agent" } else { "shiqimei" }.into(),
+        author: if id % 2 == 0 { "owner agent" } else { "jordanlee" }.into(),
         at: format!("2026-11-{:02}T{:02}:{:02}:00Z", 1 + mins / 1440, mins / 60 % 24, mins % 60),
         body: (0..lines).map(|l| format!("Message {id}, line {l}")).collect::<Vec<_>>().join("\n\n"),
         ..Default::default()

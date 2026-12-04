@@ -85,7 +85,7 @@ fn wakeups_tab_renders_heatmap_and_timeline_without_monitors(cx: &mut TestAppCon
             MainChannel {
                 messages: vec![MainMessage {
                     id: 1,
-                    author: "shiqimei".into(),
+                    author: "jordanlee".into(),
                     at: "2026-12-04T13:30:00Z".into(),
                     body: "Hello".into(),
                     ..Default::default()

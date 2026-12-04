@@ -21,9 +21,9 @@ func TestCloudNumbersAreContiguous(t *testing.T) {
 		var r Request
 		switch i % 3 {
 		case 0:
-			r, err = s.CreateRequest(p.ID, "shiqi", "Plain", "")
+			r, err = s.CreateRequest(p.ID, "jordan", "Plain", "")
 		case 1:
-			r, err = s.CreateRequestFrom(p.ID, "shiqi", "From the channel", "", nil, Choice{}, &Origin{Author: "shiqi", Body: "file it", Channel: "main"})
+			r, err = s.CreateRequestFrom(p.ID, "jordan", "From the channel", "", nil, Choice{}, &Origin{Author: "jordan", Body: "file it", Channel: "main"})
 		case 2:
 			r, err = s.FileRequest(p.ID, got[0], first(t, s, p.ID, got[0]).Session, "claude", "Filed by an agent\nbody")
 		}
@@ -41,7 +41,7 @@ func TestCloudNumbersAreContiguous(t *testing.T) {
 	if q, _ := s.Project(p.ID); q.Next != 7 {
 		t.Fatal(q.Next)
 	}
-	if r, err := s.CreateRequest(p.ID, "shiqi", "Next", ""); err != nil || r.Number != 7 {
+	if r, err := s.CreateRequest(p.ID, "jordan", "Next", ""); err != nil || r.Number != 7 {
 		t.Fatal(r.Number, err)
 	}
 }
@@ -56,7 +56,7 @@ func TestLocalNumbersStayOdd(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []int{1, 3, 5} {
-		if r, err := s.CreateRequest(p.ID, "shiqi", "Local", ""); err != nil || r.Number != want {
+		if r, err := s.CreateRequest(p.ID, "jordan", "Local", ""); err != nil || r.Number != want {
 			t.Fatal(r.Number, want, err)
 		}
 	}

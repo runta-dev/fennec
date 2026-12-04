@@ -71,7 +71,7 @@ test('drops unknown events and events without an install ID or client', async ()
   const res = await handleTelemetry(post({
     events: [
       { ...base, event: 'file_opened', path: '/etc/passwd' },
-      { ...base, event: 'app_started', install_id: 'shiqi@example.com' },
+      { ...base, event: 'app_started', install_id: 'jordan@example.com' },
       { ...base, event: 'app_started', client: 'browser' },
       { ...base, event: 'app_started' },
     ],

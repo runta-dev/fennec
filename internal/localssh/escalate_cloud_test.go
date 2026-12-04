@@ -15,7 +15,7 @@ func TestCloudEscalateForwardsToTheMacUnchanged(t *testing.T) {
 	}{
 		{[]string{"--reason", "list keys", "--", "ls ~/.ssh"}, "machine", "ls ~/.ssh"},
 		{[]string{"--reason=need it", "--", "echo", "a", "b"}, "machine", "echo a b"},
-		{[]string{"--host", "Shiqis-MacBook-Pro.local", "--reason", "x", "--", "echo 'q'; ls"}, "Shiqis-MacBook-Pro.local", "echo 'q'; ls"},
+		{[]string{"--host", "Jordans-MacBook-Pro.local", "--reason", "x", "--", "echo 'q'; ls"}, "Jordans-MacBook-Pro.local", "echo 'q'; ls"},
 	} {
 		host, remote, err := CloudEscalateRemote(tc.args)
 		if err != nil || host != tc.host {

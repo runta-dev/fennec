@@ -82,7 +82,7 @@ func TestFirstRunNamesTheModelBeforeTheListArrives(t *testing.T) {
 	m := f.magpie()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	s.PostMain(p.ID, "shiqimei", "Which model are you?", false)
+	s.PostMain(p.ID, "jordanlee", "Which model are you?", false)
 	runOwner(t, ctx, Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}})
 	waitFor(t, 5*time.Second, func() bool { return len(f.calls()) > 0 })
 	sys, _ := f.calls()[0].Messages[0]["content"].(string)
@@ -124,7 +124,7 @@ func TestRunsOnClaudeAndFallsBackToCodex(t *testing.T) {
 		}
 		return "", ""
 	}
-	s.PostMain(p.ID, "shiqimei", "Which model are you?", false)
+	s.PostMain(p.ID, "jordanlee", "Which model are you?", false)
 	waitFor(t, 5*time.Second, func() bool { b, _ := lastAgent(); return b != "" })
 	body, model := lastAgent()
 	if body != "hi from "+ClaudeModel || model != ClaudeModel {
@@ -139,7 +139,7 @@ func TestRunsOnClaudeAndFallsBackToCodex(t *testing.T) {
 	refuse = true
 	mu.Unlock()
 	n := len(f.calls())
-	s.PostMain(p.ID, "shiqimei", "And now?", false)
+	s.PostMain(p.ID, "jordanlee", "And now?", false)
 	waitFor(t, 5*time.Second, func() bool { b, _ := lastAgent(); return b == "hi from "+CodexModel })
 	if _, model := lastAgent(); model != CodexModel {
 		t.Fatalf("fallback reply on %q", model)
@@ -153,7 +153,7 @@ func TestRunsOnClaudeAndFallsBackToCodex(t *testing.T) {
 	}
 	// The next message stays on Codex while Claude is passed over.
 	n = len(f.calls())
-	s.PostMain(p.ID, "shiqimei", "Still there?", false)
+	s.PostMain(p.ID, "jordanlee", "Still there?", false)
 	waitFor(t, 5*time.Second, func() bool { return len(f.calls()) > n+1 })
 	if got := f.calls()[n].Model; got != CodexModel {
 		t.Fatalf("next run on %s", got)
@@ -217,7 +217,7 @@ func TestRunFollowsTheSavedModelOrder(t *testing.T) {
 		}
 		return ""
 	}
-	s.PostMain(p.ID, "shiqimei", "Which model are you?", false)
+	s.PostMain(p.ID, "jordanlee", "Which model are you?", false)
 	waitFor(t, 5*time.Second, func() bool { return reply() != "" })
 	if got := reply(); got != "cursor/auto-smart" {
 		t.Fatalf("first run on %q, want cursor's first listed model", got)
@@ -232,7 +232,7 @@ func TestRunFollowsTheSavedModelOrder(t *testing.T) {
 	if err := s.SetModelOrder([]string{"claude", "cursor", "codex"}); err != nil {
 		t.Fatal(err)
 	}
-	s.PostMain(p.ID, "shiqimei", "And now?", false)
+	s.PostMain(p.ID, "jordanlee", "And now?", false)
 	waitFor(t, 5*time.Second, func() bool { return reply() == ClaudeModel })
 	waitFor(t, 2*time.Second, func() bool { return s.ModelInUse().Model == ClaudeModel })
 }

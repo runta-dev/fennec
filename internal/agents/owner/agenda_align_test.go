@@ -45,7 +45,7 @@ func TestNewProjectOnboarding(t *testing.T) {
 	r, s, _, now, _ := agendaRunner(t, QuotaTight) // onboarding runs even when quota is tight
 	p, err := s.CreateProject(board.Project{
 		Name:      "工作",
-		CreatedBy: "Shiqi Mei",
+		CreatedBy: "Jordan Lee",
 		Language:  "zh-CN",
 	})
 	if err != nil {
@@ -68,7 +68,7 @@ func TestNewProjectOnboarding(t *testing.T) {
 	if !onlyOnboard(ow) || !onlyReview(ow) {
 		t.Fatalf("onboard wake classification: onlyOnboard=%v onlyReview=%v", onlyOnboard(ow), onlyReview(ow))
 	}
-	for _, want := range []string{"## Project onboarding", "Person: Shiqi Mei", "Language: zh-CN", "Project: 工作", `kind="single"`, "Picking one option submits immediately", "do NOT ask them to write project goals"} {
+	for _, want := range []string{"## Project onboarding", "Person: Jordan Lee", "Language: zh-CN", "Project: 工作", `kind="single"`, "Picking one option submits immediately", "do NOT ask them to write project goals"} {
 		if !strings.Contains(ow[0].Body, want) {
 			t.Errorf("onboard body lacks %q:\n%s", want, ow[0].Body)
 		}
@@ -106,7 +106,7 @@ func TestNewProjectOnboarding(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := s.SubmitForm(p.ID, formMsg.ID, board.FormSubmission{
-		Author: "Shiqi Mei",
+		Author: "Jordan Lee",
 		Values: map[string]board.FormValue{"first_tasks": {Picks: []string{"code"}}},
 	}); err != nil {
 		t.Fatal(err)
@@ -161,7 +161,7 @@ func TestLiveNewProjectOnboarding(t *testing.T) {
 			store := board.Store{Home: t.TempDir(), Role: "cloud"}
 			p, err := store.CreateProject(board.Project{
 				Name:      tc.name,
-				CreatedBy: "Shiqi Mei",
+				CreatedBy: "Jordan Lee",
 				Language:  tc.lang,
 			})
 			if err != nil {
@@ -214,7 +214,7 @@ func TestLiveNewProjectOnboarding(t *testing.T) {
 				picks = append(picks, f.Options[1].ID)
 			}
 			if _, err := store.SubmitForm(p.ID, formMsg.ID, board.FormSubmission{
-				Author: "Shiqi Mei",
+				Author: "Jordan Lee",
 				Values: map[string]board.FormValue{f.ID: {Picks: picks}},
 			}); err != nil {
 				t.Fatal(err)

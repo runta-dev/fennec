@@ -16,7 +16,7 @@ func workingRun(t *testing.T) (Store, Project, Request) {
 		t.Fatal(err)
 	}
 	// Only requests from a channel may be closed by their agent (FEN-255).
-	r, err := store.PostFeedback(p.ID, External{Name: "Edward", Channel: "discord"}, "Spins after login", "Stuck on the loading screen")
+	r, err := store.PostFeedback(p.ID, External{Name: "Casey", Channel: "discord"}, "Spins after login", "Stuck on the loading screen")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func ownerRun(t *testing.T) (Store, Project, Request) {
 		t.Fatal(err)
 	}
 	// Feedback joins the owner's request: it is Feedback, but still the owner's.
-	if r, err = store.AddFeedback(p.ID, r.Number, External{Name: "Edward", Channel: "discord"}, "Same question"); err != nil || !r.IsFeedback() || r.FromChannel() {
+	if r, err = store.AddFeedback(p.ID, r.Number, External{Name: "Casey", Channel: "discord"}, "Same question"); err != nil || !r.IsFeedback() || r.FromChannel() {
 		t.Fatal("owner request with Feedback", err)
 	}
 	if r.Session != "calm-fox" || !r.Starting() {

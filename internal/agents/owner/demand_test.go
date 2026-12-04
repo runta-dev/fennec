@@ -13,10 +13,10 @@ import (
 // demand flow.
 func TestDemandTool(t *testing.T) {
 	r, s, p, _ := reviewRunner(t)
-	if _, err := s.CreateRequest(p.ID, "shiqimei", "Split the owner agent", "body"); err != nil {
+	if _, err := s.CreateRequest(p.ID, "jordanlee", "Split the owner agent", "body"); err != nil {
 		t.Fatal(err)
 	}
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID, Credit: r.newCredit(p.ID)}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID, Credit: r.newCredit(p.ID)}
 	out, err := tools.Call("demand", json.RawMessage(`{"action":"propose","title":"Fix watcher shutdown panic","what":"Wait for the reader before closing the inotify fd.","evidence":[{"ref":"NR-1","text":"watch_linux.go panics at shutdown"}]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -47,7 +47,7 @@ func TestSystemPromptHasTheDemandGuide(t *testing.T) {
 func TestThreadsRecordTheTriggerThatOpenedThem(t *testing.T) {
 	s, p := setup(t)
 	woken := []string{"ci-main"}
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID, Watchers: &woken}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID, Watchers: &woken}
 	out, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Fix CI","body":"CI fails."}`))
 	if err != nil || !strings.Contains(out, "Opened by the trigger ci-main") {
 		t.Fatalf("%s %v", out, err)
@@ -55,7 +55,7 @@ func TestThreadsRecordTheTriggerThatOpenedThem(t *testing.T) {
 	if r, _ := s.Request(p.ID, 1); r.Trigger != "ci-main" {
 		t.Fatalf("trigger %q", r.Trigger)
 	}
-	person := Tools{Store: s, Author: "shiqimei", Project: p.ID}
+	person := Tools{Store: s, Author: "jordanlee", Project: p.ID}
 	if _, err := person.Call("thread", json.RawMessage(`{"action":"create","title":"Add dark mode","body":"Please."}`)); err != nil {
 		t.Fatal(err)
 	}

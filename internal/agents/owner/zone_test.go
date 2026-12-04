@@ -29,15 +29,15 @@ func TestOwnerPromptsUseThePersonsTimeZone(t *testing.T) {
 		t.Fatalf("system prompt:\n%s", sys)
 	}
 
-	m, _ := s.PostMain(p.ID, "shiqimei", "hi", false)
+	m, _ := s.PostMain(p.ID, "jordanlee", "hi", false)
 	first := r.firstPrompt(p.ID, []board.MainMessage{m})
-	local := m.At.In(board.Zone("Asia/Singapore")).Format("2006-01-02 15:04") + " (UTC+8)] shiqimei #"
+	local := m.At.In(board.Zone("Asia/Singapore")).Format("2006-01-02 15:04") + " (UTC+8)] jordanlee #"
 	if !strings.Contains(first, "["+local) || strings.Contains(first, " UTC]") {
 		t.Fatalf("first prompt:\n%s", first)
 	}
 	c, _ := s.Main(p.ID)
 	o := &ownerSession{board: r.boardContext(p.ID), seen: m.ID}
-	m2, _ := s.PostMain(p.ID, "shiqimei", "next", false)
+	m2, _ := s.PostMain(p.ID, "jordanlee", "next", false)
 	if next := r.nextPrompt(p.ID, o, c, []board.MainMessage{m2}, o.board); !strings.HasPrefix(next, "# Next turn (2026-12-01 20:34 (UTC+8))") {
 		t.Fatalf("next prompt:\n%s", next)
 	}
@@ -56,7 +56,7 @@ func TestOwnerPromptsUseThePersonsTimeZone(t *testing.T) {
 		t.Fatalf("status:\n%s", b.String())
 	}
 	tools := Tools{Store: s, Project: p.ID}
-	if _, err := s.CreateRequest(p.ID, "shiqimei", "Fix", "do it"); err != nil {
+	if _, err := s.CreateRequest(p.ID, "jordanlee", "Fix", "do it"); err != nil {
 		t.Fatal(err)
 	}
 	out, err := tools.Lookup("thread_list", json.RawMessage(`{}`))

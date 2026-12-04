@@ -67,7 +67,7 @@ func TestOutboundToolDraftsThenSendsOnlyAfterApproval(t *testing.T) {
 	if msg.Form == nil || msg.Form.Outbound != id || !strings.Contains(msg.Body, "> Fixed, thanks!") {
 		t.Fatalf("approval message: %+v", msg)
 	}
-	if _, err := store.SubmitForm(p.ID, msg.ID, board.FormSubmission{Action: "approve", Author: "Shiqi"}); err != nil {
+	if _, err := store.SubmitForm(p.ID, msg.ID, board.FormSubmission{Action: "approve", Author: "Jordan"}); err != nil {
 		t.Fatal(err)
 	}
 	out, err = tools.Call("outbound", send)

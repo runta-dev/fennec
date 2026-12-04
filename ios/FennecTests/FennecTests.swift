@@ -56,28 +56,28 @@ final class FennecTests: XCTestCase {
     /// FEN-631: the person's own messages show the account's name, not the
     /// Mac login name an older record holds; new writes are signed with it.
     func testOwnMessagesShowTheAccountName() {
-        XCTAssertEqual(Profile(object: ["display_name": " Shiqi Mei ", "email": "s@x.com"]).name, "Shiqi Mei")
-        XCTAssertEqual(Profile(object: ["display_name": "", "email": "shiqi@x.com"]).name, "shiqi")
+        XCTAssertEqual(Profile(object: ["display_name": " Jordan Lee ", "email": "s@x.com"]).name, "Jordan Lee")
+        XCTAssertEqual(Profile(object: ["display_name": "", "email": "jordan@example.com"]).name, "jordan")
         XCTAssertNil(Profile(object: [:]).name)
 
-        XCTAssertEqual(ProjectStore.shownAuthor("fenqa608", account: "Shiqi Mei"), "Shiqi Mei")
+        XCTAssertEqual(ProjectStore.shownAuthor("fenqa608", account: "Jordan Lee"), "Jordan Lee")
         XCTAssertEqual(ProjectStore.shownAuthor("fenqa608", account: nil), "fenqa608", "no account name: the recorded author")
         XCTAssertEqual(ProjectStore.shownAuthor("fenqa608", account: " "), "fenqa608")
-        XCTAssertEqual(ProjectStore.shownAuthor("system", account: "Shiqi Mei"), "system")
+        XCTAssertEqual(ProjectStore.shownAuthor("system", account: "Jordan Lee"), "system")
 
         let projectStore = ProjectStore(core: nil)
         projectStore.me = "fenqa608"
         XCTAssertEqual(projectStore.author, "fenqa608")
-        projectStore.accountName = "Shiqi Mei"
-        XCTAssertEqual(projectStore.author, "Shiqi Mei")
-        XCTAssertEqual(projectStore.shownAuthor("shiqimei"), "Shiqi Mei")
+        projectStore.accountName = "Jordan Lee"
+        XCTAssertEqual(projectStore.author, "Jordan Lee")
+        XCTAssertEqual(projectStore.shownAuthor("jordanlee"), "Jordan Lee")
     }
 
     func testProfileReadsAnHTTPSAvatarURLOnly() {
         let url = "https://lh3.googleusercontent.com/a/x=s96-c"
-        let google = Profile(object: ["display_name": "Shiqi Mei", "email": "s@x.com", "avatar_url": url])
+        let google = Profile(object: ["display_name": "Jordan Lee", "email": "s@x.com", "avatar_url": url])
         XCTAssertEqual(google.avatarURL, url)
-        XCTAssertEqual(google.initials, "SM")
+        XCTAssertEqual(google.initials, "JL")
         for avatar: Any in [NSNull(), "", "http://x/a.png", "https://", 7] {
             XCTAssertNil(Profile(object: ["email": "s@x.com", "avatar_url": avatar]).avatarURL, "\(avatar)")
         }

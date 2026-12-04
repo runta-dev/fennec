@@ -1025,7 +1025,7 @@ mod tests {
                 .map(|id| MainMessage {
                     id,
                     agent: id % 2 == 1,
-                    author: if id % 2 == 1 { "owner agent" } else { "shiqimei" }.into(),
+                    author: if id % 2 == 1 { "owner agent" } else { "jordanlee" }.into(),
                     at: "2026-12-03T04:00:00Z".into(),
                     body: format!("Earlier message {id}"),
                     ..Default::default()

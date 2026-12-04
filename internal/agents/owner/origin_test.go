@@ -21,11 +21,11 @@ func TestThreadKeepsThePersonsWords(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	earlier, _ := s.PostMain(p.ID, "shiqimei", "la carte ne dit pas ce qui a été demandé", false)
-	first, _ := s.PostMainWith(p.ID, "shiqimei", "la fenêtre non plus", false, []board.Attachment{{ID: shot.ID}})
+	earlier, _ := s.PostMain(p.ID, "jordanlee", "la carte ne dit pas ce qui a été demandé", false)
+	first, _ := s.PostMainWith(p.ID, "jordanlee", "la fenêtre non plus", false, []board.Attachment{{ID: shot.ID}})
 	s.PostMain(p.ID, "owner", "Filed.", true)
 	given := []int{first.ID}
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID, Given: &given}
+	tools := Tools{Store: s, Author: "jordanlee", Project: p.ID, Given: &given}
 
 	if _, err := tools.Call("thread", json.RawMessage(`{"action":"create","title":"Fenêtre : la demande d’origine","body":"Show the original request in the thread modal."}`)); err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func TestThreadKeepsThePersonsWords(t *testing.T) {
 	item := byTitle(t, s, p.ID, "Fenêtre : la demande d’origine")
 	r, _ := s.Request(p.ID, item.Number)
 	o := r.Origin
-	if o == nil || o.Body != "la fenêtre non plus" || o.Author != "shiqimei" || o.Channel != "main" || len(o.Messages) != 1 || o.Messages[0] != first.ID {
+	if o == nil || o.Body != "la fenêtre non plus" || o.Author != "jordanlee" || o.Channel != "main" || len(o.Messages) != 1 || o.Messages[0] != first.ID {
 		t.Fatalf("origin = %+v", o)
 	}
 	if len(o.Attachments) != 1 || o.Attachments[0].ID != shot.ID {
@@ -79,9 +79,9 @@ func TestThreadKeepsThePersonsWords(t *testing.T) {
 // FEN-330: the owner agent sees each of the person's messages' ids.
 func TestPromptNamesMessageIDs(t *testing.T) {
 	s, p := setup(t)
-	m, _ := s.PostMain(p.ID, "shiqimei", "hello", false)
+	m, _ := s.PostMain(p.ID, "jordanlee", "hello", false)
 	text := Runner{Store: s}.firstPrompt(p.ID, []board.MainMessage{m})
-	if !strings.Contains(text, "shiqimei #"+itoa(m.ID)+":") {
+	if !strings.Contains(text, "jordanlee #"+itoa(m.ID)+":") {
 		t.Fatalf("prompt = %s", text)
 	}
 }

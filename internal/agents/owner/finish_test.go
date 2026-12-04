@@ -115,7 +115,7 @@ func TestFinishFlushesBeforeTimeoutAndDeliversNextImageInline(t *testing.T) {
 	}
 	t.Cleanup(r.sessions.stopAll)
 
-	if _, err := s.PostMain(p.ID, "shiqimei", "first message", false); err != nil {
+	if _, err := s.PostMain(p.ID, "jordanlee", "first message", false); err != nil {
 		t.Fatal(err)
 	}
 	c, _ := s.Main(p.ID)
@@ -154,7 +154,7 @@ func TestFinishFlushesBeforeTimeoutAndDeliversNextImageInline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PostMainWith(p.ID, "shiqimei", "why no reminder", false, []board.Attachment{{ID: webpShot.ID}}); err != nil {
+	if _, err := s.PostMainWith(p.ID, "jordanlee", "why no reminder", false, []board.Attachment{{ID: webpShot.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	c, _ = s.Main(p.ID)
@@ -224,7 +224,7 @@ func TestStalePendingFinishStartsFresh(t *testing.T) {
 		FinishReuseLimit: 105 * time.Second,
 	}
 
-	if _, err := s.PostMain(p.ID, "shiqimei", "first", false); err != nil {
+	if _, err := s.PostMain(p.ID, "jordanlee", "first", false); err != nil {
 		t.Fatal(err)
 	}
 	c, _ := s.Main(p.ID)
@@ -234,7 +234,7 @@ func TestStalePendingFinishStartsFresh(t *testing.T) {
 
 	// Advance past the 105s guard without flushing.
 	now = now.Add(2 * time.Minute)
-	if _, err := s.PostMain(p.ID, "shiqimei", "second after 2m", false); err != nil {
+	if _, err := s.PostMain(p.ID, "jordanlee", "second after 2m", false); err != nil {
 		t.Fatal(err)
 	}
 	c, _ = s.Main(p.ID)

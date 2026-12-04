@@ -59,7 +59,7 @@ func TestMagpieBindingRefusesEverythingElse(t *testing.T) {
 	s, p := setup(t)
 	bad := f.magpie()
 	bad.url = "https://api.anthropic.com/v1"
-	s.PostMain(p.ID, "shiqimei", "hi", false)
+	s.PostMain(p.ID, "jordanlee", "hi", false)
 	if err := (Runner{Store: s, Magpie: bad}).Run(context.Background()); !errors.Is(err, ErrNotMagpie) {
 		t.Fatalf("Run = %v", err)
 	}
@@ -151,7 +151,7 @@ func TestMagpieUnavailableRetriesSilently(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	runOwner(t, ctx, Runner{Store: s, Magpie: m, Agenda: AgendaConfig{Off: true}})
-	posted, _ := s.PostMain(p.ID, "shiqimei", "what's open?", false)
+	posted, _ := s.PostMain(p.ID, "jordanlee", "what's open?", false)
 	agentPosts := func() []string {
 		c, _ := s.Main(p.ID)
 		var out []string
@@ -181,8 +181,8 @@ func TestMagpieUnavailableRetriesSilently(t *testing.T) {
 // The history tools read only the day files of their directory.
 func TestHistoryToolsStayInTheirDirectory(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "2026-11-02"), []byte("[2026-11-02 08:01 UTC] shiqimei:\nThe codename is Marmalade Heron.\n\n"), 0600)
-	os.WriteFile(filepath.Join(dir, "2026-12-01"), []byte("[2026-12-01 03:00 UTC] shiqimei:\nhello\n\n"), 0600)
+	os.WriteFile(filepath.Join(dir, "2026-11-02"), []byte("[2026-11-02 08:01 UTC] jordanlee:\nThe codename is Marmalade Heron.\n\n"), 0600)
+	os.WriteFile(filepath.Join(dir, "2026-12-01"), []byte("[2026-12-01 03:00 UTC] jordanlee:\nhello\n\n"), 0600)
 	os.WriteFile(filepath.Join(dir, "provisioned.json"), []byte("{}"), 0600)
 	secret := filepath.Join(t.TempDir(), "secret")
 	os.WriteFile(secret, []byte("marmalade secret"), 0600)
@@ -202,7 +202,7 @@ func TestHistoryToolsStayInTheirDirectory(t *testing.T) {
 		t.Fatalf("grep context = %q", out)
 	}
 	out, err = call("history_read", `{"day":"2026-12-01"}`)
-	if err != nil || !strings.HasPrefix(out, "1: [2026-12-01 03:00 UTC] shiqimei:\n2: hello") {
+	if err != nil || !strings.HasPrefix(out, "1: [2026-12-01 03:00 UTC] jordanlee:\n2: hello") {
 		t.Fatalf("read = %q %v", out, err)
 	}
 	for _, args := range []string{`{"day":"../secret"}`, `{"day":"/etc/passwd"}`, `{"day":"provisioned.json"}`, `{"day":"2026-01-01"}`} {
@@ -220,7 +220,7 @@ func TestRunToolLoopAndFreshConversations(t *testing.T) {
 	s, p := setup(t)
 	day := time.Date(2026, 11, 2, 8, 0, 0, 0, time.UTC)
 	s.Now = func() time.Time { day = day.Add(time.Minute); return day }
-	s.PostMain(p.ID, "shiqimei", "For the record: the codename is Marmalade Heron.", false)
+	s.PostMain(p.ID, "jordanlee", "For the record: the codename is Marmalade Heron.", false)
 	s.TakeMain(p.ID)
 	s.SetMainWorking(p.ID, false)
 	s.Now = nil
@@ -249,10 +249,10 @@ func TestRunToolLoopAndFreshConversations(t *testing.T) {
 		}
 		return ""
 	}
-	s.PostMain(p.ID, "shiqimei", "What was the codename?", false)
+	s.PostMain(p.ID, "jordanlee", "What was the codename?", false)
 	waitFor(t, 5*time.Second, func() bool { return lastAgent() == "It was Marmalade Heron." })
 	n := len(f.calls())
-	s.PostMain(p.ID, "shiqimei", "And again?", false)
+	s.PostMain(p.ID, "jordanlee", "And again?", false)
 	waitFor(t, 5*time.Second, func() bool { return len(f.calls()) > n+2 && lastAgent() == "It was Marmalade Heron." })
 	calls := f.calls()
 	first, second := calls[0], calls[n]
@@ -292,9 +292,9 @@ func measureExternalPosts(t *testing.T) (time.Duration, time.Duration, string) {
 	t.Helper()
 	s, p := setup(t)
 	for i := 0; i < 180; i++ {
-		r, _ := s.CreateRequest(p.ID, "shiqimei", fmt.Sprintf("Thread %d about something", i), strings.Repeat("A body line. ", 40))
+		r, _ := s.CreateRequest(p.ID, "jordanlee", fmt.Sprintf("Thread %d about something", i), strings.Repeat("A body line. ", 40))
 		if i%3 == 0 {
-			s.FollowUp(p.ID, r.Number, "shiqimei", strings.Repeat("A follow-up. ", 30), nil)
+			s.FollowUp(p.ID, r.Number, "jordanlee", strings.Repeat("A follow-up. ", 30), nil)
 		}
 		// Some wait on the person, like the real board's: every wake's
 		// prompt lists them (FEN-536).
@@ -307,7 +307,7 @@ func measureExternalPosts(t *testing.T) (time.Duration, time.Duration, string) {
 	day := time.Date(2026, 11, 1, 8, 0, 0, 0, time.UTC)
 	s.Now = func() time.Time { day = day.Add(7 * time.Minute); return day }
 	for i := 0; i < 500; i++ {
-		s.PostMain(p.ID, "shiqimei", fmt.Sprintf("message %d: %s", i, strings.Repeat("words ", 240)), i%2 == 1)
+		s.PostMain(p.ID, "jordanlee", fmt.Sprintf("message %d: %s", i, strings.Repeat("words ", 240)), i%2 == 1)
 	}
 	channel, err := s.Main(p.ID)
 	if err != nil {

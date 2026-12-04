@@ -11,22 +11,22 @@ const testMac = "5d4282fd9e41e0dc1f42f5ee126e6eb7"
 func TestMacWaitShowsOnceAndClearsWhenTheMacIsBack(t *testing.T) {
 	store, p, r := runningRequest(t)
 	before := len(r.Messages)
-	got, err := store.SetMacWait("calm-fox", testMac, "Shiqis-MacBook-Pro", true)
+	got, err := store.SetMacWait("calm-fox", testMac, "Jordans-MacBook-Pro", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.MacWait == nil || got.MacWait.Device != testMac || got.MacWait.Name != "Shiqis-MacBook-Pro" || got.MacWait.Since.IsZero() {
+	if got.MacWait == nil || got.MacWait.Device != testMac || got.MacWait.Name != "Jordans-MacBook-Pro" || got.MacWait.Since.IsZero() {
 		t.Fatalf("wait not recorded: %+v", got.MacWait)
 	}
 	notice := got.Messages[len(got.Messages)-1]
-	if len(got.Messages) != before+1 || !strings.Contains(notice.Body, "Waiting for Shiqis-MacBook-Pro") || !strings.Contains(notice.Body, "continues automatically") || notice.RunID != "calm-fox" {
+	if len(got.Messages) != before+1 || !strings.Contains(notice.Body, "Waiting for Jordans-MacBook-Pro") || !strings.Contains(notice.Body, "continues automatically") || notice.RunID != "calm-fox" {
 		t.Fatalf("notice: %+v", notice)
 	}
 	if got.Status != Working || got.Runs[len(got.Runs)-1].State != "running" || got.Delivered != notice.ID {
 		t.Fatalf("waiting changed the run or would be typed into the session: %+v", got)
 	}
 	// Every later command that cannot reach the Mac reports it again.
-	if got, _ = store.SetMacWait("calm-fox", testMac, "Shiqis-MacBook-Pro", true); len(got.Messages) != before+1 {
+	if got, _ = store.SetMacWait("calm-fox", testMac, "Jordans-MacBook-Pro", true); len(got.Messages) != before+1 {
 		t.Fatalf("repeated wait added notices: %d", len(got.Messages))
 	}
 	list, _ := store.Requests(p.ID)
@@ -34,11 +34,11 @@ func TestMacWaitShowsOnceAndClearsWhenTheMacIsBack(t *testing.T) {
 		t.Fatalf("lists do not carry the wait: %+v", list)
 	}
 
-	got, err = store.SetMacWait("calm-fox", testMac, "Shiqis-MacBook-Pro", false)
+	got, err = store.SetMacWait("calm-fox", testMac, "Jordans-MacBook-Pro", false)
 	if err != nil || got.MacWait != nil || !strings.Contains(got.Messages[len(got.Messages)-1].Body, "back online") {
 		t.Fatalf("not cleared: %+v, %v", got, err)
 	}
-	if got, _ = store.SetMacWait("calm-fox", testMac, "Shiqis-MacBook-Pro", false); len(got.Messages) != before+2 {
+	if got, _ = store.SetMacWait("calm-fox", testMac, "Jordans-MacBook-Pro", false); len(got.Messages) != before+2 {
 		t.Fatalf("a reachable Mac without a wait added a notice: %d", len(got.Messages))
 	}
 }
@@ -72,11 +72,11 @@ func TestMacWaitNoticeFollowsThePersonsLanguage(t *testing.T) {
 	if _, err := store.Reconcile(p.ID, r.Number, "green-leaf", "live"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := store.SetMacWait("green-leaf", testMac, "Shiqis-MacBook-Pro", true)
+	got, err := store.SetMacWait("green-leaf", testMac, "Jordans-MacBook-Pro", true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if body := got.Messages[len(got.Messages)-1].Body; !strings.HasPrefix(body, "在等 Shiqis-MacBook-Pro") || !strings.Contains(body, "自动继续") {
+	if body := got.Messages[len(got.Messages)-1].Body; !strings.HasPrefix(body, "在等 Jordans-MacBook-Pro") || !strings.Contains(body, "自动继续") {
 		t.Fatalf("notice: %q", body)
 	}
 }

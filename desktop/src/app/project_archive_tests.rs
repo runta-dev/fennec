@@ -24,7 +24,7 @@ fn test_window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTes
         let msg = MainMessage {
             id: 1,
             agent: false,
-            author: "shiqimei".into(),
+            author: "jordanlee".into(),
             at: "2026-12-02T15:00:00Z".into(),
             body: "Hello".into(),
             ..Default::default()

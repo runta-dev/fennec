@@ -51,10 +51,10 @@ func source(t *testing.T) (string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateRequestWithAttachments(project.ID, "shiqimei", "First", "body", []board.Attachment{attachment}); err != nil {
+	if _, err := store.CreateRequestWithAttachments(project.ID, "jordanlee", "First", "body", []board.Attachment{attachment}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateRequest(project.ID, "shiqimei", "Second", "more"); err != nil {
+	if _, err := store.CreateRequest(project.ID, "jordanlee", "Second", "more"); err != nil {
 		t.Fatal(err)
 	}
 	knowledge := store.KnowledgePath(project.ID)
@@ -211,7 +211,7 @@ func TestImportKeepsNewerChangesOnTheTarget(t *testing.T) {
 			second = summary.Number
 		}
 	}
-	if _, err := target.Reply(projectID, second, "shiqimei", "", "written after the import"); err != nil {
+	if _, err := target.Reply(projectID, second, "jordanlee", "", "written after the import"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Import(context.Background(), to, bytes.NewReader(archive)); err != nil {

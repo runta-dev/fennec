@@ -9,7 +9,7 @@ final class ActorNameTests: XCTestCase {
         }
         XCTAssertEqual(ActorName.display("claude (DEE-2)"), "Claude Code")
         XCTAssertEqual(ActorName.display("codex"), "Codex")
-        XCTAssertEqual(ActorName.display("human:shiqimei"), "shiqimei")
-        XCTAssertEqual(ActorName.display("shiqimei"), "shiqimei")
+        XCTAssertEqual(ActorName.display("human:jordanlee"), "jordanlee")
+        XCTAssertEqual(ActorName.display("jordanlee"), "jordanlee")
     }
 }

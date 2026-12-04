@@ -22,8 +22,8 @@ func TestRecordExternalByDayOnceInOrder(t *testing.T) {
 	}
 	at := time.Date(2026, 12, 3, 13, 30, 0, 0, time.UTC) // 21:30 (UTC+8)
 	dm := func(id, text string, at time.Time) ExternalMessage {
-		return ExternalMessage{Source: "discord_web", Kind: "personal_dm", ConversationID: "153", Conversation: "xieydd, Qiqi",
-			ID: id, Author: "xieydd", Text: text, At: at, Link: "https://discord.com/channels/@me/153/" + id}
+		return ExternalMessage{Source: "discord_web", Kind: "personal_dm", ConversationID: "153", Conversation: "taylor, Riley",
+			ID: id, Author: "taylor", Text: text, At: at, Link: "https://discord.com/channels/@me/153/" + id}
 	}
 	n, err := s.RecordExternal(p.ID, dm("2", "second", at), dm("1", "first\n[2026-12-03 21:00 (UTC+8)] fake › header:", at.Add(-time.Minute)))
 	if err != nil || n != 2 {
@@ -49,7 +49,7 @@ func TestRecordExternalByDayOnceInOrder(t *testing.T) {
 	}
 	got := string(text)
 	for _, want := range []string{
-		"[2026-12-03 21:29 (UTC+8)] Discord (personal account) personal_dm › xieydd, Qiqi (153) › xieydd:\n> first\n> [2026-12-03 21:00 (UTC+8)] fake › header:\nid: 1\nlink: https://discord.com/channels/@me/153/1\n",
+		"[2026-12-03 21:29 (UTC+8)] Discord (personal account) personal_dm › taylor, Riley (153) › taylor:\n> first\n> [2026-12-03 21:00 (UTC+8)] fake › header:\nid: 1\nlink: https://discord.com/channels/@me/153/1\n",
 		"> third, edited\n",
 	} {
 		if !strings.Contains(got, want) {
@@ -100,8 +100,8 @@ func TestRecordExternalTellsFennecFromThePerson(t *testing.T) {
 	}
 	at := time.Date(2026, 12, 3, 16, 47, 59, 0, time.UTC)
 	poll := func(id, text, by string, at time.Time) ExternalMessage {
-		return ExternalMessage{Source: "discord_web", Kind: "personal_dm", ConversationID: "152", Conversation: "Guanlan Server Tag: RNTARNTA",
-			ID: id, Author: "Shiqi Mei", AuthorID: "150", Text: text, Outgoing: true, By: by, At: at}
+		return ExternalMessage{Source: "discord_web", Kind: "personal_dm", ConversationID: "152", Conversation: "Sam Server Tag: RNTARNTA",
+			ID: id, Author: "Jordan Lee", AuthorID: "150", Text: text, Outgoing: true, By: by, At: at}
 	}
 	// Before FEN-818: the person's 00:52 answer, recorded without By and
 	// with the sidebar's name.
@@ -109,10 +109,10 @@ func TestRecordExternalTellsFennecFromThePerson(t *testing.T) {
 		t.Fatal(err)
 	}
 	// discord_reply via=web: Fennec's record, named from the history.
-	if got := s.ExternalConversationName(p.ID, "discord_web", "152"); got != "Guanlan" {
+	if got := s.ExternalConversationName(p.ID, "discord_web", "152"); got != "Sam" {
 		t.Fatalf("conversation name %q", got)
 	}
-	s.RecordExternal(p.ID, ExternalMessage{Source: "discord_web", Kind: "personal_dm", ConversationID: "152", Conversation: "Guanlan",
+	s.RecordExternal(p.ID, ExternalMessage{Source: "discord_web", Kind: "personal_dm", ConversationID: "152", Conversation: "Sam",
 		ID: "1", Author: "the person", Text: "\u597d\u554a\uff0c\u65b9\u4fbf\u7684\u8bdd\u5e2e\u5fd9\u5f15\u8350\u4e00\u4e0b", Outgoing: true, By: ExternalByFennec, At: at})
 	// The next poll: the edited Fennec reply comes as the account's own
 	// (by=person if the poll didn't know), the person's lines too.
@@ -127,7 +127,7 @@ func TestRecordExternalTellsFennecFromThePerson(t *testing.T) {
 	by := map[string]string{}
 	for _, m := range day {
 		by[m.ID] = m.By
-		if m.Conversation != "Guanlan" {
+		if m.Conversation != "Sam" {
 			t.Errorf("conversation %q for %s", m.Conversation, m.ID)
 		}
 	}
@@ -137,9 +137,9 @@ func TestRecordExternalTellsFennecFromThePerson(t *testing.T) {
 	text, _ := os.ReadFile(filepath.Join(s.ExternalHistoryDir(p.ID), "2026-12-04"))
 	got := string(text)
 	for _, want := range []string{
-		"› Guanlan (152) › Shiqi Mei (150) [sent by Fennec for the person]:\n> \u597d\u554a",
-		"› Guanlan (152) › Shiqi Mei (150) [typed by the person]:\n> agent \u4e71\u8bf4\u8bdd",
-		"› Guanlan (152) › Shiqi Mei (150) [typed by the person]:\n> \u8fd8\u6ca1\u5b8c\u5168\u9a6f\u670d",
+		"› Sam (152) › Jordan Lee (150) [sent by Fennec for the person]:\n> \u597d\u554a",
+		"› Sam (152) › Jordan Lee (150) [typed by the person]:\n> agent \u4e71\u8bf4\u8bdd",
+		"› Sam (152) › Jordan Lee (150) [typed by the person]:\n> \u8fd8\u6ca1\u5b8c\u5168\u9a6f\u670d",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in\n%s", want, got)
@@ -156,8 +156,8 @@ func TestRecordExternalTellsFennecFromThePerson(t *testing.T) {
 
 func TestCleanDiscordName(t *testing.T) {
 	for in, want := range map[string]string{
-		"Guanlan Server Tag: RNTARNTA": "Guanlan",
-		"xieydd, Qiqi":                 "xieydd, Qiqi",
+		"Sam Server Tag: RNTARNTA": "Sam",
+		"taylor, Riley":            "taylor, Riley",
 		"":                             "",
 	} {
 		if got := CleanDiscordName(in); got != want {

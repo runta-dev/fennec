@@ -21,9 +21,9 @@ func readText(t *testing.T, path string) string {
 func TestMainHistoryRecordsAndProvisioning(t *testing.T) {
 	now := time.Date(2026, 11, 30, 23, 58, 0, 0, time.UTC)
 	s := Store{Home: t.TempDir(), Now: func() time.Time { now = now.Add(time.Minute); return now }}
-	s.PostMain("p1", "shiqimei", "fix the login bug", false)
+	s.PostMain("p1", "jordanlee", "fix the login bug", false)
 	s.PostMain("p1", "owner", "Filed FEN-3.", true)
-	s.PostMain("p1", "shiqimei", "thanks", false)
+	s.PostMain("p1", "jordanlee", "thanks", false)
 	s.TakeMain("p1") // a change with no new message stores nothing
 	s.SetMainWorking("p1", false)
 
@@ -43,10 +43,10 @@ func TestMainHistoryRecordsAndProvisioning(t *testing.T) {
 	if err != nil || p.Days != 2 || p.Written != 2 || p.Removed != 2 {
 		t.Fatalf("provision = %+v, %v", p, err)
 	}
-	if got := readText(t, filepath.Join(dir, "2026-11-30")); got != "[2026-11-30 23:59 (UTC)] shiqimei:\nfix the login bug\n\n" {
+	if got := readText(t, filepath.Join(dir, "2026-11-30")); got != "[2026-11-30 23:59 (UTC)] jordanlee:\nfix the login bug\n\n" {
 		t.Fatalf("30th = %q", got)
 	}
-	want := "[2026-12-01 00:00 (UTC)] owner agent:\nFiled FEN-3.\n\n[2026-12-01 00:01 (UTC)] shiqimei:\nthanks\n\n"
+	want := "[2026-12-01 00:00 (UTC)] owner agent:\nFiled FEN-3.\n\n[2026-12-01 00:01 (UTC)] jordanlee:\nthanks\n\n"
 	if got := readText(t, filepath.Join(dir, "2026-12-01")); got != want {
 		t.Fatalf("1st = %q", got)
 	}
@@ -55,11 +55,11 @@ func TestMainHistoryRecordsAndProvisioning(t *testing.T) {
 		t.Fatalf("again = %+v", p)
 	}
 	// A new message rewrites its day only.
-	s.PostMain("p1", "shiqimei", "one more", false)
+	s.PostMain("p1", "jordanlee", "one more", false)
 	if p, _ = s.ProvisionMainHistory("p1", dir); p.Written != 1 {
 		t.Fatalf("after a post = %+v", p)
 	}
-	if got := readText(t, filepath.Join(dir, "2026-12-01")); got != want+"[2026-12-01 00:02 (UTC)] shiqimei:\none more\n\n" {
+	if got := readText(t, filepath.Join(dir, "2026-12-01")); got != want+"[2026-12-01 00:02 (UTC)] jordanlee:\none more\n\n" {
 		t.Fatalf("1st after = %q", got)
 	}
 	// A file changed by anyone else is rendered again.
@@ -85,7 +85,7 @@ func TestMainHistoryImportsAndCatchesUp(t *testing.T) {
 	s := testStore(t)
 	// A channel from before the records, with the text files 19e46ec wrote.
 	c := MainChannel{Next: 3, Messages: []MainMessage{
-		{ID: 1, Author: "shiqimei", Body: "an old idea", At: time.Date(2026, 11, 2, 8, 5, 0, 0, time.UTC),
+		{ID: 1, Author: "jordanlee", Body: "an old idea", At: time.Date(2026, 11, 2, 8, 5, 0, 0, time.UTC),
 			Attachments: []Attachment{{ID: "img1", Width: 676, Height: 850}}},
 		{ID: 2, Author: "system", System: true, Body: "FEN-3 → review", At: time.Date(2026, 11, 3, 9, 0, 0, 0, time.UTC)},
 	}}
@@ -103,7 +103,7 @@ func TestMainHistoryImportsAndCatchesUp(t *testing.T) {
 	}
 	dir := s.MainWorkDir("p1")
 	s.ProvisionMainHistory("p1", dir)
-	if got := readText(t, filepath.Join(dir, "2026-11-02")); got != "[2026-11-02 08:05 (UTC)] shiqimei:\nan old idea\n[image img1, 676×850]\n\n" {
+	if got := readText(t, filepath.Join(dir, "2026-11-02")); got != "[2026-11-02 08:05 (UTC)] jordanlee:\nan old idea\n[image img1, 676×850]\n\n" {
 		t.Fatalf("2nd = %q", got)
 	}
 	if got := readText(t, filepath.Join(dir, "2026-11-03")); got != "[2026-11-03 09:00 (UTC)] system:\nFEN-3 → review\n\n" {
@@ -111,10 +111,10 @@ func TestMainHistoryImportsAndCatchesUp(t *testing.T) {
 	}
 	// A message in channel.json that its record missed (a crash between
 	// the two writes) is stored by the next change, once.
-	c.Messages = append(c.Messages, MainMessage{ID: 3, Author: "shiqimei", Body: "missed", At: time.Date(2026, 11, 3, 9, 5, 0, 0, time.UTC)})
+	c.Messages = append(c.Messages, MainMessage{ID: 3, Author: "jordanlee", Body: "missed", At: time.Date(2026, 11, 3, 9, 5, 0, 0, time.UTC)})
 	c.Next = 4
 	writeJSON(s.mainPath("p1"), c)
-	s.PostMain("p1", "shiqimei", "next", false)
+	s.PostMain("p1", "jordanlee", "next", false)
 	s.ImportMainArchive("p1")
 	day, _ := s.MainHistory("p1", "2026-11-03")
 	if len(day) != 2 || day[1].Body != "missed" {
@@ -140,7 +140,7 @@ func TestMainHistoryProvisionCost(t *testing.T) {
 		var day mainDay
 		for i := 0; i < 150; i++ {
 			id++
-			day.Messages = append(day.Messages, MainMessage{ID: id, Author: "shiqimei", Agent: i%2 == 1, Body: body, At: start.AddDate(0, 0, d).Add(time.Duration(i) * time.Minute)})
+			day.Messages = append(day.Messages, MainMessage{ID: id, Author: "jordanlee", Agent: i%2 == 1, Body: body, At: start.AddDate(0, 0, d).Add(time.Duration(i) * time.Minute)})
 		}
 		if err := writeJSON(filepath.Join(s.MainArchiveDir("p1"), start.AddDate(0, 0, d).Format("2006-01-02")+".json"), day); err != nil {
 			t.Fatal(err)
@@ -152,7 +152,7 @@ func TestMainHistoryProvisionCost(t *testing.T) {
 		t.Fatalf("cold = %+v, %v", cold, err)
 	}
 	unchanged, _ := s.ProvisionMainHistory("p1", dir)
-	if err := s.archiveMessages("p1", []MainMessage{{ID: id + 1, Author: "shiqimei", Body: "new", At: start.AddDate(0, 0, 364).Add(23 * time.Hour)}}); err != nil {
+	if err := s.archiveMessages("p1", []MainMessage{{ID: id + 1, Author: "jordanlee", Body: "new", At: start.AddDate(0, 0, 364).Add(23 * time.Hour)}}); err != nil {
 		t.Fatal(err)
 	}
 	warm, _ := s.ProvisionMainHistory("p1", dir)

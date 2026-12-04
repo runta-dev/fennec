@@ -104,7 +104,7 @@ func TestLatencyBenchLive(t *testing.T) {
 				sample := latencySample{Round: round, Model: model, Phase: phase, Task: task.name}
 				rec.start(label)
 				runs := len(readUsage(t, s, p.ID))
-				posted, err := s.PostMain(p.ID, "shiqimei", task.text, false)
+				posted, err := s.PostMain(p.ID, "jordanlee", task.text, false)
 				if err != nil {
 					t.Fatal(err)
 				}

@@ -428,8 +428,8 @@ func TestSessionExpiredEventAndPersonalDMDetail(t *testing.T) {
 		Kind:        "personal_dm",
 		MessageID:   "444444444444444444",
 		ChannelID:   "222222222222222222",
-		ChannelName: "Guanlan",
-		AuthorName:  "Guanlan",
+		ChannelName: "Sam",
+		AuthorName:  "Sam",
 		Link:        "https://discord.com/channels/@me/222222222222222222/444444444444444444",
 	}, "What happens when the Mac lid is closed?")
 	if dm.Data.ReadOnly || !strings.Contains(dm.Detail, "Reply as the person") {

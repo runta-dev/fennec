@@ -322,7 +322,7 @@ fn submitted_form_shows_its_answers(cx: &mut TestAppContext) {
         form.fields.push(board::FormField { id: "note".into(), label: "Note".into(), kind: "text".into(), ..Default::default() });
         let values = [
             ("region", board::FormValue { picks: vec!["b".into()], ..Default::default() }),
-            ("name", board::FormValue { text: "Shiqi".into(), ..Default::default() }),
+            ("name", board::FormValue { text: "Jordan".into(), ..Default::default() }),
             ("code", board::FormValue { text: "4/0AUn6Hd__3qG3g3VEGfhHJ60v2WL1utfJ7P3RHfPmxUsglrXb7GJTkdT".into(), ..Default::default() }),
         ];
         form.response = Some(board::FormResponse { action: String::new(), values: values.into_iter().map(|(k, v)| (k.to_owned(), v)).collect() });
@@ -354,7 +354,7 @@ fn one_time_values_are_masked() {
     assert_eq!(shown_answer(&field("Verification code"), "123456"), format!("1{bullets}6"));
     assert_eq!(shown_answer(&field("API token"), "abc"), bullets);
     // Ordinary answers stay as typed.
-    assert_eq!(shown_answer(&field("Your name"), "  Shiqi Mei "), "Shiqi Mei");
+    assert_eq!(shown_answer(&field("Your name"), "  Jordan Lee "), "Jordan Lee");
     assert_eq!(shown_answer(&field("Postal code"), "018956"), "018956");
     assert_eq!(shown_answer(&field("Link"), "https://example.com/a1b2c3d4e5f6g7h8i9"), "https://example.com/a1b2c3d4e5f6g7h8i9");
     assert_eq!(shown_answer(&field("Email"), "someone1234567890@example.com"), "someone1234567890@example.com");

@@ -160,14 +160,14 @@ func TestMacOnlineTargetsOnlyMacDependentSessions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req, err := store.CreateRequest(project.ID, "Shiqi Mei", "Need Mac", "")
+	req, err := store.CreateRequest(project.ID, "Jordan Lee", "Need Mac", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Reconcile(project.ID, req.Number, boardWaitSession, "live"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.SetMacWait(boardWaitSession, device, "Shiqis-MacBook-Pro", true); err != nil {
+	if _, err := store.SetMacWait(boardWaitSession, device, "Jordans-MacBook-Pro", true); err != nil {
 		t.Fatal(err)
 	}
 

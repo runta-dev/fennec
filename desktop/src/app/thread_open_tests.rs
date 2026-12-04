@@ -890,7 +890,7 @@ fn detailed_request(number: u64, status: &str, messages: Vec<crate::board::Messa
         status: status.into(),
         agent: "claude".into(),
         origin: Some(crate::board::Origin {
-            author: "shiqimei".into(),
+            author: "jordanlee".into(),
             body: "Please fix this issue and report back.".into(),
             at: "2026-12-02T08:00:00Z".into(),
             ..Default::default()
@@ -903,7 +903,7 @@ fn detailed_request(number: u64, status: &str, messages: Vec<crate::board::Messa
 fn thread_msg(id: u64, agent: &str, body: String) -> crate::board::Message {
     crate::board::Message {
         id,
-        author: if agent.is_empty() { "shiqimei".into() } else { agent.into() },
+        author: if agent.is_empty() { "jordanlee".into() } else { agent.into() },
         agent: agent.into(),
         at: "2026-12-02T08:10:00Z".into(),
         body,
