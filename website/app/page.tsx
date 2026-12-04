@@ -17,6 +17,9 @@ const download = '/download/fennec/latest';
 // The Fennec vs Cursor vs Codex comparison (components/Comparison.tsx) is
 // hidden for now; set this to true to show it again.
 const showComparison = false;
+// The "Any agent. Any provider." Magpie routing section
+// (components/MagpieArchitecture.tsx) is hidden too.
+const showRouting = false;
 // The build is for Apple Silicon Macs, so every Download button says so.
 function Start() {
   return <a className="button primary download-button" href={download}><Download size={17}/><span className="download-label">Download<small>Apple Silicon</small></span></a>;
@@ -96,10 +99,10 @@ export default function Home() {
         <Comparison/>
       </section>}
 
-      <section className="landing-routing" id="model-routing" aria-labelledby="routing-title" data-reveal>
+      {showRouting && <section className="landing-routing" id="model-routing" aria-labelledby="routing-title" data-reveal>
         <div className="landing-section-heading"><h2 id="routing-title">Any agent. Any provider.<br/><span>Optional routing with Magpie.</span></h2></div>
         <MagpieArchitecture/>
-      </section>
+      </section>}
 
       <aside className="computer-use-aside" data-reveal><div><strong>Every layer can be yours.</strong><p>Run Fennec on Runta Cloud or on a Linux server you host. Fully self-hosted needs no Runta account.</p></div><a className="text-link" href="/self-hosted/">Explore Self-hosted <ArrowUpRight size={15}/></a></aside>
 
