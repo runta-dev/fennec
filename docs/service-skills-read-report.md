@@ -14,6 +14,16 @@ bun run discord/discord.ts read --summary
 
 Exit 0; {"items":3}.
 
+Additional authenticated browser reads also passed:
+
+```sh
+bun run discord/discord.ts web-read --summary
+bun run discord/discord.ts web-read --channel "$CHANNEL_ID" --summary
+```
+
+Exit 0; 16 conversations listed, then 10 loaded messages read from one
+conversation. The channel ID and message/image content are omitted here.
+
 ## gmail
 
 ```sh

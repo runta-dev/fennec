@@ -61,7 +61,15 @@ async function browserRead(url:string, expectedHost:string) {
 }
 
 async function main(){
-  if(action==="web-read")return browserRead("https://discord.com/channels/@me"+(flag("channel")?"/"+encodeURIComponent(flag("channel")):""),"discord.com");
+  if(action==="web-read")return browserPage("https://discord.com/channels/@me"+(flag("channel")?"/"+encodeURIComponent(flag("channel")):""),async evalJS=>{
+    for(let attempt=0;attempt<40;attempt++){
+      const result=await evalJS(`(()=>({host:location.hostname,path:location.pathname,ready:!!document.querySelector('[data-list-id="private-channels"]'),conversations:[...document.querySelectorAll('a[href^="/channels/@me/"]')].map(link=>({id:link.getAttribute('href').split('/').pop(),name:link.textContent,url:link.href})),messages:[...document.querySelectorAll('[id^="chat-messages-"]')].filter(message=>message.id.split('-').length===4).slice(-50).map(message=>({id:message.id,text:message.innerText,images:[...message.querySelectorAll('img[src]')].map(image=>({url:image.src,alt:image.alt})),links:[...message.querySelectorAll('a[href]')].map(link=>link.href)}))}))()`);
+      if(result.host!=="discord.com"||result.path.startsWith("/login"))throw Error("Discord browser session needs sign-in");
+      if((flag("channel")&&result.messages.length)||(!flag("channel")&&(result.ready||result.conversations.length)))return {authenticated:true,conversations:result.conversations,messages:result.messages};
+      await Bun.sleep(500);
+    }
+    throw Error("Discord conversations did not finish loading; keep the existing browser session and retry later");
+  });
   const cfg=await config(process.env.DISCORD_CONFIG || join(home,".fen/discord/config.json"));const token=required(process.env.DISCORD_BOT_TOKEN||cfg.bot_token,"DISCORD_BOT_TOKEN or config bot_token");
   const headers={Authorization:"Bot "+token,"Content-Type":"application/json"};
   if(action==="read"||action==="status")return request("https://discord.com/api/v10"+(flag("channel")?"/channels/"+encodeURIComponent(flag("channel"))+"/messages?limit="+Number(flag("limit","10")):"/users/@me/guilds"),{headers});

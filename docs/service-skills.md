@@ -31,7 +31,7 @@ matching client credentials. No credential values are committed.
 Removed Desktop/iOS plug entries, routes/pages, grouped service detail and
 connection badges; the preview-only integration deep link is removed too.
 Menubar had no equivalent service page. Removed board service inference/groups,
-connection/parts/note/event-capability fields, connection follow-up sidecars and
+connection/parts/note/event-capability fields, connection follow-up sidecar reads/writes and
 login endpoint, scheduler connection polling/patrol wakes, owner login-blocked
 and setup bookkeeping, embedded integration guides and their prompt text.
 Removed the owner integration read/image tool, external CLI registration/catalog,
@@ -54,7 +54,9 @@ state directory, checkpoint, pending event or delivery receipt was reset.
 Their existing supervisor and message ingestion continue running them as Routines.
 Old connection JSON is ignored; no connection state is emitted by the new board.
 Private deployment scripts may still write legacy metadata; it is no longer read
-or used by the product.
+or used by the product. Existing private connection-followup and local-registration
+JSON files are inert historical files; this change does not erase credentials or
+routine state from disk.
 
 Retained because it serves live message intake or other product functionality:
 
