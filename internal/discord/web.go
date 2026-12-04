@@ -363,8 +363,6 @@ type WebPollOptions struct {
 	SharedBrowser bool
 	StatePath     string
 	Project       string
-	Watcher       string
-	SyncWatchers  []string
 	MaxDMs        int
 }
 

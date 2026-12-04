@@ -172,7 +172,7 @@ func ReplyWithConfig(ctx context.Context, home, pageID, discussionID, text strin
 	return res, nil
 }
 
-// Poll runs one Notion Monitor check, updating connection status and emitting
+// Poll runs one Notion Monitor check, emitting
 // Monitor events for new page comments and feedback database entries.
 func Poll(ctx context.Context, opts PollOptions, stdout io.Writer) error {
 	nowFn := opts.Now

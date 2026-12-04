@@ -201,20 +201,12 @@ func webPollCommand(ctx context.Context, home string, args []string, stdout io.W
 	profile := fs.String("profile", DefaultWebProfileDir(home), "persistent Chromium profile directory")
 	sharedBrowser := fs.Bool("shared-browser", false, "connect to the resident FEN-647 shared cloud browser via CDP")
 	state := fs.String("state", DefaultWebStatePath(home), "path to dm-seen state json")
-	project := fs.String("project", strings.TrimSpace(os.Getenv("FENNEC_PROJECT")), "project ID for monitor connection updates")
-	watcher := fs.String("watcher", strings.TrimSpace(os.Getenv("FENNEC_TRIGGER")), "monitor name for connection updates")
-	syncWatchers := fs.String("sync-watchers", "", "comma-separated extra monitor names whose connection state should stay in sync")
+	project := fs.String("project", strings.TrimSpace(os.Getenv("FENNEC_PROJECT")), "project ID for message history")
+	fs.String("watcher", "", "deprecated compatibility flag")
+	fs.String("sync-watchers", "", "deprecated compatibility flag")
 	maxDMs := fs.Int("max-dms", maxDMsPerPoll, "maximum DM conversations to inspect per poll")
 	if err := fs.Parse(args); err != nil {
 		return err
-	}
-	var extra []string
-	if raw := strings.TrimSpace(*syncWatchers); raw != "" {
-		for _, part := range strings.Split(raw, ",") {
-			if p := strings.TrimSpace(part); p != "" {
-				extra = append(extra, p)
-			}
-		}
 	}
 	return WebPoll(ctx, WebPollOptions{
 		Home:          home,
@@ -222,8 +214,6 @@ func webPollCommand(ctx context.Context, home string, args []string, stdout io.W
 		SharedBrowser: *sharedBrowser,
 		StatePath:     *state,
 		Project:       *project,
-		Watcher:       *watcher,
-		SyncWatchers:  extra,
 		MaxDMs:        *maxDMs,
 	}, stdout)
 }
@@ -237,9 +227,9 @@ func webSendCommand(ctx context.Context, home string, args []string, stdin io.Re
 	replyTo := fs.String("reply-to", "", "optional Discord message ID to reply to")
 	textFlag := fs.String("text", "", "message text to send (reads stdin when empty)")
 	requestID := fs.String("request-id", "", "stable send ID for retry deduplication; defaults to identical content for ten minutes")
-	project := fs.String("project", strings.TrimSpace(os.Getenv("FENNEC_PROJECT")), "project ID for monitor connection updates")
-	watcher := fs.String("watcher", strings.TrimSpace(os.Getenv("FENNEC_TRIGGER")), "monitor name for connection updates")
-	syncWatchers := fs.String("sync-watchers", "", "comma-separated extra monitor names whose connection state should stay in sync")
+	fs.String("project", "", "deprecated compatibility flag")
+	fs.String("watcher", "", "deprecated compatibility flag")
+	fs.String("sync-watchers", "", "deprecated compatibility flag")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -251,14 +241,6 @@ func webSendCommand(ctx context.Context, home string, args []string, stdin io.Re
 		}
 		text = strings.TrimSpace(string(raw))
 	}
-	var extra []string
-	if raw := strings.TrimSpace(*syncWatchers); raw != "" {
-		for _, part := range strings.Split(raw, ",") {
-			if p := strings.TrimSpace(part); p != "" {
-				extra = append(extra, p)
-			}
-		}
-	}
 	_, err := WebSend(ctx, WebSendOptions{
 		Home:          home,
 		ProfileDir:    *profile,
@@ -268,9 +250,6 @@ func webSendCommand(ctx context.Context, home string, args []string, stdin io.Re
 		ReplyTo:       *replyTo,
 		Text:          text,
 		RequestID:     *requestID,
-		Project:       *project,
-		Watcher:       *watcher,
-		SyncWatchers:  extra,
 	}, stdout)
 	return err
 }

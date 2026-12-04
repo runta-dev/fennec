@@ -29,9 +29,6 @@ type WebSendOptions struct {
 	GuildID       string
 	ReplyTo       string
 	Text          string
-	Project       string
-	Watcher       string
-	SyncWatchers  []string
 	RequestID     string
 }
 

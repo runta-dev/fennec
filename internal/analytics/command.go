@@ -113,12 +113,12 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 		return json.NewEncoder(stdout).Encode(res)
 
 	case "check":
-		project := fs.String("project", "", "deprecated compatibility flag")
-		watcher := fs.String("watcher", "", "deprecated compatibility flag")
+		fs.String("project", "", "deprecated compatibility flag")
+		fs.String("watcher", "", "deprecated compatibility flag")
 		if err := fs.Parse(args[1:]); err != nil {
 			return err
 		}
-		return runCheck(ctx, home, *configPath, *project, *watcher, stdout)
+		return runCheck(ctx, *configPath, stdout)
 
 	case "configure":
 		accountID := fs.String("account-id", "", "Cloudflare account ID")
@@ -257,7 +257,7 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 	}
 }
 
-func runCheck(ctx context.Context, home, configPath, project, watcher string, stdout io.Writer) error {
+func runCheck(ctx context.Context, configPath string, stdout io.Writer) error {
 	client, err := Load(configPath)
 	if err != nil {
 		return err
