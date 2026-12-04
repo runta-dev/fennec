@@ -18,6 +18,14 @@ func TestNativeLoginCompletionDoesNotRequireUI(t *testing.T) {
 	}{{"cursor", 1}, {"codex", 0}} {
 		t.Run(scenario.agent, func(t *testing.T) {
 			home := t.TempDir()
+			// Codex goes through Magpie only where Magpie is installed (FEN-828).
+			bin := filepath.Join(home, ".local/bin")
+			if err := os.MkdirAll(bin, 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(bin, "magpie"), []byte("#!/bin/sh\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
 			newDesktopSettings(home)
 			service := daemonServices{home: home, user: "owner", config: brokerConfiguration{RuntimeID: "runtime"}}
 			counter := &accountReconcileCounter{}

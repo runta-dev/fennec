@@ -82,7 +82,8 @@ func TestUpgradePreservesAllUserSettings(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(`{"revision":5,"magpie":true,"magpie_off_agents":["claude"],"no_auto_update":true,"permission_mode":"full","sandbox_mode":"full","sandbox_network":true,"theme":"dark","language":"zh-CN","initialized":true,"get_started_done":true,"fennec_desktop":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	restored := newDesktopSettings(home).value
+	// Magpie stays on where it is installed (FEN-828).
+	restored := newDesktopSettingsWithMagpie(home, func() bool { return true }).value
 	if !restored.FennecDesktop || !restored.Magpie || !restored.NoAutoUpdate || restored.PermissionMode != "full" || restored.Theme != "dark" || restored.Language != "zh-CN" || !restored.GetStartedDone {
 		t.Fatalf("user settings lost across upgrade: %+v", restored)
 	}
