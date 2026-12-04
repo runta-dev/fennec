@@ -106,5 +106,5 @@ fn wakeups_tab_renders_heatmap_and_timeline_without_monitors(cx: &mut TestAppCon
     assert!(cx.debug_bounds("tab-ingestions").is_none(), "Monitors tab is removed");
     assert!(cx.debug_bounds("wakeups-heatmap").is_some(), "Wakeups heatmap renders");
     assert!(cx.debug_bounds("wakeups-timeline").is_some(), "Wakeups timeline renders");
-    assert!(cx.debug_bounds("wake-cell-0-10").is_some(), "Two-hour heatmap cells render");
+    assert!(cx.debug_bounds("wake-cell-0-5").is_some(), "Four-hour heatmap cells render");
 }

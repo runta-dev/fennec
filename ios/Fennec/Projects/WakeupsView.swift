@@ -189,11 +189,8 @@ struct WakeupsView: View {
         let total = feed.total ?? 0
         let days = feed.heatmap ?? []
         let mergedBuckets: [[WakeHeatmapHour]] = days.map { day in
-            (0..<12).map { slot in
-                mergeTwoHours(
-                    slot * 2 < day.hours.count ? day.hours[slot * 2] : nil,
-                    slot * 2 + 1 < day.hours.count ? day.hours[slot * 2 + 1] : nil
-                )
+            (0..<6).map { slot in
+                mergeHourRange(day.hours, start: slot * 4, end: slot * 4 + 4)
             }
         }
         let maxBucket = max(mergedBuckets.flatMap { $0 }.compactMap(\.count).max() ?? 0, 1)
@@ -227,17 +224,16 @@ struct WakeupsView: View {
                 }
             }
 
-            // Y-axis: 12 two-hour rows (0–2, 2–4, …, 22–24) × 30 day columns.
+            // Y-axis: 6 four-hour rows (0–4, 4–8, 8–12, 12–16, 16–20, 20–24) × 30 day columns.
             VStack(spacing: 2) {
-                ForEach(0..<12, id: \.self) { slot in
-                    let startHour = slot * 2
+                ForEach(0..<6, id: \.self) { slot in
+                    let startHour = slot * 4
                     let hourLabel: String = {
                         switch slot {
                         case 0: return "0"
-                        case 3: return "6"
-                        case 6: return "12"
-                        case 9: return "18"
-                        case 11: return "22"
+                        case 2: return "8"
+                        case 4: return "16"
+                        case 5: return "20"
                         default: return ""
                         }
                     }()
@@ -299,7 +295,7 @@ struct WakeupsView: View {
     @ViewBuilder
     private func cellBreakdown(_ sel: SelectedWakeCell) -> some View {
         let count = sel.cell.count ?? 0
-        let endHour = sel.hour + 2
+        let endHour = sel.hour + 4
         let range = String(format: "%@, %02d:00–%02d:00", sel.dateLabel, sel.hour, endHour)
         let countText: String = {
             if count == 0 { return L10n.text("desktop.wakeups_cell_zero") }
@@ -703,10 +699,11 @@ struct WakeupsView: View {
         return groups
     }
 
-    private func mergeTwoHours(_ a: WakeHeatmapHour?, _ b: WakeHeatmapHour?) -> WakeHeatmapHour {
+    private func mergeHourRange(_ hours: [WakeHeatmapHour], start: Int, end: Int) -> WakeHeatmapHour {
         var total = 0
         var causes: [String: Int] = [:]
-        for item in [a, b].compactMap({ $0 }) {
+        for h in start..<end where h < hours.count {
+            let item = hours[h]
             total += item.count ?? 0
             for (k, v) in item.causes ?? [:] {
                 causes[k, default: 0] += v

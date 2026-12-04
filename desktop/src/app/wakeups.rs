@@ -256,15 +256,16 @@ impl FennecWindow {
         let today = Local::now().date_naive();
         let day_count = feed.heatmap.len();
 
-        // Merge 24 hourly cells into 12 two-hour buckets (0–2, 2–4, …, 22–24).
+        // Merge 24 hourly cells into 6 four-hour buckets (0–4, 4–8, …, 20–24).
         let mut max_bucket: u32 = 1;
         let buckets: Vec<Vec<WakeHeatmapHour>> = feed
             .heatmap
             .iter()
             .map(|day| {
-                (0..12usize)
+                (0..6usize)
                     .map(|slot| {
-                        let merged = merge_two_hours(day.hours.get(slot * 2), day.hours.get(slot * 2 + 1));
+                        let start = slot * 4;
+                        let merged = merge_hour_range(&day.hours, start, start + 4);
                         if merged.count > max_bucket {
                             max_bucket = merged.count;
                         }
@@ -328,15 +329,14 @@ impl FennecWindow {
                     })),
             );
 
-        // Y-axis: 12 two-hour rows (0–2, 2–4, …, 22–24) × 30 day columns.
-        let rows = (0..12usize).map(|slot| {
-            let start_hour = slot * 2;
+        // Y-axis: 6 four-hour rows (0–4, 4–8, 8–12, 12–16, 16–20, 20–24) × 30 day columns.
+        let rows = (0..6usize).map(|slot| {
+            let start_hour = slot * 4;
             let hour_label = match slot {
                 0 => "0",
-                3 => "6",
-                6 => "12",
-                9 => "18",
-                11 => "22",
+                2 => "8",
+                4 => "16",
+                5 => "20",
                 _ => "",
             };
             let cells = feed.heatmap.iter().enumerate().map(|(day_idx, day)| {
@@ -972,7 +972,7 @@ struct WakeCellTip {
 
 impl Render for WakeCellTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        let end_hour = self.start_hour + 2;
+        let end_hour = self.start_hour + 4;
         let range = format!("{}, {:02}:00–{:02}:00", self.date, self.start_hour, end_hour);
         let header = if self.cell.count == 0 {
             format!("{} · {}", range, t("wakeups_cell_zero"))
@@ -1098,12 +1098,14 @@ impl Render for WakeTimeTip {
     }
 }
 
-fn merge_two_hours(a: Option<&WakeHeatmapHour>, b: Option<&WakeHeatmapHour>) -> WakeHeatmapHour {
+fn merge_hour_range(hours: &[WakeHeatmapHour], start: usize, end: usize) -> WakeHeatmapHour {
     let mut out = WakeHeatmapHour::default();
-    for h in [a, b].into_iter().flatten() {
-        out.count += h.count;
-        for (cause, &n) in &h.causes {
-            *out.causes.entry(cause.clone()).or_insert(0) += n;
+    for h in start..end {
+        if let Some(cell) = hours.get(h) {
+            out.count += cell.count;
+            for (cause, &n) in &cell.causes {
+                *out.causes.entry(cause.clone()).or_insert(0) += n;
+            }
         }
     }
     out
