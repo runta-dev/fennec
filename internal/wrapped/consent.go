@@ -53,11 +53,10 @@ const (
 
 	// GeneratingTitle is the loading-state heading.
 	GeneratingTitle = "Generating…"
-	// SuccessTitle is the success state's headline; OpenAgainButton reopens the
-	// same page without a new run; DoneButton closes the dialog.
-	SuccessTitle    = "Your Year with Agents is ready — opened in your browser"
-	OpenAgainButton = "Open again"
-	DoneButton      = "Done"
+	// SuccessTitle is the success state's headline; ReopenButton reopens the
+	// same page without a new run.
+	SuccessTitle = "Your Year with Agents is ready. Opened in your browser."
+	ReopenButton = "Open"
 	// RegenerateButton starts a fully fresh run from the consent page.
 	RegenerateButton = "Regenerate"
 	// RetryButton is the error-state primary action.
@@ -159,8 +158,7 @@ type Copy struct {
 	Ask             string              `json:"ask"`
 	Generating      string              `json:"generating"`
 	Success         string              `json:"success"`
-	OpenAgain       string              `json:"open_again"`
-	Done            string              `json:"done"`
+	Reopen          string              `json:"reopen"`
 	Regenerate      string              `json:"regenerate"`
 	Retry           string              `json:"retry"`
 	ShowLog         string              `json:"show_log"`
@@ -190,7 +188,7 @@ func ConsentCopy() Copy {
 		AskLabel: AskLabel, AskSub: AskSub, PromptClosed: PromptClosed, PromptOpen: PromptOpen,
 		AskPrompt: AskPrompt,
 		Open:      OpenButton, Later: LaterButton, Ask: AskButton,
-		Generating: GeneratingTitle, Success: SuccessTitle, OpenAgain: OpenAgainButton, Done: DoneButton, Regenerate: RegenerateButton,
+		Generating: GeneratingTitle, Success: SuccessTitle, Reopen: ReopenButton, Regenerate: RegenerateButton,
 		Retry: RetryButton, ShowLog: ShowLogButton,
 		FallbackHint: FallbackHint, FallbackCommand: FallbackCommand,
 		LoadingLines: lines, LoadingSteps: steps, StepFormat: StepFormat,

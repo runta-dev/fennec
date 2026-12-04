@@ -811,7 +811,7 @@ nav button{padding:3px 7px}
 .wrapped-item[hidden]{display:none}
 .wrapped-prompt{margin:4px 0;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--expanded);font:11px/1.45 ui-monospace,Menlo,monospace;white-space:pre-wrap;user-select:text}
 .wrapped-actions{flex:none;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:7px;margin-top:8px;padding-top:10px;border-top:1px solid var(--line);background:var(--card)}
-.wrapped-actions .wrapped-open,.wrapped-actions .wrapped-retry,.wrapped-actions .wrapped-done{background:var(--orange);border-color:var(--orange);color:#fff}
+.wrapped-actions .wrapped-open,.wrapped-actions .wrapped-retry,.wrapped-actions .wrapped-reopen{background:var(--orange);border-color:var(--orange);color:#fff}
 .wrapped-actions .wrapped-open:disabled{opacity:.55}
 .wrapped-loading{display:flex;align-items:flex-start;gap:10px;padding:8px 0 4px;border-top:1px solid var(--line)}
 .wrapped-spinner{width:14px;height:14px;margin-top:2px;flex:none;border:1.5px solid var(--line);border-top-color:var(--orange);border-radius:50%;animation:refresh-rotate .8s linear infinite}
@@ -819,6 +819,8 @@ nav button{padding:3px 7px}
 .wrapped-loading-text{display:flex;flex-direction:column;gap:2px;min-width:0}
 .wrapped-wit{margin:0;font-size:12px;line-height:1.45;color:var(--text)}
 .wrapped-step{margin:0;font-size:11px;line-height:1.45;color:var(--muted)}
+.wrapped-success-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.wrapped-close{flex:none;margin:-4px -6px -4px 0}
 .wrapped-success-title{display:block;font-size:13.5px;font-weight:500;line-height:1.45}
 .wrapped-success-error{margin:6px 0 0;font-size:11px;line-height:1.45;color:var(--orange)}
 .wrapped-success-error[hidden]{display:none}

@@ -34,7 +34,7 @@ func TestCopyScriptMatches(t *testing.T) {
 	}
 	checks := strings.Split(AskPrompt, "\n")
 	checks = append(checks, Title, Subtitle, IntroLine1, IntroLine2, IntroDetailsClosed, IntroDetailsOpen, IntroDetails, AskLabel, AskSub, PromptClosed, PromptOpen, OpenButton, LaterButton, AskButton,
-		GeneratingTitle, SuccessTitle, OpenAgainButton, DoneButton, RegenerateButton, RetryButton, ShowLogButton, FallbackCommand, StepFormat, AgentToken, AgentFallback)
+		GeneratingTitle, SuccessTitle, ReopenButton, RegenerateButton, RetryButton, ShowLogButton, FallbackCommand, StepFormat, AgentToken, AgentFallback)
 	for _, lines := range LoadingLines {
 		checks = append(checks, lines...)
 	}
@@ -46,10 +46,11 @@ func TestCopyScriptMatches(t *testing.T) {
 			t.Errorf("copy file lacks %q", s)
 		}
 	}
-	// The desktop dialog never carries the terminal's question or cost line.
-	for _, s := range []string{AskQuestion, AskCost, "[y/N]", "askable", "ask_unavailable"} {
+	// The desktop dialog never carries the terminal's question or cost line,
+	// removed ready-dialog keys, or an em-dash in its strings.
+	for _, s := range []string{AskQuestion, AskCost, "[y/N]", "askable", "ask_unavailable", `"open_again"`, `"done"`, "—"} {
 		if strings.Contains(string(want), s) {
-			t.Errorf("copy file carries terminal-only text %q", s)
+			t.Errorf("copy file carries disallowed text %q", s)
 		}
 	}
 }
@@ -91,8 +92,8 @@ func TestDesktopOptInCopy(t *testing.T) {
 		PromptClosed != "▸ See the prompt" || PromptOpen != "▾ See the prompt" {
 		t.Fatalf("opt-in copy: %q %q %q %q", AskLabel, AskSub, PromptClosed, PromptOpen)
 	}
-	if SuccessTitle != "Your Year with Agents is ready — opened in your browser" || OpenAgainButton != "Open again" || RegenerateButton != "Regenerate" || DoneButton != "Done" {
-		t.Fatalf("success copy: %q %q %q", SuccessTitle, OpenAgainButton, DoneButton)
+	if SuccessTitle != "Your Year with Agents is ready. Opened in your browser." || strings.Contains(SuccessTitle, "—") || ReopenButton != "Open" || RegenerateButton != "Regenerate" {
+		t.Fatalf("success copy: %q %q %q", SuccessTitle, ReopenButton, RegenerateButton)
 	}
 }
 
