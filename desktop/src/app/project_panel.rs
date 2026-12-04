@@ -75,7 +75,7 @@ impl FennecWindow {
     /// top row since FEN-581, so the tabs never move. The user had the project's large
     /// icon and name removed from here: the sidebar already shows which
     /// project this is, so the pane starts with the tabs.
-    pub(super) fn side_head(&self, slide: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn side_head(&self, slide: segment_slide::Frame, cx: &mut Context<Self>) -> impl IntoElement {
         v_flex()
             .id("side-head")
             .debug_selector(|| "side-head".into())
@@ -90,12 +90,12 @@ impl FennecWindow {
     /// Sessions first again, then Agenda, Triggers, Usages. The picked one
     /// on a faint pill.
     /// FEN-418: the pill slides between them and the labels cross-fade
-    /// (`segment_slide`); `slide` is the pill's position (0 = Sessions, 1 = Agenda, 2 = Triggers, 3 = Usages).
-    fn side_tabs(&self, slide: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    /// (`segment_slide`).
+    fn side_tabs(&self, slide: segment_slide::Frame, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: String, which: SideTab| {
             let i = side_index(which);
             let on = self.side_tab == which;
-            let lit = segment_slide::emphasis(slide, i);
+            let lit = slide.emphasis(i);
             // FEN-677: a Tab stop; its clear 1 px edge comes out of the
             // padding, so the tab keeps its size.
             ui::key_stop(div().id(id), ui::tab_tier::PANE, true)
@@ -110,7 +110,8 @@ impl FennecWindow {
                 .text_size(px(SIDE_TAB_FONT_SIZE))
                 .font_weight(FontWeight::MEDIUM)
                 .text_color(c("f_muted").blend(c("f_text").opacity(lit)))
-                .when(!on, |d| d.hover(|s| s.text_color(c("f_text"))).active(|s| s.bg(c("f_line"))))
+                .hover(|s| s.text_color(c("f_text")))
+                .when(!on, |d| d.active(|s| s.bg(c("f_line"))))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     segment_slide::side_go(i);
                     this.side_tab = which;
@@ -124,16 +125,23 @@ impl FennecWindow {
                     }
                     cx.notify();
                 }))
-                // Its laid-out bounds, for the pill painted behind the tabs.
+                // Its laid-out border-box bounds, for the pill painted behind
+                // the tabs. `key_stop` adds a 1 px transparent border, so the
+                // `inset_0` child spans the padding box; expand by 1 px on
+                // each side to match the full 26 px tab pill.
                 .child(
                     canvas(
                         move |bounds, _, _| {
+                            let outer = Bounds {
+                                origin: point(bounds.origin.x - px(1.0), bounds.origin.y - px(1.0)),
+                                size: size(bounds.size.width + px(2.0), bounds.size.height + px(2.0)),
+                            };
                             segment_slide::SIDE_TABS.with(|t| {
                                 let mut t = t.borrow_mut();
                                 if t.len() <= i {
                                     t.resize(i + 1, None);
                                 }
-                                t[i] = Some(bounds);
+                                t[i] = Some(outer);
                             })
                         },
                         |_, _, _, _| {},
@@ -153,7 +161,7 @@ impl FennecWindow {
                 canvas(
                     |_, _, _| {},
                     move |_, _, window, _| {
-                        let pill = segment_slide::SIDE_TABS.with(|t| segment_slide::pill(&t.borrow(), slide));
+                        let pill = segment_slide::SIDE_TABS.with(|t| slide.pill(&t.borrow()));
                         if let Some(pill) = pill {
                             window.paint_quad(fill(pill, c("f_field")).corner_radii(px(13.0)));
                         }

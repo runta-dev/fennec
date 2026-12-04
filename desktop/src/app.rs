@@ -2594,9 +2594,9 @@ impl FennecWindow {
         let usage = self.side_tab == SideTab::Usage;
         // FEN-418: the segment's pill slides and the list fades up from
         // half opacity; frames only while that runs.
-        let (slide, slide_in, sliding) =
+        let slide =
             segment_slide::side(project_panel::side_index(self.side_tab), std::time::Instant::now());
-        if sliding {
+        if slide.running {
             window.request_animation_frame();
         }
         // FEN-436: frames come from the window's render (`screen_motion::running`).
@@ -2776,9 +2776,9 @@ impl FennecWindow {
                         v_flex()
                             .w_full()
                             // FEN-436: another project's list fades in too.
-                            .when(sliding || project_in < 1.0, |d| {
-                                let tab = if sliding {
-                                    segment_slide::CONTENT_FROM + (1.0 - segment_slide::CONTENT_FROM) * slide_in
+                            .when(slide.running || project_in < 1.0, |d| {
+                                let tab = if slide.running {
+                                    segment_slide::CONTENT_FROM + (1.0 - segment_slide::CONTENT_FROM) * slide.progress
                                 } else {
                                     1.0
                                 };
