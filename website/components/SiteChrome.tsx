@@ -19,8 +19,9 @@ function Wordmark({ brand, size }: { brand: Brand; size: number }) {
   return <a className="wordmark" href={brand.home} aria-label={(brand.sub ? brand.name + ' ' + brand.sub : brand.name) + ' home'}><img src={brand.logo} width={size} height={size} alt=""/>{brand.name}{brand.sub && <span className="wordmark-sub">{brand.sub}</span>}</a>;
 }
 
-export function SiteHeader({ brand = fennecBrand, cta = { label: 'Get started', href: repo + '#get-started' } }: { brand?: Brand; cta?: { label: string; href: string } }) {
-  return <header className={'site-header' + (brand === fennecBrand ? ' fennec-header' : '')}><Wordmark brand={brand} size={34}/>{brand !== fennecBrand && <nav aria-label="Main navigation">{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}{l.tag && <span className="nav-tag">{l.tag}</span>}</a>)}<a href={repo}>GitHub <ArrowUpRight size={12}/></a></nav>}<div className="header-actions"><ThemeToggle/><a className="nav-download" href={cta.href}>{cta.label} <ArrowDown size={14}/></a></div></header>;
+// cta={null} drops the header button (the Wrapped page keeps one Download, in its how-to).
+export function SiteHeader({ brand = fennecBrand, cta = { label: 'Get started', href: repo + '#get-started' } }: { brand?: Brand; cta?: { label: string; href: string } | null }) {
+  return <header className={'site-header' + (brand === fennecBrand ? ' fennec-header' : '')}><Wordmark brand={brand} size={34}/>{brand !== fennecBrand && <nav aria-label="Main navigation">{brand.nav.map(l => <a key={l.href} href={l.href}>{l.label}{l.tag && <span className="nav-tag">{l.tag}</span>}</a>)}<a href={repo}>GitHub <ArrowUpRight size={12}/></a></nav>}<div className="header-actions"><ThemeToggle/>{cta && <a className="nav-download" href={cta.href}>{cta.label} <ArrowDown size={14}/></a>}</div></header>;
 }
 
 export function SiteFooter({ brand = fennecBrand, tagline = 'Always-on home for your agents.' }: { brand?: Brand; tagline?: string }) {

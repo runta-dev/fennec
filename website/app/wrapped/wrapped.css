@@ -23,12 +23,19 @@
 
 .wrapped-recap-lead { margin:0 auto 6px; text-align:center; color:var(--text); font-size:16px; }
 .wrapped-recap-sub { margin:0 auto 24px; text-align:center; color:var(--muted); font-size:14px; }
-/* Desktop: static row, all six 9:16 cards visible, slightly overlapped. No auto-scroll. */
-/* Six cards fill the site width exactly; top padding leaves room for the hover lift, bottom for the border. */
-.wrapped-cards { --overlap:18px; display:flex; justify-content:center; align-items:flex-end; list-style:none; margin:0 0 72px; padding:12px 0 8px; }
-.wrapped-cards li { position:relative; flex:0 0 calc((100% + 5 * var(--overlap)) / 6); margin-inline-start:calc(-1 * var(--overlap)); z-index:1; transition:transform .2s ease, z-index 0s; }
+/* Desktop: static fan of all six 9:16 cards, same size, each tucked under the next. No auto-scroll. */
+/* Six cards fill the row; side padding keeps the tilted corners on the site width, top and bottom leave room for the arc and the hover lift. */
+.wrapped-cards { --overlap:64px; display:flex; justify-content:center; align-items:flex-end; list-style:none; margin:0 0 64px; padding:28px 52px 36px; }
+.wrapped-cards li { --tilt:0deg; --drop:0px; position:relative; flex:0 0 calc((100% + 5 * var(--overlap)) / 6); margin-inline-start:calc(-1 * var(--overlap)); z-index:1; transform-origin:50% 100%; transform:translateY(var(--drop)) rotate(var(--tilt)); transition:transform .2s ease, z-index 0s; }
 .wrapped-cards li:first-child { margin-inline-start:0; }
-.wrapped-cards li:hover, .wrapped-cards li:focus-within { z-index:6; transform:translateY(-8px); }
+/* A gentle, symmetric fan: outer cards tilt most and sit lowest. */
+.wrapped-cards li:nth-child(1) { --tilt:-7deg; --drop:22px; }
+.wrapped-cards li:nth-child(2) { --tilt:-4.2deg; --drop:8px; z-index:2; }
+.wrapped-cards li:nth-child(3) { --tilt:-1.4deg; z-index:3; }
+.wrapped-cards li:nth-child(4) { --tilt:1.4deg; z-index:4; }
+.wrapped-cards li:nth-child(5) { --tilt:4.2deg; --drop:8px; z-index:5; }
+.wrapped-cards li:nth-child(6) { --tilt:7deg; --drop:22px; z-index:6; }
+.wrapped-cards li:hover, .wrapped-cards li:focus-within { z-index:7; transform:translateY(calc(var(--drop) - 12px)) rotate(var(--tilt)); }
 .wrapped-cards img { display:block; width:100%; height:auto; aspect-ratio:9 / 16; border-radius:18px; border:1px solid var(--border-strong); background:var(--surface-subtle); pointer-events:none; }
 
 /* Three tiny inline steps, one Download button. Gift-header thumb only on the last step. */
@@ -39,6 +46,7 @@
 .wrapped-how li + li::before { content:""; width:22px; height:1px; margin:0 14px; background:var(--border); flex-shrink:0; }
 .wrapped-how-gift { position:relative; }
 .wrapped-how-gift-label { display:flex; align-items:center; gap:8px; }
+.wrapped-how-cta { display:flex; flex-direction:column; align-items:center; }
 .wrapped-how-thumb { width:120px; height:auto; margin-left:8px; border-radius:8px; border:1px solid var(--border); background:#111; transition:transform .2s ease; }
 .wrapped-how-gift:hover .wrapped-how-thumb, .wrapped-how-gift:focus-within .wrapped-how-thumb { transform:scale(1.85); transform-origin:center bottom; z-index:2; position:relative; }
 
@@ -67,15 +75,18 @@
   .wrapped-recap-lead, .wrapped-recap-sub { padding-inline:var(--site-gutter); }
   .wrapped-cards { --overlap:0; justify-content:flex-start; overflow-x:auto; overflow-y:hidden; scroll-snap-type:x mandatory; scroll-padding-inline:var(--site-gutter); -webkit-overflow-scrolling:touch; scrollbar-width:none; width:100%; margin-block:0 48px; padding:4px var(--site-gutter) 12px; }
   .wrapped-cards::-webkit-scrollbar { display:none; }
-  .wrapped-cards li { flex:0 0 calc(100vw - 2 * var(--site-gutter) - 48px); margin-inline-start:0; scroll-snap-align:start; }
+  .wrapped-cards li { flex:0 0 calc(100vw - 2 * var(--site-gutter) - 48px); margin-inline-start:0; scroll-snap-align:start; transform:none; }
+  .wrapped-cards li:nth-child(n) { --tilt:0deg; --drop:0px; }
   .wrapped-cards li + li { margin-inline-start:12px; }
   .wrapped-cards li:hover, .wrapped-cards li:focus-within { transform:none; }
-  .wrapped-how { padding-block:32px 40px; gap:18px; }
-  .wrapped-how ol { flex-wrap:nowrap; align-items:flex-start; gap:0; }
-  .wrapped-how li { font-size:13px; align-items:flex-start; }
-  .wrapped-how li + li::before { width:12px; margin:11px 8px 0; }
-  .wrapped-how-gift-label { flex-direction:column; align-items:flex-start; gap:8px; }
-  .wrapped-how-thumb { width:110px; margin-left:0; }
+  /* Phone: still one row of three. Each step stacks icon over label, so the gift step gets the room for a bigger thumb. */
+  .wrapped-how { padding-block:36px 44px; gap:24px; }
+  .wrapped-how ol { display:grid; grid-template-columns:1fr 1fr 2fr; align-items:start; gap:12px; width:100%; }
+  .wrapped-how li { flex-direction:column; justify-content:flex-start; gap:8px; font-size:14px; text-align:center; white-space:normal; }
+  .wrapped-how li + li::before { display:none; }
+  .wrapped-how li svg { width:20px; height:20px; }
+  .wrapped-how-gift-label { flex-direction:column; align-items:center; gap:10px; }
+  .wrapped-how-thumb { width:100%; max-width:180px; margin-left:0; }
   .wrapped-how-gift:hover .wrapped-how-thumb, .wrapped-how-gift:focus-within .wrapped-how-thumb { transform:none; }
   .wrapped-keep { grid-template-columns:1fr; gap:28px; padding-block:36px 40px; }
   .wrapped-made { padding-block:48px 56px; }
@@ -83,6 +94,6 @@
 @media (prefers-reduced-motion:reduce) {
   .wrapped-personas { scroll-behavior:auto; }
   .wrapped-cards li, .wrapped-how-thumb { transition:none; }
-  .wrapped-cards li:hover, .wrapped-cards li:focus-within { transform:none; }
+  .wrapped-cards li:hover, .wrapped-cards li:focus-within { transform:translateY(var(--drop)) rotate(var(--tilt)); }
   .wrapped-how-gift:hover .wrapped-how-thumb, .wrapped-how-gift:focus-within .wrapped-how-thumb { transform:none; }
 }

@@ -13,18 +13,21 @@ export const metadata = {
   openGraph: { url: 'https://fennec.runta.com/wrapped/', title, description, type: 'website', siteName: 'Fennec', images: [{ url: '/og-image.png', width: 1024, height: 1024, alt: 'Fennec' }] },
 };
 
-// Same URL as the homepage Download button (website/app/page.tsx).
+// Same URL as the homepage Download button (website/app/page.tsx). The how-to's
+// Download is the page's only one: no header button, no hero button.
 const download = '/download/fennec/latest';
 
-// Sample pages from render.Write of a fake Conductor fixture (name Alex).
+// Sample pages from render.Write of a made-up Conductor year (name Alex, 2B
+// tokens: Codex 1B, Claude 600M, Cursor 400M). Regenerate them with
+// `go run website/scripts/wrapped-sample/main.go` from the repo root.
 // Card IDs are from internal/wrapped/cards.go CardOrder.
 const recapCards = [
-  { id: 'tokens', src: '/wrapped/wrapped-tokens.webp', alt: 'Sample tokens card: 12 million tokens' },
-  { id: 'words', src: '/wrapped/wrapped-words.webp', alt: 'Sample words card: 50,000 words, more than The Great Gatsby' },
+  { id: 'tokens', src: '/wrapped/wrapped-tokens.webp', alt: 'Sample tokens card: 2 billion tokens across Codex, Claude, and Cursor' },
+  { id: 'words', src: '/wrapped/wrapped-words.webp', alt: 'Sample words card: 71,910 words to Codex, more than The Great Gatsby' },
   { id: 'crew', src: '/wrapped/wrapped-crew.webp', alt: 'Sample crew card: Codex, Claude, and Cursor' },
   { id: 'rhythm', src: '/wrapped/wrapped-rhythm.webp', alt: 'Sample rhythm card: busiest hour Tuesday 10 AM' },
   { id: 'models_by_agent', src: '/wrapped/wrapped-models-by-agent.webp', alt: 'Sample by-agent models card: The All-Rounder, 3 agents and 4 models' },
-  { id: 'persona', src: '/wrapped/wrapped-persona.webp', alt: "Sample persona card: Alex, you're the Conductor" },
+  { id: 'persona', src: '/wrapped/wrapped-persona.webp', alt: "Sample persona card: Alex, you're the Conductor. Highlights: 2B tokens, 210 days, 10 sessions in one day" },
 ];
 
 // Titles, praise lines and art keys from internal/wrapped/persona.go (Personas).
@@ -41,13 +44,11 @@ const personas = [
 
 export default function Wrapped() {
   return <>
-    <SiteHeader cta={{ label: 'Download', href: download }}/>
+    <SiteHeader cta={null}/>
     <main>
       <section className="hero">
         <h1>Your year with AI agents, wrapped.</h1>
         <p>{description}</p>
-        <div className="hero-actions"><a className="button primary" href={download}><Download size={17}/>Get your Wrapped</a></div>
-        <span className="platform-note">macOS · Apple Silicon · Free</span>
       </section>
 
       <PersonaMarquee personas={personas}/>
@@ -73,7 +74,10 @@ export default function Wrapped() {
             </span>
           </li>
         </ol>
-        <a className="button primary" href={download}><Download size={17}/>Download</a>
+        <div className="wrapped-how-cta">
+          <a className="button primary" href={download}><Download size={17}/>Download</a>
+          <span className="platform-note">macOS · Apple Silicon · Free</span>
+        </div>
       </section>
 
       {/* Save/share and privacy: what happens after the 3 steps, not a 4th step. Buttons mirror the story page (render/assets/deck.html.tmpl). */}
