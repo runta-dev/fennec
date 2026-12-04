@@ -297,6 +297,18 @@ pub struct FennecWindow {
     pub(crate) _tasks: Vec<Task<()>>,
 }
 
+/// FEN-885: the Threads list's group for a status. FEN-878's "delivering"
+/// (pushed, waiting for the batch build to be installed) is still running
+/// work, so it sits under Running: grouping by the raw status split Running
+/// around each delivering thread, gave two headers the same glide key (drawn
+/// over each other, leaving blank gaps) and labelled delivering "Done".
+pub(crate) fn list_group(status: &str) -> &str {
+    match status {
+        "delivering" => "working",
+        other => other,
+    }
+}
+
 impl FennecWindow {
     /// FEN-631: who the board records as the author of what the person
     /// writes here: the signed-in account's name, so every device signs the
@@ -2608,12 +2620,12 @@ impl FennecWindow {
                     || r.waiting.to_lowercase().contains(&q)
             })
             .collect();
-        let group = |status: &str| match status {
+        let group = |status: &str| match list_group(status) {
             "you" => 0,
             "failed" => 1,
             "review" => 2,
             "unknown" => 3,
-            "working" | "delivering" => 4,
+            "working" => 4,
             _ => 5,
         };
         shown.sort_by_key(|r| group(&r.status));
@@ -2640,37 +2652,38 @@ impl FennecWindow {
             let just_done = self.is_just_done(&p.id, n);
             let card = self.session_card(p, r, appear(&card_key), just_done, true, now, cx);
             // FEN-430: the hairline under a card travels with it.
-            let last = shown.get(index + 1).is_none_or(|next| next.status != r.status);
+            let status = list_group(&r.status);
+            let last = shown.get(index + 1).is_none_or(|next| list_group(&next.status) != status);
             let card = v_flex()
                 .w_full()
                 .child(card)
                 .when(!last, |d| d.child(Self::card_hairline()));
             live.insert(card_key.clone());
             snapshots.insert(card_key.clone(), ListGhost::Card { request: (*r).clone(), done: just_done });
-            let first = index == 0 || shown[index - 1].status != r.status;
+            let first = index == 0 || list_group(&shown[index - 1].status) != status;
             let header = first.then(|| {
-                let header_key = format!("group-{}", r.status);
+                let header_key = format!("group-{status}");
                 // FEN-422: the group's size after its label ("Running 9"),
                 // one step quieter than the label. Counted from `shown` in
                 // this render, so it follows threads starting and stopping
                 // with no state or redraw of its own. FEN-430: a new number
                 // rolls in over the old one.
-                let count = shown[index..].iter().take_while(|s| s.status == r.status).count();
+                let count = shown[index..].iter().take_while(|s| list_group(&s.status) == status).count();
                 let roll = self.list_glide.borrow_mut().count(&glide_scope, &header_key, count, frame_at);
                 live.insert(header_key.clone());
                 snapshots.insert(header_key.clone(), ListGhost::Label {
-                    status: r.status.clone(),
+                    status: status.to_owned(),
                     count,
                     top: if index == 0 { 0.0 } else { SIDE_LIST_TOP },
                 });
                 glide::glided(
                     &self.list_glide,
                     header_key.clone(),
-                    Self::group_label(&r.status, count, roll, if index == 0 { 0.0 } else { SIDE_LIST_TOP }).opacity(appear(&header_key)),
+                    Self::group_label(status, count, roll, if index == 0 { 0.0 } else { SIDE_LIST_TOP }).opacity(appear(&header_key)),
                 )
                 .into_any_element()
             });
-            (header, glide::glided(&self.list_glide, card_key, card).group(r.status.clone()).into_any_element())
+            (header, glide::glided(&self.list_glide, card_key, card).group(status).into_any_element())
         })
         .collect::<Vec<_>>();
         // FEN-318: each group (Needs you, In review, Running, ...) is a block

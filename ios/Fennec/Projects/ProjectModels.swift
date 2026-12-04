@@ -338,6 +338,10 @@ enum RequestStatus: String, CaseIterable {
     }
     var needsYou: Bool { self == .you || self == .review || self == .failed }
     var running: Bool { self == .working || self == .unknown }
+    /// FEN-885: the list's Running section. A delivering thread's agent has
+    /// ended (so it is not `running`: no live session), but the work is not
+    /// done until its build is installed; without this it showed nowhere.
+    var inProgress: Bool { running || self == .delivering }
     var canMarkDone: Bool { needsYou }
 }
 
