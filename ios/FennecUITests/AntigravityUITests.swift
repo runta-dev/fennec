@@ -1,63 +1,45 @@
 import XCTest
 
-/// Antigravity CLI (agy) is an agent of its own on the phone: offered in the
-/// new-session menu with its mark, its sessions open as chats and answer.
-/// Runs in the App Review demo, which needs no account or cloud computer.
+/// Antigravity CLI (agy) is an agent of its own on the phone: offered with
+/// its mark in the new-request agent picker, and a request filed for it opens
+/// as a thread. Runs in the App Review demo, which needs no account or cloud
+/// computer. (Before FEN-108 it was offered in the new-session menu, which
+/// home no longer has.)
 final class AntigravityUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    func testAntigravitySessionInDemo() {
+    func testAntigravityRequestInDemo() {
         let app = XCUIApplication()
         app.launchArguments += ["-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
-        signOutIfSignedIn(app)
+        app.signOutIfSignedIn()
+        app.signInToReviewDemo()
 
-        XCTAssertTrue(app.buttons["Sign in with email"].waitForExistence(timeout: 10))
-        app.buttons["Sign in with email"].tap()
-        let address = app.textFields["login-email-address"]
-        address.tap()
-        address.typeText("appreview@runta.com")
-        app.buttons["Send code"].tap()
-        let code = app.textFields["login-email-code"]
-        XCTAssertTrue(code.waitForExistence(timeout: 2))
-        code.tap()
-        code.typeText("1")
-        app.buttons["login-email-verify"].tap()
-        XCTAssertTrue(app.buttons["new-session-menu"].waitForExistence(timeout: 10))
-
-        app.buttons["new-session-menu"].tap()
-        let agy = app.buttons["create-agent-antigravity"]
+        let picker = app.buttons["agent-picker"]
+        XCTAssertTrue(picker.waitForExistence(timeout: 5))
+        picker.tap()
+        let agy = app.buttons["new-request-agent-antigravity"]
         XCTAssertTrue(agy.waitForExistence(timeout: 5), "Antigravity CLI is not offered")
         XCTAssertTrue(agy.label.contains("Antigravity CLI"), agy.label)
-        attach(app, "Antigravity-New-Session-Menu")
+        attach(app, "Antigravity-Agent-Picker")
         agy.tap()
+        XCTAssertTrue(picker.label.contains("Antigravity CLI"), "picker shows \(picker.label)")
 
-        let input = app.textViews["chat-composer"]
-        XCTAssertTrue(input.waitForExistence(timeout: 5))
-        input.tap()
-        input.typeText("Add tests for the retry backoff")
-        app.buttons["composer-send"].tap()
-        XCTAssertTrue(text(app, "RetryDelay").waitForExistence(timeout: 15))
-        XCTAssertTrue(text(app, "No commit was created").waitForExistence(timeout: 25))
-        attach(app, "Antigravity-Chat")
+        app.buttons["new-request"].tap()
+        XCTAssertTrue(app.buttons["send-request"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Antigravity CLI"].firstMatch.exists, "the blank page isn't Antigravity CLI's")
+        let text = app.textViews["new-request-text"]
+        text.tap()
+        text.typeText("Add tests for the retry backoff")
+        app.buttons["send-request"].tap()
+        // Send opens the new thread in place of the blank page.
+        XCTAssertTrue(app.staticTexts["Add tests for the retry backoff"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["send-request"].exists)
+        attach(app, "Antigravity-Request")
 
-        // Back on the list, the session is Antigravity CLI's.
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.buttons["new-session-menu"].waitForExistence(timeout: 10))
-        attach(app, "Antigravity-Session-List")
-        signOutIfSignedIn(app)
-    }
-
-    private func text(_ app: XCUIApplication, _ fragment: String) -> XCUIElement {
-        app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", fragment)).firstMatch
-    }
-
-    private func signOutIfSignedIn(_ app: XCUIApplication) {
-        guard app.buttons["new-session-menu"].waitForExistence(timeout: 5) else { return }
-        app.buttons["Account"].tap()
-        let signOut = app.buttons["Sign out"]
-        for _ in 0..<4 { if signOut.isHittable { break }; app.swipeUp() }
-        signOut.tap()
+        XCTAssertTrue(app.projectHome.waitForExistence(timeout: 5))
+        app.signOutIfSignedIn()
     }
 
     private func attach(_ app: XCUIApplication, _ name: String) {

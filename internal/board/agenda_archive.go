@@ -2,15 +2,12 @@ package board
 
 import (
 	"strings"
-	"time"
 )
 
 type AgendaSection struct {
-	Title      string            `json:"title"`
-	Role       string            `json:"role"`
-	Body       string            `json:"body"`
-	Objectives []AgendaObjective `json:"objectives,omitempty"`
-	Remainder  string            `json:"remainder,omitempty"`
+	Title      string `json:"title"`
+	Role       string `json:"role"`
+	Body       string `json:"body"`
 	start, end int
 }
 
@@ -33,26 +30,12 @@ func agendaSections(body string) []AgendaSection {
 			}
 		}
 		role, _ := AgendaRole(title)
-		section := AgendaSection{Title: title, Role: role, Body: strings.TrimSpace(body[start:end]), start: start, end: end}
-		if role == AgendaNow {
-			section.Objectives, section.Remainder = AgendaObjectives(section.Body)
+		// FEN-926: Shipped / Done sections are retired and omitted from Roadmap.
+		if role == AgendaDone {
+			continue
 		}
+		section := AgendaSection{Title: title, Role: role, Body: strings.TrimSpace(body[start:end]), start: start, end: end}
 		sections = append(sections, section)
 	}
 	return sections
-}
-
-func (s Store) alignArchivedAgenda(project string, at time.Time) error {
-	_, err := s.ChangeAgenda(project, func(book *AgendaBook) error {
-		book.Aligned = at
-		return nil
-	})
-	return err
-}
-
-func (s Store) ArchiveAgenda(project string) (Concept, error) {
-	if _, _, err := s.EditKnowledge(project, KnowledgeEdit{ID: AgendaDoc, Action: KnowledgeArchiveDone}); err != nil {
-		return Concept{}, err
-	}
-	return s.Agenda(project)
 }

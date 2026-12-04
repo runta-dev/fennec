@@ -120,7 +120,7 @@ func says(agent, quote string) string { return displayNames[agent] + " says... \
 // opener; the persona reveal carries the share action and the advice card
 // after it collects the takeaways. A card with nothing to show (no
 // recorded tokens, no recorded models) is left out.
-var CardOrder = []string{"tokens", "words", "long_form", "crew", "rhythm", "models", "models_by_agent", "persona", "notes", "advice"}
+var CardOrder = []string{"tokens", "words", "crew", "rhythm", "models", "models_by_agent", "persona", "notes", "advice"}
 
 // Compact writes a large count the way a headline says it: 2.4 billion,
 // 316 million, or the grouped number below a million.
@@ -252,7 +252,7 @@ const (
 	// flips to "\u25be" while it is open.
 	OpeningDetailsLabel = "\u25b8 Details"
 	// OpeningDetails opens the disclosure, before the per-agent paths.
-	OpeningDetails = "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded."
+	OpeningDetails = "Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded."
 	// OpeningHint is the small line at the very bottom of the cover.
 	OpeningHint = "Tap or use the arrow keys"
 )
@@ -472,9 +472,6 @@ func buildCards(r Report) []Card {
 	if tokens, ok := tokensCard(r); ok {
 		byID["tokens"] = tokens
 	}
-	if lf, ok := longFormCard(r); ok {
-		byID["long_form"] = lf
-	}
 	if models, ok := modelsCard(r); ok {
 		byID["models"] = models
 	}
@@ -548,7 +545,7 @@ func ValidateLine(line string) error {
 	return nil
 }
 
-// PastedLine is a line the person pasted for an agent (fen wrapped
+// PastedLine is a line the person pasted for an agent (fen year
 // --agent-line), typically one without local logs. Source is "user_pasted"
 // when it passed ValidateLine, else "template" with the reason; the crew
 // card then keeps the fixed copy, or skips an agent with no local data.

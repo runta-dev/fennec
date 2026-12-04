@@ -36,6 +36,7 @@ pub(in crate::app) enum Section {
 /// One message of the list, sent or on its way.
 #[derive(Default)]
 pub(in crate::app) struct Row {
+    pub traces: Vec<crate::telemetry::Trace>,
     pub form_card: bool,
     pub key: String,
     pub agent: bool,
@@ -358,6 +359,7 @@ pub(in crate::app) fn keep_typed_lines(body: &str) -> String {
 }
 
 fn bubble(row: Row, follows: bool) -> AnyElement {
+    let traces = row.traces;
     let fill = fill(row.agent);
     let has_text = !row.body.trim().is_empty() || !row.sections.is_empty();
     let has_body = has_text || row.content.is_some() || row.form_card;
@@ -463,6 +465,13 @@ fn bubble(row: Row, follows: bool) -> AnyElement {
     let quote = row.quote.map(|q| div().flex().min_w_0().max_w_full().mb(px(-4.0)).child(q));
     h_flex()
         .w_full()
+        .relative()
+        .child(canvas(|_, _, _| {}, move |bounds, _, window, _| {
+            let visible = bounds.intersect(&window.content_mask().bounds);
+            if visible.size.width > px(0.0) && visible.size.height > px(0.0) {
+                crate::telemetry::reply("client_reply_displayed", &traces);
+            }
+        }).absolute().size_full())
         .when(!agent, |d| d.justify_end())
         .pt(px(if follows { 4.0 } else { 10.0 }))
         .when_some(row.pending, |d, opacity| d.opacity(opacity))

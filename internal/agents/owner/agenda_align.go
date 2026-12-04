@@ -5,410 +5,15 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"regexp"
-	"slices"
-	"sort"
 	"strings"
 	"time"
-	"unicode"
 
 	"fennec/internal/board"
-	"fennec/internal/ingestion"
 )
 
-// Agenda alignment (FEN-475, #673, #677): a built-in trigger every project
-// has, beside the work sessions (agenda.go). The work sessions move the
-// agenda forward; this one makes sure the agenda says what is worth moving.
-// When AGENDA.md is empty, has no Focus, says little about the Direction,
-// or the person has not confirmed it for long, it
-// wakes the owner agent to ask the person what the project should be
-// measured by (its north-star metrics), with the agent's own recommendation
-// (1 to 3: a number now and a target where one can be measured cheaply, else
-// a checkable done criterion or milestone; #697) on one light card
-// they approve with a tap or answer in a few words.
-//
-// The cheap pass is code: it reads AGENDA.md and the agenda's state, no
-// model. It asks as soon as a gap shows (a new project's empty agenda is
-// asked about on the first tick), and never twice while the person hasn't
-// answered:
-//   - while an alignment card waits, nothing new is asked until the back-off
-//     below has passed since it was posted;
-//   - unanswered, the next ask comes after 1 day, then 3 days, then once a
-//     week. Basis: on the project's channel (2026-11-30 to 12-01, 196 agent
-//     posts the person answered) they answer in a median 1 minute, p95 10
-//     minutes; their longest silence was 7.1 h, overnight. A card still
-//     unanswered after a day was seen and passed over, so asking sooner is
-//     noise; each further ask waits longer;
-//   - ignored (FEN-477's Ignore on the card): "not now", the next ask
-//     waits the longest, a week;
-//   - answered (any agenda card), the count starts over, and if the gap is
-//     still there a day later (the agent had time to write the answer in),
-//     it asks once more.
-// A Focus the person has not confirmed (answered a card, or edited the
-// agenda) for two weeks counts as a gap: that is two weekly cards gone by.
-
-// Agenda alignment's numbers.
-const (
-	// directionThin: fewer Goal entries than this and the agenda says
-	// too little about what the project is for (two or three, FEN-484).
-	directionThin = 2
-	// agendaStale: the person last confirmed the Focus this long ago.
-	agendaStale = 14 * 24 * time.Hour
-	// alignFirstLook: the first ask waits this long after a gap is first
-	// seen. A new project's first minutes are when the person files its
-	// first requests, which give the recommendation something to start
-	// from; and a restart doesn't wake every project at once.
-	alignFirstLook = 10 * time.Minute
-	// alignTightRecheck: while the quota is tight, how often to look again.
-	alignTightRecheck = 30 * time.Minute
-	// alignRecheck: with nothing to ask, the agenda is read again after
-	// this (it changes at most a few times a day).
-	alignRecheck = time.Hour
-	// onboardWindow: only projects created within this window get the
-	// automatic onboarding greeting and multi-select form (FEN-727), so
-	// existing older empty projects are not disturbed on deploy.
-	onboardWindow = 24 * time.Hour
-)
-
-// askBackoff is the wait before asking again, by how many asks in a row
-// went unanswered; the last one repeats.
-var askBackoff = []time.Duration{24 * time.Hour, 3 * 24 * time.Hour, 7 * 24 * time.Hour}
-
-func backoff(tries int) time.Duration {
-	if tries < 1 {
-		tries = 1
-	}
-	return askBackoff[min(tries, len(askBackoff))-1]
-}
-
-// agendaGap is one thing the agenda lacks; metric says whether it calls for
-// asking the project's metrics (else only for confirming the Focus), setup
-// whether the agenda has no Direction at all, so the agent drafts one.
-type agendaGap struct {
-	why    string
-	metric bool
-	setup  bool
-}
-
-// agendaGaps is what the agenda lacks, read in code.
-func (r Runner) agendaGaps(project string, a board.AgendaBook, now time.Time) []agendaGap {
-	focus, text := r.agendaFocus(project)
-	if text == "" {
-		return []agendaGap{{"the agenda is empty", true, true}}
-	}
-	gaps := okrGaps(a, now)
-	if len(focus) == 0 {
-		return append(gaps, agendaGap{"no approved key results in OKR", true, false})
-	}
-	// A Focus without a number is fine (#697): much is hard to put a
-	// number on; it is a done criterion, judged by threads and the person.
-	if at := r.confirmed(project, a); !at.IsZero() && now.Sub(at) >= agendaStale {
-		gaps = append(gaps, agendaGap{"milestones not confirmed by the person since " + stamp(at, r.zone(project), "01-02"), false, false})
-	}
-	return gaps
-}
-
-// confirmed is when the person last confirmed the agenda: answered an
-// agenda card or edited it themselves; failing both, when it was first
-// written (zero: unknown).
-func (r Runner) confirmed(project string, a board.AgendaBook) time.Time {
-	at := a.Aligned
-	changes, err := r.Store.KnowledgeChanges(project, agendaDoc())
-	if err != nil {
-		return at
-	}
-	for _, c := range changes {
-		if c.By != ownerBy && c.At.After(at) {
-			at = c.At
-		}
-	}
-	if at.IsZero() && len(changes) > 0 {
-		at = changes[0].At
-		for _, c := range changes {
-			if c.At.Before(at) {
-				at = c.At
-			}
-		}
-	}
-	return at
-}
-
-// measurable reports whether a Focus entry carries a number (a measure to
-// read and a target), as opposed to a done criterion or milestone judged by
-// the threads done and the person's word (#697).
-var focusIdentifier = regexp.MustCompile(`\b(?:O[0-9]+[·.])?KR[0-9]+\b`)
-
-func measurable(focus string) bool {
-	return strings.ContainsFunc(focusIdentifier.ReplaceAllString(focus, ""), unicode.IsDigit)
-}
-
-func agendaOKRLines(body string) []string {
-	var lines []string
-	in := false
-	for _, line := range strings.Split(body, "\n") {
-		if strings.HasPrefix(line, "## ") {
-			role, _ := board.AgendaRole(strings.TrimPrefix(line, "## "))
-			in = role == board.AgendaNow
-			continue
-		}
-		if in {
-			lines = append(lines, line)
-		}
-	}
-	return lines
-}
-
-// agendaSection is the open top-level entries of AGENDA.md's sections
-// with one of the roles (board.AgendaGoal, AgendaNow, ...; FEN-484), their
-// checkboxes cut off. Ticked items, a bare "Maintenance" item and an older
-// agenda's Routines and Dirty work are not entries.
-func agendaSection(body string, roles ...string) []string {
-	var out []string
-	in, level := false, 0
-	for _, l := range strings.Split(body, "\n") {
-		t := strings.TrimSpace(l)
-		if strings.HasPrefix(t, "#") {
-			n := len(t) - len(strings.TrimLeft(t, "#"))
-			head := strings.TrimSpace(t[n:])
-			if in && n <= level {
-				in = false
-			}
-			if role, _ := board.AgendaRole(head); slices.Contains(roles, role) && !board.AgendaUpkeepHeading(head) {
-				in, level = true, n
-			}
-			continue
-		}
-		if !in || t == "" || strings.HasPrefix(l, " ") || strings.HasPrefix(l, "\t") {
-			continue
-		}
-		text, _, done, _ := board.AgendaItem(t)
-		if done || text == "" || board.IsAgendaMaintenance(text) {
-			continue
-		}
-		out = append(out, text)
-	}
-	return out
-}
-
-// pendingAlign is the alignment card waiting for the person: its id and
-// when it was posted (0: none).
-func (r Runner) pendingAlign(project string, a board.AgendaBook) (int, time.Time) {
-	if a.Align == 0 {
-		return 0, time.Time{}
-	}
-	c, err := r.Store.Main(project)
-	if err != nil {
-		return 0, time.Time{}
-	}
-	for _, m := range c.Messages {
-		if m.ID == a.Align && m.Proposal != nil && m.Proposal.State == board.ProposalPending {
-			return m.ID, m.At
-		}
-	}
-	return 0, time.Time{}
-}
-
-// alignIfDue runs a project's agenda alignment when it is due and returns
-// when to look again.
-func (r Runner) alignIfDue(project string, now time.Time) (time.Time, error) {
-	if r.Agenda.Off || r.Agenda.AlignOff {
-		return time.Time{}, nil
-	}
-	b, err := r.Store.WatcherBook(project)
-	if err != nil {
-		return now.Add(time.Minute), err
-	}
-	var a board.AgendaBook
-	if b.Agenda != nil {
-		a = *b.Agenda
-	}
-	if done, next, err := r.onboardIfDue(project, a, now); done {
-		return next, err
-	}
-	if observed, err := r.observeKRs(project, now); err == nil {
-		a = observed
-	} else {
-		return now.Add(time.Minute), err
-	}
-	gaps := r.agendaGaps(project, a, now)
-	focus, _ := r.agendaFocus(project)
-	week := board.ISOWeek(now, r.zone(project))
-	weekly := a.Week != week && a.Asked != week && r.hasActivity(project)
-	progress := r.alignSection(project, a, focus, now)
-	periodic := len(gaps) == 0
-	if periodic {
-		if weekly {
-			gaps = append(gaps, agendaGap{why: "weekly goal confirmation"})
-		} else if progress != "" {
-			gaps = append(gaps, agendaGap{why: "milestone progress"})
-		}
-	}
-	if len(gaps) == 0 {
-		r.alignStatus(project, now, false)
-		return now.Add(alignRecheck), nil
-	}
-	// When: as soon as a gap shows; after an unanswered ask, by the back-off;
-	// after an answer, a day later.
-	tries := 0
-	due := now
-	if a.Ask == nil {
-		if a.AlignSeen.IsZero() {
-			if _, err := r.Store.ChangeAgenda(project, func(x *board.AgendaBook) error {
-				x.AlignSeen = now
-				return nil
-			}); err != nil {
-				return now.Add(time.Minute), err
-			}
-			a.AlignSeen = now
-		}
-		due = a.AlignSeen.Add(alignFirstLook)
-	}
-	if ask := a.Ask; ask != nil {
-		if !ask.Ignored.IsZero() && !ask.Ignored.Before(ask.At) {
-			// FEN-477: ignored, not answered: not now; the longest wait.
-			tries = len(askBackoff)
-			due = ask.Ignored.Add(backoff(tries))
-		} else if a.Aligned.Before(ask.At) {
-			tries = ask.Tries
-			due = ask.At.Add(backoff(tries))
-		} else {
-			due = a.Aligned.Add(askBackoff[0])
-		}
-	}
-	card, posted := r.pendingAlign(project, a)
-	if card > 0 {
-		// A card waits: another ask only once it has waited as long.
-		if d := posted.Add(backoff(max(tries, 1))); d.After(due) {
-			due = d
-		}
-	}
-	if now.Before(due) {
-		r.alignStatus(project, now, false)
-		return due, nil
-	}
-	if r.quota().Level(now) == QuotaTight {
-		// Only what the person asks for, and events.
-		return now.Add(alignTightRecheck), nil
-	}
-	if card > 0 {
-		// The waiting card went unanswered: the new ask is posted anew
-		// (rewriting it in place would not show the person anything new).
-		r.Store.SupersedeAgendaCard(project, card)
-	}
-	why := make([]string, len(gaps))
-	for i, g := range gaps {
-		why[i] = g.why
-	}
-	if _, err := r.Store.ChangeAgenda(project, func(x *board.AgendaBook) error {
-		x.Ask = &board.AgendaAsk{At: now, Gaps: why, Tries: tries + 1}
-		if periodic && weekly {
-			x.Asked = week
-		}
-		if card > 0 && x.Align == card {
-			x.Align = 0
-		}
-		return nil
-	}); err != nil {
-		return now.Add(time.Minute), err
-	}
-	body := r.alignBody(project, now, gaps, a, tries, card, posted)
-	if periodic {
-		body = "## Agenda alignment\n\n"
-		if weekly {
-			body += r.weekSection(project, now) + unmeasured(focus)
-		} else {
-			body += progress
-		}
-	}
-	if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.AgendaAlignName, Kind: "align",
-		Finding: "agenda alignment", Count: len(gaps)}, body); err != nil {
-		return now.Add(time.Minute), err
-	}
-	log.Printf("agenda alignment %s: asking (%s; try %d)", project, strings.Join(why, "; "), tries+1)
-	r.alignStatus(project, now, true)
-	return now.Add(backoff(tries + 1)), nil
-}
-
-// alignBody is the wake: what the agenda lacks, what the agent has to
-// recommend from (the Direction, the Focus, the recent threads), and the
-// ask. The general instructions are in the (cached) system prompt.
-func (r Runner) alignBody(project string, now time.Time, gaps []agendaGap, a board.AgendaBook, tries, card int, posted time.Time) string {
-	loc := r.zone(project)
-	var b strings.Builder
-	fmt.Fprintf(&b, "## Agenda alignment (%s)\n\nThe agenda needs the person:\n", stamp(now, loc, "01-02 15:04"))
-	metric, setup := false, false
-	for _, g := range gaps {
-		b.WriteString("- " + g.why + "\n")
-		metric, setup = metric || g.metric, setup || g.setup
-	}
-	if a.Ask != nil && !a.Ask.Ignored.IsZero() && !a.Ask.Ignored.Before(a.Ask.At) {
-		fmt.Fprintf(&b, "\nThe person ignored your last card (%s): not now. Ask again only with something new to go on, one metric, shorter.\n", stamp(a.Ask.Ignored, loc, "01-02 15:04"))
-	} else if tries > 0 && a.Ask != nil {
-		fmt.Fprintf(&b, "\nYou asked %s and the person hasn't answered (%d time(s) in a row)", stamp(a.Ask.At, loc, "01-02 15:04"), tries)
-		if card > 0 {
-			fmt.Fprintf(&b, "; card #%d, posted %s, is withdrawn", card, stamp(posted, loc, "01-02 15:04"))
-		}
-		b.WriteString(". Ask again, shorter and easier to say yes to: one metric you are surest of, not a list.\n")
-	}
-	if setup {
-		b.WriteString(r.projectFacts(project))
-	}
-	_, text := r.agendaFocus(project)
-	if dir := agendaSection(text, board.AgendaGoal); len(dir) > 0 {
-		b.WriteString("\nGoal:\n")
-		for _, d := range dir[:min(len(dir), 12)] {
-			b.WriteString("- " + oneLine(d, 200) + "\n")
-		}
-	}
-	if focus := agendaSection(text, board.AgendaNow, board.AgendaWorking); len(focus) > 0 {
-		b.WriteString("\nNow:\n")
-		for _, f := range focus {
-			b.WriteString("- " + oneLine(f, 200) + "\n")
-		}
-	}
-	if list, err := r.Store.Requests(project); err == nil {
-		key := project
-		if p, err := r.Store.Project(project); err == nil {
-			key = p.Key
-		}
-		from := now.Add(-agendaStale)
-		var recent []board.Summary
-		open := 0
-		for _, s := range list {
-			if s.Status != board.Resolved {
-				open++
-			}
-			if s.Updated.After(from) {
-				recent = append(recent, s)
-			}
-		}
-		sort.SliceStable(recent, func(i, j int) bool { return recent[i].Updated.After(recent[j].Updated) })
-		fmt.Fprintf(&b, "\nThreads in the last 14 days: %d (%d open now)", len(recent), open)
-		if len(recent) > 0 {
-			var refs []string
-			for _, s := range recent[:min(len(recent), 15)] {
-				ref := fmt.Sprintf("%s-%d %s", key, s.Number, oneLine(s.Title, 50))
-				if s.Status == board.Resolved {
-					ref += " (" + completionText(s.CompletionTime(), r.zone(project)) + ")"
-				}
-				refs = append(refs, ref)
-			}
-			b.WriteString(": " + strings.Join(refs, "; "))
-		}
-		b.WriteString("\n")
-	}
-	if setup || metric {
-		b.WriteString("\nPost one agenda action=metrics card proposing objectives with two or three KRs each. Read repository context, threads and knowledge first. plan = O/KR drafts, metric: now → target where measurable, otherwise checkable completion criteria; done = evidence. Preserve legacy Goals as objective drafts for human confirmation; no Direction section. Do not adopt drafts before confirmation. Approved numeric KRs get monitors focused on their O·KR line.\n")
-	} else {
-		b.WriteString("\nIf a cycle ended, post agenda action=cycle: done = each KR's 0–1 score with evidence, plan = next cycle's O/KR draft for human edits. For a KR unchanged for two weeks use agenda action=align with the stalled KR and proposed intervention. Weekly cards use agenda action=week: only KR measurement deltas and next week's KR-linked initiatives. Until confirmed preserve targets and continue independent approved work.\n")
-	}
-	b.WriteString("Plain words: no internal terms, limits or quota figures. The card is the message; post nothing else about it.\n")
-	return b.String()
-}
-
-// projectFacts is what the project says about itself, for drafting a
-// Direction: its name, description and repository, and the start of its
-// README when the repository is checked out here.
+// projectFacts is what the project says about itself, for onboarding:
+// its name, description and repository, and the start of its README when
+// the repository is checked out here.
 func (r Runner) projectFacts(project string) string {
 	p, err := r.Store.Project(project)
 	if err != nil {
@@ -483,33 +88,9 @@ func checkout(repos, repository string) string {
 	return dir
 }
 
-// alignStatus lists the agenda alignment among the triggers.
-func (r Runner) alignStatus(project string, now time.Time, woke bool) {
-	st := ingestion.Status{Name: board.AgendaAlignName, Project: project, Title: "Goal alignment",
-		Cadence: askBackoff[0], Health: ingestion.OK, Since: now,
-		Last: &ingestion.Heartbeat{Started: now, At: now, OK: true}}
-	if f, err := r.Store.Ingestions(project); err == nil {
-		for _, old := range f.Ingestions {
-			if old.Name == st.Name {
-				st.Since, st.LastItems = old.Since, old.LastItems
-				if !woke && old.Last != nil && old.Last.At.After(now.Add(-alignRecheck/2)) {
-					return // looked at moments ago: nothing to write
-				}
-			}
-		}
-	}
-	if woke {
-		st.Last.Items, st.LastItems = 1, now
-	}
-	if err := r.Store.SetIngestionStatus(project, st); err != nil {
-		log.Printf("agenda alignment %s: %v", project, err)
-	}
-}
-
-// agendaEmpty reports whether AGENDA.md has neither Goal nor Now/Working entries.
+// agendaEmpty reports whether AGENDA.md has no entries.
 func (r Runner) agendaEmpty(project string) bool {
-	focus, text := r.agendaFocus(project)
-	return text == "" || (len(focus) == 0 && len(agendaSection(text, board.AgendaGoal)) == 0)
+	return r.agendaText(project) == ""
 }
 
 // hasChannelMessages reports whether the channel already has any visible message.
@@ -531,6 +112,8 @@ func (r Runner) hasChannelMessages(project string) bool {
 // wake so the owner agent greets the person and offers a multi-select form of
 // concrete work to take on first. While the project stays empty (no activity
 // and empty agenda), Roadmap metrics alignment is suppressed.
+const onboardWindow = 24 * time.Hour
+
 func (r Runner) onboardIfDue(project string, a board.AgendaBook, now time.Time) (bool, time.Time, error) {
 	if r.hasActivity(project) || !r.agendaEmpty(project) {
 		return false, time.Time{}, nil
@@ -544,17 +127,15 @@ func (r Runner) onboardIfDue(project string, a board.AgendaBook, now time.Time) 
 				return true, now.Add(time.Minute), err
 			}
 			body := r.onboardBody(project, p, now)
-			if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.AgendaAlignName, Kind: "onboard",
+			if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.AgendaName, Kind: "onboard",
 				Finding: "project onboarding", Count: 1}, body); err != nil {
 				return true, now.Add(time.Minute), err
 			}
 			log.Printf("project onboarding %s: started", project)
-			r.alignStatus(project, now, true)
-			return true, now.Add(alignRecheck), nil
+			return true, now.Add(time.Hour), nil
 		}
 	}
-	r.alignStatus(project, now, false)
-	return true, now.Add(alignRecheck), nil
+	return true, now.Add(time.Hour), nil
 }
 
 // personName returns the person's display name for onboarding: the project's

@@ -190,6 +190,16 @@ func TestThreadFormResponseIsDeliveredOnce(t *testing.T) {
 			if !strings.Contains(message.Body, `"region":{"text":"Singapore"}`) {
 				t.Fatal("not structured")
 			}
+			var response struct {
+				FormResponse
+				Fields []FormField `json:"fields"`
+			}
+			if err := json.Unmarshal([]byte(strings.TrimSpace(strings.TrimPrefix(message.Body, "Form response:"))), &response); err != nil {
+				t.Fatal(err)
+			}
+			if len(response.Fields) != 1 || response.Fields[0].Label != "Region" || response.Values["region"].Text != "Singapore" {
+				t.Fatal("thread response must preserve field metadata and the original answers")
+			}
 		}
 	}
 	if count != 1 {

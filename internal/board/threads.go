@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Every queue's threads are mirrored as markdown under
+// Every project's threads are mirrored as markdown under
 // ~/.fen/board/projects/<id>/threads/ (THI-103), so agents can search past
 // requests with rg, grep or any other tool and link or merge what they find:
 //
@@ -105,7 +105,7 @@ func threadMarkdown(p Project, r Request, related []Related) string {
 	var b strings.Builder
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "id: %s\n", ref(r.Number))
-	fmt.Fprintf(&b, "queue: %s\n", p.ID)
+	fmt.Fprintf(&b, "project: %s\n", p.ID)
 	fmt.Fprintf(&b, "title: %s\n", strconv.Quote(r.Title))
 	fmt.Fprintf(&b, "status: %s\n", r.Status)
 	fmt.Fprintf(&b, "author: %s\n", strconv.Quote(r.Author))
@@ -162,6 +162,9 @@ func threadMarkdown(p Project, r Request, related []Related) string {
 			} else {
 				fmt.Fprintf(&b, "\n[file: %s]\n", a.Name)
 			}
+		}
+		if refs := PreviewsJSON(m.Previews); refs != "" {
+			fmt.Fprintf(&b, "\npreviews: `%s`\n", refs)
 		}
 	}
 	return b.String()

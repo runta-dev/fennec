@@ -13,7 +13,7 @@ import (
 
 // ChangePoll is how often WaitChange's watcher stats the board when the
 // kernel reported nothing. Changes this process makes wake waiters at once
-// (notifyChanged), and another process's write (an agent running `queue
+// (notifyChanged), and another process's write (an agent running `thread
 // reply`) renames replica-applied.json in, which the kernel reports
 // (filewatch); the poll is only the safety net. FEN-275: at 50 ms, every
 // waiter's polling was about a third of the idle Mac daemon's CPU; FEN-468:
@@ -108,7 +108,7 @@ const MaxSyncWait = 5 * time.Second
 // write (a local commit or an applied sync) ends by rewriting
 // replica-applied.json after its objects are on disk, so a reader woken by a
 // new stamp sees the change. Writers in other processes (agents running
-// `queue reply`) are seen too, since this is the file, not a channel.
+// `thread reply`) are seen too, since this is the file, not a channel.
 //
 // The file holds the journal's event count, which grows with every change, so
 // the stamp is its contents plus its modification time: file times can be too

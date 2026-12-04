@@ -72,7 +72,7 @@ func fixture(args []string) error {
 			continue
 		}
 		base := "/v1/projects/" + p.ID
-		for _, rest := range []string{"", "/agenda", "/ingestions", "/ingestions?include_retired=1", "/knowledge", "/knowledge/index", "/requests/index", "/main/head", "/main/last/30", "/main/bare/last/30"} {
+		for _, rest := range []string{"", "/agenda", "/ingestions", "/ingestions?include_retired=1", "/ingestions?include_retired=1&view=summary", "/requests/index", "/main/head", "/main/last/30", "/main/bare/last/30"} {
 			keep(base + rest)
 		}
 		s := size{id: p.ID}
@@ -163,7 +163,6 @@ func fixture(args []string) error {
 		prefixes[base+"/main/bare/after/"] = map[string]any{"messages": []any{}}
 		prefixes[base+"/requests/changes/"] = map[string]any{"changes": []any{}}
 		delays[base+"/requests/changes/"] = 25000
-		prefixes[base+"/knowledge/since/"] = []any{}
 		prefixes[base+"/main/thumbnails/"] = map[string]any{"thumbnails": map[string]string{}}
 	}
 	prefixes["/v1/main/heads"] = map[string]any{}

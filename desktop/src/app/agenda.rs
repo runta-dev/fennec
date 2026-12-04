@@ -46,14 +46,9 @@ pub(crate) struct Agenda {
     pub(crate) doc: Option<board::Concept>,
     glide: super::glide::Shared,
     text: std::cell::RefCell<AgendaText>,
-    archiving: bool,
-    archive_generation: u64,
-    archive_failed: bool,
     /// FEN-764: first reads failed in a row, and whether a retry waits.
     failures: usize,
     retrying: bool,
-    collapse: Option<std::time::Instant>,
-    heights: std::rc::Rc<std::cell::RefCell<HashMap<usize, f32>>>,
 }
 
 #[derive(Default)]
@@ -70,93 +65,6 @@ impl Agenda {
 }
 
 impl FennecWindow {
-    fn agenda_objectives(&self, section: &board::AgendaSection, cx: &mut Context<Self>) -> AnyElement {
-        let mut content = v_flex().w_full().gap(px(16.0))
-            .child(div().text_size(px(15.0)).font_weight(FontWeight::MEDIUM)
-                .text_color(c("f_text")).child(section.title.clone()));
-        for objective in &section.objectives {
-            let mut group = v_flex().w_full().gap(px(12.0)).pb(px(16.0))
-                .border_b_1().border_color(c("f_line"))
-                .child(div().text_size(px(14.0)).font_weight(FontWeight::MEDIUM)
-                    .text_color(c("f_text")).child(format!("{}  {}", objective.id, objective.title)));
-            for result in &objective.results {
-                let quoted = format!("{} {}", result.id, result.line);
-                let selector = format!("agenda-kr-{}", result.id);
-                let mut row = v_flex().id(SharedString::from(format!("agenda-kr-{}", result.id)))
-                    .debug_selector(move || selector.clone())
-                    .w_full().gap(px(6.0))
-                    .capture_any_mouse_down(self.roadmap_menu_handler(&quoted, cx))
-                    .child(h_flex().w_full().items_start().gap(px(8.0))
-                        .child(div().flex_none().text_size(px(11.0)).font_weight(FontWeight::MEDIUM)
-                            .text_color(c("f_muted")).child(result.id.clone()))
-                        .child(div().flex_1().min_w_0().text_size(px(13.0))
-                            .text_color(c("f_text")).child(result.title.clone())));
-                let mut values = h_flex().w_full().gap(px(6.0)).text_size(px(12.0)).text_color(c("f_muted"));
-                if !result.current.is_empty() {
-                    values = values.child(div().child(result.current.clone()))
-                        .child(div().child("→"))
-                        .child(div().font_weight(FontWeight::MEDIUM).child(result.target.clone()));
-                }
-                if let Some(progress) = result.progress {
-                    values = values.child(div().ml_auto().child(format!("{:.0}%", progress * 100.0)));
-                } else {
-                    values = values.child(div().ml_auto().child(t(if result.done { "agenda_kr_done" } else { "agenda_kr_pending" })));
-                }
-                row = row.child(values);
-                if let Some(progress) = result.progress {
-                    row = row.child(div().w_full().h(px(3.0)).rounded_full().bg(c("f_line"))
-                        .child(div().w(relative(progress.clamp(0.0, 1.0) as f32)).h_full()
-                            .rounded_full().bg(c("f_muted").opacity(0.65))));
-                }
-                group = group.child(row);
-            }
-            content = content.child(group);
-        }
-        content.into_any_element()
-    }
-
-    fn archive_agenda(&mut self, project: String, cx: &mut Context<Self>) {
-        let Some(scope) = self.board_scope.clone() else { return };
-        let state = self.agenda.entry(project.clone()).or_default();
-        if state.archiving { return; }
-        state.archiving = true;
-        state.archive_generation += 1;
-        state.archive_failed = false;
-        cx.notify();
-        self._tasks.push(cx.spawn(async move |this, cx| {
-            let target = project.clone();
-            let result = cx.background_spawn(async move { scope.run(|| board::archive_agenda(&target)) }).await;
-            match result {
-                Ok(doc) => {
-                    let _ = this.update(cx, |this, cx| {
-                        let state = this.agenda.entry(project.clone()).or_default();
-                        state.collapse = Some(std::time::Instant::now());
-                        cx.notify();
-                    });
-                    cx.background_executor().timer(Duration::from_secs_f32(super::glide::SECONDS)).await;
-                    let _ = this.update(cx, |this, cx| {
-                        let state = this.agenda.entry(project.clone()).or_default();
-                        state.doc = Some(doc);
-                        state.archiving = false;
-                        state.collapse = None;
-                        state.glide = Default::default();
-                        state.heights.borrow_mut().clear();
-                        cx.notify();
-                        this.fetch_agenda(project.clone(), cx);
-                    });
-                }
-                Err(_) => {
-                    let _ = this.update(cx, |this, cx| {
-                        let state = this.agenda.entry(project).or_default();
-                        state.archiving = false;
-                        state.archive_failed = true;
-                        cx.notify();
-                    });
-                }
-            }
-        }));
-    }
-
     /// The tab was picked (or the channel moved while it is shown): read
     /// the agenda again; what was read before stays on screen meanwhile.
     pub(super) fn agenda_tab_opened(&mut self, cx: &mut Context<Self>) {
@@ -185,13 +93,11 @@ impl FennecWindow {
 
     fn fetch_agenda(&mut self, project: String, cx: &mut Context<Self>) {
         let Some(scope) = self.board_scope.clone() else { return };
-        let generation = self.agenda.get(&project).map_or(0, |state| state.archive_generation);
         self._tasks.push(cx.spawn(async move |this, cx| {
             let p = project.clone();
             let read = cx.background_spawn(async move { scope.run(|| board::agenda(&p)) }).await;
             let _ = this.update(cx, |this, cx| {
                 let state = this.agenda.entry(project.clone()).or_default();
-                if state.archiving || state.archive_generation != generation { return; }
                 match read {
                     Ok(doc) => {
                         state.failures = 0;
@@ -234,9 +140,18 @@ impl FennecWindow {
     /// Opens every top-level item that has sub-items (the `agenda-open`
     /// shot request, preview only).
     pub(super) fn open_all_agenda_items(&mut self, project: &str, cx: &mut Context<Self>) {
-        let Some(doc) = self.agenda.get(project).and_then(|a| a.doc.as_ref()) else { return };
-        let keys: Vec<String> = folds(&blocks(&shown_body(&doc.body))).into_iter().filter_map(|f| f.key).collect();
+        let Some(doc) = self.agenda.get(project).and_then(|a| a.doc.as_ref()).cloned() else { return };
+        let blocks = blocks(&shown_body(&doc.body));
+        let keys: Vec<String> = folds(&blocks).into_iter().filter_map(|f| f.key).collect();
         self.agenda_open.entry(project.to_owned()).or_default().extend(keys);
+        cx.notify();
+    }
+
+    pub(super) fn open_agenda_item(&mut self, project: &str, index: usize, cx: &mut Context<Self>) {
+        let Some(doc) = self.agenda.get(project).and_then(|a| a.doc.as_ref()) else { return };
+        let blocks = blocks(&shown_body(&doc.body));
+        let Some(key) = folds(&blocks).get(index).and_then(|fold| fold.key.clone()) else { return };
+        self.agenda_open.entry(project.to_owned()).or_default().insert(key);
         cx.notify();
     }
 
@@ -271,13 +186,6 @@ impl FennecWindow {
         let glide = self.agenda.get(&p.id).map(|state| state.glide.clone()).unwrap_or_default();
         glide.borrow_mut().frame(ui::reduce_motion() || cfg!(test), false);
         let body = shown_body(&doc.body);
-        let state = self.agenda.get(&p.id);
-        let archiving = state.is_some_and(|state| state.archiving);
-        let archive_failed = state.is_some_and(|state| state.archive_failed);
-        let collapse = state.and_then(|state| state.collapse).map(|start| {
-            if ui::reduce_motion() { 1.0 } else { super::glide::CURVE.at((start.elapsed().as_secs_f32() / super::glide::SECONDS).min(1.0)) }
-        });
-        let heights = state.map(|state| state.heights.clone()).unwrap_or_default();
         let mut text_cache = self.agenda.get(&p.id).map(|state| state.text.borrow_mut());
         if let Some(cache) = text_cache.as_mut() {
             if cache.body != body {
@@ -324,63 +232,41 @@ impl FennecWindow {
                 .text_color(color)
                 .on_link_click(move |url, _, window, cx| on_link(url, window, cx))
             };
-            let blocks = blocks(&body);
-            let mut structured = None;
-            let mut structured_rows = HashMap::new();
-            for (index, block) in blocks.iter().enumerate() {
-                if let Block::Heading(title) = block {
-                    structured = doc.sections.iter().find(|section| section.title == *title && !section.objectives.is_empty());
-                }
-                if let Some(section) = structured { structured_rows.insert(index, section); }
-            }
-            let folds = folds(&blocks);
+            let blocks = if !doc.sections.is_empty() {
+                blocks_from_sections(&doc.sections)
+            } else {
+                blocks(&body)
+            };
             let requests = self.requests.get(&p.id);
+            let request_for = |md: &str| {
+                let n = item_thread(md, &p.key).1?;
+                requests?.iter().find(|r| r.number == n)
+            };
+            let marks = row_marks(&blocks, &request_for);
             let times = row_times(
                 &blocks,
-                |md| {
-                    let n = item_thread(md, &p.key).1?;
-                    let r = requests?.iter().find(|r| r.number == n)?;
-                    Some(sessions::rfc3339_ms(&r.updated)).filter(|&ms| ms > 0)
-                },
+                |md| Some(sessions::rfc3339_ms(&request_for(md)?.updated)).filter(|&ms| ms > 0),
                 |md| Some(sessions::rfc3339_ms(doc.line_times.get(md)?)).filter(|&ms| ms > 0),
             );
             let now = sessions::now_ms();
-            // #868, FEN-557 & FEN-628: display order is Goals → Priorities → Working → Next → Backlog → Shipped,
-            // with Shipped items sorted newest first by the times shown.
-            let order = shown_order_with_sections(&blocks, &times, &doc.sections);
-            let mut done = false;
-            let done_rows: HashSet<usize> = blocks.iter().enumerate().filter_map(|(index, block)| {
-                if let Block::Heading(title) = block {
-                    done = section_role(title, &doc.sections) == SectionRole::Done;
-                }
-                done.then_some(index)
-            }).collect();
+            let folds = folds(&blocks);
+            // FEN-926 & FEN-934: display order is Goals → Working → Next (Shipped retired);
+            // Working sorts running (spinner) items first, then newest last-updated time.
+            let order = shown_order_with_sections(&blocks, &marks, &times, &doc.sections);
             let first_shown = order.first().copied();
-            let first_remaining = order.iter().copied().find(|index| !done_rows.contains(index));
             let mut blocks: Vec<Option<Block>> = blocks.into_iter().map(Some).collect();
             let open = self.agenda_open.get(&p.id);
             let mut doc_el = v_flex().id("agenda-doc").w_full()
                 .child(super::glide::origin(&glide, p.id.clone()));
             for i in order {
                 let Some(block) = blocks[i].take() else { continue };
-                if let Some(section) = structured_rows.get(&i) {
-                    if matches!(block, Block::Heading(_)) {
-                        doc_el = doc_el.child(self.agenda_objectives(section, cx));
-                        if !section.remainder.is_empty() {
-                            doc_el = doc_el.child(text(i, &section.remainder, c("f_text"), cx));
-                        }
-                    }
-                    continue;
-                }
                 let fold = &folds[i];
                 // #786: sub-items stay folded until their top-level item is opened.
                 if fold.under.as_ref().is_some_and(|k| !open.is_some_and(|o| o.contains(k))) {
                     continue;
                 }
                 let lead = if fold.gutter { FOLD } else { 0.0 };
-                let heading_gap = if first_shown == Some(i) { 0.0 } else if first_remaining == Some(i) {
-                    14.0 * (1.0 - collapse.unwrap_or(0.0))
-                } else { 14.0 };
+                let heading_gap = if first_shown == Some(i) { 0.0 } else { 14.0 };
                 let row = match block {
                     Block::Heading(h) => {
                         let title = section_role(&h, &doc.sections).display_title(&h);
@@ -396,36 +282,26 @@ impl FennecWindow {
                             .line_height(px(22.0))
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(c("f_text"))
-                            .child(title)
-                            .when(done_rows.contains(&i), |row| {
-                                let project = p.id.clone();
-                                row.child(ui::icon_button("agenda-archive", "archive")
-                                    .debug_selector(|| "agenda-archive".into())
-                                    .opacity(if archiving { 0.4 } else { 1.0 })
-                                    .tooltip(|_, cx| cx.new(|_| ArchiveTip).into())
-                                    .on_click(cx.listener(move |this, _, _, cx| this.archive_agenda(project.clone(), cx))))
-                                    .when(archive_failed, |row| row.child(div().text_size(px(11.0)).text_color(c("f_muted")).child(t("agenda_archive_failed"))))
-                            }))
+                            .child(title))
                         .into_any_element()
                     }
-                    Block::Item { depth, check, text: md } => {
+                    Block::Item { depth, text: md, .. } => {
                         let (md, thread) = item_thread(&md, &p.key);
-                        let kr = md.strip_prefix('[').and_then(|rest| rest.split_once("] "))
-                            .filter(|(tag, _)| tag.starts_with('O') && tag.contains("·KR"));
                         // #790: a sub-item shows its thread's number at its end; a top-level item doesn't.
                         let label = thread.filter(|_| depth > 0).map(|n| format!("{}-{n}", p.key));
-                        let request = thread.and_then(|n| self.requests.get(&p.id)?.iter().find(|r| r.number == n));
-                        let mark = item_mark_kind(check, request);
+                        let mark = marks[i];
                         let color = if mark == ItemMark::Checkbox(true) { c("f_muted") } else { c("f_text") };
                         // #796: sub-items step in under their parent's text, whether or not
                         // the row is clickable (its hover inset below keeps this indent).
                         let indent = depth as f32 * INDENT + if depth > 0 { lead } else { 0.0 };
                         let fold_key = if depth == 0 { fold.key.clone() } else { None };
+                        let title = SharedString::from(super::context_menu::message_content(&md).0.replace('\n', " "));
+                        let tip = title.clone();
                         let row = h_flex()
                             .id(SharedString::from(format!("agenda-item-{i}")))
                             .debug_selector(move || format!("agenda-item-{i}"))
                             .w_full()
-                            .items_start()
+                            .items_center()
                             .mx(px(-6.0))
                             .pl(px(indent + 6.0))
                             .pr(px(6.0))
@@ -462,27 +338,28 @@ impl FennecWindow {
                                 h_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .items_start()
-                                    .flex_wrap()
-                                    .gap_x(px(8.0))
+                                    .items_center()
+                                    .gap(px(8.0))
                                     .child(
                                         div()
                                             .id(SharedString::from(format!("agenda-text-{i}")))
                                             .debug_selector(move || format!("agenda-text-{i}"))
                                             .flex_1()
-                                            .flex_basis(px(180.0))
                                             .min_w_0()
-                                            .when_some(kr, |row, (tag, _)| row.child(div().text_size(px(11.0))
-                                                .font_weight(FontWeight::MEDIUM).text_color(c("f_muted")).child(tag.to_owned())))
-                                            .child(text(i, kr.map_or(md.as_str(), |(_, title)| title), color, cx)),
+                                            .h(px(LINE))
+                                            .truncate()
+                                            .text_size(px(TEXT_SIZE))
+                                            .line_height(px(LINE))
+                                            .text_color(color)
+                                            .tooltip(move |_, cx| cx.new(|_| AgendaTip(tip.clone())).into())
+                                            .child(title),
                                     )
                                     .when(label.is_some() || times[i].is_some(), |content| {
                                         content.child(
                                             h_flex()
-                                                .ml_auto()
                                                 .flex_none()
-                                                .flex_wrap()
-                                                .gap_x(px(8.0))
+                                                .items_center()
+                                                .gap(px(8.0))
                                                 .when_some(label, |row, label| {
                                                     row.child(
                                                         div()
@@ -543,19 +420,8 @@ impl FennecWindow {
                 let row = div().w_full().opacity(opacity).child(row)
                     .when(opacity < 1.0, |row| row.child(canvas(|_, window, _| window.request_animation_frame(), |_, _, _, _| {}).absolute()));
                 let row = row.into_any_element();
-                let measured = heights.clone();
-                let row = div().relative().w_full().pb(px(5.0)).child(row)
-                    .when(collapse.is_none(), |row| row.child(canvas(move |bounds, _, _| {
-                        measured.borrow_mut().insert(i, f32::from(bounds.size.height));
-                    }, |_, _, _, _| {}).absolute().inset_0()));
-                let row = if let Some(progress) = collapse.filter(|_| done_rows.contains(&i)) {
-                    let height = heights.borrow().get(&i).copied().unwrap_or(25.0);
-                    div().w_full().h(px(height * (1.0 - progress))).overflow_hidden().opacity(1.0 - progress)
-                        .child(row.h(px(height)).flex_none())
-                        .child(canvas(|_, window, _| window.request_animation_frame(), |_, _, _, _| {}).absolute())
-                        .into_any_element()
-                } else { row.into_any_element() };
-                let row = if collapse.is_none() { super::glide::glided(&glide, key, row).into_any_element() } else { row };
+                let row = div().relative().w_full().pb(px(5.0)).child(row).into_any_element();
+                let row = super::glide::glided(&glide, key, row).into_any_element();
                 doc_el = doc_el.child(row);
             }
             page.child(doc_el)
@@ -565,11 +431,23 @@ impl FennecWindow {
 
 }
 
-struct ArchiveTip;
+/// FEN-934: tooltip showing the full Roadmap item title on hover when truncated.
+struct AgendaTip(SharedString);
 
-impl Render for ArchiveTip {
+impl Render for AgendaTip {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().px(px(8.0)).py(px(4.0)).bg(c("f_card")).text_size(px(12.0)).child(t("agenda_archive"))
+        div()
+            .max_w(px(360.0))
+            .px(px(8.0))
+            .py(px(4.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(c("f_line"))
+            .bg(c("f_card"))
+            .text_size(px(12.0))
+            .line_height(px(17.0))
+            .text_color(c("f_text"))
+            .child(self.0.clone())
     }
 }
 
@@ -727,10 +605,42 @@ pub(crate) fn item_mark_kind(check: Option<bool>, request: Option<&Request>) -> 
         Some(true) => ItemMark::Checkbox(true),
         Some(false) => match request {
             Some(r) if r.resolved() => ItemMark::Checkbox(true),
-            Some(r) if ui::CardState::of(&r.status, &r.failure) == ui::CardState::Running => ItemMark::Running,
+            Some(r) if ui::CardState::of(&r.status, &r.failure_code) == ui::CardState::Running => ItemMark::Running,
             _ => ItemMark::Checkbox(false),
         },
     }
+}
+
+/// FEN-630 & FEN-934: the leading mark for every block. A leaf item follows
+/// `item_mark_kind`; an unchecked parent item whose descendants include any
+/// running item (`ItemMark::Running`) also shows `ItemMark::Running`.
+pub(crate) fn row_marks<'a>(
+    blocks: &[Block],
+    request: impl Fn(&str) -> Option<&'a Request>,
+) -> Vec<ItemMark> {
+    let mut out = vec![ItemMark::Bullet; blocks.len()];
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    for (i, b) in blocks.iter().enumerate() {
+        match b {
+            Block::Item { depth, check, text } => {
+                while stack.last().is_some_and(|&(d, _)| d >= *depth) {
+                    stack.pop();
+                }
+                let mark = item_mark_kind(*check, request(text));
+                out[i] = mark;
+                if mark == ItemMark::Running {
+                    for &(_, ancestor) in &stack {
+                        if out[ancestor] == ItemMark::Checkbox(false) {
+                            out[ancestor] = ItemMark::Running;
+                        }
+                    }
+                }
+                stack.push((*depth, i));
+            }
+            _ => stack.clear(),
+        }
+    }
+    out
 }
 
 /// An item's mark, in a gutter one line tall so it sits level with the
@@ -881,15 +791,13 @@ pub(crate) fn row_times(
     out
 }
 
-/// FEN-557: canonical roadmap section roles, mapping both current and legacy
-/// AGENDA.md headings (Chinese and English) to localized titles and display order.
+/// FEN-919: canonical four-section roadmap roles (Goals, Working, Next, Shipped),
+/// mapping current and legacy AGENDA.md headings to localized titles and display order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SectionRole {
     Goal,
-    Now,
     Working,
     Next,
-    Later,
     Done,
     Other,
 }
@@ -898,103 +806,68 @@ impl SectionRole {
     pub(crate) fn from_role_str(role: &str) -> Self {
         match role.trim().to_ascii_lowercase().as_str() {
             "goal" => Self::Goal,
-            "now" => Self::Now,
-            "working" => Self::Working,
-            "next" => Self::Next,
-            "later" => Self::Later,
+            "working" | "now" => Self::Working,
+            "next" | "later" => Self::Next,
             "done" => Self::Done,
             _ => Self::Other,
         }
     }
 
-    pub(crate) fn from_heading(heading: &str) -> Self {
-        let h = heading.trim().to_lowercase();
-        if h == "okr" || h.starts_with("okr (") || h.starts_with("okr（") { return Self::Now; }
-        match h.as_str() {
-            "goals" | "goal" | "目标" => return Self::Goal,
-            "priorities" | "当前优先级" | "now" | "现在" => return Self::Now,
-            "working" | "进行中" => return Self::Working,
-            "upcoming milestones" | "后续里程碑" | "next" | "接下来" => return Self::Next,
-            "backlog" | "deferred" | "暂缓" | "later" | "以后" => return Self::Later,
-            "shipped" | "已交付" | "recently done" | "最近完成" | "done" => return Self::Done,
-            _ => {}
-        }
-        const LEGACY: [(&str, SectionRole); 11] = [
-            ("direction", SectionRole::Goal),
-            ("方向", SectionRole::Goal),
-            ("what the project is for", SectionRole::Goal),
-            ("focus", SectionRole::Now),
-            ("重点", SectionRole::Now),
-            ("焦点", SectionRole::Now),
-            ("current priorities", SectionRole::Now),
-            ("routines", SectionRole::Working),
-            ("dirty work", SectionRole::Working),
-            ("not now", SectionRole::Later),
-            ("parking lot", SectionRole::Later),
-        ];
-        if let Some((_, role)) = LEGACY.iter().find(|(name, _)| h == *name) {
-            return *role;
-        }
-        if let Some((_, role)) = LEGACY.iter().find(|(name, _)| h.contains(name)) {
-            return *role;
-        }
-        Self::Other
-    }
-
     pub(crate) fn rank(self) -> usize {
         match self {
-            Self::Goal => 1,
-            Self::Now => 0,
-            Self::Working => 2,
-            Self::Next => 3,
-            Self::Later => 4,
-            Self::Done => 5,
-            Self::Other => 6,
+            Self::Goal => 0,
+            Self::Working => 1,
+            Self::Next => 2,
+            Self::Done => 3,
+            Self::Other => 4,
         }
     }
 
     pub(crate) fn display_title(self, raw: &str) -> String {
-        if self == Self::Now && raw.to_lowercase().starts_with("okr") { return raw.to_owned(); }
         match self {
             Self::Goal => t("agenda_section_goal"),
-            Self::Now => t("agenda_section_now"),
             Self::Working => t("agenda_section_working"),
             Self::Next => t("agenda_section_next"),
-            Self::Later => t("agenda_section_later"),
-            Self::Done => t("agenda_section_done"),
-            Self::Other => raw.to_owned(),
+            Self::Done | Self::Other => raw.to_owned(),
         }
     }
+}
+
+pub(crate) fn blocks_from_sections(sections: &[board::AgendaSection]) -> Vec<Block> {
+    let mut out = Vec::new();
+    for section in sections {
+        if section.body.trim().is_empty() || SectionRole::from_role_str(&section.role) == SectionRole::Done {
+            continue;
+        }
+        out.push(Block::Heading(section.title.clone()));
+        out.extend(blocks(&section.body));
+    }
+    out
 }
 
 pub(crate) fn section_role(heading: &str, sections: &[board::AgendaSection]) -> SectionRole {
     let trimmed = heading.trim();
-    if let Some(section) = sections.iter().find(|s| s.title.trim().eq_ignore_ascii_case(trimmed) && !s.role.is_empty()) {
-        let role = SectionRole::from_role_str(&section.role);
-        if role != SectionRole::Other {
-            return role;
-        }
-    }
-    SectionRole::from_heading(trimmed)
+    sections
+        .iter()
+        .find(|s| s.title.trim().eq_ignore_ascii_case(trimmed) && !s.role.is_empty())
+        .map(|s| SectionRole::from_role_str(&s.role))
+        .unwrap_or(SectionRole::Other)
 }
 
-/// #868, FEN-557 & FEN-628: the order blocks are drawn in. Sections are ordered as
-/// Goals → Priorities → Working → Next → Backlog → Shipped (unknown
-/// headings after). Inside Shipped (done), top-level items go newest first by
-/// the time each shows (`row_times`), and the sub-items under each too, each
-/// carrying its own sub-items along; items without a time go last, keeping
-/// their order. Every other section keeps the order it is written in.
-pub(crate) fn shown_order(blocks: &[Block], times: &[Option<u64>]) -> Vec<usize> {
-    shown_order_with_sections(blocks, times, &[])
-}
-
+/// FEN-926 & FEN-934: the order blocks are drawn in. Sections are ordered as
+/// Goals → Working → Next (unknown headings after; retired Shipped / Done
+/// sections are omitted). Inside Working, top-level items and each item's
+/// direct children sort running (spinner) items first, then newest first by
+/// the time each shows (`row_times`), with untimed items last; ties keep
+/// written order. Goals and Next keep their written order.
 pub(crate) fn shown_order_with_sections(
     blocks: &[Block],
+    marks: &[ItemMark],
     times: &[Option<u64>],
     sections: &[board::AgendaSection],
 ) -> Vec<usize> {
     // A run of items: each item at `depth` with the deeper ones under it.
-    fn sorted(run: &[usize], blocks: &[Block], times: &[Option<u64>], depth: usize) -> Vec<usize> {
+    fn sorted(run: &[usize], blocks: &[Block], marks: &[ItemMark], times: &[Option<u64>], depth: usize) -> Vec<usize> {
         let mut groups: Vec<Vec<usize>> = Vec::new();
         for &i in run {
             match &blocks[i] {
@@ -1002,14 +875,14 @@ pub(crate) fn shown_order_with_sections(
                 _ => groups.last_mut().expect("a group").push(i),
             }
         }
-        // Newest first; a stable sort keeps the written order among equals.
-        groups.sort_by_key(|g| std::cmp::Reverse(times[g[0]]));
+        // Running (spinner) first, then newest last-updated time; stable sort keeps written order among equals.
+        groups.sort_by_key(|g| (marks[g[0]] != ItemMark::Running, std::cmp::Reverse(times[g[0]])));
         groups
             .into_iter()
             .flat_map(|g| {
                 let mut out = vec![g[0]];
                 if depth == 0 {
-                    out.extend(sorted(&g[1..], blocks, times, 1));
+                    out.extend(sorted(&g[1..], blocks, marks, times, 1));
                 } else {
                     out.extend_from_slice(&g[1..]);
                 }
@@ -1032,18 +905,21 @@ pub(crate) fn shown_order_with_sections(
         let mut indices = vec![i];
         i += 1;
         while i < blocks.len() && !matches!(blocks[i], Block::Heading(_)) {
-            if role == SectionRole::Done && matches!(blocks[i], Block::Item { .. }) {
+            if role == SectionRole::Working && matches!(blocks[i], Block::Item { .. }) {
                 let start = i;
                 while i < blocks.len() && matches!(blocks[i], Block::Item { .. }) {
                     i += 1;
                 }
-                indices.extend(sorted(&(start..i).collect::<Vec<_>>(), blocks, times, 0));
+                indices.extend(sorted(&(start..i).collect::<Vec<_>>(), blocks, marks, times, 0));
             } else {
                 indices.push(i);
                 i += 1;
             }
         }
-        groups.push((role.rank(), indices));
+        // FEN-926: Shipped / Done sections are retired and omitted from Roadmap.
+        if role != SectionRole::Done {
+            groups.push((role.rank(), indices));
+        }
     }
     groups.sort_by_key(|(rank, _)| *rank);
     let mut out = Vec::with_capacity(blocks.len());
@@ -1137,40 +1013,7 @@ fn agenda_bars() -> Div {
 #[cfg(test)]
 mod tests {
     use super::{blocks, shown_body, Block};
-
-    #[gpui::test]
-    fn archive_collapse_endpoint_matches_the_committed_layout(cx: &mut gpui::TestAppContext) {
-        archive_endpoint(cx, "fen528-collapse-first", "", 0);
-    }
-
-    #[gpui::test]
-    fn archive_collapse_keeps_spacing_after_an_earlier_section(cx: &mut gpui::TestAppContext) {
-        archive_endpoint(cx, "fen528-collapse-middle", "## Goal\n\n- [ ] A lasting goal\n\n", 2);
-    }
-
-    fn archive_endpoint(cx: &mut gpui::TestAppContext, project: &'static str, prefix: &str, offset: usize) {
-        let before = serde_json::json!({"id":"AGENDA", "body":format!("{prefix}## Recently done\n\n- [x] Shipped\n\n## Now\n\n- [ ] Keep working\n")});
-        let after = serde_json::json!({"id":"AGENDA", "body":format!("{prefix}## Recently done\n\n## Now\n\n- [ ] Keep working\n")});
-        let (app, cx) = super::super::agenda_live_tests::window_with(cx, project, before);
-        app.update(cx, |app, cx| {
-            app.agenda.get_mut(project).unwrap().collapse = Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
-            cx.notify();
-        });
-        cx.run_until_parked();
-        let endpoint = cx.debug_bounds(if offset == 0 { "agenda-item-3" } else { "agenda-item-5" }).unwrap();
-        app.update(cx, |app, cx| {
-            let state = app.agenda.get_mut(project).unwrap();
-            assert!(state.doc.as_ref().unwrap().body.contains("Shipped"));
-            state.doc = Some(serde_json::from_value(after).unwrap());
-            state.collapse = None;
-            state.glide = Default::default();
-            state.heights.borrow_mut().clear();
-            cx.notify();
-        });
-        cx.run_until_parked();
-        let committed = cx.debug_bounds(if offset == 0 { "agenda-item-1" } else { "agenda-item-3" }).unwrap();
-        assert_eq!(endpoint, committed, "removing the collapsed section must not shift the surviving row");
-    }
+    use crate::board;
 
     fn item(depth: usize, check: Option<bool>, text: &str) -> Block {
         Block::Item { depth, check, text: text.into() }
@@ -1253,53 +1096,50 @@ mod tests {
         );
     }
 
-    /// #868 & FEN-557: Shipped (Recently done) moves to the bottom and reads
-    /// newest first by the times shown, groups and the tickets in them alike;
-    /// other sections keep their priority order.
+    /// FEN-926 & FEN-938: structured section roles from the server map to the
+    /// three canonical roles (Goals -> Working -> Next); retired Done sections
+    /// are omitted without guessing from heading text.
     #[test]
-    fn recently_done_reads_newest_first() {
-        use super::shown_order;
-        let b = blocks("## 最近完成\n\n- [x] A\n  - [x] a1\n  - [x] a2\n    - [x] a2 detail\n- [x] B\n- [x] C\n  - [x] c1\n\n## Now\n\n- [ ] Old\n- [ ] New\n");
-        // 0 heading, 1 A, 2 a1, 3 a2, 4 a2 detail, 5 B, 6 C, 7 c1, 8 Now, 9 Old, 10 New
-        let t = [None, Some(10), Some(5), Some(10), None, None, Some(60), Some(60), None, Some(1), Some(99)];
-        assert_eq!(shown_order(&b, &t), vec![8, 9, 10, 0, 6, 7, 1, 3, 4, 2, 5]);
-    }
-
-    /// FEN-557, FEN-628 & FEN-788: old and new headings in both languages map to the canonical
-    /// roles, render in Goals → Priorities → Working → Next → Backlog → Shipped
-    /// order, and carry localized titles in both app languages.
-    #[test]
-    fn old_and_new_headings_map_to_roadmap_roles_and_order() {
-        use super::{shown_order, SectionRole};
-        for (heading, want) in [
-            ("目标", SectionRole::Goal), ("Goal", SectionRole::Goal), ("Goals", SectionRole::Goal), ("Direction", SectionRole::Goal),
-            ("现在", SectionRole::Now), ("Now", SectionRole::Now), ("当前优先级", SectionRole::Now), ("Priorities", SectionRole::Now), ("Focus", SectionRole::Now),
-            ("进行中", SectionRole::Working), ("Working", SectionRole::Working), ("Routines", SectionRole::Working), ("Dirty work", SectionRole::Working),
-            ("接下来", SectionRole::Next), ("Next", SectionRole::Next), ("后续里程碑", SectionRole::Next), ("Upcoming milestones", SectionRole::Next),
-            ("以后", SectionRole::Later), ("Later", SectionRole::Later), ("暂缓", SectionRole::Later), ("Backlog", SectionRole::Later), ("Deferred", SectionRole::Later), ("Not now", SectionRole::Later),
-            ("最近完成", SectionRole::Done), ("Recently done", SectionRole::Done), ("已交付", SectionRole::Done), ("Shipped", SectionRole::Done),
-            ("Custom", SectionRole::Other),
+    fn structured_roles_map_to_roadmap_roles_and_order() {
+        use super::{section_role, shown_order_with_sections, SectionRole};
+        use crate::board::AgendaSection;
+        for (raw, want) in [
+            ("goal", SectionRole::Goal),
+            ("working", SectionRole::Working),
+            ("now", SectionRole::Working),
+            ("next", SectionRole::Next),
+            ("later", SectionRole::Next),
+            ("done", SectionRole::Done),
+            ("", SectionRole::Other),
+            ("custom", SectionRole::Other),
         ] {
-            assert_eq!(SectionRole::from_heading(heading), want, "{heading}");
+            assert_eq!(SectionRole::from_role_str(raw), want, "{raw}");
         }
-        assert_eq!(SectionRole::from_role_str("working"), SectionRole::Working);
-        let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 进行中\n- [ ] w\n## 现在\n- [ ] n\n## 接下来\n- [ ] nx\n## 以后\n- l\n");
-        // 0 Goal, 1 g, 2 Done, 3 d1, 4 d2, 5 Working, 6 w, 7 Now, 8 n, 9 Next, 10 nx, 11 Later, 12 l
-        let t = [None, None, None, Some(10), Some(50), None, None, None, None, None, None, None, None];
-        assert_eq!(shown_order(&b, &t), vec![7, 8, 0, 1, 5, 6, 9, 10, 11, 12, 2, 4, 3]);
-        for (key, en, zh) in [
-            ("agenda", "Roadmap", "路线图"),
-            ("agenda_section_goal", "Objective drafts", "目标草案"),
-            ("agenda_section_now", "OKR", "OKR"),
-            ("agenda_section_working", "Working", "进行中"),
-            ("agenda_section_next", "Next", "接下来"),
-            ("agenda_section_later", "Backlog", "暂缓"),
-            ("agenda_section_done", "Shipped", "已交付"),
-            ("agenda_metrics", "Roadmap alignment", "Roadmap 对齐"),
-            ("agenda_week", "This week", "本周 Roadmap"),
+        let sections = vec![
+            AgendaSection { title: "Goals".into(), role: "goal".into(), body: "- g".into() },
+            AgendaSection { title: "Shipped".into(), role: "done".into(), body: "- [x] d1\n- [x] d2".into() },
+            AgendaSection { title: "Working".into(), role: "working".into(), body: "- [ ] w".into() },
+            AgendaSection { title: "Next".into(), role: "next".into(), body: "- [ ] nx".into() },
+        ];
+        assert_eq!(section_role("Goals", &sections), SectionRole::Goal);
+        assert_eq!(section_role("Direction", &sections), SectionRole::Other);
+        let b = blocks("## Goals\n- g\n## Shipped\n- [x] d1\n- [x] d2\n## Working\n- [ ] w\n## Next\n- [ ] nx\n");
+        // 0 Goal, 1 g, 2 Done (omitted), 3 d1, 4 d2, 5 Working, 6 w, 7 Next, 8 nx
+        let m = vec![super::ItemMark::Checkbox(false); b.len()];
+        let t = [None, None, None, Some(10), Some(50), None, None, None, None];
+        assert_eq!(shown_order_with_sections(&b, &m, &t, &sections), vec![0, 1, 5, 6, 7, 8]);
+        for (key, en) in [
+            ("agenda", "Roadmap"),
+            ("agenda_section_goal", "Goals"),
+            ("agenda_section_working", "Working"),
+            ("agenda_section_next", "Next"),
+            ("agenda_empty", "No roadmap yet"),
         ] {
             assert_eq!(crate::i18n::text_in(key, "en-US"), en, "{key} en-US");
-            assert_eq!(crate::i18n::text_in(key, "zh-CN"), zh, "{key} zh-CN");
+            assert!(
+                crate::i18n::text_in(key, "zh-CN").chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c)),
+                "{key} zh-CN"
+            );
         }
     }
 
@@ -1355,20 +1195,21 @@ mod tests {
     #[test]
     fn item_mark_kind_follows_thread_status() {
         use super::{item_mark_kind, ItemMark};
-        use crate::board::{Request, STALLED_FAILURE};
-        let req = |status: &str, failure: &str| Request {
+        use crate::board::Request;
+        let req = |status: &str, failure_code: &str| Request {
             number: 1,
             status: status.into(),
-            failure: failure.into(),
+            failure_code: failure_code.into(),
             ..Default::default()
         };
         let working = req("working", "");
         let running = req("running", "");
+        // Legacy status from old boards (FEN-332).
         let queued = req("queued", "");
         let review = req("review", "");
         let needs_you = req("needs_you", "");
         let you = req("you", "");
-        let stalled = req("needs_you", STALLED_FAILURE);
+        let stalled = req("needs_you", "stalled");
         let failed = req("failed", "");
         let resolved = req("resolved", "");
 
@@ -1384,5 +1225,103 @@ mod tests {
         assert_eq!(item_mark_kind(Some(false), Some(&failed)), ItemMark::Checkbox(false));
         assert_eq!(item_mark_kind(Some(false), Some(&resolved)), ItemMark::Checkbox(true));
         assert_eq!(item_mark_kind(Some(false), None), ItemMark::Checkbox(false));
+    }
+
+    /// FEN-934: an unchecked parent with any running descendant shows the spinner,
+    /// while checked parents, plain bullets, and parents with only non-running
+    /// children keep their own mark.
+    #[test]
+    fn parent_inherits_spinner_from_running_descendants() {
+        use super::{item_thread, row_marks, ItemMark};
+        use crate::board::Request;
+        let body = "## Working\n\n- [ ] Has running child\n  - [ ] Done child (FEN-1)\n  - [ ] Active child (FEN-2)\n- [ ] Only review child\n  - [ ] Waiting (FEN-3)\n- [x] Checked parent\n  - [ ] Active under checked (FEN-2)\n- Plain parent\n  - [ ] Active under plain (FEN-2)\n- [ ] Grandparent\n  - [ ] Mid\n    - [ ] Deep active (FEN-2)\n";
+        let b = blocks(body);
+        let reqs = [
+            Request { number: 1, status: "resolved".into(), ..Default::default() },
+            Request { number: 2, status: "working".into(), ..Default::default() },
+            Request { number: 3, status: "review".into(), ..Default::default() },
+        ];
+        let m = row_marks(&b, |md| {
+            let n = item_thread(md, "FEN").1?;
+            reqs.iter().find(|r| r.number == n)
+        });
+        // 0 Heading, 1 parent1, 2 FEN-1, 3 FEN-2, 4 parent2, 5 FEN-3, 6 checked, 7 FEN-2, 8 plain, 9 FEN-2, 10 grandparent, 11 mid, 12 deep
+        assert_eq!(m[1], ItemMark::Running, "unchecked parent with running child shows spinner");
+        assert_eq!(m[2], ItemMark::Checkbox(true));
+        assert_eq!(m[3], ItemMark::Running);
+        assert_eq!(m[4], ItemMark::Checkbox(false), "parent with only review child stays unchecked");
+        assert_eq!(m[6], ItemMark::Checkbox(true), "checked parent stays ticked");
+        assert_eq!(m[8], ItemMark::Bullet, "plain bullet parent stays a bullet");
+        assert_eq!(m[10], ItemMark::Running, "grandparent inherits spinner from running grandchild");
+        assert_eq!(m[11], ItemMark::Running, "intermediate parent inherits spinner");
+    }
+
+    /// FEN-934: Working sorts running (spinner) items first, then remaining items
+    /// newest-first by last-updated time (untimed last, ties in written order),
+    /// at both top-level and child levels. Goals and Next stay in written order.
+    #[test]
+    fn working_sorts_running_first_then_newest_at_both_levels() {
+        use super::{shown_order_with_sections, ItemMark};
+        use crate::board::AgendaSection;
+        let sections = vec![
+            AgendaSection { title: "Goals".into(), role: "goal".into(), body: String::new() },
+            AgendaSection { title: "Working".into(), role: "working".into(), body: String::new() },
+            AgendaSection { title: "Next".into(), role: "next".into(), body: String::new() },
+        ];
+        let body = "\
+## Goals
+- Goal older
+- Goal newer
+
+## Working
+- [ ] Older idle
+  - [ ] old child
+- [ ] Newer idle
+  - [x] done newer
+  - [ ] open older
+- [ ] Running parent
+  - [x] done child
+  - [ ] active child
+  - [ ] review child
+- [ ] Untimed idle
+
+## Next
+- [ ] Next first
+- [ ] Next second
+";
+        let b = blocks(body);
+        // 0 Goals, 1 Goal older, 2 Goal newer
+        // 3 Working
+        // 4 Older idle, 5 old child
+        // 6 Newer idle, 7 done newer, 8 open older
+        // 9 Running parent, 10 done child, 11 active child, 12 review child
+        // 13 Untimed idle
+        // 14 Next, 15 Next first, 16 Next second
+        let mut m = vec![ItemMark::Checkbox(false); b.len()];
+        m[7] = ItemMark::Checkbox(true);
+        m[9] = ItemMark::Running;
+        m[10] = ItemMark::Checkbox(true);
+        m[11] = ItemMark::Running;
+        let t = [
+            None, Some(10), Some(90),
+            None,
+            Some(100), Some(100),
+            Some(300), Some(300), Some(200),
+            Some(50), Some(40), Some(50), Some(250),
+            None,
+            None, Some(10), Some(90),
+        ];
+        assert_eq!(
+            shown_order_with_sections(&b, &m, &t, &sections),
+            vec![
+                0, 1, 2,
+                3,
+                9, 11, 12, 10,
+                6, 7, 8,
+                4, 5,
+                13,
+                14, 15, 16,
+            ]
+        );
     }
 }

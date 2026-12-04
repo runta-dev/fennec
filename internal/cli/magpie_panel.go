@@ -3,12 +3,17 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"fennec/internal/cloudops"
 	"fennec/internal/controlplane"
 	"fennec/internal/magpieweb"
+	"fennec/internal/setup"
 	"fennec/internal/terminalstream"
 	"fmt"
 	"net"
+	"regexp"
+	"strings"
 	"sync"
+	"time"
 )
 
 func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.Controller, settings *desktopSettings) {
@@ -27,8 +32,10 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		mu.Lock()
 		defer mu.Unlock()
 		life, _, epoch, ok := s.account.Session()
-		if !ok || !settings.snapshot().(desktopPreferences).Magpie {
-			return nil, fmt.Errorf("Enable Magpie to open its control panel")
+		// FEN-902: this is the cloud computer's Magpie, which always runs,
+		// so a Mac without Magpie can still add accounts in Providers.
+		if !ok {
+			return nil, fmt.Errorf("Sign in to Runta first")
 		}
 		s.mu.Lock()
 		channel, current, id := s.channel, s.epoch, s.config.RuntimeID
@@ -40,7 +47,7 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 			s.mu.Lock()
 			same := s.epoch == epoch && s.config.RuntimeID == id
 			s.mu.Unlock()
-			return same && life.Err() == nil && settings.snapshot().(desktopPreferences).Magpie
+			return same && life.Err() == nil
 		}
 		dial := func(ctx context.Context) (net.Conn, error) {
 			if !valid() {
@@ -78,4 +85,200 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		}
 		return map[string]string{"url": link}, nil
 	}
+	providerPath := regexp.MustCompile(`^/api/(providers|plugin-signin(/prompt)?|signin(/[a-zA-Z0-9_-]+(/(callback|cancel))?)?|login/(switch|forget|on|off)|provider/(on|off|save|delete|show)|keys/(use|remove|add))$`)
+	c.Additional["magpie.providers"] = func(request context.Context, raw json.RawMessage) (any, error) {
+		var params struct {
+			Method string          `json:"method"`
+			Path   string          `json:"path"`
+			Body   json.RawMessage `json:"body"`
+		}
+		if json.Unmarshal(raw, &params) != nil || !providerPath.MatchString(params.Path) || (params.Method != "GET" && params.Method != "POST") {
+			return nil, fmt.Errorf("Unsupported provider operation")
+		}
+		if params.Path == "/api/signin/export" || params.Path == "/api/signin/import" || params.Path == "/api/signin/claude-token" {
+			return nil, fmt.Errorf("Unsupported provider operation")
+		}
+		if !providerSaveAllowed(params.Path, params.Body) {
+			return nil, fmt.Errorf("Unsupported provider operation")
+		}
+		s.mu.Lock()
+		epoch, runtimeID := s.epoch, s.config.RuntimeID
+		s.mu.Unlock()
+		if _, err := c.Additional["magpie.panel"](request, nil); err != nil {
+			return nil, err
+		}
+		mu.Lock()
+		current := panel
+		same := owner == epoch && runtime == runtimeID
+		mu.Unlock()
+		if !same || current == nil {
+			return nil, fmt.Errorf("Provider account changed")
+		}
+		result, err := current.Call(request, params.Method, params.Path, params.Body)
+		if err != nil {
+			return nil, err
+		}
+		if params.Method == "GET" && params.Path == "/api/providers" {
+			go refreshCloudModelCatalog(context.Background(), s, c, result)
+		} else if shouldRefreshCatalogAfterProviderCall(params.Method, params.Path, result) {
+			refreshCtx, cancel := context.WithTimeout(request, 3*time.Second)
+			refreshCloudModelCatalog(refreshCtx, s, c, nil)
+			cancel()
+		}
+		return result, nil
+	}
+}
+
+func shouldRefreshCatalogAfterProviderCall(method, path string, result json.RawMessage) bool {
+	if method == "POST" {
+		if strings.HasPrefix(path, "/api/provider/") || strings.HasPrefix(path, "/api/login/") || strings.HasPrefix(path, "/api/keys/") || strings.HasSuffix(path, "/callback") {
+			return true
+		}
+	}
+	if method == "GET" && strings.HasPrefix(path, "/api/signin/") {
+		var st struct {
+			State string `json:"state"`
+		}
+		return json.Unmarshal(result, &st) == nil && st.State == "done"
+	}
+	return false
+}
+
+// refreshCloudModelCatalog fetches the live cloud Magpie /v1/models list over
+// the resident channel and publishes an updated model_catalog runtime event.
+// When providersJSON is present (from GET /api/providers), it also builds
+// model display metadata so Macs without local Magpie get names and accounts.
+func refreshCloudModelCatalog(ctx context.Context, s *daemonServices, c *controlplane.Controller, providersJSON json.RawMessage) {
+	if s == nil || c == nil {
+		return
+	}
+	life, _, epoch, ok := s.account.Session()
+	if !ok || life.Err() != nil {
+		return
+	}
+	s.mu.Lock()
+	channel, currentEpoch, runtimeID, home := s.channel, s.epoch, s.config.RuntimeID, s.home
+	s.mu.Unlock()
+	if channel == nil || currentEpoch != epoch || runtimeID == "" {
+		return
+	}
+	opCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	stop := context.AfterFunc(life, cancel)
+	defer stop()
+	transport := channel.peekAlive()
+	if transport == nil {
+		var err error
+		transport, err = channel.get(opCtx)
+		if err != nil {
+			return
+		}
+	}
+	if transport == nil || !transport.Supports("model_catalog") {
+		return
+	}
+	raw, err := transport.Operate(opCtx, cloudops.Operation{Kind: "model_catalog"})
+	if err != nil {
+		return
+	}
+	var models []string
+	if json.Unmarshal(raw, &models) != nil {
+		return
+	}
+	modelsJSON, err := json.Marshal(models)
+	if err != nil {
+		return
+	}
+	catalog := buildGatewayCatalogFromProviders(providersJSON)
+	if len(catalog) == 0 {
+		catCtx, catCancel := context.WithTimeout(opCtx, 2*time.Second)
+		catalog, _ = setup.LocalGatewayCatalog(catCtx, home)
+		catCancel()
+	}
+	event := map[string]string{
+		"type":       "model_catalog",
+		"models":     string(modelsJSON),
+		"runtime_id": runtimeID,
+	}
+	if len(catalog) > 0 {
+		if catJSON, err := json.Marshal(catalog); err == nil {
+			event["catalog"] = string(catJSON)
+		}
+	}
+	c.RecordEvent(epoch, event)
+}
+
+func buildGatewayCatalogFromProviders(raw json.RawMessage) []setup.GatewayModelItem {
+	if len(raw) == 0 {
+		return nil
+	}
+	var resp struct {
+		Providers []struct {
+			ID      string `json:"id"`
+			Name    string `json:"name"`
+			Off     bool   `json:"off"`
+			Account *struct {
+				User string `json:"user"`
+			} `json:"account"`
+			Models []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+				On   bool   `json:"on"`
+			} `json:"models"`
+		} `json:"providers"`
+	}
+	if json.Unmarshal(raw, &resp) != nil {
+		return nil
+	}
+	var items []setup.GatewayModelItem
+	for _, p := range resp.Providers {
+		if p.Off || p.ID == "" {
+			continue
+		}
+		account := ""
+		if p.Account != nil {
+			account = p.Account.User
+		}
+		group := p.Name
+		if group == "" {
+			group = p.ID
+		}
+		for _, m := range p.Models {
+			if !m.On || m.ID == "" {
+				continue
+			}
+			id := m.ID
+			if !strings.Contains(id, "/") {
+				id = p.ID + "/" + id
+			}
+			name := m.Name
+			if name == "" {
+				name = m.ID
+			}
+			items = append(items, setup.GatewayModelItem{
+				ID:       id,
+				Name:     name,
+				Group:    group,
+				Provider: p.ID,
+				Account:  account,
+			})
+		}
+	}
+	return items
+}
+
+// providerSaveAllowed keeps Menubar saves to adding a preset with its key.
+// Magpie's save replaces every setting of an existing provider, which only
+// its own editor sends whole.
+func providerSaveAllowed(path string, body json.RawMessage) bool {
+	if path != "/api/provider/save" {
+		return true
+	}
+	var save struct {
+		ID     string `json:"id"`
+		Preset string `json:"preset"`
+		New    bool   `json:"new"`
+		From   string `json:"from"`
+	}
+	return json.Unmarshal(body, &save) == nil && save.New && save.From == "" && save.Preset != "" && save.ID == save.Preset
 }

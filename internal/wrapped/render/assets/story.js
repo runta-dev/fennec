@@ -136,7 +136,14 @@
   // card sits centered at about 90% of the height, on the backdrop.
   function fit(){var w=innerWidth,h=innerHeight,wide=w/h>=.8;
     var s=wide?Math.min(w*.92/1080,h*.9/1920):Math.min(w/1080,h/1920);
-    document.documentElement.style.setProperty('--s',s);document.body.classList.toggle('desk',wide);}
+    document.documentElement.style.setProperty('--s',s);document.body.classList.toggle('desk',wide);
+    // 52px buttons plus a 20px gap on each side of the zoomed card, and a 700px floor.
+    document.body.classList.toggle('sarrows',w>=700&&w-1080*s>=144);}
+  function syncArrows(){
+    var p=document.querySelector('.sarrow.prev'),n=document.querySelector('.sarrow.next');
+    if(!p||!n)return;
+    p.disabled=at<=0;n.disabled=at>=cards.length-1;
+  }
   function show(n,force){
     var prev=at;
     at=Math.max(0,Math.min(cards.length-1,n));
@@ -144,7 +151,7 @@
     var c=cards[at],dw=dwell(c);glow(c);
     if(prev!==at||force)begin(c,force);
     segs.forEach(function(s,i){s.classList.toggle('done',i<at);s.classList.remove('now');if(i===at){s.style.setProperty('--t',dw/1000+'s');void s.offsetWidth;s.classList.add('now');}});
-    left=dw;arm();
+    left=dw;arm();syncArrows();
   }
   function muted(){return localStorage.getItem('fenWrappedMuted')==='1';}
   function sound(){
@@ -366,9 +373,15 @@
   });
   function release(){clearTimeout(holdT);if(held){held=false;freeze();}}
   addEventListener('pointerup',release);addEventListener('pointercancel',release);
+  // stopPropagation: these sit in #stage, so a click would also hit the
+  // tap-to-advance handler and skip two cards.
+  var prevBtn=document.querySelector('.sarrow.prev'),nextBtn=document.querySelector('.sarrow.next');
+  if(prevBtn)prevBtn.addEventListener('click',function(e){e.stopPropagation();if(started)show(at-1);});
+  if(nextBtn)nextBtn.addEventListener('click',function(e){e.stopPropagation();if(started)show(at+1);});
   stage.addEventListener('click',function(e){
     if(!started)return;
     if(wasHold){wasHold=false;return;} // a hold pauses; letting go is not a tap
+    if(e.target.closest('.sarrow'))return;
     if(e.clientX<innerWidth/3)show(at-1);else if(revealing())finish(cards[at]);else show(at+1);
   });
   var x0=null;

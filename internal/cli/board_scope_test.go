@@ -13,7 +13,7 @@ import (
 	"testing"
 )
 
-func TestQueueReplicasAreIsolatedAndSwitchBackRestoresOriginal(t *testing.T) {
+func TestBoardReplicasAreIsolatedAndSwitchBackRestoresOriginal(t *testing.T) {
 	s := &daemonServices{home: t.TempDir(), user: "owner"}
 	s.config.RuntimeID = "machine-a"
 	a := s.localBoard()
@@ -61,7 +61,7 @@ func TestQueueReplicasAreIsolatedAndSwitchBackRestoresOriginal(t *testing.T) {
 	s.config.RuntimeID = "machine-a"
 	restored := s.localBoard()
 	requests, err = restored.Requests(board.StarterProjectID)
-	// Both are working (no queue order since FEN-332): newest first.
+	// Both are working (no manual order since FEN-332): newest first.
 	if err != nil || len(requests) != 2 || requests[0].Title != "Late A result" || requests[1].Title != "Only A" {
 		t.Fatalf("switch back lost A: %v %v", requests, err)
 	}
@@ -81,7 +81,7 @@ func TestQueueReplicasAreIsolatedAndSwitchBackRestoresOriginal(t *testing.T) {
 	}
 }
 
-func TestQueueNamespaceIncludesEnvironmentOwnerAndComputer(t *testing.T) {
+func TestBoardNamespaceIncludesEnvironmentOwnerAndComputer(t *testing.T) {
 	seen := map[string]bool{}
 	for _, parts := range [][3]string{{"production", "alice", "one"}, {"integration", "alice", "one"}, {"production", "bob", "one"}, {"production", "alice", "two"}} {
 		id := boardNamespace(parts[0], parts[1], parts[2])
@@ -92,7 +92,7 @@ func TestQueueNamespaceIncludesEnvironmentOwnerAndComputer(t *testing.T) {
 	}
 }
 
-func TestLegacyQueueIsPreservedWithoutJoiningNewComputer(t *testing.T) {
+func TestLegacyBoardIsPreservedWithoutJoiningNewComputer(t *testing.T) {
 	home := t.TempDir()
 	legacy := board.Store{Home: home, Role: "local"}
 	if _, err := legacy.AddStarterProject("Old computer", ""); err != nil {

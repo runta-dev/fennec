@@ -244,8 +244,10 @@ func (c *Client) CurrentUser(ctx context.Context) (string, error) {
 	if response.Data.ID == "" {
 		return "", fmt.Errorf("missing user identity")
 	}
-	// Signed-in telemetry carries the account ID (FEN-785, schema 2).
+	// Signed-in telemetry carries the account ID (FEN-785, schema 2) and routes
+	// by the active Runta backend environment (FEN-886).
 	telemetry.SetUser(response.Data.ID)
+	telemetry.SetEnv(c.Endpoint)
 	return response.Data.ID, nil
 }
 func (c *Client) Get(ctx context.Context, id string) (Runtime, error) {

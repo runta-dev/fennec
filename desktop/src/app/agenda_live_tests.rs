@@ -12,40 +12,18 @@ use serde_json::json;
 const PROJECT: &str = "fen470-agenda";
 
 #[gpui::test]
-fn okr_rows_are_structured_visible_and_first(cx: &mut TestAppContext) {
-    let body = "## Working\n- [ ] [O1·KR1] Retry work\n  - [ ] Implement retry (FEN-814)\n## OKR\n- [ ] O1 Reliable work\n  - [ ] KR1 Rescues: 3 → 1\n  - [ ] KR2 Recovery verified\n";
-    let (_, cx) = window_with(cx, "fen814-okr", json!({"id":"AGENDA", "body":body,
-        "sections":[{"title":"OKR", "role":"now", "body":"", "objectives":[{
-            "id":"O1", "title":"Reliable work", "results":[
-                {"id":"O1·KR1", "title":"Rescues", "line":"KR1 Rescues: 3 → 1", "current":"3", "target":"1", "progress":0.5, "done":false},
-                {"id":"O1·KR2", "title":"Recovery verified", "line":"KR2 Recovery verified", "done":false}
-            ]
-        }]}]}));
-    let result = cx.debug_bounds("agenda-kr-O1·KR1").expect("structured KR row");
-    let other = cx.debug_bounds("agenda-kr-O1·KR2").expect("qualitative KR row");
-    let working = cx.debug_bounds("agenda-heading-0").expect("Working heading");
-    assert!(result.top() < other.top() && other.bottom() < working.top());
-    assert!(cx.debug_bounds("agenda-item-2").is_none(), "initiative children start folded");
-    assert!(cx.debug_bounds("agenda-item-5").is_none(), "KR must not also render as a Markdown item");
-}
-
-#[gpui::test]
-fn legacy_headings_render_in_roadmap_order_with_archive_on_shipped(cx: &mut TestAppContext) {
-    let body = "\n# Agenda\n\n## 目标\n\n- Keep things fast\n\n## 最近完成\n\n- [x] Shipped item\n\n## 现在\n\n- [ ] Current priority\n\n## 进行中\n\n- [ ] Agent-driven work\n\n## 后续里程碑\n\n- [ ] Legacy milestone\n\n## 以后\n\n- Deferred idea\n";
-    let (_, cx) = window_with(cx, "fen557-order", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
-    // Blocks: 0 Goal, 1 item, 2 Done, 3 item, 4 Now, 5 item, 6 Working, 7 item, 8 Next, 9 item, 10 Later, 11 item.
+fn four_section_roadmap_renders_in_order_with_archive_on_shipped(cx: &mut TestAppContext) {
+    let body = "\n# Agenda\n\n## 目标\n\n1. Keep things fast\n\n## 已交付\n\n- [x] Shipped item\n\n## 进行中\n\n- [ ] Agent-driven work\n\n## 接下来\n\n- [ ] Next milestone\n";
+    let (_, cx) = window_with(cx, "fen919-order", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    // Blocks: 0 Goal, 1 text, 2 Done, 3 item, 4 Working, 5 item, 6 Next, 7 item.
     let goal = cx.debug_bounds("agenda-heading-0").expect("goal heading");
-    let now = cx.debug_bounds("agenda-heading-4").expect("now heading");
-    let working = cx.debug_bounds("agenda-heading-6").expect("working heading");
-    let next = cx.debug_bounds("agenda-heading-8").expect("next heading");
-    let later = cx.debug_bounds("agenda-heading-10").expect("later heading");
+    let working = cx.debug_bounds("agenda-heading-4").expect("working heading");
+    let next = cx.debug_bounds("agenda-heading-6").expect("next heading");
     let done = cx.debug_bounds("agenda-heading-2").expect("done heading");
     let archive = cx.debug_bounds("agenda-archive").expect("archive button on Shipped");
-    assert!(now.origin.y < goal.origin.y, "OKR before legacy objective drafts");
-    assert!(now.origin.y < working.origin.y, "Priorities before Working");
+    assert!(goal.origin.y < working.origin.y, "Goals before Working");
     assert!(working.origin.y < next.origin.y, "Working before Next");
-    assert!(next.origin.y < later.origin.y, "Next before Backlog");
-    assert!(later.origin.y < done.origin.y, "Backlog before Shipped");
+    assert!(next.origin.y < done.origin.y, "Next before Shipped");
     assert!(archive.center().y >= done.top() && archive.center().y <= done.bottom(), "archive button sits on Shipped heading");
 }
 
@@ -225,8 +203,8 @@ fn nested_task_lists_draw_as_a_tree(cx: &mut TestAppContext) {
         assert_eq!(f32::from(m.size.height), 20.0, "the mark's gutter is one line tall");
         assert_eq!(m.origin.y, t.origin.y, "the mark is level with the first line");
     }
-    assert!(f32::from(t6.size.height) >= 40.0, "the long item wraps: {t6:?}");
-    assert!(t6.origin.x >= m6.origin.x + m6.size.width, "its lines start right of the checkbox, all of them");
+    assert_eq!(f32::from(t6.size.height), 20.0, "the long item stays on one line with ellipsis: {t6:?}");
+    assert!(t6.origin.x >= m6.origin.x + m6.size.width, "its text starts right of the checkbox");
     assert!(cx.debug_bounds("agenda-mark-5").is_none(), "a heading has no mark");
 }
 
@@ -332,11 +310,8 @@ fn narrow_rows_keep_text_and_metadata_readable(cx: &mut TestAppContext) {
     let body = "\n# Agenda\n\n## Now\n\n- [ ] Keep the agenda readable\n  - [x] Event lines follow the request and remain readable in a narrow sidebar (FEN-6)\n  - [x] 议程文字在窄侧栏里保持可读，编号与相对时间完整显示 (FEN-5)\n";
     let (_, cx) = window_with(cx, "fen496-layout", json!({"id": "AGENDA", "body": body}));
     open_fold(cx, "agenda-fold-1");
-    // At 1200px the nested sub-item content box is ~168.5px (below the 180px
-    // preferred body basis), so metadata wraps cleanly below the text. At
-    // 1800px it is ~369px, leaving clear room for the 180px body basis plus
-    // "FEN-6" and "2 days ago" inline (1600px sits at ~302.5px, just 3.5px
-    // shy of keeping "2 days ago" inline).
+    // FEN-934 (#4218): every Roadmap item stays on a single line at all widths;
+    // long titles truncate with an ellipsis while ref and time stay inline on the right.
     for width in [1200.0, 1800.0, 1200.0] {
         cx.simulate_resize(size(px(width), px(1000.0)));
         cx.run_until_parked();
@@ -348,15 +323,12 @@ fn narrow_rows_keep_text_and_metadata_readable(cx: &mut TestAppContext) {
             let text = cx.debug_bounds(text).unwrap();
             let number = cx.debug_bounds(number).unwrap();
             let time = cx.debug_bounds(time).unwrap();
-            assert!(text.size.width >= px(150.0), "body squeezed at {width}: {text:?}");
-            assert!(number.left() >= text.left() && time.right() <= row.right(), "metadata stays inside the row");
-            assert_eq!(number.top(), time.top(), "number and time share a line");
+            assert_eq!(f32::from(text.size.height), 20.0, "title stays single-line at {width}: {text:?}");
+            assert_eq!(f32::from(row.size.height), 20.0, "row stays single-line at {width}: {row:?}");
+            assert!(number.left() >= text.right() && time.right() <= row.right(), "metadata stays inline right of title at {width}");
+            assert_eq!(number.top(), text.top(), "thread number shares the title line at {width}");
+            assert_eq!(time.top(), text.top(), "time shares the title line at {width}");
             assert!(time.left() >= number.right(), "metadata does not overlap");
-            if width == 1200.0 {
-                assert!(number.top() >= text.bottom(), "narrow metadata follows the body");
-            } else {
-                assert_eq!(number.top(), text.top(), "wide rows keep metadata inline");
-            }
         }
     }
 }
@@ -375,7 +347,7 @@ fn only_the_content_scrolls(cx: &mut TestAppContext) {
     assert_eq!(tab.bottom() + px(super::SIDE_LIST_TOP), head.bottom());
     assert_eq!(doc.top(), pane.top(), "the document has no scrolling top gap of its own");
     app.update(cx, |app, cx| {
-        app.queue_scroll.set_offset(point(px(0.0), px(-300.0)));
+        app.list_scroll.set_offset(point(px(0.0), px(-300.0)));
         cx.notify();
     });
     cx.run_until_parked();
@@ -417,6 +389,7 @@ fn running_thread_items_show_spinner_and_update_live(cx: &mut TestAppContext) {
     // Blocks: 0 Priorities, 1 Ship login, 2 FEN-10, 3 FEN-11, 4 FEN-12, 5 FEN-13, 6 FEN-6.
     open_fold(cx, "agenda-fold-1");
 
+    assert!(cx.debug_bounds("agenda-running-1").is_some(), "parent with a running child also shows spinner");
     let spinner = cx.debug_bounds("agenda-running-2").expect("working thread shows spinner");
     assert_eq!(spinner.size, size(px(crate::ui::SPINNER_SIZE), px(crate::ui::SPINNER_SIZE)));
     let mark_running = cx.debug_bounds("agenda-mark-2").expect("running mark gutter");
@@ -445,9 +418,79 @@ fn running_thread_items_show_spinner_and_update_live(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
 
+    assert!(cx.debug_bounds("agenda-running-1").is_some(), "parent keeps spinner while FEN-11 is running");
     assert!(cx.debug_bounds("agenda-running-2").is_none(), "FEN-10 left running -> back to checkbox");
     assert!(cx.debug_bounds("agenda-running-3").is_some(), "FEN-11 started running -> spinner");
     assert!(cx.debug_bounds("agenda-ticked-4").is_some() && cx.debug_bounds("agenda-running-4").is_none(), "FEN-12 resolved -> ticked");
+
+    // Once no child is running, the parent returns to its unchecked checkbox.
+    app.update(cx, |app, cx| {
+        app.requests.insert(
+            project.into(),
+            vec![
+                req(10, "review"),
+                req(11, "review"),
+                req(12, "resolved"),
+                req(13, "working"),
+                req(6, "resolved"),
+            ],
+        );
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agenda-running-1").is_none(), "parent returns to checkbox once no child runs");
+}
+
+/// FEN-934: in Working, a parent with any running child displays the spinner,
+/// spinner items sort to the top, and remaining items sort newest-first by
+/// last-updated time at both parent and child levels. Goals and Next stay in
+/// written order.
+#[gpui::test]
+fn working_section_shows_parent_spinner_and_sorts_running_then_recent(cx: &mut TestAppContext) {
+    let project = "fen934-working-sort";
+    let body = "\n# Agenda\n\n## Goals\n\n- Older goal\n- Newer goal\n\n## Working\n\n- [ ] Older idle\n  - [ ] Idle child (FEN-20)\n- [ ] Newer idle\n  - [x] Done child (FEN-21)\n- [ ] Running parent\n  - [x] Older done (FEN-22)\n  - [ ] Newer review (FEN-23)\n  - [ ] Running child (FEN-24)\n\n## Next\n\n- [ ] Next first\n- [ ] Next second\n";
+    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    let req = |number: u64, status: &str, updated: &str| Request {
+        number,
+        title: format!("Req {number}"),
+        status: status.into(),
+        updated: updated.into(),
+        ..Default::default()
+    };
+    app.update(cx, |app, cx| {
+        app.requests.insert(
+            project.into(),
+            vec![
+                req(20, "review", "2026-12-04T08:00:00Z"),
+                req(21, "resolved", "2026-12-04T11:00:00Z"),
+                req(22, "resolved", "2026-12-04T09:00:00Z"),
+                req(23, "review", "2026-12-04T12:00:00Z"),
+                req(24, "working", "2026-12-04T10:00:00Z"),
+            ],
+        );
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Blocks:
+    // 0 Goals, 1 Older goal, 2 Newer goal
+    // 3 Working
+    // 4 Older idle, 5 FEN-20
+    // 6 Newer idle, 7 FEN-21
+    // 8 Running parent, 9 FEN-22, 10 FEN-23, 11 FEN-24
+    // 12 Next, 13 Next first, 14 Next second
+    assert!(cx.debug_bounds("agenda-running-8").is_some(), "parent of running child shows spinner");
+    assert!(cx.debug_bounds("agenda-running-4").is_none());
+    assert!(cx.debug_bounds("agenda-running-6").is_none());
+
+    open_fold(cx, "agenda-fold-8");
+
+    let y = |cx: &mut VisualTestContext, s: &'static str| cx.debug_bounds(s).unwrap_or_else(|| panic!("{s} drawn")).origin.y;
+    assert!(y(cx, "agenda-item-8") < y(cx, "agenda-item-6"), "running parent sorts above newer idle parent");
+    assert!(y(cx, "agenda-item-6") < y(cx, "agenda-item-4"), "newer idle parent sorts above older idle parent");
+    assert!(y(cx, "agenda-item-11") < y(cx, "agenda-item-10"), "running child sorts above newer review child");
+    assert!(y(cx, "agenda-item-10") < y(cx, "agenda-item-9"), "newer review child sorts above older done child");
+    assert!(y(cx, "agenda-item-1") < y(cx, "agenda-item-2"), "Goals keep written order");
+    assert!(y(cx, "agenda-item-13") < y(cx, "agenda-item-14"), "Next keeps written order");
 }
 
 /// FEN-646: Roadmap items, goals, headings and plain text are read-only and
@@ -520,7 +563,7 @@ fn roadmap_text_is_not_selectable_while_interactive_controls_keep_working(cx: &m
 #[gpui::test]
 fn multiline_roadmap_items_keep_full_height_without_clipping(cx: &mut TestAppContext) {
     let project = "fen646-multiline";
-    let body = "\n# Agenda\n\n## Priorities\n\n- [ ] Starter / Pro 套餐在 Integration 端到端验证通过\n  - [ ] sandbox $30/$50 已生效；首购及升级付款、额度与扩容通过，续费、赠金漏洞和生产只读核查待完成 (FEN-10)\n\n## Working\n\n- [ ] Next section item\n";
+    let body = "\n# Agenda\n\n## Priorities\n\n- [ ] Starter / Pro 套餐在 Integration 端到端验证通过\n  - [ ] sandbox $30/$50 已生效；首购及升级付款、额度与扩容通过，续费、赠金漏洞、发票抬头、退款回滚、团队席位迁移和生产只读核查待完成 (FEN-10)\n\n## Working\n\n- [ ] Next section item\n";
     let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
     app.update(cx, |app, cx| {
         app.requests.entry(project.into()).or_default().push(Request {
@@ -539,21 +582,12 @@ fn multiline_roadmap_items_keep_full_height_without_clipping(cx: &mut TestAppCon
     for width in [1200.0, 1600.0] {
         cx.simulate_resize(size(px(width), px(900.0)));
         cx.run_until_parked();
-        let row = cx.debug_bounds("agenda-item-2").expect("multiline item row");
-        let text = cx.debug_bounds("agenda-text-2").expect("multiline item text");
+        let row = cx.debug_bounds("agenda-item-2").expect("single-line item row");
+        let text = cx.debug_bounds("agenda-text-2").expect("single-line item text");
         let next_heading = cx.debug_bounds("agenda-heading-3").expect("next section heading");
-        assert!(f32::from(text.size.height) >= 60.0, "expected >= 3 lines at width {width}, got {text:?}");
-        assert!(row.top() <= text.top() && row.bottom() >= text.bottom(), "row must enclose full text at width {width}: row={row:?} text={text:?}");
-        assert!(next_heading.top() >= row.bottom(), "next section must not overlap multiline row at width {width}: row={row:?} next={next_heading:?}");
-        app.read_with(cx, |app, cx| {
-            let states = app.agenda.get(project).expect("agenda state").text_states();
-            let (_, state) = states.into_iter().find(|(i, _)| *i == 2).expect("text state for block 2");
-            let tv_bounds = state.read(cx).bounds();
-            assert!(
-                tv_bounds.bottom() <= text.bottom() + px(1.0),
-                "TextView content must not overflow container at width {width}: tv={tv_bounds:?} text={text:?}"
-            );
-        });
+        assert_eq!(f32::from(text.size.height), 20.0, "long item stays single-line at width {width}, got {text:?}");
+        assert!(row.top() <= text.top() && row.bottom() >= text.bottom(), "row must enclose text at width {width}: row={row:?} text={text:?}");
+        assert!(next_heading.top() >= row.bottom(), "next section must not overlap row at width {width}: row={row:?} next={next_heading:?}");
     }
 }
 

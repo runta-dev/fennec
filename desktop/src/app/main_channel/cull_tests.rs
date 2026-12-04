@@ -413,7 +413,7 @@ fn a_glide_to_a_far_message_lands_on_it_built(cx: &mut TestAppContext) {
 }
 
 /// FEN-452's numbers: main-thread time per wheel frame over a real channel
-/// (`FEN452_CHANNEL=<a /main read's JSON>`), every message built vs culled.
+/// (`FEN452_CHANNEL=<a /main read's JSON>`), with culling enabled.
 /// Display-free, so a covered window or a busy screen doesn't skew it.
 /// `cargo test -p fennec-desktop --bin fennec-desktop cull_bench -- --ignored --nocapture`
 #[gpui::test]
@@ -443,8 +443,7 @@ fn cull_bench(cx: &mut TestAppContext) {
         cx.notify();
     });
     cx.run_until_parked();
-    for no_cull in [true, false, true, false] {
-        crate::bench::NO_CULL.store(no_cull, std::sync::atomic::Ordering::Relaxed);
+    for _ in 0..4 {
         notify(&app, cx);
         let mut times = Vec::new();
         // 120 frames of a brisk swipe up, 120 back down.
@@ -460,11 +459,10 @@ fn cull_bench(cx: &mut TestAppContext) {
         eprintln!(
             "FEN452 {} messages, {}: frame mean {mean:.2} ms, p50 {:.2}, p95 {:.2}, max {:.2}, over 8.3 ms {over}/240; last frame built {full}/{items} items",
             count,
-            if no_cull { "every message built" } else { "culled" },
+            "culled",
             times[120],
             times[228],
             times[239],
         );
     }
-    crate::bench::NO_CULL.store(false, std::sync::atomic::Ordering::Relaxed);
 }

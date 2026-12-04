@@ -9,7 +9,7 @@ binding = "ASSETS"
 directory = "../dist/client"
 not_found_handling = "404-page"
 # Release downloads come from R2 (worker.js); everything else is static.
-run_worker_first = ["/download/*", "/connect/ssh", "/connect/ssh/*", "/api/preparation-failure", "/api/telemetry"]
+run_worker_first = ["/download/*", "/connect/ssh", "/connect/ssh/*", "/api/preparation-failure", "/api/telemetry", "/api/push/*"]
 
 # Keep console.log output (POST /api/preparation-failure reports, FEN-702) in
 # Workers Logs; without this they are only visible to a live `wrangler tail`.
@@ -29,10 +29,52 @@ bucket_name = "fennec-releases"
 remote = true
 
 # Usage telemetry (telemetry.js, docs/telemetry.md). Analytics Engine
-# keeps each data point for three months.
+# keeps each data point for three months. Production and integration Runta
+# backends write to separate datasets so metrics never mix (FEN-886).
 [[analytics_engine_datasets]]
 binding = "TELEMETRY"
 dataset = "fennec_telemetry"
+
+[[analytics_engine_datasets]]
+binding = "TELEMETRY_INTEGRATION"
+dataset = "fennec_telemetry_integration"
+
+# Push rate limits (push.js, FEN-849): one PushLimiter Durable Object per
+# phone and per caller IP. The test Worker gets its own objects.
+[[durable_objects.bindings]]
+name = "PUSH_LIMITER"
+class_name = "PushLimiter"
+
+# Download cost guard (cost-guard.js, FEN-876): per-IP DownloadLimiter
+# objects, one UsageMeter for the UTC day's spend, and DOWNLOAD_GUARD's
+# "override" key to force a mode by hand.
+[[durable_objects.bindings]]
+name = "DOWNLOAD_LIMITER"
+class_name = "DownloadLimiter"
+
+[[durable_objects.bindings]]
+name = "USAGE_METER"
+class_name = "UsageMeter"
+
+[[kv_namespaces]]
+binding = "DOWNLOAD_GUARD"
+id = "e4469a07233844a59d30aa1ca171984d"
+
+# GUARD_*_USD: estimated spend of the UTC day at which downloads go to
+# GitHub, then are sent there before anything else runs. UNLIMITED_IPS: the
+# Runta egress address every cloud computer shares (no per-IP limit).
+[vars]
+GUARD_GITHUB_USD = "800"
+GUARD_CLOSED_USD = "900"
+UNLIMITED_IPS = "40.160.72.21"
+
+[[migrations]]
+tag = "fen849-push-limiter"
+new_sqlite_classes = ["PushLimiter"]
+
+[[migrations]]
+tag = "fen876-download-guard"
+new_sqlite_classes = ["DownloadLimiter", "UsageMeter"]
 
 [[routes]]
 pattern = "fennec.runta.com"
@@ -59,3 +101,24 @@ remote = true
 [[env.test.analytics_engine_datasets]]
 binding = "TELEMETRY"
 dataset = "fennec_telemetry_test"
+
+[[env.test.durable_objects.bindings]]
+name = "PUSH_LIMITER"
+class_name = "PushLimiter"
+
+[[env.test.durable_objects.bindings]]
+name = "DOWNLOAD_LIMITER"
+class_name = "DownloadLimiter"
+
+[[env.test.durable_objects.bindings]]
+name = "USAGE_METER"
+class_name = "UsageMeter"
+
+[[env.test.kv_namespaces]]
+binding = "DOWNLOAD_GUARD"
+id = "5a31ab9cf858438bac6bbd8824df9c36"
+
+[env.test.vars]
+GUARD_GITHUB_USD = "800"
+GUARD_CLOSED_USD = "900"
+UNLIMITED_IPS = "40.160.72.21"

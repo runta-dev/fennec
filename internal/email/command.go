@@ -12,8 +12,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-
-	"fennec/internal/monitorutil"
 )
 
 const usage = "usage: fennec-terminal email <gmail-poll|gmail-send> [flags]"
@@ -57,8 +55,8 @@ func pollCommand(ctx context.Context, home string, args []string, stdout io.Writ
 	state := fs.String("state", "", "state file (default: in the monitor's state folder)")
 	allow := fs.String("allow", "", "comma-separated addresses or @domains always kept")
 	block := fs.String("block", "", "comma-separated addresses or @domains always dropped")
-	project := fs.String("project", strings.TrimSpace(os.Getenv("FENNEC_PROJECT")), "project ID for connection updates")
-	watcher := fs.String("watcher", strings.TrimSpace(os.Getenv("FENNEC_TRIGGER")), "monitor name for connection updates")
+	fs.String("project", "", "deprecated compatibility flag")
+	fs.String("watcher", "", "deprecated compatibility flag")
 	dryRun := fs.Int("dry-run", 0, "classify the newest N inbox threads and print the verdicts; records and sends nothing")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -86,25 +84,14 @@ func pollCommand(ctx context.Context, home string, args []string, stdout io.Writ
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
 	res, err := g.Poll(ctx, *state, dir, stdout)
-	connect := func(state, note string) {
-		if *watcher != "" {
-			monitorutil.UpdateWatchersConnection(home, *project, []string{*watcher}, state, note)
-		}
-	}
-	failures := failureStreak(*state, err == nil)
 	switch {
 	case errors.Is(err, ErrSignedOut):
-		connect("reauth", "Google sign-in in the cloud browser has expired")
 		fmt.Fprintln(os.Stderr, "gmail: signed out; waiting for sign-in")
-		return nil
+		return err
 	case err != nil:
 		fmt.Fprintf(os.Stderr, "gmail: %v\n", err)
-		if failures >= 3 {
-			connect("error", monitorutil.OneLine(err.Error(), 200))
-		}
-		return nil
+		return err
 	}
-	connect("connected", "")
 	var skipped []string
 	for why, n := range res.Skipped {
 		skipped = append(skipped, fmt.Sprintf("%s %d", why, n))
@@ -121,23 +108,6 @@ func pollCommand(ctx context.Context, home string, args []string, stdout io.Writ
 		fmt.Fprintln(os.Stderr)
 	}
 	return nil
-}
-
-// failureStreak counts consecutive failed checks next to the state file.
-func failureStreak(statePath string, ok bool) int {
-	path := statePath + ".failures"
-	if ok {
-		os.Remove(path)
-		return 0
-	}
-	var n int
-	if data, err := os.ReadFile(path); err == nil {
-		fmt.Sscan(string(data), &n)
-	}
-	n++
-	_ = os.MkdirAll(filepath.Dir(path), 0o700)
-	_ = os.WriteFile(path, []byte(fmt.Sprint(n)), 0o600)
-	return n
 }
 
 func sendCommand(ctx context.Context, home string, args []string, stdin io.Reader, stdout io.Writer) error {

@@ -32,7 +32,7 @@ func iconStyle(p Project) string {
 		ProjectIconCutoutStroke, watcherIconShapes, strings.Join(ProjectIconColorNames, ", "), DefaultIconColor(p.ID))
 }
 
-// ProjectInfo is what `queue project` prints: the project as people see it in
+// ProjectInfo is what `thread project` prints: the project as people see it in
 // the project list, and whether it still lacks a description or an icon.
 type ProjectInfo struct {
 	ID          string `json:"id"`
@@ -113,17 +113,18 @@ func projectInfoNote(p Project, r Request, command string) string {
 	if p.Icon == "" && !isStarter(p) {
 		missing = append(missing, "no icon")
 	}
-	describe := fmt.Sprintf("%s describe %s %d %s %s", command, p.ID, r.Number, r.Agent, r.Session)
-	icon := fmt.Sprintf("%s icon %s %d %s %s <file.svg> <colour>", command, p.ID, r.Number, r.Agent, r.Session)
+	// FEN-862: the short form; the run handle fills in the rest.
+	describe := ShortCommand + " describe"
+	icon := ShortCommand + " icon <file.svg> <colour>"
 	if len(missing) == 0 {
-		return fmt.Sprintf("Project info: when the person asks you to change this project's description or icon, `%s project %s` shows them, the commands and the icon style.\n", command, p.ID)
+		return fmt.Sprintf("Project info: when the person asks you to change this project's description or icon, `%s project` shows them, the commands and the icon style.\n", ShortCommand)
 	}
-	return fmt.Sprintf("Project info: this project has %s yet. People see the description and icon in the project list, and agents get the description as the queue instructions above. Once you understand what the project is, fill in what is missing:\nDescription (one or two plain sentences on what the project is, at most %d characters, in the language its owner writes in), on stdin:\n%s\nIcon, from an SVG file you write and a colour name:\n%s\n%s\nAfterwards change them only when the person asks or the project clearly changed, and never rewrite a description its owner wrote unless asked. `%s project %s` shows the current ones.\n",
-		strings.Join(missing, " and "), maxDescription, describe, icon, iconStyle(p), command, p.ID)
+	return fmt.Sprintf("Project info: this project has %s yet. People see the description and icon in the project list, and agents get the description as the project instructions above. Once you understand what the project is, fill in what is missing:\nDescription (one or two plain sentences on what the project is, at most %d characters, in the language its owner writes in), on stdin:\n%s\nIcon, from an SVG file you write and a colour name:\n%s\n%s\nAfterwards change them only when the person asks or the project clearly changed, and never rewrite a description its owner wrote unless asked. `%s project` shows the current ones.\n",
+		strings.Join(missing, " and "), maxDescription, describe, icon, iconStyle(p), ShortCommand)
 }
 
-// agentProjectCommand runs `queue project`, `queue describe` and
-// `queue icon`. It reports whether args were one of them.
+// agentProjectCommand runs `thread project`, `thread describe` and
+// `thread icon`. It reports whether args were one of them.
 func agentProjectCommand(s Store, args []string, in io.Reader, w io.Writer) (bool, error) {
 	out := json.NewEncoder(w).Encode
 	switch {

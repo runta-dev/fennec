@@ -9,7 +9,7 @@ import (
 
 // Requests link to each other the way GitHub issues do (THI-103):
 //
-//   - Mentioning another request of the same queue by its reference
+//   - Mentioning another request of the same project by its reference
 //     ("THI-42") in any message is a link. Nothing is stored for it.
 //   - An explicit link is stored on the request that makes it (Links):
 //     "related", or "duplicate" for a request merged into another one.
@@ -24,7 +24,7 @@ const (
 )
 
 // Link is an explicit link from the request that holds it to another request
-// of the same queue.
+// of the same project.
 type Link struct {
 	Number int       `json:"number"`
 	Kind   string    `json:"kind"`
@@ -98,7 +98,7 @@ type edge struct {
 	Sources  []Mention
 }
 
-// edges lists every link among a queue's requests: explicit ones, then
+// edges lists every link among a project's requests: explicit ones, then
 // mentions that no explicit link already covers. Links to requests that do
 // not exist are dropped.
 func edges(p Project, requests map[int]Request) []edge {

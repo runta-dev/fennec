@@ -135,7 +135,7 @@ func readRemoteFennecLogs(alias string, now time.Time, window time.Duration) ([]
 		files = append(files, fmt.Sprintf("$HOME/.config/fennec/logs/fennec-%s.log", day))
 	}
 	script := fmt.Sprintf(
-		`date +%%z; for f in %s; do [ -f "$f" ] && grep -E 'queue sync (failing|recovered)|fennec daemon starting:' "$f"; done; true`,
+		`date +%%z; for f in %s; do [ -f "$f" ] && grep -E '(board|queue) sync (failing|recovered)|fennec daemon starting:' "$f"; done; true`,
 		strings.Join(files, " "),
 	)
 	cmd := exec.Command("ssh", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", alias, script)
@@ -208,14 +208,15 @@ func analyzeStabilityLogs(r io.Reader, from, to time.Time, loc *time.Location) s
 			if cur != nil {
 				cur.HadRestart = true
 			}
-		case strings.Contains(line, "queue sync failing:"):
-			reason := strings.TrimSpace(strings.SplitN(line, "queue sync failing:", 2)[1])
+		case syncLogMarker(line, "failing:") != "":
+			marker := syncLogMarker(line, "failing:")
+			reason := strings.TrimSpace(strings.SplitN(line, marker, 2)[1])
 			if cur == nil {
 				cur = &offlineEpisode{Start: ts, Reasons: []string{reason}}
 			} else {
 				cur.Reasons = append(cur.Reasons, reason)
 			}
-		case strings.Contains(line, "queue sync recovered"):
+		case syncLogMarker(line, "recovered") != "":
 			if cur != nil {
 				cur.End = ts
 				cur.Recovered = true
@@ -258,4 +259,15 @@ func analyzeStabilityLogs(r io.Reader, from, to time.Time, loc *time.Location) s
 		summary.RecoveryP95S = percentile(recoveryDurations, 0.95)
 	}
 	return summary
+}
+
+func syncLogMarker(line, state string) string {
+	// FEN-879 renamed "queue sync" to "board sync" on 2026-12-04; daily logs
+	// written before it keep the old prefix for the 7-day retention (FEN-953).
+	for _, prefix := range []string{"board sync ", "queue sync "} {
+		if strings.Contains(line, prefix+state) {
+			return prefix + state
+		}
+	}
+	return ""
 }

@@ -25,12 +25,17 @@ type RequestKey struct {
 
 // Config controls disk guard thresholds, cache caps, and testable hooks.
 type Config struct {
-	Home                     string
-	MountPath                string
-	TmpDir                   string
-	ThresholdPct             int
-	GoCacheCapMB             int64
-	GoCachePressureCapMB     int64
+	Home                 string
+	MountPath            string
+	TmpDir               string
+	ThresholdPct         int
+	GoCacheCapMB         int64
+	GoCachePressureCapMB int64
+	// SharedGoCaches are Go build caches owned by other accounts on the same
+	// disk (the self-hosted CI runner's HOME is /var/lib/fennec-ci). They count
+	// against the Go budget and are trimmed oldest-first like ~/.cache/go-build,
+	// never removed wholesale, so CI keeps a warm cache.
+	SharedGoCaches           []string
 	CargoTargetCapMB         int64
 	CargoTargetPressureCapMB int64
 	NpmCacheCapMB            int64
@@ -481,8 +486,7 @@ func threadBuildCaches(ctx context.Context, home string) (goCaches, cargoTargets
 			if walkErr != nil || !entry.IsDir() {
 				return nil
 			}
-			readme, _ := os.ReadFile(filepath.Join(path, "README"))
-			if bytes.HasPrefix(readme, []byte("This directory holds cached build artifacts from the Go build system.")) {
+			if isGoBuildCache(path) {
 				goCaches = append(goCaches, path)
 				return filepath.SkipDir
 			}
@@ -499,7 +503,29 @@ func threadBuildCaches(ctx context.Context, home string) (goCaches, cargoTargets
 	return goCaches, cargoTargets, nil
 }
 
-// TrimGoCache enforces a size cap on ~/.cache/go-build by removing oldest entries first.
+const goCacheReadmePrefix = "This directory holds cached build artifacts from the Go build system."
+
+func isGoBuildCache(dir string) bool {
+	readme, _ := os.ReadFile(filepath.Join(dir, "README"))
+	return bytes.HasPrefix(readme, []byte(goCacheReadmePrefix))
+}
+
+// sharedGoCaches returns the configured shared caches that really are Go build
+// caches and are not the user's own cache or a protected path.
+func sharedGoCaches(cfg Config, own string) []string {
+	var out []string
+	for _, dir := range cfg.SharedGoCaches {
+		dir = filepath.Clean(dir)
+		if dir == own || IsProtected(dir, cfg.Home) || !isGoBuildCache(dir) {
+			continue
+		}
+		out = append(out, dir)
+	}
+	return out
+}
+
+// TrimGoCache enforces a size cap on ~/.cache/go-build, shared caches such as
+// the CI runner's, and idle per-thread caches by removing oldest entries first.
 func TrimGoCache(ctx context.Context, cfg Config, activePaths []string, pressure bool) StepResult {
 	cfg = cfg.withDefaults()
 	res := StepResult{Name: "go_cache"}
@@ -531,8 +557,10 @@ func TrimGoCache(ctx context.Context, cfg Config, activePaths []string, pressure
 	}
 	var files []fileEntry
 	var total int64
-	for _, root := range append([]string{cacheDir}, customCaches...) {
-		custom := root != cacheDir
+	shared := sharedGoCaches(cfg, cacheDir)
+	roots := append(append([]string{cacheDir}, shared...), customCaches...)
+	for i, root := range roots {
+		custom := i > len(shared)
 		held := pathInUse(root, activePaths) || (custom && now.Sub(newestModTime(root)) < recentBuildGuard)
 		walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if ctxErr := ctx.Err(); ctxErr != nil {
@@ -973,7 +1001,97 @@ func SelectObsoleteDockerImages(images []DockerImage, inUseIDs map[string]bool, 
 	return drop
 }
 
-// CleanDocker prunes Docker build cache, dangling images, superseded tags, and resolved test images.
+// byocTestPrefixes name the containers and volumes that deploy/byoc tests
+// create. The tests remove them with t.Cleanup, which never runs when the
+// test binary is killed (timeout, cancelled job, OOM, agent interrupt), so a
+// killed run leaks a container, a ~1.6 GB home volume and the image it pins.
+var byocTestPrefixes = []string{"fennec-byoc-test-", "fennec-byoc-e2e-"}
+
+// orphanTestAge is well past the BYOC tests' own -timeout (15m/25m).
+const orphanTestAge = 2 * time.Hour
+
+// DockerObject is a named container or volume with its creation time.
+type DockerObject struct {
+	Name      string
+	CreatedAt time.Time
+}
+
+// SelectOrphanTestObjects returns BYOC test containers or volumes old enough
+// that no live test can own them. Nothing is selected while a byoc test binary
+// runs, and objects with an unknown creation time are kept.
+func SelectOrphanTestObjects(objects []DockerObject, now time.Time, testRunning bool) []string {
+	if testRunning {
+		return nil
+	}
+	var drop []string
+	for _, o := range objects {
+		if !hasAnyPrefix(o.Name, byocTestPrefixes) || o.CreatedAt.IsZero() || now.Sub(o.CreatedAt) < orphanTestAge {
+			continue
+		}
+		drop = append(drop, o.Name)
+	}
+	sort.Strings(drop)
+	return drop
+}
+
+func removeOrphanTestObjects(ctx context.Context, cfg Config, res *StepResult) {
+	if cfg.ProcRunning("byoc.test") {
+		return
+	}
+	now := cfg.Now()
+	var containers []DockerObject
+	if out, err := cfg.RunCmd(ctx, "docker", "ps", "-a", "--filter", "name=fennec-byoc-", "--format", "{{.Names}}\t{{.CreatedAt}}"); err == nil {
+		for _, line := range strings.Split(out, "\n") {
+			if name, created, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok {
+				containers = append(containers, DockerObject{Name: name, CreatedAt: parseDockerTime(created)})
+			}
+		}
+	}
+	for _, name := range SelectOrphanTestObjects(containers, now, false) {
+		if !cfg.DryRun {
+			if _, err := cfg.RunCmd(ctx, "docker", "rm", "-f", name); err != nil {
+				continue
+			}
+		}
+		res.Removed++
+		res.Details = append(res.Details, "rm-orphan-test:"+name)
+	}
+
+	out, err := cfg.RunCmd(ctx, "docker", "volume", "ls", "-q", "--filter", "dangling=true")
+	if err != nil {
+		return
+	}
+	var names []string
+	for _, name := range strings.Fields(out) {
+		if hasAnyPrefix(name, byocTestPrefixes) {
+			names = append(names, name)
+		}
+	}
+	if len(names) == 0 {
+		return
+	}
+	var volumes []DockerObject
+	args := append([]string{"volume", "inspect", "--format", "{{.Name}}\t{{.CreatedAt}}"}, names...)
+	if out, err := cfg.RunCmd(ctx, "docker", args...); err == nil {
+		for _, line := range strings.Split(out, "\n") {
+			if name, created, ok := strings.Cut(strings.TrimSpace(line), "\t"); ok {
+				volumes = append(volumes, DockerObject{Name: name, CreatedAt: parseDockerTime(created)})
+			}
+		}
+	}
+	for _, name := range SelectOrphanTestObjects(volumes, now, false) {
+		if !cfg.DryRun {
+			if _, err := cfg.RunCmd(ctx, "docker", "volume", "rm", name); err != nil {
+				continue
+			}
+		}
+		res.Removed++
+		res.Details = append(res.Details, "volume-rm-orphan-test:"+name)
+	}
+}
+
+// CleanDocker prunes Docker build cache, orphaned BYOC test containers and
+// volumes, dangling images, superseded tags, and resolved test images.
 func CleanDocker(ctx context.Context, cfg Config, statuses map[RequestKey]string, pressure bool) StepResult {
 	cfg = cfg.withDefaults()
 	res := StepResult{Name: "docker"}
@@ -981,6 +1099,8 @@ func CleanDocker(ctx context.Context, cfg Config, statuses map[RequestKey]string
 		res.Skipped = "docker not installed"
 		return res
 	}
+	// Before the image prune, so images pinned only by an orphan go too.
+	removeOrphanTestObjects(ctx, cfg, &res)
 	if !cfg.DryRun {
 		if pressure {
 			_, _ = cfg.RunCmd(ctx, "docker", "builder", "prune", "-af")

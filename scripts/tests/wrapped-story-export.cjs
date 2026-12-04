@@ -18,7 +18,7 @@ const lede = JSON.stringify({x:96,y:865,w:888,h:56.69,base:907,size:42,ls:-1,wei
 const save = button({'data-png': png, 'data-file': 'one.png', 'data-lede': lede});
 const second = button({'data-png': png, 'data-file': 'two.png'});
 const all = button({'data-zip': 'all.zip'});
-const share = button({'data-png': png, 'data-share': 'My Agents Wrapped', 'data-lede': lede});
+const share = button({'data-png': png, 'data-share': 'My Year with Agents', 'data-lede': lede});
 const field = button({});
 const note = {dataset: {base: 'You ship.', greeting: 'you ship.'}};
 const elements = {'.sv':[save,second], '.stage .sv':[save,second], '.sx':[share], '.sa':[all], '.ntext[data-base]':[note]};
@@ -57,7 +57,7 @@ vm.runInNewContext(story, ctx);
 for (const control of [save, second, all, share]) assert.equal(typeof control.click, "function");
 
 async function check() {
-  for (const typed of ['Ke', 'Renée', '  ']) {
+  for (const typed of ['Alex', 'Renée', '  ']) {
     field.value = typed;
     field.input(); // No control bridge, network, navigation or file APIs available.
     const name = typed.trim();

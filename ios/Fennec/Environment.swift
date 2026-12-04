@@ -1,6 +1,7 @@
 import FennecCore
 import Foundation
 import Observation
+import StoreKit
 import SwiftUI
 
 /// The privacy policy on the Fennec website (website/app/privacy), linked from
@@ -15,6 +16,8 @@ enum RuntaEnvironment: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
     var label: String { self == .production ? "Production" : "Integration" }
+    /// Telemetry routing environment (FEN-886): "prod" or "integration".
+    var telemetryEnv: String { self == .integration ? "integration" : "prod" }
     /// Short badge, as in the Mac panel header. Production shows none.
     var badge: String? { self == .production ? nil : "INT" }
     var keychainAccount: String { self == .production ? "runta" : "runta-\(rawValue)" }
@@ -37,6 +40,20 @@ enum RuntaEnvironment: String, CaseIterable, Identifiable {
         get { UserDefaults.standard.string(forKey: "RuntaEnvironment").flatMap { RuntaEnvironment(rawValue: $0) } ?? .production }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "RuntaEnvironment") }
     }
+
+    /// Environment switching is available in Debug and TestFlight builds, never
+    /// in App Store builds (FEN-912).
+    static func allowsEnvironmentSwitch() async -> Bool {
+        #if DEBUG
+        return true
+        #else
+        if let result = try? await AppTransaction.shared,
+           case .verified(let transaction) = result {
+            return transaction.environment == .sandbox
+        }
+        return false
+        #endif
+    }
 }
 
 /// Owns the account and session store for the selected environment and
@@ -47,10 +64,10 @@ final class AppModel {
     private(set) var environment: RuntaEnvironment
     private(set) var auth: RuntaAuth
     private(set) var store: SessionStore {
-        didSet { queues = QueueStore.matching(store, environment: environment) }
+        didSet { projectStore = ProjectStore.matching(store, environment: environment) }
     }
-    /// Queues (THI-124); read only while Show Queues is on.
-    private(set) var queues: QueueStore
+    /// Projects (THI-124); read only while Show Projects is on.
+    private(set) var projectStore: ProjectStore
     /// Example sessions instead of the cloud computer: the App Review demo
     /// (ReviewDemo), or `-PreviewSignedIn YES` in Debug builds.
     private(set) var preview: Bool
@@ -72,6 +89,7 @@ final class AppModel {
         let environment = RuntaEnvironment.saved
         let auth = RuntaAuth(environment: environment)
         self.environment = environment
+        Telemetry.shared.setEnvironment(environment)
         self.auth = auth
         let store = preview ? SessionStore.demo() : SessionStore.live(auth: auth)
         self.store = store
@@ -80,17 +98,31 @@ final class AppModel {
             let board = PerfLaunchConfig.makeBoard()
             self.perfBoard = board
             if PerfLaunchConfig.keyboardEnabled { PerfKeyboardFixture.install(board: board, store: store) }
-            let q = QueueStore(core: nil)
+            let q = ProjectStore(core: nil)
             board.attach(to: q)
             q.selectedID = board.primaryProject
-            self.queues = q
+            self.projectStore = q
         } else {
-            self.queues = QueueStore.matching(store, environment: environment)
+            self.projectStore = ProjectStore.matching(store, environment: environment)
         }
         #else
-        self.queues = QueueStore.matching(store, environment: environment)
+        self.projectStore = ProjectStore.matching(store, environment: environment)
         #endif
         if ReviewDemo.enabled { auth.showDemoProfile(true) }
+        #if DEBUG
+        if let bridge = Telemetry.ownerQABridge {
+            projectStore.boardCaller = { method, path, body in
+                guard let url = URL(string: path, relativeTo: bridge) else { throw URLError(.badURL) }
+                var request = URLRequest(url: url)
+                request.httpMethod = method
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                if let body { request.httpBody = try JSONSerialization.data(withJSONObject: body) }
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+                return data
+            }
+        }
+        #endif
     }
 
     #if DEBUG
@@ -100,10 +132,10 @@ final class AppModel {
         perfBoard = board
         store.core?.close()
         store = SessionStore.demo()
-        let q = QueueStore(core: nil)
+        let q = ProjectStore(core: nil)
         board.attach(to: q)
         q.selectedID = board.primaryProject
-        queues = q
+        projectStore = q
         auth.showDemoProfile(true)
         preview = true
     }
@@ -148,6 +180,7 @@ final class AppModel {
         auth.close()
         let auth = RuntaAuth(environment: environment)
         self.environment = environment
+        Telemetry.shared.setEnvironment(environment)
         self.auth = auth
         self.store = preview ? SessionStore.demo() : SessionStore.live(auth: auth)
         if ReviewDemo.enabled { auth.showDemoProfile(true) }
@@ -155,16 +188,29 @@ final class AppModel {
 }
 
 /// Developer switch, same gesture as the Mac panel: five taps on the Fennec
-/// mark within 1.8 seconds opens the environment picker.
+/// mark within 1.8 seconds opens the environment picker (Debug and TestFlight only).
 struct EnvironmentSwitchGesture: ViewModifier {
     @Environment(AppModel.self) private var app
     @State private var taps: [Date] = []
     @State private var showPicker = false
+    @State private var allowed: Bool = {
+        #if DEBUG
+        true
+        #else
+        false
+        #endif
+    }()
 
     func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
+            .task {
+                if !allowed {
+                    allowed = await RuntaEnvironment.allowsEnvironmentSwitch()
+                }
+            }
             .onTapGesture {
+                guard allowed else { return }
                 let now = Date()
                 taps = (taps + [now]).filter { now.timeIntervalSince($0) < 1.8 }
                 if taps.count >= 5 {

@@ -33,7 +33,7 @@ func TestDiscoveryEvidence(t *testing.T) {
 }
 
 func TestCloudCatalogDoesNotDependOnInstallation(t *testing.T) {
-	expected := []string{"claude", "codex", "pi", "kimi", "zcode", "opencode", "grok", "cursor", "agy", "inkwell"}
+	expected := []string{"claude", "agy", "codex", "pi", "kimi", "zcode", "opencode", "grok", "cursor"}
 	empty := PanelCatalog(nil)
 	if len(empty) != len(expected) {
 		t.Fatal(empty)
@@ -44,7 +44,7 @@ func TestCloudCatalogDoesNotDependOnInstallation(t *testing.T) {
 		}
 	}
 	present := PanelCatalog([]Agent{{ID: "codex", Installed: true, Name: "Codex", Evidence: "executable"}, {ID: "kimi", Installed: true, Name: "Kimi Code", Evidence: "configuration"}})
-	if len(present) != len(expected) || present[1].ID != "codex" || !present[1].Installed || !present[3].Installed || present[3].ID != "kimi" {
+	if len(present) != len(expected) || present[2].ID != "codex" || !present[2].Installed || !present[4].Installed || present[4].ID != "kimi" {
 		t.Fatal("missing or duplicate catalog entries", present)
 	}
 	if got := discoverAt(t.TempDir(), nil, nil); len(got) != 0 {
@@ -76,10 +76,10 @@ func TestPanelListOrdersCodexDesktopFirst(t *testing.T) {
 	os.MkdirAll(filepath.Join(root, "ChatGPT.app/Contents/Resources/codex-cli"), 0700)
 	panel := panelList(nil, []string{root})
 	order := []string{}
-	for _, entry := range panel[:5] {
+	for _, entry := range panel[:6] {
 		order = append(order, entry.ID)
 	}
-	if strings.Join(order, ",") != "codex-desktop,codex,claude,pi,kimi" || !panel[0].Installed || !panel[0].Cloud {
+	if strings.Join(order, ",") != "codex-desktop,codex,claude,agy,pi,kimi" || !panel[0].Installed || !panel[0].Cloud {
 		t.Fatal(order, panel[0])
 	}
 	if absent := panelList(nil, []string{t.TempDir()}); absent[0].ID != CodexDesktopID || absent[0].Installed {
@@ -92,22 +92,7 @@ func TestPanelListOrdersCodexDesktopFirst(t *testing.T) {
 	}
 }
 
-func TestComingSoonFollowsEverySupportedHarness(t *testing.T) {
-	panel := panelList([]Agent{{ID: "gemini", Installed: true}, {ID: "copilot", Installed: true}}, nil)
-	unsupported := false
-	for _, entry := range panel {
-		if !entry.Cloud {
-			unsupported = true
-		} else if unsupported {
-			t.Fatalf("supported harness %s follows Coming soon", entry.ID)
-		}
-	}
-	if !unsupported {
-		t.Fatal("missing Coming soon entries")
-	}
-}
-
-func TestLocalOnlyEntriesRequireInstalledApplicationsOrExecutables(t *testing.T) {
+func TestCatalogExcludesUnsupportedAgents(t *testing.T) {
 	home, apps := t.TempDir(), t.TempDir()
 	bin := filepath.Join(home, "bin")
 	write := func(path, data string, mode os.FileMode) {
@@ -119,49 +104,29 @@ func TestLocalOnlyEntriesRequireInstalledApplicationsOrExecutables(t *testing.T)
 			t.Fatal(err)
 		}
 	}
-	check := func(claude, devin bool) {
-		t.Helper()
-		entries := panelList(discoverAt(home, []string{bin}, []string{apps}), []string{apps})
-		found := map[string]bool{}
-		for _, item := range entries {
-			found[item.ID] = true
-		}
-		if found["claude-desktop"] != claude || found["devin"] != devin {
-			t.Fatalf("unexpected local-only entries: %+v", entries)
-		}
-	}
-	check(false, false)
-	// Configuration remnants and incomplete application bundles are not installs.
-	for _, file := range []string{"Library/Application Support/Claude/claude_desktop_config.json", ".config/devin/config.json", "Library/Application Support/devin/config.json"} {
-		write(filepath.Join(home, file), "{}", 0600)
-	}
 	write(filepath.Join(apps, "Claude.app/Contents/Info.plist"), "plist", 0600)
-	check(false, false)
-	claudeBinary := filepath.Join(apps, "Claude.app/Contents/MacOS/Claude")
-	devinBinary := filepath.Join(bin, "devin")
-	write(claudeBinary, "installed application", 0700)
-	write(devinBinary, "not executable yet", 0600)
-	check(true, false)
-	if err := os.Chmod(devinBinary, 0700); err != nil {
-		t.Fatal(err)
+	write(filepath.Join(apps, "Claude.app/Contents/MacOS/Claude"), "app", 0700)
+	for _, name := range []string{"devin", "gemini", "copilot", "inkwell"} {
+		write(filepath.Join(bin, name), "bin", 0700)
 	}
-	check(true, true)
-	if err := os.Remove(claudeBinary); err != nil {
-		t.Fatal(err)
+	discovered := discoverAt(home, []string{bin}, []string{apps})
+	if len(discovered) != 0 {
+		t.Fatalf("unsupported agents discovered: %+v", discovered)
 	}
-	write(devinBinary, "#!/bin/sh\n# Fennec managed launcher v1\n", 0700)
-	check(false, false)
-}
-
-func TestPanelRejectsLocalOnlyPlaceholdersAndConfigurationEvidence(t *testing.T) {
-	for _, evidence := range []string{"", "configuration"} {
-		for _, installed := range []bool{false, true} {
-			entries := PanelCatalog([]Agent{{ID: "claude-desktop", Installed: installed, Evidence: evidence}, {ID: "devin", Installed: installed, Evidence: evidence}})
-			for _, item := range entries {
-				if item.ID == "claude-desktop" || item.ID == "devin" {
-					t.Fatalf("unverified local entry: %+v", item)
-				}
-			}
+	panel := panelList([]Agent{
+		{ID: "claude-desktop", Installed: true, Evidence: "application"},
+		{ID: "devin", Installed: true, Evidence: "executable"},
+		{ID: "gemini", Installed: true, Evidence: "executable"},
+		{ID: "copilot", Installed: true, Evidence: "executable"},
+		{ID: "inkwell", Installed: true, Evidence: "executable"},
+	}, []string{apps})
+	for _, entry := range panel {
+		if !entry.Cloud {
+			t.Fatalf("unsupported entry in panel: %+v", entry)
+		}
+		switch entry.ID {
+		case "claude-desktop", "devin", "gemini", "copilot", "inkwell":
+			t.Fatalf("removed agent leaked into panel: %+v", entry)
 		}
 	}
 }

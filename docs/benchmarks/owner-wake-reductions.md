@@ -89,7 +89,7 @@ go test ./internal/agents/owner -run '^TestOwnerWakeTokenReplay$' -count=1 -time
 
 The harness selects the latest archived message of each type, truncates channel
 context at that message, and copies project/knowledge/history state into a fresh
-temporary home for every run. It uses the production model/tool loop, but no queue
+temporary home for every run. It uses the production model/tool loop, but no thread
 scheduler or ingestion supervisor is running for those copies. Tools cannot
 launch real request agents or deliver copied-channel posts externally. It sends
 text only, without image payloads. The board is a common frozen snapshot, not a
@@ -137,11 +137,11 @@ it is not a valid independent before/after measurement of this patch.
 Deployed `e929d51a56e62fc25711bcde94152f90b1a86721` at approximately
 2026-12-02 10:08 (UTC+8), built from a clean Git archive with
 `CGO_ENABLED=0 go build -trimpath -ldflags='-s -w'`. Rebased owner/CLI tests and
-`make check` passed. The systemd queue service was active and its running
+`make check` passed. The systemd thread service was active and its running
 executable matched the built SHA-256:
 `d3c0416378188bb8d925919a5d3c0949044dbaa24fc66ba3953041415d8362f8`.
 The digest directory contains `source.txt` recording the source commit. No
-native client code changed in FEN-525; deployment is the cloud queue runtime.
+native client code changed in FEN-525; deployment is the cloud thread runtime.
 
 A concurrent clean deployment subsequently advanced the service to `db31d556`,
 a descendant of `e929d51a` with identical owner/terminal CLI sources and a

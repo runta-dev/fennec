@@ -23,7 +23,7 @@ func TestLinksShowOnBothThreadsAndInTheMirror(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery", Key: "DEL"})
 	a, _ := s.CreateRequest(p.ID, "me", "Sync stalls after restart", "")
-	b, _ := s.CreateRequest(p.ID, "me", "Queue list freezes", "Looks like DEL-1 again")
+	b, _ := s.CreateRequest(p.ID, "me", "Project list freezes", "Looks like DEL-1 again")
 	c, _ := s.CreateRequest(p.ID, "me", "Sync stall, again", "")
 
 	// A mention is a link: DEL-2 mentions DEL-1, DEL-1 shows the backlink.
@@ -111,8 +111,8 @@ func TestAgentLinksAndMergesItsRequest(t *testing.T) {
 	r, _ := s.CreateRequestForAgent(p.ID, "me", "Sync stalls again", "", nil, "codex")
 	old, _ := s.CreateRequest(p.ID, "me", "Sync stalls", "")
 	claimed, _ := s.Request(p.ID, r.Number)
-	prompt := RunPrompt(p, claimed, "fennec-terminal queue")
-	if !strings.Contains(prompt, "projects/"+p.ID+"/threads/") || !strings.Contains(prompt, "fennec-terminal queue merge "+p.ID+" 1 codex calm-fox DEL-<n>") {
+	prompt := RunPrompt(p, claimed, "fennec-terminal thread")
+	if !strings.Contains(prompt, "projects/"+p.ID+"/threads/") || !strings.Contains(prompt, "merge this request into one it repeats") || !strings.Contains(prompt, "`fennec-terminal thread help threads`") || strings.Contains(prompt, " merge "+p.ID) {
 		t.Fatal(prompt)
 	}
 
@@ -125,7 +125,7 @@ func TestAgentLinksAndMergesItsRequest(t *testing.T) {
 		t.Fatal("another run linked the request")
 	}
 	if _, err := run("link", p.ID, "1", "codex", "calm-fox", "FOO-2"); err == nil {
-		t.Fatal("linked a request of another queue")
+		t.Fatal("linked a request of another project")
 	}
 	out, err := run("link", p.ID, "1", "codex", "calm-fox", "del-2")
 	var related []Related
@@ -205,7 +205,7 @@ func TestMentionsShowWhereTheyWereWritten(t *testing.T) {
 	s := testStore(t)
 	p, _ := s.CreateProject(Project{Name: "Delivery", Key: "DEL"})
 	a, _ := s.CreateRequest(p.ID, "me", "Sync stalls", "")
-	b, _ := s.CreateRequest(p.ID, "me", "Queue freezes", "Looks like DEL-1")
+	b, _ := s.CreateRequest(p.ID, "me", "List freezes", "Looks like DEL-1")
 	s.Reply(p.ID, b.Number, "me", "", "Notes\n- waiting on DEL-1 still")
 	// DEL-1 lists DEL-2 once, with both places it was mentioned.
 	related, _ := s.Related(p.ID, a.Number)
@@ -217,7 +217,7 @@ func TestMentionsShowWhereTheyWereWritten(t *testing.T) {
 		t.Fatalf("%+v", related)
 	}
 	thread, _ := os.ReadFile(filepath.Join(s.ThreadsPath(p.ID), "DEL-1.md"))
-	if !strings.Contains(string(thread), "- mentioned by DEL-2 [working] Queue freezes\n  - me, ") || !strings.Contains(string(thread), ": waiting on DEL-1 still\n") {
+	if !strings.Contains(string(thread), "- mentioned by DEL-2 [working] List freezes\n  - me, ") || !strings.Contains(string(thread), ": waiting on DEL-1 still\n") {
 		t.Fatal(string(thread))
 	}
 }

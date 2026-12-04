@@ -72,7 +72,7 @@ func TestWrappedErrorsSayThisDevice(t *testing.T) {
 	f := newWrappedFake(t, []string{"claude"}, "", false)
 	f.io.cacheDir = ""
 	err := runWrapped([]string{"--yes"}, f.io)
-	if err == nil || err.Error() != "fen wrapped: no cache folder on this device; pass --html <dir>" {
+	if err == nil || err.Error() != "fen year: no cache folder on this device; pass --html <dir>" {
 		t.Fatalf("err %v", err)
 	}
 	none := newWrappedFake(t, nil, "y\n", true)
@@ -90,7 +90,7 @@ func TestWrappedErrorsSayThisDevice(t *testing.T) {
 func TestWrappedNonTTYNeedsYes(t *testing.T) {
 	f := newWrappedFake(t, []string{"claude"}, "y\n", false)
 	err := runWrapped(nil, f.io)
-	if err == nil || err.Error() != "fen wrapped: cannot ask for confirmation here; run it in a terminal or pass --yes" || f.collected != 0 {
+	if err == nil || err.Error() != "fen year: cannot ask for confirmation here; run it in a terminal or pass --yes" || f.collected != 0 {
 		t.Fatalf("err %v collected %d", err, f.collected)
 	}
 	want := strings.Join(wrapped.IntroConsent(f.io.goos), "\n") + "\n"
@@ -136,7 +136,7 @@ func TestWrappedConsentPrompt(t *testing.T) {
 			wantLines := []string{
 				"Here's your year in numbers.",
 				"Only counts from your local history. Nothing uploaded, no model calls.",
-				"Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
+				"Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
 			}
 			for _, source := range wrapped.SourceList(tc.goos) {
 				wantLines = append(wantLines, source.Name+": "+source.Paths)
@@ -212,7 +212,7 @@ func TestWrappedYesOpensCachePageAndRebuilds(t *testing.T) {
 	}
 	got := f.stderr.String()
 	for _, want := range []string{"Continue? [Y/n] ", "Codex: no activity in 2026.\n", "Cursor keeps no token counts locally, so token totals are a lower bound.\n",
-		"Cursor keeps no model names locally, so the models card uses your other agents.\n", "No local Chrome found", "Opened your 2026 Wrapped in your browser.\n"} {
+		"Cursor keeps no model names locally, so the models card uses your other agents.\n", "No local Chrome found", "Opened Your Year with Agents 2026 in your browser.\n"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("stderr %q lacks %q", got, want)
 		}
@@ -279,8 +279,8 @@ func TestWrappedSSHPrintsPathAndCopyHint(t *testing.T) {
 		t.Fatal("opened in SSH")
 	}
 	got := f.stderr.String()
-	if !strings.Contains(got, "No browser in this SSH session, so nothing was opened. Your Wrapped is here:\n") ||
-		!strings.Contains(got, "  scp -r devbox:.cache/fennec/wrapped/2026 ./wrapped-2026\n") {
+	if !strings.Contains(got, "No browser in this SSH session, so nothing was opened. Your Year with Agents is here:\n") ||
+		!strings.Contains(got, "  scp -r devbox:.cache/fennec/wrapped/2026 ./year-2026\n") {
 		t.Fatalf("stderr %q", got)
 	}
 }
@@ -304,7 +304,7 @@ func TestWrappedJSONAndFlags(t *testing.T) {
 		t.Fatalf("wrapped help has outdated consent wording")
 	}
 	for _, line := range strings.Split(fenControlHelp, "\n") {
-		if !strings.Contains(line, "fen wrapped [") {
+		if !strings.Contains(line, "fen year [") {
 			continue
 		}
 		if !strings.Contains(line, "read from this device only") || regexp.MustCompile(`(?i)this (computer|machine|mac)\b`).MatchString(line) {
@@ -621,7 +621,7 @@ func TestWrappedAskFlagIsGone(t *testing.T) {
 	if strings.Contains(wrappedUsage, "ask-") {
 		t.Fatalf("usage mentions the flag: %s", wrappedUsage)
 	}
-	if strings.Contains(fenControlHelp, flag) || !strings.Contains(fenControlHelp, "fen wrapped [--yes]") {
+	if strings.Contains(fenControlHelp, flag) || !strings.Contains(fenControlHelp, "fen year [--yes]") {
 		t.Fatal("fen help mentions the flag")
 	}
 }
@@ -822,7 +822,7 @@ func TestWrappedAskQuestionsWhenOneAskableCLIPresent(t *testing.T) {
 
 func TestAskSkipReasonMessages(t *testing.T) {
 	secret := &askRunError{err: errors.New("exit status 2"), exitCode: 2,
-		stderr: "\n  Error: request failed: Authorization: Bearer abc.def.ghi token=sk-live-123456789abcdef cookie=sid=xyz at /Users/kefan/.claude/creds.json\nsecond line\n"}
+		stderr: "\n  Error: request failed: Authorization: Bearer abc.def.ghi token=sk-live-123456789abcdef cookie=sid=xyz at /Users/alex/.claude/creds.json\nsecond line\n"}
 	for _, tc := range []struct {
 		name         string
 		err          error
@@ -846,7 +846,7 @@ func TestAskSkipReasonMessages(t *testing.T) {
 			if !strings.HasPrefix(detail, "exit 2: Error: request failed: ") {
 				t.Errorf("failed detail %q", detail)
 			}
-			for _, leak := range []string{"abc.def", "sk-live", "sid=xyz", "kefan", "creds.json", "second line"} {
+			for _, leak := range []string{"abc.def", "sk-live", "sid=xyz", "alex", "creds.json", "second line"} {
 				if strings.Contains(detail, leak) {
 					t.Errorf("detail leaks %q: %q", leak, detail)
 				}

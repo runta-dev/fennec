@@ -1,0 +1,24 @@
+name: Tailnet isolation QA
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tailnet-isolation-qa
+  cancel-in-progress: false
+jobs:
+  isolated-network:
+    runs-on: [self-hosted, Linux, X64, fennec-ci]
+    timeout-minutes: 30
+    env:
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=2'
+      FENNEC_TEST_MODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Isolated tenant network and transport regression
+        run: fennec-terminal build-exec --platform linux --wait 20m -- sh scripts/check-tailnet-isolation.sh

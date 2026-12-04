@@ -153,7 +153,7 @@ impl DerivedCache {
         let reviews = h.finish();
         let key = (messages.first().map_or(0, |m| m.id), messages.last().map_or(0, |m| m.id), messages.len(), reviews);
         match &self.accepts {
-            Some((k, map)) if *k == key && super::super::panes::cached() => map.clone(),
+            Some((k, map)) if *k == key => map.clone(),
             _ => {
                 let map = std::rc::Rc::new(review_replies(messages));
                 self.accepts = Some((key, map.clone()));
@@ -180,7 +180,7 @@ impl DerivedCache {
             }
             h.finish()
         };
-        let fresh = self.rows.get(&m.id).is_some_and(|d| d.stamp == stamp) && super::super::panes::cached();
+        let fresh = self.rows.get(&m.id).is_some_and(|d| d.stamp == stamp);
         if !fresh {
             let known = m.agent.then(|| known());
             // FEN-316: the owner agent's KEY-n references open those threads.
@@ -213,6 +213,9 @@ impl DerivedCache {
                 .collect();
             let body = if m.agent && m.author == "owner" && matches!(m.notice.as_str(), "reply_failed" | "reply_retrying") {
                 crate::i18n::t(&m.notice).into()
+            } else if m.agent && m.author == "owner" && m.notice == "agent_sign_in" {
+                // FEN-902: no agent account can answer on the cloud computer.
+                crate::i18n::t("channel_sign_in_agent_hint").into()
             } else if !m.agent {
                 // FEN-675: the person's own lines stay as they typed them.
                 super::bubbles::keep_typed_lines(rest).into()

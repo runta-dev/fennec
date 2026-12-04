@@ -12,21 +12,13 @@ import (
 	"testing"
 )
 
-func TestKnowledgeReadRoutes(t *testing.T) {
-	for _, path := range []string{"/v1/projects/fennec-c98514/knowledge/index", "/v1/projects/fennec-c98514/knowledge/index/40", "/v1/projects/fennec-c98514/knowledge/doc/decisions/one"} {
-		if !knowledgeRead.MatchString(path) {
-			t.Fatalf("knowledge read is not bounded: %s", path)
-		}
-	}
-	for _, path := range []string{"/v1/projects/x/knowledge", "/v1/projects/x/knowledge/index/no", "/v1/projects/x/requests/1"} {
-		if knowledgeRead.MatchString(path) {
-			t.Fatalf("unrelated read matched: %s", path)
-		}
-	}
-}
-
 func TestMobileProjectionKeepsDedicatedListChannel(t *testing.T) {
-	for _, path := range []string{"/v1/projects/fennec/requests", "/v1/projects/fennec/requests?view=mobile"} {
+	for _, path := range []string{
+		"/v1/projects/fennec/requests",
+		"/v1/projects/fennec/requests?view=mobile",
+		"/v1/projects/fennec/requests?view=mobile&paged=1&done_limit=20",
+		"/v1/projects/fennec/requests?view=mobile&paged=1&status=resolved&offset=20&limit=30",
+	} {
 		if !requestList.MatchString(path) {
 			t.Fatalf("bulk list lost its dedicated channel: %s", path)
 		}
@@ -79,7 +71,7 @@ func TestBoardReadScriptCompressesAndPreservesFailures(t *testing.T) {
 }
 
 func TestBoardScriptQuotesOnlySafePaths(t *testing.T) {
-	for _, path := range []string{"/v1/projects/demo/ingestions?include_retired=1", "/v1/projects/demo/ingestions/check?before=12&limit=20"} {
+	for _, path := range []string{"/v1/projects/demo/ingestions?include_retired=1", "/v1/projects/demo/ingestions?include_retired=1&view=summary", "/v1/projects/demo/ingestions/check?before=12&limit=20"} {
 		if _, err := boardScript("GET", path); err != nil {
 			t.Fatal(err)
 		}
@@ -104,17 +96,5 @@ func TestBoardErrorKeepsTheBoardsMessage(t *testing.T) {
 	}
 	if got := boardError(errors.New("ssh: handshake failed")).Error(); got != "ssh: handshake failed" {
 		t.Fatalf("got %q", got)
-	}
-}
-
-func TestBoardWireSizeModelsCompressedReadsOnly(t *testing.T) {
-	data := []byte(strings.Repeat(`{"body":"A repeated thread message"}`, 1000))
-	if got := BoardResponseWireSize("GET", data); got >= len(data)/10 || got < 20 {
-		t.Fatalf("invalid compressed size: %d", got)
-	}
-	for _, method := range []string{"POST", "PATCH"} {
-		if got := BoardResponseWireSize(method, data); got != len(data) {
-			t.Fatalf("%s: %d != %d", method, got, len(data))
-		}
 	}
 }

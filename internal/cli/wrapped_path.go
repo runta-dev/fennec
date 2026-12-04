@@ -10,7 +10,7 @@ import (
 	"fennec/internal/launcher"
 )
 
-// Agents Wrapped finds agent CLIs from the fen service process. The desktop
+// Your Year with Agents finds agent CLIs from the fen service process. The desktop
 // app starts that process through launchd with PATH=/usr/bin:/bin:/usr/sbin:
 // /sbin, which misses Homebrew, npm, bun, nvm and the vendors' own install
 // dirs. This file builds ONE augmented PATH, with internal/agentpath, that

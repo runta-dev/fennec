@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fennec/internal/commandstream"
 	"fennec/internal/setup"
 	"fmt"
@@ -54,10 +53,6 @@ func prepareAgentsIndependently(ctx context.Context, agents []setup.Agent, route
 				return
 			}
 			if err := install(ctx, a); err != nil {
-				if errors.Is(err, setup.ErrAgentDistributionUnsupported) {
-					completed <- completion{results: []setup.RouteResult{{Agent: route.Agent, Status: "distribution_unsupported"}}}
-					return
-				}
 				if ctx.Err() != nil {
 					completed <- completion{err: ctx.Err()}
 					return

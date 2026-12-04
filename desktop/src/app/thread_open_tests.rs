@@ -94,7 +94,7 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
             agent: "claude".into(),
             title: String::new(),
             directory: String::new(),
-            queue: "fennec".into(),
+            project: "fennec".into(),
             board_scope: String::new(),
             request: Some(1),
             internal: false,
@@ -766,6 +766,24 @@ fn visible_channel_messages_hide_cached_reply_failures() {
     let visible: Vec<u64> = super::main_channel::visible_channel_messages(&messages, None)
         .into_iter().map(|message| message.id).collect();
     assert_eq!(visible, vec![3, 4]);
+}
+
+#[test]
+fn sign_in_notices_for_unanswered_messages_hide_under_the_local_hint() {
+    // FEN-922: the owner's notice after the person's waiting message and the
+    // channel's own "Sign in to an agent" hint said the same thing twice.
+    let sign_in = |id| MainMessage { id, agent: true, author: "owner".into(), notice: "agent_sign_in".into(), ..Default::default() };
+    let person = |id| MainMessage { id, author: "Fennec Patrol QA".into(), body: "hello".into(), ..Default::default() };
+    let messages = vec![sign_in(1), reply(2, "Answered"), person(3), sign_in(4)];
+    let mut visible = super::main_channel::visible_channel_messages(&messages, None);
+    super::main_channel::hide_sign_in_notices_under_hint(&mut visible, Some(2));
+    let ids: Vec<u64> = visible.into_iter().map(|message| message.id).collect();
+    // The notice before the last answer stays as history.
+    assert_eq!(ids, vec![1, 2, 3]);
+    let mut visible = super::main_channel::visible_channel_messages(&messages, None);
+    super::main_channel::hide_sign_in_notices_under_hint(&mut visible, None);
+    let ids: Vec<u64> = visible.into_iter().map(|message| message.id).collect();
+    assert_eq!(ids, vec![2, 3]);
 }
 
 #[test]

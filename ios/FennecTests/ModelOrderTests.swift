@@ -6,9 +6,12 @@ import XCTest
 @MainActor
 final class ModelOrderTests: XCTestCase {
     func testReadsAndSavesTheOrder() async throws {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         var calls: [(String, String, [String])] = []
         store.boardCaller = { method, path, body in
+            // The store syncs telemetry preferences with its first board call
+            // (40c09372); this test counts only its own calls (FEN-828).
+            if path == "/v1/telemetry/preferences" { return Data("{}".utf8) }
             let providers = (body as? [String: [String]])?["providers"] ?? []
             calls.append((method, path, providers))
             let order = providers.isEmpty ? ["claude", "codex"] : providers

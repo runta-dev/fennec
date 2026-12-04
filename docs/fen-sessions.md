@@ -171,10 +171,10 @@ Run it explicitly with installed binary paths (otherwise it skips):
 fennec-terminal build-exec --platform linux -- env \
   FENNEC_STOP_HERDR="$HOME/.local/bin/herdr-core" \
   FENNEC_STOP_KIMI="$HOME/.local/fennec/agents/bin/kimi" \
-  go test -race ./internal/queuescheduler \
+  go test -race ./internal/threadrunner \
   -run '^TestLiveKimiStopProcessTree$' -count=1 -v
 ```
 
 The log includes before/after PIDs. A saved agent conversation or an agent status
-of `done` is not evidence that its OS process is alive or that its queue thread
+of `done` is not evidence that its OS process is alive or that its thread
 has been marked done; inspect the terminal lifecycle state and process ownership.

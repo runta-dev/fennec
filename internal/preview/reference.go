@@ -12,6 +12,9 @@ type Reference struct {
 	Session string `json:"session"`
 	Ref     string `json:"ref"`
 	Title   string `json:"title,omitempty"`
+	Name    string `json:"name,omitempty"`
+	MIME    string `json:"mime,omitempty"`
+	Size    int64  `json:"size,omitempty"`
 }
 
 var referenceID = regexp.MustCompile(`^pv_[a-f0-9]{32}$`)
@@ -19,7 +22,7 @@ var legacyInline = regexp.MustCompile(`!?\[([^\]\n]*)\]\((?:fennec-preview://|ht
 var unsupportedLegacy = regexp.MustCompile(`!?\[([^\]\n]*)\]\(fennec-preview:[^\s)]*\)|fennec-preview:[^\s)<]*`)
 
 func (r Reference) Valid() bool {
-	return sessionid.Valid(r.Session) && referenceID.MatchString(r.Ref) && len(r.Title) <= 512 && !strings.ContainsAny(r.Title, "\x00\r\n")
+	return sessionid.Valid(r.Session) && referenceID.MatchString(r.Ref) && len(r.Title) <= 512 && !strings.ContainsAny(r.Title, "\x00\r\n") && r.Size >= 0
 }
 
 func ExtractLegacy(text string) (string, []Reference) {

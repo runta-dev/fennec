@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { tasks, sessionState, sessionTitle, type PanelTab } from "./demo-scenario";
+import { tasks, backgroundSessions, sessionState, sessionTitle, type PanelTab } from "./demo-scenario";
 
 type Props = {
   time: number; tab: PanelTab; onTab: (tab: PanelTab) => void;
@@ -52,11 +52,15 @@ export default function FennecPanel(props: Props) {
   useEffect(() => {
     if (!ready) return;
     const p = latest.current;
-    const sessions = tasks.filter((t, i) => p.time >= t.start + 1500 && !p.stopped.includes(i)).map(t => ({
+    const sessions: { address: string; state: string; agent: string; title: string; status: { state: string }; labels: Record<string, string> }[] = tasks.filter((t, i) => p.time >= t.start + 1500 && !p.stopped.includes(i)).map(t => ({
       address: t.session, state: "live", agent: t.command, title: sessionTitle(t, p.time),
       status: { state: sessionState(t, p.time).toLowerCase() },
       labels: { "fennec.session": t.session, "fennec.agent": t.command },
     }));
+    sessions.push(...backgroundSessions.map(s => ({
+      address: s.session, state: "live", agent: s.agent, title: s.title, status: { state: s.state },
+      labels: { "fennec.session": s.session, "fennec.agent": s.agent },
+    })));
     const activity = ["uname -s && /opt/homebrew/bin/go test -race ./...", "cat go.mod hooks.go hooks_test.go AGENTS.md", "/opt/homebrew/bin/go test ./... -run TestRetryDelayEdgeCases -count=1", "git diff --stat"].map((command, i) => ({
       id: "demo-audit-" + i, kind: "exec", command, workdir: "/tmp/fennec-go-demo", decision: "auto_sandbox", blocked: false, timestamp_ms: Date.now() - (i + 1) * 8000,
     }));

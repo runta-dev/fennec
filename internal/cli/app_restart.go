@@ -65,7 +65,7 @@ func appRestartCommand(arguments []string, worker bool) error {
 			defer cancel()
 			_ = exec.CommandContext(ctx, "/bin/launchctl", "remove", label).Run()
 		}()
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 		defer cancel()
 		err = completeAppRestart(ctx,
 			func(ctx context.Context) error {

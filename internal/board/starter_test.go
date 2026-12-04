@@ -19,7 +19,7 @@ func TestStarterProjectOnlyOnNewBoardAndStaysDeleted(t *testing.T) {
 	for _, s := range []Store{a, b} {
 		projects, err := s.Projects()
 		if err != nil || len(projects) != 1 || projects[0].ID != StarterProjectID || projects[0].Name != "My tasks" {
-			t.Fatal("two devices adding the starter should share one queue", projects, err)
+			t.Fatal("two devices adding the starter should share one project", projects, err)
 		}
 	}
 	mine, err := a.CreateProject(Project{Name: "Mine"})
@@ -53,13 +53,13 @@ func TestStarterProjectOnlyOnNewBoardAndStaysDeleted(t *testing.T) {
 	}
 }
 
-func TestStarterProjectSkipsBoardWithQueues(t *testing.T) {
+func TestStarterProjectSkipsBoardWithProjects(t *testing.T) {
 	s := testStore(t)
 	if _, err := s.CreateProject(Project{Name: "Mine"}); err != nil {
 		t.Fatal(err)
 	}
 	if added, err := s.AddStarterProject("My tasks", ""); err != nil || added {
-		t.Fatal("starter added next to an existing queue", added, err)
+		t.Fatal("starter added next to an existing project", added, err)
 	}
 }
 

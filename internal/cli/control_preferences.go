@@ -96,6 +96,8 @@ func (s *daemonServices) handlers(controller *controlplane.Controller) map[strin
 				if _, err := controller.Reconcile(ctx); err != nil {
 					return nil, err
 				}
+			} else if request.Enabled {
+				go refreshCloudModelCatalog(context.Background(), s, controller, nil)
 			}
 			return result, nil
 		},
@@ -150,7 +152,7 @@ func (s *daemonServices) claimRouting(context.Context, json.RawMessage) (any, er
 		return nil, &control.Fault{Code: "not_ready", Message: "Device is not ready"}
 	}
 	store := s.verifiedBoard()
-	if err := publishQueueRouting(s, store); err != nil {
+	if err := publishBoardRouting(s, store); err != nil {
 		return nil, err
 	}
 	r := store.Routing()

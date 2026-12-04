@@ -89,7 +89,7 @@ type Spec struct {
 	LowRatio float64
 	// Start: the first run is not before this time (FEN-441: a watcher
 	// that first checks a day after it is created, or that already checked
-	// before the queue service restarted). Zero runs at the next Check.
+	// before the thread service restarted). Zero runs at the next Check.
 	Start time.Time
 }
 

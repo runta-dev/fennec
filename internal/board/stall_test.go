@@ -35,11 +35,11 @@ func TestStalledRunLeavesRunningAndFreesItsSlot(t *testing.T) {
 	if _, err = store.Stall(p.ID, r.Number, "calm-fox"); !errors.Is(err, ErrConflict) {
 		t.Fatal("stalled twice", err)
 	}
-	queues, err := store.Queue()
+	running, err := store.Running()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if q := queues[0]; q.Working != 0 || len(q.Active) != 0 || len(q.Stalled) != 1 || q.Stalled[0].Number != r.Number {
+	if q := running[0]; q.Working != 0 || len(q.Active) != 0 || len(q.Stalled) != 1 || q.Stalled[0].Number != r.Number {
 		t.Fatalf("stalled run still holds a slot: %+v", q)
 	}
 }

@@ -1,7 +1,6 @@
 package board
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -61,7 +60,7 @@ type IngestionEvent struct {
 
 // IngestionRequest is the person asking for a restart or a probe from a
 // client (FEN-334). The board API runs in another process than the
-// supervisor, so the request waits in the feed until the queue service
+// supervisor, so the request waits in the feed until the thread service
 // takes it (TakeIngestionRequests).
 type IngestionRequest struct {
 	Name   string    `json:"name"`
@@ -86,7 +85,7 @@ type IngestionFeed struct {
 	// finding (thread, status, last activity), so an unchanged finding is
 	// not reported again. Not for clients.
 	Notified map[string]string `json:"notified,omitempty"`
-	// Requests wait for the queue service. Not for clients.
+	// Requests wait for the thread service. Not for clients.
 	Requests []IngestionRequest `json:"requests,omitempty"`
 }
 
@@ -123,6 +122,13 @@ func (s Store) Ingestions(project string) (IngestionFeed, error) {
 	if errors.Is(err, ErrNotFound) {
 		err = nil
 	}
+	active := f.Ingestions[:0]
+	for _, status := range f.Ingestions {
+		if status.Name != AgendaAlignName {
+			active = append(active, status)
+		}
+	}
+	f.Ingestions = active
 	if f.Ingestions == nil {
 		f.Ingestions = []ingestion.Status{}
 	}
@@ -216,7 +222,7 @@ const ingestionRunsKept = 20
 
 // mergeRuns is the runs stored before and the supervisor's, oldest first,
 // the latest ingestionRunsKept. The supervisor keeps its runs in memory, so
-// after the queue service restarts (every deploy) it only has the runs
+// after the thread service restarts (every deploy) it only has the runs
 // since; the stored ones stay (FEN-466: 11 checks showed as one).
 func mergeRuns(stored, now []ingestion.Heartbeat) []ingestion.Heartbeat {
 	// By the instant: a time read back from JSON has no monotonic clock
@@ -264,7 +270,6 @@ func (s Store) DedupFindings(project string, current map[string]string) ([]strin
 // OwnerWake says why an ingestion woke the owner agent; it rides on a quiet
 // channel message, whose Body has the details for the agent.
 type OwnerWake struct {
-	Demand    bool   `json:"demand,omitempty"`
 	Ingestion string `json:"ingestion"`
 	// Kind: "stuck", "gone", "permission", "looping", "conflict" (patrol
 	// findings about a running thread) or "health" (the ingestion itself is
@@ -280,15 +285,8 @@ type OwnerWake struct {
 	Count       int      `json:"count,omitempty"`
 	Other       string   `json:"other,omitempty"`
 	Connections []string `json:"connections,omitempty"`
-	// FEN-442: the version of the watcher's logic that found it, and the
-	// command still running in the thread's session then ("" for none),
-	// so what the finding leads to can be judged later.
-	Version int    `json:"version,omitempty"`
+	// Running is the command still running in the thread's session then ("" for none).
 	Running string `json:"running,omitempty"`
-	// Hush: the person has found this watcher's work unhelpful lately
-	// (its weight is low): act if needed, but post no reply about it of
-	// your own; the watcher review sums it up (FEN-442).
-	Hush bool `json:"hush,omitempty"`
 }
 
 // WakeOwner hands a project's owner agent an ingestion finding: a quiet
@@ -306,15 +304,6 @@ func (s Store) WakeOwnerWith(project string, w OwnerWake, body string, attachmen
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return MainMessage{}, ErrInvalid
-	}
-	// FEN-442: a down-weighted watcher wakes the owner agent hushed, less
-	// often, or not at all (held: no message, no error).
-	if weighed(w) {
-		deliver, hush := s.wakeGate(project, w.Ingestion)
-		if !deliver {
-			return MainMessage{}, nil
-		}
-		w.Hush = hush
 	}
 	if len(body) > MainMaxBody {
 		cut := MainMaxBody - 3
@@ -473,9 +462,9 @@ func (s Store) AttachMain(project string, id int, images []Attachment) error {
 }
 
 // RequestIngestion queues a restart or probe of one of a project's
-// ingestions for the queue service.
+// ingestions for the thread service.
 func (s Store) RequestIngestion(project, name, action string) error {
-	if action != "restart" && action != "probe" && action != "resume" {
+	if action != "restart" && action != "probe" {
 		return ErrInvalid
 	}
 	_, err := s.changeIngestions(project, func(f *IngestionFeed) error {
@@ -490,7 +479,7 @@ func (s Store) RequestIngestion(project, name, action string) error {
 	return err
 }
 
-// TakeIngestionRequests hands the waiting requests to the queue service.
+// TakeIngestionRequests hands the waiting requests to the thread service.
 func (s Store) TakeIngestionRequests(project string) ([]IngestionRequest, error) {
 	f, err := s.Ingestions(project)
 	if err != nil || len(f.Requests) == 0 {
@@ -509,8 +498,7 @@ func (s Store) TakeIngestionRequests(project string) ([]IngestionRequest, error)
 // Nothing is probed or checked to answer it; logs, runs and events come
 // with IngestionDetail when one is opened.
 type IngestionList struct {
-	Integrations []MonitorIntegration `json:"integrations,omitempty"`
-	Ingestions   []ingestion.Status   `json:"ingestions"`
+	Ingestions []ingestion.Status `json:"ingestions"`
 	// Caught is each ingestion's latest finding and what was done about it
 	// (FEN-388), so its card can say "FEN-362 was stuck; sent a follow-up"
 	// without reading the whole feed. Absent when it never found anything.
@@ -525,12 +513,46 @@ type IngestionList struct {
 	Faces map[string]WatcherFace `json:"faces,omitempty"`
 }
 
+type IngestionRow struct {
+	Builtin bool             `json:"builtin"`
+	Name    string           `json:"name"`
+	Title   string           `json:"title"`
+	Health  ingestion.Health `json:"health"`
+}
+
+type IngestionSummary struct {
+	Ingestions []IngestionRow            `json:"ingestions"`
+	Caught     map[string]IngestionCatch `json:"caught,omitempty"`
+	Faces      map[string]WatcherFace    `json:"faces,omitempty"`
+}
+
+func (l IngestionList) Summary() IngestionSummary {
+	out := IngestionSummary{
+		Ingestions: make([]IngestionRow, 0, len(l.Ingestions)),
+		Faces:      l.Faces,
+	}
+	for _, status := range l.Ingestions {
+		out.Ingestions = append(out.Ingestions, IngestionRow{
+			Builtin: status.Builtin, Name: status.Name, Title: status.Title, Health: status.Health,
+		})
+	}
+	if len(l.Caught) > 0 {
+		out.Caught = make(map[string]IngestionCatch, len(l.Caught))
+		for name, caught := range l.Caught {
+			mark := IngestionCatch{Finding: IngestionEvent{ID: caught.Finding.ID}}
+			if caught.Action != nil {
+				mark.Action = &IngestionEvent{ID: caught.Action.ID}
+			}
+			out.Caught[name] = mark
+		}
+	}
+	return out
+}
+
 // WatcherFace is a declared watcher's description and icon for its row.
 type WatcherFace struct {
-	Service      string `json:"service,omitempty"`
-	ServiceTitle string `json:"service_title,omitempty"`
-	What         string `json:"what,omitempty"`
-	Icon         string `json:"icon,omitempty"`
+	What string `json:"what,omitempty"`
+	Icon string `json:"icon,omitempty"`
 	// State is the declaration's (active, retired, …): the detail page
 	// offers Stop only while it is active (FEN-456).
 	State string `json:"state,omitempty"`
@@ -538,12 +560,6 @@ type WatcherFace struct {
 	// page's "View implementation" (FEN-456): today a command trigger's
 	// command; FEN-458's script triggers put their source here.
 	Script string `json:"script,omitempty"`
-	// Connection and ConnectionNote report an external service's connection
-	// state (connected, reauth, disconnected, error) when applicable (FEN-555).
-	Connection     string `json:"connection,omitempty"`
-	ConnectionNote string `json:"connection_note,omitempty"`
-	// ConnectionParts: which parts work and which await login (FEN-689).
-	ConnectionParts []ConnectionPart `json:"connection_parts,omitempty"`
 }
 
 // scriptFaceMax bounds a script shown in the list (prefetched every few
@@ -576,6 +592,10 @@ func scriptFace(src WatchSource) string {
 
 // WithFaces adds the declared watchers' descriptions and icons.
 func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
+	return l.withFaces(f, true)
+}
+
+func (l IngestionList) withFaces(f WatcherFile, scripts bool) IngestionList {
 	for index, st := range l.Ingestions {
 		w := f.Find(st.Name)
 		l.Ingestions[index].Builtin = w == nil
@@ -591,17 +611,18 @@ func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 		if err != nil {
 			icon = ""
 		}
-		service, serviceTitle := monitorService(*w)
-		face := WatcherFace{Service: service, ServiceTitle: serviceTitle, What: w.What, Icon: icon, State: w.State, Connection: w.Connection, ConnectionNote: w.ConnectionNote, ConnectionParts: w.ConnectionParts}
-		switch w.Watch.Kind {
-		case WatchCommand:
-			face.Script = w.Watch.Run
-		case WatchScript:
-			face.Script = scriptFace(w.Watch)
+		face := WatcherFace{What: w.What, Icon: icon, State: w.State}
+		if scripts {
+			switch w.Watch.Kind {
+			case WatchCommand:
+				face.Script = w.Watch.Run
+			case WatchScript:
+				face.Script = scriptFace(w.Watch)
+			}
 		}
 		l.Faces[st.Name] = face
 	}
-	return l.groupIntegrations()
+	return l
 }
 
 // Declared makes the feed follow the project's declared watchers
@@ -695,7 +716,7 @@ func (f IngestionFeed) List() IngestionList {
 	out := IngestionList{Ingestions: make([]ingestion.Status, 0, len(f.Ingestions))}
 	for _, st := range f.Ingestions {
 		st.Logs, st.Runs, st.Output = nil, nil, ""
-		if st.Name == DemandReviewName {
+		if st.Name == DemandReviewName || st.Name == AgendaAlignName || st.Name == "watcher-review" {
 			continue
 		}
 		out.Ingestions = append(out.Ingestions, st)
@@ -732,46 +753,12 @@ func (f IngestionFeed) latestCatch(name string) (IngestionCatch, bool) {
 // IngestionDetail is one ingestion with its events, newest page first
 // (the events before an id, at most a limit; More says older ones exist).
 type IngestionDetail struct {
+	Face   *WatcherFace     `json:"face,omitempty"`
 	Status ingestion.Status `json:"status"`
 	Events []IngestionEvent `json:"events"`
 	More   bool             `json:"more"`
-	// Ledger is its counts and, for the watcher review, Reviews its latest
-	// reviews, newest first (FEN-442).
-	Ledger  *WatcherLedger  `json:"ledger,omitempty"`
-	Reviews []WatcherReview `json:"reviews,omitempty"`
-	// Logic is its versioned logic and what its actions led to, when it
-	// has any (FEN-442).
-	Logic *LogicSummary `json:"logic,omitempty"`
-}
-
-// LogicSummary is a watcher's logic in force and its outcomes per version.
-type LogicSummary struct {
-	Active   int                  `json:"active"`
-	Describe string               `json:"describe,omitempty"`
-	Tally    map[int]VersionTally `json:"tally,omitempty"`
-}
-
-// WithLogic adds the watcher's logic and outcomes.
-func (d IngestionDetail) WithLogic(f WatcherLogicFile) IngestionDetail {
-	tally := f.Tally(d.Status.Name)
-	h := f.Logic[d.Status.Name]
-	if h == nil && len(tally) == 0 {
-		return d
-	}
-	sum := &LogicSummary{Active: 1, Tally: tally}
-	if h != nil {
-		sum.Active = h.Active
-		if v, ok := h.ActiveLogic(); ok {
-			var l PatrolLogic
-			if json.Unmarshal(v.Logic, &l) == nil {
-				sum.Describe = l.Describe()
-			}
-		}
-	} else if d.Status.Name == "board-patrol" {
-		sum.Describe = DefaultPatrolLogic.Describe()
-	}
-	d.Logic = sum
-	return d
+	// Ledger is its counts.
+	Ledger *WatcherLedger `json:"ledger,omitempty"`
 }
 
 // WithLedger adds the watchers' counts from a project's ledger.
@@ -787,20 +774,11 @@ func (l IngestionList) WithLedger(b WatcherBook) IngestionList {
 	return l
 }
 
-// detailReviews is how many reviews the watcher review's modal gets.
-const detailReviews = 20
-
-// WithLedger adds the watcher's counts and, for the watcher review, its
-// latest reviews.
+// WithLedger adds the watcher's counts.
 func (d IngestionDetail) WithLedger(b WatcherBook) IngestionDetail {
 	if e := b.Ledger[d.Status.Name]; e != nil {
 		c := routineLedger(d.Status.Name, *e, b)
 		d.Ledger = &c
-	}
-	if d.Status.Name == WatcherReviewName {
-		for i := len(b.Reviews) - 1; i >= 0 && len(d.Reviews) < detailReviews; i-- {
-			d.Reviews = append(d.Reviews, b.Reviews[i])
-		}
 	}
 	return d
 }

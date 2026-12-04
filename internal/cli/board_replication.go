@@ -5,9 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fennec/internal/board"
-	"fennec/internal/queuescheduler"
 	"fennec/internal/runta"
 	"fennec/internal/terminalstream"
+	"fennec/internal/threadrunner"
 	"fmt"
 	"log"
 	"os"
@@ -18,7 +18,7 @@ import (
 	"time"
 )
 
-func startLocalQueueScheduler(ctx context.Context, s *daemonServices, core *boardLocalCore, exe string, store board.Store, onError func(error)) context.CancelFunc {
+func startLocalThreadRunner(ctx context.Context, s *daemonServices, core *boardLocalCore, exe string, store board.Store, onError func(error)) context.CancelFunc {
 	if core == nil {
 		return func() {}
 	}
@@ -26,16 +26,16 @@ func startLocalQueueScheduler(ctx context.Context, s *daemonServices, core *boar
 		return func() {}
 	}
 	life, cancel := s.boardLifetime(ctx)
-	executor := queueMacExecutor{core: core, home: s.home, exe: exe, store: store}
-	scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: shellArgument(exe) + " queue --scope " + store.Namespace, OnError: onError}
-	go scheduler.Run(life)
+	executor := threadMacExecutor{core: core, home: s.home, exe: exe, store: store}
+	runner := threadrunner.Runner{Store: store, Executor: executor, Command: shellArgument(exe) + " thread --scope " + store.Namespace, OnError: onError}
+	go runner.Run(life)
 	return cancel
 }
 
-func startQueueReplication(ctx context.Context, s *daemonServices) {
+func startBoardReplication(ctx context.Context, s *daemonServices) {
 	store := s.verifiedBoard()
-	if err := publishQueueRouting(s, store); err != nil {
-		log.Printf("queue routing unavailable: %v", err)
+	if err := publishBoardRouting(s, store); err != nil {
+		log.Printf("board routing unavailable: %v", err)
 		return
 	}
 	s.mu.Lock()
@@ -48,15 +48,15 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 	exe, _ := os.Executable()
 	// Restart begins fenced until a fresh replication handshake, preserving runs.
 	if err := store.SetPrimary(false); err != nil {
-		log.Printf("queue state unavailable: %v", err)
+		log.Printf("board state unavailable: %v", err)
 		return
 	}
 	localCoreProgram, hasLocalCore := core.available()
 	if !hasLocalCore {
 		if localCoreProgram != "" {
-			log.Printf("queue execution: local hc not found at %s; skipping local scheduler", localCoreProgram)
+			log.Printf("thread execution: local hc not found at %s; skipping local runner", localCoreProgram)
 		} else {
-			log.Printf("queue execution: local hc not available; skipping local scheduler")
+			log.Printf("thread execution: local hc not available; skipping local runner")
 		}
 	}
 	go func() {
@@ -64,7 +64,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 			if !hasLocalCore {
 				return func() {}
 			}
-			return startLocalQueueScheduler(ctx, s, core, exe, store, func(err error) { log.Printf("queue execution: %v", err) })
+			return startLocalThreadRunner(ctx, s, core, exe, store, func(err error) { log.Printf("thread execution: %v", err) })
 		}
 		stopScheduler := startScheduler(store)
 		defer func() { stopScheduler() }()
@@ -115,7 +115,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 			ready := s.channel != nil && s.brokerReady
 			channel := s.channel
 			s.mu.Unlock()
-			if err := publishQueueRouting(s, store); err != nil {
+			if err := publishBoardRouting(s, store); err != nil {
 				continue
 			}
 			if !ready || !authorized || store.Namespace == "local" {
@@ -159,7 +159,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 				// Without the cloud's cursor every event qualifies, so the first
 				// exchange after a daemon restart would resend the whole journal.
 				// On a slow channel that never fits the step timeout and each
-				// retry starts over, wedging the queue. Learn the cursor first.
+				// retry starts over, wedging the board. Learn the cursor first.
 				outbound.Events, outbound.More = nil, false
 				caughtUp = false
 			}
@@ -208,7 +208,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 				if err == nil {
 					var incoming board.Exchange
 					if json.Unmarshal(raw, &incoming) != nil {
-						err = fmt.Errorf("invalid queue sync reply")
+						err = fmt.Errorf("invalid board sync reply")
 					} else {
 						caughtUp = caughtUp && !incoming.More
 						var local board.Exchange
@@ -216,7 +216,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 						if err == nil {
 							peerSeen = incoming.Seen
 							// Metadata may arrive before its blobs. Executors leave
-							// such requests queued until every original is present.
+							// such requests waiting until every original is present.
 							last = time.Now()
 							_ = store.RecordImageSync(peerSeen, len(incoming.Missing) > 0 || len(local.Missing) > 0)
 							// Push attachments the cloud lacks inline (small, urgent),
@@ -226,7 +226,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 							if len(incoming.Missing) > 0 {
 								images, stopImages := context.WithTimeout(lifecycle, 30*time.Second)
 								if transport.Supports(terminalstream.CapabilityBoardWebP) || !hasWebP(incoming.Missing) {
-									err = syncQueueAttachments(images, remote, store, incoming.Missing, nil)
+									err = syncBoardAttachments(images, remote, store, incoming.Missing, nil)
 								} else {
 									err = fmt.Errorf("cloud service needs WebP image support")
 								}
@@ -255,7 +255,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 					if markErr := store.MarkInitialSyncDone(); markErr != nil {
 						log.Printf("initial sync marker: %v", markErr)
 					}
-					if queueMayClaimPrimary(s.home, store, s.config.Device) {
+					if mayClaimBoardPrimary(s.home, store, s.config.Device) {
 						err = store.SetPrimary(true)
 					} else if store.LocalControl().Primary {
 						// A peer that already holds routing stays non-primary so
@@ -269,11 +269,11 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 				// project (FEN-231), even after two replicas each deleted one
 				// of the last two.
 				if caughtUp && !store.HasProjects() {
-					name, description := starterQueueCopy(s.home)
+					name, description := starterProjectCopy(s.home)
 					if added, e := store.AddStarterProject(name, description, cloudReadyAgents(step, remote)...); e != nil {
-						log.Printf("starter queue: %v", e)
+						log.Printf("starter project: %v", e)
 					} else if added {
-						log.Printf("starter queue added to a board without projects")
+						log.Printf("starter project added to a board without projects")
 					}
 				}
 				if caughtUp {
@@ -286,7 +286,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 						consecutiveTimeouts = 0
 						probeCtx, probeCancel := context.WithTimeout(lifecycle, 3*time.Second)
 						if transport.Probe(probeCtx) != nil {
-							log.Printf("queue sync: resident transport unresponsive after consecutive timeouts; aborting for reconnect")
+							log.Printf("board sync: resident transport unresponsive after consecutive timeouts; aborting for reconnect")
 							transport.Abort()
 						}
 						probeCancel()
@@ -312,7 +312,7 @@ func startQueueReplication(ctx context.Context, s *daemonServices) {
 // stays well inside the 8 s step so a slow link still gets its answer.
 const syncWait = 4 * time.Second
 
-// syncHealth logs queue sync failures and recovery once per change.
+// syncHealth logs board sync failures and recovery once per change.
 type syncHealth struct {
 	reason string
 	since  time.Time
@@ -326,12 +326,12 @@ func (h *syncHealth) failed(reason string) {
 		h.since = time.Now()
 	}
 	h.reason = reason
-	log.Printf("queue sync failing: %s", reason)
+	log.Printf("board sync failing: %s", reason)
 }
 
 func (h *syncHealth) ok() {
 	if h.reason != "" {
-		log.Printf("queue sync recovered after %s", time.Since(h.since).Round(time.Second))
+		log.Printf("board sync recovered after %s", time.Since(h.since).Round(time.Second))
 	}
 	h.reason = ""
 }
@@ -411,7 +411,7 @@ func (p *attachmentPuller) wake(lifecycle context.Context, remote attachmentCall
 				return
 			}
 			pass, stopPass := context.WithTimeout(ctx, 30*time.Second)
-			err := syncQueueAttachments(pass, remote, store, nil, missing)
+			err := syncBoardAttachments(pass, remote, store, nil, missing)
 			stopPass()
 			if err != nil {
 				return
@@ -420,7 +420,7 @@ func (p *attachmentPuller) wake(lifecycle context.Context, remote attachmentCall
 	}()
 }
 
-func syncQueueAttachments(ctx context.Context, remote attachmentCaller, local board.Store, push, pull []board.MissingAttachment) error {
+func syncBoardAttachments(ctx context.Context, remote attachmentCaller, local board.Store, push, pull []board.MissingAttachment) error {
 	var failures []error
 	for _, missing := range push {
 		chunk, err := local.ReadAttachmentChunkSize(missing.Attachment.ID, missing.Offset, 32<<10)
@@ -467,16 +467,16 @@ func syncQueueAttachments(ctx context.Context, remote attachmentCaller, local bo
 	return errors.Join(failures...)
 }
 
-func queueRouting(s *daemonServices, store board.Store) board.Routing {
-	result, _, _ := planQueueRouting(s, store)
+func boardRouting(s *daemonServices, store board.Store) board.Routing {
+	result, _, _ := planBoardRouting(s, store)
 	return result
 }
 
-// planQueueRouting returns the routing to publish, the selection it reflects,
+// planBoardRouting returns the routing to publish, the selection it reflects,
 // and whether this device may publish at all.
-func planQueueRouting(s *daemonServices, store board.Store) (board.Routing, map[string]bool, bool) {
+func planBoardRouting(s *daemonServices, store board.Store) (board.Routing, map[string]bool, bool) {
 	result := store.Routing()
-	if queueTestIsolated(s.home) {
+	if boardTestIsolated(s.home) {
 		return result, nil, false
 	}
 	if store.Namespace != "" && store.Namespace != "local" && !store.InitialSyncDone() {
@@ -508,16 +508,16 @@ func planQueueRouting(s *daemonServices, store board.Store) (board.Routing, map[
 		return result, nil, false
 	}
 	now := routingNow(store)
-	if !queueMayClaimRouting(result, device, now, force) {
+	if !mayClaimBoardRouting(result, device, now, force) {
 		return result, nil, false
 	}
-	return applyQueueRouting(result, device, selected, now, force), selected, true
+	return applyBoardRouting(result, device, selected, now, force), selected, true
 }
 
-// publishQueueRouting writes this device's routing when it may publish and the
+// publishBoardRouting writes this device's routing when it may publish and the
 // content differs. Unchanged routing takes no lock and wakes no replication.
-func publishQueueRouting(s *daemonServices, store board.Store) error {
-	routing, _, ok := planQueueRouting(s, store)
+func publishBoardRouting(s *daemonServices, store board.Store) error {
+	routing, _, ok := planBoardRouting(s, store)
 	if !ok {
 		return nil
 	}
@@ -550,10 +550,10 @@ func routingHasLocations(locations map[string]string) bool {
 	return false
 }
 
-// queueTestIsolated reports whether this process or home directory is marked
+// boardTestIsolated reports whether this process or home directory is marked
 // as an isolated test/QA environment that must never publish shared routing or
 // claim primary execution on a user's board (FEN-697).
-func queueTestIsolated(home string) bool {
+func boardTestIsolated(home string) bool {
 	for _, key := range []string{"FENNEC_TEST_MODE", "FENNEC_ISOLATED_TEST", "FENNEC_NO_ROUTING_PUBLISH"} {
 		switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
 		case "1", "true", "yes":
@@ -568,29 +568,29 @@ func queueTestIsolated(home string) bool {
 	return false
 }
 
-// canPublishQueueRouting reports whether this device may write shared
+// canPublishBoardRouting reports whether this device may write shared
 // routing.json. Cloud-backed boards wait for initial sync so a newly attached
 // device never claims an empty local copy before learning the cloud's owner.
 // Non-owners publish only after the holder's lease is stale (COD-91) unless
 // fen takeover routing forced a claim.
-func canPublishQueueRouting(home string, store board.Store, device string) bool {
-	if queueTestIsolated(home) {
+func canPublishBoardRouting(home string, store board.Store, device string) bool {
+	if boardTestIsolated(home) {
 		return false
 	}
 	if store.Namespace != "" && store.Namespace != "local" && !store.InitialSyncDone() {
 		return false
 	}
-	return queueMayClaimRouting(store.Routing(), device, routingNow(store), false)
+	return mayClaimBoardRouting(store.Routing(), device, routingNow(store), false)
 }
 
-// queueOwnsRouting reports whether this device may rewrite the full agent
+// ownsBoardRouting reports whether this device may rewrite the full agent
 // location map and Device right now (no forced takeover).
-func queueOwnsRouting(existing board.Routing, device string) bool {
-	return queueMayClaimRouting(existing, device, time.Now().UTC(), false)
+func ownsBoardRouting(existing board.Routing, device string) bool {
+	return mayClaimBoardRouting(existing, device, time.Now().UTC(), false)
 }
 
-func queueMayClaimRouting(existing board.Routing, device string, now time.Time, force bool) bool {
-	if queueTestIsolated("") || device == "" {
+func mayClaimBoardRouting(existing board.Routing, device string, now time.Time, force bool) bool {
+	if boardTestIsolated("") || device == "" {
 		return false
 	}
 	if force {
@@ -614,10 +614,10 @@ func refreshRoutingLease(lease string, now time.Time) string {
 	return now.UTC().Format(time.RFC3339)
 }
 
-// applyQueueRouting updates shared routing only for a device that may claim it
+// applyBoardRouting updates shared routing only for a device that may claim it
 // (owner, empty board, stale lease, or explicit fen takeover routing).
 // Non-primary peers leave shared routing unchanged (FEN-697).
-func applyQueueRouting(existing board.Routing, device string, selected map[string]bool, now time.Time, force bool) board.Routing {
+func applyBoardRouting(existing board.Routing, device string, selected map[string]bool, now time.Time, force bool) board.Routing {
 	result := board.Routing{
 		Device:    existing.Device,
 		LeaseAt:   existing.LeaseAt,
@@ -626,7 +626,7 @@ func applyQueueRouting(existing board.Routing, device string, selected map[strin
 	for agent, location := range existing.Locations {
 		result.Locations[agent] = location
 	}
-	if !queueMayClaimRouting(existing, device, now, force) {
+	if !mayClaimBoardRouting(existing, device, now, force) {
 		return result
 	}
 	for agent := range board.Agents {
@@ -638,16 +638,16 @@ func applyQueueRouting(existing board.Routing, device string, selected map[strin
 	return result
 }
 
-// queueMayClaimPrimary is true when this Mac may become the board's local
-// scheduler primary. A newly joined device or isolated test environment must
+// mayClaimBoardPrimary is true when this Mac may become the board's local
+// runner primary. A newly joined device or isolated test environment must
 // not claim primary once the board already has routing or another device owns
 // it; the first non-test device on an empty board still may. A stale lease
 // lets a peer claim primary.
-func queueMayClaimPrimary(home string, store board.Store, device string) bool {
-	if queueTestIsolated(home) {
+func mayClaimBoardPrimary(home string, store board.Store, device string) bool {
+	if boardTestIsolated(home) {
 		return false
 	}
-	return queueMayClaimRouting(store.Routing(), device, routingNow(store), false)
+	return mayClaimBoardRouting(store.Routing(), device, routingNow(store), false)
 }
 
 func shellArgument(value string) string {
@@ -662,21 +662,21 @@ func shellArgument(value string) string {
 	return out + "'"
 }
 
-type queueMacExecutor struct {
+type threadMacExecutor struct {
 	core      *boardLocalCore
 	home, exe string
 	store     board.Store
 }
 
-func (e queueMacExecutor) board() board.Store {
+func (e threadMacExecutor) board() board.Store {
 	if e.store.Home != "" {
 		return e.store
 	}
 	return board.Store{Home: e.home, Role: "local"}
 }
 
-func (e queueMacExecutor) List(ctx context.Context) ([]queuescheduler.Session, error) {
-	raw, err := e.core.call(ctx, "terminal.list", queuescheduler.ListAll)
+func (e threadMacExecutor) List(ctx context.Context) ([]threadrunner.Session, error) {
+	raw, err := e.core.call(ctx, "terminal.list", threadrunner.ListAll)
 	if err != nil {
 		return nil, err
 	}
@@ -695,11 +695,11 @@ func (e queueMacExecutor) List(ctx context.Context) ([]queuescheduler.Session, e
 	if json.Unmarshal(raw, &list) != nil {
 		return nil, fmt.Errorf("invalid local terminal listing")
 	}
-	out := []queuescheduler.Session{}
+	out := []threadrunner.Session{}
 	for _, t := range list.Terminals {
-		s := queuescheduler.NewSession(t.Labels["fennec.session"], t.Address, t.State, t.Title, t.Status, t.Records, t.StatusMS)
+		s := threadrunner.NewSession(t.Labels["fennec.session"], t.Address, t.State, t.Title, t.Status, t.Records, t.StatusMS)
 		s.Cwd = t.Cwd
-		s.Project = t.Labels["fennec.queue"]
+		s.Project = board.LabelProject(t.Labels)
 		s.Request, _ = strconv.Atoi(t.Labels["fennec.request"])
 		out = append(out, s)
 	}
@@ -707,19 +707,19 @@ func (e queueMacExecutor) List(ctx context.Context) ([]queuescheduler.Session, e
 }
 
 // Query calls this Mac's herdr-core (types answers, THI-176).
-func (e queueMacExecutor) Query(ctx context.Context, method string, params any) (json.RawMessage, error) {
+func (e threadMacExecutor) Query(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	return e.core.call(ctx, method, params)
 }
-func (e queueMacExecutor) End(ctx context.Context, address string) error {
+func (e threadMacExecutor) End(ctx context.Context, address string) error {
 	_, err := e.core.call(ctx, "terminal.kill", map[string]any{"terminal": address})
 	return err
 }
-func (e queueMacExecutor) Start(ctx context.Context, p board.Project, request board.Request, prompt board.Prompt) error {
+func (e threadMacExecutor) Start(ctx context.Context, p board.Project, request board.Request, prompt board.Prompt) error {
 	terminal, continued, err := e.continueThread(ctx, p.ID, request.Number)
 	if err != nil {
 		return err
 	}
-	return queuescheduler.SendRequest(ctx, e.board(), e.core.call, terminal.Address, request, prompt.For(continued))
+	return threadrunner.SendRequest(ctx, e.board(), e.core.call, terminal.Address, request, prompt.For(continued))
 }
 
 // cloudReadyAgents is the agents ready on the cloud computer (its
@@ -730,7 +730,7 @@ func cloudReadyAgents(ctx context.Context, remote boardClient) []string {
 	defer cancel()
 	raw, err := remote.call(ctx, "GET", agentsPath, nil)
 	if err != nil {
-		log.Printf("starter queue: cloud agents: %v", err)
+		log.Printf("starter project: cloud agents: %v", err)
 		return nil
 	}
 	return parseReadyAgents(raw)

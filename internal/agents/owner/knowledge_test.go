@@ -61,9 +61,11 @@ func TestTasteAndGoalShapeThePrompt(t *testing.T) {
 		!strings.Contains(text, "## GLOBAL_TASTE (the person's taste in all their projects)\n(empty so far)\n## TASTE.md (this project's own taste; it wins over GLOBAL_TASTE where they differ)\n(empty so far)\n## AGENDA.md (your agenda for this project)\n(empty so far)\n") {
 		t.Fatalf("first prompt:\n%s", text)
 	}
-	s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.AgendaDoc, Action: board.KnowledgeAppend, Section: "OKR", Text: "- [ ] Idle CPU: 5% → under 1%", Why: "w"})
+	if _, _, err := s.EditKnowledge(p.ID, board.KnowledgeEdit{ID: board.AgendaDoc, Action: board.KnowledgeAppend, Section: "Goals", Text: "1. Responsive desktop", Why: "w"}); err != nil {
+		t.Fatal(err)
+	}
 	know := r.knowledgeContext(p.ID)
-	if !strings.Contains(know, "## AGENDA.md (your agenda for this project)\n# Agenda\n## OKR\n- [ ] Idle CPU: 5% → under 1%\n## Working\n## Next\n## Backlog\n## Shipped\n") || strings.Contains(know, "description:") {
+	if !strings.Contains(know, "## AGENDA.md (your agenda for this project)\n# Agenda\n## Goals\n1. Responsive desktop\n## Working\n## Next\n") || strings.Contains(know, "description:") {
 		t.Fatalf("context:\n%s", know)
 	}
 	// A kept conversation gets them again only when they changed.
@@ -152,7 +154,7 @@ func TestGlobalTasteIsShared(t *testing.T) {
 func TestSystemPromptNamesTheKnowledgeTool(t *testing.T) {
 	sp := systemPrompt
 	if !strings.Contains(sp, "- knowledge: ") || !strings.Contains(sp, "Taste and agenda:") ||
-		!strings.Contains(sp, "Five sections") || strings.Contains(sp+demandGuide, "GOAL") {
+		!strings.Contains(sp, "Three sections") || strings.Contains(sp+demandGuide, "GOAL") {
 		t.Fatal("system prompt doesn't describe the knowledge tool")
 	}
 	found := false

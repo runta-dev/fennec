@@ -9,6 +9,7 @@ import (
 	"fennec/internal/runta"
 	"fennec/internal/sandbox"
 	"fennec/internal/syncengine"
+	"fennec/internal/telemetry"
 	"fmt"
 	"os"
 	"os/exec"
@@ -30,10 +31,8 @@ type desktopSettings struct {
 	changed chan struct{}
 }
 type desktopPreferences struct {
-	Revision uint64 `json:"revision"`
-	Magpie   bool   `json:"magpie"`
-	// MagpieOffAgents keep their own accounts and models while Magpie serves
-	// every other agent; the Settings switch above still turns all of it off.
+	Revision        uint64   `json:"revision"`
+	Magpie          bool     `json:"magpie"`
 	MagpieOffAgents []string `json:"magpie_off_agents,omitempty"`
 	NoAutoUpdate    bool     `json:"no_auto_update,omitempty"`
 	UpdateSkip      string   `json:"update_skip,omitempty"`
@@ -84,8 +83,6 @@ type desktopPreferences struct {
 	WrappedGeneratedAt string `json:"wrapped_generated_at,omitempty"`
 }
 
-// magpieFor reports whether Magpie serves agent: on in Settings, not turned off
-// for this agent, and not an agent that always keeps its own account.
 func (p desktopPreferences) magpieFor(agent string) bool {
 	return p.Magpie && !agentcmd.NativeOnly(agent) && !slices.Contains(p.MagpieOffAgents, agent)
 }
@@ -172,6 +169,16 @@ func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSe
 			}
 			settings.value = value
 		}
+	}
+	// Magpie has no switch (FEN-843): it serves every agent wherever it is
+	// installed, and saved opt-outs are dropped. Without Magpie the computer
+	// keeps its own accounts, as before FEN-843; cloud preparation must not
+	// require Magpie (FEN-828).
+	if want := installed(); settings.value.Magpie != want || len(settings.value.MagpieOffAgents) != 0 {
+		settings.value.Magpie = want
+		settings.value.MagpieOffAgents = nil
+		settings.value.Revision++
+		_ = writePublicJSON(settings.path, settings.value)
 	}
 	return settings
 }
@@ -393,23 +400,14 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			return s.value, nil
 		}
 		next := s.value
-		if request.Magpie != nil && !importing {
-			next.Magpie = *request.Magpie
-		}
+		// Magpie follows its installation (newDesktopSettingsWithMagpie); a
+		// client can't switch it.
+		next.MagpieOffAgents = nil
 		if request.MagpieAgent != nil && !importing {
 			id := request.MagpieAgent.Agent
 			if !slices.Contains(agent.CloudAgentIDs(), id) || agentcmd.NativeOnly(id) {
 				return nil, &control.Fault{Code: "invalid_params", Message: "Unsupported agent"}
 			}
-			off := slices.DeleteFunc(slices.Clone(next.MagpieOffAgents), func(v string) bool { return v == id })
-			if !request.MagpieAgent.Enabled {
-				off = append(off, id)
-				slices.Sort(off)
-			}
-			if len(off) == 0 {
-				off = nil
-			}
-			next.MagpieOffAgents = off
 		}
 		if request.AutoUpdate != nil && !importing {
 			next.NoAutoUpdate = !*request.AutoUpdate
@@ -528,6 +526,11 @@ func (s *desktopSettings) set(importing bool) control.Handler {
 			return nil, err
 		}
 		s.value = next
+		if request.Environment != nil && !importing {
+			if resolved, err := runta.ResolveEnvironment(next.Environment); err == nil {
+				telemetry.SetEnv(resolved.API)
+			}
+		}
 		s.notifyLocked()
 		return next, nil
 	}

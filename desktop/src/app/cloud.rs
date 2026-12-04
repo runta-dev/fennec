@@ -54,6 +54,26 @@ impl FennecWindow {
                         }
                     })
                     .await;
+                let account = cx
+                    .background_spawn(async { crate::control::call("account.status", json!({})).ok() })
+                    .await;
+                let signed_out = account.as_ref().is_some_and(|account| account["status"] == "signed_out");
+                if let Some(account) = account
+                    && this.update(cx, |this, cx| {
+                        if generation != this.cloud_generation {
+                            return;
+                        }
+                        let admission = account["error"].as_str().filter(|code| {
+                            signed_out && matches!(*code, "access_approval_required" | "approved_access_required" | "account_access_blocked")
+                        }).map(str::to_owned);
+                        if this.login_admission != admission {
+                            this.login_admission = admission;
+                            cx.notify();
+                        }
+                    }).is_err()
+                {
+                    break;
+                }
                 let mut next = None;
                 match result {
                     Ok(mut listing) if listing["loaded"] == true => {
@@ -78,16 +98,12 @@ impl FennecWindow {
                         }
                     }
                     _ => {
-                        let signed_out = cx
-                            .background_spawn(async {
-                                crate::control::call("account.status", json!({}))
-                                    .ok()
-                                    .is_some_and(|v| v["status"] == "signed_out")
-                            })
-                            .await;
                         if signed_out
                             && this
                                 .update_in(cx, |this, window, cx| {
+                                    if generation != this.cloud_generation {
+                                        return;
+                                    }
                                     this.set_cloud_listing(json!({"terminals":[]}), window, cx);
                                 })
                                 .is_err()
@@ -484,7 +500,7 @@ impl FennecWindow {
                         });
                     }
                     this.set_cloud_listing(listing, window, cx);
-                    // FEN-106: back to the queue, not into another terminal.
+                    // FEN-106: back to the project, not into another terminal.
                     if this.route.is_none() {
                         this.go_home(window, cx);
                     }

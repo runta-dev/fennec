@@ -28,9 +28,15 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"sync"
 	"syscall"
 	"time"
 )
+
+// relayDrainLimit bounds how long a stopping daemon waits for in-flight Mac
+// relay SSH commands and file transfers to complete before tearing down the
+// transport and process groups (FEN-863), within the LaunchAgent exit timeout.
+var relayDrainLimit = 45 * time.Second
 
 func controlSocket() (string, error) {
 	home, err := os.UserHomeDir()
@@ -87,21 +93,32 @@ func serveControl(arguments []string) error {
 	stackdump.Install(ctx, filepath.Join(home, ".config/fennec/logs"))
 	manager, services, controller := newControlApplication(ctx, home, executable)
 	defer func() { cancel(); services.close() }()
-	// A stop request (launchctl bootout when Fennec is upgraded or restarted)
-	// first lets ChatGPT's requests in flight finish over the still-open cloud
-	// link, then stops everything; a second signal stops at once.
+	draining := make(chan struct{})
 	go func() {
 		select {
 		case <-signals.Done():
 			stopSignals()
-			services.chatgpt.drain(chatgptDrainLimit)
+			log.Printf("fennec daemon stopping: pid=%d build=%.12s version=%s reason=signal", os.Getpid(), control.BuildID(), updater.BundleVersion(updater.BundlePath(executable)))
+			_ = control.MarkRestarting(socket)
+			close(draining)
+			var drainWait sync.WaitGroup
+			drainWait.Add(2)
+			go func() {
+				defer drainWait.Done()
+				services.chatgpt.drain(chatgptDrainLimit)
+			}()
+			go func() {
+				defer drainWait.Done()
+				services.drainRelay(relayDrainLimit)
+			}()
+			drainWait.Wait()
 			cancel()
 		case <-ctx.Done():
 		}
 	}()
 	// Acquire the control socket before any Keychain access so competing starts
 	// cannot create duplicate system authorization prompts.
-	return control.Serve(ctx, socket, controller.Handlers(), func() {
+	return control.ServeWithDrain(ctx, draining, socket, controller.Handlers(), func() {
 		installComputerServer(ctx, services)
 		if err := refreshInstalledLaunchers(home, executable); err != nil {
 			_ = writePublicJSON(filepath.Join(home, ".config/fennec/diagnostics/launchers.json"), map[string]string{"error": err.Error()})
@@ -156,7 +173,7 @@ func callControl(arguments []string, input io.Reader, output io.Writer) error {
 			return fmt.Errorf("invalid JSON parameters")
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 65*time.Second)
 	defer cancel()
 	if err := ensureControl(ctx); err != nil {
 		return err

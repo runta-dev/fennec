@@ -39,7 +39,7 @@ func TestFixActivityOfALegacyCheckOnlyOnChange(t *testing.T) {
 	}
 }
 
-// FEN-466: the supervisor keeps runs in memory, so after the queue service
+// FEN-466: the supervisor keeps runs in memory, so after the thread service
 // restarts it reports only the runs since; the stored ones are kept (11
 // checks showed as one).
 func TestIngestionRunsOutliveARestart(t *testing.T) {

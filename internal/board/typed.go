@@ -1,7 +1,6 @@
 package board
 
 import (
-	"fmt"
 	"strings"
 	"time"
 )
@@ -16,32 +15,15 @@ type Typed struct {
 	At     time.Time
 }
 
-// SessionInput reports whether text in the agent's log is something Fennec
-// typed into the session itself rather than the person: a run, follow-up or
-// steer prompt (each names this request's reply command), a Fennec event, or
-// a thread message or answer typed in on the person's behalf.
-func SessionInput(p Project, r Request, text string, at time.Time) bool {
-	text = strings.TrimSpace(text)
-	if strings.Contains(text, fmt.Sprintf(" reply %s %d ", p.ID, r.Number)) || strings.HasPrefix(text, "<fennec-event") {
-		return true
-	}
-	if r.Answer != nil && strings.TrimSpace(r.Answer.Text) == text {
-		return true
-	}
-	for _, m := range r.Messages {
-		if !m.InSession && m.Agent == "" && strings.TrimSpace(m.Body) == text && !m.At.After(at.Add(time.Minute)) && at.Sub(m.At) < 10*time.Minute {
-			return true
-		}
-	}
-	return false
-}
+// Fennec's own input into a session is recognised by the deliveries it
+// journals (SentByFennec, sent.go), not here (FEN-937).
 
 // TypedInSession puts messages the person typed straight into a request's
 // session into its thread (FEN-279), so the thread stays the whole
 // conversation. They already reached the agent, so they count as input of
 // the session's run and are never typed in again. A request the agent had
 // handed back (in review, needs you, failed, done) is running again: the
-// agent is working on what was typed, and its next `queue reply` (same run
+// agent is working on what was typed, and its next `thread reply` (same run
 // token) reports back as usual. Messages already recorded are skipped, so a
 // repeated read changes nothing.
 func (s Store) TypedInSession(project string, n int, session string, typed []Typed) (Request, bool, error) {
@@ -54,7 +36,7 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
 	if err != nil {
 		return r, false, err
 	}
-	if r.Session == "" || r.ExecutionSession() != session || len(r.Runs) == 0 || r.Status == LegacyQueued {
+	if r.Session == "" || r.ExecutionSession() != session || len(r.Runs) == 0 {
 		return r, false, ErrConflict
 	}
 	author := r.Author
@@ -111,12 +93,12 @@ func (s Store) TypedInSession(project string, n int, session string, typed []Typ
 	case r.Stalled():
 		// The agent works again on what was typed (see ConfirmStarted).
 		run.InputUIDs = append(run.InputUIDs, uids...)
-		r.Status, r.Failure = Working, ""
+		r.Status, r.Failure, r.FailureCode = Working, "", ""
 		run.State, run.Finished = "running", nil
 		clearQuestion(&r)
 	default:
 		r.Runs = append(r.Runs, Run{ID: r.Session, Agent: r.Agent, InputUIDs: uids, InputAfter: r.Delivered - len(uids), Session: session, Location: r.RunLocation, State: "running", Started: now})
-		r.Status, r.Failure = Working, ""
+		r.Status, r.Failure, r.FailureCode = Working, "", ""
 		r.Closed, r.Reclaim = nil, false
 		r.DoneAt = nil
 		clearQuestion(&r)

@@ -365,7 +365,7 @@ func TestSetupUsesExistingMonitorRuntime(t *testing.T) {
 	if monitor != nil && !strings.Contains(monitor.Watch.Run, shellQuote(filepath.Join(home, ".fen", "linear", "bin", "fennec-terminal"))) {
 		t.Fatalf("monitor uses a mutable installation path: %s", monitor.Watch.Run)
 	}
-	if monitor == nil || monitor.Connection != "connected" || monitor.Service != "linear" || monitor.State != board.WatcherActive || !strings.Contains(monitor.Watch.Run, "--title-contains 'Fennec'") {
+	if monitor == nil || monitor.State != board.WatcherActive || !strings.Contains(monitor.Watch.Run, "--title-contains 'Fennec'") {
 		t.Fatalf("invalid monitor: %+v", monitor)
 	}
 	if err := client.Setup(context.Background(), home, project.ID, "linear-feedback", ConfigPath(home), testTeam, "", "", "Fennec", io.Discard); err == nil {

@@ -35,6 +35,30 @@ func watcherProject(t *testing.T) (Store, Project) {
 	return s, p
 }
 
+func TestCreateWatchersBeyondFormerProjectLimit(t *testing.T) {
+	store, project := watcherProject(t)
+	for index := 1; index <= 25; index++ {
+		name := "recheck-" + strconv.Itoa(index)
+		message, err := store.ProposeWatcher(project.ID, ProposeCreate, recheck(name), "Check the deploy", 0)
+		if err != nil {
+			t.Fatalf("create watcher %d: %v", index, err)
+		}
+		if proposal := card(t, store, project, message.ID); proposal.State != ProposalStarted {
+			t.Fatalf("watcher %d did not start: %+v", index, proposal)
+		}
+	}
+	file, err := store.Watchers(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := len(file.Active()); got != 25 {
+		t.Fatalf("active watchers = %d, want 25", got)
+	}
+	if _, err := store.ProposeWatcher(project.ID, ProposeCreate, recheck("recheck-21"), "Duplicate", 0); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("duplicate watcher: %v", err)
+	}
+}
+
 func TestSpanReadsDaysAndWritesThemBack(t *testing.T) {
 	for in, want := range map[string]time.Duration{"7d": 7 * 24 * time.Hour, "1d12h": 36 * time.Hour, "90m": 90 * time.Minute, "2h30m": 150 * time.Minute, "": 0} {
 		got, err := ParseSpan(in)
@@ -123,9 +147,6 @@ func TestCreateStartsAtOnceWithANotice(t *testing.T) {
 	if _, err := s.DecideWatcher(p.ID, m.ID, DecideReject, "shiqi", ""); !errors.Is(err, ErrDecided) {
 		t.Fatalf("rejecting a notice (Stop is its only button): %v", err)
 	}
-	if book, _ := s.WatcherBook(p.ID); book.Ledger["fen-1-recheck"] != nil && len(book.Ledger["fen-1-recheck"].Feedback) != 0 {
-		t.Fatalf("starting is no feedback: %+v", book)
-	}
 }
 
 func TestStopIsKeptAndCountsAgainstTheWatcher(t *testing.T) {
@@ -158,12 +179,6 @@ func TestStopIsKeptAndCountsAgainstTheWatcher(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join(s.KnowledgePath(p.ID), "watcher-proposals-rejected.md"))
 	if err != nil || !strings.Contains(string(data), "部署后我自己会看") || !strings.Contains(string(data), "· stopped ") {
 		t.Fatalf("knowledge %q, %v", data, err)
-	}
-	// One place for the person's feedback: the ledger (FEN-442's weight).
-	book, _ := s.WatcherBook(p.ID)
-	l := book.Ledger["fen-1-recheck"]
-	if l == nil || l.Negative != 1 || l.Positive != 0 || len(l.Feedback) != 1 || l.Feedback[0].Kind != FeedbackStopped {
-		t.Fatalf("ledger %+v", l)
 	}
 	f, _ = s.Watchers(p.ID)
 	if r := f.RejectedLike(ProposeCreate, recheck("another-name")); r == nil || !r.Stopped {
@@ -307,9 +322,6 @@ func TestStopWatcherFromItsDetailPage(t *testing.T) {
 	f, _ = s.Watchers(p.ID)
 	if w := f.Find("b"); w == nil || w.State != WatcherRetired || w.RetiredWhy != "stopped by the person" || len(f.Rejected) != 2 || !f.Rejected[1].Stopped {
 		t.Fatalf("after stop without a notice: %+v", f)
-	}
-	if book, _ := s.WatcherBook(p.ID); book.Ledger["b"] == nil || book.Ledger["b"].Negative == 0 {
-		t.Fatalf("the stop counts against it: %+v", book)
 	}
 	l := IngestionList{Ingestions: []ingestion.Status{{Name: "b"}}}.WithFaces(f)
 	if l.Faces["b"].State != WatcherRetired || l.Faces["b"].Script != "" {

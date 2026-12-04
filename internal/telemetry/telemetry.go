@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -57,20 +58,27 @@ type Options struct {
 	Version string
 	// URL overrides the receiver (tests).
 	URL string
+	// Env optionally overrides the Runta backend environment ("prod" or "integration").
+	// When empty, it is derived from FENNEC_RUNTA_ENV, settings.json, or cloud preferences.
+	Env   string
+	Cloud bool
 }
 
 type sender struct {
-	mu        sync.Mutex
-	opts      Options
-	url       string
-	session   string
-	user      string
-	queue     []map[string]any
-	wake      chan struct{}
-	started   bool
-	checkedAt time.Time
-	enabled   bool
-	client    *http.Client
+	mu              sync.Mutex
+	opts            Options
+	url             string
+	session         string
+	user            string
+	env             string
+	explicitEnv     string
+	cloudGeneration string
+	queue           []map[string]any
+	wake            chan struct{}
+	started         bool
+	checkedAt       time.Time
+	enabled         bool
+	client          *http.Client
 }
 
 var global = &sender{wake: make(chan struct{}, 1), client: &http.Client{Timeout: 10 * time.Second}}
@@ -128,6 +136,13 @@ func (s *sender) configure(opts Options) {
 	defer s.mu.Unlock()
 	s.opts = opts
 	s.url = receiverURL(opts.URL)
+	if opts.Env != "" {
+		s.env = EnvFromAPI(opts.Env)
+		s.explicitEnv = s.env
+	} else {
+		s.env = ""
+		s.explicitEnv = ""
+	}
 	if s.session == "" {
 		s.session = newID()
 	}
@@ -167,17 +182,24 @@ func (s *sender) record(client, event string, fields Fields) {
 	if client == "" {
 		client = s.opts.Client
 	}
+	env := s.env
+	if env == "" {
+		env = "prod"
+	}
 	e := map[string]any{
 		"event": event, "schema": Schema, "client": client,
+		"env":     env,
 		"version": s.opts.Version, "channel": Channel(s.opts.Version),
 		"os": osName(), "arch": runtime.GOARCH,
 		"install_id": id, "session_id": s.session,
+		"occurred_at_ms":  time.Now().UnixMilli(),
+		"instrumentation": 1,
 	}
 	if s.user != "" {
 		e["user_id"] = s.user
 	}
 	for k, v := range fields {
-		if _, common := e[k]; !common && safeValue(v) {
+		if _, common := e[k]; !common && k != "user_id" && (safeValue(v) || safeTraceValue(k, v)) {
 			e[k] = v
 		}
 	}
@@ -196,10 +218,30 @@ func (s *sender) record(client, event string, fields Fields) {
 func (s *sender) isEnabled() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if time.Since(s.checkedAt) < enabledTTL {
+	if !s.opts.Cloud && time.Since(s.checkedAt) < enabledTTL {
 		return s.enabled
 	}
 	s.enabled = settingEnabled(s.opts.Home)
+	if s.opts.Cloud {
+		prefs := cloudPreferences(s.opts.Home)
+		if s.cloudGeneration != prefs.Generation {
+			s.queue = nil
+			s.cloudGeneration = prefs.Generation
+		}
+		s.enabled = s.enabled && prefs.Enabled
+		s.user = prefs.UserID
+		if prefs.Env != "" {
+			s.env = EnvFromAPI(prefs.Env)
+		} else if s.explicitEnv != "" {
+			s.env = s.explicitEnv
+		} else {
+			s.env = settingsEnv(s.opts.Home)
+		}
+	} else if s.explicitEnv != "" {
+		s.env = s.explicitEnv
+	} else {
+		s.env = settingsEnv(s.opts.Home)
+	}
 	s.checkedAt = time.Now()
 	if !s.enabled {
 		s.queue = nil
@@ -361,6 +403,14 @@ func Channel(version string) string {
 
 var schemaWord = regexp.MustCompile(`^[a-z0-9_]{1,32}$`)
 
+func safeTraceValue(key string, value any) bool {
+	if key != "project_id" && key != "message_id" && key != "run_id" {
+		return false
+	}
+	id, ok := value.(string)
+	return ok && validID(id)
+}
+
 // safeValue keeps only what the schema allows a field to be: a short
 // lower-case word from its lists, a number or a boolean. Free text such as an
 // error message or a path is dropped here, before it leaves the device.
@@ -387,20 +437,21 @@ func osName() string {
 // their events: the install ID and this run's session ID. Signed-in events
 // also carry the account ID; these cover signed-out ones too.
 type Identity struct {
-	Enabled   bool   `json:"enabled"`
-	InstallID string `json:"install_id,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
+	Instrumentation int    `json:"instrumentation"`
+	Enabled         bool   `json:"enabled"`
+	InstallID       string `json:"install_id,omitempty"`
+	SessionID       string `json:"session_id,omitempty"`
 }
 
 // Current returns this process's identity. While telemetry is off it has no
 // IDs, because none are kept.
 func Current() Identity {
 	if !global.isEnabled() {
-		return Identity{}
+		return Identity{Instrumentation: 1}
 	}
 	global.mu.Lock()
 	defer global.mu.Unlock()
-	return Identity{Enabled: true, InstallID: installID(global.opts.Home, true), SessionID: global.session}
+	return Identity{Instrumentation: 1, Enabled: true, InstallID: installID(global.opts.Home, true), SessionID: global.session}
 }
 
 // InstallID is the install ID stored for home, or "" when there is none
@@ -425,4 +476,58 @@ func SetUser(id string) {
 	global.mu.Lock()
 	global.user = id
 	global.mu.Unlock()
+}
+
+// EnvFromAPI maps a Runta API URL, hostname, or environment name to the
+// telemetry routing environment ("integration" or "prod").
+func EnvFromAPI(apiOrEnv string) string {
+	v := strings.ToLower(strings.TrimSpace(apiOrEnv))
+	switch v {
+	case "", "prod", "production":
+		return "prod"
+	case "integration", "int":
+		return "integration"
+	}
+	if !strings.Contains(v, "://") {
+		v = "https://" + v
+	}
+	parsed, err := url.Parse(v)
+	if err != nil {
+		return "prod"
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "runta.xyz" || strings.HasSuffix(host, ".runta.xyz") {
+		return "integration"
+	}
+	return "prod"
+}
+
+// SetEnv updates the active Runta backend environment used for routing
+// telemetry to fennec_telemetry (prod) or fennec_telemetry_integration.
+func SetEnv(apiOrEnv string) {
+	env := EnvFromAPI(apiOrEnv)
+	global.mu.Lock()
+	global.env = env
+	global.explicitEnv = env
+	global.mu.Unlock()
+}
+
+func settingsEnv(home string) string {
+	if override := strings.TrimSpace(os.Getenv("FENNEC_RUNTA_ENV")); override != "" {
+		return EnvFromAPI(override)
+	}
+	if home == "" {
+		return "prod"
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".config/fennec/settings.json"))
+	if err != nil || len(raw) > 1<<20 {
+		return "prod"
+	}
+	var prefs struct {
+		Environment string `json:"environment"`
+	}
+	if json.Unmarshal(raw, &prefs) != nil {
+		return "prod"
+	}
+	return EnvFromAPI(prefs.Environment)
 }

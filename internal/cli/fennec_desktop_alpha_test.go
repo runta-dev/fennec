@@ -109,8 +109,8 @@ func TestFennecDesktopEntriesOnlyWhileOn(t *testing.T) {
 	}
 
 	panel := readRepoFile(t, "native/macos/UI/panel.js")
-	if !strings.Contains(panel, "const fennecDesktopOn = () => fennecDesktopAvailable && fennecDesktopEnabled;") || !strings.Contains(panel, "if (!fennecDesktopOn()) return;") {
-		t.Error("the panel's Add my own agent row (opens the window) must be gated on Fennec Desktop being on")
+	if strings.Contains(panel, "add-own-agent") || strings.Contains(panel, "ui.add_my_own_agent") {
+		t.Error("the panel must not expose the removed Add my own agent row")
 	}
 	swift := readRepoFile(t, "native/macos/Fennec.swift")
 	menu := strings.Index(swift, `L10n.text("ui.open_fennec_window"`)
@@ -121,14 +121,58 @@ func TestFennecDesktopEntriesOnlyWhileOn(t *testing.T) {
 		t.Error("reopening Fennec must show the menu bar panel while Fennec Desktop is off")
 	}
 	swift = strings.ReplaceAll(swift, "\t", " ")
-	if !strings.Contains(swift, "if !fennecDesktopOn { desktop.close() }") {
+	if !strings.Contains(swift, "if !fennecDesktopOn { desktop.close();") {
 		t.Error("turning Fennec Desktop off must close the window, which takes its Dock icon away")
 	}
-	if !strings.Contains(swift, "if fennecDesktopOn && !CommandLine.arguments.contains(\"--background\")") {
-		t.Error("Fennec must start the window at launch only while Fennec Desktop is on")
+	if !strings.Contains(swift, "if fennecDesktopOn { if authorized { launchDesktop(background: launchedInBackground) } else { desktopAwaitingSignIn = true; desktopLaunchInBackground = launchedInBackground } }") {
+		t.Error("Fennec must start the window at launch only while Fennec Desktop is on, and relaunch it in the background on --background upgrades")
 	}
 	build := readRepoFile(t, "scripts/build-macos.sh")
 	if !strings.Contains(build, "<key>LSUIElement</key><true/>") {
 		t.Error("Fennec.app must stay a menu bar app with no Dock icon of its own; only the running Desktop window shows one")
+	}
+}
+
+// FEN-859: background dev-build upgrades pass `--background` to Fennec.app so
+// the installer does not switch the user's active window or pop up the menubar
+// panel. Users who already enabled Fennec Desktop must still have Desktop
+// automatically relaunched in the background without stealing focus.
+func TestFennecDesktopRelaunchesInBackgroundOnUpgrade(t *testing.T) {
+	swift := strings.ReplaceAll(readRepoFile(t, "native/macos/Fennec.swift"), "\t", " ")
+	for _, want := range []string{
+		`launchedByUser = !atLogin && !CommandLine.arguments.contains("--background")`,
+		`private var launchedInBackground: Bool { CommandLine.arguments.contains("--background") }`,
+		`if authorized { launchDesktop(background: launchedInBackground) } else { desktopAwaitingSignIn = true; desktopLaunchInBackground = launchedInBackground }`,
+		`if fennecDesktopOn { launchDesktop(background: inBackground) }`,
+	} {
+		if !strings.Contains(swift, want) {
+			t.Errorf("native/macos/Fennec.swift lacks %q", want)
+		}
+	}
+	if strings.Contains(swift, `if fennecDesktopOn && !CommandLine.arguments.contains("--background")`) {
+		t.Error("native/macos/Fennec.swift must not skip relaunching Desktop under --background")
+	}
+
+	desktopWindow := readRepoFile(t, "native/macos/DesktopWindow.swift")
+	for _, want := range []string{
+		`func show(background: Bool = false)`,
+		`if !background {`,
+		`process.arguments = ["--background"]`,
+	} {
+		if !strings.Contains(desktopWindow, want) {
+			t.Errorf("native/macos/DesktopWindow.swift lacks %q", want)
+		}
+	}
+
+	desktopMain := readRepoFile(t, "desktop/src/main.rs")
+	for _, want := range []string{
+		`focus: !launch_background()`,
+		`if !launch_background() {`,
+		`if launch_background() {`,
+		`arg.as_ref() == "--background"`,
+	} {
+		if !strings.Contains(desktopMain, want) {
+			t.Errorf("desktop/src/main.rs lacks %q", want)
+		}
 	}
 }

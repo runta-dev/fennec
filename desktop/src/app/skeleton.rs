@@ -2,8 +2,8 @@
 //! bars where its rows will be, in the rows' own geometry (same heights,
 //! paddings, icon circles), breathing. One component for all of them: the
 //! Sessions and Ingestions lists beside the channel, the session modal's
-//! Overview, the ingestion modal's tabs, and the Knowledge page (FEN-215,
-//! where it started).
+//! Overview and the ingestion modal's tabs (it started on FEN-215's
+//! Knowledge page, since removed by FEN-916).
 //!
 //! Rules (FEN-215's): only before the first read, so a refresh keeps what is
 //! shown and never flashes back to bars. FEN-764: a first read that fails
@@ -16,7 +16,7 @@
 //! changing alpha (bars at opacity o over the surface = the surface at
 //! 1 - o over the bars). Inside a cached pane the motion layer paints the
 //! veil into a slot (`motion_layer::veil`), so the pane is replayed, not
-//! built again; elsewhere (modals, Knowledge) the veil paints in place. The
+//! built again; elsewhere (modals) the veil paints in place. The
 //! next frame comes from the motion layer's 30 fps timer (FEN-392's
 //! `next_frame`), asked for again by each veil painted, not from
 //! `request_animation_frame` (120 Hz), and it notifies only the layer. So
@@ -28,7 +28,7 @@
 use super::*;
 use gpui::{fill, Hsla};
 
-/// One breath, as FEN-215's Knowledge skeleton.
+/// One breath, as FEN-215's first skeleton.
 const PERIOD_MS: u128 = 1600;
 /// The bars' opacity at the bottom of a breath (at the top it is 1).
 const LOW: f32 = 0.45;

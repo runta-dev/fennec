@@ -18,7 +18,7 @@ import (
 
 // Watchers (FEN-441). A watcher is one of the owner agent's own ingestions:
 // a cheap check it asked for (a thread's status, a command's output, a
-// timer) that the queue service runs on a cadence and that wakes the owner
+// timer) that the thread service runs on a cadence and that wakes the owner
 // agent when its condition holds, until it retires itself. People see them
 // as watchers, beside the board patrol.
 //
@@ -62,12 +62,11 @@ const (
 
 // TriggerProtocol is how a script trigger talks to Fennec, for the owner
 // agent's tool and the docs. Each stdout line is read as it comes.
-const TriggerProtocol = `A script trigger talks to Fennec through its standard output, one line at a time; every other line (and stderr) is only its log.
-- FIRE <summary>: wakes you now with that one line.
-- Or a JSON object on one line: {"fire": "<summary>", "detail": "<more text>", "link": "<url>", "ref": "<thread, e.g. FEN-12>", "key": "<id of what fired>", "failures": ["<one failure per item>"], "data": {…}}. Only fire is required. key: the same key never fires twice in a row of recent fires (print the failing run's id and polling again stays quiet). failures: for a standing fix, each item is one failure to fix (a link after a tab is kept beside it); without it the summary is the one failure. data is handed to you as it is (keep it small).
-- NEXT <span> (or {"next": "2h"}): after the script exits, start it again in that long (e.g. 30m, 6h); otherwise its every, or 10m.
-- RETIRE <why> (or {"retire": "<why>"}): the trigger is done (a one-shot recheck that fired); it stops for good.
-A script that exits 0 has finished one check and runs again later; one that keeps running is watched for good; one that exits non-zero has crashed and is restarted after a short backoff (15 s, doubling to 10 min). It runs on the cloud computer in its own folder (its files are there), with FENNEC_TRIGGER (its name), FENNEC_PROJECT, FENNEC_TRIGGER_STATE (a folder kept between runs), FENNEC_TRIGGER_SINCE and FENNEC_TRIGGER_LAST_FIRE (unix seconds, empty before the first fire) set, and fennec-terminal, gh, python3, node and go on its PATH. At most 10 fires an hour are delivered.`
+const TriggerProtocol = `Stdout protocol (other lines/stderr are logs):
+- FIRE <summary> or JSON {"fire":"...","detail":"","link":"","ref":"FEN-12","key":"dedup-id","failures":["..."],"data":{}} (only fire required; same key deduplicates; failures lists standing-fix items; keep data small).
+- NEXT <span> or {"next":"2h"}: next run delay after exit (overrides every/10m).
+- RETIRE <why> or {"retire":"..."}: stop permanently.
+Exit 0 repeats after every/NEXT; long-running stays watched; nonzero restarts with 15s–10m backoff. Env: FENNEC_TRIGGER, FENNEC_PROJECT, FENNEC_TRIGGER_STATE, FENNEC_TRIGGER_SINCE, FENNEC_TRIGGER_LAST_FIRE; PATH has fennec-terminal, gh, python3, node, go. Cap: 10 fires/hr.`
 
 // Wake conditions.
 const (
@@ -118,9 +117,6 @@ const (
 	ProposeCreate = "create"
 	ProposeUpdate = "update"
 	ProposeRetire = "retire"
-	// ProposeLogic changes how a watcher with versioned logic judges what
-	// it sees (FEN-442, watcher_logic.go); the card carries the new logic.
-	ProposeLogic = "logic"
 )
 
 // Limits.
@@ -131,9 +127,6 @@ var (
 	// trigger; one that needs to react faster keeps running instead.
 	ScriptMinEvery = time.Minute
 )
-
-// MaxWatchers caps a project's active and proposed watchers.
-const MaxWatchers = 20
 
 // Span is a duration written for people: "30m", "24h", "7d", "1d12h".
 type Span time.Duration
@@ -248,7 +241,7 @@ type RetireRule struct {
 	ThreadDone bool `json:"thread_done,omitempty"`
 }
 
-// WatcherStats are a watcher's numbers, kept by the queue service. The
+// WatcherStats are a watcher's numbers, kept by the thread service. The
 // watcher ledger builds on them.
 type WatcherStats struct {
 	Checks    int        `json:"checks,omitempty"`
@@ -266,66 +259,13 @@ type WatcherStats struct {
 	// polled script reporting the same thing again doesn't fire again.
 	Keys []string `json:"keys,omitempty"`
 	// Next is when a script that asked for it (NEXT) runs again, kept so a
-	// restart of the queue service doesn't run it early.
+	// restart of the thread service doesn't run it early.
 	Next *time.Time `json:"next,omitempty"`
 	// Ext keeps numbers a later version adds.
 	Ext map[string]json.RawMessage `json:"ext,omitempty"`
 }
 
-// ConnectionPart is one separately connected part of an external service
-// (FEN-689): its name for people, in their language, and its state.
-type ConnectionPart struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
-}
-
-// MaxConnectionParts bounds the parts one status line has to name.
-const MaxConnectionParts = 4
-
-var connectionStates = []string{"connected", "reauth", "disconnected", "error"}
-
-// overallConnection is the state that asks the most of the person: a part
-// awaiting login makes the whole service need one.
-func overallConnection(parts []ConnectionPart) string {
-	for _, state := range []string{"reauth", "disconnected", "error"} {
-		if slices.ContainsFunc(parts, func(part ConnectionPart) bool { return part.State == state }) {
-			return state
-		}
-	}
-	return "connected"
-}
-
-// keepConnection makes a whole-service connection change written without
-// parts win over the parts it would otherwise be derived from (FEN-689):
-// connected marks every part connected; another state drops the split,
-// since which part it concerns is unknown.
-func keepConnection(before, after *Watcher) {
-	if after.Connection == before.Connection || len(after.ConnectionParts) == 0 || !slices.Equal(after.ConnectionParts, before.ConnectionParts) {
-		return
-	}
-	if after.Connection == "connected" {
-		parts := slices.Clone(after.ConnectionParts)
-		for i := range parts {
-			parts[i].State = "connected"
-		}
-		after.ConnectionParts = parts
-		return
-	}
-	after.ConnectionParts = nil
-}
-
-// SetConnection sets a declaration's whole connection state as
-// UpdateWatcher would, keeping its parts consistent.
-func (w *Watcher) SetConnection(state string) {
-	before := *w
-	w.Connection = state
-	keepConnection(&before, w)
-}
-
-// Watcher is one declaration.
 type Watcher struct {
-	Service      string `json:"service,omitempty"`
-	ServiceTitle string `json:"service_title,omitempty"`
 	// Name identifies it in the project: lowercase letters, digits, dashes.
 	Name string `json:"name"`
 	// Title and What are for people, in their language: its name, and what
@@ -334,16 +274,8 @@ type Watcher struct {
 	What  string `json:"what,omitempty"`
 	// Icon is the SVG the owner agent drew for it (FEN-445), as
 	// SanitizeWatcherIcon rebuilt it; empty shows the default glyph.
-	Icon string `json:"icon,omitempty"`
-	// Connection is an optional external-service connection state (FEN-555):
-	// connected, reauth, disconnected, or error; empty for non-external tasks.
-	Connection     string `json:"connection,omitempty"`
-	ConnectionNote string `json:"connection_note,omitempty"`
-	// ConnectionParts split a service whose parts connect separately
-	// (FEN-689), e.g. Discord's bot online while personal DMs await login;
-	// Connection is then derived from them.
-	ConnectionParts []ConnectionPart `json:"connection_parts,omitempty"`
-	Watch           WatchSource      `json:"watch"`
+	Icon  string      `json:"icon,omitempty"`
+	Watch WatchSource `json:"watch"`
 	// Every is how often it checks; First, how long after it becomes active
 	// it checks the first time (default: Every).
 	Every  Span       `json:"every"`
@@ -358,14 +290,10 @@ type Watcher struct {
 	// request that will come back, made standing, e.g. "FEN-257" for "fix
 	// CI". The notice says so.
 	From string `json:"from,omitempty"`
-	// Fix makes it a standing fix (#546): when it fires, the queue service
+	// Fix makes it a standing fix (#546): when it fires, the thread service
 	// files a thread to fix what it saw (fix.go), without waking the owner
 	// agent, unless a thread already works on the same failure.
 	Fix *FixRule `json:"fix,omitempty"`
-	// Focus is the agenda's milestone this trigger measures (FEN-471; its
-	// line in Now since FEN-484):
-	// it fires when the number moves.
-	Focus string `json:"focus,omitempty"`
 
 	State     string     `json:"state"`
 	Created   time.Time  `json:"created"`
@@ -382,7 +310,7 @@ type Watcher struct {
 	Proposal int `json:"proposal,omitempty"`
 	// Auto: created directly as low-risk, not approved.
 	Auto bool `json:"auto,omitempty"`
-	// Rev counts changes to the declaration, so the queue service knows
+	// Rev counts changes to the declaration, so the thread service knows
 	// when to register it again.
 	Rev   int          `json:"rev"`
 	Stats WatcherStats `json:"stats"`
@@ -423,8 +351,6 @@ type WatcherProposal struct {
 	By     string     `json:"by,omitempty"`
 	At     *time.Time `json:"at,omitempty"`
 	Reason string     `json:"reason,omitempty"`
-	// Logic is the change a logic proposal makes (FEN-442).
-	Logic *LogicChange `json:"logic,omitempty"`
 	// Demand is a proposed thread (FEN-451, action "request"): what to do,
 	// from which evidence; the message Body is the one line of what to do.
 	Demand *DemandIdea `json:"demand,omitempty"`
@@ -494,41 +420,6 @@ func (w *Watcher) Normalize() error {
 	w.Name = strings.TrimSpace(strings.ToLower(w.Name))
 	w.Title = strings.TrimSpace(w.Title)
 	w.What = strings.TrimSpace(w.What)
-	w.Service = strings.ToLower(strings.TrimSpace(w.Service))
-	w.ServiceTitle = strings.TrimSpace(w.ServiceTitle)
-	if len(w.Service) > 80 || strings.ContainsAny(w.Service, " /\\\n\r\t") {
-		return errors.New("service: use a short stable ID without spaces or slashes")
-	}
-	if utf8.RuneCountInString(w.ServiceTitle) > 80 {
-		return errors.New("service_title: at most 80 characters")
-	}
-	w.Connection = strings.TrimSpace(strings.ToLower(w.Connection))
-	w.ConnectionNote = strings.TrimSpace(w.ConnectionNote)
-	switch w.Connection {
-	case "", "connected", "reauth", "disconnected", "error":
-	default:
-		return fmt.Errorf("connection: unsupported state %q (connected, reauth, disconnected, error)", w.Connection)
-	}
-	if utf8.RuneCountInString(w.ConnectionNote) > 300 {
-		return errors.New("connection_note: at most 300 characters")
-	}
-	if len(w.ConnectionParts) > MaxConnectionParts {
-		return fmt.Errorf("connection_parts: at most %d", MaxConnectionParts)
-	}
-	for i := range w.ConnectionParts {
-		part := &w.ConnectionParts[i]
-		part.Name = strings.TrimSpace(part.Name)
-		part.State = strings.TrimSpace(strings.ToLower(part.State))
-		if part.Name == "" || utf8.RuneCountInString(part.Name) > 30 {
-			return errors.New("connection_parts: each name is a short phrase, at most 30 characters")
-		}
-		if !slices.Contains(connectionStates, part.State) {
-			return fmt.Errorf("connection_parts: unsupported state %q (connected, reauth, disconnected, error)", part.State)
-		}
-	}
-	if len(w.ConnectionParts) > 0 {
-		w.Connection = overallConnection(w.ConnectionParts)
-	}
 	// An icon that doesn't pass is dropped, not an error: the default
 	// glyph shows (the owner agent's tool reports why before this).
 	if icon, err := SanitizeWatcherIcon(w.Icon); err == nil {
@@ -755,17 +646,11 @@ func (s Store) Watchers(project string) (WatcherFile, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return f, err
 	}
-	for index := range f.Watchers {
-		watcher := &f.Watchers[index]
-		if watcher.Service == "" {
-			watcher.Service, watcher.ServiceTitle = monitorService(*watcher)
-		}
-	}
 	return f, nil
 }
 
 // WatchersStamp changes whenever a project's watchers.json does (size and
-// mtime), so the queue service rereads it only then.
+// mtime), so the thread service rereads it only then.
 func (s Store) WatchersStamp(project string) string {
 	info, err := os.Stat(s.watchersPath(project))
 	if err != nil {
@@ -868,15 +753,6 @@ func (s Store) ProposeWatcher(project, action string, w Watcher, body string, se
 			}
 			if cur != nil && (cur.State == WatcherActive || cur.State == WatcherProposed) {
 				return fmt.Errorf("%w: watcher %q already exists (%s); update or retire it", ErrInvalid, w.Name, cur.State)
-			}
-			live := 0
-			for _, x := range f.Watchers {
-				if x.State == WatcherActive || x.State == WatcherProposed {
-					live++
-				}
-			}
-			if live >= MaxWatchers {
-				return fmt.Errorf("%w: this project already has %d watchers; retire one first", ErrInvalid, live)
 			}
 		case ProposeUpdate:
 			if cur == nil || cur.State != WatcherActive {
@@ -993,10 +869,6 @@ const (
 	DecideIgnore = "ignore"
 )
 
-// FeedbackStopped is the ledger's feedback kind for a watcher the person
-// stopped (#494); it counts −1 in its weight (FEN-442).
-const FeedbackStopped = "stopped"
-
 // ErrDecided: the proposal was already decided (or replaced).
 var ErrDecided = fmt.Errorf("%w: this proposal was already decided", ErrConflict)
 
@@ -1028,7 +900,7 @@ func (s Store) decideWatcher(project string, id int, decision, by, reason string
 			}
 			// FEN-471: so is the weekly agenda card.
 			if m.ID == id && m.Proposal != nil && m.Proposal.Agenda != nil {
-				return s.decideAgenda(project, id, decision, by, strings.TrimSpace(reason))
+				return MainMessage{}, fmt.Errorf("%w: historical Roadmap cards are read-only", ErrInvalid)
 			}
 		}
 	}
@@ -1083,19 +955,8 @@ func (s Store) decideWatcher(project string, id int, decision, by, reason string
 			if n := len(f.Rejected); n > 100 {
 				f.Rejected = f.Rejected[n-100:]
 			}
-		case p.State != ProposalPending || decision == DecideStop:
+		case p.State != ProposalPending || decision == DecideStop || p.Action == "logic":
 			return ErrDecided
-		case decision == DecideApprove && p.Action == ProposeLogic:
-			// FEN-442: a new version of the watcher's logic, history kept.
-			if p.Logic == nil {
-				return ErrInvalid
-			}
-			v, err := s.ApplyWatcherLogic(project, p.Watcher.Name, p.Logic.Logic, id, by, card.Body)
-			if err != nil {
-				return err
-			}
-			p.Logic.Version = v
-			p.State = ProposalApproved
 		case decision == DecideApprove:
 			if err := applyProposal(f, p, id, now); err != nil {
 				if errors.Is(err, ErrDecided) {
@@ -1147,11 +1008,6 @@ func (s Store) decideWatcher(project string, id int, decision, by, reason string
 	}
 	if stopping && out.Proposal != nil {
 		s.closePendingWatcherProposals(project, out.Proposal.Watcher.Name)
-		// FEN-442's weight: a stop is the person's clearest "no" to a
-		// watcher (it is retired already, so a pause doesn't matter here).
-		if _, err := s.LedgerFeedback(project, out.Proposal.Watcher.Name, FeedbackStopped, -1, reason); err != nil {
-			log.Printf("watcher ledger %s: %v", project, err)
-		}
 	}
 	if out.Proposal != nil && out.Proposal.Action == ProposeRetire && out.Proposal.State == ProposalApproved {
 		s.closePendingWatcherProposals(project, out.Proposal.Watcher.Name)
@@ -1263,9 +1119,6 @@ func (s Store) StopWatcher(project, name, by string) error {
 		return err
 	}
 	s.closePendingWatcherProposals(project, name)
-	if _, err := s.LedgerFeedback(project, name, FeedbackStopped, -1, ""); err != nil {
-		log.Printf("watcher ledger %s: %v", project, err)
-	}
 	return s.writeRejectionKnowledge(project, f.Rejected)
 }
 
@@ -1293,27 +1146,20 @@ func (s Store) RetireWatcher(project, name, why string) (bool, error) {
 // wake.note), without a proposal.
 func (s Store) UpdateWatcher(project, name string, change func(*Watcher)) (Watcher, error) {
 	var out Watcher
-	connectionChanged := false
 	_, err := s.changeWatchers(project, func(f *WatcherFile) error {
 		w := f.Find(name)
 		if w == nil || w.State != WatcherActive {
 			return fmt.Errorf("%w: no active watcher %q", ErrInvalid, name)
 		}
 		next := *w
-		next.ConnectionParts = slices.Clone(w.ConnectionParts)
 		change(&next)
-		keepConnection(w, &next)
 		if err := next.Normalize(); err != nil {
 			return fmt.Errorf("%w: %v", ErrInvalid, err)
 		}
-		connectionChanged = next.Connection != w.Connection
 		*w = next
 		out = next
 		return nil
 	})
-	if err == nil && connectionChanged {
-		_, err = s.FollowUpRoutineConnections(project, "board-patrol", s.now())
-	}
 	return out, err
 }
 

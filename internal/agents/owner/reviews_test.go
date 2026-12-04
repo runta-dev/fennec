@@ -92,7 +92,7 @@ func TestReplyNamingSomeOfSeveralThreads(t *testing.T) {
 	s, p := setup(t)
 	events := reviewEvents(t, s, p, "One", "Two")
 	a, b := events[0].Event.Number, events[1].Event.Number
-	other, _ := s.CreateRequest(p.ID, "shiqimei", "Three", "body") // queued, not in review
+	other, _ := s.CreateRequest(p.ID, "shiqimei", "Three", "body") // working, not in review
 	person, _ := s.PostMain(p.ID, "shiqimei", "and file a thread for X", false)
 	reviews := &Reviews{}
 	reviews.Add(append(events, person))
@@ -133,7 +133,7 @@ func TestReviewListAnchorsEachItem(t *testing.T) {
 	s, p := setup(t)
 	events := reviewEvents(t, s, p, "One", "Two")
 	a, b := events[0].Event.Number, events[1].Event.Number
-	queued, _ := s.CreateRequest(p.ID, "shiqimei", "Three", "body")
+	filed, _ := s.CreateRequest(p.ID, "shiqimei", "Three", "body")
 	ref := func(n int) string { return fmt.Sprintf("%s-%d", p.Key, n) }
 	// A patrol run (FEN-334) was given no events: items still count.
 	tools := Tools{Store: s, Project: p.ID, Reviews: &Reviews{}}
@@ -141,7 +141,7 @@ func TestReviewListAnchorsEachItem(t *testing.T) {
 		"text": "Awaiting your review:",
 		"items": []map[string]any{
 			{"ref": ref(a), "text": "**" + ref(a) + "** · One\nDone in abc123."},
-			{"ref": ref(queued.Number), "text": "**" + ref(queued.Number) + "** · Three"},
+			{"ref": ref(filed.Number), "text": "**" + ref(filed.Number) + "** · Three"},
 			{"ref": ref(b), "text": "**" + ref(b) + "** · Two"},
 		},
 		"after": "Reply here if one is wrong.",
@@ -149,7 +149,7 @@ func TestReviewListAnchorsEachItem(t *testing.T) {
 	if !slices.Equal(m.Reviews, []int{a, b}) || len(m.ReviewItems) != 2 {
 		t.Fatalf("reviews %v items %+v", m.Reviews, m.ReviewItems)
 	}
-	if !strings.Contains(out, ref(queued.Number)) {
+	if !strings.Contains(out, ref(filed.Number)) {
 		t.Fatalf("tool said %q", out)
 	}
 	for _, it := range m.ReviewItems {

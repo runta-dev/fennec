@@ -17,14 +17,16 @@ import (
 )
 
 func init() {
-	if os.Getenv("FENNEC_TEST_QUEUE_AGENT") == "1" && len(os.Args) > 1 && os.Args[1] == "local-agent" {
-		fmt.Println("Fennec queue fixture ready")
+	if os.Getenv("FENNEC_TEST_THREAD_AGENT") == "1" && len(os.Args) > 1 && os.Args[1] == "local-agent" {
+		// FEN-862: show the run handle and the fennec-terminal on PATH.
+		wrapper, _ := exec.LookPath("fennec-terminal")
+		fmt.Println("Fennec thread fixture ready", "run="+os.Getenv(board.RunHandleEnv), "fennec-terminal="+wrapper)
 		io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
 	}
 }
-func TestLiveQueueUsesRealHerdrSession(t *testing.T) {
-	if os.Getenv("FENNEC_LIVE_QUEUE_CORE") != "1" {
+func TestLiveThreadUsesRealHerdrSession(t *testing.T) {
+	if os.Getenv("FENNEC_LIVE_THREAD_CORE") != "1" {
 		t.Skip("opt-in isolated real herdr-core integration")
 	}
 	program := "/Applications/Fennec.app/Contents/MacOS/hc"
@@ -34,7 +36,7 @@ func TestLiveQueueUsesRealHerdrSession(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	session := fmt.Sprintf("test-fq-%x", uint32(time.Now().UnixNano()))
-	t.Setenv("FENNEC_TEST_QUEUE_AGENT", "1")
+	t.Setenv("FENNEC_TEST_THREAD_AGENT", "1")
 	core := &boardLocalCore{lifetime: ctx, program: program, session: session}
 	defer func() {
 		cmd := exec.Command(program, "server", "stop")
@@ -45,7 +47,7 @@ func TestLiveQueueUsesRealHerdrSession(t *testing.T) {
 	}()
 	exe, _ := os.Executable()
 	home := t.TempDir()
-	executor := queueMacExecutor{core: core, home: home, exe: exe}
+	executor := threadMacExecutor{core: core, home: home, exe: exe}
 	store := board.Store{Home: home, RunID: board.RunIDs("0123456789abcdef0123456789abcdef", "11111111111111111111111111111111")}
 	store.SetRouting(board.Routing{Locations: map[string]string{"codex": "local"}})
 	p, err := store.CreateProject(board.Project{Name: "Fixture", Workers: []board.Worker{{Agent: "codex", On: true}}})
@@ -87,7 +89,7 @@ func TestLiveQueueUsesRealHerdrSession(t *testing.T) {
 		t.Fatal(string(raw))
 	}
 	terminal := listing.Terminals[0]
-	if terminal.Labels["fennec.session"] != r.Session || terminal.Labels["fennec.queue"] != p.ID || terminal.Labels["fennec.request"] != "1" {
+	if terminal.Labels["fennec.session"] != r.Session || terminal.Labels["fennec.project"] != p.ID || terminal.Labels["fennec.request"] != "1" {
 		t.Fatal(terminal.Labels)
 	}
 	deadline := time.Now().Add(3 * time.Second)
@@ -97,6 +99,11 @@ func TestLiveQueueUsesRealHerdrSession(t *testing.T) {
 			t.Fatal(err)
 		}
 		if bytes.Contains(screen, []byte("No inference: subprocess fixture")) && bytes.Contains(screen, []byte("image.png")) {
+			handle := board.RunHandle{Project: p.ID, Number: 1, Agent: "codex", Session: r.Session, Scope: store.Namespace}.String()
+			wrapper := filepath.Join(home, ".local/share/fennec/thread-bin/fennec-terminal")
+			if !bytes.Contains(screen, []byte("run="+handle)) || !bytes.Contains(screen, []byte("fennec-terminal="+wrapper)) {
+				t.Fatalf("the agent lacks its run handle or fennec-terminal:\n%s", screen)
+			}
 			break
 		}
 		if time.Now().After(deadline) {

@@ -20,8 +20,8 @@ func TestRetryStartsUnconfirmedRequestAgain(t *testing.T) {
 	if got.Status != Working || got.Failure != "" || got.Session != "new-run" || got.RunLocation != "cloud" || len(got.Runs) != 2 || !got.Starting() {
 		t.Fatalf("not started again: %+v", got)
 	}
-	if q, _ := store.Queue(); len(q) != 1 || q[0].Working != 1 || len(q[0].Active) != 1 || q[0].Active[0].Session != "new-run" {
-		t.Fatalf("queue = %+v", q)
+	if q, _ := store.Running(); len(q) != 1 || q[0].Working != 1 || len(q[0].Active) != 1 || q[0].Active[0].Session != "new-run" {
+		t.Fatalf("running = %+v", q)
 	}
 	if _, err := store.Complete(p.ID, r.Number, "calm-fox", "claude", "late", Resolved); !errors.Is(err, ErrConflict) {
 		t.Fatal("old session completed the retried request", err)
@@ -37,7 +37,7 @@ func TestAgentCommandListsAndRetries(t *testing.T) {
 	if err := AgentCommand(store.Home, []string{"list", p.ID}, nil, &out); err != nil {
 		t.Fatal(err)
 	}
-	var items []QueueItem
+	var items []ThreadItem
 	if err := json.Unmarshal(out.Bytes(), &items); err != nil || len(items) != 1 {
 		t.Fatalf("list = %s (%v)", out.Bytes(), err)
 	}

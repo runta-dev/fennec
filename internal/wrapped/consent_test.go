@@ -34,7 +34,7 @@ func TestCopyScriptMatches(t *testing.T) {
 	}
 	checks := strings.Split(AskPrompt, "\n")
 	checks = append(checks, Title, Subtitle, IntroLine1, IntroLine2, IntroDetailsClosed, IntroDetailsOpen, IntroDetails, AskLabel, AskSub, PromptClosed, PromptOpen, OpenButton, LaterButton, AskButton,
-		GeneratingTitle, SuccessTitle, OpenAgainButton, DoneButton, RegenerateButton, RetryButton, ShowLogButton, FallbackCommand, StepFormat, AgentToken, AgentFallback)
+		GeneratingTitle, SuccessTitle, ReopenButton, RegenerateButton, RetryButton, ShowLogButton, FallbackCommand, StepFormat, AgentToken, AgentFallback)
 	for _, lines := range LoadingLines {
 		checks = append(checks, lines...)
 	}
@@ -46,15 +46,16 @@ func TestCopyScriptMatches(t *testing.T) {
 			t.Errorf("copy file lacks %q", s)
 		}
 	}
-	// The desktop dialog never carries the terminal's question or cost line.
-	for _, s := range []string{AskQuestion, AskCost, "[y/N]", "askable", "ask_unavailable"} {
+	// The desktop dialog never carries the terminal's question or cost line,
+	// removed ready-dialog keys, or an em-dash in its strings.
+	for _, s := range []string{AskQuestion, AskCost, "[y/N]", "askable", "ask_unavailable", `"open_again"`, `"done"`, "—"} {
 		if strings.Contains(string(want), s) {
-			t.Errorf("copy file carries terminal-only text %q", s)
+			t.Errorf("copy file carries disallowed text %q", s)
 		}
 	}
 }
 
-// TestLoadingCopyIsExact pins Ke's approved loading copy and the step names.
+// TestLoadingCopyIsExact pins the approved loading copy and the step names.
 func TestLoadingCopyIsExact(t *testing.T) {
 	want := map[string][]string{
 		StageDetect:  {"Sniffing around for your agent history…", "Counting every \"just one more fix\"…"},
@@ -77,7 +78,7 @@ func TestLoadingCopyIsExact(t *testing.T) {
 	if AgentFallback != "Your agent" || StepFormat != "Step {n}/{total} · {name}" {
 		t.Errorf("fallback %q, step format %q", AgentFallback, StepFormat)
 	}
-	steps := map[string]string{StageDetect: "Finding history", StageCollect: "Collecting history", StageAsk: "Asking agents", StageRender: "Writing your Wrapped"}
+	steps := map[string]string{StageDetect: "Finding history", StageCollect: "Collecting history", StageAsk: "Asking agents", StageRender: "Writing your Year with Agents"}
 	for stage, name := range steps {
 		if LoadingSteps[stage] != name {
 			t.Errorf("step name %s = %q", stage, LoadingSteps[stage])
@@ -91,8 +92,8 @@ func TestDesktopOptInCopy(t *testing.T) {
 		PromptClosed != "▸ See the prompt" || PromptOpen != "▾ See the prompt" {
 		t.Fatalf("opt-in copy: %q %q %q %q", AskLabel, AskSub, PromptClosed, PromptOpen)
 	}
-	if SuccessTitle != "Your Wrapped is ready — opened in your browser" || OpenAgainButton != "Open again" || RegenerateButton != "Regenerate" || DoneButton != "Done" {
-		t.Fatalf("success copy: %q %q %q", SuccessTitle, OpenAgainButton, DoneButton)
+	if SuccessTitle != "Your Year with Agents is ready. Opened in your browser." || strings.Contains(SuccessTitle, "—") || ReopenButton != "Open" || RegenerateButton != "Regenerate" {
+		t.Fatalf("success copy: %q %q %q", SuccessTitle, ReopenButton, RegenerateButton)
 	}
 }
 
@@ -102,7 +103,7 @@ func TestIntroConsentCopy(t *testing.T) {
 	want := []string{
 		"Here's your year in numbers.",
 		"Only counts from your local history. Nothing uploaded, no model calls.",
-		"Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
+		"Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.",
 	}
 	for _, goos := range []string{"darwin", "linux", ""} {
 		got := IntroConsent(goos)
@@ -163,13 +164,13 @@ func TestNoPreviewLabelOrAskFlagLeft(t *testing.T) {
 	}
 }
 
-// TestIntroCopyIsExact pins Ke's final dialog intro, the Details paragraph and
+// TestIntroCopyIsExact pins the final dialog intro, the Details paragraph and
 // the disclosure labels, and keeps "coding agents" out of the dialog copy.
 func TestIntroCopyIsExact(t *testing.T) {
 	if IntroLine1 != "Here's your year in numbers." ||
 		IntroLine2 != "Only counts from your local history. Nothing uploaded, no model calls." ||
 		IntroDetailsLabel != "Details" || IntroDetailsClosed != "\u25b8 Details" || IntroDetailsOpen != "\u25be Details" ||
-		IntroDetails != "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded." {
+		IntroDetails != "Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded." {
 		t.Fatalf("intro copy changed: %q %q %q %q %q", IntroLine1, IntroLine2, IntroDetailsClosed, IntroDetailsOpen, IntroDetails)
 	}
 	c := ConsentCopy()

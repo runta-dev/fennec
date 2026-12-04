@@ -62,15 +62,15 @@ pub fn text_in(key: &str, language: &str) -> String {
 }
 
 /// Default copy shipped before a rewording, still stored on existing boards
-/// (FEN-207 renamed "queue" to "project" in the UI). Translated retired copy
+/// (FEN-207 renamed the container to "project" in the UI). Translated retired copy
 /// lives in the catalog as `desktop.<key>_retired` (FEN-231 dropped "delete
 /// it if you don't need it": the last project can't be deleted).
 const RETIRED_DEFAULTS: &[(&str, &str)] = &[(
-    "starter_queue_description",
+    "starter_project_description",
     "Send what you need here. Agents take it in turn and reply to you. Delete this queue if you don't need it.",
 )];
 
-/// Existing starter queues may hold any shipped translation. Localize their
+/// Existing starter projects may hold any shipped translation. Localize their
 /// defaults at display time without rewriting shared data or custom copy.
 pub fn default_copy(key: &str, stored: &str, language: &str) -> String {
     let row = &CATALOG[format!("desktop.{key}")];

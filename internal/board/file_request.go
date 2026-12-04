@@ -7,7 +7,7 @@ import (
 // FileRequest posts a new request on behalf of the person an agent is working
 // for (THI-107): the run working on request `from` files it, for example a
 // follow-up the person asked for in that thread. The new request is the
-// person's own (author of `from`), so it queues and runs like one they
+// person's own (author of `from`), so it starts and runs like one they
 // posted, and `from` links to it as related so both threads show where it came
 // from. Text is the title on its first line and the body after it.
 func (s Store) FileRequest(project string, from int, session, agent, text string) (Request, error) {

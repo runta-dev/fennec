@@ -195,9 +195,9 @@ const dialogParts = {
   '.wrapped-prompt': promptBlock,
   '.wrapped-success-title': Object.assign(makeNode('strong'), { className: 'wrapped-success-title' }),
   '.wrapped-success-error': Object.assign(makeNode('p'), { className: 'wrapped-success-error', hidden: true }),
-  '.wrapped-open-again': Object.assign(makeNode('button'), { className: 'wrapped-open-again' }),
+  '.wrapped-reopen': Object.assign(makeNode('button'), { className: 'wrapped-reopen' }),
   '.wrapped-regenerate': Object.assign(makeNode('button'), { className: 'wrapped-regenerate' }),
-  '.wrapped-done': Object.assign(makeNode('button'), { className: 'wrapped-done' }),
+  '.wrapped-close': Object.assign(makeNode('button'), { className: 'icon ios-app-close wrapped-close' }),
   '.wrapped-intro-1 strong': intro1Strong,
   '.wrapped-intro-text': introText,
   '.wrapped-details': detailsNode,
@@ -215,7 +215,7 @@ const dialogParts = {
 
 consentPane.append(introNode, askItem, makeNode('div'));
 loadingPane.append(dialogParts['.wrapped-generating'], dialogParts['.wrapped-wit'], dialogParts['.wrapped-step']);
-successPane.append(dialogParts['.wrapped-success-title'], dialogParts['.wrapped-success-error'], dialogParts['.wrapped-open-again'], dialogParts['.wrapped-regenerate'], dialogParts['.wrapped-done']);
+successPane.append(dialogParts['.wrapped-success-title'], dialogParts['.wrapped-close'], dialogParts['.wrapped-success-error'], dialogParts['.wrapped-regenerate'], dialogParts['.wrapped-reopen']);
 errorPane.append(dialogParts['.wrapped-error-title'], dialogParts['.wrapped-error-detail']);
 
 const label = makeNode('label');
@@ -319,9 +319,9 @@ function assertLineGift(btn, msg) {
   assert.equal(btn.querySelector('#wrapped-gift-dot'), null, 'no gift-dot after seen');
 }
 
-assert.equal(copy.title, 'Your Agents Wrapped');
-assert.equal(copy.subtitle, 'Look back on your year with agents');
-assert.equal(label.textContent, 'Your Agents Wrapped', 'settings row has no emoji; the icon is the line SVG');
+assert.equal(copy.title, 'Your Year with Agents');
+assert.equal(copy.subtitle, 'Look back on how you worked with agents');
+assert.equal(label.textContent, 'Your Year with Agents', 'settings row has no emoji; the icon is the line SVG');
 assert.equal(label.textContent.includes('\u{1F381}'), false, 'no emoji in settings row label');
 assert.match(settingsIcon._innerHTML, /<rect x="3" y="6\.5" width="14" height="3\.5" rx="1"\/>/, 'settings row uses the same gift SVG asset');
 assert.equal(sub.textContent, copy.subtitle);
@@ -360,11 +360,11 @@ assert.equal(dialog.getAttribute('data-state'), 'consent');
 assert.equal(dialogParts['#wrapped-dialog-title'].textContent, copy.title);
 assert.equal('read' in copy, false, 'the old disclaimer-first lines are gone from the dialog copy');
 
-// Intro (Ke-approved, final): pinned exactly.
+// Intro (approved, final): pinned exactly.
 assert.equal(intro1Strong.textContent, 'Here\'s your year in numbers.');
 assert.equal(introText.textContent, 'Only counts from your local history. Nothing uploaded, no model calls.');
 assert.equal(detailsSummary.textContent, '\u25b8 Details', 'Details starts collapsed');
-assert.equal(detailsText.textContent, 'Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.');
+assert.equal(detailsText.textContent, 'Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.');
 assert.equal(detailsNode.open, false);
 assert.equal(windowObj.agentsWrappedState().detailsOpen, false);
 assert.equal(copy.intro_line1, intro1Strong.textContent);
@@ -478,8 +478,8 @@ rotation('ask', ['Asking your agents what they really think of you\u2026', 'Your
 assert.ok(!wit.textContent.includes('Cursor') && !wit.textContent.includes('{agent}'), 'unknown agent never shows Cursor or the token');
 rotation('ask', ['Asking your agents what they really think of you\u2026', 'Cursor is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents', 'Cursor');
 rotation('ask', ['Asking your agents what they really think of you\u2026', 'Codex is choosing its words carefully\u2026'], 'Step 3/4 \u00b7 Asking agents', 'Codex');
-rotation('render', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Wrapped');
-rotation('open', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Wrapped');
+rotation('render', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Year with Agents');
+rotation('open', ['Wrapping it up with a bow\u2026', 'Almost there, polishing the cards\u2026'], 'Step 4/4 \u00b7 Writing your Year with Agents');
 assert.equal(copy.loading_lines.ask[1], '{agent} is choosing its words carefully\u2026');
 for (const line of Object.values(copy.loading_lines).flat()) assert.ok(!line.includes('\u2026\u2026'));
 
@@ -500,9 +500,9 @@ assert.equal(wit.textContent, copy.loading_lines.ask[0]);
 windowObj.renderWrappedProgress({ state: 'running', stage: 'collect', ask_agents: false });
 assert.equal(step.textContent, 'Step 2/3 \u00b7 Collecting history');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'render', ask_agents: false });
-assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Wrapped');
+assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Year with Agents');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'render', ask_agents: true });
-assert.equal(step.textContent, 'Step 4/4 \u00b7 Writing your Wrapped');
+assert.equal(step.textContent, 'Step 4/4 \u00b7 Writing your Year with Agents');
 // An ask stage always counts the ask step, even if the opt-in was not reported.
 windowObj.renderWrappedProgress({ state: 'running', stage: 'collect' });
 windowObj.renderWrappedProgress({ state: 'running', stage: 'ask' });
@@ -511,10 +511,23 @@ assert.match(step.textContent, /^Step 3\/4 /);
 windowObj.renderWrappedProgress({ state: 'running', stage: 'detect', ask_agents: true });
 assert.equal(step.textContent, 'Step 1/4 \u00b7 Finding history');
 
-// Success: dialog stays open with the exact headline and Open again / Done.
+// Success: dialog stays open with the exact headline (no em-dash), close icon, and Regenerate / Open.
 const successTitleNode = dialogParts['.wrapped-success-title'];
-const openAgain = dialogParts['.wrapped-open-again'];
-const done = dialogParts['.wrapped-done'];
+const reopen = dialogParts['.wrapped-reopen'];
+const closeBtn = dialogParts['.wrapped-close'];
+const successMarkup = dialog._innerHTML.match(/<div class="wrapped-pane" data-pane="success"[^>]*>([\s\S]*?)<\/div>\s*<div class="wrapped-pane" data-pane="error"/)?.[1] || '';
+assert.ok(successMarkup, 'success pane markup present');
+const successActions = successMarkup.match(/<div class="wrapped-actions">([\s\S]*?)<\/div>/)?.[1] || '';
+assert.deepEqual(
+  [...successActions.matchAll(/class="([^"]+)"/g)].map(m => m[1]),
+  ['wrapped-regenerate', 'wrapped-reopen'],
+  'success pane footer has exactly Regenerate and Open, in that order'
+);
+assert.ok(!/wrapped-done|wrapped-open-again/.test(successMarkup), 'Done and Open again buttons removed');
+assert.match(successMarkup, /<button type="button" class="icon ios-app-close wrapped-close" aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8"\/><\/svg><\/button>/, 'success pane has top-right close icon button');
+assert.equal('open_again' in copy, false, 'unused open_again copy key removed');
+assert.equal('done' in copy, false, 'unused done copy key removed');
+assert.ok(!JSON.stringify(copy).includes('\u2014'), 'no em-dash anywhere in dialog copy');
 windowObj.renderWrappedProgress({ state: 'done', result: { path: '/tmp/x/index.html' } });
 assert.equal(dialog.open, true, 'success does not auto-close the dialog');
 assert.equal(dialog.getAttribute('data-state'), 'success');
@@ -522,35 +535,39 @@ assert.equal(successPane.hidden, false);
 assert.equal(consentPane.hidden, true);
 assert.equal(loadingPane.hidden, true);
 assert.equal(timers.length, 0, 'rotation stops on success');
-assert.equal(successTitleNode.textContent, 'Your Wrapped is ready \u2014 opened in your browser');
-assert.equal(openAgain.textContent, 'Open again');
-assert.equal(done.textContent, 'Done');
+assert.equal(successTitleNode.textContent, 'Your Year with Agents is ready. Opened in your browser.');
+assert.equal(successTitleNode.textContent.includes('\u2014'), false, 'no em-dash in success title');
+assert.equal(reopen.textContent, 'Open');
 assert.equal(windowObj.agentsWrappedState().opening, false);
 
-// Open again posts only wrapped-reopen: no second wrapped-open (no re-run); one reopen at a time.
+// Open posts only wrapped-reopen: no second wrapped-open (no re-run); one reopen at a time.
 const opensBefore = sent.filter(m => m.startsWith('wrapped-open:')).length;
-openAgain.onclick();
-openAgain.onclick();
-assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).length, opensBefore, 'Open again does not post wrapped-open');
+reopen.onclick();
+reopen.onclick();
+assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).length, opensBefore, 'Open does not post wrapped-open');
 assert.equal(sent.filter(m => m === 'wrapped-reopen:').length, 1, 'idempotent while an open is in flight');
-assert.equal(openAgain.disabled, true);
+assert.equal(reopen.disabled, true);
 assert.equal(dialog.open, true);
 windowObj.renderWrappedReopen({ ok: true });
-assert.equal(openAgain.disabled, false);
+assert.equal(reopen.disabled, false);
 assert.equal(dialogParts['.wrapped-success-error'].hidden, true);
 assert.equal(dialog.getAttribute('data-state'), 'success');
-openAgain.onclick();
+reopen.onclick();
 assert.equal(sent.filter(m => m === 'wrapped-reopen:').length, 2, 'a finished reopen can run again');
 // Open errors surface in the dialog the same way as wrapped.open's, and the dialog stays on success.
-windowObj.renderWrappedReopen({ ok: false, code: 'open_failed', message: 'Could not open your Wrapped page in a browser' });
+windowObj.renderWrappedReopen({ ok: false, code: 'open_failed', message: 'Could not open your Year with Agents page in a browser' });
 assert.equal(dialogParts['.wrapped-success-error'].hidden, false);
-assert.match(dialogParts['.wrapped-success-error'].textContent, /Could not open the page.*Could not open your Wrapped page in a browser/);
+assert.match(dialogParts['.wrapped-success-error'].textContent, /Could not open the page.*Could not open your Year with Agents page in a browser/);
 assert.equal(dialog.getAttribute('data-state'), 'success');
-assert.equal(openAgain.disabled, false, 'can try again after an open error');
-// Done closes.
-done.onclick();
-assert.equal(dialog.open, false, 'Done closes the dialog');
-assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).length, opensBefore, 'Done does not run again');
+assert.equal(reopen.disabled, false, 'can try again after an open error');
+// Close icon button clears in-flight reopening state and closes the dialog like Done did.
+reopen.onclick();
+assert.equal(windowObj.agentsWrappedState().reopening, true);
+closeBtn.onclick();
+assert.equal(dialog.open, false, 'Close icon closes the dialog');
+assert.equal(windowObj.agentsWrappedState().reopening, false, 'Close resets reopening state');
+assert.equal(reopen.disabled, false, 'Close re-enables Open via setDialogState');
+assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).length, opensBefore, 'Close does not run again');
 windowObj.renderWrappedReopen({ ok: true });
 
 // Persisted ready state: opening the entry again shows "ready", never the first page.
@@ -564,16 +581,15 @@ const visibleText = node => {
   })(node);
   return out.join('\n');
 };
-assert.equal(openAgain.textContent, 'Open again');
 assert.equal(regenerate.textContent, 'Regenerate');
-assert.equal(done.textContent, 'Done');
-assert.deepEqual(successPane.children.filter(c => c.tag === 'button').map(c => c.textContent), ['Open again', 'Regenerate', 'Done']);
+assert.equal(reopen.textContent, 'Open');
+assert.deepEqual(successPane.children.filter(c => c.tag === 'button' && c !== closeBtn).map(c => c.textContent), ['Regenerate', 'Open']);
 sent.length = 0;
 entry.onclick();
 assert.equal(dialog.open, true);
 assert.equal(dialog.getAttribute('data-state'), 'success', 'a generated Wrapped opens on the ready state');
 assert.equal(consentPane.hidden, true, 'no first page before the ready state');
-assert.equal(successTitleNode.textContent, 'Your Wrapped is ready \u2014 opened in your browser');
+assert.equal(successTitleNode.textContent, 'Your Year with Agents is ready. Opened in your browser.');
 assert.deepEqual(sent.filter(m => m.startsWith('wrapped-refresh:')), ['wrapped-refresh:'], 'every open asks native for a fresh lookup');
 assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).length, 0, 'ready state does not run anything');
 windowObj.renderWrappedRefresh({ askable_agents: true, ready: { path: '/tmp/x/index.html', generated_at: '2026-12-03T09:00:00Z' } });
@@ -626,9 +642,9 @@ assert.equal(step.textContent, 'Step 1/3 \u00b7 Finding history');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'collect' });
 assert.equal(step.textContent, 'Step 2/3 \u00b7 Collecting history');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'render' });
-assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Wrapped');
+assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Year with Agents');
 windowObj.renderWrappedProgress({ state: 'running', stage: 'open' });
-assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Wrapped');
+assert.equal(step.textContent, 'Step 3/3 \u00b7 Writing your Year with Agents');
 assert.equal(wit.textContent, copy.loading_lines.render[0]);
 // A second run's output replaces the record.
 windowObj.renderWrappedProgress({ state: 'done', result: { path: '/tmp/y/index.html' } });
@@ -637,7 +653,7 @@ assert.equal(windowObj.agentsWrappedState().readyPath, '/tmp/y/index.html', 'the
 // The fresh lookup after the second run now reports the new page.
 windowObj.renderWrappedRefresh({ askable_agents: false, ready: { path: '/tmp/y/index.html', generated_at: '2026-12-03T10:00:00Z' } });
 assert.equal(windowObj.agentsWrappedState().readyPath, '/tmp/y/index.html');
-done.onclick();
+closeBtn.onclick();
 assert.equal(dialog.open, false);
 
 // Regenerate then Not now forgets the old result (TASK-98).
@@ -649,14 +665,14 @@ const assertFreshFlow = label => {
   assert.equal(dialog.open, true, label + ': dialog opens');
   assert.equal(dialog.getAttribute('data-state'), 'consent', label + ': fresh generate flow');
   assert.equal(consentPane.hidden, false, label + ': consent page shows');
-  assert.equal(successPane.hidden, true, label + ': no Open again / Regenerate / Done');
+  assert.equal(successPane.hidden, true, label + ': no Regenerate / Open');
   assert.equal(windowObj.agentsWrappedState().ready, false, label + ': ready is false');
   assert.equal(sent.filter(m => m.startsWith('wrapped-open:')).length, 0, label + ': nothing runs by itself');
 };
 const regenerateThenBackOut = backOut => {
   entry.onclick();
   assert.equal(dialog.getAttribute('data-state'), 'success', 'setup: ready screen');
-  assert.deepEqual(successPane.children.filter(c => c.tag === 'button').map(c => c.textContent), ['Open again', 'Regenerate', 'Done']);
+  assert.deepEqual(successPane.children.filter(c => c.tag === 'button' && c !== closeBtn).map(c => c.textContent), ['Regenerate', 'Open']);
   regenerate.onclick();
   assert.equal(dialog.getAttribute('data-state'), 'consent');
   // The lookup answer still names the old page: ignored while regenerating.
@@ -686,30 +702,30 @@ const regenerateThenBackOut = backOut => {
   assert.equal(windowObj.agentsWrappedState().readyPath, readyY.path);
   windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
   assert.equal(windowObj.agentsWrappedState().readyPath, readyY.path, 'a new run to the same path is accepted again');
-  done.onclick();
+  closeBtn.onclick();
   assert.equal(dialog.open, false);
 };
 sent.length = 0;
 regenerateThenBackOut(() => laterBtnNode.onclick());
 regenerateThenBackOut(escapeDialog);
 
-// Plain path, no Regenerate: Done or closing never forgets the result.
+// Plain path, no Regenerate: Close or escaping never forgets the result.
 sent.length = 0;
 entry.onclick();
 assert.equal(dialog.getAttribute('data-state'), 'success');
-done.onclick();
+closeBtn.onclick();
 assert.equal(dialog.open, false);
 entry.onclick();
-assert.equal(dialog.getAttribute('data-state'), 'success', 'Done then the entry again: still ready');
+assert.equal(dialog.getAttribute('data-state'), 'success', 'Close then the entry again: still ready');
 assert.equal(windowObj.agentsWrappedState().ready, true);
-assert.deepEqual(successPane.children.filter(c => c.tag === 'button').map(c => c.textContent), ['Open again', 'Regenerate', 'Done']);
+assert.deepEqual(successPane.children.filter(c => c.tag === 'button' && c !== closeBtn).map(c => c.textContent), ['Regenerate', 'Open']);
 windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
 assert.equal(dialog.getAttribute('data-state'), 'success');
 escapeDialog();
 entry.onclick();
 assert.equal(dialog.getAttribute('data-state'), 'success', 'closing the ready screen then the entry again: still ready');
-openAgain.onclick();
-assert.ok(sent.includes('wrapped-reopen:'), 'Open again still reopens the page');
+reopen.onclick();
+assert.ok(sent.includes('wrapped-reopen:'), 'Open still reopens the page');
 windowObj.renderWrappedReopen({ ok: true });
 assert.equal(clears(), 0, 'no wrapped-clear: without Regenerate');
 // Regenerate then a real run (no Not now) clears nothing either.
@@ -721,7 +737,7 @@ assert.equal(clears(), 0, 'a started run is not a back-out');
 windowObj.renderWrappedProgress({ state: 'done', result: { path: readyY.path } });
 windowObj.renderWrappedRefresh({ askable_agents: true, ready: readyY });
 entry.onclick();
-done.onclick();
+closeBtn.onclick();
 
 // Askable again: the block is back, unchecked, with the exact copy.
 
@@ -741,7 +757,7 @@ dialogParts['.wrapped-open'].onclick();
 windowObj.renderWrappedFault('timeout', 'Timed out while Reading your agent history');
 assert.equal(dialog.getAttribute('data-state'), 'error');
 assert.match(dialogParts['.wrapped-error-title'].textContent, /Timed out/i);
-assert.equal(dialogParts['.wrapped-fallback-chip'].textContent, 'fen wrapped');
+assert.equal(dialogParts['.wrapped-fallback-chip'].textContent, 'fen year');
 assert.equal(dialogParts['.wrapped-retry'].textContent, copy.retry);
 assert.equal(dialogParts['.wrapped-show-log'].textContent, copy.show_log);
 
@@ -757,7 +773,11 @@ assert.match(preview, /data-state="error"/);
 assert.match(preview, /data-state="success"/);
 assert.match(preview, /Step 3\/4 \u00b7 Asking agents/);
 assert.ok(copy.loading_lines.detect.some(l => preview.includes(l.replace(/"/g, '&quot;')) || preview.includes(l)), 'preview shows an exact detect line');
-assert.ok(preview.includes('Your Wrapped is ready \u2014 opened in your browser'));
+assert.ok(preview.includes('Your Year with Agents is ready. Opened in your browser.'));
+assert.ok(!preview.includes('\u2014'), 'preview has no em-dash');
+assert.ok(!/wrapped-done|wrapped-open-again/.test(preview), 'preview has no Done or Open again buttons');
+assert.ok(preview.includes('<button type="button" class="wrapped-regenerate">Regenerate</button><button type="button" class="wrapped-reopen">Open</button>'), 'preview success footer has Regenerate then Open');
+assert.ok(preview.includes('class="icon ios-app-close wrapped-close" aria-label="Close"'), 'preview success pane has close button');
 assert.ok(preview.includes('See the prompt'));
 assert.ok(preview.includes('Regenerate'), 'preview shows Regenerate');
 assert.ok(!/askable|ask-unavailable/i.test(preview), 'preview has no missing-CLI hint');
@@ -804,8 +824,12 @@ for (const [name, p] of Object.entries(previewPanes)) {
 }
 assert.match(panelCss, /\.wrapped-dialog\[open\]\{[^}]*display:flex;flex-direction:column;max-height:calc\(100vh - 28px\);overflow:hidden/);
 assert.match(panelCss, /\.wrapped-pane\{[^}]*display:flex;flex-direction:column;[^}]*min-height:0/);
-assert.match(panelCss, /\.wrapped-body\{[^}]*flex:1 1 auto;min-height:0;overflow-y:auto/);
+assert.match(panelCss, /\.wrapped-body\{[^}]*flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden/, 'wrapped-body prevents horizontal scrollbars');
+assert.match(panelCss, /\.wrapped-close\{[^}]*margin:0\b/, 'wrapped-close clears negative margins from .ios-app-close so it stays inside .wrapped-body');
+assert.doesNotMatch(panelCss, /\.wrapped-close\{[^}]*margin[^;}]*-/, 'wrapped-close has no negative margins that overflow .wrapped-body');
 assert.match(panelCss, /\.wrapped-actions\{flex:none;/);
+assert.match(panelCss, /\.wrapped-actions \.wrapped-open,\.wrapped-actions \.wrapped-retry,\.wrapped-actions \.wrapped-reopen\{[^}]*background:var\(--orange\)/, 'Open is styled as the primary button');
+assert.ok(!/wrapped-done/.test(panelCss), 'panel.css has no wrapped-done rule');
 assert.match(panelCss, /\.wrapped-dialog\{width:min\(420px,calc\(100vw - 28px\)\)\}/, 'the dialog stays 420px wide');
 // Preview states for the intro, Details, and the footer.
 assert.ok(preview.includes('<details class="wrapped-details" open><summary>\u25be Details</summary>'), 'preview shows Details expanded');
@@ -818,4 +842,4 @@ assert.equal(windowObj.agentsWrappedState().stallNormalMs, 60_000);
 assert.equal(windowObj.agentsWrappedState().stallAskMs, 180_000);
 assert.equal(windowObj.agentsWrappedState().safetyCapMs, 15 * 60_000);
 
-console.log('PASS Agents Wrapped honest consent, ask opt-in, loading/error states, idempotent open, out-of-date mapping, ask stage text, gift emoji/line swap');
+console.log('PASS Your Year with Agents honest consent, ask opt-in, loading/error states, idempotent open, out-of-date mapping, ask stage text, gift emoji/line swap');

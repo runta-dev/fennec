@@ -178,7 +178,7 @@ two-second full-snapshot target on this path and could increase backlog.
 
 FEN-498 connection-state changes and FEN-468 CPU work were retained. This
 change adds no polling to the Mac's local board reads. The remaining limitation
-is recorded in the queue knowledge and agenda rather than declared fixed.
+is recorded in the project knowledge and agenda rather than declared fixed.
 
 ## Continuation: fresh desktop first-screen loading
 
@@ -308,7 +308,7 @@ three repeated race runs, covering bounded payloads with large message/image
 fixtures, complete pagination, changed/deleted rows, revision conflicts,
 large-delta reset, old detail behavior and HTTP validation. CLI routing tests
 passed. The signed Jarvis build at `efc7efb7` passed eight desktop tests:
-request-list merge/failure/retry, board scope and queue motion. English-source
+request-list merge/failure/retry, board scope and request-list motion. English-source
 and localization checks also passed during implementation. The later signed
 build at `94010cd7` passed the same eight desktop tests; the final compact
 session-reference payload also passed targeted board race tests.

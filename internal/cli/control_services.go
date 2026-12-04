@@ -95,6 +95,7 @@ type daemonServices struct {
 	integrationReconciler                      func(string, string, string)
 	trustWait                                  chan bool
 	permissions                                *localssh.Broker
+	relayDrain                                 *localssh.RelayDrain
 	hookLeases                                 map[string]hookLease
 	chatgpt                                    *chatgptBridge
 }
@@ -494,6 +495,8 @@ func (s *daemonServices) runConnector(ctx context.Context, epoch uint64) {
 			}
 		}}
 		permissions := localssh.NewBroker(filepath.Join(s.home, ".config/fennec/ssh"), events)
+		relayDrain := localssh.NewRelayDrain()
+		permissions.Drain = relayDrain
 		permissions.Audit = s.auditStore
 		permissions.Policy = s.sandboxPolicy
 		// Moving ChatGPT to the cloud computer (confirmed in the Agents tab) covers
@@ -510,6 +513,7 @@ func (s *daemonServices) runConnector(ctx context.Context, epoch uint64) {
 		permissions.Reviewer = &guardian.Reviewer{Home: s.home, DeniedReadPaths: sandbox.ProtectedPaths(s.home)}
 		s.mu.Lock()
 		s.permissions = permissions
+		s.relayDrain = relayDrain
 		s.mu.Unlock()
 		_ = localssh.RunWithApproval(ctx, filepath.Join(s.home, ".config/fennec/ssh"), input, events, true, permissions)
 		stop()
@@ -518,6 +522,7 @@ func (s *daemonServices) runConnector(ctx context.Context, epoch uint64) {
 		s.mu.Lock()
 		s.connectorInput = nil
 		s.permissions = nil
+		s.relayDrain = nil
 		s.connectorAddress = ""
 		s.approvals = map[string]localssh.Event{}
 		s.approvalOrder = nil
@@ -550,7 +555,7 @@ func (s *daemonServices) startLinkLocked() {
 	token := s.config.Token
 	name, _ := os.Hostname()
 	runtimeID := s.config.RuntimeID
-	config := localssh.LinkConfig{RuntimeID: runtimeID, LocalAddress: s.connectorAddress, Name: name, Directory: filepath.Join(s.home, ".config/fennec/ssh"), Network: s.network, VerifiedOwner: s.user}
+	config := localssh.LinkConfig{RuntimeID: runtimeID, LocalAddress: s.connectorAddress, Name: name, Directory: filepath.Join(s.home, ".config/fennec/ssh"), Network: s.network, VerifiedOwner: s.user, Drain: s.relayDrain}
 	config.SharedSSH = func(ctx context.Context) (*ssh.Client, error) { return s.linkSSH(ctx, epoch, runtimeID) }
 	config.Bootstrap = func(ctx context.Context, request localssh.LinkBootstrap) (localssh.LinkBootstrapResult, error) {
 		return s.bootstrapLink(ctx, epoch, runtimeID, request)
@@ -767,6 +772,24 @@ func (w *serviceEvents) Write(data []byte) (int, error) {
 		w.emit(event)
 	}
 	return len(data), nil
+}
+
+func (s *daemonServices) drainRelay(limit time.Duration) localssh.RelayDrainResult {
+	s.mu.Lock()
+	drain := s.relayDrain
+	s.mu.Unlock()
+	if drain == nil {
+		return localssh.RelayDrainResult{}
+	}
+	if active := drain.Active(); active > 0 {
+		log.Printf("device relay drain started: active=%d limit=%s", active, limit)
+	}
+	result := drain.Drain(limit)
+	if result.Initial > 0 || result.Preserved > 0 || result.Interrupted > 0 {
+		log.Printf("device relay drain finished: initial=%d preserved=%d interrupted=%d elapsed_ms=%d timed_out=%v",
+			result.Initial, result.Preserved, result.Interrupted, result.Elapsed.Milliseconds(), result.TimedOut)
+	}
+	return result
 }
 
 func (s *daemonServices) close() {

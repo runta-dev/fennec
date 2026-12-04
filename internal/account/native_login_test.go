@@ -547,6 +547,85 @@ func TestNativeKeyCreationFallsBackOnOlderRunta(t *testing.T) {
 	}
 }
 
+func TestNativeLoginClassifiesDeviceKeyAdmissionDenial(t *testing.T) {
+	for _, scenario := range []struct {
+		name, profile, wantError, wantReason string
+		profileStatus                        int
+	}{
+		{"waiting", `{"data":{"access_state":"waiting","email":"private@example.com"}}`, "access_approval_required", "access_approval_required", http.StatusOK},
+		{"blocked", `{"data":{"access_state":"blocked"}}`, "account_access_blocked", "account_access_blocked", http.StatusOK},
+		{"approved", `{"data":{"access_state":"approved"}}`, "credential_creation_failed", "request_rejected", http.StatusOK},
+		{"unavailable", `{"data":{"access_state":"waiting"}}`, "credential_creation_failed", "request_rejected", http.StatusServiceUnavailable},
+		{"missing", `{"data":{}}`, "credential_creation_failed", "request_rejected", http.StatusOK},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var keyCreations, profileLookups atomic.Int32
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/auth/oauth/start":
+					ioJSON(w, `{"data":{"attempt_id":"attempt"}}`)
+				case "/auth/v1/token":
+					// An Apple session carries the account's email; without it
+					// the login stops at the session step, before device_key
+					// (FEN-828).
+					ioJSON(w, `{"access_token":"supabase-secret","user":{"email":"private@example.com"}}`)
+				case "/v1/auth/session":
+					ioJSON(w, `{"data":{}}`)
+				case "/v1/organizations":
+					ioJSON(w, `{"data":[{"id":"org"}]}`)
+				case "/v1/organizations/org/api-keys":
+					if r.Method == http.MethodGet {
+						ioJSON(w, `{"data":[]}`)
+						return
+					}
+					if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer supabase-secret" {
+						t.Error("key creation must POST using the authenticated session")
+					}
+					keyCreations.Add(1)
+					w.WriteHeader(http.StatusForbidden)
+					ioJSON(w, `{"error":{"code":"permission_denied","message":"principal's role does not allow this organization action"}}`)
+				case "/v1/me":
+					profileLookups.Add(1)
+					if r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer supabase-secret" {
+						t.Error("profile lookup must use the authenticated session")
+					}
+					w.WriteHeader(scenario.profileStatus)
+					ioJSON(w, scenario.profile)
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			store := &memoryCredentials{}
+			manager := New(ctx, store, server.URL)
+			manager.http = server.Client()
+			state, err := manager.LoginNative("apple", NativeOAuthConfig{AuthURL: server.URL, BackendURL: server.URL, PublishableKey: "sb_publishable_test"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !manager.CompleteApple(appleEmailToken, state.Epoch) {
+				t.Fatal("callback rejected")
+			}
+			state = waitNative(t, manager, func(snapshot Snapshot) bool { return snapshot.Error != "" })
+			if keyCreations.Load() != 1 || profileLookups.Load() != 1 {
+				t.Fatalf("login must reach device-key denial and profile classification: key creations=%d profile lookups=%d state=%+v", keyCreations.Load(), profileLookups.Load(), state)
+			}
+			if state.Status != "signed_out" || state.Error != scenario.wantError || !strings.Contains(state.Detail, "stage=device_key http=403 code="+scenario.wantReason+" time=") {
+				t.Fatalf("unexpected state: %+v", state)
+			}
+			if strings.Contains(state.Detail, "private") || strings.Contains(state.Detail, "supabase-secret") {
+				t.Fatalf("unsafe diagnostic: %s", state.Detail)
+			}
+			if token, _ := store.Read(ctx); token != "" {
+				t.Fatal("denied login persisted credentials")
+			}
+		})
+	}
+}
+
 func TestNativeLoginSurfacesAccountDeletionPending(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

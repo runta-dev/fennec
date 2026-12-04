@@ -4,7 +4,7 @@ import XCTest
 @MainActor
 final class AgendaTests: XCTestCase {
     func testArchiveUsesProjectEndpointAndReplacesOnlyConfirmedContent() async throws {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         store.knowledgeReader = { path in
             XCTAssertEqual(path, "/v1/projects/example/agenda")
             return Data(#"{"id":"AGENDA","title":"Agenda","sections":[{"title":"Recently done","role":"done","body":"- [x] Shipped"},{"title":"Now","role":"now","body":"- [ ] Next"}]}"#.utf8)
@@ -23,7 +23,7 @@ final class AgendaTests: XCTestCase {
     }
 
     func testArchiveFailureKeepsContentAndAllowsRetry() async throws {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         let note = try JSONDecoder().decode(KnowledgeConcept.self, from: Data(#"{"id":"AGENDA","title":"Agenda","sections":[{"title":"Done","role":"done","body":"- [x] Shipped"}]}"#.utf8))
         store.knowledgeNotes["example/AGENDA"] = note
         store.agendaWriter = { _ in throw URLError(.timedOut) }
@@ -41,39 +41,23 @@ final class AgendaTests: XCTestCase {
         XCTAssertTrue(AgendaSection(title: "Localized title", role: "done", body: "Task").canArchive)
     }
 
-    func testLegacyAndNewHeadingsOrderAndMapToCanonicalRoles() {
+    func testStructuredRolesOrderAndMapToCanonicalRoles() {
         let sections = [
-            AgendaSection(title: "目标", role: "", body: "- Direction"),
-            AgendaSection(title: "最近完成", role: "", body: "- [x] Shipped item"),
-            AgendaSection(title: "进行中", role: "", body: "- [ ] Agent work"),
-            AgendaSection(title: "现在", role: "", body: "- [ ] Priority"),
-            AgendaSection(title: "接下来", role: "", body: "- [ ] Milestone"),
-            AgendaSection(title: "以后", role: "", body: "- Later"),
+            AgendaSection(title: "Next", role: "next", body: "- [ ] Milestone"),
+            AgendaSection(title: "Shipped", role: "done", body: "- [x] Shipped item"),
+            AgendaSection(title: "Goals", role: "goal", body: "1. Direction"),
+            AgendaSection(title: "Working", role: "working", body: "- [ ] Agent work"),
         ]
         let ordered = AgendaSection.ordered(sections)
-        XCTAssertEqual(ordered.map(\.canonicalRole), ["now", "goal", "working", "next", "later", "done"])
-        XCTAssertTrue(ordered.last?.canArchive == true)
-        XCTAssertEqual(AgendaSection(title: "Goal", role: "", body: "").canonicalRole, "goal")
-        XCTAssertEqual(AgendaSection(title: "Recently done", role: "", body: "").canonicalRole, "done")
-        XCTAssertEqual(AgendaSection(title: "Now", role: "", body: "").canonicalRole, "now")
-        XCTAssertEqual(AgendaSection(title: "Working", role: "", body: "").canonicalRole, "working")
-        XCTAssertEqual(AgendaSection(title: "Next", role: "", body: "").canonicalRole, "next")
-        XCTAssertEqual(AgendaSection(title: "Later", role: "", body: "").canonicalRole, "later")
-        XCTAssertEqual(AgendaSection(title: "Goals", role: "", body: "").canonicalRole, "goal")
-        XCTAssertEqual(AgendaSection(title: "Priorities", role: "", body: "").canonicalRole, "now")
-        XCTAssertEqual(AgendaSection(title: "Upcoming milestones", role: "", body: "").canonicalRole, "next")
-        XCTAssertEqual(AgendaSection(title: "Backlog", role: "", body: "").canonicalRole, "later")
-        XCTAssertEqual(AgendaSection(title: "Deferred", role: "", body: "").canonicalRole, "later")
-        XCTAssertEqual(AgendaSection(title: "Shipped", role: "", body: "").canonicalRole, "done")
-        XCTAssertEqual(AgendaSection(title: "当前优先级", role: "", body: "").canonicalRole, "now")
-        XCTAssertEqual(AgendaSection(title: "进行中", role: "", body: "").canonicalRole, "working")
-        XCTAssertEqual(AgendaSection(title: "后续里程碑", role: "", body: "").canonicalRole, "next")
-        XCTAssertEqual(AgendaSection(title: "暂缓", role: "", body: "").canonicalRole, "later")
-        XCTAssertEqual(AgendaSection(title: "已交付", role: "", body: "").canonicalRole, "done")
+        XCTAssertEqual(ordered.map(\.canonicalRole), ["goal", "working", "next"])
+        XCTAssertEqual(AgendaSection(title: "Custom", role: "now", body: "").canonicalRole, "working")
+        XCTAssertEqual(AgendaSection(title: "Custom", role: "later", body: "").canonicalRole, "next")
+        XCTAssertEqual(AgendaSection(title: "Direction", role: "", body: "").canonicalRole, "")
+        XCTAssertEqual(AgendaSection(title: "Direction", role: "", body: "").displayTitle, "Direction")
         XCTAssertFalse(ordered[0].displayTitle.isEmpty)
         XCTAssertNotEqual(ordered[0].displayTitle, "desktop.agenda_section_goal")
-        XCTAssertNotEqual(ordered[2].displayTitle, "desktop.agenda_section_working")
-        XCTAssertNotEqual(ordered[5].displayTitle, "desktop.agenda_section_done")
+        XCTAssertNotEqual(ordered[1].displayTitle, "desktop.agenda_section_working")
+        XCTAssertNotEqual(ordered[2].displayTitle, "desktop.agenda_section_next")
     }
 
     func testAgendaLineParsesTopLevelAndNestedItemsAndChannelQuote() {
@@ -94,5 +78,61 @@ final class AgendaTests: XCTestCase {
         let quote = ChannelReplyQuote(text: channelPlainText("Ship Apple Sign-In in production"))
         XCTAssertNil(quote.messageID)
         XCTAssertEqual(quote.body, "Ship Apple Sign-In in production")
+    }
+
+    func testRoadmapThreadReferenceParsing() {
+        XCTAssertEqual(
+            AgendaThread.parse("Retry stalled dispatch (FEN-814)"),
+            AgendaThread(text: "Retry stalled dispatch", reference: "FEN-814", number: 814)
+        )
+        XCTAssertNil(AgendaThread.parse("No thread reference"))
+    }
+
+    func testWorkingSectionPropagatesParentSpinnerAndSortsRunningThenRecent() {
+        let body = """
+        - [ ] Older idle
+          - [ ] Idle child (FEN-20)
+        - [ ] Newer idle
+          - [x] Done child (FEN-21)
+        - [ ] Running parent
+          - [x] Older done (FEN-22)
+          - [ ] Newer review (FEN-23)
+          - [ ] Running child (FEN-24)
+        - [ ] Untimed idle
+        """
+        let lines = AgendaLine.parse(body)
+        let requests = [
+            BoardRequest(number: 20, title: "Idle", status: "review", updated: "2026-12-04T08:00:00Z"),
+            BoardRequest(number: 21, title: "Done", status: "resolved", updated: "2026-12-04T11:00:00Z"),
+            BoardRequest(number: 22, title: "Old done", status: "resolved", updated: "2026-12-04T09:00:00Z"),
+            BoardRequest(number: 23, title: "Review", status: "review", updated: "2026-12-04T12:00:00Z"),
+            BoardRequest(number: 24, title: "Active", status: "working", updated: "2026-12-04T10:00:00Z"),
+        ]
+        let working = AgendaDisplayRow.build(lines: lines, role: "working", requests: requests, lineTimes: [:])
+        let workingTexts = working.compactMap { row -> String? in
+            if case let .item(_, _, text) = row.line { return text }
+            return nil
+        }
+        XCTAssertEqual(workingTexts, [
+            "Running parent",
+            "Running child (FEN-24)",
+            "Newer review (FEN-23)",
+            "Older done (FEN-22)",
+            "Newer idle",
+            "Done child (FEN-21)",
+            "Older idle",
+            "Idle child (FEN-20)",
+            "Untimed idle",
+        ])
+        XCTAssertTrue(working[0].isRunning, "parent with running child shows spinner")
+        XCTAssertTrue(working[1].isRunning, "running child shows spinner")
+        XCTAssertFalse(working[4].isRunning, "idle parent does not show spinner")
+
+        let next = AgendaDisplayRow.build(lines: lines, role: "next", requests: requests, lineTimes: [:])
+        let nextTexts = next.compactMap { row -> String? in
+            if case let .item(_, _, text) = row.line { return text }
+            return nil
+        }
+        XCTAssertEqual(nextTexts.first, "Older idle", "Next section keeps written order")
     }
 }

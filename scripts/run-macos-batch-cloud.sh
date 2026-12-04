@@ -1,12 +1,34 @@
 #!/bin/sh
 set -eu
+runtime="$HOME/.cache/fennec-batch-runtime"
+mkdir -p "$runtime"
+volume_failure="$runtime/worker-volume-unavailable"
+[ ! -e "$volume_failure" ] || exit 75
+if ! timeout --kill-after=5 25 ssh -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none shiqis-jarvis /bin/sh -s <<'PROBE'
+cd / || exit 1
+(
+  /sbin/mount | /usr/bin/grep -q ' on /Volumes/JarvisData (apfs,' || exit 1
+  exec /bin/ls -f /Volumes/JarvisData/FennecBuilds-FEN789/shiqi >/dev/null
+) &
+probe=$!
+(sleep 15; kill -KILL "$probe" 2>/dev/null) &
+watchdog=$!
+wait "$probe"
+result=$?
+kill "$watchdog" 2>/dev/null || true
+wait "$watchdog" 2>/dev/null || true
+exit "$result"
+PROBE
+then
+  printf '%s\n' 'JarvisData is unavailable or its read probe timed out. Batch paused; recover the volume, then remove this file to resume.' > "$volume_failure"
+  printf 'macOS batch: JarvisData probe failed; retries paused. After recovery remove %s\n' "$volume_failure" >&2
+  exit 1
+fi
 cd "${FENNEC_BATCH_CHECKOUT:-/root/repos/runta-dev/fennec-batch-runtime}"
 git diff --quiet
 git diff --cached --quiet
 git fetch --quiet origin main
 git checkout --quiet --detach origin/main
-runtime="$HOME/.cache/fennec-batch-runtime"
-mkdir -p "$runtime"
 revision=$(git rev-parse HEAD)
 if [ "$(cat "$runtime/source" 2>/dev/null || true)" != "$revision" ] || [ ! -x "$runtime/fennec-terminal" ]; then
   /root/.local/fennec/bin/fennec-terminal build-exec --platform linux --wait 5m -- \
@@ -33,5 +55,18 @@ sync_pushes() {
   printf '%s\n' "$digest" > "$runtime/pushes.synced"
 }
 sync_pushes || echo "push time sync failed; continuing" >&2
-exec "$runtime/fennec-terminal" build-exec --platform macos --worker shiqis-jarvis --wait 5m -- \
-  env GOMAXPROCS=2 GOFLAGS=-p=2 FENNEC_BUILD_DESKTOP=1 sh scripts/run-macos-batch.sh
+# Hand Jarvis main over SSH (FEN-950): its github.com:443 fetches time out for
+# minutes at a time, which failed the batch with exit 128 while the fix sat on
+# main. The controller and installer then use this ref when their fetch fails.
+timeout 120 git push --quiet --force \
+  "ssh://shiqis-jarvis/~/repos/runta-dev/fennec" "$revision:refs/remotes/origin/main" ||
+  echo "push of main to Jarvis failed; Jarvis fetches from GitHub itself" >&2
+# --reserve (FEN-829): when Jarvis is over the load gate the batch still gets
+# its one reserved run (memory/disk gates apply); it then packages with one slot.
+status=0
+"$runtime/fennec-terminal" build-exec --platform macos --worker shiqis-jarvis --reserve --wait 5m -- \
+  env GOMAXPROCS=2 GOFLAGS=-p=2 FENNEC_BUILD_DESKTOP=1 sh scripts/run-macos-batch.sh || status=$?
+# Put a failed batch in this unit's journal at once (FEN-950); the details
+# (first compile error, introducing commit) come from scripts/batch-failure.sh.
+timeout 120 sh scripts/batch-failure.sh >&2 || true
+exit "$status"

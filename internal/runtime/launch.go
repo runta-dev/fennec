@@ -67,8 +67,6 @@ func launchScript(id, agent, cwd string, arguments []string, version string, att
 		"opencode": {"opencode"},
 		// Never Ask: Kimi decides tool calls itself; plans still wait.
 		"kimi": {"kimi", "--auto"},
-		// inkwell has no permission gate; its tools run as the session user.
-		"inkwell": {"inkwell"},
 	}
 	command, ok := commands[agent]
 	if !ok || !sessionIDPattern.MatchString(id) {
@@ -244,7 +242,7 @@ func inlineArguments(agent string, arguments []string) []string {
 	case "codex":
 		// Codex 0.172 animates sparkles around its empty input box for ~15s
 		// after every launch. herdr-core refuses input until a starting screen
-		// is still, so a queue request sent at launch was refused (FEN-153).
+		// is still, so a request sent at launch was refused (FEN-153).
 		// -c may repeat; the last value wins.
 		quiet := []string{"-c", "tui.animations=false"}
 		// It rejects --no-alt-screen when it is given twice.

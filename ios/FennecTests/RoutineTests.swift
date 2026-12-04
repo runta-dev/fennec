@@ -3,6 +3,19 @@ import XCTest
 @testable import Fennec
 
 final class RoutineTests: XCTestCase {
+    func testSummaryAndDetailLoadImplementationSeparately() throws {
+        let summary = Data(#"{"ingestions":[{"name":"ci","title":"CI","builtin":false,"health":"ok"}],"faces":{"ci":{"what":"Watch CI","state":"active"}}}"#.utf8)
+        let feed = try JSONDecoder().decode(RoutineFeed.self, from: summary)
+        XCTAssertEqual(feed.activeRoutines(builtins: false).count, 1)
+        XCTAssertNil(feed.faces?["ci"]?.script)
+        let payload = Data(#"{"status":{"name":"ci","logs":["finished"]},"face":{"what":"Watch CI","script":"run-ci","state":"active"},"events":[],"more":false}"#.utf8)
+        let detail = try JSONDecoder().decode(RoutineDetail.self, from: payload)
+        XCTAssertEqual(detail.face?.script, "run-ci")
+        XCTAssertEqual(detail.status.logs, ["finished"])
+        let legacy = try JSONDecoder().decode(RoutineDetail.self, from: Data(#"{"status":{"name":"ci"},"events":[]}"#.utf8))
+        XCTAssertNil(legacy.face)
+    }
+
     func testBundledMessageSoundIsShortPCM() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "message", withExtension: "wav"))
         let data = try Data(contentsOf: url)
@@ -13,47 +26,20 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(player.currentTime, 0)
     }
 
-    func testIntegrationFeedPreservesMembersAndPartialConnection() throws {
-        let data = Data(#"{"ingestions":[{"name":"bot","builtin":false},{"name":"dm","builtin":false}],"faces":{"bot":{"what":"Server channels","connection":"connected"},"dm":{"what":"Personal messages","connection":"reauth"}},"integrations":[{"id":"chat","title":"Team chat","members":["bot","dm"],"face":{"what":"Server channels","connection":"reauth","connection_parts":[{"name":"Bot","state":"connected"},{"name":"Messages","state":"reauth"}]},"parts":{"credentials":{"state":"reauth"},"events":{"state":"connected"},"tools":{"state":"connected","items":["chat read"]}}}]}"#.utf8)
+    func testLegacyServiceGroupingDoesNotHideRoutines() throws {
+        let data = Data(#"{"ingestions":[{"name":"bot","builtin":false},{"name":"dm","builtin":false}],"integrations":[{"id":"chat","members":["bot","dm"]}]}"#.utf8)
         let feed = try JSONDecoder().decode(RoutineFeed.self, from: data)
-        let integration = try XCTUnwrap(feed.integrations?.first)
-        XCTAssertEqual(integration.members, ["bot", "dm"])
-        XCTAssertEqual(integration.face.connection, "reauth")
-        XCTAssertEqual(feed.activeRoutines(builtins: false).count, 2)
-        XCTAssertEqual(integration.loginTarget(in: feed), "dm")
-        XCTAssertEqual(integration.parts?.credentials.state, "reauth")
-        XCTAssertEqual(integration.parts?.events.state, "connected")
-        XCTAssertEqual(integration.parts?.tools.items, ["chat read"])
-        let badge = try XCTUnwrap(integration.face.connectionBadge(language: "en-US"))
-        XCTAssertTrue(badge.text.contains("Bot"))
-        XCTAssertTrue(badge.actionable)
-        XCTAssertNil(try JSONDecoder().decode(RoutineFeed.self, from: Data(#"{"ingestions":[]}"#.utf8)).integrations)
-    }
-    func testConnectedStatusIsQuietAndAttentionStatesAreBadges() {
-        XCTAssertTrue(badgeStyle(state: "connected", failed: false).quiet)
-        XCTAssertEqual(badgeStyle(state: "connected", failed: false).background, .clear)
-        XCTAssertFalse(badgeStyle(state: "connected", failed: true).quiet)
-        for state in ["reauth", "disconnected", "error"] {
-            XCTAssertFalse(badgeStyle(state: state, failed: false).quiet)
-            XCTAssertNotEqual(badgeStyle(state: state, failed: false).border, .clear)
-        }
-    }
-    @MainActor func testChannelCopyUsesPlainMessageContent() {
-        XCTAssertEqual(channelPlainText("## Heading\n\n**Bold** and `code`\n\n- [Read](https://example.com)\n- Second"), "Heading\nBold and code\nRead\nSecond")
-        XCTAssertEqual(channelLinks("[Read](https://example.com)"), [URL(string: "https://example.com")!])
-        for key in ["main_quote_reply", "context_copy_text", "context_copy_link", "context_copy_image"] {
-            XCTAssertNotEqual(L10n.text("desktop.\(key)", language: "en-US"), L10n.text("desktop.\(key)", language: "zh-CN"))
-        }
+        XCTAssertEqual(feed.activeRoutines(builtins: false).map(\.name), ["bot", "dm"])
     }
 
     func testBuiltinsHaveDistinctIconsAndConditionalSchedules() throws {
-        let names = ["agenda", "agenda-align", "board-patrol", "watcher-review"]
+        let names = ["agenda", "board-patrol"]
         let rows = try names.map { name in
             try JSONDecoder().decode(RoutineStatus.self, from: Data("{\"name\":\"\(name)\",\"builtin\":true,\"cadence\":600000000000}".utf8))
         }
         let icons = rows.compactMap { $0.icon(nil) }
-        XCTAssertEqual(icons.count, 4)
-        XCTAssertEqual(Set(icons).count, 4)
+        XCTAssertEqual(icons.count, 2)
+        XCTAssertEqual(Set(icons).count, 2)
         XCTAssertNotEqual(rows[0].displayTitle, "Agenda")
         XCTAssertNotEqual(rows[0].schedule(nil), L10n.text("desktop.routine_every", values: ["every": RoutineTime.span(600)]))
     }
@@ -61,10 +47,8 @@ final class RoutineTests: XCTestCase {
     func testBuiltinRoutineProposalAndStatusTitlesLocalizeInBothLanguages() throws {
         let builtins: [(name: String, key: String, legacyTitle: String)] = [
             ("board-patrol", "board_patrol", "Board patrol"),
-            ("watcher-review", "watcher_review", "Routine review"),
             ("demand-review", "demand_review", "Demand review"),
             ("agenda", "agenda", "Agenda"),
-            ("agenda-align", "agenda_align", "Agenda alignment"),
         ]
         for item in builtins {
             let expectedEN = L10n.text("desktop.ingestion_title_\(item.key)", language: "en-US")
@@ -160,6 +144,17 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(messages[2].screenEndedLabel, L10n.text("desktop.computer_closed"))
         XCTAssertNotEqual(messages[0].screenEndedLabel, L10n.text("desktop.done"))
     }
+
+    /// FEN-921: only the latest active screen in a channel stays live; earlier
+    /// active screens collapse to the compact ended status, matching Desktop.
+    func testOnlyLatestActiveScreenStaysLive() throws {
+        let data = Data(#"{"messages":[{"id":4112,"agent":true,"author":"owner","body":"Sign in to Stripe","computer":{"id":"1111","state":"active"}},{"id":4115,"agent":true,"author":"owner","body":"Sign in to Metronome","computer":{"id":"2222","state":"active"}}]}"#.utf8)
+        let messages = try JSONDecoder().decode(RoutineChannel.self, from: data).messages ?? []
+        let liveID = RoutineChannel.liveComputerMessageID(in: messages)
+        XCTAssertEqual(liveID, 4115)
+        XCTAssertEqual(messages[0].screenEndedLabel(liveMessageID: liveID), L10n.text("desktop.computer_ended"))
+        XCTAssertNil(messages[1].screenEndedLabel(liveMessageID: liveID))
+    }
     func testZeroTimeIsNotARun() {
         XCTAssertNil(RoutineTime.date("0001-01-01T00:00:00Z"))
         XCTAssertNotNil(RoutineTime.date("2026-12-01T18:00:00.123456Z"))
@@ -197,51 +192,6 @@ final class RoutineTests: XCTestCase {
         let face = try XCTUnwrap(feed.faces?["discord-server-monitor"])
         XCTAssertEqual(face.connection, "reauth")
         XCTAssertEqual(face.connection_note, "Awaiting QR login")
-        XCTAssertEqual(face.connectionKey, "desktop.connection_reauth")
-        XCTAssertEqual(face.connectionBadge(language: "en-US"), RoutineConnectionBadge(text: "Needs re-login", state: "reauth", actionable: true))
-
-        var connectedFace = face
-        connectedFace.connection = "connected"
-        XCTAssertEqual(connectedFace.connectionBadge(language: "en-US"), RoutineConnectionBadge(text: "Connected", state: "connected", actionable: false))
-        XCTAssertEqual(connectedFace.connectionBadge(language: "zh-CN"), RoutineConnectionBadge(text: "\u{5df2}\u{8fde}\u{63a5}", state: "connected", actionable: false))
-
-        var errorFace = face
-        errorFace.connection = "error"
-        XCTAssertEqual(errorFace.connectionBadge(language: "en-US"), RoutineConnectionBadge(text: "Connection error", state: "error", actionable: true))
-
-        var disconnectedFace = face
-        disconnectedFace.connection = "disconnected"
-        XCTAssertEqual(disconnectedFace.connectionBadge(language: "en-US"), RoutineConnectionBadge(text: "Disconnected", state: "disconnected", actionable: true))
-
-        var emptyFace = face
-        emptyFace.connection = ""
-        XCTAssertNil(emptyFace.connectionKey)
-        XCTAssertNil(emptyFace.connectionText)
-        XCTAssertNil(emptyFace.connectionBadge(language: "en-US"))
-
-        XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "en-US"), "Needs re-login")
-        XCTAssertEqual(L10n.text("desktop.connection_reauth", language: "zh-CN"), "\u{9700}\u{8981}\u{91cd}\u{65b0}\u{767b}\u{5f55}")
-    }
-
-    /// FEN-689 / FEN-722: a service whose parts connect separately says which
-    /// part works and which waits, in the app's language; connected shows a
-    /// quiet non-actionable Connected badge.
-    func testConnectionStatusNamesEachPart() throws {
-        let json = """
-        {"what": "Server and DMs", "state": "active", "connection": "reauth",
-         "connection_parts": [{"name": "Bot", "state": "connected"}, {"name": "Personal DMs", "state": "reauth"}]}
-        """
-        var face = try JSONDecoder().decode(RoutineFace.self, from: Data(json.utf8))
-        XCTAssertEqual(face.connectionText(language: "en-US"), "Bot online, Personal DMs awaiting login")
-        face.connection_parts = [RoutineConnectionPart(name: "\u{673a}\u{5668}\u{4eba}", state: "connected"),
-                                 RoutineConnectionPart(name: "\u{4e2a}\u{4eba}\u{79c1}\u{4fe1}", state: "reauth")]
-        XCTAssertEqual(face.connectionText(language: "zh-CN"),
-                       "\u{673a}\u{5668}\u{4eba}\u{5728}\u{7ebf}\u{ff0c}\u{4e2a}\u{4eba}\u{79c1}\u{4fe1}\u{5f85}\u{767b}\u{5f55}")
-        face.connection_parts = []
-        XCTAssertEqual(face.connectionText(language: "en-US"), "Needs re-login")
-        face.connection = "connected"
-        face.connection_parts = [RoutineConnectionPart(name: "Bot", state: "connected")]
-        XCTAssertEqual(face.connectionBadge(language: "en-US"), RoutineConnectionBadge(text: "Connected", state: "connected", actionable: false))
     }
 
     func testRoutineMessageDecodesNotifyFlag() throws {

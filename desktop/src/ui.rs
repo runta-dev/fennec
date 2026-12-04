@@ -70,7 +70,6 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/context-rename.svg", include_bytes!("../assets/icons/context-rename.svg")),
     ("icons/key-return.svg", include_bytes!("../assets/icons/key-return.svg")),
     ("icons/key-shift.svg", include_bytes!("../assets/icons/key-shift.svg")),
-    ("icons/integrations.svg", include_bytes!("../assets/icons/integrations.svg")),
     ("programs/activity-spinner.svg", include_bytes!("../assets/programs/activity-spinner.svg")),
     ("programs/LICENSE-LobeHub.txt", include_bytes!("../assets/programs/LICENSE-LobeHub.txt")),
     ("programs/LICENSE-Lucide.txt", include_bytes!("../assets/programs/LICENSE-Lucide.txt")),
@@ -212,7 +211,6 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("agents/devin.svg", include_bytes!("../assets/agents/devin.svg")),
     ("agents/opencode.svg", include_bytes!("../assets/agents/opencode.svg")),
     ("agents/pi.svg", include_bytes!("../assets/agents/pi.svg")),
-    ("agents/inkwell.svg", include_bytes!("../assets/agents/inkwell.svg")),
     ("icons/trash.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="none" stroke="#000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>"##),
     ("icons/plug.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8z"/></svg>"##),
     ("icons/discord.svg", br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#000" d="M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z"/></svg>"##),
@@ -245,7 +243,7 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/term.svg", include_bytes!("../assets/icons/terminal.svg")),
     ("fennec.svg", include_bytes!("../assets/fennec.svg")),
     // The starter project's fox (FEN-474), the line glyph fennec-project.svg
-    // drawn by `fen queue icon` in orange, light and dark.
+    // drawn by `fen thread icon` in orange, light and dark.
     ("fennec-project.png", include_bytes!("../assets/fennec-project.png")),
     ("fennec-project-dark.png", include_bytes!("../assets/fennec-project-dark.png")),
     ("agents/antigravity.png", include_bytes!("../assets/agents/antigravity.png")),
@@ -306,7 +304,6 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/watcher-board-patrol.svg", include_bytes!("../assets/icons/watcher-board-patrol.svg")),
     ("icons/watcher-review.svg", include_bytes!("../assets/icons/watcher-review.svg")),
     ("icons/routine-progress.svg", include_bytes!("../assets/icons/routine-progress.svg")),
-    ("icons/routine-alignment.svg", include_bytes!("../assets/icons/routine-alignment.svg")),
     ("icons/routine-recovery.svg", include_bytes!("../assets/icons/routine-recovery.svg")),
     ("icons/routine-upkeep.svg", include_bytes!("../assets/icons/routine-upkeep.svg")),
     ("icons/watcher-default.svg", include_bytes!("../assets/icons/watcher-default.svg")),
@@ -418,11 +415,12 @@ pub fn icon_rect(name: &str, width: f32, height: f32, color: Hsla) -> Svg {
         .text_color(color)
 }
 
-/// FEN-749 (#3035): how much of its square an icon's artwork fills (longest
-/// side), measured from the files, so rows can draw every artwork at one
-/// size: Lucide outline glyphs (the terminal, `less`, `ssh`…) span ~16 of
-/// their 24 grid; brand icons fill theirs.
-pub const LUCIDE_FILL: f32 = 0.67;
+/// FEN-749 (#3035), FEN-875: how much of its square an icon's artwork fills
+/// (longest side including stroke), measured from the files, so rows can draw
+/// every artwork at one size without overflowing its box: Lucide outline
+/// glyphs (the terminal, `less`, `ssh`…) span ~18 of their 24 grid with
+/// stroke (0.75); brand icons fill theirs.
+pub const LUCIDE_FILL: f32 = 0.75;
 const LUCIDE_PROGRAMS: &[&str] = &["shell", "agent", "program", "less", "rg", "ssh", "lazygit", "htop", "make", "nano"];
 
 pub fn program_icon_fill(path: &str) -> f32 {
@@ -446,7 +444,7 @@ pub fn agent_icon_fill(agent: &str) -> f32 {
 pub fn agent_icon(agent: &str, size: f32) -> AnyElement {
     match crate::sessions::agent_icon(agent) {
         Some(name) => {
-            if ["pi", "opencode", "cursor", "xai", "inkwell"].contains(&name) {
+            if ["pi", "opencode", "cursor", "xai"].contains(&name) {
                 return svg()
                     .path(SharedString::from(format!("agents/{name}.svg")))
                     .size(px(size))
@@ -550,9 +548,9 @@ pub(crate) fn spinner_phase() -> f32 {
     (elapsed % 900) as f32 / 900.0
 }
 
-/// FEN-444: what a Sessions card's status slot shows. A running thread
-/// whose agent stopped without reporting back sits in Needs you with
-/// `STALLED_FAILURE`; it gets its own still mark, not Needs you's dot.
+/// FEN-444 / FEN-938: what a Sessions card's status slot shows. A running
+/// thread whose agent stopped without reporting back sits in Needs you with
+/// `failure_code == "stalled"`; it gets its own still mark, not Needs you's dot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum CardState {
     Running,
@@ -565,14 +563,14 @@ pub enum CardState {
 }
 
 impl CardState {
-    pub fn of(status: &str, failure: &str) -> Self {
+    pub fn of(status: &str, failure_code: &str) -> Self {
         match status {
             "review" => Self::Review,
             "failed" => Self::Failed,
             "resolved" => Self::Done,
             "unknown" | "input_unknown" => Self::Unknown,
             "stalled" => Self::Stalled,
-            "needs_you" | "you" if failure == crate::board::STALLED_FAILURE => Self::Stalled,
+            "needs_you" | "you" if failure_code == "stalled" => Self::Stalled,
             "needs_you" | "you" => Self::NeedsYou,
             _ => Self::Running,
         }
@@ -897,10 +895,14 @@ pub fn round_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
         .justify_center()
 }
 
-/// Send buttons intentionally stay circular, including hover and press.
-/// Do not route them through the rounded-control sweep (FEN-797, #3293).
-pub fn send_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
+/// Circular controls keep a fixed square hit area and a fully round hover/press.
+/// Send and composer quote dismissal intentionally use this exception (FEN-797).
+pub fn circular_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
     round_shape(id, size).rounded_full()
+}
+
+pub fn send_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
+    circular_shape(id, size)
 }
 
 fn icon_button_sized(id: impl Into<ElementId>, name: &str, glyph_size: f32) -> Stateful<Div> {
@@ -1002,15 +1004,14 @@ mod card_state_tests {
 
     #[test]
     fn a_stalled_thread_is_told_apart_from_one_asking_and_from_running() {
-        let stalled = crate::board::STALLED_FAILURE;
         assert_eq!(CardState::of("working", ""), CardState::Running);
         assert_eq!(CardState::of("queued", ""), CardState::Running, "status_pill's fallback");
-        assert_eq!(CardState::of("you", stalled), CardState::Stalled);
-        assert_eq!(CardState::of("you", crate::board::ASKING_FAILURE), CardState::NeedsYou);
+        assert_eq!(CardState::of("you", "stalled"), CardState::Stalled);
+        assert_eq!(CardState::of("you", "asking"), CardState::NeedsYou);
         assert_eq!(CardState::of("you", ""), CardState::NeedsYou);
         assert_eq!(CardState::of("review", ""), CardState::Review);
-        assert_eq!(CardState::of("failed", "boom"), CardState::Failed);
-        assert_eq!(CardState::of("resolved", stalled), CardState::Done);
+        assert_eq!(CardState::of("failed", "other"), CardState::Failed);
+        assert_eq!(CardState::of("resolved", "stalled"), CardState::Done);
         assert_eq!(CardState::of("input_unknown", ""), CardState::Unknown);
     }
 

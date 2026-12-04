@@ -21,7 +21,7 @@ import (
 	"time"
 )
 
-// Cloud archive (THI-165): the user exports the cloud computer's queues and
+// Cloud archive (THI-165): the user exports the cloud computer's projects and
 // sessions to a file on the Mac and imports that file on another cloud
 // computer. The cloud does the work (`fennec-terminal archive`); the daemon
 // carries the stream over the resident command socket and runs one job at a

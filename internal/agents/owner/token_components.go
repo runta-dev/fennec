@@ -31,8 +31,6 @@ func wakeType(message board.MainMessage) string {
 			return "work_session"
 		case board.DemandReviewName:
 			return "demand_review"
-		case "watcher-review":
-			return "routine_review"
 		case "agenda-align":
 			return "agenda_alignment"
 		default:

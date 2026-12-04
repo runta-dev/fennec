@@ -1,0 +1,1131 @@
+//! FEN-926: the Wakeups tab beside a project's channel shows:
+//! - Top: a 30-day × 24-hour wake heatmap (x = days oldest → Today, y = 0–23 h)
+//!   with hover breakdown by wake cause and a Less → More legend.
+//! - Below: an event-style Activities timeline grouped by month with a vertical
+//!   rail, icons per event, expandable aggregated routine summaries, and
+//!   embedded cards for highlighted events.
+use super::*;
+use crate::board::{WakeHeatmapHour, WakeRecord, WakeupsFeed};
+use crate::ui::c;
+use chrono::{Local, NaiveDate};
+
+const PAGE_LIMIT: usize = 50;
+
+impl FennecWindow {
+    /// Prefetches the active project's wakeups once and refreshes every 15 s
+    /// while the Wakeups tab is open.
+    pub(super) fn follow_wakeups(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let mut round = 0u64;
+            let mut prefetched: Option<String> = None;
+            loop {
+                let Ok((project, shown)) = this.update(cx, |this, _| {
+                    (this.project_id(), this.side_tab == SideTab::Wakeups && !this.side_hidden)
+                }) else {
+                    return;
+                };
+                let alive = this.update(cx, |this, cx| {
+                    if let Some(project) = project {
+                        let first = prefetched.as_deref() != Some(project.as_str())
+                            && !this.wakeups_feeds.contains_key(&project);
+                        let failing = this.load_failed.contains(&format!("wakeups:{project}"));
+                        if first || (shown && (round % 5 == 0 || failing)) {
+                            prefetched = Some(project.clone());
+                            this.fetch_wakeups(project, cx);
+                        }
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+                round += 1;
+                cx.background_executor().timer(Duration::from_secs(3)).await;
+            }
+        }));
+    }
+
+    pub(super) fn wakeups_tab_opened(&mut self, cx: &mut Context<Self>) {
+        let Some(project) = self.channel_project().map(str::to_owned) else {
+            return;
+        };
+        self.fetch_wakeups(project, cx);
+    }
+
+    pub(super) fn fetch_wakeups(&mut self, project: String, cx: &mut Context<Self>) {
+        let Some(scope) = self.board_scope.clone() else {
+            return;
+        };
+        let tz = local_tz_offset_minutes();
+        cx.spawn(async move |this, cx| {
+            let p = project.clone();
+            let run_scope = scope.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move { run_scope.run(|| board::wakeups(&p, tz, None, PAGE_LIMIT)) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
+                }
+                let key = format!("wakeups:{project}");
+                match res {
+                    Ok(mut feed) => {
+                        if let Some(prev) = this.wakeups_feeds.get(&project) {
+                            if prev.events.len() > feed.events.len() {
+                                let mut seen: HashSet<String> =
+                                    feed.events.iter().map(|e| e.id.clone()).collect();
+                                for old in &prev.events {
+                                    if seen.insert(old.id.clone()) {
+                                        feed.events.push(old.clone());
+                                    }
+                                }
+                                feed.next_before = prev.next_before.clone();
+                                feed.has_more = prev.has_more;
+                            }
+                        }
+                        this.wakeups_feeds.insert(project.clone(), feed);
+                        this.wakeups_errors.remove(&project);
+                        this.load_failed.remove(&key);
+                        cx.notify();
+                    }
+                    Err(err) => {
+                        let detail = err.to_string();
+                        eprintln!("wakeups: fetch {project} failed: {detail}");
+                        this.wakeups_errors.insert(project, detail);
+                        this.load_failed.insert(key);
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn fetch_more_wakeups(&mut self, project: String, cx: &mut Context<Self>) {
+        if self.wakeups_loading_more.contains(&project) {
+            return;
+        }
+        let cursor = match self.wakeups_feeds.get(&project) {
+            Some(f) if f.has_more && !f.next_before.is_empty() => f.next_before.clone(),
+            _ => return,
+        };
+        let Some(scope) = self.board_scope.clone() else {
+            return;
+        };
+        let tz = local_tz_offset_minutes();
+        self.wakeups_loading_more.insert(project.clone());
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let p = project.clone();
+            let c = cursor.clone();
+            let run_scope = scope.clone();
+            let res = cx
+                .background_executor()
+                .spawn(async move { run_scope.run(|| board::wakeups(&p, tz, Some(&c), PAGE_LIMIT)) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.wakeups_loading_more.remove(&project);
+                if this.board_scope.as_ref() != Some(&scope) {
+                    return;
+                }
+                if let Ok(page) = res {
+                    if let Some(feed) = this.wakeups_feeds.get_mut(&project) {
+                        let mut seen: HashSet<String> =
+                            feed.events.iter().map(|e| e.id.clone()).collect();
+                        for ev in page.events {
+                            if seen.insert(ev.id.clone()) {
+                                feed.events.push(ev);
+                            }
+                        }
+                        feed.next_before = page.next_before;
+                        feed.has_more = page.has_more;
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn wakeups_view(&self, project: &str, cx: &mut Context<Self>) -> AnyElement {
+        let Some(feed) = self.wakeups_feeds.get(project) else {
+            if self.load_failed.contains(&format!("wakeups:{project}")) {
+                return self.wakeups_error(project, cx);
+            }
+            return self.wakeups_skeleton();
+        };
+        let dark = c("f_bg").l < 0.5;
+        let loading_more = self.wakeups_loading_more.contains(project);
+        let project_owned = project.to_owned();
+
+        v_flex()
+            .id("wakeups-view")
+            .debug_selector(|| "wakeups-view".into())
+            .w_full()
+            .px(px(12.0))
+            .pb(px(24.0))
+            .gap(px(14.0))
+            .child(self.wakeups_heatmap(feed, dark))
+            .child(self.wakeups_timeline(&project_owned, feed, loading_more, cx))
+            .into_any_element()
+    }
+
+    fn wakeups_error(&self, project: &str, cx: &mut Context<Self>) -> AnyElement {
+        let p = project.to_owned();
+        let detail = self.wakeups_errors.get(project).cloned();
+        v_flex()
+            .id("wakeups-error")
+            .debug_selector(|| "wakeups-error".into())
+            .w_full()
+            .py(px(36.0))
+            .px(px(16.0))
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .text_size(px(13.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(c("f_text"))
+                    .child(t("load_failed")),
+            )
+            .when_some(detail.filter(|s| !s.is_empty()), |d, msg| {
+                d.child(
+                    div()
+                        .max_w(px(300.0))
+                        .text_center()
+                        .text_size(px(11.5))
+                        .text_color(c("f_muted"))
+                        .child(msg),
+                )
+            })
+            .child(
+                div()
+                    .id("wakeups-retry")
+                    .debug_selector(|| "wakeups-retry".into())
+                    .mt(px(4.0))
+                    .px(px(12.0))
+                    .py(px(5.0))
+                    .rounded(px(6.0))
+                    .border_1()
+                    .border_color(c("f_line"))
+                    .bg(c("f_card"))
+                    .cursor_pointer()
+                    .text_size(px(12.0))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(c("f_text"))
+                    .hover(|s| s.bg(c("f_line")))
+                    .active(|s| s.bg(ui::press_bg()))
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.load_failed.remove(&format!("wakeups:{p}"));
+                        this.wakeups_errors.remove(&p);
+                        this.fetch_wakeups(p.clone(), cx);
+                        cx.notify();
+                    }))
+                    .child(t("k_retry")),
+            )
+            .into_any_element()
+    }
+
+    fn wakeups_skeleton(&self) -> AnyElement {
+        let bar = |w: f32, h: f32| div().w(px(w)).h(px(h)).rounded(px(4.0)).bg(c("f_field"));
+        v_flex()
+            .id("wakeups-skeleton")
+            .w_full()
+            .px(px(12.0))
+            .gap(px(10.0))
+            .child(bar(150.0, 10.0))
+            .child(div().w_full().h(px(74.0)).rounded(px(6.0)).bg(c("f_field")))
+            .children((0..4).map(|_| {
+                v_flex()
+                    .w_full()
+                    .py(px(6.0))
+                    .gap(px(5.0))
+                    .child(bar(210.0, 11.0))
+                    .child(bar(120.0, 9.5))
+            }))
+            .into_any_element()
+    }
+
+    fn wakeups_heatmap(&self, feed: &WakeupsFeed, dark: bool) -> AnyElement {
+        let total_24h = feed
+            .total_24h
+            .unwrap_or_else(|| heatmap_last_24h_total(&feed.heatmap));
+        let total_label = if total_24h == 1 {
+            t("wakeups_total_one")
+        } else {
+            tf("wakeups_total", &[("n", &total_24h.to_string())])
+        };
+        let today = Local::now().date_naive();
+        let day_count = feed.heatmap.len();
+
+        // Merge 24 hourly cells into 6 four-hour buckets (0–4, 4–8, …, 20–24).
+        let mut max_bucket: u32 = 1;
+        let buckets: Vec<Vec<WakeHeatmapHour>> = feed
+            .heatmap
+            .iter()
+            .map(|day| {
+                (0..6usize)
+                    .map(|slot| {
+                        let start = slot * 4;
+                        let merged = merge_hour_range(&day.hours, start, start + 4);
+                        if merged.count > max_bucket {
+                            max_bucket = merged.count;
+                        }
+                        merged
+                    })
+                    .collect()
+            })
+            .collect();
+
+        let date_headings: Vec<String> = feed
+            .heatmap
+            .iter()
+            .map(|day| {
+                NaiveDate::parse_from_str(&day.date, "%Y-%m-%d")
+                    .map(|d| d.format("%b %-d").to_string())
+                    .unwrap_or_else(|_| day.date.clone())
+            })
+            .collect();
+
+        // X-axis date labels spaced across the 30 columns (first, ~1/3, ~2/3, Today).
+        let label_indices: [usize; 4] = if day_count >= 4 {
+            [0, day_count / 3, (day_count * 2) / 3, day_count - 1]
+        } else {
+            [0, 0, 0, day_count.saturating_sub(1)]
+        };
+        let axis_labels: Vec<(String, bool)> = label_indices
+            .iter()
+            .copied()
+            .enumerate()
+            .filter(|(idx, col)| *idx == 0 || *col != label_indices[*idx - 1])
+            .filter_map(|(_, col)| {
+                let day = feed.heatmap.get(col)?;
+                let parsed = NaiveDate::parse_from_str(&day.date, "%Y-%m-%d").ok();
+                let is_today = parsed == Some(today);
+                let text = if is_today {
+                    t("wakeups_today_short")
+                } else {
+                    date_headings.get(col).cloned().unwrap_or_default()
+                };
+                Some((text, is_today))
+            })
+            .collect();
+
+        let day_axis = h_flex()
+            .w_full()
+            .items_center()
+            .gap(px(5.0))
+            .pb(px(1.0))
+            .child(div().w(px(16.0)).flex_none())
+            .child(
+                h_flex()
+                    .flex_1()
+                    .justify_between()
+                    .children(axis_labels.into_iter().map(|(label, is_today)| {
+                        div()
+                            .whitespace_nowrap()
+                            .text_size(px(9.5))
+                            .font_weight(FontWeight::NORMAL)
+                            .text_color(if is_today {
+                                c("f_muted")
+                            } else {
+                                c("f_muted").opacity(0.7)
+                            })
+                            .child(label)
+                    })),
+            );
+
+        // Y-axis: 6 four-hour rows (0–4, 4–8, 8–12, 12–16, 16–20, 20–24) × 30 day columns.
+        let rows = (0..6usize).map(|slot| {
+            let start_hour = slot * 4;
+            let hour_label = match slot {
+                0 => "0",
+                2 => "8",
+                4 => "16",
+                5 => "20",
+                _ => "",
+            };
+            let cells = feed.heatmap.iter().enumerate().map(|(day_idx, day)| {
+                let cell = buckets
+                    .get(day_idx)
+                    .and_then(|d| d.get(slot))
+                    .cloned()
+                    .unwrap_or_default();
+                let level = heat_level(cell.count, max_bucket);
+                let fill = heat_color(level, dark);
+                let tip_date = date_headings
+                    .get(day_idx)
+                    .cloned()
+                    .unwrap_or_else(|| day.date.clone());
+                let tip_cell = cell.clone();
+                div()
+                    .id(SharedString::from(format!("wake-cell-{day_idx}-{slot}")))
+                    .debug_selector(move || format!("wake-cell-{day_idx}-{slot}"))
+                    .flex_1()
+                    .h(px(6.0))
+                    .rounded(px(1.5))
+                    .bg(fill)
+                    .border_1()
+                    .border_color(transparent_black())
+                    .hover(|s| s.border_color(c("f_muted").opacity(0.6)))
+                    .tooltip(move |_, cx| {
+                        let date = tip_date.clone();
+                        let cell = tip_cell.clone();
+                        cx.new(move |_| WakeCellTip { date, start_hour, cell }).into()
+                    })
+            });
+
+            h_flex()
+                .w_full()
+                .items_center()
+                .gap(px(5.0))
+                .child(
+                    div()
+                        .w(px(16.0))
+                        .flex_none()
+                        .flex()
+                        .justify_end()
+                        .text_size(px(9.0))
+                        .line_height(px(6.0))
+                        .text_color(c("f_muted").opacity(0.65))
+                        .child(hour_label),
+                )
+                .child(h_flex().flex_1().gap(px(1.5)).children(cells))
+        });
+
+        // Less → More legend.
+        let legend = h_flex()
+            .w_full()
+            .justify_end()
+            .items_center()
+            .gap(px(2.5))
+            .pt(px(2.0))
+            .child(
+                div()
+                    .text_size(px(9.5))
+                    .text_color(c("f_muted").opacity(0.75))
+                    .pr(px(2.0))
+                    .child(t("wakeups_less")),
+            )
+            .children((0..=4u8).map(|lvl| {
+                div()
+                    .size(px(7.0))
+                    .rounded(px(1.5))
+                    .bg(heat_color(lvl, dark))
+            }))
+            .child(
+                div()
+                    .text_size(px(9.5))
+                    .text_color(c("f_muted").opacity(0.75))
+                    .pl(px(2.0))
+                    .child(t("wakeups_more")),
+            );
+
+        v_flex()
+            .id("wakeups-heatmap")
+            .debug_selector(|| "wakeups-heatmap".into())
+            .w_full()
+            .gap(px(1.5))
+            .child(
+                div()
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(c("f_muted").opacity(0.85))
+                    .pb(px(2.0))
+                    .child(total_label),
+            )
+            .child(day_axis)
+            .children(rows)
+            .child(legend)
+            .into_any_element()
+    }
+
+    fn wakeups_timeline(
+        &self,
+        project: &str,
+        feed: &WakeupsFeed,
+        loading_more: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if feed.events.is_empty() {
+            return div()
+                .py(px(24.0))
+                .w_full()
+                .flex()
+                .justify_center()
+                .text_size(px(13.0))
+                .text_color(c("f_muted"))
+                .child(t("wakeups_none"))
+                .into_any_element();
+        }
+
+        // Group events by local calendar month ("December 2026"), newest first.
+        let mut months: Vec<(String, Vec<&WakeRecord>)> = Vec::new();
+        for ev in &feed.events {
+            let label = month_group_label(&ev.at);
+            if let Some(last) = months.last_mut().filter(|(k, _)| k == &label) {
+                last.1.push(ev);
+            } else {
+                months.push((label, vec![ev]));
+            }
+        }
+
+        let mut list = v_flex()
+            .id("wakeups-timeline")
+            .debug_selector(|| "wakeups-timeline".into())
+            .w_full()
+            .gap(px(14.0));
+
+        for (month_idx, (month_label, events)) in months.into_iter().enumerate() {
+            let nodes = build_month_nodes(month_idx, &events);
+            let node_count = nodes.len();
+
+            let mut section = v_flex().w_full().child(
+                h_flex()
+                    .w_full()
+                    .items_center()
+                    .gap(px(8.0))
+                    .pb(px(8.0))
+                    .child(
+                        div()
+                            .flex_none()
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(c("f_muted").opacity(0.85))
+                            .child(month_label),
+                    )
+                    .child(div().flex_1().h(px(ui::HAIRLINE)).bg(c("f_sep"))),
+            );
+
+            for (idx, node) in nodes.into_iter().enumerate() {
+                let is_last = idx + 1 == node_count;
+                section = section.child(self.timeline_node(project, node, is_last, cx));
+            }
+            list = list.child(section);
+        }
+
+        if feed.has_more {
+            let p = project.to_owned();
+            list = list.child(
+                div().w_full().pt(px(4.0)).flex().justify_center().child(
+                    div()
+                        .id("wakeups-load-more")
+                        .debug_selector(|| "wakeups-load-more".into())
+                        .px(px(10.0))
+                        .py(px(5.0))
+                        .rounded(px(6.0))
+                        .cursor_pointer()
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(c("f_muted"))
+                        .hover(|s| s.bg(c("f_line")).text_color(c("f_text")))
+                        .active(|s| s.bg(ui::press_bg()))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.fetch_more_wakeups(p.clone(), cx);
+                        }))
+                        .child(if loading_more {
+                            t("ingestions_loading")
+                        } else {
+                            t("wakeups_load_more")
+                        }),
+                ),
+            );
+        }
+
+        list.into_any_element()
+    }
+
+    fn timeline_node<'a>(
+        &self,
+        project: &str,
+        node: TimelineNode<'a>,
+        is_last: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let rail = v_flex()
+            .w(px(10.0))
+            .flex_none()
+            .items_center()
+            .child(
+                div()
+                    .mt(px(6.5))
+                    .size(px(4.5))
+                    .flex_none()
+                    .rounded_full()
+                    .bg(c("f_muted").opacity(0.45)),
+            )
+            .when(!is_last, |d| {
+                d.child(
+                    div()
+                        .mt(px(4.0))
+                        .w(px(1.0))
+                        .flex_1()
+                        .min_h(px(10.0))
+                        .bg(c("f_sep")),
+                )
+            });
+
+        let content: AnyElement = match node {
+            TimelineNode::Highlight(ev) => self.highlight_node_body(project, ev, cx),
+            TimelineNode::Aggregate { key, kind, items } => {
+                self.aggregate_node_body(project, key, kind, items, cx)
+            }
+        };
+
+        h_flex()
+            .w_full()
+            .items_stretch()
+            .gap(px(8.0))
+            .child(rail)
+            .child(div().flex_1().min_w_0().pb(px(if is_last { 4.0 } else { 11.0 })).child(content))
+            .into_any_element()
+    }
+
+    fn highlight_node_body(
+        &self,
+        project: &str,
+        ev: &WakeRecord,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let rel_time = format_relative_time(&ev.at);
+        let full_time = format_full_local_time(&ev.at);
+        let primary_thread = ev.threads.first();
+
+        let mut body = v_flex().w_full().gap(px(2.5)).child(
+            h_flex()
+                .w_full()
+                .items_start()
+                .gap(px(8.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(12.5))
+                        .font_weight(FontWeight::NORMAL)
+                        .text_color(c("f_text").opacity(0.82))
+                        .child(ev.summary.clone()),
+                )
+                .child(
+                    div()
+                        .id(SharedString::from(format!("wake-time-{}", ev.id)))
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .pt(px(1.0))
+                        .text_size(px(10.5))
+                        .text_color(c("f_muted").opacity(0.65))
+                        .tooltip(move |_, cx| {
+                            let label = full_time.clone();
+                            cx.new(move |_| WakeTimeTip(label)).into()
+                        })
+                        .child(rel_time),
+                ),
+        );
+
+        if let Some(tr) = primary_thread {
+            let p = project.to_owned();
+            let n = tr.number;
+            let title_text = if tr.title.is_empty() {
+                tr.ref_key.clone()
+            } else {
+                format!("{} · {}", tr.ref_key, tr.title)
+            };
+            body = body.child(
+                div()
+                    .id(SharedString::from(format!("wake-card-thread-{}", ev.id)))
+                    .cursor_pointer()
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(c("f_muted").opacity(0.85))
+                    .hover(|s| s.text_color(c("f_text")).underline())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_thread(p.clone(), n, window, cx);
+                    }))
+                    .child(title_text),
+            );
+        }
+
+        if !ev.detail.is_empty() {
+            body = body.child(
+                div()
+                    .text_size(px(11.5))
+                    .text_color(c("f_muted").opacity(0.75))
+                    .child(ev.detail.clone()),
+            );
+        }
+
+        if ev.threads.len() > 1 {
+            let extra = ev.threads.iter().skip(1).enumerate().map(|(i, tr)| {
+                let p = project.to_owned();
+                let n = tr.number;
+                let ref_label = tr.ref_key.clone();
+                div()
+                    .id(SharedString::from(format!("wake-card-extra-{}-{i}", ev.id)))
+                    .cursor_pointer()
+                    .text_size(px(11.0))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(c("f_muted").opacity(0.75))
+                    .hover(|s| s.text_color(c("f_text")).underline())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_thread(p.clone(), n, window, cx);
+                    }))
+                    .child(ref_label)
+            });
+            body = body.child(h_flex().flex_wrap().gap(px(8.0)).children(extra));
+        }
+
+        body.into_any_element()
+    }
+
+    fn aggregate_node_body(
+        &self,
+        project: &str,
+        key: String,
+        kind: RoutineGroupKind,
+        items: Vec<&WakeRecord>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let count = items.len();
+        let expanded = self.wakeups_expanded.contains(&key);
+        let headline = if count == 1 {
+            items[0].summary.clone()
+        } else {
+            match kind {
+                RoutineGroupKind::Accepted => tf("wakeups_agg_accepted", &[("n", &count.to_string())]),
+                RoutineGroupKind::Filed => tf("wakeups_agg_filed", &[("n", &count.to_string())]),
+                RoutineGroupKind::Updated => tf("wakeups_agg_updated", &[("n", &count.to_string())]),
+            }
+        };
+        let rel_time = items.first().map(|e| format_relative_time(&e.at)).unwrap_or_default();
+        let full_time = items.first().map(|e| format_full_local_time(&e.at)).unwrap_or_default();
+        let toggle_key = key.clone();
+
+        let header = h_flex()
+            .id(SharedString::from(format!("wake-agg-{key}")))
+            .w_full()
+            .items_center()
+            .gap(px(6.0))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.wakeups_expanded.remove(&toggle_key) {
+                    this.wakeups_expanded.insert(toggle_key.clone());
+                }
+                cx.notify();
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::NORMAL)
+                    .text_color(c("f_text").opacity(0.78))
+                    .child(headline),
+            )
+            .child(
+                div()
+                    .id(SharedString::from(format!("wake-agg-time-{key}")))
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .text_size(px(10.5))
+                    .text_color(c("f_muted").opacity(0.65))
+                    .tooltip(move |_, cx| {
+                        let label = full_time.clone();
+                        cx.new(move |_| WakeTimeTip(label)).into()
+                    })
+                    .child(rel_time),
+            )
+            .when(count > 1, |row| {
+                row.child(ui::icon("chevron", 10.0, c("f_muted").opacity(0.6)))
+            });
+
+        let mut body = v_flex().w_full().gap(px(2.5)).child(header);
+
+        // When collapsed with >1 items, show compact inline thread refs preview (up to 4).
+        if !expanded && count > 1 {
+            let mut preview_refs: Vec<(u64, String)> = Vec::new();
+            for ev in &items {
+                for tr in &ev.threads {
+                    if !preview_refs.iter().any(|(_, r)| r == &tr.ref_key) {
+                        preview_refs.push((tr.number, tr.ref_key.clone()));
+                    }
+                    if preview_refs.len() >= 5 {
+                        break;
+                    }
+                }
+                if preview_refs.len() >= 5 {
+                    break;
+                }
+            }
+            if !preview_refs.is_empty() {
+                body = body.child(
+                    h_flex().flex_wrap().gap(px(8.0)).children(
+                        preview_refs.into_iter().enumerate().map(|(i, (num, ref_key))| {
+                            let p = project.to_owned();
+                            div()
+                                .id(SharedString::from(format!("wake-agg-ref-{key}-{i}")))
+                                .cursor_pointer()
+                                .text_size(px(11.5))
+                                .text_color(c("f_muted"))
+                                .hover(|s| s.text_color(c("f_text")).underline())
+                                .on_click(cx.listener(move |this, _, window, cx| {
+                                    this.open_thread(p.clone(), num, window, cx);
+                                }))
+                                .child(ref_key)
+                        }),
+                    ),
+                );
+            }
+        } else if expanded || count == 1 {
+            let rows = items.into_iter().enumerate().map(|(idx, ev)| {
+                let d = format_relative_time(&ev.at);
+                let full_d = format_full_local_time(&ev.at);
+                let links = ev.threads.iter().enumerate().map(|(ti, tr)| {
+                    let p = project.to_owned();
+                    let n = tr.number;
+                    let ref_label = tr.ref_key.clone();
+                    div()
+                        .id(SharedString::from(format!("wake-agg-item-{key}-{idx}-{ti}")))
+                        .cursor_pointer()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::MEDIUM)
+                        .text_color(c("f_muted"))
+                        .hover(|s| s.text_color(c("f_text")).underline())
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.open_thread(p.clone(), n, window, cx);
+                        }))
+                        .child(ref_label)
+                });
+                h_flex()
+                    .w_full()
+                    .items_start()
+                    .gap(px(6.0))
+                    .py(px(2.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_size(px(12.0))
+                            .text_color(c("f_muted"))
+                            .child(ev.summary.clone()),
+                    )
+                    .children(links)
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("wake-agg-item-time-{key}-{idx}")))
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .text_size(px(11.0))
+                            .text_color(c("f_muted"))
+                            .tooltip(move |_, cx| {
+                                let label = full_d.clone();
+                                cx.new(move |_| WakeTimeTip(label)).into()
+                            })
+                            .child(d),
+                    )
+            });
+            if count > 1 {
+                body = body.child(
+                    v_flex()
+                        .w_full()
+                        .pt(px(2.0))
+                        .pl(px(2.0))
+                        .gap(px(2.0))
+                        .children(rows),
+                );
+            }
+        }
+
+        body.into_any_element()
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RoutineGroupKind {
+    Accepted,
+    Filed,
+    Updated,
+}
+
+enum TimelineNode<'a> {
+    Highlight(&'a WakeRecord),
+    Aggregate {
+        key: String,
+        kind: RoutineGroupKind,
+        items: Vec<&'a WakeRecord>,
+    },
+}
+
+fn classify_record(ev: &WakeRecord) -> Option<RoutineGroupKind> {
+    if ev.highlight || !ev.detail.is_empty() {
+        return None;
+    }
+    match ev.kind.as_str() {
+        "accepted" => Some(RoutineGroupKind::Accepted),
+        "filed" => Some(RoutineGroupKind::Filed),
+        "update" => Some(RoutineGroupKind::Updated),
+        // Highlights ("highlight", "decision", "fix", "answered") and any
+        // custom or untyped summary render as individual timeline items.
+        _ => None,
+    }
+}
+
+fn build_month_nodes<'a>(month_idx: usize, events: &[&'a WakeRecord]) -> Vec<TimelineNode<'a>> {
+    let mut nodes: Vec<TimelineNode<'a>> = Vec::new();
+    let mut accepted: Vec<&'a WakeRecord> = Vec::new();
+    let mut filed: Vec<&'a WakeRecord> = Vec::new();
+    let mut updated: Vec<&'a WakeRecord> = Vec::new();
+    let mut highlights: Vec<&'a WakeRecord> = Vec::new();
+
+    for &ev in events {
+        match classify_record(ev) {
+            Some(RoutineGroupKind::Accepted) => accepted.push(ev),
+            Some(RoutineGroupKind::Filed) => filed.push(ev),
+            Some(RoutineGroupKind::Updated) => updated.push(ev),
+            None => highlights.push(ev),
+        }
+    }
+
+    // Place highlights interleaved or leading, with aggregated routine summaries cleanly grouped.
+    if !filed.is_empty() {
+        nodes.push(TimelineNode::Aggregate {
+            key: format!("m{month_idx}-filed"),
+            kind: RoutineGroupKind::Filed,
+            items: filed,
+        });
+    }
+    for ev in highlights {
+        nodes.push(TimelineNode::Highlight(ev));
+    }
+    if !accepted.is_empty() {
+        nodes.push(TimelineNode::Aggregate {
+            key: format!("m{month_idx}-accepted"),
+            kind: RoutineGroupKind::Accepted,
+            items: accepted,
+        });
+    }
+    if !updated.is_empty() {
+        nodes.push(TimelineNode::Aggregate {
+            key: format!("m{month_idx}-updated"),
+            kind: RoutineGroupKind::Updated,
+            items: updated,
+        });
+    }
+    nodes
+}
+
+struct WakeCellTip {
+    date: String,
+    start_hour: usize,
+    cell: WakeHeatmapHour,
+}
+
+impl Render for WakeCellTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let end_hour = self.start_hour + 4;
+        let range = format!("{}, {:02}:00–{:02}:00", self.date, self.start_hour, end_hour);
+        let header = if self.cell.count == 0 {
+            format!("{} · {}", range, t("wakeups_cell_zero"))
+        } else if self.cell.count == 1 {
+            format!("{} · {}", range, t("wakeups_cell_one"))
+        } else {
+            format!(
+                "{} · {}",
+                range,
+                tf("wakeups_cell_many", &[("n", &self.cell.count.to_string())])
+            )
+        };
+
+        let mut breakdown: Vec<(&String, u32)> = self
+            .cell
+            .causes
+            .iter()
+            .filter(|(_, count)| **count > 0)
+            .map(|(k, v)| (k, *v))
+            .collect();
+        breakdown.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(b.0)));
+
+        v_flex()
+            .px(px(10.0))
+            .py(px(7.0))
+            .rounded(px(7.0))
+            .border_1()
+            .border_color(c("f_line"))
+            .bg(c("f_card"))
+            .gap(px(4.0))
+            .min_w(px(170.0))
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::MEDIUM)
+                    .text_color(c("f_text"))
+                    .child(header),
+            )
+            .children(breakdown.into_iter().map(|(cause, count)| {
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .gap(px(12.0))
+                    .text_size(px(11.0))
+                    .child(div().text_color(c("f_muted")).child(cause_label(cause)))
+                    .child(
+                        div()
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(c("f_text"))
+                            .child(count.to_string()),
+                    )
+            }))
+    }
+}
+
+fn local_tz_offset_minutes() -> i32 {
+    Local::now().offset().local_minus_utc() / 60
+}
+
+fn heat_level(count: u32, max_hour: u32) -> u8 {
+    if count == 0 {
+        return 0;
+    }
+    let ratio = count as f32 / max_hour.max(1) as f32;
+    if ratio <= 0.25 {
+        1
+    } else if ratio <= 0.50 {
+        2
+    } else if ratio <= 0.75 {
+        3
+    } else {
+        4
+    }
+}
+
+fn heatmap_last_24h_total(heatmap: &[crate::board::WakeHeatmapDay]) -> u32 {
+    use chrono::Timelike;
+    let current_hour = Local::now().hour() as usize;
+    let mut sum = 0u32;
+    if let Some(today) = heatmap.last() {
+        for h in 0..=current_hour.min(23) {
+            if let Some(cell) = today.hours.get(h) {
+                sum += cell.count;
+            }
+        }
+    }
+    if heatmap.len() >= 2 && current_hour < 23 {
+        let yesterday = &heatmap[heatmap.len() - 2];
+        for h in (current_hour + 1)..24 {
+            if let Some(cell) = yesterday.hours.get(h) {
+                sum += cell.count;
+            }
+        }
+    }
+    sum
+}
+
+fn heat_color(level: u8, dark: bool) -> Hsla {
+    // Single amber-orange hue with rising opacity for low levels (receding into
+    // the background), then full-strength amber and deepest burnt amber for the
+    // highest wake counts.
+    let mid: Hsla = if dark {
+        rgb(0xD67916).into()
+    } else {
+        rgb(0xE6841A).into()
+    };
+    let deep: Hsla = if dark {
+        rgb(0x9C460B).into()
+    } else {
+        rgb(0xA84A08).into()
+    };
+    match (level, dark) {
+        (0, true) => c("f_text").opacity(0.045),
+        (1, true) => mid.opacity(0.30),
+        (2, true) => mid.opacity(0.50),
+        (3, true) => mid,
+        (_, true) => deep,
+        (0, false) => c("f_text").opacity(0.05),
+        (1, false) => mid.opacity(0.28),
+        (2, false) => mid.opacity(0.50),
+        (3, false) => mid,
+        (_, false) => deep,
+    }
+}
+
+fn cause_label(cause: &str) -> String {
+    match cause {
+        "person" => t("wakeup_cause_person"),
+        "thread" => t("wakeup_cause_thread"),
+        "monitor" => t("wakeup_cause_monitor"),
+        "external" => t("wakeup_cause_external"),
+        "work_session" => t("wakeup_cause_work_session"),
+        "scheduled" => t("wakeup_cause_scheduled"),
+        _ => t("wakeup_cause_scheduled"),
+    }
+}
+
+fn month_group_label(rfc3339: &str) -> String {
+    let Ok(dt) = chrono::DateTime::parse_from_rfc3339(rfc3339) else {
+        return String::new();
+    };
+    dt.with_timezone(&Local).format("%B %Y").to_string()
+}
+
+struct WakeTimeTip(String);
+
+impl Render for WakeTimeTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .px(px(8.0))
+            .py(px(4.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(c("f_line"))
+            .bg(c("f_card"))
+            .text_size(px(11.0))
+            .text_color(c("f_text"))
+            .child(self.0.clone())
+    }
+}
+
+fn merge_hour_range(hours: &[WakeHeatmapHour], start: usize, end: usize) -> WakeHeatmapHour {
+    let mut out = WakeHeatmapHour::default();
+    for h in start..end {
+        if let Some(cell) = hours.get(h) {
+            out.count += cell.count;
+            for (cause, &n) in &cell.causes {
+                *out.causes.entry(cause.clone()).or_insert(0) += n;
+            }
+        }
+    }
+    out
+}
+
+fn format_relative_time(rfc3339: &str) -> String {
+    let Ok(dt) = chrono::DateTime::parse_from_rfc3339(rfc3339) else {
+        return String::new();
+    };
+    let local = dt.with_timezone(&Local);
+    let secs = Local::now().signed_duration_since(local).num_seconds();
+    if secs < 60 {
+        t("ago_now")
+    } else if secs < 3600 {
+        tf("ago_minutes", &[("n", &(secs / 60).to_string())])
+    } else if secs < 48 * 3600 {
+        tf("ago_hours", &[("n", &(secs / 3600).to_string())])
+    } else if secs < 14 * 86400 {
+        tf("ago_days", &[("n", &(secs / 86400).to_string())])
+    } else {
+        local.format("%b %-d").to_string()
+    }
+}
+
+fn format_full_local_time(rfc3339: &str) -> String {
+    let Ok(dt) = chrono::DateTime::parse_from_rfc3339(rfc3339) else {
+        return String::new();
+    };
+    let local = dt.with_timezone(&Local);
+    let offset_min = local.offset().local_minus_utc() / 60;
+    let sign = if offset_min >= 0 { "+" } else { "-" };
+    let abs_min = offset_min.abs();
+    let tz = if abs_min % 60 == 0 {
+        format!("UTC{sign}{}", abs_min / 60)
+    } else {
+        format!("UTC{sign}{}:{:02}", abs_min / 60, abs_min % 60)
+    };
+    format!("{} ({tz})", local.format("%Y-%m-%d %H:%M"))
+}

@@ -6,17 +6,11 @@ final class ChatWidthUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     func testWideContentDoesNotScrollConversationSideways() {
-        let app = XCUIApplication()
-        app.launchArguments += ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
-        app.launch()
-        let title = app.staticTexts["Compare SSH latency by region"]
-        for _ in 0..<4 { if title.isHittable { break }; app.swipeUp() }
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
-        title.tap()
+        let app = openChat()
 
         let window = app.windows.firstMatch.frame
         let intro = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Measured 200 round trips'")).firstMatch
-        XCTAssertTrue(intro.waitForExistence(timeout: 5))
+        XCTAssertTrue(intro.waitForExistence(timeout: 10))
         let start = intro.frame
         let prompt = app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Compare round-trip latency'")).firstMatch
         XCTAssertTrue(prompt.exists)
@@ -44,13 +38,7 @@ final class ChatWidthUITests: XCTestCase {
     }
 
     func testWebLinkGetsCard() {
-        let app = XCUIApplication()
-        app.launchArguments += ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
-        app.launch()
-        let title = app.staticTexts["Compare SSH latency by region"]
-        for _ in 0..<4 { if title.isHittable { break }; app.swipeUp() }
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
-        title.tap()
+        let app = openChat()
         // The fennec.runta.com link gets a card from its Open Graph tags.
         let card = app.descendants(matching: .any)["link-card"].firstMatch
         let deadline = Date.now.addingTimeInterval(20)
@@ -61,5 +49,14 @@ final class ChatWidthUITests: XCTestCase {
         add(shot)
         if !card.exists { print(app.debugDescription) }
         XCTAssertTrue(card.exists, "no link card for https://fennec.runta.com")
+    }
+
+    /// "Compare SSH latency by region"; home has no session list since
+    /// FEN-108, so the conversation opens directly.
+    private func openChat() -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments += ["-PreviewSignedIn", "YES", "-PreviewWorkspaceSession", "s8", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launch()
+        return app
     }
 }

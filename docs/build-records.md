@@ -64,7 +64,12 @@ batch through `dev-install-mac.sh --build-only`. Run the controller inside
 the admitted macOS build pipeline. It takes `--repo`, `--state`, `--slots`,
 `--estimate`, `--poll`, `--stagger`, and `--preempt-below` (default 0.30).
 Its five-minute estimate and fifteen-second stagger are initial settings,
-not measured optimal values. Each new request is checked against both
+not measured optimal values. The batch uses three slots (FEN-829 benchmark,
+2026-12-04 09:06-09:38 UTC+8, Jarvis, one sample per N, incremental signed
+Desktop build after touching desktop/src/main.rs, two Cargo jobs per slot):
+N=2/3/4/5 finished all builds in 152/206/317/390 s, 47.3/52.3/45.4/46.1
+builds per hour. Throughput does not grow past three slots; four or five
+push each build past five minutes. Machine `slots` files on Jarvis say 3. Each new request is checked against both
 published artifacts and active batch SHAs. Unrelated pushes do not cause
 preemption. Builds below the configured fraction, or still waiting to
 start compiling, may be replaced; older builds finish. Only process groups
@@ -109,7 +114,7 @@ artifacts as fresh warm builds, or infer a zero waiting peak from an empty
 registry. Those metrics require a complete observation window.
 
 The batch setup builds `dev-build-record`, `dev-build-metrics` and
-`batch-acceptance` alongside the controller under `STATE/tools/SOURCE_SHA/`.
+`dev-build-ready` alongside the controller under `STATE/tools/SOURCE_SHA/`.
 Development threads reuse these binaries without compiling them. Run
 `dev-build-metrics --state STATE --window 24h` to produce one JSON line.
 It reports sample counts, warm-build and verified-push-to-ready p95 in
@@ -132,32 +137,83 @@ instances from building the same queue. Installation and acceptance are
 separate from a successful package record; never report either as complete
 merely because this service exits successfully.
 
-Since FEN-829, installation and acceptance run from their own cloud service,
-`deploy/ci/fennec-macos-acceptance.{service,timer}`
-(`scripts/run-macos-acceptance-cloud.sh` admits
-`scripts/run-macos-acceptance.sh` on Jarvis from the clean checkout
-`/root/repos/runta-dev/fennec-acceptance-runtime`), every two minutes after
-the previous run. Packaging no longer waits for a VM. `dev-build-ready` selects the newest
-successful Desktop artifact on main by ancestry, preserving its exact JSON
-record. `scripts/accept-macos-batch.sh` installs that artifact in a leased
-disposable Tart VM, verifies signatures and source identity, runs the
-prebuilt FEN-816 consumer, copies evidence to
-`STATE/acceptance/BUILD_ID/evidence`, and releases the VM on exit. Each VM
-uses two CPUs and 6144 MiB, leaving the persistent authenticated patrol VM
-unchanged. Source and signed bundles travel by tar so symlinks survive;
-plain recursive SCP does not preserve the bundle seal. The guest receives
-the host's existing standalone Git binary for source verification, without
-installing Xcode or compiling anything in the guest.
+## Delivery to the user's MacBook (FEN-847)
 
-A completed blocked report is retained rather than repeatedly installing
-the same package. Missing manifests, unavailable iOS artifacts and failed
-publication/session fences remain blocked; none count as acceptance passes.
-The cloud owner publishes the copied evidence with the prebuilt
-`batch-acceptance --mode publish` consumer. Installation automation does
-not bypass its session fences or close an owner-posted development request.
+There is no acceptance step between a package and the user. The cloud service
+`deploy/ci/fennec-macos-delivery.{service,timer}` runs
+`scripts/deliver-macos-batch.sh` from the clean checkout
+`/root/repos/runta-dev/fennec-delivery-runtime`, 30 seconds after the
+previous run:
+
+1. `dev-build-ready` on Jarvis, over a plain read-only ssh call (no build-exec
+   admission, so a busy Jarvis never delays delivery), selects the newest
+   successful Desktop package on main by ancestry.
+2. The signed bundle is staged on the cloud computer
+   (`~/.cache/fennec-delivery/stage/SHA-desktop1`, about two minutes from
+   Jarvis, kept for retries). The cloud-to-MacBook relay carries only about
+   125 KB/s (measured 2026-12-04), so the whole 150 MB bundle would take about
+   20 minutes. Instead the service hashes every file on both sides and sends
+   only the files that differ from the installed app, gzip-compressed, plus the
+   full file list. The MacBook rebuilds the bundle in
+   `~/.cache/fennec-dev-install/delivered-artifacts/SHA-desktop1` from an APFS
+   clone of `/Applications/Fennec.app`, applies the changed files, removes
+   files absent from the new bundle, and checks it with
+   `codesign --verify --deep --strict`. A broken transfer exits 75 and retries.
+3. The MacBook's worktree `~/repos/runta-dev/fennec-delivery`, checked out at
+   the package commit, runs `dev-install-mac.sh` with
+   `FENNEC_DEV_REUSE_ONLY=1` (never compiles on the MacBook) and
+   `FENNEC_DEV_BACKGROUND=1` (`open -g --background`: no window activation,
+   theme or input change). The installer keeps its lock, backups, SKIP and
+   ancestry checks, signature checks and daemon verification.
+4. After the installed commit is confirmed to contain the package commit, one
+   line goes to `~/.cache/fennec-delivery/deliveries.jsonl` on the cloud
+   computer: `build_id`, `source_sha`, `installed_sha`, `version`, `built_at`,
+   `delivery_started_at`, `installed_at` (UTC+8) and `covered_threads`.
+
+5. The coding agent waits on `scripts/wait-delivered.sh <sha>`, verifies that
+   the installed commit contains the pushed commit, and reports resolved with
+   the installed version and both commits. It inspects and fixes build failures
+   itself. The delivery service does not change thread status, append installation
+   comments or issue failure follow-ups (FEN-907, user #4062).
+
+`scripts/wait-delivered.sh <sha>` reads that ledger and prints
+`DELIVERED <installed-sha> <version> <installed_at> <build_id>`. A MacBook that is offline makes the
+service exit 75 and retry; a package whose install failed twice is skipped
+until a newer one exists. Packages touching `ios/` still go to TestFlight from
+the thread. Build-to-installed time is `installed_at - built_at` in the ledger.
+
+The former Tart VM acceptance service (`fennec-macos-acceptance`), its
+consumer `cmd/batch-acceptance` and the `acceptance/` manifests were removed in
+FEN-847.
 
 The cloud service bootstraps a private terminal binary through Linux build
 admission, then uses `build-exec --worker shiqis-jarvis` to keep the central
 registry on its established machine. This optional selector accepts only
 configured workers and retains all resource gates; it never falls back to
 another computer. The globally installed terminal is left intact.
+
+## Reserved admission and the internal-disk guard (FEN-829)
+
+`build-exec --worker ALIAS --reserve` is the main batch lane. When that worker
+is over the CPU/load gate (CPU 70%, load 0.8 x cores) but has memory headroom
+and disk, the command still runs, as the worker's single reserved run (a lock
+under `~/.local/state/fennec/build-reserve/` on the cloud computer). The
+command sees `FENNEC_BUILD_ADMISSION=reserved`; `run-macos-batch.sh` then
+packages with one slot instead of three. Every other build-exec caller,
+including Nightly tests, keeps the normal gate.
+The placement record's reason is `reserved_lane`.
+
+`scripts/macos-disk-guard.sh` runs as root on Jarvis from the LaunchDaemon
+`deploy/macos/com.fennec.disk-guard.plist` (installed as
+`/usr/local/libexec/fennec-disk-guard`, every five minutes). Below 15 GiB free
+on the internal disk it removes the least recently used fennecci CI caches
+(`~/.cache/fennec-ci-internal`: cargo targets, iOS DerivedData, .xcresult)
+and Xcode DerivedData project folders until 17 GiB is free, skipping anything
+used in the last hour and anything of a user whose compilers or xcodebuild
+are running. Removals go to `/Users/Shared/fennec-build-pool/disk-guard.jsonl`;
+`dev-build-metrics` reports them as `disk_guard`, and the nightly perf-guard
+judges `build.disk_guard_runs` (budget 6 a day).
+
+
+Reproduced on 2026-12-04 under a manually started Nightly tests run: a main push while Jarvis was over the load gate (FEN-829).
+A second push while the batch service was idle and Jarvis over the gate measured admission through the reserved lane.

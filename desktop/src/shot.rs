@@ -2,11 +2,10 @@
 //! with FENNEC_DESKTOP_SHOT=<file.png>, writing `<file.png>.request` makes the
 //! window show what it names (`project:<id>`, `request:<n>` (FEN-316: that
 //! thread of the shown project in the session modal),
-//! `settings:<id>:<general|knowledge|channels>`, `session:<address>`,
+//! `settings:<id>:<general|channels>`, `session:<address>`,
 //! `main[:<id>]` (a project's owner agent channel, FEN-298), `main-session:<n>`
 //! (the home project's channel with that card's session modal open, as a
 //! click on the card does),
-//! `integrations:<project>` (the project's Integrations page),
 //! `side-tab:<sessions|agenda|ingestions|usage>` (the column's tab beside a channel),
 //! `side-scroll:<px>` (its list scrolled down; preview/background only),
 //! `column-width:<pt>` (preview only),
@@ -27,7 +26,8 @@
 //! `t` of its ease, 0..1, `off` lets go; preview only),
 //! `motion-pin:<t>` (FEN-436: transitions started next hold at progress t,
 //! `off` lets go; preview only), `agenda-open` (FEN-482: every folding agenda item
-//! of the shown project opened; preview only), `theme:<dark|light>` (the theme switch, as
+//! of the shown project opened; preview only), `agenda-open:<block>` (one folding
+//! agenda item opened by its document block index), `theme:<dark|light>` (the theme switch, as
 //! Settings makes it; preview only),
 //! `language:<en-US|zh-CN>` (window-only language; preview/background shots),
 //! `main-wait:<loading|connecting|reveal>` (FEN-384: the shown channel

@@ -32,16 +32,38 @@ func DialExistingRelay(ctx context.Context, home, device string) (net.Conn, erro
 // claim it before it is closed and reopened. A variable for tests.
 var bridgeIdleLimit = 60 * time.Second
 
+// relayFlushGrace is how long a draining relay lets an active stream deliver
+// what the Mac already wrote (a command's last output and exit status) before
+// closing it (FEN-828).
+var relayFlushGrace = time.Second
+
 // serveResidentRelay preserves parked-bridge capacity, cancellation and local
 // SSH authentication while carrying bytes through the prioritized resident
 // protocol. A stopped link closes only its streams, never the shared transport.
 func serveResidentRelay(ctx context.Context, dial func(context.Context) (net.Conn, error), local string, observers ...func(string, error)) error {
+	return serveResidentRelayWithDrain(ctx, dial, local, nil, observers...)
+}
+
+func serveResidentRelayWithDrain(ctx context.Context, dial func(context.Context) (net.Conn, error), local string, drain *RelayDrain, observers ...func(string, error)) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	idleCtx, cancelIdle := context.WithCancel(ctx)
+	defer cancelIdle()
+	if drain != nil {
+		go func() {
+			select {
+			case <-drain.Channel():
+				// Close idle parked bridges so no new commands land on this
+				// retiring daemon, while keeping active forward() streams open.
+				cancelIdle()
+			case <-idleCtx.Done():
+			}
+		}()
+	}
 	var workers sync.WaitGroup
 	active := make(chan struct{}, maxRelayConnections)
 	report := func(phase string, err error) {
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && idleCtx.Err() == nil {
 			for _, observe := range observers {
 				if observe != nil {
 					observe(phase, err)
@@ -59,12 +81,26 @@ func serveResidentRelay(ctx context.Context, dial func(context.Context) (net.Con
 			return
 		}
 		defer target.Close()
-		stop := context.AfterFunc(ctx, func() { target.Close(); remote.Close() })
-		defer stop()
 		done := make(chan struct{})
+		stop := context.AfterFunc(ctx, func() {
+			// Retiring after a drain: the command finished, but its exit status
+			// may still be on its way to the client. Tell the local server the
+			// client is done and let it flush, then close.
+			if drain.Draining() {
+				closeWrite(target)
+				select {
+				case <-done:
+				case <-time.After(relayFlushGrace):
+				}
+			}
+			target.Close()
+			remote.Close()
+		})
+		defer stop()
 		go func() { io.Copy(remote, target); remote.Close(); close(done) }()
 		io.Copy(target, remote)
-		target.Close()
+		// Half-close: what the server still sends reaches the client.
+		closeWrite(target)
 		<-done
 	}
 	for range parkedBridges {
@@ -78,14 +114,14 @@ func serveResidentRelay(ctx context.Context, dial func(context.Context) (net.Con
 				defer timer.Stop()
 				delay = min(2*delay, 2*time.Second)
 				select {
-				case <-ctx.Done():
+				case <-idleCtx.Done():
 					return false
 				case <-timer.C:
 					return true
 				}
 			}
-			for ctx.Err() == nil {
-				opening, stopOpening := context.WithTimeout(ctx, 10*time.Second)
+			for idleCtx.Err() == nil {
+				opening, stopOpening := context.WithTimeout(idleCtx, 10*time.Second)
 				remote, err := dial(opening)
 				stopOpening()
 				if err != nil {
@@ -94,7 +130,7 @@ func serveResidentRelay(ctx context.Context, dial func(context.Context) (net.Con
 					}
 					continue
 				}
-				stop := context.AfterFunc(ctx, func() { remote.Close() })
+				stop := context.AfterFunc(idleCtx, func() { remote.Close() })
 				// A parked bridge must not wait forever: if its stream stops
 				// delivering (the cloud's claim never arrives), nothing errors and
 				// the pool drains for good. Recycle idle bridges instead.
@@ -151,4 +187,13 @@ func serveResidentRelay(ctx context.Context, dial func(context.Context) (net.Con
 	<-ctx.Done()
 	workers.Wait()
 	return fmt.Errorf("device relay disconnected")
+}
+
+// closeWrite half-closes a TCP connection, or closes any other.
+func closeWrite(conn net.Conn) {
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		_ = tcp.CloseWrite()
+		return
+	}
+	conn.Close()
 }

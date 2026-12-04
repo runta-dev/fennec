@@ -110,7 +110,7 @@ func TestNoOtherModelPath(t *testing.T) {
 		}
 		for _, imp := range parsed.Imports {
 			path := strings.Trim(imp.Path.Value, `"`)
-			if path == "os/exec" || path == "syscall" || strings.Contains(path, "anthropic") || strings.Contains(path, "openai") || strings.HasPrefix(path, "fennec/internal/queuescheduler") || strings.HasPrefix(path, "fennec/internal/setup") {
+			if path == "os/exec" || path == "syscall" || strings.Contains(path, "anthropic") || strings.Contains(path, "openai") || strings.HasPrefix(path, "fennec/internal/threadrunner") || strings.HasPrefix(path, "fennec/internal/setup") {
 				t.Errorf("%s imports %s", f, path)
 			}
 		}

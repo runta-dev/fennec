@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/ingestion"
+	"fennec/internal/telemetry"
 	"io"
 	"net"
 	"net/http"
@@ -71,6 +73,15 @@ func (s Store) Handler() http.Handler {
 		json.NewEncoder(w).Encode(value)
 	}
 	s.registerIOSUsageRoutes(mux, reply)
+	mux.HandleFunc("GET /v1/telemetry/status", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, telemetry.CloudStatus(s.Home), nil)
+	})
+	mux.HandleFunc("POST /v1/telemetry/preferences", func(w http.ResponseWriter, r *http.Request) {
+		var prefs telemetry.CloudPreferences
+		if decode(w, r, &prefs) {
+			reply(w, map[string]bool{"saved": true}, telemetry.SaveCloudPreferences(s.Home, prefs))
+		}
+	})
 	mux.HandleFunc("GET /v1/projects", func(w http.ResponseWriter, r *http.Request) {
 		projects, err := s.Projects()
 		type row struct {
@@ -231,12 +242,32 @@ func (s Store) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/requests", func(w http.ResponseWriter, r *http.Request) {
 		list, err := s.Requests(r.PathValue("id"))
-		if r.URL.Query().Get("view") == "mobile" {
+		if err != nil {
+			writeError(w, err)
+			return
+		}
+		query := r.URL.Query()
+		mobile := query.Get("view") == "mobile"
+		if query.Get("paged") == "1" {
+			page, pageErr := paginateMobileRequests(list, query)
+			if pageErr != nil {
+				writeError(w, pageErr)
+				return
+			}
+			if mobile {
+				for index := range page.Items {
+					page.Items[index].Request = requestForMobile(page.Items[index].Request)
+				}
+			}
+			reply(w, page, nil)
+			return
+		}
+		if mobile {
 			for index := range list {
 				list[index].Request = requestForMobile(list[index].Request)
 			}
 		}
-		reply(w, list, err)
+		reply(w, list, nil)
 	})
 	mux.HandleFunc("GET /v1/projects/{id}/requests/index", func(w http.ResponseWriter, r *http.Request) {
 		page, err := s.RequestIndex(r.PathValue("id"), 0, "", 0)
@@ -377,7 +408,7 @@ func (s Store) Handler() http.Handler {
 		}
 	})
 	// The run working on request n files a new request for its person
-	// (`queue new`); see Store.FileRequest.
+	// (`thread new`); see Store.FileRequest.
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/file", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Session, Agent, Text string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
@@ -386,7 +417,7 @@ func (s Store) Handler() http.Handler {
 		}
 	})
 	// The run working on request n sets its project's description and/or icon
-	// (`queue describe`, `queue icon`; FEN-267). The icon arrives rendered.
+	// (`thread describe`, `thread icon`; FEN-267). The icon arrives rendered.
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/project", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Session, Agent    string
@@ -408,23 +439,36 @@ func (s Store) Handler() http.Handler {
 			reply(w, value, err)
 		}
 	})
+	// Fennec for iPhone registers where its notifications go (FEN-830, push.go).
+	mux.HandleFunc("POST /v1/push/devices", func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Device, Handle, Name string }
+		if decode(w, r, &body) {
+			reply(w, map[string]bool{"registered": true}, s.RegisterPushDevice(body.Device, body.Handle, body.Name))
+		}
+	})
+	mux.HandleFunc("DELETE /v1/push/devices/{device}", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, map[string]bool{"removed": true}, s.RemovePushDevice(r.PathValue("device")))
+	})
+	mux.HandleFunc("GET /v1/push/devices", func(w http.ResponseWriter, r *http.Request) {
+		reply(w, s.PushDeviceNames(), nil)
+	})
 	// A working agent records what it is waiting on without completing its run.
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/progress", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Session, Agent, Body string }
+		var body struct{ Session, Agent, Body, Key string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
-			value, err := s.Progress(r.PathValue("id"), n, body.Session, body.Agent, body.Body)
+			value, err := s.ProgressWithKey(r.PathValue("id"), n, body.Session, body.Agent, body.Body, body.Key)
 			reply(w, value, err)
 		}
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/complete", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ Session, Agent, Body, Outcome, Reason string }
+		var body struct{ Session, Agent, Body, Outcome, Reason, Key string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
 			var value Request
 			var err error
 			if body.Outcome == Done {
-				value, err = s.Close(r.PathValue("id"), n, body.Session, body.Agent, body.Body, body.Reason)
+				value, err = s.CloseWithKey(r.PathValue("id"), n, body.Session, body.Agent, body.Body, body.Reason, body.Key)
 			} else {
-				value, err = s.Complete(r.PathValue("id"), n, body.Session, body.Agent, body.Body, body.Outcome)
+				value, err = s.CompleteWithKey(r.PathValue("id"), n, body.Session, body.Agent, body.Body, body.Outcome, body.Key)
 			}
 			reply(w, value, err)
 		}
@@ -465,62 +509,11 @@ func (s Store) Handler() http.Handler {
 			reply(w, req, err)
 		}
 	})
-	mux.HandleFunc("GET /v1/projects/{id}/knowledge", func(w http.ResponseWriter, r *http.Request) {
-		list, err := s.Knowledge(r.PathValue("id"))
-		reply(w, list, err)
-	})
-	// FEN-483: the Knowledge page reads in pieces. /index[/{offset}] is a
-	// page of light entries; /since/{at} only what changed after a read
-	// that started at {at}; /doc/{doc...} one note's text and history.
-	// Path segments, not a query: the daemon's boardPath refuses "?".
-	index := func(w http.ResponseWriter, r *http.Request, offset string) {
-		n, err := strconv.Atoi(offset)
-		if err != nil || n < 0 {
-			reply(w, nil, ErrInvalid)
-			return
-		}
-		page, err := s.KnowledgeIndex(r.PathValue("id"), n, KnowledgePageSize)
-		reply(w, page, err)
-	}
-	mux.HandleFunc("GET /v1/projects/{id}/knowledge/index", func(w http.ResponseWriter, r *http.Request) {
-		index(w, r, "0")
-	})
-	mux.HandleFunc("GET /v1/projects/{id}/knowledge/index/{offset}", func(w http.ResponseWriter, r *http.Request) {
-		index(w, r, r.PathValue("offset"))
-	})
-	mux.HandleFunc("GET /v1/projects/{id}/knowledge/since/{at}", func(w http.ResponseWriter, r *http.Request) {
-		at, err := strconv.ParseInt(r.PathValue("at"), 10, 64)
-		if err != nil {
-			reply(w, nil, ErrInvalid)
-			return
-		}
-		page, err := s.KnowledgeSince(r.PathValue("id"), at)
-		reply(w, page, err)
-	})
-	mux.HandleFunc("GET /v1/projects/{id}/knowledge/doc/{doc...}", func(w http.ResponseWriter, r *http.Request) {
-		c, err := s.KnowledgeNote(r.PathValue("id"), r.PathValue("doc"))
-		reply(w, c, err)
-	})
 	// FEN-470: the project's agenda (AGENDA.md) and its newest edits, for
 	// the Agenda tab beside the channel.
 	mux.HandleFunc("GET /v1/projects/{id}/agenda", func(w http.ResponseWriter, r *http.Request) {
 		c, err := s.Agenda(r.PathValue("id"))
 		reply(w, c, err)
-	})
-	mux.HandleFunc("POST /v1/projects/{id}/agenda/archive", func(w http.ResponseWriter, r *http.Request) {
-		c, err := s.ArchiveAgenda(r.PathValue("id"))
-		reply(w, c, err)
-	})
-	// FEN-454: the person edits a knowledge note from the Knowledge page,
-	// the global TASTE (id GLOBAL_TASTE) included. The edit is logged like
-	// an agent's, with its author and reason.
-	mux.HandleFunc("POST /v1/projects/{id}/knowledge/edit", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ ID, Action, Section, Text, Old, Why, By string }
-		if decode(w, r, &body) {
-			c, _, err := s.EditKnowledge(r.PathValue("id"), KnowledgeEdit{ID: body.ID, Action: body.Action, Section: body.Section,
-				Text: body.Text, Old: body.Old, Why: body.Why, By: body.By})
-			reply(w, c, err)
-		}
 	})
 	// FEN-291: the main channel, one per project since FEN-298. GET reads
 	// it; /wait/{stamp} answers once it differs from that stamp (or after
@@ -630,8 +623,9 @@ func (s Store) Handler() http.Handler {
 	})
 	mux.HandleFunc("POST /v1/projects/{id}/main/messages", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Author, Body string
-			Attachments  []Attachment
+			TelemetryPreferences *telemetry.CloudPreferences `json:"telemetry_preferences"`
+			Author, Body         string
+			Attachments          []Attachment
 			// FEN-366: the id of the message this one quotes.
 			Quote int
 			// FEN-728: quoted text from outside the channel (e.g. a Roadmap item).
@@ -642,6 +636,9 @@ func (s Store) Handler() http.Handler {
 			if _, err := s.Project(project); err != nil {
 				reply(w, nil, err)
 				return
+			}
+			if body.TelemetryPreferences != nil {
+				_ = telemetry.SaveCloudPreferences(s.Home, *body.TelemetryPreferences)
 			}
 			m, err := s.PostMainQuotingText(project, body.Author, body.Body, false, body.Attachments, body.Quote, body.QuoteText)
 			reply(w, m, err)
@@ -678,6 +675,30 @@ func (s Store) Handler() http.Handler {
 		f, err := s.Watchers(project)
 		reply(w, f, err)
 	})
+	// FEN-926: owner-agent wake records (7-day hourly heatmap + lazy-loaded timeline).
+	mux.HandleFunc("GET /v1/projects/{id}/wakeups", func(w http.ResponseWriter, r *http.Request) {
+		project := r.PathValue("id")
+		if _, err := s.Project(project); err != nil {
+			reply(w, nil, err)
+			return
+		}
+		q := r.URL.Query()
+		tzOffset, _ := strconv.Atoi(q.Get("tz_offset"))
+		limit, _ := strconv.Atoi(q.Get("limit"))
+		includeHeatmap := q.Get("heatmap") != "0"
+		var before time.Time
+		if raw := strings.TrimSpace(q.Get("before")); raw != "" {
+			if ns, err := strconv.ParseInt(raw, 10, 64); err == nil && ns > 0 {
+				before = time.Unix(0, ns).UTC()
+			} else if parsed, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+				before = parsed
+			} else if parsed, err := time.Parse(time.RFC3339, raw); err == nil {
+				before = parsed
+			}
+		}
+		resp, err := s.Wakeups(project, tzOffset, before, limit, includeHeatmap)
+		reply(w, resp, err)
+	})
 	// FEN-334: a project's ingestions, their health and their events.
 	mux.HandleFunc("GET /v1/projects/{id}/ingestions", func(w http.ResponseWriter, r *http.Request) {
 		project := r.PathValue("id")
@@ -695,11 +716,18 @@ func (s Store) Handler() http.Handler {
 			}
 		}
 		list := f.List()
-		if b, e := s.WatcherBook(project); e == nil {
-			list = list.WithLedger(b)
+		summary := r.URL.Query().Get("view") == "summary"
+		if !summary {
+			if b, e := s.WatcherBook(project); e == nil {
+				list = list.WithLedger(b)
+			}
 		}
 		if werr == nil {
-			list = list.WithFaces(wf)
+			list = list.withFaces(wf, !summary)
+		}
+		if summary {
+			reply(w, list.Summary(), err)
+			return
 		}
 		reply(w, list, err)
 	})
@@ -718,15 +746,19 @@ func (s Store) Handler() http.Handler {
 			reply(w, nil, err)
 			return
 		}
-		if wf, e := s.Watchers(project); e == nil {
+		wf, watcherErr := s.Watchers(project)
+		if watcherErr == nil {
 			f = f.Declared(project, wf).WithRetired(project, wf, f)
 		}
 		d, err := f.Detail(r.PathValue("name"), before, limit)
+		if err == nil && watcherErr == nil {
+			faces := (IngestionFeed{Ingestions: []ingestion.Status{d.Status}}).List().WithFaces(wf).Faces
+			if face, ok := faces[d.Status.Name]; ok {
+				d.Face = &face
+			}
+		}
 		if b, e := s.WatcherBook(project); e == nil && err == nil {
 			d = d.WithLedger(b)
-		}
-		if l, e := s.WatcherLogic(project); e == nil && err == nil {
-			d = d.WithLogic(l)
 		}
 		reply(w, d, err)
 	})
@@ -745,19 +777,12 @@ func (s Store) Handler() http.Handler {
 			}
 			return
 		}
-		// FEN-689: tapping a routine's connection status asks Fennec for
-		// the service's login screen or authorization link in the channel.
-		if r.PathValue("action") == "login" {
-			err := s.RequestRoutineLogin(project, r.PathValue("name"))
-			reply(w, map[string]bool{"requested": err == nil}, err)
-			return
-		}
 		err := s.RequestIngestion(project, r.PathValue("name"), r.PathValue("action"))
 		reply(w, map[string]bool{"queued": err == nil}, err)
 	})
-	mux.HandleFunc("GET /v1/queue", func(w http.ResponseWriter, r *http.Request) {
-		queue, err := s.Queue()
-		reply(w, queue, err)
+	mux.HandleFunc("GET /v1/running", func(w http.ResponseWriter, r *http.Request) {
+		running, err := s.Running()
+		reply(w, running, err)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Accept-Encoding")
@@ -792,6 +817,13 @@ func writeError(w http.ResponseWriter, err error) {
 		json.NewEncoder(w).Encode(map[string]string{"error": choice.Reason, "code": ModelRefused})
 		return
 	}
+	if errors.Is(err, ErrKeyTaken) {
+		// FEN-960: the app says the key is taken, not "try again".
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusConflict)
+		json.NewEncoder(w).Encode(map[string]string{"error": "another project already uses this key", "code": KeyTaken})
+		return
+	}
 	switch {
 	case errors.Is(err, ErrNotFound):
 		code, message = http.StatusNotFound, "not found"
@@ -802,7 +834,7 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrOwnerRequest):
 		code, message = http.StatusConflict, "only requests from a channel can be closed by an agent; report resolved so the owner marks it done"
 	case errors.Is(err, ErrFeedbackPending):
-		code, message = http.StatusConflict, "a Feedback request needs a release (queue released) and a reply to its feedback authors before resolved"
+		code, message = http.StatusConflict, "a Feedback request needs a release (thread released) and a reply to its feedback authors before resolved"
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
@@ -861,6 +893,10 @@ func (pipeAddr) String() string  { return "board" }
 
 // ModelRefused is the error code of a refused agent and model choice.
 const ModelRefused = "unsupported_model"
+
+// KeyTaken is the error code of a project key another project, live or
+// deleted, already has (ErrKeyTaken).
+const KeyTaken = "key_taken"
 
 // AgentModels lists the agents requests can ask for on this computer, with
 // their models and efforts (FEN-145). The program sets it; the board has no

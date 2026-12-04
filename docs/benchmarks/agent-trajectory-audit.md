@@ -62,7 +62,7 @@ a unified durable run ledger. Usage alone cannot reconstruct them.
    person's follow-up. #1680 therefore incorrectly described the worker as
    still investigating without a conclusion. Times: 2026-12-02 (UTC+8).
    A nonterminal thread-progress path is a proposed protocol/UI change, not
-   implemented here. `queue reply` releases the execution slot and must not
+   implemented here. `thread reply` releases the execution slot and must not
    be repurposed as a heartbeat.
 
 4. **Escalate recovery when the failure condition does not change.**

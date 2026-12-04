@@ -1104,7 +1104,7 @@ impl FennecWindow {
         });
         for message in &channel.messages {
             if !self.main.channel.messages.iter().any(|old| old.id == message.id && old.body == message.body) {
-                file_preview::prefetch(&message.body, &message.attachments);
+                self.prefetch_previews(&message.body, &message.attachments, cx);
             }
         }
         self.main.channel = channel;
@@ -1126,7 +1126,7 @@ impl FennecWindow {
                 }
             }
         }
-        if !same || self.main.pending.len() != pending || crate::bench::old_idle() {
+        if !same || self.main.pending.len() != pending {
             crate::bench::cause("channel_read");
             cx.notify();
         }
@@ -1282,7 +1282,7 @@ impl FennecWindow {
             cx.notify();
             return;
         }
-        let images = self.request_images.by_queue.get(&key).cloned().unwrap_or_default();
+        let images = self.request_images.by_project.get(&key).cloned().unwrap_or_default();
         if text.is_empty() && images.is_empty() {
             return;
         }
@@ -1302,7 +1302,7 @@ impl FennecWindow {
             self.main.entering.get_mut().start(p.row_key(), now);
         }
         self.main.pending.push(p);
-        self.request_images.by_queue.remove(&key);
+        self.request_images.by_project.remove(&key);
         self.request_images.errors.remove(&key);
         self.main.input.update(cx, |s, cx| s.set_value("", window, cx));
         // FEN-667: at the bottom, the bubble only goes after the last
@@ -1402,7 +1402,7 @@ impl FennecWindow {
         }
         self.main.input.update(cx, |s, cx| s.set_value(p.body, window, cx));
         if !p.images.is_empty() {
-            self.request_images.by_queue.insert(self.main.key.clone(), p.images);
+            self.request_images.by_project.insert(self.main.key.clone(), p.images);
         }
         self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         cx.notify();
@@ -1593,10 +1593,19 @@ impl FennecWindow {
         let mut cache = self.main.derived.borrow_mut();
         cache.prune(&self.main.channel.messages);
         let accepts = cache.accepts(&self.main.channel.messages);
-        let visible = visible_channel_messages(
+        let mut visible = visible_channel_messages(
             &self.main.channel.messages,
             self.requests.get(&project).map(Vec::as_slice),
         );
+        // FEN-922: the hint under the list (FEN-609) already says to sign in,
+        // with its button; the owner's notice for the same unanswered
+        // messages (FEN-902) would repeat that sentence.
+        let local_agent_hint = !self.main.channel.working
+            && (self.main.channel.awaiting_agent() || self.main.pending.iter().any(|p| p.failed.is_none()))
+            && self.main.agent_readiness.is_blocked();
+        if local_agent_hint {
+            hide_sign_in_notices_under_hint(&mut visible, self.main.channel.handled);
+        }
         // FEN-676: fingerprint of everything that can shape messages, so
         // reopening the channel or switching back to a kept project can reuse
         // previously measured heights when nothing changed.
@@ -1605,7 +1614,7 @@ impl FennecWindow {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             let vp = window.viewport_size();
             ((f32::from(vp.width) * 2.0) as i32, (f32::from(vp.height) * 2.0) as i32).hash(&mut h);
-            ((self.rail_width(window) * 2.0) as i32, self.side_hidden, (self.queue_width(window) * 2.0) as i32).hash(&mut h);
+            ((self.rail_width(window) * 2.0) as i32, self.side_hidden, (self.list_width(window) * 2.0) as i32).hash(&mut h);
             ((crate::settings::ui_font_size() * 2.0) as i32, crate::i18n::language()).hash(&mut h);
             (&project, &key, known_stamp, self.main.loading_older, self.main.channel.working, self.main.agent_readiness.is_blocked()).hash(&mut h);
             if let Some(reqs) = self.requests.get(&project) {
@@ -1651,7 +1660,8 @@ impl FennecWindow {
             }
             h.finish()
         };
-        let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, !crate::bench::no_cull(), toward, change, shape_stamp);
+        let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, true, toward, change, shape_stamp);
+        let live_computer_msg = super::computer::live_message_id(&visible);
         let active_computers = super::computer::active_ids(&visible);
         super::computer::retain(&active_computers);
         for m in visible {
@@ -1691,7 +1701,8 @@ impl FennecWindow {
                 // FEN-734: a submitted form stays a card showing its answers.
                 // FEN-769: a sign-in screen that ended says so on the form:
                 // after its settled badge, or below a form still open.
-                let ended = m.computer.as_ref().filter(|_| m.agent).and_then(|computer| super::computer::ended_label(&computer.state));
+                let is_live_computer = live_computer_msg == Some(m.id);
+                let ended = m.computer.as_ref().filter(|_| m.agent).and_then(|computer| super::computer::ended_label_for(&computer.state, is_live_computer));
                 let settled = !matches!(form.state.as_str(), "pending" | "closed");
                 let mut actions = self.form_actions(&project, m.id, form, ended.as_deref().filter(|_| settled), window, cx);
                 if let Some(label) = ended.filter(|_| !settled) {
@@ -1707,7 +1718,7 @@ impl FennecWindow {
                     body: SharedString::from(if duplicate_title { String::new() } else { m.body.clone() }),
                     images,
                     actions,
-                    content: m.computer.as_ref().filter(|_| m.agent).and_then(|computer| self.computer_message(computer, window)),
+                    content: m.computer.as_ref().filter(|_| m.agent && is_live_computer).and_then(|computer| self.computer_message(computer, window)),
                     on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
                     divider_spacer,
                     ..Default::default()
@@ -1715,6 +1726,8 @@ impl FennecWindow {
                 continue;
             }
             if let Some(computer) = m.computer.as_ref().filter(|_| m.agent) {
+                let is_live_computer = live_computer_msg == Some(m.id);
+                let ended = super::computer::ended_label_for(&computer.state, is_live_computer);
                 rows.push(bubbles::Row {
                     key: row_key,
                     agent: true,
@@ -1723,9 +1736,14 @@ impl FennecWindow {
                     // text. Emptied, only its status was left, and that read
                     // as a stray "✓ Done" under the agent's previous reply.
                     body: SharedString::from(m.body.clone()),
-                    content: self.computer_message(computer, window),
-                    actions: match (m.proposal.as_ref(), super::computer::ended_label(&computer.state)) {
-                        (Some(proposal), _) => self.proposal_actions(&project, &key, m.id, proposal, window, cx),
+                    content: is_live_computer.then(|| self.computer_message(computer, window)).flatten(),
+                    actions: match (m.proposal.as_ref(), ended) {
+                        (Some(proposal), Some(label)) => {
+                            let actions = self.proposal_actions(&project, &key, m.id, proposal, window, cx);
+                            let badge = self.computer_ended(label);
+                            vec![v_flex().w_full().min_w_0().gap(px(10.0)).children(actions).child(h_flex().w_full().justify_end().child(badge)).into_any_element()]
+                        }
+                        (Some(proposal), None) => self.proposal_actions(&project, &key, m.id, proposal, window, cx),
                         (None, Some(label)) => vec![self.computer_ended(label)],
                         (None, None) => Vec::new(),
                     },
@@ -1772,6 +1790,7 @@ impl FennecWindow {
                 agent: m.agent,
                 at: m.at.clone(),
                 body,
+                traces: m.traces.clone(),
                 form_card: false,
                 images,
                 content: None,
@@ -1882,6 +1901,12 @@ impl FennecWindow {
         let reduce = ui::reduce_motion();
         let mut seek = self.main.seek.get().filter(|s| !s.done(s.clock(frame), reduce));
         let lit = seek.map(|s| (s.id.to_string(), s.light(s.clock(frame), reduce)));
+        let traces_by_message: std::collections::HashMap<_, _> = self.main.channel.messages.iter().map(|message| (message.id, &message.traces)).collect();
+        for row in &mut rows {
+            if let Some(traces) = row.key.parse::<u64>().ok().and_then(|id| traces_by_message.get(&id)) {
+                row.traces = (*traces).clone();
+            }
+        }
         let (items, lit_ix, built) = bubbles::bubbles_built(rows, lit.as_ref().map(|(key, (light, _))| (key.as_str(), *light)));
         if lit.as_ref().is_some_and(|(_, (_, changing))| *changing) && !reduce {
             window.request_animation_frame();
@@ -2201,6 +2226,9 @@ mod grow_tests;
 mod jump;
 mod proposal;
 mod forms;
+pub(super) fn shown_form_answer(field: &board::FormField, text: &str) -> String {
+    forms::shown_answer(field, text)
+}
 #[cfg(test)]
 mod jump_tests;
 mod quote;
@@ -2213,6 +2241,7 @@ mod quote_tests;
 pub(super) mod scrollbar;
 mod seek;
 pub(super) mod sweep;
+#[cfg(feature = "qa")]
 pub(super) mod churn;
 pub(in crate::app) mod cull;
 pub(crate) use seek::set_preview_clock as set_seek_clock;
@@ -2238,6 +2267,13 @@ pub(super) fn agenda_event(message: &board::MainMessage) -> bool {
 
 fn reply_failure_notice(message: &board::MainMessage) -> bool {
     message.agent && message.author == "owner" && matches!(message.notice.as_str(), "reply_failed" | "reply_retrying")
+}
+
+/// FEN-922: drops the owner's sign-in notices about messages not yet
+/// answered (after `handled`) while the channel shows its own sign-in hint.
+pub(super) fn hide_sign_in_notices_under_hint(visible: &mut Vec<&board::MainMessage>, handled: Option<u64>) {
+    let handled = handled.unwrap_or(0);
+    visible.retain(|m| !(m.agent && m.author == "owner" && m.notice == "agent_sign_in" && m.id > handled));
 }
 
 fn resolved_event_status<'a>(requests: Option<&'a [board::Request]>, event: &'a board::MainEvent) -> &'a str {

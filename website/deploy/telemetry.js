@@ -10,8 +10,8 @@
 // signed-out events carry only the random install ID. docs/telemetry.md
 // explains each field.
 //
-// Events are written to Workers Analytics Engine (binding TELEMETRY), which
-// keeps them for three months.
+// Events are written to Workers Analytics Engine (binding TELEMETRY for prod,
+// TELEMETRY_INTEGRATION for integration), which keeps them for three months.
 
 import schema from './telemetry-schema.json' with { type: 'json' };
 
@@ -53,11 +53,17 @@ export function sanitizeEvent(raw) {
     session_id: typeof raw.session_id === 'string' && RANDOM_ID.test(raw.session_id) ? raw.session_id : undefined,
     user_id: typeof raw.user_id === 'string' && ACCOUNT_ID.test(raw.user_id) ? raw.user_id : undefined,
     schema: Number.isInteger(raw.schema) && raw.schema > 0 && raw.schema <= 1000 ? raw.schema : undefined,
+    instrumentation: raw.instrumentation === 1 ? 1 : undefined,
+    occurred_at_ms: Number.isSafeInteger(raw.occurred_at_ms) && raw.occurred_at_ms > 0 && raw.occurred_at_ms <= Date.now() + 86400000 ? raw.occurred_at_ms : undefined,
   };
+  for (const field of ['project_id', 'message_id', 'run_id']) {
+    if (typeof raw[field] === 'string' && RANDOM_ID.test(raw[field])) event[field] = raw[field];
+  }
   if (!event.client || !event.install_id) return undefined;
   for (const [field, kind] of Object.entries(spec.fields)) {
     let value;
     if (kind === 'number') value = number(raw[field]);
+    else if (kind === 'timestamp') value = Number.isSafeInteger(raw[field]) && raw[field] > 0 && raw[field] <= Date.now() + 86400000 ? raw[field] : undefined;
     else if (kind === 'bool') value = typeof raw[field] === 'boolean' ? raw[field] : undefined;
     else if (kind.startsWith('enum:')) value = member(kind.slice(5), raw[field]);
     if (value !== undefined) event[field] = value;
@@ -80,6 +86,16 @@ export function dataPoint(event) {
   };
 }
 
+// resolveEnv picks the target Runta backend environment ('prod' or 'integration')
+// from the event, batch envelope, or X-Fennec-Env header. Unknown or absent
+// values default to 'prod' so older clients keep writing to fennec_telemetry.
+export function resolveEnv(rawEvent, parsedBody, request) {
+  const candidate = rawEvent?.env ?? parsedBody?.env ?? request?.headers?.get('x-fennec-env');
+  const value = typeof candidate === 'string' ? candidate.trim().toLowerCase() : '';
+  if (value === 'integration' || value === 'int') return 'integration';
+  return 'prod';
+}
+
 export async function handleTelemetry(request, env) {
   if (request.method !== 'POST') {
     return new Response('Method not allowed\n', { status: 405, headers: { allow: 'POST', 'cache-control': 'no-store' } });
@@ -100,7 +116,11 @@ export async function handleTelemetry(request, env) {
   for (const item of list) {
     const event = sanitizeEvent(item);
     if (!event) continue;
-    if (env && env.TELEMETRY) env.TELEMETRY.writeDataPoint(dataPoint(event));
+    const targetEnv = resolveEnv(item, parsed, request);
+    const dataset = targetEnv === 'integration' && env && env.TELEMETRY_INTEGRATION
+      ? env.TELEMETRY_INTEGRATION
+      : env && env.TELEMETRY;
+    if (dataset) dataset.writeDataPoint(dataPoint(event));
     accepted++;
   }
   return noStore(202, JSON.stringify({ accepted, dropped: list.length - accepted }));

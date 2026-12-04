@@ -35,6 +35,7 @@ type LinkConfig struct {
 	Bootstrap     func(context.Context, LinkBootstrap) (LinkBootstrapResult, error) `json:"-"`
 	RelayDial     func(context.Context, string, int) (net.Conn, error)              `json:"-"`
 	RelayFailure  func(string, error)                                               `json:"-"`
+	Drain         *RelayDrain                                                       `json:"-"`
 }
 
 // Link maintains one reverse connector. Runtime ID must already be provisioned;
@@ -313,12 +314,28 @@ func linkOnce(ctx context.Context, api *runta.Client, config LinkConfig, device,
 	var healthResult chan error
 	if config.Health != nil {
 		healthResult = make(chan error, 1)
-		go func() { healthResult <- monitorLink(keepaliveCtx, config, device, alias, emit); cancel() }()
+		monitorCtx, cancelMonitor := context.WithCancel(keepaliveCtx)
+		if config.Drain != nil {
+			go func() {
+				select {
+				case <-config.Drain.Channel():
+					cancelMonitor()
+				case <-monitorCtx.Done():
+				}
+			}()
+		}
+		go func() {
+			defer cancelMonitor()
+			healthResult <- monitorLink(monitorCtx, config, device, alias, emit)
+			if config.Drain == nil || !config.Drain.Draining() {
+				cancel()
+			}
+		}()
 	}
 	if config.RelayDial != nil {
-		err = serveResidentRelay(keepaliveCtx, func(ctx context.Context) (net.Conn, error) {
+		err = serveResidentRelayWithDrain(keepaliveCtx, func(ctx context.Context) (net.Conn, error) {
 			return config.RelayDial(ctx, device, bridgePort)
-		}, config.LocalAddress, config.RelayFailure)
+		}, config.LocalAddress, config.Drain, config.RelayFailure)
 	} else {
 		err = serveRelay(keepaliveCtx, client, bridgePort, config.LocalAddress, config.SharedSSH == nil)
 	}

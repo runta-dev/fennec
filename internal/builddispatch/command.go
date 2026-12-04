@@ -24,8 +24,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -116,6 +118,7 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 	submodules := flags.Bool("submodules", false, "check out submodules on the worker")
 	wait := flags.Duration("wait", 10*time.Minute, "how long to wait for a computer with room")
 	workerAlias := flags.String("worker", "", "restrict execution to this already-configured worker alias")
+	reserve := flags.Bool("reserve", false, "with --worker: when that worker is busy only on CPU/load, take its single reserved run (memory and disk gates still apply); the command sees FENNEC_BUILD_ADMISSION=reserved")
 	flags.String("worker-dir", "", "ignored: the source is synced automatically")
 	if err := flags.Parse(args); err != nil {
 		return 1, err
@@ -127,6 +130,11 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 	if *portable {
 		*platform = placement.PlatformAny
 	}
+	if *reserve && *workerAlias == "" {
+		return 1, fmt.Errorf("--reserve needs --worker")
+	}
+	releaseReserve := func() {}
+	defer func() { releaseReserve() }()
 	switch *platform {
 	case placement.PlatformAny, placement.PlatformLinux, placement.PlatformMacOS:
 	default:
@@ -161,6 +169,18 @@ func (executor runner) command(ctx context.Context, home string, args []string, 
 		if *workerAlias != "" && (plan.Destination == placement.Cloud || plan.Destination == placement.Unavailable) {
 			plan.Destination = placement.Deferred
 			plan.Reason = placement.ReasonWorkersBusy
+		}
+		if *reserve && plan.Destination == placement.Deferred {
+			for _, worker := range placement.Rank(workers, "") {
+				if worker.Alias != *workerAlias || !placement.ReservedRoom(worker) {
+					continue
+				}
+				if release, ok := acquireReserve(home, worker.Alias); ok {
+					releaseReserve = release
+					plan = placement.Plan{Destination: worker.Alias, Reason: placement.ReasonReserved, Order: []placement.Worker{worker}}
+					command = append([]string{"env", "FENNEC_BUILD_ADMISSION=reserved"}, command...)
+				}
+			}
 		}
 		record.Cloud, record.Workers = cloud, placement.Rank(workers, need.Prefer)
 		record.Destination, record.Reason = plan.Destination, plan.Reason
@@ -234,7 +254,7 @@ func (executor runner) runCloud(ctx context.Context, home string, command []stri
 // tracked change and untracked, unignored file, made with a private index
 // so the caller's own index and files are left alone.
 type source struct {
-	top, prefix, revision string
+	top, commonDir, prefix, revision string
 	// origin is the checkout's origin URL when it carries no credentials:
 	// the worker fetches it first, so the push only sends what is local.
 	origin string
@@ -260,6 +280,13 @@ func takeSnapshot(ctx context.Context) (source, error) {
 	}
 	if s.top, err = git(ctx, cwd, nil, "rev-parse", "--show-toplevel"); err != nil {
 		return s, fmt.Errorf("not in a git checkout")
+	}
+	if common, err := git(ctx, s.top, nil, "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil && common != "" {
+		if filepath.Base(common) == ".git" {
+			s.commonDir = filepath.Dir(common)
+		} else {
+			s.commonDir = common
+		}
 	}
 	if s.prefix, err = git(ctx, cwd, nil, "rev-parse", "--show-prefix"); err != nil {
 		return s, err
@@ -325,11 +352,16 @@ func publicURL(url string) string {
 
 var unsafeKey = regexp.MustCompile(`[^A-Za-z0-9._-]+`)
 
-// key names a checkout's place on a worker: its folder name and a hash of
-// its path on the cloud computer.
+// key names a repository's shared cache directory on a worker: all git
+// worktrees of the same repository reuse one mirror and slot pool instead of
+// duplicating full mirrors and build caches per thread worktree (FEN-851).
 func (s source) key() string {
-	sum := sha256.Sum256([]byte(s.top))
-	base := unsafeKey.ReplaceAllString(filepath.Base(s.top), "-")
+	root := s.commonDir
+	if root == "" {
+		root = s.top
+	}
+	sum := sha256.Sum256([]byte(root))
+	base := unsafeKey.ReplaceAllString(filepath.Base(root), "-")
 	if len(base) > 40 {
 		base = base[:40]
 	}
@@ -480,4 +512,35 @@ func (s *startWatch) started() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.seen
+}
+
+// acquireReserve takes the single reserved run for a worker, held by this
+// process until release. A lock left by a process that exited is taken over.
+func acquireReserve(home, alias string) (func(), bool) {
+	directory := filepath.Join(home, ".local", "state", "fennec", "build-reserve")
+	if err := os.MkdirAll(directory, 0700); err != nil {
+		return nil, false
+	}
+	lock := filepath.Join(directory, alias+".lock")
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := os.Mkdir(lock, 0700); err == nil {
+			_ = os.WriteFile(filepath.Join(lock, "pid"), []byte(strconv.Itoa(os.Getpid())), 0600)
+			return func() { _ = os.RemoveAll(lock) }, true
+		}
+		data, err := os.ReadFile(filepath.Join(lock, "pid"))
+		pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+		if err == nil && pid > 0 && processAlive(pid) {
+			return nil, false
+		}
+		_ = os.RemoveAll(lock)
+	}
+	return nil, false
+}
+
+func processAlive(pid int) bool {
+	process, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	return process.Signal(syscall.Signal(0)) == nil
 }

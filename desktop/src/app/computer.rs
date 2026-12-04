@@ -1,6 +1,6 @@
 use super::*;
 
-#[cfg(target_os = "macos")]
+#[cfg(all(target_os = "macos", feature = "qa"))]
 #[path = "computer_acceptance.rs"]
 mod acceptance;
 
@@ -27,7 +27,7 @@ impl FennecWindow {
         if status(&computer.state) != Status::Live {
             return None;
         }
-        if self.covers_panes() {
+        if self.covers_inline_computers() {
             return Some(div().w(px(640.0)).max_w_full().aspect_ratio(16.0 / 9.0).rounded(px(12.0)).bg(c("f_line")).into_any_element());
         }
         let id = computer.id.clone();
@@ -80,10 +80,18 @@ pub(super) fn status(state: &str) -> Status {
 /// FEN-769: the status an ended screen leaves on its message: the agent
 /// finishing it ends the screen sharing; anything else closed the browser
 /// (FEN-645). `None` while it is live.
+#[cfg(test)]
 pub(super) fn ended_label(state: &str) -> Option<String> {
+    ended_label_for(state, true)
+}
+
+/// FEN-921: like `ended_label`, but treats an earlier `active` screen
+/// superseded by a newer one (`!is_live`) as ended so only the latest live
+/// screen in the channel renders a frame.
+pub(super) fn ended_label_for(state: &str, is_live: bool) -> Option<String> {
     match status(state) {
-        Status::Live => None,
-        Status::Done => Some(t("computer_ended")),
+        Status::Live if is_live => None,
+        Status::Live | Status::Done => Some(t("computer_ended")),
         Status::Closed => Some(t("computer_closed")),
     }
 }
@@ -96,17 +104,31 @@ pub(super) fn waiting_page(text: &str) -> String {
     format!("<!doctype html><html><head><meta charset=\"utf-8\"><style>html,body{{margin:0;height:100%;background:transparent}}#status{{position:absolute;inset:0;background:#8881;color:#888;font:13px system-ui;text-align:center;padding-top:calc(50vh + 24px);box-sizing:border-box}}#status:after{{content:'';position:absolute;left:calc(50% - 9px);top:calc(50% - 9px);width:16px;height:16px;border:2px solid #8884;border-top-color:#888;border-radius:50%;animation:spin 1s linear infinite}}@keyframes spin{{to{{transform:rotate(360deg)}}}}@media(prefers-reduced-motion:reduce){{#status:after{{animation:none}}}}</style></head><body><div id=\"status\" role=\"status\">{text}</div></body></html>")
 }
 
-/// FEN-706: only live agent non-system messages can render an inline computer
-/// surface. Keeping retention aligned with the row renderer prevents a stale
-/// native WebView from surviving when a message does not paint a computer frame.
-pub(super) fn active_ids(messages: &[&board::MainMessage]) -> Vec<String> {
+/// FEN-921: only the latest live agent non-system computer message in a
+/// channel renders the cloud computer stream; any earlier still-active
+/// message is treated as superseded so two identical frames never stack.
+pub(super) fn live_message_id(messages: &[&board::MainMessage]) -> Option<u64> {
     messages
         .iter()
+        .rev()
         .filter(|message| message.agent && !message.system)
-        .filter_map(|message| message.computer.as_ref())
-        .filter(|computer| status(&computer.state) == Status::Live)
-        .map(|computer| computer.id.clone())
-        .collect()
+        .find(|message| message.computer.as_ref().is_some_and(|computer| status(&computer.state) == Status::Live))
+        .map(|message| message.id)
+}
+
+/// FEN-706 / FEN-921: only the single latest live agent non-system message can
+/// render an inline computer surface. Keeping retention aligned with the row
+/// renderer prevents stale or duplicate native WebViews from surviving.
+pub(super) fn active_ids(messages: &[&board::MainMessage]) -> Vec<String> {
+    let Some(live_id) = live_message_id(messages) else {
+        return Vec::new();
+    };
+    messages
+        .iter()
+        .find(|message| message.id == live_id)
+        .and_then(|message| message.computer.as_ref())
+        .map(|computer| vec![computer.id.clone()])
+        .unwrap_or_default()
 }
 
 /// Pure geometry for an inline native computer surface clipped to the channel
@@ -178,6 +200,7 @@ pub(super) fn hide_inline() {
     native::hide_inline();
 }
 
+#[cfg(feature = "qa")]
 pub(super) fn snapshot(id: &str) {
     #[cfg(target_os = "macos")]
     if crate::preview::active() || crate::shot::background() {
@@ -187,6 +210,7 @@ pub(super) fn snapshot(id: &str) {
     let _ = id;
 }
 
+#[cfg(feature = "qa")]
 pub(super) fn probe(id: &str) {
     #[cfg(target_os = "macos")]
     if crate::shot::background() { native::probe(id); }
@@ -325,12 +349,14 @@ mod native {
     thread_local! {
         static WAITING: RefCell<HashMap<String, Waiting>> = RefCell::new(HashMap::new());
         /// Surfaces a `computer-probe` asked for: made at once.
+        #[cfg(feature = "qa")]
         static WANTED: RefCell<std::collections::HashSet<String>> = RefCell::new(Default::default());
     }
 
     /// Whether `id`'s browser may be made in this paint; otherwise asks for
     /// a frame once it may have held still.
     fn ready(id: &str, bounds: Bounds<Pixels>, visible: bool, window: &Window, cx: &mut gpui::App) -> bool {
+        #[cfg(feature = "qa")]
         if WANTED.with(|wanted| wanted.borrow().contains(id)) {
             WAITING.with(|waiting| waiting.borrow_mut().remove(id));
             return true;
@@ -424,6 +450,7 @@ mod native {
         })
     }
 
+    #[cfg(feature = "qa")]
     pub(super) fn probe(id: &str) {
         WANTED.with(|wanted| wanted.borrow_mut().insert(id.to_owned()));
         let id = id.to_owned();
@@ -433,6 +460,7 @@ mod native {
         }
     }
 
+    #[cfg(feature = "qa")]
     fn run_probe(id: &str) {
         // FEN-606: not made yet: the next paint makes it and probes again.
         if !SURFACES.with(|surfaces| surfaces.borrow().contains_key(id)) { return; }
@@ -459,6 +487,7 @@ mod native {
         }
     }
 
+    #[cfg(feature = "qa")]
     pub(super) fn snapshot(id: &str) {
         let Some(path) = crate::shot::path() else { return; };
         let output = format!("{}.web.png", path.display());
@@ -520,6 +549,7 @@ mod native {
         let made = SURFACES.with(|surfaces| surfaces.borrow().contains_key(id));
         let visible = clipped.size.width > px(0.0) && clipped.size.height > px(0.0);
         if !made && !ready(id, bounds, visible, window, cx) { return; }
+        #[cfg(feature = "qa")]
         let probing = !made && WANTED.with(|wanted| wanted.borrow().contains(id));
         SURFACES.with(|surfaces| unsafe {
             let mut surfaces = surfaces.borrow_mut();
@@ -573,6 +603,7 @@ mod native {
             }
             apply_mask(surface);
         });
+        #[cfg(feature = "qa")]
         if probing {
             probe(id);
         }
@@ -813,7 +844,7 @@ mod native {
 
 #[cfg(test)]
 mod tests {
-    use super::{active_ids, ended_label, inline_geometry, status, waiting_page, Status};
+    use super::{active_ids, ended_label, ended_label_for, inline_geometry, live_message_id, status, waiting_page, Status};
     use crate::app::request_attachments::main_draft;
     use crate::app::{FennecWindow, Route};
     use crate::board::{ComputerMessage, MainChannel, MainMessage, MessageForm, Project};
@@ -873,7 +904,7 @@ mod tests {
     }
 
     #[test]
-    fn active_ids_only_include_live_agent_non_system_messages() {
+    fn active_ids_only_include_latest_live_agent_non_system_message() {
         let msg = |id, agent, system, cid: &str, state: &str| MainMessage {
             id,
             agent,
@@ -882,14 +913,18 @@ mod tests {
             ..Default::default()
         };
         let list = [
-            msg(1, true, false, "live-agent", "active"),
+            msg(1, true, false, "older-live", "active"),
             msg(2, false, false, "live-user", "active"),
             msg(3, true, true, "live-system", "active"),
             msg(4, true, false, "done-agent", "done"),
-            msg(5, true, false, "closed-agent", "closed"),
+            msg(5, true, false, "latest-live", "active"),
+            msg(6, true, false, "closed-agent", "closed"),
         ];
         let refs: Vec<&MainMessage> = list.iter().collect();
-        assert_eq!(active_ids(&refs), vec!["live-agent".to_owned()]);
+        assert_eq!(live_message_id(&refs), Some(5));
+        assert_eq!(active_ids(&refs), vec!["latest-live".to_owned()]);
+        assert_eq!(ended_label_for("active", true), None);
+        assert_eq!(ended_label_for("active", false), Some(crate::i18n::t("computer_ended")));
     }
 
     #[test]
@@ -1043,5 +1078,58 @@ mod tests {
             let ratio = f32::from(frame_bounds.size.width) / f32::from(frame_bounds.size.height);
             assert!((ratio - 16.0 / 9.0).abs() < 0.05, "width={width}: expected 16:9 ratio, got {ratio}");
         }
+    }
+
+    /// FEN-921: when two active computer messages exist in one channel, only
+    /// the latest renders a live frame and the earlier one collapses to a compact
+    /// ended status line.
+    #[gpui::test]
+    fn only_latest_active_computer_renders_live_frame_in_channel(cx: &mut TestAppContext) {
+        let older_id = "11111111111111111111111111111111";
+        let latest_id = "22222222222222222222222222222222";
+        cx.update(gpui_base::init);
+        let (app, cx) = cx.add_window_view(move |window, cx| {
+            let (_, receive) = async_channel::unbounded();
+            let mut app = FennecWindow::build(receive, window, cx, false);
+            app.board_scope = None;
+            app.projects = vec![Project { id: "alpha".into(), name: "Fennec".into(), key: "FEN".into(), ..Default::default() }];
+            app.route = Some(Route::Project("alpha".into()));
+            app.main.switch_channel(main_draft("alpha"), window, cx);
+            app.main.project = Some("alpha".into());
+            app.main.polling = Some("alpha".into());
+            let messages = vec![
+                MainMessage {
+                    id: 4112,
+                    agent: true,
+                    author: "owner agent".into(),
+                    at: "2026-12-04T13:00:02Z".into(),
+                    body: "Sign in to Stripe.".into(),
+                    computer: Some(ComputerMessage { id: older_id.into(), state: "active".into() }),
+                    ..Default::default()
+                },
+                MainMessage {
+                    id: 4115,
+                    agent: true,
+                    author: "owner agent".into(),
+                    at: "2026-12-04T13:00:25Z".into(),
+                    body: "Sign in to Metronome.".into(),
+                    computer: Some(ComputerMessage { id: latest_id.into(), state: "active".into() }),
+                    ..Default::default()
+                },
+            ];
+            app.show_main(MainChannel { messages, handled: Some(4115), next: 4116, ..Default::default() }, false, cx);
+            app
+        });
+        cx.simulate_resize(size(px(1200.0), px(800.0)));
+        cx.run_until_parked();
+        app.update(cx, |app, cx| {
+            app.main.scroll.scroll_to_bottom();
+            cx.notify();
+        });
+        cx.run_until_parked();
+
+        assert!(cx.debug_bounds("computer-frame-11111111111111111111111111111111").is_none(), "earlier active screen must not render a live frame");
+        assert!(cx.debug_bounds("main-actions-4112").is_some(), "earlier active screen must show compact ended status");
+        assert!(cx.debug_bounds("computer-frame-22222222222222222222222222222222").is_some(), "latest active screen must render the live frame");
     }
 }

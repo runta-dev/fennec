@@ -14,6 +14,12 @@ import { SiteHeader, SiteFooter, repo } from '../components/SiteChrome';
 import './landing.css';
 
 const download = '/download/fennec/latest';
+// The Fennec vs Cursor vs Codex comparison (components/Comparison.tsx) is
+// hidden for now; set this to true to show it again.
+const showComparison = false;
+// The "Any agent. Any provider." Magpie routing section
+// (components/MagpieArchitecture.tsx) is hidden too.
+const showRouting = false;
 // The build is for Apple Silicon Macs, so every Download button says so.
 function Start() {
   return <a className="button primary download-button" href={download}><Download size={17}/><span className="download-label">Download<small>Apple Silicon</small></span></a>;
@@ -89,26 +95,25 @@ export default function Home() {
         <div className="setup-actions"><Start/><a className="text-link" href={repo + '/releases?q=v0.&expanded=true'}>Release notes <ArrowUpRight size={15}/></a></div>
       </section>
 
-      <section className="landing-compare" id="compare" aria-labelledby="compare-title" data-reveal>
+      {showComparison && <section className="landing-compare" id="compare" aria-labelledby="compare-title" data-reveal>
         <div className="landing-section-heading"><h2 id="compare-title">All your computers, working for you.<br/><span>How Fennec compares.</span></h2></div>
         <Comparison/>
-      </section>
+      </section>}
 
-      <section className="landing-routing" id="model-routing" aria-labelledby="routing-title" data-reveal>
+      {showRouting && <section className="landing-routing" id="model-routing" aria-labelledby="routing-title" data-reveal>
         <div className="landing-section-heading"><h2 id="routing-title">Any agent. Any provider.<br/><span>Optional routing with Magpie.</span></h2></div>
         <MagpieArchitecture/>
-      </section>
+      </section>}
 
       <aside className="computer-use-aside" data-reveal><div><strong>Every layer can be yours.</strong><p>Run Fennec on Runta Cloud or on a Linux server you host. Fully self-hosted needs no Runta account.</p></div><a className="text-link" href="/self-hosted/">Explore Self-hosted <ArrowUpRight size={15}/></a></aside>
 
       <section className="faq-section" id="faq" data-reveal><h2>A few things to know.</h2><div>{[
-        ['Which agents does it support?', 'Cloud execution is available for ' + agents.map(a => a.name).join(', ') + '. Other discovered agents are marked Coming soon in the app. Cursor CLI uses cursor-agent; your Cursor editor command stays unchanged.'],
+        ['Which agents does it support?', 'Cloud execution is available for ' + agents.map(a => a.name).join(', ') + '. Cursor CLI uses cursor-agent; your Cursor editor command stays unchanged.'],
         ['Can I use my existing model account?', 'Yes. Fennec synchronizes supported native agent credentials into isolated cloud configuration. Magpie is optional for model routing and selection. Cursor CLI uses its native account. For OpenCode 2 accounts, use Magpie: credentials stored only in its database are not yet synchronized.'],
         ['What happens when I close my Mac?', 'The cloud session keeps running while its cloud computer is available. Work that already has its files and dependencies in the cloud can continue. Steps that need your Mac wait until it reconnects.'],
         ['Are my files automatically mirrored?', 'No. Your starting directory provides context; it is not permission to copy your entire home folder. The agent selects task-relevant files, works in a cloud checkout, and reconciles changes back to your Mac.'],
         ['Can I bring an existing conversation?', 'Yes, using your agent’s supported resume command. Fennec brings the local conversation history into the cloud session so you can continue there.'],
         ['Can I keep my terminal tools and shortcuts?', 'Yes. Keep tmux, cmux, Herdr, Rex, and your terminal workflow. Fennec supports clipboard image paste in supported cloud agent terminals, input prediction for supported terminal input, and approved cmux hooks for cloud Codex sessions.'],
-        ['Does this preview run a real agent?', 'No. The app preview uses browser-only sample data and prerecorded terminal output. It does not connect to your computer or send tasks to an AI service.'],
         ['Does Fennec support self-hosting?', 'Yes. A self-hosted deployment runs on a Linux server with Docker instead of a Runta cloud computer, with no Runta account. Your Mac connects to it directly over SSH. See the Self-hosted page for setup instructions.'],
         ['Are cloud and model usage included?', 'No. Cloud compute is billed through your Runta account, and model usage depends on your provider’s plan or usage billing. They are separate from the macOS companion.'],
       ].map(([q, a]) => <details key={q}><summary>{q}<span className="faq-plus" aria-hidden="true">+</span></summary><p>{a}</p></details>)}</div></section>

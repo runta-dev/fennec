@@ -9,7 +9,7 @@ import (
 
 func TestBuiltinConsolidationKeepsLegacyHistoryAndCustomRoutines(t *testing.T) {
 	feed := IngestionFeed{}
-	for _, name := range []string{AgendaName, AgendaAlignName, "board-patrol", WatcherReviewName, DemandReviewName, "custom"} {
+	for _, name := range []string{AgendaName, AgendaAlignName, "board-patrol", "watcher-review", DemandReviewName, "custom"} {
 		feed.Ingestions = append(feed.Ingestions, ingestion.Status{Name: name})
 	}
 	feed.Events = []IngestionEvent{
@@ -22,11 +22,11 @@ func TestBuiltinConsolidationKeepsLegacyHistoryAndCustomRoutines(t *testing.T) {
 		if status.Builtin {
 			builtins++
 		}
-		if status.Name == DemandReviewName {
-			t.Fatal("retired discovery row still listed")
+		if status.Name == DemandReviewName || status.Name == AgendaAlignName || status.Name == "watcher-review" {
+			t.Fatal("retired built-in row still listed")
 		}
 	}
-	if builtins != 4 || len(list.Ingestions) != 5 {
+	if builtins != 2 || len(list.Ingestions) != 3 {
 		t.Fatalf("catalog lost builtins or custom routine: %+v", list)
 	}
 	detail, err := feed.Detail(AgendaName, 0, 1)

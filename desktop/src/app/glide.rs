@@ -1,4 +1,4 @@
-//! Queue cards glide to their new place when a request's status moves them
+//! Request cards glide to their new place when a request's status moves them
 //! (working → needs you / in review, ...), instead of jumping there,
 //! and newly listed cards fade in.
 //!
@@ -48,7 +48,7 @@ pub const ROLL_TRAVEL: f32 = 6.0;
 pub type Shared = Rc<RefCell<Glide>>;
 
 thread_local! {
-    /// Preview only (shot hook `queue-clock:…`): the list's clock held still
+    /// Preview only (shot hook `list-clock:…`): the list's clock held still
     /// at an instant plus some seconds, to shoot frames of its motion.
     static CLOCK: Cell<Option<(Instant, f32)>> = const { Cell::new(None) };
 }

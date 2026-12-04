@@ -59,22 +59,6 @@ chmod 700 "$stage/antigravity"
 source="$stage/antigravity"
 `
 	}
-	if id == "inkwell" {
-		// GitHub release archives with a SHA256SUMS file (scripts/release.sh).
-		name = "inkwell"
-		download = `case "$(uname -m)" in
- x86_64|amd64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; *) exit 69 ;; esac
-base=https://github.com/shiqimei/inkwell/releases/latest/download
-curl -fsSL --retry 2 --max-time 30 "$base/SHA256SUMS" -o "$stage/SHA256SUMS"
-sum=$(sed -n "s/^\([0-9a-f]\{64\}\)  inkwell_linux_$arch\.tar\.gz$/\1/p" "$stage/SHA256SUMS")
-printf '%s' "$sum" | grep -Eq '^[0-9a-f]{64}$'
-curl -fsSL --retry 2 --speed-limit 51200 --speed-time 30 --max-time 180 "$base/inkwell_linux_$arch.tar.gz" -o "$stage/inkwell.tar.gz"
-printf '%s  %s\n' "$sum" "$stage/inkwell.tar.gz" | sha256sum -c - >/dev/null
-tar -xzf "$stage/inkwell.tar.gz" -C "$stage" inkwell
-chmod 700 "$stage/inkwell"
-source="$stage/inkwell"
-`
-	}
 	return strings.ReplaceAll(strings.ReplaceAll(`set -eu
 export PATH="$HOME/.local/fennec/agents/bin:$HOME/.local/bin:$PATH"
 umask 077

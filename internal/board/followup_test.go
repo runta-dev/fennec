@@ -42,51 +42,9 @@ func TestFollowUpDuringExecutionKeepsRunning(t *testing.T) {
 	if err != nil || r.Status != Review {
 		t.Fatal("input scheduled twice", r, err)
 	}
-	if n, err := s.StartLeftovers(); err != nil || n != 0 {
-		t.Fatal(n, err)
-	}
 	r, _ = s.Request(p.ID, a.Number)
 	if r.Status != Review {
 		t.Fatal("restarted consumed follow-up")
-	}
-}
-
-func TestFollowUpReplicatedAfterCompletionStarts(t *testing.T) {
-	a := testStore(t)
-	a.RunID = RunIDs("calm-fox", "green-leaf")
-	b := testStore(t)
-	p, _ := a.CreateProject(Project{Name: "Replica"})
-	r, _ := a.CreateRequest(p.ID, "me", "First", "")
-	sync := func() {
-		x, err := a.Sync(Exchange{})
-		if err != nil {
-			t.Fatal(err)
-		}
-		y, err := b.Sync(x)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err = a.Sync(y); err != nil {
-			t.Fatal(err)
-		}
-	}
-	sync()
-	if _, err := b.FollowUp(p.ID, r.Number, "me", "Concurrent reply", nil); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := a.Complete(p.ID, r.Number, "calm-fox", "claude", "Done", Resolved); err != nil {
-		t.Fatal(err)
-	}
-	sync()
-	if n, err := a.StartLeftovers(); err != nil || n != 1 {
-		t.Fatal(n, err)
-	}
-	r, _ = a.Request(p.ID, r.Number)
-	if r.Status != Working || r.Session != "green-leaf" || len(r.Runs) != 2 || !r.Starting() {
-		t.Fatal("lost concurrent user input", r)
-	}
-	if n, err := a.StartLeftovers(); err != nil || n != 0 {
-		t.Fatal("started twice", n, err)
 	}
 }
 
@@ -101,13 +59,17 @@ func TestReportedRunCanReplyAgain(t *testing.T) {
 	if err != nil || r.Status != Review {
 		t.Fatal(r, err)
 	}
-	r, err = s.Complete(p.ID, a.Number, "calm-fox", "claude", "Answer two", NeedsYou)
+	r, err = s.CompleteWithKey(p.ID, a.Number, "calm-fox", "claude", "Answer two", NeedsYou, "reply-2")
 	if err != nil || r.Status != NeedsYou || r.Messages[len(r.Messages)-1].Body != "Answer two" || r.Delivered != len(r.Messages) {
 		t.Fatal("second reply refused", r, err)
 	}
-	// A retried command adds nothing.
-	if r, _ = s.Complete(p.ID, a.Number, "calm-fox", "claude", "Answer two", NeedsYou); r.Messages[len(r.Messages)-2].Body == "Answer two" {
+	// A retried command (same idempotency key) adds nothing (FEN-937).
+	if r, _ = s.CompleteWithKey(p.ID, a.Number, "calm-fox", "claude", "Answer two", NeedsYou, "reply-2"); r.Messages[len(r.Messages)-2].Body == "Answer two" {
 		t.Fatal("duplicate reply")
+	}
+	// The same words in a new command are a new message.
+	if r, _ = s.CompleteWithKey(p.ID, a.Number, "calm-fox", "claude", "Answer two", NeedsYou, "reply-3"); r.Messages[len(r.Messages)-2].Body != "Answer two" || r.Messages[len(r.Messages)-1].Body != "Answer two" {
+		t.Fatal("a repeated reply was swallowed")
 	}
 	if _, err = s.Complete(p.ID, a.Number, "other", "claude", "Not mine", Resolved); !errors.Is(err, ErrConflict) {
 		t.Fatal("a foreign run replied", err)

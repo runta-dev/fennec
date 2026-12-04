@@ -109,13 +109,13 @@ Starting fresh at the first turn past C* is optimal: reuse's cost only
 grows with C, and C only grows while the conversation goes on, so a turn
 that is cheaper fresh is followed by turns that are too.
 
-Settings (queue service environment): `FENNEC_OWNER_REUSE=off`,
+Settings (thread service environment): `FENNEC_OWNER_REUSE=off`,
 `FENNEC_OWNER_CACHE_TTL` (default `1h`, what Claude Code writes through
 Magpie), `FENNEC_OWNER_MAX_CONTEXT` (default 200000, a cap for answer
 quality only), `FENNEC_OWNER_PRICES` (`read=0.1,write=1.25,write_1h=2,output=5`,
 replaces Magpie's list).
 
-Every run logs its decision and tokens in the queue service log (`owner
+Every run logs its decision and tokens in the thread service log (`owner
 agent goes on in its conversation (C … < C* …)`, `owner agent tokens (…)`)
 and appends a line to `~/.fen/board/main/projects/<id>/owner-usage.jsonl`.
 Its calls carry `X-Magpie-Session: fennec-owner/<project>/<id>`, so

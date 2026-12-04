@@ -78,8 +78,8 @@ impl FennecWindow {
         }
     }
 
-    /// FEN-675: Esc leaves Settings, a project's settings or its knowledge
-    /// the way their back arrow does. Not while a text field there has the
+    /// FEN-675: Esc leaves Settings or a project's settings the
+    /// way their back arrow does. Not while a text field there has the
     /// cursor (Esc belongs to it); the channel's box counts as none, since
     /// those pages don't show it.
     pub(super) fn escape_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -97,7 +97,7 @@ impl FennecWindow {
                     cx.notify();
                 }
             },
-            Some(Route::Settings(id, _) | Route::Knowledge(id) | Route::Integrations(id)) => self.go(Route::Project(id), window, cx),
+            Some(Route::Settings(id, _)) => self.go(Route::Project(id), window, cx),
             _ => return false,
         }
         true

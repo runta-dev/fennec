@@ -1,6 +1,6 @@
-// Agents Wrapped: Settings entry, header gift button, and consent page.
+// Your Year with Agents: Settings entry, header gift button, and consent page.
 // All copy comes from wrapped-copy.js, generated from
-// internal/wrapped/consent.go, so the panel and `fen wrapped` say the same.
+// internal/wrapped/consent.go, so the panel and `fen year` say the same.
 // The intro is two lines (bold line, then the local-only line with an inline
 // collapsed Details disclosure holding the stats paragraph and the per-agent
 // paths). Every state keeps its action buttons in a footer outside the
@@ -9,7 +9,7 @@
 // (otherwise the dialog says nothing about asking). Its prompt hides behind a
 // "See the prompt" disclosure. Opening keeps the dialog in a loading state
 // (stage copy plus a Step line) until the page opens or an error lands.
-// Success (and a persisted ready record) shows Open again / Regenerate / Done;
+// Success (and a persisted ready record) shows Regenerate / Open and a close button;
 // every time the dialog opens it asks native for a fresh askable lookup and
 // the ready record (wrapped.refresh).
 (() => {
@@ -106,9 +106,15 @@
     '</div>' +
     '<div class="wrapped-pane" data-pane="success" hidden>' +
       '<div class="wrapped-body">' +
-        '<div class="wrapped-head"><strong class="wrapped-success-title"></strong><p class="wrapped-success-error" hidden></p></div>' +
+        '<div class="wrapped-head">' +
+          '<div class="wrapped-success-head">' +
+            '<strong class="wrapped-success-title"></strong>' +
+            '<button type="button" class="icon ios-app-close wrapped-close" aria-label="Close"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m6 6 8 8M14 6l-8 8"/></svg></button>' +
+          '</div>' +
+          '<p class="wrapped-success-error" hidden></p>' +
+        '</div>' +
       '</div>' +
-      '<div class="wrapped-actions"><button type="button" class="wrapped-open-again"></button><button type="button" class="wrapped-regenerate"></button><button type="button" class="wrapped-done"></button></div>' +
+      '<div class="wrapped-actions"><button type="button" class="wrapped-regenerate"></button><button type="button" class="wrapped-reopen"></button></div>' +
     '</div>' +
     '<div class="wrapped-pane" data-pane="error" hidden>' +
       '<div class="wrapped-body">' +
@@ -140,9 +146,9 @@
   const promptBlock = dialog.querySelector('.wrapped-prompt');
   const stepNode = dialog.querySelector('.wrapped-step');
   const witNode = dialog.querySelector('.wrapped-wit');
-  const openAgainBtn = dialog.querySelector('.wrapped-open-again');
+  const reopenBtn = dialog.querySelector('.wrapped-reopen');
   const regenerateBtn = dialog.querySelector('.wrapped-regenerate');
-  const doneBtn = dialog.querySelector('.wrapped-done');
+  const closeBtn = dialog.querySelector('.wrapped-close');
   const successTitle = dialog.querySelector('.wrapped-success-title');
   const successError = dialog.querySelector('.wrapped-success-error');
   const errorTitle = dialog.querySelector('.wrapped-error-title');
@@ -172,9 +178,8 @@
   askSub.textContent = copy.ask_sub;
   promptBlock.textContent = '"' + copy.ask_prompt + '"';
   successTitle.textContent = copy.success;
-  openAgainBtn.textContent = copy.open_again;
+  reopenBtn.textContent = copy.reopen;
   regenerateBtn.textContent = copy.regenerate;
-  doneBtn.textContent = copy.done;
   openBtn.textContent = copy.open;
   laterBtn.textContent = copy.later;
   errorLaterBtn.textContent = copy.later;
@@ -199,7 +204,7 @@
     giftBtn.type = 'button';
     giftBtn.className = 'icon';
     giftBtn.id = 'wrapped-gift';
-    giftBtn.setAttribute('aria-label', copy.title || 'Agents Wrapped');
+    giftBtn.setAttribute('aria-label', copy.title || 'Your Year with Agents');
     giftBtn.textContent = GIFT_EMOJI;
     bell.parentNode.insertBefore(giftBtn, bell);
   }
@@ -312,13 +317,13 @@
     }
     if (next === 'success') {
       reopening = false;
-      openAgainBtn.disabled = false;
+      reopenBtn.disabled = false;
       successError.hidden = true;
       successError.textContent = '';
     }
     if (next === 'error' && detail) {
       lastError = detail;
-      errorTitle.textContent = detail.title || 'Could not open your Wrapped';
+      errorTitle.textContent = detail.title || 'Could not open your Year with Agents';
       errorDetail.textContent = detail.message || '';
     }
   }
@@ -341,6 +346,7 @@
     setDialogState(ready ? 'success' : 'consent');
     if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
     if (state === 'consent') openBtn.focus?.();
+    else if (state === 'success') reopenBtn.focus?.();
     post('wrapped-refresh:');
   }
 
@@ -366,37 +372,37 @@
     const msg = message || '';
     switch (code) {
       case 'consent_required':
-        return { title: 'Permission needed', message: msg || 'Agents Wrapped needs your consent to read local logs.' };
+        return { title: 'Permission needed', message: msg || 'Your Year with Agents needs your consent to read local logs.' };
       case 'no_history':
         return { title: 'No agent history', message: msg || 'No agent history found on this device.' };
       case 'no_activity':
         return { title: 'Nothing this year', message: msg || 'No agent activity found this year.' };
       case 'timeout':
       case 'safety_cap':
-        return { title: 'Timed out', message: msg || 'Wrapped stopped making progress.' };
+        return { title: 'Timed out', message: msg || 'Your Year with Agents stopped making progress.' };
       case 'open_failed':
-        return { title: 'Could not open the page', message: msg || 'Your Wrapped was built, but the browser did not open.' };
+        return { title: 'Could not open the page', message: msg || 'Your Year with Agents was built, but the browser did not open.' };
       case 'method_not_found':
       case 'version_mismatch':
       case 'service_out_of_date':
-        return { title: 'Fennec service is out of date, restart Fennec', message: msg || 'The background service does not know this Wrapped action yet.' };
+        return { title: 'Fennec service is out of date, restart Fennec', message: msg || 'The background service does not know this Year with Agents action yet.' };
       case 'not_connected':
       case 'daemon_unavailable':
         return { title: 'Fennec is still starting', message: msg || 'The background service is not connected yet. Try again in a moment.' };
       case 'not_open':
-        return { title: 'Nothing to open yet', message: msg || 'Open your Agents Wrapped first.' };
+        return { title: 'Nothing to open yet', message: msg || 'Open Your Year with Agents first.' };
       case 'page_missing':
-        return { title: 'Your Wrapped page is gone', message: msg || 'Your Wrapped page is gone; open it again from the start.' };
+        return { title: 'Your Year with Agents page is gone', message: msg || 'Your Year with Agents page is gone; open it again from the start.' };
       case 'render_failed':
-        return { title: 'Could not draw your Wrapped', message: msg || 'The page could not be written.' };
+        return { title: 'Could not draw your Year with Agents', message: msg || 'The page could not be written.' };
       default:
-        return { title: 'Could not open your Wrapped', message: msg || 'Something went wrong.' };
+        return { title: 'Could not open your Year with Agents', message: msg || 'Something went wrong.' };
     }
   }
 
   // Backing out of a Regenerate consent (Not now or Escape) without a new run
   // forgets the old result here and in settings.json (the page file stays), so
-  // the next entry click starts a fresh generate. Done on the ready screen
+  // the next entry click starts a fresh generate. Closing the ready screen
   // never gets here: regenerating is only true after Regenerate.
   function forgetRegenerated() {
     if (!regenerating || opening) return;
@@ -430,12 +436,12 @@
   };
   showLogBtn.onclick = () => post('wrapped-show-log:');
   promptToggle.onclick = () => setPromptOpen(promptBlock.hidden === true);
-  // Open again re-opens the same page: no new run, so no wrapped-open post.
+  // Open re-opens the same page: no new run, so no wrapped-open post.
   // One reopen at a time until native answers with renderWrappedReopen.
-  openAgainBtn.onclick = () => {
+  reopenBtn.onclick = () => {
     if (state !== 'success' || reopening) return;
     reopening = true;
-    openAgainBtn.disabled = true;
+    reopenBtn.disabled = true;
     successError.hidden = true;
     successError.textContent = '';
     post('wrapped-reopen:');
@@ -456,7 +462,7 @@
     setDialogState('consent');
     post('wrapped-refresh:');
   };
-  doneBtn.onclick = () => {
+  closeBtn.onclick = () => {
     reopening = false;
     askBox.checked = false;
     setDialogState(ready ? 'success' : 'consent');
@@ -557,7 +563,7 @@
   // A failed open stays in the success state with the error shown.
   window.renderWrappedReopen = result => {
     reopening = false;
-    openAgainBtn.disabled = false;
+    reopenBtn.disabled = false;
     if (result && result.ok === false) {
       const mapped = mapFault(result.code, result.message);
       successError.textContent = mapped.title + '. ' + mapped.message;

@@ -14,8 +14,8 @@ func TestCoverYearLabel(t *testing.T) {
 	if got := CoverYearLabel("  "); got != "Your year" {
 		t.Fatalf("whitespace: %q", got)
 	}
-	if got := CoverYearLabel("Ke"); got != "Ke"+yearApostrophe+"s year" {
-		t.Fatalf("Ke: %q", got)
+	if got := CoverYearLabel("Alex"); got != "Alex"+yearApostrophe+"s year" {
+		t.Fatalf("Alex: %q", got)
 	}
 	if got := CoverYearLabel("James"); got != "James"+yearApostrophe+" year" {
 		t.Fatalf("James: %q", got)
@@ -37,7 +37,7 @@ func TestPersonaWhoAndLead(t *testing.T) {
 	if PersonaWho("") != "" || PersonaLeadText("") != "You're the" {
 		t.Fatal("blank persona copy")
 	}
-	if PersonaWho("Ke") != "Ke," || PersonaLeadText("Ke") != "you're the" {
+	if PersonaWho("Alex") != "Alex," || PersonaLeadText("Alex") != "you're the" {
 		t.Fatal("named persona copy")
 	}
 	long := strings.Repeat("B", personaNameMax+5)
@@ -52,7 +52,7 @@ func TestPersonaWhoAndLead(t *testing.T) {
 
 func TestCoverAndPersonaMarkup(t *testing.T) {
 	r := report(t)
-	deck, err := Deck(r, Options{Name: "Ke"})
+	deck, err := Deck(r, Options{Name: "Alex"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,10 +63,10 @@ func TestCoverAndPersonaMarkup(t *testing.T) {
 	if !strings.Contains(page, "Who&#39;s behind the mask?") || !strings.Contains(page, `placeholder="Your name (optional)"`) {
 		t.Fatal("cover prompt/placeholder missing")
 	}
-	if !strings.Contains(page, `<div class="label">Ke`+yearApostrophe+`s year</div>`) {
+	if !strings.Contains(page, `<div class="label">Alex`+yearApostrophe+`s year</div>`) {
 		t.Fatalf("eyebrow not personalized: %s", coverLabel(page))
 	}
-	if !strings.Contains(page, `<span class="who">Ke,</span> you&#39;re the`) {
+	if !strings.Contains(page, `<span class="who">Alex,</span> you&#39;re the`) {
 		t.Fatal("persona lede missing dark name span")
 	}
 	if strings.Contains(page, `<label class="nmf"><span>Sharing as`) || !strings.Contains(page, `<div class="hero"><img class="sil"`) {
@@ -90,13 +90,13 @@ func TestCoverAndPersonaMarkup(t *testing.T) {
 func TestPersonaCardOptsUsesName(t *testing.T) {
 	r := report(t)
 	n := pos(r, "persona")
-	page, err := CardOpts(r, n, Options{Name: "Ke"})
+	page, err := CardOpts(r, n, Options{Name: "Alex"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	body := string(page)
 	body = body[strings.Index(body, "<body"):]
-	if !strings.Contains(body, `<span class="who">Ke,</span> you&#39;re the`) || !strings.Contains(body, `class="hero h o persona-name`) {
+	if !strings.Contains(body, `<span class="who">Alex,</span> you&#39;re the`) || !strings.Contains(body, `class="hero h o persona-name`) {
 		t.Fatal("single-card persona missing named lede")
 	}
 	if strings.Contains(body, "pre-lede") {
@@ -110,15 +110,15 @@ func TestPersonaCardOptsUsesName(t *testing.T) {
 	if !strings.Contains(string(longPage), nameEllipsis+",") {
 		t.Fatal("long name not truncated on persona card")
 	}
-	start, err := StartCard(r, "Ke")
+	start, err := StartCard(r, "Alex")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := string(start)
-	if !strings.Contains(s, `body class="single"`) || !strings.Contains(s, `<div class="label">Ke`+yearApostrophe+`s year</div>`) {
+	if !strings.Contains(s, `body class="single"`) || !strings.Contains(s, `<div class="label">Alex`+yearApostrophe+`s year</div>`) {
 		t.Fatal("StartCard missing baked eyebrow")
 	}
-	if !strings.Contains(s, `id="nm" value="Ke"`) || strings.Contains(s, "Sharing as") {
+	if !strings.Contains(s, `id="nm" value="Alex"`) || strings.Contains(s, "Sharing as") {
 		t.Fatal("StartCard name field")
 	}
 }
@@ -171,7 +171,7 @@ func TestStartCardHelpersDocumented(t *testing.T) {
 	if _, err := StartCard(r, ""); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := CardOpts(r, pos(r, "persona"), Options{Name: "Ke"}); err != nil {
+	if _, err := CardOpts(r, pos(r, "persona"), Options{Name: "Alex"}); err != nil {
 		t.Fatal(err)
 	}
 }

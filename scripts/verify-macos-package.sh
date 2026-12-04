@@ -43,8 +43,19 @@ for notice in THIRD_PARTY_NOTICES.md magpie-MIT.txt; do
 done
 # Fennec CUA and Chromium ship separately, never inside Fennec.app.
 [[ ! -e "$app/Contents/Helpers" && ! -e "$app/Contents/MacOS/fennec-cua" ]]
-# components.json (read by incremental updates) must describe this bundle.
-go run ./cmd/release-components verify -app "$app"
+# Test/preview pages and Go embed sources must not ship inside Resources/UI.
+[[ ! -e "$app/Contents/Resources/UI/wrapped-dialog-preview.html" && ! -e "$app/Contents/Resources/UI/browser_assets.go" ]]
+# Release bundles must not carry internal QA/benchmark harnesses (FEN-912).
+if [[ "${FENNEC_RELEASE:-0}" == 1 ]]; then
+  if strings "$app/Contents/MacOS/Fennec" | grep -qE 'FENNEC_MENUBAR_BENCH|MenubarBenchDelegate'; then
+    echo 'Release Fennec binary unexpectedly contains MenubarBench harness' >&2; exit 1
+  fi
+  if [[ -e "$app/Contents/MacOS/fennec-desktop" ]]; then
+    if strings "$app/Contents/MacOS/fennec-desktop" | grep -qE '/tmp/fennec-desktop-bench|FEN-87 fullscreen|pasteboardWithUniqueName|FENNEC_PREVIEW_SIZE'; then
+      echo 'Release fennec-desktop binary unexpectedly contains QA/bench harness' >&2; exit 1
+    fi
+  fi
+fi
 codesign --verify --deep --strict "$app"
 # Verify designated requirement stability and single-identity signing across all
 # bundled executables so macOS TCC / Keychain / Login Items recognize updates as

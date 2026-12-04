@@ -4,9 +4,9 @@ cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 export PATH="$PATH:/opt/homebrew/bin:$HOME/.cargo/bin"
 export FENNEC_TEST_MODE=1
 test "$(uname -sm)" = 'Darwin arm64'
-mode=${1:?usage: check-macos.sh package|platform|desktop}
-case "$mode" in package|platform|desktop) ;; *) exit 2 ;; esac
-if [ "$mode" = desktop ] && [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then
+mode=${1:?usage: check-macos.sh package|platform|desktop|desktop-compile}
+case "$mode" in package|platform|desktop|desktop-compile) ;; *) exit 2 ;; esac
+if { [ "$mode" = desktop ] || [ "$mode" = desktop-compile ]; } && [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then
   . ./scripts/macos-ci-cache.sh
   export CARGO_TARGET_DIR="$cache_root/${RUNNER_NAME:?}/target"
   mkdir -p "$CARGO_TARGET_DIR"
@@ -43,11 +43,16 @@ case "$mode" in
     go test -race -count=1 ./internal/cloudops -run '^TestModelSwitchSyncsCatalogBeforeVerification$'
     node scripts/tests/agents-wrapped.cjs
     ;;
-  desktop)
-    export ZIG="${ZIG:-$HOME/.local/opt/zig-aarch64-macos-0.16.0/zig}"
+  desktop|desktop-compile)
+    zig_version=$(cat .zig-version)
+    export ZIG="${ZIG:-$HOME/.local/opt/zig-aarch64-macos-$zig_version/zig}"
     export PATH="$(dirname "$ZIG"):$PATH"
     "$ZIG" version
     cd desktop
-    cargo test --workspace --locked
+    if [ "$mode" = desktop-compile ]; then
+      cargo test --workspace --locked --no-run
+    else
+      cargo test --workspace --locked
+    fi
     ;;
 esac

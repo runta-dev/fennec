@@ -7,12 +7,12 @@ export const repo = 'https://github.com/runta-dev/fennec';
 // Fennec Computer Use, with its own mark, home and links.
 export type Brand = { name: string; sub?: string; logo: string; home: string; nav: { label: string; href: string; tag?: string }[] };
 
-// Links are absolute ("/#faq") so they work from every page. Fennec's header
-// shows no nav links (only the wordmark, theme toggle and Download); its links
-// stay in the footer.
+// Links are absolute ("/self-hosted/") so they work from every page. Fennec's
+// header shows no nav links (only the wordmark, theme toggle and Download);
+// its footer links Year with Agents, Self-hosted, GitHub, Runta and Privacy.
 export const fennecBrand: Brand = {
   name: 'Fennec', logo: '/fennec.svg', home: '/',
-  nav: [{ label: 'Year with Agents', href: '/year/', tag: 'New' }, { label: 'How it works', href: '/#demo' }, { label: 'Self-hosted', href: '/self-hosted/' }, { label: 'FAQ', href: '/#faq' }],
+  nav: [{ label: 'Year with Agents', href: '/year/', tag: 'New' }, { label: 'Self-hosted', href: '/self-hosted/' }],
 };
 
 function Wordmark({ brand, size }: { brand: Brand; size: number }) {

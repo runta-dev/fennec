@@ -13,7 +13,11 @@ sign_keychain="${FENNEC_SIGN_KEYCHAIN:-$HOME/Library/Keychains/login.keychain-db
 build_stamp=$(TZ=Asia/Singapore date +%m%d%H%M | sed 's/^0*//')
 # Local builds say so in their version; release packaging passes FENNEC_RELEASE=1.
 dev_suffix=-dev
-[ "${FENNEC_RELEASE:-0}" = 1 ] && dev_suffix=
+qa_build="${FENNEC_QA:-1}"
+if [ "${FENNEC_RELEASE:-0}" = 1 ]; then
+  dev_suffix=
+  qa_build=0
+fi
 app_version="${FENNEC_VERSION:-0.3.$build_stamp$dev_suffix}"
 build_number="${FENNEC_BUILD_NUMBER:-1}"
 printf '%s\n' "$app_version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-dev|-nightly\.[0-9]{8}\.[0-9a-f]{12})?$' || { echo 'Invalid FENNEC_VERSION' >&2; exit 1; }
@@ -71,9 +75,14 @@ ln -sfn fen "$app/Contents/MacOS/fennec-daemon"
 rm -rf "$app/Contents/Resources/UI"
 mkdir -p "$app/Contents/Resources/UI"
 cp -R native/macos/UI/. "$app/Contents/Resources/UI/"
+rm -f "$app/Contents/Resources/UI/wrapped-dialog-preview.html" "$app/Contents/Resources/UI/browser_assets.go"
 english_source="$(dirname "$app")/FennecEnglish.swift"
 go run ./cmd/build-locales native/macos/UI/translations.json "$app/Contents/Resources/UI/locale-data.js" "$english_source"
-swiftc -target "$swift_target" native/macos/Fennec.swift native/macos/MenubarBench.swift native/macos/ControlClient.swift native/macos/PlatformAdapter.swift native/macos/TerminalPTY.swift native/macos/DesktopWindow.swift native/macos/PopupPlacement.swift native/macos/Localization.swift native/macos/LicenseWindow.swift native/macos/HostMetrics.swift native/macos/HangWatch.swift "$english_source" -o "$app/Contents/MacOS/Fennec" -framework AppKit -framework WebKit -framework Security -framework SystemConfiguration
+if [ "$qa_build" = 1 ]; then
+  swiftc -DFENNEC_QA -target "$swift_target" native/macos/Fennec.swift native/macos/MenubarBench.swift native/macos/ControlClient.swift native/macos/PlatformAdapter.swift native/macos/TerminalPTY.swift native/macos/DesktopWindow.swift native/macos/PopupPlacement.swift native/macos/Localization.swift native/macos/LicenseWindow.swift native/macos/HostMetrics.swift native/macos/HangWatch.swift "$english_source" -o "$app/Contents/MacOS/Fennec" -framework AppKit -framework WebKit -framework Security -framework SystemConfiguration
+else
+  swiftc -target "$swift_target" native/macos/Fennec.swift native/macos/ControlClient.swift native/macos/PlatformAdapter.swift native/macos/TerminalPTY.swift native/macos/DesktopWindow.swift native/macos/PopupPlacement.swift native/macos/Localization.swift native/macos/LicenseWindow.swift native/macos/HostMetrics.swift native/macos/HangWatch.swift "$english_source" -o "$app/Contents/MacOS/Fennec" -framework AppKit -framework WebKit -framework Security -framework SystemConfiguration
+fi
 cp native/macos/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 # FEN-804: Assets.car is native/macos/AppIcon.icon compiled by actool (Xcode 26+),
 # with the iOS dark icon as its dark appearance. macOS 26+ reads it through
@@ -112,10 +121,22 @@ cp docs/licenses/syntect-MIT.txt "$app/Contents/Resources/licenses/"
 if [ "${FENNEC_BUILD_DESKTOP:-0}" = 1 ]; then
   git submodule update --init --depth 1 desktop/vendor/ghostty
   git submodule update --init --recursive --depth 1 desktop/vendor/herdr-core
-  (cd desktop && PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH" cargo build --release --locked)
+  if [ "$qa_build" = 1 ]; then
+    (cd desktop && PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH" cargo build --release --locked --features qa)
+  else
+    (cd desktop && PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH" cargo build --release --locked)
+  fi
   # herdr-core for the window's local shell tabs (Fennec's own instance, HC_SESSION=fennec).
   (cd desktop/vendor/herdr-core && PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH" cargo build --release --locked -p herdr-core)
   cp desktop/vendor/herdr-core/target/release/herdr-core "$app/Contents/MacOS/hc"
+  # One herdr-core release everywhere (FEN-930): the bundled core must be the
+  # one desktop/distribution/core-version pins, which the cloud installs too.
+  core_pin=$(tr -d '[:space:]' < desktop/distribution/core-version)
+  bundled_core=$("$app/Contents/MacOS/hc" --version)
+  if [ "$bundled_core" != "hc $core_pin" ]; then
+    echo "bundled herdr-core is '$bundled_core' but desktop/distribution/core-version pins $core_pin; move the submodule and the pin together" >&2
+    exit 1
+  fi
   sign_artifact "$app/Contents/MacOS/hc"
   install -m 755 desktop/fennec-hc-local "$app/Contents/Resources/fennec-hc-local"
   cp desktop/target/release/fennec-desktop "$app/Contents/MacOS/fennec-desktop"
@@ -135,12 +156,8 @@ else
     if [ -e "$old_desktop_artifact" ]; then rm "$old_desktop_artifact"; fi
   done
 fi
-# Fennec CUA and the Chromium it drives ship on their own (fennec-cua-v*
-# releases), not inside Fennec.app: Chromium was about 170 MB of the 215 MB
-# bundle. With no nested components, components.json is empty and updates
-# download the full archive, now about the size of the core.
 rm -rf "$app/Contents/Helpers"
-go run ./cmd/release-components bundle -app "$app"
+rm -f "$app/Contents/Resources/components.json"
 /bin/chmod -R -P a+rX,go-w "$app"
 if [ -f "$app/Contents/MacOS/fennec-daemon" ]; then
   # Keep the stable helper byte-identical: the daemon satisfies the same

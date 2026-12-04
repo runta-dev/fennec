@@ -5,6 +5,12 @@ import "strings"
 const MainRetryText = "Temporarily unable to reply. Your message is saved and will be retried automatically."
 const MainFailedText = "Unable to complete the reply. Please try again."
 
+// MainSignInNotice marks the owner's notice that no agent account or API key
+// can answer on the cloud computer (FEN-902). Clients show it in the
+// person's language; MainSignInText is the fallback body.
+const MainSignInNotice = "agent_sign_in"
+const MainSignInText = "Sign in to an agent in the menu bar to get replies."
+
 func visibleMainMessage(message MainMessage) (MainMessage, bool) {
 	if message.Agent && message.Author == "owner" && (message.Notice == "reply_failed" || message.Notice == "reply_retrying") {
 		return message, false

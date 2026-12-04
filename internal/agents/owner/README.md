@@ -3,7 +3,7 @@
 Each project's owner agent: it answers the person in the project's channel,
 files and steers threads, and acts on thread events and ingestion findings.
 Its model calls go through Magpie only (FEN-314). It is a module of its own
-(FEN-443); the queue service hosts it but doesn't reach into it.
+(FEN-443); the thread service hosts it but doesn't reach into it.
 
 Login requests use `form.entry` or `thread action=ask entry`, with exactly one
 `computer_message` (an active message in this project) or authorization `url`.
@@ -26,7 +26,7 @@ Stop and mark done, or an authorized agent closure transitions the request to
 done. Worker reports only enter review. Reopening clears this timestamp; later
 comments and repeated completion actions preserve it. The field replicates with
 the request and reaches board context, thread lookup/read tools, thread mirrors,
-events, agenda alignment and weekly reports in the project's time zone, including
+events and work sessions in the project's time zone, including
 seconds and the UTC offset. Event notice times are labeled separately.
 
 Older records may use an explicit `Closure.At`; otherwise completion time is
@@ -35,12 +35,12 @@ card's creation time. This data and guidance are assembled by Fennec before the
 Magpie call. Agenda card renderers display the model's stored text and do not
 calculate acceptance times. Existing card text is not rewritten retroactively.
 
-## The interface with the queue service
+## The interface with the thread service
 
 ```go
-// cmd/fennec-terminal, `queue-service run`:
+// cmd/fennec-terminal, `thread-service run`:
 owner.Start(ctx, owner.Deps{Board: store, Ingestions: supervisor})
-supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store, Body: owner.HealthBody}}
+supervisor := &ingestion.Supervisor{Sink: threadrunner.BoardSink{Store: store, Body: owner.HealthBody}}
 ```
 
 - **In:** `Deps.Board` (`board.go`) lists every board read and action the
@@ -54,44 +54,15 @@ supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store,
   supervisor's sink and the board patrol). The runner wakes on
   `board.MainChanged()`, inotify on the channels (`watch_linux.go`) and a
   1 s fallback poll.
-- **Out:** `HealthBody`, the text of an ingestion health wake, which the queue
+- **Out:** `HealthBody`, the text of an ingestion health wake, which the thread
   service's sink posts.
-- Settings come from the environment (`FENNEC_OWNER_REUSE`, `FENNEC_WATCHER_REVIEW*`,
+- Settings come from the environment (`FENNEC_OWNER_REUSE`,
   `FENNEC_OWNER_CACHE_TTL`, `FENNEC_AGENDA*`, `FENNEC_OWNER_MAX_CONTEXT`, `FENNEC_OWNER_PRICES`;
   see `cost.go`).
 
 `boundary_test.go` keeps it that way. This package imports only the board and
 the ingestion types from Fennec. Only `cmd/fennec-terminal` imports this
 package. A new board call means a new method on `Board`.
-
-## Bundled integration best practices
-
-`integration-guides/SKILL.md` and its seven service references are embedded by
-`integrations.go` into the owner package. The release build already compiles
-`cmd/fennec-terminal` for the cloud architectures in `scripts/build-macos.sh`
-and places those binaries in the app resources; no checkout, installer copy,
-marketplace publishing or per-project seeding is needed. The running owner must
-use that updated binary. Source edits alone do not upgrade an already running
-queue service.
-
-Every owner's system prompt advertises `manage-integrations`. The existing
-`knowledge` tool lists/searches and reads `builtin/integrations/SKILL.md` and
-`builtin/integrations/references/<service>.md`, loading full text only on demand.
-The bundled namespace is read-only; ordinary project knowledge, taste and
-private configuration remain separate. Worker agents receive relevant recipe
-text from the owner, not assumed access to the owner's tool. This is distinct
-from the worker skill discovery in `internal/queuescheduler/skills.go`.
-
-Run `go test ./internal/agents/owner -run 'TestIntegration' -count=1 -v`.
-The checks cover all embedded assets, reference resolution, synthetic leakage
-detection, path confinement, read-only access and a fresh isolated project's
-real owner/tool loop with a fake model endpoint. The redaction guard rejects
-concrete IDs, addresses, common credentials, private hosts/paths and unapproved
-URLs; new examples must use placeholders. Review prose for personal names and
-organization-specific assumptions too: pattern checks cannot prove arbitrary
-natural-language text contains no private information. Never add private
-source snapshots, configuration, browser state or credentials to this folder.
-The normal CI `make test` runs these checks without external service access.
 
 ## Source files
 
@@ -105,14 +76,13 @@ The normal CI `make test` runs these checks without external service access.
 | `magpie.go` | the Magpie-only model client |
 | `model.go` | which model a run takes: one per provider of Magpie's list (`board.ModelOptions`), in the order set in Settings (`board.Store.ModelOrder`, FEN-650; default `board.DefaultModelOrder`, Claude > Codex > others, #944), skipping a tight allowance, an unlisted or failing model (FEN-485); records the model in use for Settings (`noteModel`) |
 | `tools.go` | `post`, `thread`, explicit `finish` |
-| `integration_tools.go` | direct, scoped reads through connected Discord, Linear, Notion and GitHub Integrations |
 | `threads.go` | `thread_search`, `thread_list`, `thread_read` |
 | `history.go` | `history_list`, `history_read`, `history_grep` |
 | `ingestions.go` | `ingestion` tool, findings and review prompts, `HealthBody` |
 | `watchers.go` | `watcher` tool: watchers it declares, proposal cards (FEN-441) |
-| `watchreview.go` | watcher ledger and the event-driven watcher review (FEN-442) |
+| `ledger.go` | watcher ledger accounting, wake helpers, and agenda/onboarding state |
 | `knowledge.go` | `knowledge` tool: the project knowledge, the shared GLOBAL_TASTE (all projects), TASTE.md, AGENDA.md |
-| `agenda.go` | work sessions on AGENDA.md paced by quota, Focus triggers, agenda cards (`agenda` tool) (FEN-471) |
+| `agenda.go` | work sessions on AGENDA.md paced by quota, KR monitors and format review acknowledgments (`agenda action=reviewed`) (FEN-471) |
 | `usage.go` | the subscriptions' quota (level and Quota line) from the board's Magpie reading, `Board.SubscriptionUsage` (FEN-471, FEN-472) |
 | `watch_*.go` | channel file watch |
 

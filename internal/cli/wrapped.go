@@ -23,11 +23,11 @@ import (
 	"fennec/internal/wrapped/render"
 )
 
-const wrappedUsage = "usage: fen wrapped [--yes] [--year <yyyy>] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]"
+const wrappedUsage = "usage: fen year [--yes] [--year <yyyy>] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]"
 
 const defaultAskAgentTimeout = 90 * time.Second
 
-// wrappedIO is what "fen wrapped" talks to; tests replace it.
+// wrappedIO is what "fen year" talks to; tests replace it.
 type wrappedIO struct {
 	stdin            io.Reader
 	stdout, stderr   io.Writer
@@ -89,7 +89,7 @@ func parseWrapped(arguments []string, year int) (wrappedFlags, error) {
 		case "--no-open":
 			f.noOpen = true
 		case "--html":
-			f.htmlDir = "wrapped-out"
+			f.htmlDir = "year-out"
 			if i+1 < len(arguments) && !strings.HasPrefix(arguments[i+1], "--") {
 				i++
 				f.htmlDir = arguments[i]
@@ -138,7 +138,7 @@ func parseWrapped(arguments []string, year int) (wrappedFlags, error) {
 	return f, nil
 }
 
-const supportedAgents = "fen wrapped reads Claude Code, Codex, Cursor, Grok CLI, Grok Bot, Pi, Kimi Code and Antigravity. Use one of them, then run fen wrapped again."
+const supportedAgents = "fen year reads Claude Code, Codex, Cursor, Grok CLI, Grok Bot, Pi, Kimi Code and Antigravity. Use one of them, then run fen year again."
 
 // writeWrappedConsent prints the same intro the desktop dialog shows, plainly.
 func writeWrappedConsent(w io.Writer, goos string) {
@@ -196,7 +196,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	in := bufio.NewReader(w.stdin)
 	if !f.yes {
 		if !w.stdinTTY {
-			return errors.New("fen wrapped: cannot ask for confirmation here; run it in a terminal or pass --yes")
+			return errors.New("fen year: cannot ask for confirmation here; run it in a terminal or pass --yes")
 		}
 		fmt.Fprint(w.stderr, "Continue? [Y/n] ")
 		// Enter or y means yes. End of input with no answer is not a yes.
@@ -216,7 +216,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	report := w.collect(w.home, wrapped.Options{Year: f.year, Location: time.Local})
 	if f.lines != nil {
 		if err := report.ApplyPasted(f.lines); err != nil {
-			return fmt.Errorf("fen wrapped --agent-line: %w", err)
+			return fmt.Errorf("fen year --agent-line: %w", err)
 		}
 	}
 	if len(report.Agents) == 0 && len(report.Unreadable) == 0 {
@@ -247,7 +247,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	page := filepath.Join(dir, "index.html")
 	if reason == "" {
 		if err := w.openPage(page); err == nil {
-			fmt.Fprintf(w.stderr, "Opened your %d Wrapped in your browser.\n", f.year)
+			fmt.Fprintf(w.stderr, "Opened Your Year with Agents %d in your browser.\n", f.year)
 			fmt.Fprintln(w.stdout, page)
 			return nil
 		}
@@ -255,11 +255,11 @@ func runWrapped(arguments []string, w wrappedIO) error {
 	}
 	switch reason {
 	case "ssh":
-		fmt.Fprintln(w.stderr, "No browser in this SSH session, so nothing was opened. Your Wrapped is here:")
+		fmt.Fprintln(w.stderr, "No browser in this SSH session, so nothing was opened. Your Year with Agents is here:")
 	case "display":
-		fmt.Fprintln(w.stderr, "No display found, so nothing was opened. Your Wrapped is here:")
+		fmt.Fprintln(w.stderr, "No display found, so nothing was opened. Your Year with Agents is here:")
 	case "failed":
-		fmt.Fprintln(w.stderr, "Could not open a browser, so nothing was opened. Your Wrapped is here:")
+		fmt.Fprintln(w.stderr, "Could not open a browser, so nothing was opened. Your Year with Agents is here:")
 	}
 	fmt.Fprintln(w.stdout, page)
 	if reason == "ssh" {
@@ -272,7 +272,7 @@ func runWrapped(arguments []string, w wrappedIO) error {
 			host = "this-computer"
 		}
 		fmt.Fprintln(w.stderr, "To view it, copy the folder to a computer with a browser:")
-		fmt.Fprintf(w.stderr, "  scp -r %s:%s ./wrapped-%d\n", host, remote, f.year)
+		fmt.Fprintf(w.stderr, "  scp -r %s:%s ./year-%d\n", host, remote, f.year)
 	}
 	return nil
 }
@@ -444,7 +444,7 @@ func writeWrapped(r wrapped.Report, f wrappedFlags, w wrappedIO) (string, error)
 		return abs, nil
 	}
 	if w.cacheDir == "" || wrapped.InDownloads(w.home, w.cacheDir) {
-		return "", errors.New("fen wrapped: no cache folder on this device; pass --html <dir>")
+		return "", errors.New("fen year: no cache folder on this device; pass --html <dir>")
 	}
 	dir := filepath.Join(w.cacheDir, "fennec", "wrapped", strconv.Itoa(f.year))
 	parent := filepath.Dir(dir)

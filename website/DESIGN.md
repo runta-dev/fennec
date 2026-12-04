@@ -56,24 +56,24 @@ layered CSS radial gradients provide the soft light/shade treatment. No referenc
 image assets are copied. Dark mode uses the same layers with neutral dark values.
 The header and final CTA share the page canvas rather than separate color bands.
 
-`acceptance/scripts/FEN-826.cjs` verifies a locally served production export.
-Set `FENNEC_WEBSITE_PREVIEW_URL`, `FENNEC_BROWSER_CDP`, and
-`FENNEC_PLAYWRIGHT_MODULE` to the available Playwright installation. The script
-supports the batch acceptance theme/output environment. This is a website
-scenario: the native app installation is not evidence for this change.
-It checks all four requested widths, scrolls the page, samples the hero cycle,
-checks theme persistence, FAQ interaction, font loading, and captures desktop,
-phone, and architecture screenshots. Missing preview/browser resources exit 75.
+The website is checked by the person on the deployed preview; there is no
+scripted acceptance script.
 
-## Deferred README images
+## README images
 
-Do not change these until the website design is approved:
+FEN-948 re-exported every website-derived README image from the deployed site
+in this visual system (light theme, 1280px viewport). All 10 README files share
+them; re-export rather than edit the files when the website figures change:
 
-- `docs/images/hero-loop.gif` (README.md:43 and all nine localized README files).
-- `docs/images/feature-cloud.png`, `feature-reattach.png`, `feature-permissions.png`,
-  `feature-workers.png`, and `feature-magpie.png`: refresh the website-derived
-  illustration exports in the new visual system.
-- `docs/images/feature-demo.png` and `feature-mobile.png`: review their framing
-  against the approved website; preserve authentic product UI.
+- `docs/images/hero-loop.gif`: `.hero-loop.is-wide`, one 16s loop (both story
+  rounds) at 15fps, 1200px wide.
+- `feature-cloud.png` `.workflow-architecture`, `feature-reattach.png`
+  `.resume-proof`, `feature-permissions.png` `.permission-showcase`,
+  `feature-workers.png` `.worker-showcase`, `feature-magpie.png`
+  `.magpie-architecture`: 2x clips with 8px of page canvas around them.
+- `feature-demo.png` `.demo-wrap` and `feature-mobile.png` `.mobile-stage`:
+  the Codex session ~10s into the walkthrough. Headless Chrome reports
+  `devicePixelContentBoxSize` at 1x, which makes xterm's canvas draw oversized,
+  cropped text at 2x; correct the ResizeObserver entries before capturing.
 
 The logo and wordmark assets are branding, not website screenshots; keep them.

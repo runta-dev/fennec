@@ -3,6 +3,7 @@ package owner
 import (
 	"context"
 	"errors"
+	"fennec/internal/telemetry"
 	"fmt"
 	"log"
 	"regexp"
@@ -15,7 +16,7 @@ import (
 )
 
 // Runner answers the projects' channels with owner agents. It runs in the
-// cloud computer's queue service, next to the scheduler; each run is a
+// cloud computer's thread service, next to the scheduler; each run is a
 // goroutine calling the model through Magpie (FEN-314).
 type Runner struct {
 	Store Board
@@ -30,7 +31,7 @@ type Runner struct {
 	// times.
 	sent func(project string, woke, prepared, sent time.Time)
 	// Reuse sets when a turn goes on in the last one's conversation
-	// (FEN-420, cost.go); the queue service reads it from the environment.
+	// (FEN-420, cost.go); the thread service reads it from the environment.
 	Reuse ReuseConfig
 	// Strategy turns FEN-420's token savings off, for the token benchmark;
 	// the zero value has them all.
@@ -40,11 +41,6 @@ type Runner struct {
 	// clock, in the token benchmark, is its simulated time; nil is
 	// time.Now. It only times the reuse decision.
 	clock func() time.Time
-	// Watch paces the watcher review (FEN-442, watchreview.go); the queue
-	// service reads it from the environment.
-	Watch WatchReviewConfig
-	// Demand paces the demand review (FEN-451).
-	Demand DemandConfig
 	// Agenda paces the work sessions (FEN-471, agenda.go).
 	Agenda AgendaConfig
 	// Usage reads the subscriptions' quota (usage.go): Start sets it from
@@ -62,10 +58,8 @@ type Runner struct {
 	Outbound *Outbound
 	// NotionReply posts comments to Notion pages or discussions (FEN-714).
 	NotionReply NotionReplyFunc
-	// IntegrationCall reads connected Integrations directly (FEN-780).
-	IntegrationCall IntegrationCallFunc
-	// review is the watcher review's state in memory.
-	review *watchReview
+	// agenda is the work-session and onboarding deadline state in memory.
+	agenda *agendaState
 	// FinishFlushAfter and FinishReuseLimit tune the pre-timeout flush and
 	// reuse guard for parked finish tool calls (FEN-579); zero uses defaults,
 	// negative FinishFlushAfter disables the background timer in tests.
@@ -119,6 +113,7 @@ var (
 
 // runDone is how a run ended.
 type runDone struct {
+	traces      []telemetry.Trace
 	project     string
 	through     int
 	unavailable error
@@ -127,7 +122,20 @@ type runDone struct {
 // Run answers every project's channel until ctx ends: each project has its
 // own owner agent (FEN-298), and the projects' agents run side by side. It
 // refuses to start unless its model client is bound to Magpie.
-func (r Runner) Run(ctx context.Context) error {
+func (r Runner) Run(ctx context.Context) (runErr error) {
+	started := time.Now()
+	lastCompletion := int64(0)
+	defer func() {
+		exitErr := runErr
+		if exitErr == nil {
+			exitErr = ctx.Err()
+		}
+		fields := telemetry.Fields{"step": "stopped", "in_flight": 0}
+		if lastCompletion != 0 {
+			fields["last_completion_ms"] = lastCompletion
+		}
+		telemetry.Lifecycle("owner_consumer", started, exitErr, fields)
+	}()
 	if r.Magpie == nil {
 		r.Magpie = NewMagpie()
 	}
@@ -145,8 +153,8 @@ func (r Runner) Run(ctx context.Context) error {
 		r.sessions = newSessionStore()
 	}
 	defer r.sessions.stopAll()
-	if r.review == nil {
-		r.review = newWatchReview()
+	if r.agenda == nil {
+		r.agenda = newAgendaState()
 	}
 	if moved, err := r.Store.MigrateMain(); err != nil {
 		log.Printf("main channel: migrate: %v", err)
@@ -202,10 +210,21 @@ func (r Runner) Run(ctx context.Context) error {
 	done := make(chan runDone)
 	stamp, scanned := "", time.Time{}
 	woke, first := time.Now(), ""
+	lastHealth := time.Time{}
+	deferred := map[string]string{}
 	for ctx.Err() == nil {
+		if time.Since(lastHealth) >= time.Minute {
+			fields := telemetry.Fields{"step": "ready", "in_flight": len(running)}
+			if lastCompletion != 0 {
+				fields["last_completion_ms"] = lastCompletion
+			}
+			telemetry.Lifecycle("owner_consumer", started, nil, fields)
+			lastHealth = time.Now()
+		}
 		signal := board.MainChanged()
 		projects, err := r.Store.MainProjects()
 		if err != nil {
+			telemetry.Lifecycle("owner_consumer", started, err, telemetry.Fields{"step": "read", "in_flight": len(running)})
 			log.Printf("main channel: %v", err)
 		}
 		// The project the watcher named goes first.
@@ -220,11 +239,29 @@ func (r Runner) Run(ctx context.Context) error {
 		}
 		now := time.Now()
 		for _, p := range active {
-			if running[p] || now.Before(retryAt[p]) {
+			c, err := r.Store.Main(p)
+			if err != nil {
+				telemetry.Lifecycle("owner_consumer", now, err, telemetry.Fields{"step": "read"})
 				continue
 			}
-			c, err := r.Store.Main(p)
-			if err != nil || !ready(c.MainPending(), now) {
+			reason := ""
+			switch {
+			case running[p]:
+				reason = "busy"
+			case now.Before(retryAt[p]):
+				reason = "retry_wait"
+			case !ready(c.MainPending(), now):
+				reason = "settling"
+			}
+			if reason != "" {
+				for _, message := range c.MainPending() {
+					if message.Trace.MessageID != "" && deferred[message.Trace.MessageID] != reason {
+						fields := message.Trace.Fields()
+						fields["step"] = reason
+						telemetry.Lifecycle("owner_wake_deferred", time.UnixMilli(message.Trace.SentAt), nil, fields)
+						deferred[message.Trace.MessageID] = reason
+					}
+				}
 				continue
 			}
 			if through, ok := exhausted[p]; ok {
@@ -235,6 +272,9 @@ func (r Runner) Run(ctx context.Context) error {
 				delete(retries, p)
 			}
 			running[p] = true
+			for _, message := range c.MainPending() {
+				delete(deferred, message.Trace.MessageID)
+			}
 			go func(p string, c board.MainChannel, woke time.Time) {
 				done <- r.start(ctx, p, c, woke)
 			}(p, c, woke)
@@ -245,19 +285,28 @@ func (r Runner) Run(ctx context.Context) error {
 			stamp, scanned = now, time.Now()
 			r.noteEvents()
 		}
-		// FEN-442: start the watcher reviews that are due (compares a
-		// deadline in memory until one passes or a trigger comes in).
-		r.tickReviews(time.Now(), active)
-		// FEN-471: the work sessions, on their own deadlines.
+		// FEN-471: the work sessions and onboarding, on their own deadlines.
 		r.tickAgenda(time.Now(), active)
 		first = ""
 		select {
 		case <-ctx.Done():
 		case d := <-done:
+			lastCompletion = time.Now().UnixMilli()
 			delete(running, d.project)
 			if d.unavailable != nil {
 				retries[d.project]++
-				if retries[d.project] > 3 && !errors.Is(d.unavailable, errUnavailable) {
+				if errors.Is(d.unavailable, errNoModel) {
+					// FEN-902: no usable model is the person's to fix, not
+					// a failure to retry quietly: say so once, keep the
+					// messages and look again until a sign-in arrives.
+					r.noteNoModel(d.project, d.traces)
+				}
+				if retries[d.project] > 3 && !errors.Is(d.unavailable, errUnavailable) && !errors.Is(d.unavailable, errNoModel) {
+					for _, trace := range d.traces {
+						fields := trace.Fields()
+						fields["attempts"] = retries[d.project]
+						telemetry.Lifecycle("owner_retry_exhausted", time.UnixMilli(trace.SentAt), d.unavailable, fields)
+					}
 					exhausted[d.project] = d.through
 					log.Printf("main channel %s: automatic retries exhausted: %v", d.project, d.unavailable)
 					continue
@@ -267,6 +316,12 @@ func (r Runner) Run(ctx context.Context) error {
 					wait = min(wait*2, retryMax)
 				}
 				retryAt[d.project] = time.Now().Add(wait)
+				for _, trace := range d.traces {
+					fields := trace.Fields()
+					fields["attempts"] = retries[d.project]
+					fields["retry_delay_ms"] = wait.Milliseconds()
+					telemetry.Lifecycle("owner_retry_scheduled", time.UnixMilli(trace.SentAt), d.unavailable, fields)
+				}
 				log.Printf("main channel %s: %v; retrying in %s", d.project, d.unavailable, wait)
 			} else {
 				delete(retries, d.project)
@@ -289,12 +344,17 @@ func (r Runner) Run(ctx context.Context) error {
 }
 
 func (r Runner) start(ctx context.Context, project string, c board.MainChannel, woke time.Time) runDone {
+	traces := &runTraces{runID: telemetry.NewTrace("").StartRun().RunID}
+	ctx = context.WithValue(ctx, traceContextKey{}, traces)
+	traces.add(c.MainPending())
+	traces.record("owner_run_started", woke, nil)
 	defer func() {
 		if err := r.Store.SetMainWorking(project, false); err != nil {
 			log.Printf("main channel %s: %v", project, err)
 		}
 	}()
 	err := r.answer(ctx, project, c, woke)
+	traces.record("owner_run_finished", woke, err)
 	if err == nil || ctx.Err() != nil {
 		if err != nil {
 			log.Printf("main channel %s: owner agent: %v", project, err)
@@ -313,7 +373,43 @@ func (r Runner) start(ctx context.Context, project string, c board.MainChannel, 
 			log.Printf("main channel %s: release pending messages: %v", project, releaseErr)
 		}
 	}
-	return runDone{project: project, through: through, unavailable: err}
+	return runDone{project: project, through: through, unavailable: err, traces: traces.snapshot()}
+}
+
+func (r Runner) noteNoModel(project string, traces []telemetry.Trace) {
+	c, err := r.Store.Main(project)
+	if err != nil {
+		return
+	}
+	if !board.HasPersonMessage(c.MainPending()) || noModelNoticed(c) {
+		return
+	}
+	started := time.Now()
+	_, err = r.Store.PostMainReply(project, board.MainReply{Text: board.MainSignInText, Notice: board.MainSignInNotice, Notify: true})
+	for _, trace := range traces {
+		fields := trace.Fields()
+		fields["step"] = "no_model"
+		telemetry.Lifecycle("owner_notice", started, err, fields)
+	}
+	if err != nil {
+		log.Printf("main channel %s: sign-in notice: %v", project, err)
+	}
+}
+
+func noModelNoticed(channel board.MainChannel) bool {
+	if channel.SignInNoticed != nil {
+		return *channel.SignInNoticed
+	}
+	for i := len(channel.Messages) - 1; i >= 0; i-- {
+		m := channel.Messages[i]
+		if !m.Agent || m.Author != "owner" || m.System {
+			continue
+		}
+		if m.Notice == board.MainSignInNotice {
+			return true
+		}
+	}
+	return false
 }
 
 func hasNewPersonMessage(messages []board.MainMessage, through int) bool {
@@ -335,7 +431,6 @@ func (r Runner) noteEvents() {
 		if p.Archived {
 			continue
 		}
-		r.noteThreadChanges(p.ID, p.Key)
 		if n, err := r.Store.NoteMainEvents(p.ID); err != nil {
 			log.Printf("main channel %s: thread events: %v", p.ID, err)
 		} else if n > 0 {
@@ -379,7 +474,7 @@ func onlyOnboard(messages []board.MainMessage) bool {
 	return n > 0
 }
 
-func (r Runner) fail(project string, start int, last string, err error) {
+func (r Runner) fail(project string, start int, last string, err error, traces ...telemetry.Trace) {
 	if err != nil || strings.TrimSpace(last) == "" {
 		return
 	}
@@ -396,14 +491,19 @@ func (r Runner) fail(project string, start int, last string, err error) {
 	if len(text) > board.MainMaxBody {
 		text = text[:board.MainMaxBody]
 	}
-	if _, err := r.Store.PostMainReply(project, board.MainReply{Text: text}); err != nil {
+	started := time.Now()
+	_, persistErr := r.Store.PostMainReply(project, board.MainReply{Text: text, Traces: traces})
+	for _, trace := range traces {
+		trace.Record("owner_reply_persisted", started, persistErr)
+	}
+	if err := persistErr; err != nil {
 		log.Printf("main channel %s: reply notice: %v", project, err)
 	}
 }
 
 // recentMessages is how many earlier channel messages a fresh agent's
-// prompt holds; the history files have the rest (FEN-310).
-const recentMessages = 20
+// prompt holds; the history files have the rest (FEN-310, FEN-959).
+const recentMessages = 12
 
 // author is who the agent acts for when it files or follows up a thread:
 // the person behind the newest message, else the last person who wrote in
@@ -504,7 +604,6 @@ func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainCh
 			fmt.Fprintf(b, "\nActive login screen: entry.computer_message=%d, title=%q. Attach the request here only if it is the relevant service; never ask the person to find this message.\n", message.ID, oneLine(message.Body, 160))
 		}
 	}
-	b.WriteString(r.routineConnectionContext(project, taken))
 	if needs, err := r.Store.NeedsYouContextIn(project, c, r.now()); err == nil && needs != "" {
 		if prevNeedsYou == "" || hasNeedsYouWake(taken) || normalizeNeedsYou(needs) != prevNeedsYou {
 			b.WriteString(needs)
@@ -525,7 +624,7 @@ func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainCh
 	case !hasEvent(taken) && onlyOnboard(taken):
 		b.WriteString("\nThis is a new project onboarding. Follow the onboarding instructions above: post one short greeting message (post with notify=false) and one multi-select form (form tool), then call finish.")
 	case !hasEvent(taken) && onlyReview(taken):
-		b.WriteString("\nNo message from the person: this is a review (watcher or demand), a work session or an agenda alignment. Do what the system prompt says for it; propose only what the evidence supports, and end without posting if you reach no conclusion.")
+		b.WriteString("\nNo message from the person: this is a work session. Do what the system prompt says for it; propose only what the evidence supports, and end without posting if you reach no conclusion.")
 	case !hasEvent(taken):
 		b.WriteString("\nNo message from the person: you were started by your ingestions' findings above. Act on them as the system prompt says. Post only when the person needs to know or decide something now: monitor actions stay in the monitor's activity and the day's one summary.")
 	case r.onlyTriggerThreads(project, taken):
@@ -709,8 +808,12 @@ func writeEvent(b *strings.Builder, m board.MainMessage, loc *time.Location) {
 	case "stalled":
 		b.WriteString("The agent stopped without reporting back (stalled); its session is kept.\n")
 	}
+	b.WriteString(board.RecoveryLines(e.Recovery, loc))
 	if e.Summary != "" {
 		fmt.Fprintf(b, "The agent's last message:\n%s\n", e.Summary)
+		if refs := board.PreviewsJSON(e.Previews); refs != "" {
+			fmt.Fprintf(b, "Its previews (pass as is to post or thread ask): %s\n", refs)
+		}
 	} else {
 		b.WriteString("The agent left no message.\n")
 	}
@@ -767,7 +870,6 @@ func hasEvent(messages []board.MainMessage) bool {
 func (r Runner) followPrompt(project string, more []board.MainMessage, interrupted bool) string {
 	loc := r.zone(project)
 	text := followPrompt(more, interrupted, loc)
-	text += r.routineConnectionContext(project, more)
 	if board.HasPersonMessage(more) || hasNeedsYouWake(more) {
 		if needs, err := r.Store.NeedsYouContext(project, r.now()); err == nil {
 			text += needs
@@ -777,19 +879,6 @@ func (r Runner) followPrompt(project string, more []board.MainMessage, interrupt
 	writeFindings(&b, more, loc)
 	r.writeReview(&b, project, more, true)
 	return text + b.String()
-}
-
-func (r Runner) routineConnectionContext(project string, messages []board.MainMessage) string {
-	for _, message := range messages {
-		if message.Wake != nil && message.Wake.Kind == "routine-connection" {
-			text, err := r.Store.RoutineConnectionContext(project)
-			if err != nil {
-				return "\nCurrent service connections could not be read. Inspect monitors before acting; do not send a reminder based on stale state.\n"
-			}
-			return text
-		}
-	}
-	return ""
 }
 
 func followPrompt(more []board.MainMessage, interrupted bool, loc *time.Location) string {

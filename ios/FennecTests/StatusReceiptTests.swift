@@ -3,8 +3,8 @@ import XCTest
 
 @MainActor
 final class StatusReceiptTests: XCTestCase {
-    private func store() throws -> QueueStore {
-        let store = QueueStore(core: nil)
+    private func store() throws -> ProjectStore {
+        let store = ProjectStore(core: nil)
         let request = try JSONDecoder().decode(BoardRequest.self, from: Data(#"{"number":1,"title":"A thread","status":"you","messages":[{"id":1,"body":"Keep this history"}]}"#.utf8))
         store.requests["project"] = [request]
         store.threads["project/1"] = request
@@ -15,6 +15,9 @@ final class StatusReceiptTests: XCTestCase {
         let store = try store()
         var calls: [String] = []
         store.boardCaller = { method, path, _ in
+            // The store syncs telemetry preferences with its first board call
+            // (40c09372); this test counts only its own calls (FEN-828).
+            if path == "/v1/telemetry/preferences" { return Data("{}".utf8) }
             calls.append("\(method) \(path)")
             XCTAssertTrue(store.pendingStatus.contains("project/1"))
             let status = method == "POST" ? "resolved" : "you"
@@ -49,7 +52,10 @@ final class StatusReceiptTests: XCTestCase {
     func testConcurrentThreadReadsShareOneRequest() async throws {
         let store = try store()
         var calls = 0
-        store.boardCaller = { _, _, _ in
+        store.boardCaller = { _, path, _ in
+            // The store syncs telemetry preferences with its first board call
+            // (40c09372); this test counts only its own calls (FEN-828).
+            if path == "/v1/telemetry/preferences" { return Data("{}".utf8) }
             calls += 1
             try await Task.sleep(for: .milliseconds(30))
             return Data(#"{"number":1,"title":"A thread","status":"review","messages":[{"id":1,"body":"Loaded"}]}"#.utf8)

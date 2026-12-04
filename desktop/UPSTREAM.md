@@ -14,6 +14,10 @@ small modules the terminal core calls (`src/settings.rs`, `src/mods.rs`,
 - Ghostty: submodule `vendor/ghostty` at the commit herdr-app pins.
 - herdr-core: submodule `vendor/herdr-core` at v0.1.21 (Apache-2.0), built
   unchanged and bundled in Fennec.app for local shell tabs.
+  `distribution/core-version` is the single herdr-core pin for all of Fennec:
+  the submodule must be that release (`scripts/build-macos.sh` checks), the
+  cloud installs it (`internal/setup/herdr.go` adds the release checksums), and
+  Desktop treats it as the oldest core it works with. Move all three together.
 
 `src/settings.rs` carries herdr-app's palettes, color derivation and font handling,
 modified for Fennec (system appearance, no settings.json, Fennec's colors); its header

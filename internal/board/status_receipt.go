@@ -23,7 +23,7 @@ func statusReceipt(request Request) Request {
 	return Request{
 		Number: request.Number, Title: request.Title, Status: request.Status,
 		Author: request.Author, Created: request.Created, Updated: request.Updated,
-		DoneAt: request.DoneAt, Failure: request.Failure, Closed: request.Closed,
+		DoneAt: request.DoneAt, Failure: request.Failure, FailureCode: request.FailureCode, Closed: request.Closed,
 		RunningSince: request.runningSince(),
 	}
 }

@@ -133,7 +133,7 @@ fn ref_chain(s: &str, key: &str) -> Option<(Vec<(u64, usize, usize)>, usize)> {
     Some((refs, used))
 }
 
-/// `body` with every reference to a known request of the queue (KEY-n, as
+/// `body` with every reference to a known request of the project (KEY-n, as
 /// the board matches mentions) turned into a markdown link that opens it.
 /// Code, and the text and target of existing links, are left alone.
 pub(super) fn link_refs(body: &str, key: &str, known: &HashSet<u64>) -> String {

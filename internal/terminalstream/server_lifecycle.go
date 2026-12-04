@@ -12,7 +12,7 @@ import (
 // SSH never delivers EOF (for example after a lost route or a sleeping Mac).
 // Only incoming frames renew the lease: output from an agent is not evidence
 // that its terminal client is still reachable. Agents remain owned by Herdr.
-func serverLease(ctx context.Context, cancel context.CancelFunc, timeout time.Duration) func() {
+func serverLease(ctx context.Context, cancel context.CancelFunc, timeout time.Duration, onExpire ...func()) func() {
 	started := time.Now()
 	var lastFrame atomic.Int64
 	go func() {
@@ -25,6 +25,11 @@ func serverLease(ctx context.Context, cancel context.CancelFunc, timeout time.Du
 			case <-timer.C:
 				remaining := timeout - (time.Since(started) - time.Duration(lastFrame.Load()))
 				if remaining <= 0 {
+					for _, fn := range onExpire {
+						if fn != nil {
+							fn()
+						}
+					}
 					cancel()
 					return
 				}

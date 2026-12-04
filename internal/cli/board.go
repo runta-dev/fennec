@@ -26,6 +26,7 @@ import (
 	"fennec/internal/preview"
 	r "fennec/internal/runtime"
 	"fennec/internal/sessionid"
+	"fennec/internal/telemetry"
 	"fennec/internal/terminalstream"
 )
 
@@ -127,7 +128,7 @@ func (s *daemonServices) channelSetLocked() {
 	}
 }
 
-var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.-]{0,200}(\?(include_retired=1|before=[0-9]{1,20}))?$`)
+var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.-]{0,200}(\?(include_retired=1(&view=summary)?|view=summary|before=[0-9]{1,20}|tz_offset=-?[0-9]{1,4}(&limit=[0-9]{1,3})?(&before=[0-9]{1,20})?(&heatmap=[01])?))?$`)
 
 // knowledgePath matches a project's knowledge endpoints, the Agenda tab's
 // read (FEN-470) included. The bundle is files agents write on the cloud
@@ -155,14 +156,14 @@ const modelOrderPath = "/v1/model_order"
 
 // mainPath is a project's main channel (FEN-291, per project since
 // FEN-298): it lives on the cloud computer, where its owner agents run, and
-// is not replicated. So does its Ingestions feed (FEN-334).
-var mainPath = regexp.MustCompile(`^(?:/v1/projects/[^/]+/(?:main|ingestions)(?:/|$)|/v1/main/heads(?:\?|$))`)
+// is not replicated. So do its Ingestions feed (FEN-334) and Wakeups (FEN-926).
+var mainPath = regexp.MustCompile(`^(?:/v1/projects/[^/]+/(?:main|ingestions|wakeups)(?:/|$)|/v1/main/heads(?:\?|$))`)
 
 // mainPostPath is a post to a project's main channel.
 var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)
 
 // startPath is a write that gives a request a run: a new request (also one
-// an agent files with `queue new`, so only the cloud numbers requests,
+// an agent files with `thread new`, so only the cloud numbers requests,
 // FEN-438), a follow-up, a retry. Its agent starts in that write, on the cloud computer
 // where the board gives out runs (FEN-332), so the Mac sends it there rather
 // than into its replica, which would reach the cloud only by replication.
@@ -225,7 +226,7 @@ func (b boardClient) do(ctx context.Context, method, path string, body any) (int
 	}
 	store, channel, lifetime := b.s.boardSnapshot()
 	if b.scope != "" && b.scope != store.Namespace {
-		return 0, nil, &control.Fault{Code: "board_changed", Message: "The cloud computer changed; refresh the queue", Retryable: true}
+		return 0, nil, &control.Fault{Code: "board_changed", Message: "The cloud computer changed; refresh the project", Retryable: true}
 	}
 	if b.local && b.store == nil {
 		b.store = &store
@@ -295,6 +296,9 @@ func (b boardClient) call(ctx context.Context, method, path string, body any) (j
 	switch {
 	case status == http.StatusNotFound:
 		return nil, &control.Fault{Code: "not_found", Message: "Not found"}
+	case status == http.StatusConflict && answerCode(data) == board.KeyTaken:
+		// FEN-960: a key another project has, from this Mac's replica or the cloud.
+		return nil, &control.Fault{Code: board.KeyTaken, Message: "Another project already uses this key"}
 	case status == http.StatusConflict:
 		return nil, &control.Fault{Code: "conflict", Message: "Changed elsewhere; refresh"}
 	case status == http.StatusBadRequest && refusedModel(data) != "":
@@ -306,6 +310,13 @@ func (b boardClient) call(ctx context.Context, method, path string, body any) (j
 		return nil, &control.Fault{Code: "board_failed", Message: "Could not save this", Retryable: true}
 	}
 	return data, nil
+}
+
+// answerCode is the code field of a board error answer, or "".
+func answerCode(data []byte) string {
+	var answer struct{ Code string }
+	_ = json.Unmarshal(data, &answer)
+	return answer.Code
 }
 
 // refusedModel is the board's reason for refusing an agent and model
@@ -320,6 +331,29 @@ func refusedModel(data []byte) string {
 
 func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Controller) {
 	client := boardClient{s: s}
+	go func() {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		var previous *telemetry.CloudPreferences
+		lastSync := time.Time{}
+		for {
+			prefs := telemetry.Preferences()
+			if s.signedIn() && (previous == nil || *previous != prefs || time.Since(lastSync) >= time.Minute) {
+				callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				_, err := client.call(callCtx, "POST", "/v1/telemetry/preferences", prefs)
+				cancel()
+				if err == nil {
+					previous = &prefs
+					lastSync = time.Now()
+				}
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	}()
 	c.Additional["board.context"] = func(_ context.Context, _ json.RawMessage) (any, error) {
 		return map[string]string{"scope": s.localBoard().Namespace}, nil
 	}
@@ -548,13 +582,21 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 				callMethod = ""
 			}
 			remote := service.forCall(callMethod, params.Path)
+			if !remote.local && params.Method == "POST" && mainPostPath.MatchString(params.Path) {
+				var fields map[string]any
+				if json.Unmarshal(params.Body, &fields) == nil && fields != nil {
+					fields["telemetry_preferences"] = telemetry.Preferences()
+					body = fields
+				}
+			}
 			// FEN-294: images pasted into the main channel were imported
 			// into this Mac's board; the channel and its owner agent are on
 			// the cloud computer, so send the files there first. The same
-			// goes for a new request or follow-up (FEN-332).
-			if params.Method == "POST" && (mainPostPath.MatchString(params.Path) || startPath.MatchString(params.Path)) && !remote.local && body != nil {
+			// goes for a new request or follow-up (FEN-332), such as
+			// `fen session steer --attach`.
+			if !remote.local && body != nil {
 				if local, err := s.scopedBoard(params.Scope); err == nil {
-					if err := pushMainAttachments(ctx, remote, local, params.Body); err != nil {
+					if err := pushWriteAttachments(ctx, remote, local, params.Method, params.Path, params.Body); err != nil {
 						return nil, err
 					}
 				}
@@ -569,14 +611,14 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			}
 			started := time.Now()
 			result, err := remote.call(ctx, params.Method, params.Path, body)
-			recordBoardOperation(s.home, op, started, err)
+			recordBoardOperationResult(s.home, op, params.Path, result, started, err)
 			return result, err
 		}
 	}
 	c.Additional["account.organizations"] = func(ctx context.Context, _ json.RawMessage) (any, error) {
 		return s.account.Organizations(ctx)
 	}
-	queue := &boardQueue{s: s, c: c, board: client}
+	starter := &boardLauncher{s: s, c: c, board: client}
 	c.Additional["board.session"] = func(ctx context.Context, raw json.RawMessage) (any, error) {
 		var params struct {
 			Project string `json:"project"`
@@ -605,7 +647,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			if core == nil {
 				return nil, &control.Fault{Code: "not_ready", Message: "Session service is starting", Retryable: true}
 			}
-			terminal, err := (queueMacExecutor{home: s.home, exe: exe, core: core, store: localStore}).threadSession(ctx, params.Project, params.Number)
+			terminal, err := (threadMacExecutor{home: s.home, exe: exe, core: core, store: localStore}).threadSession(ctx, params.Project, params.Number)
 			if err != nil {
 				return nil, err
 			}
@@ -672,7 +714,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		}
 		message := strings.TrimSpace(params.Message)
 		if params.Project != "" {
-			p, err := queue.project(ctx, params.Project)
+			p, err := starter.project(ctx, params.Project)
 			if err != nil {
 				return nil, &control.Fault{Code: "not_found", Message: "Project not found"}
 			}
@@ -698,24 +740,24 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			arguments = launchArguments(board.Worker{Agent: params.Agent, Model: params.Model}, "")
 			arguments = arguments[:len(arguments)-1]
 		}
-		if err = queue.launch(ctx, id, params.Agent, arguments); err != nil {
+		if err = starter.launch(ctx, id, params.Agent, arguments); err != nil {
 			return nil, &control.Fault{Code: "launch_failed", Message: "The session could not start", Retryable: true}
 		}
 		return map[string]string{"session_id": id}, nil
 	}
-	startQueueReplication(ctx, s)
+	startBoardReplication(ctx, s)
 }
 
-// boardQueue hands queued requests to agents: a new session through the
+// boardLauncher hands waiting requests to agents: a new session through the
 // same cloud launch as a session started from the iPhone, or the new
 // messages to the request's live session.
-type boardQueue struct {
+type boardLauncher struct {
 	s     *daemonServices
 	c     *controlplane.Controller
 	board boardClient
 }
 
-func (q *boardQueue) project(ctx context.Context, id string) (board.Project, error) {
+func (q *boardLauncher) project(ctx context.Context, id string) (board.Project, error) {
 	var p board.Project
 	status, data, err := q.board.do(ctx, http.MethodGet, "/v1/projects/"+id, nil)
 	if err == nil && status != http.StatusOK {
@@ -730,7 +772,7 @@ func (q *boardQueue) project(ctx context.Context, id string) (board.Project, err
 // launch starts the agent on the cloud computer with no Mac folder, as a
 // session started from the iPhone does, and records its receipt so the
 // session appears in Fennec and `fen attach` reaches it.
-func (q *boardQueue) launch(ctx context.Context, id, agent string, arguments []string) error {
+func (q *boardLauncher) launch(ctx context.Context, id, agent string, arguments []string) error {
 	q.s.mu.Lock()
 	channel := q.s.channel
 	config := q.s.config

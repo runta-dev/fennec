@@ -8,10 +8,10 @@ import (
 )
 
 // Plan is what `archive plan` reports: the manifest of a full export and of
-// a queues-only one.
+// a projects-only one.
 type Plan struct {
-	All    Manifest `json:"all"`
-	Queues Manifest `json:"queues"`
+	All      Manifest `json:"all"`
+	Projects Manifest `json:"projects"`
 }
 
 // Command is `fennec-terminal archive export|import|inspect`. Export writes
@@ -36,11 +36,11 @@ func Command(ctx context.Context, home string, args []string, stdin io.Reader, s
 		if err != nil {
 			return err
 		}
-		queues, _, err := Export(ctx, home, Options{PlanOnly: true}, io.Discard)
+		projects, _, err := Export(ctx, home, Options{PlanOnly: true}, io.Discard)
 		if err != nil {
 			return err
 		}
-		return json.NewEncoder(stdout).Encode(Plan{All: all, Queues: queues})
+		return json.NewEncoder(stdout).Encode(Plan{All: all, Projects: projects})
 	case len(args) == 1 && args[0] == "import":
 		result, err := Import(ctx, home, stdin)
 		if err != nil {

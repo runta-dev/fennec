@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"flag"
@@ -133,17 +135,41 @@ func boardBench(args []string) error {
 		} else {
 			return fmt.Errorf("mark_done (%s): %d %s", targetStatus, code, raw)
 		}
-		if code, _, ms := serve("GET", base+"/ingestions?include_retired=1", ""); code == http.StatusOK {
+		if code, _, ms := serve("GET", base+"/ingestions?include_retired=1&view=summary", ""); code == http.StatusOK {
 			samples["board.routines_ms"] = append(samples["board.routines_ms"], ms)
 		}
 		if code, _, ms := serve("GET", base+"/agenda", ""); code == http.StatusOK {
 			samples["board.roadmap_ms"] = append(samples["board.roadmap_ms"], ms)
 		}
 	}
+	payloads := map[string]map[string]int{}
+	for _, view := range []string{"legacy", "summary"} {
+		query := "?include_retired=1"
+		if view == "summary" {
+			query += "&view=summary"
+		}
+		code, body, _ := serve("GET", base+"/ingestions"+query, "")
+		if code != http.StatusOK {
+			return fmt.Errorf("Monitors %s payload: HTTP %d", view, code)
+		}
+		var compressed bytes.Buffer
+		writer, err := gzip.NewWriterLevel(&compressed, gzip.BestSpeed)
+		if err != nil {
+			return err
+		}
+		if _, err := writer.Write(body); err != nil {
+			return err
+		}
+		if err := writer.Close(); err != nil {
+			return err
+		}
+		payloads[view] = map[string]int{"json_bytes": len(body), "gzip_bytes": compressed.Len()}
+	}
 	host, _ := os.Hostname()
 	return writeMetrics(*out, "board", *source, host, samples, map[string]any{
-		"project":  *project,
-		"boundary": "cloud-local board HTTP handler processing time on a copy of the live board (no network)",
+		"project":           *project,
+		"routines_payloads": payloads,
+		"boundary":          "cloud-local board HTTP handler processing time on a copy of the live board (no network)",
 	})
 }
 
@@ -154,7 +180,7 @@ func boardBench(args []string) error {
 //     `mac.channel_head_ms`): `board.call` over the resident stream, recording
 //     both first-byte arrival and full response completion.
 //   - Per-operation Mac → cloud end-to-end reads and safe write probes:
-//     project list, channel first/older page, thread list (the Queue's first
+//     project list, channel first/older page, thread list (the project's first
 //     index page, as the Desktop reads it) & detail, routines,
 //     roadmap, send (404 probe), and Mark done (404 probe).
 func macProbe(args []string) error {
@@ -164,9 +190,18 @@ func macProbe(args []string) error {
 	thread := fs.Int("thread", 0, "a real thread number for thread detail probes (optional)")
 	out := fs.String("out", "", "results JSON to write")
 	count := fs.Int("count", 5, "samples per operation")
+	routinesView := fs.String("routines-view", "summary", "Monitors list view: summary or legacy")
+	source := fs.String("source", "", "verified cloud board source commit")
 	fs.Parse(args)
 	if *alias == "" || *out == "" || *project == "" {
 		return fmt.Errorf("-ssh, -project and -out are required")
+	}
+	if *routinesView != "summary" && *routinesView != "legacy" {
+		return fmt.Errorf("-routines-view must be summary or legacy")
+	}
+	routinesQuery := "?include_retired=1"
+	if *routinesView == "summary" {
+		routinesQuery += "&view=summary"
 	}
 	script := fmt.Sprintf(`use strict; use IO::Socket::UNIX; use Time::HiRes qw(time sleep);
 my $home = $ENV{HOME};
@@ -203,6 +238,7 @@ sub call {
 }
 my $project = %q;
 my $thread = %d;
+my $routines_query = %q;
 # Discover an older-page cursor and thread id once before timing.
 my ($ps, $pt1, $pt2, $page_reply) = call("board.call", "GET", "/v1/projects/$project/main/bare/last/30");
 my $before_id = 0;
@@ -217,11 +253,11 @@ for my $i (1..%d) {
   my ($prs, $prt1, $prt2) = call("board.call", "GET", "/v1/projects");
   my ($pgs, $pgt1, $pgt2) = call("board.call", "GET", "/v1/projects/$project/main/bare/last/30");
   my ($os, $ot1, $ot2) = $before_id > 0 ? call("board.call", "GET", "/v1/projects/$project/main/bare/before/$before_id/last/30") : ("skip", 0, 0);
-  # FEN-665: the Desktop's Queue list reads /requests/index from the cloud;
+  # FEN-665: the Desktop's request list reads /requests/index from the cloud;
   # the whole /requests list (~1 MB) it reads from this Mac's replica.
   my ($tls, $tlt1, $tlt2) = call("board.call", "GET", "/v1/projects/$project/requests/index");
   my ($tds, $tdt1, $tdt2) = $thread > 0 ? call("board.call", "GET", "/v1/projects/$project/requests/$thread") : ("skip", 0, 0);
-  my ($rts, $rtt1, $rtt2) = call("board.call", "GET", "/v1/projects/$project/ingestions?include_retired=1");
+  my ($rts, $rtt1, $rtt2, $rtbody) = call("board.call", "GET", "/v1/projects/$project/ingestions$routines_query");
   my ($rms, $rmt1, $rmt2) = call("board.call", "GET", "/v1/projects/$project/agenda");
   my ($ss, $st1, $st2) = call("board.local.call", "POST", "/v1/projects/perf-guard-probe-000000/main/messages", '{"author":"perf-guard","body":"probe"}');
   my ($ms, $mt1, $mt2) = call("board.call", "PATCH", "/v1/projects/perf-guard-probe-000000/requests/1", '{"status":"resolved"}');
@@ -235,11 +271,13 @@ for my $i (1..%d) {
   printf "threads %%s %%.3f\n", $tls, $tlt2;
   printf "thread_detail %%s %%.3f\n", $tds, $tdt2;
   printf "routines %%s %%.3f\n", $rts, $rtt2;
+  printf "routines_bytes %%s %%d\n", $rts, length($rtbody);
+  printf "routines_scripts %%s %%d\n", $rts, ($rtbody =~ /"script"\s*:/ ? 1 : 0);
   printf "roadmap %%s %%.3f\n", $rms, $rmt2;
   printf "send %%s %%.3f\n", $ss, $st2;
   printf "mark_done %%s %%.3f\n", $ms, $mt2;
   sleep 0.3;
-}`, *project, *thread, *count)
+}`, *project, *thread, routinesQuery, *count)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "ssh",
@@ -285,9 +323,37 @@ for my $i (1..%d) {
 	if len(samples) == 0 {
 		return fmt.Errorf("mac probe: no samples in %q", raw)
 	}
-	return writeMetrics(*out, "mac", "", *alias, samples, map[string]any{
-		"boundary": "Mac daemon control.sock: local_daemon_ms is local replica read; all other mac.* metrics traverse daemon + resident stream to the cloud board and back (ttfb_ms is first byte from control.sock; network_rtt_ms subtracts local_daemon_ms from channel_head_ms)",
+	payloads := map[string][]float64{}
+	for _, line := range strings.Split(string(raw), "\n") {
+		var key, status string
+		var value float64
+		if _, err := fmt.Sscan(line, &key, &status, &value); err == nil && status == "ok" && (key == "routines_bytes" || key == "routines_scripts") {
+			payloads[key] = append(payloads[key], value)
+		}
+	}
+	err = writeMetrics(*out, "mac", *source, *alias, samples, map[string]any{
+		"routines_view":           *routinesView,
+		"payloads":                payloads,
+		"payload_boundary":        "Uncompressed control.sock response bytes, including the RPC envelope; routines_scripts is 1 when the response contains a script field",
+		"client_location":         "unknown; SSH alias is not evidence of network location",
+		"client_network_provider": "unknown",
+		"server_environment":      "cloud board reached through the Mac resident stream; provider, region and zone not verified by this probe",
+		"boundary":                "Mac daemon control.sock: local_daemon_ms is local replica read; all other mac.* metrics traverse daemon + resident stream to the cloud board and back (ttfb_ms is first byte from control.sock; network_rtt_ms subtracts local_daemon_ms from channel_head_ms)",
 	})
+	if err != nil {
+		return err
+	}
+	if len(samples["mac.routines_ms"]) != *count {
+		return fmt.Errorf("mac probe: Monitors returned %d successful samples, expected %d; raw statuses: %s", len(samples["mac.routines_ms"]), *count, raw)
+	}
+	if *routinesView == "summary" {
+		for _, present := range payloads["routines_scripts"] {
+			if present != 0 {
+				return fmt.Errorf("mac probe: summary still contains scripts; verify the serving cloud version")
+			}
+		}
+	}
+	return nil
 }
 
 func writeMetrics(out, kind, source, host string, samples map[string][]float64, extra map[string]any) error {

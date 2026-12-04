@@ -1,4 +1,4 @@
-/* Agents Wrapped card design v8: 1080x1920 cards, Fennec tokens. */
+/* Your Year with Agents card design v8: 1080x1920 cards, Fennec tokens. */
 *{margin:0;padding:0;box-sizing:border-box}
 body{background:#fff;color:#202020;font-family:"SF Pro","SF Pro Display",-apple-system,BlinkMacSystemFont,"Inter","Helvetica Neue",Arial,sans-serif;-webkit-font-smoothing:antialiased}
 body.single{width:1080px;height:1920px;overflow:hidden}
@@ -70,6 +70,16 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
    the zoomed 1080x1920 card. */
 .story .card{position:relative;left:auto;top:auto;margin:0;zoom:var(--s,.4);display:none;border-radius:24px}
 .story .card.on{display:block}
+/* Live-only prev/next: thin light-gray outline circles beside the card.
+   Hidden under 700px and when the zoomed card leaves too little side room
+   (body.sarrows is set in fit()). Not in export markup. */
+.story .sarrow{position:absolute;top:0;bottom:0;margin:auto 0;z-index:4;box-sizing:border-box;width:52px;height:52px;padding:0;border:1.5px solid rgba(220,220,220,.55);border-radius:50%;background:transparent;color:rgba(220,220,220,.8);display:none;align-items:center;justify-content:center;cursor:pointer}
+.story .sarrow svg{width:20px;height:20px;display:block}
+.story .sarrow.prev{right:calc(50% + 540px * var(--s,.4) + 20px);left:auto}
+.story .sarrow.next{left:calc(50% + 540px * var(--s,.4) + 20px);right:auto}
+.story.sarrows .sarrow{display:flex}
+.story .sarrow:disabled{opacity:.35;cursor:default}
+@media (max-width:699px){.story .sarrow,.story.sarrows .sarrow{display:none}}
 .bars{position:fixed;top:10px;left:10px;right:10px;display:flex;gap:6px;z-index:3}
 .seg{flex:1;height:4px;border-radius:2px;background:rgba(255,255,255,.3);overflow:hidden}
 .seg i{display:block;height:100%;width:0;background:#fff}
@@ -151,8 +161,10 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .ca .persona{font-size:120px;font-weight:600;letter-spacing:-4.5px;line-height:1.02;margin-top:0}
 .ca .sty{margin-top:18px;font-size:42px;font-weight:500;letter-spacing:-.6px;line-height:1.35;color:#3a3a3a}
 .ca .kpi{margin-top:36px;font-size:80px;font-weight:600;letter-spacing:-2.5px;line-height:1.1;color:#202020}
-.ca .excl,.c5 .excl{margin-top:16px;font-size:28px;font-weight:500;letter-spacing:-.3px;line-height:1.35;color:var(--muted)}
-.c5 .wrap>.excl{position:absolute;left:96px;right:96px;bottom:148px;margin-top:0}
+.ca .excl{margin-top:16px;font-size:28px;font-weight:500;letter-spacing:-.3px;line-height:1.35;color:var(--muted)}
+.c5 .wrap{display:flex;flex-direction:column;padding-bottom:148px}
+.story .c5 .wrap{padding-bottom:188px}
+.c5 .wrap>.excl{margin-top:auto;padding-top:16px;font-size:22px;line-height:1.35;color:var(--faint)}
 .ca .panel{margin-top:44px;border:1px solid var(--border);border-radius:28px;background:var(--soft);padding:8px 32px}
 .ca .ag{display:flex;gap:20px;align-items:flex-start;padding:18px 0;border-top:1px solid var(--border)}
 .ca .ag:first-child{border-top:0}
@@ -370,8 +382,8 @@ body.single .start{position:static;width:1080px;height:1920px;inset:auto}
 
 /* persona: larger fox (~1.5x), tighter stack so title, bars and highlights still fit one screen */
 .c5{--persona-font:"Bricolage Grotesque","SF Pro","SF Pro Display",-apple-system,BlinkMacSystemFont,"Inter","Helvetica Neue",Arial,sans-serif}
-.c5 .art{width:510px;height:510px;margin:26px auto 0}
-.c5 .lede{margin-top:18px;font-size:42px}
+.c5 .art{width:460px;height:460px;margin:12px auto 0;flex:none}
+.c5 .lede{margin-top:10px;font-size:42px}
 .c5 .pre-lede{display:none}
 .c5 .h{margin-top:4px;font-size:112px;letter-spacing:-4.5px}
 .c5 .h.long{font-size:92px;letter-spacing:-3.5px}
@@ -521,6 +533,3 @@ cite{font-style:italic;font-weight:inherit;color:inherit}
 .card .wrap .ic.full{background:transparent;border:0;border-radius:0;overflow:visible}
 .card .wrap .ic.full img{width:116%;height:116%;object-fit:contain;display:block}
 .card .wrap .ic.full.fit img{width:100%;height:100%}
-/* Long-form writer: the tokens card layout, a smaller unit line and one flat name chip. */
-.cl .t{font-size:56px;letter-spacing:-1.5px;line-height:1.15}
-.cl .bk{display:inline-block;margin-top:44px}

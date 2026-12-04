@@ -2,12 +2,17 @@ package updater
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fennec/internal/installation"
 	"fennec/internal/uninstall"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -27,10 +32,10 @@ func (p installationFixture) Apply(ctx context.Context) error {
 }
 
 func TestServicePreparesAndPublishesRealInstallationCopy(t *testing.T) {
-	r := newComponentRelease(t, "0.2.200", "build-1")
-	installed := installedFennec(t, "build-1", true)
+	r := newFullRelease(t)
+	installed := createInstalledFixtureBundle(t, t.TempDir(), "0.2.100")
 	svc := NewService(Config{Bundle: installed, Current: "0.2.100", Arch: "arm64",
-		Feed: func() string { return r.srv.URL + "/latest" }, HTTPClient: r.srv.Client(), Transport: r.srv.Client().Transport, VerifySigner: acceptSigner,
+		Feed: func() string { return r.URL + "/latest" }, HTTPClient: r.Client(), Transport: r.Client().Transport, VerifySigner: acceptSigner,
 		PrepareUpdate: func(ctx context.Context, source, dest string) (PreparedUpdate, error) {
 			ops := installation.SystemOperations()
 			ops.StopUI, ops.OpenUI = nil, nil
@@ -54,8 +59,12 @@ func TestServicePreparesAndPublishesRealInstallationCopy(t *testing.T) {
 	if _, err := svc.Install(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := TreeDigest(installed); err != nil || got != r.referenceDigest(t) {
-		t.Fatalf("published candidate differs: %v", err)
+	if got := BundleVersion(installed); got != "0.2.200" {
+		t.Fatalf("published version = %q", got)
+	}
+	content, err := os.ReadFile(filepath.Join(installed, "Contents/MacOS/fen"))
+	if err != nil || string(content) != "#!/bin/sh\necho Fennec 0.2.200\n#"+strings.Repeat("x", 32768)+"\n" {
+		t.Fatalf("published executable differs: %v", err)
 	}
 }
 
@@ -196,12 +205,12 @@ func TestManualDownloadURL(t *testing.T) {
 func (p *preparedFixture) Close() { p.closed++ }
 
 func TestServiceIsNotReadyUntilPreparedCandidateFinishes(t *testing.T) {
-	r := newComponentRelease(t, "0.2.200", "build-1")
-	installed := installedFennec(t, "build-1", true)
+	r := newFullRelease(t)
+	installed := createInstalledFixtureBundle(t, t.TempDir(), "0.2.100")
 	entered, release := make(chan struct{}), make(chan struct{})
 	prepared := &preparedFixture{}
 	svc := NewService(Config{Bundle: installed, Current: "0.2.100", Arch: "arm64",
-		Feed: func() string { return r.srv.URL + "/latest" }, HTTPClient: r.srv.Client(), Transport: r.srv.Client().Transport,
+		Feed: func() string { return r.URL + "/latest" }, HTTPClient: r.Client(), Transport: r.Client().Transport,
 		VerifySigner: acceptSigner,
 		PrepareUpdate: func(ctx context.Context, source, dest string) (PreparedUpdate, error) {
 			if _, err := uninstall.BundleID(source); err != nil {
@@ -281,4 +290,31 @@ func TestServiceAppliesPreparedCandidateWithoutRestaging(t *testing.T) {
 			}
 		})
 	}
+}
+
+func acceptSigner(context.Context, string, string) error { return nil }
+
+func newFullRelease(t *testing.T) *httptest.Server {
+	t.Helper()
+	archive := createTestBundleZip(t, "0.2.200")
+	digest := sha256.Sum256(archive)
+	name := AppAssetName("0.2.200", "arm64")
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		switch request.URL.Path {
+		case "/latest":
+			_ = json.NewEncoder(writer).Encode(map[string]any{
+				"tag_name": "v0.2.200",
+				"html_url": server.URL + "/release/v0.2.200",
+				"assets":   []map[string]any{{"name": name, "browser_download_url": server.URL + "/app.zip", "size": len(archive), "digest": fmt.Sprintf("sha256:%x", digest)}},
+			})
+		case "/app.zip":
+			_, _ = writer.Write(archive)
+		default:
+			t.Errorf("unexpected update request: %s", request.URL.Path)
+			http.NotFound(writer, request)
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
 }

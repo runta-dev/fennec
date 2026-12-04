@@ -11,5 +11,5 @@ npm run dev   # http://127.0.0.1:5188
 ```
 
 Useful routes: `#agent-a3` (a session), `#new-session`,
-`#settings-fennec-general` (also `-knowledge`, `-queue`, `-agents`), `#new`
+`#settings-fennec-general` (also `-knowledge`, `-execution`, `-agents`), `#new`
 (composer with a draft).

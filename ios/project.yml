@@ -7,7 +7,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.1.110"
+    MARKETING_VERSION: "0.1.126"
     CURRENT_PROJECT_VERSION: "1"
     DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
@@ -24,13 +24,15 @@ targets:
       properties:
         com.apple.developer.applesignin:
           - Default
+        # FEN-830: APNs. Export for TestFlight/App Store rewrites it to
+        # production; Debug and simulator builds use the sandbox.
+        aps-environment: development
     sources:
       - path: Fennec
       - path: ../desktop/assets/icons/archive.svg
         buildPhase: resources
       - path: ../desktop/assets/icons/routine-progress.svg
         buildPhase: resources
-      - path: ../desktop/assets/icons/routine-alignment.svg
         buildPhase: resources
       - path: ../desktop/assets/icons/routine-recovery.svg
         buildPhase: resources

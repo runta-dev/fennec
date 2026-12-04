@@ -68,37 +68,14 @@ func StageBundle(ctx context.Context, transport http.RoundTripper, rel *Release,
 	if arch == "" {
 		arch = TargetArch()
 	}
-	staged, _, err := stageReleaseBundle(ctx, transport, rel, bundle, arch, PlanUpdate(rel, bundle, arch), opts, verifySigner)
-	return staged, err
-}
-
-// stageReleaseBundle assembles the release from components when plan says some can
-// be reused, and from the full archive otherwise or when that fails for any
-// reason other than the network or cancellation. It returns the staged
-// payload and the components reused from bundle.
-func stageReleaseBundle(ctx context.Context, transport http.RoundTripper, rel *Release, bundle, arch string, plan UpdatePlan, opts progressOptions, verifySigner func(ctx context.Context, installedBundle, candidateBundle string) error) (string, []string, error) {
 	if verifySigner == nil {
 		verifySigner = VerifySameSigner
 	}
 	root := stagingRoot(bundle)
-	if plan.Components && rel.Components != nil {
-		var reused []string
-		staged, err := stageAttempt(ctx, root, bundle, opts, verifySigner, func() (string, error) {
-			app, used, err := stageComponents(ctx, transport, rel, bundle, root, plan, opts)
-			reused = used
-			return app, err
-		})
-		if err == nil {
-			return staged, reused, nil
-		}
-		if ctx.Err() != nil || IsNetworkError(err) {
-			return "", nil, err
-		}
-	}
 	assetName := AppAssetName(rel.Version, arch)
 	asset, ok := rel.Assets[assetName]
 	if !ok {
-		return "", nil, fmt.Errorf("release %s has no %s asset", rel.Version, assetName)
+		return "", fmt.Errorf("release %s has no %s asset", rel.Version, assetName)
 	}
 	staged, err := stageAttempt(ctx, root, bundle, opts, verifySigner, func() (string, error) {
 		zipPath := filepath.Join(root, assetName)
@@ -115,7 +92,7 @@ func stageReleaseBundle(ctx context.Context, transport http.RoundTripper, rel *R
 		_ = os.Remove(zipPath)
 		return filepath.Join(unpackDir, "Fennec.app"), nil
 	})
-	return staged, nil, err
+	return staged, err
 }
 
 // stageAttempt runs assemble in a fresh staging root, checks the assembled

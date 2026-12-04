@@ -23,49 +23,34 @@ import (
 
 var watcherTool = map[string]any{
 	"name": "watcher",
-	"description": "Manage cloud-script Monitors; see Your watchers for policy. Scripts may exit and repeat or run continuously, in any installed language. " +
+	"description": "Manage cloud-script Monitors (see Your watchers). " +
 		board.TriggerProtocol + " " +
-		"list: monitors, fires, pending proposals and stopped/rejected reasons; read before creating. show: script/state/log tail. create: starts without approval and posts a notice; actual action depends on first/events/script conditions, not necessarily immediately. update: run/files/every changes require approval; metadata (title/what/icon/why/expect/note) applies immediately. retire: propose retirement (name, why). update logic for board-patrol proposes a version; ingestion outcomes shows earlier versions, which can be proposed again. reason: save rejection/stop feedback to knowledge (proposal message id, text). login_blocked: during a service setup wake, record without posting that no login entry can be offered yet (name, text, blocked_on); the reminder stays due and you are woken when it can be sent. Notices/cards are the message; do not repeat in post.",
+		"Actions: list (monitors/proposals/rejected), show (script/log), create (starts without approval, posts notice), update (run/files/every need approval; metadata applies at once), retire (propose), reason (save rejected/stopped feedback). Do not repeat notices/cards in post.",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"action":          map[string]any{"type": "string", "enum": []string{"list", "show", "create", "update", "retire", "reason", "login_blocked"}},
-			"proposal":        map[string]any{"type": "integer", "description": "reason: the rejected card's message id (#N)."},
-			"text":            map[string]any{"type": "string", "description": "reason: the person's reason, in their words. login_blocked: what keeps the login entry unavailable."},
-			"name":            map[string]any{"type": "string", "description": "show, create, update, retire: the trigger's id, lowercase with dashes, e.g. ci-main or fen-12-recheck."},
-			"service":         map[string]any{"type": "string", "description": "External service ID. All monitors for the same service share this ID and appear as one integration. Omit for ordinary monitoring."},
-			"service_title":   map[string]any{"type": "string", "description": "Short service display name, e.g. Discord or Google Account."},
-			"title":           map[string]any{"type": "string", "description": "create: a short name for people, in the person's language, e.g. \"Recheck FEN-12 tomorrow\"."},
-			"what":            map[string]any{"type": "string", "description": "create: when it fires, one plain phrase in the person's language, e.g. \"When CI fails on main\". The Monitors list shows it under the title."},
-			"icon":            map[string]any{"type": "string", "description": "create (update to redraw): the trigger's icon, an SVG you draw for it, shown beside its title. " + iconRules},
-			"connection":      map[string]any{"type": "string", "enum": []string{"connected", "reauth", "disconnected", "error"}, "description": "create, update: optional external-service connection state (connected, reauth, disconnected, error); applies immediately without approval."},
-			"connection_note": map[string]any{"type": "string", "description": "create, update: optional short note describing the current connection state (e.g. session active, awaiting login); applies immediately without approval."},
-			"connection_parts": map[string]any{"type": "array", "maxItems": board.MaxConnectionParts,
-				"description": "create, update: for a service whose parts connect separately, each part's state, e.g. [{\"name\": \"Bot\", \"state\": \"connected\"}, {\"name\": \"Personal DMs\", \"state\": \"reauth\"}]. Names are short nouns in the person's language; Monitors shows each part's state (\"Bot online, Personal DMs awaiting login\") and connection follows from them. [] removes the split (connection stays until changed).",
-				"items": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"name", "state"},
-					"properties": map[string]any{
-						"name":  map[string]any{"type": "string"},
-						"state": map[string]any{"type": "string", "enum": []string{"connected", "reauth", "disconnected", "error"}},
-					}}},
-			"blocked_on": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "login_blocked: the thread numbers (e.g. 559) that will provide the missing login entry."},
-			"run":        map[string]any{"type": "string", "description": "create, update: the command that starts it, run with sh -c in its folder (where files are), e.g. a bash one-liner, `python3 check.py`, `node watch.js`, or `test -x ./w || go build -o w main.go; exec ./w`. May be left out when files has one file with a #! line."},
+			"action":   map[string]any{"type": "string", "enum": []string{"list", "show", "create", "update", "retire", "reason"}},
+			"proposal": map[string]any{"type": "integer", "description": "reason: rejected card message id (#N)."},
+			"text":     map[string]any{"type": "string", "description": "reason: person's reason in their words."},
+			"name":     map[string]any{"type": "string", "description": "show/create/update/retire: lowercase-dashed id."},
+			"title":    map[string]any{"type": "string", "description": "create: short title in person's language."},
+			"what":     map[string]any{"type": "string", "description": "create: plain phrase for when it fires (person's language)."},
+			"icon":     map[string]any{"type": "string", "description": "create/update: SVG icon. " + iconRules},
+			"run":      map[string]any{"type": "string", "description": "create/update: sh -c start command in script dir (optional if single #! file)."},
 			"files": map[string]any{"type": "object", "additionalProperties": map[string]any{"type": "string"},
-				"description": "create, update: the script's source files, by name (e.g. {\"check.py\": \"#!/usr/bin/env python3\\n…\"}); at most 8 files, 32 KB in all. On update, the files given replace all of them."},
-			"every": map[string]any{"type": "string", "description": "create, update: optional, for a check that exits: start it again this long after it exits (e.g. 10m, 6h, at least 1m; default 10m; the script's own NEXT wins). Its runs are also cut off after half of it (1–5 min). Leave it out for a process that keeps running."},
-			"note":  map[string]any{"type": "string", "description": "create, update: what you want to do when it fires; it is given back to you with every fire."},
-			"why":   map[string]any{"type": "string", "description": "create, update, retire: why, for the person, in their language, one or two sentences; the notice or card shows it."},
-			"from":  map[string]any{"type": "string", "description": "create: the thread this trigger was learned from, when it makes a one-off request standing (the one-off request itself, e.g. the \"fix CI\" thread just filed; while it is open a fix trigger files nothing and takes over once it is done); the notice names it."},
-			"focus": map[string]any{"type": "string", "description": "create, update: the approved AGENDA.md KR this monitor measures, including its stable O·KR identifier and KR line, e.g. O1·KR1 Latency: 600 ms → 200 ms. Read the current value and fire when it changes. Update only the current reading, preserving target, baseline and units."},
+				"description": "create/update: script files map (<=8 files, <=32 KB total; replaces all on update)."},
+			"every": map[string]any{"type": "string", "description": "create/update: repeat interval after exit (e.g. 10m, 6h; >=1m, default 10m; omit for long-running)."},
+			"note":  map[string]any{"type": "string", "description": "create/update: what to do on fire (returned with each fire)."},
+			"why":   map[string]any{"type": "string", "description": "create/update/retire: 1–2 sentences in person's language shown on notice/card."},
+			"from":  map[string]any{"type": "string", "description": "create: source thread ref when making a one-off request standing."},
 			"fix": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"title"},
-				"description": "create: make it a standing fix. When it fires, a thread to fix what it reported is filed at once (you are not woken), unless one of its threads already works on the same failure; a failure that comes back after its thread was done is filed again. Each fire's failures (or its summary) are the failures; its link and detail go into the thread, so put what the fixing agent needs there (the failing run's link, the failed jobs and log lines).",
+				"description": "create: standing fix—files a fix thread directly on fire (no wake) unless an open thread covers the same failure.",
 				"properties": map[string]any{
-					"title": map[string]any{"type": "string", "description": "the filed threads' title, in the person's language, e.g. \"Fix CI on main\"."},
-					"brief": map[string]any{"type": "string", "description": "what the fixing agent should do beyond the listed failures (how to verify, where to push)."},
-					"known": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "failures already known (e.g. agents reported them failing on main), one line each with where (FEN-450); its first thread includes them."},
+					"title": map[string]any{"type": "string", "description": "Filed thread title (person's language)."},
+					"brief": map[string]any{"type": "string", "description": "Extra instructions (verify, push)."},
+					"known": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Already-known failures (one line each)."},
 				}},
-			"expect": map[string]any{"type": "string", "description": "create, update: roughly how often you expect it to fire, in the person's language, e.g. \"about once, tomorrow\"."},
-			"logic": map[string]any{"type": "object",
-				"description": "update, name=board-patrol: its whole stuck logic, e.g. {\"stuck\": {\"after\": \"20m\", \"command_running\": \"longer\", \"command_after\": \"90m\", \"slow\": [{\"words\": [\"profil\", \"CPU\"], \"after\": \"1h\", \"why\": \"profiling runs are silent for long\"}]}}. after: no output this long means stuck; command_running: what a command still running changes (same, longer = stuck only after command_after, skip = never stuck while it runs); slow: kinds of threads, by words in their title, that may be silent longer."},
+			"expect": map[string]any{"type": "string", "description": "create/update: expected fire frequency (person's language)."},
 		},
 		"required":             []string{"action"},
 		"additionalProperties": false,
@@ -73,17 +58,11 @@ var watcherTool = map[string]any{
 }
 
 type watcherInput struct {
-	Service                                                                                  string                  `json:"service"`
-	ServiceTitle                                                                             string                  `json:"service_title"`
-	ConnectionParts                                                                          *[]board.ConnectionPart `json:"connection_parts"`
-	BlockedOn                                                                                []int                   `json:"blocked_on"`
-	Action, Name, Title, What, Icon, Connection, Every, Why, Expect, Text, From, Note, Focus string
-	ConnectionNote                                                                           string `json:"connection_note"`
-	Run                                                                                      *string
-	Files                                                                                    map[string]string
-	Fix                                                                                      *board.FixRule
-	Proposal                                                                                 int
-	Logic                                                                                    json.RawMessage
+	Action, Name, Title, What, Icon, Every, Why, Expect, Text, From, Note string
+	Run                                                                   *string
+	Files                                                                 map[string]string
+	Fix                                                                   *board.FixRule
+	Proposal                                                              int
 }
 
 func (t Tools) watcher(raw json.RawMessage) (string, error) {
@@ -137,17 +116,6 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 		}
 		return fmt.Sprintf("Monitor %s added (watcher action=show name=%s shows its log). Notice #%d tells the person; they manage it from Monitors. Its first run follows its configured timing and conditions. Don't repeat it in a post.", w.Name, w.Name, m.ID) + drew, nil
 	case "update":
-		if len(in.Logic) > 0 && string(in.Logic) != "null" {
-			// FEN-442: a new version of a built-in watcher's logic.
-			if strings.TrimSpace(in.Why) == "" {
-				return "", errors.New("a logic change needs why, for the card: the outcomes it rests on")
-			}
-			m, err := t.Store.ProposeWatcherLogic(t.Project, name, in.Logic, in.Why, seen)
-			if err != nil {
-				return "", err
-			}
-			return fmt.Sprintf("Proposal card #%d posted; %s keeps its current logic (v%d) until the person approves the change. Don't repeat it in a post.", m.ID, name, m.Proposal.Logic.From), nil
-		}
 		cur := f.Find(name)
 		if cur == nil || cur.State != board.WatcherActive {
 			return "", fmt.Errorf("no active watcher %q (action=list)", name)
@@ -208,13 +176,9 @@ func (t Tools) watcher(raw json.RawMessage) (string, error) {
 			return "", err
 		}
 		return fmt.Sprintf("Saved the reason on card #%d and in the project's knowledge.", in.Proposal), nil
-	case "login_blocked":
-		if err := t.Store.BlockRoutineLogin(t.Project, name, in.Text, in.BlockedOn); err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("Recorded the blocker for %s; no reminder counted. You are woken again when the blocking threads finish (else within an hour).", name), nil
+
 	}
-	return "", errors.New("action is list, create, update, retire, reason or login_blocked")
+	return "", errors.New("action is list, create, update, retire, reason")
 }
 
 // apply sets the fields given on w. A script (run, files) makes it a
@@ -227,20 +191,10 @@ func (in watcherInput) apply(w *board.Watcher) error {
 		}
 	}
 	set(&w.Title, in.Title)
-	set(&w.Service, in.Service)
-	set(&w.ServiceTitle, in.ServiceTitle)
 	set(&w.What, in.What)
-	if state := strings.TrimSpace(in.Connection); state != "" && in.ConnectionParts == nil {
-		w.SetConnection(strings.ToLower(state))
-	}
-	set(&w.ConnectionNote, in.ConnectionNote)
-	if in.ConnectionParts != nil {
-		w.ConnectionParts = append([]board.ConnectionPart(nil), (*in.ConnectionParts)...)
-	}
 	set(&w.Why, in.Why)
 	set(&w.Expect, in.Expect)
 	set(&w.From, in.From)
-	set(&w.Focus, in.Focus)
 	set(&w.Wake.Note, in.Note)
 	if in.Fix != nil {
 		fix := *in.Fix
@@ -288,7 +242,7 @@ func (t Tools) checkRef(w board.Watcher) error {
 // behaviourChanged: next watches, checks, wakes or retires differently.
 // iconRules is how the owner agent is told to draw a watcher's icon
 // (FEN-445): the desktop's own icon style.
-const iconRules = `One <svg viewBox="0 0 24 24"> of 1 to 6 simple shapes (path, circle, ellipse, rect, line, polyline, polygon) that says what it watches at a glance, e.g. a clock for a recheck later, a branch for CI, a document for a page. Line icon only, like Lucide: strokes with no fill (fill="none"), stroke="currentColor" or no stroke attribute, no colours, gradients, text, emoji, images, styles, scripts or links. Use the whole grid like the app's own icons: keep lines between about 1.5 and 22.5 (a round icon is a circle r=10.5 at 12,12; a square one about 19 wide), so it is as large as the icons beside it. The stroke width, caps and joins are set for you (1.85, i.e. 1.23 px at 16 px; round), so draw with clear gaps: nothing closer than 3 units. Under 4 KB.`
+const iconRules = `One <svg viewBox="0 0 24 24"> (<=4 KB), 1–6 shapes (path/circle/ellipse/rect/line/polyline/polygon), fill="none", stroke="currentColor" (no colors/text/emoji/images/scripts), bounds ~1.5–22.5, gaps >=3 (stroke-width 1.85 set for you).`
 
 // setIcon puts the icon the agent drew on w, rebuilt by the sanitizer, and
 // says what happened to it for the tool's answer: nothing when it passed
@@ -350,9 +304,6 @@ func listWatchers(f board.WatcherFile, loc *time.Location) string {
 		}
 		if w.From != "" {
 			fmt.Fprintf(&b, "Learned from %s.\n", w.From)
-		}
-		if w.Focus != "" {
-			fmt.Fprintf(&b, "Measures the milestone: %s\n", w.Focus)
 		}
 		if w.Activated != nil {
 			fmt.Fprintf(&b, "Active since %s; %d checks, %d wakes", stamp(*w.Activated, loc, "2006-01-02 15:04"), w.Stats.Checks, w.Stats.Wakes)

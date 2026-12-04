@@ -34,8 +34,9 @@ struct ScanSignInView: View {
                     VStack(spacing: 6) {
                         Label { Text(notice) } icon: { Image(systemName: "exclamationmark.circle").regularIconWeight() }
                             .font(.system(size: 14, weight: .medium))
-                            .padding(.horizontal, 14).frame(minHeight: 36)
-                            .glassEffect(.regular, in: Capsule())
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(14).frame(minHeight: 36)
+                            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16))
                         // What the provider said, for a screenshot; tap to show.
                         if notice == failure, let detail = auth.failureDetail {
                             if showDetail {

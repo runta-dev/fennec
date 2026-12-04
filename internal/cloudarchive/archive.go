@@ -1,4 +1,4 @@
-// Package cloudarchive exports a cloud computer's queues and sessions to one
+// Package cloudarchive exports a cloud computer's projects and sessions to one
 // archive file and imports it on another cloud computer (THI-165).
 //
 // The user moves their core assets by hand: export on the old computer, import
@@ -8,7 +8,7 @@
 //	manifest.json                       what the archive holds (read first)
 //	board/journal.json                  every board mutation (projects, requests)
 //	board/attachments/<sha256>.<ext>    request images
-//	board/knowledge/<queue>/<path>      each queue's knowledge bundle
+//	board/knowledge/<project>/<path>    each project's knowledge bundle
 //	board/knowledge/_global/<path>      the account's own knowledge (global TASTE.md)
 //	sessions/<id>/launch.json           ~/.local/fennec/launches/<id>.json
 //	sessions/<id>/workdir/<path>        ~/.fen/<id>, without build output
@@ -41,7 +41,7 @@ type Manifest struct {
 	Version    int       `json:"version"`
 	Created    time.Time `json:"created"`
 	SourceHome string    `json:"source_home"`
-	// Sessions is false for a queues-only archive.
+	// Sessions is false for a projects-only archive.
 	Sessions bool   `json:"sessions"`
 	Counts   Counts `json:"counts"`
 }

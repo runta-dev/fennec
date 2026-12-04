@@ -13,6 +13,7 @@ import (
 	"fennec/internal/builddispatch"
 	"fennec/internal/chatlog"
 	"fennec/internal/clipboardbridge"
+	"fennec/internal/clocksync"
 	"fennec/internal/cloudarchive"
 	"fennec/internal/cloudops"
 	"fennec/internal/commandstream"
@@ -25,7 +26,6 @@ import (
 	"fennec/internal/github"
 	"fennec/internal/hookbridge"
 	"fennec/internal/ingestion"
-	"fennec/internal/integration"
 	"fennec/internal/linear"
 	"fennec/internal/localssh"
 	"fennec/internal/magpieweb"
@@ -35,7 +35,6 @@ import (
 	"fennec/internal/preview"
 	"fennec/internal/project"
 	"fennec/internal/projecticon"
-	"fennec/internal/queuescheduler"
 	"fennec/internal/relayreport"
 	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/sensors"
@@ -43,7 +42,9 @@ import (
 	"fennec/internal/setup"
 	"fennec/internal/stackdump"
 	"fennec/internal/tailnet"
+	"fennec/internal/telemetry"
 	"fennec/internal/terminalstream"
+	"fennec/internal/threadrunner"
 	"fennec/internal/toolpath"
 	"fennec/internal/trafficbroker"
 	"fmt"
@@ -55,6 +56,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -68,7 +71,7 @@ func main() {
 	os.Exit(code)
 }
 
-var queueService queuescheduler.ServiceKeeper
+var threadService threadrunner.ServiceKeeper
 
 type prefixedInput struct {
 	io.Reader
@@ -163,8 +166,8 @@ func run() (int, error) {
 	}
 	// Requests start their agent in the write that files them (FEN-332):
 	// any command here that writes the board starts the session itself.
-	queueCommand := filepath.Join(home, ".local/fennec/bin/fennec-terminal") + " queue"
-	board.Launcher = queuescheduler.CloudLauncher(home, queueCommand)
+	threadCommand := filepath.Join(home, ".local/fennec/bin/fennec-terminal") + " thread"
+	board.Launcher = threadrunner.CloudLauncher(home, threadCommand)
 	if len(os.Args) == 2 && os.Args[1] == "sftp-stdio" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 		defer stop()
@@ -291,8 +294,10 @@ func run() (int, error) {
 		}
 		return 0, output.Flush()
 	}
-	if len(os.Args) >= 2 && os.Args[1] == "queue" {
-		board.RenderIcon = projecticon.FromSVG // `queue icon` (FEN-267)
+	if len(os.Args) >= 2 && os.Args[1] == "thread" {
+		board.RenderIcon = projecticon.FromSVG // `thread icon` (FEN-267)
+		// FEN-862: an agent started before run handles still gets the short form.
+		threadrunner.SetRunHandleFromTerminal(cloudruntime.NewLocalRuntime(home).Query, os.Args[2:])
 		err := board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
 		board.WaitLaunches()
 		return 0, err
@@ -315,46 +320,60 @@ func run() (int, error) {
 	if len(os.Args) > 1 && os.Args[1] == "owner-usage" {
 		return 0, ownerUsageCommand(os.Args[2:])
 	}
-	if len(os.Args) == 3 && os.Args[1] == "queue-service" {
+	if len(os.Args) == 3 && os.Args[1] == "thread-service" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
 		if os.Args[2] == "install" {
-			return 0, queuescheduler.EnsureService(ctx, home)
+			return 0, threadrunner.EnsureService(ctx, home)
 		}
 		if os.Args[2] != "run" {
-			return 1, fmt.Errorf("invalid queue service command")
+			return 1, fmt.Errorf("invalid thread service command")
 		}
-		release, err := queuescheduler.LockService(home)
-		if errors.Is(err, queuescheduler.ErrServiceRunning) {
-			log.Printf("queue scheduler: already running")
+		release, err := threadrunner.LockService(home)
+		if errors.Is(err, threadrunner.ErrServiceRunning) {
+			log.Printf("thread runner: already running")
 			return 0, nil
 		}
 		if err != nil {
 			return 1, err
 		}
 		defer release()
+		telemetry.Configure(telemetry.Options{Home: home, Client: "cloud", Version: terminalstream.ExecutableBuild().Version, Cloud: true})
+		defer func() {
+			flush, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			telemetry.Flush(flush)
+		}()
+		defer telemetry.Service(ctx)()
 		if err := setup.PruneTerminalBinaries(home); err != nil {
 			log.Printf("terminal build cleanup: %v", err)
 		}
 		// The always-on, single resident: it confines every session's
 		// compilers, also while no Mac is connected.
 		go cpusched.ContainBuilds(ctx, time.Second)
+		// Keep KVM cloud VMs synchronized via chrony + /dev/ptp_kvm even when
+		// outbound UDP 123 (NTP) is blocked (FEN-955).
+		go func() {
+			if err := clocksync.Ensure(ctx); err != nil {
+				log.Printf("clock sync: %v", err)
+			}
+		}()
 		store := board.Store{Home: home, Role: "cloud", FormSecrets: board.ConfiguredFormSecrets()}
-		executor := queuescheduler.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
-		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: queueCommand, OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}
+		executor := threadrunner.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
+		runner := threadrunner.Runner{Store: store, Executor: executor, Command: threadCommand, OnError: func(err error) { log.Printf("thread runner: %v", err) }}
 		// Prompts typed straight into a request's session join its thread (FEN-279).
-		scheduler.Typed = queuescheduler.NewTypedMirror(chatlog.Local(), filepath.Join(home, ".fen/board/typed"))
-		scheduler.Waits = chatlog.Local()
+		runner.Typed = threadrunner.NewTypedMirror(chatlog.Local(), filepath.Join(home, ".fen/board/typed"))
+		runner.Waits = chatlog.Local()
 		// Fennec's node and agent CLIs, for what the service starts.
 		os.Setenv("PATH", toolpath.Join(home, os.Getenv("PATH")))
 		// Ingestions (FEN-334): a supervisor runs each project's board
 		// patrol and judges its health; findings wake the owner agent.
-		supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store, Body: func(st ingestion.Status) string {
+		supervisor := &ingestion.Supervisor{Sink: threadrunner.BoardSink{Store: store, Body: func(st ingestion.Status) string {
 			p, _ := store.Project(st.Project)
 			return owner.HealthBody(st, p.Location())
 		}}}
-		go queuescheduler.RunPatrols(ctx, supervisor, store, executor.List, chatlog.Local())
-		// The main channel's owner agents (FEN-291) run beside the scheduler.
+		go threadrunner.RunPatrols(ctx, supervisor, store, executor.List, chatlog.Local())
+		// The main channel's owner agents (FEN-291) run beside the runner.
 		// They are their own module (internal/agents/owner, FEN-443): they
 		// get the board and the supervisor, nothing else, and call the
 		// model through Magpie only (FEN-314).
@@ -362,13 +381,10 @@ func run() (int, error) {
 			"email":  {Draft: email.DraftFromFields, Send: email.SendDraft},
 			"linear": linear.Sender(home),
 		}}
-		owner.Start(ctx, owner.Deps{
+		ownerDone := owner.Start(ctx, owner.Deps{
 			Board:      store,
 			Ingestions: supervisor,
 			Outbound:   &owner.Outbound{Draft: outbound.Draft, Send: outbound.Send},
-			IntegrationCall: func(ctx context.Context, service, action string, params map[string]any) (any, error) {
-				return integration.Call(ctx, home, service, action, params)
-			},
 			DiscordReply: func(ctx context.Context, channelID, mentionUserID, replyToMessageID, text string) error {
 				return discord.ReplyWithConfig(ctx, home, channelID, mentionUserID, replyToMessageID, text)
 			},
@@ -394,7 +410,11 @@ func run() (int, error) {
 				return res.CommentID, res.Link, nil
 			},
 		})
-		scheduler.Run(ctx)
+		runner.Run(ctx)
+		select {
+		case <-ownerDone:
+		case <-time.After(5 * time.Second):
+		}
 		return 0, nil
 	}
 	if len(os.Args) >= 2 && (os.Args[1] == "reply" || os.Args[1] == "request") {
@@ -474,7 +494,7 @@ func run() (int, error) {
 		}
 		os.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, cancel, receivedSignal := signalContext(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 	if len(os.Args) == 3 && os.Args[1] == "magpie-service" {
 		switch os.Args[2] {
@@ -670,7 +690,36 @@ func run() (int, error) {
 		defer sharedOutput.Close()
 		panel := &magpieweb.Cloud{}
 		defer panel.Close()
-		return 0, terminalstream.ServeWithSockets(ctx, input, sharedOutput, func(ctx context.Context, request cloudruntime.LocalLaunch) (cloudruntime.LocalTerminal, *exec.Cmd, error) {
+		serveLogPath := filepath.Join(home, ".local/fennec/diagnostics/terminal-serve.log")
+		peer := servePeerFromEnv()
+		pid := os.Getpid()
+		build := terminalstream.ExecutableBuild()
+		terminalstream.AppendServeLog(serveLogPath, fmt.Sprintf("terminal-serve started: pid=%d peer=%s build=%s", pid, peer, build.Version))
+		serveCtx := terminalstream.WithServeObserver(ctx, func(info terminalstream.ServeCloseInfo) {
+			closer, reason := info.Closer, info.Reason
+			if closer == "signal" {
+				switch receivedSignal() {
+				case syscall.SIGHUP:
+					closer, reason = "peer_or_gateway", "sighup"
+				case syscall.SIGTERM:
+					closer, reason = "server", "signal_sigterm"
+				case os.Interrupt:
+					closer, reason = "server", "signal_sigint"
+				}
+			}
+			device := info.Device
+			if device == "" {
+				device = "-"
+			}
+			terminalstream.AppendServeLog(serveLogPath, fmt.Sprintf(
+				"terminal-serve ended: pid=%d peer=%s device=%s duration=%s closer=%s reason=%s last_recv=%s last_send=%s rx_frames=%d tx_frames=%d active_sessions=%d relay_sessions=%d err=%v",
+				pid, peer, device, info.Duration, closer, reason,
+				terminalstream.FormatDiagnosticTime(info.LastRecvAt, info.EndedAt),
+				terminalstream.FormatDiagnosticTime(info.LastSendAt, info.EndedAt),
+				info.RxFrames, info.TxFrames, info.ActiveSessions, info.RelaySessions, info.Err,
+			))
+		})
+		return 0, terminalstream.ServeWithSockets(serveCtx, input, sharedOutput, func(ctx context.Context, request cloudruntime.LocalLaunch) (cloudruntime.LocalTerminal, *exec.Cmd, error) {
 			terminal, err := runtime.Launch(ctx, request)
 			if err != nil {
 				return terminal, nil, err
@@ -698,17 +747,17 @@ func run() (int, error) {
 				return computer.DialService(ctx, home)
 			}
 			if target == terminalstream.SocketBoard {
-				// Without systemd nothing restarts an exited scheduler, so
+				// Without systemd nothing restarts an exited runner, so
 				// check its run lock on every board connection.
 				// Under systemd, re-ensure only when the binary link moved.
 				var err error
-				if queuescheduler.Systemd() {
-					err = queueService.Ensure(ctx, home)
+				if threadrunner.Systemd() {
+					err = threadService.Ensure(ctx, home)
 				} else {
-					err = queuescheduler.EnsureService(ctx, home)
+					err = threadrunner.EnsureService(ctx, home)
 				}
 				if err != nil {
-					return nil, fmt.Errorf("queue scheduler startup failed: %w", err)
+					return nil, fmt.Errorf("thread runner startup failed: %w", err)
 				}
 				return (board.Store{Home: home, Role: "cloud"}).Dial(ctx)
 			}
@@ -767,4 +816,35 @@ func serveMode(arguments []string) (bool, error) {
 		return false, fmt.Errorf("terminal protocol incompatible")
 	}
 	return len(arguments) == 2 && arguments[0] == "serve-initial", nil
+}
+
+func signalContext(signals ...os.Signal) (context.Context, context.CancelFunc, func() os.Signal) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, signals...)
+	var caught atomic.Value
+	go func() {
+		select {
+		case sig := <-ch:
+			caught.Store(sig)
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	stop := func() {
+		signal.Stop(ch)
+		cancel()
+	}
+	return ctx, stop, func() os.Signal {
+		sig, _ := caught.Load().(os.Signal)
+		return sig
+	}
+}
+
+func servePeerFromEnv() string {
+	fields := strings.Fields(os.Getenv("SSH_CONNECTION"))
+	if len(fields) >= 2 {
+		return net.JoinHostPort(fields[0], fields[1])
+	}
+	return "-"
 }

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -73,5 +74,72 @@ func TestAnsweredComputerStates(t *testing.T) {
 		if channel.Messages[0].Computer.State != "done" {
 			t.Fatalf("decision %s left screen active", state)
 		}
+	}
+}
+
+func TestPostComputerRetiresEarlierActiveScreen(t *testing.T) {
+	store, project := watcherProject(t)
+	firstID := strings.Repeat("a", 32)
+	secondID := strings.Repeat("b", 32)
+	first, err := store.PostComputer(project.ID, "Sign in to Stripe", firstID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := store.PostComputer(project.ID, "Sign in to Metronome", secondID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstState, err := store.ComputerState(project.ID, firstID); err != nil || firstState != "done" {
+		t.Fatalf("earlier screen state = %q, err = %v; want done", firstState, err)
+	}
+	if secondState, err := store.ComputerState(project.ID, secondID); err != nil || secondState != "active" {
+		t.Fatalf("latest screen state = %q, err = %v; want active", secondState, err)
+	}
+	channel, err := store.Main(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	delta := channel.After(first.ID)
+	if len(delta.Messages) != 2 || delta.Messages[0].ID != first.ID || delta.Messages[0].Computer.State != "done" || delta.Messages[1].ID != second.ID || delta.Messages[1].Computer.State != "active" {
+		t.Fatalf("incremental read did not deliver retired and active screens: %+v", delta.Messages)
+	}
+}
+
+func TestStaleThreadClosesActiveComputerAndDecision(t *testing.T) {
+	store := testStore(t)
+	project, request := needsYouRequest(t, store, "Sign in to Stripe")
+	firstID := strings.Repeat("c", 32)
+	screen, err := store.PostComputerForThread(project.ID, "Sign in to Stripe", firstID, request.Number)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Change(project.ID, request.Number, Resolved); err != nil {
+		t.Fatal(err)
+	}
+	channel, err := store.Main(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if channel.Messages[0].ID != screen.ID || channel.Messages[0].Computer.State != "done" {
+		t.Fatalf("resolved thread left standalone screen active: %+v", channel.Messages[0].Computer)
+	}
+
+	proj2, req2 := needsYouRequest(t, store, "Sign in to Metronome")
+	secondID := strings.Repeat("d", 32)
+	screen2, err := store.PostComputer(proj2.ID, "Sign in to Metronome", secondID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.PostDecision(proj2.ID, req2.Number, "Sign in to Metronome", Decision{Kind: DecisionAction, Reply: "Done", Entry: &ActionEntry{ComputerMessage: screen2.ID}}, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.FollowUp(proj2.ID, req2.Number, "person", "Skip Metronome", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Main(proj2.ID); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := store.ComputerState(proj2.ID, secondID); err != nil || state != "done" {
+		t.Fatalf("steered thread left decision screen active: state=%q err=%v", state, err)
 	}
 }

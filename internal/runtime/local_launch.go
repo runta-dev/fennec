@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	agents "fennec/internal/agentcmd"
+	"fennec/internal/board"
 	"fennec/internal/clipboardbridge"
 	"fennec/internal/cpusched"
 	"fennec/internal/gateway"
 	"fennec/internal/hookbridge"
 	"fennec/internal/setup"
+	"fennec/internal/toolpath"
 	"fmt"
 	"maps"
 	"os"
@@ -39,10 +41,14 @@ type LocalLaunch struct {
 	// agents in PromptAgents take it.
 	Prompt string `json:"prompt,omitempty"`
 	// Labels are put on the terminal as it starts, beside fennec.session and
-	// fennec.agent: a thread's fennec.queue and fennec.request (FEN-749), so
+	// fennec.agent: a thread's fennec.project and fennec.request (FEN-749), so
 	// no listing shows a thread's session as one outside every project
 	// before the scheduler labels it. Only LaunchLabels keys are kept.
 	Labels map[string]string `json:"labels,omitempty"`
+	// ThreadRun is the board.RunHandle of the thread run this agent starts for
+	// (FEN-862). It reaches the agent as board.RunHandleEnv, with
+	// fennec-terminal on its PATH, so its thread commands take the short form.
+	ThreadRun string `json:"thread_run,omitempty"`
 	// Background: no person is at this run's terminal (a program ran the
 	// agent command with no terminal attached, such as Codex's app-server
 	// updater). Clients leave it out of the sessions they list (FEN-773).
@@ -66,7 +72,7 @@ func shellCommand(home string) ([]string, string) {
 
 // LaunchLabels are the labels a launch may set besides fennec.session and
 // fennec.agent.
-var LaunchLabels = map[string]bool{"fennec.queue": true, "fennec.request": true}
+var LaunchLabels = map[string]bool{"fennec.project": true, "fennec.request": true, "fennec.mac_device": true, "fennec.mac_wait": true}
 
 // LoginLabel marks a native sign-in terminal, which is not a session the
 // person works in (FEN-749: clients leave it out of Other Sessions).
@@ -142,12 +148,13 @@ func (request LocalLaunch) Validate() error {
 	if err := hookbridge.ValidateBindings(request.Hooks); err != nil {
 		return err
 	}
-	// Sessions started from the iPhone have no Mac starting directory.
-	if !sessionIDPattern.MatchString(request.ID) || !regexp.MustCompile(`^[a-f0-9]{8,64}$`).MatchString(request.Device) ||
+	// Cloud sessions started without a paired Mac have neither its starting
+	// directory nor its device ID.
+	if !sessionIDPattern.MatchString(request.ID) || request.Device != "" && !regexp.MustCompile(`^[a-f0-9]{8,64}$`).MatchString(request.Device) ||
 		(request.LocalDirectory != "" && !filepath.IsAbs(request.LocalDirectory)) || strings.ContainsAny(request.LocalDirectory, "\x00\r\n") {
 		return fmt.Errorf("invalid local session identity")
 	}
-	if !map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}[request.Agent] && request.Agent != ShellAgent {
+	if !map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "agy": true}[request.Agent] && request.Agent != ShellAgent {
 		return fmt.Errorf("unsupported agent")
 	}
 	// A shell takes nothing an agent does (FEN-749).
@@ -293,13 +300,6 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 				return LocalTerminal{}, err
 			}
 		}
-		if request.Agent == "inkwell" {
-			// inkwell reads its server from ~/.inkwell/config.json; point a missing
-			// one at the Magpie gateway, as Magpie does for the agents it wires.
-			if err := setup.PrepareInkwell(ctx, runtime.Home); err != nil {
-				return LocalTerminal{}, err
-			}
-		}
 		if request.Agent == "claude" && !request.NativeLogin {
 			// Fennec made this folder: trust it, as Claude Code otherwise stops
 			// at "Quick safety check" (and, on a fresh profile, at its theme
@@ -418,7 +418,12 @@ func (runtime *LocalRuntime) Launch(ctx context.Context, request LocalLaunch) (L
 			return LocalTerminal{}, err
 		}
 		bin, _ := clipboardbridge.Bin(runtime.Home, request.ID)
-		command = append([]string{"env", clipboardbridge.SessionEnv + "=" + request.ID, "XDG_SESSION_TYPE=wayland", "PATH=" + bin + ":" + os.Getenv("PATH")}, command...)
+		command = append([]string{"env", clipboardbridge.SessionEnv + "=" + request.ID, "XDG_SESSION_TYPE=wayland", "PATH=" + bin + ":" + toolpath.Join(runtime.Home, os.Getenv("PATH"))}, command...)
+	}
+	if request.ThreadRun != "" && !request.NativeLogin {
+		// Outermost. Herdr's server keeps the PATH it started with, so name
+		// fennec-terminal's folder here too, not only in toolpath.
+		command = append([]string{"env", board.RunHandleEnv + "=" + request.ThreadRun, "PATH=" + toolpath.Join(runtime.Home, os.Getenv("PATH"))}, command...)
 	}
 	if err := ctx.Err(); err != nil {
 		return LocalTerminal{}, err

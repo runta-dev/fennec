@@ -39,25 +39,18 @@ impl Render for Root {
         // bench::frame_end stops it.
         crate::bench::frame_start();
         crate::bench::count(&crate::bench::WINDOW);
-        // FEN-392 off (bench.rs): the window's view renders on every frame.
-        let cached = panes::cached() && !crate::bench::old_idle();
         let (overlay, motion) = self.app.update(cx, |w, cx| (w.overlay_open(), w.motion_entity(cx)));
-        let at_root = cached && !overlay;
+        let at_root = !overlay;
         // FEN-464: with nothing over the panes, macOS draws a focused input's
         // caret natively (`native_motion`), so its blink draws no frames. The
         // inputs read this when they paint: the window draws again on a change.
-        let caret = cfg!(target_os = "macos") && at_root && !crate::bench::no_native() && !crate::bench::gpui_caret();
+        let caret = cfg!(target_os = "macos") && at_root;
         if at_root != motion_layer::at_root() || caret != native_caret::enabled() {
             motion_layer::set_at_root(at_root);
             native_caret::set_enabled(caret);
             self.app.update(cx, |_, cx| cx.notify());
         }
-        let app = if cached {
-            self.app.clone().cached(StyleRefinement::default().size_full()).into_any_element()
-        } else {
-            // Measuring the old way (bench.rs): drawn on every frame.
-            div().size_full().child(self.app.clone()).into_any_element()
-        };
+        let app = self.app.clone().cached(StyleRefinement::default().size_full()).into_any_element();
         div()
             .relative()
             .size_full()
@@ -82,9 +75,14 @@ impl FennecWindow {
     /// the panes. The Sessions summary doesn't count: it sits beside the
     /// list, over the channel. FEN-430 lifts a sliding card only when false.
     pub(crate) fn covers_panes(&self) -> bool {
-        self.prefix
+        self.covers_inline_computers()
             || !self.leaving.is_empty()
             || self.context_menu.is_some()
+    }
+
+    pub(super) fn covers_inline_computers(&self) -> bool {
+        self.prefix
+            || self.leaving.iter().any(|leaving| leaving.covers_inline_computers())
             || self.new_project.is_some()
             || self.session_modal.is_some()
             || self.ingestion_modal.is_some()

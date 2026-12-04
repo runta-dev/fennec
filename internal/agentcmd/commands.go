@@ -27,7 +27,3 @@ func IsCursorCLI(path string) bool {
 // agy is one by choice: Magpie would serve it by reverse-proxying Google's Gemini
 // service, which can get the Google account suspended (THI-123).
 func NativeOnly(id string) bool { return id == "cursor" || id == "agy" }
-
-// GatewayOnly agents have no account of their own: inkwell runs on whatever model
-// its config names, which Fennec points at the Magpie gateway.
-func GatewayOnly(id string) bool { return id == "inkwell" }

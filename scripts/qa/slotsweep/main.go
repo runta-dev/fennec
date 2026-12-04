@@ -35,7 +35,7 @@ type Run struct {
 	Finished *time.Time `json:"finished"`
 }
 
-// Thread is the part of `fennec-terminal queue read` the sweeper needs.
+// Thread is the part of `fennec-terminal thread read` the sweeper needs.
 type Thread struct {
 	Number int   `json:"number"`
 	Runs   []Run `json:"runs"`
@@ -129,7 +129,7 @@ func (s sweeper) sweep() error {
 		if n == 0 {
 			continue
 		}
-		raw, err := s.run(s.terminal, "queue", "read", s.project, strconv.Itoa(n))
+		raw, err := s.run(s.terminal, "thread", "read", s.project, strconv.Itoa(n))
 		if err != nil {
 			// Unknown is not ended: never reclaim on a failed lookup.
 			fmt.Fprintf(os.Stderr, "slotsweep: %s held by %s: cannot read thread: %v\n", lease.Slot, lease.Holder, err)
@@ -171,6 +171,8 @@ func main() {
 	project := flag.String("project", "fennec-c98514", "board project whose threads hold slots")
 	prefix := flag.String("prefix", "FEN", "thread key prefix of that project")
 	dryRun := flag.Bool("dry-run", false, "print what would be reclaimed")
+	sweepArtifacts := flag.Bool("sweep-artifacts", true, "remove ended-thread worktrees, caches, and shutdown simulators on the worker")
+	artifactGrace := flag.Duration("artifact-grace", 30*time.Minute, "wait this long after a thread's last run finishes before removing its worker artifacts")
 	flag.Parse()
 	s := sweeper{
 		ssh:      []string{"ssh", "-o", "ControlMaster=no", "-o", "ControlPath=none", "-o", "BatchMode=yes", "-o", "ConnectTimeout=20", *worker},
@@ -181,8 +183,18 @@ func main() {
 		dryRun:   *dryRun,
 		run:      run,
 	}
+	failed := false
 	if err := s.sweep(); err != nil {
 		fmt.Fprintln(os.Stderr, "slotsweep:", err)
+		failed = true
+	}
+	if *sweepArtifacts {
+		if err := s.sweepArtifacts(time.Now(), *artifactGrace); err != nil {
+			fmt.Fprintln(os.Stderr, "slotsweep artifacts:", err)
+			failed = true
+		}
+	}
+	if failed {
 		os.Exit(1)
 	}
 }

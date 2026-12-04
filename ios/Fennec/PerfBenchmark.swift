@@ -185,17 +185,17 @@ final class PerfFixtureBoard {
         self.nextRequestNumber = nextRequestNumber
     }
 
-    func attach(to store: QueueStore) {
+    func attach(to store: ProjectStore) {
         store.boardCaller = { [weak self] method, path, body in
-            guard let self else { throw QueueError.demo }
+            guard let self else { throw ProjectError.demo }
             return try await self.handle(method: method, path: path, body: body)
         }
         store.knowledgeReader = { [weak self] path in
-            guard let self else { throw QueueError.demo }
+            guard let self else { throw ProjectError.demo }
             return try await self.handle(method: "GET", path: path, body: nil)
         }
         store.agendaWriter = { [weak self] path in
-            guard let self else { throw QueueError.demo }
+            guard let self else { throw ProjectError.demo }
             return try await self.handle(method: "POST", path: path, body: [:])
         }
     }
@@ -220,7 +220,7 @@ final class PerfFixtureBoard {
                 break
             }
         }
-        let wireBytes = FennecmobileBoardResponseWireSize(method, responseData)
+        let wireBytes = Self.modeledWireSize(method: method, data: responseData)
         delayMs += networkProfile.simulatedDelayMs(
             requestBytes: requestBytes,
             responseBytes: wireBytes,
@@ -235,39 +235,100 @@ final class PerfFixtureBoard {
         return responseData
     }
 
+    private static func modeledWireSize(method: String, data: Data) -> Int {
+        guard method == "GET", !data.isEmpty else { return data.count }
+        if let compressed = try? (data as NSData).compressed(using: .zlib) {
+            return compressed.length + 18
+        }
+        return data.count
+    }
+
     private func resolve(method: String, path: String, body: Any?) throws -> Data {
-        if method == "GET", path.hasSuffix("?view=mobile") {
-            if let cached = mobileResponses[path] { return cached }
-            let base = String(path.split(separator: "?")[0])
-            let object: Any
-            if let rawObj = rawResponses[base] {
-                object = rawObj
-            } else if let data = responseData(for: base) {
-                object = try JSONSerialization.jsonObject(with: data)
-            } else {
-                throw URLError(.fileDoesNotExist)
-            }
-            func project(_ request: [String: Any]) -> [String: Any] {
-                var request = request
-                if let runs = request["runs"] as? [[String: Any]] {
-                    request["runs"] = runs.map { run in run.filter { $0.key != "input_uids" && $0.key != "input_after" } }
+        if method == "GET", path.contains("?"),
+           let components = URLComponents(string: "http://board.fennec" + path) {
+            let query = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value ?? "") })
+            let mobile = query["view"] == "mobile"
+            let paged = query["paged"] == "1"
+            if mobile || paged {
+                if let cached = mobileResponses[path] { return cached }
+                let base = components.path
+                let object: Any
+                if let rawObj = rawResponses[base] {
+                    object = rawObj
+                } else if let data = responseData(for: base) {
+                    object = try JSONSerialization.jsonObject(with: data)
+                } else {
+                    throw URLError(.fileDoesNotExist)
                 }
-                if let messages = request["messages"] as? [[String: Any]] {
-                    request["messages"] = messages.map { message in message.filter { $0.key != "uid" && $0.key != "run_id" } }
+                func project(_ request: [String: Any]) -> [String: Any] {
+                    var request = request
+                    if let runs = request["runs"] as? [[String: Any]] {
+                        request["runs"] = runs.map { run in run.filter { $0.key != "input_uids" && $0.key != "input_after" } }
+                    }
+                    if let messages = request["messages"] as? [[String: Any]] {
+                        request["messages"] = messages.map { message in message.filter { $0.key != "uid" && $0.key != "run_id" } }
+                    }
+                    return request
                 }
-                return request
+                func orderKey(_ req: [String: Any]) -> (Date, Int) {
+                    let updated = (req["updated"] as? String).flatMap(boardDate)
+                        ?? (req["created"] as? String).flatMap(boardDate)
+                        ?? .distantPast
+                    let number = req["number"] as? Int ?? 0
+                    return (updated, number)
+                }
+                if paged, let list = object as? [[String: Any]] {
+                    let statusFilter = query["status"] ?? ""
+                    let resolved = list.filter { ($0["status"] as? String) == "resolved" }
+                        .sorted { orderKey($0) > orderKey($1) }
+                    var items: [[String: Any]]
+                    var doneNext = 0
+                    var hasMoreDone = false
+                    if statusFilter == "resolved" {
+                        let offset = max(0, Int(query["offset"] ?? "0") ?? 0)
+                        let limit = min(200, max(1, Int(query["limit"] ?? "30") ?? 30))
+                        let start = min(offset, resolved.count)
+                        let end = min(start + limit, resolved.count)
+                        items = Array(resolved[start..<end])
+                        if end < resolved.count {
+                            doneNext = end
+                            hasMoreDone = true
+                        }
+                    } else {
+                        let doneLimit = min(200, max(0, Int(query["done_limit"] ?? "20") ?? 20))
+                        let active = list.filter { ($0["status"] as? String) != "resolved" }
+                        let take = min(doneLimit, resolved.count)
+                        items = active + Array(resolved.prefix(take))
+                        if take < resolved.count {
+                            doneNext = take
+                            hasMoreDone = true
+                        }
+                    }
+                    if mobile { items = items.map(project) }
+                    var payload: [String: Any] = [
+                        "items": items,
+                        "done_total": resolved.count,
+                    ]
+                    if hasMoreDone {
+                        payload["done_next"] = doneNext
+                        payload["has_more_done"] = true
+                    }
+                    let encoded = try JSONSerialization.data(withJSONObject: payload)
+                    mobileResponses[path] = encoded
+                    return encoded
+                }
+                if mobile, let list = object as? [[String: Any]] {
+                    let encoded = try JSONSerialization.data(withJSONObject: list.map(project))
+                    mobileResponses[path] = encoded
+                    return encoded
+                }
+                if mobile, let request = object as? [String: Any] {
+                    let encoded = try JSONSerialization.data(withJSONObject: project(request))
+                    mobileResponses[path] = encoded
+                    return encoded
+                }
+                throw URLError(.cannotParseResponse)
             }
-            if let list = object as? [[String: Any]] {
-                let encoded = try JSONSerialization.data(withJSONObject: list.map(project))
-                mobileResponses[path] = encoded
-                return encoded
-            }
-            if let request = object as? [String: Any] {
-                let encoded = try JSONSerialization.data(withJSONObject: project(request))
-                mobileResponses[path] = encoded
-                return encoded
-            }
-            throw URLError(.cannotParseResponse)
         }
         if (path.hasSuffix("/actions") || path.hasSuffix("/actions?receipt=1") || (method == "PATCH" && path.contains("/requests/"))), method == "POST" || method == "PATCH" {
             let base = String(path.split(separator: "?")[0]).replacingOccurrences(of: "/actions", with: "")
@@ -281,6 +342,10 @@ final class PerfFixtureBoard {
             responses[base] = try JSONSerialization.data(withJSONObject: request)
             rawResponses[base] = request
             mobileResponses[base + "?view=mobile"] = nil
+            if let project = extractProjectID(from: base) {
+                let listPrefix = "/v1/projects/\(project)/requests?"
+                mobileResponses = mobileResponses.filter { !$0.key.hasPrefix(listPrefix) }
+            }
             if !path.hasSuffix("?receipt=1") { return responses[base]! }
             let fields: Set<String> = ["number", "title", "status", "author", "created", "updated", "failure", "closed"]
             return try JSONSerialization.data(withJSONObject: request.filter { fields.contains($0.key) })
@@ -534,7 +599,7 @@ final class PerfFixtureBoard {
                             "agent": isUser ? NSNull() : "claude",
                             "body": """
                             ### Turn \(m) for request #\(i)
-                            - Checked **channel pagination** and `QueueStore.refresh()` latency.
+                            - Checked **channel pagination** and `ProjectStore.refresh()` latency.
                             - Verified `CADisplayLink` frame budget under 16.7 ms for 60 Hz scrolling.
                             - Status summary: `median=12.4ms`, `p95=15.8ms` across 10 iterations.
                             """,
@@ -626,6 +691,7 @@ final class PerfFixtureBoard {
         put("/v1/projects/\(primary)/agenda", agenda)
         put("/v1/projects/\(secondary)/agenda", agenda)
         put("/v1/projects/\(primary)/ingestions?include_retired=1", routines)
+        put("/v1/projects/\(primary)/ingestions?include_retired=1&view=summary", routines)
         put("/v1/projects/\(primary)/ingestions", routines)
         put("/v1/agents", ["agents": ["claude", "codex"]])
 

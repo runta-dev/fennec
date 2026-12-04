@@ -2,11 +2,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="/opt/homebrew/bin:$HOME/go/bin:$PATH"
+if [ "${FENNEC_CI_GUARD_ACTIVE:-}" != 1 ]; then
+  exec sh scripts/ci-guard.sh --label ios -- bash scripts/check-ios.sh "$@"
+fi
 export FENNEC_TEST_MODE=1
 export GOMAXPROCS="${GOMAXPROCS:-2}"
 export GOFLAGS="${GOFLAGS:--p=2}"
-. ./scripts/macos-ci-cache.sh
-output="$cache_root/ios"
+. ./scripts/ios-validation-settings.sh
+output="$ios_validation_root"
 mkdir -p "$output"
 export FENNEC_DEV_STORAGE_DIR="$output"
 . ./scripts/macos-build-pool.sh
@@ -14,9 +17,9 @@ tag=ci-ios
 sha=$(git rev-parse HEAD)
 pool_acquire
 trap 'result=$?; pool_event "finished:$result"' EXIT
-command -v gomobile >/dev/null || go install golang.org/x/mobile/cmd/gomobile
-command -v gobind >/dev/null || go install golang.org/x/mobile/cmd/gobind
-make ios
+command -v gomobile >/dev/null || go install golang.org/x/mobile/cmd/gomobile 9>&-
+command -v gobind >/dev/null || go install golang.org/x/mobile/cmd/gobind 9>&-
+make ios 9>&-
 device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name == "Fennec Nightly Tests")][0].udid // empty')
 if [ -z "$device" ]; then
   device_type="${FENNEC_NIGHTLY_DEVICE_TYPE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}"
@@ -30,15 +33,13 @@ fi
 # app signed in, and a booted leftover device keeps that state (FEN-828).
 xcrun simctl shutdown "$device" >/dev/null 2>&1 || true
 xcrun simctl erase "$device"
+# No CODE_SIGNING_ALLOWED=NO: the project ad-hoc signs simulator builds, and
+# an unsigned app gets a Keychain error at launch, which the sign-in page
+# shows as "Couldn't save your sign-in" (FEN-828). -collect-test-diagnostics
+# never: a failing run otherwise spends up to 10 minutes on simctl diagnose;
+# the result bundle still keeps each test's logs.
 # The performance suites belong to scripts/ios-perf-guard, which runs them
 # with its own fixture in /tmp/fennec-ios-perf (owned by that user, 0700).
-bash scripts/with-ios-simulator.sh "$device" xcodebuild \
-  -project ios/Fennec.xcodeproj -scheme Fennec \
-  -destination "platform=iOS Simulator,id=$device" \
-  -derivedDataPath "$output/DerivedData" \
-  -resultBundlePath "$output/$(date +%Y%m%d-%H%M%S)-$$.xcresult" \
-  -parallel-testing-enabled NO -jobs 4 \
-  -skipPackagePluginValidation -skipMacroValidation \
+bash scripts/verify-ios.sh "$device" \
   -skip-testing:FennecTests/IOSPerformanceBenchmarkTests \
-  -skip-testing:FennecUITests/IOSLaunchPerformanceUITests \
-  CODE_SIGNING_ALLOWED=NO test
+  -skip-testing:FennecUITests/IOSLaunchPerformanceUITests 9>&-

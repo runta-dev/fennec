@@ -1,7 +1,9 @@
 # Persistent authenticated inspection on Jarvis
 
-FEN-686 separates fresh-install tests from authenticated UX inspection. The
-`daily-e2e-ux` routine retains its hourly schedule and twelve-scene rotation.
+FEN-686 separates fresh-install tests from authenticated UX inspection. Inspections
+run on demand through the project skill `.agent/skills/fennec-patrol` (FEN-964); the
+hourly `daily-e2e-ux` monitor was retired on 2026-12-04 (#4143) and must not be
+recreated.
 
 ## Test and user isolation (FEN-697)
 
@@ -32,7 +34,7 @@ stale when either is true:
 - **Its thread's session is no longer running.** Jarvis cannot read the board,
   so `scripts/qa/slotsweep` checks this on the cloud computer every 5 minutes
   (`fennec-test-slot-sweep.timer`). It reads each `FEN-<n>` holder's thread
-  with `fennec-terminal queue read`. Only runs in state `running` or `asking`
+  with `fennec-terminal thread read`. Only runs in state `running` or `asking`
   count as alive, and a failed lookup never reclaims. It then reclaims that
   exact lease (`reclaim <slot> --holder --acquired --reason`).
 - **No heartbeat for 2 h** (`FENNEC_TEST_SLOT_STALE_AFTER`). Every command that
@@ -64,7 +66,8 @@ Install the sweeper once on the cloud computer:
 
 Install `test-slot.sh` as `~/.local/bin/fennec-test-slot` on Jarvis. It retains
 the existing vm1/vm2/jarvis leases and never adds a third running VM. Acquire
-with `--holder FEN-<request> --slot vm --persistent`; inspect the returned SLOT.
+with `--holder FEN-<request> --slot vm --persistent [--timeout <sec>]`; it waits up to
+`--timeout` for another holder's patrol lease. Inspect the returned SLOT.
 Only one persistent lease can exist. A busy slot is not an authentication failure.
 
 The fixed VM `fennec-patrol` is cloned from the signed-out `fennec-base` once.
@@ -77,12 +80,45 @@ cloud computer (never the user's production `shared-v1` cloud computer), and
 keep `~/.config/fennec/test-mode` present so the guest can never publish shared
 routing or claim primary execution.
 
+### Stable-only patrol machine (FEN-897)
+
+Never install development or batch packages on `fennec-patrol`, including signed
+development builds. Changing the credential helper's signing identity can make
+the saved test login unreadable. For build acceptance acquire
+`fennec-test-slot acquire --holder FEN-<request> --slot vm` **without**
+`--persistent`; use the returned disposable vm1/vm2 clone.
+
+`copy-app` checks the lease's actual VM name before any destination changes.
+Patrol updates require a numeric stable version, the Fennec Developer ID
+signature (team `4J499G24H7`), deep strict signature verification and Gatekeeper
+acceptance, and must target `/Applications/Fennec.app`. Download the current
+stable app from `https://runfennec.com/download/fennec/latest`.
+`scp-to` is disabled for patrol because arbitrary archives and executables cannot
+be verified as releases; `open-app` only accepts the installed app path.
+Do not bypass these guards through raw SSH, tar, curl, another installer, or a
+renamed bundle. SSH remains available for health checks and owner recovery;
+these safeguards prevent accidental installation, not malicious guest access.
+
+Persistent acquisition marks `/Library/Application Support/Fennec/patrol-machine`.
+`dev-install-mac.sh` and `deliver-macos-batch.sh` reject installation on marked
+machines or a guest named `Fennec Patrol QA`, including `--force` and reused
+batch artifacts. Keep the marker across upgrades.
+
+Owner recovery uses Jarvis's protected test account at
+`~/.local/state/fennec-patrol-test/account.json` (directory 0700, file 0600)
+with `FENNEC_PATROL_SLOT=<leased-slot> ~/.local/libexec/fennec-patrol/patrol-auth`.
+Its source lives beside the binary;
+the old `~/.cache/fen686/patrol-auth` location is not durable. Never print the
+account file or tokens. After stable reinstall and recovery, verify the expected
+Integration identity and isolated runtime, reboot the VM, verify `healthy` again,
+then run `bun run fennec-patrol.ts record-auth healthy` from the patrol skill.
+
 Install the latest notarized stable app inside the VM, not on the host. Sign in
 with a dedicated test account through the normal device flow. The owner agent
 approves it using protected test-account credentials. Never send a test login
 link to the person or use their identity, including on Integration. If test-account
 access is missing, report the exact permission needed. An expired code must not
-trigger repeated hourly attempts. Tokens stay
+trigger repeated login attempts. Tokens stay
 in the guest's normal credential store. The current client restores saved credentials;
 it does not provide a refresh-token mechanism, so never promise indefinite validity.
 
@@ -97,13 +133,13 @@ Do not log slot `info`, VNC URLs/passwords, keychain output, or credential files
    `/usr/local/bin/fennec-patrol health /Applications/Fennec.app/Contents/MacOS/fen`.
    This asks the normal daemon for the account profile and then checks its status;
    a server rejection invalidates the cached session. Profile caching lasts at most
-   five minutes, shorter than the hourly interval. A network/daemon failure is
+   five minutes. A network/daemon failure is
    `unavailable`, not evidence of expiry.
-2. On the cloud run `FENNEC_TRIGGER_STATE=<routine-state> fennec-patrol record-auth
-   <result>` using the exact health result. `reauth-needed` is created exclusively:
+2. On the cloud run `bun run fennec-patrol.ts record-auth <result>` from
+   `.agent/skills/fennec-patrol` using the exact health result. `reauth-needed` is created exclusively:
    only the first failure in an episode returns `notify_owner:true`. Record the
-   result in the Routine run. The owner restores test-account authentication in FEN-686;
-   hourly agents never call `account.login`. `healthy` clears the incident marker;
+   result in the inspection thread. The owner restores test-account authentication in FEN-686;
+   inspection agents never call `account.login`. `healthy` clears the incident marker;
    `unavailable` preserves it. Do not suppress infrastructure failures as passes.
 3. Only `healthy` permits signed-in scenarios. Use a dedicated QA project, and
    record actual live results and screenshots separately from fixtures/code review.
@@ -119,17 +155,105 @@ Only the fresh-install scene uses the ordinary disposable VM path. An unavailabl
 test-account login is skipped; continue signed-out coverage without reissuing codes.
 Settings tests on the persistent machine must not include sign-out.
 
-## Routine deployment and recovery
+## Structured inspection results (FEN-865)
 
-From the cloud repository root run `go run ./scripts/qa/install -project <ID>`.
-This updates the existing Routine declaration under the store lock, preserving
-its schedule, history and `state/idx`. Optional `-what` and `-expect` arguments
-update the localized description. The supervisor writes `patrol.sh` and `patrol.go`
-from that declaration; editing only `src/` is overwritten on its next run.
-The wrapper builds its cached binary in the routine state directory when missing
-or when its source changes, replacing the old embedded Python implementation.
-Do not advance the real index while smoke-testing; use a temporary
-`FENNEC_TRIGGER_STATE` directory.
+Every inspection must finish by recording one JSON object on the **Jarvis
+host**, including blocked runs, before resolving its thread. The host ledger is
+`~/.local/state/fennec-patrol/results.jsonl` (directory 0700, file 0600). It is
+independent of disposable guests and lease cleanup. Do not store credentials,
+device codes, VNC URLs or private user content in it. All isolation rules above
+continue to apply; metrics collection never acquires a VM or signs in.
+
+`scripts/qa/patrolmetrics` implements two commands. Install its binary as
+`~/.local/libexec/fennec-patrol-metrics` on Jarvis through the worker build lane;
+install `patrol-record.sh` and `patrol-pass-rate.sh` as
+`~/.local/bin/fennec-patrol-record` and `~/.local/bin/fennec-patrol-pass-rate`.
+The shell wrappers never compile or download anything. The read command opens
+the ledger read-only, takes a shared lock and prints one JSON line. The append
+command takes an exclusive lock, validates all records, appends and fsyncs.
+Identical retries return `appended:false`; conflicting results for the same
+thread fail instead of changing the denominator. Errors exit nonzero on stderr,
+never masquerading as zero percent. An optional positional path selects a ledger;
+`FENNEC_PATROL_METRICS_BIN` selects an installed binary.
+
+At the end of the inspection, prepare `result.json` with this schema (replace
+the illustrative values with actual evidence):
+
+```json
+{"schema":1,"thread":"FEN-123","completed_at":"2026-12-04T15:06:00+08:00","time_basis":"observed","scene":"first-project-request","version":"0.5.35","result":"blocked","evidence":"partial_live","source":"FEN-123 final inspection report","blocked_reason":"Dedicated test provider credentials unavailable; first request could not run.","findings":[],"backfilled":false}
+```
+
+```sh
+ssh -o BatchMode=yes -o ConnectTimeout=10 shiqis-jarvis \
+  '~/.local/bin/fennec-patrol-record' < result.json
+```
+
+Save the JSON and append acknowledgment in the thread. If SSH or recording fails,
+retain the payload in the thread, report progress and retry; do not resolve the
+inspection with an unrecorded result. Never fabricate a record for a run that has
+no report. The skill's `brief` includes this completion step; `record --file` appends it.
+
+- `completed_at`: actual inspection end in RFC3339 with `+08:00`. Historical
+  reports without an exact end use their report timestamp and `time_basis:report`.
+- `thread`: unique inspection request, one record per thread. Rechecks and fixes do
+  not replace its original outcome. `version` is the version inspected before
+  fixes, or `unknown` when the historical report does not establish it.
+- `pass`: the assigned scene completed live, without a product defect or an
+  untested required step. Code review, previews and unit tests cannot prove pass.
+- `fail`: a product defect observed live in the assigned scene, even if fixed
+  later in that thread. A live defect takes precedence over incomplete coverage;
+  keep remaining blockers in `blocked_reason` and use `partial_live` evidence.
+- `blocked`: authentication, capacity, infrastructure or harness limitations
+  prevented completion and there is no live product defect. Preview/code-only
+  findings remain in `findings` but do not become failed E2E coverage.
+- `evidence`: `live`, `partial_live`, `fixture`, `code_review`, or `none`.
+  Each finding contains `summary` and `fix_threads` (an array, empty if unassigned).
+  `source` identifies the report and evidence boundary; `backfilled` marks history.
+
+Stable scene IDs, in rotation order:
+
+1. `install-onboarding`
+2. `first-project-request`
+3. `request-lifecycle`
+4. `forms-files`
+5. `project-history`
+6. `settings-language-appearance`
+7. `routines-roadmap`
+8. `usages-quotas`
+9. `network-sleep-recovery`
+10. `menubar-computers`
+11. `notifications-unread`
+12. `keyboard-navigation`
+
+The owner monitor on the cloud needs just one SSH command, with no model call,
+VM boot, repository update or report parsing:
+
+```sh
+ssh -o BatchMode=yes -o ConnectTimeout=10 shiqis-jarvis \
+  '~/.local/bin/fennec-patrol-pass-rate'
+```
+
+`bun run fennec-patrol.ts rate` in the patrol skill runs the same read.
+
+`last_24h` and `last_7d` use `(as_of - duration, as_of]`. `pass_rate` is a fraction
+`pass/(pass+fail)`, not a percentage. `blocked` is excluded from that denominator.
+`covered_scenes` counts distinct scenes with pass/fail evidence; `recorded_scenes`
+also includes blocked-only scenes, out of `total_scenes:12`. Neither means all
+steps of those scenes passed. No decided samples gives `status:"no_data"` (no
+data), `pass_rate:null`, never 0%. Missing files also give `ledger_missing:true`;
+malformed records, invalid dates and duplicate IDs fail loudly. Monitor
+`latest_completed_at`, sample counts and coverage alongside the rate: missing
+hours are not implicit passes or blocked runs, and a stale ledger is not health.
+
+The reviewed seed file `patrolmetrics/backfill-2026-12-04.jsonl` contains only
+hourly reports FEN-596 through FEN-687 with identifiable evidence. Import each
+line with the record command, never by overwriting the ledger. FEN-581's original
+daily multi-scene walk, FEN-686 infrastructure acceptance and FEN-704 catch-up
+are excluded from the hourly denominator. Older reports predate FEN-697 isolation;
+their provenance records that limitation, not permission to repeat it. Backfill
+does not imply complete historical coverage or that fixes are in today's release.
+
+## Lease recovery
 
 Slot metadata and VNC logs are private (umask 077); acquire output omits VNC secrets.
 If boot fails, persistent leases deliberately remain locked for manual inspection.

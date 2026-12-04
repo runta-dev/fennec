@@ -1,5 +1,5 @@
 //! FEN-304: dragging the sidebar's right edge makes it wider or narrower,
-//! as the request list's left edge does (FEN-289, queue_resize.rs). The
+//! as the request list's left edge does (FEN-289, list_resize.rs). The
 //! width persists through the daemon's `desktop.settings` as `rail_width`;
 //! 0 is the default width, and double-clicking the edge goes back to it.
 use super::*;
@@ -12,7 +12,7 @@ use serde_json::json;
 pub(crate) const RAIL_MIN: f32 = 240.0;
 pub(crate) const RAIL_MAX: f32 = 400.0;
 /// Room the content right of the sidebar keeps: the thread's 360 and the
-/// request list's 240 (queue_resize.rs).
+/// request list's 240 (list_resize.rs).
 const CONTENT_MIN: f32 = 600.0;
 
 #[derive(Default)]

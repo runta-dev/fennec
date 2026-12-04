@@ -18,7 +18,7 @@ func loginFailureDiagnostic(stage string, err error) string {
 		status = rejected.status
 		reason = "request_rejected"
 		switch rejected.code {
-		case "validation_failed", "bad_jwt", "provider_disabled", "invalid_credentials", "over_request_rate_limit", "user_banned", "unexpected_failure", "identity_already_exists", "signup_disabled":
+		case "validation_failed", "bad_jwt", "provider_disabled", "invalid_credentials", "over_request_rate_limit", "user_banned", "unexpected_failure", "identity_already_exists", "signup_disabled", "access_approval_required", "account_access_blocked":
 			reason = rejected.code
 		}
 		message := strings.ToLower(rejected.message)

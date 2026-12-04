@@ -4,6 +4,44 @@ import Observation
 @MainActor
 @Observable
 final class Telemetry {
+    struct Trace: Decodable {
+        var project_id: String
+        var message_id: String
+        var run_id: String?
+        var sent_at_ms: Double
+        var fields: [String: Any] {
+            var result: [String: Any] = ["project_id": project_id, "message_id": message_id]
+            if let run_id { result["run_id"] = run_id }
+            return result
+        }
+    }
+    @ObservationIgnored var syncCloud: (() async -> Void)?
+    @ObservationIgnored private var seenReplies: Set<String> = []
+    @ObservationIgnored private var sentMessages: Set<String> = []
+    func sent(_ trace: Trace) {
+        if sentMessages.count >= 4096 { sentMessages.removeAll() }
+        sentMessages.insert(trace.message_id)
+    }
+    var cloudPreferences: [String: Any] {
+        let source = defaults.string(forKey: "telemetry.preferenceID") ?? UUID().uuidString.lowercased()
+        defaults.set(source, forKey: "telemetry.preferenceID")
+        return ["enabled": enabled && permitted, "user_id": userID ?? "", "env": backendEnv, "source_id": source]
+    }
+
+    func reply(_ event: String, traces: [Trace]) {
+        guard enabled, permitted else { return }
+        let now = Date().timeIntervalSince1970 * 1000
+        for trace in traces {
+            guard let run = trace.run_id, now - trace.sent_at_ms < 86_400_000 else { continue }
+            if seenReplies.count >= 4096 { seenReplies.removeAll() }
+            guard seenReplies.insert("\(event):\(trace.message_id):\(run)").inserted else { continue }
+            var fields = trace.fields
+            fields["duration_ms"] = max(0, now - trace.sent_at_ms)
+            fields["outcome"] = "ok"
+            fields["step"] = sentMessages.contains(trace.message_id) ? "live" : "history"
+            record(event: event, fields: fields, identity: userID)
+        }
+    }
     enum Operation: String, CaseIterable {
         case login, channelOpen = "channel_open", projectSwitch = "project_switch"
         case messageSend = "message_send", projectsLoad = "projects_load"
@@ -18,6 +56,14 @@ final class Telemetry {
     }
 
     static let shared = Telemetry()
+    #if DEBUG
+    static var ownerQABridge: URL? {
+        guard ProcessInfo.processInfo.environment["FENNEC_TELEMETRY_TEST"] == "1",
+              let raw = ProcessInfo.processInfo.environment["FENNEC_OWNER_QA_BRIDGE"],
+              let url = URL(string: raw), url.scheme == "http", url.host == "127.0.0.1", url.port == 18746 else { return nil }
+        return url
+    }
+    #endif
     static let schemaVersion: Int? = {
         guard let url = Bundle.main.url(forResource: "telemetry-schema", withExtension: "json"),
               let data = try? Data(contentsOf: url),
@@ -28,18 +74,20 @@ final class Telemetry {
     private(set) var enabled: Bool
     private(set) var installID: String?
     private var userID: String?
+    private var backendEnv: String
     private let defaults: UserDefaults
     private let endpoint: URL
     private let session: URLSession
     private let sessionID = UUID().uuidString.lowercased()
     private var generation = UUID()
-    private var queue: [[String: Any]] = []
+    private var pendingEvents: [[String: Any]] = []
     private var pending: Task<Void, Never>?
     private var request: URLSessionDataTask?
     private let permitted: Bool
 
-    init(defaults: UserDefaults = .standard, endpoint: URL? = nil, session: URLSession? = nil) {
+    init(defaults: UserDefaults = .standard, endpoint: URL? = nil, session: URLSession? = nil, environment runtaEnv: RuntaEnvironment? = nil) {
         self.defaults = defaults
+        self.backendEnv = (runtaEnv ?? RuntaEnvironment.saved).telemetryEnv
         let environment = ProcessInfo.processInfo.environment
         #if DEBUG
         let testingEndpoint = environment["FENNEC_TELEMETRY_TEST"] == "1"
@@ -72,12 +120,13 @@ final class Telemetry {
         guard enabled != value else { return }
         enabled = value
         defaults.set(value, forKey: "telemetry.enabled")
+        Task { await syncCloud?() }
         generation = UUID()
         pending?.cancel()
         pending = nil
         request?.cancel()
         request = nil
-        queue.removeAll()
+        pendingEvents.removeAll()
         installID = value && permitted ? UUID().uuidString.lowercased() : nil
         if let installID { defaults.set(installID, forKey: "telemetry.installID") }
         else { defaults.removeObject(forKey: "telemetry.installID") }
@@ -85,8 +134,19 @@ final class Telemetry {
 
     func start() { record(event: "app_started", fields: [:], identity: userID) }
 
+    func setEnvironment(_ environment: RuntaEnvironment) {
+        let next = environment.telemetryEnv
+        guard backendEnv != next else { return }
+        backendEnv = next
+        Task { await syncCloud?() }
+    }
+
     func identify(_ id: String?) {
         userID = id.flatMap { UUID(uuidString: $0)?.uuidString.lowercased() }
+        #if DEBUG
+        if Self.ownerQABridge != nil { userID = "11111111-2222-4333-8444-555555555555" }
+        #endif
+        Task { await syncCloud?() }
     }
 
     var diagnosticSummary: String {
@@ -98,7 +158,7 @@ final class Telemetry {
         return Span(operation: operation, generation: generation, userID: userID)
     }
 
-    func finish(_ span: Span?, error: Error? = nil) {
+    func finish(_ span: Span?, error: Error? = nil, extra: [String: Any] = [:]) {
         guard let span, span.generation == generation else { return }
         let duration = span.started.duration(to: .now).components
         var fields: [String: Any] = [
@@ -106,6 +166,7 @@ final class Telemetry {
             "duration_ms": Double(duration.seconds) * 1000 + Double(duration.attoseconds) / 1e15,
             "outcome": "ok"
         ]
+        fields.merge(extra) { _, new in new }
         if let error {
             let category = Self.category(error)
             fields["error"] = category
@@ -129,7 +190,7 @@ final class Telemetry {
     }
 
     private func record(event: String, fields: [String: Any], identity: String? = nil) {
-        guard enabled, permitted, let installID, let schemaVersion = Self.schemaVersion, queue.count < 64 else { return }
+        guard enabled, permitted, let installID, let schemaVersion = Self.schemaVersion, pendingEvents.count < 64 else { return }
         #if arch(arm64)
         let architecture = "arm64"
         #else
@@ -141,13 +202,14 @@ final class Telemetry {
         let channel = "stable"
         #endif
         var payload: [String: Any] = [
-            "event": event, "schema": schemaVersion, "client": "ios", "os": "ios",
+            "event": event, "schema": schemaVersion, "client": "ios", "os": "ios", "env": backendEnv,
             "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.0.0",
-            "channel": channel, "arch": architecture, "install_id": installID, "session_id": sessionID
+            "channel": channel, "arch": architecture, "install_id": installID, "session_id": sessionID,
+            "occurred_at_ms": Int64(Date().timeIntervalSince1970 * 1000), "instrumentation": 1
         ]
         payload.merge(fields) { _, new in new }
         if let identity { payload["user_id"] = identity }
-        queue.append(payload)
+        pendingEvents.append(payload)
         guard pending == nil else { return }
         pending = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
@@ -157,9 +219,9 @@ final class Telemetry {
     }
 
     func flush() {
-        guard enabled, permitted, request == nil, !queue.isEmpty else { return }
-        let batch = Array(queue.prefix(16))
-        queue.removeFirst(batch.count)
+        guard enabled, permitted, request == nil, !pendingEvents.isEmpty else { return }
+        let batch = Array(pendingEvents.prefix(16))
+        pendingEvents.removeFirst(batch.count)
         guard let data = try? JSONSerialization.data(withJSONObject: ["events": batch]) else { return }
         var outgoing = URLRequest(url: endpoint)
         outgoing.httpMethod = "POST"
@@ -170,7 +232,7 @@ final class Telemetry {
             Task { @MainActor in
                 guard let self, current == self.generation else { return }
                 self.request = nil
-                if !self.queue.isEmpty { self.flush() }
+                if !self.pendingEvents.isEmpty { self.flush() }
             }
         }
         request?.resume()

@@ -66,7 +66,8 @@ type Reader struct {
 	mu      sync.Mutex
 	paths   map[string]string    // address/session -> conversation log
 	pathsAt map[string]time.Time // when each was resolved
-	waits   map[string]waitCache
+	pending map[string]pendingCache
+	misses  map[string]time.Time // address/session -> when Pending found no log
 }
 
 func ShellQuote(value string) string {

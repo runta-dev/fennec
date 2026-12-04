@@ -258,6 +258,7 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 		URL     string `json:"url"`
 		Project string `json:"project"`
 		Title   string `json:"title"`
+		Number  int    `json:"number,omitempty"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(writer, request.Body, 16<<10)).Decode(&input); err != nil {
 		http.Error(writer, "invalid browser request", 400)
@@ -311,13 +312,18 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 	id := hex.EncodeToString(nonce)
-	message, err := store.PostComputer(input.Project, input.Title, id)
+	message, err := store.PostComputerForThread(input.Project, input.Title, id, input.Number)
 	if err != nil {
 		if !startedFresh && targetID != "" {
 			_ = session.CloseTab(request.Context(), targetID)
 		}
 		http.Error(writer, "could not post browser message", 500)
 		return
+	}
+	for _, existing := range service.records {
+		if existing.Project == input.Project && existing.State == "active" {
+			existing.State = "done"
+		}
 	}
 	record := &Record{
 		ID:       id,

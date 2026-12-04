@@ -136,7 +136,7 @@ func TestThreadTimesFollowTheTimeZone(t *testing.T) {
 	if got := Thread(p, r); !strings.Contains(got, "--- shiqimei, 2026-12-01 14:30 (UTC)\n") {
 		t.Fatalf("utc thread:\n%s", got)
 	}
-	if got := RunPrompt(p, r, "fennec-terminal queue"); strings.Contains(got, "time zone") {
+	if got := RunPrompt(p, r, "fennec-terminal thread"); strings.Contains(got, "time zone") {
 		t.Fatalf("utc prompt has a zone note:\n%s", got)
 	}
 	if got := mirror(); !strings.Contains(got, "## shiqimei, 2026-12-01 14:30 (UTC)\n") {
@@ -149,7 +149,7 @@ func TestThreadTimesFollowTheTimeZone(t *testing.T) {
 	if got := Thread(p, r); !strings.Contains(got, "--- shiqimei, 2026-12-01 22:30 (UTC+8)\n") || strings.Contains(got, " UTC\n") {
 		t.Fatalf("local thread:\n%s", got)
 	}
-	if got := RunPrompt(p, r, "fennec-terminal queue"); !strings.Contains(got, "the person's time zone is Asia/Singapore (UTC+8)") {
+	if got := RunPrompt(p, r, "fennec-terminal thread"); !strings.Contains(got, "the person's time zone is Asia/Singapore (UTC+8)") {
 		t.Fatalf("no zone note:\n%s", got)
 	}
 	// The zone change alone renders the mirror again.

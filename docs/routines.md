@@ -38,6 +38,15 @@ recovery and Monitor upkeep. Their persisted identifiers remain `agenda`,
 follow the app language; each has a distinct thin line icon. Navigation continues
 to use the `builtin` metadata rather than these names.
 
+Task recovery sends private findings only to the project owner agent. Its weight
+is always full: ignored owner wakes never slow or pause recovery. Ledger reads
+normalize legacy quiet, rare and paused entries; the next ledger write persists
+the restored state without deleting feedback or action history. Other monitors
+keep their existing weight policy. Stalled tasks repeat once per five-minute
+stage, with duplicate checks in that stage suppressed. A pending command lasting
+an hour triggers inspection even when recent output would hide a silent-task
+finding. Only the owner decides whether the person needs to be contacted.
+
 Work progress includes the old demand discovery pass. Its existing event/daily
 scan cadence, candidate scores, rejection weights and activity digest remain,
 but new evidence is persisted in `DemandBook.Work` and delivered in one agenda

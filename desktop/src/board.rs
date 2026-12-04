@@ -23,9 +23,9 @@ impl Scope {
             return Ok(Self::default());
         }
         let value = crate::control::call("board.context", json!({}))?;
-        let scope = value["scope"].as_str().context("missing queue scope")?;
+        let scope = value["scope"].as_str().context("missing board scope")?;
         if scope != "local" && (scope.len() != 64 || !scope.bytes().all(|b| b.is_ascii_hexdigit())) {
-            bail!("invalid queue scope");
+            bail!("invalid board scope");
         }
         Ok(Self(scope.to_owned()))
     }
@@ -42,7 +42,7 @@ impl Scope {
 
 pub fn control_call(method: &str, mut params: Value) -> Result<Value> {
     if !crate::core_bin::cloud() {
-        let scope = CALL_SCOPE.with(|s| s.borrow().clone()).context("queue scope not loaded")?;
+        let scope = CALL_SCOPE.with(|s| s.borrow().clone()).context("board scope not loaded")?;
         params["scope"] = json!(scope);
     }
     crate::control::call(method, params)
@@ -116,11 +116,11 @@ impl Project {
     }
 
     pub fn display_name(&self) -> String {
-        self.display_copy("starter_queue_name", &self.name, crate::i18n::language())
+        self.display_copy("starter_project_name", &self.name, crate::i18n::language())
     }
 
     pub fn display_description(&self) -> String {
-        self.display_copy("starter_queue_description", &self.description, crate::i18n::language())
+        self.display_copy("starter_project_description", &self.description, crate::i18n::language())
     }
 
     /// The project every board starts with, or the one put back after the
@@ -144,7 +144,8 @@ impl Project {
     }
 }
 
-/// An OKF concept agents wrote in the project's knowledge bundle.
+/// An OKF concept from the project's knowledge bundle: the agenda (AGENDA.md)
+/// the Agenda tab shows.
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 pub struct Concept {
@@ -159,16 +160,6 @@ pub struct Concept {
     pub status: String,
     pub generated_by: String,
     pub generated_at: String,
-    /// TASTE or AGENDA, which every project has (FEN-449, FEN-470): listed
-    /// first.
-    pub fixed: bool,
-    /// FEN-454: the person's TASTE shared by all their projects (id
-    /// GLOBAL_TASTE), listed before the project's own.
-    pub global: bool,
-    /// The newest logged edits, newest first, each with its reason.
-    pub changes: Vec<KnowledgeChange>,
-    /// FEN-483: the note's version, on a single note's read.
-    pub v: String,
     /// FEN-492: when each item line of the agenda last changed (RFC 3339),
     /// keyed by the item's words as `agenda::blocks` reads them; on the
     /// agenda's read only.
@@ -183,40 +174,6 @@ pub struct AgendaSection {
     pub title: String,
     pub role: String,
     pub body: String,
-    pub objectives: Vec<AgendaObjective>,
-    pub remainder: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct AgendaObjective {
-    pub id: String,
-    pub title: String,
-    pub results: Vec<AgendaKeyResult>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct AgendaKeyResult {
-    pub id: String,
-    pub title: String,
-    pub line: String,
-    pub current: String,
-    pub target: String,
-    pub progress: Option<f64>,
-    pub done: bool,
-}
-
-/// One logged edit of a knowledge note (FEN-449).
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct KnowledgeChange {
-    pub at: String,
-    pub by: String,
-    pub action: String,
-    pub section: String,
-    pub summary: String,
-    pub why: String,
 }
 
 /// The project colors new projects take in turn (the mockup's).
@@ -332,6 +289,9 @@ pub struct PreviewReference {
     pub session: String,
     pub r#ref: String,
     pub title: String,
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
 }
 
 pub fn format_bytes(bytes: u64) -> String {
@@ -352,36 +312,24 @@ pub fn format_bytes(bytes: u64) -> String {
     }
 }
 
-/// `failure` of a request whose agent stopped without replying
-/// (board.StalledFailure); shown localized.
-pub const STALLED_FAILURE: &str = "The agent stopped without reporting back";
-
-/// `failure` of a request whose agent is waiting for an answer in its session
-/// (board.AskingFailure, THI-163); shown localized.
-pub const ASKING_FAILURE: &str = "The agent is asking a question in its session";
-
-/// FEN-687: the catalog key (without `desktop.`) for a request's `failure`.
-/// The board keeps English reasons, some with the raw start or delivery
-/// error after them, for the agents that read it; the person sees fixed,
-/// translated copy instead. Values this client doesn't know get a generic
-/// line, never the raw text. iOS has the same table (`BoardRequest.failureKey`).
-pub fn failure_key(failure: &str) -> &'static str {
-    const PREFIXES: &[(&str, &str)] = &[
-        (STALLED_FAILURE, "stalled"),
-        ("Stopped before the agent reported back", "failure_stopped"),
-        ("The session ended without a result", "failure_session_ended"),
-        ("The agent could not start", "failure_could_not_start"),
-        ("The session could not start", "failure_could_not_start"),
-        ("Execution could not be confirmed", "failure_unconfirmed"),
-        ("queued, not submitted", "failure_not_submitted"),
-        ("No agent to work on it", "failure_no_agent"),
-        ("Its images did not reach", "failure_images_missing"),
-        ("Its messages did not reach", "failure_messages_missing"),
-    ];
-    PREFIXES
-        .iter()
-        .find(|(prefix, _)| failure.starts_with(prefix))
-        .map_or("failure_other", |(_, key)| key)
+/// FEN-938: the catalog key (without `desktop.`) for a request's structured
+/// `failure_code`. The board keeps English `failure` text for agents and older
+/// clients; the person sees fixed, translated copy keyed by `failure_code`,
+/// never the raw error text. iOS has the same mapping (`BoardFailure.key`).
+pub fn failure_key(code: &str) -> &'static str {
+    match code {
+        "stalled" => "stalled",
+        "stopped" => "failure_stopped",
+        "session_ended" => "failure_session_ended",
+        "could_not_start" => "failure_could_not_start",
+        "unconfirmed" => "failure_unconfirmed",
+        "not_submitted" => "failure_not_submitted",
+        "no_agent" => "failure_no_agent",
+        "images_missing" => "failure_images_missing",
+        "messages_missing" => "failure_messages_missing",
+        "agent_sign_in" => "failure_agent_sign_in",
+        _ => "failure_other",
+    }
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -401,12 +349,13 @@ pub struct Request {
     pub session: String,
     pub run_location: String,
     pub failure: String,
+    pub failure_code: String,
     pub votes: u64,
     pub replies: u64,
     pub latest: Option<Message>,
     pub messages: Vec<Message>,
     pub runs: Vec<Run>,
-    /// Links and backlinks to other requests of the queue (THI-103); only
+    /// Links and backlinks to other requests of the project (THI-103); only
     /// a single-request fetch carries them.
     pub related: Vec<Related>,
     /// What the agent of an asking run is asking in its session, and the
@@ -568,6 +517,7 @@ impl Request {
     }
 
     pub fn age_timestamp(&self) -> &str {
+        // "queued": legacy status from old boards (FEN-332).
         if self.status == "working" || self.status == "queued" {
             if is_set(&self.running_since) { &self.running_since } else { &self.created }
         } else {
@@ -677,30 +627,30 @@ mod failure_tests {
     use super::failure_key;
     use crate::i18n::text_in;
 
-    /// FEN-687: every reason the board writes (internal/board, queuescheduler)
-    /// reads as fixed, translated copy; the raw error after a prefix never
-    /// reaches the person.
+    /// FEN-938: every structured failure_code the board sends reads as fixed,
+    /// translated copy; unknown or missing codes fall back to failure_other.
     #[test]
     fn board_failures_are_translated_and_hide_the_raw_error() {
         let cases = [
-            ("The agent stopped without reporting back", "stalled"),
-            ("Stopped before the agent reported back", "failure_stopped"),
-            ("The session ended without a result", "failure_session_ended"),
-            ("The agent could not start", "failure_could_not_start"),
-            ("The session could not start: exec: \"claude\": executable file not found in $PATH", "failure_could_not_start"),
-            ("Execution could not be confirmed", "failure_unconfirmed"),
-            ("queued, not submitted: tmux: pane %3 not found", "failure_not_submitted"),
-            ("No agent to work on it: pick one in the New Request box", "failure_no_agent"),
-            ("Its images did not reach the computer that runs it", "failure_images_missing"),
-            ("Its messages did not reach the computer that runs it", "failure_messages_missing"),
-            ("dial tcp 10.0.0.4:22: i/o timeout", "failure_other"),
+            ("stalled", "stalled"),
+            ("stopped", "failure_stopped"),
+            ("session_ended", "failure_session_ended"),
+            ("could_not_start", "failure_could_not_start"),
+            ("unconfirmed", "failure_unconfirmed"),
+            ("not_submitted", "failure_not_submitted"),
+            ("no_agent", "failure_no_agent"),
+            ("images_missing", "failure_images_missing"),
+            ("messages_missing", "failure_messages_missing"),
+            ("agent_sign_in", "failure_agent_sign_in"),
+            ("other", "failure_other"),
+            ("", "failure_other"),
         ];
-        for (failure, key) in cases {
-            assert_eq!(failure_key(failure), key, "{failure}");
+        for (code, key) in cases {
+            assert_eq!(failure_key(code), key, "{code}");
             for language in ["en-US", "zh-CN"] {
                 let shown = text_in(key, language);
                 assert_ne!(shown, key, "{key} has no {language} copy");
-                for raw in ["exec:", "tmux", "New Request box", "dial tcp"] {
+                for raw in ["exec:", "tmux", "New Request box", "dial tcp", "fen agent login"] {
                     assert!(!shown.contains(raw), "{language} {key}: {shown}");
                 }
             }
@@ -735,36 +685,36 @@ mod thread_tests {
         let mut project = super::Project {
             id: "starter".into(),
             name: "My tasks".into(),
-            description: crate::i18n::text_in("starter_queue_description", "en-US"),
+            description: crate::i18n::text_in("starter_project_description", "en-US"),
             ..Default::default()
         };
         for language in ["en-US", "en-GB", "zh-CN"] {
-            for (key, value) in [("starter_queue_name", &project.name), ("starter_queue_description", &project.description)] {
+            for (key, value) in [("starter_project_name", &project.name), ("starter_project_description", &project.description)] {
                 assert_eq!(project.display_copy(key, value, language), crate::i18n::text_in(key, language));
             }
         }
         assert_eq!(project.name, "My tasks");
         let before_fen207 = "Send what you need here. Agents take it in turn and reply to you. Delete this queue if you don't need it.";
         assert_eq!(
-            project.display_copy("starter_queue_description", before_fen207, "zh-CN"),
-            crate::i18n::text_in("starter_queue_description", "zh-CN")
+            project.display_copy("starter_project_description", before_fen207, "zh-CN"),
+            crate::i18n::text_in("starter_project_description", "zh-CN")
         );
         for before_fen231 in [
             "Send what you need here. Agents take it in turn and reply to you. Delete this project if you don't need it.",
             "\u{628a}\u{8981}\u{505a}\u{7684}\u{4e8b}\u{53d1}\u{5230}\u{8fd9}\u{91cc}\u{ff0c}Agent \u{4f1a}\u{4f9d}\u{6b21}\u{63a5}\u{624b}\u{5e76}\u{56de}\u{590d}\u{4f60}\u{3002}\u{4e0d}\u{9700}\u{8981}\u{53ef}\u{4ee5}\u{5220}\u{9664}\u{3002}",
         ] {
             assert_eq!(
-                project.display_copy("starter_queue_description", before_fen231, "en-US"),
-                crate::i18n::text_in("starter_queue_description", "en-US")
+                project.display_copy("starter_project_description", before_fen231, "en-US"),
+                crate::i18n::text_in("starter_project_description", "en-US")
             );
         }
-        project.name = crate::i18n::text_in("starter_queue_name", "zh-CN");
-        assert_eq!(project.display_copy("starter_queue_name", &project.name, "en-US"), "My tasks");
+        project.name = crate::i18n::text_in("starter_project_name", "zh-CN");
+        assert_eq!(project.display_copy("starter_project_name", &project.name, "en-US"), "My tasks");
         project.name = "Personal work".into();
-        assert_eq!(project.display_copy("starter_queue_name", &project.name, "zh-CN"), "Personal work");
-        project.id = "custom-queue".into();
+        assert_eq!(project.display_copy("starter_project_name", &project.name, "zh-CN"), "Personal work");
+        project.id = "custom-project".into();
         project.name = "My tasks".into();
-        assert_eq!(project.display_copy("starter_queue_name", &project.name, "zh-CN"), "My tasks");
+        assert_eq!(project.display_copy("starter_project_name", &project.name, "zh-CN"), "My tasks");
     }
 
     #[test]
@@ -778,7 +728,7 @@ mod thread_tests {
         assert_eq!(project.default_icon(), Some("fennec-project.png"));
         project.id = "starter-abc123".into();
         assert!(project.default_icon().is_none());
-        project.id = "custom-queue".into();
+        project.id = "custom-project".into();
         assert!(project.default_icon().is_none());
     }
 
@@ -885,7 +835,7 @@ pub fn call(method: &str, path: &str, body: Option<Value>) -> Result<Value> {
     // FEN-806: a test never reaches a real board. On a computer running
     // Fennec (Jarvis, which also runs the macOS CI) an unstubbed read went
     // to the person's live board: its project list replaced the test's and
-    // the Integrations page drew nothing. Unstubbed reads fail as when
+    // the page drew nothing. Unstubbed reads fail as when
     // Fennec isn't running.
     #[cfg(test)]
     {
@@ -983,7 +933,7 @@ pub fn title_for(text: &str) -> String {
 
 /// A new request: the whole text is its first message (the request itself);
 /// its first line is only a placeholder title until the agent's session
-/// names the work, which the queue scheduler then copies onto the thread.
+/// names the work, which the thread scheduler then copies onto the thread.
 pub fn post(
     project: &str,
     text: &str,
@@ -1021,7 +971,7 @@ pub struct Choice {
 
 
 
-/// FEN-5: deletes request `n` from its queue on every device.
+/// FEN-5: deletes request `n` from its project on every device.
 pub fn delete_request(project: &str, n: u64) -> Result<Value> {
     call("DELETE", &format!("/v1/projects/{project}/requests/{n}"), None)
 }
@@ -1100,70 +1050,6 @@ pub fn update_project(id: &str, change: Value) -> Result<Project> {
     )?)?)
 }
 
-pub fn knowledge(id: &str) -> Result<Vec<Concept>> {
-    Ok(serde_json::from_value(call(
-        "GET",
-        &format!("/v1/projects/{id}/knowledge"),
-        None,
-    )?)?)
-}
-
-/// FEN-483: one row of the Knowledge list (board.KnowledgeEntry): a note
-/// without its text or history. `v` changes whenever the note does.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct KnowledgeEntry {
-    pub id: String,
-    pub title: String,
-    pub description: String,
-    pub status: String,
-    pub generated_at: String,
-    pub sources: Vec<String>,
-    pub fixed: bool,
-    pub global: bool,
-    pub v: String,
-}
-
-/// FEN-483: a page of the Knowledge list (board.KnowledgePage). `at` is
-/// when the read started, for `knowledge_since`; `next` the next page's
-/// offset (0: the last page); `ids`, on a since read, every note there is.
-#[derive(Clone, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct KnowledgePage {
-    pub at: i64,
-    pub total: usize,
-    pub deprecated: usize,
-    pub items: Vec<KnowledgeEntry>,
-    pub next: usize,
-    pub ids: Option<Vec<String>>,
-}
-
-/// FEN-483: the page of the Knowledge list from `offset`.
-pub fn knowledge_index(project: &str, offset: usize) -> Result<KnowledgePage> {
-    let path = match offset {
-        0 => format!("/v1/projects/{project}/knowledge/index"),
-        n => format!("/v1/projects/{project}/knowledge/index/{n}"),
-    };
-    Ok(serde_json::from_value(call("GET", &path, None)?)?)
-}
-
-/// FEN-483: what changed in the Knowledge list after the read stamped `at`.
-pub fn knowledge_since(project: &str, at: i64) -> Result<KnowledgePage> {
-    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/knowledge/since/{at}"), None)?)?)
-}
-
-/// FEN-483: one note with its text and newest edits.
-pub fn knowledge_note(project: &str, id: &str) -> Result<Concept> {
-    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/knowledge/doc/{id}"), None)?)?)
-}
-
-/// A board that predates the paged routes (FEN-483) says "Not found";
-/// the page then reads the whole list the old way.
-pub fn is_missing_route(e: &anyhow::Error) -> bool {
-    let m = e.to_string();
-    m == "Not found" || m.starts_with("No preview fixture")
-}
-
 /// FEN-470: the knowledge note the Agenda tab shows (board.AgendaDoc).
 pub const AGENDA_DOC: &str = "AGENDA";
 
@@ -1171,17 +1057,6 @@ pub const AGENDA_DOC: &str = "AGENDA";
 /// first.
 pub fn agenda(project: &str) -> Result<Concept> {
     Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/agenda"), None)?)?)
-}
-
-pub fn archive_agenda(project: &str) -> Result<Concept> {
-    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/agenda/archive"), Some(serde_json::json!({})))?)?)
-}
-
-/// FEN-454: the person rewrites a knowledge note from the Knowledge page
-/// (the shared TASTE as GLOBAL_TASTE); logged with `by` and `why`.
-pub fn rewrite_knowledge(project: &str, id: &str, body: &str, by: &str, why: &str) -> Result<Concept> {
-    let payload = json!({"id": id, "action": "rewrite", "text": body, "by": by, "why": why});
-    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/knowledge/edit"), Some(payload))?)?)
 }
 
 // What the window asks the Mac daemon besides the board.
@@ -1218,6 +1093,8 @@ pub fn local_folder(agent: &str, name: &str) -> Option<String> {
 #[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
 #[serde(default)]
 pub struct MainMessage {
+    pub trace: Option<crate::telemetry::Trace>,
+    pub traces: Vec<crate::telemetry::Trace>,
     pub form: Option<MessageForm>,
     pub computer: Option<ComputerMessage>,
     pub id: u64,
@@ -1327,8 +1204,6 @@ pub struct WatcherProposal {
     pub state: String,
     pub by: String,
     pub reason: String,
-    /// FEN-442: a logic proposal's change (action "logic").
-    pub logic: Option<LogicChange>,
     /// FEN-451: a proposed thread (action "request"): its title, the
     /// evidence it comes from, and the thread filed once approved.
     pub demand: Option<DemandIdea>,
@@ -1397,16 +1272,6 @@ pub struct DemandEvidence {
 #[serde(default)]
 pub struct FixRule {
     pub title: String,
-}
-
-/// FEN-442: a new version of a watcher's logic, proposed on a card: the
-/// version it replaces, the logic, and the version it became once approved.
-#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq)]
-#[serde(default)]
-pub struct LogicChange {
-    pub from: u64,
-    pub version: u64,
-    pub logic: serde_json::Value,
 }
 
 /// FEN-441: one watcher's declaration, as far as the card shows it.
@@ -1699,7 +1564,11 @@ fn main_read(project: &str, rest: &str) -> Result<MainChannel> {
             let bytes = serde_json::to_vec(&value).map_or(0, |v| v.len());
             tracing::info!("main channel page {path}: {bytes} bytes in {} ms", started.elapsed().as_millis());
         }
-        Ok(serde_json::from_value(value)?)
+        let channel: MainChannel = serde_json::from_value(value)?;
+        for message in &channel.messages {
+            crate::telemetry::reply("client_reply_received", &message.traces);
+        }
+        Ok(channel)
     };
     let plain = format!("/v1/projects/{project}/main{rest}");
     let refused = BARE_REFUSED.load(Relaxed);
@@ -1774,7 +1643,9 @@ pub fn post_main(project: &str, author: &str, body: &str, images: &[Attachment],
     } else if !quote_text.trim().is_empty() {
         payload["quote_text"] = json!(quote_text.trim());
     }
-    Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/messages"), Some(payload))?)?)
+    let message: MainMessage = serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/messages"), Some(payload))?)?;
+    if let Some(trace) = &message.trace { crate::telemetry::sent(trace); }
+    Ok(message)
 }
 
 /// FEN-441: approves or rejects a watcher proposal card (`decision`:
@@ -1791,7 +1662,6 @@ pub fn decide_proposal(project: &str, id: u64, decision: &str, author: &str, rea
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct IngestionFeed {
-    pub integrations: Vec<MonitorIntegration>,
     pub ingestions: Vec<IngestionStatus>,
     /// FEN-388: each ingestion's latest finding and what was done about it,
     /// by name (absent from older clouds and when nothing was found).
@@ -1808,8 +1678,6 @@ pub struct IngestionFeed {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct WatcherFace {
-    pub service: String,
-    pub service_title: String,
     pub what: String,
     pub icon: String,
     /// FEN-456: the declaration's state (active, retired, …); the detail
@@ -1818,47 +1686,7 @@ pub struct WatcherFace {
     /// FEN-456: what it runs (a command trigger's command; FEN-458's script
     /// source), shown read-only under "View implementation".
     pub script: String,
-    /// FEN-555: optional external-service connection status (connected, reauth,
-    /// disconnected, error) and note.
-    pub connection: String,
-    pub connection_note: String,
-    /// FEN-689: the parts of a service that connect separately (Discord's
-    /// bot online, personal DMs awaiting login), each with its own state.
-    pub connection_parts: Vec<ConnectionPart>,
-}
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct MonitorIntegration {
-    pub id: String,
-    pub title: String,
-    pub members: Vec<String>,
-    pub face: WatcherFace,
-    pub parts: IntegrationParts,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IntegrationParts {
-    pub credentials: IntegrationPart,
-    pub events: IntegrationPart,
-    pub tools: IntegrationPart,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IntegrationPart {
-    pub state: String,
-    pub items: Vec<String>,
-}
-
-/// FEN-689: one separately connected part of a service; `name` is in the
-/// person's language, `state` one of connected, reauth, disconnected, error.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct ConnectionPart {
-    pub name: String,
-    pub state: String,
 }
 
 /// FEN-442: a watcher's counts: how often it woke Fennec, how often that
@@ -1873,41 +1701,6 @@ pub struct WatcherLedger {
     pub ignored: u64,
     /// FEN-445: when it last woke Fennec (RFC 3339; empty: never).
     pub last_fired: String,
-    /// The person's feedback sets its weight (1 = trusted) and level: "",
-    /// quiet, rare or paused; held wakes didn't reach Fennec.
-    pub weight: f64,
-    pub level: String,
-    pub held: u64,
-    pub positive: f64,
-    pub negative: f64,
-}
-
-/// FEN-442: one watcher review: when, how it ended (pending, silent,
-/// proposed, skipped) and what started it.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct WatcherReview {
-    pub at: String,
-    pub outcome: String,
-    pub triggers: Vec<String>,
-}
-
-/// FEN-442: a watcher's logic version in force and what its actions led to,
-/// per version.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct LogicSummary {
-    pub active: u64,
-    pub tally: std::collections::BTreeMap<String, VersionTally>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct VersionTally {
-    pub positive: u64,
-    pub negative: u64,
-    pub unclear: u64,
-    pub pending: u64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -1923,14 +1716,11 @@ pub struct IngestionCatch {
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct IngestionDetail {
+    pub face: Option<WatcherFace>,
     pub status: IngestionStatus,
     pub events: Vec<IngestionEvent>,
     pub more: bool,
-    /// FEN-442: its ledger; the watcher review's latest reviews, newest
-    /// first; its logic and outcomes.
     pub ledger: Option<WatcherLedger>,
-    pub reviews: Vec<WatcherReview>,
-    pub logic: Option<LogicSummary>,
 }
 
 /// Go durations arrive as nanoseconds.
@@ -2017,20 +1807,78 @@ pub struct IngestionEvent {
     pub until: String,
 }
 
+/// FEN-926: owner-agent wake records for the Wakeups tab (7-day hourly
+/// heatmap + lazy-loaded activity timeline).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WakeThreadRef {
+    #[serde(rename = "ref")]
+    pub ref_key: String,
+    pub number: u64,
+    pub title: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WakeRecord {
+    pub id: String,
+    pub at: String,
+    pub finished: String,
+    pub causes: Vec<String>,
+    pub summary: String,
+    pub detail: String,
+    pub kind: String,
+    pub highlight: bool,
+    pub threads: Vec<WakeThreadRef>,
+    pub messages: Vec<u64>,
+    pub tokens: u64,
+    pub outcome: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WakeHeatmapHour {
+    pub count: u32,
+    pub causes: std::collections::BTreeMap<String, u32>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WakeHeatmapDay {
+    pub date: String,
+    pub hours: Vec<WakeHeatmapHour>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct WakeupsFeed {
+    pub days: u32,
+    pub total: u32,
+    #[serde(default)]
+    pub total_24h: Option<u32>,
+    pub max_hour: u32,
+    pub tz_offset: i32,
+    pub heatmap: Vec<WakeHeatmapDay>,
+    pub events: Vec<WakeRecord>,
+    pub next_before: String,
+    pub has_more: bool,
+}
+
+pub fn wakeups(project: &str, tz_offset: i32, before: Option<&str>, limit: usize) -> Result<WakeupsFeed> {
+    let mut path = format!("/v1/projects/{project}/wakeups?tz_offset={tz_offset}&limit={limit}");
+    if let Some(cursor) = before.filter(|s| !s.is_empty()) {
+        path.push_str(&format!("&before={cursor}&heatmap=0"));
+    }
+    Ok(serde_json::from_value(call("GET", &path, None)?)?)
+}
+
 pub fn ingestions(project: &str) -> Result<IngestionFeed> {
-    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions?include_retired=1"), None)?)?)
+    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions?include_retired=1&view=summary"), None)?)?)
 }
 
 pub fn ingestion_detail(project: &str, name: &str, before: u64) -> Result<IngestionDetail> {
     let query = if before > 0 { format!("?before={before}") } else { String::new() };
     Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions/{name}{query}"), None)?)?)
-}
-
-/// FEN-689: the person tapped a routine's connection status; Fennec posts
-/// that service's login screen or authorization link in the channel.
-pub fn request_routine_login(project: &str, name: &str) -> Result<()> {
-    call("POST", &format!("/v1/projects/{project}/ingestions/{name}/login"), Some(serde_json::json!({})))?;
-    Ok(())
 }
 
 /// Asks the cloud's supervisor to restart an ingestion or probe its

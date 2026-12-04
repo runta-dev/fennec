@@ -47,6 +47,12 @@ type queueState struct {
 	LastFailed map[string]time.Time
 }
 
+// retryInfraAfter is how long a build that failed before it recorded a
+// result (for example `git fetch` timing out on github.com:443, exit 128)
+// waits before the controller tries the same main again. Such failures are
+// transient and must not block main for the rest of the run (FEN-950).
+const retryInfraAfter = time.Minute
+
 // retryFailedAfter is how long one failed build of a SHA blocks a retry; a
 // second failure blocks it until main moves (infrastructure failures such as
 // a locked keychain get one automatic retry).
@@ -84,6 +90,7 @@ type controller struct {
 	idleSince               time.Time
 	active                  map[string]*attempt
 	failed                  map[string]bool
+	retryAt                 map[string]time.Time
 	completed               chan completion
 	lastStart               time.Time
 }
@@ -316,7 +323,11 @@ func (control *controller) launch(ctx context.Context, sha string, waiting []req
 
 func (control *controller) tick(ctx context.Context) error {
 	if output, err := control.git(ctx, "fetch", "--quiet", "origin", "main"); err != nil {
-		return fmt.Errorf("fetch main: %w %s", err, output)
+		// GitHub is flaky from Jarvis (FEN-950); the cloud computer also pushes
+		// origin/main here over SSH, so keep going with the local ref.
+		if recordErr := control.event("controller_error", map[string]any{"error": fmt.Sprintf("fetch main (continuing with local origin/main): %v %s", err, output)}); recordErr != nil {
+			return recordErr
+		}
 	}
 	sha, err := control.git(ctx, "rev-parse", "origin/main")
 	if err != nil || !fullSHA.MatchString(sha) {
@@ -333,7 +344,7 @@ func (control *controller) tick(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	blocked := control.failed[sha] || queue.blocked(sha, time.Now())
+	blocked := control.failed[sha] || queue.blocked(sha, time.Now()) || time.Now().Before(control.retryAt[sha])
 	mainBuilding := control.active[sha] != nil && !control.active[sha].Cancelled
 	if len(waiting) == 0 && len(control.active) == 0 && (covered || blocked) {
 		if control.idleSince.IsZero() {
@@ -415,6 +426,7 @@ func (control *controller) run(ctx context.Context) error {
 	}
 	control.active = map[string]*attempt{}
 	control.failed = map[string]bool{}
+	control.retryAt = map[string]time.Time{}
 	control.completed = make(chan completion, control.Slots)
 	defer func() {
 		for _, build := range control.active {
@@ -445,17 +457,54 @@ func (control *controller) run(ctx context.Context) error {
 		case result := <-control.completed:
 			result.Attempt.Output.Close()
 			delete(control.active, result.Attempt.SHA)
+			infra := false
 			if result.Err != nil && !result.Attempt.Cancelled {
-				control.failed[result.Attempt.SHA] = true
+				// Only a build that recorded its result (a compile or package
+				// failure) blocks main; one that died before that (fetch,
+				// checkout, lock) is retried after retryInfraAfter.
+				if control.recorded(result.Attempt.ID) {
+					control.failed[result.Attempt.SHA] = true
+				} else {
+					infra = true
+					control.retryAt[result.Attempt.SHA] = time.Now().Add(retryInfraAfter)
+				}
 			}
 			reason := ""
 			if result.Err != nil {
 				reason = result.Err.Error()
 			}
-			if err := control.event("completed", map[string]any{"build_id": result.Attempt.ID, "source_sha": result.Attempt.SHA, "preempted": result.Attempt.Cancelled && result.Err != nil, "failure_reason": reason}); err != nil {
+			fields := map[string]any{"build_id": result.Attempt.ID, "source_sha": result.Attempt.SHA, "preempted": result.Attempt.Cancelled && result.Err != nil, "failure_reason": reason}
+			if infra {
+				fields["failure_kind"] = "infra"
+				fields["retry_after_ms"] = retryInfraAfter.Milliseconds()
+			}
+			if err := control.event("completed", fields); err != nil {
 				return err
 			}
 		case <-ticker.C:
 		}
 	}
+}
+
+// recorded reports whether builds.jsonl has a finish record for buildID, that
+// is, the build got far enough to record a compile or package result.
+func (control *controller) recorded(buildID string) bool {
+	file, err := os.Open(filepath.Join(control.State, "builds.jsonl"))
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	scanner.Buffer(make([]byte, 4096), 4*1024*1024)
+	for scanner.Scan() {
+		line := scanner.Bytes()
+		if !strings.Contains(string(line), buildID) {
+			continue
+		}
+		var record artifactRecord
+		if json.Unmarshal(line, &record) == nil && record.Event == "finish" && record.BuildID == buildID {
+			return true
+		}
+	}
+	return false
 }

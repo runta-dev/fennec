@@ -3,6 +3,8 @@ import FennecCore
 
 @main
 struct FennecApp: App {
+    /// APNs tokens and notification taps (FEN-830, PushNotifications).
+    @UIApplicationDelegateAdaptor(FennecAppDelegate.self) private var delegate
     @State private var app: AppModel
     /// Keeps the board stream open for a moment after leaving the app (FEN-234).
     @State private var grace = BackgroundGrace()
@@ -22,7 +24,7 @@ struct FennecApp: App {
             Group {
                 if let form = previewForm {
                     #if DEBUG
-                    MessageFormPreview(form: form).environment(app.queues)
+                    MessageFormPreview(form: form).environment(app.projectStore)
                     #endif
                 } else if isRestoring {
                     Theme.bg.ignoresSafeArea()
@@ -43,6 +45,15 @@ struct FennecApp: App {
                 }
             }
             .dismissesKeyboardOnOutsideTap()
+            #if DEBUG
+            .overlay(alignment: .bottom) {
+                if PushNotifications.selfTest {
+                    Text(PushNotifications.shared.selfTestState)
+                        .font(.caption).padding(8)
+                        .accessibilityIdentifier("push-self-test")
+                }
+            }
+            #endif
             .id(app.environment)
             .environment(app)
             .environment(app.auth)
@@ -64,7 +75,7 @@ struct FennecApp: App {
                     // the cached list now and then while the app is away.
                     BackgroundRefresh.schedule()
                     grace.begin {
-                        app.queues.stopWatching()
+                        app.projectStore.stopWatching()
                         // FEN-68: the connection may die while the app is
                         // suspended. Say so now, so the first read back in the
                         // foreground checks it (and dials a new one alongside)
@@ -77,6 +88,7 @@ struct FennecApp: App {
                 // Signed in (or restored at launch): connect while the home
                 // screen appears, and time the first list from here.
                 guard signedIn, let core = app.store.core else { return }
+                PushNotifications.shared.start(app)
                 app.store.startedAt = .now
                 app.store.firstListSeconds = nil
                 Task.detached { core.warm() }

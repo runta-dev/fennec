@@ -319,7 +319,7 @@ func applyBoard(ctx context.Context, home, staging string, result *Result) error
 		}
 		end := min(start+board.SyncBatch, len(events))
 		if _, err := store.Sync(board.Exchange{Seen: seen, Events: events[start:end]}); err != nil {
-			return fmt.Errorf("merge queues: %w", err)
+			return fmt.Errorf("merge projects: %w", err)
 		}
 	}
 	after, err := requestKeys(store)

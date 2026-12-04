@@ -2,7 +2,6 @@ package owner
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 
 	"fennec/internal/board"
@@ -10,8 +9,8 @@ import (
 )
 
 // Board is everything the owner agent reads from and does on the board:
-// the data and actions the queue service exposes to it (FEN-443). The
-// owner agent sees the board only through this; the queue service's own
+// the data and actions the thread service exposes to it (FEN-443). The
+// owner agent sees the board only through this; the thread service's own
 // scheduling (jobs, sessions, executors, patrols) stays out of reach.
 // board.Store is the implementation; a test can stand in a fake.
 //
@@ -38,8 +37,6 @@ type ChannelBoard interface {
 	MainWorkDir(project string) string
 	Main(project string) (board.MainChannel, error)
 	NeedsYouContext(project string, now time.Time) (string, error)
-	RoutineConnectionContext(project string) (string, error)
-	BlockRoutineLogin(project, name, blocker string, on []int) error
 	NeedsYouContextIn(project string, channel board.MainChannel, now time.Time) (string, error)
 	// ChangeStamp changes on every board write, from any process.
 	ChangeStamp() string
@@ -49,6 +46,7 @@ type ChannelBoard interface {
 	TakeMainThrough(project string, id int, working bool) ([]board.MainMessage, error)
 	ReleaseMain(project string, handled, through int) error
 	SetMainWorking(project string, working bool) error
+	SetMainModelAvailable(project string) error
 	PostMain(project, author, body string, agent bool) (board.MainMessage, error)
 	PostMainReply(project string, r board.MainReply) (board.MainMessage, error)
 	MainAttachment(project, id string) (board.Attachment, error)
@@ -122,32 +120,17 @@ type WatcherBoard interface {
 	UpdateWatcher(project, name string, change func(*board.Watcher)) (board.Watcher, error)
 	DecideWatcher(project string, id int, decision, by, reason string) (board.MainMessage, error)
 
-	// The watchers' ledger, logic and reviews (FEN-442).
+	// The watchers' ledger.
 	WatcherBook(project string) (board.WatcherBook, error)
 	ChangeLedger(project string, change func(*board.WatcherBook) error) (board.WatcherBook, error)
-	LedgerFile(project string) string
-	LedgerActed(project, watcher string, acted bool, streak int) (bool, error)
-	LedgerFeedback(project, watcher, kind string, value float64, detail string) (bool, error)
-	ResumeWatcher(project, watcher string) error
-	AddWatcherOutcome(project string, o board.WatcherOutcome) (board.WatcherOutcome, error)
-	AddWatcherLesson(project string, l board.WatcherLesson) error
-	AddWatcherTriggers(project string, triggers ...board.WatcherTrigger) error
-	// The demand review (FEN-451).
+	LedgerActed(project, watcher string, acted bool) error
+	// Demand proposals and daily summaries (FEN-451).
 	ChangeDemand(project string, change func(*board.DemandBook) error) (board.DemandBook, error)
-	AddDemandTriggers(project string, triggers ...board.WatcherTrigger) error
-	FinishDemandRun(project string, actions []string) error
 	ProposeDemand(project string, idea board.DemandIdea, body string, seen int) (board.MainMessage, error)
 	// FEN-471: the work sessions and the weekly agenda card.
 	ChangeAgenda(project string, change func(*board.AgendaBook) error) (board.AgendaBook, error)
 	FinishAgendaSession(project string, actions []string) error
-	ProposeAgendaWeek(project, title, body string, week board.AgendaWeek, seen int) (board.MainMessage, bool, error)
-	// FEN-475: the agenda alignment withdraws an unanswered card to ask anew.
-	SupersedeAgendaCard(project string, id int)
-	WatcherLogic(project string) (board.WatcherLogicFile, error)
-	ProposeWatcherLogic(project, watcher string, logic json.RawMessage, body string, seen int) (board.MainMessage, error)
-	FinishWatcherReview(project string, actions []string) error
-	// WakeOwner posts a quiet message that wakes the owner agent (the
-	// watcher review's own wake).
+	// WakeOwner posts a quiet message that wakes the owner agent.
 	WakeOwner(project string, w board.OwnerWake, body string) (board.MainMessage, error)
 }
 

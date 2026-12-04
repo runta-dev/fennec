@@ -11,7 +11,7 @@ import (
 	"fennec/internal/board"
 )
 
-// The bot's part of the external history (FEN-795): the queue service
+// The bot's part of the external history (FEN-795): the thread service
 // records the "messages" of each line (board.RecordExternal); this decides
 // which messages those are.
 

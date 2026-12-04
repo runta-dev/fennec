@@ -29,6 +29,11 @@ func TestSourceLanguageReportsAllViolations(t *testing.T) {
 					t.Fatalf("missing diagnostic at %s%s: %v", fixture.path, line, err)
 				}
 			}
+			for _, word := range []string{"中文", "日本語"} {
+				if !strings.Contains(err.Error(), word) {
+					t.Fatalf("missing rejected word %q in diagnostic: %v", word, err)
+				}
+			}
 		})
 	}
 }
@@ -42,7 +47,7 @@ func TestSourceLanguagePolicy(t *testing.T) {
 	if err := sourceLanguage("native/macos/UI/translations.json", []byte(`{"zh-CN":"中文"}`)); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"internal/cli/fen_sessions_test.go", "internal/transcript/transcript_test.go"} {
+	for _, path := range []string{"internal/cli/fen_sessions_test.go", "internal/board/title_test.go"} {
 		if err := sourceLanguage(path, []byte("package fixture\nvar title = \"中文标题\"\n")); err != nil {
 			t.Fatal(err)
 		}
@@ -185,5 +190,25 @@ func TestMonitorTranslationsPolicy(t *testing.T) {
 		if monitorTranslations(bad) == nil {
 			t.Fatalf("legacy routine terminology accepted: %+v", bad.Messages)
 		}
+	}
+}
+
+func TestEscapedCJKLiterals(t *testing.T) {
+	for _, tc := range []struct{ path, source, want string }{
+		{"internal/wrapped/card.go", "package p\nconst badge = \"\\u957f\\u6587\\u6d3e\"\n", "长文派"},
+		{"internal/wrapped/card.go", "package p\nconst ch = '\\U00004e2d'\n", "中"},
+		{"website/app/page.tsx", "const s = '\\u957f\\u6587\\u6d3e';\n", "长文派"},
+		{"native/macos/UI/panel.js", "const s = `\\u{4e2d}`;\n", "中"},
+		{"ios/Fennec/App.swift", "let s = \"\\u{957f}\\u{6587}\\u{6d3e}\"\n", "长文派"},
+	} {
+		if err := sourceLanguage(tc.path, []byte(tc.source)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("sourceLanguage(%s) = %v, want %q", tc.path, err, tc.want)
+		}
+	}
+	if err := sourceLanguage("internal/wrapped/card.go", []byte("package p\nconst ok = \"\\\\u4e2d\"\nconst raw = `\\u4e2d`\n")); err != nil {
+		t.Fatalf("non-escape literal rejected: %v", err)
+	}
+	if err := sourceLanguage("internal/wrapped/persona_test.go", []byte("package wrapped\nconst s = \"\\u4fee\\u590d\"\n")); err != nil {
+		t.Fatalf("exempt fixture rejected: %v", err)
 	}
 }

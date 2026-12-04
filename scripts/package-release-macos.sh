@@ -1,8 +1,6 @@
 #!/bin/bash
 # Builds the signed, notarized Fennec release: the full ZIP and ULMO DMG for
-# first installs, plus the incremental-update components (core archive and
-# component manifest; Fennec.app carries no nested components since Fennec CUA
-# and its Chromium ship separately).
+# first installs and updates.
 #
 # --dry-run builds the app and every update archive locally with the local
 # signing identity (FENNEC_SIGN_IDENTITY, default "Fennec Local Development")
@@ -14,9 +12,6 @@
 #
 # Environment:
 #   FENNEC_RELEASE_DIR          output directory (default: release)
-#   FENNEC_PREVIOUS_COMPONENTS  previous release's *-components.json; the build
-#                               fails if a nested component's inputs are
-#                               unchanged but its content is not
 #   FENNEC_BUILD_DESKTOP        1 (default) ships Fennec Terminal, whose
 #                               Settings switch stays off by default; it needs
 #                               Rust, Zig 0.16 and the desktop/vendor
@@ -116,30 +111,13 @@ if [[ $dry_run == 0 ]]; then
   spctl --assess --type execute --verbose=2 "$app"
 fi
 # Once Fennec.app is stapled and validated it is read-only; package and verify
-# the full ZIP + incremental components, the standalone fen CLI (stable only),
+# the full ZIP, the standalone fen CLI (stable only),
 # and the ULMO DMG (with its own Apple notarization) concurrently so Apple
 # notarization waits overlap instead of running back-to-back.
-zip_log="$release_work/zip-and-components.log"
+zip_log="$release_work/zip.log"
 (
   set -euo pipefail
   ditto -c -k --sequesterRsrc --keepParent "$app" "$release_dir/Fennec-$version-macos-arm64.zip"
-  # Incremental updates: the stapled app split into core plus any nested
-  # component, then reassembled from those archives and compared with the app.
-  previous_components="${FENNEC_PREVIOUS_COMPONENTS:-}"
-  # The latest published release is the one users update from. It lives in
-  # the public Fennec repository, not the repository running the build (CI
-  # runs in another one), and is read without credentials.
-  release_repository="${FENNEC_RELEASE_REPOSITORY:-runta-dev/fennec}"
-  if [[ -z "$previous_components" && $dry_run == 0 ]]; then
-    mkdir -p "$release_work/previous"
-    previous_url=$(curl -fsSL "https://api.github.com/repos/$release_repository/releases/latest" | jq -r '[.assets[] | select(.name | endswith("-components.json")) | .browser_download_url][0] // empty' || true)
-    if [[ -n "$previous_url" ]] && curl -fsSL -o "$release_work/previous/previous-components.json" "$previous_url"; then
-      previous_components="$release_work/previous/previous-components.json"
-    fi
-  fi
-  [[ -n "$previous_components" ]] || echo 'No previous component manifest: cannot prove nested component reuse against the last release' >&2
-  go run ./cmd/release-components package -app "$app" -version "$version" -arch arm64 -out "$release_dir" ${previous_components:+-previous "$previous_components"}
-  go run ./cmd/release-components check -app "$app" -version "$version" -arch arm64 -out "$release_dir"
   # Verify the shipped ZIP, not just the build directory.
   ditto -x -k "$release_dir/Fennec-$version-macos-arm64.zip" "$release_work/unpacked"
   ./scripts/verify-macos-package.sh "$release_work/unpacked/Fennec.app" "$version"
@@ -214,7 +192,7 @@ if [[ -n "$pid_fen" ]]; then
   cat "$fen_log"
 fi
 bg_pids=()
-[[ $zip_rc == 0 ]] || { echo "ZIP/components packaging failed (exit $zip_rc)" >&2; exit "$zip_rc"; }
+[[ $zip_rc == 0 ]] || { echo "ZIP packaging failed (exit $zip_rc)" >&2; exit "$zip_rc"; }
 [[ $fen_rc == 0 ]] || { echo "fen CLI packaging failed (exit $fen_rc)" >&2; exit "$fen_rc"; }
 
 if [[ $dry_run == 0 ]]; then
@@ -225,8 +203,8 @@ for arch in amd64 arm64; do
   gzip -n -c "$app/Contents/Resources/fennec-terminal-linux-$arch" > "$release_dir/fennec-terminal-linux-$arch.gz"
 done
 # Every published file the updater fetches is listed with its digest.
-(cd "$release_dir" && shopt -s nullglob && files=(*.zip *.dmg *-components.json notarization-*.json fen-*.tar.gz fennec-terminal-linux-*.gz fen-*-notarization.json fen-*-SHA256SUMS) && { [[ ! -f provenance.json ]] || files+=(provenance.json); } && shasum -a 256 "${files[@]}" > SHA256SUMS)
+(cd "$release_dir" && shopt -s nullglob && files=(*.zip *.dmg notarization-*.json fen-*.tar.gz fennec-terminal-linux-*.gz fen-*-notarization.json fen-*-SHA256SUMS) && { [[ ! -f provenance.json ]] || files+=(provenance.json); } && shasum -a 256 "${files[@]}" > SHA256SUMS)
 ls -l "$release_dir"
 if [[ $dry_run == 0 && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-  printf '## Fennec %s\n\nSource: `%s`\n\nDeveloper ID signing, Apple notarization, stapling, Gatekeeper assessment, ZIP readback, and incremental-update component reassembly passed.\n' "$version" "$source_sha" >> "$GITHUB_STEP_SUMMARY"
+  printf '## Fennec %s\n\nSource: `%s`\n\nDeveloper ID signing, Apple notarization, stapling, Gatekeeper assessment, and ZIP readback passed.\n' "$version" "$source_sha" >> "$GITHUB_STEP_SUMMARY"
 fi

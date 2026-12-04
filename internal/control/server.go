@@ -15,6 +15,14 @@ import (
 )
 
 func Serve(ctx context.Context, path string, handlers map[string]Handler, ready func()) error {
+	return ServeWithDrain(ctx, nil, path, handlers, ready)
+}
+
+// ServeWithDrain serves the control socket like Serve, and when draining is
+// closed rejects newly arriving RPCs with CodeDaemonRestarting before running
+// their handlers so clients can safely wait for the replacement daemon without
+// duplicate execution.
+func ServeWithDrain(ctx context.Context, draining <-chan struct{}, path string, handlers map[string]Handler, ready func()) error {
 	if !filepath.IsAbs(path) {
 		return fmt.Errorf("absolute control socket required")
 	}
@@ -63,6 +71,7 @@ func Serve(ctx context.Context, path string, handlers map[string]Handler, ready 
 	}
 	stop := context.AfterFunc(ctx, func() { listener.Close() })
 	defer stop()
+	ClearRestarting(path)
 	if ready != nil {
 		ready()
 	}
@@ -101,6 +110,8 @@ func Serve(ctx context.Context, path string, handlers map[string]Handler, ready 
 				response.Error = &Fault{Code: "version_mismatch", Message: "client and daemon protocol versions differ"}
 			case request.ID == "" || len(request.ID) > 64:
 				response.Error = &Fault{Code: "invalid_request", Message: "request identity required"}
+			case isChannelClosed(draining) && request.Method != "daemon.ping":
+				response.Error = &Fault{Code: CodeDaemonRestarting, Message: "Fennec daemon is restarting", Retryable: true}
 			case handlers[request.Method] == nil:
 				response.Error = &Fault{Code: "method_not_found", Message: "unsupported control operation"}
 			default:
@@ -138,6 +149,18 @@ func Serve(ctx context.Context, path string, handlers map[string]Handler, ready 
 			connection.SetWriteDeadline(time.Now().Add(5 * time.Second))
 			json.NewEncoder(connection).Encode(response)
 		}()
+	}
+}
+
+func isChannelClosed(ch <-chan struct{}) bool {
+	if ch == nil {
+		return false
+	}
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
 	}
 }
 

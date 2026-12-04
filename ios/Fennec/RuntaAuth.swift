@@ -287,7 +287,11 @@ final class RuntaAuth {
         Telemetry.shared.identify(nil)
         let core = self.core
         profile = nil
-        Task.detached { try? core.logout() }
+        // The board drops this phone first: that call still needs the sign-in.
+        Task {
+            await PushNotifications.shared.signOut()
+            await Task.detached { try? core.logout() }.value
+        }
     }
 
     /// The App Review demo's account, shown without signing in to Runta.
@@ -369,12 +373,12 @@ final class RuntaAuth {
         if !isAuthorizing { pairing = false }
         if status == .signedIn, previous != .signedIn { Task { await loadProfile() } }
         // Signed out (or the key was rejected): the cached list was this account's.
-        if previous == .signedIn, status != .signedIn, status != .restoring { SessionStore.clearListCache(environment); QueueStore.clearCache(environment) }
+        if previous == .signedIn, status != .signedIn, status != .restoring { SessionStore.clearListCache(environment); ProjectStore.clearCache(environment) }
     }
 
     nonisolated static func loginFailureDetail(_ snapshot: AccountSnapshot, environment: String, date: Date = .now) -> String? {
         guard snapshot.error != nil else { return nil }
-        let exchangePattern = #"^stage=(oauth_start|id_token|session|organizations|device_key|keychain) http=[0-9]{1,3} code=(request_failed|incomplete_response|request_rejected|validation_failed|bad_jwt|provider_disabled|invalid_credentials|over_request_rate_limit|user_banned|unexpected_failure|identity_already_exists|signup_disabled|audience_mismatch|nonce_mismatch|nonce_missing|invalid_id_token|email_required) time=[0-9TZ:+.-]+$"#
+        let exchangePattern = #"^stage=(oauth_start|id_token|session|organizations|device_key|keychain) http=[0-9]{1,3} code=(request_failed|incomplete_response|request_rejected|validation_failed|bad_jwt|provider_disabled|invalid_credentials|over_request_rate_limit|user_banned|unexpected_failure|identity_already_exists|signup_disabled|audience_mismatch|nonce_mismatch|nonce_missing|invalid_id_token|email_required|access_approval_required|account_access_blocked) time=[0-9TZ:+.-]+$"#
         let domainPattern = #"(com\.apple\.AuthenticationServices\.AuthorizationError|AKAuthenticationError|NSOSStatusErrorDomain|NSCocoaErrorDomain|other) code=-?[0-9]+"#
         let nativePattern = "^Apple authorization could not be completed: \(domainPattern)(; underlying \(domainPattern))?$"
         let candidate = snapshot.detail ?? ""
@@ -406,6 +410,10 @@ final class RuntaAuth {
         case "network_unavailable": "Can't reach Runta. Check your internet connection."
         case "credential_save_failed", "credentials_unavailable": "Couldn't save your sign-in on this iPhone. Try again."
         case "account_deletion_pending": L10n.text("ios.account_deletion_pending")
+        case "access_approval_required", "approved_access_required":
+            L10n.text("desktop.runta_admission_waiting_title") + "\n\n" + L10n.text("desktop.runta_admission_waiting_body")
+        case "account_access_blocked":
+            L10n.text("desktop.runta_admission_blocked_title") + "\n\n" + L10n.text("desktop.runta_admission_blocked_body")
         case "apple_email_required": L10n.text("ios.apple_email_required")
         case "apple_session_email_required": L10n.text("ios.apple_session_email_required")
         default: "Couldn't finish sign-in. Try again."

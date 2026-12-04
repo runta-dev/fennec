@@ -113,19 +113,19 @@ func FriendlySkip(s AskSkip) string {
 }
 
 // skipRerunHint closes every skip footnote (CLI plain text; keeps backticks).
-const skipRerunHint = "Then rerun `fen wrapped`."
+const skipRerunHint = "Then rerun `fen year`."
 
 // SkipDesktopHint closes the skip rows on the page the desktop app opens:
 // the person signs in, then comes back to the Wrapped UI. It never tells them
 // to run the CLI.
 const SkipDesktopHint = "Then come back and click Regenerate."
 
-// SkipRerunCommand is the fen wrapped argv shown as a <code> chip on the HTML
+// SkipRerunCommand is the fen year argv shown as a <code> chip on the HTML
 // greeting card. No backticks: the template wraps it in <code>.
-const SkipRerunCommand = "fen wrapped"
+const SkipRerunCommand = "fen year"
 
 // SkipFootnote joins the friendly reasons with " · ", then adds the rerun line:
-// "Cursor isn't signed in, try `cursor-agent login` · Codex timed out, rerun. Then rerun `fen wrapped`."
+// "Cursor isn't signed in, try `cursor-agent login` · Codex timed out, rerun. Then rerun `fen year`."
 // HTML cards use SkipHintRows instead; this string stays for the CLI.
 func SkipFootnote(skips []AskSkip) string {
 	var parts []string

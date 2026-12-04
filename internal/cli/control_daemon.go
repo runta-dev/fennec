@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -28,8 +29,25 @@ const daemonLabel = "com.runta.fennec.daemon"
 func daemonTarget() string { return "gui/" + strconv.Itoa(os.Getuid()) + "/" + daemonLabel }
 func daemonPlist(binary, logPath string) []byte {
 	escape := func(s string) string { var out bytes.Buffer; xml.EscapeText(&out, []byte(s)); return out.String() }
-	return []byte(`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Label</key><string>` + daemonLabel + `</string><key>ProgramArguments</key><array><string>` + escape(binary) + `</string><string>control-daemon</string></array><key>RunAtLoad</key><false/><key>KeepAlive</key><dict><key>AfterInitialDemand</key><true/><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>5</integer><key>ProcessType</key><string>Background</string><key>StandardErrorPath</key><string>` + escape(logPath) + `</string></dict></plist>`)
+	return []byte(`<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Label</key><string>` + daemonLabel + `</string><key>ProgramArguments</key><array><string>` + escape(binary) + `</string><string>control-daemon</string></array><key>RunAtLoad</key><false/><key>KeepAlive</key><dict><key>AfterInitialDemand</key><true/><key>SuccessfulExit</key><false/></dict><key>ThrottleInterval</key><integer>5</integer><key>ExitTimeOut</key><integer>60</integer><key>ProcessType</key><string>Background</string><key>StandardErrorPath</key><string>` + escape(logPath) + `</string></dict></plist>`)
 }
+
+// registrationTuning matches LaunchAgent keys that only tune how launchd
+// stops or throttles the daemon, never which program it runs.
+var registrationTuning = regexp.MustCompile(`<key>(?:ExitTimeOut|ThrottleInterval)</key><integer>[0-9]+</integer>`)
+
+// equivalentRegistration ignores shutdown tuning when deciding whether a
+// same-build daemon must be replaced. Long-lived `fen attach` shims from an
+// older build compare the plist against their own bytes; if the new build also
+// demanded its exact bytes, each side would boot out the daemon and rewrite the
+// file in turn, restarting it every few seconds for up to 30 minutes (FEN-863
+// on 2026-12-04 14:25, FEN-953 on 2026-12-05 00:53 and 01:04, UTC+8). Now an
+// older shim rewrites its bytes once and this build accepts them; a new build
+// ID still replaces the daemon and writes the current registration.
+func equivalentRegistration(actual, desired []byte) bool {
+	return bytes.Equal(registrationTuning.ReplaceAll(actual, nil), registrationTuning.ReplaceAll(desired, nil))
+}
+
 func ensureControl(ctx context.Context) error {
 	return ensureControlReplacing(ctx, 0)
 }
@@ -68,7 +86,7 @@ func ensureControlReplacing(ctx context.Context, retiringPID int) error {
 	actualPID := 0
 	registrationMatches := func() bool {
 		data, err := os.ReadFile(plist)
-		return err == nil && bytes.Equal(data, desiredRegistration)
+		return err == nil && equivalentRegistration(data, desiredRegistration)
 	}
 	expected := ""
 	if packaged {
@@ -123,6 +141,13 @@ func ensureControlReplacing(ctx context.Context, retiringPID int) error {
 	// A live job can still point to an old location, or be crash-looping without
 	// answering ping. Replace its registration before bootstrapping the new path.
 	if exec.CommandContext(ctx, "/bin/launchctl", "print", daemonTarget()).Run() == nil {
+		_ = control.MarkRestarting(socket)
+		registered, _ := os.ReadFile(plist)
+		if !bytes.Contains(registered, []byte("<key>ExitTimeOut</key><integer>60</integer>")) {
+			drainCtx, cancelDrain := context.WithTimeout(ctx, 55*time.Second)
+			_ = (control.Client{Socket: socket}).Call(drainCtx, "daemon.drain", nil, nil)
+			cancelDrain()
+		}
 		if exec.CommandContext(ctx, "/bin/launchctl", "bootout", daemonTarget()).Run() != nil {
 			return fmt.Errorf("unable to replace the previous Fennec service")
 		}
@@ -337,7 +362,11 @@ func daemonCommand(arguments []string, output io.Writer) error {
 	if arguments[0] == "run" {
 		return serveControl(nil)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	timeout := 75 * time.Second
+	if arguments[0] == "status" {
+		timeout = 15 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	switch arguments[0] {
 	case "start":

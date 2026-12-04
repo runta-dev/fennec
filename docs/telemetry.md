@@ -63,6 +63,10 @@ Every event carries these:
 | `install_id` | A random ID made on this device only for telemetry. Turning telemetry off deletes it; turning it back on makes a new one. | random UUID |
 | `session_id` | A random ID made each time the app starts, so the events of one run can be put in order | random UUID |
 | `user_id` | Your Fennec account ID, only while you are signed in (schema 2 and later). Never your email or name. | lower-case UUID |
+| `project_id`, `message_id`, `run_id` | Optional random correlation IDs for the owner lifecycle, unrelated to names, slugs or message text | version-4 UUID |
+| `occurred_at_ms` | Time the sender recorded the event, distinct from the collector's `timestamp` | Unix milliseconds |
+| `instrumentation` | Owner-lifecycle capability, absent on older schema-2 senders | `1` |
+| `env` *(routing only)* | Runta backend environment derived from the active Runta API domain; chooses the dataset (`fennec_telemetry` vs `fennec_telemetry_integration`) and is not stored as a column | `prod`, `integration` |
 
 ## Events
 
@@ -74,6 +78,14 @@ other fields.
 ### `operation_finished`
 
 A user-facing operation finished: how long it took and whether it worked.
+For `message_send`, `message_kind` distinguishes `channel`, `request`, and
+`followup`. Successful channel sends carry the accepted message's random
+project and message IDs. A transport failure has no accepted-message ID.
+
+The complete owner lifecycle, health signals, column mapping, support queries,
+privacy propagation, and installed-guest verification are documented in
+[Owner telemetry](owner-telemetry.md). All of these events use the same Worker,
+Analytics Engine dataset, and analysis-sharing switch described here.
 
 | Field | Meaning | Values |
 | --- | --- | --- |
@@ -105,7 +117,7 @@ Who measures what today:
 
 | Client | Operations and events |
 | --- | --- |
-| Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang` |
+| Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang` |
 | Fennec Desktop | `project_switch`, `channel_open`, and the service's operations above for the requests it makes |
 | `fen` command line | the same service operations, as `client` = `cli` |
 | iOS | nothing yet |
@@ -132,6 +144,24 @@ preparation, with `step` (the stage it is on: `allocating`,
 `starting_magpie`, `configuring_routes`, `agents_installed`, or one of the
 steps above), `duration_ms` and `attempts`.
 
+### `credential_import`
+
+Each preparation gives the cloud computer's agents, and the Magpie there that
+the project's agent answers through, the agent sign-ins found on this device
+(including when this Mac has no Magpie). Only these fields are sent, never an
+account name, an email or a credential:
+
+| Field | Meaning | Values |
+| --- | --- | --- |
+| `step` | Whether any sign-in reached the cloud computer | `imported`, `no_credentials` |
+| `accounts` | How many agents are signed in on the cloud computer afterwards | number |
+| `magpie` | Whether a local Magpie's accounts were included | `true`, `false` |
+| `outcome`, `error`, `duration_ms` | as above | |
+
+`no_credentials` with `accounts` = 0 means no agent can answer on the cloud
+computer; the project channel then asks you to sign in to an agent in the
+menu bar (owner event `owner_notice`, see [Owner telemetry](owner-telemetry.md)).
+
 ### `ui_hang`
 
 The app's interface did not respond for at least 1 second, with `surface`
@@ -146,8 +176,9 @@ account. Events from before you signed in (or while signed out) carry only
 
 - **Settings → Export logs** puts it in `telemetry.txt` inside the zip, with
   the current `session_id` (or says that telemetry is off).
-- **Settings** shows it under *Share usage data*, with a Copy
-  button.
+- **Settings** shows it under *Share analytics*, with a Copy
+  button, while you are signed out (signed in, your events carry the account
+  ID instead, so the install ID is not shown).
 - **`fen telemetry status`** prints it.
 
 Only then do we know that those events are yours, and only for that report.
@@ -174,9 +205,10 @@ GROUP BY op, outcome
 
 Clients send events in small batches over HTTPS to
 `https://runfennec.com/api/telemetry`, a Cloudflare Worker run by the Fennec
-team. It writes them to Cloudflare Workers Analytics Engine, which keeps each
-event for **three months** and then deletes it. Only the Fennec team can query
-it. Nothing is sold or shared.
+team. It writes production events to `fennec_telemetry` and integration events
+(`api.runta.xyz`) to `fennec_telemetry_integration` in Cloudflare Workers
+Analytics Engine, which keeps each event for **three months** and then deletes
+it. Only the Fennec team can query it. Nothing is sold or shared.
 
 How each field is stored (for anyone reading queries or the receiver):
 `blob1`… are the text fields and `double1`… the numbers, in the order listed
@@ -191,12 +223,27 @@ only a sample of events when there are very many, so queries count with
 Any of these turns it off; when it is off nothing is sent and the
 `install_id` is deleted:
 
-- **Menu bar app:** Settings → *Share usage data*.
+- **Menu bar app:** Settings → *Share analytics*.
 - **Fennec Desktop:** uses the same setting as the menu bar app.
 - **`fen` command line and the cloud computer:** `fen telemetry off`
   (`fen telemetry on` to turn it back on, `fen telemetry status` to see the state and your `install_id`).
 - **Environment:** `FENNEC_TELEMETRY=off` or `DO_NOT_TRACK=1` in the
   environment Fennec runs in.
+
+The cloud sender stays silent until a client has synchronized this preference.
+The Mac daemon retries synchronization every five seconds after changes; iOS
+synchronizes on preference/identity changes and before board calls. Both
+refresh the setting during use. A disconnected client cannot update its guest
+until it reconnects. An opt-out from any synchronized installation takes
+precedence over other installations opting in. Reenable it on the installation
+that disabled it. There is no second cloud switch in the interface.
+
+A separate random preference-source ID is retained locally and in the guest's
+private preference file, including while opted out, so another installation
+cannot overwrite its opt-out. It is never sent to Analytics Engine. Neither
+are the local health files or raw guest diagnostics. Preference changes discard
+queued cloud events before the next send, including an off/on change between
+flushes. Existing environment opt-outs on the guest still override consent.
 
 ## The older preparation failure report
 

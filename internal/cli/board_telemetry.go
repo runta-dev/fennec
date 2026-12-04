@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -40,7 +41,29 @@ func boardOperation(method, path string) string {
 // A created project is marked first when it is the first one made on this
 // install (a marker file, which holds nothing).
 func recordBoardOperation(home, op string, started time.Time, err error) {
+	recordBoardOperationResult(home, op, "", nil, started, err)
+}
+
+func recordBoardOperationResult(home, op, path string, result json.RawMessage, started time.Time, err error) {
 	extra := telemetry.Fields{}
+	if op == "message_send" {
+		switch {
+		case strings.Contains(path, "/main/messages"):
+			extra["message_kind"] = "channel"
+		case strings.HasSuffix(strings.TrimSuffix(path, "/"), "/requests"):
+			extra["message_kind"] = "request"
+		default:
+			extra["message_kind"] = "followup"
+		}
+		var message struct {
+			Trace telemetry.Trace `json:"trace"`
+		}
+		if json.Unmarshal(result, &message) == nil {
+			for key, value := range message.Trace.Fields() {
+				extra[key] = value
+			}
+		}
+	}
 	if status := telemetry.Status(err); status != 0 {
 		extra["status"] = status
 	}

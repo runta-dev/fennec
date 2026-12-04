@@ -130,8 +130,7 @@ const previewAgents=[
  {id:'claude',name:'Claude Code',icon:'claudecode-color.svg',installed:true,cloudSupported:true},
  {id:'pi',name:'Pi',icon:'pi.svg',installed:true,cloudSupported:true},
  {id:'kimi',name:'Kimi Code',icon:'kimi-color.svg',installed:true,cloudSupported:true},
- {id:'claude-desktop',name:'Claude Desktop',icon:'claude-color.svg',installed:false,cloudSupported:false},
- {id:'opencode',name:'OpenCode',icon:'opencode.svg',installed:false,cloudSupported:false}];
+ {id:'opencode',name:'OpenCode',icon:'opencode.svg',installed:false,cloudSupported:true}];
 const nowMS=Date.now();
 let previewAuditEntries=[
  {id:'aud-1',timestamp_ms:nowMS-45000,kind:'exec',command:'cat ~/.ssh/id_ed25519',workdir:'/Users/developer/repos/fennec',sandbox_mode:'workspace',network_allowed:false,decision:'sandbox_blocked',blocked:true,exit_code:1,duration_ms:9,detail:'sandbox-exec: /Users/developer/.ssh/id_ed25519: Operation not permitted'},
@@ -141,7 +140,7 @@ let previewAuditEntries=[
  {id:'aud-5',timestamp_ms:nowMS-93600000,kind:'tcp_forward',command:'tcp-forward 127.0.0.1:5432',sandbox_mode:'workspace',network_allowed:false,decision:'user_approved',blocked:false,exit_code:0,duration_ms:19}
 ];
 const computeAuditSummary=()=>({total_7d:previewAuditEntries.length,today_count:Math.min(previewAuditEntries.length,4),blocked_7d:previewAuditEntries.filter(e=>e.blocked).length,retention_days:7,latest_ms:Math.max(0,...previewAuditEntries.map(e=>e.timestamp_ms||0))});
-let previewPrefs={magpie:false,theme:'light',language:'en-US',sandbox_mode:'workspace',sandbox_network:false,sandbox_roots:['/Users/developer/repos/sandbox-demo'],effective_sandbox_roots:['/Users/developer/repos/fennec','/Users/developer/repos/sandbox-demo'],auto_access_granted:true,audit_summary:computeAuditSummary(),initialized:true};
+let previewPrefs={magpie:false,theme:'light',language:'en-US',sandbox_mode:'workspace',sandbox_network:false,sandbox_roots:['/Users/developer/repos/sandbox-demo'],effective_sandbox_roots:['/Users/developer/repos/fennec','/Users/developer/repos/sandbox-demo'],auto_access_granted:true,audit_summary:computeAuditSummary(),initialized:true,telemetry:true,telemetry_install_id:'3f1c2b9e-8a4d-4c1e-9f2a-6b7c8d9e0f1a'};
 let previewUpdate={state:'latest',current:'0.2.11121023',latest:'0.2.11121023'};
 const previewCloud=new Set(['claude','codex','pi']);
 const previewRoutes=()=>previewAgents.slice(0,3).map(a=>({agent:a.id,status:a.id==='codex'?'configured':'credentials_required',model:'codex/gpt-preview'}));
@@ -151,7 +150,7 @@ let previewJob={state:'idle'};let previewJobTimer=null;
 const previewArchive=message=>{
  const q=new URLSearchParams(location.search);const step=(kind,total,finish)=>{previewJob={kind,state:'running',bytes:0,total,manifest:previewManifest,started:new Date().toISOString()};clearInterval(previewJobTimer);if(q.get('archive_hold'))previewJob.bytes=Math.round(total*0.42);else previewJobTimer=setInterval(()=>{previewJob.bytes=Math.min(total,previewJob.bytes+total/6);if(previewJob.bytes>=total){clearInterval(previewJobTimer);setTimeout(()=>{previewJob=finish(previewJob)},600)}},300);return previewJob;};
  if(message==='archive-status')queueMicrotask(()=>window.renderArchiveStatus({...previewJob}));
- if(message==='archive-plan')setTimeout(()=>window.renderArchivePlan(q.get('archive_plan')==='none'?null:{all:previewManifest,queues:{...previewManifest,sessions:false,counts:{...previewManifest.counts,sessions:0,launches:0,bytes:21400000}}}),400);
+ if(message==='archive-plan')setTimeout(()=>window.renderArchivePlan(q.get('archive_plan')==='none'?null:{all:previewManifest,projects:{...previewManifest,sessions:false,counts:{...previewManifest.counts,sessions:0,launches:0,bytes:21400000}}}),400);
  if(message.startsWith('archive-export:'))queueMicrotask(()=>window.renderArchiveStatus({...step('export',message.endsWith('sessions')?712000000:21400000,j=>({...j,state:'done',path:'/Users/developer/.config/fennec/exports/fennec-20261125-101500.fenarchive',name:'fennec-20261125-101500.fenarchive'}))}));
  if(message==='archive-import')queueMicrotask(()=>window.renderArchiveStatus({...step('import',698000000,j=>({...j,state:'done',result:{manifest:previewManifest,requests_added:169,requests_existing:0,sessions_restored:2226,knowledge_added:62,knowledge_conflicts:['this/architecture/a.md','this/runbooks/b.md']}}))}));
  if(message==='archive-cancel'){clearInterval(previewJobTimer);previewJob={...previewJob,state:'cancelled'};queueMicrotask(()=>window.renderArchiveStatus({...previewJob}));}

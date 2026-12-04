@@ -52,8 +52,8 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		return true, fenProjectsCommand(args[1:], output)
 	case "threads":
 		return true, fenThreadsCommand(args[1:], output)
-	case "queue":
-		return true, fenQueueCommand(args[1:], output)
+	case "thread":
+		return true, fenThreadCommand(args[1:], output)
 	case "update":
 		return true, fenUpdateCommand(args[1:], output)
 	case "telemetry":
@@ -288,7 +288,7 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 	default:
 		return false, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 	defer cancel()
 	if err := ensureControl(ctx); err != nil {
 		return true, err
@@ -328,7 +328,7 @@ func fenLoginCommand(args []string, output io.Writer) error {
 			return fmt.Errorf("usage: fen login [--reauth] [--wait] [--timeout <duration>] [--json]")
 		}
 	}
-	startCtx, startCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	startCtx, startCancel := context.WithTimeout(context.Background(), 75*time.Second)
 	defer startCancel()
 	if err := ensureControl(startCtx); err != nil {
 		return err
@@ -428,7 +428,7 @@ Usage: fen [attach [session-id]]
   fen settings [theme|language <value> | magpie on|off | auto-update on|off]
   fen login-item status|on|off|settings
   fen predict-stats [--json] [--all] [--since <24h|date>]  (local predictive echo statistics per agent version)
-  fen wrapped [--yes] [--year <yyyy>] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]  (look back on your year with agents, read from this device only: Claude Code, Codex, Cursor, Grok CLI, Grok Bot, Pi, Kimi Code and Antigravity; asks before reading; --yes skips the question; writes the page to the cache folder and opens it in your browser, --no-open only prints the path, --html writes it to a folder you choose (wrapped-out when none is given), --json prints the numbers instead; PNG cards when a local Chrome is found; --agent-line adds a pasted line of at most 120 characters with no digits to the crew card)
+  fen year [--yes] [--year <yyyy>] [--json | [--no-open] [--html [dir]] [--chrome <path>]] [--agent-line <agent>=<line>]... [--grok-line <line>]  (look back on your year with agents, read from this device only: Claude Code, Codex, Cursor, Grok CLI, Grok Bot, Pi, Kimi Code and Antigravity; asks before reading; --yes skips the question; writes the page to the cache folder and opens it in your browser, --no-open only prints the path, --html writes it to a folder you choose (year-out when none is given), --json prints the numbers instead; PNG cards when a local Chrome is found; --agent-line adds a pasted line of at most 120 characters with no digits to the crew card)
 
 Picker: ↑/↓ j/k select · enter attach · x kill · r refresh · esc quit
 Control commands return JSON; --json is accepted explicitly.

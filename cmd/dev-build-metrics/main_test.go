@@ -63,7 +63,17 @@ func TestPushToInstallableUsesVerifiedPushTimes(t *testing.T) {
 		finish(second, now.Add(-19*time.Minute), 400000, 1),
 		finish(third, now.Add(-13*time.Minute), 30000, 0),
 	)
-	output, err := exec.Command("go", "run", ".", "--state", state, "--repo", repo, "--window", "1h").Output()
+	guardLog := filepath.Join(state, "guard.jsonl")
+	guardLine := func(at time.Time, path string, size, free int64) map[string]any {
+		return map[string]any{"schema": 1, "at": at.Format(time.RFC3339), "path": path, "size_kib": size, "free_before_kib": free}
+	}
+	lines("guard.jsonl",
+		guardLine(now.Add(-40*time.Minute), "/a", 100, 9000),
+		guardLine(now.Add(-40*time.Minute), "/b", 50, 8000),
+		guardLine(now.Add(-5*time.Minute), "/c", 10, 7000),
+		guardLine(now.Add(-3*time.Hour), "/old", 999, 1),
+	)
+	output, err := exec.Command("go", "run", ".", "--state", state, "--repo", repo, "--window", "1h", "--disk-guard", guardLog).Output()
 	if err != nil {
 		t.Fatalf("metrics: %v", err)
 	}
@@ -74,6 +84,7 @@ func TestPushToInstallableUsesVerifiedPushTimes(t *testing.T) {
 		Over     int            `json:"pushes_pending_over_target"`
 		Verdicts map[string]int `json:"compile_verdicts"`
 		Slow     []any          `json:"slow_builds"`
+		Guard    diskGuard      `json:"disk_guard"`
 	}
 	if err := json.Unmarshal(output, &summary); err != nil {
 		t.Fatalf("%v: %s", err, output)
@@ -84,6 +95,9 @@ func TestPushToInstallableUsesVerifiedPushTimes(t *testing.T) {
 	}
 	if summary.P95 < (12*time.Minute).Milliseconds() || summary.P95 > (13*time.Minute).Milliseconds() {
 		t.Fatalf("p95 must include the overdue pending push: %s", output)
+	}
+	if summary.Guard.Runs != 2 || summary.Guard.Removals != 3 || summary.Guard.FreedKiB != 160 || *summary.Guard.MinFreeKiB != 7000 {
+		t.Fatalf("disk guard summary: %s", output)
 	}
 	if summary.Verdicts["source"] != 3 || len(summary.Slow) != 1 {
 		t.Fatalf("attribution summary: %s", output)

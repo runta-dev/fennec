@@ -8,10 +8,17 @@ description: Build, sign, publish, and debug the Fennec macOS companion, shared-
 Preserve existing source changes, user credentials, cloud sessions, and unrelated processes. Do not rebuild credentials, reset model preferences, or blindly retry an uncertain launch.
 
 For feature and bug-fix threads, write and review code, then push main without
-running tests or compiling. Compilation and installation belong to the shared
-main batch pipeline; reuse its containing artifact for acceptance. Complete
-tests run only in `Nightly tests`. This supersedes per-change build/test steps
-elsewhere in this skill (FEN-789, user #3299).
+running tests or compiling. Compilation belongs to the shared main batch
+pipeline, and `fennec-macos-delivery` installs each successful package on the
+user's MacBook in the background. After pushing, the coding agent waits with
+`scripts/wait-delivered.sh <sha>`, verifies that the installed commit contains
+its change, and reports resolved with the installed version and both commits.
+Inspect and fix build failures yourself. Remain active during resource/offline
+waits and report progress instead of failure. Do not add delivery statuses or
+automatic installation-comment/follow-up scripts (FEN-907, user #4062). Do not
+wait for scripted screenshots, an acceptance service or nightly. Complete tests run only in `Nightly tests`, whose
+failures file their own fixes. This supersedes per-change build/test and
+acceptance steps elsewhere in this skill (FEN-789, FEN-847).
 
 ## Release publication and user-controlled installation
 

@@ -46,8 +46,8 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     cx.simulate_click(empty_toggle.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(cx.debug_bounds("rail-archived-list").is_none());
-    assert!(cx.debug_bounds("rail-queue-alpha").is_some());
-    assert!(cx.debug_bounds("rail-queue-beta").is_some());
+    assert!(cx.debug_bounds("rail-project-alpha").is_some());
+    assert!(cx.debug_bounds("rail-project-beta").is_some());
 
     // Right-click menu on active project offers Archive project and no Delete.
     app.update_in(cx, |app, window, cx| {
@@ -57,7 +57,7 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     app.read_with(cx, |app, _| {
         let labels = app.context_menu_labels();
         assert!(labels.contains(&"archive_project"), "expected archive_project in {labels:?}");
-        assert!(!labels.contains(&"delete_queue"), "delete_queue must be removed: {labels:?}");
+        assert!(!labels.contains(&"delete_project"), "delete_project must be removed: {labels:?}");
     });
 
     test_board::set("/v1/projects/beta", json!({"id": "beta", "name": "Beta", "key": "BET", "archived": true}));
@@ -69,8 +69,8 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
         app.set_project_archived("beta".into(), true, window, cx);
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("rail-queue-alpha").is_some());
-    assert!(cx.debug_bounds("rail-queue-beta").is_none());
+    assert!(cx.debug_bounds("rail-project-alpha").is_some());
+    assert!(cx.debug_bounds("rail-project-beta").is_none());
     assert!(cx.debug_bounds("rail-archived-section").is_none());
     assert!(cx.debug_bounds("rail-archived-label").is_none());
     assert!(cx.debug_bounds("rail-archived-chevron").is_none());
@@ -113,7 +113,7 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     cx.simulate_click(toggle.center(), Modifiers::none());
     cx.run_until_parked();
     assert!(cx.debug_bounds("rail-archived-list").is_some());
-    assert!(cx.debug_bounds("rail-archived-queue-beta").is_some());
+    assert!(cx.debug_bounds("rail-archived-project-beta").is_some());
     assert_eq!(cx.debug_bounds("rail-archived-toggle").unwrap(), toggle);
     cx.simulate_click(toggle.center(), Modifiers::none());
     cx.run_until_parked();
@@ -123,7 +123,7 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("rail-archived-list").is_some());
 
     // Open archived project: shows read-only bar with Unarchive button.
-    let archived_project = cx.debug_bounds("rail-archived-queue-beta").unwrap();
+    let archived_project = cx.debug_bounds("rail-archived-project-beta").unwrap();
     cx.simulate_click(archived_project.center(), Modifiers::none());
     cx.run_until_parked();
     app.read_with(cx, |app, _| {
@@ -142,7 +142,7 @@ fn archive_and_unarchive_project_flow(cx: &mut TestAppContext) {
     let btn = cx.debug_bounds("archived-unarchive-btn").unwrap();
     cx.simulate_click(btn.center(), Modifiers::none());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("rail-queue-beta").is_some());
+    assert!(cx.debug_bounds("rail-project-beta").is_some());
     assert!(cx.debug_bounds("rail-archived-section").is_none());
     assert!(cx.debug_bounds("archived-project-bar").is_none());
 

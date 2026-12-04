@@ -10,7 +10,7 @@ import (
 // AcceptClaudeBypassMode records in configDir/settings.json that the user
 // already accepted Claude Code's one-time "Bypass Permissions mode" warning.
 // Cloud sessions always start Claude Code with --permission-mode
-// bypassPermissions inside the Runta runtime, and an unattended queue session
+// bypassPermissions inside the Runta runtime, and an unattended thread session
 // has nobody to answer that dialog: without this key it waits at "No, exit"
 // forever. A config directory that has never been signed in on a desktop
 // (the standalone fen CLI on a fresh Linux machine) lacks it (FEN-540).

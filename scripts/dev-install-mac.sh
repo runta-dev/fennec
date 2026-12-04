@@ -55,6 +55,10 @@ main() {
   done
   want=${1:-origin/main}
 
+  if [ "$build_only" = 0 ] && { [ -e '/Library/Application Support/Fennec/patrol-machine' ] || [ "$(scutil --get ComputerName 2>/dev/null || true)" = 'Fennec Patrol QA' ]; }; then
+    fail 'fennec-patrol preserves hourly inspection login; development/batch installs can break keychain access. Install a notarized stable release, or acquire --holder FEN-<request> --slot vm without --persistent for disposable vm1/vm2 acceptance.'
+  fi
+
   export PATH="/opt/homebrew/bin:/usr/local/go/bin:$HOME/go/bin:$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
   source_repo=${FENNEC_DEV_SOURCE_REPO:-$HOME/repos/runta-dev/fennec}
   build_dir=${FENNEC_DEV_BUILD_DIR:-$HOME/repos/runta-dev/fennec-build}
@@ -69,15 +73,19 @@ main() {
     )
     export FENNEC_SIGN_KEYCHAIN="$HOME/Library/Keychains/fennec-macbook-dev.keychain-db"
   fi
-  if [ -z "${ZIG:-}" ] && [ -x "$HOME/.local/opt/zig-aarch64-macos-0.16.0/zig" ]; then
-    export ZIG="$HOME/.local/opt/zig-aarch64-macos-0.16.0/zig"
+  zig_version=$(cat "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/.zig-version")
+  if [ -z "${ZIG:-}" ] && [ -x "$HOME/.local/opt/zig-aarch64-macos-$zig_version/zig" ]; then
+    export ZIG="$HOME/.local/opt/zig-aarch64-macos-$zig_version/zig"
   fi
   installed_app=/Applications/Fennec.app
   mkdir -p "$state_dir"
   started=$(date +%s)
 
   pool_init
-  git -C "$source_repo" fetch --quiet origin
+  # github.com is flaky from Jarvis (FEN-950): the batch's commit is pushed here
+  # over SSH by the cloud computer, so a failed fetch only matters when the
+  # commit is still unknown (the rev-parse below then fails).
+  git -C "$source_repo" fetch --quiet origin || step "git fetch origin failed; using local refs"
   sha=$(git -C "$source_repo" rev-parse --verify "$want^{commit}") || fail "unknown commit $want"
   step "commit $(git -C "$source_repo" log -1 --format='%h %s' "$sha")"
 
@@ -111,6 +119,9 @@ main() {
     record_cache=reused
     record_build reuse
   else
+    # Batch delivery (FEN-847) installs a package built on Jarvis and must
+    # never fall back to compiling on the user's MacBook.
+    [ "${FENNEC_DEV_REUSE_ONLY:-0}" != 1 ] || fail "no signed package for $sha in $artifact_root; refusing to build here"
     if [ -e "$artifact_dir" ]; then
       mv "$artifact_dir" "$artifact_dir.invalid-$(date +%s)-$$"
     fi
@@ -196,6 +207,14 @@ record_build() {
 checkout_build_dir() {
   build_previous_sha=
   if [ -e "$build_dir/.git" ]; then
+    # A preempted build killed mid-checkout or mid-submodule update can leave
+    # stale *.lock files (e.g. modules/.../config.lock) in this slot's private
+    # worktree gitdir. The build slot lock is already held exclusively here.
+    wt_git_dir=$(git -C "$build_dir" rev-parse --path-format=absolute --git-dir 2>/dev/null || true)
+    wt_common_dir=$(git -C "$build_dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)
+    if [ -n "$wt_git_dir" ] && [ -d "$wt_git_dir" ] && [ "$wt_git_dir" != "$wt_common_dir" ]; then
+      find "$wt_git_dir" -type f -name '*.lock' -delete 2>/dev/null || true
+    fi
     build_previous_sha=$(git -C "$build_dir" rev-parse --verify --quiet HEAD 2>/dev/null || true)
   else
     step "creating the build worktree $build_dir"
@@ -290,6 +309,11 @@ install_app() {
   # herdr's hc. A menu-bar app updated in-app runs with extra arguments.
   pids=$(pgrep -f '^/Applications/Fennec.app/Contents/MacOS/(Fennec|fennec-desktop)( |$)' || true)
   if [ -n "$pids" ]; then
+    # Mark planned restart before signaling so local IPC clients wait for the
+    # replacement daemon even when upgrading from an older binary.
+    mkdir -p "$HOME/.config/fennec/ipc" 2>/dev/null || true
+    printf 'installer=%s\n' "$$" > "$HOME/.config/fennec/ipc/control.sock.restarting" 2>/dev/null || true
+    chmod 600 "$HOME/.config/fennec/ipc/control.sock.restarting" 2>/dev/null || true
     step "stopping $(echo $pids)"
     kill -TERM $pids 2>/dev/null || true
     i=0

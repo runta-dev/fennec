@@ -13,7 +13,7 @@ import (
 	"syscall"
 )
 
-var Supported = map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "agy": true, "inkwell": true}
+var Supported = map[string]bool{"claude": true, "codex": true, "pi": true, "opencode": true, "kimi": true, "zcode": true, "cursor": true, "grok": true, "agy": true}
 
 // ShellAgent is a plain login shell on the cloud computer, started like an
 // agent session (Desktop's sidebar Sessions +, Terminal; FEN-749). It is not

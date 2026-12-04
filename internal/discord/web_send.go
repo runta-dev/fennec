@@ -29,9 +29,6 @@ type WebSendOptions struct {
 	GuildID       string
 	ReplyTo       string
 	Text          string
-	Project       string
-	Watcher       string
-	SyncWatchers  []string
 	RequestID     string
 }
 
@@ -177,9 +174,7 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (result
 		}
 	}
 
-	watchersToUpdate := collectWatchers(opts.Watcher, opts.SyncWatchers)
 	if st.LoggedOut {
-		updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "reauth", "Discord Web session expired; re-login required")
 		return WebSendResult{}, errors.New("discord web-send: not logged in (Discord Web session expired)")
 	}
 	if st.HasCaptcha {
@@ -391,7 +386,6 @@ func WebSend(ctx context.Context, opts WebSendOptions, stdout io.Writer) (result
 				return WebSendResult{}, errors.New("discord web-send: blocked by verification/captcha after submit")
 			}
 			if postState.LoggedOut {
-				updateWatchersConnection(opts.Home, opts.Project, watchersToUpdate, "reauth", "Discord Web session expired; re-login required")
 				return WebSendResult{}, errors.New("discord web-send: session expired during send")
 			}
 		}

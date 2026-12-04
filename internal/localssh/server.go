@@ -73,6 +73,9 @@ type Broker struct {
 	// grants remembers capabilities approved once for this daemon run, keyed by
 	// device fingerprint and capability.
 	grants map[string]bool
+	// Drain coordinates graceful shutdown of in-flight commands and transfers
+	// during a planned daemon upgrade restart (FEN-863).
+	Drain *RelayDrain
 }
 
 func NewBroker(directory string, output io.Writer) *Broker {
@@ -254,6 +257,8 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			session.Exit(0)
 			return
 		}
+		broker.Drain.BeginCommand()
+		defer broker.Drain.EndCommand()
 		var requestError string
 		switch {
 		case session.Subsystem() != "":
@@ -430,6 +435,8 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 			return
 		}
 		defer handlers.leave()
+		broker.Drain.BeginCommand()
+		defer broker.Drain.EndCommand()
 		sftp(session)
 	}}
 	reverse := reverseForward(ctx, paired, broker, requireApproval)
@@ -461,10 +468,28 @@ func RunWithApproval(ctx context.Context, directory string, input io.Reader, out
 		cancel()
 	}()
 	go func() { <-ctx.Done(); server.Close() }()
+	if broker.Drain != nil {
+		go func() {
+			select {
+			case <-broker.Drain.Channel():
+				// Stop accepting new connections while keeping active SSH
+				// sessions and child commands alive until Drain finishes.
+				listener.Close()
+			case <-ctx.Done():
+			}
+		}()
+	}
 	broker.emit(Event{Type: "listening", Address: listener.Addr().String(), Fingerprint: crypto.FingerprintSHA256(signer.PublicKey())})
 	err = server.Serve(listener)
-	requested := ctx.Err() != nil
+	if broker.Drain != nil && broker.Drain.Draining() {
+		select {
+		case <-ctx.Done():
+		case <-broker.Drain.Done():
+		}
+	}
+	requested := ctx.Err() != nil || (broker.Drain != nil && broker.Drain.Draining())
 	cancel()
+	server.Close()
 	handlers.wait(10 * time.Second)
 	if requested {
 		return nil

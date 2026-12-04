@@ -516,7 +516,7 @@ func (s Store) related(project string, n int) ([]Related, error) {
 	} else {
 		// FEN-836: any write (a status change, a new message) changes the
 		// signature. Re-reading and rescanning all 633 requests of a busy
-		// queue for one thread's links took ~90 ms; the requests and their
+		// project for one thread's links took ~90 ms; the requests and their
 		// references come from the per-file caches MirrorThreads uses, so
 		// only changed files are read and scanned again.
 		requests, keys, err := s.mirrorRequests(project)
@@ -552,7 +552,7 @@ type cachedRequest struct {
 var fullRequests sync.Map // request path -> cachedRequest
 
 // sharedRequest is Request for read-only callers, parsing the file only when
-// it changed (FEN-468: the scheduler's Queue read every working request in
+// it changed (FEN-468: the scheduler's Running read every working request in
 // full every 2 s). The value shares its slices with the cache: never modify
 // it.
 func (s Store) sharedRequest(project string, n int) (Request, error) {

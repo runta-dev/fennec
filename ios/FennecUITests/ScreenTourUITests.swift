@@ -1,7 +1,8 @@
 import XCTest
 
-/// Screenshots of the signed-in screens for review (skipped when signed out):
-/// the newest idle chat and the Account page, saved under /tmp/fennec-tour.
+/// Account settings, a session's chat (reached from a thread's live card),
+/// and screenshots of the signed-in screens for review (testTour, skipped
+/// when signed out), saved under /tmp/fennec-tour.
 final class ScreenTourUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
@@ -76,34 +77,15 @@ final class ScreenTourUITests: XCTestCase {
         appearance.buttons["System"].tap()
     }
 
-    func testSwipingASessionOffersStop() {
-        let app = XCUIApplication()
-        app.launchArguments += ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
-        app.launch()
-        let row = app.staticTexts["Fix Magpie panel startup"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        row.swipeLeft()
-        XCTAssertTrue(app.buttons["Stop"].waitForExistence(timeout: 3), "swipe action is not Stop")
-        XCTAssertFalse(app.buttons["Kill"].exists)
-    }
-
-    func testAgentMenuCreatesEmptyChatAndKeyboardSendsMessage() {
+    /// A session's chat (reached from a thread's live card since FEN-108)
+    /// sends with the keyboard's Send key.
+    func testChatKeyboardSendKeySendsMessage() {
         let app = XCUIApplication()
         app.launchArguments = ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
-        XCTAssertTrue(app.buttons["new-session-menu"].waitForExistence(timeout: 10))
-        app.buttons["new-session-menu"].tap()
-        app.buttons["create-agent-codex"].tap()
-        XCTAssertTrue(app.descendants(matching: .any)["empty-conversation"].firstMatch.waitForExistence(timeout: 5))
-        XCTAssertFalse(app.keyboards.firstMatch.exists)
-        XCTAssertFalse(app.buttons["Open terminal"].exists)
-        let emptyShot = XCTAttachment(screenshot: app.screenshot())
-        emptyShot.name = "New-Agent-Empty-Conversation"
-        emptyShot.lifetime = .keepAlways
-        add(emptyShot)
+        app.openLiveSession(request: 121)
         XCTAssertEqual(app.sheets.count, 0)
         let input = app.textViews["chat-composer"]
-        XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()
         input.typeText("First message")
         XCTAssertEqual(input.value as? String, "First message")
@@ -126,11 +108,10 @@ final class ScreenTourUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
-        let title = app.staticTexts["Fennec iOS mockups"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
-        title.tap()
+        // "Fennec iOS mockups", working on request 121.
+        app.openLiveSession(request: 121)
+        let live = app.descendants(matching: .any)["thread-live"].firstMatch
         let input = app.textViews["chat-composer"]
-        XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()
         let text = "Follow up " + UUID().uuidString
         input.typeText(text)
@@ -147,7 +128,9 @@ final class ScreenTourUITests: XCTestCase {
         }
         XCTAssertTrue(visible)
         app.navigationBars.buttons.firstMatch.tap()
-        title.tap()
+        XCTAssertTrue(live.waitForExistence(timeout: 5))
+        live.tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
         XCTAssertFalse((input.value as? String)?.contains(text) == true)
     }
 
@@ -155,11 +138,10 @@ final class ScreenTourUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments += ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
-        let title = app.staticTexts["Fix Magpie panel startup"]
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
-        title.tap()
+        // The session behind request 121's live card ("Fennec iOS mockups").
+        app.openLiveSession(request: 121)
+        let live = app.descendants(matching: .any)["thread-live"].firstMatch
         let input = app.textViews["chat-composer"]
-        XCTAssertTrue(input.waitForExistence(timeout: 5))
         input.tap()
         let text = "Draft " + UUID().uuidString
         input.typeText(text)
@@ -167,12 +149,13 @@ final class ScreenTourUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
         XCTAssertLessThanOrEqual(input.frame.maxY, app.keyboards.firstMatch.frame.minY)
         app.navigationBars.buttons.firstMatch.tap()
-        title.tap()
+        XCTAssertTrue(live.waitForExistence(timeout: 5))
+        live.tap()
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
         XCTAssertTrue((input.value as? String)?.contains(text) == true)
         app.terminate()
         app.launch()
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
-        title.tap()
+        app.openLiveSession(request: 121)
         XCTAssertTrue((input.value as? String)?.contains(text) == true)
         app.buttons["composer-send"].tap()
         XCTAssertFalse((input.value as? String)?.contains(text) == true)

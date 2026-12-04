@@ -46,7 +46,7 @@ func newRelayLanes(primary *macUpstream) *relayLanes {
 // newLane returns an additional upstream sharing the relay's options and
 // lifetime. It has no downstream and never carries remote forwards.
 func (u *macUpstream) newLane() *relayLane {
-	return &relayLane{upstream: &macUpstream{options: u.options, ctx: u.ctx, pool: make(chan pooledSession, relayPoolSize)}}
+	return &relayLane{upstream: &macUpstream{options: u.options, ctx: u.ctx, pool: make(chan pooledSession, relayPoolSize), reached: u.reached}}
 }
 
 // acquireLane picks the upstream for one session and returns it with a

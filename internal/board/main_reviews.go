@@ -1,11 +1,11 @@
 package board
 
 import (
+	"fennec/internal/telemetry"
 	"fmt"
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 	"unicode/utf8"
 )
 
@@ -18,8 +18,8 @@ import (
 // it), then After. Reviews are more threads whose Mark done goes under the
 // message; ReplyTo the thread events it answers.
 type MainReply struct {
+	Traces   []telemetry.Trace
 	Previews []PreviewReference
-	Setup    []string
 	Text     string
 	Notice   string
 	Items    []MainReplyItem
@@ -38,9 +38,6 @@ type MainReply struct {
 	Model string
 	// Notify plays a notification sound on clients (FEN-550); default false (silent).
 	Notify bool
-	// BlockedOn: for Setup services this message could offer no login
-	// entry for, the threads that will provide one (FEN-689).
-	BlockedOn []int
 	// Replace edits an existing owner-agent message in place by ID (FEN-688).
 	Replace int
 	// ReplaceReviewList edits the latest active review checklist message in place
@@ -191,6 +188,7 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 	if _, err := previewAttachments(r.Previews); err != nil {
 		return MainMessage{}, err
 	}
+	r.Previews = s.enrichPreviews(r.Previews)
 	body, anchors, reviews := r.Compose()
 	if err := checkMainProject(project); err != nil {
 		return MainMessage{}, err
@@ -243,6 +241,7 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 				targetIdx = -1
 			}
 			if targetIdx >= 0 {
+				target.Traces = slices.Clone(r.Traces)
 				for _, id := range r.ReplyTo {
 					if !slices.Contains(target.ReplyTo, id) {
 						target.ReplyTo = append(target.ReplyTo, id)
@@ -267,35 +266,14 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 		}
 
 		if targetIdx < 0 {
-			m = MainMessage{ID: c.Next, Author: "owner", Agent: true, Notify: r.Notify, Body: body, Notice: r.Notice, At: now, Setup: slices.Clone(r.Setup), Previews: slices.Clone(r.Previews),
+			if r.Notice == MainSignInNotice {
+				noticed := true
+				c.SignInNoticed = &noticed
+			}
+			m = MainMessage{Traces: slices.Clone(r.Traces), ID: c.Next, Author: "owner", Agent: true, Notify: r.Notify, Body: body, Notice: r.Notice, At: now, Previews: slices.Clone(r.Previews),
 				Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors, Watchers: slices.Clone(r.Watchers), Model: r.Model}
 			c.Next++
 			c.Messages = append(c.Messages, m)
-		}
-		if r.Notice == "" {
-			for _, name := range slices.Compact(slices.Sorted(slices.Values(r.Setup))) {
-				state, exists := c.ConnectionFollowups[name]
-				if !exists || state.Attempts == 0 || state.LastWake.After(now) || (r.Seen > 0 && r.Seen < state.WakeID) {
-					continue
-				}
-				if !loginEntryOffered(*c, m, state) {
-					// FEN-689: a reminder the person cannot act on is no
-					// reminder. Keep it due, and look again when the entry
-					// can be there.
-					state.Blocker = blockerSummary(m.Body)
-					state.BlockedOn = slices.Clone(r.BlockedOn)
-					state.BlockedAt = m.At
-					state.Requested = false
-					c.ConnectionFollowups[name] = state
-					continue
-				}
-				state.Blocker, state.BlockedOn, state.BlockedAt, state.Requested = "", nil, time.Time{}, false
-				if state.Reminders == 0 || state.LastReminder.Before(state.LastWake) {
-					state.Reminders++
-					state.LastReminder = now
-				}
-				c.ConnectionFollowups[name] = state
-			}
 		}
 		if r.Seen > 0 && r.Seen >= c.Handled {
 			c.Working = false

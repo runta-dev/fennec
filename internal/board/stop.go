@@ -107,10 +107,10 @@ func (s Store) stop(project string, n int, r Request, by, then string) (Request,
 		if r.Stop != nil {
 			r.Stop.Then = StopDone
 		}
-		r.Status, r.Failure, r.Reclaim = Resolved, "", true
+		r.Status, r.Failure, r.FailureCode, r.Reclaim = Resolved, "", "", true
 		r.DoneAt = &now
 	} else {
-		r.Status, r.Failure = NeedsYou, StoppedNote
+		r.Status, r.Failure, r.FailureCode = NeedsYou, StoppedNote, FailureCodeStopped
 	}
 	return r, s.commit(s.requestPath(project, n), r)
 }
@@ -137,6 +137,7 @@ func (s Store) Stopped(project string, n int, session string) (Request, error) {
 		if err != nil {
 			return r, err
 		}
+		noteRecovery(&r, "stop and retry: a new run of the same request", s.now())
 		return s.commitBegun(p, r)
 	}
 	return r, s.commit(s.requestPath(project, n), r)

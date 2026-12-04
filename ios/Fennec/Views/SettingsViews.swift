@@ -13,11 +13,6 @@ struct AgentsView: View {
                         agentRow(agent, last: index == AgentKind.allCases.count - 1)
                     }
                 }
-                GroupHeader(title: L10n.text("ui.coming_soon")).padding(.horizontal, -18)
-                ListCard {
-                    ListRow(title: "Gemini CLI", titleColor: Theme.fg3)
-                    ListRow(title: "Copilot CLI", titleColor: Theme.fg3, showDivider: false)
-                }
             }
             .padding(16)
         }
@@ -76,8 +71,8 @@ struct AccountView: View {
     @AppStorage("notifyApproval") private var notifyApproval = true
     @AppStorage("notifyQuestion") private var notifyQuestion = true
     @AppStorage("notifyFinished") private var notifyFinished = false
-    @AppStorage(QueueSettings.notifyKey) private var notifyRequest = true
-    @AppStorage(QueueSettings.messageSoundKey) private var messageSound = true
+    @AppStorage(NotificationPrefs.notifyKey) private var notifyRequest = true
+    @AppStorage(NotificationPrefs.messageSoundKey) private var messageSound = true
 
     var body: some View {
         ScrollView {
@@ -266,32 +261,17 @@ struct TelemetrySettings: View {
     var body: some View {
         ListCard {
             VStack(alignment: .leading, spacing: 10) {
-                Toggle(L10n.text("ios.share_usage_data"), isOn: Binding(
+                Toggle(L10n.text("ios.share_analytics"), isOn: Binding(
                     get: { telemetry.enabled }, set: { telemetry.setEnabled($0) }
                 ))
                 .tint(Theme.accent)
                 .font(.system(size: 15.5))
                 .accessibilityIdentifier("telemetry-toggle")
-                Text(L10n.text("ios.share_usage_data_detail"))
+                Text(L10n.text("ios.share_analytics_detail"))
                     .font(.system(size: 12)).foregroundStyle(Theme.fg2)
-                if let id = telemetry.installID {
-                    Button { UIPasteboard.general.string = id } label: {
-                        HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(L10n.text("ios.usage_install_id"))
-                                Text(id).font(.system(size: 11, design: .monospaced))
-                                    .lineLimit(1).minimumScaleFactor(0.75)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "doc.on.doc")
-                        }
-                        .font(.system(size: 12)).foregroundStyle(Theme.fg2)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("telemetry-install-id")
-                    .accessibilityLabel(L10n.text("ios.usage_install_id"))
-                    .accessibilityValue(id)
-                }
+                // Settings is only reachable signed in, where events carry the
+                // account ID, so the install ID is not shown here (#3481). Signed
+                // out, the sign-in failure Details still include it.
             }.padding(14)
         }
     }

@@ -16,7 +16,7 @@ import (
 func TestIngestionListFollowsDeclaredWatchers(t *testing.T) {
 	s, p := watcherProject(t)
 	// What the supervisor had stored: only the built-in ones.
-	for _, name := range []string{"board-patrol", WatcherReviewName} {
+	for _, name := range []string{"board-patrol", AgendaName} {
 		if err := s.SetIngestionStatus(p.ID, ingestion.Status{Name: name, Project: p.ID, Health: ingestion.OK}); err != nil {
 			t.Fatal(err)
 		}

@@ -24,7 +24,7 @@ var assets embed.FS
 // shares the By Agent `.excl` style. Edit the wording here only.
 const personaTotalsNote = "Based on available local agent history. Retention varies by agent; totals are lower bounds."
 
-// qrExportCaption puts the "Get your Wrapped" caption beside the footer QR on
+// qrExportCaption puts the "Get your Year with Agents" caption beside the footer QR on
 // exported cards. The story page never shows it. Set it to false to drop the
 // caption; the QR and the footer layout stay as they are.
 var qrExportCaption = true
@@ -146,14 +146,14 @@ type frame struct {
 }
 
 // cardExportName is the Save-image / zip-entry name for one deck card:
-// fennec-wrapped-<year>-<NN>-<cardId>.png, with NN the 1-based deck index.
+// fennec-year-<year>-<NN>-<cardId>.png, with NN the 1-based deck index.
 func cardExportName(year, num int, id string) string {
-	return fmt.Sprintf("fennec-wrapped-%d-%02d-%s.png", year, num, id)
+	return fmt.Sprintf("fennec-year-%d-%02d-%s.png", year, num, id)
 }
 
 // zipExportName is the Save-all archive name for a year of card PNGs.
 func zipExportName(year int) string {
-	return fmt.Sprintf("fennec-wrapped-%d-all.zip", year)
+	return fmt.Sprintf("fennec-year-%d-all.zip", year)
 }
 
 func frameFor(v view, id, title string) frame {
@@ -497,9 +497,6 @@ type view struct {
 		Quote, Count, CountRest, Footnote string
 		Book                              citedText
 	}
-	LongForm struct {
-		Lead, Count, Unit, Name, Footnote string
-	}
 	Crew struct {
 		Speaker         who
 		Quote, Footnote string
@@ -526,7 +523,7 @@ type view struct {
 		Head, Sub, State string
 		Notes            []signedNote
 		Skips            []skipHintView // one row per AskSkip; HTML only
-		Desktop          bool           // closing line says Regenerate, not "rerun fen wrapped"
+		Desktop          bool           // closing line says Regenerate, not "rerun fen year"
 		Ask              wrapped.Copy
 		AskPrompt        []string
 	}
@@ -600,7 +597,7 @@ type Options struct {
 	// persona card (option b, for review).
 	ShareEveryCard bool
 	// Desktop is the page the desktop app generates: the skip rows end with
-	// wrapped.SkipDesktopHint instead of "Then rerun fen wrapped", which only
+	// wrapped.SkipDesktopHint instead of "Then rerun fen year", which only
 	// makes sense next to a terminal.
 	Desktop bool
 	// PersonaLede is the kicker box Chrome measured on the persona PNG
@@ -765,9 +762,9 @@ func footnoteWithCodeHTML(s string) template.HTML {
 
 func build(r wrapped.Report) view {
 	css, _ := assets.ReadFile("assets/style.css")
-	v := view{CSS: template.CSS(css), Tag: fmt.Sprintf("Agents Wrapped %d", r.Year), Year: r.Year, CoverLabel: "Your year"}
+	v := view{CSS: template.CSS(css), Tag: fmt.Sprintf("Year with Agents %d", r.Year), Year: r.Year, CoverLabel: "Your year"}
 	fennec := dataURL("fennec.svg", "image/svg+xml")
-	v.Brand1 = brand{fennec, "Agents Wrapped"} // card 1 is the same for everyone: no year
+	v.Brand1 = brand{fennec, "Year with Agents"} // card 1 is the same for everyone: no year
 	v.Brand = brand{fennec, v.Tag}
 	v.Questions, v.Subs, v.Sources = wrapped.OpeningTitle, wrapped.OpeningLines, wrapped.OpeningSources(wrapped.SourceNames())
 	v.CoverButton, v.CoverPrivacy, v.CoverDetailsLabel, v.CoverDetails, v.CoverHint = wrapped.OpeningButton, wrapped.OpeningPrivacy, wrapped.OpeningDetailsLabel, wrapped.OpeningDetails, wrapped.OpeningHint
@@ -814,9 +811,6 @@ func build(r wrapped.Report) view {
 			v.Words.Count, v.Words.CountRest, _ = strings.Cut(line(c, 1), " ") // "106,232" / "words to me."
 			bookLine := line(c, 2)                                             // "That's more than The Hobbit."
 			v.Words.Book = splitTitle(bookLine, bookTitleFor(bookLine, str(c.Vars["book"])))
-		case "long_form":
-			v.LongForm.Lead, v.LongForm.Footnote, v.LongForm.Name = line(c, 0), c.Footnote, str(c.Vars["title_zh"])
-			v.LongForm.Count, v.LongForm.Unit, _ = strings.Cut(line(c, 1), " ") // "52" / "words or characters in a typical message."
 		case "crew":
 			v.Crew.Speaker, v.Crew.Quote, v.Crew.Footnote = agent(c.Speaker), quote(line(c, 0)), c.Footnote
 			rows, _ := c.Vars["rows"].([]map[string]any)
@@ -940,7 +934,7 @@ func crewRole(_ wrapped.Card, id string) string {
 
 // ShareText is the fixed post text: fixed copy and the collector's totals.
 func ShareText(r wrapped.Report) string {
-	return fmt.Sprintf("My Agents Wrapped %d: I'm the %s. %d sessions with %d agents over %d active days. Made with Fennec.",
+	return fmt.Sprintf("My Year with Agents %d: I'm the %s. %d sessions with %d agents over %d active days. Made with Fennec.",
 		r.Year, r.Persona.Title, r.Total.Sessions, wrapped.CrewSize(r), r.Total.ActiveDays)
 }
 

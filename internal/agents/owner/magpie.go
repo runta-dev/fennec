@@ -2,6 +2,7 @@ package owner
 
 import (
 	"fennec/internal/board"
+	"fennec/internal/telemetry"
 
 	"bytes"
 	"context"
@@ -57,6 +58,17 @@ var ErrNotMagpie = errors.New("not the Magpie gateway")
 // errUnavailable is Magpie not answering: not running, or not yet up.
 var errUnavailable = errors.New("Magpie is unavailable")
 
+// errNoModel is Magpie answering with none of the owner's models: no agent
+// account or API key it can use has reached the cloud computer (FEN-902).
+// The runner keeps the messages, tells the person to sign in, and tries
+// again until a sign-in arrives.
+var errNoModel error = noModelError{}
+
+type noModelError struct{}
+
+func (noModelError) Error() string         { return "Magpie has no model the owner agent can use" }
+func (noModelError) TelemetryKind() string { return "no_model" }
+
 // checkMagpieURL accepts only Magpie's endpoint.
 func checkMagpieURL(raw string) error {
 	u, err := url.Parse(raw)
@@ -107,7 +119,7 @@ type listedModel struct {
 	input  float64 // dollars per input token
 }
 
-// NewMagpie is the client the queue service's runner uses.
+// NewMagpie is the client the thread service's runner uses.
 func NewMagpie() *Magpie {
 	return &Magpie{url: MagpieURL, models: OwnerModels, model: OwnerModels[0], client: magpieClient(magpieDial)}
 }
@@ -315,7 +327,7 @@ func (m *Magpie) verify(ctx context.Context) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: %s lists none of the models %s", ErrNotMagpie, MagpieURL, strings.Join(m.candidates(), ", "))
+	return fmt.Errorf("%w: %w: %s lists none of the models %s", errNoModel, ErrNotMagpie, MagpieURL, strings.Join(m.candidates(), ", "))
 }
 
 // chatMessage is one message of the OpenAI chat format.
@@ -345,6 +357,8 @@ type chatReply struct {
 	} `json:"choices"`
 	Error *struct {
 		Message string `json:"message"`
+		Type    string `json:"type"`
+		Code    string `json:"code"`
 	} `json:"error"`
 }
 
@@ -418,6 +432,7 @@ func (m *Magpie) chatIn(ctx context.Context, model, session string, messages []c
 		return reply, err
 	}
 	for attempt := 0; ; attempt++ {
+		attemptStarted := time.Now()
 		cctx, cancel := context.WithTimeout(ctx, callTimeout)
 		if sent != nil {
 			cctx = httptrace.WithClientTrace(cctx, &httptrace.ClientTrace{WroteRequest: func(httptrace.WroteRequestInfo) { sent(time.Now()) }})
@@ -449,7 +464,11 @@ func (m *Magpie) chatIn(ctx context.Context, model, session string, messages []c
 				return reply, &modelError{model: model, err: fmt.Errorf("Magpie's answer: %v", err)}
 			}
 			if reply.Error != nil {
-				return reply, &modelError{model: model, err: errors.New(reply.Error.Message)}
+				code := reply.Error.Code
+				if code == "" {
+					code = reply.Error.Type
+				}
+				return reply, &modelError{model: model, code: code, err: errors.New(reply.Error.Message)}
 			}
 			if len(reply.Choices) == 0 {
 				return reply, &modelError{model: model, err: errors.New("Magpie's answer has no choices")}
@@ -458,13 +477,19 @@ func (m *Magpie) chatIn(ctx context.Context, model, session string, messages []c
 		}
 		retry := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500
 		if !retry || attempt >= 2 {
-			return reply, &modelError{model: model, err: fmt.Errorf("Magpie: %s: %s", resp.Status, oneLine(string(data), 300))}
+			return reply, &modelError{model: model, status: resp.StatusCode, err: fmt.Errorf("Magpie: %s: %s", resp.Status, oneLine(string(data), 300))}
+		}
+		delay := time.Duration(1+attempt*3) * time.Second
+		for _, trace := range tracesIn(ctx).snapshot() {
+			fields := trace.Fields()
+			fields["attempts"], fields["retry_delay_ms"] = attempt+1, delay.Milliseconds()
+			telemetry.Lifecycle("owner_model_retry", attemptStarted, &modelError{status: resp.StatusCode, err: errors.New("provider retry")}, fields)
 		}
 		sent = nil
 		select {
 		case <-ctx.Done():
 			return reply, ctx.Err()
-		case <-time.After(time.Duration(1+attempt*3) * time.Second):
+		case <-time.After(delay):
 		}
 	}
 }
@@ -473,8 +498,25 @@ func (m *Magpie) chatIn(ctx context.Context, model, session string, messages []c
 // accounts out of allowance, signed out, refusing): another model may
 // answer (FEN-485). Reaching Magpie at all is errUnavailable instead.
 type modelError struct {
-	model string
-	err   error
+	model  string
+	status int
+	code   string
+	err    error
+}
+
+func (e *modelError) TelemetryKind() string {
+	switch strings.ToLower(strings.TrimSpace(e.code)) {
+	case "insufficient_quota", "quota_exceeded", "billing_hard_limit_reached":
+		return "quota"
+	case "authentication_error", "invalid_api_key", "unauthorized":
+		return "auth"
+	case "rate_limit_exceeded", "rate_limit_error":
+		return "rate_limited"
+	}
+	if e.status != 0 {
+		return telemetry.StatusKind(e.status)
+	}
+	return "provider"
 }
 
 func (e *modelError) Error() string { return e.err.Error() }

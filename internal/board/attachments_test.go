@@ -195,18 +195,12 @@ func TestPartialRequestMetadataCannotStartBeforeImageReferences(t *testing.T) {
 	if partial.Starting() && len(partial.Messages) == 0 {
 		t.Fatal("partial request has a starting run without its messages", partial)
 	}
-	if n, err := b.StartLeftovers(); err != nil || n != 0 {
-		t.Fatal("partial request was started", n, err)
-	}
 	if _, err = b.Sync(Exchange{Events: out.Events[cut:]}); err != nil {
 		t.Fatal(err)
 	}
 	remote, _ := b.Request(p.ID, request.Number)
 	if len(remote.Messages) != 1 || b.AttachmentsReady(remote) {
 		t.Fatal("metadata alone made an image request ready", remote)
-	}
-	if n, err := b.StartLeftovers(); err != nil || n != 0 {
-		t.Fatal("metadata alone started an image request", n, err)
 	}
 }
 

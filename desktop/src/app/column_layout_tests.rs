@@ -54,7 +54,7 @@ fn usage_reset_controls_preserve_renewal_row_geometry(cx: &mut TestAppContext) {
         ]});
         app.update(cx, |app, cx| {
             app.side_tab = super::SideTab::Usage;
-            app.app_preferences.value.queue_width = width;
+            app.app_preferences.value.list_width = width;
             app.usage = Some(serde_json::from_value::<Usage>(fixture.clone()).unwrap());
             cx.notify();
         });
@@ -195,7 +195,6 @@ fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     // FEN-304: no Terminal row; ⌘T still opens a shell. FEN-318: New
     // project is the + in the top row, no longer a row in the list.
     assert!(cx.debug_bounds("rail-terminal").is_none());
-    assert!(cx.debug_bounds("rail-new-queue").is_none());
     let top = cx.debug_bounds("rail-top").expect("sidebar top row");
     let search = cx.debug_bounds("rail-search").expect("search button");
     let plus = cx.debug_bounds("rail-new-project").expect("new project button");
@@ -207,8 +206,8 @@ fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     assert!(plus.top() >= top.bottom(), "the + is below the top row");
     let projects = cx.debug_bounds("side-group-projects").expect("Projects label");
     assert!(plus.top() < projects.bottom() && plus.bottom() > projects.top(), "on the Projects label's row");
-    let fennec = cx.debug_bounds("rail-queue-fennec").expect("project row");
-    let website = cx.debug_bounds("rail-queue-website").expect("project row");
+    let fennec = cx.debug_bounds("rail-project-fennec").expect("project row");
+    let website = cx.debug_bounds("rail-project-website").expect("project row");
     assert!(fennec.top() >= top.bottom() && fennec.bottom() <= website.top());
     // Who is signed in at the foot, Settings at its right.
     let footer = cx.debug_bounds("rail-footer").expect("sidebar foot");
@@ -221,7 +220,7 @@ fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     assert_eq!(panel.top(), px(0.0));
     assert_eq!(panel.right(), px(1200.0));
     assert_eq!(panel.bottom(), px(800.0));
-    let column = cx.debug_bounds("queue-column").expect("details pane");
+    let column = cx.debug_bounds("list-column").expect("details pane");
     // Nothing floats over the channel's messages (the user removed the
     // project's label).
     assert!(cx.debug_bounds("channel-label").is_none());
@@ -229,7 +228,7 @@ fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     // and the Sessions / Ingestions segment (no longer in a title bar).
     assert_eq!(column.right(), px(1200.0));
     assert_eq!(column.top(), px(0.0));
-    for id in ["side-close", "side-settings", "side-knowledge"] {
+    for id in ["side-close", "side-settings"] {
         let button = cx.debug_bounds(id).expect(id);
         assert!(button.left() >= column.left() && button.top() < px(46.0), "{id} in the pane's top row");
     }
@@ -255,13 +254,13 @@ fn the_details_pane_closes_and_opens(cx: &mut TestAppContext) {
     let close = cx.debug_bounds("side-close").unwrap();
     cx.simulate_click(close.center(), Modifiers::default());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("queue-column").is_none());
+    assert!(cx.debug_bounds("list-column").is_none());
     app.read_with(cx, |app, _| assert!(app.side_hidden));
     let open = cx.debug_bounds("side-open").expect("reopen button");
     assert!(open.right() <= px(1200.0) && open.top() < px(46.0));
     cx.simulate_click(open.center(), Modifiers::default());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("queue-column").is_some());
+    assert!(cx.debug_bounds("list-column").is_some());
     app.read_with(cx, |app, _| assert!(!app.side_hidden));
 }
 
@@ -284,8 +283,8 @@ fn sidebar_search_shows_its_field_and_filters_projects(cx: &mut TestAppContext) 
         search.update(cx, |s, cx| s.set_value("webs", window, cx));
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("rail-queue-website").is_some());
-    assert!(cx.debug_bounds("rail-queue-fennec").is_none());
+    assert!(cx.debug_bounds("rail-project-website").is_some());
+    assert!(cx.debug_bounds("rail-project-fennec").is_none());
 }
 
 /// FEN-675: without the mouse, ⌘K, a few letters and Enter open the
@@ -359,9 +358,9 @@ fn escape_leaves_settings_like_its_back_arrow(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn clicking_a_rail_queue_switches_to_it(cx: &mut TestAppContext) {
+fn clicking_a_rail_project_switches_to_it(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    let website = cx.debug_bounds("rail-queue-website").unwrap();
+    let website = cx.debug_bounds("rail-project-website").unwrap();
     cx.simulate_click(website.center(), Modifiers::default());
     cx.run_until_parked();
     app.read_with(cx, |app, _| assert!(app.route == Some(Route::Project("website".into()))));
@@ -407,10 +406,15 @@ fn a_typing_bubble_shows_while_the_owner_agent_works(cx: &mut TestAppContext) {
 /// pointer leaves the card, with no close delay, even onto the panel.
 #[gpui::test]
 fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppContext) {
-    let (_app, cx) = window(cx);
+    let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.side_tab = super::SideTab::Sessions;
+        cx.notify();
+    });
+    cx.run_until_parked();
     assert!(cx.debug_bounds("session-card-summary").is_none());
     let card = cx.debug_bounds("session-card-1").expect("card");
-    let column = cx.debug_bounds("queue-column").unwrap();
+    let column = cx.debug_bounds("list-column").unwrap();
     cx.simulate_mouse_move(card.center(), None, Modifiers::default());
     cx.run_until_parked();
     let panel = cx.debug_bounds("session-card-summary").expect("summary panel");
@@ -436,6 +440,11 @@ fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppCon
 #[gpui::test]
 fn the_summary_goes_when_its_card_leaves_the_list(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
+    app.update(cx, |app, cx| {
+        app.side_tab = super::SideTab::Sessions;
+        cx.notify();
+    });
+    cx.run_until_parked();
     let card = cx.debug_bounds("session-card-1").expect("card");
     cx.simulate_mouse_move(card.center(), None, Modifiers::default());
     cx.run_until_parked();
@@ -543,15 +552,14 @@ fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("usage").is_none());
 }
 
-/// FEN-489: the tabs read Sessions, Agenda, Triggers, Usages, in one row,
-/// and the pane opens on Sessions.
+/// FEN-926 (#4317): the tabs read Activities, Threads, Roadmap, Usages, in one row,
+/// and the pane opens on Activities.
 #[gpui::test]
-fn the_pane_opens_on_sessions_first_of_its_tabs(cx: &mut TestAppContext) {
+fn the_pane_opens_on_activities_first_of_its_tabs(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, super::SideTab::Sessions));
-    assert!(cx.debug_bounds("session-card-1").is_some(), "the Sessions list shows");
+    cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, super::SideTab::Wakeups));
     assert!(cx.debug_bounds("agenda").is_none(), "not the agenda");
-    let tabs = ["tab-sessions", "tab-agenda", "tab-ingestions", "tab-usage"].map(|id| cx.debug_bounds(id).expect(id));
+    let tabs = ["tab-wakeups", "tab-sessions", "tab-agenda", "tab-usage"].map(|id| cx.debug_bounds(id).expect(id));
     for pair in tabs.windows(2) {
         assert!(pair[0].right() <= pair[1].left() && (pair[0].top() - pair[1].top()).abs() < px(1.0), "in order, in one row");
         assert!((pair[1].left() - pair[0].right() - px(super::project_panel::SIDE_TAB_GAP)).abs() < px(1.0), "tab gap preserved");
@@ -573,6 +581,7 @@ fn the_pane_opens_on_sessions_first_of_its_tabs(cx: &mut TestAppContext) {
 fn sessions_keep_the_tab_gap_when_scrolled(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     app.update(cx, |app, cx| {
+        app.side_tab = super::SideTab::Sessions;
         app.requests.insert("fennec".into(), (1..=40).map(request).collect());
         cx.notify();
     });
@@ -585,7 +594,7 @@ fn sessions_keep_the_tab_gap_when_scrolled(cx: &mut TestAppContext) {
     assert_eq!(head.bottom(), pane.top());
     assert_eq!(first.top(), pane.top());
     app.update(cx, |app, cx| {
-        app.queue_scroll.set_offset(point(px(0.0), px(-120.0)));
+        app.list_scroll.set_offset(point(px(0.0), px(-120.0)));
         cx.notify();
     });
     cx.run_until_parked();
@@ -594,24 +603,24 @@ fn sessions_keep_the_tab_gap_when_scrolled(cx: &mut TestAppContext) {
     assert_eq!(cx.debug_bounds("side-group-working").unwrap().top(), first.top() - px(120.0));
 }
 
-/// FEN-489: the pick is kept under a new key, so a window saved while
-/// Agenda was the default (`side_view`) opens on Sessions once; after that
-/// the person's pick is remembered.
+/// FEN-926 (#4317): the pick is kept under a new key (`side_pane_v2`), so a
+/// window saved while Sessions was the default (`side_pane`) opens on
+/// Activities once; after that the person's pick is remembered.
 #[test]
-fn a_saved_pick_from_before_opens_on_sessions_once() {
+fn a_saved_pick_from_before_opens_on_activities_once() {
     use super::local_state::Saved;
     use super::SideTab;
-    let old: Saved = serde_json::from_str(r#"{"side_view": "agenda"}"#).unwrap();
-    assert_eq!(old.side_tab, SideTab::Sessions);
+    let old: Saved = serde_json::from_str(r#"{"side_pane": "sessions"}"#).unwrap();
+    assert_eq!(old.side_tab, SideTab::Wakeups);
     let picked = Saved { side_tab: SideTab::Agenda, ..Default::default() };
     let again: Saved = serde_json::from_str(&serde_json::to_string(&picked).unwrap()).unwrap();
     assert_eq!(again.side_tab, SideTab::Agenda);
 }
 
-/// A connection-bearing monitor without grouped service metadata remains in
-/// Monitors for compatibility and keeps its status in the row and detail.
+/// An external-service monitor is an ordinary routine in Monitors; FEN-915
+/// removed the connection badge from its row and detail.
 #[gpui::test]
-fn ungrouped_external_service_shows_connection_status_in_list_and_detail(cx: &mut TestAppContext) {
+fn external_service_remains_an_ordinary_routine(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     assert!(cx.debug_bounds("tab-integrations").is_none(), "no separate Integrations tab");
     let tab = cx.debug_bounds("tab-ingestions").expect("Ingestions tab");
@@ -625,9 +634,6 @@ fn ungrouped_external_service_shows_connection_status_in_list_and_detail(cx: &mu
                 icon: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" ry="3"/></svg>"#.into(),
                 state: "active".into(),
                 script: String::new(),
-                connection: "reauth".into(),
-                connection_note: "Awaiting QR login".into(),
-                connection_parts: Vec::new(),
                 ..Default::default()
             },
         );
@@ -656,7 +662,7 @@ fn ungrouped_external_service_shows_connection_status_in_list_and_detail(cx: &mu
     assert_eq!(tab.bottom() + px(super::SIDE_LIST_TOP), head.bottom());
     assert_eq!(head.bottom(), pane.top());
     assert_eq!(group.top(), pane.top(), "the fixed head owns the gap above Monitors");
-    assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_some(), "connection status in list row");
+    assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_none(), "no connection badge in list row");
     let card = cx.debug_bounds("ingestion-card-discord-server-monitor").expect("Discord card");
     cx.simulate_click(card.center(), Modifiers::default());
     app.update(cx, |app, cx| {
@@ -675,23 +681,5 @@ fn ungrouped_external_service_shows_connection_status_in_list_and_detail(cx: &mu
         cx.notify();
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("ingestion-detail-connection").is_some(), "connection status in detail modal");
-    for connection in ["connected", "disconnected", "error"] {
-        app.update(cx, |app, cx| {
-            let face = app.ingestion_feeds.get_mut("fennec").unwrap().faces.get_mut("discord-server-monitor").unwrap();
-            face.connection = connection.into();
-            cx.notify();
-        });
-        cx.run_until_parked();
-        assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_some(), "show {connection} badge in list row");
-        assert!(cx.debug_bounds("ingestion-detail-connection").is_some(), "show {connection} badge in detail modal");
-    }
-    app.update(cx, |app, cx| {
-        let face = app.ingestion_feeds.get_mut("fennec").unwrap().faces.get_mut("discord-server-monitor").unwrap();
-        face.connection.clear();
-        cx.notify();
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_none(), "hide empty connection in list row");
-    assert!(cx.debug_bounds("ingestion-detail-connection").is_none(), "hide empty connection in detail modal");
+    assert!(cx.debug_bounds("ingestion-detail-connection").is_none(), "no connection badge in detail modal");
 }

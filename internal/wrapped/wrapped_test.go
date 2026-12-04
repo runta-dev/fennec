@@ -183,7 +183,7 @@ func TestAgentsParsed(t *testing.T) {
 		t.Fatalf("lower bound %q %+v", tc.Lines, tc.Vars)
 	}
 	if cardByID(r, "opening").ID != "" || OpeningButton != "Unwrap my year \u2192" || OpeningPrivacy != "Only counts from your local history. Nothing uploaded, no model calls." ||
-		OpeningDetailsLabel != "\u25b8 Details" || OpeningDetails != "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded." ||
+		OpeningDetailsLabel != "\u25b8 Details" || OpeningDetails != "Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded." ||
 		OpeningSources(SourceNames()) != "Reads local history from Claude Code, Codex, Cursor and 5 more" {
 		t.Fatalf("opening is a card, or its cover copy changed: %q %q %q", OpeningButton, OpeningPrivacy, OpeningSources(SourceNames()))
 	}
@@ -388,17 +388,17 @@ func TestBookLines(t *testing.T) {
 }
 
 func TestTokenEquivalences(t *testing.T) {
-	// Ke's 306.8 million: Apollo about 205 times; a stack about 61 m, about 12 giraffes.
-	ke := int64(306825216)
-	if got, ref, _ := TokenEquation(ke, true); got != (Equation{"\u2265 306,825,216 tokens", "\u2248", "Apollo 11 flight software \u00d7 205"}) ||
+	// Sample 306.8 million total: Apollo about 205 times; a stack about 61 m, about 12 giraffes.
+	user := int64(306825216)
+	if got, ref, _ := TokenEquation(user, true); got != (Equation{"\u2265 306,825,216 tokens", "\u2248", "Apollo 11 flight software \u00d7 205"}) ||
 		ref.Tagline != "One small prompt for you, one giant leap for your agents." {
 		t.Fatalf("apollo %+v", got)
 	}
-	if got, _, _ := TokenEquation(ke, false); got.Left != "306,825,216 tokens" {
+	if got, _, _ := TokenEquation(user, false); got.Left != "306,825,216 tokens" {
 		t.Fatalf("plain %q", got.Left)
 	}
-	if m := StackMeters(ke); m < 61.3 || m > 61.4 || StackLine(ke) != "Printed out, that's a stack about 12 giraffes tall." {
-		t.Fatalf("stack %v %q", m, StackLine(ke))
+	if m := StackMeters(user); m < 61.3 || m > 61.4 || StackLine(user) != "Printed out, that's a stack about 12 giraffes tall." {
+		t.Fatalf("stack %v %q", m, StackLine(user))
 	}
 	for k, want := range map[float64]string{0.2: "0.2", 1: "1", 2.46: "2.5", 9.94: "9.9", 9.96: "10", 204.55: "205", 12345.6: "12,346"} {
 		if got := Multiple(k); got != want {
@@ -786,8 +786,12 @@ func TestAgentStyle(t *testing.T) {
 		t.Fatalf("two loyal agents: %s %s", name, line)
 	}
 	name, line = agentPersona([]AgentModels{row("codex", m("a", 50), m("b", 30)), row("cursor", m("c", 100))})
+	if name != MatchmakerName || line != MatchmakerLine {
+		t.Fatalf("one explorer among two (exactly half): %s %s", name, line)
+	}
+	name, line = agentPersona([]AgentModels{row("codex", m("a", 50), m("b", 30)), row("claude", m("c", 60), m("d", 40)), row("cursor", m("e", 100))})
 	if name != AllRounderName || line != AllRounderLine {
-		t.Fatalf("one explorer among two: %s %s", name, line)
+		t.Fatalf("two explorers among three: %s %s", name, line)
 	}
 	name, line = agentPersona([]AgentModels{row("codex", m("a", 40), m("b", 35), m("c", 25))})
 	if name != DeepDiverName {

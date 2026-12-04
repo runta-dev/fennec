@@ -247,7 +247,7 @@ func closeNote(p Project, r Request, command string) string {
 	if !r.FromChannel() {
 		return "This request was posted by the project's owner, so never close it yourself: even when it needed no code change (a question answered, a discussion, already fixed, a duplicate), report resolved with your answer and the owner marks it done."
 	}
-	return fmt.Sprintf("When the request needed no code change (already fixed, a duplicate, spam, not a bug), close it yourself instead, with the reason as an argument and an optional last message on stdin:\n%s reply %s %d %s %s done \"<reason>\"\nThe person sees who closed it and why at the end of the thread. If you changed code, never close it: report resolved so the owner can review it.", command, p.ID, r.Number, r.Agent, r.Session)
+	return fmt.Sprintf("When the request needed no code change (already fixed, a duplicate, spam, not a bug), close it yourself instead, with the reason as an argument and an optional last message on stdin: `%s reply done \"<reason>\"`. The person sees who closed it and why at the end of the thread. If you changed code, never close it: report resolved so the owner can review it.", ShortCommand)
 }
 
 // closeHint is closeNote's short form for follow-up and steer prompts.
@@ -255,38 +255,58 @@ func closeHint(r Request) string {
 	if !r.FromChannel() {
 		return "; the owner posted this request, so do not close it with done"
 	}
-	return "; or close a request that needed no code change with: done \"<reason>\""
+	return "; or close a request that needed no code change with: reply done \"<reason>\""
 }
 
 // credentialNote tells the agent to restore a missing or rejected credential
 // by starting the service's own sign-in and handing the person an entry they
 // can finish from their phone, instead of stopping at the failure.
+//
+// FEN-857: the form and reply commands it hands the entry over with are
+// spelled out once, at the end of the prompt, instead of again here.
+//
+// FEN-862: a cloud run's session AGENTS.md (internal/runtime/fennec_prompt.md,
+// read by every thread agent: claude through CLAUDE.md, codex, agy and kimi
+// natively) carries the sign-in steps under Authentication and Interactive
+// websites, so its prompt keeps only what AGENTS.md does not say. A run on
+// the Mac starts in a folder without that AGENTS.md and keeps the whole note.
 func credentialNote(p Project, r Request, command string) string {
-	return fmt.Sprintf("Credentials: if a command fails for a missing or rejected credential (git 'could not read Username', 'Authentication failed', 'Permission denied (publickey)', 401/403, 'not logged in', an expired token), restore it yourself: start the service's own sign-in on this computer (for example `gh auth login --web`, or a device-code flow) and keep it running, or open a sign-in screen with `fennec-terminal computer start`. Hand the person the authorization link and one-time code, or the screen's message, as the entry to finish, with: %s form %s %d %s %s (kind task) or %s reply %s %d %s %s you. Then verify the access and carry on. Never ask for passwords or tokens, never put a token in a message or report, and do not ssh/scp/probe hosts you were not given.\n\n", command, p.ID, r.Number, r.Agent, r.Session, command, p.ID, r.Number, r.Agent, r.Session)
+	if r.RunLocation == "cloud" {
+		return "Credentials: when a command fails for a missing or rejected credential (401/403, 'Authentication failed', 'not logged in', an expired token), restore it yourself as AGENTS.md's Authentication says and hand the person the sign-in link or one-time code to finish, with a form (kind task) or a reply you. Never ask for passwords or tokens, never put a token in a message or report, and do not ssh/scp/probe hosts you were not given.\n\n"
+	}
+	return "Credentials: if a command fails for a missing or rejected credential (git 'could not read Username', 'Authentication failed', 'Permission denied (publickey)', 401/403, 'not logged in', an expired token), restore it yourself: start the service's own sign-in on this computer (for example `gh auth login --web`, or a device-code flow) and keep it running, or open a sign-in screen with `fennec-terminal computer start`. Hand the person the authorization link and one-time code, or the screen's message, as the entry to finish, with the form command below (kind task) or the reply command below with you instead of resolved. Then verify the access and carry on. Never ask for passwords or tokens, never put a token in a message or report, and do not ssh/scp/probe hosts you were not given.\n\n"
 }
 
 // credentialHint is credentialNote's short form for follow-up and steer prompts.
-const credentialHint = "; if a credential is missing or rejected, start the sign-in yourself and hand the person the link, code or computer screen to finish; never ask for passwords or tokens"
+const credentialHint = "; for a missing or rejected credential, start the sign-in yourself and hand the person the link, code or screen; never ask for passwords or tokens"
 
 // resourceWaitNote keeps a resumable resource wait in Running and gives the
 // agent a way to say what it is waiting on without ending its run.
 func resourceWaitNote(p Project, r Request, command string) string {
-	return fmt.Sprintf("Waiting for resources or verification is still working, not a failure. When CI is queued, a worker has no capacity, or the environment prevents a check from running, do not reply failed (and do not use you unless the person must act). Record what is done, exactly what is waiting, and what will resume it on stdin to:\n%s progress %s %d %s %s\nThis keeps the request Running and does not release the execution slot. Then keep polling in the active turn, or end the turn only while an agent-native background completion or accepted scheduled wakeup will resume you. Preserve the work and a clear next step. Use failed only when the request itself cannot be completed after the environment recovers.\n\n", command, p.ID, r.Number, r.Agent, r.Session)
+	return fmt.Sprintf("Unless the request or project instructions specify otherwise, feature and bug-fix work ends at the push: commit, push to main, report at once with the resolved reply described below and end your turn. Do not wait for or poll CI (no gh run view/watch) and do not run tests or compile to gate it, unless this request explicitly asks you to. Waiting for resources is still working, not a failure. When a worker has no capacity, or the environment prevents a check from running, do not reply failed (and do not use you unless the person must act). Record what is done, exactly what is waiting, and what will resume it on stdin to `%[1]s progress`. This keeps the request Running and does not release the execution slot. Then keep polling in the active turn, or end the turn only while an agent-native background completion notification or accepted scheduled wakeup will resume you; an external systemd/nohup monitor is not one, so keep polling it in the active turn until you can report. Do not rely on the request becoming stalled and then retried. Preserve the work and a clear next step. Use failed only when the request itself cannot be completed after the environment recovers.\n\n", ShortCommand)
 }
 
 func resourceWaitHint(p Project, r Request, command string) string {
-	return fmt.Sprintf("; for a resource or verification wait, record what is done, waiting and resuming with %s progress %s %d %s %s (text on stdin), then stay working with an agent-native wait; failed is only for work that cannot succeed after the environment recovers", command, p.ID, r.Number, r.Agent, r.Session)
+	return fmt.Sprintf("; follow the project's completion requirements; by default, after pushing code to main report `%s reply resolved` and end your turn: never wait for or poll CI; a resource wait is still working: record what is done, waiting and resuming with %s progress (stdin) and keep an agent-native wait; failed is only for work that cannot succeed after the environment recovers", command, command)
 }
 
-// RunPrompt is what an agent working on a queue request is asked to do. It
-// names only the root of the queue's OKF knowledge bundle; the agent decides
+// RunPrompt is what an agent working on a project's request is asked to do. It
+// names only the root of the project's OKF knowledge bundle; the agent decides
 // what goes in it and how it is arranged.
+//
+// FEN-857: the form JSON format is read on demand (`thread help form`, also
+// returned when a form does not parse) instead of being in every prompt, and
+// the background-wait rules live in resourceWaitNote only.
+//
+// FEN-862: commands use the short form, `fennec-terminal thread <verb>`, which
+// takes the run from RunHandleEnv; the full form is spelled out once, at the
+// end, for a session started without the handle.
 func RunPrompt(p Project, r Request, command string) string {
-	return runPrompt(p, r, command) + "\nA final answer in the agent terminal does not post to this thread. The background-wait exception requires an agent-native completion notification or accepted scheduled wakeup. An external systemd/nohup monitor is not a registered wakeup; keep polling it in the active turn until you can report. Do not rely on the request becoming stalled and then retrying it.\n" + fmt.Sprintf("\nTo ask in the channel with an inline form, send JSON {\"question\":\"...\",\"form\":{\"kind\":\"form\",\"fields\":[...]}} on stdin to: %s form %s %d %s %s\nUse kind decision for approval and task for an action the person must complete (done/cannot). Field kinds: single, multi, text; options are {id,label}, other permits a custom answer, stepwise asks one field at a time. For a native waiting question preserve its exact question_id and question/option order; its reply uses the existing thread answer path automatically. Password entry is unavailable; never request credentials or payment data in forms or messages.\n", command, p.ID, r.Number, r.Agent, r.Session)
+	return runPrompt(p, r, command) + fmt.Sprintf("To ask in the channel with an inline form (a decision, choices, or a task the person must complete), send JSON on stdin to `%s form`; before your first form, and to relay a native waiting question, run `%s help form` for the format. Never request credentials or payment data in forms or messages.\nThese commands take this run's project, number, agent and run from $%s. If one fails for want of it, spell them out after the verb, as in: %s reply %s %d %s %s resolved\n", ShortCommand, ShortCommand, RunHandleEnv, command, p.ID, r.Number, r.Agent, r.Session)
 }
 
 func runPrompt(p Project, r Request, command string) string {
-	return fmt.Sprintf("Handle request %s-%d in queue %s.\nQueue instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%s%s%sReport your final result on stdin using:\n%s reply %s %d %s %s resolved\nOutcome resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. End every turn with this command unless a background command or monitor you actually started will wake you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back.\nRead this request with: %s read %s %d\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages))+zoneNote(p, time.Now()), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), credentialNote(p, r, command), resourceWaitNote(p, r, command), command, p.ID, r.Number, r.Agent, r.Session, closeNote(p, r, command), command, p.ID, r.Number)
+	return fmt.Sprintf("Handle request %s-%d in project %s.\nProject instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%s%s%sReport your final result on stdin with `%s reply resolved`: resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. A final answer in the agent terminal does not post to this thread: end every turn with this command unless a background wait described above will resume you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back. `%s read` shows this request.\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages))+zoneNote(p, time.Now())+RecoveryNote(p, r), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), credentialNote(p, r, command), resourceWaitNote(p, r, command), ShortCommand, closeNote(p, r, command), ShortCommand)
 }
 
 // zoneNote tells the agent which time zone the thread's times are in and to
@@ -301,17 +321,18 @@ func zoneNote(p Project, now time.Time) string {
 }
 
 func knowledgeNote(p Project) string {
-	return fmt.Sprintf("Queue knowledge: ~/.fen/board/projects/%s/knowledge/ is this queue's OKF bundle (https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md); people read it in Fennec. Read what is relevant there before you start. You maintain it: while you work, record what a later agent on this queue should know, and whenever the user asks you to remember something, record that too. Update or deprecate entries that turn out wrong instead of adding duplicates. Two of its notes are fixed: TASTE.md (how the person likes things: design, wording, how work is done) and AGENDA.md (OKR and KR-linked initiatives: OKR, Working, Next, Backlog, Shipped, titled in the person's language, e.g. %s; OKR comes first and replaces Goals/Direction. The person confirms objectives and KRs; agents execute initiatives labeled [O1·KR1]. Thread keys appear only on second-level Working/Shipped tasks, never top-level items or OKR). Above them, ~/.fen/board/knowledge/TASTE.md holds shared taste; project TASTE wins. Read all three before product, UI or copy decisions. Record lasting preferences with their source thread, unless already present. Propose new objectives/targets for human confirmation. Put loose ends under the initiative's related KR; no separate maintenance bucket. Ask on an alignment card if no approved KR fits, retaining unmatched work until decided. Never delete or rename the fixed notes.", p.ID, strings.Join(AgendaTitles("zh"), " / "))
+	return fmt.Sprintf("Project knowledge: ~/.fen/board/projects/%s/knowledge/ is this project's OKF bundle (https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md), kept for agents (people see only AGENDA.md, on the Roadmap tab). Read what is relevant there before you start. You maintain it: while you work, record what a later agent on this project should know, and whenever the user asks you to remember something, record that too. Update or deprecate entries that turn out wrong instead of adding duplicates. Two of its notes are fixed: TASTE.md (how the person likes things: design, wording, how work is done) and AGENDA.md (three sections: Goals, Working, Next, titled in the person's language, e.g. %s; Goals are human-owned directions in plain text; Working has outcomes at top level and threads at second level; thread keys appear only on second-level Working tasks). Above them, ~/.fen/board/knowledge/TASTE.md holds shared taste; project TASTE wins. Read all three before product, UI or copy decisions. Record lasting preferences with their source thread, unless already present. Never delete or rename the fixed notes.", p.ID, strings.Join(AgendaTitles("zh"), " / "))
 }
 
-// threadsNote points the agent at the queue's mirrored threads (THI-103) and
-// the commands that link this request to them.
+// threadsNote points the agent at the project's mirrored threads (THI-103).
+// The link, merge and new-request commands are read on demand with
+// `thread help threads` (FEN-862).
 func threadsNote(p Project, r Request, command string) string {
-	return fmt.Sprintf("Queue threads: every request of this queue is mirrored as markdown in ~/.fen/board/projects/%s/threads/ (INDEX.md lists them, %s-<n>.md holds each thread with its links). Search it (rg, grep) for earlier requests about the same thing and use what they found. Mentioning %s-<n> in your reply links the two threads; to link explicitly run:\n%s link %s %d %s %s %s-<n> [related|duplicate|none]\nIf this request repeats an earlier one, merge it into that one with:\n%s merge %s %d %s %s %s-<n>\nTo file a new request in this queue for the person (work they ask you to queue, or a follow-up you both agreed on), pass its title on the first line and its body after it on stdin:\n%s new %s %d %s %s\nIt is theirs, starts at once, and links to this request.", p.ID, p.Key, p.Key, command, p.ID, r.Number, r.Agent, r.Session, p.Key, command, p.ID, r.Number, r.Agent, r.Session, p.Key, command, p.ID, r.Number, r.Agent, r.Session)
+	return fmt.Sprintf("Earlier threads: every request of this project is mirrored as markdown in ~/.fen/board/projects/%s/threads/ (INDEX.md lists them, %s-<n>.md holds each one with its links). Search it (rg, grep) for earlier requests about the same thing, use what they found, and merge this request into one it repeats. Mentioning %s-<n> in your reply links the two threads; `%s help threads` shows how to link, merge, or file a new request for the person.", p.ID, p.Key, p.Key, ShortCommand)
 }
 
 // Prompt is what a run delivers to its agent. Full is RunPrompt: the whole
-// thread and the queue's standing instructions. FollowUp, when set, is only
+// thread and the project's standing instructions. FollowUp, when set, is only
 // the person's new messages and this run's reply command; the executor uses it
 // when the run actually continues the agent's earlier conversation (a live
 // terminal or a successful resume), where everything else is already in
@@ -401,7 +422,7 @@ func FollowUpPrompt(p Project, r Request, command string) string {
 	if len(bodies) == 0 && !images {
 		return ""
 	}
-	return fmt.Sprintf("%s%s\n\n[%s-%d · report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(owned), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r)+credentialHint+resourceWaitHint(p, r, command))
+	return fmt.Sprintf("%s%s\n\n[%s-%d · report back with: %s, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(owned)+RecoveryNote(p, r), p.Key, r.Number, replyHint(p, r, command), closeHint(r)+credentialHint+resourceWaitHint(p, r, command))
 }
 
 // SteerPrompt is what the person wrote while the agent was still working on
@@ -414,7 +435,15 @@ func SteerPrompt(p Project, r Request, messages []Message, command string) strin
 			bodies = append(bodies, body)
 		}
 	}
-	return fmt.Sprintf("%s%s\n\n[%s-%d · new message in this thread while you work; report back with: %s reply %s %d %s %s resolved|you|failed, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(ownerBodies(messages)), p.Key, r.Number, command, p.ID, r.Number, r.Agent, r.Session, closeHint(r)+credentialHint+resourceWaitHint(p, r, command))
+	return fmt.Sprintf("%s%s\n\n[%s-%d · new message in this thread while you work; report back with: %s, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(ownerBodies(messages)), p.Key, r.Number, replyHint(p, r, command), closeHint(r)+credentialHint+resourceWaitHint(p, r, command))
+}
+
+// replyHint is the reply command of follow-up and steer prompts (FEN-862):
+// the scheduler's own command, which works in a terminal started before
+// fennec-terminal was on PATH, with the run left to the run handle (or, in
+// such a terminal on the cloud computer, to its herdr labels).
+func replyHint(p Project, r Request, command string) string {
+	return command + " reply resolved|you|failed"
 }
 
 // skillToken is a `$name` skill reference from the New Request box's `$`

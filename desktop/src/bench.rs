@@ -200,52 +200,6 @@ fn take_threads(last: &mut std::collections::HashMap<String, u64>) -> String {
     format!(r#","threads_us":{{{}}}"#, s.join(","))
 }
 
-/// FEN-368: while `/tmp/fennec-desktop-nocache` exists, the panes are drawn
-/// as before (uncached, spinners in place, nothing derived kept), to compare
-/// both ways in the same running app.
-pub static NO_CACHE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn no_cache() -> bool {
-    NO_CACHE.load(Relaxed)
-}
-
-/// FEN-392: while `/tmp/fennec-desktop-fen392-off` exists, idle work is
-/// done as before FEN-392 (the motion layer at the display's rate, its
-/// frames rendering the window's view, every poll and core event notifying
-/// the window, attention polled every 200 ms), to compare both ways in the
-/// same running app.
-pub static OLD_IDLE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn old_idle() -> bool {
-    OLD_IDLE.load(Relaxed)
-}
-
-/// FEN-392: while `/tmp/fennec-desktop-nonative` exists, the motion layer
-/// paints in gpui at 30 fps instead of using native layers (macOS).
-pub static NO_NATIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn no_native() -> bool {
-    NO_NATIVE.load(Relaxed)
-}
-
-/// FEN-464: while `/tmp/fennec-desktop-gpui-caret` exists, a focused
-/// input's caret blinks in gpui as before (a frame every 500 ms), not as a
-/// native layer (macOS).
-pub static GPUI_CARET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn gpui_caret() -> bool {
-    GPUI_CARET.load(Relaxed)
-}
-
-/// FEN-452: while `/tmp/fennec-desktop-nocull` exists, the channel builds
-/// every message on every frame it draws, as before (no spacers for the
-/// ones far from the view), to compare both ways in the same running app.
-pub static NO_CULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn no_cull() -> bool {
-    NO_CULL.load(Relaxed)
-}
-
 /// FEN-459: whether nested cached views are reused (bench line `nested`).
 static NESTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static FRAME_START: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
@@ -327,11 +281,6 @@ pub fn start() {
         let mut last_threads = std::collections::HashMap::new();
         loop {
             std::thread::sleep(std::time::Duration::from_secs(1));
-            NO_CACHE.store(std::path::Path::new("/tmp/fennec-desktop-nocache").exists(), Relaxed);
-            OLD_IDLE.store(std::path::Path::new("/tmp/fennec-desktop-fen392-off").exists(), Relaxed);
-            NO_NATIVE.store(std::path::Path::new("/tmp/fennec-desktop-nonative").exists(), Relaxed);
-            NO_CULL.store(std::path::Path::new("/tmp/fennec-desktop-nocull").exists(), Relaxed);
-            GPUI_CARET.store(std::path::Path::new("/tmp/fennec-desktop-gpui-caret").exists(), Relaxed);
             // FEN-459: while `/tmp/fennec-desktop-fen459-off` exists, a cached
             // view rendering again rebuilds every cached view inside it, as
             // before (the message list on each caret blink or rail frame).
@@ -367,12 +316,12 @@ pub fn start() {
             let _ = writeln!(
                 f,
                 r#"{{"t":{t},"cached":{},"fen392":{},"native":{},"cull":{},"nested":{},"native_caret":{},"fps":{frames},"frame_ms":{},"frame_avg_ms":{:.2},"frame_max_ms":{:.2},"over_8_3ms":{},"window_ms":{},"channel":{},"channel_rows":{},"channel_ms":{:.2},"terminal":{},"grid":{},"rows":{},"scripts":{},"script_ms":{},"materialize":{},"materialize_ms":{}{}{}{}}}"#,
-                !no_cache(),
-                !old_idle(),
-                !no_native(),
-                !no_cull(),
+                true,
+                true,
+                true,
+                true,
                 NESTED.load(Relaxed),
-                !gpui_caret(),
+                true,
                 frame_us as f64 / 1000.0,
                 if frames == 0 { 0.0 } else { frame_us as f64 / 1000.0 / frames as f64 },
                 FRAME_MAX_US.swap(0, Relaxed) as f64 / 1000.0,

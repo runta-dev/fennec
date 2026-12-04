@@ -121,6 +121,7 @@ fn every_channel_card_uses_the_message_menu(cx: &mut TestAppContext) {
         value["id"] = 41.into();
         value["body"] = "**Message** [link](https://example.com)".into();
         let message: MainMessage = serde_json::from_value(value.clone()).unwrap();
+        let live_computer = message.computer.as_ref().is_some_and(|computer| computer.state == "active");
         app.update(cx, |app, cx| {
             app.context_menu = None;
             app.main.channel.messages = vec![message];
@@ -134,9 +135,18 @@ fn every_channel_card_uses_the_message_menu(cx: &mut TestAppContext) {
         cx.run_until_parked();
         assert_eq!(app.read_with(cx, |app, _| app.message_menu_open()), Some(41), "{value}");
         assert_eq!(app.read_with(cx, |app, _| app.context_menu_labels()), ["main_quote_reply", "context_copy_text", "context_copy_link"]);
+        if live_computer {
+            assert!(cx.debug_bounds("computer-frame-test").is_some(), "opening the menu preserves the computer canvas");
+        }
         let copy = cx.debug_bounds("message-menu-item-1").unwrap().center();
         cx.simulate_mouse_down(copy, MouseButton::Left, Modifiers::none());
+        if live_computer {
+            assert!(!app.read_with(cx, |app, _| app.covers_inline_computers()), "the dismissing menu keeps the computer visible");
+        }
         cx.run_until_parked();
+        if live_computer {
+            assert!(cx.debug_bounds("computer-frame-test").is_some(), "closing the menu preserves the computer canvas");
+        }
         cx.update(|_, cx| assert_eq!(cx.read_from_clipboard().unwrap().text().unwrap(), "Message link"));
     }
 }

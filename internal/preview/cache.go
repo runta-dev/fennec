@@ -95,9 +95,32 @@ func (c *Cache) Request(ctx context.Context, session, ref string, foreground boo
 	return job.state, nil
 }
 
+const emptySHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+
 func validCacheMetadata(metadata Metadata, ref string) bool {
 	digest, err := hex.DecodeString(metadata.SHA256)
-	return err == nil && len(digest) == sha256.Size && metadata.SHA256 == hex.EncodeToString(digest) && metadata.Ref == ref && validName(metadata.Name) && metadata.Size >= 0 && metadata.Size <= MaxBytes
+	if err != nil || len(digest) != sha256.Size || metadata.SHA256 != hex.EncodeToString(digest) || metadata.Ref != ref || !validName(metadata.Name) || metadata.Size < 0 || metadata.Size > MaxBytes {
+		return false
+	}
+	if metadata.Size == 0 && metadata.SHA256 != emptySHA256 {
+		return false
+	}
+	return true
+}
+
+func linkContent(payload, path string, size int64) error {
+	if info, err := os.Stat(path); err == nil {
+		if info.Mode().IsRegular() && info.Size() == size {
+			if pInfo, pErr := os.Stat(payload); pErr == nil && os.SameFile(info, pInfo) {
+				return nil
+			}
+		}
+		_ = os.Remove(path)
+	}
+	if err := os.Link(payload, path); err != nil && !os.IsExist(err) {
+		return err
+	}
+	return nil
 }
 
 func (c *Cache) contentPath(metadata Metadata) string {
@@ -169,7 +192,7 @@ func (c *Cache) download(ctx context.Context, session, ref string, job *cacheJob
 	path := c.contentPath(metadata)
 	payload := filepath.Join(filepath.Dir(path), ".content")
 	if info, err := os.Stat(payload); err == nil && info.Mode().IsRegular() && info.Size() == metadata.Size {
-		if err := os.Link(payload, path); err != nil && !os.IsExist(err) {
+		if err := linkContent(payload, path, metadata.Size); err != nil {
 			return err
 		}
 	}
@@ -242,7 +265,7 @@ func (c *Cache) download(ctx context.Context, session, ref string, job *cacheJob
 	if err = os.Rename(file.Name(), payload); err != nil {
 		return err
 	}
-	if err = os.Link(payload, path); err != nil && !os.IsExist(err) {
+	if err = linkContent(payload, path, metadata.Size); err != nil {
 		return err
 	}
 	c.mu.Lock()

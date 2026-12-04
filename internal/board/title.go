@@ -24,10 +24,20 @@ var (
 	defaultTitles = map[string]bool{
 		"claude": true, "claude code": true, "claude-code": true, "codex": true, "openai codex": true,
 		"pi": true, "opencode": true, "kimi": true, "kimi code": true, "cursor": true, "cursor agent": true,
-		"cursor-agent": true, "grok": true, "grok cli": true, "agy": true, "antigravity": true, "antigravity cli": true, "inkwell": true, "fennec-queue": true, "fennec": true,
+		"cursor-agent": true, "grok": true, "grok cli": true, "agy": true, "antigravity": true, "antigravity cli": true, "fennec-thread": true, "fennec": true,
 		"bash": true, "zsh": true, "sh": true, "fish": true, "node": true,
 	}
 )
+
+func stripKeyPrefix(title, key string) string {
+	if key != "" && len(title) >= len(key) && strings.EqualFold(title[:len(key)], key) {
+		rest := title[len(key):]
+		if rest == "" || !unicode.IsLetter([]rune(rest)[0]) && !unicode.IsDigit([]rune(rest)[0]) {
+			return strings.TrimSpace(strings.TrimLeft(rest, " :：-–—·|"))
+		}
+	}
+	return title
+}
 
 // SessionTitle turns a session's terminal title into a request title, or ""
 // when the agent has not named the work yet. key is the request's reference
@@ -46,12 +56,7 @@ func SessionTitle(title, session, key string) string {
 		}
 	}
 	title = strings.TrimSpace(titleSuffix.ReplaceAllString(title, ""))
-	if key != "" && len(title) >= len(key) && strings.EqualFold(title[:len(key)], key) {
-		rest := title[len(key):]
-		if rest == "" || !unicode.IsLetter([]rune(rest)[0]) && !unicode.IsDigit([]rune(rest)[0]) {
-			title = strings.TrimSpace(strings.TrimLeft(rest, " :：-–—·|"))
-		}
-	}
+	title = stripKeyPrefix(title, key)
 	if title == "" || strings.EqualFold(title, session) || technicalTitle.MatchString(title) ||
 		defaultTitles[strings.ToLower(title)] || strings.HasPrefix(title, "/") || strings.HasPrefix(title, "~") {
 		return ""

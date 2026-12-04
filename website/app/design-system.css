@@ -162,7 +162,10 @@
 :root .faq-section summary { font-size: 16px; font-weight: 400; }
 :root .fennec-landing .faq-section { display: block; }
 :root .faq-section h2 { text-align: center; margin-bottom: 32px; }
-:root .faq-section > div { max-width: 768px; margin-inline: auto; }
+/* width: 100% keeps the list at full width in the Self-hosted page's grid,
+   where auto margins would otherwise shrink it to its widest question and
+   widen it when an answer opens. */
+:root .faq-section > div { width: 100%; max-width: 768px; margin-inline: auto; }
 :root .faq-section details { border: 1px solid var(--border); background: var(--surface); border-radius: 8px; margin-top: 8px; padding-inline: 16px; }
 :root .faq-section details summary { padding-block: 16px; }
 :root .faq-section details p { font-size: 14px; line-height: 1.6; }

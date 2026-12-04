@@ -67,9 +67,7 @@ struct WorkspaceFileCard: View {
                 await load(download: true)
                 guard let localURL else { return }
                 if file?.kind == "audio" { await audio.toggle(cacheKey) { localURL } }
-                else if file?.isWebPage == true { webURL = localURL }
-                else if ["txt", "md", "csv", "json", "log"].contains(localURL.pathExtension.lowercased()),
-                        ((try? localURL.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? Int.max) <= 1_048_576 { webURL = localURL }
+                else if TextPreview.isWebOrTextFile(url: localURL, mime: file?.mime, isWebPage: file?.isWebPage == true) { webURL = localURL }
                 else { previewURL = localURL }
             }
         } label: {
@@ -97,6 +95,10 @@ struct WorkspaceFileCard: View {
                     .lineLimit(2).multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
                     .overlay(alignment: .trailing) { if loading && !visual { ProgressView().controlSize(.small) } }
+                if !visual, let size = shownFile?.size, size > 0 {
+                    Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
+                        .font(.system(size: 11.5)).foregroundStyle(Theme.fg3)
+                }
                 if shownFile?.kind == "audio" {
                     Image(systemName: audio.id == cacheKey && audio.playing ? "pause.fill" : "play.fill")
                         .font(.system(size: 17)).frame(maxWidth: .infinity, alignment: .trailing)

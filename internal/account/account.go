@@ -574,6 +574,12 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
 			return
 		}
 		switch response.Error {
+		case "approved_access_required", "access_approval_required":
+			m.fail(epoch, "access_approval_required")
+			return
+		case "account_access_blocked":
+			m.fail(epoch, "account_access_blocked")
+			return
 		case "authorization_pending":
 		case "slow_down":
 			interval += 5 * time.Second

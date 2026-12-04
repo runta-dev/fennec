@@ -22,6 +22,7 @@ final class MenubarBenchDelegate: NSObject, NSApplicationDelegate, WKNavigationD
     private var coldMs: Double = 0
     private var openSamples: [Double] = []
     private var watchdog: Timer?
+    private var acceptanceSteps: [[String: String]] = []
 
     init(outputPath: String, sampleCount: Int, sourceCommit: String) {
         self.outputPath = outputPath
@@ -47,6 +48,7 @@ final class MenubarBenchDelegate: NSObject, NSApplicationDelegate, WKNavigationD
         popup.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
 
         let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(self, name: "fennec")
         web = PanelWebView(frame: NSRect(x: 0, y: 0, width: 440, height: 470), configuration: configuration)
         web.navigationDelegate = self
@@ -66,6 +68,16 @@ final class MenubarBenchDelegate: NSObject, NSApplicationDelegate, WKNavigationD
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if ProcessInfo.processInfo.environment["FENNEC_TEST_MODE"] == "1",
+           let scenario = ProcessInfo.processInfo.environment["FENNEC_MENUBAR_SCENARIO"] {
+            do {
+                let data = try Data(contentsOf: URL(fileURLWithPath: scenario))
+                acceptanceSteps = try JSONDecoder().decode([[String: String]].self, from: data)
+                popup.orderBack(nil)
+                runAcceptanceStep()
+            } catch { finish(failure: "Invalid acceptance scenario: \(error)") }
+            return
+        }
         // Inject a realistic signed-in state and flush layout so cold-open
         // reflects the full interactive panel rather than an empty shell.
         let initJS = """
@@ -104,6 +116,35 @@ final class MenubarBenchDelegate: NSObject, NSApplicationDelegate, WKNavigationD
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         finish(failure: "webview provisional navigation failed: \(error.localizedDescription)")
+    }
+
+    private func runAcceptanceStep() {
+        guard !acceptanceSteps.isEmpty else { finish(failure: nil); return }
+        let step = acceptanceSteps.removeFirst()
+        let theme = ProcessInfo.processInfo.environment["FENNEC_ACCEPTANCE_THEME"] == "light" ? "light" : "dark"
+        web.evaluateJavaScript("window.acceptanceTheme = '\(theme)';\n" + (step["script"] ?? "")) { [weak self] _, error in
+            guard let self else { return }
+            if let error { self.finish(failure: "Acceptance assertion failed: \(error)"); return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                guard let self else { return }
+                guard let name = step["screenshot"], !name.isEmpty else { self.runAcceptanceStep(); return }
+                guard URL(fileURLWithPath: name).lastPathComponent == name, name.hasSuffix(".png") else {
+                    self.finish(failure: "Invalid screenshot name"); return
+                }
+                self.web.takeSnapshot(with: nil) { [weak self] image, error in
+                    guard let self else { return }
+                    guard error == nil, let tiff = image?.tiffRepresentation,
+                          let bitmap = NSBitmapImageRep(data: tiff), let png = bitmap.representation(using: .png, properties: [:]) else {
+                        self.finish(failure: "Could not capture acceptance window"); return
+                    }
+                    do {
+                        let folder = URL(fileURLWithPath: self.outputPath).deletingLastPathComponent()
+                        try png.write(to: folder.appendingPathComponent(name), options: .atomic)
+                        self.runAcceptanceStep()
+                    } catch { self.finish(failure: "Could not save screenshot: \(error)") }
+                }
+            }
+        }
     }
 
     private func runNextOpenSample() {

@@ -38,7 +38,7 @@ impl FennecWindow {
                 if this.update_in(cx, |this, _, cx| {
                     if result["retry"] == true { this.activity_input = Value::Null; }
                     // FEN-392: the same result again changes nothing shown.
-                    if this.activity == result["terminals"] && !crate::bench::old_idle() { return; }
+                    if this.activity == result["terminals"] { return; }
                     crate::bench::cause("activity");
                     this.activity = result["terminals"].clone();
                     this.remember_programs();
@@ -57,7 +57,7 @@ impl FennecWindow {
         }));
         self._tasks.push(cx.spawn_in(window, async move |this, cx| {
             loop {
-                let every = if crate::bench::old_idle() { Duration::from_millis(200) } else { Duration::from_secs(2) };
+                let every = Duration::from_secs(2);
                 cx.background_executor().timer(every).await;
                 if this
                     .update_in(cx, |this, window, _cx| {

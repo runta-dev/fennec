@@ -16,7 +16,7 @@ import (
 // pipeClient is an SSH connection over loopback TCP. A server that
 // doesn't answer stands for a link that died while the app was suspended:
 // requests go out and nothing comes back.
-func pipeClient(t *testing.T, answers bool) *ssh.Client {
+func pipeClient(t *testing.T, answers bool, handle ...func(ssh.NewChannel)) *ssh.Client {
 	t.Helper()
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -45,7 +45,11 @@ func pipeClient(t *testing.T, answers bool) *ssh.Client {
 		defer conn.Close()
 		go func() {
 			for channel := range channels {
-				channel.Reject(ssh.Prohibited, "test")
+				if len(handle) != 0 {
+					go handle[0](channel)
+				} else {
+					channel.Reject(ssh.Prohibited, "test")
+				}
 			}
 		}()
 		for request := range requests {

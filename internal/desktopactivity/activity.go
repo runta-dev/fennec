@@ -27,7 +27,7 @@ type Terminal struct {
 	Turn    uint64          `json:"turn"`
 }
 
-// Word is the agent's status word as the queue scheduler reads it: a turn
+// Word is the agent's status word as the thread scheduler reads it: a turn
 // that ended while a background record is still working counts as working,
 // like Claude Code's "1 shell still running" root status (THI-173, THI-193).
 func (t Terminal) Word() string {

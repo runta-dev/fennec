@@ -3,6 +3,7 @@ package localssh
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -183,9 +185,10 @@ func ServeRelay(ctx context.Context, home, device string, revisions ...string) e
 	if err = os.Rename(filepath.Join(base, "state.json.next"), filepath.Join(base, "state.json")); err != nil {
 		return err
 	}
+	started := time.Now()
 	relayLog("relay-serve %d started: bridge %d, agent %d", state.PID, state.Bridge, state.Agent)
 	err = serveRelayListeners(ctx, bridges, agents, revision)
-	relayLog("relay-serve %d stopped: %v", state.PID, relayStopReason(ctx, err))
+	relayLog("relay-serve %d stopped after %s: %v", state.PID, time.Since(started).Round(time.Millisecond), relayStopReason(ctx, err))
 	if ctx.Err() != nil {
 		// SIGTERM from a repair is the normal end, not an accept failure.
 		return nil
@@ -253,11 +256,18 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revi
 				return
 			}
 			mu.Lock()
+			now := time.Now()
 			live := parked[:0]
+			dead := 0
+			var oldestDead time.Duration
 			for _, p := range parked {
 				if idleRelayAlive(p.Conn) {
 					live = append(live, p)
 				} else {
+					if age := now.Sub(p.parkedAt); age > oldestDead {
+						oldestDead = age
+					}
+					dead++
 					p.Close()
 				}
 			}
@@ -266,8 +276,12 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revi
 				parked[0].Close()
 				parked = parked[1:]
 			}
-			parked = append(parked, parkedRelayBridge{Conn: c, parkedAt: time.Now()})
+			parked = append(parked, parkedRelayBridge{Conn: c, parkedAt: now})
+			remaining := len(parked)
 			mu.Unlock()
+			if dead > 0 {
+				relayLog("parked bridges dropped: count=%d reason=peer_eof oldest_age=%s remaining=%d", dead, oldestDead.Round(time.Millisecond), remaining)
+			}
 			select {
 			case wake <- struct{}{}:
 			default:
@@ -304,6 +318,9 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revi
 					return
 				}
 				mu.Lock()
+				dead := 0
+				var oldestDead time.Duration
+				now := time.Now()
 				for len(parked) > 0 {
 					p := parked[0]
 					parked = parked[1:]
@@ -311,9 +328,17 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revi
 						bridge = p.Conn
 						break
 					}
+					if age := now.Sub(p.parkedAt); age > oldestDead {
+						oldestDead = age
+					}
+					dead++
 					p.Close()
 				}
+				remaining := len(parked)
 				mu.Unlock()
+				if dead > 0 {
+					relayLog("parked bridges dropped: count=%d reason=peer_eof oldest_age=%s remaining=%d", dead, oldestDead.Round(time.Millisecond), remaining)
+				}
 				if bridge != nil {
 					if !acknowledged {
 						bridge.SetWriteDeadline(time.Now().Add(time.Second))
@@ -352,13 +377,49 @@ func serveRelayListeners(ctx context.Context, bridges, agents net.Listener, revi
 			defer stop()
 			done := make(chan struct{})
 			var up int64
-			go func() { up, _ = io.Copy(bridge, agent); bridge.(*net.TCPConn).CloseWrite(); close(done) }()
-			down, downErr := io.Copy(agent, bridge)
+			var upErr error
+			var lastSend, lastRecv atomic.Int64
+			var firstCloser atomic.Value
+			noteCloser := func(side string) {
+				firstCloser.CompareAndSwap(nil, side)
+			}
+			go func() {
+				up, upErr = io.Copy(&relayTrackedWriter{w: bridge, last: &lastSend}, agent)
+				if ctx.Err() != nil {
+					noteCloser("relay_shutdown")
+				} else {
+					noteCloser("agent")
+				}
+				bridge.(*net.TCPConn).CloseWrite()
+				close(done)
+			}()
+			down, downErr := io.Copy(&relayTrackedWriter{w: agent, last: &lastRecv}, bridge)
+			if ctx.Err() != nil {
+				noteCloser("relay_shutdown")
+			} else {
+				noteCloser("bridge")
+			}
 			agent.(*net.TCPConn).CloseWrite()
 			<-done
-			// Slow claims and errors only: a healthy relay stays quiet.
-			if claimed > time.Second || downErr != nil {
-				relayLog("conn %d ended after %s (claim %s, up %d B, down %d B, err %v)", id, time.Since(accepted).Round(time.Millisecond), claimed.Round(time.Millisecond), up, down, downErr)
+			ended := time.Now()
+			// Slow claims, errors, and shutdown interruptions only: a healthy relay stays quiet.
+			if claimed > time.Second || downErr != nil || upErr != nil || ctx.Err() != nil {
+				closer, _ := firstCloser.Load().(string)
+				if closer == "" {
+					closer = "unknown"
+				}
+				primaryErr := downErr
+				if primaryErr == nil {
+					primaryErr = upErr
+				}
+				reason := classifyRelayCloseReason(ctx.Err(), primaryErr)
+				relayLog("conn %d ended after %s (claim %s, closer %s, reason %s, up %d B, down %d B, last_send %s, last_recv %s, err %v)",
+					id, ended.Sub(accepted).Round(time.Millisecond), claimed.Round(time.Millisecond),
+					closer, reason, up, down,
+					formatRelayActivity(lastSend.Load(), ended),
+					formatRelayActivity(lastRecv.Load(), ended),
+					primaryErr,
+				)
 			}
 		}()
 	}
@@ -413,4 +474,49 @@ func appendRelayLog(base, line string) {
 	}
 	defer file.Close()
 	fmt.Fprintf(file, "%s %s\n", time.Now().UTC().Format(time.RFC3339Nano), line)
+}
+
+type relayTrackedWriter struct {
+	w    io.Writer
+	last *atomic.Int64
+}
+
+func (t *relayTrackedWriter) Write(p []byte) (int, error) {
+	n, err := t.w.Write(p)
+	if n > 0 {
+		t.last.Store(time.Now().UnixNano())
+	}
+	return n, err
+}
+
+func classifyRelayCloseReason(ctxErr, ioErr error) string {
+	if ctxErr != nil {
+		return "relay_shutdown"
+	}
+	if ioErr == nil {
+		return "eof"
+	}
+	if errors.Is(ioErr, syscall.ECONNRESET) {
+		return "upstream_reset"
+	}
+	if errors.Is(ioErr, syscall.EPIPE) || errors.Is(ioErr, io.ErrClosedPipe) {
+		return "pipe_broken"
+	}
+	var netErr net.Error
+	if errors.As(ioErr, &netErr) && netErr.Timeout() {
+		return "timeout"
+	}
+	return "io_error"
+}
+
+func formatRelayActivity(nano int64, now time.Time) string {
+	if nano == 0 {
+		return "never"
+	}
+	ts := time.Unix(0, nano)
+	age := now.Sub(ts).Round(time.Millisecond)
+	if age < 0 {
+		age = 0
+	}
+	return fmt.Sprintf("%s(%s ago)", ts.UTC().Format(time.RFC3339), age)
 }

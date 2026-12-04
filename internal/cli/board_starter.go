@@ -10,22 +10,22 @@ import (
 	uiassets "fennec/native/macos/UI"
 )
 
-// starterQueueCopy is the name and description of the queue a new board starts
+// starterProjectCopy is the name and description of the project a new board starts
 // with (THI-177), in the language the Fennec window shows.
-func starterQueueCopy(home string) (name, description string) {
+func starterProjectCopy(home string) (name, description string) {
 	catalog, err := localization.Decode(uiassets.Translations)
 	if err != nil {
 		return "My tasks", "Send what you need here. Agents take it in turn and reply to you."
 	}
-	language := starterQueueLanguage(home)
-	return catalog.Text("desktop.starter_queue_name", language), catalog.Text("desktop.starter_queue_description", language)
+	language := starterProjectLanguage(home)
+	return catalog.Text("desktop.starter_project_name", language), catalog.Text("desktop.starter_project_description", language)
 }
 
-// starterQueueLanguage follows the app's language setting (settings.json,
+// starterProjectLanguage follows the app's language setting (settings.json,
 // shared by the menu bar and the Desktop window since FEN-588), then the
 // system's first preferred language, as DesktopWindow.swift passes it. The
 // Desktop window's copy is English or Simplified Chinese.
-func starterQueueLanguage(home string) string {
+func starterProjectLanguage(home string) string {
 	var prefs struct {
 		Language string `json:"language"`
 	}

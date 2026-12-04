@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestQueueNewFilesARequestForThePerson(t *testing.T) {
+func TestThreadNewFilesARequestForThePerson(t *testing.T) {
 	s := testStore(t)
 	s.RunID = RunIDs("calm-fox")
 	p, _ := s.CreateProject(Project{Name: "Delivery"})
@@ -47,7 +47,7 @@ func TestQueueNewFilesARequestForThePerson(t *testing.T) {
 	}
 	out.Reset()
 	if err := AgentCommand(s.Home, []string{"tag", p.ID, "1", "claude", "calm-fox", "bug"}, strings.NewReader(""), &out); err != nil || !strings.Contains(out.String(), "no tags") {
-		t.Fatal("an older prompt's queue tag failed", err, out.String())
+		t.Fatal("an older prompt's thread tag failed", err, out.String())
 	}
 	if err := AgentCommand(s.Home, []string{"new", p.ID, "1", "claude", "calm-fox", "auto"}, strings.NewReader("\n\n"), &out); err == nil {
 		t.Fatal("filed a request without a title")

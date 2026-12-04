@@ -132,6 +132,7 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
 	if _, err := previewAttachments(form.Previews); err != nil {
 		return MainMessage{}, err
 	}
+	form.Previews = s.enrichPreviews(form.Previews)
 	if form.Kind == "task" || form.Entry != nil {
 		var err error
 		question, err = prepareActionEntry(question, form.Entry)
@@ -435,7 +436,7 @@ func (s Store) SubmitForm(project string, id int, in FormSubmission) (MainMessag
 				body += "\nThe board delivers this structured response to the requesting thread. Do not send it a second time. Secret references are opaque; never ask for or print their plaintext."
 			} else if onboardPending && form.Kind == "form" {
 				onboardAnswered = true
-				body += "\nThis answers the project onboarding form. Use the person's selections to propose initial O/KR drafts for human confirmation and KR-linked Working initiatives in AGENDA.md (via knowledge), briefly confirm what you will take on first, and offer a concrete next step in their language. Do not post a Roadmap metrics alignment card right away."
+				body += "\nThis answers the project onboarding form. Use the person's selections to propose initial O/KR drafts for human confirmation and KR-linked Working initiatives in AGENDA.md (via knowledge), briefly confirm what you will take on first, and offer a concrete next step in their language. Discuss proposed goals in ordinary conversation."
 			}
 			channel.Messages = append(channel.Messages, MainMessage{ID: channel.Next, Author: MainEventAuthor, System: true, Quiet: true, At: s.now(), Body: body,
 				Wake: &OwnerWake{Ingestion: "board-patrol", Kind: "form-response", Number: form.Number, Finding: "form " + strconv.Itoa(id) + " answered"}})
@@ -504,7 +505,10 @@ func (s Store) appendFormResponse(project string, message MainMessage) error {
 	if request.Session != form.Session || request.Status == Resolved {
 		return ErrConflict
 	}
-	payload, err := json.Marshal(form.Response)
+	payload, err := json.Marshal(struct {
+		*FormResponse
+		Fields []FormField `json:"fields,omitempty"`
+	}{form.Response, form.Fields})
 	if err != nil {
 		return err
 	}
@@ -528,13 +532,62 @@ func (s Store) closeStaleForms(project string, channel MainChannel) (bool, error
 		if message.Form != nil && message.Form.State == "pending" && message.Form.Number != 0 {
 			form := message.Form
 			request, requestErr := s.Request(project, form.Number)
-			stale := requestErr == nil && (request.Status == Resolved || request.Status == Review || request.Session != form.Session || form.QuestionID != "" && (!request.Asking() || request.Question == nil || request.Question.ID != form.QuestionID || request.Answer != nil))
+			stale := requestErr == nil && (request.Status == Resolved || request.Status == Review || request.Status == Failed || request.Session != form.Session || form.QuestionID != "" && (!request.Asking() || request.Question == nil || request.Question.ID != form.QuestionID || request.Answer != nil))
 			if stale || errors.Is(requestErr, ErrNotFound) {
 				_, err := s.changeMain(project, func(channel *MainChannel) error {
 					for index := range channel.Messages {
 						current := &channel.Messages[index]
 						if current.ID == message.ID && current.Form != nil && current.Form.State == "pending" {
 							current.Form.State = "closed"
+							channel.Next++
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					return changed, err
+				}
+				changed = true
+				continue
+			}
+		}
+		if message.Proposal != nil && message.Proposal.Decision != nil && message.Proposal.State == ProposalPending && message.Proposal.Decision.Number != 0 {
+			request, requestErr := s.Request(project, message.Proposal.Decision.Number)
+			closeProposal := errors.Is(requestErr, ErrNotFound) || requestErr == nil && (request.Status == Resolved || request.Status == Review || request.Status == Failed)
+			finishComputer := !closeProposal && requestErr == nil && request.Status != NeedsYou && message.Computer != nil && message.Computer.State == "active"
+			if closeProposal || finishComputer {
+				_, err := s.changeMain(project, func(channel *MainChannel) error {
+					for index := range channel.Messages {
+						current := &channel.Messages[index]
+						if current.ID != message.ID {
+							continue
+						}
+						if closeProposal && current.Proposal != nil && current.Proposal.State == ProposalPending {
+							current.Proposal.State = ProposalClosed
+							channel.Next++
+						} else if finishComputer && current.Computer != nil && current.Computer.State == "active" {
+							current.Computer.State = "done"
+							channel.Next++
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					return changed, err
+				}
+				changed = true
+				continue
+			}
+		}
+		if message.Computer != nil && message.Computer.State == "active" && message.Computer.Number != 0 {
+			request, requestErr := s.Request(project, message.Computer.Number)
+			stale := errors.Is(requestErr, ErrNotFound) || requestErr == nil && (request.Status == Resolved || request.Status == Review || request.Status == Failed)
+			if stale {
+				_, err := s.changeMain(project, func(channel *MainChannel) error {
+					for index := range channel.Messages {
+						current := &channel.Messages[index]
+						if current.ID == message.ID && current.Computer != nil && current.Computer.State == "active" {
+							current.Computer.State = "done"
 							channel.Next++
 						}
 					}

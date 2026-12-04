@@ -29,9 +29,9 @@ private final class ScriptedCore: FennecmobileSessions, @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         let id = sessionID ?? ""
         reads.append(id)
-        if var queue = chunks[id], !queue.isEmpty {
-            let next = queue.removeFirst()
-            chunks[id] = queue
+        if var pending = chunks[id], !pending.isEmpty {
+            let next = pending.removeFirst()
+            chunks[id] = pending
             return next
         }
         return #"{"items":[],"offset":\#(offset),"reset":false}"#

@@ -103,7 +103,28 @@ Coverage permits at most one sample interval allowance at each window boundary
 (conservatively bounded by one minute); internal gaps invalidate coverage.
 An unmeasured daemon/relay restart, link end, empty-pool failure, handshake retry/exhaustion, or
 missing cloud command log also prevents a definitive zero. Intentional installs
-remain online interruptions; they are not exempted from the KR.
+remain online interruptions; they are not exempted from the KR. Outages and
+command-path failures overlapping a daemon restart window (`fennec daemon
+stopping:` / `fennec daemon starting:`) are attributed to `upgrade_restart` in
+`outage_reason_counts` and summarized in `upgrade_restart_records` so daily
+reports separate planned upgrade restarts from unexplained online disconnects
+(FEN-855). During planned shutdown, the Mac daemon drains in-flight relay
+commands and transfers for up to 45 seconds (via `daemon.drain` before
+`launchctl bootout`) before closing the link; `mac-relay-report`
+parses `device relay drain finished:` logs into `upgrade_restart_commands`
+(`drains`, `preserved`, `interrupted`, `timeouts`) and `upgrade_restart_records`
+(`commands_preserved`, `commands_interrupted`, `drain_timeouts`) to distinguish
+in-flight commands preserved across an upgrade from those interrupted at the
+drain cap (FEN-863).
+
+A same-build daemon is no longer replaced when its LaunchAgent differs only in
+`ExitTimeOut`/`ThrottleInterval` (FEN-953). In the first fixed window, live
+`fen attach` shims from builds before FEN-939 rewrote the plist without
+`ExitTimeOut` while new processes rewrote it with the key; each side booted the
+daemon out, giving 154 + 192 signal restarts between 2026-12-05 00:53 and 01:34
+(UTC+8) and about 44 minutes without health samples (the report's
+`unobserved_seconds`). Count `fennec daemon starting:` lines per build: dozens
+of starts for one build in minutes is this loop, not an upgrade.
 
 Classification uses the Mac's network-path flag and power events overlapping
 the failed probe. A known sleep or offline network path is `offline`; an awake
@@ -193,8 +214,6 @@ candidate, legacy/v2 interoperability, and report handling of gaps, sleep,
 unknown evidence, and cross-window recovery. Tests belong to nightly; do not
 claim they ran in the development thread.
 
-The installed acceptance script requires two hours of complete observations and
-the matching cloud log; missing evidence exits 75. Isolated batch acceptance
-does not replace the requested several-hour observation on the real MacBook.
+The requested several-hour observation runs on the real MacBook.
 Record the actual installed source/build ID and observation window before
 claiming deployment or a before/after improvement.

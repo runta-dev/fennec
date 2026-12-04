@@ -1,0 +1,10 @@
+[Unit]
+Description=Fennec iOS nightly performance guard (FEN-649, docs/ios-performance-benchmark.md)
+After=network-online.target
+
+[Service]
+Type=oneshot
+Environment=HOME=/root
+ExecStart=/bin/bash -c 'git -C /root/repos/runta-dev/fennec fetch -q origin main && git -C /root/repos/runta-dev/fennec show origin/main:scripts/ios-perf-guard/nightly.sh > /root/.local/bin/ios-perf-guard-nightly && exec bash /root/.local/bin/ios-perf-guard-nightly'
+TimeoutStartSec=2h
+Nice=5

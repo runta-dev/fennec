@@ -175,9 +175,9 @@ func TestProjectFileIsCachedAsCopies(t *testing.T) {
 	}
 }
 
-// FEN-468: Queue reads working requests through a cache, and still sees
+// FEN-468: Running reads working requests through a cache, and still sees
 // every write.
-func TestQueueSeesRequestWrites(t *testing.T) {
+func TestRunningSeesRequestWrites(t *testing.T) {
 	s := testStore(t)
 	p, err := s.CreateProject(Project{Name: "Work"})
 	if err != nil {
@@ -189,9 +189,9 @@ func TestQueueSeesRequestWrites(t *testing.T) {
 	}
 	active := func() []Request {
 		t.Helper()
-		q, err := s.Queue()
+		q, err := s.Running()
 		if err != nil || len(q) != 1 {
-			t.Fatalf("queue: %v %v", q, err)
+			t.Fatalf("running: %v %v", q, err)
 		}
 		return q[0].Active
 	}

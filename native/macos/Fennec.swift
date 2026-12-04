@@ -53,7 +53,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	private var controlStarting = false
 	private var sessionServiceReady = false
 	private var viewRevision = 0
-	// Agents Wrapped desktop open: one run at a time, polled via wrapped.status.
+	// Your Year with Agents desktop open: one run at a time, polled via wrapped.status.
 	private var wrappedOpening = false
 	private var wrappedReopening = false
 	private var wrappedPoll: Timer?
@@ -96,8 +96,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         FileManager.default.isExecutableFile(atPath: Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/fennec-desktop").path)
     }
     private var fennecDesktopOn: Bool { fennecDesktopAvailable && fennecDesktopEnabled }
-    private var desktopAccountName = ""
-    private var lastDesktopSettings: [String:Any]?
     private var authorized = false
     // A paired self-hosted cloud computer is the principal: no Runta profile or
     // billing, and the account menu unpairs it.
@@ -118,6 +116,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var loadingRuntimes = false
     private var lastSessionsPoll = Date.distantPast
     private var loadingBilling = false
+    private var loadingProviders = false
+    private var lastProvidersPoll = Date.distantPast
     private var loadingMetrics = false
     private var lastMetricsPoll = Date.distantPast
     private let hostMetrics = HostMetrics()
@@ -129,7 +129,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var tailnetAuthURL: URL?
     private var openedTailnetURL = ""
     private var discoveringAgents = false
-    private var visibleRefreshTab = "agents"
+    private var visibleRefreshTab = "sessions"
     private var activeAuditFilter = "all"
     private var rendererRecoveryTimes: [Date] = []
     private var lastLoginMessage = ""
@@ -139,6 +139,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private var launchedByUser = true
     private var signInOffered = false
     private var desktopAwaitingSignIn = false
+    private var desktopLaunchInBackground = false
+    private var launchedInBackground: Bool { CommandLine.arguments.contains("--background") }
     private var lastSessionsData: Data?
     private var terminalTransport: TerminalPTY?
     private var terminalGeneration: String?
@@ -282,19 +284,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
 
     @objc private func openDesktop() {
-        popupPresentationID = nil
-        popup.orderOut(nil)
-        pushDesktopState()
-        desktop.show()
+        launchDesktop(background: false)
     }
 
-    // What the desktop window shows that the menu bar app already knows.
-    private func pushDesktopState() {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        var state: [String:Any] = ["language": nativeLanguage, "dashboard": activeDashboardURL, "account": ["signedIn": authorized, "name": desktopAccountName], "version": version, "agents": Array(takeoverAgents).sorted()]
-        if let settings = lastDesktopSettings { state["settings"] = settings }
-        if let data = lastSessionsData, let terminals = try? JSONSerialization.jsonObject(with: data) { state["sessions"] = terminals }
-        desktop.update(state)
+    private func launchDesktop(background: Bool) {
+        if !background {
+            popupPresentationID = nil
+            popup.orderOut(nil)
+        }
+        desktop.show(background: background)
     }
 
     @objc private func statusItemClicked() {
@@ -868,7 +866,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 if case .success(let value) = result { self?.render("renderArchivePlan", [value]) }
                 else { self?.render("renderArchivePlan", [NSNull()]) }
             }
-        case "archive-export:sessions", "archive-export:queues":
+        case "archive-export:sessions", "archive-export:projects":
             startArchiveJob("cloud.archive.export", ["sessions": action.hasSuffix(":sessions")])
         case "archive-import":
             guard let path = archiveImportPath else { render("renderArchiveStartFailed", ["", ""]); return }
@@ -963,6 +961,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     private func pollState() {
         guard controlReady,!stateLoading else { return }
         if popup.isVisible { loadIOSUsage() }
+        if popup.isVisible, authorized, Date().timeIntervalSince(lastProvidersPoll) >= 120 { loadProviders() }
         if popup.isVisible, authorized, (visibleRefreshTab == "sessions" || lastSessionsData == nil), Date().timeIntervalSince(lastSessionsPoll) >= 2.0 { loadRuntimes() }
         if popup.isVisible, authorized, visibleRefreshTab == "computers", Date().timeIntervalSince(lastMetricsPoll) >= 1.0 {
             loadMetrics()
@@ -1002,17 +1001,15 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        let desktopWanted = preferences["fennec_desktop"] as? Bool == true
 	        if desktopWanted != fennecDesktopEnabled {
 	            fennecDesktopEnabled = desktopWanted
-	            if !fennecDesktopOn { desktop.close() } else if !fennecDesktopLaunchPending { if authorized { openDesktop() } else { desktopAwaitingSignIn = true } }
+	            if !fennecDesktopOn { desktop.close(); desktopAwaitingSignIn = false; desktopLaunchInBackground = false } else if !fennecDesktopLaunchPending { desktopLaunchInBackground = false; if authorized { openDesktop() } else { desktopAwaitingSignIn = true } }
 	        }
 	        if fennecDesktopLaunchPending {
 	            fennecDesktopLaunchPending = false
-	            if fennecDesktopOn && !CommandLine.arguments.contains("--background") { if authorized { openDesktop() } else { desktopAwaitingSignIn = true } }
+	            if fennecDesktopOn { if authorized { launchDesktop(background: launchedInBackground) } else { desktopAwaitingSignIn = true; desktopLaunchInBackground = launchedInBackground } }
 	        }
 	        render("renderFennecDesktopAvailable", [fennecDesktopAvailable])
 	        render("renderPreferences",[preferences])
-	        let shared=["theme":preferences["theme"] ?? "system","language":preferences["language"] ?? nativeLanguage,"permission_mode":preferences["permission_mode"] ?? "ask"]
-	        if lastDesktopSettings.map({NSDictionary(dictionary:$0) != NSDictionary(dictionary:shared)}) ?? true {lastDesktopSettings=shared;desktop.update(["settings":shared])}
-	        if let setting=preferences["language"] as? String, case let language=L10n.shownLanguage(setting), language != nativeLanguage {nativeLanguage=language;shownApprovalID=nil;desktop.update(["language":language])}
+	        if let setting=preferences["language"] as? String, case let language=L10n.shownLanguage(setting), language != nativeLanguage {nativeLanguage=language;shownApprovalID=nil}
 	    }
         if visibleRefreshTab == "notifications" {
             loadAuditLog()
@@ -1045,12 +1042,16 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             // Sign out it kept the account's projects, avatar and name. It
             // runs only while signed in: closed on sign-out, opened with the
             // sign-in.
-            if wasAuthorized && !authorized && fennecDesktopOn { desktop.close(); desktopAwaitingSignIn = true }
-            if authorized && desktopAwaitingSignIn { desktopAwaitingSignIn = false; if fennecDesktopOn { openDesktop() } }
+            if wasAuthorized && !authorized && fennecDesktopOn { desktop.close(); desktopAwaitingSignIn = true; desktopLaunchInBackground = false }
+            if authorized && desktopAwaitingSignIn {
+                let inBackground = desktopLaunchInBackground
+                desktopAwaitingSignIn = false
+                desktopLaunchInBackground = false
+                if fennecDesktopOn { launchDesktop(background: inBackground) }
+            }
             selfHosted = isSelfHosted
             if !selfHosted { selfHostedMachine = "" }
-            if !authorized { profileLoaded = false; lastSessionsData = nil; desktopAccountName = "" }
-            desktop.update(["account": ["signedIn": authorized, "name": desktopAccountName]])
+            if !authorized { profileLoaded = false; lastSessionsData = nil }
             if authorized { render("renderAuthorized", [selfHosted]) } else { render("renderSignedOut") }
             // FEN-581: a new user who opens Fennec saw nothing but an icon in
             // the menu bar. Opened by hand and signed out, the panel with
@@ -1071,7 +1072,9 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             let pending = account["status"] as? String == "authorizing"
             if pending { pendingInteractiveLogin = true }
             let code = account["user_code"] as? String ?? ""
-            let loginErrors = ["authorization_expired":"[[i18n:ui.code_expired_sign_in_again]]", "session_expired":"[[i18n:ui.session_expired_sign_in_again]]", "access_denied":"[[i18n:ui.authorization_cancelled]]", "network_unavailable":"[[i18n:ui.cant_reach_runta_check_connection]]"]
+            let waitingMessage = "[[i18n:desktop.runta_admission_waiting_title]]\n\n[[i18n:desktop.runta_admission_waiting_body]]"
+            let blockedMessage = "[[i18n:desktop.runta_admission_blocked_title]]\n\n[[i18n:desktop.runta_admission_blocked_body]]"
+            let loginErrors = ["authorization_expired":"[[i18n:ui.code_expired_sign_in_again]]", "session_expired":"[[i18n:ui.session_expired_sign_in_again]]", "access_denied":"[[i18n:ui.authorization_cancelled]]", "network_unavailable":"[[i18n:ui.cant_reach_runta_check_connection]]", "access_approval_required":waitingMessage, "approved_access_required":waitingMessage, "account_access_blocked":blockedMessage]
             let errorCode = account["error"] as? String
             if errorCode != nil { pendingInteractiveLogin = false }
             let message = pending ? (code.isEmpty ? "[[i18n:ui.connecting_to_runta]]" : "[[i18n:ui.confirm_this_code_in_your_browser]]" + code) : (errorCode.map { loginErrors[$0] ?? "[[i18n:ui.could_not_sign_in_try_again]]" } ?? "")
@@ -1119,7 +1122,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         preparationState["session_service_ready"] = services["broker_ready"] as? Bool == true ? "true" : "false"
         render("renderPreparation", [preparationState])
         let selected = Set(services["selected"] as? [String] ?? [])
-        if selected != takeoverAgents { desktop.update(["agents": Array(selected).sorted()]) }
         takeoverAgents = selected
         let ready = services["broker_ready"] as? Bool == true
         let sessionServiceBecameReady = ready && !sessionServiceReady
@@ -1144,8 +1146,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             guard let self, self.accountEpoch == epoch, case .success(let value) = result, let profile = value as? [String:Any] else { return }
             self.profileLoaded = true
             let name = profile["display_name"] as? String ?? profile["email"] as? String
-            self.desktopAccountName = name ?? ""
-            self.desktop.update(["account": ["signedIn": self.authorized, "name": self.desktopAccountName]])
             self.render("renderProfile", [name ?? "", name == nil])
         }
     }
@@ -1178,7 +1178,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         lastSessionsPoll = Date()
         render("renderSessionListLoading", [true])
         let epoch = accountEpoch
-        // A cache snapshot queues a coalesced background refresh without waiting
+        // A cache snapshot schedules a coalesced background refresh without waiting
         // for cloud I/O. The next independent poll receives the confirmed list.
         control.call("sessions.list") { [weak self] result in
             guard let self else { return }
@@ -1191,10 +1191,30 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             let data = try? JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys])
             guard data != self.lastSessionsData else { return }
             self.lastSessionsData = data
-            self.desktop.update(["sessions": rows])
             self.render("renderSessionSnapshot", [rows])
         }
     }
+    private func loadProviders() {
+        guard !loadingProviders else { return }
+        guard authorized, isOnline else {
+            render("renderProviders", [["error": true]])
+            return
+        }
+        loadingProviders = true
+        lastProvidersPoll = Date()
+        render("renderProvidersLoading")
+        let epoch = accountEpoch
+        control.call("board.call", ["method": "GET", "path": "/v1/usage"], timeout: 20) { [weak self] result in
+            guard let self else { return }
+            self.loadingProviders = false
+            guard self.accountEpoch == epoch else { return }
+            switch result {
+            case .success(let value): self.render("renderProviders", [value])
+            case .failure: self.render("renderProviders", [["error": true]])
+            }
+        }
+    }
+
     private func loadBilling() {
         guard authorized, !loadingBilling else { return }
         if selfHosted { loadSelfHosted(); return }
@@ -1500,8 +1520,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "collect": return "Reading your agent history…"
         case "ask": return "Asking your agents for notes…"
         case "render": return "Drawing your cards…"
-        case "open": return "Opening your Wrapped…"
-        default: return "Generating your Wrapped…"
+        case "open": return "Opening your Year with Agents…"
+        default: return "Generating your Year with Agents…"
         }
     }
     private func revealWrappedLaunchLog() {
@@ -1523,7 +1543,26 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         if action.hasPrefix("open-license:") { licenseViewer.open(String(action.dropFirst(13)), language: nativeLanguage); return }
         if action.hasPrefix("language:") { let language = String(action.dropFirst(9)); if ["system","zh-CN","zh-TW","en-US","en-GB","ja","ko"].contains(language) { nativeLanguage = L10n.shownLanguage(language); shownApprovalID = nil; renderApprovals();mutate("settings.set",["language":language]) }; return }
 	    if action.hasPrefix("settings:"),let data=String(action.dropFirst(9)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("settings.set",params);return}
-        // Agents Wrapped: panel consent posts wrapped-open; the in-app story
+        if action.hasPrefix("provider-request:"), let data = String(action.dropFirst(17)).data(using: .utf8), let params = (try? JSONSerialization.jsonObject(with: data)) as? [String:Any], let id = params["id"] as? String {
+            let epoch = accountEpoch
+            guard authorized, isOnline else { render("providerResponse", [id, ["error": true]]); return }
+            control.call("magpie.providers", params, timeout: 65) { [weak self] result in
+                guard let self, self.accountEpoch == epoch else { return }
+                switch result {
+                case .success(let value): self.render("providerResponse", [id, value])
+                case .failure(let error):
+                    let message = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let payload: [String: Any] = message.isEmpty ? ["error": true] : ["error": message]
+                    self.render("providerResponse", [id, payload])
+                }
+            }
+            return
+        }
+        if action.hasPrefix("provider-open:"), let url = URL(string: String(action.dropFirst(14))), url.scheme == "https", url.host != nil {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        // Your Year with Agents: panel consent posts wrapped-open; the in-app story
         // page posts wrapped-ask. Open stays in-dialog until wrapped.status is done.
         if action.hasPrefix("wrapped-open:"),let data=String(action.dropFirst(13)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {openAgentsWrapped(params);return}
         if action.hasPrefix("wrapped-ask:"),let data=String(action.dropFirst(12)).data(using:.utf8),let params=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any] {mutate("wrapped.ask",params,timeout:Int(wrappedSafetyCap));return}
@@ -1794,6 +1833,8 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 mutate("account.logout")
             }
         case "load-billing": loadBilling(); loadMetrics()
+        case "load-providers": loadProviders()
+        case "provider-complete": if authorized { showPopupInForeground() }
         case "load-metrics": loadMetrics(); loadHostMetrics()
         case "tailnet-status": loadTailnet(probe: visibleRefreshTab == "computers")
         case "tailnet-login": startTailnetLogin()
@@ -1801,22 +1842,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         case "tailnet-open-login": if let url = tailnetAuthURL { NSWorkspace.shared.open(url) }
         case "open-remote-login": if let url = URL(string: "x-apple.systempreferences:com.apple.Sharing-Settings.extension") { NSWorkspace.shared.open(url) }
         case "export-logs": exportLogs()
-        case "open-magpie-panel":
-            control.call("magpie.panel") { [weak self] result in
-                DispatchQueue.main.async {
-                    var opened = false
-                    if case .success(let value) = result, let reply = value as? [String:Any], let text = reply["url"] as? String, let url = URL(string:text), url.scheme == "http", url.host == "127.0.0.1" { opened = NSWorkspace.shared.open(url) }
-                    self?.render("renderMagpiePanelResult", [opened])
-                }
-            }
-        // JAR-13: Add my own agent opens the Fennec window's New Request box.
-        case "add-own-agent":
-            if fennecDesktopOn {
-                popupPresentationID = nil
-                popup.orderOut(nil)
-                pushDesktopState()
-                desktop.newRequest(starter: "add_own_agent_draft")
-            }
         case "open-dashboard": if let url = URL(string: activeDashboardURL), url.scheme == "https" { NSWorkspace.shared.open(url) }
         // Fennec plans and top-ups live on the Runta dashboard billing page.
         case "open-billing":
@@ -1883,6 +1908,7 @@ struct FennecMain {
         if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "--platform-login-item" {
             exit(runLoginItemAdapter(CommandLine.arguments[2]) ? 0 : 1)
         }
+        #if FENNEC_QA
         if let benchOut = ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH"], !benchOut.isEmpty {
             let samples = Int(ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH_SAMPLES"] ?? "") ?? 10
             let source = ProcessInfo.processInfo.environment["FENNEC_MENUBAR_BENCH_SOURCE"] ?? ""
@@ -1892,6 +1918,7 @@ struct FennecMain {
             withExtendedLifetime(delegate) { app.run() }
             return
         }
+        #endif
         let app = NSApplication.shared
         let delegate = Companion()
         app.delegate = delegate

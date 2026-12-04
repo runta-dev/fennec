@@ -66,7 +66,7 @@ func TestInstalledTerminalStartsExactPrewarmedBinary(t *testing.T) {
 	}
 }
 
-// FEN-656: serve ensures fennec-queues.service at whatever the stable link
+// FEN-656: serve ensures fennec-threads.service at whatever the stable link
 // resolves to, so the link must name the new binary before serve starts.
 func TestInstalledTerminalSwitchesLinkBeforeServe(t *testing.T) {
 	home, artifacts := t.TempDir(), t.TempDir()

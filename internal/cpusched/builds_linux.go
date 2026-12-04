@@ -261,7 +261,7 @@ func containBuilds() int {
 }
 
 // ContainBuilds keeps agents' compilers in the build group, checking every
-// interval until ctx ends. One resident runs it: the queue service.
+// interval until ctx ends. One resident runs it: the thread service.
 func ContainBuilds(ctx context.Context, every time.Duration) {
 	limits := HostBuildLimits()
 	ticker := time.NewTicker(every)

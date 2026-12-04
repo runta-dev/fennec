@@ -15,15 +15,13 @@ import (
 // Standing fixes (#546). The person asks once for something that will come
 // back ("fix CI", "fix the crash", "bring idle CPU down", "free the disk");
 // the owner agent makes it standing: a watcher (the sensor) with a Fix rule.
-// When the watcher fires, the queue service files a thread to fix what it
+// When the watcher fires, the thread service files a thread to fix what it
 // saw, without waking the owner agent and without asking the person. The
 // channel hears nothing (#572): the filing is in the trigger's activity,
 // the thread records the trigger (#570), and the owner agent closes it and
 // sums the day up at most once. A failure that a thread of this watcher is
 // still working on is not filed again; one that comes back after its
-// thread was done is filed again, naming that thread; one fixed
-// FixRootAfter times that comes back once more is raised as demand for a
-// fix at the root instead (#574).
+// thread was done is filed again, naming that thread.
 //
 // The watcher's command prints one failure per line, then the count (as
 // every command watcher does). A line may carry a link after a tab:
@@ -133,56 +131,6 @@ func (r FixResult) Outcome() (string, int) {
 		return FixRoot, 0
 	}
 	return "", 0
-}
-
-// FixRootAfter: a failure fixed in this many threads that comes back again
-// is raised as demand for a root-cause fix instead of being filed again.
-const FixRootAfter = 2
-
-// rootCause raises a failure that keeps coming back as a demand candidate
-// (source recur) and asks for a demand review. It reports whether the
-// failure is (still) waiting there; false when the person rejected the
-// root-cause idea or it was dropped, so it is filed as before.
-func (s Store) rootCause(project string, w Watcher, x FixFailure, numbers []int) bool {
-	p, err := s.Project(project)
-	if err != nil {
-		return false
-	}
-	sum := FixSignature(x.Sig)
-	if len(sum) > 60 {
-		sum = sum[:60]
-	}
-	key := "root:" + w.Name + ":" + sum
-	now := s.now()
-	waiting := false
-	_, err = s.ChangeDemand(project, func(d *DemandBook) error {
-		if c := d.Candidates[key]; c != nil {
-			switch c.State {
-			case DemandRejected, DemandDropped:
-				return nil
-			case DemandAccepted:
-				// Its root-cause thread: waiting while that is open.
-				if n, ok := refNumberOf(strings.TrimPrefix(c.Note, "thread #"), ""); ok {
-					if r, err := s.Request(project, n); err == nil && r.Status == Resolved {
-						return nil
-					}
-				}
-			}
-			waiting = true
-			return nil
-		}
-		c := &DemandCandidate{Key: key, Source: DemandRecur, Title: oneLine(x.Line, 80), First: now, Last: now,
-			Terms: []string{strings.ToLower(w.Name)}}
-		for _, n := range numbers {
-			c.Evidence = append(c.Evidence, DemandEvidence{Ref: fmt.Sprintf("%s-%d", p.Key, n), At: now,
-				Text: fmt.Sprintf("fixed here, then the trigger %s saw it again: %s", w.Name, oneLine(x.Line, 160))})
-		}
-		d.Candidates[key] = c
-		d.Pending = append(d.Pending, WatcherTrigger{At: now, Kind: "fix_recurring", Watcher: w.Name, Text: oneLine(x.Line, 200)})
-		waiting = true
-		return nil
-	})
-	return err == nil && waiting
 }
 
 var (
@@ -321,14 +269,6 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher, 
 			case err == nil && req.Status != Resolved:
 				res.Covered[x.Line] = r.Number
 				continue
-			case err == nil && len(threads[x.Sig]) >= FixRootAfter:
-				// #574: fixed again and again: not another report but
-				// demand to fix it at the root.
-				if s.rootCause(project, *w, x, threads[x.Sig]) {
-					res.Root = append(res.Root, x)
-					continue
-				}
-				res.Again[x.Line] = r.Number
 			case err == nil:
 				res.Again[x.Line] = r.Number
 			}
@@ -352,19 +292,13 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher, 
 			return res, w, nil
 		}
 	}
-	// FEN-442's weight: a fix watcher the person keeps reacting badly to
-	// files less, then nothing (held, like a wake).
-	if deliver, _ := s.wakeGate(project, name); !deliver {
-		res.New, res.Held = nil, true
-		return res, w, nil
-	}
 	p, err := s.Project(project)
 	if err != nil {
 		return res, w, err
 	}
 	title := w.Fix.Title
 	if len(res.New) == 1 {
-		title = oneLine(title+": "+res.New[0].Line, maxTitle)
+		title = oneLine(title+": "+res.New[0].Line, maxTitle-1)
 	}
 	req, err := s.CreateRequest(project, s.fixAuthor(project, w.From, p.Key), title, fixBody(*w, res, p.Key, s.now().In(p.Location()), detail))
 	if err != nil {
@@ -506,7 +440,7 @@ func (s Store) recordFixFire(project string, w Watcher, res FixResult, fire FixF
 		log.Printf("watcher ledger %s: %v", project, err)
 	}
 	if verb != FixHeld {
-		if _, err := s.LedgerActed(project, w.Name, true, 0); err != nil {
+		if err := s.LedgerActed(project, w.Name, true); err != nil {
 			log.Printf("watcher ledger %s: %v", project, err)
 		}
 	}

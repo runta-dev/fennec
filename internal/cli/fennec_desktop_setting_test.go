@@ -82,16 +82,17 @@ func TestUpgradePreservesAllUserSettings(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(configDir, "settings.json"), []byte(`{"revision":5,"magpie":true,"magpie_off_agents":["claude"],"no_auto_update":true,"permission_mode":"full","sandbox_mode":"full","sandbox_network":true,"theme":"dark","language":"zh-CN","initialized":true,"get_started_done":true,"fennec_desktop":true}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	restored := newDesktopSettings(home).value
+	// Magpie stays on where it is installed (FEN-828).
+	restored := newDesktopSettingsWithMagpie(home, func() bool { return true }).value
 	if !restored.FennecDesktop || !restored.Magpie || !restored.NoAutoUpdate || restored.PermissionMode != "full" || restored.Theme != "dark" || restored.Language != "zh-CN" || !restored.GetStartedDone {
 		t.Fatalf("user settings lost across upgrade: %+v", restored)
 	}
-	if len(restored.MagpieOffAgents) != 1 || restored.MagpieOffAgents[0] != "claude" {
-		t.Fatalf("magpie_off_agents lost across upgrade: %+v", restored.MagpieOffAgents)
+	if len(restored.MagpieOffAgents) != 0 {
+		t.Fatalf("legacy Magpie opt-outs were not migrated: %+v", restored.MagpieOffAgents)
 	}
 
 	// Simulate a pre-v0.5.29 desktop-settings.json (no notification_sounds field): defaults on.
-	if err := os.WriteFile(filepath.Join(configDir, "desktop-settings.json"), []byte(`{"revision":3,"theme":"light","language":"zh-CN","font_size":16,"padding_x":8,"padding_y":4,"sidebar_width":280,"queue_width":300,"rail_width":340,"rail_default":320}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "desktop-settings.json"), []byte(`{"revision":3,"theme":"light","language":"zh-CN","font_size":16,"padding_x":8,"padding_y":4,"sidebar_width":280,"list_width":300,"rail_width":340,"rail_default":320}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	shared := newDesktopSettings(home)
@@ -104,7 +105,7 @@ func TestUpgradePreservesAllUserSettings(t *testing.T) {
 	}
 
 	// Simulate user turning notification_sounds off and upgrading again.
-	if err := os.WriteFile(filepath.Join(configDir, "desktop-settings.json"), []byte(`{"notification_sounds":false,"revision":4,"theme":"light","language":"zh-CN","font_size":16,"padding_x":8,"padding_y":4,"sidebar_width":280,"queue_width":300,"rail_width":340,"rail_default":320}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "desktop-settings.json"), []byte(`{"notification_sounds":false,"revision":4,"theme":"light","language":"zh-CN","font_size":16,"padding_x":8,"padding_y":4,"sidebar_width":280,"list_width":300,"rail_width":340,"rail_default":320}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	winOff := windowSettings(home).get()

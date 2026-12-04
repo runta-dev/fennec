@@ -38,7 +38,7 @@ type preparationRetainer struct {
 func preparedAgentIDs(cloudIDs []string, installed, selected map[string]bool) []string {
 	var ids []string
 	for _, id := range cloudIDs {
-		if len(installed) > 0 && !installed[id] && !selected[id] && id != "cursor" && id != "grok" && id != "opencode" && id != "agy" && id != "inkwell" {
+		if len(installed) > 0 && !installed[id] && !selected[id] && id != "cursor" && id != "grok" && id != "opencode" && id != "agy" {
 			continue
 		}
 		ids = append(ids, id)
@@ -82,6 +82,13 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	gitIdentity := setup.LocalGitIdentity(ctx, home)
 	prefs := newDesktopSettings(home).value
 	magpie := prefs.Magpie
+	// FEN-902: the cloud computer always runs Magpie. The owner agent answers
+	// only through it, and it serves the native sign-ins the Mac uploads, so a
+	// Mac without Magpie (magpie false: agents keep their own accounts) still
+	// installs, starts and health-checks the cloud gateway. A checkpoint from
+	// a runtime prepared without it fails that check, so an upgraded Mac
+	// prepares again and uploads its sign-ins once.
+	const gateway = true
 	go setup.PrewarmNativeEnvironment(ctx)
 	discoveredInstalled := map[string]bool{}
 	for _, item := range agent.PanelCatalog(agent.Discover()) {
@@ -283,7 +290,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			var err error
 			if resident == nil && retained && retain[0].Terminal != nil {
 				var transport *terminalstream.Transport
-				transport, err = terminalstream.ProbeSSHContext(check, connection, checkpointTerminalCommandForMarker(fingerprint, ids, "prepared-runtime", magpie))
+				transport, err = terminalstream.ProbeSSHContext(check, connection, checkpointTerminalCommandForMarker(fingerprint, ids, "prepared-runtime", gateway))
 				if err == nil {
 					err = transport.Ready(check)
 				}
@@ -294,7 +301,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 					transport.Close()
 				}
 			} else {
-				err = healthCheck(check, fingerprint, ids, "prepared-runtime", magpie)
+				err = healthCheck(check, fingerprint, ids, "prepared-runtime", gateway)
 			}
 			healthDone()
 			cancel()
@@ -302,11 +309,9 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 				cacheStatus("hit")
 				// Migrate an older checkpoint only after its complete fingerprint
 				// and live remote health have both been verified.
-				if checkpoint.ConfigurationFingerprint == "" || (magpie && checkpoint.GatewayFingerprint == "") {
+				if checkpoint.ConfigurationFingerprint == "" || checkpoint.GatewayFingerprint == "" {
 					checkpoint.ConfigurationFingerprint = inputs.configurationFingerprint
-					if magpie {
-						checkpoint.GatewayFingerprint = gatewayFingerprint
-					}
+					checkpoint.GatewayFingerprint = gatewayFingerprint
 					_ = savePreparationCheckpoint(home, checkpoint)
 				}
 				json.NewEncoder(output).Encode(map[string]string{"type": "connector_ready", "runtime_id": runtime.ID})
@@ -353,9 +358,6 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		coreSteps := []setupStep{
 			{"cloud resource allocation has not taken effect", "capacity", func(stepCtx context.Context) error {
 				return setup.Exec(stepCtx, connection, setup.GuestCapacityScript)
-			}},
-			{"agent version manifest sync failed", "manifest", func(stepCtx context.Context) error {
-				return setup.SyncAgentManifest(stepCtx, connection, versions)
 			}},
 			{"session service reconciliation failed", "herdr", func(stepCtx context.Context) error {
 				return setup.Exec(stepCtx, connection, setup.HerdrSetupScript)
@@ -431,13 +433,11 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		// Core installation above still runs; independently check the previous
 		// configuration marker, all agent binaries, and the gateway before reuse.
 		checkpoint, ok := reusableConfigurationCheckpoint(ctx, home, inputs.configurationFingerprint, func(ctx context.Context, previous string) error {
-			return healthCheck(ctx, previous, ids, "prepared-runtime", magpie)
+			return healthCheck(ctx, previous, ids, "prepared-runtime", gateway)
 		})
 		if ok {
 			checkpoint.Fingerprint = fingerprint
-			if magpie {
-				checkpoint.GatewayFingerprint = gatewayFingerprint
-			}
+			checkpoint.GatewayFingerprint = gatewayFingerprint
 			if err := publishCheckpoint(checkpoint); err != nil {
 				return err
 			}
@@ -451,19 +451,36 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			return nil
 		}
 	}
-	if magpie {
+	// gatewayUp is false only when a Mac without Magpie could not install the
+	// cloud gateway (a computer without a persistent systemd user manager,
+	// or a failed download). Its agents still run on their own accounts, so
+	// preparation goes on, but it is not checkpointed: the next start tries
+	// the gateway again. With Magpie on the Mac the agents need it: fail.
+	gatewayUp := true
+	if gateway {
 		gatewayReady := reusableGatewayCheckpoint(ctx, home, gatewayFingerprint, func(ctx context.Context, marker string) error {
 			return healthCheck(ctx, marker, nil, "prepared-runtime", true)
 		})
 		if !gatewayReady {
 			emit("installing_magpie", runtime.ID, "")
 			if err = setup.Exec(ctx, connection, setup.MagpieSetupScript); err != nil {
-				return failStep("install_magpie", runtime.ID, "model gateway setup failed", connection, err)
+				if magpie {
+					return failStep("install_magpie", runtime.ID, "model gateway setup failed", connection, err)
+				}
+				gatewayUp = false
+				log.Printf("session preparation: model gateway setup failed; agents keep their own accounts: %v", err)
 			}
-			emit("starting_magpie", runtime.ID, "")
-			if err = setup.Exec(ctx, connection, setup.MagpieServiceScript); err != nil {
-				return failStep("start_magpie", runtime.ID, "model gateway startup failed", connection, err)
+			if gatewayUp {
+				emit("starting_magpie", runtime.ID, "")
+				if err = setup.Exec(ctx, connection, setup.MagpieServiceScript); err != nil {
+					if magpie {
+						return failStep("start_magpie", runtime.ID, "model gateway startup failed", connection, err)
+					}
+					gatewayUp = false
+					log.Printf("session preparation: model gateway startup failed; agents keep their own accounts: %v", err)
+				}
 			}
+			err = nil
 		} else {
 			launchprofile.Record("prepare.gateway_reused", time.Now(), 0)
 		}
@@ -483,11 +500,13 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 	}
 	emit("migrating_credentials", runtime.ID, "")
 	accountsDone := launchprofile.Begin("prepare.accounts.sync")
+	importStarted, magpieStores := time.Now(), 0
 	accounts, err := func() (setup.ModelAccountsResult, error) {
 		request := nativeRequest
 		var err error
 		if magpie {
 			request, err = setup.GatherModelAccountsRequest(home, plugins, ids)
+			magpieStores = len(request.Files)
 			request.NativeFiles = nativeRequest.Files
 			request.NativeProblems = nativeRequest.NativeProblems
 			request.NativeAgents = prefs.nativeAgents(ids)
@@ -506,6 +525,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		})
 	}()
 	accountsDone()
+	recordCredentialImport(importStarted, err, nativeRequest, magpieStores, accounts)
 	if err != nil {
 		return failStep("sync_accounts", runtime.ID, err.Error(), connection, err)
 	}
@@ -656,17 +676,14 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 			json.NewEncoder(output).Encode(map[string]string{"type": "model_catalog", "models": string(data), "catalog": string(catJSON)})
 		}
 	}
-	cacheable := fingerprintErr == nil && len(results) > 0
+	cacheable := fingerprintErr == nil && len(results) > 0 && gatewayUp
 	for _, result := range results {
 		if !stablePreparedRoute(result.Status) {
 			cacheable = false
 		}
 	}
 	if cacheable {
-		checkpoint := preparationCheckpoint{Fingerprint: fingerprint, ConfigurationFingerprint: inputs.configurationFingerprint}
-		if magpie {
-			checkpoint.GatewayFingerprint = gatewayFingerprint
-		}
+		checkpoint := preparationCheckpoint{Fingerprint: fingerprint, ConfigurationFingerprint: inputs.configurationFingerprint, GatewayFingerprint: gatewayFingerprint}
 		decoder := json.NewDecoder(bytes.NewReader(recorded.Bytes()))
 		for {
 			var event map[string]string

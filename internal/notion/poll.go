@@ -172,7 +172,7 @@ func ReplyWithConfig(ctx context.Context, home, pageID, discussionID, text strin
 	return res, nil
 }
 
-// Poll runs one Notion Monitor check, updating connection status and emitting
+// Poll runs one Notion Monitor check, emitting
 // Monitor events for new page comments and feedback database entries.
 func Poll(ctx context.Context, opts PollOptions, stdout io.Writer) error {
 	nowFn := opts.Now
@@ -187,18 +187,12 @@ func Poll(ctx context.Context, opts PollOptions, stdout io.Writer) error {
 	if statePath == "" {
 		statePath = DefaultStatePath(opts.Home)
 	}
-	watchers := []string{}
-	if strings.TrimSpace(opts.Watcher) != "" {
-		watchers = append(watchers, strings.TrimSpace(opts.Watcher))
-	}
-
 	st, err := LoadState(statePath)
 	if err != nil {
 		return fmt.Errorf("notion poll: load state: %w", err)
 	}
 
 	handleAuthFailure := func(reason string) error {
-		monitorutil.UpdateWatchersConnection(opts.Home, opts.Project, watchers, "reauth", "Notion authorization required")
 		day := nowFn().UTC().Format("2006-01-02")
 		if st.LastAuthAlertDay != day {
 			st.LastAuthAlertDay = day
@@ -245,15 +239,8 @@ func Poll(ctx context.Context, opts PollOptions, stdout io.Writer) error {
 		if IsAuthError(err) {
 			return handleAuthFailure(err.Error())
 		}
-		monitorutil.UpdateWatchersConnection(opts.Home, opts.Project, watchers, "error", "Notion API unreachable")
 		return fmt.Errorf("notion poll: verify: %w", err)
 	}
-
-	note := "Notion connected"
-	if identity.WorkspaceName != "" {
-		note = "Notion connected (" + identity.WorkspaceName + ")"
-	}
-	monitorutil.UpdateWatchersConnection(opts.Home, opts.Project, watchers, "connected", note)
 
 	pageMap := map[string]PageSummary{}
 	dbMap := map[string]DatabaseSummary{}

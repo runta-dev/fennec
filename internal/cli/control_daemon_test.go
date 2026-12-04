@@ -72,8 +72,27 @@ func TestMovedApplicationRegistrationUsesNewEscapedPath(t *testing.T) {
 	}
 }
 
+func TestRegistrationFromOlderShimDoesNotRestartSameBuild(t *testing.T) {
+	current := daemonPlist("/Applications/Fennec.app/Contents/MacOS/fen", "/fixture/log")
+	older := bytes.Replace(current, []byte("<key>ExitTimeOut</key><integer>60</integer>"), nil, 1)
+	if bytes.Equal(older, current) || !equivalentRegistration(older, current) || !equivalentRegistration(current, older) {
+		t.Fatal("shutdown tuning written by an older shim forces a restart loop")
+	}
+	moved := daemonPlist("/Users/test/Applications/Fennec.app/Contents/MacOS/fen", "/fixture/log")
+	if equivalentRegistration(moved, current) {
+		t.Fatal("registration for another program was accepted")
+	}
+	keepAlive := bytes.Replace(current, []byte("<key>SuccessfulExit</key><false/>"), nil, 1)
+	if equivalentRegistration(keepAlive, current) {
+		t.Fatal("launch policy change was ignored")
+	}
+}
+
 func TestDaemonRegistrationDoesNotBypassLoginPreference(t *testing.T) {
 	plist := daemonPlist("/Applications/Fennec.app/Contents/MacOS/fen", "/fixture/log")
+	if !bytes.Contains(plist, []byte("<key>ExitTimeOut</key><integer>60</integer>")) {
+		t.Fatal("daemon exit timeout does not cover the drain")
+	}
 	if !bytes.Contains(plist, []byte("<key>RunAtLoad</key><false/>")) || !bytes.Contains(plist, []byte("<key>AfterInitialDemand</key><true/>")) {
 		t.Fatal("daemon implicitly starts at login")
 	}

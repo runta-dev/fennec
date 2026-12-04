@@ -6,9 +6,9 @@ import (
 	"testing"
 )
 
-// The starter queue's copy comes from the UI catalog; a renamed key must not
-// leave a new board with an empty queue name.
-func TestStarterQueueCopyComesFromCatalog(t *testing.T) {
+// The starter project's copy comes from the UI catalog; a renamed key must not
+// leave a new board with an empty project name.
+func TestStarterProjectCopyComesFromCatalog(t *testing.T) {
 	copyFor := func(language string) (string, string) {
 		home := t.TempDir()
 		dir := filepath.Join(home, ".config/fennec")
@@ -18,7 +18,7 @@ func TestStarterQueueCopyComesFromCatalog(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "settings.json"), []byte(`{"theme":"dark","language":"`+language+`"}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		return starterQueueCopy(home)
+		return starterProjectCopy(home)
 	}
 	name, description := copyFor("en-US")
 	if name != "My tasks" || description == "" {

@@ -1,0 +1,26 @@
+name: Owner telemetry
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: [self-hosted, Linux, X64, fennec-ci]
+    timeout-minutes: 30
+    env:
+      GOMAXPROCS: '2'
+      GOFLAGS: '-p=2'
+      FENNEC_TEST_MODE: '1'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Lifecycle, correlation and consent regression checks
+        run: fennec-terminal build-exec --platform linux --wait 20m -- go test -race ./internal/telemetry ./internal/board ./internal/agents/owner ./internal/cli ./cmd/fennec-terminal -run 'Telemetry|MainChannel|MainReply|MainQuote|ReplyRetry|Retry|BoardOperation|EventsMatchSchema'
+      - name: Receiver schema and privacy checks
+        run: node --test website/deploy/telemetry.test.js

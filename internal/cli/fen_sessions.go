@@ -151,7 +151,7 @@ func fenCommand(arguments []string, output io.Writer) error {
 	if len(arguments) > 0 && arguments[0] == "predict-stats" {
 		return predictStatsCommand(arguments[1:], output)
 	}
-	if len(arguments) > 0 && (arguments[0] == "wrapped" || arguments[0] == "wrap") {
+	if len(arguments) > 0 && arguments[0] == "year" {
 		return wrappedCommand(arguments[1:], output)
 	}
 	if len(arguments) > 0 && arguments[0] == "control" {

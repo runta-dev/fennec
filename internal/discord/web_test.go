@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fennec/internal/board"
 	"fmt"
 	"net"
 	"net/http"
@@ -503,55 +502,7 @@ func TestImportWebProfileSkipsTransientLocksAndSetsPermissions(t *testing.T) {
 	}
 }
 
-func TestUpdateWatcherConnectionTransitions(t *testing.T) {
-	home := t.TempDir()
-	store := board.Store{Home: home, Role: "cloud"}
-	project, err := store.CreateProject(board.Project{Name: "Fennec"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := board.Watcher{
-		Name:       "discord-personal-dm",
-		Title:      "Discord personal DMs",
-		What:       "Read-only personal DM keep-alive",
-		Connection: "reauth",
-		Watch:      board.WatchSource{Kind: board.WatchScript, Run: "fennec-terminal discord web-poll"},
-		Every:      board.Span(5 * time.Minute),
-		Wake:       board.WakeRule{On: board.WakeFire, Note: "Notify user on new DM"},
-	}
-	if err := w.Normalize(); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.ProposeWatcher(project.ID, "create", w, "Create Discord DM watcher", 0); err != nil {
-		t.Fatal(err)
-	}
-
-	updateWatcherConnection(home, project.ID, "discord-personal-dm", "connected", "Personal DMs connected")
-	wf, err := store.Watchers(project.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := wf.Find("discord-personal-dm")
-	if got == nil || got.Connection != "connected" || got.ConnectionNote != "Personal DMs connected" {
-		t.Fatalf("expected connected state, got %+v", got)
-	}
-
-	updateWatcherConnection(home, project.ID, "discord-personal-dm", "reauth", "Discord Web session expired; re-login required")
-	wf, err = store.Watchers(project.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got = wf.Find("discord-personal-dm")
-	if got == nil || got.Connection != "reauth" || !strings.Contains(got.ConnectionNote, "expired") {
-		t.Fatalf("expected reauth state, got %+v", got)
-	}
-}
-
-func TestQueryCDPUnixSocketAndCollectWatchers(t *testing.T) {
-	if got := collectWatchers("a", []string{"b", "a", " ", "c"}); len(got) != 3 || got[0] != "a" || got[1] != "b" || got[2] != "c" {
-		t.Fatalf("unexpected collectWatchers: %v", got)
-	}
-
+func TestQueryCDPUnixSocket(t *testing.T) {
 	sockPath := filepath.Join(t.TempDir(), "service.sock")
 	ln, err := net.Listen("unix", sockPath)
 	if err != nil {

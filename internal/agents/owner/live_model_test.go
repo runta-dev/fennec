@@ -152,7 +152,6 @@ func TestLiveOwnerOnItsModel(t *testing.T) {
 		t.Errorf("TASTE.md: %v\n%s", err, doc)
 	}
 	ask("watcher", say("Set up a trigger that checks every 10 minutes whether the file /tmp/fen485-live-flag exists and wakes you when it does. The command can be a one-line bash check."), "watcher")
-	ask("agenda", say("Post this week's agenda card: done: the sidebar thread was filed; plan: fix the sidebar scroll, then review open threads."), "agenda")
 
 	// A quote reply: "this" is the quoted message.
 	quoted, _ := s.PostMain(p.ID, "owner", "The Lantern build failed on the signing step; the rest passed.", true)

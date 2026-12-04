@@ -26,7 +26,7 @@ var Launcher func(s Store, p Project, r Request)
 var launches sync.WaitGroup
 
 // WaitLaunches waits for the sessions this process started to be up. A
-// one-shot command (`queue new`, `board-call`) calls it before it exits, so
+// one-shot command (`thread new`, `board-call`) calls it before it exits, so
 // leaving does not cut a start short.
 func WaitLaunches() { launches.Wait() }
 
@@ -55,7 +55,7 @@ func (s Store) beginAt(p Project, r *Request, now time.Time, override string) {
 	r.Updated, r.Reclaim, r.Closed, r.Stop = now, false, nil, nil
 	clearQuestion(r)
 	if agent == "" {
-		r.Status, r.Failure, r.Session, r.RunLocation = Failed, NoAgentFailure, "", ""
+		r.Status, r.Failure, r.FailureCode, r.Session, r.RunLocation = Failed, NoAgentFailure, FailureCodeNoAgent, "", ""
 		return
 	}
 	location := override
@@ -81,7 +81,7 @@ func (s Store) beginAt(p Project, r *Request, now time.Time, override string) {
 	for _, m := range r.Messages {
 		inputs = append(inputs, m.UID)
 	}
-	r.Status, r.Failure, r.Session, r.Agent, r.RunLocation = Working, "", id, agent, location
+	r.Status, r.Failure, r.FailureCode, r.Session, r.Agent, r.RunLocation = Working, "", "", id, agent, location
 	r.Runs = append(r.Runs, Run{ID: id, Agent: agent, InputUIDs: inputs, InputAfter: r.Delivered, Session: id, Location: location, State: "starting", Started: now})
 	if len(r.Messages) > 0 {
 		r.Delivered = r.Messages[len(r.Messages)-1].ID
@@ -181,34 +181,14 @@ func (s Store) TryStartLock(id string) (func(), error) {
 	}, nil
 }
 
-func (s Store) ReassignStart(project string, n int, session, agent, location string) (Request, error) {
-	if !Agents[agent] || (location != "local" && location != "cloud") {
-		return Request{}, ErrInvalid
-	}
-	unlock, err := s.lock()
-	if err != nil {
-		return Request{}, err
-	}
-	defer unlock()
-	request, err := s.Request(project, n)
-	if err != nil {
-		return request, err
-	}
-	if request.Session != session || !request.Starting() {
-		return request, ErrConflict
-	}
-	if request.Agent != agent {
-		request.Model, request.Effort = "", ""
-	}
-	request.Agent, request.RunLocation, request.Updated = agent, location, s.now()
-	run := &request.Runs[len(request.Runs)-1]
-	run.Agent, run.Location = agent, location
-	return request, s.commit(s.requestPath(project, n), request)
-}
-
 // FailStart fails a run that is still starting, with the reason shown on the
 // request (its images never arrived, say). The person retries it.
 func (s Store) FailStart(project string, n int, session, failure string) (Request, error) {
+	return s.FailStartWithCode(project, n, session, FailureCodeOther, failure)
+}
+
+// FailStartWithCode is FailStart with a structured failure_code (FEN-938).
+func (s Store) FailStartWithCode(project string, n int, session, code, failure string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
 		return Request{}, err
@@ -221,8 +201,11 @@ func (s Store) FailStart(project string, n int, session, failure string) (Reques
 	if r.Session != session || !r.Starting() {
 		return r, ErrConflict
 	}
+	if code == "" && failure != "" {
+		code = FailureCodeOther
+	}
 	now := s.now()
-	r.Status, r.Failure, r.Updated = Failed, failure, now
+	r.Status, r.Failure, r.FailureCode, r.Updated = Failed, failure, code, now
 	recordRun(&r, Failed, now)
 	r.Runs[len(r.Runs)-1].State = "not_started"
 	return r, s.commit(s.requestPath(project, n), r)

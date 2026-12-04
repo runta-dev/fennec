@@ -1,6 +1,7 @@
 package owner
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"fennec/internal/board"
+	"fennec/internal/ingestion"
 )
 
 func TestKnowledgeDeltaUsesCompactDiffAndSkipsIdenticalExcerpt(t *testing.T) {
@@ -129,7 +131,74 @@ func TestShowWatcherCapsLongOutputLog(t *testing.T) {
 
 func TestDefaultMaxContextCurbsRunawayReuse(t *testing.T) {
 	var cfg ReuseConfig
-	if got := cfg.maxContext(); got != 75_000 {
-		t.Fatalf("default maxContext = %d, want 75000", got)
+	if got := cfg.maxContext(); got != 55_000 {
+		t.Fatalf("default maxContext = %d, want 55000", got)
+	}
+}
+
+func TestKnowledgeReadPaginatesLargeNotes(t *testing.T) {
+	store, project := setup(t)
+	chunk := strings.Repeat("- line "+strings.Repeat("a", 60)+"\n", 150) // ~10.5 KB
+	if _, _, err := store.EditKnowledge(project.ID, board.KnowledgeEdit{
+		ID: "large-note", Action: board.KnowledgeCreate, Title: "Large", Description: "Big note", Text: "## Notes\n" + chunk, Why: "test",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := store.EditKnowledge(project.ID, board.KnowledgeEdit{
+		ID: "large-note", Action: board.KnowledgeAppend, Section: "Notes", Text: strings.ReplaceAll(chunk, "aaaa", "bbbb"), Why: "test2",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tools := Tools{Store: store, Project: project.ID}
+	page1, err := tools.Call("knowledge", json.RawMessage(`{"action":"read","id":"large-note"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page1, "pass offset=") {
+		t.Fatalf("expected pagination hint on large note, got len=%d", len(page1))
+	}
+	if len(page1) > historyMaxOutput+1024 {
+		t.Fatalf("page1 too large: %d bytes", len(page1))
+	}
+	page2, err := tools.Call("knowledge", json.RawMessage(`{"action":"read","id":"large-note","offset":200,"limit":50}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page2, "lines 200–249") {
+		t.Fatalf("expected lines 200–249 in page2:\n%s", page2[max(0, len(page2)-200):])
+	}
+}
+
+func TestIngestionStatusCapsHealthyOutputAndFiltersByName(t *testing.T) {
+	store, project := setup(t)
+	longOut := strings.Repeat("x", 3000)
+	var logs []string
+	for i := 0; i < 15; i++ {
+		logs = append(logs, "log line")
+	}
+	if err := store.SetIngestionStatus(project.ID, ingestion.Status{
+		Name: "ok-watch", Project: project.ID, Title: "OK Watch", Health: ingestion.OK, Output: longOut, Logs: logs,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetIngestionStatus(project.ID, ingestion.Status{
+		Name: "bad-watch", Project: project.ID, Title: "Bad Watch", Health: ingestion.Down, Output: longOut, Logs: logs,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	tools := Tools{Store: store, Project: project.ID}
+	allOut, err := tools.Call("ingestion", json.RawMessage(`{"action":"status"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(allOut, "pass name=ok-watch for more") {
+		t.Fatalf("expected healthy output cap hint:\n%s", allOut)
+	}
+	oneOut, err := tools.Call("ingestion", json.RawMessage(`{"action":"status","name":"bad-watch"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(oneOut, "ok-watch") || !strings.Contains(oneOut, "bad-watch") {
+		t.Fatalf("name filter did not isolate bad-watch:\n%s", oneOut)
 	}
 }

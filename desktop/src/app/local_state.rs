@@ -1,4 +1,4 @@
-//! What the window keeps across restarts (THI-121): the last queue shown and
+//! What the window keeps across restarts (THI-121): the last project shown and
 //! the text not yet sent from each channel's box, isolated by cloud computer
 //! in desktop-board-state.json. The old unscoped desktop-state.json is
 //! preserved, never assigned to a new computer. FEN-316 removed the New
@@ -13,8 +13,8 @@ use std::time::Duration;
 #[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub(crate) struct Saved {
-    /// The queue (project id) last shown.
-    pub last_queue: Option<String>,
+    /// The project (id) last shown.
+    pub last_project: Option<String>,
     pub images: BTreeMap<String, Vec<crate::board::Attachment>>,
     /// FEN-294: the main channel box's unsent text, by channel key (see
     /// `MainState::key`); empty ones left out. Its images are in `images`
@@ -23,10 +23,11 @@ pub(crate) struct Saved {
     /// FEN-296: the tab last picked in the channel page's right column.
     /// FEN-470 (#659): saved under a new key, so everyone opens on Agenda,
     /// the pane's main view, once; the old `side_tab` key is ignored.
-    /// FEN-489: Sessions is first again and the default; a new key again,
-    /// so everyone opens on Sessions once (`side_view` is ignored), and the
-    /// pick is remembered from then on.
-    #[serde(rename = "side_pane")]
+    /// FEN-489: Sessions was first and default (`side_pane`).
+    /// FEN-926 (#4317): Activities (`Wakeups`) is first and default; saved
+    /// under a new key (`side_pane_v2`) so everyone opens on Activities once,
+    /// and their pick is remembered from then on.
+    #[serde(rename = "side_pane_v2")]
     pub side_tab: SideTab,
     /// FEN-318: the project details panel (right) is closed.
     pub side_hidden: bool,
@@ -42,14 +43,14 @@ pub(crate) struct Saved {
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum SideTab {
-    /// FEN-489: first, and where the pane opens.
+    /// FEN-926 (#4317): first, and where the pane opens.
     #[default]
+    #[serde(alias = "ingestions")]
+    Wakeups,
+    /// Threads list.
     Sessions,
-    /// FEN-470 (#659): the project's agenda (AGENDA.md), right of Sessions
-    /// since FEN-489.
+    /// FEN-470 (#659): the project's agenda (AGENDA.md).
     Agenda,
-    /// What it lists is still to be decided by the user; a placeholder.
-    Ingestions,
     /// FEN-472 (#699): what is left of the agents' subscriptions.
     Usage,
 }
@@ -82,15 +83,15 @@ fn store(saved: &BTreeMap<String, Saved>) -> anyhow::Result<()> {
 impl FennecWindow {
     /// The state as it stands now, including the shown channel's box.
     fn local_snapshot(&self, cx: &App) -> Saved {
-        let last_queue = match &self.route {
-            Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id) | Route::Integrations(id)) => Some(id.clone()),
-            _ => self.local_state.last_queue.clone(),
+        let last_project = match &self.route {
+            Some(Route::Project(id) | Route::Settings(id, _)) => Some(id.clone()),
+            _ => self.local_state.last_project.clone(),
         };
         Saved {
-            last_queue,
+            last_project,
             images: self
                 .request_images
-                .by_queue
+                .by_project
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect(),
@@ -102,7 +103,7 @@ impl FennecWindow {
         }
     }
 
-    /// Restore the saved state into a window being built: open the last queue
+    /// Restore the saved state into a window being built: open the last project
     /// with the cursor in its channel's box, and put the drafts back.
     pub(super) fn restore_local_state(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.local_profiles = load();
@@ -144,18 +145,18 @@ impl FennecWindow {
         self.new_project = None;
         self.settings = Default::default();
         self.request_images = Default::default();
-        self.request_images.by_queue.extend(saved.images.clone());
+        self.request_images.by_project.extend(saved.images.clone());
         self.image_viewer = None;
         self.context_menu = None;
         self.opening_thread_session = false;
         self.main.restore_drafts(saved.main.clone(), window, cx);
-        if matches!(self.route, Some(Route::Project(_) | Route::Settings(_, _) | Route::Knowledge(_) | Route::Integrations(_))) {
+        if matches!(self.route, Some(Route::Project(_) | Route::Settings(_, _))) {
             self.route = None;
         }
-        self.restored_queue = None;
-        if let Some(queue) = &saved.last_queue {
-            self.route = Some(Route::Project(queue.clone()));
-            self.restored_queue = Some(queue.clone());
+        self.restored_project = None;
+        if let Some(id) = &saved.last_project {
+            self.route = Some(Route::Project(id.clone()));
+            self.restored_project = Some(id.clone());
             // gpui keeps focus on a handle whose element is not drawn yet.
             self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         }
@@ -193,14 +194,14 @@ impl FennecWindow {
         }));
     }
 
-    /// The restored queue may be gone: once the board lists its queues, fall
+    /// The restored project may be gone: once the board lists its projects, fall
     /// back to the first one.
-    pub(super) fn check_restored_queue(&mut self) {
-        let Some(queue) = self.restored_queue.take() else {
+    pub(super) fn check_restored_project(&mut self) {
+        let Some(id) = self.restored_project.take() else {
             return;
         };
-        if self.route == Some(Route::Project(queue.clone()))
-            && !self.projects.iter().any(|p| p.id == queue && !p.archived)
+        if self.route == Some(Route::Project(id.clone()))
+            && !self.projects.iter().any(|p| p.id == id && !p.archived)
         {
             self.route = self
                 .visible_projects()

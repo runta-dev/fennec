@@ -271,7 +271,7 @@ func (s *scriptedModel) answer(q fakeRequest) (map[string]any, float64) {
 func benchBoard(t testing.TB, home string, seed int64) (board.Store, board.Project) {
 	rng := rand.New(rand.NewSource(seed))
 	s := board.Store{Home: home, Role: "cloud"}
-	p, err := s.CreateProject(board.Project{Name: "Fennec Bench", Key: "FB", Color: "#6b7cff", Description: "The bench project: a desktop app, an iOS app and a cloud queue service."})
+	p, err := s.CreateProject(board.Project{Name: "Fennec Bench", Key: "FB", Color: "#6b7cff", Description: "The bench project: a desktop app, an iOS app and a cloud thread service."})
 	if err != nil {
 		t.Fatal(err)
 	}

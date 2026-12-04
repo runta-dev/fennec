@@ -275,7 +275,7 @@ func TestNameStaysOutOfJSON(t *testing.T) {
 	if !strings.Contains(html, `<span class="who">Fixture Sharer,</span>`) {
 		t.Fatal("name must personalize the persona lede in the story page")
 	}
-	if share := regexp.MustCompile(`data-share="[^"]*"`).FindString(html); share == "" || strings.Contains(share, "Fixture") || !strings.Contains(share, "My Agents Wrapped") {
+	if share := regexp.MustCompile(`data-share="[^"]*"`).FindString(html); share == "" || strings.Contains(share, "Fixture") || !strings.Contains(share, "My Year with Agents") {
 		t.Fatalf("share text %q", share)
 	}
 	data, err := wrapped.Encode(r)
@@ -512,7 +512,7 @@ func TestCoverButtonPrivacyAndDetails(t *testing.T) {
 		`<button type="button" id="go" class="unwrap">Unwrap my year →</button>`,
 		`<p class="priv">Only counts from your local history. Nothing uploaded, no model calls.</p>`,
 		`<p class="srcs">Reads local history from Claude Code, Codex, Cursor and 5 more</p>`,
-		`<details class="srcd"><summary>▸ Details</summary><p class="dtx">Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.</p><ul>`,
+		`<details class="srcd"><summary>▸ Details</summary><p class="dtx">Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded.</p><ul>`,
 	} {
 		if !strings.Contains(start, want) {
 			t.Errorf("cover lacks %q", want)
@@ -1248,90 +1248,6 @@ func TestTokensCardGridAndCap(t *testing.T) {
 	}
 }
 
-// longFormReport collects a Claude log whose typed messages each hold the
-// given text, so the Long-form writer card shows or not by their median.
-func longFormReport(t *testing.T, texts ...string) wrapped.Report {
-	t.Helper()
-	t.Setenv("CLAUDE_CONFIG_DIR", "")
-	t.Setenv("GROK_HOME", "")
-	t.Setenv("CURSOR_CONFIG_DIR", "")
-	home := t.TempDir()
-	var lines []string
-	for i, text := range texts {
-		when := time.Date(2026, 9, 1+i%4, 14, i, 0, 0, time.UTC).Format(time.RFC3339)
-		b, _ := json.Marshal(text)
-		lines = append(lines, `{"type":"user","uuid":"u`+strconv.Itoa(i)+`","timestamp":"`+when+`","message":{"role":"user","content":`+string(b)+`}}`)
-	}
-	file := filepath.Join(home, ".claude/projects/fixture/s.jsonl")
-	os.MkdirAll(filepath.Dir(file), 0700)
-	os.WriteFile(file, []byte(strings.Join(lines, "\n")+"\n"), 0600)
-	return wrapped.Collect(home, wrapped.Options{Year: 2026, Location: time.UTC})
-}
-
-func TestLongFormCardRenders(t *testing.T) {
-	typed := "sentinelrender " + strings.Repeat("plain ", 41) // 42 units
-	r := longFormReport(t, typed, typed, typed)
-	if pos(r, "long_form") != pos(r, "words")+1 {
-		t.Fatalf("card order %v", r.Cards)
-	}
-	deck, err := Deck(r, Options{PNG: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	page := string(deck)
-	card, err := Card(r, pos(r, "long_form"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := string(card)
-	for _, want := range []string{
-		`</b> / Long-form writer</div>`, `<div class="q">You write in full thoughts.</div>`,
-		`<span class="o">42</span>`, `<div class="t">words or characters in a typical message.</div>`,
-		"<span class=\"r\" lang=\"zh-Hans\">\u957f\u6587\u6d3e</span>", `<div class="in">Your agents get the whole story.</div>`,
-		wrapped.LongFormFootnote,
-	} {
-		if !strings.Contains(body, want) {
-			t.Errorf("card lacks %q", want)
-		}
-	}
-	if strings.Contains(body, `class="tk"`) || strings.Contains(body, html.EscapeString(wrapped.LongFormTakeaway)) {
-		t.Error("card shows its takeaway")
-	}
-	if strings.Count(page, `<span class="seg">`) != Cards(r) {
-		t.Errorf("segments %d, cards %d", strings.Count(page, `<span class="seg">`), Cards(r))
-	}
-	// No message text anywhere in the deck or the card.
-	for _, out := range []string{page, body} {
-		if strings.Contains(out, "sentinelrender") || strings.Contains(out, "plain plain") {
-			t.Error("rendered output contains message text")
-		}
-	}
-	// Restrained: the card adds no glow, gradient or shadow.
-	css, _ := assets.ReadFile("assets/style.css")
-	for _, rule := range regexp.MustCompile(`[^}]*\.cl[ .{][^}]*\}`).FindAllString(string(css), -1) {
-		if regexp.MustCompile(`(?i)gradient|shadow|glow|blur`).MatchString(rule) {
-			t.Errorf("long-form rule is not restrained: %s", rule)
-		}
-	}
-}
-
-func TestLongFormCardLeftOutAtForty(t *testing.T) {
-	forty := strings.TrimSpace(strings.Repeat("plain ", 40))
-	r := longFormReport(t, forty, forty, forty)
-	for _, c := range r.Cards {
-		if c.ID == "long_form" {
-			t.Fatal("a median of 40 must not show the card")
-		}
-	}
-	deck, err := Deck(r, Options{PNG: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(string(deck), `class="card ct cl"`) || strings.Contains(string(deck), `/ Long-form writer</div>`) || strings.Contains(string(deck), `lang="zh-Hans"`) {
-		t.Error("deck shows the card at a median of 40")
-	}
-}
-
 // highlightLineHTML is the caption of id as the card renders it: escaped
 // text with the unit word in <b>.
 func highlightLineHTML(id string) string {
@@ -1409,6 +1325,81 @@ func TestPersonaTotalsNoteOnlyOnPersona(t *testing.T) {
 		}
 		if got, want := strings.Contains(string(page), personaTotalsNote), c.ID == "persona"; got != want {
 			t.Errorf("card %q: note present = %v, want %v", c.ID, got, want)
+		}
+	}
+}
+
+// TestPersonaNoteClearsWrappedHighlights checks that the persona totals note
+// stays in flow above the footer without colliding with 3-line highlight
+// captions in both export and story renders.
+func TestPersonaNoteClearsWrappedHighlights(t *testing.T) {
+	css, err := assets.ReadFile("assets/style.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(css), ".c5 .wrap>.excl{position:absolute") {
+		t.Fatal(".c5 .wrap>.excl must not be absolutely positioned over highlights")
+	}
+	if !strings.Contains(string(css), ".c5 .wrap>.excl{margin-top:auto;padding-top:16px;font-size:22px;line-height:1.35;color:var(--faint)}") || strings.Contains(string(css), ".ca .excl,.c5 .excl") {
+		t.Fatal(".c5 .wrap>.excl must match .ca .note/.cm.timed .note typography without sharing .ca .excl")
+	}
+	chrome := FindChrome(os.Getenv("HOME"), "")
+	if chrome == "" {
+		t.Skip("no local Chrome for layout assertion")
+	}
+	r := wrapped.Report{Year: 2026, Cards: []wrapped.Card{{
+		ID: "persona", Lines: []string{"You're the Conductor", "A few words from you and the whole crew moves in time."},
+		Vars: map[string]any{
+			"persona": "conductor",
+			"stat_bars": []wrapped.StatBar{
+				{Axis: "time", Trait: "Day", Fill: 75, Marker: 75}, {Axis: "crew", Trait: "Squad", Fill: 92, Marker: 92}, {Axis: "talk", Trait: "Brief", Fill: 68, Marker: 32},
+			},
+			"highlights": []wrapped.Highlight{
+				{ID: "total_tokens", Display: "2B tokens", Line: wrapped.HighlightLines["total_tokens"]},
+				{ID: "agents_used", Display: "5 agents", Line: wrapped.HighlightLines["agents_used"]},
+				{ID: "longest_focus", Display: "4h 15m", Line: wrapped.HighlightLines["longest_focus"]},
+			},
+		},
+	}}}
+	browser, err := startChrome(chrome)
+	if err != nil {
+		t.Fatalf("chrome: %v", err)
+	}
+	defer browser.Close()
+	_ = browser.setDeadline(time.Minute)
+	const probe = `(()=>{const c=document.querySelector('.c5');if(document.body.classList.contains('story')){const st=document.getElementById('start');if(st)st.style.display='none';c.classList.add('on','skip');c.classList.remove('pre');}const cr=c.getBoundingClientRect(),s=cr.width/1080,r=el=>{const b=el.getBoundingClientRect();return {t:(b.top-cr.top)/s,b:(b.bottom-cr.top)/s,h:b.height/s};},hts=[...c.querySelectorAll('.ht')].map(r);return {w:cr.width/s,h:cr.height/s,hlBottom:Math.max(...hts.map(x=>x.b)),maxCaptionH:Math.max(...hts.map(x=>x.h)),excl:r(c.querySelector('.wrap>.excl')),foot:r(c.querySelector('.foot'))};})()`
+	single, _ := Card(r, 1)
+	deck, _ := Deck(r, Options{PNG: true})
+	dir := t.TempDir()
+	for name, page := range map[string][]byte{"export": single, "story": deck} {
+		file := filepath.Join(dir, name+".html")
+		if err := os.WriteFile(file, page, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := browser.navigateFile(file); err != nil {
+			t.Fatalf("%s navigate: %v", name, err)
+		}
+		if err := browser.call("Runtime.evaluate", map[string]any{"expression": captureReadyJS, "awaitPromise": true}, nil, nil); err != nil {
+			t.Fatalf("%s ready: %v", name, err)
+		}
+		var eval struct {
+			Result struct{ Value json.RawMessage }
+		}
+		if err := browser.call("Runtime.evaluate", map[string]any{"expression": probe, "returnByValue": true}, &eval, nil); err != nil {
+			t.Fatalf("%s probe: %v", name, err)
+		}
+		var m struct {
+			W, H, HLBottom, MaxCaptionH float64
+			Excl, Foot                  struct{ T, B, H float64 }
+		}
+		if err := json.Unmarshal(eval.Result.Value, &m); err != nil {
+			t.Fatalf("%s decode: %v", name, err)
+		}
+		if m.W < 1079 || m.H < 1919 || m.MaxCaptionH < 90 {
+			t.Fatalf("%s unexpected frame or unwrapped captions: %+v", name, m)
+		}
+		if m.HLBottom > m.Excl.T-0.5 || m.Excl.B > m.Foot.T-0.5 || m.Foot.B > m.H+1 {
+			t.Errorf("%s layout collision: hlBottom=%.1f excl=%.1f..%.1f foot=%.1f..%.1f frame=%.1f", name, m.HLBottom, m.Excl.T, m.Excl.B, m.Foot.T, m.Foot.B, m.H)
 		}
 	}
 }

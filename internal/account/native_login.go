@@ -372,6 +372,27 @@ func (m *Manager) registerNative(ctx context.Context, epoch uint64, a *nativeAtt
 		err = m.nativeRequest(ctx, a, "POST", path, token, request, &created)
 	}
 	if err != nil || created.Data.Key == "" {
+		if errors.As(err, &rejected) && rejected.status == http.StatusForbidden {
+			var profile struct {
+				Data struct {
+					AccessState string `json:"access_state"`
+				} `json:"data"`
+			}
+			if m.nativeRequest(ctx, a, "GET", "/v1/me", token, nil, &profile) == nil {
+				code := ""
+				switch profile.Data.AccessState {
+				case "waiting":
+					code = "access_approval_required"
+				case "blocked":
+					code = "account_access_blocked"
+				}
+				if code != "" {
+					rejected.code = code
+					m.failDetail(epoch, code, loginFailureDiagnostic("device_key", rejected))
+					return
+				}
+			}
+		}
 		m.failNativeRejection(epoch, err, "credential_creation_failed", "device_key")
 		return
 	}
@@ -484,6 +505,14 @@ func (m *Manager) revokeNativeKeys(ctx context.Context, a *nativeAttempt, path, 
 
 func (m *Manager) failNativeRejection(epoch uint64, err error, fallback, stage string) {
 	var rejected loginRejected
+	if errors.As(err, &rejected) {
+		switch rejected.code {
+		case "approved_access_required", "access_approval_required":
+			fallback = "access_approval_required"
+		case "account_access_blocked":
+			fallback = "account_access_blocked"
+		}
+	}
 	if errors.As(err, &rejected) && rejected.code == "account_deletion_pending" {
 		m.failDetail(epoch, "account_deletion_pending", rejected.message)
 		return

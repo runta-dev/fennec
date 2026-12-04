@@ -258,7 +258,7 @@ session `5cc7749281e926a858d7de4904b84333` and loading that URL. After
 FEN-597 switched back to the primary machine, deleted QA-597, and verified
 that `cloud.computers.list` contained only the primary `Fennec` machine.
 
-Evidence is retained in queue thread `FEN-597.md` and its session directory
+Evidence is retained in project thread `FEN-597.md` and its session directory
 `/root/.fen/d44cdbd2c739b1d01e2a23d8d062bae7/shots/` (notably
 `12-computers-after-create.png`, `15-desktop-vnc-live.png` and
 `19-desktop-message.png`). The screenshot named `15-desktop-vnc-live.png`
@@ -548,7 +548,7 @@ offscreen clip. The expanded window remained present during that scroll check.
 After `computer done`, a real board refresh left only the standard Done badge
 and the native probe reported `surface:false`. Every input probe preserved
 the foreground PID and system pasteboard change count. Evidence is retained
-with the FEN-559 queue report. That independent-window implementation is now
+with the FEN-559 thread report. That independent-window implementation is now
 superseded by the read-only preview/fullscreen overlay. Its evidence does not
 replace acceptance of the new interaction or a fresh managed runtime test.
 

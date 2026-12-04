@@ -22,7 +22,7 @@ func ClaudeProfile(home, configDir string) string {
 }
 
 // TrustClaudeFolders records in profile that Claude Code may work in dirs
-// without its "Quick safety check" trust prompt, which an unattended queue
+// without its "Quick safety check" trust prompt, which an unattended thread
 // session has nobody to answer. Each folder is recorded as written and with
 // its links followed, since Claude Code keys projects by its real working
 // directory. Every other key and value in the file is kept byte for byte;

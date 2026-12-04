@@ -9,7 +9,9 @@ sending + long-poll wake, Mark done status changes, Monitors, and Roadmap on a
 synthetic board sized like a real account (30 projects, 500-message channel with
 ~1.7 KB messages, 300 threads). Any median or worst time over budget fails CI.
 
-**Every night (cloud computer, `perf-guard.timer`, 04:10 UTC+8):**
+**On demand (cloud computer; timer disabled by FEN-936):**
+Unit definitions and retirement instructions live in `deploy/perf-guard/`.
+The historical reports are retained and are not a current health signal.
 `scripts/perf-guard/nightly.sh` measures `origin/main` end to end and appends to
 history. It needs no interactive account and wakes no owner agent.
 
@@ -31,7 +33,7 @@ history. It needs no interactive account and wakes no owner agent.
    `channel_page`, `older_page`, `thread_list`, `thread_detail`, `routines`,
    `roadmap`, and safe 404 write probes for `send` and `mark_done`).
    Each read is the one the Desktop makes over the cloud link: `thread_list`
-   is the Queue's first `/requests/index` page (FEN-665; the whole
+   is the project's first `/requests/index` page (FEN-665; the whole
    `/requests` list, ~1 MB on a busy project, is read from the Mac's replica,
    and over the link took ~5.5 s), `channel_page` the bare `last/30` page.
    Cloud egress is paced (bulk ~96 KB/s), so a Mac→cloud read costs about
@@ -119,9 +121,10 @@ outside this run rather than contributing a misleading baseline.
 ## Mac stability (`mac.offline_*`) and large boards (FEN-836)
 
 When the Mac is online, `perf-guard stability -ssh <mac>` reads the daemon's
-`queue sync failing/recovered` lines for the trailing 24 h and reports
+`board sync failing/recovered` lines for the trailing 24 h and reports
 unexpected offline episodes (budget 10), the longest one (30 s) and the p95
-recovery time (15 s). Restarts for an installation are excluded. The daemon
+recovery time (15 s). Restarts for an installation are excluded. Logs before
+FEN-879 say `queue sync` instead of `board sync`; both are read (FEN-953). The daemon
 stamps its log in the Mac's local time, so the probe reads the Mac's offset
 (`date +%z`) with the logs; before FEN-836 it used the cloud's UTC, which
 moved the window 8 hours into the past on a UTC+8 Mac. A relay fix shows up
@@ -183,6 +186,33 @@ Results are stored on the cloud computer in `~/.fen/perf-guard/`:
 - Systemd journal: `journalctl -u perf-guard`.
 
 ## Running manually
+
+Desktop and iOS request Monitors with
+`/ingestions?include_retired=1&view=summary` (FEN-854). This opt-in view
+contains row identity, health, descriptions, icons, connection state and
+catch IDs for the existing activity pulse. It omits scripts, run/probe
+details, event bodies and ledger data. The unchanged default list preserves
+older clients. `/ingestions/{name}` adds an optional `face` containing that
+Monitor's implementation; clients retain their listed face when talking to
+an older server. Existing detail skeletons remain visible until the read
+finishes.
+
+For payload comparisons, `perf-guard board` includes `routines_payloads`
+for both list views on the same board copy: JSON bytes and gzip bytes at
+the server's BestSpeed compression level. `perf-guard mac` defaults to the
+summary view, and accepts `-routines-view legacy` for an interleaved control
+run. Its `payloads` report counts uncompressed control-socket response bytes
+(including the RPC envelope) and flags whether a script field is present.
+Do not compare those counts directly with HTTP body sizes. Pass `-source`
+only after verifying the serving cloud binary; deploying a client alone
+does not upgrade an existing resident stream's board handler.
+
+Run at least three rounds of each view with the same project and sample
+count, recording client/server versions, location, provider, region/zone
+(or explicitly unknown), concurrent load and measurement time alongside
+the raw reports. A summary response that still contains scripts means the
+cloud handler has not been upgraded. Compare the other Mac metrics from
+the same runs; unrelated UI budgets still belong to the full nightly run.
 
 ```sh
 go build -o /tmp/perf-guard ./scripts/perf-guard

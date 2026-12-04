@@ -171,7 +171,7 @@ func installAgyToken(home, root string) error {
 // ~/.gemini/antigravity-cli/settings.json. agy asks "trust this folder?"
 // before its first prompt in every folder not listed there (a trusted parent
 // does not cover a subfolder), and each Fennec session has a folder of its
-// own, so a session started from the phone or a queue would wait on it.
+// own, so a session started from the phone or a thread would wait on it.
 // The rest of the file is kept; a file that doesn't parse is left alone.
 func TrustAgyWorkspace(home, dir string) error {
 	if !filepath.IsAbs(dir) {

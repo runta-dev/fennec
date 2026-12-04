@@ -98,6 +98,7 @@ func run() error {
 	window := flag.Duration("window", 24*time.Hour, "observation window")
 	repo := flag.String("repo", "", "repository for ancestry checks; required for push-to-installable")
 	format := flag.String("format", "json", "json (one line) or perf-guard (a nightly perf-guard report)")
+	guardLog := flag.String("disk-guard", "", "internal-disk guard log; default disk-guard.jsonl in the build lock directory")
 	flag.Parse()
 	if *format != "json" && *format != "perf-guard" {
 		return fmt.Errorf("unknown format %q", *format)
@@ -259,8 +260,13 @@ func run() error {
 	if *repo != "" {
 		pushP95 = percentile(append([]int64(nil), perPush...))
 	}
+	guard, err := readDiskGuard(*state, *guardLog, since, now)
+	if err != nil {
+		return err
+	}
 	summary := map[string]any{
-		"schema": 1, "at": now, "since": since, "state": *state,
+		"disk_guard": guard,
+		"schema":     1, "at": now, "since": since, "state": *state,
 		"push_to_installable_p95_ms": pushP95, "push_to_installable_samples": len(perPush),
 		"pushes": pushCount, "pushes_pending": pending, "pushes_pending_over_target": pendingOver,
 		"oldest_pending_push_ms": oldestPending, "push_since": pushSince,
@@ -293,6 +299,7 @@ func run() error {
 	if len(perPush) > 0 {
 		metrics["build.push_to_installable_s"] = map[string]any{"unit": "s", "values": seconds(perPush)}
 	}
+	metrics["build.disk_guard_runs"] = map[string]any{"unit": "count", "values": []float64{float64(guard.Runs)}}
 	if peakValue != nil {
 		metrics["build.waiting_peak"] = map[string]any{"unit": "count", "values": []float64{float64(*peakValue)}}
 	}
@@ -333,4 +340,56 @@ func legacyOr(perPush, perRequest *int64, havePushes bool) *int64 {
 		return perPush
 	}
 	return perRequest
+}
+
+// diskGuard summarizes scripts/macos-disk-guard.sh removals in the window.
+type diskGuard struct {
+	Log          string   `json:"log"`
+	Runs         int      `json:"runs"`
+	Removals     int      `json:"removals"`
+	FreedKiB     int64    `json:"freed_kib"`
+	MinFreeKiB   *int64   `json:"min_free_before_kib"`
+	RemovedPaths []string `json:"removed_paths,omitempty"`
+}
+
+func readDiskGuard(state, path string, since, now time.Time) (diskGuard, error) {
+	if path == "" {
+		directory := state
+		if data, err := os.ReadFile(filepath.Join(state, "lock-dir")); err == nil && strings.TrimSpace(string(data)) != "" {
+			directory = strings.TrimSpace(string(data))
+		}
+		path = filepath.Join(directory, "disk-guard.jsonl")
+	}
+	guard := diskGuard{Log: path}
+	data, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return guard, nil
+	}
+	if err != nil {
+		return guard, err
+	}
+	runs := map[string]bool{}
+	for _, line := range strings.Split(string(data), "\n") {
+		var entry struct {
+			At         time.Time `json:"at"`
+			Path       string    `json:"path"`
+			SizeKiB    int64     `json:"size_kib"`
+			FreeBefore int64     `json:"free_before_kib"`
+		}
+		if strings.TrimSpace(line) == "" || json.Unmarshal([]byte(line), &entry) != nil || entry.At.Before(since) || entry.At.After(now) {
+			continue
+		}
+		runs[entry.At.String()] = true
+		guard.Removals++
+		guard.FreedKiB += entry.SizeKiB
+		if guard.MinFreeKiB == nil || entry.FreeBefore < *guard.MinFreeKiB {
+			value := entry.FreeBefore
+			guard.MinFreeKiB = &value
+		}
+		if len(guard.RemovedPaths) < 20 {
+			guard.RemovedPaths = append(guard.RemovedPaths, entry.Path)
+		}
+	}
+	guard.Runs = len(runs)
+	return guard, nil
 }

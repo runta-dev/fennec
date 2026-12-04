@@ -99,6 +99,9 @@ var budgets = []Budget{
 	{"build.push_to_installable_s", "build_pipeline", 600, 60, "s", "Build: push to installable package (p95, 24h)"},
 	{"build.warm_build_s", "build_pipeline", 300, 30, "s", "Build: warm-cache build (p95, 24h)"},
 	{"build.waiting_peak", "build_pipeline", 3, 1, "count", "Build: peak requests waiting for a package (24h)"},
+	// Jarvis internal disk under 15 GiB made the guard remove CI caches or
+	// DerivedData; more than six such runs a day means caches no longer fit.
+	{"build.disk_guard_runs", "build_pipeline", 6, 2, "count", "Build: Jarvis internal-disk guard cleanup runs (24h)"},
 
 	// Cloud computer-use / browser-use (FEN-712, cloud-local isolated profile)
 	{"computer_use.open_tab_ms", "computer_use", 100, 15, "ms", "Computer use: open CDP tab"},

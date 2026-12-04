@@ -63,11 +63,11 @@ func TestAgentCannotCloseOwnerRequest(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "resolved") {
 		t.Fatal("command closed an owner request", err)
 	}
-	prompt := RunPrompt(p, r, "fennec-terminal queue")
+	prompt := RunPrompt(p, r, "fennec-terminal thread")
 	if strings.Contains(prompt, "done \"<reason>\"") || !strings.Contains(prompt, "never close it yourself") {
 		t.Fatal(prompt)
 	}
-	if got := SteerPrompt(p, r, []Message{{Body: "and sunsets?"}}, "fennec-terminal queue"); strings.Contains(got, "<reason>") || !strings.Contains(got, "do not close it") {
+	if got := SteerPrompt(p, r, []Message{{Body: "and sunsets?"}}, "fennec-terminal thread"); strings.Contains(got, "<reason>") || !strings.Contains(got, "do not close it") {
 		t.Fatal(got)
 	}
 	if got, err := store.Complete(p.ID, r.Number, "calm-fox", "claude", "Rayleigh scattering.", NeedsYou); err != nil || got.Status != NeedsYou {
@@ -162,7 +162,7 @@ func TestAgentCloseWithPendingFollowUp(t *testing.T) {
 	}
 }
 
-func TestQueueReplyDoneCommand(t *testing.T) {
+func TestThreadReplyDoneCommand(t *testing.T) {
 	store, p, r := workingRun(t)
 	n := strconv.Itoa(r.Number)
 	var out bytes.Buffer
@@ -184,8 +184,8 @@ func TestQueueReplyDoneCommand(t *testing.T) {
 
 func TestRunPromptTellsWhenToClose(t *testing.T) {
 	_, p, r := workingRun(t)
-	got := RunPrompt(p, r, "fennec-terminal queue")
-	if !strings.Contains(got, "fennec-terminal queue reply "+p.ID+" "+strconv.Itoa(r.Number)+" claude calm-fox done \"<reason>\"") || !strings.Contains(got, "If you changed code, never close it") {
+	got := RunPrompt(p, r, "fennec-terminal thread")
+	if !strings.Contains(got, "`"+ShortCommand+" reply done \"<reason>\"`") || !strings.Contains(got, "fennec-terminal thread reply "+p.ID+" "+strconv.Itoa(r.Number)+" claude calm-fox resolved") || !strings.Contains(got, "If you changed code, never close it") {
 		t.Fatal(got)
 	}
 }
@@ -196,7 +196,7 @@ func TestRunPromptTellsWhenToClose(t *testing.T) {
 func TestFeedbackRequestClosesWithoutRelease(t *testing.T) {
 	s, p := feedbackStore(t)
 	r, _ := s.Request(p.ID, 1)
-	if prompt := RunPrompt(p, r, "fen queue"); !strings.Contains(prompt, "fen queue reply "+p.ID+" 1 claude calm-fox done \"<reason>\"") {
+	if prompt := RunPrompt(p, r, "fen thread"); !strings.Contains(prompt, ShortCommand+" reply done \"<reason>\"") {
 		t.Fatal(prompt)
 	}
 	got, err := s.Close(p.ID, 1, "calm-fox", "claude", "", "Not a bug: works as designed")
@@ -205,7 +205,10 @@ func TestFeedbackRequestClosesWithoutRelease(t *testing.T) {
 	}
 }
 
-func TestQueueReplyTooShortIsUsage(t *testing.T) {
+func TestThreadReplyTooShortIsUsage(t *testing.T) {
+	// Without a run handle: an agent's own FENNEC_THREAD_RUN would expand this
+	// short reply instead of rejecting it (FEN-828).
+	t.Setenv(RunHandleEnv, "")
 	store, p, r := workingRun(t)
 	err := AgentCommand(store.Home, []string{"reply", p.ID, strconv.Itoa(r.Number)}, strings.NewReader(""), &bytes.Buffer{})
 	if err == nil || !strings.Contains(err.Error(), "usage") {

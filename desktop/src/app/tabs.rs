@@ -281,7 +281,7 @@ impl FennecWindow {
         self.sessions = sessions;
         if let Some(Route::Session(root)) = &self.route {
             if !self.sessions.iter().any(|s| &s.address == root) {
-                // FEN-106: back to the queue, not into another terminal.
+                // FEN-106: back to the project, not into another terminal.
                 self.route = self.home_route();
             }
         }
@@ -313,7 +313,6 @@ impl FennecWindow {
                         && this.layout.pending.is_none()
                         && this.layout.selection.is_none()
                         && !this.layout.snapshot.is_null()
-                        && !crate::bench::old_idle()
                     {
                         return None;
                     }

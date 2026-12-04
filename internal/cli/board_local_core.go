@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"fennec/internal/runtime"
 )
 
 // One resident local-core connection per dispatcher; never rerun a mutation
@@ -40,7 +42,7 @@ func (c *boardLocalCore) call(ctx context.Context, method string, params any) (j
 	result, err := c.callLocked(ctx, method, params)
 	// A refused terminal.run created nothing, so asking once more is safe.
 	if errors.Is(err, errStaleCore) && method == "terminal.run" {
-		log.Printf("queue: restarting the local terminal core after an update (%v)", err)
+		log.Printf("thread scheduler: restarting the local terminal core after an update (%v)", err)
 		if restartErr := c.restart(ctx); restartErr != nil {
 			return nil, fmt.Errorf("%w; restart failed: %v", err, restartErr)
 		}
@@ -140,7 +142,7 @@ func (c *boardLocalCore) callLocked(ctx context.Context, method string, params a
 		fail()
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, runtime.HerdrQueryTimeout(method))
 	defer cancel()
 	select {
 	case <-ctx.Done():

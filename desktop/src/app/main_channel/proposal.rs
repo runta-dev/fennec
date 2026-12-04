@@ -25,6 +25,9 @@ impl FennecWindow {
     /// the agent's why, and for a thread proposal the lines it comes from
     /// (one short line each; the whole text is in the thread it names).
     pub(super) fn proposal_text(&self, key: &str, m: &board::MainMessage, p: &board::WatcherProposal) -> String {
+        if p.action == "logic" {
+            return m.body.trim().to_owned();
+        }
         let demand = p.demand.as_ref().filter(|_| p.action == "request");
         let title = proposal_title_in(p, crate::i18n::language());
         let mut text = if title.is_empty() { String::new() } else { format!("**{title}**\n\n") };
@@ -55,15 +58,10 @@ impl FennecWindow {
         window: &mut Window,
         cx: &Context<Self>,
     ) -> Vec<AnyElement> {
+        if matches!(p.action.as_str(), "agenda" | "logic") { return vec![]; }
         if p.action == "create" && matches!(p.state.as_str(), "started" | "stopped") {
             if p.state != "stopped" {
-                let project = project.to_owned();
-                let name = p.watcher.name.clone();
-                return vec![crate::app::mark_done::quiet_message_button(
-                    SharedString::from(format!("routine-open-{id}")), t("routine_open"), window,
-                ).on_click(cx.listener(move |this, _, window, cx| {
-                    this.open_ingestion(project.clone(), name.clone(), window, cx);
-                })).into_any_element()];
+                return vec![];
             }
             return vec![div()
                 .debug_selector(move || format!("proposal-state-{id}"))
@@ -145,22 +143,6 @@ impl FennecWindow {
                         this.decide_proposal(project.clone(), id, "approve", window, cx);
                     }))
             };
-            // FEN-477 (#716): an agenda card can also be closed without
-            // approving it: a quiet Ignore left of Approve.
-            if p.action == "agenda" {
-                let project = project.to_owned();
-                let forget = SharedString::from(format!("proposal-ignore-{id}"));
-                let ignore = crate::app::mark_done::quiet_message_button(forget.clone(), t("agenda_ignore"), window)
-                    .debug_selector(move || format!("proposal-ignore-{id}"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        crate::app::hover_fade::forget(&forget);
-                        this.decide_proposal(project.clone(), id, "ignore", window, cx);
-                    }));
-                out.push(ignore.into_any_element());
-                out.push(approve.into_any_element());
-                return out;
-            }
             out.push(reject.into_any_element());
             out.push(approve.into_any_element());
             return out;
@@ -179,8 +161,6 @@ impl FennecWindow {
             "closed" if decision => (false, "decision_closed", None),
             "closed" => (false, "decision_action_closed", None),
             "approved" | "auto" => (true, "proposal_approved", (p.action == "request").then(|| demand_ref(p, key)).flatten()),
-            "rejected" if p.action == "agenda" => (false, "agenda_answered", None),
-            "ignored" => (false, "agenda_ignored", None),
             "rejected" => (false, "proposal_rejected", None),
             _ => (false, "watcher_superseded", None),
         };
@@ -332,7 +312,7 @@ fn proposal_title_in(p: &board::WatcherProposal, language: &str) -> String {
             return d.title.trim().to_owned();
         }
     }
-    if matches!(p.action.as_str(), "create" | "update" | "retire" | "logic") {
+    if matches!(p.action.as_str(), "create" | "update" | "retire") {
         if let Some(title) = crate::app::ingestions::builtin_title_in(&p.watcher.name, language) {
             return title;
         }
@@ -381,12 +361,10 @@ mod tests {
         let han = |s: &str| s.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
         let builtins = [
             ("board-patrol", "board_patrol", "Board patrol"),
-            ("watcher-review", "watcher_review", "Routine review"),
             ("demand-review", "demand_review", "Demand review"),
             ("agenda", "agenda", "Agenda"),
-            ("agenda-align", "agenda_align", "Agenda alignment"),
         ];
-        for action in ["logic", "update", "create", "retire"] {
+        for action in ["update", "create", "retire"] {
             for (name, key, legacy_title) in builtins {
                 for stored_title in [legacy_title, ""] {
                     let p = crate::board::WatcherProposal {
@@ -442,8 +420,8 @@ mod tests {
     #[test]
     fn card_labels_are_the_apps_in_both_languages() {
         let keys = [
-            "watcher_retire", "watcher_keep", "watcher_approve", "watcher_reject", "proposal_approved", "agenda_answered",
-            "proposal_rejected", "proposal_failed", "watcher_superseded", "ingestion_stopped", "resolve", "resolved", "agenda_ignore", "agenda_ignored",
+            "watcher_retire", "watcher_keep", "watcher_approve", "watcher_reject", "proposal_approved",
+            "proposal_rejected", "proposal_failed", "watcher_superseded", "ingestion_stopped", "resolve", "resolved",
             "decision_approve", "decision_decline", "decision_declined", "decision_closed",
             "decision_action_done", "decision_action_later", "decision_action_deferred", "decision_action_closed",
         ];

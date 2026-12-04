@@ -28,12 +28,10 @@ import (
 // that a shell would read specially is let through.
 var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.?=&%-]*$`)
 
-// requestList is a queue's whole request list, a few hundred KB. It is read
+// requestList is a project's whole request list, a few hundred KB. It is read
 // on its own SSH channel: the resident server paces bulk output for terminals
 // that share the link, which took the list 2.3 s instead of 1.1 s (FEN-248).
-var requestList = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/requests(?:\?view=mobile)?$`)
-
-var knowledgeRead = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/knowledge/(index(?:/[0-9]+)?|doc/[A-Za-z0-9/_.%-]+)$`)
+var requestList = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/requests(?:\?[A-Za-z0-9_=&%-]+)?$`)
 
 // boardScript runs one board API call on the cloud computer, the way the
 // desktop app does there (`fennec-terminal board-call`); the body, if any,
@@ -59,9 +57,9 @@ func boardReadScript(path string) (string, error) {
 	return "bash -o pipefail -c '" + strings.ReplaceAll(command, "'", "'\\''") + "'", nil
 }
 
-// Board makes one call to the queue board on the cloud computer and returns
-// its JSON reply: projects, requests, threads, knowledge (internal/board
-// http.go has the API). Reads retry over a dropped link; changes never
+// Board makes one call to the board on the cloud computer and returns
+// its JSON reply: projects, requests, threads, the agenda
+// (internal/board http.go has the API). Reads retry over a dropped link; changes never
 // repeat a call whose outcome is unknown.
 func (s *Sessions) Board(method, path, body string) (out0 string, err error) {
 	defer func() { err = boardError(classify(err)) }()
@@ -70,7 +68,7 @@ func (s *Sessions) Board(method, path, body string) (out0 string, err error) {
 		var raw []byte
 		var err error
 		compressedScript := func(string) (string, error) { return boardReadScript(path) }
-		if path != "/v1/projects" && !requestList.MatchString(path) && !knowledgeRead.MatchString(path) {
+		if path != "/v1/projects" && !requestList.MatchString(path) {
 			raw, _, err = s.runRead(compressedScript)
 		} else {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -98,17 +96,6 @@ func (s *Sessions) Board(method, path, body string) (out0 string, err error) {
 	}
 	raw, _, err := s.runInput(script, input)
 	return string(raw), err
-}
-
-func BoardResponseWireSize(method string, data []byte) int {
-	if method != "GET" {
-		return len(data)
-	}
-	var compressed bytes.Buffer
-	writer := gzip.NewWriter(&compressed)
-	_, _ = writer.Write(boardwire.Encode(data))
-	_ = writer.Close()
-	return compressed.Len()
 }
 
 // boardError drops the command's "board-call: 409" prefix, leaving the
@@ -211,7 +198,7 @@ type BoardWatch struct {
 	closed  bool
 
 	// The request list kept from earlier streams (FEN-248): lists and token
-	// are the Sessions' cache and its account; project is the queue followed
+	// are the Sessions' cache and its account; project is the one followed
 	// and listed whether the app has its whole list from this stream yet.
 	lists   *boardLists
 	token   string
@@ -221,7 +208,7 @@ type BoardWatch struct {
 }
 
 // WatchBoard opens a board-watch stream: the board pushes changes to the
-// open queue (and thread) instead of the app reading the board again and
+// open project (and thread) instead of the app reading the board again and
 // again. Say what to watch with Follow. A cloud computer whose
 // fennec-terminal is older fails at once (Closed with a message); keep
 // polling then.
@@ -293,7 +280,7 @@ func (s *Sessions) WatchBoard(out BoardEvents) (out0 *BoardWatch, err error) {
 	return watch, nil
 }
 
-// Follow says what to watch: a queue, and a thread in it (0 for none).
+// Follow says what to watch: a project, and a thread in it (0 for none).
 func (w *BoardWatch) Follow(project string, thread int) error {
 	sub := map[string]any{"project": project, "thread": thread}
 	w.mu.Lock()
@@ -303,7 +290,7 @@ func (w *BoardWatch) Follow(project string, thread int) error {
 	}
 	w.thread = thread
 	if project != w.project {
-		// A new queue on this stream: what the phone kept of it, so the
+		// A new project on this stream: what the phone kept of it, so the
 		// cloud sends only the changes (FEN-248).
 		w.project, w.listed = project, false
 		if have := w.lists.have(w.token, project); have != nil {
@@ -323,7 +310,7 @@ func (w *BoardWatch) subscribe(sub map[string]any) error {
 	return err
 }
 
-// received keeps the followed queue's list up to date and returns the event
+// received keeps the followed project's list up to date and returns the event
 // for the app: a delta the app has no list for yet comes out as the whole
 // list (boardLists.apply).
 func (w *BoardWatch) received(line []byte) []byte {
@@ -337,7 +324,7 @@ func (w *BoardWatch) received(line []byte) []byte {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if event.Project != w.project {
-		return line // for a queue followed before; the app drops it
+		return line // for a project followed before; the app drops it
 	}
 	whole, ok := w.lists.apply(w.token, event, !w.listed && !event.Reset)
 	if !ok {

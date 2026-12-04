@@ -265,11 +265,12 @@ func dialTailnet(ctx context.Context, p paths, host string, port int) (net.Conn,
 
 // processConn is a net.Conn over a child process's stdin and stdout.
 type processConn struct {
-	command *exec.Cmd
-	reader  io.ReadCloser
-	writer  io.WriteCloser
-	stderr  *lockedBuffer
-	remote  *net.TCPAddr
+	closeOnce sync.Once
+	command   *exec.Cmd
+	reader    io.ReadCloser
+	writer    io.WriteCloser
+	stderr    *lockedBuffer
+	remote    *net.TCPAddr
 }
 
 // dialError is what the dialing process printed, once it has exited.
@@ -305,11 +306,14 @@ func (b *lockedBuffer) String() string {
 func (c *processConn) Read(b []byte) (int, error)  { return c.reader.Read(b) }
 func (c *processConn) Write(b []byte) (int, error) { return c.writer.Write(b) }
 func (c *processConn) Close() error {
-	c.writer.Close()
-	if c.command.Process != nil {
-		c.command.Process.Kill()
-	}
-	c.command.Wait()
+	c.closeOnce.Do(func() {
+		c.writer.Close()
+		c.reader.Close()
+		if c.command.Process != nil {
+			c.command.Process.Kill()
+		}
+		c.command.Wait()
+	})
 	return nil
 }
 func (c *processConn) LocalAddr() net.Addr              { return pipeAddr{} }

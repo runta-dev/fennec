@@ -152,7 +152,7 @@ func RefreshStory(path string) error {
 	start := bytes.LastIndex(page, []byte(opening))
 	end := bytes.LastIndex(page, []byte(closing))
 	if start < 0 || end < start+len(opening) || !bytes.Contains(page[:start], []byte(`<body class="story">`)) {
-		return fmt.Errorf("unrecognized Wrapped page")
+		return fmt.Errorf("unrecognized Year with Agents page")
 	}
 	start += len(opening)
 	js, err := assets.ReadFile("assets/story.js")

@@ -10,13 +10,13 @@ import (
 // the ask step. Change it here only.
 const (
 	// Title is the developer toggle, the panel entry and the consent header.
-	Title = "Your Agents Wrapped"
+	Title = "Your Year with Agents"
 	// Subtitle is the gray line under Title everywhere it appears.
-	Subtitle = "Look back on your year with agents"
+	Subtitle = "Look back on how you worked with agents"
 
 	// AskPrompt is the whole prompt sent to every asked agent. It carries no
 	// stats, dates, project names or logs.
-	AskPrompt = "You're writing a short note for this user's Agents Wrapped card, like signing a friend's greeting card.\n" +
+	AskPrompt = "You're writing a short note for this user's Year with Agents card, like signing a friend's greeting card.\n" +
 		"Say how it feels to work with them, in 1-2 warm sentences (at most 120 characters).\n" +
 		"Keep it general: no dates, numbers, project names, or code. Don't run tools or read files.\n" +
 		"Plain text, one line, no quotes or markdown. Say \"agent\", never \"AI\"."
@@ -34,7 +34,7 @@ const (
 	PromptClosed = "▸ See the prompt"
 	PromptOpen   = "▾ See the prompt"
 
-	// The desktop dialog's intro (Ke-approved wording; change a line here
+	// The desktop dialog's intro (approved wording; change a line here
 	// only). IntroLine1 is bold, IntroLine2 is followed inline by the
 	// collapsed Details disclosure, whose body is IntroDetails and then the
 	// per-agent paths list (SourceList). The arrow flips with the disclosure.
@@ -43,21 +43,20 @@ const (
 	IntroDetailsLabel  = "Details"
 	IntroDetailsClosed = "▸ " + IntroDetailsLabel
 	IntroDetailsOpen   = "▾ " + IntroDetailsLabel
-	IntroDetails       = "Only stats are used to build your Wrapped: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded."
+	IntroDetails       = "Only stats are used to build your Year with Agents: how many sessions, messages and active days, plus tokens and model names where available. Your words are never kept or uploaded."
 
 	// OpenButton and LaterButton are the consent page's buttons.
-	OpenButton  = "Open my Wrapped"
+	OpenButton  = "Open my Year with Agents"
 	LaterButton = "Not now"
 	// AskButton is the declined card's button that asks again.
 	AskButton = "Ask my agents"
 
 	// GeneratingTitle is the loading-state heading.
 	GeneratingTitle = "Generating…"
-	// SuccessTitle is the success state's headline; OpenAgainButton reopens the
-	// same page without a new run; DoneButton closes the dialog.
-	SuccessTitle    = "Your Wrapped is ready — opened in your browser"
-	OpenAgainButton = "Open again"
-	DoneButton      = "Done"
+	// SuccessTitle is the success state's headline; ReopenButton reopens the
+	// same page without a new run.
+	SuccessTitle = "Your Year with Agents is ready. Opened in your browser."
+	ReopenButton = "Open"
 	// RegenerateButton starts a fully fresh run from the consent page.
 	RegenerateButton = "Regenerate"
 	// RetryButton is the error-state primary action.
@@ -66,7 +65,7 @@ const (
 	ShowLogButton = "Show log"
 	// FallbackHint is the Terminal fallback line before the code chip.
 	FallbackHint    = "Or run this in Terminal:"
-	FallbackCommand = "fen wrapped"
+	FallbackCommand = "fen year"
 )
 
 // AgentToken stands for the display name of the agent being asked inside
@@ -108,7 +107,7 @@ var LoadingSteps = map[string]string{
 	StageDetect:  "Finding history",
 	StageCollect: "Collecting history",
 	StageAsk:     "Asking agents",
-	StageRender:  "Writing your Wrapped",
+	StageRender:  "Writing your Year with Agents",
 }
 
 var askIntro = []string{
@@ -159,8 +158,7 @@ type Copy struct {
 	Ask             string              `json:"ask"`
 	Generating      string              `json:"generating"`
 	Success         string              `json:"success"`
-	OpenAgain       string              `json:"open_again"`
-	Done            string              `json:"done"`
+	Reopen          string              `json:"reopen"`
 	Regenerate      string              `json:"regenerate"`
 	Retry           string              `json:"retry"`
 	ShowLog         string              `json:"show_log"`
@@ -190,7 +188,7 @@ func ConsentCopy() Copy {
 		AskLabel: AskLabel, AskSub: AskSub, PromptClosed: PromptClosed, PromptOpen: PromptOpen,
 		AskPrompt: AskPrompt,
 		Open:      OpenButton, Later: LaterButton, Ask: AskButton,
-		Generating: GeneratingTitle, Success: SuccessTitle, OpenAgain: OpenAgainButton, Done: DoneButton, Regenerate: RegenerateButton,
+		Generating: GeneratingTitle, Success: SuccessTitle, Reopen: ReopenButton, Regenerate: RegenerateButton,
 		Retry: RetryButton, ShowLog: ShowLogButton,
 		FallbackHint: FallbackHint, FallbackCommand: FallbackCommand,
 		LoadingLines: lines, LoadingSteps: steps, StepFormat: StepFormat,

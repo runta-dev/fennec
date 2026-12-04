@@ -22,17 +22,17 @@ All benchmarks run against a real-account-scale fixture generated from a copy of
   - `ios.post_login_first_screen_ms`: sign-in completion tap to interactive home screen with real-scale projects loaded.
 - **Interactive Views & Scroll** (in-process `UIHostingController` + `CATransaction.flush()` + `CADisplayLink` frame commit inside `Fennec.app` on iOS Simulator, 7 iterations after 1 warmup):
   - `ios.open_channel_cold_ms` / `ios.open_channel_warm_ms`: opening `RoutineChannelView` uncached vs warm cache.
-  - `ios.switch_project_ms`: switching between the two largest projects in `QueuesView`.
+  - `ios.switch_project_ms`: switching between the two largest projects in `ProjectsView`.
   - `ios.send_to_screen_ms` / `ios.send_to_server_ack_ms`: sending a message to optimistic on-screen render vs server confirmation reconciled.
   - `ios.open_thread_ms`: opening `RequestThreadView` to full thread messages rendered.
   - `ios.scroll_p95_frame_ms`, `ios.scroll_worst_frame_ms`, `ios.scroll_hitch_ratio_pct`: scrolling a long channel (up to 160 rich markdown messages) while `CADisplayLink` measures every frame interval against the 16.7 ms (60 Hz) budget.
   - `ios.open_roadmap_ms`: opening Roadmap (`AgendaView`).
-  - `ios.open_settings_ms`: opening Project Settings (`QueueSettingsView`).
+  - `ios.open_settings_ms`: opening Project Settings (`ProjectSettingsView`).
   - `ios.form_submit_ms`: submitting an inline `MessageFormView` to settled confirmation state.
-  - `ios.foreground_refresh_ms`: foreground return `QueueStore.refresh()` to updated home list frame commit.
+  - `ios.foreground_refresh_ms`: foreground return `ProjectStore.refresh()` to updated home list frame commit.
 
 ### Network Operations (`ios/FennecTests/IOSPerformanceBenchmarkTests.swift`)
-- **Normal profile** (11 iterations after 1 warmup, pure iOS `QueueStore` decode + state merge + transport):
+- **Normal profile** (11 iterations after 1 warmup, pure iOS `ProjectStore` decode + state merge + transport):
   - `ios.net_project_list_ms`, `ios.net_channel_first_page_ms`, `ios.net_channel_older_page_ms`, `ios.net_thread_list_ms`, `ios.net_thread_detail_ms`, `ios.net_send_message_ms`, `ios.net_status_change_ms`.
 - **Weak 3G profile** (5 iterations after 1 warmup, deterministic Network Link Conditioner 3G model: 150 ms RTT, 100 KB/s bandwidth cap, ±15 ms jitter):
   - `ios.net_weak_project_list_ms`, `ios.net_weak_channel_page_ms`, `ios.net_weak_thread_list_ms`, `ios.net_weak_thread_detail_ms`, `ios.net_weak_send_message_ms`, `ios.net_weak_status_change_ms`.
@@ -58,7 +58,7 @@ Long threads render visible messages with `LazyVStack` and explicit scroll-posit
 ## System keyboard and Return to compositor pixels (FEN-674)
 
 The inventory is now **31 guarded metrics**. The original 29 budgets and workloads
-are unchanged. Their `ios.send_to_screen_ms` starts at `QueueStore.reply`, not at
+are unchanged. Their `ios.send_to_screen_ms` starts at `ProjectStore.reply`, not at
 a system keyboard event, and therefore does not cover Return dispatch.
 
 | Metric | Samples | P95 budget | Regression slack |
@@ -143,10 +143,10 @@ OS/Xcode, UTC sample timestamps, fixture workload and measurement boundary.
 The local-rendering test has no remote server/provider/region; client location
 and ISP are explicitly unknown. Do not report it as WAN or physical-device latency.
 
-The 04:30 (UTC+8) timer runs the new suite after the existing suites. The existing
-`ios-perf-guard-nightly` Routine consumes the same `status.txt` and automatically
-opens repair requests for budget failures, missing samples or sustained
-regressions. Worker exclusion covers the shared fixture/output paths. Harness
+The on-demand runner runs the new suite after the existing suites. FEN-936
+disables the 04:30 (UTC+8) timer; old `status.txt` reports describe their recorded
+commit and measurement window, not current main. Worker exclusion covers the
+shared fixture/output paths. Harness
 failures now write `FAIL` instead of leaving a stale previous `PASS`.
 The native-framework cache key includes `mobile`, shared `internal` packages,
 `third_party`, `go.mod` and `go.sum`; changing shared Go code cannot silently
@@ -167,9 +167,9 @@ Evaluated by `scripts/ios-perf-guard/judge.go`:
 - **Workload growth (`workload`, FEN-835)**: the nightly fixture is regenerated from the live board, so a regression can come from more data rather than slower code. Before judging, `nightly.sh` asks `judge -dry` for each two-run regression's last good commit (`since`) and measures that commit on the same fixture (results in `raw/<run>/ab-<sha>/`). A regression stays a failure only when the new median is still `> 20%` and over the slack above the old commit's median. Otherwise it is listed under "Workload growth" in `latest.md` (`GROWTH` in the table, `workload_growth=` in `status.txt`) and does not fail the run; the metric's baseline restarts at that run. Budgets are never relaxed: a p95 over budget fails regardless. If the old commit produces no samples, the regression stays a failure with the A/B note.
 - **Missing metric (`missing`)**: fails if any expected metric has zero samples.
 
-## 4. Nightly Guard & Result Files
+## 4. On-demand Guard & Result Files
 
-Runs nightly on the cloud computer via `ios-perf-guard.timer` (`04:30 UTC+8`), executing on Jarvis's dedicated `FennecPerfGuard` iPhone 18 Pro Simulator clone via `scripts/ios-perf-guard/nightly.sh`.
+Runs on demand on the cloud computer, executing on Jarvis's dedicated `FennecPerfGuard` iPhone 18 Pro Simulator clone via `scripts/ios-perf-guard/nightly.sh`. FEN-936 disables `ios-perf-guard.timer`; reproducible service/timer definitions and retirement instructions live in `deploy/perf-guard/`.
 
 Results are stored in `~/.fen/ios-perf-guard/` on the cloud computer:
 - `status.txt`: single-line summary (`PASS | ...` or `FAIL | ...`) suitable for a Routine monitor.

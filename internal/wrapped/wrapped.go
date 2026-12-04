@@ -1,4 +1,4 @@
-// Package wrapped builds "fen wrapped": a local, numbers-only year in review
+// Package wrapped builds "fen year": a local, numbers-only year in review
 // of the person's own coding-agent use. It reads the agents' local logs and
 // never the network. The output holds counts, dates, hour/weekday/month
 // labels, model names, agent and persona enums, and fixed card copy; never
@@ -106,7 +106,7 @@ type Stats struct {
 	weekday     [7]int
 }
 
-// Report is the whole "fen wrapped" output.
+// Report is the whole "fen year" output.
 type Report struct {
 	Year    int              `json:"year"`
 	Agents  map[string]Stats `json:"agents"`
@@ -124,9 +124,6 @@ type Report struct {
 	Story *Story `json:"story,omitempty"`
 	// Highlights are the persona card's top local stats (see highlights.go).
 	Highlights []Highlight `json:"highlights,omitempty"`
-	// LongForm is the median length of the typed messages (see longform.go),
-	// counts only, never message text.
-	LongForm *LongForm `json:"long_form,omitempty"`
 	// personaIn and highlightIn hold session-derived inputs, never output.
 	personaIn   PersonaInput
 	highlightIn highlightInput
@@ -158,8 +155,6 @@ type session struct {
 	project              string       // hash of the working folder, in memory only
 	userTimes            []int64      // when each userWords message was sent
 	userUnits            []int        // each message's length in Units
-	typedUnits           []int        // typed messages kept for the Long-form writer card (units only)
-	typedPastes          int          // obvious pastes left out of typedUnits
 	tokens               []tokenEvent // this session's share of the token total
 	excluded             bool         // true when this session is an ask's own
 }
@@ -333,7 +328,6 @@ func Collect(home string, opt Options) Report {
 	}
 	report.personaIn = messageAxes(all.sessions, opt.Location)
 	report.highlightIn = highlightInputs(tagged, opt.Location)
-	report.LongForm = computeLongForm(all.sessions)
 	report.Highlights = computeHighlights(report)
 	report.Persona = Choose(PersonaInputFrom(report))
 	report.Cards = buildCards(report)

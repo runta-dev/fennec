@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"strings"
 	"unicode/utf8"
 
@@ -35,7 +34,7 @@ type Event struct {
 	Data        any          `json:"data,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 	// Messages are the outside messages for the project's external
-	// history (FEN-795); the queue service records them.
+	// history (FEN-795); the thread service records them.
 	Messages []board.ExternalMessage `json:"messages,omitempty"`
 }
 
@@ -92,42 +91,4 @@ func longestRun(s string, c rune) int {
 		}
 	}
 	return best
-}
-
-// UpdateWatchersConnection updates the connection state and note of one or more
-// Monitors in the board store, skipping writes when already up to date.
-func UpdateWatchersConnection(home, project string, watchers []string, state, note string) {
-	home = strings.TrimSpace(home)
-	project = strings.TrimSpace(project)
-	if home == "" || project == "" {
-		return
-	}
-	store := board.Store{Home: home}
-	file, err := store.Watchers(project)
-	if err != nil {
-		return
-	}
-	byName := make(map[string]board.Watcher, len(file.Watchers))
-	for _, w := range file.Watchers {
-		byName[w.Name] = w
-	}
-	for _, name := range watchers {
-		name = strings.TrimSpace(name)
-		if name == "" {
-			continue
-		}
-		existing, ok := byName[name]
-		if !ok {
-			continue
-		}
-		if existing.Connection == state && existing.ConnectionNote == note {
-			continue
-		}
-		if _, err := store.UpdateWatcher(project, name, func(w *board.Watcher) {
-			w.Connection = state
-			w.ConnectionNote = note
-		}); err != nil {
-			log.Printf("monitorutil: update watcher %s/%s connection=%s: %v", project, name, state, err)
-		}
-	}
 }

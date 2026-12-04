@@ -39,7 +39,7 @@ struct ModelOrderList: Decodable, Equatable {
 /// which is saved on the cloud computer for every project. The model the
 /// last reply ran on is marked "In use".
 struct ModelOrderSection: View {
-    @Environment(QueueStore.self) private var queues
+    @Environment(ProjectStore.self) private var projectStore
     @State private var list: ModelOrderList?
     @State private var failed = false
     private let rowHeight: CGFloat = 56
@@ -104,7 +104,7 @@ struct ModelOrderSection: View {
 
     private func load() async {
         do {
-            list = try await queues.modelOrder()
+            list = try await projectStore.modelOrder()
             failed = false
         } catch {
             failed = list == nil
@@ -119,7 +119,7 @@ struct ModelOrderSection: View {
         let order = shown.models.map(\.provider)
         Task {
             do {
-                let saved = try await queues.saveModelOrder(order)
+                let saved = try await projectStore.saveModelOrder(order)
                 if list?.models.map(\.provider) == order { list = saved }
             } catch {
                 if list?.models.map(\.provider) == order { list = previous }

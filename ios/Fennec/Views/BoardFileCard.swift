@@ -73,7 +73,7 @@ final class AttachmentAudio {
 }
 
 struct BoardFileCard: View {
-    @Environment(QueueStore.self) private var queues
+    @Environment(ProjectStore.self) private var projectStore
     var attachment: BoardAttachment
     @State private var audio = AttachmentAudio.shared
     @State private var previewURL: URL?
@@ -88,14 +88,14 @@ struct BoardFileCard: View {
         Button {
             Task {
                 if attachment.isAudio {
-                    await audio.toggle(attachment.id) { try await queues.cachedAttachment(attachment) }
+                    await audio.toggle(attachment.id) { try await projectStore.cachedAttachment(attachment) }
                 } else {
                     loading = true
                     defer { loading = false }
                     do {
-                        let url = try await queues.cachedAttachment(attachment)
+                        let url = try await projectStore.cachedAttachment(attachment)
                         failed = false
-                        if ["html", "htm", "txt", "csv", "json", "md", "log"].contains(url.pathExtension.lowercased()) { webURL = url }
+                        if TextPreview.isWebOrTextFile(url: url, mime: attachment.media_type) { webURL = url }
                         else { previewURL = url }
                     } catch { failed = true }
                 }
@@ -106,8 +106,13 @@ struct BoardFileCard: View {
                     .font(.system(size: 22)).foregroundStyle(Theme.fg2)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(name).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                    Text(selected && audio.duration > 0 ? "\(time(audio.elapsed)) / \(time(audio.duration))" : ByteCountFormatter.string(fromByteCount: attachment.size, countStyle: .file))
-                        .font(.system(size: 11.5)).foregroundStyle(Theme.fg3)
+                    if selected && audio.duration > 0 {
+                        Text("\(time(audio.elapsed)) / \(time(audio.duration))")
+                            .font(.system(size: 11.5)).foregroundStyle(Theme.fg3)
+                    } else if attachment.size > 0 {
+                        Text(ByteCountFormatter.string(fromByteCount: attachment.size, countStyle: .file))
+                            .font(.system(size: 11.5)).foregroundStyle(Theme.fg3)
+                    }
                     if failed || (selected && audio.failed) {
                         Text(L10n.text("ios.preview_retry")).font(.caption).foregroundStyle(Theme.fg2)
                     }

@@ -2,7 +2,7 @@
 use super::*;
 use crate::i18n::tf;
 
-fn message_content(source: &str) -> (String, Vec<String>) {
+pub(super) fn message_content(source: &str) -> (String, Vec<String>) {
     use markdown::mdast::Node;
     fn visit(node: &Node, text: &mut String, links: &mut Vec<String>) {
         let url = match node {
@@ -53,9 +53,9 @@ pub(super) const LOCAL_SHELL: &str = "local-shell";
 pub(super) enum Target {
     Project(String),
     Terminal { session: String, tab: String },
-    /// A request card in a queue column (FEN-5).
+    /// A request card in a project's request list (FEN-5).
     Request { project: String, number: u64 },
-    /// Right-click with text selected in a thread or knowledge page (THI-169).
+    /// Right-click with text selected in a thread (THI-169).
     Text(String),
     /// FEN-366: a channel message (right-click, or its tray's "…").
     Message { id: u64, text: String },
@@ -453,7 +453,7 @@ impl FennecWindow {
     /// answers, every agent Fennec runs.
     pub(super) fn open_new_session_menu(&mut self, position: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let agents = self.rail_agents.clone().unwrap_or_else(|| {
-            ["claude", "codex", "kimi", "zcode", "agy", "opencode", "cursor", "grok", "pi"].map(str::to_owned).to_vec()
+            ["claude", "agy", "codex", "kimi", "zcode", "opencode", "cursor", "grok", "pi"].map(str::to_owned).to_vec()
         });
         self.open_context_menu(Target::NewSession(agents), position, window, cx);
         let Some(scope) = self.board_scope.clone() else { return };
@@ -604,7 +604,7 @@ impl FennecWindow {
         }
         self.projects[pos].archived = archived;
         if archived
-            && matches!(&self.route, Some(Route::Project(p) | Route::Settings(p, _) | Route::Knowledge(p) | Route::Integrations(p)) if p == &id)
+            && matches!(&self.route, Some(Route::Project(p) | Route::Settings(p, _)) if p == &id)
         {
             self.settings = Default::default();
             if let Some(home) = self.home_route() {
@@ -656,10 +656,10 @@ impl FennecWindow {
         if crate::preview::active() {
             return;
         }
-        let Some(queue) = self.projects.iter().find(|p| p.id == project) else {
+        let Some(entry) = self.projects.iter().find(|p| p.id == project) else {
             return;
         };
-        let reference = format!("{}-{number}", queue.key);
+        let reference = format!("{}-{number}", entry.key);
         let request_title = self
             .requests
             .get(&project)
@@ -778,9 +778,9 @@ impl FennecWindow {
                 .bg(c("popover"))
                 .border_1()
                 .border_color(c("border"))
+                .child(canvas(|_, _, _| {}, |bounds, _, window, _| super::computer::occlude_menu(Some(bounds), window)).absolute().inset_0())
                 .when(live, |d| {
                     d.occlude()
-                        .child(canvas(|_, _, _| {}, |bounds, _, window, _| super::computer::occlude_menu(Some(bounds), window)).absolute().inset_0())
                         .on_mouse_down_out(
                             cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)),
                         )
@@ -873,9 +873,9 @@ impl FennecWindow {
             .border_1()
             .border_color(c("f_text").opacity(0.08))
             .shadow_lg()
+            .child(canvas(|_, _, _| {}, |bounds, _, window, _| super::computer::occlude_menu(Some(bounds), window)).absolute().inset_0())
             .when(live, |d| {
                 d.occlude()
-                    .child(canvas(|_, _, _| {}, |bounds, _, window, _| super::computer::occlude_menu(Some(bounds), window)).absolute().inset_0())
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| this.dismiss_context_menu(false, cx)))
             })
             .children(menu.items.iter().enumerate().map(|(index, item)| {

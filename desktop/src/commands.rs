@@ -10,12 +10,6 @@ use std::sync::Mutex;
 #[serde(tag = "command", rename_all = "kebab-case")]
 pub enum Command {
     Preview { url: String },
-    /// Focus the New Request box, holding the catalog's `desktop.<starter>`
-    /// text when the box is empty (JAR-13: Add my own agent).
-    NewRequest {
-        #[serde(default)]
-        starter: String,
-    },
 }
 
 static RECEIVER: Mutex<Option<async_channel::Receiver<Command>>> = Mutex::new(None);
@@ -63,15 +57,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parses_new_request() {
+    fn parses_preview_and_ignores_unknown() {
         assert_eq!(
-            parse(r#"{"command":"new-request","starter":"add_own_agent_draft"}"#),
-            Some(Command::NewRequest { starter: "add_own_agent_draft".into() })
+            parse(r#"{"command":"preview","url":"http://localhost:47823/p/1"}"#),
+            Some(Command::Preview { url: "http://localhost:47823/p/1".into() })
         );
-        assert_eq!(
-            parse(r#"{"command":"new-request"}"#),
-            Some(Command::NewRequest { starter: String::new() })
-        );
+        assert_eq!(parse(r#"{"command":"new-request"}"#), None);
         assert_eq!(parse(r#"{"command":"other"}"#), None);
         assert_eq!(parse("not json"), None);
     }

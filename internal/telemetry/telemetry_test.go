@@ -20,10 +20,11 @@ import (
 )
 
 type schemaFile struct {
-	Schema int                 `json:"schema"`
-	Common map[string]string   `json:"common"`
-	Enums  map[string][]string `json:"enums"`
-	Events map[string]struct {
+	Schema  int                 `json:"schema"`
+	Common  map[string]string   `json:"common"`
+	Routing map[string]string   `json:"routing"`
+	Enums   map[string][]string `json:"enums"`
+	Events  map[string]struct {
 		Fields map[string]string `json:"fields"`
 	} `json:"events"`
 }
@@ -50,7 +51,9 @@ func checkEvent(t *testing.T, s schemaFile, e map[string]any) {
 		t.Fatalf("event %q is not in the schema", name)
 	}
 	for field, value := range e {
-		if _, common := s.Common[field]; common {
+		_, common := s.Common[field]
+		_, routing := s.Routing[field]
+		if common || routing {
 			if values, isEnum := s.Enums[field]; isEnum && !slices.Contains(values, value.(string)) {
 				t.Fatalf("%s.%s = %v is not a schema value", name, field, value)
 			}
@@ -128,9 +131,13 @@ func TestEventsMatchSchema(t *testing.T) {
 	Operation("preparation", time.Now(), context.DeadlineExceeded, Fields{"attempts": 2})
 	RecordFrom("desktop", "operation_finished", Fields{"op": "channel_open", "outcome": "ok", "duration_ms": 120})
 	Record("preparation_failed", Fields{"step": "install_agents", "error": "remote_command", "exit_code": 1, "retrying": true, "attempts": 1, "reason": "exit 1 at /Users/alice/repo"})
+	// FEN-902: credential import result and the owner's no-model notice.
+	Lifecycle("credential_import", time.Now(), nil, Fields{"step": "no_credentials", "accounts": 0, "magpie": false})
+	Lifecycle("owner_notice", time.Now(), nil, Fields{"step": "no_model"})
+	Lifecycle("owner_wake_failed", time.Now(), noModel{}, nil)
 	Flush(context.Background())
 	events := r.take()
-	if len(events) != 7 {
+	if len(events) != 10 {
 		t.Fatalf("got %d events", len(events))
 	}
 	id, _ := os.ReadFile(filepath.Join(home, ".config/fennec/telemetry-id"))
@@ -145,6 +152,9 @@ func TestEventsMatchSchema(t *testing.T) {
 	}
 	if _, leaked := events[6]["reason"]; leaked {
 		t.Fatalf("free text sent: %v", events[6])
+	}
+	if events[7]["step"] != "no_credentials" || events[7]["accounts"] != float64(0) || events[8]["step"] != "no_model" || events[9]["error"] != "no_model" {
+		t.Fatalf("FEN-902 events: %v %v %v", events[7], events[8], events[9])
 	}
 	if events[2]["error"] != "http_5xx" || events[4]["outcome"] != "timeout" || events[5]["client"] != "desktop" {
 		t.Fatalf("kinds: %v %v %v", events[2], events[4], events[5])
@@ -330,3 +340,68 @@ func TestSignedInEventsCarryTheAccountID(t *testing.T) {
 		}
 	}
 }
+
+func TestEnvRouting(t *testing.T) {
+	for _, tc := range []struct {
+		in, want string
+	}{
+		{"", "prod"},
+		{"production", "prod"},
+		{"prod", "prod"},
+		{"https://api.runta.com", "prod"},
+		{"integration", "integration"},
+		{"int", "integration"},
+		{"https://api.runta.xyz", "integration"},
+		{"https://api.runta.xyz/", "integration"},
+		{"api.runta.xyz", "integration"},
+		{"https://custom.example.com", "prod"},
+	} {
+		if got := EnvFromAPI(tc.in); got != tc.want {
+			t.Fatalf("EnvFromAPI(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+
+	r, home := setup(t)
+	if err := os.MkdirAll(filepath.Join(home, ".config/fennec"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(home, ".config/fennec/settings.json"), []byte(`{"environment":"integration"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	Record("app_started", nil)
+	SetEnv("https://api.runta.com")
+	Record("app_started", nil)
+	SetEnv("https://api.runta.xyz")
+	RecordFrom("desktop", "app_started", nil)
+	Flush(context.Background())
+	events := r.take()
+	if len(events) != 3 {
+		t.Fatalf("events: %v", events)
+	}
+	want := []string{"integration", "prod", "integration"}
+	s := loadSchema(t)
+	for i, e := range events {
+		checkEvent(t, s, e)
+		if got, _ := e["env"].(string); got != want[i] {
+			t.Fatalf("event %d env = %q, want %q", i, got, want[i])
+		}
+	}
+
+	// Cloud sender reads env from synced CloudPreferences.
+	cloudHome := t.TempDir()
+	if err := SaveCloudPreferences(cloudHome, CloudPreferences{Enabled: true, Env: "integration", SourceID: newID()}); err != nil {
+		t.Fatal(err)
+	}
+	Configure(Options{Home: cloudHome, Client: "cloud", Version: "0.5.40", URL: global.url, Cloud: true})
+	Record("app_started", nil)
+	Flush(context.Background())
+	cloudEvents := r.take()
+	if len(cloudEvents) != 1 || cloudEvents[0]["env"] != "integration" {
+		t.Fatalf("cloud events: %v", cloudEvents)
+	}
+}
+
+type noModel struct{}
+
+func (noModel) Error() string         { return "no model" }
+func (noModel) TelemetryKind() string { return "no_model" }

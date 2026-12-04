@@ -63,7 +63,6 @@ fn supported(action: &str) -> bool {
         || matches!(
             action,
             "app.settings"
-                | "app.knowledge"
                 | "tab.new"
                 | "tab.close"
                 | "tab.next"
@@ -96,7 +95,6 @@ pub const DEFAULTS: &str = r#"{
         "ctrl-tab": "tab.next", "ctrl-shift-tab": "tab.prev",
         "cmd-shift-]": "tab.next", "cmd-shift-[": "tab.prev", "cmd-p": "mod.open:picker",
         "cmd-[": "history.back", "cmd-]": "history.forward",
-        "cmd-shift-k": "app.knowledge",
         "cmd-1": "project.select:1", "cmd-2": "project.select:2", "cmd-3": "project.select:3",
         "cmd-4": "project.select:4", "cmd-5": "project.select:5", "cmd-6": "project.select:6",
         "cmd-7": "project.select:7", "cmd-8": "project.select:8", "cmd-9": "project.select:9",
@@ -144,7 +142,7 @@ pub fn install_user(cx: &mut App) {
 pub fn install(bindings: Bindings, cx: &mut App) {
     let Bindings { global, terminal } = bindings;
     let _ = ACTIVE.set(global.clone());
-    // Copy what is selected in thread and knowledge text; terminals and inputs bind their own.
+    // Copy what is selected in thread text; terminals and inputs bind their own.
     cx.bind_keys([KeyBinding::new(
         if cfg!(target_os = "macos") { "cmd-c" } else { "ctrl-c" },
         gpui_base::input::Copy,

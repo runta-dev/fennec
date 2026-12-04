@@ -50,12 +50,18 @@ function gatewayProviderIconSpec(provider) {
     xai: { src: 'icons/xai.svg', mono: true },
     grok: { src: 'icons/xai.svg', mono: true },
     agy: { src: 'icons/antigravity-color.svg', mono: false },
-    inkwell: { src: 'icons/inkwell.svg', mono: true },
     devin: { src: 'icons/devin.svg', mono: false },
     copilot: { src: 'icons/copilot-color.svg', mono: false },
     'github-copilot': { src: 'icons/copilot-color.svg', mono: false },
     opencode: { src: 'icons/opencode.svg', mono: true },
     pi: { src: 'icons/pi.svg', mono: true },
+    workbuddy: { src: 'icons/workbuddy-color.svg', mono: false },
+    commandcode: { src: 'icons/commandcode.svg', mono: true },
+    qoder: { src: 'icons/qoder.svg', mono: true },
+    zed: { src: 'icons/zed.svg', mono: true },
+    factory: { src: 'icons/factory.svg', mono: true },
+    mimo: { src: 'icons/mimocode.svg', mono: true },
+    kiro: { src: 'icons/kiro-color.svg', mono: false },
     magpie: { src: 'icons/magpie.svg', mono: true },
     group: { src: 'icons/magpie.svg', mono: true },
     auto: { src: 'icons/magpie.svg', mono: true }
@@ -149,6 +155,8 @@ function tab(name) {
     document.querySelector('#session-output').textContent='';
   }
   if (name === "account") send("load-billing");
+  if (name === "providers") { send("load-providers"); loadProviderManagement(); }
+  document.querySelector('.header-login').setAttribute('aria-pressed', String(name === 'account'));
   if (name === "computers") send("load-metrics");
   if (name === "notifications") window.onNotificationsShown?.();
   document.querySelector('#settings').classList.toggle('active', name === 'preferences');
@@ -163,6 +171,85 @@ function tab(name) {
   syncTabIndicator();
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(syncTabIndicator);
 }
+let providerUsage = null;
+const expandedProviders = new Set();
+window.renderProvidersLoading = () => {
+  if (!providerUsage) {
+    document.querySelector('#providers-status').hidden = false;
+    document.querySelector('#providers-status').textContent = translate('[[i18n:ui.loading]]');
+  }
+};
+window.renderProviders = value => {
+  if (Array.isArray(value?.providers)) providerUsage = value;
+  const providers = providerUsage?.providers || [];
+  const status = document.querySelector('#providers-status');
+  status.hidden = providers.length > 0 && !value?.error;
+  status.textContent = translate(value?.error ? '[[i18n:ui.providers_unavailable]]' : '[[i18n:ui.providers_empty]]');
+  const list = document.querySelector('#provider-list');
+  const focused = list.contains(document.activeElement) ? document.activeElement.closest('[data-provider]')?.dataset.provider : null;
+  const addFocus = providerAddSheet?.contains(document.activeElement) ? document.activeElement : null;
+  const addSelection = addFocus?.matches('input') ? [addFocus.selectionStart, addFocus.selectionEnd] : null;
+  list.replaceChildren();
+  const groups = new Map();
+  const configured = providerManagement ? new Set(providerManagement.providers.map(provider => provider.id)) : null;
+  for (const account of providers) {
+    if (configured && !configured.has(account.provider)) continue;
+    if (!groups.has(account.provider)) groups.set(account.provider, []);
+    groups.get(account.provider).push(account);
+  }
+  for (const provider of providerManagement?.providers || []) {
+    const key = providerUsageKey(provider);
+    if (!groups.has(key)) groups.set(key, [{provider:key, name:provider.name, windows:[]}]);
+  }
+  document.querySelector('#provider-count').textContent = groups.size;
+  status.hidden = groups.size > 0 && !value?.error;
+  const remaining = left => translate('[[i18n:ui.provider_remaining]]').replace('{percent}', Math.round(Math.max(0, Math.min(100, left))));
+  for (const [provider, accounts] of groups) {
+    const row = document.createElement('div');row.className = 'provider-row';
+    const head = document.createElement('button');head.type = 'button';head.className = 'agent-head provider-head';head.dataset.provider = provider;
+    head.setAttribute('aria-expanded', String(expandedProviders.has(provider)));
+    const spec = providerIconSpec(provider);
+    const icon = document.createElement(spec.src ? 'img' : 'span');
+    icon.className = spec.src ? 'agent-icon' : 'provider-placeholder';
+    if (spec.src) { icon.src = spec.src;icon.alt = '';icon.draggable = false; }
+    else icon.innerHTML = GENERIC_PROVIDER_SVG;
+    const managed = (providerManagement?.providers || []).filter(item => providerUsageKey(item) === provider);
+    const identity = providerRowIdentity(managed[0], accounts[0].name || provider);
+    const arrow = document.createElement('span');arrow.className = 'chevron';arrow.innerHTML = chevron;
+    head.append(icon, identity, arrow);
+    const detail = document.createElement('div');detail.className = 'provider-detail';detail.hidden = !expandedProviders.has(provider);
+    for (const account of accounts) {
+      const title = document.createElement('div');title.className = 'provider-account';title.textContent = [account.account, account.plan].filter(Boolean).join(' · ') || account.name;detail.append(title);
+      if (account.error || !(account.windows || []).length) {
+        const message = document.createElement('p');message.className = 'runtime-note';message.textContent = translate(account.error ? '[[i18n:ui.provider_account_unavailable]]' : '[[i18n:ui.provider_unknown]]');detail.append(message);
+      }
+      for (const window of account.windows || []) {
+        if (!Number.isFinite(window.left)) continue;
+        const line = document.createElement('div');line.className = 'provider-window';
+        const label = document.createElement('span');label.textContent = window.name;
+        const amount = document.createElement('span');amount.textContent = remaining(window.left);line.append(label, amount);detail.append(line);
+        if (window.resets_at) {
+          const date = new Date(window.resets_at);
+          if (Number.isFinite(date.getTime()) && date.getFullYear() > 2000) {
+            const reset = document.createElement('div');reset.className = 'provider-reset';reset.textContent = translate('[[i18n:ui.provider_resets]]').replace('{time}', date.toLocaleString(language, {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}));detail.append(reset);
+          }
+        }
+      }
+    }
+    appendProviderManagement(detail, provider);
+    head.onclick = () => {
+      const open = detail.hidden;detail.hidden = !open;head.setAttribute('aria-expanded', String(open));
+      if (open) expandedProviders.add(provider);else expandedProviders.delete(provider);
+    };
+    row.append(head, detail);list.append(row);
+    if (focused === provider) head.focus({preventScroll:true});
+  }
+  appendProviderAdd(list);
+  if (addFocus?.isConnected) {
+    addFocus.focus({preventScroll:true});
+    if (addSelection) addFocus.setSelectionRange(...addSelection);
+  }
+};
 const tabNavigation=document.querySelector('nav');
 const tabIndicator=document.createElement('span');tabIndicator.className='tab-indicator';tabIndicator.setAttribute('aria-hidden','true');
 tabIndicator.style.transition='none';tabNavigation.prepend(tabIndicator);
@@ -203,7 +290,8 @@ window.addEventListener('keydown', event => {
 document.addEventListener('click', event => {
   if (event.target.closest('.login')) send('login');
   if (event.target.closest('.header-login.account-link')) {
-    userMenu.hidden = !userMenu.hidden;
+    userMenu.hidden = true;
+    tab('account');
     return;
   }
   if (!event.target.closest('#user-menu')) userMenu.hidden = true;
@@ -235,6 +323,7 @@ window.openAgentsTab = id => {
 };
 
 window.renderAgents = agents => {
+  agents = (agents || []).filter(agent => agent && agent.cloudSupported);
   detectedAgents = agents;
   if (agentFoldTimer !== null || agentLocationTimer !== null || agentEffortEditing || modelSaving) { pendingAgentRender = true; return; }
   const list = document.querySelector('#agent-list');
@@ -278,21 +367,9 @@ window.renderAgents = agents => {
     // agy only uses its own (the Mac's) Google sign-in: through Magpie it would be a
     // reverse proxy of Google's Gemini service, which can get the account suspended.
     const nativeOnly = configAgent === 'cursor' || configAgent === 'agy';
-    // inkwell has no account and no Magpie switch: it uses the model its own
-    // config names, which Fennec points at the Magpie gateway on first launch.
-    const plainAgent = configAgent === 'inkwell';
-    const nativeModelPicker = !['cursor','grok','opencode','agy','inkwell'].includes(configAgent);
-    // Magpie can be on in Settings yet turned off for this agent alone.
-    const magpieAvailable = magpieEnabled && !nativeOnly && !plainAgent;
+    const nativeModelPicker = !['cursor','grok','opencode','agy'].includes(configAgent);
+    const magpieAvailable = magpieEnabled && !nativeOnly;
     const agentMagpie = magpieAvailable && !magpieOffAgents.has(configAgent);
-    if(!agent.cloudSupported){
-      head.disabled=true;
-      head.removeAttribute('aria-expanded');head.removeAttribute('aria-controls');
-      head.classList.add('agent-coming-soon');
-      state.textContent="[[i18n:ui.coming_soon]]";arrow.remove();
-      if(expandedAgent===agent.id)expandedAgent=null;
-      article.append(head);list.append(article);continue;
-    }
     const detail = document.createElement('div');
     detail.className = 'detail';
     detail.id = `detail-${agent.id}`;
@@ -309,7 +386,7 @@ window.renderAgents = agents => {
     head.onclick = () => {
       expandedAgent = expandedAgent === agent.id ? null : agent.id;
       if(expandedAgent && agentMagpie && !takeoverAgents.has(agent.id))loadLocalGatewayModel(configAgent);
-      if(expandedAgent && !agentMagpie && !plainAgent){loadNativeAccount(configAgent,takeoverAgents.has(agent.id)?'cloud':'local');if(takeoverAgents.has(agent.id)&&nativeModelPicker)loadNativeModel(configAgent);}
+      if(expandedAgent && !agentMagpie){loadNativeAccount(configAgent,takeoverAgents.has(agent.id)?'cloud':'local');if(takeoverAgents.has(agent.id)&&nativeModelPicker)loadNativeModel(configAgent);}
       list.querySelectorAll('.agent-head').forEach(button => {
         const body = document.getElementById(button.getAttribute('aria-controls'));
         if (!body) return;
@@ -391,18 +468,7 @@ window.renderAgents = agents => {
        }
       }
       if (agentMagpie && route?.status === 'model_selection_required') {statusNode.textContent='';statusNode.hidden=true;}
-      // The per-agent switch connects or disconnects only this agent; it appears
-      // while Magpie is on in Settings, which still turns it off everywhere.
-      if(magpieAvailable){
-        const row=document.createElement('div');row.className='agent-integration-row';
-        const icon=document.querySelector('#magpie-label')?.previousElementSibling?.cloneNode(true);
-        const label=document.createElement('span');label.textContent='Magpie';
-        const info=document.querySelector('#magpie-label')?.parentElement?.querySelector('.setting-info')?.cloneNode(true);
-        if(info){const tooltip=info.querySelector('[role="tooltip"]');const button=info.querySelector('.setting-info-button');if(tooltip&&button){tooltip.id='magpie-info-'+agent.id;button.setAttribute('aria-describedby',tooltip.id);}}
-        const toggle=document.createElement('button');toggle.className='switch';toggle.type='button';toggle.setAttribute('role','switch');toggle.setAttribute('aria-label','Magpie');toggle.setAttribute('aria-checked',String(agentMagpie));
-        toggle.onclick=()=>toggleAgentMagpie(configAgent,!agentMagpie);
-        if(icon)row.append(icon);row.append(label);if(info)row.append(info);row.append(toggle);detail.append(row);      }
-      if(!agentMagpie && !plainAgent){
+      if(!agentMagpie){
         const location=enabled?'cloud':'local';const key=configAgent+':'+location;const account=nativeAccountStates.get(key);
         if(expandedAgent===agent.id&&!account&&!nativeAccountPending.has(key))loadNativeAccount(configAgent,location);
         statusNode.hidden=true;statusNode.textContent='';
@@ -555,19 +621,6 @@ window.renderAgents = agents => {
     article.append(head, fold);
     list.append(article);
   }
-  // JAR-13: the last row asks for an agent Fennec does not list yet. It opens
-  // the Fennec window's New Request box, where the person describes the agent,
-  // so it is there only while Fennec Desktop is on (FEN-320).
-  if (!fennecDesktopOn()) return;
-  const add = document.createElement('article');
-  add.className = 'agent agent-add';
-  const addHead = document.createElement('button');
-  addHead.type = 'button';
-  addHead.className = 'agent-head';
-  addHead.innerHTML = `<span class="agent-icon agent-add-icon" aria-hidden="true"><svg viewBox="0 0 20 20"><path d="M10 4.5v11M4.5 10h11"/></svg></span><span class="agent-name">[[i18n:ui.add_my_own_agent]]</span><span class="chevron" style="margin-left:auto">${chevron}</span>`;
-  addHead.onclick = () => send('add-own-agent');
-  add.append(addHead);
-  list.append(add);
 };
 window.renderLogin = (message, busy) => {
   const notice = document.querySelector('#notice');
@@ -575,6 +628,7 @@ window.renderLogin = (message, busy) => {
   notice.hidden = !text;
   notice.classList.remove('loading-shimmer');
   const label = document.createElement('span');
+  label.style.whiteSpace = 'pre-line';
   label.classList.toggle('loading-shimmer', !!busy && !!text);
   label.textContent = busy ? text.replace(/(?:\.{3}|…)$/, '') : text;
   notice.replaceChildren(label);
@@ -588,6 +642,7 @@ window.renderAuthorized = (isSelfHosted = false) => {
   window.renderPairingAvailable?.(!selfHosted);
   // iPhone pairing signs in with a Runta account; a self-hosted computer has none.
   window.renderIOSDownload?.();
+  window.syncTelemetryID?.();
   document.querySelector('#notice').hidden = true;
   const header = document.querySelector('.header-login');
   const headerKey = selfHosted ? 'ui.your_server' : 'ui.account';
@@ -703,8 +758,9 @@ window.renderRuntimes = (rows, message) => {
   text.textContent = message || "[[i18n:ui.no_active_sessions]]";
   feedback.append(text);
   list.hidden = false;
+  // Sessions waiting on you come first.
   const groups = [
-    ['working',"[[i18n:ui.working]]"],['idle',"[[i18n:ui.idle]]"],['blocked',"[[i18n:ui.needs_input]]"],['error',"[[i18n:ui.errored]]"]
+    ['blocked',"[[i18n:ui.needs_input]]"],['working',"[[i18n:ui.working]]"],['idle',"[[i18n:ui.idle]]"],['error',"[[i18n:ui.errored]]"]
   ];
   for (const [group,label] of groups) {
    const members=rows.filter(row=>(row.group || 'unknown')===group);
@@ -737,7 +793,7 @@ window.renderRuntimes = (rows, message) => {
       item.append(disclosure);
     }
     info.append(name);
-    const agentIcons={claude:"claudecode-color.svg",codex:"codex-color.svg",pi:"pi.svg",opencode:"opencode.svg",zcode:"zcode-color.svg",kimi:"kimi-color.svg",devin:"devin.svg",grok:"xai.svg",cursor:"cursor.svg",agy:"antigravity-color.svg",inkwell:"inkwell.svg"};
+    const agentIcons={claude:"claudecode-color.svg",codex:"codex-color.svg",pi:"pi.svg",opencode:"opencode.svg",zcode:"zcode-color.svg",kimi:"kimi-color.svg",grok:"xai.svg",cursor:"cursor.svg",agy:"antigravity-color.svg"};
     const identity=document.createElement('span');identity.className='session-agent-identity';
     if(agentIcons[row.agent]){const icon=document.createElement("img");icon.className="agent-icon session-agent-icon";icon.src="icons/"+agentIcons[row.agent];icon.alt=row.agent;icon.title=row.agent;icon.draggable=false;identity.append(icon);}
     else{identity.innerHTML='<svg class="session-agent-fallback" viewBox="0 0 20 20" aria-hidden="true"><rect x="2" y="3" width="16" height="14" rx="3"/><path d="m5 7 3 3-3 3m6 0h4"/></svg>';}
@@ -804,13 +860,17 @@ window.renderProfile = (name, fallback = false) => {
 };
 window.renderSignedOut = () => {
   window.resetSessionList?.();
+  resetProviderManagement();
+  expandedProviders.clear();
   currentProfileName = '';
+  window.renderProviders?.({providers: []});
   selfHosted = false;
   renderAccountMenu();
   document.querySelector('#account-sign-out').hidden = true;
   document.querySelector('#app-footer').hidden = true;
   window.resetAgentLogin?.();
   authorized = false;
+  window.syncTelemetryID?.();
   window.renderPairingAvailable?.(false);
   sessionListConnecting = true;
   visibleSessionCount = 0;
@@ -876,12 +936,12 @@ window.exportLocalPreferences = () => {
 };
 window.renderMagpiePreference = enabled => {
  if(magpieEnabled!==enabled){nativeModelStates.clear();nativeModelRequests.clear();nativeAccountStates.clear();nativeAccountPending.clear();localGatewayModels.clear();localGatewayPending.clear();}
- magpieEnabled=enabled;
- document.querySelector('#magpie-panel-row').hidden=!enabled;
- document.querySelector('#magpie-integration')?.setAttribute('aria-checked',String(magpieEnabled));
+ magpieEnabled=true;
+
+
 };
 window.renderMagpieAgents = agents => {
- const next=new Set(Array.isArray(agents)?agents:[]);
+ const next=new Set();
  const changed=[...next].filter(id=>!magpieOffAgents.has(id)).concat([...magpieOffAgents].filter(id=>!next.has(id)));
  for(const id of changed){
   nativeModelStates.delete(id);nativeModelRequests.delete(id);localGatewayModels.delete(id);localGatewayPending.delete(id);
@@ -914,6 +974,7 @@ window.renderPreferences = value => {
   window.rerenderUpdater?.();
   window.rerenderDeveloper?.();
   window.rerenderSandboxAudit?.();
+  if(providerUsage) window.renderProviders(providerUsage);
    window.rerenderRuntimeMetrics?.();window.rerenderHostMetrics?.();window.rerenderCloudComputers?.();window.rerenderTailnet?.();
   const trigger=languageSelect.nextElementSibling;
   if(trigger?.classList.contains('choice-trigger')){const label=trigger.querySelector('span');if(label)label.textContent=languageSelect.selectedOptions[0].textContent;}
@@ -950,21 +1011,28 @@ window.toggleFennecDesktop = () => {
   send('settings:' + JSON.stringify({fennec_desktop: !fennecDesktopEnabled}));
 };
 
-// FEN-785: usage telemetry, on by default (docs/telemetry.md). The
-// switch is the only setting; turning it off stops all sending at once.
+// FEN-785: analytics, on by default (docs/telemetry.md). The switch is the
+// only setting; turning it off stops all sending at once.
 const telemetrySwitch = document.querySelector('#telemetry');
 let telemetryEnabled = true;
+let telemetryInstallID = '';
+// The install ID is only for matching a report to events that carry no
+// account: signed out, or a self-hosted computer. Signed in to a Runta
+// account, events carry the account ID and the row stays hidden (#3481).
+window.syncTelemetryID = () => {
+  const row = document.querySelector('#telemetry-id-row');
+  const id = telemetryEnabled && !(authorized && !selfHosted) ? telemetryInstallID : '';
+  if (row) row.hidden = !id;
+  const code = document.querySelector('#telemetry-id');
+  if (code && code.textContent !== id) code.textContent = id;
+};
 window.renderTelemetryPreference = value => {
   if (!telemetrySwitch || !value) return;
   telemetryEnabled = value.telemetry !== false;
   telemetrySwitch.setAttribute('aria-checked', String(telemetryEnabled));
   telemetrySwitch.disabled = value.telemetry_forced_off === true;
-  // FEN-785: the ID to quote in a bug report; it is not linked to the account.
-  const row = document.querySelector('#telemetry-id-row');
-  const id = telemetryEnabled && typeof value.telemetry_install_id === 'string' ? value.telemetry_install_id : '';
-  if (row) row.hidden = !id;
-  const code = document.querySelector('#telemetry-id');
-  if (code && code.textContent !== id) code.textContent = id;
+  telemetryInstallID = typeof value.telemetry_install_id === 'string' ? value.telemetry_install_id : '';
+  window.syncTelemetryID();
 };
 const telemetryCopy = document.querySelector('#telemetry-id-copy');
 if (telemetryCopy) telemetryCopy.onclick = () => {
@@ -982,10 +1050,8 @@ if (telemetrySwitch) telemetrySwitch.onclick = () => {
 };
 
 const loginItemSwitch = document.querySelector('#launch-at-login');
-let magpieEnabled = false;
+let magpieEnabled = true;
 let magpieOffAgents = new Set();
-const magpieSwitch = document.querySelector('#magpie-integration');
-if(magpieSwitch) magpieSwitch.onclick=()=>toggleMagpie();
 const loginItemApproval = document.querySelector('#login-item-approval');
 window.renderLoginItem = value => {
   if (!loginItemSwitch || !loginItemApproval) return;
@@ -1910,22 +1976,6 @@ function confirmCodexDesktopRestart(toCloud, proceed) {
   confirmChatGPT({title: "[[i18n:ui.codex_desktop_restart_title]]", body: toCloud ? "[[i18n:ui.codex_desktop_restart_to_cloud]]" : "[[i18n:ui.codex_desktop_restart_to_local]]", action: "[[i18n:ui.restart_chatgpt]]"}, proceed);
 }
 
-// Magpie selects which cloud app-server ChatGPT uses, so changing it while
-// ChatGPT runs on the cloud computer reconnects ChatGPT.
-function toggleMagpie() {
-  const change = () => send('settings:' + JSON.stringify({magpie: !magpieEnabled}));
-  // ChatGPT keeps its own connection when Magpie is already off for Codex.
-  if (!takeoverAgents.has('codex-desktop') || magpieOffAgents.has('codex')) { change(); return; }
-  confirmChatGPT({title: "[[i18n:ui.chatgpt_reconnect_title]]", body: magpieEnabled ? "[[i18n:ui.chatgpt_reconnect_without_magpie]]" : "[[i18n:ui.chatgpt_reconnect_with_magpie]]", action: "[[i18n:ui.reconnect_chatgpt]]"}, change);
-}
-
-// Connects or disconnects one agent; Magpie keeps serving every other agent.
-function toggleAgentMagpie(agent, enabled) {
-  const change = () => send('settings:' + JSON.stringify({magpie_agent: {agent, enabled}}));
-  if (agent !== 'codex' || !takeoverAgents.has('codex-desktop')) { change(); return; }
-  confirmChatGPT({title: "[[i18n:ui.chatgpt_reconnect_title]]", body: enabled ? "[[i18n:ui.chatgpt_reconnect_with_magpie]]" : "[[i18n:ui.chatgpt_reconnect_without_magpie]]", action: "[[i18n:ui.reconnect_chatgpt]]"}, change);
-}
-
 // Closing a modal dialog returns focus to its opener, which WebKit paints as
 // keyboard focus. Keep that ring only when the keyboard opened the dialog.
 let chatgptDialogPointer = false;
@@ -2014,17 +2064,6 @@ window.animateFox = motion => {
  tick();
 };
 
-document.querySelector('#magpie-panel').onclick=()=>{
- const button=document.querySelector('#magpie-panel');
- button.disabled=true;button.setAttribute('aria-busy','true');
- document.querySelector('#magpie-panel-status').textContent="[[i18n:ui.magpie_panel_opening]]";
- send('open-magpie-panel');
-};
-window.renderMagpiePanelResult=success=>{
- const button=document.querySelector('#magpie-panel');
- button.disabled=false;button.setAttribute('aria-busy','false');
- document.querySelector('#magpie-panel-status').textContent=success?'':"[[i18n:ui.magpie_panel_retry]]";
-};
 
 document.querySelector('#export-logs').onclick=()=>{
  const button=document.querySelector('#export-logs');

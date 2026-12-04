@@ -121,7 +121,7 @@ func TestGreetingCardStatesRender(t *testing.T) {
 		t.Fatal("all-skipped card has forbidden decoration")
 	}
 	// CLI footnote still uses the run-on form with backticks.
-	if cli := wrapped.SkipFootnote(allSkips); !strings.Contains(cli, "Then rerun `fen wrapped`.") || !strings.Contains(cli, " · ") {
+	if cli := wrapped.SkipFootnote(allSkips); !strings.Contains(cli, "Then rerun `fen year`.") || !strings.Contains(cli, " · ") {
 		t.Fatalf("CLI SkipFootnote drifted: %q", cli)
 	}
 	allDeck, err := Deck(all, Options{})
@@ -180,8 +180,8 @@ func assertSkipHintRows(t *testing.T, page string, skips []wrapped.AskSkip) {
 		}
 	}
 	if !strings.Contains(page, `class="nskip-rerun"`) ||
-		!strings.Contains(page, `Then rerun <code>fen wrapped</code>`) {
-		t.Fatalf("missing Then rerun fen wrapped line:\n%s", page)
+		!strings.Contains(page, `Then rerun <code>fen year</code>`) {
+		t.Fatalf("missing Then rerun fen year line:\n%s", page)
 	}
 }
 
@@ -242,7 +242,7 @@ func TestNotesFontsAreOfflineDataURLs(t *testing.T) {
 }
 
 func TestSkipFootnoteHTMLEscapesCommands(t *testing.T) {
-	raw := `Agent isn't signed in, try ` + "`" + `evil<script>alert(1)</script> & "x"` + "`" + `. Then rerun ` + "`" + `fen wrapped` + "`" + `.`
+	raw := `Agent isn't signed in, try ` + "`" + `evil<script>alert(1)</script> & "x"` + "`" + `. Then rerun ` + "`" + `fen year` + "`" + `.`
 	got := string(footnoteWithCodeHTML(raw))
 	if strings.Contains(got, "`") {
 		t.Fatalf("HTML still has backticks: %s", got)
@@ -987,9 +987,9 @@ func TestAskAgainRewritesGreetingCardAndSaveAll(t *testing.T) {
 }
 
 // The desktop page ends the skip rows with "Then come back and click
-// Regenerate."; the page `fen wrapped` opens in a terminal keeps the rerun line.
+// Regenerate."; the page `fen year` opens in a terminal keeps the rerun line.
 func TestSkipRerunLineDesktopVersusCLI(t *testing.T) {
-	const cliLine = `Then rerun <code>fen wrapped</code>`
+	const cliLine = `Then rerun <code>fen year</code>`
 	allSkips := []wrapped.AskSkip{{Agent: "cursor", Reason: wrapped.SkipNotSignedIn}, {Agent: "codex", Reason: wrapped.SkipTimeout}}
 	all := notesReport()
 	all.ApplyAskResults(nil, allSkips)
@@ -1023,7 +1023,7 @@ func TestSkipRerunLineDesktopVersusCLI(t *testing.T) {
 			if !strings.Contains(s, `<div class="nskip-rerun">`+wrapped.SkipDesktopHint+`</div>`) {
 				t.Fatalf("%s %s: missing %q", name, label, wrapped.SkipDesktopHint)
 			}
-			if strings.Contains(s, "fen wrapped") || strings.Contains(s, "Then rerun") {
+			if strings.Contains(s, "fen year") || strings.Contains(s, "Then rerun") {
 				t.Fatalf("%s %s still tells the person to rerun the CLI", name, label)
 			}
 			if rows := strings.Count(s, `class="nskip"`); rows != len(allSkips) {
@@ -1046,7 +1046,7 @@ func TestWriteDesktopPageUsesRegenerateLine(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := string(page)
-		if desktop != strings.Contains(s, wrapped.SkipDesktopHint) || desktop == strings.Contains(s, `Then rerun <code>fen wrapped</code>`) {
+		if desktop != strings.Contains(s, wrapped.SkipDesktopHint) || desktop == strings.Contains(s, `Then rerun <code>fen year</code>`) {
 			t.Fatalf("desktop=%v page has the wrong closing line", desktop)
 		}
 	}

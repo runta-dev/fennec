@@ -9,7 +9,7 @@ import (
 
 func TestJoinOrdersFennecThenInheritedThenToolchains(t *testing.T) {
 	got := Join("/home/u", "/usr/local/sbin:/usr/bin:/bin")
-	want := "/home/u/.local/fennec/node/bin:/home/u/.local/fennec/agents/bin:/home/u/.local/bin:" +
+	want := "/home/u/.local/fennec/node/bin:/home/u/.local/fennec/agents/bin:/home/u/.local/fennec/bin:/home/u/.local/bin:" +
 		"/usr/local/sbin:/usr/bin:/bin:/usr/local/go/bin:/home/u/go/bin:/home/u/.cargo/bin"
 	if got != want {
 		t.Fatalf("Join = %q\nwant   %q", got, want)

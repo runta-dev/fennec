@@ -6,16 +6,16 @@ use crate::board::Project;
 use crate::sessions::{Session, State};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px};
 
-fn session(address: &str, name: &str, directory: &str, queue: &str, state: State, since_ms: u64) -> Session {
+fn session(address: &str, name: &str, directory: &str, project: &str, state: State, since_ms: u64) -> Session {
     Session {
         address: address.into(),
         name: name.into(),
         agent: "codex".into(),
         title: String::new(),
         directory: directory.into(),
-        queue: queue.into(),
+        project: project.into(),
         board_scope: String::new(),
-        request: (!queue.is_empty()).then_some(7),
+        request: (!project.is_empty()).then_some(7),
         internal: false,
         state,
         activity: String::new(),
@@ -50,7 +50,7 @@ fn other_sessions_sit_under_the_projects_and_open_their_terminal(cx: &mut TestAp
             session("cloud:t3", &"a".repeat(32), "/root/.fen/x", "fennec", State::Working, 50),
         ],
     );
-    let project = cx.debug_bounds("rail-queue-fennec").expect("project row");
+    let project = cx.debug_bounds("rail-project-fennec").expect("project row");
     let projects = cx.debug_bounds("side-group-projects").expect("Projects label");
     let group = cx.debug_bounds("rail-other-sessions").expect("Other Sessions group");
     assert!(projects.bottom() <= project.top() && project.bottom() <= group.top());
@@ -196,15 +196,23 @@ fn a_rows_icon_and_title_follow_the_program_and_folder(cx: &mut TestAppContext) 
     });
 }
 
-// FEN-749 (#3035): every row icon sits in the same box and its artwork is
-// drawn to one size: the terminal glyph (Lucide, ~2/3 of its grid) and
-// Codex (3/4 of its PNG) are drawn larger than full-bleed Python or Claude.
+// FEN-749 (#3035), FEN-875: every row icon sits in the same 16 pt box without
+// overflowing it, and its artwork is drawn to one 12 pt size matching the
+// sidebar's small icons (+ and search).
 #[test]
 fn row_icons_draw_their_artwork_at_one_size() {
+    use super::rail::{OTHER_ICON, ROW_GLYPH};
     use crate::ui::{agent_icon_fill, program_icon_fill, LUCIDE_FILL};
-    let drawn = |fill: f32| 16.0 / fill;
-    assert_eq!(drawn(program_icon_fill("icons/python.svg")), 16.0);
-    assert!((drawn(program_icon_fill("icons/shell.svg")) * LUCIDE_FILL - 16.0).abs() < 0.01);
+    let drawn = |fill: f32| ROW_GLYPH / fill;
+    assert_eq!(drawn(program_icon_fill("icons/python.svg")), ROW_GLYPH);
+    assert_eq!(drawn(program_icon_fill("icons/shell.svg")), OTHER_ICON);
+    assert!((drawn(program_icon_fill("icons/shell.svg")) * LUCIDE_FILL - ROW_GLYPH).abs() < 0.01);
     assert!(drawn(agent_icon_fill("codex")) > drawn(agent_icon_fill("claude")));
     assert_eq!(agent_icon_fill("zsh"), LUCIDE_FILL, "no agent icon: the terminal glyph");
+    for agent in ["claude", "codex", "kimi", "pi", "xai", "antigravity", "zsh"] {
+        assert!(drawn(agent_icon_fill(agent)) <= OTHER_ICON, "{agent} icon must stay inside its box");
+    }
+    for path in ["icons/shell.svg", "icons/python.svg", "icons/ssh.svg"] {
+        assert!(drawn(program_icon_fill(path)) <= OTHER_ICON, "{path} icon must stay inside its box");
+    }
 }

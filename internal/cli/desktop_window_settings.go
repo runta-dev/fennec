@@ -25,8 +25,8 @@ type desktopWindowPreferences struct {
 	PaddingX     int    `json:"padding_x"`
 	PaddingY     int    `json:"padding_y"`
 	SidebarWidth int    `json:"sidebar_width"`
-	// QueueWidth is the queue request list; 0 means automatic.
-	QueueWidth int `json:"queue_width"`
+	// ListWidth is the request list; 0 means automatic.
+	ListWidth int `json:"list_width"`
 	// RailWidth is the sidebar dragged wider or narrower (FEN-304); 0 means
 	// the default width.
 	RailWidth int `json:"rail_width"`
@@ -72,7 +72,7 @@ func newDesktopWindowSettings(home string, shared *desktopSettings) *desktopWind
 	return s
 }
 func validDesktopWindowPreferences(p desktopWindowPreferences) bool {
-	return p.FontSize >= 8 && p.FontSize <= 32 && p.PaddingX >= 0 && p.PaddingX <= 32 && p.PaddingY >= 0 && p.PaddingY <= 32 && p.SidebarWidth >= 180 && p.SidebarWidth <= 480 && (p.QueueWidth == 0 || p.QueueWidth >= 240 && p.QueueWidth <= 720) && (p.RailWidth == 0 || p.RailWidth >= desktopRailMin && p.RailWidth <= desktopRailMax)
+	return p.FontSize >= 8 && p.FontSize <= 32 && p.PaddingX >= 0 && p.PaddingX <= 32 && p.PaddingY >= 0 && p.PaddingY <= 32 && p.SidebarWidth >= 180 && p.SidebarWidth <= 480 && (p.ListWidth == 0 || p.ListWidth >= 240 && p.ListWidth <= 720) && (p.RailWidth == 0 || p.RailWidth >= desktopRailMin && p.RailWidth <= desktopRailMax)
 }
 func (s *desktopWindowSettings) get() desktopWindowPreferences {
 	s.mu.Lock()
@@ -136,7 +136,7 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 		PaddingX           *int    `json:"padding_x"`
 		PaddingY           *int    `json:"padding_y"`
 		SidebarWidth       *int    `json:"sidebar_width"`
-		QueueWidth         *int    `json:"queue_width"`
+		ListWidth          *int    `json:"list_width"`
 		RailWidth          *int    `json:"rail_width"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -171,8 +171,8 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 	if p.SidebarWidth != nil {
 		next.SidebarWidth = *p.SidebarWidth
 	}
-	if p.QueueWidth != nil {
-		next.QueueWidth = *p.QueueWidth
+	if p.ListWidth != nil {
+		next.ListWidth = *p.ListWidth
 	}
 	if p.RailWidth != nil {
 		next.RailWidth = *p.RailWidth
@@ -225,7 +225,7 @@ func (s *desktopWindowSettings) set(ctx context.Context, raw json.RawMessage) (a
 func installDesktopWindowSettings(home string, c *controlplane.Controller, shared *desktopSettings) {
 	installDesktopLayout(home, c)
 	s := newDesktopWindowSettings(home, shared)
-	installDesktopActivity(home, c, s)
+	installDesktopActivity(c)
 	c.Additional["desktop.settings.get"] = func(context.Context, json.RawMessage) (any, error) { return s.get(), nil }
 	c.Additional["desktop.settings.set"] = s.set
 	c.Additional["desktop.settings.watch"] = s.watch

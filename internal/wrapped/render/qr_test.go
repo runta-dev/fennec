@@ -16,7 +16,7 @@ var (
 )
 
 const (
-	qrCaption = `<span class="qcap">Get your Wrapped</span>`
+	qrCaption = `<span class="qcap">Get your Year with Agents</span>`
 	qrBlock   = `<div class="qrb">`
 	qrCard    = `<div class="qrc"><svg class="qr" role="img" aria-label="QR code for runfennec.com"`
 )
@@ -24,7 +24,7 @@ const (
 // checkQRFoot asserts the one QR on a page sits in the last block of the
 // footer row (.qrb: optional caption, then the rounded .qrc card around the
 // SVG), after the dots and, when there are buttons, after the whole .ctl
-// block. caption says whether the "Get your Wrapped" caption must be there.
+// block. caption says whether the "Get your Year with Agents" caption must be there.
 func checkQRFoot(t *testing.T, name, page string, buttons, caption bool) {
 	t.Helper()
 	if n := strings.Count(page, `class="qr"`); n != 1 {
@@ -48,7 +48,7 @@ func checkQRFoot(t *testing.T, name, page string, buttons, caption bool) {
 	if !strings.Contains(foot, `<title>QR code for runfennec.com</title>`) || strings.Contains(foot, `<div class="foot">`+qrBlock) {
 		t.Errorf("%s: QR lacks its title or the dots before it", name)
 	}
-	if got := strings.Count(page, "Get your Wrapped"); got != map[bool]int{true: 1, false: 0}[caption] {
+	if got := strings.Count(page, "Get your Year with Agents"); got != map[bool]int{true: 1, false: 0}[caption] {
 		t.Errorf("%s: caption appears %d times, want present = %v", name, got, caption)
 	}
 	ctl := strings.Index(foot, `<div class="ctl">`)
@@ -72,7 +72,7 @@ func checkQRFoot(t *testing.T, name, page string, buttons, caption bool) {
 // Every exported card (no buttons) and every story section carries exactly one
 // QR for runfennec.com at the far right of the footer row, after the dots (and
 // after the buttons on the story page), with no footer url text and no
-// network reference. Exports carry the "Get your Wrapped" caption; the story
+// network reference. Exports carry the "Get your Year with Agents" caption; the story
 // page never does. The cover is not a shared-footer card and has none.
 func TestQRInFooterOnEveryCard(t *testing.T) {
 	r := report(t)
@@ -111,7 +111,7 @@ func TestQRInFooterOnEveryCard(t *testing.T) {
 		if strings.Contains(sections[len(sections)-1], `class="qr"`) {
 			t.Error("cover carries a QR")
 		}
-		if strings.Contains(page, "Get your Wrapped") || strings.Contains(page, `class="qcap"`) {
+		if strings.Contains(page, "Get your Year with Agents") || strings.Contains(page, `class="qcap"`) {
 			t.Error("story deck shows the export caption")
 		}
 	}
@@ -124,7 +124,7 @@ func TestQRExportCaptionFlag(t *testing.T) {
 	if !qrExportCaption {
 		t.Fatal("the export caption must default to on")
 	}
-	if !strings.Contains(qrCaption, "Get your Wrapped") {
+	if !strings.Contains(qrCaption, "Get your Year with Agents") {
 		t.Fatal("caption string changed")
 	}
 	r := report(t)
@@ -144,7 +144,7 @@ func TestQRExportCaptionFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(deck), "Get your Wrapped") {
+	if strings.Contains(string(deck), "Get your Year with Agents") {
 		t.Error("story deck shows the caption with the flag off")
 	}
 }
@@ -234,4 +234,164 @@ func beforeFoot(html string) string {
 		return html[:i]
 	}
 	return html
+}
+
+// qrURL is what the footer QR encodes: the Fennec site root (version 2,
+// level M, 25x25 matrix).
+const qrURL = "https://runfennec.com"
+
+// The footer QR decodes to qrURL: format bits, unmasked byte-mode payload and
+// Reed-Solomon codewords are all checked against the committed SVG path.
+func TestQREncodesSiteURL(t *testing.T) {
+	page, err := Card(report(t), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const n, quiet = 25, 4
+	var m [n][n]bool
+	for _, r := range qrRunRe.FindAllStringSubmatch(beforeQRTitleEnd(string(page)), -1) {
+		x, _ := strconv.Atoi(r[1])
+		y, _ := strconv.Atoi(r[2])
+		w, _ := strconv.Atoi(r[3])
+		for i := 0; i < w; i++ {
+			m[y-quiet][x-quiet+i] = true
+		}
+	}
+	bit := func(b bool) int {
+		if b {
+			return 1
+		}
+		return 0
+	}
+	// Format bits around the top-left finder, bit 0 first.
+	format := 0
+	for i := 0; i < 15; i++ {
+		r, c := 8, i
+		switch {
+		case i < 6:
+			r, c = i, 8
+		case i < 8:
+			r, c = i+1, 8
+		case i == 8:
+			r, c = 8, 7
+		default:
+			r, c = 8, 14-i
+		}
+		format |= bit(m[r][c]) << i
+	}
+	format ^= 0x5412
+	if rem := qrBCH(format >> 10); rem != format&0x3ff {
+		t.Fatalf("format bits %015b fail their BCH check", format)
+	}
+	level, mask := format>>13, (format>>10)&7
+	if level != 0 {
+		t.Fatalf("error correction level bits %02b, want 00 (M)", level)
+	}
+	masks := []func(i, j int) bool{
+		func(i, j int) bool { return (i+j)%2 == 0 }, func(i, j int) bool { return i%2 == 0 },
+		func(i, j int) bool { return j%3 == 0 }, func(i, j int) bool { return (i+j)%3 == 0 },
+		func(i, j int) bool { return (i/2+j/3)%2 == 0 }, func(i, j int) bool { return (i*j)%2+(i*j)%3 == 0 },
+		func(i, j int) bool { return ((i*j)%2+(i*j)%3)%2 == 0 }, func(i, j int) bool { return ((i*j)%3+(i+j)%2)%2 == 0 },
+	}
+	// Function patterns of a version 2 symbol: finders with separators and
+	// format areas, timing lines, the alignment pattern at (18,18).
+	reserved := func(r, c int) bool {
+		return (r < 9 && c < 9) || (r < 9 && c >= n-8) || (r >= n-8 && c < 9) || r == 6 || c == 6 ||
+			(r >= 16 && r <= 20 && c >= 16 && c <= 20)
+	}
+	var bits []int
+	up := true
+	for c := n - 1; c > 0; c -= 2 {
+		if c == 6 {
+			c--
+		}
+		for k := 0; k < n; k++ {
+			r := k
+			if up {
+				r = n - 1 - k
+			}
+			for _, cc := range []int{c, c - 1} {
+				if !reserved(r, cc) {
+					bits = append(bits, bit(m[r][cc] != masks[mask](r, cc)))
+				}
+			}
+		}
+		up = !up
+	}
+	const dataCW, ecCW = 28, 16
+	cw := make([]byte, dataCW+ecCW)
+	for i := range cw {
+		for _, b := range bits[i*8 : i*8+8] {
+			cw[i] = cw[i]<<1 | byte(b)
+		}
+	}
+	if !qrSyndromesZero(cw, ecCW) {
+		t.Fatal("Reed-Solomon check failed")
+	}
+	if cw[0]>>4 != 4 {
+		t.Fatalf("mode %d, want byte mode", cw[0]>>4)
+	}
+	size := int(cw[0]&0xf)<<4 | int(cw[1]>>4)
+	payload := make([]byte, size)
+	for i := range payload {
+		payload[i] = cw[1+i]<<4 | cw[2+i]>>4
+	}
+	if string(payload) != qrURL {
+		t.Fatalf("QR encodes %q, want %q", payload, qrURL)
+	}
+}
+
+// beforeQRTitleEnd keeps the page from the QR title on, so qrRunRe reads the
+// QR path and not another path earlier in the page.
+func beforeQRTitleEnd(page string) string {
+	i := strings.Index(page, `<title>QR code for runfennec.com</title>`)
+	if i < 0 {
+		return ""
+	}
+	page = page[i:]
+	if j := strings.Index(page, `</svg>`); j >= 0 {
+		page = page[:j]
+	}
+	return page
+}
+
+// qrBCH is the 10-bit BCH remainder of the 5 format data bits.
+func qrBCH(data int) int {
+	d := data << 10
+	for i := 14; i >= 10; i-- {
+		if d&(1<<i) != 0 {
+			d ^= 0x537 << (i - 10)
+		}
+	}
+	return d
+}
+
+// qrSyndromesZero reports whether cw is a codeword of the Reed-Solomon code
+// with ec check bytes over GF(256), polynomial 0x11d.
+func qrSyndromesZero(cw []byte, ec int) bool {
+	var exp [512]byte
+	var log [256]int
+	x := 1
+	for i := 0; i < 255; i++ {
+		exp[i], log[x] = byte(x), i
+		if x <<= 1; x&0x100 != 0 {
+			x ^= 0x11d
+		}
+	}
+	for i := 255; i < 512; i++ {
+		exp[i] = exp[i-255]
+	}
+	for k := 0; k < ec; k++ {
+		var s byte
+		for _, c := range cw {
+			if s != 0 {
+				s = exp[log[s]+k]
+			}
+			s ^= c
+		}
+		if s != 0 {
+			return false
+		}
+	}
+	return true
 }

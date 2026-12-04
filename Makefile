@@ -1,4 +1,4 @@
-.PHONY: dev build test check
+.PHONY: dev build test check check-vet check-gofmt check-english
 .PHONY: preview-ui
 preview-ui:
 	go run ./cmd/ui-preview
@@ -16,12 +16,23 @@ test-board-performance:
 .PHONY: test-owner-performance
 test-owner-performance:
 	FENNEC_OWNER_PERF=1 go test ./internal/agents/owner -run '^TestOverheadUnderTenMilliseconds$$' -count=3 -v
-check:
+check-vet:
 	go vet ./...
+
+check-gofmt:
 	# website/demo/fixture is a separate module the landing demo's agents
 	# work on as recorded; it is kept as written.
-	test -z "$$(gofmt -l . | grep -v '^website/demo/fixture/')"
+	@unformatted="$$(gofmt -l . | grep -v '^website/demo/fixture/' || true)"; \
+	if [ -n "$$unformatted" ]; then \
+		printf 'gofmt failed — unformatted Go files:\n%s\n' "$$unformatted" >&2; \
+		printf '%s\n' "$$unformatted" | while IFS= read -r f; do gofmt -d "$$f" >&2; done; \
+		exit 1; \
+	fi
+
+check-english:
 	go run ./cmd/check-english
+
+check: check-vet check-gofmt check-english
 
 .PHONY: macos macos-run
 macos:
@@ -31,9 +42,11 @@ macos-run: macos
 
 .PHONY: check-ui test-connector
 check-ui:
+	python3 scripts/tests/ci-guard.py
 	node --test website/deploy/ssh-tunnel.test.js
 	node --test website/deploy/preparation-failure.test.js
 	node --test website/deploy/telemetry.test.js
+	node --test website/deploy/push.test.js
 	node --test scripts/tests/download-channels.mjs
 	node --test scripts/tests/nightly-release.mjs
 	node --test scripts/tests/release-r2-channels.mjs
@@ -55,28 +68,7 @@ check-ui:
 	node --check native/macos/UI/menus.js
 	node --check native/macos/UI/terminal.js
 	node --check native/macos/UI/terminal-links.js
-	node scripts/tests/terminal-bridge.cjs
-	node scripts/tests/terminal-localization.cjs
-	node scripts/tests/menu-state.cjs
-	node scripts/tests/session-status.cjs
-	node scripts/tests/session-detail.cjs
-	node scripts/tests/session-row.cjs
-	node scripts/tests/control-shape.cjs
-	node scripts/tests/preparation-state.cjs
-	node scripts/tests/login-state.cjs
-	node scripts/tests/appearance-state.cjs
-	node scripts/tests/account-menu.cjs
-	node scripts/tests/takeover-state.cjs
-	node scripts/tests/get-started-state.cjs
-	node scripts/tests/fox-motion.cjs
-	node scripts/tests/updater-state.cjs
-	node scripts/tests/browser-paste.cjs
-	node scripts/tests/developer-mode.cjs
-	node scripts/tests/agents-wrapped.cjs
-	node scripts/tests/sandbox-audit-state.cjs
-	node scripts/tests/onboarding-state.cjs
-	node scripts/tests/runtime-metrics.cjs
-	node scripts/tests/computers-page.cjs
+	@set -e; for test in scripts/tests/*.cjs; do node "$$test"; done
 	node desktop/src/app/computer_chrome.test.cjs
 	node --test internal/computer/web/client.test.cjs
 
@@ -124,7 +116,7 @@ test-e2e-byoc:
 
 # The same flow with the daemon and terminal service shipped in a built
 # Fennec.app (FENNEC_BUILD_DIR, nothing installed or restarted).
-# Export queues and sessions from one self-hosted computer and import them
+# Export projects and sessions from one self-hosted computer and import them
 # on another (THI-165).
 test-e2e-byoc-archive:
 	docker build -f deploy/byoc/Dockerfile -t fennec-cloud:e2e .

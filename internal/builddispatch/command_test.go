@@ -434,3 +434,91 @@ func TestExitCodeKeepsDeferral(t *testing.T) {
 		t.Fatal("exit codes")
 	}
 }
+
+// FEN-829: the main batch lane takes one reserved run on its worker when it
+// is busy only on CPU/load; a second reserved run, or a worker short of
+// memory, still waits.
+func TestReservedLaneRunsOnALoadedWorkerOnce(t *testing.T) {
+	s := newSimulation(t)
+	s.set("", tight)
+	s.set("mini", mac(95, 40, 20))
+	s.set("box", busyBox)
+	code, err, out, record := s.run("--platform", "macos", "--worker", "mini", "--reserve", "--wait", "1m")
+	if code != 0 || err != nil || record.Destination != "mini" || record.Reason != placement.ReasonReserved || len(s.ran()) != 1 {
+		t.Fatalf("%d %v %+v %s", code, err, record, out)
+	}
+
+	release, ok := acquireReserve(s.home, "mini")
+	if !ok {
+		t.Fatal("the reserved run must be released when the command ends")
+	}
+	code, _, _, record = s.run("--platform", "macos", "--worker", "mini", "--reserve", "--wait", "1m")
+	release()
+	if code != ExitDeferred || record.Started || len(s.ran()) != 1 {
+		t.Fatalf("a second reserved run must wait: %d %+v", code, record)
+	}
+
+	s.set("mini", busyMac)
+	code, _, _, record = s.run("--platform", "macos", "--worker", "mini", "--reserve", "--wait", "1m")
+	if code != ExitDeferred || record.Started {
+		t.Fatalf("memory gate must still apply: %d %+v", code, record)
+	}
+}
+
+// FEN-851: git worktrees of the same repository must share one worker build
+// cache key so per-thread worktrees do not multiply full mirrors and targets.
+func TestWorktreesShareWorkerCacheKey(t *testing.T) {
+	mainRepo := filepath.Join(t.TempDir(), "fennec")
+	if err := os.MkdirAll(mainRepo, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.name", "Test"},
+		{"config", "user.email", "test@example.com"},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", mainRepo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(mainRepo, "a.txt"), []byte("ok\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"add", "a.txt"},
+		{"commit", "-q", "-m", "init"},
+	} {
+		if out, err := exec.Command("git", append([]string{"-C", mainRepo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	wt := filepath.Join(t.TempDir(), "fennec-fen851-wt")
+	if out, err := exec.Command("git", "-C", mainRepo, "worktree", "add", "--detach", wt, "HEAD").CombinedOutput(); err != nil {
+		t.Fatalf("worktree add: %v %s", err, out)
+	}
+	t.Cleanup(func() {
+		_ = exec.Command("git", "-C", mainRepo, "worktree", "remove", "--force", wt).Run()
+	})
+	prev, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(prev) })
+	if err := os.Chdir(mainRepo); err != nil {
+		t.Fatal(err)
+	}
+	mainSnap, err := takeSnapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(wt); err != nil {
+		t.Fatal(err)
+	}
+	wtSnap, err := takeSnapshot(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mainSnap.key() != wtSnap.key() {
+		t.Fatalf("worktree key %q must match main repo key %q", wtSnap.key(), mainSnap.key())
+	}
+}

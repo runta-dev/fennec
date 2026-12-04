@@ -3,6 +3,7 @@ package diskguard
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -219,6 +220,66 @@ func TestTrimGoCacheEnforcesCapOldestFirst(t *testing.T) {
 	}
 	if _, err := os.Stat(readme); err != nil {
 		t.Errorf("README must be preserved")
+	}
+}
+
+func TestTrimGoCacheBudgetsSharedCICache(t *testing.T) {
+	home := t.TempDir()
+	ciHome := t.TempDir()
+	now := time.Date(2026, 12, 4, 3, 0, 0, 0, time.UTC)
+	mkCache := func(root string) string {
+		if err := os.MkdirAll(filepath.Join(root, "00"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "README"), []byte(goCacheReadmePrefix+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	mkFile := func(root, name string, size int, age time.Duration) string {
+		p := filepath.Join(root, "00", name)
+		if err := os.WriteFile(p, make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mt := now.Add(-age)
+		_ = os.Chtimes(p, mt, mt)
+		return p
+	}
+	own := mkCache(filepath.Join(home, ".cache", "go-build"))
+	ci := mkCache(filepath.Join(ciHome, ".cache", "go-build"))
+	notGo := filepath.Join(ciHome, "not-go")
+	if err := os.MkdirAll(filepath.Join(notGo, "00"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ownMid := mkFile(own, "own-mid", 400*1024, 2*time.Hour)
+	ciOld := mkFile(ci, "ci-old", 800*1024, 5*time.Hour)
+	ciRecent := mkFile(ci, "ci-recent", 800*1024, 5*time.Minute)
+	foreign := mkFile(notGo, "keep", 800*1024, 48*time.Hour)
+
+	cfg := Config{
+		Home:           home,
+		GoCacheCapMB:   1, // total under the budget is 2.0 MiB
+		SharedGoCaches: []string{ci, notGo},
+		Now:            func() time.Time { return now },
+		ProcRunning:    func(names ...string) bool { return false },
+	}
+	res := TrimGoCache(context.Background(), cfg, nil, false)
+	if res.Removed != 2 {
+		t.Fatalf("removed %d files, want the old CI entry and the own entry: %+v", res.Removed, res)
+	}
+	for _, gone := range []string{ciOld, ownMid} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Errorf("%s should be trimmed to fit the shared budget", gone)
+		}
+	}
+	for _, kept := range []string{ciRecent, foreign, filepath.Join(ci, "README")} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("%s must be preserved: %v", kept, err)
+		}
+	}
+	if _, err := os.Stat(ci); err != nil {
+		t.Errorf("shared cache directory must never be removed wholesale: %v", err)
 	}
 }
 
@@ -560,5 +621,79 @@ func TestTrimCargoTargetsDropsFreshIncrementalUnderPressure(t *testing.T) {
 	rep := Report{Steps: []StepResult{res, {Name: "go_cache", Skipped: "Go build running"}}}
 	if got := rep.HeldSummary(); !strings.Contains(got, "cargo_targets(held-recent:") || !strings.Contains(got, "go_cache(skipped:Go build running)") {
 		t.Errorf("unexpected held summary: %s", got)
+	}
+}
+
+func TestSelectOrphanTestObjectsOnlyOldByocLeftovers(t *testing.T) {
+	now := time.Date(2026, 12, 4, 3, 0, 0, 0, time.UTC)
+	objects := []DockerObject{
+		{Name: "fennec-byoc-test-old", CreatedAt: now.Add(-10 * time.Hour)},
+		{Name: "fennec-byoc-e2e-old", CreatedAt: now.Add(-3 * time.Hour)},
+		{Name: "fennec-byoc-test-fresh", CreatedAt: now.Add(-20 * time.Minute)},
+		{Name: "fennec-byoc-e2e-unknown"},
+		{Name: "supabase_db_old", CreatedAt: now.Add(-48 * time.Hour)},
+		{Name: "fennec-byoc-prod", CreatedAt: now.Add(-48 * time.Hour)},
+	}
+	got := SelectOrphanTestObjects(objects, now, false)
+	want := []string{"fennec-byoc-e2e-old", "fennec-byoc-test-old"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("selected %v, want %v", got, want)
+	}
+	if got := SelectOrphanTestObjects(objects, now, true); got != nil {
+		t.Fatalf("selected %v while a byoc test runs, want nothing", got)
+	}
+}
+
+func TestCleanDockerRemovesOrphanByocTestBeforeImagePrune(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("CleanDocker requires docker on PATH")
+	}
+	now := time.Date(2026, 12, 4, 3, 0, 0, 0, time.UTC)
+	var calls []string
+	cfg := Config{
+		Home:        t.TempDir(),
+		Now:         func() time.Time { return now },
+		ProcRunning: func(names ...string) bool { return false },
+		RunCmd: func(ctx context.Context, name string, args ...string) (string, error) {
+			call := strings.Join(args, " ")
+			calls = append(calls, call)
+			switch {
+			case strings.HasPrefix(call, "ps -a --filter name=fennec-byoc-"):
+				return "fennec-byoc-test-e69a\t2026-12-03 17:19:41 +0000 UTC\nfennec-byoc-test-live\t2026-12-04 02:50:00 +0000 UTC\n", nil
+			case strings.HasPrefix(call, "volume ls"):
+				return "fennec-byoc-e2e-7d5e\nfennec-byoc-e2e-live\nsome-user-volume\n", nil
+			case strings.HasPrefix(call, "volume inspect"):
+				if strings.Contains(call, "some-user-volume") {
+					t.Errorf("inspected a non-test volume: %s", call)
+				}
+				return "fennec-byoc-e2e-7d5e\t2026-12-03T17:19:40Z\nfennec-byoc-e2e-live\t2026-12-04T02:49:59Z\n", nil
+			}
+			return "", nil
+		},
+	}
+	res := CleanDocker(context.Background(), cfg, nil, true)
+	joined := strings.Join(calls, "\n")
+	for _, want := range []string{"rm -f fennec-byoc-test-e69a", "volume rm fennec-byoc-e2e-7d5e"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %q in calls:\n%s", want, joined)
+		}
+	}
+	for _, keep := range []string{"rm -f fennec-byoc-test-live", "volume rm fennec-byoc-e2e-live", "volume rm some-user-volume"} {
+		if strings.Contains(joined, keep) {
+			t.Errorf("ran %q on an object that is too recent or not a test object:\n%s", keep, joined)
+		}
+	}
+	if rm, prune := strings.Index(joined, "rm -f fennec-byoc-test-e69a"), strings.Index(joined, "image prune -f"); rm < 0 || prune < rm {
+		t.Errorf("orphan containers must go before the image prune:\n%s", joined)
+	}
+	if res.Removed != 2 {
+		t.Errorf("removed %d objects, want 2: %+v", res.Removed, res)
+	}
+
+	calls = nil
+	cfg.ProcRunning = func(names ...string) bool { return len(names) == 1 && names[0] == "byoc.test" }
+	CleanDocker(context.Background(), cfg, nil, true)
+	if joined := strings.Join(calls, "\n"); strings.Contains(joined, "fennec-byoc-") {
+		t.Errorf("touched BYOC test objects while a byoc test runs:\n%s", joined)
 	}
 }

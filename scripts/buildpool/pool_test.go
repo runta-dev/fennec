@@ -172,3 +172,107 @@ func TestDiskBudgetsKeepSmallChecksRunnable(t *testing.T) {
 		})
 	}
 }
+
+func TestDiskPressureAutoReclaimsOldestFirstAndUnblocks(t *testing.T) {
+	script, err := filepath.Abs("../macos-build-pool.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	reclaimRoot := t.TempDir()
+	oldest := filepath.Join(reclaimRoot, "oldest")
+	middle := filepath.Join(reclaimRoot, "middle")
+	recent := filepath.Join(reclaimRoot, "recent")
+	for _, dir := range []string{oldest, middle, recent} {
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "artifact.bin"), []byte("data"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	setTimes := func(dir string, ts time.Time) {
+		t.Helper()
+		if err := os.Chtimes(filepath.Join(dir, "artifact.bin"), ts, ts); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(dir, ts, ts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setTimes(oldest, now.Add(-4*time.Hour))
+	setTimes(middle, now.Add(-2*time.Hour))
+	setTimes(recent, now.Add(-10*time.Minute))
+
+	candidates := strings.Join([]string{middle, recent, oldest}, ":")
+	body := `
+df() {
+  if [ -e "` + oldest + `" ]; then
+    printf 'header\ndisk 99999999 0 16777216\n'
+  else
+    printf 'header\ndisk 99999999 0 36700160\n'
+  fi
+}
+memory_pressure() { echo 'System-wide memory free percentage: 90%'; }
+pool_acquire
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "sh", "-c", `. "$1"; `+body, "reclaim-test", script)
+	command.Env = append(os.Environ(),
+		"FENNEC_DEV_STATE_DIR="+state,
+		"FENNEC_DEV_SLOTS=1",
+		"FENNEC_DEV_LOCK_TIMEOUT=0",
+		"FENNEC_DEV_RECLAIM_CANDIDATES="+candidates,
+		"FENNEC_DEV_RECLAIM_MIN_AGE_SECONDS=3600",
+		"FENNEC_DEV_RECLAIM_HEADROOM_KIB=2097152",
+	)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("expected auto-reclaim to unblock pool_acquire: %v\n%s", err, output)
+	}
+	if _, err := os.Stat(oldest); !os.IsNotExist(err) {
+		t.Fatalf("expected oldest candidate to be removed, stat err=%v", err)
+	}
+	if _, err := os.Stat(middle); err != nil {
+		t.Fatalf("expected middle candidate to stay once disk recovered: %v", err)
+	}
+	if _, err := os.Stat(recent); err != nil {
+		t.Fatalf("expected recent candidate (<1h) to be preserved: %v", err)
+	}
+	text := string(output)
+	if !strings.Contains(text, "reclaiming oldest build products") || !strings.Contains(text, "reclaimed "+oldest) {
+		t.Fatalf("expected clear reclaim log lines, got:\n%s", text)
+	}
+}
+
+func TestDiskWaitLogsClearMessageWhenNothingReclaimable(t *testing.T) {
+	script, err := filepath.Abs("../macos-build-pool.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := t.TempDir()
+	body := `
+df() { printf 'header\ndisk 99999999 0 16777216\n'; }
+memory_pressure() { echo 'System-wide memory free percentage: 90%'; }
+pool_acquire
+`
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	command := exec.CommandContext(ctx, "sh", "-c", `. "$1"; `+body, "disk-wait-test", script)
+	command.Env = append(os.Environ(),
+		"FENNEC_DEV_STATE_DIR="+state,
+		"FENNEC_DEV_SLOTS=1",
+		"FENNEC_DEV_LOCK_TIMEOUT=0",
+		"FENNEC_DEV_RECLAIM_CANDIDATES="+filepath.Join(state, "nonexistent"),
+	)
+	output, err := command.CombinedOutput()
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 75 {
+		t.Fatalf("expected exit 75 on unrecoverable disk pressure, got %v\n%s", err, output)
+	}
+	text := string(output)
+	if !strings.Contains(text, "waiting for macOS build slot: disk: 16.0 GiB (16777216 KiB) free on "+state+", 30.0 GiB (31457280 KiB) required") {
+		t.Fatalf("missing clear disk wait log line, got:\n%s", text)
+	}
+}

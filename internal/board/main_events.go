@@ -27,8 +27,12 @@ type MainEvent struct {
 	Agent  string `json:"agent,omitempty"`
 	// Summary is the agent's last message of the run that ended.
 	Summary string `json:"summary,omitempty"`
+	// Previews are that message's preview attachments (FEN-873).
+	Previews []PreviewReference `json:"previews,omitempty"`
 	// Failure is why the run failed, when it did.
 	Failure string `json:"failure,omitempty"`
+	// FailureCode is the structured failure category (FEN-938).
+	FailureCode string `json:"failure_code,omitempty"`
 	// Reason is the agent's reason when it closed the thread itself.
 	Reason string `json:"reason,omitempty"`
 	// State is how the run ended when that says more than Status: "asking"
@@ -37,6 +41,11 @@ type MainEvent struct {
 	State string `json:"state,omitempty"`
 	// Question is what an asking agent asks, with its options.
 	Question *Question `json:"question,omitempty"`
+	// Recovery is the thread's failure on record (FEN-962): how often the
+	// same failure repeated and what was tried, so the owner agent does not
+	// send the same nudge again. Repeated marks a repeated failure.
+	Recovery *Recovery `json:"recovery,omitempty"`
+	Repeated bool      `json:"repeated,omitempty"`
 	// Trigger names the routine that opened the thread, when any (#570, FEN-548).
 	Trigger string     `json:"trigger,omitempty"`
 	DoneAt  *time.Time `json:"done_at,omitempty"`
@@ -196,12 +205,15 @@ func sameEnds(a, b map[string]string) bool {
 }
 
 func eventOf(key string, r Request) MainEvent {
-	e := MainEvent{Ref: fmt.Sprintf("%s-%d", key, r.Number), Number: r.Number, Status: r.Status, Title: r.Title, Agent: r.Agent, Failure: r.Failure, Trigger: r.Trigger}
+	e := MainEvent{Ref: fmt.Sprintf("%s-%d", key, r.Number), Number: r.Number, Status: r.Status, Title: r.Title, Agent: r.Agent, Failure: r.Failure, FailureCode: r.FailureCode, Trigger: r.Trigger}
 	if at := r.CompletionTime(); !at.IsZero() {
 		e.DoneAt = &at
 	}
 	if r.Closed != nil {
 		e.Reason = r.Closed.Reason
+	}
+	if r.Recovery != nil && r.Status != Review && r.Status != Resolved {
+		e.Recovery, e.Repeated = r.Recovery, r.Recovery.Repeated()
 	}
 	run := ""
 	if len(r.Runs) > 0 {
@@ -215,7 +227,7 @@ func eventOf(key string, r Request) MainEvent {
 	for i := len(r.Messages) - 1; i >= 0; i-- {
 		m := r.Messages[i]
 		if m.Agent != "" && (run == "" || m.RunID == run) {
-			e.Summary = m.Body
+			e.Summary, e.Previews = m.Body, m.Previews
 			break
 		}
 	}

@@ -3,7 +3,7 @@ package board
 import "time"
 
 func (r Request) runningSince() *time.Time {
-	if r.Status != Working && r.Status != LegacyQueued {
+	if r.Status != Working {
 		return nil
 	}
 	at := r.Created

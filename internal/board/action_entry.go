@@ -75,11 +75,18 @@ func attachActionComputer(channel *MainChannel, entry *ActionEntry, number int, 
 			}
 		}
 		if latest {
+			retireActiveComputers(channel, message.ID, now)
+			if number > 0 && message.Computer.Number == 0 {
+				message.Computer.Number = number
+			}
 			message.EditedAt = &now
 			channel.Revision++
 			return message, nil
 		}
 		computer := *message.Computer
+		if number > 0 && computer.Number == 0 {
+			computer.Number = number
+		}
 		message.Computer = &ComputerMessage{State: "done"}
 		message.EditedAt = &now
 		if message.Form != nil {
@@ -88,6 +95,7 @@ func attachActionComputer(channel *MainChannel, entry *ActionEntry, number int, 
 		if message.Proposal != nil {
 			message.Proposal.State = ProposalClosed
 		}
+		retireActiveComputers(channel, 0, now)
 		channel.Messages = append(channel.Messages, MainMessage{ID: channel.Next, Author: "owner", Agent: true, At: now, Computer: &computer})
 		channel.Next++
 		channel.Revision++

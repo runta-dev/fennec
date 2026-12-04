@@ -41,7 +41,7 @@ func StageLabel(stage string, askIndex, askTotal int) string {
 	case StageRender:
 		return "Drawing your cards…"
 	case StageOpen:
-		return "Opening your Wrapped…"
+		return "Opening your Year with Agents…"
 	}
 	return ""
 }
@@ -64,7 +64,7 @@ func (Liveness) Check(now, started, lastBeat time.Time, stage string) (code, mes
 	if !started.IsZero() && now.Sub(started) >= SafetyCap {
 		label := StageLabel(stage, 0, 0)
 		if label == "" {
-			label = "Generating your Wrapped…"
+			label = "Generating your Year with Agents…"
 		}
 		return "safety_cap", "Timed out after 15 minutes while " + trimEllipsis(label)
 	}
@@ -79,7 +79,7 @@ func (Liveness) Check(now, started, lastBeat time.Time, stage string) (code, mes
 	if now.Sub(beat) >= wait {
 		label := StageLabel(stage, 0, 0)
 		if label == "" {
-			label = "Generating your Wrapped…"
+			label = "Generating your Year with Agents…"
 		}
 		return "timeout", "Timed out while " + trimEllipsis(label)
 	}

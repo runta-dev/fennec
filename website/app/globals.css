@@ -202,20 +202,6 @@ p {
 .demo-section {
   scroll-margin-top: 32px;
 }
-.product-demo {
-  position: relative;
-  height: 666px;
-  overflow: hidden;
-  border: 1px solid #dedede;
-  border-radius: 14px;
-  box-shadow: 0 12px 42px #00000007;
-  background: var(--surface);
-  text-align: left;
-}
-.product-demo .app-shell {
-  grid-template-columns: 272px minmax(0, 1fr);
-  height: 100%;
-}
 .traffic {
   position: absolute;
   left: 10px;
@@ -234,9 +220,6 @@ p {
 }
 .traffic i:nth-child(3) {
   background: #28c840;
-}
-.product-demo .sidebar-titlebar {
-  position: relative;
 }
 .demo-header-person {
   display: flex;
@@ -265,9 +248,6 @@ p {
   font-size: 9px;
   color: var(--faint);
   margin-left: auto;
-}
-.product-demo .sidebar-bottom {
-  border-top: 0;
 }
 .demo-date {
   font-size: 9px;
@@ -411,15 +391,6 @@ p {
 }
 .suggestion:hover {
   background: var(--bg);
-}
-.product-demo .composer-bottom > span {
-  font-size: 9px;
-  padding-left: 5px;
-}
-.product-demo .submit-button {
-  background: var(--text);
-  color: white;
-  border-radius: 50%;
 }
 .demo-caption {
   display: flex;
@@ -873,9 +844,6 @@ footer > small {
   .demo-wrap {
     max-width: 1250px;
   }
-  .product-demo {
-    height: 700px;
-  }
 }
 @media (max-width: 1200px) {
   .intro-section,
@@ -947,22 +915,6 @@ footer > small {
   .demo-wrap {
     padding: 0 16px;
   }
-  .product-demo {
-    height: 670px;
-    border-radius: 11px;
-  }
-  .product-demo .app-shell {
-    grid-template-columns: 1fr;
-  }
-  .product-demo .agent-sidebar {
-    display: none;
-  }
-  .product-demo .conversation {
-    grid-template-rows: 60px minmax(0, 1fr) auto;
-  }
-  .product-demo .conversation-header {
-    padding: 0 15px;
-  }
   .mobile-back {
     display: block;
     background: none;
@@ -989,15 +941,6 @@ footer > small {
   }
   .mobile-list-open .sidebar-titlebar {
     display: none;
-  }
-  .product-demo .message-scroll {
-    padding: 18px 19px;
-  }
-  .product-demo .message.user .message-body {
-    max-width: 88%;
-  }
-  .product-demo .composer {
-    margin: 0 15px 15px;
   }
   .demo-caption {
     font-size: 9px;
@@ -1174,12 +1117,6 @@ footer > small {
 /* Screen panel follows Errand's 54px header and quiet preview treatment. */
 .demo-wrap {
   max-width: 1440px;
-}
-.product-demo .app-shell {
-  transition: grid-template-columns 0.24s cubic-bezier(0.22, 1, 0.36, 1);
-}
-.product-demo .app-shell.screen-open {
-  grid-template-columns: 272px minmax(0, 1fr) 300px;
 }
 .screen-sidebar {
   min-width: 0;
@@ -1487,9 +1424,6 @@ footer > small {
 .message-enter {
   animation: message-arrive 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-.product-demo .message.user.message-enter {
-  animation: user-arrive 0.38s cubic-bezier(0.22, 1, 0.36, 1) both;
-}
 @keyframes message-arrive {
   from {
     opacity: 0;
@@ -1546,24 +1480,11 @@ footer > small {
   .demo-wrap {
     max-width: 1440px;
   }
-  .product-demo .app-shell.screen-open {
-    grid-template-columns: 272px minmax(0, 1fr) 340px;
-  }
 }
 @media (min-width: 761px) and (max-width: 1100px) {
-  .product-demo .app-shell.screen-open {
-    grid-template-columns: 220px minmax(0, 1fr) 240px;
-  }
   .screen-sidebar {
     padding-left: 8px;
     padding-right: 8px;
-  }
-  .product-demo .message-scroll {
-    padding: 24px 20px;
-  }
-  .product-demo .composer {
-    margin-left: 18px;
-    margin-right: 18px;
   }
   .screen-section {
     padding-left: 2px;
@@ -1571,10 +1492,6 @@ footer > small {
   }
 }
 @media (max-width: 760px) {
-  .product-demo .app-shell.screen-open {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 156px minmax(0, 1fr);
-  }
   .screen-sidebar {
     grid-row: 1;
     padding: 0 14px;
@@ -1603,15 +1520,6 @@ footer > small {
   .screen-trigger .screen-hover-action {
     padding: 6px 10px;
     font-size: 10px;
-  }
-  .product-demo .app-shell.screen-open .conversation {
-    grid-row: 2;
-  }
-  .product-demo:has(.screen-open) {
-    height: 810px;
-  }
-  .product-demo.mobile-list-open .agent-sidebar {
-    top: 216px;
   }
   .demo-caption {
     flex-wrap: wrap;
@@ -1664,42 +1572,12 @@ footer > small {
 .screen-result {
   padding: 1.5% 0;
 }
-/* Errand's full-window VNC surface is contained by the landing's app frame. */
-.product-demo .vnc-desktop {
-  position: absolute;
-  height: 100%;
-  border-radius: inherit;
-}
-.product-demo .vnc-viewport {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  container-type: size;
-}
-.product-demo .vnc-viewport > .screen-desktop {
-  width: min(100cqw, calc(100cqh * 16 / 9));
-  height: auto;
-  flex: 0 0 auto;
-}
 /* Simulated desktop pixels retain their own light-theme foreground. */
 .screen-desktop{color:var(--text)}
 /* Compact landing composition: shorter reading lines and flatter result cards. */
 @media(min-width:761px){
   .demo-wrap{max-width:1200px}
-  .product-demo{height:620px}
-  .product-demo .app-shell.screen-open{grid-template-columns:272px minmax(0,1fr) 280px}
 }
-.product-demo .preview-art{height:120px;padding-top:14px}
-.product-demo .mini-paper{transform:rotate(-2deg);padding-top:12px}
-.product-demo .mini-paper>strong{font-size:16px;margin:6px 0 9px}
-.product-demo .work-preview{margin-top:12px;margin-bottom:9px}
-.product-demo .work-file{padding:10px 12px}
-.product-demo .agent-updates{margin-bottom:10px}
-.product-demo .update-list{margin-bottom:16px}
-.product-demo .update-list>div{padding:4px 0}
-.product-demo .message{margin-bottom:18px}
-@media(min-width:761px) and (max-width:1000px){.product-demo .app-shell.screen-open{grid-template-columns:220px minmax(0,1fr) 240px}}
-@media(max-width:760px){.product-demo:has(.screen-open){height:740px}}
 /* Agent-only cursor, extracted from ChatGPT.app's browser cursor asset. */
 .screen-pointer{width:23px;height:24px;transform:translate(-3px,-3px);z-index:2}
 .agent-cursor-asset{display:block;width:23px;height:24px;max-width:none;filter:drop-shadow(0 0 6px rgb(51 156 255 / .9)) drop-shadow(0 0 15px rgb(51 156 255 / .48));user-select:none;pointer-events:none}

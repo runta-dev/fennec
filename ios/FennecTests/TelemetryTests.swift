@@ -81,7 +81,7 @@ final class TelemetryTests: XCTestCase {
         return try XCTUnwrap((JSONSerialization.jsonObject(with: data) as? [String: Any])?["events"] as? [[String: Any]])
     }
 
-    func testOptOutClearsQueueCancelsRequestAndRotatesIdentity() async throws {
+    func testOptOutClearsPendingEventsCancelsRequestAndRotatesIdentity() async throws {
         let original = telemetry.installID
         let span = telemetry.begin(.messageSend)
         telemetry.start()
@@ -126,9 +126,11 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(events[2]["user_id"] as? String, user)
         XCTAssertNil(events[3]["user_id"])
         XCTAssertEqual(events[3]["outcome"] as? String, "timeout")
-        let allowed: Set<String> = ["event", "schema", "client", "os", "version", "channel", "arch", "install_id", "session_id", "user_id", "op", "duration_ms", "outcome", "error"]
+        // env splits integration from prod analytics (FEN-886).
+        let allowed: Set<String> = ["event", "schema", "client", "os", "env", "version", "channel", "arch", "install_id", "session_id", "user_id", "op", "duration_ms", "outcome", "error", "occurred_at_ms", "instrumentation"]
         for event in events {
-            XCTAssertTrue(Set(event.keys).isSubset(of: allowed))
+            XCTAssertTrue(Set(event.keys).isSubset(of: allowed), "unexpected fields: \(Set(event.keys).subtracting(allowed))")
+            XCTAssertNotNil(event["env"] as? String)
             XCTAssertEqual(event["client"] as? String, "ios")
             XCTAssertEqual(event["os"] as? String, "ios")
         }
@@ -155,6 +157,22 @@ final class TelemetryTests: XCTestCase {
         let enums = try XCTUnwrap(schema["enums"] as? [String: [String]])
         let operations = try XCTUnwrap(enums["op"])
         XCTAssertTrue(Telemetry.Operation.allCases.allSatisfy { operations.contains($0.rawValue) })
+        let envs = try XCTUnwrap(enums["env"])
+        XCTAssertTrue(envs.contains("prod"))
+        XCTAssertTrue(envs.contains("integration"))
+    }
+
+    func testEnvironmentRouting() async throws {
+        telemetry.setEnvironment(.production)
+        telemetry.start()
+        telemetry.setEnvironment(.integration)
+        telemetry.start()
+        XCTAssertEqual(telemetry.cloudPreferences["env"] as? String, "integration")
+        telemetry.flush()
+        let events = try await capturedEvents()
+        XCTAssertEqual(events.count, 2)
+        XCTAssertEqual(events[0]["env"] as? String, "prod")
+        XCTAssertEqual(events[1]["env"] as? String, "integration")
     }
 
     func testTestWorkerDelivery() async throws {

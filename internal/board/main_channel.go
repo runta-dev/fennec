@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fennec/internal/telemetry"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,6 +30,8 @@ import (
 
 // MainMessage is one line of the main channel.
 type MainMessage struct {
+	Trace    telemetry.Trace    `json:"trace,omitempty"`
+	Traces   []telemetry.Trace  `json:"traces,omitempty"`
 	Previews []PreviewReference `json:"previews,omitempty"`
 	Computer *ComputerMessage   `json:"computer,omitempty"`
 	ID       int                `json:"id"`
@@ -86,7 +89,6 @@ type MainMessage struct {
 	// posted this owner agent reply (FEN-410), e.g. ["board-patrol"]:
 	// retained for trigger history and feedback attribution.
 	Watchers []string `json:"watchers,omitempty"`
-	Setup    []string `json:"setup,omitempty"`
 	// Proposal makes an owner agent's message a watcher proposal card
 	// (FEN-441): Body says why; the person approves or rejects it.
 	Proposal *WatcherProposal `json:"proposal,omitempty"`
@@ -138,9 +140,10 @@ type ReviewItem struct {
 
 // MainChannel is the channel as clients read it.
 type MainChannel struct {
-	Messages            []MainMessage                 `json:"messages"`
-	NeedsFollowups      map[string]NeedsFollowup      `json:"needs_followups,omitempty"`
-	ConnectionFollowups map[string]ConnectionFollowup `json:"connection_followups,omitempty"`
+	SignInNoticed  *bool                    `json:"sign_in_noticed,omitempty"`
+	TelemetryID    string                   `json:"telemetry_id,omitempty"`
+	Messages       []MainMessage            `json:"messages"`
+	NeedsFollowups map[string]NeedsFollowup `json:"needs_followups,omitempty"`
 	// Working: an owner agent is handling the channel right now.
 	Working bool `json:"working"`
 	// Handled is the last person's message an owner agent was given.
@@ -256,24 +259,6 @@ func (s Store) readMain(project string) (MainChannel, error) {
 			return c, stateErr
 		}
 	}
-	if err == nil {
-		// The newest sidecar wins: builds before it rewrite the older ones
-		// without the fields they do not know (FEN-563 v2, FEN-689 v3).
-		for _, name := range []string{connectionFollowupsFile, "connection-followups-v2.json"} {
-			var state map[string]ConnectionFollowup
-			if stateErr := readJSON(filepath.Join(s.MainDir(project), name), &state); stateErr == nil {
-				c.ConnectionFollowups = state
-				break
-			} else if !errors.Is(stateErr, ErrNotFound) {
-				return c, stateErr
-			}
-		}
-	}
-	if err == nil && c.ConnectionFollowups == nil {
-		if stateErr := readJSON(filepath.Join(s.MainDir(project), "connection-followups.json"), &c.ConnectionFollowups); stateErr != nil && !errors.Is(stateErr, ErrNotFound) {
-			return c, stateErr
-		}
-	}
 	if c.Messages == nil {
 		c.Messages = []MainMessage{}
 	}
@@ -343,15 +328,6 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 	if err := writeJSON(filepath.Join(s.MainDir(project), "needs-followups.json"), bare.NeedsFollowups); err != nil {
 		return err
 	}
-	if err := writeJSON(filepath.Join(s.MainDir(project), "connection-followups.json"), bare.ConnectionFollowups); err != nil {
-		return err
-	}
-	if err := writeJSON(filepath.Join(s.MainDir(project), "connection-followups-v2.json"), bare.ConnectionFollowups); err != nil {
-		return err
-	}
-	if err := writeJSON(filepath.Join(s.MainDir(project), connectionFollowupsFile), bare.ConnectionFollowups); err != nil {
-		return err
-	}
 	*channel = bare
 	return nil
 }
@@ -415,6 +391,8 @@ func (s Store) PostMainQuotingText(project, author, body string, agent bool, ima
 	var m MainMessage
 	_, err := s.changeMain(project, func(c *MainChannel) error {
 		m = MainMessage{ID: c.Next, Author: author, Agent: agent, Body: body, Attachments: attachments, At: s.now()}
+		m.Trace = telemetry.NewTrace(c.TelemetryID)
+		c.TelemetryID = m.Trace.ProjectID
 		if quote > 0 {
 			i := sort.Search(len(c.Messages), func(i int) bool { return c.Messages[i].ID >= quote })
 			if i == len(c.Messages) || c.Messages[i].ID != quote || c.Messages[i].Quiet {
@@ -608,6 +586,22 @@ func (s Store) SetMainWorking(project string, working bool) error {
 	return err
 }
 
+func (s Store) SetMainModelAvailable(project string) error {
+	channel, err := s.Main(project)
+	if err != nil {
+		return err
+	}
+	if channel.SignInNoticed != nil && !*channel.SignInNoticed {
+		return nil
+	}
+	_, err = s.changeMain(project, func(channel *MainChannel) error {
+		noticed := false
+		channel.SignInNoticed = &noticed
+		return nil
+	})
+	return err
+}
+
 // mainPoll is how often WaitMain re-reads the channel for another process's
 // write, which needn't touch replica-applied.json (WaitChange's watch).
 const mainPoll = 250 * time.Millisecond
@@ -688,11 +682,11 @@ func (c MainChannel) Headlines() MainChannel {
 	copy(messages, c.Messages)
 	for i := range messages {
 		event := messages[i].Event
-		if event == nil || event.Summary == "" && event.Failure == "" && event.Reason == "" && event.Question == nil {
+		if event == nil || event.Summary == "" && event.Failure == "" && event.Reason == "" && event.Question == nil && event.Previews == nil {
 			continue
 		}
 		headline := *event
-		headline.Summary, headline.Failure, headline.Reason, headline.Question = "", "", "", nil
+		headline.Summary, headline.Failure, headline.Reason, headline.Question, headline.Previews = "", "", "", nil, nil
 		messages[i].Event = &headline
 	}
 	c.Messages = messages

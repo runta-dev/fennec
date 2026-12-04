@@ -1,4 +1,4 @@
-// Settings › Cloud computer: export the cloud computer's queues and sessions to
+// Settings › Cloud computer: export the cloud computer's projects and sessions to
 // a file, and import such a file (THI-188; the work itself is THI-165's
 // cloud.archive.* daemon methods). Swift owns the file panels and the control
 // calls; this file draws the dialog and polls the job while it runs.
@@ -24,7 +24,7 @@
     while (value >= 1000 && unit < units.length - 1) { value /= 1000; unit++; }
     return (unit === 0 || value >= 100 ? Math.round(value) : value.toFixed(1)) + ' ' + units[unit];
   };
-  const contents = counts => tr('[[i18n:ui.archive_queues_detail]]', { queues: counts.projects || 0, requests: counts.requests || 0, knowledge: counts.knowledge || 0 });
+  const contents = counts => tr('[[i18n:ui.archive_projects_detail]]', { projects: counts.projects || 0, requests: counts.requests || 0, knowledge: counts.knowledge || 0 });
 
   let state = { mode: '', phase: '' };
   let poll = null;
@@ -78,12 +78,12 @@
     }
     if (phase === 'ready') {
       const list = el('div', 'archive-items card');
-      const queues = el('div', 'archive-item');
-      const queuesText = el('div', 'archive-item-text');
-      queuesText.append(el('span', 'archive-item-title', translate('[[i18n:ui.archive_queues]]')));
-      if (plan) queuesText.append(el('span', 'archive-item-detail', contents(plan.queues.counts)));
-      queues.append(queuesText);
-      if (plan) queues.append(el('span', 'archive-size', size(plan.queues.counts.bytes)));
+      const projects = el('div', 'archive-item');
+      const projectsText = el('div', 'archive-item-text');
+      projectsText.append(el('span', 'archive-item-title', translate('[[i18n:ui.archive_projects]]')));
+      if (plan) projectsText.append(el('span', 'archive-item-detail', contents(plan.projects.counts)));
+      projects.append(projectsText);
+      if (plan) projects.append(el('span', 'archive-size', size(plan.projects.counts.bytes)));
       const sessions = el('label', 'archive-item');
       const check = el('input');
       check.type = 'checkbox';
@@ -93,18 +93,18 @@
       sessionsText.append(el('span', 'archive-item-title', translate('[[i18n:ui.archive_include_sessions]]')));
       if (plan) sessionsText.append(el('span', 'archive-item-detail', tr('[[i18n:ui.archive_sessions_detail]]', { sessions: plan.all.counts.sessions || 0 })));
       sessions.append(check, sessionsText);
-      if (plan) sessions.append(el('span', 'archive-size', size(plan.all.counts.bytes - plan.queues.counts.bytes)));
-      list.append(queues, sessions);
+      if (plan) sessions.append(el('span', 'archive-size', size(plan.all.counts.bytes - plan.projects.counts.bytes)));
+      list.append(projects, sessions);
       body.append(list);
       body.append(el('p', 'archive-total', plan
-        ? tr('[[i18n:ui.archive_size]]', { size: size(state.sessions ? plan.all.counts.bytes : plan.queues.counts.bytes) })
+        ? tr('[[i18n:ui.archive_size]]', { size: size(state.sessions ? plan.all.counts.bytes : plan.projects.counts.bytes) })
         : translate('[[i18n:ui.archive_plan_unavailable]]')));
       body.append(el('p', 'archive-note', translate('[[i18n:ui.archive_not_included]]')));
       body.append(el('p', 'archive-note archive-warning', translate('[[i18n:ui.archive_keep_safe]]')));
       actions.append(button(translate('[[i18n:ui.archive_cancel]]'), () => dialog.close()),
         button(translate('[[i18n:ui.archive_export_button]]'), () => {
           state.phase = 'running'; state.job = null; render();
-          send('archive-export:' + (state.sessions ? 'sessions' : 'queues'));
+          send('archive-export:' + (state.sessions ? 'sessions' : 'projects'));
         }, true));
       return;
     }
@@ -142,15 +142,15 @@
       body.append(el('p', 'archive-file', state.name || ''));
       body.append(el('p', 'archive-note', tr('[[i18n:ui.archive_from]]', { source, time })));
       const list = el('div', 'archive-items card');
-      const queues = el('div', 'archive-item');
-      const queuesText = el('div', 'archive-item-text');
-      queuesText.append(el('span', 'archive-item-title', translate('[[i18n:ui.archive_queues]]')), el('span', 'archive-item-detail', contents(manifest.counts)));
-      queues.append(queuesText);
+      const projects = el('div', 'archive-item');
+      const projectsText = el('div', 'archive-item-text');
+      projectsText.append(el('span', 'archive-item-title', translate('[[i18n:ui.archive_projects]]')), el('span', 'archive-item-detail', contents(manifest.counts)));
+      projects.append(projectsText);
       const sessions = el('div', 'archive-item');
       const sessionsText = el('div', 'archive-item-text');
       sessionsText.append(el('span', 'archive-item-title', manifest.sessions ? tr('[[i18n:ui.archive_sessions_detail]]', { sessions: manifest.counts.sessions || 0 }) : translate('[[i18n:ui.archive_no_sessions]]')));
       sessions.append(sessionsText);
-      list.append(queues, sessions);
+      list.append(projects, sessions);
       body.append(list, el('p', 'archive-note', translate('[[i18n:ui.archive_merge_note]]')));
       actions.append(button(translate('[[i18n:ui.archive_choose_file]]'), () => send('archive-choose')),
         button(translate('[[i18n:ui.archive_import_button]]'), () => {
@@ -236,7 +236,8 @@
   };
   window.renderArchivePlan = plan => {
     if (state.mode !== 'export' || state.phase !== 'planning') return;
-    state.plan = plan && plan.all && plan.queues ? plan : null;
+    const projects = plan && plan.projects;
+    state.plan = plan && plan.all && projects ? { all: plan.all, projects } : null;
     state.phase = 'ready';
     render();
   };

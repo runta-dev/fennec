@@ -17,6 +17,12 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+default = []
+# Internal QA, screenshot, preview fixture, and performance benchmark harness.
+# Enabled in development builds; omitted from signed release bundles.
+qa = []
+
 [dependencies]
 ghostty-sys = { path = "crates/ghostty-sys" }
 gpui = { package = "gpui-pre", version = "=0.3.8", features = ["render-to-image"] }

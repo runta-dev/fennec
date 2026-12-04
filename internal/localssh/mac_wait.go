@@ -14,23 +14,88 @@ import (
 // sets it; the relay works without it.
 var MacWaitHook func(home, session, device, name string, waiting bool) error
 
-var sessionDir = regexp.MustCompile(`^[a-f0-9]{16,64}$`)
+var sessionDir = regexp.MustCompile(`^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{16,64})$`)
 
 // macWaitReporter is the relay's MacRelayOptions.Wait for the agent session
 // whose command started it. A marker file per session remembers a reported
 // wait, so a later connection from that session clears it, and connections
 // that never waited do not touch the board.
 func macWaitReporter(home, device string) func(bool) {
-	if MacWaitHook == nil {
-		return nil
-	}
-	session := callerSession(home, os.Getppid(), readProcLink, readProcFile)
-	if session == "" {
+	return macWaitReporterForSession(home, device, detectCallerSession(home))
+}
+
+func macWaitReporterForSession(home, device, session string) func(bool) {
+	if MacWaitHook == nil || session == "" {
 		return nil
 	}
 	name := macDisplayName(RegisteredAlias(home, device))
 	marker := filepath.Join(home, ".local/fennec/relay-"+device, "waiting-"+session)
 	return func(waiting bool) { macWaitReport(home, session, device, name, marker, waiting) }
+}
+
+func macOnlineMarkerPath(home, device, session string) string {
+	return filepath.Join(home, ".local/fennec/relay-"+device, "mac-online-"+session)
+}
+
+// MarkMacOnlineInterest records that session encountered a Mac relay failure
+// or wait for device and should receive a mac-online event when device recovers
+// (FEN-872).
+func MarkMacOnlineInterest(home, device, session string) error {
+	if home == "" || !deviceIDPattern.MatchString(device) || !sessionDir.MatchString(session) {
+		return nil
+	}
+	dir := filepath.Join(home, ".local/fennec/relay-"+device)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return os.WriteFile(macOnlineMarkerPath(home, device, session), nil, 0o600)
+}
+
+// ClearMacOnlineInterest removes session's one-shot mac-online interest marker
+// for device once the session reaches the Mac again or receives the recovery
+// notification.
+func ClearMacOnlineInterest(home, device, session string) {
+	if home == "" || !deviceIDPattern.MatchString(device) || !sessionDir.MatchString(session) {
+		return
+	}
+	_ = os.Remove(macOnlineMarkerPath(home, device, session))
+}
+
+// HasMacOnlineInterest reports whether session has a recorded Mac relay
+// failure or wait marker for device.
+func HasMacOnlineInterest(home, device, session string) bool {
+	if home == "" || !deviceIDPattern.MatchString(device) || !sessionDir.MatchString(session) {
+		return false
+	}
+	if _, err := os.Stat(macOnlineMarkerPath(home, device, session)); err == nil {
+		return true
+	}
+	if _, err := os.Stat(filepath.Join(home, ".local/fennec/relay-"+device, "waiting-"+session)); err == nil {
+		return true
+	}
+	return false
+}
+
+// detectCallerSession identifies the Fennec agent session that invoked the
+// relay, checking ancestor working directories first and falling back to
+// FENNEC_THREAD_RUN (<project>/<number>/<agent>/<session>).
+func detectCallerSession(home string) string {
+	if session := callerSession(home, os.Getppid(), readProcLink, readProcFile); session != "" {
+		return session
+	}
+	run := os.Getenv("FENNEC_THREAD_RUN")
+	return threadRunSession(run)
+}
+
+func threadRunSession(runHandle string) string {
+	parts := strings.Split(runHandle, "/")
+	if len(parts) != 4 {
+		return ""
+	}
+	if !sessionDir.MatchString(parts[3]) {
+		return ""
+	}
+	return parts[3]
 }
 
 func macWaitReport(home, session, device, name, marker string, waiting bool) {
@@ -90,7 +155,7 @@ func parentPID(stat string) int {
 }
 
 // macDisplayName is how people know the Mac: its alias is its local host
-// name ("Shiqis-MacBook-Pro.local", with a suffix on a collision).
+// name ("My-MacBook-Pro.local", with a suffix on a collision).
 func macDisplayName(alias string) string {
 	if strings.HasPrefix(alias, "fennec-device-") {
 		return "Mac"

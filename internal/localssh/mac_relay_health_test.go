@@ -229,9 +229,8 @@ func TestMacRelayHealthClosesTrulyUnresponsivePeer(t *testing.T) {
 	}
 	u.client = client
 	stalled.Store(true)
-	go u.watch(client)
-	ended := make(chan error, 1)
-	go func() { ended <- client.Wait() }()
+	ended := make(chan struct{})
+	go u.watch(client, ended)
 	select {
 	case <-ended:
 	case <-time.After(17 * time.Second):

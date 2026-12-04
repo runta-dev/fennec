@@ -31,7 +31,7 @@ func TestCreateRequestStartsARunAtOnce(t *testing.T) {
 	if saved, _ := s.Request(p.ID, r.Number); saved.Session != "calm-fox" || !saved.Starting() {
 		t.Fatalf("saved: %+v", saved)
 	}
-	// The agent the request asked for wins over the queue's worker.
+	// The agent the request asked for wins over the project's worker.
 	if r, _ = s.CreateRequestForAgent(p.ID, "me", "For codex", "", nil, "codex"); r.Agent != "codex" || r.Runs[0].Agent != "codex" || r.Session != "green-leaf" {
 		t.Fatalf("asked-for agent: %+v", r)
 	}
@@ -214,51 +214,5 @@ func TestFailStartFailsOnlyAStartingRun(t *testing.T) {
 	}
 	if _, err = s.FailStart(p.ID, r.Number, "calm-fox", "No images"); !errors.Is(err, ErrConflict) {
 		t.Fatal("failed twice", err)
-	}
-}
-
-// Requests an older build left queued get their run from StartLeftovers,
-// once.
-func TestStartLeftoversStartsLegacyQueuedRequests(t *testing.T) {
-	s := testStore(t)
-	s.RunID = RunIDs("green-leaf")
-	p, _ := s.CreateProject(Project{Name: "Legacy"})
-	// What an older build wrote: queued, no run yet.
-	at := "2026-11-19T09:00:00Z"
-	value := map[string]any{
-		"number": 1, "title": "Waiting since the update", "status": LegacyQueued, "author": "me",
-		"created": at, "updated": at, "queued_at": at,
-		"messages": []map[string]any{{"uid": "0123456789abcdef0123456789abcdef", "id": 1, "author": "me", "body": "body", "at": at}},
-	}
-	unlock, err := s.lock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = s.commit(s.requestPath(p.ID, 1), value)
-	unlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	r, _ := s.Request(p.ID, 1)
-	if r.Status != LegacyQueued || len(r.Runs) != 0 || len(r.Messages) != 1 {
-		t.Fatalf("legacy file not seen: %+v", r)
-	}
-	if list, _ := s.Requests(p.ID); len(list) != 1 || list[0].Status != LegacyQueued {
-		t.Fatalf("legacy request not listed: %+v", list)
-	}
-	n, err := s.StartLeftovers()
-	if err != nil || n != 1 {
-		t.Fatal(n, err)
-	}
-	got, _ := s.Request(p.ID, r.Number)
-	if got.Status != Working || got.Session != "green-leaf" || got.Agent != "claude" || got.RunLocation != "cloud" || got.Delivered != 1 ||
-		len(got.Runs) != 1 || got.Runs[0].InputUIDs[0] != r.Messages[0].UID || !got.Starting() {
-		t.Fatalf("not started: %+v", got)
-	}
-	if n, err = s.StartLeftovers(); err != nil || n != 0 {
-		t.Fatal("started twice", n, err)
-	}
-	if again, _ := s.Request(p.ID, r.Number); again.Session != "green-leaf" || len(again.Runs) != 1 {
-		t.Fatalf("restarted: %+v", again)
 	}
 }

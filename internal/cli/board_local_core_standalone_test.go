@@ -31,7 +31,7 @@ func (b *syncBuffer) String() string {
 }
 
 // Standalone fen CLI installs do not ship hc beside fen. The daemon must skip
-// the local queue scheduler instead of polling hc every 2s and spamming
+// the local thread scheduler instead of polling hc every 2s and spamming
 // "hc: no such file" (FEN-566).
 func TestStandaloneFenSkipsLocalSchedulerWithoutHC(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
@@ -58,7 +58,7 @@ func TestStandaloneFenSkipsLocalSchedulerWithoutHC(t *testing.T) {
 	services.boardCore = core
 
 	errCh := make(chan error, 4)
-	stop := startLocalQueueScheduler(ctx, services, core, filepath.Join(filepath.Dir(missingHC), "fen"), services.verifiedBoard(), func(err error) {
+	stop := startLocalThreadRunner(ctx, services, core, filepath.Join(filepath.Dir(missingHC), "fen"), services.verifiedBoard(), func(err error) {
 		errCh <- err
 	})
 	defer stop()
@@ -75,7 +75,7 @@ func TestStandaloneFenSkipsLocalSchedulerWithoutHC(t *testing.T) {
 	defer log.SetOutput(prevOut)
 
 	replCtx, replCancel := context.WithCancel(ctx)
-	startQueueReplication(replCtx, services)
+	startBoardReplication(replCtx, services)
 	time.Sleep(2200 * time.Millisecond)
 	replCancel()
 
@@ -114,7 +114,7 @@ done
 	home := t.TempDir()
 	services := newDaemonServices(home, account.New(ctx, serviceCredentials{}, ""))
 	errCh := make(chan error, 4)
-	stop := startLocalQueueScheduler(ctx, services, core, filepath.Join(dir, "fen"), services.verifiedBoard(), func(err error) {
+	stop := startLocalThreadRunner(ctx, services, core, filepath.Join(dir, "fen"), services.verifiedBoard(), func(err error) {
 		errCh <- err
 	})
 	defer stop()

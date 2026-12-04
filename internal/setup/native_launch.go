@@ -41,7 +41,11 @@ func ConfigureAgentMode(home string, native bool, nativeAgents ...string) error 
 		if err := atomicCredential(filepath.Join(root, "agent-mode.json"), b); err != nil {
 			return err
 		}
-		return gateway.SetEnabledLocked(home, !native)
+		// FEN-902: Fennec depends on Magpie. The owner agent answers only
+		// through the cloud computer's Magpie, which serves the native sign-ins
+		// it finds (CLAUDE_CONFIG_DIR / CODEX_HOME point at the native roots),
+		// so native agents leave the gateway on instead of draining it.
+		return gateway.SetEnabledLocked(home, true)
 	})
 }
 func NativeAgentMode(home string) bool {
@@ -54,9 +58,6 @@ func NativeAgentMode(home string) bool {
 func NativeAgent(home, agent string) bool {
 	if agents.NativeOnly(agent) {
 		return true
-	}
-	if agents.GatewayOnly(agent) {
-		return false
 	}
 	mode, ok := readAgentMode(home)
 	if !ok || mode.Native || slices.Contains(mode.NativeAgents, agent) {

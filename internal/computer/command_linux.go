@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/board"
 	"flag"
 	"fmt"
 	"io"
@@ -33,7 +34,11 @@ func Command(ctx context.Context, home string, args []string, output io.Writer) 
 	switch {
 	case len(args) == 4 && args[0] == "start":
 		method, path = "POST", "/sessions"
-		body, _ = json.Marshal(map[string]string{"project": args[1], "url": args[2], "title": args[3]})
+		payload := map[string]any{"project": args[1], "url": args[2], "title": args[3]}
+		if handle, ok, _ := board.EnvRunHandle(); ok && handle.Project == args[1] && handle.Number > 0 {
+			payload["number"] = handle.Number
+		}
+		body, _ = json.Marshal(payload)
 	case len(args) == 2 && args[0] == "status":
 		path = "/status?id=" + url.QueryEscape(args[1])
 	case len(args) == 2 && args[0] == "done":

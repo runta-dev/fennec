@@ -140,13 +140,13 @@ func refChain(s, key string) (refs [][3]int, used int, ok bool) {
 	return refs, used, true
 }
 
-// refPattern finds references to requests of the queue with this key.
+// refPattern finds references to requests of the project with this key.
 type refPattern struct {
 	key  string
 	head *regexp.Regexp
 }
 
-// mentionPattern matches where a reference to a request of the queue with
+// mentionPattern matches where a reference to a request of the project with
 // this key starts: KEY- after a non-word character other than '-'.
 func mentionPattern(key string) refPattern {
 	return refPattern{key, regexp.MustCompile(`(?:^|[^A-Za-z0-9_-])` + regexp.QuoteMeta(key) + `-`)}
