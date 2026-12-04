@@ -225,9 +225,11 @@ final class ReviewDemoUITests: XCTestCase {
     private func assertSafariOpensPrivacyPolicy() {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15))
-        // The page's own heading, once it has loaded from runfennec.com.
+        // The page's own heading, once it has loaded from runfennec.com. On
+        // CI, Safari's first launch on a freshly erased simulator took over
+        // 30 s to show the page (FEN-828); the test stays within its 3 min.
         let heading = safari.staticTexts["Privacy Policy"].firstMatch
-        XCTAssertTrue(heading.waitForExistence(timeout: 30))
+        XCTAssertTrue(heading.waitForExistence(timeout: 60), "the privacy policy page did not load in Safari")
         attach(safari, "Privacy-Policy-Safari")
     }
 
