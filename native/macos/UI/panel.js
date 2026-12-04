@@ -56,6 +56,13 @@ function gatewayProviderIconSpec(provider) {
     'github-copilot': { src: 'icons/copilot-color.svg', mono: false },
     opencode: { src: 'icons/opencode.svg', mono: true },
     pi: { src: 'icons/pi.svg', mono: true },
+    workbuddy: { src: 'icons/workbuddy-color.svg', mono: false },
+    commandcode: { src: 'icons/commandcode.svg', mono: true },
+    qoder: { src: 'icons/qoder.svg', mono: true },
+    zed: { src: 'icons/zed.svg', mono: true },
+    factory: { src: 'icons/factory.svg', mono: true },
+    mimo: { src: 'icons/mimocode.svg', mono: true },
+    kiro: { src: 'icons/kiro-color.svg', mono: false },
     magpie: { src: 'icons/magpie.svg', mono: true },
     group: { src: 'icons/magpie.svg', mono: true },
     auto: { src: 'icons/magpie.svg', mono: true }
@@ -181,6 +188,8 @@ window.renderProviders = value => {
   status.textContent = translate(value?.error ? '[[i18n:ui.providers_unavailable]]' : '[[i18n:ui.providers_empty]]');
   const list = document.querySelector('#provider-list');
   const focused = list.contains(document.activeElement) ? document.activeElement.closest('[data-provider]')?.dataset.provider : null;
+  const addFocus = providerAddSheet?.contains(document.activeElement) ? document.activeElement : null;
+  const addSelection = addFocus?.matches('input') ? [addFocus.selectionStart, addFocus.selectionEnd] : null;
   list.replaceChildren();
   const groups = new Map();
   const configured = providerManagement ? new Set(providerManagement.providers.map(provider => provider.id)) : null;
@@ -235,6 +244,11 @@ window.renderProviders = value => {
     };
     row.append(head, detail);list.append(row);
     if (focused === provider) head.focus({preventScroll:true});
+  }
+  appendProviderAdd(list);
+  if (addFocus?.isConnected) {
+    addFocus.focus({preventScroll:true});
+    if (addSelection) addFocus.setSelectionRange(...addSelection);
   }
 };
 const tabNavigation=document.querySelector('nav');

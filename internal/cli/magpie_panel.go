@@ -79,7 +79,7 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		}
 		return map[string]string{"url": link}, nil
 	}
-	providerPath := regexp.MustCompile(`^/api/(providers|plugin-signin(/prompt)?|signin(/[a-zA-Z0-9_-]+(/(callback|cancel))?)?|login/(switch|forget|on|off)|provider/(on|off)|keys/(use|remove))$`)
+	providerPath := regexp.MustCompile(`^/api/(providers|plugin-signin(/prompt)?|signin(/[a-zA-Z0-9_-]+(/(callback|cancel))?)?|login/(switch|forget|on|off)|provider/(on|off|save|delete|show)|keys/(use|remove|add))$`)
 	c.Additional["magpie.providers"] = func(request context.Context, raw json.RawMessage) (any, error) {
 		var params struct {
 			Method string          `json:"method"`
@@ -90,6 +90,9 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 			return nil, fmt.Errorf("Unsupported provider operation")
 		}
 		if params.Path == "/api/signin/export" || params.Path == "/api/signin/import" || params.Path == "/api/signin/claude-token" {
+			return nil, fmt.Errorf("Unsupported provider operation")
+		}
+		if !providerSaveAllowed(params.Path, params.Body) {
 			return nil, fmt.Errorf("Unsupported provider operation")
 		}
 		s.mu.Lock()
@@ -107,4 +110,20 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		}
 		return current.Call(request, params.Method, params.Path, params.Body)
 	}
+}
+
+// providerSaveAllowed keeps Menubar saves to adding a preset with its key.
+// Magpie's save replaces every setting of an existing provider, which only
+// its own editor sends whole.
+func providerSaveAllowed(path string, body json.RawMessage) bool {
+	if path != "/api/provider/save" {
+		return true
+	}
+	var save struct {
+		ID     string `json:"id"`
+		Preset string `json:"preset"`
+		New    bool   `json:"new"`
+		From   string `json:"from"`
+	}
+	return json.Unmarshal(body, &save) == nil && save.New && save.From == "" && save.Preset != "" && save.ID == save.Preset
 }
