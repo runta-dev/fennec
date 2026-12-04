@@ -417,6 +417,9 @@ func (p Patrol) report(proj board.Project, f Finding) error {
 	}
 	if m, ok := board.LastAgentMessage(r); ok {
 		fmt.Fprintf(&b, "\nIts agent's last message (%s):\n%s\n", board.LocalTime(m.At, proj.Location(), "15:04"), clip(m.Body, 3000))
+		if refs := board.PreviewsJSON(m.Previews); refs != "" {
+			fmt.Fprintf(&b, "Its previews (pass as is to post or thread ask): %s\n", refs)
+		}
 	} else {
 		b.WriteString("\nIts agent has not written to the thread yet.\n")
 	}

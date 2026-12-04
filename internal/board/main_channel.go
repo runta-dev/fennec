@@ -694,11 +694,11 @@ func (c MainChannel) Headlines() MainChannel {
 	copy(messages, c.Messages)
 	for i := range messages {
 		event := messages[i].Event
-		if event == nil || event.Summary == "" && event.Failure == "" && event.Reason == "" && event.Question == nil {
+		if event == nil || event.Summary == "" && event.Failure == "" && event.Reason == "" && event.Question == nil && event.Previews == nil {
 			continue
 		}
 		headline := *event
-		headline.Summary, headline.Failure, headline.Reason, headline.Question = "", "", "", nil
+		headline.Summary, headline.Failure, headline.Reason, headline.Question, headline.Previews = "", "", "", nil, nil
 		messages[i].Event = &headline
 	}
 	c.Messages = messages

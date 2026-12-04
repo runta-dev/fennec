@@ -3,6 +3,7 @@ package board
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fennec/internal/preview"
 )
 
@@ -95,4 +96,19 @@ func presentPreviews(body string, attachments []Attachment, refs []PreviewRefere
 		}
 	}
 	return body, out
+}
+
+// PreviewsJSON is a message's previews as the JSON array the owner agent's
+// post and thread ask tools take for their previews argument (FEN-873), so
+// an agent reading a thread or an event can pass a worker's preview on as
+// is instead of asking it to register it again. Empty when there are none.
+func PreviewsJSON(refs []PreviewReference) string {
+	if len(refs) == 0 {
+		return ""
+	}
+	data, err := json.Marshal(refs)
+	if err != nil {
+		return ""
+	}
+	return string(data)
 }

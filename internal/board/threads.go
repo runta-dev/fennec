@@ -163,6 +163,9 @@ func threadMarkdown(p Project, r Request, related []Related) string {
 				fmt.Fprintf(&b, "\n[file: %s]\n", a.Name)
 			}
 		}
+		if refs := PreviewsJSON(m.Previews); refs != "" {
+			fmt.Fprintf(&b, "\npreviews: `%s`\n", refs)
+		}
 	}
 	return b.String()
 }

@@ -780,6 +780,9 @@ func writeEvent(b *strings.Builder, m board.MainMessage, loc *time.Location) {
 	}
 	if e.Summary != "" {
 		fmt.Fprintf(b, "The agent's last message:\n%s\n", e.Summary)
+		if refs := board.PreviewsJSON(e.Previews); refs != "" {
+			fmt.Fprintf(b, "Its previews (pass as is to post or thread ask): %s\n", refs)
+		}
 	} else {
 		b.WriteString("The agent left no message.\n")
 	}

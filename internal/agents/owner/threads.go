@@ -305,6 +305,9 @@ func renderThreadLines(p board.Project, r board.Request, full bool) []string {
 				add("  [file %s, %s, %d bytes]", a.ID, a.Name, a.Size)
 			}
 		}
+		if refs := board.PreviewsJSON(m.Previews); refs != "" {
+			add("  [previews, pass as is to post or thread ask: %s]", refs)
+		}
 	}
 	if !full {
 		return append(out, "", "(view=latest: earlier messages and run history omitted; use view=full for chronology)")

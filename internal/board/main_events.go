@@ -27,6 +27,8 @@ type MainEvent struct {
 	Agent  string `json:"agent,omitempty"`
 	// Summary is the agent's last message of the run that ended.
 	Summary string `json:"summary,omitempty"`
+	// Previews are that message's preview attachments (FEN-873).
+	Previews []PreviewReference `json:"previews,omitempty"`
 	// Failure is why the run failed, when it did.
 	Failure string `json:"failure,omitempty"`
 	// Reason is the agent's reason when it closed the thread itself.
@@ -215,7 +217,7 @@ func eventOf(key string, r Request) MainEvent {
 	for i := len(r.Messages) - 1; i >= 0; i-- {
 		m := r.Messages[i]
 		if m.Agent != "" && (run == "" || m.RunID == run) {
-			e.Summary = m.Body
+			e.Summary, e.Previews = m.Body, m.Previews
 			break
 		}
 	}

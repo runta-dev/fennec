@@ -366,6 +366,9 @@ func (r Runner) writeReview(b *strings.Builder, project string, messages []board
 		writeBackground(b, req, 800)
 		if m, ok := board.LastAgentMessage(req); ok {
 			fmt.Fprintf(b, "Its agent's last message:\n%s\n", oneLineKeep(m.Body, 2000))
+			if refs := board.PreviewsJSON(m.Previews); refs != "" {
+				fmt.Fprintf(b, "Its previews (pass as is to post or thread ask): %s\n", refs)
+			}
 		}
 		b.WriteString("\n")
 	}
