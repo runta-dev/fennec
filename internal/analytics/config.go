@@ -31,10 +31,10 @@ var (
 // Stored at ~/.fen/analytics/config.json (0600) on the cloud computer,
 // never inside repository files, logs, or knowledge notes.
 type Config struct {
-	AuthMode       string `json:"auth_mode,omitempty"`
-	AccountID      string `json:"account_id"`
-	APIToken       string `json:"api_token,omitempty"`
-	WranglerConfig string `json:"wrangler_config,omitempty"`
+	AuthMode           string `json:"auth_mode,omitempty"`
+	AccountID          string `json:"account_id"`
+	APIToken           string `json:"api_token,omitempty"`
+	WranglerConfig     string `json:"wrangler_config,omitempty"`
 	Dataset            string `json:"dataset,omitempty"`
 	IntegrationDataset string `json:"integration_dataset,omitempty"`
 	TestDataset        string `json:"test_dataset,omitempty"`

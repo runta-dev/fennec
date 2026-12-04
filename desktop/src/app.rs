@@ -2640,7 +2640,7 @@ impl FennecWindow {
             .frame(ui::reduce_motion(), !self.covers_panes());
         let appear = |key: &str| self.list_glide.borrow_mut().appear(&glide_scope, key, frame_at);
         if crate::shot::measuring_list() {
-            let visible = sessions && !sliding && project_in >= 0.99
+            let visible = sessions && !slide.running && project_in >= 0.99
                 && shown.iter().take(3).all(|request| appear(&format!("req-{}", request.number)) >= 0.99);
             crate::shot::measure_list_rows(&p.id, &shown, visible);
         }
