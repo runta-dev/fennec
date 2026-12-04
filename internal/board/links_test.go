@@ -112,7 +112,7 @@ func TestAgentLinksAndMergesItsRequest(t *testing.T) {
 	old, _ := s.CreateRequest(p.ID, "me", "Sync stalls", "")
 	claimed, _ := s.Request(p.ID, r.Number)
 	prompt := RunPrompt(p, claimed, "fennec-terminal thread")
-	if !strings.Contains(prompt, "projects/"+p.ID+"/threads/") || !strings.Contains(prompt, "merge it into that one") || !strings.Contains(prompt, "`fennec-terminal thread help threads`") || strings.Contains(prompt, " merge "+p.ID) {
+	if !strings.Contains(prompt, "projects/"+p.ID+"/threads/") || !strings.Contains(prompt, "merge this request into one it repeats") || !strings.Contains(prompt, "`fennec-terminal thread help threads`") || strings.Contains(prompt, " merge "+p.ID) {
 		t.Fatal(prompt)
 	}
 

@@ -38,8 +38,9 @@ func TestRunPromptKeepsRulesWithoutRepeatingThem(t *testing.T) {
 		// Threads: search the mirror first, merge a repeat, the rest on demand.
 		"projects/this/threads/",
 		"Search it (rg, grep) for earlier requests",
-		"mentioning THI-<n> in your reply links the two threads",
-		"If this request repeats an earlier one, merge it into that one",
+		// Reworded when the Queue concept went (FEN-879); the rules stay.
+		"Mentioning THI-<n> in your reply links the two threads",
+		"merge this request into one it repeats",
 		"`" + ShortCommand + " help threads`",
 		"file a new request for the person",
 		// Credentials on the cloud: what AGENTS.md does not say.
@@ -68,7 +69,9 @@ func TestRunPromptKeepsRulesWithoutRepeatingThem(t *testing.T) {
 	if n := strings.Count(prompt, " s1"); n != 1 {
 		t.Errorf("run token appears %d times", n)
 	}
-	for _, verb := range []string{"form", "reply"} {
+	// Each command form once; `reply pushed` (FEN-878) and `reply resolved`
+	// are two different reports.
+	for _, verb := range []string{"form`", "reply pushed", "reply resolved"} {
 		if n := strings.Count(prompt, "`"+ShortCommand+" "+verb); n != 1 {
 			t.Errorf("%s command appears %d times", verb, n)
 		}
