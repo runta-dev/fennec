@@ -126,9 +126,11 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(events[2]["user_id"] as? String, user)
         XCTAssertNil(events[3]["user_id"])
         XCTAssertEqual(events[3]["outcome"] as? String, "timeout")
-        let allowed: Set<String> = ["event", "schema", "client", "os", "version", "channel", "arch", "install_id", "session_id", "user_id", "op", "duration_ms", "outcome", "error", "occurred_at_ms", "instrumentation"]
+        // env splits integration from prod analytics (FEN-886).
+        let allowed: Set<String> = ["event", "schema", "client", "os", "env", "version", "channel", "arch", "install_id", "session_id", "user_id", "op", "duration_ms", "outcome", "error", "occurred_at_ms", "instrumentation"]
         for event in events {
-            XCTAssertTrue(Set(event.keys).isSubset(of: allowed))
+            XCTAssertTrue(Set(event.keys).isSubset(of: allowed), "unexpected fields: \(Set(event.keys).subtracting(allowed))")
+            XCTAssertNotNil(event["env"] as? String)
             XCTAssertEqual(event["client"] as? String, "ios")
             XCTAssertEqual(event["os"] as? String, "ios")
         }
