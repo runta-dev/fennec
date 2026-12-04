@@ -222,8 +222,19 @@ func (s Store) Wakeups(project string, tzOffsetMinutes int, before time.Time, li
 		resp.Total = len(records)
 	}
 
-	// Timeline pagination: return records strictly before `before` (when set).
-	for _, rec := range records {
+	// Timeline pagination: prefer owner-maintained Activity entries when present;
+	// fall back to substantive (non-noop) auto-generated wakes until the owner
+	// writes its first activity entry.
+	timeline := ownerActivityRecords(mainDir, startUTC)
+	if len(timeline) == 0 {
+		for _, rec := range records {
+			if isNoopAutoSummary(rec.Summary) {
+				continue
+			}
+			timeline = append(timeline, rec)
+		}
+	}
+	for _, rec := range timeline {
 		if !before.IsZero() && !rec.At.Before(before) {
 			continue
 		}
@@ -238,6 +249,34 @@ func (s Store) Wakeups(project string, tzOffsetMinutes int, before time.Time, li
 		resp.NextBefore = fmt.Sprintf("%d", resp.Events[len(resp.Events)-1].At.UTC().UnixNano())
 	}
 	return resp, nil
+}
+
+func ownerActivityRecords(mainDir string, since time.Time) []WakeRecord {
+	entries := ReadActivities(mainDir, since)
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]WakeRecord, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, WakeRecord{
+			ID:       e.ID,
+			At:       e.At,
+			Summary:  e.Summary,
+			Threads:  e.Threads,
+			Messages: e.Messages,
+			Outcome:  "ok",
+		})
+	}
+	return out
+}
+
+func isNoopAutoSummary(summary string) bool {
+	switch summary {
+	case "Checked monitor event", "Checked project", "Reviewed Roadmap", "Checked thread event", "Checked external messages":
+		return true
+	default:
+		return false
+	}
 }
 
 func readWakeLog(path string, since time.Time) []WakeRecord {

@@ -257,44 +257,73 @@ impl FennecWindow {
         let max_hour = feed.max_hour.max(1);
         let today = Local::now().date_naive();
 
-        // Hour markers row aligned above the 24-column grid.
-        let hour_axis = h_flex()
-            .w_full()
-            .pl(px(34.0))
-            .justify_between()
-            .text_size(px(10.0))
-            .text_color(c("f_muted"))
-            .child("0")
-            .child("6")
-            .child("12")
-            .child("18")
-            .child("24");
+        let day_meta: Vec<(String, String, bool)> = feed
+            .heatmap
+            .iter()
+            .map(|day| {
+                let parsed = NaiveDate::parse_from_str(&day.date, "%Y-%m-%d").ok();
+                let is_today = parsed == Some(today);
+                let label = match parsed {
+                    Some(_) if is_today => t("wakeups_today_short"),
+                    Some(d) => d.format("%a").to_string(),
+                    None => day.date.clone(),
+                };
+                let date_heading = match parsed {
+                    Some(d) => d.format("%b %-d").to_string(),
+                    None => day.date.clone(),
+                };
+                (label, date_heading, is_today)
+            })
+            .collect();
 
-        // 7 day rows × 24 hour cells.
-        let rows = feed.heatmap.iter().enumerate().map(|(day_idx, day)| {
-            let parsed = NaiveDate::parse_from_str(&day.date, "%Y-%m-%d").ok();
-            let is_today = parsed == Some(today);
-            let day_label = match parsed {
-                Some(_) if is_today => t("wakeups_today_short"),
-                Some(d) => d.format("%a").to_string(),
-                None => day.date.clone(),
+        // X-axis: 7 day columns (oldest → Today).
+        let day_axis = h_flex()
+            .w_full()
+            .items_center()
+            .gap(px(6.0))
+            .pb(px(2.0))
+            .child(div().w(px(20.0)).flex_none())
+            .child(
+                h_flex().flex_1().gap(px(3.0)).children(
+                    day_meta.iter().map(|(label, _, is_today)| {
+                        div()
+                            .flex_1()
+                            .flex()
+                            .justify_center()
+                            .whitespace_nowrap()
+                            .text_size(px(10.0))
+                            .font_weight(if *is_today { FontWeight::MEDIUM } else { FontWeight::NORMAL })
+                            .text_color(if *is_today { c("f_text") } else { c("f_muted") })
+                            .child(label.clone())
+                    }),
+                ),
+            );
+
+        // Y-axis: 24 hour rows (0–23) × 7 day columns.
+        let rows = (0..24usize).map(|hour| {
+            let hour_label = match hour {
+                0 => "0",
+                6 => "6",
+                12 => "12",
+                18 => "18",
+                23 => "23",
+                _ => "",
             };
-            let date_heading = match parsed {
-                Some(d) => d.format("%b %-d").to_string(),
-                None => day.date.clone(),
-            };
-            let cells = (0..24usize).map(|hour| {
+            let cells = feed.heatmap.iter().enumerate().map(|(day_idx, day)| {
                 let cell = day.hours.get(hour).cloned().unwrap_or_default();
                 let level = heat_level(cell.count, max_hour);
                 let fill = heat_color(level, dark);
-                let tip_date = date_heading.clone();
+                let tip_date = day_meta
+                    .get(day_idx)
+                    .map(|(_, d, _)| d.clone())
+                    .unwrap_or_else(|| day.date.clone());
                 let tip_cell = cell.clone();
                 div()
                     .id(SharedString::from(format!("wake-cell-{day_idx}-{hour}")))
                     .debug_selector(move || format!("wake-cell-{day_idx}-{hour}"))
                     .flex_1()
-                    .h(px(11.0))
-                    .rounded(px(2.5))
+                    .h(px(8.5))
+                    .rounded(px(2.0))
                     .bg(fill)
                     .border_1()
                     .border_color(transparent_black())
@@ -312,14 +341,16 @@ impl FennecWindow {
                 .gap(px(6.0))
                 .child(
                     div()
-                        .w(px(28.0))
+                        .w(px(20.0))
                         .flex_none()
-                        .text_size(px(10.0))
-                        .font_weight(if is_today { FontWeight::MEDIUM } else { FontWeight::NORMAL })
-                        .text_color(if is_today { c("f_text") } else { c("f_muted") })
-                        .child(day_label),
+                        .flex()
+                        .justify_end()
+                        .text_size(px(9.5))
+                        .line_height(px(8.5))
+                        .text_color(c("f_muted"))
+                        .child(hour_label),
                 )
-                .child(h_flex().flex_1().gap(px(2.0)).children(cells))
+                .child(h_flex().flex_1().gap(px(3.0)).children(cells))
         });
 
         // Less → More legend.
@@ -328,7 +359,7 @@ impl FennecWindow {
             .justify_end()
             .items_center()
             .gap(px(3.0))
-            .pt(px(2.0))
+            .pt(px(4.0))
             .child(
                 div()
                     .text_size(px(10.0))
@@ -354,16 +385,16 @@ impl FennecWindow {
             .id("wakeups-heatmap")
             .debug_selector(|| "wakeups-heatmap".into())
             .w_full()
-            .gap(px(4.0))
+            .gap(px(2.0))
             .child(
                 div()
                     .text_size(px(12.5))
                     .font_weight(FontWeight::MEDIUM)
                     .text_color(c("f_text"))
-                    .pb(px(2.0))
+                    .pb(px(4.0))
                     .child(total_label),
             )
-            .child(hour_axis)
+            .child(day_axis)
             .children(rows)
             .child(legend)
             .into_any_element()
@@ -511,6 +542,7 @@ impl FennecWindow {
                 .child(ref_label)
         });
 
+        let has_meta = !causes_str.is_empty() || !ev.threads.is_empty();
         v_flex()
             .w_full()
             .py(px(8.0))
@@ -537,20 +569,24 @@ impl FennecWindow {
                             .child(time_str),
                     ),
             )
-            .child(
-                h_flex()
-                    .w_full()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(
-                        div()
-                            .text_size(px(11.5))
-                            .text_color(c("f_muted"))
-                            .child(causes_str),
-                    )
-                    .children(thread_links),
-            )
+            .when(has_meta, |d| {
+                d.child(
+                    h_flex()
+                        .w_full()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(6.0))
+                        .when(!causes_str.is_empty(), |r| {
+                            r.child(
+                                div()
+                                    .text_size(px(11.5))
+                                    .text_color(c("f_muted"))
+                                    .child(causes_str),
+                            )
+                        })
+                        .children(thread_links),
+                )
+            })
             .into_any_element()
     }
 }

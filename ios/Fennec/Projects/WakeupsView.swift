@@ -162,45 +162,51 @@ struct WakeupsView: View {
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.fg)
 
-            HStack {
-                Text("0")
-                Spacer()
-                Text("6")
-                Spacer()
-                Text("12")
-                Spacer()
-                Text("18")
-                Spacer()
-                Text("24")
-            }
-            .font(.system(size: 10))
-            .foregroundStyle(Theme.fg3)
-            .padding(.leading, 36)
-
-            VStack(spacing: 3) {
-                ForEach(Array(days.enumerated()), id: \.offset) { dayIdx, day in
-                    let isToday = isTodayDate(day.date)
-                    let label = isToday ? L10n.text("desktop.wakeups_today_short") : shortWeekday(day.date)
-                    let dateHeading = shortMonthDay(day.date)
-
-                    HStack(spacing: 6) {
+            // X-axis: 7 day columns (oldest → Today).
+            HStack(spacing: 6) {
+                Color.clear.frame(width: 22, height: 1)
+                HStack(spacing: 3) {
+                    ForEach(Array(days.enumerated()), id: \.offset) { _, day in
+                        let isToday = isTodayDate(day.date)
+                        let label = isToday ? L10n.text("desktop.wakeups_today_short") : shortWeekday(day.date)
                         Text(label)
                             .font(.system(size: 10, weight: isToday ? .medium : .regular))
                             .foregroundStyle(isToday ? Theme.fg : Theme.fg3)
-                            .frame(width: 30, alignment: .leading)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
 
-                        HStack(spacing: 2) {
-                            ForEach(0..<24, id: \.self) { hour in
+            // Y-axis: 24 hour rows (0–23) × 7 day columns.
+            VStack(spacing: 2) {
+                ForEach(0..<24, id: \.self) { hour in
+                    let hourLabel: String = {
+                        switch hour {
+                        case 0, 6, 12, 18, 23: return String(hour)
+                        default: return ""
+                        }
+                    }()
+                    HStack(spacing: 6) {
+                        Text(hourLabel)
+                            .font(.system(size: 9.5))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.fg3)
+                            .frame(width: 22, alignment: .trailing)
+
+                        HStack(spacing: 3) {
+                            ForEach(Array(days.enumerated()), id: \.offset) { dayIdx, day in
                                 let cell = hour < day.hours.count ? day.hours[hour] : WakeHeatmapHour(count: 0, causes: nil)
                                 let count = cell.count ?? 0
                                 let selected = selectedCell?.dayIndex == dayIdx && selectedCell?.hour == hour
-                                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                let dateHeading = shortMonthDay(day.date)
+                                RoundedRectangle(cornerRadius: 2, style: .continuous)
                                     .fill(heatColor(level: heatLevel(count: count, maxHour: maxHour)))
                                     .overlay(
-                                        RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                                        RoundedRectangle(cornerRadius: 2, style: .continuous)
                                             .strokeBorder(selected ? Theme.fg.opacity(0.6) : .clear, lineWidth: 1)
                                     )
-                                    .frame(height: 12)
+                                    .frame(height: 9)
                                     .onTapGesture {
                                         toggleCell(dayIdx: dayIdx, hour: hour, dateLabel: dateHeading, cell: cell)
                                     }

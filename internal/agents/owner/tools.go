@@ -377,6 +377,24 @@ var toolList = []map[string]any{
 			"additionalProperties": false,
 		},
 	},
+	{
+		"name": "activity",
+		"description": "Maintain the project's Wakeups Activity timeline so the person can see what you recently handled. " +
+			"action=add records one concise plain-language entry in the person's language (needs summary; optional threads like [\"FEN-926\"] and messages like [4205]). " +
+			"action=edit updates a recent entry by id. action=remove deletes an entry by id. action=list lists recent entries with their ids.",
+		"inputSchema": map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"action":   map[string]any{"type": "string", "enum": []string{"add", "edit", "remove", "list"}},
+				"id":       map[string]any{"type": "string", "description": "edit, remove: the activity entry id (e.g. a-1)."},
+				"summary":  map[string]any{"type": "string", "description": "add, edit: short plain-language line in the person's language saying what was done or handled."},
+				"threads":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional clickable thread refs (e.g. [\"FEN-926\"])."},
+				"messages": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "Optional channel message numbers (#N)."},
+			},
+			"required":             []string{"action"},
+			"additionalProperties": false,
+		},
+	},
 }
 
 // Call runs one tool and returns its text result.
@@ -518,6 +536,8 @@ func (t Tools) Call(name string, raw json.RawMessage) (string, error) {
 		return t.agenda(raw)
 	case "knowledge":
 		return t.knowledge(raw)
+	case "activity":
+		return t.activity(raw)
 	case "discord_reply":
 		return t.discordReply(raw)
 	case "notion_reply":

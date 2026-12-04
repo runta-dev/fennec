@@ -251,7 +251,7 @@ func toolNeedsInspection(name, arguments string) bool {
 	json.Unmarshal([]byte(arguments), &input)
 	switch name + ":" + input.Action {
 	case "knowledge:list", "knowledge:read", "knowledge:history", "watcher:list", "watcher:show",
-		"ingestion:status", "ingestion:probe", "ingestion:outcomes":
+		"ingestion:status", "ingestion:probe", "ingestion:outcomes", "activity:list":
 		return true
 	}
 	return false
