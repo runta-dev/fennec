@@ -26,6 +26,11 @@ The self-hosted CI runner (`HOME=/var/lib/fennec-ci`) keeps its own Go cache at
 same Go budget. They are trimmed oldest-first like `~/.cache/go-build`, never
 removed wholesale, and must carry Go's cache README.
 
+BYOC test containers and volumes (`fennec-byoc-test-*`, `fennec-byoc-e2e-*`) are
+removed once they are 2 hours old and no `byoc.test` process runs. The tests
+clean up with `t.Cleanup`, which never runs when the test binary is killed; one
+such orphan kept a 1.6 GB volume and its superseded image (FEN-848).
+
 Custom caches become eligible after 30 minutes without modifications, even
 below the cap. Open paths and running compilers protect caches; recent custom
 Cargo targets retain the full grace period even under pressure. Protected

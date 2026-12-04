@@ -3,6 +3,7 @@ package diskguard
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -620,5 +621,79 @@ func TestTrimCargoTargetsDropsFreshIncrementalUnderPressure(t *testing.T) {
 	rep := Report{Steps: []StepResult{res, {Name: "go_cache", Skipped: "Go build running"}}}
 	if got := rep.HeldSummary(); !strings.Contains(got, "cargo_targets(held-recent:") || !strings.Contains(got, "go_cache(skipped:Go build running)") {
 		t.Errorf("unexpected held summary: %s", got)
+	}
+}
+
+func TestSelectOrphanTestObjectsOnlyOldByocLeftovers(t *testing.T) {
+	now := time.Date(2026, 12, 4, 3, 0, 0, 0, time.UTC)
+	objects := []DockerObject{
+		{Name: "fennec-byoc-test-old", CreatedAt: now.Add(-10 * time.Hour)},
+		{Name: "fennec-byoc-e2e-old", CreatedAt: now.Add(-3 * time.Hour)},
+		{Name: "fennec-byoc-test-fresh", CreatedAt: now.Add(-20 * time.Minute)},
+		{Name: "fennec-byoc-e2e-unknown"},
+		{Name: "supabase_db_old", CreatedAt: now.Add(-48 * time.Hour)},
+		{Name: "fennec-byoc-prod", CreatedAt: now.Add(-48 * time.Hour)},
+	}
+	got := SelectOrphanTestObjects(objects, now, false)
+	want := []string{"fennec-byoc-e2e-old", "fennec-byoc-test-old"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("selected %v, want %v", got, want)
+	}
+	if got := SelectOrphanTestObjects(objects, now, true); got != nil {
+		t.Fatalf("selected %v while a byoc test runs, want nothing", got)
+	}
+}
+
+func TestCleanDockerRemovesOrphanByocTestBeforeImagePrune(t *testing.T) {
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("CleanDocker requires docker on PATH")
+	}
+	now := time.Date(2026, 12, 4, 3, 0, 0, 0, time.UTC)
+	var calls []string
+	cfg := Config{
+		Home:        t.TempDir(),
+		Now:         func() time.Time { return now },
+		ProcRunning: func(names ...string) bool { return false },
+		RunCmd: func(ctx context.Context, name string, args ...string) (string, error) {
+			call := strings.Join(args, " ")
+			calls = append(calls, call)
+			switch {
+			case strings.HasPrefix(call, "ps -a --filter name=fennec-byoc-"):
+				return "fennec-byoc-test-e69a\t2026-12-03 17:19:41 +0000 UTC\nfennec-byoc-test-live\t2026-12-04 02:50:00 +0000 UTC\n", nil
+			case strings.HasPrefix(call, "volume ls"):
+				return "fennec-byoc-e2e-7d5e\nfennec-byoc-e2e-live\nsome-user-volume\n", nil
+			case strings.HasPrefix(call, "volume inspect"):
+				if strings.Contains(call, "some-user-volume") {
+					t.Errorf("inspected a non-test volume: %s", call)
+				}
+				return "fennec-byoc-e2e-7d5e\t2026-12-03T17:19:40Z\nfennec-byoc-e2e-live\t2026-12-04T02:49:59Z\n", nil
+			}
+			return "", nil
+		},
+	}
+	res := CleanDocker(context.Background(), cfg, nil, true)
+	joined := strings.Join(calls, "\n")
+	for _, want := range []string{"rm -f fennec-byoc-test-e69a", "volume rm fennec-byoc-e2e-7d5e"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("missing %q in calls:\n%s", want, joined)
+		}
+	}
+	for _, keep := range []string{"rm -f fennec-byoc-test-live", "volume rm fennec-byoc-e2e-live", "volume rm some-user-volume"} {
+		if strings.Contains(joined, keep) {
+			t.Errorf("ran %q on an object that is too recent or not a test object:\n%s", keep, joined)
+		}
+	}
+	if rm, prune := strings.Index(joined, "rm -f fennec-byoc-test-e69a"), strings.Index(joined, "image prune -f"); rm < 0 || prune < rm {
+		t.Errorf("orphan containers must go before the image prune:\n%s", joined)
+	}
+	if res.Removed != 2 {
+		t.Errorf("removed %d objects, want 2: %+v", res.Removed, res)
+	}
+
+	calls = nil
+	cfg.ProcRunning = func(names ...string) bool { return len(names) == 1 && names[0] == "byoc.test" }
+	CleanDocker(context.Background(), cfg, nil, true)
+	if joined := strings.Join(calls, "\n"); strings.Contains(joined, "fennec-byoc-") {
+		t.Errorf("touched BYOC test objects while a byoc test runs:\n%s", joined)
 	}
 }
