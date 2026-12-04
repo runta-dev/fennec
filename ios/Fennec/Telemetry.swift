@@ -79,7 +79,7 @@ final class Telemetry {
     private let session: URLSession
     private let sessionID = UUID().uuidString.lowercased()
     private var generation = UUID()
-    private var queue: [[String: Any]] = []
+    private var pendingEvents: [[String: Any]] = []
     private var pending: Task<Void, Never>?
     private var request: URLSessionDataTask?
     private let permitted: Bool
@@ -124,7 +124,7 @@ final class Telemetry {
         pending = nil
         request?.cancel()
         request = nil
-        queue.removeAll()
+        pendingEvents.removeAll()
         installID = value && permitted ? UUID().uuidString.lowercased() : nil
         if let installID { defaults.set(installID, forKey: "telemetry.installID") }
         else { defaults.removeObject(forKey: "telemetry.installID") }
@@ -181,7 +181,7 @@ final class Telemetry {
     }
 
     private func record(event: String, fields: [String: Any], identity: String? = nil) {
-        guard enabled, permitted, let installID, let schemaVersion = Self.schemaVersion, queue.count < 64 else { return }
+        guard enabled, permitted, let installID, let schemaVersion = Self.schemaVersion, pendingEvents.count < 64 else { return }
         #if arch(arm64)
         let architecture = "arm64"
         #else
@@ -200,7 +200,7 @@ final class Telemetry {
         ]
         payload.merge(fields) { _, new in new }
         if let identity { payload["user_id"] = identity }
-        queue.append(payload)
+        pendingEvents.append(payload)
         guard pending == nil else { return }
         pending = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
@@ -210,9 +210,9 @@ final class Telemetry {
     }
 
     func flush() {
-        guard enabled, permitted, request == nil, !queue.isEmpty else { return }
-        let batch = Array(queue.prefix(16))
-        queue.removeFirst(batch.count)
+        guard enabled, permitted, request == nil, !pendingEvents.isEmpty else { return }
+        let batch = Array(pendingEvents.prefix(16))
+        pendingEvents.removeFirst(batch.count)
         guard let data = try? JSONSerialization.data(withJSONObject: ["events": batch]) else { return }
         var outgoing = URLRequest(url: endpoint)
         outgoing.httpMethod = "POST"
@@ -223,7 +223,7 @@ final class Telemetry {
             Task { @MainActor in
                 guard let self, current == self.generation else { return }
                 self.request = nil
-                if !self.queue.isEmpty { self.flush() }
+                if !self.pendingEvents.isEmpty { self.flush() }
             }
         }
         request?.resume()

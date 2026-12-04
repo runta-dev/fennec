@@ -31,7 +31,7 @@ history. It needs no interactive account and wakes no owner agent.
    `channel_page`, `older_page`, `thread_list`, `thread_detail`, `routines`,
    `roadmap`, and safe 404 write probes for `send` and `mark_done`).
    Each read is the one the Desktop makes over the cloud link: `thread_list`
-   is the Queue's first `/requests/index` page (FEN-665; the whole
+   is the project's first `/requests/index` page (FEN-665; the whole
    `/requests` list, ~1 MB on a busy project, is read from the Mac's replica,
    and over the link took ~5.5 s), `channel_page` the bare `last/30` page.
    Cloud egress is paced (bulk ~96 KB/s), so a Mac→cloud read costs about
@@ -119,7 +119,7 @@ outside this run rather than contributing a misleading baseline.
 ## Mac stability (`mac.offline_*`) and large boards (FEN-836)
 
 When the Mac is online, `perf-guard stability -ssh <mac>` reads the daemon's
-`queue sync failing/recovered` lines for the trailing 24 h and reports
+`board sync failing/recovered` lines for the trailing 24 h and reports
 unexpected offline episodes (budget 10), the longest one (30 s) and the p95
 recovery time (15 s). Restarts for an installation are excluded. The daemon
 stamps its log in the Mac's local time, so the probe reads the Mac's offset

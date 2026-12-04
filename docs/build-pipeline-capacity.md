@@ -71,7 +71,7 @@ Experiments ran locally on the shared Linux cloud computer, with ext4 and
 these artifacts. These are cloud-local command wall times, not network latency
 or Singapore-to-server measurements. Jarvis is the existing 14-core, 64 GiB
 macOS worker; measurements there are worker-local. Raw logs are retained in
-the FEN-789 session's `evidence/` directory and queue knowledge.
+the FEN-789 session's `evidence/` directory and project knowledge.
 
 ## External storage and acceptance records
 

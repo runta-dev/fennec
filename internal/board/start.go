@@ -26,7 +26,7 @@ var Launcher func(s Store, p Project, r Request)
 var launches sync.WaitGroup
 
 // WaitLaunches waits for the sessions this process started to be up. A
-// one-shot command (`queue new`, `board-call`) calls it before it exits, so
+// one-shot command (`thread new`, `board-call`) calls it before it exits, so
 // leaving does not cut a start short.
 func WaitLaunches() { launches.Wait() }
 

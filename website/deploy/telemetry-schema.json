@@ -47,7 +47,7 @@
       "description": "A user-facing operation finished: how long it took and whether it worked. Only the kind of error is sent, never its message.",
       "fields": { "op": "enum:op", "outcome": "enum:outcome", "duration_ms": "number", "error": "enum:error", "status": "number", "route": "enum:route", "first": "bool", "attempts": "number", "method": "enum:method", "message_kind": "enum:message_kind" }
     },
-    "queue_service": { "description": "Queue service start, minute heartbeat and graceful stop.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
+    "queue_service": { "description": "Thread service start, minute heartbeat and graceful stop (event name kept from before FEN-879).", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
     "owner_consumer": { "description": "Owner consumer readiness heartbeat, read failure or exit. Missing last completion is not zero calls.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error","in_flight":"number","last_completion_ms":"timestamp"} },
     "owner_wake": { "description": "A message was accepted into an owner run.", "fields": {"duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
     "owner_wake_deferred": { "description": "A pending message is waiting for an active run, retry or settling.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },

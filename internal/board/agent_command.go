@@ -10,45 +10,45 @@ import (
 	"time"
 )
 
-// closeUsage explains `queue reply … done`, which needs a reason (FEN-220).
-const closeUsage = `usage: queue reply <queue> <number> <agent> <run> done "<reason>" (an optional last message on stdin); the reason must not be empty. Close only requests that came in through a channel and needed no code change; the owner's own requests and work that changed code are reported with resolved`
+// closeUsage explains `thread reply … done`, which needs a reason (FEN-220).
+const closeUsage = `usage: thread reply <project> <number> <agent> <run> done "<reason>" (an optional last message on stdin); the reason must not be empty. Close only requests that came in through a channel and needed no code change; the owner's own requests and work that changed code are reported with resolved`
 
-const agentUsage = "usage: queue read <queue> <number> | queue help [form|threads] | queue progress <queue> <number> <agent> <run> (text on stdin) | queue reply <queue> <number> <agent> <run> <you|resolved|failed> (text on stdin) | queue reply <queue> <number> <agent> <run> done <reason> (optional message on stdin) | queue new <queue> <number> <agent> <run> (title line, then body, on stdin) | queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none] | queue merge <queue> <number> <agent> <run> <KEY-n> | queue released <queue> <number> <agent> <run> <version> | queue project <queue> | queue describe <queue> <number> <agent> <run> (description on stdin) | queue icon <queue> <number> <agent> <run> <file.svg> [colour] | queue threads <queue> | queue list <queue> | queue retry <queue> <number>"
+const agentUsage = "usage: thread read <project> <number> | thread help [form|threads] | thread progress <project> <number> <agent> <run> (text on stdin) | thread reply <project> <number> <agent> <run> <you|resolved|failed> (text on stdin) | thread reply <project> <number> <agent> <run> done <reason> (optional message on stdin) | thread new <project> <number> <agent> <run> (title line, then body, on stdin) | thread link <project> <number> <agent> <run> <KEY-n> [related|duplicate|none] | thread merge <project> <number> <agent> <run> <KEY-n> | thread released <project> <number> <agent> <run> <version> | thread project <project> | thread describe <project> <number> <agent> <run> (description on stdin) | thread icon <project> <number> <agent> <run> <file.svg> [colour] | thread threads <project> | thread list <project> | thread retry <project> <number>"
 
-// FormHelp is the inline form format for `queue form`. Run prompts point at
-// `queue help form` instead of carrying it (FEN-857); it keeps every rule
+// FormHelp is the inline form format for `thread form`. Run prompts point at
+// `thread help form` instead of carrying it (FEN-857); it keeps every rule
 // the prompt used to state.
-const FormHelp = `queue form <queue> <number> <agent> <run> (in a queue run with FENNEC_QUEUE_RUN set, just queue form) posts a question with an inline form in the channel. Send JSON on stdin:
+const FormHelp = `thread form <project> <number> <agent> <run> (in a thread run with FENNEC_THREAD_RUN set, just thread form) posts a question with an inline form in the channel. Send JSON on stdin:
 {"question":"...","form":{"kind":"form","fields":[{"id":"choice","label":"...","kind":"single","options":[{"id":"a","label":"..."}],"other":true}]}}
 Use kind decision for approval and task for an action the person must complete (done/cannot). Field kinds: single, multi, text; options are {id,label}, other permits a custom answer, stepwise asks one field at a time. For a native waiting question preserve its exact question_id and question/option order; its reply uses the existing thread answer path automatically. Password entry is unavailable; never request credentials or payment data in forms or messages.`
 
 // ThreadsHelp is how a run links its request to others, merges a repeat and
-// files a new request (`queue help threads`). Run prompts keep only "search
+// files a new request (`thread help threads`). Run prompts keep only "search
 // the thread mirror first; merge a repeat" (FEN-862).
-const ThreadsHelp = `Commands for this run's request; with FENNEC_QUEUE_RUN set (queue runs) leave out <queue> <number> <agent> <run>:
-queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none]
-  links this request to another request of its queue (default related; none removes the link). Mentioning KEY-n in your reply also links them.
-queue merge <queue> <number> <agent> <run> <KEY-n>
+const ThreadsHelp = `Commands for this run's request; with FENNEC_THREAD_RUN set (thread runs) leave out <project> <number> <agent> <run>:
+thread link <project> <number> <agent> <run> <KEY-n> [related|duplicate|none]
+  links this request to another request of its project (default related; none removes the link). Mentioning KEY-n in your reply also links them.
+thread merge <project> <number> <agent> <run> <KEY-n>
   this request repeats KEY-n: merge it into that one instead of working on it twice.
-queue new <queue> <number> <agent> <run>
-  files a new request in this queue for the person: work they ask you to queue, or a follow-up you both agreed on. Its title is the first line on stdin, its body the rest. It is theirs, starts at once, and links to this request.`
+thread new <project> <number> <agent> <run>
+  files a new request in this project for the person: work they ask you to file, or a follow-up you both agreed on. Its title is the first line on stdin, its body the rest. It is theirs, starts at once, and links to this request.`
 
-// helpTopics are what `queue help <topic>` prints, read on demand instead of
+// helpTopics are what `thread help <topic>` prints, read on demand instead of
 // sent in every run prompt.
 var helpTopics = map[string]string{"form": FormHelp, "threads": ThreadsHelp}
 
-// QueueHelp is `queue help [topic]`.
-func QueueHelp(topic string) (string, bool) {
+// ThreadHelp is `thread help [topic]`.
+func ThreadHelp(topic string) (string, bool) {
 	if topic == "" {
-		return "queue help form | queue help threads", true
+		return "thread help form | thread help threads", true
 	}
 	text, ok := helpTopics[topic]
 	return text, ok
 }
 
-// QueueItem is one request in `queue list`: enough to see what is
-// waiting, running or stuck, without its thread (read that with queue read).
-type QueueItem struct {
+// ThreadItem is one request in `thread list`: enough to see what is
+// waiting, running or stuck, without its thread (read that with thread read).
+type ThreadItem struct {
 	Ref         string     `json:"ref"`
 	Number      int        `json:"number"`
 	Title       string     `json:"title"`
@@ -63,16 +63,16 @@ type QueueItem struct {
 
 func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error {
 	s := Store{Home: home, Role: "cloud", FormSecrets: ConfiguredFormSecrets()}
-	// queue help [topic]: formats read on demand (FEN-857, FEN-862).
+	// thread help [topic]: formats read on demand (FEN-857, FEN-862).
 	if len(args) >= 1 && len(args) <= 2 && args[0] == "help" {
-		text, ok := QueueHelp(strings.Join(args[1:], ""))
+		text, ok := ThreadHelp(strings.Join(args[1:], ""))
 		if !ok {
 			return fmt.Errorf("no help on %q; %s", args[1], "topics: form, threads")
 		}
 		_, err := fmt.Fprintln(out, text)
 		return err
 	}
-	// A queue run's short form (FEN-862): fill in the run from its handle.
+	// A thread run's short form (FEN-862): fill in the run from its handle.
 	if h, ok, err := EnvRunHandle(); ok && ShortRunArgs(args) > 0 {
 		if args, err = ExpandRunArgs(args, h, func() (Request, error) { return s.Request(h.Project, h.Number) }); err != nil {
 			return err
@@ -80,7 +80,7 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 	} else if err != nil && ShortRunArgs(args) > 0 {
 		return err
 	}
-	// queue threads <queue>: refresh the thread mirror and print its folder.
+	// thread threads <project>: refresh the thread mirror and print its folder.
 	if len(args) == 2 && args[0] == "threads" {
 		if err := s.MirrorThreads(args[1]); err != nil {
 			return err
@@ -88,11 +88,11 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 		_, err := fmt.Fprintln(out, s.ThreadsPath(args[1]))
 		return err
 	}
-	// queue list <queue>: every request of the queue with its status.
+	// thread list <project>: every request of the project with its status.
 	if len(args) == 2 && args[0] == "list" {
 		return agentList(s, args[1], out)
 	}
-	// queue project / describe / icon: the project's description and icon
+	// thread project / describe / icon: the project's description and icon
 	// (FEN-267).
 	if ok, err := agentProjectCommand(s, args, in, out); ok {
 		return err
@@ -165,7 +165,7 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 		_, err := fmt.Fprintln(out, "Fennec has no tags any more; nothing to set.")
 		return err
 	}
-	// queue new; a sixth argument, the tags older prompts asked for, is ignored.
+	// thread new; a sixth argument, the tags older prompts asked for, is ignored.
 	if args[0] == "new" && (len(args) == 5 || len(args) == 6) {
 		b, err := io.ReadAll(io.LimitReader(in, maxBody+1))
 		if err != nil {
@@ -230,10 +230,10 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 		r, err = s.Complete(args[1], n, args[4], args[3], string(b), args[5])
 	}
 	if errors.Is(err, ErrOwnerRequest) {
-		return fmt.Errorf("%s %d was posted by the project's owner, not through a channel, so an agent cannot close it. Report resolved with your answer instead (or you for a question); the owner marks it done: queue reply %s %d %s %s resolved", args[1], n, args[1], n, args[3], args[4])
+		return fmt.Errorf("%s %d was posted by the project's owner, not through a channel, so an agent cannot close it. Report resolved with your answer instead (or you for a question); the owner marks it done: thread reply %s %d %s %s resolved", args[1], n, args[1], n, args[3], args[4])
 	}
 	if errors.Is(err, ErrFeedbackPending) {
-		return fmt.Errorf("%s %d is a Feedback request and still needs %s before it can go to review: publish the fix, run `queue released`, then reply to the feedback authors through their channel. If it needs no code change, close it with a reason instead: queue reply %s %d %s %s done \"<reason>\"", args[1], n, FeedbackMissing(r), args[1], n, args[3], args[4])
+		return fmt.Errorf("%s %d is a Feedback request and still needs %s before it can go to review: publish the fix, run `thread released`, then reply to the feedback authors through their channel. If it needs no code change, close it with a reason instead: thread reply %s %d %s %s done \"<reason>\"", args[1], n, FeedbackMissing(r), args[1], n, args[3], args[4])
 	}
 	if errors.Is(err, ErrConflict) {
 		return fmt.Errorf("%s %d is %s and this run no longer owns it: a newer run took it over, or the person decided it", args[1], n, r.Status)
@@ -244,8 +244,8 @@ func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error
 	return json.NewEncoder(out).Encode(RequestForAgent(r))
 }
 
-// agentLink runs `queue link` and `queue merge` for the run working on a
-// request: link it to another request of its queue, or mark it a duplicate
+// agentLink runs `thread link` and `thread merge` for the run working on a
+// request: link it to another request of its project, or mark it a duplicate
 // of one (merge). Both threads then show the link.
 func agentLink(s Store, args []string, n int, out io.Writer) error {
 	p, err := s.Project(args[1])
@@ -287,7 +287,7 @@ func agentLink(s Store, args []string, n int, out io.Writer) error {
 	return json.NewEncoder(out).Encode(related)
 }
 
-// agentList prints the requests of a queue in the order the queue shows them.
+// agentList prints the requests of a project in the order the project shows them.
 func agentList(s Store, project string, out io.Writer) error {
 	p, err := s.Project(project)
 	if err != nil {
@@ -297,19 +297,19 @@ func agentList(s Store, project string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(out).Encode(QueueItems(p, list))
+	return json.NewEncoder(out).Encode(ThreadItems(p, list))
 }
 
-// QueueItems lists requests for `queue list` in the order given.
-func QueueItems(p Project, list []Summary) []QueueItem {
-	items := make([]QueueItem, 0, len(list))
+// ThreadItems lists requests for `thread list` in the order given.
+func ThreadItems(p Project, list []Summary) []ThreadItem {
+	items := make([]ThreadItem, 0, len(list))
 	for _, r := range list {
-		items = append(items, QueueItem{Ref: fmt.Sprintf("%s-%d", p.Key, r.Number), Number: r.Number, Title: r.Title, Status: r.Status, Failure: r.Failure, Agent: r.Agent, Session: r.Session, RunLocation: r.RunLocation, Updated: r.Updated, DoneAt: r.DoneAt})
+		items = append(items, ThreadItem{Ref: fmt.Sprintf("%s-%d", p.Key, r.Number), Number: r.Number, Title: r.Title, Status: r.Status, Failure: r.Failure, Agent: r.Agent, Session: r.Session, RunLocation: r.RunLocation, Updated: r.Updated, DoneAt: r.DoneAt})
 	}
 	return items
 }
 
-// agentRetry runs `queue retry`: the explicit retry a person asks an agent
+// agentRetry runs `thread retry`: the explicit retry a person asks an agent
 // for when a request could not be confirmed, failed or stopped (Store.Retry).
 func agentRetry(s Store, project string, n int, out io.Writer) error {
 	p, err := s.Project(project)

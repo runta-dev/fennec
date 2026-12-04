@@ -45,7 +45,7 @@ func SessionInput(p Project, r Request, text string, at time.Time) bool {
 // conversation. They already reached the agent, so they count as input of
 // the session's run and are never typed in again. A request the agent had
 // handed back (in review, needs you, failed, done) is running again: the
-// agent is working on what was typed, and its next `queue reply` (same run
+// agent is working on what was typed, and its next `thread reply` (same run
 // token) reports back as usual. Messages already recorded are skipped, so a
 // repeated read changes nothing.
 func (s Store) TypedInSession(project string, n int, session string, typed []Typed) (Request, bool, error) {

@@ -92,7 +92,7 @@ func TestUpgradePreservesAllUserSettings(t *testing.T) {
 	}
 
 	// Simulate a pre-v0.5.29 desktop-settings.json (no notification_sounds field): defaults on.
-	if err := os.WriteFile(filepath.Join(configDir, "desktop-settings.json"), []byte(`{"revision":3,"theme":"light","language":"zh-CN","font_size":16,"padding_x":8,"padding_y":4,"sidebar_width":280,"queue_width":300,"rail_width":340,"rail_default":320}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "desktop-settings.json"), []byte(`{"revision":3,"theme":"light","language":"zh-CN","font_size":16,"padding_x":8,"padding_y":4,"sidebar_width":280,"list_width":300,"rail_width":340,"rail_default":320}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	shared := newDesktopSettings(home)
@@ -105,7 +105,7 @@ func TestUpgradePreservesAllUserSettings(t *testing.T) {
 	}
 
 	// Simulate user turning notification_sounds off and upgrading again.
-	if err := os.WriteFile(filepath.Join(configDir, "desktop-settings.json"), []byte(`{"notification_sounds":false,"revision":4,"theme":"light","language":"zh-CN","font_size":16,"padding_x":8,"padding_y":4,"sidebar_width":280,"queue_width":300,"rail_width":340,"rail_default":320}`), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(configDir, "desktop-settings.json"), []byte(`{"notification_sounds":false,"revision":4,"theme":"light","language":"zh-CN","font_size":16,"padding_x":8,"padding_y":4,"sidebar_width":280,"list_width":300,"rail_width":340,"rail_default":320}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	winOff := windowSettings(home).get()

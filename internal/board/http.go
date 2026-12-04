@@ -408,7 +408,7 @@ func (s Store) Handler() http.Handler {
 		}
 	})
 	// The run working on request n files a new request for its person
-	// (`queue new`); see Store.FileRequest.
+	// (`thread new`); see Store.FileRequest.
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/file", func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Session, Agent, Text string }
 		if n, ok := number(w, r); ok && decode(w, r, &body) {
@@ -417,7 +417,7 @@ func (s Store) Handler() http.Handler {
 		}
 	})
 	// The run working on request n sets its project's description and/or icon
-	// (`queue describe`, `queue icon`; FEN-267). The icon arrives rendered.
+	// (`thread describe`, `thread icon`; FEN-267). The icon arrives rendered.
 	mux.HandleFunc("POST /v1/projects/{id}/requests/{n}/project", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Session, Agent    string
@@ -824,9 +824,9 @@ func (s Store) Handler() http.Handler {
 		err := s.RequestIngestion(project, r.PathValue("name"), r.PathValue("action"))
 		reply(w, map[string]bool{"queued": err == nil}, err)
 	})
-	mux.HandleFunc("GET /v1/queue", func(w http.ResponseWriter, r *http.Request) {
-		queue, err := s.Queue()
-		reply(w, queue, err)
+	mux.HandleFunc("GET /v1/running", func(w http.ResponseWriter, r *http.Request) {
+		running, err := s.Running()
+		reply(w, running, err)
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Add("Vary", "Accept-Encoding")
@@ -871,7 +871,7 @@ func writeError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrOwnerRequest):
 		code, message = http.StatusConflict, "only requests from a channel can be closed by an agent; report resolved so the owner marks it done"
 	case errors.Is(err, ErrFeedbackPending):
-		code, message = http.StatusConflict, "a Feedback request needs a release (queue released) and a reply to its feedback authors before resolved"
+		code, message = http.StatusConflict, "a Feedback request needs a release (thread released) and a reply to its feedback authors before resolved"
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)

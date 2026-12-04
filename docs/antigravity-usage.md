@@ -66,7 +66,7 @@ subscriptions, selected-agent boundaries and single-agent settings.
 
 A disposable project used `dispatch: single`, `agent: agy`, and an enabled agy
 worker. Request AGC-1 started session `6a34bff9fe3dcbe35a5a882d87b33132`, received
-the initial request, and called the queue reply command with
+the initial request, and called the thread reply command with
 `FEN530_AGY_QUEUE_OK` at 09:58:51 (UTC+8). The project was deleted after collecting
 the request and reply. No startup fix was required.
 

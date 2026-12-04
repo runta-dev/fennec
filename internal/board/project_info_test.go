@@ -21,7 +21,7 @@ func TestAgentKeepsItsProjectDescriptionAndIcon(t *testing.T) {
 	r, _ := s.CreateRequest(p.ID, "me", "Ship it", "")
 	r, _ = s.Request(p.ID, r.Number)
 
-	prompt := RunPrompt(p, r, "fennec-terminal queue")
+	prompt := RunPrompt(p, r, "fennec-terminal thread")
 	for _, want := range []string{"no description and no icon yet", ShortCommand + " describe", ShortCommand + " icon <file.svg> <colour>", `viewBox="0 0 24 24"`, `fill="currentColor"`, `fill="background"`, "indigo", DefaultIconColor(p.ID)} {
 		if !strings.Contains(prompt, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, prompt)
@@ -66,7 +66,7 @@ func TestAgentKeepsItsProjectDescriptionAndIcon(t *testing.T) {
 	if err := AgentCommand(s.Home, []string{"icon", p.ID, "1", "claude", "calm-fox", filled}, nil, &out); err == nil {
 		t.Fatal("a custom-colour glyph was accepted")
 	}
-	if note := projectInfoNote(p, r, "fen queue"); strings.Contains(note, "yet") || !strings.Contains(note, "`"+ShortCommand+" project`") {
+	if note := projectInfoNote(p, r, "fen thread"); strings.Contains(note, "yet") || !strings.Contains(note, "`"+ShortCommand+" project`") {
 		t.Fatal(note)
 	}
 
@@ -105,7 +105,7 @@ func TestProjectInfoNeedsTheRunAndAValidValue(t *testing.T) {
 
 func TestStarterProjectNeedsNoIcon(t *testing.T) {
 	p := Project{ID: StarterProjectID, Key: "TASK", Description: "Send what you need here."}
-	if note := projectInfoNote(p, Request{Number: 1}, "fen queue"); strings.Contains(note, "yet") {
+	if note := projectInfoNote(p, Request{Number: 1}, "fen thread"); strings.Contains(note, "yet") {
 		t.Fatal(note)
 	}
 }

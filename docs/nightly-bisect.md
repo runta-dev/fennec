@@ -50,7 +50,7 @@ threads that each investigate it.
      message (`FEN-n`, subject first, then the body). For a merge commit, it
      also reads the messages of the commits the merge brought in. If no key is
      found, it uses the thread that first reported pushing the hash in the
-     queue's thread mirror, because agents report every push. A mention counts
+     project's thread mirror, because agents report every push. A mention counts
      only when its line reads like a push report (push, merged, the Chinese words for push,
      landed…) and was written within 12 hours after the commit. This way,
      threads that later diagnose the commit ("root cause: bb5f128c") do not

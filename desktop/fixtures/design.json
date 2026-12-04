@@ -27,7 +27,6 @@
         "name": "Fennec",
         "needs_you": 2,
         "open": 4,
-        "queue": 3,
         "repository": "runta-dev/fennec",
         "workers": [
           {
@@ -72,8 +71,7 @@
         "description": "Runta website and docs",
         "id": "website",
         "key": "WEB",
-        "name": "runta.com",
-        "queue": 3
+        "name": "runta.com"
       }
     ],
     "/v1/projects/fennec": {
@@ -84,7 +82,6 @@
       "name": "Fennec",
       "needs_you": 2,
       "open": 4,
-      "queue": 3,
       "repository": "runta-dev/fennec",
       "workers": [
         {
@@ -141,7 +138,7 @@
           {
             "at": "2026-11-19T09:12:29Z",
             "author": "shiqi",
-            "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+            "body": "On iPhone the Projects page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
             "id": 1
           },
           {
@@ -155,9 +152,9 @@
         "number": 42,
         "replies": 1,
         "status": "you",
-        "title": "Queues page overflows sideways in iPhone Safari",
+        "title": "Projects page overflows sideways in iPhone Safari",
         "updated": "2026-11-19T09:24:29Z",
-        "snippet": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem."
+        "snippet": "On iPhone the Projects page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem."
       },
       {
         "agent": "codex",
@@ -362,7 +359,7 @@
         {
           "at": "2026-11-19T09:12:29Z",
           "author": "shiqi",
-          "body": "People should be able to +1 each other’s requests in a queue.\n\n- A +1 button on each thread, counted next to its title.\n- The agent’s reply shows who +1’d it.\n- Votes sync to the iPhone app.",
+          "body": "People should be able to +1 each other’s requests in a project.\n\n- A +1 button on each thread, counted next to its title.\n- The agent’s reply shows who +1’d it.\n- Votes sync to the iPhone app.",
           "id": 1
         },
         {
@@ -402,7 +399,7 @@
         {
           "at": "2026-11-19T09:12:29Z",
           "author": "shiqi",
-          "body": "On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
+          "body": "On iPhone the Projects page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.",
           "id": 1
         },
         {
@@ -416,7 +413,7 @@
       "number": 42,
       "replies": 1,
       "status": "you",
-      "title": "Queues page overflows sideways in iPhone Safari",
+      "title": "Projects page overflows sideways in iPhone Safari",
       "updated": "2026-11-19T09:24:29Z"
     },
     "/v1/projects/website": {
@@ -424,8 +421,7 @@
       "description": "Runta website and docs",
       "id": "website",
       "key": "WEB",
-      "name": "runta.com",
-      "queue": 3
+      "name": "runta.com"
     },
     "/v1/projects/website/requests": [],
     "/v1/projects/website/main": {"working": false, "next": 1, "messages": []},
@@ -551,7 +547,7 @@
         "state": "idle"
       },
       "status_ms": 1795080269539,
-      "title": "Queues overflow in Safari"
+      "title": "Projects overflow in Safari"
     },
     {
       "address": "a5",

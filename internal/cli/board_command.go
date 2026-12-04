@@ -106,7 +106,7 @@ func fenProjectsCommand(args []string, output io.Writer) error {
 			return fmt.Errorf("usage: fen projects [--local] [--json]")
 		}
 	}
-	return fenQueueProjects(method, "", output)
+	return fenThreadProjects(method, "", output)
 }
 
 func fenThreadsCommand(args []string, output io.Writer) error {
@@ -127,10 +127,10 @@ func fenThreadsCommand(args []string, output io.Writer) error {
 	if project == "" {
 		return fmt.Errorf("usage: fen threads <project> [--local] [--json]")
 	}
-	return fenQueueList(method, "", project, output)
+	return fenThreadList(method, "", project, output)
 }
 
-func fenQueueProjects(method, scope string, output io.Writer) error {
+func fenThreadProjects(method, scope string, output io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cloudBoardWaitTimeout+15*time.Second)
 	defer cancel()
 	if err := ensureControl(ctx); err != nil {
@@ -153,7 +153,7 @@ func fenQueueProjects(method, scope string, output io.Writer) error {
 
 // Agent results use the same authenticated daemon API as the desktop. Text
 // stays on stdin and a session fence prevents a late run completing a new run.
-func fenQueueCommand(args []string, output io.Writer) error {
+func fenThreadCommand(args []string, output io.Writer) error {
 	method := "board.local.call"
 	scope := ""
 	if len(args) > 0 && args[0] == "--cloud" {
@@ -167,16 +167,16 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		}
 		method = "board.agent.call"
 	}
-	// fen queue help [topic]: formats read on demand (FEN-857, FEN-862).
+	// fen thread help [topic]: formats read on demand (FEN-857, FEN-862).
 	if len(args) >= 1 && len(args) <= 2 && args[0] == "help" {
-		text, ok := board.QueueHelp(strings.Join(args[1:], ""))
+		text, ok := board.ThreadHelp(strings.Join(args[1:], ""))
 		if !ok {
 			return fmt.Errorf("no help on %q; topics: form, threads", args[1])
 		}
 		_, err := fmt.Fprintln(output, text)
 		return err
 	}
-	// A queue run's short form (FEN-862): `fennec-terminal queue reply
+	// A thread run's short form (FEN-862): `fennec-terminal thread reply
 	// resolved` from an agent the Mac scheduler started with a run handle.
 	if board.ShortRunArgs(args) > 0 {
 		h, ok, err := board.EnvRunHandle()
@@ -191,14 +191,14 @@ func fenQueueCommand(args []string, output io.Writer) error {
 				scope, method = h.Scope, "board.agent.call"
 			}
 			args, err = board.ExpandRunArgs(args, h, func() (board.Request, error) {
-				return fenQueueRequest(method, scope, h.Project, h.Number)
+				return fenThreadRequest(method, scope, h.Project, h.Number)
 			})
 			if err != nil {
 				return err
 			}
 		}
 	}
-	// fen queue threads <queue>: the folder this computer mirrors the queue's
+	// fen thread threads <project>: the folder this computer mirrors the project's
 	// threads into (THI-103); the board refreshes it on every change.
 	if len(args) == 2 && args[0] == "threads" {
 		socket, err := controlSocket()
@@ -214,21 +214,21 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		_, err = fmt.Fprintln(output, result.Path)
 		return err
 	}
-	// fen queue projects: list all projects.
+	// fen thread projects: list all projects.
 	if len(args) == 1 && args[0] == "projects" {
-		return fenQueueProjects(method, scope, output)
+		return fenThreadProjects(method, scope, output)
 	}
-	// fen queue list <queue>: every request of the queue with its status.
+	// fen thread list <project>: every request of the project with its status.
 	if len(args) == 2 && args[0] == "list" {
-		return fenQueueList(method, scope, args[1], output)
+		return fenThreadList(method, scope, args[1], output)
 	}
-	// fen queue project|describe|icon: the project's description and icon
+	// fen thread project|describe|icon:|describe|icon: the project's description and icon
 	// (FEN-267).
-	if len(args) == 2 && args[0] == "project" || len(args) == 5 && args[0] == "describe" || (len(args) == 6 || len(args) == 7) && args[0] == "icon" {
-		return fenQueueProject(method, scope, args, output)
+	if len(args) == 2 && args[0] == "project" || len(args) == 5 && args[0] == "// fen thread project|describe|icon:" || (len(args) == 6 || len(args) == 7) && args[0] == "icon" {
+		return fenThreadProject(method, scope, args, output)
 	}
 	if len(args) != 3 && len(args) != 6 && len(args) != 7 && !(len(args) == 5 && (args[0] == "form" || args[0] == "secret-use" || args[0] == "progress" || args[0] == "new")) {
-		return fmt.Errorf("usage: fen queue [--cloud] read <queue> <number> | help [form|threads] | progress <queue> <number> <agent> <session> (text on stdin) | reply <queue> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <queue> <number> <agent> <session> done <reason> (optional message on stdin) | new <queue> <number> <agent> <session> (title line, then body, on stdin) | link <queue> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <queue> <number> <agent> <session> <KEY-n> | released <queue> <number> <agent> <session> <version> | project <queue> | describe <queue> <number> <agent> <session> (description on stdin) | icon <queue> <number> <agent> <session> <file.svg> [colour] | threads <queue> | list <queue> | retry <queue> <number>")
+		return fmt.Errorf("usage: fen thread [--cloud] read <project> <number> | help [form|threads] | progress <project> <number> <agent> <session> (text on stdin) | reply <project> <number> <agent> <session> <you|resolved|failed> (text on stdin) | reply <project> <number> <agent> <session> done <reason> (optional message on stdin) | new <project> <number> <agent> <session> (title line, then body, on stdin) | link <project> <number> <agent> <session> <KEY-n> [related|duplicate|none] | merge <project> <number> <agent> <session> <KEY-n> | released <project> <number> <agent> <session> <version> | project <project> | // fen thread project|describe|icon: <project> <number> <agent> <session> (description on stdin) | icon <project> <number> <agent> <session> <file.svg> [colour] | threads <project> | list <project> | retry <project> <number>")
 	}
 	n, err := strconv.Atoi(args[2])
 	if err != nil || n < 1 {
@@ -267,7 +267,7 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		if args[5] == board.Done {
 			// Closing needs a reason (FEN-220).
 			if strings.TrimSpace(args[6]) == "" {
-				return fmt.Errorf("queue reply ... done needs a reason")
+				return fmt.Errorf("thread reply ... done needs a reason")
 			}
 			reply["reason"] = args[6]
 		}
@@ -286,7 +286,7 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		verb = "POST"
 		path += "/file"
 	} else if (args[0] == "link" && len(args) >= 6) || (args[0] == "merge" && len(args) == 6) {
-		link, err := fenQueueLink(args)
+		link, err := fenThreadLink(args)
 		if err != nil {
 			return err
 		}
@@ -304,7 +304,7 @@ func fenQueueCommand(args []string, output io.Writer) error {
 		verb = "POST"
 		path += "/retry"
 	} else if args[0] != "read" || len(args) != 3 {
-		return fmt.Errorf("invalid queue command")
+		return fmt.Errorf("invalid thread command")
 	}
 	socket, err := controlSocket()
 	if err != nil {
@@ -326,8 +326,8 @@ func fenQueueCommand(args []string, output io.Writer) error {
 	return json.NewEncoder(output).Encode(board.RequestForAgent(request))
 }
 
-// fenQueueRequest reads one request through the daemon, as `queue read`.
-func fenQueueRequest(method, scope, project string, number int) (board.Request, error) {
+// fenThreadRequest reads one request through the daemon, as `thread read`.
+func fenThreadRequest(method, scope, project string, number int) (board.Request, error) {
 	socket, err := controlSocket()
 	if err != nil {
 		return board.Request{}, err
@@ -344,9 +344,9 @@ func fenQueueRequest(method, scope, project string, number int) (board.Request, 
 	return request, nil
 }
 
-// fenQueueLink is the body of `fen queue link|merge`: the run working on a
-// request links it to another request of its queue, or merges it into one.
-func fenQueueLink(args []string) (map[string]any, error) {
+// fenThreadLink is the body of `fen thread link|merge`|merge`: the run working on a
+// request links it to another request of its project, or merges it into one.
+func fenThreadLink(args []string) (map[string]any, error) {
 	if !board.Agents[args[3]] {
 		return nil, fmt.Errorf("invalid agent")
 	}
@@ -374,9 +374,9 @@ func fenQueueLink(args []string) (map[string]any, error) {
 	return map[string]any{"number": to, "kind": kind, "author": args[3], "agent": args[3], "session": args[4]}, nil
 }
 
-// fenQueueList prints `fen queue list`: the queue's requests with their
-// status, through the same daemon call as the other queue commands.
-func fenQueueList(method, scope, project string, output io.Writer) error {
+// fenThreadList prints `fen thread list`: the project's requests with their
+// status, through the same daemon call as the other thread commands.
+func fenThreadList(method, scope, project string, output io.Writer) error {
 	ctx, cancel := context.WithTimeout(context.Background(), cloudBoardWaitTimeout+15*time.Second)
 	defer cancel()
 	if err := ensureControl(ctx); err != nil {
@@ -393,7 +393,7 @@ func fenQueueList(method, scope, project string, output io.Writer) error {
 			return err
 		}
 		if json.Unmarshal(raw, into) != nil {
-			return fmt.Errorf("invalid queue reply")
+			return fmt.Errorf("invalid thread reply")
 		}
 		return nil
 	}
@@ -405,13 +405,13 @@ func fenQueueList(method, scope, project string, output io.Writer) error {
 	if err := get("/v1/projects/"+project+"/requests", &list); err != nil {
 		return err
 	}
-	return json.NewEncoder(output).Encode(board.QueueItems(p, list))
+	return json.NewEncoder(output).Encode(board.ThreadItems(p, list))
 }
 
-// fenQueueProject runs `fen queue project|describe|icon` through the daemon:
+// fenThreadProject runs `fen thread project|// fen thread project|describe|icon:|icon` through the daemon:
 // the SVG is rendered here, and the board checks that the run owns the
 // request.
-func fenQueueProject(method, scope string, args []string, output io.Writer) error {
+func fenThreadProject(method, scope string, args []string, output io.Writer) error {
 	verb, path := "GET", "/v1/projects/"+args[1]
 	var body map[string]any
 	if args[0] != "project" {
@@ -424,7 +424,7 @@ func fenQueueProject(method, scope string, args []string, output io.Writer) erro
 		}
 		verb, path = "POST", fmt.Sprintf("%s/requests/%d/project", path, n)
 		body = map[string]any{"agent": args[3], "session": args[4]}
-		if args[0] == "describe" {
+		if args[0] == "// fen thread project|describe|icon:" {
 			text, err := io.ReadAll(io.LimitReader(os.Stdin, (64<<10)+1))
 			if err != nil {
 				return err

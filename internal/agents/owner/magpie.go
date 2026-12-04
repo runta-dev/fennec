@@ -108,7 +108,7 @@ type listedModel struct {
 	input  float64 // dollars per input token
 }
 
-// NewMagpie is the client the queue service's runner uses.
+// NewMagpie is the client the thread service's runner uses.
 func NewMagpie() *Magpie {
 	return &Magpie{url: MagpieURL, models: OwnerModels, model: OwnerModels[0], client: magpieClient(magpieDial)}
 }

@@ -4,7 +4,7 @@ import XCTest
 @MainActor
 final class AgendaTests: XCTestCase {
     func testArchiveUsesProjectEndpointAndReplacesOnlyConfirmedContent() async throws {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         store.knowledgeReader = { path in
             XCTAssertEqual(path, "/v1/projects/example/agenda")
             return Data(#"{"id":"AGENDA","title":"Agenda","sections":[{"title":"Recently done","role":"done","body":"- [x] Shipped"},{"title":"Now","role":"now","body":"- [ ] Next"}]}"#.utf8)
@@ -23,7 +23,7 @@ final class AgendaTests: XCTestCase {
     }
 
     func testArchiveFailureKeepsContentAndAllowsRetry() async throws {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         let note = try JSONDecoder().decode(KnowledgeConcept.self, from: Data(#"{"id":"AGENDA","title":"Agenda","sections":[{"title":"Done","role":"done","body":"- [x] Shipped"}]}"#.utf8))
         store.knowledgeNotes["example/AGENDA"] = note
         store.agendaWriter = { _ in throw URLError(.timedOut) }

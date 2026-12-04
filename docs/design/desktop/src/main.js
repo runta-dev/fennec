@@ -1,4 +1,4 @@
-// Fennec desktop window mockup: Agents (cloud TUIs) + Queues (request groups, forum style).
+// Fennec desktop window mockup: Agents (cloud TUIs) + Projects (request groups, forum style).
 const I = {
   search: '<path d="m11 11 3 3"/><circle cx="7" cy="7" r="4.5"/>',
   sidebar: '<rect x="2" y="3" width="12" height="10" rx="2"/><path d="M6 3v10"/>',
@@ -55,19 +55,19 @@ const FENNEC_KNOWLEDGE = [
 ];
 const projects = [
   { id: 'fennec', org: 'runta', key: 'FEN', next: 38, name: 'Fennec', color: '#f38d25', desc: 'Mac menu bar app, fen CLI and iOS client', repo: 'runta-dev/fennec',
-    tags: [...DEFAULT_TAGS], queue: 3, workers: workers(['claude', 'Opus 5.5'], ['codex', 'GPT-5'], ['kimi', 'K2', false]), knowledge: FENNEC_KNOWLEDGE },
+    tags: [...DEFAULT_TAGS], limit: 3, workers: workers(['claude', 'Opus 5.5'], ['codex', 'GPT-5'], ['kimi', 'K2', false]), knowledge: FENNEC_KNOWLEDGE },
   { id: 'website', org: 'runta', key: 'WEB', next: 12, name: 'runta.com', color: '#6f8fd9', desc: 'Runta website and docs', repo: 'runta-dev/website',
-    tags: [...DEFAULT_TAGS], queue: 3, workers: workers(['claude', 'Sonnet 5.5']), knowledge: [] },
+    tags: [...DEFAULT_TAGS], limit: 3, workers: workers(['claude', 'Sonnet 5.5']), knowledge: [] },
   { id: 'stone-age', org: 'personal', key: 'STA', next: 5, name: 'Stone Age', color: '#5fb08a', desc: 'TapTap mini game', repo: 'shiqimei/games',
-    tags: [...DEFAULT_TAGS], queue: 3, workers: workers(['claude', 'Opus 5.5']), knowledge: [] },
+    tags: [...DEFAULT_TAGS], limit: 3, workers: workers(['claude', 'Opus 5.5']), knowledge: [] },
 ];
 
 let seq = 140;
 const requests = [
-  { id: 136, project: 'fennec', tag: 'bug', status: 'you', title: 'Queues page overflows sideways in iPhone Safari', author: 'shiqi', ago: '3m', agent: 'claude', msgs: [
-    { who: 'shiqi', at: '11:02', html: '<p>On iPhone the Queues page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.</p>', shot: true },
+  { id: 136, project: 'fennec', tag: 'bug', status: 'you', title: 'Projects page overflows sideways in iPhone Safari', author: 'shiqi', ago: '3m', agent: 'claude', msgs: [
+    { who: 'shiqi', at: '11:02', html: '<p>On iPhone the Projects page scrolls sideways and the last column is cut off. Chrome is fine; only Safari has the problem.</p>', shot: true },
     { sys: 'Claude Code', agent: 'a1' },
-    { who: 'agent', agent: 'claude', at: '11:14', html: '<p>Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:</p>', att: [['link', 'preview-136.fen.run/queues']] },
+    { who: 'agent', agent: 'claude', at: '11:14', html: '<p>Fixed: narrow screens no longer scroll sideways. Checked in Safari and Chrome:</p>', att: [['link', 'preview-136.fen.run/projects']] },
   ]},
   { id: 135, project: 'fennec', tag: 'feature', status: 'working', title: 'Let people +1 other people’s requests', author: 'mei', ago: '12m', agent: 'codex', votes: 4, msgs: [
     { who: 'mei', at: '10:51', html: '<p>I’d like to +1 requests other people post, and sort the list by +1s so what everyone wants gets worked on first.</p>' },
@@ -100,7 +100,7 @@ const agents = [
   { id: 'a3', kind: 'claude', title: 'fen attach handshake', state: 'blocked', age: '26m', from: 134 },
   { id: 'a2', kind: 'codex', title: 'Sort requests by +1', state: 'working', age: '9m', from: 135 },
   { id: 'a4', kind: 'claude', title: 'iPhone demo dark frame', state: 'working', age: '38m', from: 129 },
-  { id: 'a1', kind: 'claude', title: 'Queues overflow in Safari', state: 'idle', age: '3m', from: 136 },
+  { id: 'a1', kind: 'claude', title: 'Projects overflow in Safari', state: 'idle', age: '3m', from: 136 },
   { id: 'a5', kind: 'claude', title: 'Website social card icon', state: 'idle', age: '1h' },
   { id: 'a6', kind: 'kimi', title: 'Weekly report data', state: 'idle', age: '3h' },
 ];
@@ -123,7 +123,7 @@ function choice(key, value, options, { placeholder = '', disabled = false } = {}
     data-options='${esc(JSON.stringify(options))}' data-value="${esc(value ?? '')}">
     ${current?.[2] ? `<img src="${current[2]}" alt="">` : ''}<span class="${current ? '' : 'ph'}">${esc(current ? current[1] : placeholder)}</span>${chevron}</button>`;
 }
-// Organizations the user belongs to (Runta /v2/organizations). Queues belong to one.
+// Organizations the user belongs to (Runta /v2/organizations). Projects belong to one.
 const ORGS = [['runta', 'Runta', '#f38d25'], ['personal', 'Personal', '#8a8f98']];
 let org = 'runta', query = '';
 const matches = (...texts) => !query || texts.some((t) => t && t.toLowerCase().includes(query.toLowerCase()));
@@ -178,7 +178,7 @@ function sidebar() {
       <span class="spacer"></span><button class="ib" title="Hide sidebar">${icon('sidebar')}</button></div>
     <label class="side-search">${icon('search')}<input data-search placeholder="Search" value="${esc(query)}" spellcheck="false" autocomplete="off"><kbd>⌘K</kbd></label>
     <div class="side-scroll">
-      <div class="section">Queues <button class="ib sm" data-new-project title="New queue">${icon('plus')}</button></div>${projectRows}
+      <div class="section">Projects <button class="ib sm" data-new-project title="New project">${icon('plus')}</button></div>${projectRows}
       <div class="section">Sessions <button class="ib sm" data-new-session title="New session">${icon('plus')}</button></div>${agentRows}
     </div>
     <div class="side-foot"><button class="side-row">${icon('gear')}<span class="side-name">Settings</span></button></div>
@@ -210,7 +210,7 @@ function projectView(p) {
   return `<section class="forum">
     <div class="pane-head">${mark(p, 'lg')}
       <div class="ph-text"><b>${esc(p.name)}</b><span>${esc(p.desc)}</span></div>
-      <button class="ib" data-settings="${p.id}" title="Queue settings">${icon('gear')}</button></div>
+      <button class="ib" data-settings="${p.id}" title="Project settings">${icon('gear')}</button></div>
     <div class="forum-scroll">
       <form class="composer" data-compose="new">${editor('new')}<button class="btn primary sm send">Post</button></form>
       <div class="filters"><div class="seg">${[['open', 'Open', open.length], ['resolved', 'Resolved', done.length]].map(([k, v, n]) => `<button class="${scope === k ? 'on' : ''}" data-scope="${k}">${v}<span>${n}</span></button>`).join('')}</div>
@@ -297,7 +297,7 @@ Do you want to proceed?
 
 function projectModal() {
   return `<div class="scrim" data-scrim><form class="modal" data-create-project>
-    <div class="m-head"><b>New queue</b><button type="button" class="ib" data-scrim>${icon('close')}</button></div>
+    <div class="m-head"><b>New project</b><button type="button" class="ib" data-scrim>${icon('close')}</button></div>
     <input name="name" placeholder="Name" required>
     <textarea name="desc" rows="3" placeholder="Description"></textarea>
     <div class="m-foot"><button type="button" class="btn" data-scrim>Cancel</button><button class="btn primary">Create</button></div>
@@ -324,14 +324,14 @@ function sessionModal() {
 }
 
 // ---------- project settings ----------
-const SETTINGS_TABS = [['general', 'General', 'sliders'], ['knowledge', 'Knowledge', 'book'], ['queue', 'Queue', 'layers'], ['agents', 'Agents', 'bot']];
+const SETTINGS_TABS = [['general', 'General', 'sliders'], ['knowledge', 'Knowledge', 'book'], ['execution', 'Execution', 'layers'], ['agents', 'Agents', 'bot']];
 function settingsView(p) {
   const tab = view.tab || 'general';
-  const body = { general: settingsGeneral, knowledge: settingsKnowledge, queue: settingsQueue, agents: settingsAgents }[tab](p);
+  const body = { general: settingsGeneral, knowledge: settingsKnowledge, execution: settingsExecution, agents: settingsAgents }[tab](p);
   return `<section class="settings">
     <div class="pane-head"><button class="ib" data-project="${p.id}" title="Back to requests">${icon('back')}</button>
       ${mark(p, 'lg')}
-      <div class="ph-text"><b>${esc(p.name)}</b><span>Queue settings</span></div></div>
+      <div class="ph-text"><b>${esc(p.name)}</b><span>Project settings</span></div></div>
     <div class="set-wrap"><nav class="set-nav">${SETTINGS_TABS.map(([k, label, ic]) => `
       <button class="side-row ${tab === k ? 'sel' : ''}" data-settings="${p.id}" data-tab="${k}">${icon(ic)}<span class="side-name">${label}</span>
       ${k === 'knowledge' && p.knowledge.length ? `<span class="side-meta">${p.knowledge.length}</span>` : ''}</button>`).join('')}</nav>
@@ -399,21 +399,21 @@ function settingsKnowledge(p) {
     </article></div>` : `<p class="hint k-none">Nothing here.</p>`}`;
 }
 
-function settingsQueue(p) {
-  return `<h2>Queue</h2>
+function settingsExecution(p) {
+  return `<h2>Execution</h2>
     <div class="set-card"><div class="row wide"><span>Requests worked on at once<small>Each runs in its own session. Others wait as Queued.</small></span>
-      <div class="stepper"><button type="button" data-queue="-1" ${p.queue <= 1 ? 'disabled' : ''} aria-label="Fewer">−</button><b>${p.queue}</b><button type="button" data-queue="1" ${p.queue >= 10 ? 'disabled' : ''} aria-label="More">+</button></div></div></div>
-    ${queueNow(p)}`;
+      <div class="stepper"><button type="button" data-limit="-1" ${p.limit <= 1 ? 'disabled' : ''} aria-label="Fewer">−</button><b>${p.limit}</b><button type="button" data-limit="1" ${p.limit >= 10 ? 'disabled' : ''} aria-label="More">+</button></div></div></div>
+    ${executionNow(p)}`;
 }
 
-// What the queue is doing right now: the requests holding a slot, then the ones waiting, in order.
-function queueNow(p) {
+// What the project is doing right now: the requests holding a slot, then the ones waiting, in order.
+function executionNow(p) {
   const mine = requests.filter((r) => r.project === p.id);
   const working = mine.filter((r) => r.status === 'working'), queued = mine.filter((r) => r.status === 'queued');
   const row = (r, i) => `<button type="button" class="q-row" data-goto-req="${r.id}">
     ${r.status === 'working' && r.agent ? `<img class="mini" src="${AGENT[r.agent][0]}" alt="">` : `<span class="q-pos">${i + 1}</span>`}
     <span class="ref">${refOf(r)}</span><span class="q-title">${esc(r.title)}</span><span class="tag ${r.tag}">${esc(tagLabel(p, r.tag))}</span><span class="st ${r.status}">${RSTATUS[r.status]}</span></button>`;
-  return `<h3>Now</h3><p class="hint">${working.length} of ${p.queue} in progress${queued.length ? ` · ${queued.length} waiting` : ''}</p>
+  return `<h3>Now</h3><p class="hint">${working.length} of ${p.limit} in progress${queued.length ? ` · ${queued.length} waiting` : ''}</p>
     <div class="set-card q-list">${working.map(row).join('')}${queued.map(row).join('')}
       ${working.length + queued.length ? '' : '<div class="q-empty">Nothing in progress or waiting.</div>'}</div>`;
 }
@@ -436,7 +436,7 @@ function render() {
     : view.type === 'settings'
     ? settingsView(projects.find((p) => p.id === view.id))
     : view.type === 'empty'
-    ? `<section class="forum empty-org"><p>No queues yet.</p><button class="btn sm" data-new-project>${icon('plus')} New queue</button></section>`
+    ? `<section class="forum empty-org"><p>No projects yet.</p><button class="btn sm" data-new-project>${icon('plus')} New project</button></section>`
     : projectView(projects.find((p) => p.id === view.id)) + threadView(reqOf(openId)?.project === view.id ? reqOf(openId) : null);
   $('#app').innerHTML = sidebar() + `<main class="main">${main}</main>` + (newProject ? projectModal() : '') + (newSession ? sessionModal() : '') + (menu ? choiceMenu() : '');
   const t = $('.thread-scroll'); if (t) t.scrollTop = t.scrollHeight;
@@ -446,7 +446,7 @@ function render() {
 function progress(r) {
   const p = projects.find((x) => x.id === r.project);
   // At the project's limit, the request waits in Queued until a slot frees.
-  if (p && requests.filter((x) => x.project === p.id && x.status === 'working').length >= p.queue) { setTimeout(() => progress(r), 1500); return; }
+  if (p && requests.filter((x) => x.project === p.id && x.status === 'working').length >= p.limit) { setTimeout(() => progress(r), 1500); return; }
   r.agent ||= p?.workers.find((w) => w.on)?.agent;
   setTimeout(() => {
     const id = 'a' + (++seq);
@@ -494,7 +494,7 @@ document.addEventListener('click', (e) => {
   if ('pIconClear' in d) { sp.icon = null; render(); return; }
   if (d.tagRemove) { sp.tags = sp.tags.filter(([k]) => k !== d.tagRemove); render(); return; }
   if ('tagsReset' in d) { sp.tags = [...DEFAULT_TAGS]; render(); return; }
-  if (d.queue) { sp.queue = Math.min(10, Math.max(1, sp.queue + +d.queue)); render(); return; }
+  if (d.limit) { sp.limit = Math.min(10, Math.max(1, sp.limit + +d.limit)); render(); return; }
   if (d.workerRemove) { sp.workers.splice(+d.workerRemove, 1); if (!sp.workers.some((w) => w.on)) sp.workers[0].on = true; render(); return; }
   if (d.concept) { knowledgeId = d.concept; render(); return; }
   if (d.kfilter) { knowledgeFilter = d.kfilter; render(); return; }
@@ -533,7 +533,7 @@ document.addEventListener('submit', (e) => {
     const fd = new FormData(f), name = fd.get('name').trim();
     const id = name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'p' + Date.now();
     projects.push({ id, org, key: keyFrom(name), next: 1, name, desc: fd.get('desc').trim(), color: ['#d97b6f', '#c9a23d', '#4fa3b5'][projects.length % 3],
-      tags: [...DEFAULT_TAGS], queue: 3, workers: workers(['claude', 'Opus 5.5']), knowledge: [] });
+      tags: [...DEFAULT_TAGS], limit: 3, workers: workers(['claude', 'Opus 5.5']), knowledge: [] });
     newProject = false; view = { type: 'project', id }; render(); return;
   }
   const ed = f.querySelector('.rich'), html = ed.innerHTML.trim();

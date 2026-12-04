@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-// TestArchiveMovesToAnotherComputer moves queues and sessions from one
+// TestArchiveMovesToAnotherComputer moves projects and sessions from one
 // self-hosted computer to another with `fen cloud export` and `fen cloud
 // import` (THI-165), through the daemon and terminal service built from this
 // source. Run it with make test-e2e-byoc-archive.
@@ -93,12 +93,12 @@ func TestArchiveMovesToAnotherComputer(t *testing.T) {
 		}
 	}
 
-	// The old computer has a queue, a knowledge entry and a session with a
+	// The old computer has a project, a knowledge entry and a session with a
 	// conversation.
 	old, oldMachine := computer()
 	var project struct{ ID string }
 	if err := json.Unmarshal([]byte(boardCall(old, "POST", "/v1/projects", `{"name":"Moving","org":"e2e","workers":[{"agent":"claude","on":true}]}`)), &project); err != nil || project.ID == "" {
-		t.Fatalf("create queue: %v", err)
+		t.Fatalf("create project: %v", err)
 	}
 	boardCall(old, "POST", "/v1/projects/"+project.ID+"/requests", `{"author":"e2e","title":"Made on the old computer","body":"first"}`)
 	on(old, `set -e
@@ -133,7 +133,7 @@ printf '%s\n' '{"type":"user","cwd":"'"$w"'","uuid":"u1"}' > "$p/0f1e2d3c-4b5a-4
 		t.Fatal("the Mac replica switched computers without an import")
 	}
 	if got := boardCall(fresh, "GET", "/v1/projects", ""); strings.Contains(got, project.ID) {
-		t.Fatalf("the new computer has the queue before the import: %s", got)
+		t.Fatalf("the new computer has the project before the import: %s", got)
 	}
 
 	imported := time.Now()

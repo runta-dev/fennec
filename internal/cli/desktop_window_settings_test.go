@@ -199,27 +199,27 @@ func TestSidebarWidthPersistsWithoutResettingExistingPreferences(t *testing.T) {
 	}
 }
 
-func TestQueueWidthPersistsAndZeroMeansAutomatic(t *testing.T) {
+func TestListWidthPersistsAndZeroMeansAutomatic(t *testing.T) {
 	home := t.TempDir()
 	s := windowSettings(home)
-	if s.get().QueueWidth != 0 {
+	if s.get().ListWidth != 0 {
 		t.Fatal(s.get())
 	}
-	if _, err := s.set(context.Background(), json.RawMessage(`{"queue_width":420}`)); err != nil {
+	if _, err := s.set(context.Background(), json.RawMessage(`{"list_width":420}`)); err != nil {
 		t.Fatal(err)
 	}
-	if loaded := windowSettings(home).get(); loaded.QueueWidth != 420 || loaded.SidebarWidth != 252 {
+	if loaded := windowSettings(home).get(); loaded.ListWidth != 420 || loaded.SidebarWidth != 252 {
 		t.Fatal(loaded)
 	}
-	for _, body := range []string{`{"queue_width":239}`, `{"queue_width":721}`, `{"queue_width":-1}`} {
+	for _, body := range []string{`{"list_width":239}`, `{"list_width":721}`, `{"list_width":-1}`} {
 		if _, err := s.set(context.Background(), json.RawMessage(body)); err == nil {
-			t.Fatal("invalid queue width accepted", body)
+			t.Fatal("invalid list width accepted", body)
 		}
 	}
-	if _, err := s.set(context.Background(), json.RawMessage(`{"queue_width":0}`)); err != nil {
+	if _, err := s.set(context.Background(), json.RawMessage(`{"list_width":0}`)); err != nil {
 		t.Fatal(err)
 	}
-	if loaded := windowSettings(home).get(); loaded.QueueWidth != 0 {
+	if loaded := windowSettings(home).get(); loaded.ListWidth != 0 {
 		t.Fatal(loaded)
 	}
 }
@@ -290,7 +290,7 @@ func TestRailWidthPersistsAndZeroMeansDefault(t *testing.T) {
 	if _, err := s.set(context.Background(), json.RawMessage(`{"rail_width":300}`)); err != nil {
 		t.Fatal(err)
 	}
-	if loaded := windowSettings(home).get(); loaded.RailWidth != 300 || loaded.QueueWidth != 0 {
+	if loaded := windowSettings(home).get(); loaded.RailWidth != 300 || loaded.ListWidth != 0 {
 		t.Fatal(loaded)
 	}
 	for _, body := range []string{`{"rail_width":239}`, `{"rail_width":401}`, `{"rail_width":-1}`} {
@@ -316,23 +316,23 @@ func TestRailWidthSavedAgainstOldDefaultIsDropped(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, old := range []string{
-		`{"theme":"light","queue_width":330,"rail_width":345}`,
-		`{"theme":"light","queue_width":330,"rail_width":200}`,
-		`{"theme":"light","queue_width":330,"rail_width":0,"rail_default":280}`,
-		`{"theme":"light","queue_width":330,"rail_width":300,"rail_default":280}`,
+		`{"theme":"light","list_width":330,"rail_width":345}`,
+		`{"theme":"light","list_width":330,"rail_width":200}`,
+		`{"theme":"light","list_width":330,"rail_width":0,"rail_default":280}`,
+		`{"theme":"light","list_width":330,"rail_width":300,"rail_default":280}`,
 	} {
 		if err := os.WriteFile(s.path, []byte(old), 0600); err != nil {
 			t.Fatal(err)
 		}
 		loaded := windowSettings(home).get()
-		if loaded.RailWidth != 0 || loaded.RailDefault != desktopRailDefault || loaded.QueueWidth != 330 {
+		if loaded.RailWidth != 0 || loaded.RailDefault != desktopRailDefault || loaded.ListWidth != 330 {
 			t.Fatal(old, loaded)
 		}
 	}
 	if _, err := windowSettings(home).set(context.Background(), json.RawMessage(`{"rail_width":345}`)); err != nil {
 		t.Fatal(err)
 	}
-	if loaded := windowSettings(home).get(); loaded.RailWidth != 345 || loaded.QueueWidth != 330 {
+	if loaded := windowSettings(home).get(); loaded.RailWidth != 345 || loaded.ListWidth != 330 {
 		t.Fatal(loaded)
 	}
 }

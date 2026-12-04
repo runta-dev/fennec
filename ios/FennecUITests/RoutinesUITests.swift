@@ -5,7 +5,7 @@ final class RoutinesUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-appearance", "light"]
         app.launch()
-        XCTAssertTrue(app.buttons["queue-menu"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 10))
         XCTAssertTrue(app.buttons["integrations-button"].waitForExistence(timeout: 5))
         app.buttons["integrations-button"].tap()
         XCTAssertTrue(app.navigationBars["Integrations"].waitForExistence(timeout: 5))
@@ -39,8 +39,8 @@ final class RoutinesUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-appearance", "light"]
         app.launch()
-        XCTAssertTrue(app.buttons["queue-menu"].waitForExistence(timeout: 10))
-        app.buttons["queue-menu"].tap()
+        XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 10))
+        app.buttons["project-menu"].tap()
         app.buttons["Monitors"].tap()
         XCTAssertTrue(app.staticTexts["Keep CI healthy"].waitForExistence(timeout: 5))
         // FEN-730: routine rows keep their description.
@@ -87,8 +87,8 @@ final class RoutinesUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "zh-CN", "-appearance", "dark"]
         app.launch()
-        XCTAssertTrue(app.buttons["queue-menu"].waitForExistence(timeout: 10))
-        app.buttons["queue-menu"].tap()
+        XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 10))
+        app.buttons["project-menu"].tap()
         app.buttons["\u{76d1}\u{63a7}"].tap()
         shot(app, "monitors-ios-list-dark-zh")
         app.buttons["routine-builtins"].tap()

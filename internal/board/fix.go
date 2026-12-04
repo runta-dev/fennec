@@ -15,7 +15,7 @@ import (
 // Standing fixes (#546). The person asks once for something that will come
 // back ("fix CI", "fix the crash", "bring idle CPU down", "free the disk");
 // the owner agent makes it standing: a watcher (the sensor) with a Fix rule.
-// When the watcher fires, the queue service files a thread to fix what it
+// When the watcher fires, the thread service files a thread to fix what it
 // saw, without waking the owner agent and without asking the person. The
 // channel hears nothing (#572): the filing is in the trigger's activity,
 // the thread records the trigger (#570), and the owner agent closes it and

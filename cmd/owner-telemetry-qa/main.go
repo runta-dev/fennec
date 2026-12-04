@@ -70,7 +70,7 @@ func serve() error {
 	if err := os.Symlink("/qa/bin/fennec-terminal", binary); err != nil {
 		return err
 	}
-	service := exec.Command(binary, "queue-service", "run")
+	service := exec.Command(binary, "thread-service", "run")
 	service.Env = append(os.Environ(), "FENNEC_AGENDA=off", "FENNEC_WATCHER_REVIEW=off", "FENNEC_DEMAND_REVIEW=off")
 	service.Stdout, service.Stderr = io.Discard, io.Discard
 	if err := service.Start(); err != nil {
@@ -116,7 +116,7 @@ func serve() error {
 	})
 	server := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	go func() { <-ctx.Done(); server.Close() }()
-	fmt.Println(`{"ready":true,"project":"telemetry-qa","model":"deterministic fixture","guest":"installed queue-service"}`)
+	fmt.Println(`{"ready":true,"project":"telemetry-qa","model":"deterministic fixture","guest":"installed thread-service"}`)
 	err = server.ListenAndServe()
 	if err == http.ErrServerClosed {
 		return nil

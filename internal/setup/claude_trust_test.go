@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestTrustClaudeFoldersMarksQueueSessionAndKeepsTheRest(t *testing.T) {
+func TestTrustClaudeFoldersMarksThreadSessionAndKeepsTheRest(t *testing.T) {
 	home := t.TempDir()
 	profile := ClaudeProfile(home, filepath.Join(home, ".claude"))
 	if profile != filepath.Join(home, ".claude.json") {
@@ -18,7 +18,7 @@ func TestTrustClaudeFoldersMarksQueueSessionAndKeepsTheRest(t *testing.T) {
 	if err := os.WriteFile(profile, []byte(original), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(home, ".fen/queue-sessions", "abc")
+	dir := filepath.Join(home, ".fen/thread-sessions", "abc")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

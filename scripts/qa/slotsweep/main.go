@@ -35,7 +35,7 @@ type Run struct {
 	Finished *time.Time `json:"finished"`
 }
 
-// Thread is the part of `fennec-terminal queue read` the sweeper needs.
+// Thread is the part of `fennec-terminal thread read` the sweeper needs.
 type Thread struct {
 	Number int   `json:"number"`
 	Runs   []Run `json:"runs"`
@@ -129,7 +129,7 @@ func (s sweeper) sweep() error {
 		if n == 0 {
 			continue
 		}
-		raw, err := s.run(s.terminal, "queue", "read", s.project, strconv.Itoa(n))
+		raw, err := s.run(s.terminal, "thread", "read", s.project, strconv.Itoa(n))
 		if err != nil {
 			// Unknown is not ended: never reclaim on a failed lookup.
 			fmt.Fprintf(os.Stderr, "slotsweep: %s held by %s: cannot read thread: %v\n", lease.Slot, lease.Holder, err)

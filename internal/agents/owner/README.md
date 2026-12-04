@@ -3,7 +3,7 @@
 Each project's owner agent: it answers the person in the project's channel,
 files and steers threads, and acts on thread events and ingestion findings.
 Its model calls go through Magpie only (FEN-314). It is a module of its own
-(FEN-443); the queue service hosts it but doesn't reach into it.
+(FEN-443); the thread service hosts it but doesn't reach into it.
 
 Login requests use `form.entry` or `thread action=ask entry`, with exactly one
 `computer_message` (an active message in this project) or authorization `url`.
@@ -35,12 +35,12 @@ card's creation time. This data and guidance are assembled by Fennec before the
 Magpie call. Agenda card renderers display the model's stored text and do not
 calculate acceptance times. Existing card text is not rewritten retroactively.
 
-## The interface with the queue service
+## The interface with the thread service
 
 ```go
-// cmd/fennec-terminal, `queue-service run`:
+// cmd/fennec-terminal, `thread-service run`:
 owner.Start(ctx, owner.Deps{Board: store, Ingestions: supervisor})
-supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store, Body: owner.HealthBody}}
+supervisor := &ingestion.Supervisor{Sink: threadscheduler.BoardSink{Store: store, Body: owner.HealthBody}}
 ```
 
 - **In:** `Deps.Board` (`board.go`) lists every board read and action the
@@ -54,7 +54,7 @@ supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store,
   supervisor's sink and the board patrol). The runner wakes on
   `board.MainChanged()`, inotify on the channels (`watch_linux.go`) and a
   1 s fallback poll.
-- **Out:** `HealthBody`, the text of an ingestion health wake, which the queue
+- **Out:** `HealthBody`, the text of an ingestion health wake, which the thread
   service's sink posts.
 - Settings come from the environment (`FENNEC_OWNER_REUSE`, `FENNEC_WATCHER_REVIEW*`,
   `FENNEC_OWNER_CACHE_TTL`, `FENNEC_AGENDA*`, `FENNEC_OWNER_MAX_CONTEXT`, `FENNEC_OWNER_PRICES`;
@@ -72,7 +72,7 @@ package. A new board call means a new method on `Board`.
 and places those binaries in the app resources; no checkout, installer copy,
 marketplace publishing or per-project seeding is needed. The running owner must
 use that updated binary. Source edits alone do not upgrade an already running
-queue service.
+thread service.
 
 Every owner's system prompt advertises `manage-integrations`. The existing
 `knowledge` tool lists/searches and reads `builtin/integrations/SKILL.md` and
@@ -80,7 +80,7 @@ Every owner's system prompt advertises `manage-integrations`. The existing
 The bundled namespace is read-only; ordinary project knowledge, taste and
 private configuration remain separate. Worker agents receive relevant recipe
 text from the owner, not assumed access to the owner's tool. This is distinct
-from the worker skill discovery in `internal/queuescheduler/skills.go`.
+from the worker skill discovery in `internal/threadscheduler/skills.go`.
 
 Run `go test ./internal/agents/owner -run 'TestIntegration' -count=1 -v`.
 The checks cover all embedded assets, reference resolution, synthetic leakage

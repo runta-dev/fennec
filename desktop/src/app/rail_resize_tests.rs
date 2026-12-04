@@ -49,7 +49,7 @@ fn resize_rail(cx: &mut VisualTestContext, delta: f32) {
 }
 
 #[gpui::test]
-fn rail_edge_drag_resizes_clamps_and_queues_one_save(cx: &mut TestAppContext) {
+fn rail_edge_drag_resizes_clamps_and_saves_once(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     assert_eq!(width(cx), RAIL_WIDTH);
     resize_rail(cx, 60.0);
@@ -81,7 +81,7 @@ fn narrow_rail_rows_stay_inside_it(cx: &mut TestAppContext) {
     let (_app, cx) = window(cx);
     resize_rail(cx, -1000.0);
     let rail = cx.debug_bounds("rail").unwrap();
-    let row = cx.debug_bounds("rail-queue-long").expect("project row");
+    let row = cx.debug_bounds("rail-project-long").expect("project row");
     assert!(row.right() <= rail.right(), "the long name is cut off with an ellipsis, not spilled");
 }
 

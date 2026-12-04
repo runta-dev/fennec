@@ -260,7 +260,7 @@ func TestRedact(t *testing.T) {
 		"api_key=sk-ant-0123456789abcdefghij other":          "api_key=[redacted] other",
 		"key sk-ant-0123456789abcdefghij":                    "key sk-ant-[redacted]",
 		"token ghp_0123456789abcdefghijABCD":                 "token ghp_[redacted]",
-		"queue sync recovered after 5s":                      "queue sync recovered after 5s",
+		"board sync recovered after 5s":                      "board sync recovered after 5s",
 		"jwt eyJhbGciOiJI.eyJzdWIiOiIx.SflKxwRJSMeKKF2QT4fw": "jwt [redacted jwt]",
 		"password: hunter22":                                 "password: [redacted]",
 	}

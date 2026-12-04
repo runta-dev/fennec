@@ -11,7 +11,7 @@ import (
 	"fennec/internal/board"
 )
 
-// TestReplyPreviewsReachTheOwner (FEN-873): a worker's queue reply with a
+// TestReplyPreviewsReachTheOwner (FEN-873): a worker's thread reply with a
 // previews array shows those previews, session included, wherever the owner
 // agent reads the thread: thread_read full and latest, the thread mirror and
 // the review event's last message. Each is the JSON post / thread ask take.

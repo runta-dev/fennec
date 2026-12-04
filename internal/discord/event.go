@@ -55,7 +55,7 @@ type RoutineEvent struct {
 	Link   string      `json:"link"`
 	Detail string      `json:"detail"`
 	Data   MessageData `json:"data"`
-	// Attachments are the downloaded files for the queue service to store
+	// Attachments are the downloaded files for the thread service to store
 	// with the wake (paths inside FENNEC_TRIGGER_STATE), and the skipped ones.
 	Attachments []EventAttachment `json:"attachments,omitempty"`
 	// Messages is the message for the external history (FEN-795).

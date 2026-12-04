@@ -256,7 +256,7 @@ func (s sweeper) sweepArtifacts(now time.Time, grace time.Duration) error {
 
 	var toRemove []threadArtifact
 	for _, n := range threadNums {
-		rawThread, err := s.run(s.terminal, "queue", "read", s.project, strconv.Itoa(n))
+		rawThread, err := s.run(s.terminal, "thread", "read", s.project, strconv.Itoa(n))
 		if err != nil {
 			// Unknown is not ended: never delete on a failed lookup.
 			fmt.Fprintf(os.Stderr, "slotsweep: FEN-%d: cannot read thread: %v\n", n, err)

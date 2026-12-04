@@ -163,7 +163,7 @@ var mainPath = regexp.MustCompile(`^(?:/v1/projects/[^/]+/(?:main|ingestions)(?:
 var mainPostPath = regexp.MustCompile(`^/v1/projects/[^/]+/main/messages$`)
 
 // startPath is a write that gives a request a run: a new request (also one
-// an agent files with `queue new`, so only the cloud numbers requests,
+// an agent files with `thread new`, so only the cloud numbers requests,
 // FEN-438), a follow-up, a retry. Its agent starts in that write, on the cloud computer
 // where the board gives out runs (FEN-332), so the Mac sends it there rather
 // than into its replica, which would reach the cloud only by replication.
@@ -226,7 +226,7 @@ func (b boardClient) do(ctx context.Context, method, path string, body any) (int
 	}
 	store, channel, lifetime := b.s.boardSnapshot()
 	if b.scope != "" && b.scope != store.Namespace {
-		return 0, nil, &control.Fault{Code: "board_changed", Message: "The cloud computer changed; refresh the queue", Retryable: true}
+		return 0, nil, &control.Fault{Code: "board_changed", Message: "The cloud computer changed; refresh the project", Retryable: true}
 	}
 	if b.local && b.store == nil {
 		b.store = &store
@@ -607,7 +607,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 	c.Additional["account.organizations"] = func(ctx context.Context, _ json.RawMessage) (any, error) {
 		return s.account.Organizations(ctx)
 	}
-	queue := &boardQueue{s: s, c: c, board: client}
+	launcher := &boardLauncher{s: s, c: c, board: client}
 	c.Additional["board.session"] = func(ctx context.Context, raw json.RawMessage) (any, error) {
 		var params struct {
 			Project string `json:"project"`
@@ -636,7 +636,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			if core == nil {
 				return nil, &control.Fault{Code: "not_ready", Message: "Session service is starting", Retryable: true}
 			}
-			terminal, err := (queueMacExecutor{home: s.home, exe: exe, core: core, store: localStore}).threadSession(ctx, params.Project, params.Number)
+			terminal, err := (threadMacExecutor{home: s.home, exe: exe, core: core, store: localStore}).threadSession(ctx, params.Project, params.Number)
 			if err != nil {
 				return nil, err
 			}
@@ -703,7 +703,7 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 		}
 		message := strings.TrimSpace(params.Message)
 		if params.Project != "" {
-			p, err := queue.project(ctx, params.Project)
+			p, err := launcher.project(ctx, params.Project)
 			if err != nil {
 				return nil, &control.Fault{Code: "not_found", Message: "Project not found"}
 			}
@@ -729,24 +729,24 @@ func installBoard(ctx context.Context, s *daemonServices, c *controlplane.Contro
 			arguments = launchArguments(board.Worker{Agent: params.Agent, Model: params.Model}, "")
 			arguments = arguments[:len(arguments)-1]
 		}
-		if err = queue.launch(ctx, id, params.Agent, arguments); err != nil {
+		if err = launcher.launch(ctx, id, params.Agent, arguments); err != nil {
 			return nil, &control.Fault{Code: "launch_failed", Message: "The session could not start", Retryable: true}
 		}
 		return map[string]string{"session_id": id}, nil
 	}
-	startQueueReplication(ctx, s)
+	startBoardReplication(ctx, s)
 }
 
-// boardQueue hands queued requests to agents: a new session through the
+// boardLauncher hands waiting requests to agents: a new session through the
 // same cloud launch as a session started from the iPhone, or the new
 // messages to the request's live session.
-type boardQueue struct {
+type boardLauncher struct {
 	s     *daemonServices
 	c     *controlplane.Controller
 	board boardClient
 }
 
-func (q *boardQueue) project(ctx context.Context, id string) (board.Project, error) {
+func (q *boardLauncher) project(ctx context.Context, id string) (board.Project, error) {
 	var p board.Project
 	status, data, err := q.board.do(ctx, http.MethodGet, "/v1/projects/"+id, nil)
 	if err == nil && status != http.StatusOK {
@@ -761,7 +761,7 @@ func (q *boardQueue) project(ctx context.Context, id string) (board.Project, err
 // launch starts the agent on the cloud computer with no Mac folder, as a
 // session started from the iPhone does, and records its receipt so the
 // session appears in Fennec and `fen attach` reaches it.
-func (q *boardQueue) launch(ctx context.Context, id, agent string, arguments []string) error {
+func (q *boardLauncher) launch(ctx context.Context, id, agent string, arguments []string) error {
 	q.s.mu.Lock()
 	channel := q.s.channel
 	config := q.s.config

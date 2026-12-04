@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 #[derive(Default)]
 pub(super) struct Drafts {
-    pub by_queue: HashMap<String, Vec<board::Attachment>>,
+    pub by_project: HashMap<String, Vec<board::Attachment>>,
     /// Pasted images the daemon is still importing. They show as tiles at
     /// once, with a local preview, instead of a wait on "Adding image…"
     /// (FEN-191).
@@ -47,7 +47,7 @@ impl Drafts {
 
     /// Whether the draft under `key` has any image, imported or not.
     pub(super) fn has_images(&self, key: &str) -> bool {
-        self.is_pending(key) || self.by_queue.get(key).is_some_and(|i| !i.is_empty())
+        self.is_pending(key) || self.by_project.get(key).is_some_and(|i| !i.is_empty())
     }
 
     /// Removes the pending image `token`; None when it was already gone
@@ -808,7 +808,7 @@ impl FennecWindow {
         cx: &mut Context<Self>,
     ) {
         let drafts = &mut self.request_images;
-        let held = drafts.by_queue.get(&project).map_or(0, Vec::len)
+        let held = drafts.by_project.get(&project).map_or(0, Vec::len)
             + drafts.pending.get(&project).map_or(0, Vec::len);
         if held + sources.len() > 8 {
             drafts.errors.insert(project, "request_attachment_limit");
@@ -922,14 +922,14 @@ impl FennecWindow {
         match result {
             Ok(image) => {
                 // Keep previews only for images still in some draft.
-                let by_queue = &drafts.by_queue;
+                let by_project = &drafts.by_project;
                 drafts
                     .previews
-                    .retain(|id, _| by_queue.values().flatten().any(|a| &a.id == id));
+                    .retain(|id, _| by_project.values().flatten().any(|a| &a.id == id));
                 if let Some(preview) = pending.preview {
                     drafts.previews.insert(image.id.clone(), preview);
                 }
-                let draft = drafts.by_queue.entry(key.clone()).or_default();
+                let draft = drafts.by_project.entry(key.clone()).or_default();
                 if !draft.iter().any(|a| a.id == image.id) {
                     draft.push(image);
                 }
@@ -998,7 +998,7 @@ impl FennecWindow {
     pub(super) fn draft_images(&self, project: &str, cx: &Context<Self>) -> Option<AnyElement> {
         let attachments = self
             .request_images
-            .by_queue
+            .by_project
             .get(project)
             .cloned()
             .unwrap_or_default();
@@ -1062,7 +1062,7 @@ impl FennecWindow {
                                         .on_click(cx.listener(move |this, _, _, cx| {
                                             cx.stop_propagation();
                                             if let Some(list) =
-                                                this.request_images.by_queue.get_mut(&project)
+                                                this.request_images.by_project.get_mut(&project)
                                             {
                                                 list.retain(|a| a.id != remove);
                                             }
@@ -1806,7 +1806,7 @@ mod tests {
                 ..Default::default()
             };
             app.show_main(channel, false, cx);
-            app.request_images.by_queue.insert(
+            app.request_images.by_project.insert(
                 main_draft("fennec"),
                 vec![Attachment {
                     id: DRAFT_ID.into(),
@@ -1903,7 +1903,7 @@ mod tests {
         assert_eq!(classify_import_error("No permission to read this file"), "attachment_permission");
         assert_eq!(classify_import_error("File not found"), "attachment_not_found");
         assert_eq!(classify_import_error("Fennec isn't running"), "attachment_disconnected");
-        assert_eq!(classify_import_error("queue scope not loaded"), "attachment_disconnected");
+        assert_eq!(classify_import_error("board scope not loaded"), "attachment_disconnected");
         assert_eq!(classify_import_error("something else"), "attachment_error");
 
         // FEN-611: a pasted screenshot while the app is reconnecting doesn't

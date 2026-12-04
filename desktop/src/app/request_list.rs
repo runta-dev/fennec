@@ -58,7 +58,7 @@ fn order_time(request: &Request) -> &str {
     if request.status == "working" && !request.created.is_empty() { &request.created } else { &request.updated }
 }
 
-enum Notify { None, Queue, Window }
+enum Notify { None, List, Window }
 
 /// FEN-693: what the channel takes from the request list: which threads
 /// exist (links), their status (event lines, Mark done, Done) and which a
@@ -215,7 +215,7 @@ impl FennecWindow {
                     let notify = match this.requests.get(&project) {
                         _ if recovered => Notify::Window,
                         Some(old) if *old == shown && !crate::shot::measuring_list() => Notify::None,
-                        Some(old) if !this.covers_panes() && channel_view(old) == channel_view(&shown) => Notify::Queue,
+                        Some(old) if !this.covers_panes() && channel_view(old) == channel_view(&shown) => Notify::List,
                         _ => Notify::Window,
                     };
                     this.requests.insert(project.clone(), shown);
@@ -231,7 +231,7 @@ impl FennecWindow {
                     }
                     match notify {
                         Notify::None => {}
-                        Notify::Queue => this.notify_queue_pane(cx),
+                        Notify::List => this.notify_list_pane(cx),
                         Notify::Window => cx.notify(),
                     }
                     true

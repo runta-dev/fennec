@@ -53,7 +53,7 @@ pub(super) const LOCAL_SHELL: &str = "local-shell";
 pub(super) enum Target {
     Project(String),
     Terminal { session: String, tab: String },
-    /// A request card in a queue column (FEN-5).
+    /// A request card in a project's request list (FEN-5).
     Request { project: String, number: u64 },
     /// Right-click with text selected in a thread or knowledge page (THI-169).
     Text(String),
@@ -656,10 +656,10 @@ impl FennecWindow {
         if crate::preview::active() {
             return;
         }
-        let Some(queue) = self.projects.iter().find(|p| p.id == project) else {
+        let Some(entry) = self.projects.iter().find(|p| p.id == project) else {
             return;
         };
-        let reference = format!("{}-{number}", queue.key);
+        let reference = format!("{}-{number}", entry.key);
         let request_title = self
             .requests
             .get(&project)

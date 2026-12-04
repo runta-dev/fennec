@@ -10,7 +10,7 @@ import (
 )
 
 func main() {
-	board.RenderIcon = projecticon.FromSVG // `fen queue icon` (FEN-267)
+	board.RenderIcon = projecticon.FromSVG // `fen thread icon` (FEN-267)
 	if err := cli.Run(arguments(os.Args[1:]), os.Stdout); err != nil {
 		var status interface{ ExitCode() int }
 		if errors.As(err, &status) {

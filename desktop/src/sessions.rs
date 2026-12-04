@@ -21,7 +21,8 @@ pub struct Session {
     pub agent: String,
     pub title: String,
     pub directory: String,
-    pub queue: String,
+    /// The project of the thread this session runs (`fennec.project` label).
+    pub project: String,
 	pub board_scope: String,
     pub request: Option<u64>,
     /// Not a session the person works in: a native sign-in terminal
@@ -45,13 +46,13 @@ impl Session {
 }
 
 /// FEN-749: the cloud computer's sessions that belong to no project (no
-/// thread's `fennec.queue` label, not a sign-in or background run), as `fen sessions` lists
+/// thread's `fennec.project` label, not a sign-in or background run), as `fen sessions` lists
 /// them: agents the person started in a terminal or with New session. Most
 /// recent activity first.
 pub fn other_sessions(sessions: &[Session]) -> Vec<&Session> {
     let mut out: Vec<&Session> = sessions
         .iter()
-        .filter(|s| (s.address.starts_with("cloud:") || is_desktop_shell(s)) && s.queue.is_empty() && s.request.is_none() && !s.internal)
+        .filter(|s| (s.address.starts_with("cloud:") || is_desktop_shell(s)) && s.project.is_empty() && s.request.is_none() && !s.internal)
         .collect();
     // This Mac's terminals first, then the cloud computer's, as the early
     // Sessions list put plain local shells above the rest (63431fac).
@@ -100,12 +101,12 @@ fn is_home(directory: &str) -> bool {
         || ["/home/", "/Users/"].iter().any(|p| directory.strip_prefix(p).is_some_and(|rest| !rest.contains('/')))
 }
 
-/// The sidebar sessions of request `n` in queue `project` that Mark done
+/// The sidebar sessions of request `n` in project `project` that Mark done
 /// ends now: every one but a working agent's, which finishes its turn first.
 pub fn thread_sessions_to_end(sessions: &[Session], project: &str, n: u64) -> Vec<String> {
     sessions
         .iter()
-        .filter(|s| s.queue == project && s.request == Some(n) && s.state != State::Working)
+        .filter(|s| s.project == project && s.request == Some(n) && s.state != State::Working)
         .map(|s| s.address.clone())
         .collect()
 }
@@ -130,7 +131,7 @@ pub fn from_terminals(terminals: &[Value]) -> Vec<Session> {
                 "blocked" | "error" => State::NeedsYou,
                 "working" => State::Working,
                 // A turn that ended while a background shell or monitor still
-                // reports working counts as working, as the queue counts it
+                // reports working counts as working, as the thread scheduler counts it
                 // (THI-173, THI-193).
                 "idle" | "done" if background_working(t).is_some() => State::Working,
                 "idle" | "done" => State::Idle,
@@ -160,8 +161,10 @@ pub fn from_terminals(terminals: &[Value]) -> Vec<Session> {
                 agent,
                 title,
                 directory,
-                queue: labels["fennec.queue"]
+                // Legacy label on terminals started before FEN-879.
+                project: labels["fennec.project"]
                     .as_str()
+                    .or_else(|| labels["fennec.queue"].as_str())
                     .unwrap_or_default()
                     .to_owned(),
                 request: labels["fennec.request"]
@@ -242,7 +245,7 @@ pub fn agent_name(agent: &str) -> &str {
 /// 1 min), so every age on screen changes at the same minute boundary.
 /// Counted from each row's own second, the Sessions cards' ages changed one
 /// after another (one every few seconds with many cards), and each change is
-/// a 300 ms swap (FEN-434) whose frames redraw the Queue pane; now all of
+/// a 300 ms swap (FEN-434) whose frames redraw the list pane; now all of
 /// them swap together, once a minute. An age is still never more than a
 /// minute off, as before.
 pub fn age(ms: u64, now_ms: u64) -> String {
@@ -376,11 +379,11 @@ mod mark_done_tests {
 
     fn terminal(address: &str, request: &str, status: &str) -> Value {
         json!({"address": address, "state": "live", "status": {"app": "claude-code", "state": status},
-               "labels": {"fennec.session": address, "fennec.queue": "this", "fennec.request": request}})
+               "labels": {"fennec.session": address, "fennec.project": "this", "fennec.request": request}})
     }
 
     // THI-47: Mark done ends the thread's own sessions at once, except an agent
-    // still working, which the queue ends after its turn.
+    // still working, which the thread scheduler ends after its turn.
     #[test]
     fn mark_done_ends_only_the_threads_idle_sessions() {
         let sessions = from_terminals(&[
@@ -395,7 +398,15 @@ mod mark_done_tests {
         assert!(thread_sessions_to_end(&sessions, "other", 47).is_empty());
     }
 
-    // THI-193: the queue counted THI-160 as running while the sidebar listed
+    // FEN-879: terminals started before the rename carry `fennec.queue`.
+    #[test]
+    fn legacy_label_still_names_the_project() {
+        let mut legacy = terminal("t1", "47", "done");
+        legacy["labels"] = json!({"fennec.session": "t1", "fennec.queue": "this", "fennec.request": "47"});
+        assert_eq!(from_terminals(&[legacy])[0].project, "this");
+    }
+
+    // THI-193: the thread scheduler counted THI-160 as running while the sidebar listed
     // its session as idle: Claude Code had left the root status at done with
     // a background shell still reporting working in its own record.
     #[test]
@@ -463,7 +474,7 @@ mod other_session_tests {
     fn other_sessions_are_cloud_sessions_outside_every_project() {
         let sessions = from_terminals(&[
             terminal("cloud:t1", "thorn-hill", "/root/.fen/thorn-hill", json!({}), "idle", 10),
-            terminal("cloud:t2", "a".repeat(32).as_str(), "/root/.fen/x", json!({"fennec.queue": "fennec", "fennec.request": "7"}), "working", 50),
+            terminal("cloud:t2", "a".repeat(32).as_str(), "/root/.fen/x", json!({"fennec.project": "fennec", "fennec.request": "7"}), "working", 50),
             terminal("cloud:t3", "heart-left", "/root/repos/website/", json!({}), "working", 30),
             terminal("cloud:t4", "b".repeat(32).as_str(), "/", json!({"fennec.login": "1"}), "working", 60),
             terminal("t5", "local-one", "/Users/me/x", json!({}), "working", 70),

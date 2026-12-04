@@ -4,14 +4,14 @@ import XCTest
 @MainActor
 final class RequestPaginationTests: XCTestCase {
     func testFirstScreenAndDonePagination() async throws {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         var calls: [String] = []
         store.boardCaller = { method, path, _ in
             if path == "/v1/telemetry/preferences" {
                 return Data("{}".utf8)
             }
             calls.append("\(method) \(path)")
-            if path == "/v1/projects/p/requests?view=mobile&paged=1&done_limit=\(QueueStore.initialDoneLimit)" {
+            if path == "/v1/projects/p/requests?view=mobile&paged=1&done_limit=\(ProjectStore.initialDoneLimit)" {
                 return Data(#"""
                 {
                   "items": [
@@ -24,7 +24,7 @@ final class RequestPaginationTests: XCTestCase {
                 }
                 """#.utf8)
             }
-            if path == "/v1/projects/p/requests?view=mobile&paged=1&status=resolved&offset=1&limit=\(QueueStore.moreDonePageSize)" {
+            if path == "/v1/projects/p/requests?view=mobile&paged=1&status=resolved&offset=1&limit=\(ProjectStore.moreDonePageSize)" {
                 return Data(#"""
                 {
                   "items": [
@@ -57,7 +57,7 @@ final class RequestPaginationTests: XCTestCase {
     }
 
     func testLegacyServerArrayResponseRemainsCompatible() async throws {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         store.boardCaller = { _, _, _ in
             Data(#"""
             [
@@ -75,7 +75,7 @@ final class RequestPaginationTests: XCTestCase {
 
     func testPerfFixtureBoardServesPagedRequests() async throws {
         let board = PerfFixtureBoard.makeRealisticAccountFixture(projects: 2, threads: 60, channelMessages: 20)
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         board.attach(to: store)
 
         try await store.loadRequests(board.primaryProject)
@@ -83,7 +83,7 @@ final class RequestPaginationTests: XCTestCase {
         let firstActive = firstLoaded.filter { $0.status_ != .resolved }
         let firstDone = firstLoaded.filter { $0.status_ == .resolved }
         XCTAssertEqual(firstActive.count, 30)
-        XCTAssertEqual(firstDone.count, QueueStore.initialDoneLimit)
+        XCTAssertEqual(firstDone.count, ProjectStore.initialDoneLimit)
         XCTAssertEqual(store.doneCount(board.primaryProject), 30)
         XCTAssertTrue(store.hasMoreDoneRequests(board.primaryProject))
 

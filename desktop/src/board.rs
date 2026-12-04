@@ -23,9 +23,9 @@ impl Scope {
             return Ok(Self::default());
         }
         let value = crate::control::call("board.context", json!({}))?;
-        let scope = value["scope"].as_str().context("missing queue scope")?;
+        let scope = value["scope"].as_str().context("missing board scope")?;
         if scope != "local" && (scope.len() != 64 || !scope.bytes().all(|b| b.is_ascii_hexdigit())) {
-            bail!("invalid queue scope");
+            bail!("invalid board scope");
         }
         Ok(Self(scope.to_owned()))
     }
@@ -42,7 +42,7 @@ impl Scope {
 
 pub fn control_call(method: &str, mut params: Value) -> Result<Value> {
     if !crate::core_bin::cloud() {
-        let scope = CALL_SCOPE.with(|s| s.borrow().clone()).context("queue scope not loaded")?;
+        let scope = CALL_SCOPE.with(|s| s.borrow().clone()).context("board scope not loaded")?;
         params["scope"] = json!(scope);
     }
     crate::control::call(method, params)
@@ -116,11 +116,11 @@ impl Project {
     }
 
     pub fn display_name(&self) -> String {
-        self.display_copy("starter_queue_name", &self.name, crate::i18n::language())
+        self.display_copy("starter_project_name", &self.name, crate::i18n::language())
     }
 
     pub fn display_description(&self) -> String {
-        self.display_copy("starter_queue_description", &self.description, crate::i18n::language())
+        self.display_copy("starter_project_description", &self.description, crate::i18n::language())
     }
 
     /// The project every board starts with, or the one put back after the
@@ -406,7 +406,7 @@ pub struct Request {
     pub latest: Option<Message>,
     pub messages: Vec<Message>,
     pub runs: Vec<Run>,
-    /// Links and backlinks to other requests of the queue (THI-103); only
+    /// Links and backlinks to other requests of the project (THI-103); only
     /// a single-request fetch carries them.
     pub related: Vec<Related>,
     /// What the agent of an asking run is asking in its session, and the
@@ -568,6 +568,7 @@ impl Request {
     }
 
     pub fn age_timestamp(&self) -> &str {
+        // "queued": legacy status from old boards (FEN-332).
         if self.status == "working" || self.status == "queued" {
             if is_set(&self.running_since) { &self.running_since } else { &self.created }
         } else {
@@ -677,7 +678,7 @@ mod failure_tests {
     use super::failure_key;
     use crate::i18n::text_in;
 
-    /// FEN-687: every reason the board writes (internal/board, queuescheduler)
+    /// FEN-687: every reason the board writes (internal/board, threadscheduler)
     /// reads as fixed, translated copy; the raw error after a prefix never
     /// reaches the person.
     #[test]
@@ -735,36 +736,36 @@ mod thread_tests {
         let mut project = super::Project {
             id: "starter".into(),
             name: "My tasks".into(),
-            description: crate::i18n::text_in("starter_queue_description", "en-US"),
+            description: crate::i18n::text_in("starter_project_description", "en-US"),
             ..Default::default()
         };
         for language in ["en-US", "en-GB", "zh-CN"] {
-            for (key, value) in [("starter_queue_name", &project.name), ("starter_queue_description", &project.description)] {
+            for (key, value) in [("starter_project_name", &project.name), ("starter_project_description", &project.description)] {
                 assert_eq!(project.display_copy(key, value, language), crate::i18n::text_in(key, language));
             }
         }
         assert_eq!(project.name, "My tasks");
         let before_fen207 = "Send what you need here. Agents take it in turn and reply to you. Delete this queue if you don't need it.";
         assert_eq!(
-            project.display_copy("starter_queue_description", before_fen207, "zh-CN"),
-            crate::i18n::text_in("starter_queue_description", "zh-CN")
+            project.display_copy("starter_project_description", before_fen207, "zh-CN"),
+            crate::i18n::text_in("starter_project_description", "zh-CN")
         );
         for before_fen231 in [
             "Send what you need here. Agents take it in turn and reply to you. Delete this project if you don't need it.",
             "\u{628a}\u{8981}\u{505a}\u{7684}\u{4e8b}\u{53d1}\u{5230}\u{8fd9}\u{91cc}\u{ff0c}Agent \u{4f1a}\u{4f9d}\u{6b21}\u{63a5}\u{624b}\u{5e76}\u{56de}\u{590d}\u{4f60}\u{3002}\u{4e0d}\u{9700}\u{8981}\u{53ef}\u{4ee5}\u{5220}\u{9664}\u{3002}",
         ] {
             assert_eq!(
-                project.display_copy("starter_queue_description", before_fen231, "en-US"),
-                crate::i18n::text_in("starter_queue_description", "en-US")
+                project.display_copy("starter_project_description", before_fen231, "en-US"),
+                crate::i18n::text_in("starter_project_description", "en-US")
             );
         }
-        project.name = crate::i18n::text_in("starter_queue_name", "zh-CN");
-        assert_eq!(project.display_copy("starter_queue_name", &project.name, "en-US"), "My tasks");
+        project.name = crate::i18n::text_in("starter_project_name", "zh-CN");
+        assert_eq!(project.display_copy("starter_project_name", &project.name, "en-US"), "My tasks");
         project.name = "Personal work".into();
-        assert_eq!(project.display_copy("starter_queue_name", &project.name, "zh-CN"), "Personal work");
-        project.id = "custom-queue".into();
+        assert_eq!(project.display_copy("starter_project_name", &project.name, "zh-CN"), "Personal work");
+        project.id = "custom-project".into();
         project.name = "My tasks".into();
-        assert_eq!(project.display_copy("starter_queue_name", &project.name, "zh-CN"), "My tasks");
+        assert_eq!(project.display_copy("starter_project_name", &project.name, "zh-CN"), "My tasks");
     }
 
     #[test]
@@ -778,7 +779,7 @@ mod thread_tests {
         assert_eq!(project.default_icon(), Some("fennec-project.png"));
         project.id = "starter-abc123".into();
         assert!(project.default_icon().is_none());
-        project.id = "custom-queue".into();
+        project.id = "custom-project".into();
         assert!(project.default_icon().is_none());
     }
 
@@ -983,7 +984,7 @@ pub fn title_for(text: &str) -> String {
 
 /// A new request: the whole text is its first message (the request itself);
 /// its first line is only a placeholder title until the agent's session
-/// names the work, which the queue scheduler then copies onto the thread.
+/// names the work, which the thread scheduler then copies onto the thread.
 pub fn post(
     project: &str,
     text: &str,
@@ -1021,7 +1022,7 @@ pub struct Choice {
 
 
 
-/// FEN-5: deletes request `n` from its queue on every device.
+/// FEN-5: deletes request `n` from its project on every device.
 pub fn delete_request(project: &str, n: u64) -> Result<Value> {
     call("DELETE", &format!("/v1/projects/{project}/requests/{n}"), None)
 }

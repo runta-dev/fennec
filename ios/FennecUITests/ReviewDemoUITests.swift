@@ -2,7 +2,7 @@ import XCTest
 
 /// App Review's sign-in: appreview@runta.com sends no code, any code opens the
 /// demo, and every main screen works in it with nothing from the network:
-/// the queue home, threads (reply, Mark done), the session behind a thread's
+/// the project home, threads (reply, Mark done), the session behind a thread's
 /// live card with recorded replies and its terminal, file and web page
 /// previews, Account's cloud usage, the privacy policy links, and Sign out.
 /// Also the QR sign-in page a reviewer may open first.
@@ -32,7 +32,7 @@ final class ReviewDemoUITests: XCTestCase {
         // The demo survives a relaunch, and Sign out returns to sign-in.
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.queueHome.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.projectHome.waitForExistence(timeout: 10))
         app.signOutIfSignedIn()
         XCTAssertTrue(app.buttons["Sign in with email"].waitForExistence(timeout: 10))
     }
@@ -114,17 +114,17 @@ final class ReviewDemoUITests: XCTestCase {
         }
     }
 
-    /// Queues: the home list, a thread, a reply the sample agent answers,
+    /// Projects: the home list, a thread, a reply the sample agent answers,
     /// Mark done, and a working request's live card.
-    func testDemoQueues() {
+    func testDemoProjects() {
         let app = signedInDemo()
         let reviewed = app.descendants(matching: .any)["request-117"].firstMatch
         XCTAssertTrue(reviewed.waitForExistence(timeout: 5))
-        attach(app, "08-queues")
+        attach(app, "08-projects")
 
         reviewed.tap()
         XCTAssertTrue(app.buttons["Mark done"].waitForExistence(timeout: 5))
-        attach(app, "09-queue-thread")
+        attach(app, "09-thread")
         let composer = app.textFields["thread-composer"].exists ? app.textFields["thread-composer"] : app.textViews["thread-composer"]
         composer.tap()
         composer.typeText("Please also cover the empty state.")
@@ -136,7 +136,7 @@ final class ReviewDemoUITests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 3), "a tap outside the composer left the keyboard up")
         XCTAssertTrue(text(app, "Ready for your review").waitForExistence(timeout: 15))
         XCTAssertTrue(app.buttons["Mark done"].waitForExistence(timeout: 5))
-        attach(app, "10-queue-reply")
+        attach(app, "10-thread-reply")
         app.buttons["Mark done"].tap()
         // Done: Reopen sits in the composer where Send goes (FEN-220); a new
         // message reopens it too (FEN-118).
@@ -149,9 +149,9 @@ final class ReviewDemoUITests: XCTestCase {
         XCTAssertTrue(working.waitForExistence(timeout: 5))
         working.tap()
         XCTAssertTrue(app.descendants(matching: .any)["thread-live"].firstMatch.waitForExistence(timeout: 5))
-        attach(app, "11-queue-live")
+        attach(app, "11-thread-live")
         app.navigationBars.buttons.element(boundBy: 0).tap()
-        XCTAssertTrue(app.queueHome.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.projectHome.waitForExistence(timeout: 5))
     }
 
     /// Account: the cloud computer's meters and billing are filled in.

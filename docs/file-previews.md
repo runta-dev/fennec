@@ -14,7 +14,7 @@ file and returns an immutable reference:
 ```
 
 Pass that object in the `previews` array of the owner agent's `post`, `form`, or
-`thread` with `action: "ask"`. A queue reply accepts structured JSON on stdin:
+`thread` with `action: "ask"`. A thread reply accepts structured JSON on stdin:
 
 ```json
 {"body":"The chart is ready.","previews":[{"session":"amber-cedar","ref":"pv_0123456789abcdef0123456789abcdef","title":"Sales chart"}]}
@@ -60,7 +60,7 @@ cache, not an export directory or `/tmp`.
 
 Audio cards have an inline play/pause control and elapsed/total duration. Selecting
 another card stops the previous player, including a pending download. Switching
-accounts stops Desktop playback; iOS stops when its queue watch leaves the foreground.
+accounts stops Desktop playback; iOS stops when its project watch leaves the foreground.
 Both clients finish the private cache download before starting native playback.
 Ordinary documents and videos use the existing in-app viewer rather than an external app.
 

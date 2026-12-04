@@ -105,9 +105,9 @@ name can be a native Kimi model. A native model readback never confirms a Magpie
 route. Missing gateway models report `model_unavailable`; configuration failures
 log the agent and failing stage without recording credential contents.
 
-New Kimi queue threads resolve their default from the active configuration and
+New Kimi threads resolve their default from the active configuration and
 pin that exact model table with `--model`. The run records the same identifier,
-including `magpie/` in gateway mode. An explicit thread or queue-worker model
+including `magpie/` in gateway mode. An explicit thread or thread-agent model
 still takes precedence. Native selections use `native_model_set` to update the
 isolated cloud account configuration; gateway selections update the Magpie
 configuration instead.

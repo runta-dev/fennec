@@ -79,8 +79,8 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         return PerfFixtureBoard.makeRealisticAccountFixture()
     }
 
-    private func makeStore(board: PerfFixtureBoard) -> QueueStore {
-        let store = QueueStore(core: nil)
+    private func makeStore(board: PerfFixtureBoard) -> ProjectStore {
+        let store = ProjectStore(core: nil)
         board.attach(to: store)
         store.selectedID = board.primaryProject
         return store
@@ -180,7 +180,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         try await store.loadRequests(board.secondaryProject)
 
         let controller = mount(
-            QueuesView()
+            ProjectsView()
                 .environment(store)
                 .environment(sessions)
                 .environment(auth)
@@ -233,7 +233,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
             let replyTask = Task { @MainActor in
                 await store.reply(board.primaryProject, threadNum, text: text)
             }
-            // Yield so QueueStore.reply appends the optimistic local message immediately.
+            // Yield so ProjectStore.reply appends the optimistic local message immediately.
             await Task.yield()
             controller.view.setNeedsLayout()
             controller.view.layoutIfNeeded()
@@ -377,7 +377,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
             let start = CACurrentMediaTime()
             let controller = mount(
                 NavigationStack {
-                    QueueSettingsView(projectID: board.primaryProject, path: .constant([]))
+                    ProjectSettingsView(projectID: board.primaryProject, path: .constant([]))
                 }
                 .environment(store)
                 .environment(sessions)
@@ -454,7 +454,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
         await store.refresh()
 
         let controller = mount(
-            QueuesView()
+            ProjectsView()
                 .environment(store)
                 .environment(sessions)
                 .environment(auth)
@@ -592,7 +592,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
                 "threads": board.threadCount,
                 "channel_messages": board.channelMessageCount,
                 "weak_network_profile": "3G (150ms RTT, 100KB/s, +/-15ms jitter)",
-                "measurement_boundary": "in-process UIHostingController + CADisplayLink frame commit and QueueStore decode/transport",
+                "measurement_boundary": "in-process UIHostingController + CADisplayLink frame commit and ProjectStore decode/transport",
             ],
             "metrics": encodedMetrics,
             "transfers": board.transferSamples,
@@ -608,7 +608,7 @@ final class IOSPerformanceBenchmarkTests: XCTestCase {
 private struct ScrollBenchmarkChannelView: View {
     let projectID: String
     let messages: [RoutineMessage]
-    @Environment(QueueStore.self) private var queues
+    @Environment(ProjectStore.self) private var projectStore
 
     var body: some View {
         ScrollView {
@@ -618,7 +618,7 @@ private struct ScrollBenchmarkChannelView: View {
                         if let quote = message.quote {
                             Text(channelPlainText(quote.body ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                         }
-                        Text(message.agent == true ? "Fennec" : queues.shownAuthor(message.author))
+                        Text(message.agent == true ? "Fennec" : projectStore.shownAuthor(message.author))
                             .font(.caption).foregroundStyle(.secondary)
                         MarkdownText(text: message.body ?? "")
                     }

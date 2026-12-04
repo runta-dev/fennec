@@ -48,7 +48,7 @@ func TestAttachmentSyncMakesBoundedProgressPastFailedUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	probe := &attachmentSyncProbe{}
-	err = syncQueueAttachments(context.Background(), probe, store, []board.MissingAttachment{{Attachment: a}, {Attachment: a, Offset: 32 << 10}}, nil)
+	err = syncBoardAttachments(context.Background(), probe, store, []board.MissingAttachment{{Attachment: a}, {Attachment: a, Offset: 32 << 10}}, nil)
 	if !errors.Is(err, context.DeadlineExceeded) || probe.calls != 2 {
 		t.Fatalf("failed upload starved later images: %d %v", probe.calls, err)
 	}
@@ -114,7 +114,7 @@ func TestImagePullOutOfTimeAfterProgressIsNotAFailure(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	probe := &pullProbe{cloud: cloud, serve: 1}
-	if err := syncQueueAttachments(ctx, probe, mac, nil, missing); err != nil {
+	if err := syncBoardAttachments(ctx, probe, mac, nil, missing); err != nil {
 		t.Fatalf("an image landed, yet the exchange failed: %v", err)
 	}
 	if probe.calls != 2 {
@@ -127,7 +127,7 @@ func TestImagePullWithoutProgressStillFails(t *testing.T) {
 	mac := board.Store{Home: t.TempDir()}
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
-	if err := syncQueueAttachments(ctx, &pullProbe{cloud: cloud}, mac, nil, missing); !errors.Is(err, context.DeadlineExceeded) {
+	if err := syncBoardAttachments(ctx, &pullProbe{cloud: cloud}, mac, nil, missing); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("a link that moved nothing must still fail: %v", err)
 	}
 }

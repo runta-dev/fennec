@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-func TestDeleteQueueReplicatesAndSurvivesOfflineEdits(t *testing.T) {
+func TestDeleteProjectReplicatesAndSurvivesOfflineEdits(t *testing.T) {
 	a, b := testStore(t), testStore(t)
 	// The board keeps its last project (FEN-231), so it needs a second one.
 	if _, err := a.CreateProject(Project{Name: "Keep"}); err != nil {
@@ -35,7 +35,7 @@ func TestDeleteQueueReplicatesAndSurvivesOfflineEdits(t *testing.T) {
 	exchange(t, b, a)
 	for _, s := range []Store{a, b} {
 		if _, err := s.Project(p.ID); !errors.Is(err, ErrNotFound) {
-			t.Fatal("deleted queue returned", err)
+			t.Fatal("deleted project returned", err)
 		}
 		if projects, err := s.Projects(); err != nil || len(projects) != 1 || projects[0].Name != "Keep" {
 			t.Fatal(projects, err)
@@ -44,7 +44,7 @@ func TestDeleteQueueReplicatesAndSurvivesOfflineEdits(t *testing.T) {
 			t.Fatal("deleted requests returned", err)
 		}
 		if _, err := s.UpdateProject(p.ID, json.RawMessage(`{"deleted":false}`)); !errors.Is(err, ErrNotFound) {
-			t.Fatal("resurrected queue", err)
+			t.Fatal("resurrected project", err)
 		}
 		next, err := s.CreateProject(Project{Name: "Delete me"})
 		if err != nil || next.ID == p.ID {
@@ -53,7 +53,7 @@ func TestDeleteQueueReplicatesAndSurvivesOfflineEdits(t *testing.T) {
 	}
 }
 
-// FEN-5: a request deleted from its queue's context menu stays deleted on
+// FEN-5: a request deleted from its project's context menu stays deleted on
 // every replica, frees its place, and keeps its number.
 func TestDeleteRequestReplicatesAndSurvivesOfflineEdits(t *testing.T) {
 	a, b := testStore(t), testStore(t)

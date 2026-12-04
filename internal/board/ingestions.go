@@ -61,7 +61,7 @@ type IngestionEvent struct {
 
 // IngestionRequest is the person asking for a restart or a probe from a
 // client (FEN-334). The board API runs in another process than the
-// supervisor, so the request waits in the feed until the queue service
+// supervisor, so the request waits in the feed until the thread service
 // takes it (TakeIngestionRequests).
 type IngestionRequest struct {
 	Name   string    `json:"name"`
@@ -86,7 +86,7 @@ type IngestionFeed struct {
 	// finding (thread, status, last activity), so an unchanged finding is
 	// not reported again. Not for clients.
 	Notified map[string]string `json:"notified,omitempty"`
-	// Requests wait for the queue service. Not for clients.
+	// Requests wait for the thread service. Not for clients.
 	Requests []IngestionRequest `json:"requests,omitempty"`
 }
 
@@ -216,7 +216,7 @@ const ingestionRunsKept = 20
 
 // mergeRuns is the runs stored before and the supervisor's, oldest first,
 // the latest ingestionRunsKept. The supervisor keeps its runs in memory, so
-// after the queue service restarts (every deploy) it only has the runs
+// after the thread service restarts (every deploy) it only has the runs
 // since; the stored ones stay (FEN-466: 11 checks showed as one).
 func mergeRuns(stored, now []ingestion.Heartbeat) []ingestion.Heartbeat {
 	// By the instant: a time read back from JSON has no monotonic clock
@@ -473,7 +473,7 @@ func (s Store) AttachMain(project string, id int, images []Attachment) error {
 }
 
 // RequestIngestion queues a restart or probe of one of a project's
-// ingestions for the queue service.
+// ingestions for the thread service.
 func (s Store) RequestIngestion(project, name, action string) error {
 	if action != "restart" && action != "probe" && action != "resume" {
 		return ErrInvalid
@@ -490,7 +490,7 @@ func (s Store) RequestIngestion(project, name, action string) error {
 	return err
 }
 
-// TakeIngestionRequests hands the waiting requests to the queue service.
+// TakeIngestionRequests hands the waiting requests to the thread service.
 func (s Store) TakeIngestionRequests(project string) ([]IngestionRequest, error) {
 	f, err := s.Ingestions(project)
 	if err != nil || len(f.Requests) == 0 {

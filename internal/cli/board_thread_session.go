@@ -17,14 +17,14 @@ import (
 	"time"
 )
 
-func (e queueMacExecutor) threadSession(ctx context.Context, project string, number int) (r.LocalTerminal, error) {
+func (e threadMacExecutor) threadSession(ctx context.Context, project string, number int) (r.LocalTerminal, error) {
 	terminal, _, err := e.continueThread(ctx, project, number)
 	return terminal, err
 }
 
 // continueThread also reports whether the terminal carries the agent's earlier
 // conversation for this thread (see runtime.ContinueThread).
-func (e queueMacExecutor) continueThread(ctx context.Context, project string, number int) (terminal r.LocalTerminal, continued bool, err error) {
+func (e threadMacExecutor) continueThread(ctx context.Context, project string, number int) (terminal r.LocalTerminal, continued bool, err error) {
 	store := e.board()
 	root := filepath.Join(store.Root(), "launches")
 	if err := os.MkdirAll(root, 0700); err != nil {
@@ -132,14 +132,14 @@ func (e queueMacExecutor) continueThread(ctx context.Context, project string, nu
 			}
 		}
 		if previous == "" {
-			cwd = filepath.Join(e.home, ".fen/queue-sessions", id)
+			cwd = filepath.Join(e.home, ".fen/thread-sessions", id)
 			if err = os.MkdirAll(cwd, 0700); err != nil {
 				return r.LocalTerminal{}, false, err
 			}
 		}
 		if agent == "claude" {
 			// Nobody is there to answer Claude Code's "Quick safety check"
-			// folder trust prompt in a queue session; the launch would sit
+			// folder trust prompt in a thread session; the launch would sit
 			// on it and the scheduler would never see the agent start.
 			if err = setup.TrustClaudeFolders(setup.ClaudeProfile(e.home, setup.LocalAgentHome(ctx, agent)), cwd); err != nil {
 				return r.LocalTerminal{}, false, fmt.Errorf("trust Claude working directory: %w", err)
@@ -165,15 +165,15 @@ func (e queueMacExecutor) continueThread(ctx context.Context, project string, nu
 		script := `exec "$@"`
 		// FEN-862: the run handle, and fennec-terminal (a wrapper for this
 		// app's executable) on PATH after the login shell's profile, so the
-		// agent's queue commands take the short form.
+		// agent's thread commands take the short form.
 		env[board.RunHandleEnv] = board.RunHandle{Project: project, Number: number, Agent: agent, Session: id, Scope: store.Namespace}.String()
-		if bin, err := queueCommandBin(e.home, e.exe); err == nil {
-			env[queueBinEnv] = bin
-			script = `export PATH="$` + queueBinEnv + `:$PATH"; exec "$@"`
+		if bin, err := threadCommandBin(e.home, e.exe); err == nil {
+			env[threadBinEnv] = bin
+			script = `export PATH="$` + threadBinEnv + `:$PATH"; exec "$@"`
 		} else {
-			log.Printf("queue run %s %d: no fennec-terminal on PATH: %v", project, number, err)
+			log.Printf("thread run %s %d: no fennec-terminal on PATH: %v", project, number, err)
 		}
-		argv := []string{shell, "-lc", script, "fennec-queue", e.exe, "local-agent", agent}
+		argv := []string{shell, "-lc", script, "fennec-thread", e.exe, "local-agent", agent}
 		p, err := store.Project(project)
 		if err != nil {
 			return r.LocalTerminal{}, false, err
@@ -185,7 +185,7 @@ func (e queueMacExecutor) continueThread(ctx context.Context, project string, nu
 			}
 		}
 		argv = append(argv, args...)
-		labels := map[string]string{"fennec.session": id, "fennec.agent": agent, "fennec.queue": project, "fennec.request": fmt.Sprint(number), "fennec.directory": cwd}
+		labels := map[string]string{"fennec.session": id, "fennec.agent": agent, "fennec.project": project, "fennec.request": fmt.Sprint(number), "fennec.directory": cwd}
 		labels["fennec.board"] = store.Namespace
 		run := map[string]any{"argv": argv, "cwd": cwd, "env": env, "labels": labels, "size": map[string]int{"cols": 120, "rows": 40}}
 		// Nobody is attached yet; answer the agent's color queries with the
@@ -208,16 +208,16 @@ func (e queueMacExecutor) continueThread(ctx context.Context, project string, nu
 	return terminal, continued, nil
 }
 
-// queueBinEnv names the folder with the fennec-terminal wrapper in a Mac
-// queue run's environment.
-const queueBinEnv = "FENNEC_QUEUE_BIN"
+// threadBinEnv names the folder with the fennec-terminal wrapper in a Mac
+// thread run's environment.
+const threadBinEnv = "FENNEC_THREAD_BIN"
 
-// queueCommandBin writes the folder that puts fennec-terminal on a Mac queue
+// threadCommandBin writes the folder that puts fennec-terminal on a Mac thread
 // run's PATH: a script that runs this app's executable, which takes the same
-// `queue` commands as fennec-terminal on the cloud computer (FEN-862). It is
+// `thread` commands as fennec-terminal on the cloud computer (FEN-862). It is
 // rewritten when the app moved.
-func queueCommandBin(home, exe string) (string, error) {
-	dir := filepath.Join(home, ".local/share/fennec/queue-bin")
+func threadCommandBin(home, exe string) (string, error) {
+	dir := filepath.Join(home, ".local/share/fennec/thread-bin")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}

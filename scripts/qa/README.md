@@ -32,7 +32,7 @@ stale when either is true:
 - **Its thread's session is no longer running.** Jarvis cannot read the board,
   so `scripts/qa/slotsweep` checks this on the cloud computer every 5 minutes
   (`fennec-test-slot-sweep.timer`). It reads each `FEN-<n>` holder's thread
-  with `fennec-terminal queue read`. Only runs in state `running` or `asking`
+  with `fennec-terminal thread read`. Only runs in state `running` or `asking`
   count as alive, and a failed lookup never reclaims. It then reclaims that
   exact lease (`reclaim <slot> --holder --acquired --reason`).
 - **No heartbeat for 2 h** (`FENNEC_TEST_SLOT_STALE_AFTER`). Every command that

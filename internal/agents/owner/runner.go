@@ -16,7 +16,7 @@ import (
 )
 
 // Runner answers the projects' channels with owner agents. It runs in the
-// cloud computer's queue service, next to the scheduler; each run is a
+// cloud computer's thread service, next to the scheduler; each run is a
 // goroutine calling the model through Magpie (FEN-314).
 type Runner struct {
 	Store Board
@@ -31,7 +31,7 @@ type Runner struct {
 	// times.
 	sent func(project string, woke, prepared, sent time.Time)
 	// Reuse sets when a turn goes on in the last one's conversation
-	// (FEN-420, cost.go); the queue service reads it from the environment.
+	// (FEN-420, cost.go); the thread service reads it from the environment.
 	Reuse ReuseConfig
 	// Strategy turns FEN-420's token savings off, for the token benchmark;
 	// the zero value has them all.
@@ -41,7 +41,7 @@ type Runner struct {
 	// clock, in the token benchmark, is its simulated time; nil is
 	// time.Now. It only times the reuse decision.
 	clock func() time.Time
-	// Watch paces the watcher review (FEN-442, watchreview.go); the queue
+	// Watch paces the watcher review (FEN-442, watchreview.go); the thread
 	// service reads it from the environment.
 	Watch WatchReviewConfig
 	// Demand paces the demand review (FEN-451).

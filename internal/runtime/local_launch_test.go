@@ -464,10 +464,10 @@ func TestCloudAgentsLaunchInline(t *testing.T) {
 	}
 }
 
-// FEN-862: a queue run's agent starts with its run handle and fennec-terminal
+// FEN-862: a thread run's agent starts with its run handle and fennec-terminal
 // on PATH, outermost so no agent's own wrapper drops them; kimi's clipboard
 // PATH keeps the folder too.
-func TestQueueRunLaunchCarriesTheRunHandle(t *testing.T) {
+func TestThreadRunLaunchCarriesTheRunHandle(t *testing.T) {
 	for _, agent := range []string{"claude", "codex", "agy", "kimi"} {
 		t.Run(agent, func(t *testing.T) {
 			var command []string
@@ -484,7 +484,7 @@ func TestQueueRunLaunchCarriesTheRunHandle(t *testing.T) {
 				return json.Marshal(LocalTerminal{Address: "t1", State: "live"})
 			}}
 			handle := "fennec-c98514/862/" + agent + "/" + strings.Repeat("c", 32)
-			request := LocalLaunch{ID: strings.Repeat("c", 32), Agent: agent, LocalDirectory: "/", Device: "1234abcd", QueueRun: handle}
+			request := LocalLaunch{ID: strings.Repeat("c", 32), Agent: agent, LocalDirectory: "/", Device: "1234abcd", ThreadRun: handle}
 			if _, err := backend.Launch(context.Background(), request); err != nil {
 				t.Fatal(err)
 			}
@@ -515,6 +515,6 @@ func TestQueueRunLaunchCarriesTheRunHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	if strings.Contains(strings.Join(command, " "), board.RunHandleEnv) {
-		t.Fatal("a session outside the queue got a run handle")
+		t.Fatal("a session outside a thread got a run handle")
 	}
 }

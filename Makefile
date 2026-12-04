@@ -125,7 +125,7 @@ test-e2e-byoc:
 
 # The same flow with the daemon and terminal service shipped in a built
 # Fennec.app (FENNEC_BUILD_DIR, nothing installed or restarted).
-# Export queues and sessions from one self-hosted computer and import them
+# Export projects and sessions from one self-hosted computer and import them
 # on another (THI-165).
 test-e2e-byoc-archive:
 	docker build -f deploy/byoc/Dockerfile -t fennec-cloud:e2e .

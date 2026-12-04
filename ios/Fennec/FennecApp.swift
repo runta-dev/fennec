@@ -24,7 +24,7 @@ struct FennecApp: App {
             Group {
                 if let form = previewForm {
                     #if DEBUG
-                    MessageFormPreview(form: form).environment(app.queues)
+                    MessageFormPreview(form: form).environment(app.projectStore)
                     #endif
                 } else if isRestoring {
                     Theme.bg.ignoresSafeArea()
@@ -75,7 +75,7 @@ struct FennecApp: App {
                     // the cached list now and then while the app is away.
                     BackgroundRefresh.schedule()
                     grace.begin {
-                        app.queues.stopWatching()
+                        app.projectStore.stopWatching()
                         // FEN-68: the connection may die while the app is
                         // suspended. Say so now, so the first read back in the
                         // foreground checks it (and dials a new one alongside)

@@ -52,8 +52,10 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 		return true, fenProjectsCommand(args[1:], output)
 	case "threads":
 		return true, fenThreadsCommand(args[1:], output)
-	case "queue":
-		return true, fenQueueCommand(args[1:], output)
+	// "queue" is the name before FEN-879, kept for agents started earlier and
+	// left out of help; remove once no such session runs.
+	case "thread", "queue":
+		return true, fenThreadCommand(args[1:], output)
 	case "update":
 		return true, fenUpdateCommand(args[1:], output)
 	case "telemetry":

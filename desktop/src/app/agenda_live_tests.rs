@@ -431,7 +431,7 @@ fn only_the_content_scrolls(cx: &mut TestAppContext) {
     assert_eq!(tab.bottom() + px(super::SIDE_LIST_TOP), head.bottom());
     assert_eq!(doc.top(), pane.top(), "the document has no scrolling top gap of its own");
     app.update(cx, |app, cx| {
-        app.queue_scroll.set_offset(point(px(0.0), px(-300.0)));
+        app.list_scroll.set_offset(point(px(0.0), px(-300.0)));
         cx.notify();
     });
     cx.run_until_parked();

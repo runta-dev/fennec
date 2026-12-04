@@ -19,20 +19,20 @@ final class NewProjectUITests: XCTestCase {
         ]
         app.launch()
 
-        XCTAssertTrue(app.buttons["queue-menu"].waitForExistence(timeout: 10))
-        app.buttons["queue-menu"].tap()
+        XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 10))
+        app.buttons["project-menu"].tap()
         let newProject = app.buttons[newProjectMenuTitle]
         XCTAssertTrue(newProject.waitForExistence(timeout: 5))
         newProject.tap()
 
-        let nameField = app.textFields["new-queue-name"]
+        let nameField = app.textFields["new-project-name"]
         XCTAssertTrue(nameField.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts[defaultAgentLabel].exists)
 
         nameField.tap()
         nameField.typeText("Mobile")
 
-        let createButton = app.buttons["create-queue"]
+        let createButton = app.buttons["create-project"]
         XCTAssertTrue(createButton.waitForExistence(timeout: 3))
         XCTAssertTrue(createButton.isEnabled)
 
@@ -52,8 +52,8 @@ final class NewProjectUITests: XCTestCase {
 
         // Open project settings on the newly created project and confirm
         // Multiple agents includes the ready agents from /v1/agents.
-        XCTAssertTrue(app.buttons["queue-menu"].waitForExistence(timeout: 5))
-        app.buttons["queue-menu"].tap()
+        XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 5))
+        app.buttons["project-menu"].tap()
         let settings = app.buttons[settingsMenuTitle]
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()

@@ -7,8 +7,8 @@ final class RoadmapUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", language, "-appearance", language == "en-US" ? "light" : "dark"]
         app.launch()
-        XCTAssertTrue(app.buttons["queue-menu"].waitForExistence(timeout: 10))
-        app.buttons["queue-menu"].tap()
+        XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 10))
+        app.buttons["project-menu"].tap()
         let entry = app.buttons[menuTitle]
         XCTAssertTrue(entry.waitForExistence(timeout: 5))
         entry.tap()

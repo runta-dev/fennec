@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// The owner agent is its own module (FEN-443). It knows the queue service
+// The owner agent is its own module (FEN-443). It knows the thread service
 // only through Board and IngestionControl: of Fennec's packages it imports
 // the board (its data types and Board's implementation), the ingestion
 // types and telemetry (a leaf package with no Fennec imports, for its
@@ -30,14 +30,14 @@ func TestOwnerImportsOnlyTheBoardAndIngestionTypes(t *testing.T) {
 		for _, spec := range f.Imports {
 			path, _ := strconv.Unquote(spec.Path.Value)
 			if strings.HasPrefix(path, "fennec/") && !allowed[path] {
-				t.Errorf("%s imports %s; the owner agent reaches the queue service only through Deps", file, path)
+				t.Errorf("%s imports %s; the owner agent reaches the thread service only through Deps", file, path)
 			}
 		}
 	}
 }
 
-// Only the queue service's entry point starts the owner agent; the queue
-// service's packages (board, queuescheduler, ingestion, …) never import it.
+// Only the thread service's entry point starts the owner agent; the thread
+// service's packages (board, threadscheduler, ingestion, …) never import it.
 func TestOnlyTheServiceEntryPointImportsOwner(t *testing.T) {
 	const self = "fennec/internal/agents/owner"
 	root, err := filepath.Abs("../../..")
@@ -92,7 +92,7 @@ func TestOnlyTheServiceEntryPointImportsOwner(t *testing.T) {
 }
 
 // telemetry is allowed to the owner agent only as a leaf (FEN-828): it must
-// not import any Fennec package, or the owner could reach the queue service
+// not import any Fennec package, or the owner could reach the thread service
 // through it.
 func TestTelemetryStaysALeaf(t *testing.T) {
 	files, _ := filepath.Glob("../../telemetry/*.go")

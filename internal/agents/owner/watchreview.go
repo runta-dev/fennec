@@ -75,7 +75,7 @@ func orDuration(d, def time.Duration) time.Duration {
 	return def
 }
 
-// WatchReviewConfigFromEnv reads the queue service's settings:
+// WatchReviewConfigFromEnv reads the thread service's settings:
 // FENNEC_WATCHER_REVIEW=off, FENNEC_WATCHER_REVIEW_DEBOUNCE (15m),
 // FENNEC_WATCHER_REVIEW_FALLBACK (4h), FENNEC_WATCHER_REVIEW_SETTLE (2m),
 // FENNEC_WATCHER_REVIEW_STREAK (3), FENNEC_WATCHER_REVIEW_QUIET (168h).

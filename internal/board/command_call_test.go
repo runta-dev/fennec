@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// The iPhone app deletes a queue through board-call, so DELETE goes through.
+// The iPhone app deletes a project through board-call, so DELETE goes through.
 func TestCallDeletesAProject(t *testing.T) {
 	home := t.TempDir()
 	var out bytes.Buffer

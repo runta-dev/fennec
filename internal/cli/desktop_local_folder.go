@@ -16,7 +16,7 @@ var desktopSessionName = regexp.MustCompile(`^desktop-[0-9]{1,20}$`)
 // desktop window starts on this Mac, and returns it. Claude Code never
 // remembers trust for the home folder ("Yes lasts for this session only"),
 // so a session started there asks "Quick safety check" every time; Fennec
-// made this folder, so Claude Code trusts it up front, as in queue sessions.
+// made this folder, so Claude Code trusts it up front, as in thread sessions.
 // Other agents keep working from the home folder ("" means use it).
 func desktopLocalFolder(ctx context.Context, home, agent, name string) (string, error) {
 	if agent != "claude" {

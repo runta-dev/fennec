@@ -53,7 +53,7 @@ pub(crate) fn cached() -> bool {
 pub(crate) struct Panes {
     rail: Entity<Pane>,
     channel: Entity<Pane>,
-    queue: Entity<Pane>,
+    list: Entity<Pane>,
     pub(super) motion: Entity<MotionLayer>,
 }
 
@@ -85,7 +85,7 @@ impl FennecWindow {
             self.panes = Some(Panes {
                 rail: pane(PaneId::Rail, cx),
                 channel: pane(PaneId::Channel, cx),
-                queue: pane(PaneId::Queue, cx),
+                list: pane(PaneId::List, cx),
                 motion: cx.new(|_| MotionLayer),
             });
         }
@@ -100,7 +100,7 @@ impl FennecWindow {
         let pane = match id {
             PaneId::Rail => &panes.rail,
             PaneId::Channel => &panes.channel,
-            PaneId::Queue => &panes.queue,
+            PaneId::List => &panes.list,
             // The window's own view isn't a pane (`root.rs` caches it).
             PaneId::Window => return div().into_any_element(),
         }
@@ -148,13 +148,13 @@ impl FennecWindow {
         }
     }
 
-    /// FEN-658: draws the Queue pane again without notifying the window:
+    /// FEN-658: draws the list pane again without notifying the window:
     /// for a change only the project's side panel shows (the relative times
     /// on Usages and Roadmap). A notify of the window would also build the
     /// channel's list and every message's text afresh.
-    pub(super) fn notify_queue_pane(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn notify_list_pane(&mut self, cx: &mut Context<Self>) {
         if cached() {
-            let pane = self.panes(cx).queue.clone();
+            let pane = self.panes(cx).list.clone();
             pane.update(cx, |_, cx| cx.notify());
         } else {
             cx.notify();
@@ -167,7 +167,7 @@ impl FennecWindow {
         let panes = self.panes(cx);
         match id {
             PaneId::Rail => panes.rail.clone(),
-            PaneId::Queue => panes.queue.clone(),
+            PaneId::List => panes.list.clone(),
             PaneId::Channel | PaneId::Window => panes.channel.clone(),
         }
     }
@@ -180,7 +180,7 @@ impl FennecWindow {
         match id {
             PaneId::Rail => self.rail(window, cx).into_any_element(),
             PaneId::Channel => self.main_list(window, cx),
-            PaneId::Queue => match &self.route {
+            PaneId::List => match &self.route {
                 Some(Route::Project(id)) => match self.projects.iter().find(|p| &p.id == id).cloned() {
                     Some(p) => self.project(&p, window, cx).into_any_element(),
                     None => div().into_any_element(),

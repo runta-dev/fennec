@@ -13,7 +13,7 @@ pub fn active() -> bool {
 }
 
 /// FEN-430: request statuses changed by the shot hook
-/// `queue-status:<n>:<status>`, served over the fixture's so polls keep them.
+/// `request-status:<n>:<status>`, served over the fixture's so polls keep them.
 static STATUS: Mutex<Vec<(u64, String)>> = Mutex::new(Vec::new());
 
 pub fn set_status(number: u64, status: &str) {

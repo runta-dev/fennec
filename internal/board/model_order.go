@@ -179,7 +179,7 @@ func (s Store) SetModelOrder(providers []string) error {
 }
 
 // ModelInUse is the model the owner agents' last run took, written by the
-// queue service (where they run) for the Settings list to show.
+// thread service (where they run) for the Settings list to show.
 type ModelInUse struct {
 	Model string `json:"model"`
 	// Why is the choice's reason, as the owner agent logs it.

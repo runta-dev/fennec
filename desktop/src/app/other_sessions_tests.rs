@@ -6,16 +6,16 @@ use crate::board::Project;
 use crate::sessions::{Session, State};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, px};
 
-fn session(address: &str, name: &str, directory: &str, queue: &str, state: State, since_ms: u64) -> Session {
+fn session(address: &str, name: &str, directory: &str, project: &str, state: State, since_ms: u64) -> Session {
     Session {
         address: address.into(),
         name: name.into(),
         agent: "codex".into(),
         title: String::new(),
         directory: directory.into(),
-        queue: queue.into(),
+        project: project.into(),
         board_scope: String::new(),
-        request: (!queue.is_empty()).then_some(7),
+        request: (!project.is_empty()).then_some(7),
         internal: false,
         state,
         activity: String::new(),
@@ -50,7 +50,7 @@ fn other_sessions_sit_under_the_projects_and_open_their_terminal(cx: &mut TestAp
             session("cloud:t3", &"a".repeat(32), "/root/.fen/x", "fennec", State::Working, 50),
         ],
     );
-    let project = cx.debug_bounds("rail-queue-fennec").expect("project row");
+    let project = cx.debug_bounds("rail-project-fennec").expect("project row");
     let projects = cx.debug_bounds("side-group-projects").expect("Projects label");
     let group = cx.debug_bounds("rail-other-sessions").expect("Other Sessions group");
     assert!(projects.bottom() <= project.top() && project.bottom() <= group.top());

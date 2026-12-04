@@ -211,7 +211,7 @@ type PermissionAnswer struct {
 
 type Request struct {
 	// Deleted is a replicated tombstone (FEN-5): the request is gone from its
-	// queue everywhere, and later edits from offline replicas cannot bring it back.
+	// project everywhere, and later edits from offline replicas cannot bring it back.
 	Deleted bool   `json:"deleted,omitempty"`
 	Number  int    `json:"number"`
 	Title   string `json:"title"`
@@ -235,7 +235,7 @@ type Request struct {
 	Runs        []Run  `json:"runs,omitempty"`
 	Votes       int    `json:"votes,omitempty"`
 	// Links are this request's explicit links to other requests of its
-	// queue (see links.go); backlinks and mentions are derived.
+	// project (see links.go); backlinks and mentions are derived.
 	Links []Link `json:"links,omitempty"`
 	// Reclaim is set when a person marks the request done: its agent sessions
 	// are ended once their agents stop. The scheduler also repairs late sessions.
@@ -562,7 +562,7 @@ func (s Store) projectFile(path string) (Project, error) {
 var ErrLastProject = fmt.Errorf("%w: the last project can't be deleted or archived", ErrConflict)
 
 // DeleteProject persists a replicated tombstone. Existing sessions and files
-// remain intact, while the queue and its requests are no longer accessible.
+// remain intact, while the project and its requests are no longer accessible.
 // The last active project stays (ErrLastProject).
 func (s Store) DeleteProject(id string) error {
 	unlock, err := s.lock()
@@ -776,13 +776,13 @@ func (s Store) CreateProject(p Project) (Project, error) {
 	return s.addProject(p)
 }
 
-// StarterProjectID is the queue a new board starts with (THI-177), so a new
-// user sees where requests go before creating a queue of their own. Its icon
+// StarterProjectID is the project a new board starts with (THI-177), so a new
+// user sees where requests go before creating a project of their own. Its icon
 // is Fennec's. The id is fixed: two devices that both add it end up with one
-// queue.
+// project.
 const StarterProjectID = "starter"
 
-// AddStarterProject adds the starter queue when the board has no live queue
+// AddStarterProject adds the starter project when the board has no live project
 // and reports whether it did. Fennec always keeps at least one (FEN-231):
 // DeleteProject refuses the last one, and this puts one back if replicas
 // deleted the last two at once. A deleted starter's tombstone stays; the
@@ -1044,13 +1044,13 @@ func (s Store) CreateRequestWithAttachments(project, author, title string, body 
 
 // CreateRequestForAgent posts a request that the given agent should take
 // (FEN-110: the iPhone picks the agent before writing the request). An empty
-// agent leaves the choice to the queue's workers.
+// agent leaves the choice to the project's workers.
 func (s Store) CreateRequestForAgent(project, author, title string, body string, images []Attachment, agent string) (Request, error) {
 	return s.CreateRequestWith(project, author, title, body, images, Choice{Agent: agent})
 }
 
 // Choice is the agent, model and reasoning effort a request asks for
-// (FEN-145: picked in the composer instead of the queue's Agents settings).
+// (FEN-145: picked in the composer instead of the project's Agents settings).
 // Location, when local or cloud, overrides shared routing for that request
 // only and must not rewrite routing.json.
 type Choice struct {
@@ -1078,7 +1078,7 @@ func (c Choice) Valid() bool {
 }
 
 // ModelCheck reports why agent can't run model on this computer (FEN-743),
-// naming the models it can. queuescheduler sets it from the agents' own
+// naming the models it can. threadscheduler sets it from the agents' own
 // model lists; where it is nil (tests) only the name's shape is checked.
 var ModelCheck func(home, agent, model string) error
 
@@ -1277,7 +1277,7 @@ func (s Store) Reply(project string, n int, author, agent, body string) (Request
 }
 
 // Change sets a request's status (resolve, reopen). Reopening returns it to Needs you; a reply puts
-// it back in the queue.
+// it back to work.
 func (s Store) Change(project string, n int, status string) (Request, error) {
 	unlock, err := s.lock()
 	if err != nil {
@@ -1342,9 +1342,9 @@ func (s Store) Release(project string, n int, session string) (Request, error) {
 	return r, s.commit(s.requestPath(project, n), r)
 }
 
-// QueueProject is one project's running requests, for the scheduler that
+// RunningProject is one project's running requests, for the scheduler that
 // watches their sessions.
-type QueueProject struct {
+type RunningProject struct {
 	Project string    `json:"project"`
 	Key     string    `json:"key"`
 	Working int       `json:"working"`
@@ -1355,22 +1355,22 @@ type QueueProject struct {
 	Stalled []Request `json:"stalled,omitempty"`
 }
 
-// Queue lists every project's running and stalled requests with their
+// Running lists every project's running and stalled requests with their
 // threads, for the scheduler.
-// The requests in Queue's result are shared with a cache (FEN-468): callers
+// The requests in Running's result are shared with a cache (FEN-468): callers
 // read them and must not modify them.
-func (s Store) Queue() ([]QueueProject, error) {
+func (s Store) Running() ([]RunningProject, error) {
 	projects, err := s.Projects()
 	if err != nil {
 		return nil, err
 	}
-	queue := []QueueProject{}
+	running := []RunningProject{}
 	for _, p := range projects {
 		list, err := s.sharedRequests(p.ID)
 		if err != nil {
 			continue
 		}
-		q := QueueProject{Project: p.ID, Key: p.Key}
+		q := RunningProject{Project: p.ID, Key: p.Key}
 		for _, sum := range list {
 			if sum.Status == Working || sum.Status == Unknown {
 				q.Working++
@@ -1386,9 +1386,9 @@ func (s Store) Queue() ([]QueueProject, error) {
 				}
 			}
 		}
-		queue = append(queue, q)
+		running = append(running, q)
 	}
-	return queue, nil
+	return running, nil
 }
 
 // ParseRef splits a reference such as FEN-42 into its key, in capitals, and

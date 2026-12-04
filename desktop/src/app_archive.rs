@@ -1,4 +1,4 @@
-//! Settings › Cloud computer: export the cloud computer's queues and sessions
+//! Settings › Cloud computer: export the cloud computer's projects and sessions
 //! to a file and import such a file (THI-188). The daemon runs the job
 //! (`cloud.archive.*`, THI-165); this dialog shows what it holds, polls the
 //! job, and moves a finished export where the user chooses (like the log
@@ -41,7 +41,7 @@ pub enum Phase {
 pub struct Dialog {
     pub mode: Mode,
     pub phase: Phase,
-    /// `cloud.archive.plan`: {all, queues} manifests, None when unavailable.
+    /// `cloud.archive.plan`: {all, projects} manifests, None when unavailable.
     pub plan: Option<Value>,
     pub sessions: bool,
     pub job: Value,
@@ -74,9 +74,9 @@ fn count(value: &Value, key: &str) -> String {
 
 fn contents(counts: &Value) -> String {
     tf(
-        "archive_queues_detail",
+        "archive_projects_detail",
         &[
-            ("queues", &count(counts, "projects")),
+            ("projects", &count(counts, "projects")),
             ("requests", &count(counts, "requests")),
             ("knowledge", &count(counts, "knowledge")),
         ],
@@ -159,7 +159,16 @@ impl FennecWindow {
                 .background_spawn(async { crate::control::call("cloud.archive.plan", json!({})) })
                 .await
                 .ok()
-                .filter(|p| p["all"].is_object() && p["queues"].is_object());
+                .map(|mut p| {
+                    // FEN-879: older servers name the projects manifest `queues`.
+                    if let Some(o) = p.as_object_mut().filter(|o| !o.contains_key("projects")) {
+                        if let Some(legacy) = o.get("queues").cloned() {
+                            o.insert("projects".into(), legacy);
+                        }
+                    }
+                    p
+                })
+                .filter(|p| p["all"].is_object() && p["projects"].is_object());
             let _ = this.update(cx, |this, cx| {
                 if let Some(d) = this
                     .archive
@@ -257,7 +266,7 @@ impl FennecWindow {
                             Some(true)
                         }
                         "done" => {
-                            // The import rebinds this Mac's queues to this
+                            // The import rebinds this Mac's projects to this
                             // computer; the next sync brings the merged ones in.
                             d.phase = Phase::Done;
                             None
@@ -519,10 +528,10 @@ impl FennecWindow {
                 let plan = d.plan.as_ref();
                 let bytes =
                     |key: &str| plan.map_or(0, |p| p[key]["counts"]["bytes"].as_i64().unwrap_or(0));
-                let queues = item(
-                    t("archive_queues"),
-                    plan.map(|p| contents(&p["queues"]["counts"])),
-                    plan.map(|_| size(bytes("queues"))),
+                let projects = item(
+                    t("archive_projects"),
+                    plan.map(|p| contents(&p["projects"]["counts"])),
+                    plan.map(|_| size(bytes("projects"))),
                 );
                 let sessions = h_flex()
                     .id("archive-sessions")
@@ -561,10 +570,10 @@ impl FennecWindow {
                     .child(div().flex_1().min_w_0().child(item(
                         t("archive_include_sessions"),
                         plan.map(|p| sessions_detail(&p["all"]["counts"])),
-                        plan.map(|_| size(bytes("all") - bytes("queues"))),
+                        plan.map(|_| size(bytes("all") - bytes("projects"))),
                     )));
                 body.push(
-                    list(vec![queues.into_any_element(), sessions.into_any_element()])
+                    list(vec![projects.into_any_element(), sessions.into_any_element()])
                         .into_any_element(),
                 );
                 body.push(
@@ -575,7 +584,7 @@ impl FennecWindow {
                                 "archive_size",
                                 &[(
                                     "size",
-                                    &size(bytes(if d.sessions { "all" } else { "queues" })),
+                                    &size(bytes(if d.sessions { "all" } else { "projects" })),
                                 )],
                             )
                         } else {
@@ -684,7 +693,7 @@ impl FennecWindow {
                 };
                 body.push(
                     list(vec![
-                        item(t("archive_queues"), Some(contents(&m["counts"])), None)
+                        item(t("archive_projects"), Some(contents(&m["counts"])), None)
                             .into_any_element(),
                         item(sessions, None, None).into_any_element(),
                     ])

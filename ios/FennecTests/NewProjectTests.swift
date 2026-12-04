@@ -4,7 +4,7 @@ import XCTest
 @MainActor
 final class NewProjectTests: XCTestCase {
     func testNewProjectBodyUsesReadyAgentsInOrderWithoutDuplicates() {
-        let body = QueueStore.newProjectBody(
+        let body = ProjectStore.newProjectBody(
             name: "Mobile",
             key: "MOB",
             repository: "runta-dev/fennec",
@@ -22,7 +22,7 @@ final class NewProjectTests: XCTestCase {
     }
 
     func testNewProjectBodyFallsBackToClaudeWhenNoReadyAgents() {
-        let body = QueueStore.newProjectBody(
+        let body = ProjectStore.newProjectBody(
             name: "Mobile",
             key: "",
             repository: "",
@@ -39,7 +39,7 @@ final class NewProjectTests: XCTestCase {
     }
 
     func testCreateReadsBoardAgentsEndpointAndLeavesExistingProjectsUntouched() async {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         let existing = BoardProject(id: "existing", key: "EXT", name: "Existing", workers: [BoardWorker(agent: "claude")])
         store.projects = [existing]
 
@@ -60,7 +60,7 @@ final class NewProjectTests: XCTestCase {
                 postedWorkers = workers.compactMap { $0["agent"] as? String }
                 return Data(#"{"id":"mobile","key":"MOB","name":"Mobile","agents":["codex","claude","kimi"],"workers":[{"agent":"codex","on":true},{"agent":"claude","on":true},{"agent":"kimi","on":true}]}"#.utf8)
             }
-            if method == "GET", path == "/v1/projects/mobile/requests?view=mobile&paged=1&done_limit=\(QueueStore.initialDoneLimit)" {
+            if method == "GET", path == "/v1/projects/mobile/requests?view=mobile&paged=1&done_limit=\(ProjectStore.initialDoneLimit)" {
                 return Data("[]".utf8)
             }
             throw URLError(.badURL)
@@ -70,7 +70,7 @@ final class NewProjectTests: XCTestCase {
         XCTAssertEqual(calls.map { "\($0.0) \($0.1)" }, [
             "GET /v1/agents",
             "POST /v1/projects",
-            "GET /v1/projects/mobile/requests?view=mobile&paged=1&done_limit=\(QueueStore.initialDoneLimit)",
+            "GET /v1/projects/mobile/requests?view=mobile&paged=1&done_limit=\(ProjectStore.initialDoneLimit)",
         ])
         XCTAssertEqual(postedAgents, ["codex", "claude", "kimi"])
         XCTAssertEqual(postedWorkers, ["codex", "claude", "kimi"])
@@ -80,7 +80,7 @@ final class NewProjectTests: XCTestCase {
     }
 
     func testCreateFallsBackToClaudeWhenAgentsEndpointFails() async {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         var postedAgentsKeyPresent = false
         var postedWorkers: [String] = []
         store.boardCaller = { method, path, body in
@@ -93,7 +93,7 @@ final class NewProjectTests: XCTestCase {
                 postedWorkers = workers.compactMap { $0["agent"] as? String }
                 return Data(#"{"id":"fallback","key":"FAL","name":"Fallback","workers":[{"agent":"claude","on":true}]}"#.utf8)
             }
-            if method == "GET", path == "/v1/projects/fallback/requests?view=mobile&paged=1&done_limit=\(QueueStore.initialDoneLimit)" {
+            if method == "GET", path == "/v1/projects/fallback/requests?view=mobile&paged=1&done_limit=\(ProjectStore.initialDoneLimit)" {
                 return Data("[]".utf8)
             }
             throw URLError(.badURL)
@@ -106,7 +106,7 @@ final class NewProjectTests: XCTestCase {
     }
 
     func testCreateFallsBackToClaudeWhenAgentsListIsEmpty() async {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         var postedAgentsKeyPresent = false
         var postedWorkers: [String] = []
         store.boardCaller = { method, path, body in
@@ -119,7 +119,7 @@ final class NewProjectTests: XCTestCase {
                 postedWorkers = workers.compactMap { $0["agent"] as? String }
                 return Data(#"{"id":"empty","key":"EMP","name":"Empty","workers":[{"agent":"claude","on":true}]}"#.utf8)
             }
-            if method == "GET", path == "/v1/projects/empty/requests?view=mobile&paged=1&done_limit=\(QueueStore.initialDoneLimit)" {
+            if method == "GET", path == "/v1/projects/empty/requests?view=mobile&paged=1&done_limit=\(ProjectStore.initialDoneLimit)" {
                 return Data("[]".utf8)
             }
             throw URLError(.badURL)

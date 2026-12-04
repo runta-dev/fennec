@@ -23,7 +23,7 @@ func (runtime *LocalRuntime) Stop(ctx context.Context, address, id string) (Loca
 		return LocalTerminal{}, err
 	}
 	timings := map[string]float64{"stop_lookup": float64(time.Since(started).Microseconds()) / 1000}
-	if project := terminal.Labels["fennec.queue"]; project != "" && terminal.State != "finished" {
+	if project := board.LabelProject(terminal.Labels); project != "" && terminal.State != "finished" {
 		number, err := strconv.Atoi(terminal.Labels["fennec.request"])
 		if err != nil {
 			return LocalTerminal{}, fmt.Errorf("invalid thread identity")

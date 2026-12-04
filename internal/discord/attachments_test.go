@@ -140,7 +140,7 @@ func TestDownloadAttachmentsKeepsFilesAndNamesSkipped(t *testing.T) {
 	}
 }
 
-// A DM to the bot with files: the event hands the files to the queue
+// A DM to the bot with files: the event hands the files to the thread
 // service and names them (without paths) for the agent.
 func TestGatewayDMCarriesDownloadedAttachments(t *testing.T) {
 	c, err := New(Config{BotToken: "x", APIBase: "http://127.0.0.1:1"})

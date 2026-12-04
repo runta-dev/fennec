@@ -51,7 +51,7 @@ Events use `internal/monitorutil`, shared with Notion, and the FEN-711 top-level
 attachment protocol. Original text and source links are preserved and marked as
 untrusted external data. Uploaded files are fetched only from
 `https://uploads.linear.app`, without redirects, into the Monitor state directory.
-The queue imports their original bytes and thumbnails. Files larger than the channel's 8 MiB limit,
+Fennec imports their original bytes and thumbnails. Files larger than the channel's 8 MiB limit,
 unavailable files and other attachment hosts retain a source link and an explicit
 skipped reason. Linked issue attachments are paginated separately.
 

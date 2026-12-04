@@ -42,16 +42,16 @@ final class FennecTests: XCTestCase {
     }
 
     func testProjectHomeEndsLoadingOnEmptyAndFailure() {
-        let queues = QueueStore(core: nil)
-        XCTAssertEqual(queues.homeState, .loading)
-        queues.loaded = true
-        XCTAssertEqual(queues.homeState, .empty)
-        queues.unavailable = true
-        XCTAssertEqual(queues.homeState, .failed)
-        queues.projects = [BoardProject(id: "example", key: "EX", name: "Example", workers: [])]
-        XCTAssertEqual(queues.homeState, .ready)
-        queues.unavailable = false
-        XCTAssertEqual(queues.homeState, .ready)
+        let projectStore = ProjectStore(core: nil)
+        XCTAssertEqual(projectStore.homeState, .loading)
+        projectStore.loaded = true
+        XCTAssertEqual(projectStore.homeState, .empty)
+        projectStore.unavailable = true
+        XCTAssertEqual(projectStore.homeState, .failed)
+        projectStore.projects = [BoardProject(id: "example", key: "EX", name: "Example", workers: [])]
+        XCTAssertEqual(projectStore.homeState, .ready)
+        projectStore.unavailable = false
+        XCTAssertEqual(projectStore.homeState, .ready)
     }
     /// FEN-631: the person's own messages show the account's name, not the
     /// Mac login name an older record holds; new writes are signed with it.
@@ -60,17 +60,17 @@ final class FennecTests: XCTestCase {
         XCTAssertEqual(Profile(object: ["display_name": "", "email": "shiqi@x.com"]).name, "shiqi")
         XCTAssertNil(Profile(object: [:]).name)
 
-        XCTAssertEqual(QueueStore.shownAuthor("fenqa608", account: "Shiqi Mei"), "Shiqi Mei")
-        XCTAssertEqual(QueueStore.shownAuthor("fenqa608", account: nil), "fenqa608", "no account name: the recorded author")
-        XCTAssertEqual(QueueStore.shownAuthor("fenqa608", account: " "), "fenqa608")
-        XCTAssertEqual(QueueStore.shownAuthor("system", account: "Shiqi Mei"), "system")
+        XCTAssertEqual(ProjectStore.shownAuthor("fenqa608", account: "Shiqi Mei"), "Shiqi Mei")
+        XCTAssertEqual(ProjectStore.shownAuthor("fenqa608", account: nil), "fenqa608", "no account name: the recorded author")
+        XCTAssertEqual(ProjectStore.shownAuthor("fenqa608", account: " "), "fenqa608")
+        XCTAssertEqual(ProjectStore.shownAuthor("system", account: "Shiqi Mei"), "system")
 
-        let queues = QueueStore(core: nil)
-        queues.me = "fenqa608"
-        XCTAssertEqual(queues.author, "fenqa608")
-        queues.accountName = "Shiqi Mei"
-        XCTAssertEqual(queues.author, "Shiqi Mei")
-        XCTAssertEqual(queues.shownAuthor("shiqimei"), "Shiqi Mei")
+        let projectStore = ProjectStore(core: nil)
+        projectStore.me = "fenqa608"
+        XCTAssertEqual(projectStore.author, "fenqa608")
+        projectStore.accountName = "Shiqi Mei"
+        XCTAssertEqual(projectStore.author, "Shiqi Mei")
+        XCTAssertEqual(projectStore.shownAuthor("shiqimei"), "Shiqi Mei")
     }
 
     func testProfileReadsAnHTTPSAvatarURLOnly() {

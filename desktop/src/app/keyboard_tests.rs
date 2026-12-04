@@ -129,7 +129,7 @@ fn tab_reveals_sessions_without_scrolling_the_channel(cx: &mut TestAppContext) {
     let last = cx.debug_bounds("session-card-40").unwrap();
     assert!(last.top() >= viewport.top() && last.bottom() <= viewport.bottom(), "{last:?} in {viewport:?}");
     app.read_with(cx, |app, _| {
-        assert!(app.queue_scroll.offset().y < px(0.0));
+        assert!(app.list_scroll.offset().y < px(0.0));
         assert_eq!(app.main.scroll.offset(), channel);
     });
     for _ in 1..40 { press(cx, "shift-tab"); }

@@ -244,7 +244,7 @@ func inlineArguments(agent string, arguments []string) []string {
 	case "codex":
 		// Codex 0.172 animates sparkles around its empty input box for ~15s
 		// after every launch. herdr-core refuses input until a starting screen
-		// is still, so a queue request sent at launch was refused (FEN-153).
+		// is still, so a request sent at launch was refused (FEN-153).
 		// -c may repeat; the last value wins.
 		quiet := []string{"-c", "tui.animations=false"}
 		// It rejects --no-alt-screen when it is given twice.

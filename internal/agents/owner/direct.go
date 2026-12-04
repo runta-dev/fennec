@@ -16,7 +16,7 @@ import (
 	"fennec/internal/board"
 )
 
-// An owner agent run (FEN-314) is a goroutine in the queue service, not a
+// An owner agent run (FEN-314) is a goroutine in the thread service, not a
 // process: it calls the model through Magpie (magpie.go) and runs its tools
 // in process: post and thread are Tools.Call, the thread lookup tools
 // (FEN-350) Tools.Lookup, and the history tools read

@@ -24,7 +24,7 @@ func TestSessionTitle(t *testing.T) {
 		{session, ""},
 		{"THI-5", ""},
 		{"~/.fen/" + session, ""},
-		{"fennec-queue", ""},
+		{"fennec-thread", ""},
 		{"Fix\x1b login", "Fix login"},
 		{strings.Repeat("长", 300), strings.Repeat("长", maxTitle)},
 	} {
@@ -53,14 +53,14 @@ func TestRetitleFollowsOnlyTheWorkingSession(t *testing.T) {
 	if err = s.Retitle(p.ID, r.Number, strings.Repeat("ef", 16), "Other"); !errors.Is(err, ErrConflict) {
 		t.Fatal("another session must not retitle the request", err)
 	}
-	if err = s.Retitle(p.ID, r.Number, session, "Queue thread title sync"); err != nil {
+	if err = s.Retitle(p.ID, r.Number, session, "Thread title sync"); err != nil {
 		t.Fatal(err)
 	}
 	if err = s.Retitle(p.ID, r.Number, session, "bad\ntitle"); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
 	r, _ = s.Request(p.ID, r.Number)
-	if r.Title != "Queue thread title sync" || r.Messages[0].Body != text || !r.Updated.Equal(updated) {
+	if r.Title != "Thread title sync" || r.Messages[0].Body != text || !r.Updated.Equal(updated) {
 		t.Fatal(r.Title, r.Messages[0].Body, r.Updated, updated)
 	}
 }

@@ -9,10 +9,10 @@ import (
 	"fennec/internal/gateway"
 	"fennec/internal/localssh"
 	"fennec/internal/placement"
-	"fennec/internal/queuescheduler"
 	"fennec/internal/runtime"
 	"fennec/internal/setup"
 	"fennec/internal/tailnet"
+	"fennec/internal/threadscheduler"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -25,7 +25,7 @@ func Operate(ctx context.Context, r *runtime.LocalRuntime, o Operation) (json.Ra
 	}
 	switch o.Kind {
 	case "thread_session":
-		terminal, err := queuescheduler.ThreadSession(ctx, r, board.Store{Home: r.Home, Role: "cloud"}, o.Project, o.RequestNumber)
+		terminal, err := threadscheduler.ThreadSession(ctx, r, board.Store{Home: r.Home, Role: "cloud"}, o.Project, o.RequestNumber)
 		if err != nil {
 			return nil, err
 		}

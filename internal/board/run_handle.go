@@ -7,16 +7,20 @@ import (
 	"strings"
 )
 
-// RunHandleEnv names the queue run an agent was started for (FEN-862). The
-// scheduler sets it when it launches a thread's agent, so the agent's queue
-// commands can leave out the queue, number, agent and run:
-// `fennec-terminal queue reply resolved` instead of the full form.
-const RunHandleEnv = "FENNEC_QUEUE_RUN"
+// RunHandleEnv names the thread run an agent was started for (FEN-862). The
+// scheduler sets it when it launches a thread's agent, so the agent's thread
+// commands can leave out the project, number, agent and run:
+// `fennec-terminal thread reply resolved` instead of the full form.
+const RunHandleEnv = "FENNEC_THREAD_RUN"
 
-// ShortCommand is the queue command a run prompt gives agents started with a
+// legacyRunHandleEnv is RunHandleEnv before FEN-879, still set in agents
+// started by older schedulers. Remove once no such session runs.
+const legacyRunHandleEnv = "FENNEC_QUEUE_RUN"
+
+// ShortCommand is the thread command a run prompt gives agents started with a
 // run handle; fennec-terminal is on their PATH on the cloud computer and on
 // the Mac (a wrapper for the app's executable).
-const ShortCommand = "fennec-terminal queue"
+const ShortCommand = "fennec-terminal thread"
 
 // RunHandle is the value of RunHandleEnv: the thread and the agent, plus the
 // terminal session the agent runs in. The run token the board fences replies
@@ -28,7 +32,7 @@ type RunHandle struct {
 	Number  int
 	Agent   string
 	Session string
-	// Scope is the Mac board namespace (`queue --scope`); empty on the cloud.
+	// Scope is the Mac board namespace (`thread --scope`); empty on the cloud.
 	Scope string
 }
 
@@ -44,11 +48,11 @@ func (h RunHandle) String() string {
 func ParseRunHandle(v string) (RunHandle, error) {
 	parts := strings.Split(strings.TrimSpace(v), "/")
 	if len(parts) != 4 && len(parts) != 5 {
-		return RunHandle{}, fmt.Errorf("%s=%q is not <queue>/<number>/<agent>/<session>", RunHandleEnv, v)
+		return RunHandle{}, fmt.Errorf("%s=%q is not <project>/<number>/<agent>/<session>", RunHandleEnv, v)
 	}
 	n, err := strconv.Atoi(parts[1])
 	if err != nil || n < 1 || parts[0] == "" || parts[2] == "" || parts[3] == "" {
-		return RunHandle{}, fmt.Errorf("%s=%q is not <queue>/<number>/<agent>/<session>", RunHandleEnv, v)
+		return RunHandle{}, fmt.Errorf("%s=%q is not <project>/<number>/<agent>/<session>", RunHandleEnv, v)
 	}
 	h := RunHandle{Project: parts[0], Number: n, Agent: parts[2], Session: parts[3]}
 	if len(parts) == 5 {
@@ -61,14 +65,17 @@ func ParseRunHandle(v string) (RunHandle, error) {
 func EnvRunHandle() (RunHandle, bool, error) {
 	v := os.Getenv(RunHandleEnv)
 	if v == "" {
+		v = os.Getenv(legacyRunHandleEnv)
+	}
+	if v == "" {
 		return RunHandle{}, false, nil
 	}
 	h, err := ParseRunHandle(v)
 	return h, err == nil, err
 }
 
-// runVerbs take <queue> <number> <agent> <run> after the verb; queueVerbs
-// take <queue> <number>, projectVerbs only <queue>.
+// runVerbs take <project> <number> <agent> <run> after the verb; numberVerbs
+// take <project> <number>, projectVerbs only <project>.
 var (
 	runVerbs     = map[string]bool{"reply": true, "progress": true, "form": true, "secret-use": true, "new": true, "link": true, "merge": true, "released": true, "describe": true, "icon": true}
 	numberVerbs  = map[string]bool{"read": true, "retry": true}
@@ -76,8 +83,8 @@ var (
 )
 
 // ShortRunArgs reports what a short-form command leaves out: 0 when args are
-// already in full form (or are not a run command), 1 for the queue, 2 for the
-// queue and number, 4 for the whole run. A full run command has at least five
+// already in full form (or are not a run command), 1 for the project, 2 for the
+// project and number, 4 for the whole run. A full run command has at least five
 // arguments with the number third; every short one has at most three
 // (`reply done "<reason>"`, `link KEY-n related`, `icon f.svg colour`).
 func ShortRunArgs(args []string) int {

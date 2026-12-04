@@ -484,7 +484,7 @@ impl FennecWindow {
                         });
                     }
                     this.set_cloud_listing(listing, window, cx);
-                    // FEN-106: back to the queue, not into another terminal.
+                    // FEN-106: back to the project, not into another terminal.
                     if this.route.is_none() {
                         this.go_home(window, cx);
                     }

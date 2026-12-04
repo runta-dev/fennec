@@ -112,7 +112,7 @@ impl FennecWindow {
         let (width_all, height) = (f32::from(size.width), f32::from(size.height));
         // The arrow's tip at the right column's edge: nothing of the
         // column or its cards is covered.
-        let tip = width_all - self.queue_width(window);
+        let tip = width_all - self.list_width(window);
         let width = (tip - ARROW - self.rail_width(window) - 2.0 * MARGIN).min(MAX_WIDTH);
         if width < MIN_WIDTH {
             return None;

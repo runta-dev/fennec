@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class ModelOrderTests: XCTestCase {
     func testReadsAndSavesTheOrder() async throws {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         var calls: [(String, String, [String])] = []
         store.boardCaller = { method, path, body in
             // The store syncs telemetry preferences with its first board call

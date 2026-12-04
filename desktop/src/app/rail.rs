@@ -1,4 +1,4 @@
-//! The sidebar, the window's left pane. FEN-106 made it a rail of queue
+//! The sidebar, the window's left pane. FEN-106 made it a rail of project
 //! icons under a title bar across the window; FEN-287 turned the icons into
 //! rows (icon, name, a second line) and FEN-304 made it resizable.
 //!
@@ -32,10 +32,10 @@ const ROW_HEIGHT: f32 = 56.0;
 /// sits 20 from the edge, as with Grok's 8 px row padding.
 const ROW_INSET: f32 = 12.0;
 
-/// The rail's queue list: its top padding and the gap between icons, for
-/// finding the slot under a dragged queue (FEN-281).
-const QUEUES_PAD: f32 = 4.0;
-const QUEUES_GAP: f32 = 2.0;
+/// The rail's project list: its top padding and the gap between icons, for
+/// finding the slot under a dragged project (FEN-281).
+const PROJECTS_PAD: f32 = 4.0;
+const PROJECTS_GAP: f32 = 2.0;
 /// FEN-749, FEN-875: an Other Sessions row (agent icon, title, status) and its
 /// icon, as dense as Fennec's early Sessions list (30 pt rows, 13 pt titles).
 /// Every row icon fits inside its 16 pt box without overflowing; its visible
@@ -124,7 +124,7 @@ impl Render for ArchivedTip {
     }
 }
 
-/// A queue being dragged to a new place in the rail (FEN-281).
+/// A project being dragged to a new place in the rail (FEN-281).
 #[derive(Clone)]
 pub(crate) struct ProjectDrag {
     id: String,
@@ -153,10 +153,10 @@ impl Render for ProjectDrag {
     }
 }
 
-/// Dragging queues in the rail to reorder them (FEN-281).
+/// Dragging projects in the rail to reorder them (FEN-281).
 #[derive(Default)]
 pub(crate) struct RailDrag {
-    /// The dragged queue and the slot it would land in.
+    /// The dragged project and the slot it would land in.
     hover: Option<(String, usize)>,
     /// The order just dropped, shown until the board has it.
     pub(crate) pending: Option<Vec<String>>,
@@ -244,12 +244,12 @@ fn rail_row(
 }
 
 impl FennecWindow {
-    /// The queue to come back to from settings or a terminal: the one shown,
+    /// The project to come back to from settings or a terminal: the one shown,
     /// else the last one shown, else the first.
     pub(super) fn home_route(&self) -> Option<Route> {
         let id = self
             .project_id()
-            .or_else(|| self.local_state.last_queue.clone())
+            .or_else(|| self.local_state.last_project.clone())
             .filter(|id| self.projects.iter().any(|p| &p.id == id && !p.archived))
             .or_else(|| self.visible_projects().first().map(|p| p.id.clone()))?;
         Some(Route::Project(id))
@@ -302,7 +302,7 @@ impl FennecWindow {
         }
     }
 
-    /// ⌘K: search the queue's requests.
+    /// ⌘K: search the project's requests.
     pub(super) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !matches!(self.route, Some(Route::Project(_))) {
             self.go_home(window, cx);
@@ -421,7 +421,7 @@ impl FennecWindow {
     /// already showing.
     fn knowledge_project(&self) -> Option<String> {
         self.project_id()
-            .or_else(|| self.local_state.last_queue.clone())
+            .or_else(|| self.local_state.last_project.clone())
             .filter(|id| self.projects.iter().any(|p| &p.id == id))
     }
 
@@ -509,7 +509,7 @@ impl FennecWindow {
                     .into_any_element();
                 self.context_row(
                     self.rail_item(
-                        SharedString::from(format!("rail-archived-queue-{}", p.id)),
+                        SharedString::from(format!("rail-archived-project-{}", p.id)),
                         p.display_name().into(),
                         Some(detail),
                         selected,
@@ -546,7 +546,7 @@ impl FennecWindow {
                         .w_full()
                         .max_h(px(220.0))
                         .overflow_y_scroll()
-                        .gap(px(QUEUES_GAP))
+                        .gap(px(PROJECTS_GAP))
                         .pt(px(2.0))
                         .pb(px(4.0))
                         .children(rows),
@@ -674,7 +674,7 @@ impl FennecWindow {
             )
     }
 
-    /// The slot under a queue dragged over the rail's queue list.
+    /// The slot under a project dragged over the rail's project list.
     fn hover_project_slot(&mut self, event: &DragMoveEvent<ProjectDrag>, cx: &mut Context<Self>) {
         if !event.bounds.contains(&event.event.position) {
             return;
@@ -684,8 +684,8 @@ impl FennecWindow {
         // FEN-749: the bounds are the project list's own, below the
         // Projects heading, and move with the scroll.
         let y = f32::from(event.event.position.y - event.bounds.top());
-        // Each queue owns its icon and half the gap on either side.
-        let slot = ((y - QUEUES_PAD + QUEUES_GAP / 2.0).max(0.0) / (ROW_HEIGHT + QUEUES_GAP))
+        // Each project owns its icon and half the gap on either side.
+        let slot = ((y - PROJECTS_PAD + PROJECTS_GAP / 2.0).max(0.0) / (ROW_HEIGHT + PROJECTS_GAP))
             .floor() as usize;
         let next = Some((drag, slot.min(count.saturating_sub(1))));
         if self.rail_drag.hover != next {
@@ -694,14 +694,14 @@ impl FennecWindow {
         }
     }
 
-    /// A queue dropped outside the rail's queue list stays where it was.
+    /// A project dropped outside the rail's project list stays where it was.
     pub(super) fn cancel_project_drag(&mut self, cx: &mut Context<Self>) {
         if self.rail_drag.hover.take().is_some() {
             cx.notify();
         }
     }
 
-    /// A dragged queue dropped on the rail: keep the new order and tell the
+    /// A dragged project dropped on the rail: keep the new order and tell the
     /// board, which every device shows it in.
     fn drop_project(&mut self, drag: &ProjectDrag, window: &mut Window, cx: &mut Context<Self>) {
         let Some((id, slot)) = self.rail_drag.hover.take().filter(|(id, _)| id == &drag.id) else {
@@ -751,7 +751,7 @@ impl FennecWindow {
 
     pub(super) fn rail(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let route = self.route.clone();
-        // FEN-281: while a queue is dragged, the others make room for it at
+        // FEN-281: while a project is dragged, the others make room for it at
         // the slot under the pointer, and it shows there as a faint ghost.
         // A drop anywhere clears `hover` (`cancel_project_drag`), and a stale
         // one never shows without a drag going on.
@@ -772,7 +772,7 @@ impl FennecWindow {
         }
         let picked = (!query.is_empty()).then(|| self.search_picked(&query)).flatten();
         let keyboard = window.last_input_was_keyboard();
-        let queues: Vec<AnyElement> = projects
+        let rows: Vec<AnyElement> = projects
             .into_iter()
             .map(|p| {
                 let focus = self
@@ -844,7 +844,7 @@ impl FennecWindow {
                 };
                 self.context_row(
                     self.rail_item(
-                        SharedString::from(format!("rail-queue-{}", p.id)),
+                        SharedString::from(format!("rail-project-{}", p.id)),
                         p.display_name().into(),
                         Some(detail),
                         selected,
@@ -871,7 +871,7 @@ impl FennecWindow {
                 .into_any_element()
             })
             .collect();
-        let project_count = queues.len();
+        let project_count = rows.len();
         let other = self.rail_other_sessions(&route, &query, cx);
         let search_shown = self.search_shown.get();
         v_flex()
@@ -892,7 +892,7 @@ impl FennecWindow {
             })
             .child(
                 v_flex()
-                    .id("rail-queues")
+                    .id("rail-projects")
                     .w_full()
                     .flex_1()
                     .min_h_0()
@@ -912,8 +912,8 @@ impl FennecWindow {
                             .w_full()
                             .flex_none()
                             .items_center()
-                            .gap(px(QUEUES_GAP))
-                            .py(px(QUEUES_PAD))
+                            .gap(px(PROJECTS_GAP))
+                            .py(px(PROJECTS_PAD))
                             .on_drag_move::<ProjectDrag>(cx.listener(|this, event: &DragMoveEvent<ProjectDrag>, _, cx| {
                                 this.hover_project_slot(event, cx)
                             }))
@@ -921,7 +921,7 @@ impl FennecWindow {
                                 cx.stop_propagation();
                                 this.drop_project(drag, window, cx)
                             }))
-                            .children(queues),
+                            .children(rows),
                     )
                     .children(other),
             )
@@ -1017,8 +1017,8 @@ impl FennecWindow {
                     v_flex()
                         .w_full()
                         .items_center()
-                        .gap(px(QUEUES_GAP))
-                        .py(px(QUEUES_PAD))
+                        .gap(px(PROJECTS_GAP))
+                        .py(px(PROJECTS_PAD))
                         .children(rows),
                 )
                 .into_any_element(),
@@ -1047,9 +1047,9 @@ impl FennecWindow {
     /// starter, with Fennec's icon, and the last project can't be deleted),
     /// so this only shows while the board loads; there is no "create your
     /// first project" page.
-    pub(super) fn no_queue(&self, _window: &Window, _cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn no_project(&self, _window: &Window, _cx: &mut Context<Self>) -> AnyElement {
         v_flex()
-            .id("no-queue")
+            .id("no-project")
             .flex_1()
             .min_w_0()
             .h_full()
@@ -1071,10 +1071,10 @@ mod tests {
         list.iter().map(|s| s.to_string()).collect()
     }
 
-    // FEN-281: the slot counts the other queues, so dropping on the last slot
+    // FEN-281: the slot counts the other projects, so dropping on the last slot
     // puts the dragged one at the end, and an unknown id changes nothing.
     #[test]
-    fn moving_a_queue_to_a_slot() {
+    fn moving_a_project_to_a_slot() {
         assert_eq!(moved(ids(&["a", "b", "c"]), "a", 2), ids(&["b", "c", "a"]));
         assert_eq!(moved(ids(&["a", "b", "c"]), "c", 0), ids(&["c", "a", "b"]));
         assert_eq!(moved(ids(&["a", "b", "c"]), "b", 1), ids(&["a", "b", "c"]));

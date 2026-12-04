@@ -3,7 +3,7 @@ use crate::board::{Attachment, Project, Scope};
 use gpui::TestAppContext;
 
 #[gpui::test]
-fn computer_switch_isolates_queue_views_and_restores_drafts(cx: &mut TestAppContext) {
+fn computer_switch_isolates_project_views_and_restores_drafts(cx: &mut TestAppContext) {
     cx.update(gpui_base::init);
     let (app, cx) = cx.add_window_view(|window, cx| {
         let (_, receive) = async_channel::unbounded();
@@ -18,7 +18,7 @@ fn computer_switch_isolates_queue_views_and_restores_drafts(cx: &mut TestAppCont
             });
             app.route = Some(Route::Project("starter".into()));
             app.deleted_projects.insert("old-a".into());
-            app.request_images.by_queue.insert(
+            app.request_images.by_project.insert(
                 "starter".into(),
                 vec![Attachment {
                     id: "a-image".into(),
@@ -29,9 +29,9 @@ fn computer_switch_isolates_queue_views_and_restores_drafts(cx: &mut TestAppCont
             assert!(app.projects.is_empty());
             assert!(app.requests.is_empty());
             assert!(app.deleted_projects.is_empty());
-            assert!(app.request_images.by_queue.is_empty());
+            assert!(app.request_images.by_project.is_empty());
             app.switch_board_scope(Scope("a".repeat(64)), window, cx);
-            assert_eq!(app.request_images.by_queue["starter"][0].id, "a-image");
+            assert_eq!(app.request_images.by_project["starter"][0].id, "a-image");
             assert!(app.route == Some(Route::Project("starter".into())));
         });
     });
@@ -55,7 +55,7 @@ fn main_channel_draft_survives_a_restart(cx: &mut TestAppContext) {
             app.main
                 .input
                 .update(cx, |input, cx| input.set_value("Alpha draft", window, cx));
-            app.request_images.by_queue.insert(
+            app.request_images.by_project.insert(
                 main_draft("alpha"),
                 vec![Attachment { id: "a-image".into(), ..Default::default() }],
             );
@@ -84,7 +84,7 @@ fn main_channel_draft_survives_a_restart(cx: &mut TestAppContext) {
             app.switch_board_scope(Scope("a".repeat(64)), window, cx);
             app.main.switch_channel(main_draft("alpha"), window, cx);
             assert_eq!(app.main.input.read(cx).value().as_ref(), "Alpha draft");
-            assert_eq!(app.request_images.by_queue[&main_draft("alpha")][0].id, "a-image");
+            assert_eq!(app.request_images.by_project[&main_draft("alpha")][0].id, "a-image");
             app.main.switch_channel(main_draft("beta"), window, cx);
             assert_eq!(app.main.input.read(cx).value().as_ref(), "Beta draft");
         });

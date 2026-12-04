@@ -266,7 +266,7 @@ func closeHint(r Request) string {
 // spelled out once, at the end of the prompt, instead of again here.
 //
 // FEN-862: a cloud run's session AGENTS.md (internal/runtime/fennec_prompt.md,
-// read by every queue agent: claude through CLAUDE.md, codex, agy and kimi
+// read by every thread agent: claude through CLAUDE.md, codex, agy and kimi
 // natively) carries the sign-in steps under Authentication and Interactive
 // websites, so its prompt keeps only what AGENTS.md does not say. A run on
 // the Mac starts in a folder without that AGENTS.md and keeps the whole note.
@@ -290,23 +290,23 @@ func resourceWaitHint(p Project, r Request, command string) string {
 	return fmt.Sprintf("; a resource or verification wait is still working: record what is done, waiting and resuming with %s progress (stdin) and keep an agent-native wait; failed is only for work that cannot succeed after the environment recovers", command)
 }
 
-// RunPrompt is what an agent working on a queue request is asked to do. It
-// names only the root of the queue's OKF knowledge bundle; the agent decides
+// RunPrompt is what an agent working on a project's request is asked to do. It
+// names only the root of the project's OKF knowledge bundle; the agent decides
 // what goes in it and how it is arranged.
 //
-// FEN-857: the form JSON format is read on demand (`queue help form`, also
+// FEN-857: the form JSON format is read on demand (`thread help form`, also
 // returned when a form does not parse) instead of being in every prompt, and
 // the background-wait rules live in resourceWaitNote only.
 //
-// FEN-862: commands use the short form, `fennec-terminal queue <verb>`, which
+// FEN-862: commands use the short form, `fennec-terminal thread <verb>`, which
 // takes the run from RunHandleEnv; the full form is spelled out once, at the
 // end, for a session started without the handle.
 func RunPrompt(p Project, r Request, command string) string {
-	return runPrompt(p, r, command) + fmt.Sprintf("To ask in the channel with an inline form (a decision, choices, or a task the person must complete), send JSON on stdin to `%s form`; before your first form, and to relay a native waiting question, run `%s help form` for the format. Never request credentials or payment data in forms or messages.\nQueue commands take this run's queue, number, agent and run from $%s. If one fails for want of it, spell them out after the verb, as in: %s reply %s %d %s %s resolved\n", ShortCommand, ShortCommand, RunHandleEnv, command, p.ID, r.Number, r.Agent, r.Session)
+	return runPrompt(p, r, command) + fmt.Sprintf("To ask in the channel with an inline form (a decision, choices, or a task the person must complete), send JSON on stdin to `%s form`; before your first form, and to relay a native waiting question, run `%s help form` for the format. Never request credentials or payment data in forms or messages.\nThese commands take this run's project, number, agent and run from $%s. If one fails for want of it, spell them out after the verb, as in: %s reply %s %d %s %s resolved\n", ShortCommand, ShortCommand, RunHandleEnv, command, p.ID, r.Number, r.Agent, r.Session)
 }
 
 func runPrompt(p Project, r Request, command string) string {
-	return fmt.Sprintf("Handle request %s-%d in queue %s.\nQueue instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%s%s%sReport your final result on stdin with `%s reply resolved`: resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. A final answer in the agent terminal does not post to this thread: end every turn with this command unless a background wait described above will resume you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back. `%s read` shows this request.\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages))+zoneNote(p, time.Now()), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), credentialNote(p, r, command), resourceWaitNote(p, r, command), ShortCommand, closeNote(p, r, command), ShortCommand)
+	return fmt.Sprintf("Handle request %s-%d in project %s.\nProject instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%s%s%sReport your final result on stdin with `%s reply resolved`: resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. A final answer in the agent terminal does not post to this thread: end every turn with this command unless a background wait described above will resume you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back. `%s read` shows this request.\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages))+zoneNote(p, time.Now()), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), credentialNote(p, r, command), resourceWaitNote(p, r, command), ShortCommand, closeNote(p, r, command), ShortCommand)
 }
 
 // zoneNote tells the agent which time zone the thread's times are in and to
@@ -321,18 +321,18 @@ func zoneNote(p Project, now time.Time) string {
 }
 
 func knowledgeNote(p Project) string {
-	return fmt.Sprintf("Queue knowledge: ~/.fen/board/projects/%s/knowledge/ is this queue's OKF bundle (https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md); people read it in Fennec. Read what is relevant there before you start. You maintain it: while you work, record what a later agent on this queue should know, and whenever the user asks you to remember something, record that too. Update or deprecate entries that turn out wrong instead of adding duplicates. Two of its notes are fixed: TASTE.md (how the person likes things: design, wording, how work is done) and AGENDA.md (OKR and KR-linked initiatives: OKR, Working, Next, Backlog, Shipped, titled in the person's language, e.g. %s; OKR comes first and replaces Goals/Direction. The person confirms objectives and KRs; agents execute initiatives labeled [O1·KR1]. Thread keys appear only on second-level Working/Shipped tasks, never top-level items or OKR). Above them, ~/.fen/board/knowledge/TASTE.md holds shared taste; project TASTE wins. Read all three before product, UI or copy decisions. Record lasting preferences with their source thread, unless already present. Propose new objectives/targets for human confirmation. Put loose ends under the initiative's related KR; no separate maintenance bucket. Ask on an alignment card if no approved KR fits, retaining unmatched work until decided. Never delete or rename the fixed notes.", p.ID, strings.Join(AgendaTitles("zh"), " / "))
+	return fmt.Sprintf("Project knowledge: ~/.fen/board/projects/%s/knowledge/ is this project's OKF bundle (https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md); people read it in Fennec. Read what is relevant there before you start. You maintain it: while you work, record what a later agent on this project should know, and whenever the user asks you to remember something, record that too. Update or deprecate entries that turn out wrong instead of adding duplicates. Two of its notes are fixed: TASTE.md (how the person likes things: design, wording, how work is done) and AGENDA.md (OKR and KR-linked initiatives: OKR, Working, Next, Backlog, Shipped, titled in the person's language, e.g. %s; OKR comes first and replaces Goals/Direction. The person confirms objectives and KRs; agents execute initiatives labeled [O1·KR1]. Thread keys appear only on second-level Working/Shipped tasks, never top-level items or OKR). Above them, ~/.fen/board/knowledge/TASTE.md holds shared taste; project TASTE wins. Read all three before product, UI or copy decisions. Record lasting preferences with their source thread, unless already present. Propose new objectives/targets for human confirmation. Put loose ends under the initiative's related KR; no separate maintenance bucket. Ask on an alignment card if no approved KR fits, retaining unmatched work until decided. Never delete or rename the fixed notes.", p.ID, strings.Join(AgendaTitles("zh"), " / "))
 }
 
-// threadsNote points the agent at the queue's mirrored threads (THI-103).
+// threadsNote points the agent at the project's mirrored threads (THI-103).
 // The link, merge and new-request commands are read on demand with
-// `queue help threads` (FEN-862).
+// `thread help threads` (FEN-862).
 func threadsNote(p Project, r Request, command string) string {
-	return fmt.Sprintf("Queue threads: every request of this queue is mirrored as markdown in ~/.fen/board/projects/%s/threads/ (INDEX.md lists them, %s-<n>.md holds each thread with its links). Search it (rg, grep) for earlier requests about the same thing and use what they found; mentioning %s-<n> in your reply links the two threads. If this request repeats an earlier one, merge it into that one. `%s help threads` shows how to link, merge, or file a new request for the person.", p.ID, p.Key, p.Key, ShortCommand)
+	return fmt.Sprintf("Earlier threads: every request of this project is mirrored as markdown in ~/.fen/board/projects/%s/threads/ (INDEX.md lists them, %s-<n>.md holds each one with its links). Search it (rg, grep) for earlier requests about the same thing, use what they found, and merge this request into one it repeats. Mentioning %s-<n> in your reply links the two threads; `%s help threads` shows how to link, merge, or file a new request for the person.", p.ID, p.Key, p.Key, ShortCommand)
 }
 
 // Prompt is what a run delivers to its agent. Full is RunPrompt: the whole
-// thread and the queue's standing instructions. FollowUp, when set, is only
+// thread and the project's standing instructions. FollowUp, when set, is only
 // the person's new messages and this run's reply command; the executor uses it
 // when the run actually continues the agent's earlier conversation (a live
 // terminal or a successful resume), where everything else is already in

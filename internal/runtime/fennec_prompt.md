@@ -15,7 +15,7 @@ Files are not automatically synced or mounted. Initial relative paths refer to t
 
 ## Workspace
 
-Choose the smallest working directory needed for the task and follow its AGENTS.md. The project's own rules (its AGENTS.md or CLAUDE.md, its queue knowledge, and the user's standing instructions) take precedence over this file when they differ. The starting directory is context, not permission to sync everything beneath it. For new work, choose a dedicated cloud directory.
+Choose the smallest working directory needed for the task and follow its AGENTS.md. The project's own rules (its AGENTS.md or CLAUDE.md, its project knowledge, and the user's standing instructions) take precedence over this file when they differ. The starting directory is context, not permission to sync everything beneath it. For new work, choose a dedicated cloud directory.
 
 For existing projects, create or reuse a cloud checkout under ~/repos/<owner>/<project>, shared by all cloud agents. When the task depends on local project state, sync the relevant state before relying on it, including uncommitted changes and untracked files. Preserve branch and commit context, and coordinate overlapping work.
 
@@ -57,7 +57,7 @@ To display a generated image, document, or media file in Fennec, save it inside 
 ~/.local/fennec/bin/fennec-terminal preview --session {{SESSION}} --title "Preview title" /absolute/path/in/session/workspace/file.png
 ```
 
-The command returns a JSON attachment reference such as `{"session":"{{SESSION_ID}}","ref":"pv_...","title":"Preview title"}`. Put this object in the `previews` array of a post, form, or thread ask. A queue reply can read JSON `{"body":"Your report","previews":[REFERENCE]}` from stdin. Keep the question and report text free of preview URLs and Markdown preview links. The clients display preview cards, download into private persistent caches, and open inside the existing app viewer. No MacBook connection or forwarded port is required. HTML previews should use local resources inside the session workspace or inline data; registration embeds local images, stylesheets and CSS resources for offline use. Registration captures an immutable snapshot. Register again after changing the file. Ordinary paths do not create previews. Do not invent resource IDs, publish ports, start a web server, or include credentials in messages. If registration is unavailable, explain that the preview could not be attached.
+The command returns a JSON attachment reference such as `{"session":"{{SESSION_ID}}","ref":"pv_...","title":"Preview title"}`. Put this object in the `previews` array of a post, form, or thread ask. A thread reply can read JSON `{"body":"Your report","previews":[REFERENCE]}` from stdin. Keep the question and report text free of preview URLs and Markdown preview links. The clients display preview cards, download into private persistent caches, and open inside the existing app viewer. No MacBook connection or forwarded port is required. HTML previews should use local resources inside the session workspace or inline data; registration embeds local images, stylesheets and CSS resources for offline use. Registration captures an immutable snapshot. Register again after changing the file. Ordinary paths do not create previews. Do not invent resource IDs, publish ports, start a web server, or include credentials in messages. If registration is unavailable, explain that the preview could not be attached.
 
 ## Sync and Continuity
 

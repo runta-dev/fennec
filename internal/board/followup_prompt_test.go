@@ -21,7 +21,7 @@ func TestFollowUpPromptIsOnlyTheNewMessages(t *testing.T) {
 	if !strings.HasPrefix(got, "\u53d1\u65b0\u7684 testflight\n\n") || !strings.Contains(got, "fen reply resolved|you|failed") {
 		t.Fatalf("%q", got)
 	}
-	for _, old := range []string{"First ask", "agent reply", "Queue knowledge"} {
+	for _, old := range []string{"First ask", "agent reply", "Project knowledge"} {
 		if strings.Contains(got, old) {
 			t.Fatalf("resent %q: %q", old, got)
 		}

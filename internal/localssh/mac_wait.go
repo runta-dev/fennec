@@ -78,15 +78,21 @@ func HasMacOnlineInterest(home, device, session string) bool {
 
 // detectCallerSession identifies the Fennec agent session that invoked the
 // relay, checking ancestor working directories first and falling back to
-// FENNEC_QUEUE_RUN (<queue>/<number>/<agent>/<session>).
+// FENNEC_THREAD_RUN (<project>/<number>/<agent>/<session>).
 func detectCallerSession(home string) string {
 	if session := callerSession(home, os.Getppid(), readProcLink, readProcFile); session != "" {
 		return session
 	}
-	return queueRunSession(os.Getenv("FENNEC_QUEUE_RUN"))
+	run := os.Getenv("FENNEC_THREAD_RUN")
+	if run == "" {
+		// FENNEC_QUEUE_RUN is the name before FEN-879, still set in agents
+		// started earlier.
+		run = os.Getenv("FENNEC_QUEUE_RUN")
+	}
+	return threadRunSession(run)
 }
 
-func queueRunSession(runHandle string) string {
+func threadRunSession(runHandle string) string {
 	parts := strings.Split(runHandle, "/")
 	if len(parts) != 4 {
 		return ""

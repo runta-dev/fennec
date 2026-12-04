@@ -54,7 +54,7 @@ fn usage_reset_controls_preserve_renewal_row_geometry(cx: &mut TestAppContext) {
         ]});
         app.update(cx, |app, cx| {
             app.side_tab = super::SideTab::Usage;
-            app.app_preferences.value.queue_width = width;
+            app.app_preferences.value.list_width = width;
             app.usage = Some(serde_json::from_value::<Usage>(fixture.clone()).unwrap());
             cx.notify();
         });
@@ -195,7 +195,6 @@ fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     // FEN-304: no Terminal row; ⌘T still opens a shell. FEN-318: New
     // project is the + in the top row, no longer a row in the list.
     assert!(cx.debug_bounds("rail-terminal").is_none());
-    assert!(cx.debug_bounds("rail-new-queue").is_none());
     let top = cx.debug_bounds("rail-top").expect("sidebar top row");
     let search = cx.debug_bounds("rail-search").expect("search button");
     let plus = cx.debug_bounds("rail-new-project").expect("new project button");
@@ -207,8 +206,8 @@ fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     assert!(plus.top() >= top.bottom(), "the + is below the top row");
     let projects = cx.debug_bounds("side-group-projects").expect("Projects label");
     assert!(plus.top() < projects.bottom() && plus.bottom() > projects.top(), "on the Projects label's row");
-    let fennec = cx.debug_bounds("rail-queue-fennec").expect("project row");
-    let website = cx.debug_bounds("rail-queue-website").expect("project row");
+    let fennec = cx.debug_bounds("rail-project-fennec").expect("project row");
+    let website = cx.debug_bounds("rail-project-website").expect("project row");
     assert!(fennec.top() >= top.bottom() && fennec.bottom() <= website.top());
     // Who is signed in at the foot, Settings at its right.
     let footer = cx.debug_bounds("rail-footer").expect("sidebar foot");
@@ -221,7 +220,7 @@ fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     assert_eq!(panel.top(), px(0.0));
     assert_eq!(panel.right(), px(1200.0));
     assert_eq!(panel.bottom(), px(800.0));
-    let column = cx.debug_bounds("queue-column").expect("details pane");
+    let column = cx.debug_bounds("list-column").expect("details pane");
     // Nothing floats over the channel's messages (the user removed the
     // project's label).
     assert!(cx.debug_bounds("channel-label").is_none());
@@ -255,13 +254,13 @@ fn the_details_pane_closes_and_opens(cx: &mut TestAppContext) {
     let close = cx.debug_bounds("side-close").unwrap();
     cx.simulate_click(close.center(), Modifiers::default());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("queue-column").is_none());
+    assert!(cx.debug_bounds("list-column").is_none());
     app.read_with(cx, |app, _| assert!(app.side_hidden));
     let open = cx.debug_bounds("side-open").expect("reopen button");
     assert!(open.right() <= px(1200.0) && open.top() < px(46.0));
     cx.simulate_click(open.center(), Modifiers::default());
     cx.run_until_parked();
-    assert!(cx.debug_bounds("queue-column").is_some());
+    assert!(cx.debug_bounds("list-column").is_some());
     app.read_with(cx, |app, _| assert!(!app.side_hidden));
 }
 
@@ -284,8 +283,8 @@ fn sidebar_search_shows_its_field_and_filters_projects(cx: &mut TestAppContext) 
         search.update(cx, |s, cx| s.set_value("webs", window, cx));
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("rail-queue-website").is_some());
-    assert!(cx.debug_bounds("rail-queue-fennec").is_none());
+    assert!(cx.debug_bounds("rail-project-website").is_some());
+    assert!(cx.debug_bounds("rail-project-fennec").is_none());
 }
 
 /// FEN-675: without the mouse, ⌘K, a few letters and Enter open the
@@ -359,9 +358,9 @@ fn escape_leaves_settings_like_its_back_arrow(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn clicking_a_rail_queue_switches_to_it(cx: &mut TestAppContext) {
+fn clicking_a_rail_project_switches_to_it(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
-    let website = cx.debug_bounds("rail-queue-website").unwrap();
+    let website = cx.debug_bounds("rail-project-website").unwrap();
     cx.simulate_click(website.center(), Modifiers::default());
     cx.run_until_parked();
     app.read_with(cx, |app, _| assert!(app.route == Some(Route::Project("website".into()))));
@@ -410,7 +409,7 @@ fn hovering_a_card_shows_its_whole_summary_beside_the_column(cx: &mut TestAppCon
     let (_app, cx) = window(cx);
     assert!(cx.debug_bounds("session-card-summary").is_none());
     let card = cx.debug_bounds("session-card-1").expect("card");
-    let column = cx.debug_bounds("queue-column").unwrap();
+    let column = cx.debug_bounds("list-column").unwrap();
     cx.simulate_mouse_move(card.center(), None, Modifiers::default());
     cx.run_until_parked();
     let panel = cx.debug_bounds("session-card-summary").expect("summary panel");
@@ -585,7 +584,7 @@ fn sessions_keep_the_tab_gap_when_scrolled(cx: &mut TestAppContext) {
     assert_eq!(head.bottom(), pane.top());
     assert_eq!(first.top(), pane.top());
     app.update(cx, |app, cx| {
-        app.queue_scroll.set_offset(point(px(0.0), px(-120.0)));
+        app.list_scroll.set_offset(point(px(0.0), px(-120.0)));
         cx.notify();
     });
     cx.run_until_parked();

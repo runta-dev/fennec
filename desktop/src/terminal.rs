@@ -543,7 +543,7 @@ impl TerminalView {
     /// (at attach and focus-in); a theme report (CSI ? 997 n) it passes on
     /// to the agent as is. So when the colors change, they are sent through
     /// as OSC 10/11/12 replies: the cloud core then answers color queries with
-    /// them, tells subscribed programs the theme changed, and the next queue
+    /// them, tells subscribed programs the theme changed, and the next thread
     /// launch starts in it (FEN-33).
     pub fn relay_colors(&mut self) {
         let mut g = self.grid.borrow_mut();

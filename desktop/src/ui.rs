@@ -245,7 +245,7 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/term.svg", include_bytes!("../assets/icons/terminal.svg")),
     ("fennec.svg", include_bytes!("../assets/fennec.svg")),
     // The starter project's fox (FEN-474), the line glyph fennec-project.svg
-    // drawn by `fen queue icon` in orange, light and dark.
+    // drawn by `fen thread icon` in orange, light and dark.
     ("fennec-project.png", include_bytes!("../assets/fennec-project.png")),
     ("fennec-project-dark.png", include_bytes!("../assets/fennec-project-dark.png")),
     ("agents/antigravity.png", include_bytes!("../assets/agents/antigravity.png")),

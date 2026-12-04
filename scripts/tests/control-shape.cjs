@@ -18,7 +18,7 @@ const composer = fs.readFileSync('desktop/src/app/main_composer.rs', 'utf8');
 assert.match(composer, /ui::send_shape\("main-send"/, 'main composer send keeps its circular exception');
 const desktopForm = fs.readFileSync('desktop/src/app/main_channel/forms.rs', 'utf8');
 assert.match(desktopForm, /ui::send_shape\(/, 'form send keeps its circular exception');
-for (const file of ['ios/Fennec/Views/ChatView.swift', 'ios/Fennec/Queues/NewRequestView.swift', 'ios/Fennec/Queues/RequestThreadView.swift', 'ios/Fennec/Queues/MessageFormView.swift']) {
+for (const file of ['ios/Fennec/Views/ChatView.swift', 'ios/Fennec/Projects/NewRequestView.swift', 'ios/Fennec/Projects/RequestThreadView.swift', 'ios/Fennec/Projects/MessageFormView.swift']) {
   const source = fs.readFileSync(file, 'utf8');
   assert.match(source, /Theme\.sendShape\(\)/, `${file} keeps circular send`);
 }

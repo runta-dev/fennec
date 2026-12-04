@@ -58,14 +58,14 @@ import (
 )
 
 var (
-	iterations = flag.Int("iterations", 6, "samples per scenario")
-	readQueue  = flag.String("queue", "", "project whose request list the phone opens (default: the largest)")
-	writeQueue = flag.String("project", "", "throwaway project for send scenarios (each post starts an agent); empty = read-only")
-	personas   = flag.String("personas", "phone,desktop", "comma-separated personas")
-	outPath    = flag.String("out", "", "write the JSON report here")
-	label      = flag.String("label", "", "where this run's network is, e.g. \"MacBook, home Wi-Fi\"")
-	watcher    = flag.String("terminal", "", "fennec-terminal on the cloud computer to run board-watch with (default: the installed one)")
-	traces     = flag.Int("trace-handshake", 0, "print this many SSH handshake packet timelines and exit")
+	iterations   = flag.Int("iterations", 6, "samples per scenario")
+	readProject  = flag.String("read-project", "", "project whose request list the phone opens (default: the largest)")
+	writeProject = flag.String("project", "", "throwaway project for send scenarios (each post starts an agent); empty = read-only")
+	personas     = flag.String("personas", "phone,desktop", "comma-separated personas")
+	outPath      = flag.String("out", "", "write the JSON report here")
+	label        = flag.String("label", "", "where this run's network is, e.g. \"MacBook, home Wi-Fi\"")
+	watcher      = flag.String("terminal", "", "fennec-terminal on the cloud computer to run board-watch with (default: the installed one)")
+	traces       = flag.Int("trace-handshake", 0, "print this many SSH handshake packet timelines and exit")
 )
 
 // resumeGrace mirrors mobile.resumeGrace: how long the app waits for a
@@ -101,7 +101,7 @@ type report struct {
 	Host      string    `json:"host"`
 	SSHHost   string    `json:"ssh_host"`
 	APIHost   string    `json:"api_host"`
-	Queue     string    `json:"queue"`
+	Project   string    `json:"project"`
 	Summaries []summary `json:"summaries"`
 	Samples   []sample  `json:"samples"`
 }
@@ -113,7 +113,7 @@ type probe struct {
 	signer  ssh.Signer
 	hosts   ssh.HostKeyCallback
 	address string
-	queue   string
+	project string
 	thread  int
 
 	mu      sync.Mutex
@@ -148,11 +148,11 @@ func main() {
 	}
 	host, _ := os.Hostname()
 	r := report{Label: *label, Started: time.Now().UTC(), Host: host, SSHHost: p.env.SSHHost, APIHost: p.env.API}
-	if err := p.chooseQueue(); err != nil {
+	if err := p.chooseProject(); err != nil {
 		fmt.Fprintln(os.Stderr, "ux-probe:", err)
 		os.Exit(1)
 	}
-	r.Queue = p.queue
+	r.Project = p.project
 	for _, persona := range strings.Split(*personas, ",") {
 		switch strings.TrimSpace(persona) {
 		case "phone":
@@ -399,9 +399,9 @@ func (w *watch) until(ctx context.Context, match func(watchEvent) bool) (watchEv
 	}
 }
 
-// chooseQueue picks the project the phone opens: -queue, else the one with
+// chooseProject picks the project the phone opens: -read-project, else the one with
 // the most requests (the user's real home list, the slow case).
-func (p *probe) chooseQueue() error {
+func (p *probe) chooseProject() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
 	client, err := p.dial(ctx, map[string]float64{})
@@ -409,8 +409,8 @@ func (p *probe) chooseQueue() error {
 		return fmt.Errorf("connect: %w", err)
 	}
 	defer client.Close()
-	if *readQueue != "" {
-		p.queue = *readQueue
+	if *readProject != "" {
+		p.project = *readProject
 	} else {
 		out, err := boardCall(client, "GET", "/v1/projects", nil)
 		if err != nil {
@@ -428,11 +428,11 @@ func (p *probe) chooseQueue() error {
 				n += c
 			}
 			if n > best {
-				best, p.queue = n, project.ID
+				best, p.project = n, project.ID
 			}
 		}
 	}
-	out, err := boardCall(client, "GET", "/v1/projects/"+p.queue+"/requests", nil)
+	out, err := boardCall(client, "GET", "/v1/projects/"+p.project+"/requests", nil)
 	if err != nil {
 		return err
 	}
@@ -476,7 +476,7 @@ func (p *probe) phone() {
 		p.phoneReads(client)
 	}
 	p.phoneResidentReads(ctx, client)
-	if *writeQueue != "" {
+	if *writeProject != "" {
 		p.phoneSends(ctx, client)
 	}
 }
@@ -521,7 +521,7 @@ func (p *probe) phoneColdOpen() {
 	steps["ssh_ready"] = ms(sshReady)
 	gate := time.Since(started) // commands wait for both
 	steps["connected"] = ms(gate)
-	w, err := startWatch(client, p.queue, 0)
+	w, err := startWatch(client, p.project, 0)
 	if err != nil {
 		p.record(sample{Persona: "phone", Scenario: "cold_open_list", Total: ms(time.Since(started)), Steps: steps, Error: err.Error()})
 		return
@@ -557,7 +557,7 @@ func (p *probe) phoneResumeLive(ctx context.Context, client *ssh.Client, have ma
 		return watchEvent{}
 	}
 	steps["keepalive"] = ms(time.Since(started))
-	w, err := startWatchHave(client, p.queue, 0, have)
+	w, err := startWatchHave(client, p.project, 0, have)
 	if err != nil {
 		p.record(sample{Persona: "phone", Scenario: scenario, Error: err.Error()})
 		return watchEvent{}
@@ -589,7 +589,7 @@ func (p *probe) phoneColdOpenHave(have map[string]string) {
 	}
 	defer client.Close()
 	steps["connected"] = ms(time.Since(started))
-	w, err := startWatchHave(client, p.queue, 0, have)
+	w, err := startWatchHave(client, p.project, 0, have)
 	if err != nil {
 		p.record(sample{Persona: "phone", Scenario: "resume_dead_link_list_have", Error: err.Error()})
 		return
@@ -610,8 +610,8 @@ func (p *probe) phoneColdOpenHave(have map[string]string) {
 func (p *probe) phoneReads(client *ssh.Client) {
 	reads := []struct{ scenario, command string }{
 		{"read_projects", "exec " + terminal + " board-call GET '/v1/projects'"},
-		{"read_request_list", "exec " + terminal + " board-call GET '/v1/projects/" + p.queue + "/requests'"},
-		{"open_thread", fmt.Sprintf("exec %s board-call GET '/v1/projects/%s/requests/%d'", terminal, p.queue, p.thread)},
+		{"read_request_list", "exec " + terminal + " board-call GET '/v1/projects/" + p.project + "/requests'"},
+		{"open_thread", fmt.Sprintf("exec %s board-call GET '/v1/projects/%s/requests/%d'", terminal, p.project, p.thread)},
 		{"sessions_list", "exec " + terminal + " list"},
 	}
 	for _, read := range reads {
@@ -653,8 +653,8 @@ func (p *probe) phoneResidentReads(ctx context.Context, client *ssh.Client) {
 	p.record(sample{Persona: "phone", Scenario: "resident_start", Total: ms(time.Since(started))})
 	reads := []struct{ scenario, command string }{
 		{"resident_read_projects", "exec " + terminal + " board-call GET '/v1/projects'"},
-		{"resident_read_request_list", "exec " + terminal + " board-call GET '/v1/projects/" + p.queue + "/requests'"},
-		{"resident_open_thread", fmt.Sprintf("exec %s board-call GET '/v1/projects/%s/requests/%d'", terminal, p.queue, p.thread)},
+		{"resident_read_request_list", "exec " + terminal + " board-call GET '/v1/projects/" + p.project + "/requests'"},
+		{"resident_open_thread", fmt.Sprintf("exec %s board-call GET '/v1/projects/%s/requests/%d'", terminal, p.project, p.thread)},
 		{"resident_sessions_list", "exec " + terminal + " list"},
 	}
 	for i := 0; i < *iterations; i++ {
@@ -702,7 +702,7 @@ func (p *probe) phoneSends(ctx context.Context, client *ssh.Client) {
 		return
 	}
 	defer other.Close()
-	w, err := startWatch(other, *writeQueue, 0)
+	w, err := startWatch(other, *writeProject, 0)
 	if err != nil {
 		p.record(sample{Persona: "phone", Scenario: "send_request", Error: err.Error()})
 		return
@@ -714,7 +714,7 @@ func (p *probe) phoneSends(ctx context.Context, client *ssh.Client) {
 	}
 	for i := 0; i < *iterations; i++ {
 		started := time.Now()
-		out, err := boardCall(client, "POST", "/v1/projects/"+*writeQueue+"/requests", map[string]any{"author": "ux-probe", "title": fmt.Sprintf("probe %d", i), "body": "UX probe request; safe to delete (FEN-248)."})
+		out, err := boardCall(client, "POST", "/v1/projects/"+*writeProject+"/requests", map[string]any{"author": "ux-probe", "title": fmt.Sprintf("probe %d", i), "body": "UX probe request; safe to delete (FEN-248)."})
 		acked := time.Since(started)
 		var created struct {
 			Number int `json:"number"`
@@ -736,7 +736,7 @@ func (p *probe) phoneSends(ctx context.Context, client *ssh.Client) {
 
 		started = time.Now()
 		text := fmt.Sprintf("probe reply %d %d", i, time.Now().UnixNano())
-		_, err = boardCall(client, "POST", fmt.Sprintf("/v1/projects/%s/requests/%d/messages", *writeQueue, created.Number), map[string]any{"author": "ux-probe", "body": text})
+		_, err = boardCall(client, "POST", fmt.Sprintf("/v1/projects/%s/requests/%d/messages", *writeProject, created.Number), map[string]any{"author": "ux-probe", "body": text})
 		acked = time.Since(started)
 		if err != nil {
 			p.record(sample{Persona: "phone", Scenario: "send_reply", Error: err.Error()})
@@ -780,8 +780,8 @@ func (p *probe) desktop() {
 		var err error
 		for _, read := range []struct{ step, path string }{
 			{"projects", "/v1/projects"},
-			{"requests", "/v1/projects/" + p.queue + "/requests"},
-			{"thread", fmt.Sprintf("/v1/projects/%s/requests/%d", p.queue, p.thread)},
+			{"requests", "/v1/projects/" + p.project + "/requests"},
+			{"thread", fmt.Sprintf("/v1/projects/%s/requests/%d", p.project, p.thread)},
 		} {
 			mark := time.Now()
 			var out []byte
@@ -798,7 +798,7 @@ func (p *probe) desktop() {
 		}
 		p.record(s)
 	}
-	if *writeQueue == "" {
+	if *writeProject == "" {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -809,7 +809,7 @@ func (p *probe) desktop() {
 		return
 	}
 	defer client.Close()
-	out, err := boardCall(client, "POST", "/v1/projects/"+*writeQueue+"/requests", map[string]any{"author": "ux-probe", "title": "desktop probe", "body": "UX probe request; safe to delete (FEN-248)."})
+	out, err := boardCall(client, "POST", "/v1/projects/"+*writeProject+"/requests", map[string]any{"author": "ux-probe", "title": "desktop probe", "body": "UX probe request; safe to delete (FEN-248)."})
 	var created struct {
 		Number int `json:"number"`
 	}
@@ -820,10 +820,10 @@ func (p *probe) desktop() {
 		p.record(sample{Persona: "desktop", Scenario: "setup", Error: err.Error()})
 		return
 	}
-	thread := fmt.Sprintf("/v1/projects/%s/requests/%d", *writeQueue, created.Number)
+	thread := fmt.Sprintf("/v1/projects/%s/requests/%d", *writeProject, created.Number)
 	// The cloud side is watched the way a phone follows a thread: board-watch
 	// pushes the thread as soon as the cloud board has the Mac's reply.
-	cloud, err := startWatch(client, *writeQueue, created.Number)
+	cloud, err := startWatch(client, *writeProject, created.Number)
 	if err != nil {
 		p.record(sample{Persona: "desktop", Scenario: "setup", Error: err.Error()})
 		return
@@ -929,7 +929,7 @@ func summarize(samples []sample) []summary {
 }
 
 func printSummary(r report) {
-	fmt.Printf("\nux-probe %s  host=%s  queue=%s  %s\n", r.Started.Format(time.RFC3339), r.Host, r.Queue, r.Label)
+	fmt.Printf("\nux-probe %s  host=%s  project=%s  %s\n", r.Started.Format(time.RFC3339), r.Host, r.Project, r.Label)
 	fmt.Printf("%-8s %-24s %4s %4s %8s %8s %8s %9s\n", "persona", "scenario", "n", "err", "p50", "p90", "max", "bytes")
 	for _, s := range r.Summaries {
 		fmt.Printf("%-8s %-24s %4d %4d %8.0f %8.0f %8.0f %9d\n", s.Persona, s.Scenario, s.N, s.Errors, s.P50, s.P90, s.Max, s.Bytes)

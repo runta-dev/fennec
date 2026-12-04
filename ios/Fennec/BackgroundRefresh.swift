@@ -7,7 +7,7 @@ import UIKit
 /// it shows the current list from the cache instead of the one from the
 /// last visit, which then waited 2–3 s for a new connection before
 /// changing. iOS wakes the app now and then (Background App Refresh) for
-/// one board read; `QueueStore.refresh` saves what it read to the list
+/// one board read; `ProjectStore.refresh` saves what it read to the list
 /// cache that the home screen opens on.
 @MainActor
 enum BackgroundRefresh {
@@ -29,8 +29,8 @@ enum BackgroundRefresh {
     /// gives (about 30 s; a slow link stops waiting at 25).
     static func run() async {
         schedule()
-        guard let app, !app.preview, app.auth.status != .signedOut, let core = app.queues.core else { return }
-        let read = Task { await app.queues.refresh() }
+        guard let app, !app.preview, app.auth.status != .signedOut, let core = app.projectStore.core else { return }
+        let read = Task { await app.projectStore.refresh() }
         await finished(read, within: 25)
         // The connection used here may die once the app is suspended again:
         // the next use checks it first (FEN-68).

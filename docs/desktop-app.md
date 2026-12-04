@@ -1,8 +1,8 @@
 | `POST /v1/projects/{id}/requests/{n}/links` | Link to another request (`related`), merge into one (`duplicate`), or unlink (`""`) |
 # Fennec for Mac: the desktop window
 
-Queues use the [replication and scheduling contract](queues.md). The user-facing
-name is Queue; Request and New Request remain unchanged. Internal project IDs
+Projects and their threads use the [replication and scheduling contract](threads.md).
+The user-facing name is Project; Request and New Request remain unchanged. Internal project IDs
 and API paths remain stable.
 
 The menu bar panel stays the quick way in: sign-in, agents, approvals, usage.
@@ -13,7 +13,7 @@ optional `--cloud` process mode remains available for remote access without
 blocking local terminals and projects.
 
 The desktop window is where work is organized. Its left column lists
-**Queues** (a request board per project) and **Sessions** (the agents running
+**Projects** (a request board per project) and **Sessions** (the agents running
 on the cloud computer); the right side shows the open project, request or
 session.
 
@@ -26,7 +26,7 @@ open http://127.0.0.1:5188). Screens and routes in the mockup:
 | `#` | Project: request list beside the open request's thread |
 | `#agent-<id>` | Session: the agent's terminal, plus local shell tabs |
 | `#new-session` | New session dialog |
-| `#settings-<project>-<tab>` | Project settings: General, Queue (the app moved Knowledge to its own page, opened from the book right of search; FEN-211) |
+| `#settings-<project>-<tab>` | Project settings: General, Execution (the app moved Knowledge to its own page, opened from the book right of search; FEN-211) |
 
 ## Layout
 
@@ -86,7 +86,7 @@ the home folder. Tabs close with `×`; the agent tab cannot be closed. If the
 session came from a request, a button on the right (its title) goes to that
 project's channel at what was said about it.
 
-### Queue settings
+### Project settings
 
 - **General**: icon (8 colors, or *Upload image…*; *Remove* returns to the
   initial), name, key, description, repository (`owner/repo`).
@@ -117,14 +117,14 @@ The Mac and cloud computer each keep the board under `~/.fen/board/`.
 Mutations are persisted to an operation journal before their JSON projections,
 then exchanged over the authenticated resident board channel. The local UI
 remains usable offline and shows whether changes are waiting to synchronize.
-Comments merge by stable identity; queue settings and ordering are versioned.
+Comments merge by stable identity; project settings and ordering are versioned.
 
-The cloud-local `fennec-queues.service` normally schedules work. The Mac
+The cloud-local `fennec-threads.service` normally schedules work. The Mac
 accepts cloud proposals for local runs while connected; while disconnected its
 backup schedules local requests only within Mac-owned capacity. Slot ownership
 is transferred by its current owner; unknown executions keep their slots.
 Agent Run location determines execution, and each run starts a herdr-core
-session carrying queue, request and run labels. Results are written at the
+session carrying project, request and run labels. Results are written at the
 execution endpoint, so cloud results do not require the Mac to be online.
 
 
@@ -158,12 +158,12 @@ The Mac daemon exposes it to the app as the control method `board.call`
 | `POST /v1/projects/{id}/requests/{n}/continue` | A person's follow-up: typed into the running session, or starts a new run at once |
 | `PATCH /v1/projects/{id}/requests/{n}` | Resolve, reopen (`status`) |
 | `GET /v1/projects/{id}/knowledge` | Knowledge concepts |
-| `GET /v1/queue` | Running and stalled requests, for the scheduler |
+| `GET /v1/running` | Running and stalled requests, for the scheduler |
 | `GET /v1/agents` | Agents ready on this computer, with their models and reasoning efforts (FEN-145) |
 | `POST /v1/projects/{id}/requests/{n}/release` | Fail a run whose session did not start |
 | `POST /v1/projects/{id}/requests/{n}/retry` | Explicitly retry an unknown, failed or needs-you request in a new session |
 
-## Queue operations
+## Thread operations
 
 The list groups Needs you, Failed, In review and Running, with Done available
 separately. Nothing waits (FEN-332): no Queued, ordering or pause. Comment only
@@ -178,17 +178,17 @@ a newer attempt. `POST /v1/sync` exchanges bounded operation batches and durable
 cursors. Request numbers may have gaps because local and cloud writers allocate
 disjoint numbers while offline.
 
-Agents read and answer with `fen queue read/reply` on the Mac or
-`fennec-terminal queue read/reply` on the cloud. Result text travels on stdin.
-The execution prompt supplies the exact queue, number, agent and run identity.
+Agents read and answer with `fen thread read/reply` on the Mac or
+`fennec-terminal thread read/reply` on the cloud. Result text travels on stdin.
+The execution prompt supplies the exact project, number, agent and run identity.
 
-Any agent can also look after a queue for the person. `queue list <queue>`
+Any agent can also look after a project for the person. `thread list <project>`
 prints every request with its status, failure, agent and session, so a stuck
-request is visible. `queue retry <queue> <n>` is the explicit retry an
+request is visible. `thread retry <project> <n>` is the explicit retry an
 unknown ("Execution could not be confirmed"), failed or needs-you request
 waits for, as Fennec never relaunches those by itself: the request starts a
 new session at once, unchanged, and a late reply from the old session is
-refused. Running, review and done requests are left alone. On the Mac these are `fen queue list|retry`
+refused. Running, review and done requests are left alone. On the Mac these are `fen thread list|retry`
 (`POST …/requests/{n}/retry`).
 
 ### Thread mirror and links
@@ -201,8 +201,8 @@ source of truth; the mirror is never read back and can be deleted.
 
 Requests link like GitHub issues. Writing `KEY-n` in any message links the two
 requests. The working run can also add an explicit link with
-`queue link <queue> <n> <agent> <run> KEY-m [related|duplicate|none]`, or
-merge its request into an earlier one with `queue merge … KEY-m`. A request is
+`thread link <project> <n> <agent> <run> KEY-m [related|duplicate|none]`, or
+merge its request into an earlier one with `thread merge … KEY-m`. A request is
 a duplicate of at most one other. Backlinks are derived, so every link shows on
 both threads (a thread lists who mentions it, with the message excerpt; what it
 mentions itself is a link in its own text). `GET …/requests/{n}` returns them
@@ -337,15 +337,16 @@ The preferred width is 180–480 px, further limited while a narrow window needs
 width. Sidebar collapse/expand uses the saved width and keeps its existing
 ease-out motion. Keyboard focus returns to its previous control after resizing.
 
-## Queue list width
+## Request list width
 
-The queue's request list (between the sidebar and the open thread) resizes the
+The project's request list (between the sidebar and the open thread) resizes the
 same way: drag its right edge, Escape cancels, focus returns afterwards, and
-mouse-up saves `queue_width` in the same desktop preferences. Until it is
+mouse-up saves `list_width` in the same desktop preferences. Until it is
 dragged, the list follows the window (42% of the space beside the sidebar, at
-most 460 px), stored as `queue_width: 0`; double-clicking the edge returns to
+most 460 px), stored as `list_width: 0`; double-clicking the edge returns to
 that. A dragged width is 240–720 px, further limited so the thread keeps
-360 px; that temporary clamp does not overwrite the saved width.
+360 px; that temporary clamp does not overwrite the saved width. The daemon
+still accepts the legacy `queue_width` field when it is set.
 
 The original Herdr window used resizable layout nodes and separators. Fennec's
 window chrome had replaced that layout with a fixed 252 px column; the terminal

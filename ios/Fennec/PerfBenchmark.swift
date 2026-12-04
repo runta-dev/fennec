@@ -185,17 +185,17 @@ final class PerfFixtureBoard {
         self.nextRequestNumber = nextRequestNumber
     }
 
-    func attach(to store: QueueStore) {
+    func attach(to store: ProjectStore) {
         store.boardCaller = { [weak self] method, path, body in
-            guard let self else { throw QueueError.demo }
+            guard let self else { throw ProjectError.demo }
             return try await self.handle(method: method, path: path, body: body)
         }
         store.knowledgeReader = { [weak self] path in
-            guard let self else { throw QueueError.demo }
+            guard let self else { throw ProjectError.demo }
             return try await self.handle(method: "GET", path: path, body: nil)
         }
         store.agendaWriter = { [weak self] path in
-            guard let self else { throw QueueError.demo }
+            guard let self else { throw ProjectError.demo }
             return try await self.handle(method: "POST", path: path, body: [:])
         }
     }
@@ -591,7 +591,7 @@ final class PerfFixtureBoard {
                             "agent": isUser ? NSNull() : "claude",
                             "body": """
                             ### Turn \(m) for request #\(i)
-                            - Checked **channel pagination** and `QueueStore.refresh()` latency.
+                            - Checked **channel pagination** and `ProjectStore.refresh()` latency.
                             - Verified `CADisplayLink` frame budget under 16.7 ms for 60 Hz scrolling.
                             - Status summary: `median=12.4ms`, `p95=15.8ms` across 10 iterations.
                             """,

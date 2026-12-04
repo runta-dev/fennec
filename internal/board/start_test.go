@@ -31,7 +31,7 @@ func TestCreateRequestStartsARunAtOnce(t *testing.T) {
 	if saved, _ := s.Request(p.ID, r.Number); saved.Session != "calm-fox" || !saved.Starting() {
 		t.Fatalf("saved: %+v", saved)
 	}
-	// The agent the request asked for wins over the queue's worker.
+	// The agent the request asked for wins over the project's worker.
 	if r, _ = s.CreateRequestForAgent(p.ID, "me", "For codex", "", nil, "codex"); r.Agent != "codex" || r.Runs[0].Agent != "codex" || r.Session != "green-leaf" {
 		t.Fatalf("asked-for agent: %+v", r)
 	}

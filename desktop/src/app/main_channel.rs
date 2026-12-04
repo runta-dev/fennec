@@ -1282,7 +1282,7 @@ impl FennecWindow {
             cx.notify();
             return;
         }
-        let images = self.request_images.by_queue.get(&key).cloned().unwrap_or_default();
+        let images = self.request_images.by_project.get(&key).cloned().unwrap_or_default();
         if text.is_empty() && images.is_empty() {
             return;
         }
@@ -1302,7 +1302,7 @@ impl FennecWindow {
             self.main.entering.get_mut().start(p.row_key(), now);
         }
         self.main.pending.push(p);
-        self.request_images.by_queue.remove(&key);
+        self.request_images.by_project.remove(&key);
         self.request_images.errors.remove(&key);
         self.main.input.update(cx, |s, cx| s.set_value("", window, cx));
         // FEN-667: at the bottom, the bubble only goes after the last
@@ -1402,7 +1402,7 @@ impl FennecWindow {
         }
         self.main.input.update(cx, |s, cx| s.set_value(p.body, window, cx));
         if !p.images.is_empty() {
-            self.request_images.by_queue.insert(self.main.key.clone(), p.images);
+            self.request_images.by_project.insert(self.main.key.clone(), p.images);
         }
         self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         cx.notify();
@@ -1605,7 +1605,7 @@ impl FennecWindow {
             let mut h = std::collections::hash_map::DefaultHasher::new();
             let vp = window.viewport_size();
             ((f32::from(vp.width) * 2.0) as i32, (f32::from(vp.height) * 2.0) as i32).hash(&mut h);
-            ((self.rail_width(window) * 2.0) as i32, self.side_hidden, (self.queue_width(window) * 2.0) as i32).hash(&mut h);
+            ((self.rail_width(window) * 2.0) as i32, self.side_hidden, (self.list_width(window) * 2.0) as i32).hash(&mut h);
             ((crate::settings::ui_font_size() * 2.0) as i32, crate::i18n::language()).hash(&mut h);
             (&project, &key, known_stamp, self.main.loading_older, self.main.channel.working, self.main.agent_readiness.is_blocked()).hash(&mut h);
             if let Some(reqs) = self.requests.get(&project) {

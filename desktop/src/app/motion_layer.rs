@@ -41,7 +41,7 @@ use std::cell::RefCell;
 pub(crate) enum PaneId {
     Rail,
     Channel,
-    Queue,
+    List,
     /// The window's own view (`FennecWindow::render`), cached by the root.
     Window,
 }

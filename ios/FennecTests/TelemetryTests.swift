@@ -81,7 +81,7 @@ final class TelemetryTests: XCTestCase {
         return try XCTUnwrap((JSONSerialization.jsonObject(with: data) as? [String: Any])?["events"] as? [[String: Any]])
     }
 
-    func testOptOutClearsQueueCancelsRequestAndRotatesIdentity() async throws {
+    func testOptOutClearsPendingEventsCancelsRequestAndRotatesIdentity() async throws {
         let original = telemetry.installID
         let span = telemetry.begin(.messageSend)
         telemetry.start()

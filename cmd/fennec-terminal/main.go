@@ -35,7 +35,6 @@ import (
 	"fennec/internal/preview"
 	"fennec/internal/project"
 	"fennec/internal/projecticon"
-	"fennec/internal/queuescheduler"
 	"fennec/internal/relayreport"
 	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/sensors"
@@ -45,6 +44,7 @@ import (
 	"fennec/internal/tailnet"
 	"fennec/internal/telemetry"
 	"fennec/internal/terminalstream"
+	"fennec/internal/threadscheduler"
 	"fennec/internal/toolpath"
 	"fennec/internal/trafficbroker"
 	"fmt"
@@ -69,7 +69,7 @@ func main() {
 	os.Exit(code)
 }
 
-var queueService queuescheduler.ServiceKeeper
+var threadService threadscheduler.ServiceKeeper
 
 type prefixedInput struct {
 	io.Reader
@@ -164,8 +164,8 @@ func run() (int, error) {
 	}
 	// Requests start their agent in the write that files them (FEN-332):
 	// any command here that writes the board starts the session itself.
-	queueCommand := filepath.Join(home, ".local/fennec/bin/fennec-terminal") + " queue"
-	board.Launcher = queuescheduler.CloudLauncher(home, queueCommand)
+	threadCommand := filepath.Join(home, ".local/fennec/bin/fennec-terminal") + " thread"
+	board.Launcher = threadscheduler.CloudLauncher(home, threadCommand)
 	if len(os.Args) == 2 && os.Args[1] == "sftp-stdio" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 		defer stop()
@@ -292,10 +292,12 @@ func run() (int, error) {
 		}
 		return 0, output.Flush()
 	}
-	if len(os.Args) >= 2 && os.Args[1] == "queue" {
-		board.RenderIcon = projecticon.FromSVG // `queue icon` (FEN-267)
+	// "queue" is the name before FEN-879, still used by agents started earlier;
+	// it is not in any prompt or help. Remove once no such session runs.
+	if len(os.Args) >= 2 && (os.Args[1] == "thread" || os.Args[1] == "queue") {
+		board.RenderIcon = projecticon.FromSVG // `thread icon` (FEN-267)
 		// FEN-862: an agent started before run handles still gets the short form.
-		queuescheduler.SetRunHandleFromTerminal(cloudruntime.NewLocalRuntime(home).Query, os.Args[2:])
+		threadscheduler.SetRunHandleFromTerminal(cloudruntime.NewLocalRuntime(home).Query, os.Args[2:])
 		err := board.AgentCommand(home, os.Args[2:], os.Stdin, os.Stdout)
 		board.WaitLaunches()
 		return 0, err
@@ -318,18 +320,20 @@ func run() (int, error) {
 	if len(os.Args) > 1 && os.Args[1] == "owner-usage" {
 		return 0, ownerUsageCommand(os.Args[2:])
 	}
-	if len(os.Args) == 3 && os.Args[1] == "queue-service" {
+	// "queue-service" is the name an unmigrated systemd unit from before FEN-879
+	// still runs; removeLegacyUnit replaces that unit.
+	if len(os.Args) == 3 && (os.Args[1] == "thread-service" || os.Args[1] == "queue-service") {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
 		if os.Args[2] == "install" {
-			return 0, queuescheduler.EnsureService(ctx, home)
+			return 0, threadscheduler.EnsureService(ctx, home)
 		}
 		if os.Args[2] != "run" {
-			return 1, fmt.Errorf("invalid queue service command")
+			return 1, fmt.Errorf("invalid thread service command")
 		}
-		release, err := queuescheduler.LockService(home)
-		if errors.Is(err, queuescheduler.ErrServiceRunning) {
-			log.Printf("queue scheduler: already running")
+		release, err := threadscheduler.LockService(home)
+		if errors.Is(err, threadscheduler.ErrServiceRunning) {
+			log.Printf("thread scheduler: already running")
 			return 0, nil
 		}
 		if err != nil {
@@ -350,20 +354,20 @@ func run() (int, error) {
 		// compilers, also while no Mac is connected.
 		go cpusched.ContainBuilds(ctx, time.Second)
 		store := board.Store{Home: home, Role: "cloud", FormSecrets: board.ConfiguredFormSecrets()}
-		executor := queuescheduler.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
-		scheduler := queuescheduler.Scheduler{Store: store, Executor: executor, Command: queueCommand, OnError: func(err error) { log.Printf("queue scheduler: %v", err) }}
+		executor := threadscheduler.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
+		scheduler := threadscheduler.Scheduler{Store: store, Executor: executor, Command: threadCommand, OnError: func(err error) { log.Printf("thread scheduler: %v", err) }}
 		// Prompts typed straight into a request's session join its thread (FEN-279).
-		scheduler.Typed = queuescheduler.NewTypedMirror(chatlog.Local(), filepath.Join(home, ".fen/board/typed"))
+		scheduler.Typed = threadscheduler.NewTypedMirror(chatlog.Local(), filepath.Join(home, ".fen/board/typed"))
 		scheduler.Waits = chatlog.Local()
 		// Fennec's node and agent CLIs, for what the service starts.
 		os.Setenv("PATH", toolpath.Join(home, os.Getenv("PATH")))
 		// Ingestions (FEN-334): a supervisor runs each project's board
 		// patrol and judges its health; findings wake the owner agent.
-		supervisor := &ingestion.Supervisor{Sink: queuescheduler.BoardSink{Store: store, Body: func(st ingestion.Status) string {
+		supervisor := &ingestion.Supervisor{Sink: threadscheduler.BoardSink{Store: store, Body: func(st ingestion.Status) string {
 			p, _ := store.Project(st.Project)
 			return owner.HealthBody(st, p.Location())
 		}}}
-		go queuescheduler.RunPatrols(ctx, supervisor, store, executor.List, chatlog.Local())
+		go threadscheduler.RunPatrols(ctx, supervisor, store, executor.List, chatlog.Local())
 		// The main channel's owner agents (FEN-291) run beside the scheduler.
 		// They are their own module (internal/agents/owner, FEN-443): they
 		// get the board and the supervisor, nothing else, and call the
@@ -716,13 +720,13 @@ func run() (int, error) {
 				// check its run lock on every board connection.
 				// Under systemd, re-ensure only when the binary link moved.
 				var err error
-				if queuescheduler.Systemd() {
-					err = queueService.Ensure(ctx, home)
+				if threadscheduler.Systemd() {
+					err = threadService.Ensure(ctx, home)
 				} else {
-					err = queuescheduler.EnsureService(ctx, home)
+					err = threadscheduler.EnsureService(ctx, home)
 				}
 				if err != nil {
-					return nil, fmt.Errorf("queue scheduler startup failed: %w", err)
+					return nil, fmt.Errorf("thread scheduler startup failed: %w", err)
 				}
 				return (board.Store{Home: home, Role: "cloud"}).Dial(ctx)
 			}

@@ -26,7 +26,7 @@ func TestStopThreadWaitsForScheduler(t *testing.T) {
 			}
 			state = "finished"
 		}
-		return []byte(fmt.Sprintf(`{"state":%q,"labels":{"fennec.session":%q,"fennec.queue":%q,"fennec.request":%q}}`, state, request.Session, project.ID, fmt.Sprint(request.Number))), nil
+		return []byte(fmt.Sprintf(`{"state":%q,"labels":{"fennec.session":%q,"fennec.project":%q,"fennec.request":%q}}`, state, request.Session, project.ID, fmt.Sprint(request.Number))), nil
 	}}
 	result, err := runtime.Stop(context.Background(), "t1", request.Session)
 	if err != nil || result.State != "finished" || reads != 2 {

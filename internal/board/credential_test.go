@@ -14,7 +14,7 @@ func TestPromptsTellAgentToStartSignInOnMissingCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	command := "fennec-terminal queue"
+	command := "fennec-terminal thread"
 
 	// A run on the Mac has no session AGENTS.md: it keeps the sign-in steps.
 	r.RunLocation = "local"

@@ -41,7 +41,7 @@ worker computers (`internal/runtime/fennec_builds.md`).
   defaults to two jobs and Go to `-p=2`, keeping explicit settings. Each slot's
   `lock.<n>` holds its shell's pid; a lock whose pid is gone is taken over.
 - **Dispatch.** When a thread's run starts on the cloud computer
-  (`queuescheduler.StartRun`), the agent session stays there (FEN-179) and
+  (`threadscheduler.StartRun`), the agent session stays there (FEN-179) and
   dispatch records the worker its builds prefer: the online worker with the
   most room, counting threads given to it in the last two hours. It runs after
   the session is up, so it never delays a start.
@@ -70,7 +70,7 @@ overcommit. Monitor `MemAvailable`, swap usage and `/proc/pressure/memory`.
 RSS summed across processes double-counts shared pages; also record PSS from
 `/proc/PID/smaps_rollup` and include child processes when attributing services.
 
-The queue scheduler releases Claude/Codex terminals after a delivered request
+The thread scheduler releases Claude/Codex terminals after a delivered request
 has remained in review for 30 minutes and the labelled terminal has reported
 done for at least 30 minutes. Working, blocked, background-active, needs-user,
 manual and uncertain terminals are preserved. Request status, history and
@@ -87,7 +87,7 @@ Never run swapoff while memory is under pressure.
 Agents share one machine, so their compiles are capped together (FEN-754).
 `fennec-terminal workload-exec`, which starts every agent and command
 stream, sets `CARGO_BUILD_JOBS` and adds Go's `-p` to `GOFLAGS` unless they
-are already set (also in `go env -w`'s file). The queue service moves
+are already set (also in `go env -w`'s file). The thread service moves
 compilers started under `/sys/fs/cgroup/fennec/workload` (cargo, rustc,
 clippy-driver, go and its compile/link, make, cc/ld, zig and so on) into
 `/sys/fs/cgroup/fennec/build` within a second and sets their

@@ -1,5 +1,5 @@
 //! FEN-372: Grok Bot's motion for dialogs, menus and images (values read
-//! from Grok Bot 1.4.0's CSS/JS, see the queue knowledge entry
+//! from Grok Bot 1.4.0's CSS/JS, see the project knowledge entry
 //! "desktop-motion-and-frame-cost").
 //!
 //! Only opacity and a paint offset move: a dialog card keeps its width (the

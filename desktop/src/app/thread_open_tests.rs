@@ -94,7 +94,7 @@ fn window(cx: &mut TestAppContext) -> (Entity<FennecWindow>, &mut VisualTestCont
             agent: "claude".into(),
             title: String::new(),
             directory: String::new(),
-            queue: "fennec".into(),
+            project: "fennec".into(),
             board_scope: String::new(),
             request: Some(1),
             internal: false,

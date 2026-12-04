@@ -28,7 +28,7 @@ func TestRequestLifecycle(t *testing.T) {
 		t.Fatal(again.ID)
 	}
 	s.RunID = RunIDs("cone-leaf", "dreamy-meadow")
-	r, err := s.CreateRequest("fennec", "shiqi", "Queues page overflows", "On iPhone it scrolls sideways.")
+	r, err := s.CreateRequest("fennec", "shiqi", "Projects page overflows", "On iPhone it scrolls sideways.")
 	if err != nil || r.Number != 1 || r.Status != Working || r.Session != "cone-leaf" || r.Agent != "claude" || r.Delivered != 1 || !r.Starting() {
 		t.Fatal(r, err)
 	}
@@ -54,7 +54,7 @@ func TestRequestLifecycle(t *testing.T) {
 	if err != nil || len(list) != 2 || list[0].Number != 1 || list[0].Replies != 2 || list[0].Latest.Body != "Also Chrome?" || list[0].Messages != nil {
 		t.Fatal(list, err)
 	}
-	q, err := s.Queue()
+	q, err := s.Running()
 	if err != nil || len(q) != 2 || q[0].Project != "fennec" || q[0].Working != 1 || len(q[0].Active) != 1 || q[0].Active[0].Number != 2 || len(q[0].Active[0].Messages) != 1 {
 		t.Fatal(q, err)
 	}

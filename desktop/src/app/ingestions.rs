@@ -696,7 +696,7 @@ impl FennecWindow {
         cx.notify();
         self._tasks.push(cx.spawn(async move |this, cx| {
             let _ = cx.background_spawn(async move { scope.run(|| board::ingestion_request(&project, &name, action)) }).await;
-            // The queue service looks for requests every 3 s.
+            // The thread service looks for requests every 3 s.
             cx.background_executor().timer(Duration::from_secs(4)).await;
             let _ = this.update(cx, |this, cx| this.fetch_ingestion_detail(cx));
         }));

@@ -52,8 +52,8 @@ For isolated rendering, set `FENNEC_DESKTOP_PREVIEW` to the absolute path of
 reads fixture responses and never connects to the daemon or creates terminals.
 Set `FENNEC_PREVIEW_THEME=light|dark` and `FENNEC_LANGUAGE=en-US|zh-CN` as needed.
 A fixture's `"swap_pin": 0.3` holds every in-place swap (status text, skeleton crossfade; `app/swap.rs`) at that point of its transition, and `"swap_from": {"card-status-40": "working"}` starts that swap as if its value had just changed from the given one (ids: `card-status-<n>`, `card-age-<n>`, `sense-status-<name>`, `sense-hero-sub`, `session-request-status`).
-Write `project:fennec`, `request:42`, `settings:fennec:general` (or `queue`, `channels`), `channel-form:fennec:discord` (or `widget`),
-`knowledge:fennec`, `integrations:fennec`, `main`, `main-session:41` (Main with a Sessions card's modal open), `side-tab:ingestions` (or `sessions`, `agenda`, `usage`: the tab of the column beside a channel), `side-scroll:120` (its list scrolled down), `side-slide:0.5` (preview only: the segment pill held halfway; `off` lets go), `queue-status:41:review` (preview only: a Sessions card's status changed as the board would, kept across polls), `queue-clock:freeze` / `queue-clock:0.06` / `queue-clock:off` (preview only: the Sessions list's motion clock held, then moved that many seconds past the freeze, to shoot frames of a card changing group), `ingestion:board-patrol` (or `ingestion:board-patrol:events` / `:health`: an ingestion's modal on a tab), or `column-width:300` (preview only; `FENNEC_PREVIEW_SIZE=900x600` sets the window size) to `<output.png>.request` to capture
+Write `project:fennec`, `request:42`, `settings:fennec:general` (or `channels`), `channel-form:fennec:discord` (or `widget`),
+`knowledge:fennec`, `integrations:fennec`, `main`, `main-session:41` (Main with a Sessions card's modal open), `side-tab:ingestions` (or `sessions`, `agenda`, `usage`: the tab of the column beside a channel), `side-scroll:120` (its list scrolled down), `side-slide:0.5` (preview only: the segment pill held halfway; `off` lets go), `request-status:41:review` (preview only: a Sessions card's status changed as the board would, kept across polls), `list-clock:freeze` / `list-clock:0.06` / `list-clock:off` (preview only: the Sessions list's motion clock held, then moved that many seconds past the freeze, to shoot frames of a card changing group), `ingestion:board-patrol` (or `ingestion:board-patrol:events` / `:health`: an ingestion's modal on a tab), or `column-width:300` (preview only; `FENNEC_PREVIEW_SIZE=900x600` sets the window size) to `<output.png>.request` to capture
 that view. Fixtures prove visual layout only, not live runtime behavior.
 
 ## Keyboard preferences
@@ -94,7 +94,7 @@ shortcuts continue to follow the operating system.
 A confirmed new tab selects its parent session, records its active tab and
 transfers keyboard focus exactly once. Background board/session refreshes do
 not reclaim focus. Terminal tabs share their header row with the window
-controls and a back button to the queue. Double-clicking non-control
+controls and a back button to the project. Double-clicking non-control
 titlebar space zooms/restores the window. Re-activating a terminal window
 restores focus to its active terminal, without stealing focus from project editors.
 
@@ -103,14 +103,14 @@ restores focus to its active terminal, without stealing focus from project edito
 A title bar runs across the window: the traffic lights at its left and search
 (Command-K) in its middle. Under it, a narrow rail on the left edge replaces the
 sidebar, as in Discord. From the top: the local terminal (back to the last terminal shown,
-or a new shell; more shells open as tabs), one icon per queue with its "needs
-you" count, New queue, and Settings at the bottom. Right-click a queue icon to
-rename or delete it. Right of the rail are the queue column (header, New
+or a new shell; more shells open as tabs), one icon per project with its "needs
+you" count, New project, and Settings at the bottom. Right-click a project icon to
+rename or delete it. Right of the rail are the request list column (header, New
 request box and request list, resizable) and the thread beside it.
 A posted request shows as a card under the box, which keeps focus.
 
 No shell opens by itself: a terminal opens from the rail or from a thread
-(its agent's peek card or View session), and Command-T adds a shell tab. Closing the last terminal returns to the queue;
+(its agent's peek card or View session), and Command-T adds a shell tab. Closing the last terminal returns to the project;
 if its group has surviving shell tabs, an existing tab is promoted without
 restarting its process.
 

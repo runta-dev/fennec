@@ -1,6 +1,6 @@
 // Package owner answers the projects' main channels (FEN-291; one per
 // project since FEN-298). A channel is not an agent session: every message the person posts (or burst of them)
-// starts a fresh owner agent run, a goroutine of the queue service that
+// starts a fresh owner agent run, a goroutine of the thread service that
 // calls the model through Magpie, and only Magpie (FEN-314). Its tools are
 // `post`, its message in the channel, `thread`, which files a Fennec thread,
 // changes a thread's status or sends a follow-up to the agent working on a
@@ -53,7 +53,7 @@ type Tools struct {
 	// thread events or messages), so Work progress can record its actions.
 	Wakes *[]board.OwnerWake
 	// Ingestions is the supervisor, for the ingestion tool; nil outside the
-	// queue service.
+	// thread service.
 	Ingestions IngestionControl
 	// Credit records which watchers' wakes this run did something about,
 	// for the watcher ledger (FEN-442); nil records nothing.

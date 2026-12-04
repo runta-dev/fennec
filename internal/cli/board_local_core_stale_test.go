@@ -9,7 +9,7 @@ import (
 )
 
 // A core left by an earlier Fennec.app refuses terminal.run until it is
-// restarted; the queue restarts it and asks once more (FEN-33).
+// restarted; the thread scheduler restarts it and asks once more (FEN-33).
 func TestBoardLocalCoreRestartsStaleCore(t *testing.T) {
 	dir := t.TempDir()
 	restarted := filepath.Join(dir, "restarted")

@@ -203,11 +203,11 @@ func TestMacOnlineInterestMarkersAndCallerDetection(t *testing.T) {
 			t.Fatalf("interest not cleared for %s", session)
 		}
 	}
-	if got := queueRunSession("fennec-c98514/872/agy/4d9517ca2e225343ea4c97e7d5fb7c7a"); got != "4d9517ca2e225343ea4c97e7d5fb7c7a" {
-		t.Fatalf("queueRunSession=%q", got)
+	if got := threadRunSession("fennec-c98514/872/agy/4d9517ca2e225343ea4c97e7d5fb7c7a"); got != "4d9517ca2e225343ea4c97e7d5fb7c7a" {
+		t.Fatalf("threadRunSession=%q", got)
 	}
-	if got := queueRunSession("fennec-c98514/872/agy/board"); got != "" {
-		t.Fatalf("invalid queueRunSession accepted: %q", got)
+	if got := threadRunSession("fennec-c98514/872/agy/board"); got != "" {
+		t.Fatalf("invalid threadRunSession accepted: %q", got)
 	}
 }
 

@@ -181,7 +181,7 @@ func TestCloudInitialSnapshotDoesNotReplayNotifications(t *testing.T) {
 }
 
 // THI-193: a Claude Code agent whose turn ended while a background shell
-// still waits reports a done root status and a working record. The queue
+// still waits reports a done root status and a working record. The board
 // counts that request as running, so the sidebar must too.
 func TestBackgroundRecordCountsAsWorking(t *testing.T) {
 	raw := `{"address":"t1","state":"live","labels":{"fennec.session":"test"},"status":{"app":"claude-code","state":"done"},"records":{"bnye50fsb":{"app":"claude-code","state":"working","title":"Wait for THI-150"}}}`

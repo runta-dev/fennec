@@ -8,16 +8,16 @@ import (
 	"time"
 )
 
-// FEN-857: the run prompt points at `queue help form` instead of carrying the
+// FEN-857: the run prompt points at `thread help form` instead of carrying the
 // form format, and states the background-wait rules once; no rule is lost.
 // FEN-862: commands take the short form from the run handle, the full form is
-// spelled out once, and the link/merge/new commands moved to `queue help
+// spelled out once, and the link/merge/new commands moved to `thread help
 // threads`.
 func TestRunPromptKeepsRulesWithoutRepeatingThem(t *testing.T) {
 	p := Project{ID: "this", Key: "THI", Name: "Fennec"}
 	r := Request{Number: 29, Title: "Short", Status: Working, Agent: "agy", Session: "s1", RunLocation: "cloud",
 		Messages: []Message{{ID: 1, Author: "shiqi", Body: "Do it."}}}
-	command := "/root/.local/fennec/bin/fennec-terminal queue"
+	command := "/root/.local/fennec/bin/fennec-terminal thread"
 	prompt := RunPrompt(p, r, command)
 	for _, want := range []string{
 		"`" + ShortCommand + " form`",
@@ -75,19 +75,19 @@ func TestRunPromptKeepsRulesWithoutRepeatingThem(t *testing.T) {
 	}
 }
 
-// FEN-862: what left the prompt is in `queue help threads`.
-func TestQueueHelpThreadsCarriesTheCommands(t *testing.T) {
+// FEN-862: what left the prompt is in `thread help threads`.
+func TestThreadHelpThreadsCarriesTheCommands(t *testing.T) {
 	var out bytes.Buffer
 	if err := AgentCommand(t.TempDir(), []string{"help", "threads"}, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"FENNEC_QUEUE_RUN", "queue link <queue> <number> <agent> <run> <KEY-n> [related|duplicate|none]", "Mentioning KEY-n in your reply also links them", "queue merge <queue> <number> <agent> <run> <KEY-n>", "instead of working on it twice", "queue new <queue> <number> <agent> <run>", "work they ask you to queue, or a follow-up you both agreed on", "title is the first line on stdin, its body the rest", "It is theirs, starts at once, and links to this request"} {
+	for _, want := range []string{"FENNEC_THREAD_RUN", "thread link <project> <number> <agent> <run> <KEY-n> [related|duplicate|none]", "Mentioning KEY-n in your reply also links them", "thread merge <project> <number> <agent> <run> <KEY-n>", "instead of working on it twice", "thread new <project> <number> <agent> <run>", "work they ask you to file, or a follow-up you both agreed on", "title is the first line on stdin, its body the rest", "It is theirs, starts at once, and links to this request"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help threads lacks %q:\n%s", want, out.String())
 		}
 	}
 	out.Reset()
-	if err := AgentCommand(t.TempDir(), []string{"help"}, strings.NewReader(""), &out); err != nil || !strings.Contains(out.String(), "queue help threads") {
+	if err := AgentCommand(t.TempDir(), []string{"help"}, strings.NewReader(""), &out); err != nil || !strings.Contains(out.String(), "thread help threads") {
 		t.Fatalf("help: %v %s", err, out.String())
 	}
 	if err := AgentCommand(t.TempDir(), []string{"help", "nothing"}, strings.NewReader(""), &out); err == nil {
@@ -104,7 +104,7 @@ func TestContinuedPromptsUseTheShortForm(t *testing.T) {
 	r, _ := store.CreateRequest(p.ID, "me", "Push", "Push the branch.")
 	store.Complete(p.ID, r.Number, "calm-fox", "claude", "Done", NeedsYou)
 	r, _ = store.FollowUp(p.ID, r.Number, "me", "And the tag.", nil)
-	command := "/root/.local/fennec/bin/fennec-terminal queue"
+	command := "/root/.local/fennec/bin/fennec-terminal thread"
 	for name, got := range map[string]string{
 		"follow-up": FollowUpPrompt(p, r, command),
 		"steer":     SteerPrompt(p, r, []Message{{Author: "me", Body: "More."}}, command),
@@ -246,7 +246,7 @@ func TestAgentCommandShortFormUsesTheRunHandle(t *testing.T) {
 	}
 }
 
-func TestQueueHelpFormCarriesTheFormatRules(t *testing.T) {
+func TestThreadHelpFormCarriesTheFormatRules(t *testing.T) {
 	var out bytes.Buffer
 	if err := AgentCommand(t.TempDir(), []string{"help", "form"}, strings.NewReader(""), &out); err != nil {
 		t.Fatal(err)
@@ -258,7 +258,7 @@ func TestQueueHelpFormCarriesTheFormatRules(t *testing.T) {
 	}
 }
 
-func TestQueueFormReturnsTheFormatWhenStdinIsNotAForm(t *testing.T) {
+func TestThreadFormReturnsTheFormatWhenStdinIsNotAForm(t *testing.T) {
 	err := AgentCommand(t.TempDir(), []string{"form", "this", "1", "claude", "s1"}, strings.NewReader("not json"), &bytes.Buffer{})
 	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "Field kinds") {
 		t.Fatalf("err = %v", err)

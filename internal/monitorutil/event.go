@@ -35,7 +35,7 @@ type Event struct {
 	Data        any          `json:"data,omitempty"`
 	Attachments []Attachment `json:"attachments,omitempty"`
 	// Messages are the outside messages for the project's external
-	// history (FEN-795); the queue service records them.
+	// history (FEN-795); the thread service records them.
 	Messages []board.ExternalMessage `json:"messages,omitempty"`
 }
 

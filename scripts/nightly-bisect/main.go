@@ -54,7 +54,7 @@ func main() {
 	c := config{}
 	fs.StringVar(&c.repo, "repo", filepath.Join(home, "repos/runta-dev/fennec"), "cloud checkout (fetched, probe worktrees share its objects)")
 	fs.StringVar(&c.ghRepo, "github", "runta-dev/fennec", "GitHub repository")
-	fs.StringVar(&c.project, "project", "fennec-c98514", "queue")
+	fs.StringVar(&c.project, "project", "fennec-c98514", "project")
 	fs.StringVar(&c.key, "key", "FEN", "thread key")
 	fs.StringVar(&c.threads, "threads", "", "thread mirror (default: the board's, refreshed)")
 	fs.StringVar(&c.home, "home", home, "home of the board (the cloud computer's)")
@@ -600,7 +600,7 @@ func slug(s string) string {
 	return s
 }
 
-// check confirms what a pass needs: GitHub runs, the queue's board through
+// check confirms what a pass needs: GitHub runs, the project.s board through
 // the control socket, fennec-terminal and the thread mirror.
 func check(c config) error {
 	ctx := context.Background()

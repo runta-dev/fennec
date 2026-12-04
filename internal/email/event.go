@@ -46,7 +46,7 @@ type EventData struct {
 }
 
 // AttachmentDir is where downloaded files go: inside FENNEC_TRIGGER_STATE
-// when running as a Monitor, so the queue service stores them with the wake.
+// when running as a Monitor, so the thread service stores them with the wake.
 func AttachmentDir(home string) string {
 	if dir := strings.TrimSpace(os.Getenv("FENNEC_TRIGGER_STATE")); dir != "" {
 		return filepath.Join(dir, "attachments")

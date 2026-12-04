@@ -116,7 +116,7 @@ func TestAgendaOldFormat(t *testing.T) {
 			t.Fatalf("legacy must migrate: %s", why)
 		}
 	}
-	for _, body := range []string{"## Working\n- [ ] Unlinked initiative\n", "## OKR\n- [ ] O1 Ship\n  - [ ] KR1 One result\n", "## Next\n- [ ] [O1·KR1] Queue (FEN-1)\n", "## Shipped\n- [x] Result\n## Working\n- [ ] Work\n"} {
+	for _, body := range []string{"## Working\n- [ ] Unlinked initiative\n", "## OKR\n- [ ] O1 Ship\n  - [ ] KR1 One result\n", "## Next\n- [ ] [O1·KR1] Thread list (FEN-1)\n", "## Shipped\n- [x] Result\n## Working\n- [ ] Work\n"} {
 		if why := AgendaOldFormat(body); why == "" {
 			t.Fatalf("invalid format accepted: %s", body)
 		}

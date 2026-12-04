@@ -36,7 +36,7 @@ func write(t *testing.T, file, text string) {
 	}
 }
 
-// source builds a cloud computer home at <tmp>/root with one queue, two
+// source builds a cloud computer home at <tmp>/root with one project, two
 // requests (one with an image), a knowledge entry and one Claude session.
 func source(t *testing.T) (string, string) {
 	home := filepath.Join(t.TempDir(), "root")
@@ -96,7 +96,7 @@ func export(t *testing.T, home string, sessions bool) []byte {
 	return archive.Bytes()
 }
 
-func TestExportImportMovesQueuesAndSessionsToAnotherHome(t *testing.T) {
+func TestExportImportMovesProjectsAndSessionsToAnotherHome(t *testing.T) {
 	from, projectID := source(t)
 	archive := export(t, from, true)
 
@@ -222,7 +222,7 @@ func TestImportKeepsNewerChangesOnTheTarget(t *testing.T) {
 		t.Fatalf("reply lost: %+v %v", request.Messages, err)
 	}
 	if _, err := os.Stat(filepath.Join(to, ".fen", "brave-otter")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("a queues-only archive restored a session")
+		t.Fatal("a projects-only archive restored a session")
 	}
 }
 
@@ -287,7 +287,7 @@ func TestPlanMatchesExport(t *testing.T) {
 	if plan.All.Counts != manifest.Counts || !plan.All.Sessions {
 		t.Fatalf("plan %+v, export %+v", plan.All.Counts, manifest.Counts)
 	}
-	if plan.Queues.Sessions || plan.Queues.Counts.Sessions != 0 || plan.Queues.Counts.Requests != 2 || plan.Queues.Counts.Bytes >= plan.All.Counts.Bytes {
-		t.Fatalf("queues-only plan %+v", plan.Queues)
+	if plan.Projects.Sessions || plan.Projects.Counts.Sessions != 0 || plan.Projects.Counts.Requests != 2 || plan.Projects.Counts.Bytes >= plan.All.Counts.Bytes {
+		t.Fatalf("projects-only plan %+v", plan.Projects)
 	}
 }

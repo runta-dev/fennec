@@ -382,17 +382,18 @@ impl FennecWindow {
     }
 
     /// One tick: draws the side panel again while Usages or Roadmap is
-    /// shown, and says whether to keep ticking. FEN-658: only the Queue
+    /// shown, and says whether to keep ticking. FEN-658: only the list
     /// pane, where the side panel is; notifying the window built the
     /// channel's list and every message's text (~300 on a real account)
     /// once a minute while the window sat idle.
     pub(super) fn side_tick_once(&mut self, cx: &mut Context<Self>) -> bool {
+        // "queued": legacy status from old boards (FEN-332).
         let sessions = self.side_tab == SideTab::Sessions && self.project_id()
             .and_then(|project| self.requests.get(&project))
             .is_some_and(|requests| requests.iter().any(|request| request.status == "working" || request.status == "queued"));
         let shown = (matches!(self.side_tab, SideTab::Usage | SideTab::Agenda) || sessions) && !self.side_hidden;
         if shown {
-            self.notify_queue_pane(cx);
+            self.notify_list_pane(cx);
         } else {
             self.side_ticking = false;
         }

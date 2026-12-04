@@ -10,8 +10,8 @@ import (
 )
 
 // Board is everything the owner agent reads from and does on the board:
-// the data and actions the queue service exposes to it (FEN-443). The
-// owner agent sees the board only through this; the queue service's own
+// the data and actions the thread service exposes to it (FEN-443). The
+// owner agent sees the board only through this; the thread service's own
 // scheduling (jobs, sessions, executors, patrols) stays out of reach.
 // board.Store is the implementation; a test can stand in a fake.
 //

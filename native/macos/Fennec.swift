@@ -878,7 +878,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 if case .success(let value) = result { self?.render("renderArchivePlan", [value]) }
                 else { self?.render("renderArchivePlan", [NSNull()]) }
             }
-        case "archive-export:sessions", "archive-export:queues":
+        case "archive-export:sessions", "archive-export:projects":
             startArchiveJob("cloud.archive.export", ["sessions": action.hasSuffix(":sessions")])
         case "archive-import":
             guard let path = archiveImportPath else { render("renderArchiveStartFailed", ["", ""]); return }
@@ -1194,7 +1194,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         lastSessionsPoll = Date()
         render("renderSessionListLoading", [true])
         let epoch = accountEpoch
-        // A cache snapshot queues a coalesced background refresh without waiting
+        // A cache snapshot schedules a coalesced background refresh without waiting
         // for cloud I/O. The next independent poll receives the confirmed list.
         control.call("sessions.list") { [weak self] result in
             guard let self else { return }

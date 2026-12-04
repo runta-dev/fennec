@@ -76,8 +76,8 @@ struct AccountView: View {
     @AppStorage("notifyApproval") private var notifyApproval = true
     @AppStorage("notifyQuestion") private var notifyQuestion = true
     @AppStorage("notifyFinished") private var notifyFinished = false
-    @AppStorage(QueueSettings.notifyKey) private var notifyRequest = true
-    @AppStorage(QueueSettings.messageSoundKey) private var messageSound = true
+    @AppStorage(NotificationPrefs.notifyKey) private var notifyRequest = true
+    @AppStorage(NotificationPrefs.messageSoundKey) private var messageSound = true
 
     var body: some View {
         ScrollView {

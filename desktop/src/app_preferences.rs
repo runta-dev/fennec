@@ -23,8 +23,8 @@ pub struct Preferences {
     pub padding_x: u16,
     pub padding_y: u16,
     pub sidebar_width: u16,
-    /// The queue's request list; 0 follows the window (a third of it, so list:thread is 1:2).
-    pub queue_width: u16,
+    /// The project's request list; 0 follows the window (a third of it, so list:thread is 1:2).
+    pub list_width: u16,
     /// The sidebar, dragged wider or narrower (FEN-304); 0 is the default width.
     pub rail_width: u16,
     /// The default width `rail_width` was dragged from. FEN-378: a width
@@ -43,7 +43,7 @@ impl Default for Preferences {
             padding_x: 0,
             padding_y: 0,
             sidebar_width: 252,
-            queue_width: 0,
+            list_width: 0,
             rail_width: 0,
             rail_default: RAIL_DEFAULT,
         }
@@ -129,6 +129,10 @@ impl State {
                         o.insert("rail_width".into(), json!(0));
                         o.insert("rail_default".into(), json!(RAIL_DEFAULT));
                     }
+                    // FEN-879: older files saved the list width as `queue_width`.
+                    if let Some(width) = o.remove("queue_width") {
+                        o.entry("list_width").or_insert(width);
+                    }
                     // FEN-588: Appearance and Language live in settings.json.
                     o.remove("theme");
                     o.remove("language");
@@ -140,7 +144,7 @@ impl State {
                     && p.padding_x <= 32
                     && p.padding_y <= 32
                     && (180..=480).contains(&p.sidebar_width)
-                    && (p.queue_width == 0 || (240..=720).contains(&p.queue_width))
+                    && (p.list_width == 0 || (240..=720).contains(&p.list_width))
                     && (p.rail_width == 0 || (240..=400).contains(&p.rail_width))
             })
             .unwrap_or_default();
@@ -232,7 +236,7 @@ impl FennecWindow {
                 match result {
                     Ok(mut value) => {
                         if this.column_resize_busy() {
-                            value.queue_width = this.app_preferences.value.queue_width;
+                            value.list_width = this.app_preferences.value.list_width;
                         }
                         if this.rail_resize_busy() {
                             value.rail_width = this.app_preferences.value.rail_width;
@@ -272,7 +276,7 @@ impl FennecWindow {
                     }
                     if value.revision != this.app_preferences.value.revision {
                         if this.column_resize_busy() {
-                            value.queue_width = this.app_preferences.value.queue_width;
+                            value.list_width = this.app_preferences.value.list_width;
                         }
                         if this.rail_resize_busy() {
                             value.rail_width = this.app_preferences.value.rail_width;

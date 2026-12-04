@@ -7,8 +7,8 @@ final class KnowledgeUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewKnowledgeState", state, "-appLanguage", language]
         app.launch()
-        XCTAssertTrue(app.buttons["queue-menu"].waitForExistence(timeout: 10))
-        app.buttons["queue-menu"].tap()
+        XCTAssertTrue(app.buttons["project-menu"].waitForExistence(timeout: 10))
+        app.buttons["project-menu"].tap()
         app.buttons[language == "en-US" ? "Knowledge" : "\u{77e5}\u{8bc6}\u{5e93}"].tap()
         return app
     }

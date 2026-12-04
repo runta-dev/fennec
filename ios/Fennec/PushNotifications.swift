@@ -20,7 +20,7 @@ struct PushThread: Equatable {
 final class PushNotifications {
     static let shared = PushNotifications()
 
-    /// The thread of a tapped notification, for the queue list to open.
+    /// The thread of a tapped notification, for the project list to open.
     var openThread: PushThread?
     #if DEBUG
     /// `-PushSelfTest YES` (simulator acceptance, scripts/qa/ios-push.sh):
@@ -113,7 +113,7 @@ final class PushNotifications {
         }
         do {
             let handle = try await Self.handle(for: hex)
-            try await app.queues.registerPushDevice(device: Self.deviceID, handle: handle, name: UIDevice.current.name)
+            try await app.projectStore.registerPushDevice(device: Self.deviceID, handle: handle, name: UIDevice.current.name)
             defaults.set(stamp, forKey: "push.registered")
             defaults.set(Date(), forKey: "push.registeredAt")
         } catch {
@@ -148,15 +148,15 @@ final class PushNotifications {
         let registered = defaults.string(forKey: "push.registered") != nil
         forget()
         guard registered, let app, !app.preview else { return }
-        await Self.unregister(from: app.queues, deadline: deadline)
+        await Self.unregister(from: app.projectStore, deadline: deadline)
     }
 
     /// Asks the board to drop this phone, returning when it answered or the
     /// deadline passed, whichever comes first.
-    static func unregister(from queues: QueueStore, deadline: Duration) async {
+    static func unregister(from projectStore: ProjectStore, deadline: Duration) async {
         let device = deviceID
         await Self.finish(within: deadline) {
-            do { try await queues.removePushDevice(device: device) }
+            do { try await projectStore.removePushDevice(device: device) }
             catch { NSLog("Fennec push unregister failed: %@", String(describing: error)) }
         }
     }

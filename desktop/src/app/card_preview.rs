@@ -1,4 +1,4 @@
-//! The one-line preview under a queue card's title (THI-171).
+//! The one-line preview under a request card's title (THI-171).
 //!
 //! The card shows the first line of the request's latest message. Messages
 //! are markdown, so showing that line verbatim put `**Conclusion: …**` markers on
@@ -30,7 +30,7 @@ impl Preview {
     /// its highlights end to end, so a nested range shifted every run after it
     /// by the code span's length. After `**…`$`…**，` the shifted run ended one
     /// byte into the three-byte `，`, CoreText panicked slicing it, and the
-    /// queue card drawn at launch crashed the desktop app on every start.
+    /// request card drawn at launch crashed the desktop app on every start.
     #[cfg(test)]
     fn flat_marks(&self) -> Vec<(Range<usize>, Vec<Mark>)> {
         let text = &self.text;

@@ -18,7 +18,7 @@ not rebuild the application or rerun historical live benchmarks.
 
 ## Implementation references
 
-- [Queues design](queues.md): Request/Run/session identity, cloud-primary and
+- [Threads design](threads.md): Request/Run/session identity, cloud-primary and
   local-backup scheduling, replication, recovery and acceptance requirements.
 
 - [Deep-link contract](deep-links.md): shared route names, existing pairing,

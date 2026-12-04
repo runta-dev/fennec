@@ -1,4 +1,4 @@
-//! Project settings (docs/desktop-app.md): General and Queue. The Agents tab
+//! Project settings (docs/desktop-app.md): the General tab. The Agents tab
 //! is gone (FEN-145): the composer picks agent, model and effort. Knowledge
 //! has its own page (FEN-211), opened from the book right of the title bar's
 //! search; its state still lives here.
@@ -82,7 +82,7 @@ impl FennecWindow {
         }
     }
 
-    /// Fills the forms from the project and loads its knowledge and queue.
+    /// Fills the forms from the project and loads its knowledge and requests.
     pub(crate) fn open_settings(
         &mut self,
         id: String,
@@ -707,7 +707,7 @@ impl FennecWindow {
                     .mb(px(10.0))
                     .text_size(px(13.0))
                     .font_weight(FontWeight::MEDIUM)
-                    .child(t("queue")),
+                    .child(t("execution")),
             )
             .child(self.dispatch_card(p, cx))
     }

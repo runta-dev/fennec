@@ -3,8 +3,8 @@ import XCTest
 
 @MainActor
 final class StatusReceiptTests: XCTestCase {
-    private func store() throws -> QueueStore {
-        let store = QueueStore(core: nil)
+    private func store() throws -> ProjectStore {
+        let store = ProjectStore(core: nil)
         let request = try JSONDecoder().decode(BoardRequest.self, from: Data(#"{"number":1,"title":"A thread","status":"you","messages":[{"id":1,"body":"Keep this history"}]}"#.utf8))
         store.requests["project"] = [request]
         store.threads["project/1"] = request

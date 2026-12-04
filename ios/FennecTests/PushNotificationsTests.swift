@@ -28,7 +28,7 @@ final class PushNotificationsTests: XCTestCase {
 
     @MainActor
     func testSignOutRemovesThisPhoneFromTheBoard() async {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         var calls: [String] = []
         store.boardCaller = { method, path, _ in
             // The store syncs telemetry preferences with its first board call
@@ -43,7 +43,7 @@ final class PushNotificationsTests: XCTestCase {
 
     @MainActor
     func testAnOfflineBoardDoesNotHoldUpSigningOut() async {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         var asked = false
         store.boardCaller = { _, _, _ in
             asked = true
@@ -58,7 +58,7 @@ final class PushNotificationsTests: XCTestCase {
 
     @MainActor
     func testAFailingBoardStillLetsSignOutFinish() async {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         store.boardCaller = { _, _, _ in throw URLError(.notConnectedToInternet) }
         await PushNotifications.unregister(from: store, deadline: .seconds(5))
     }

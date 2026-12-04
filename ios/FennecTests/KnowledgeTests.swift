@@ -4,7 +4,7 @@ import XCTest
 @MainActor
 final class KnowledgeTests: XCTestCase {
     func testFirstPageDoesNotReadAheadOrFetchBodies() async {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         var paths: [String] = []
         store.knowledgeReader = { path in
             paths.append(path)
@@ -20,7 +20,7 @@ final class KnowledgeTests: XCTestCase {
     }
 
     func testPagingFailureKeepsRowsAndRetriesSameOffset() async {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         var paths: [String] = []
         var fail = true
         store.knowledgeReader = { path in
@@ -47,7 +47,7 @@ final class KnowledgeTests: XCTestCase {
     }
 
     func testInitialFailureAndEmptyRetryEndSkeleton() async {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         store.knowledgeReader = { _ in throw URLError(.timedOut) }
         await store.loadKnowledge("project")
         XCTAssertTrue(store.knowledgeFailed.contains("project"))
@@ -62,7 +62,7 @@ final class KnowledgeTests: XCTestCase {
     }
 
     func testFailedRefreshRetriesFirstPageEvenWithCachedRows() async {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         store.knowledge["project"] = [KnowledgeConcept(id: "old", title: "Old")]
         store.knowledgeNext["project"] = 40
         store.knowledgeReader = { _ in throw URLError(.timedOut) }
@@ -77,7 +77,7 @@ final class KnowledgeTests: XCTestCase {
     }
 
     func testNoteFailureIsIsolatedAndRetryFetchesBody() async {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         store.knowledge["project"] = [KnowledgeConcept(id: "decisions/one", title: "One")]
         store.knowledgeReader = { _ in throw URLError(.cannotDecodeContentData) }
         await store.loadKnowledgeNote("project", "decisions/one")
@@ -96,7 +96,7 @@ final class KnowledgeTests: XCTestCase {
     }
 
     func testSlowFirstPageAndDuplicateRequests() async throws {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         let items = (0..<40).map { KnowledgeConcept(id: "note-\($0)", title: "Note \($0)", description: String(repeating: "summary ", count: 20)) }
         let data = try JSONSerialization.data(withJSONObject: ["items": try JSONSerialization.jsonObject(with: JSONEncoder().encode(items)), "next": 40])
         var calls = 0
@@ -117,7 +117,7 @@ final class KnowledgeTests: XCTestCase {
     }
 
     func testNonAdvancingPageStopsWithRetry() async {
-        let store = QueueStore(core: nil)
+        let store = ProjectStore(core: nil)
         store.knowledgeNext["project"] = 40
         store.knowledgeReader = { _ in Data(#"{"items":[],"next":40}"#.utf8) }
         await store.loadKnowledge("project", more: true)

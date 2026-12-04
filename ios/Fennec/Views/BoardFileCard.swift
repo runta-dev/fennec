@@ -73,7 +73,7 @@ final class AttachmentAudio {
 }
 
 struct BoardFileCard: View {
-    @Environment(QueueStore.self) private var queues
+    @Environment(ProjectStore.self) private var projectStore
     var attachment: BoardAttachment
     @State private var audio = AttachmentAudio.shared
     @State private var previewURL: URL?
@@ -88,12 +88,12 @@ struct BoardFileCard: View {
         Button {
             Task {
                 if attachment.isAudio {
-                    await audio.toggle(attachment.id) { try await queues.cachedAttachment(attachment) }
+                    await audio.toggle(attachment.id) { try await projectStore.cachedAttachment(attachment) }
                 } else {
                     loading = true
                     defer { loading = false }
                     do {
-                        let url = try await queues.cachedAttachment(attachment)
+                        let url = try await projectStore.cachedAttachment(attachment)
                         failed = false
                         if ["html", "htm", "txt", "csv", "json", "md", "log"].contains(url.pathExtension.lowercased()) { webURL = url }
                         else { previewURL = url }

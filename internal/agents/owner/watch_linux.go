@@ -11,7 +11,7 @@ import (
 )
 
 // watchChannels wakes the runner the moment any process (the board API,
-// `queue` commands) replaces a project's channel file, instead of at its
+// `thread` commands) replaces a project's channel file, instead of at its
 // next poll (FEN-314). It sends the project's id, or "" when a project's
 // channel directory appeared. Nil when inotify is unavailable: the runner
 // polls then.

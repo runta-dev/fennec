@@ -80,7 +80,7 @@ const CORNER_INSET: f32 = 4.0;
 
 impl FennecWindow {
     /// FEN-316: opening a thread, from anywhere (a Sessions card, a channel
-    /// event line, a `KEY-n` link, the queue in Settings), shows it in this
+    /// event line, a `KEY-n` link, the request list in Settings), shows it in this
     /// modal over the project's channel. There is no thread page any more.
     /// FEN-330: it opens on the overview (the thread's conversation); the
     /// agent's screen is the Session tab. FEN-440 (user, #860): a thread

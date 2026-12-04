@@ -50,7 +50,7 @@ type EventAttachment struct {
 }
 
 // AttachmentDir is where a monitor keeps downloaded attachments: inside
-// FENNEC_TRIGGER_STATE when it runs as a Routine, so the queue service may
+// FENNEC_TRIGGER_STATE when it runs as a Routine, so the thread service may
 // pick the files up.
 func AttachmentDir(home string) string {
 	if dir := strings.TrimSpace(os.Getenv("FENNEC_TRIGGER_STATE")); dir != "" {
@@ -242,7 +242,7 @@ func fetchAttachment(ctx context.Context, rawURL, dst string) (int64, string, er
 }
 
 // pruneAttachments removes message folders older than attachmentKeep: by
-// then the queue service has copied what it needed into the board.
+// then the thread service has copied what it needed into the board.
 func pruneAttachments(dir string, now time.Time) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {

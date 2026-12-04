@@ -378,7 +378,7 @@ func (u *macUpstream) dial() (*gossh.Client, error) {
 	}
 	wait(true)
 	notify(false)
-	return nil, fmt.Errorf("the Mac is asleep or offline, so this command was not started; the request now shows it is waiting for this Mac. Keep the request working (queue progress), retry this command every few minutes, and continue once the Mac is back (last error: %w)", err)
+	return nil, fmt.Errorf("the Mac is asleep or offline, so this command was not started; the request now shows it is waiting for this Mac. Keep the request working (thread progress), retry this command every few minutes, and continue once the Mac is back (last error: %w)", err)
 }
 
 // waitReconnect keeps probing after a previously connected Mac drops (such as

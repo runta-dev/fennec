@@ -18,7 +18,7 @@ import (
 
 // Watchers (FEN-441). A watcher is one of the owner agent's own ingestions:
 // a cheap check it asked for (a thread's status, a command's output, a
-// timer) that the queue service runs on a cadence and that wakes the owner
+// timer) that the thread service runs on a cadence and that wakes the owner
 // agent when its condition holds, until it retires itself. People see them
 // as watchers, beside the board patrol.
 //
@@ -245,7 +245,7 @@ type RetireRule struct {
 	ThreadDone bool `json:"thread_done,omitempty"`
 }
 
-// WatcherStats are a watcher's numbers, kept by the queue service. The
+// WatcherStats are a watcher's numbers, kept by the thread service. The
 // watcher ledger builds on them.
 type WatcherStats struct {
 	Checks    int        `json:"checks,omitempty"`
@@ -263,7 +263,7 @@ type WatcherStats struct {
 	// polled script reporting the same thing again doesn't fire again.
 	Keys []string `json:"keys,omitempty"`
 	// Next is when a script that asked for it (NEXT) runs again, kept so a
-	// restart of the queue service doesn't run it early.
+	// restart of the thread service doesn't run it early.
 	Next *time.Time `json:"next,omitempty"`
 	// Ext keeps numbers a later version adds.
 	Ext map[string]json.RawMessage `json:"ext,omitempty"`
@@ -355,7 +355,7 @@ type Watcher struct {
 	// request that will come back, made standing, e.g. "FEN-257" for "fix
 	// CI". The notice says so.
 	From string `json:"from,omitempty"`
-	// Fix makes it a standing fix (#546): when it fires, the queue service
+	// Fix makes it a standing fix (#546): when it fires, the thread service
 	// files a thread to fix what it saw (fix.go), without waking the owner
 	// agent, unless a thread already works on the same failure.
 	Fix *FixRule `json:"fix,omitempty"`
@@ -379,7 +379,7 @@ type Watcher struct {
 	Proposal int `json:"proposal,omitempty"`
 	// Auto: created directly as low-risk, not approved.
 	Auto bool `json:"auto,omitempty"`
-	// Rev counts changes to the declaration, so the queue service knows
+	// Rev counts changes to the declaration, so the thread service knows
 	// when to register it again.
 	Rev   int          `json:"rev"`
 	Stats WatcherStats `json:"stats"`
@@ -762,7 +762,7 @@ func (s Store) Watchers(project string) (WatcherFile, error) {
 }
 
 // WatchersStamp changes whenever a project's watchers.json does (size and
-// mtime), so the queue service rereads it only then.
+// mtime), so the thread service rereads it only then.
 func (s Store) WatchersStamp(project string) string {
 	info, err := os.Stat(s.watchersPath(project))
 	if err != nil {

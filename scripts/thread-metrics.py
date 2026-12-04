@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Thread efficiency metrics for one queue (FEN-815).
+"""Thread efficiency metrics for one project (FEN-815).
 
 Read-only: it only reads the board's request files and never changes a
 thread. It prints one line of JSON with stable field names, for the owner
@@ -10,7 +10,7 @@ agent's daily monitor:
 
 The board keeps no status history, so each thread's timeline is rebuilt from
 what the request records: Created, its runs (started, finished, end state),
-the agent's `queue progress` messages, the person's messages and Done at.
+the agent's `thread progress` messages, the person's messages and Done at.
 Times are seconds unless a field name says hours.
 
 Definitions:

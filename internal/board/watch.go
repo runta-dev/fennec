@@ -124,7 +124,7 @@ type watcher struct {
 	mu       sync.Mutex
 	sub      watchSub
 	projects []byte
-	// rows are the digests of the open queue's rows as last sent (or as the
+	// rows are the digests of the open project's rows as last sent (or as the
 	// client says it has them), by number; order is their order. listed
 	// says the client has a list for sub.Project to apply changes to.
 	rows   map[int]string
@@ -234,7 +234,7 @@ func (w *watcher) scan() (bool, error) {
 	return sent, nil
 }
 
-// requests sends the open queue's list: whole the first time, then only
+// requests sends the open project's list: whole the first time, then only
 // the rows that changed and the order.
 func (w *watcher) requests(project string, body []byte) (bool, error) {
 	var list []json.RawMessage

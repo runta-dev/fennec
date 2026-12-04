@@ -47,10 +47,10 @@ final class AppModel {
     private(set) var environment: RuntaEnvironment
     private(set) var auth: RuntaAuth
     private(set) var store: SessionStore {
-        didSet { queues = QueueStore.matching(store, environment: environment) }
+        didSet { projectStore = ProjectStore.matching(store, environment: environment) }
     }
-    /// Queues (THI-124); read only while Show Queues is on.
-    private(set) var queues: QueueStore
+    /// Projects (THI-124); read only while Show Projects is on.
+    private(set) var projectStore: ProjectStore
     /// Example sessions instead of the cloud computer: the App Review demo
     /// (ReviewDemo), or `-PreviewSignedIn YES` in Debug builds.
     private(set) var preview: Bool
@@ -80,20 +80,20 @@ final class AppModel {
             let board = PerfLaunchConfig.makeBoard()
             self.perfBoard = board
             if PerfLaunchConfig.keyboardEnabled { PerfKeyboardFixture.install(board: board, store: store) }
-            let q = QueueStore(core: nil)
+            let q = ProjectStore(core: nil)
             board.attach(to: q)
             q.selectedID = board.primaryProject
-            self.queues = q
+            self.projectStore = q
         } else {
-            self.queues = QueueStore.matching(store, environment: environment)
+            self.projectStore = ProjectStore.matching(store, environment: environment)
         }
         #else
-        self.queues = QueueStore.matching(store, environment: environment)
+        self.projectStore = ProjectStore.matching(store, environment: environment)
         #endif
         if ReviewDemo.enabled { auth.showDemoProfile(true) }
         #if DEBUG
         if let bridge = Telemetry.ownerQABridge {
-            queues.boardCaller = { method, path, body in
+            projectStore.boardCaller = { method, path, body in
                 guard let url = URL(string: path, relativeTo: bridge) else { throw URLError(.badURL) }
                 var request = URLRequest(url: url)
                 request.httpMethod = method
@@ -114,10 +114,10 @@ final class AppModel {
         perfBoard = board
         store.core?.close()
         store = SessionStore.demo()
-        let q = QueueStore(core: nil)
+        let q = ProjectStore(core: nil)
         board.attach(to: q)
         q.selectedID = board.primaryProject
-        queues = q
+        projectStore = q
         auth.showDemoProfile(true)
         preview = true
     }

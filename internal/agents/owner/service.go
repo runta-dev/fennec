@@ -5,14 +5,14 @@ import (
 	"log"
 )
 
-// Deps is what the queue service hands the owner agent (FEN-443): the
+// Deps is what the thread service hands the owner agent (FEN-443): the
 // board's data and actions, and live control of the ingestions. Events
 // reach it through the board: the person's channel messages, thread
 // events (NoteMainEvents) and ingestion findings (board.Store.WakeOwner)
 // are channel messages it is woken for.
 type Deps struct {
 	Board Board
-	// Ingestions is the queue service's ingestion supervisor (FEN-334);
+	// Ingestions is the thread service's ingestion supervisor (FEN-334);
 	// nil leaves the ingestion tool to the stored feed.
 	Ingestions IngestionControl
 	// DiscordReply sends replies back to Discord channels, threads, or DMs
@@ -29,7 +29,7 @@ type Deps struct {
 	Outbound *Outbound
 }
 
-// Start runs the projects' owner agents beside the queue service until ctx
+// Start runs the projects' owner agents beside the thread service until ctx
 // ends, and returns at once. Its settings come from the environment
 // (FENNEC_OWNER_*, see ReuseConfigFromEnv; the watcher review's, see
 // WatchReviewConfigFromEnv).

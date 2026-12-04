@@ -22,7 +22,7 @@ mistaking a reply's board ID for the input message.
 | Event | Producer and measurement boundary |
 | --- | --- |
 | `operation_finished`, `op=message_send` | Mac daemon or iOS, request start to accepted response; `message_kind=channel/request/followup` |
-| `queue_service`, `step=starting/health/stopped` | Installed guest queue-service, service uptime; heartbeat every minute, stop only on graceful exit |
+| `queue_service`, `step=starting/health/stopped` | Installed guest thread-service (the event keeps its original name), service uptime; heartbeat every minute, stop only on graceful exit |
 | `owner_consumer`, `step=ready/read/stopped` | Owner polling loop, readiness heartbeat every minute, read errors and exit; includes current `in_flight` and optional `last_completion_ms` |
 | `owner_wake` | A message admitted to a run; elapsed time since board acceptance |
 | `owner_wake_deferred` | Pending message waits for `busy`, `retry_wait`, or `settling`; emitted once per message/reason, not every poll |
@@ -125,7 +125,7 @@ network benchmark. Do not infer a stall from one delayed batch.
 
 ## Opt-out and missing signals
 
-The installed queue-service configures `Client=cloud`, with cloud consent
+The installed thread-service configures `Client=cloud`, with cloud consent
 required. The existing authenticated board transport carries the analysis
 switch and validated internal account UUID, never an email. Preference
 metadata also travels with a Mac channel send and is applied before board
@@ -146,7 +146,7 @@ fennec-terminal board-call GET /v1/telemetry/status
 ```
 
 This reports instrumentation support, whether preferences arrived, effective
-consent, queue-service and consumer snapshots, process session/version,
+consent, thread-service and consumer snapshots, process session/version,
 in-flight count, optional last completion, and stale flags after 120 seconds.
 The snapshots are private local files and continue updating while uploads are
 off. No additional support access is provisioned by this feature. The local
@@ -181,7 +181,7 @@ does not enable Magpie body/session exports or centralize local guest logs.
 ## Installed-path acceptance
 
 Run `scripts/owner-telemetry-qa.sh` through `fennec-terminal build-exec` on
-Linux. It builds the real terminal binary and runs its `queue-service run`
+Linux. It builds the real terminal binary and runs its `thread-service run`
 and `board-call` entrypoints inside a disposable Docker network/home. Only a
 loopback bridge is published. The model gateway is a deterministic test
 replacement, so this validates instrumentation/control flow, not a provider's

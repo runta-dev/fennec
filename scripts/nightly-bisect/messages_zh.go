@@ -1,6 +1,6 @@
 package main
 
-// Thread messages, in the person's language (the queue's threads are in
+// Thread messages, in the person's language (the project's threads are in
 // Chinese). Allow-listed in cmd/check-english.
 
 import (

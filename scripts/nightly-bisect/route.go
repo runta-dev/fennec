@@ -34,7 +34,7 @@ const pushWindow = 12 * time.Hour
 var mirrorHeading = regexp.MustCompile(`^## (.+), (\d{4}-\d{2}-\d{2} \d{2}:\d{2}) \(UTC([+-]\d+)\)\s*$`)
 
 // ThreadOfMirror finds the thread that reported pushing the commit, from
-// the queue's thread mirror (FEN-<n>.md files): most commits carry no key,
+// the project's thread mirror (FEN-<n>.md files): most commits carry no key,
 // but the agent that pushed one reports its hash in its thread ("pushed
 // main: ff7491f2…"). A mention counts only when its line reads like a push
 // report and it was written within pushWindow after the commit, so threads
@@ -169,7 +169,7 @@ func CommitTime(repo, sha string) time.Time {
 	return t
 }
 
-// Board writes to the queue the way `fennec-terminal queue` does on the
+// Board writes to the project the way `fennec-terminal thread` does on the
 // cloud computer, which holds the board.
 type Board struct {
 	Home    string

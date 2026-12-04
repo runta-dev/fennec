@@ -3,7 +3,7 @@
 //! second) must not build the list again.
 //!
 //! FEN-459: nor must a frame asked for inside another pane (a status text
-//! swapping on a Sessions card asks the Queue pane for ~40 frames). The
+//! swapping on a Sessions card asks the list pane for ~40 frames). The
 //! app's window is `Root` caching `FennecWindow`, so these tests draw it
 //! the same way: inside a cached view that renders again, gpui used to
 //! rebuild every cached view nested in it.
@@ -112,21 +112,21 @@ fn frame_in(app: &Entity<FennecWindow>, pane: PaneId, cx: &mut VisualTestContext
 }
 
 #[gpui::test]
-fn a_status_swap_in_the_queue_pane_leaves_the_list_alone(cx: &mut TestAppContext) {
+fn a_status_swap_in_the_list_pane_leaves_the_list_alone(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
     let before = list_builds();
     // A 300 ms swap at 120 Hz: ~40 frames.
     for _ in 0..40 {
-        frame_in(&app, PaneId::Queue, cx);
+        frame_in(&app, PaneId::List, cx);
     }
-    let queue = list_builds() - before;
+    let list = list_builds() - before;
     let before = list_builds();
     for _ in 0..4 {
         frame_in(&app, PaneId::Rail, cx);
     }
     let rail = list_builds() - before;
-    eprintln!("list builds: 40 queue frames -> {queue}, 4 rail frames -> {rail}");
-    assert_eq!(queue, 0, "a frame inside the Queue pane builds the message list again");
+    eprintln!("list builds: 40 list frames -> {list}, 4 rail frames -> {rail}");
+    assert_eq!(list, 0, "a frame inside the list pane builds the message list again");
     assert_eq!(rail, 0, "a frame inside the rail builds the message list again");
     // The list itself still draws again when it is notified.
     let before = list_builds();
@@ -364,7 +364,7 @@ fn session_modal_terminal_output_redraws_without_input_and_stays_idle_without_ou
             agent: "codex".into(),
             title: String::new(),
             directory: String::new(),
-            queue: "alpha".into(),
+            project: "alpha".into(),
             board_scope: String::new(),
             request: Some(1),
             internal: false,
@@ -475,7 +475,7 @@ fn cloud_view_state_follows_visibility_not_focus(cx: &mut TestAppContext) {
             agent: "codex".into(),
             title: String::new(),
             directory: String::new(),
-            queue: "alpha".into(),
+            project: "alpha".into(),
             board_scope: String::new(),
             request: Some(1),
             internal: false,

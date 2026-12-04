@@ -12,11 +12,11 @@ import (
 // Outbound messages (FEN-715): an email reply, a Linear or Notion comment,
 // anything sent to an outside person for the user. action=draft posts the
 // exact text to the channel with Approve / Disagree; action=send sends a
-// draft only after the person approved it, unchanged. The queue service
+// draft only after the person approved it, unchanged. The thread service
 // provides the services (monitorutil.OutboundRegistry), so every
 // integration plugs into the same approval flow.
 
-// Outbound is what the queue service gives the owner agent for outbound
+// Outbound is what the thread service gives the owner agent for outbound
 // messages.
 type Outbound struct {
 	// Draft posts a draft for approval and returns its ID and channel

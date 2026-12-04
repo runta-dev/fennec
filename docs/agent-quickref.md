@@ -14,11 +14,11 @@ Verified against repository sources on 2026-12-04 (UTC+8), for FEN-852. Read roo
 
 | Component / directory | Responsibility and entry points |
 | --- | --- |
-| Go daemon / CLI | `main.go` → `internal/cli/cli.go`, `internal/cli/control_daemon.go`; `internal/control*` handles control/RPC, `internal/board` stores queues, threads and knowledge; public CLI: `cmd/fen/main.go`. |
+| Go daemon / CLI | `main.go` → `internal/cli/cli.go`, `internal/cli/control_daemon.go`; `internal/control*` handles control/RPC, `internal/board` stores projects, threads and knowledge; public CLI: `cmd/fen/main.go`. |
 | Desktop (`desktop/`) | Rust/GPUI window and terminals: `src/main.rs`, `src/app.rs`, `src/app/`; native dependencies in `vendor/`. |
 | Menubar (`native/macos/`) | AppKit host `Fennec.swift`; WebView `UI/index.html`, `UI/panel.js`, `UI/panel.css`; shared strings `UI/translations.json`. |
 | iOS / shared Go client | `ios/Fennec/FennecApp.swift`, XcodeGen `ios/project.yml`; `mobile/` binds Go into `ios/Frameworks/FennecCore.xcframework`. |
-| Cloud worker / queue-service | `cmd/fennec-terminal/main.go` dispatches `queue-service run`; `internal/queuescheduler/{scheduler,start}.go` schedules agents, `internal/agents/owner/` runs the owner; `internal/runtime/` carries agent prompts. |
+| Cloud worker / thread-service | `cmd/fennec-terminal/main.go` dispatches `thread-service run`; `internal/threadscheduler/{scheduler,start}.go` schedules agents, `internal/agents/owner/` runs the owner; `internal/runtime/` carries agent prompts. |
 | Worker computers / build admission | `internal/builddispatch/command.go`, `internal/tailnet/workers.go`; `scripts/macos-build-pool.sh` controls native build slots. |
 | Website / Cloudflare Worker | `website/app/page.tsx` and `components/`; `website/deploy/worker.js` serves site/downloads and HTTP integrations, configured by `worker.toml`. |
 | Cloud image / deployment | `cmd/fennec-cloud/main.go`, `deploy/byoc/Dockerfile`; `deploy/` holds BYOC, CI, nightly, computer and resource-guard deployment configuration. |
@@ -32,7 +32,7 @@ Commands start at repository root unless stated; these are not a per-thread chec
 
 | Scope / platform | Build | Tests / lint |
 | --- | --- | --- |
-| Daemon, CLI, queue / Linux or macOS | `make build`; `go build ./cmd/fennec-terminal` | `make test` (race), `make check` (vet, gofmt, English/localization); Linux nightly: `sh scripts/check-linux.sh`. |
+| Daemon, CLI, threads / Linux or macOS | `make build`; `go build ./cmd/fennec-terminal` | `make test` (race), `make check` (vet, gofmt, English/localization); Linux nightly: `sh scripts/check-linux.sh`. |
 | Menubar / Jarvis macOS | `make macos` | `sh scripts/check-macos.sh package`; `sh scripts/check-macos.sh platform`; WebView syntax/behavior: `make check-ui` (also Linux). |
 | Desktop / Jarvis macOS | `FENNEC_BUILD_DESKTOP=1 make macos` | `sh scripts/check-macos.sh desktop` runs `cargo test --workspace --locked`; no separate Desktop lint target in the root Makefile. |
 | iOS / Jarvis macOS | `make ios` binds Go and generates the Xcode project (not an archive); packaging: `scripts/package-testflight-ios.sh` | `bash scripts/check-ios.sh` generates/builds/tests on the dedicated simulator; shared source/localization check: `make check`. |
@@ -46,6 +46,6 @@ Commands start at repository root unless stated; these are not a per-thread chec
 - Desktop needs initialized `desktop/vendor/ghostty` and `desktop/vendor/herdr-core` submodules plus Rust and Zig 0.16; plain `make macos` does not opt into Desktop (`AGENTS.md`, `scripts/check-macos.sh`).
 - Low Jarvis CPU does not establish capacity: disk, memory and pool locks can block admission; preserve active builds and unpushed work, and consult the pool/cache/guard scripts before reclaiming space (FEN-789, FEN-829; `scripts/macos-{build-pool,ci-cache,disk-guard}.sh`).
 - iOS runtimes must support the chosen device type, simulator apps need ad-hoc signing for Keychain, and cleanup must affect only the task's dedicated simulator (FEN-828; `scripts/check-ios.sh`, `scripts/with-ios-simulator.sh`).
-- Investigating an external user's cloud computer is read-only unless separately authorized: do not modify/restart it or contact the user; use existing telemetry and record missing evidence (FEN-844, follow-ups #3526/#3528; queue knowledge `owner-stall-fen844.md`).
+- Investigating an external user's cloud computer is read-only unless separately authorized: do not modify/restart it or contact the user; use existing telemetry and record missing evidence (FEN-844, follow-ups #3526/#3528; project knowledge `owner-stall-fen844.md`).
 - Tests need an independent account/cloud runtime with `FENNEC_TEST_MODE=1`, never the user's production `shared-v1` or foreground MacBook session (FEN-697; root `AGENTS.md`).
-- Pin GitHub Actions to full commit SHAs or repository policy rejects job setup (FEN-541; queue knowledge `working-in-the-repo.md`).
+- Pin GitHub Actions to full commit SHAs or repository policy rejects job setup (FEN-541; project knowledge `working-in-the-repo.md`).

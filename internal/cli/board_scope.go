@@ -30,7 +30,7 @@ func (s *daemonServices) localBoard() board.Store {
 }
 
 // verifiedBoard is localBoard without the remembered scope: replication and
-// the queue scheduler only ever run on a board the cloud verified.
+// the thread scheduler only ever run on a board the cloud verified.
 func (s *daemonServices) verifiedBoard() board.Store {
 	store, _, _, _ := s.boardSnapshotFor(false)
 	return store
@@ -161,7 +161,7 @@ func (s *daemonServices) checkBoardScope(scope string) error {
 func (s *daemonServices) scopedBoard(scope string) (board.Store, error) {
 	store := s.localBoard()
 	if scope != "" && scope != store.Namespace {
-		return board.Store{}, &control.Fault{Code: "board_changed", Message: "The cloud computer changed; refresh the queue", Retryable: true}
+		return board.Store{}, &control.Fault{Code: "board_changed", Message: "The cloud computer changed; refresh the project", Retryable: true}
 	}
 	return store, nil
 }

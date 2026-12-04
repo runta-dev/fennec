@@ -17,7 +17,7 @@ and `number`. `stepwise` shows one field at a time.
 Thread agents send the same schema on stdin:
 
 ```sh
-fennec-terminal queue form PROJECT NUMBER AGENT SESSION < question.json
+fennec-terminal thread form PROJECT NUMBER AGENT SESSION < question.json
 ```
 
 ```json
@@ -90,7 +90,7 @@ removes expired ciphertext while keeping replay tombstones.
 The owner calls `secret_use` with message, field, and reference. A thread uses:
 
 ```sh
-fennec-terminal queue secret-use PROJECT NUMBER AGENT SESSION <<'JSON'
+fennec-terminal thread secret-use PROJECT NUMBER AGENT SESSION <<'JSON'
 {"message":42,"field":"api_key","reference":"secret:OPAQUE_REFERENCE"}
 JSON
 ```

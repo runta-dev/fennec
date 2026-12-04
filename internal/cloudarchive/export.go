@@ -51,7 +51,7 @@ type plannedSession struct {
 	files   []plannedFile
 }
 
-// Export writes the archive of home's queues (and sessions) to w.
+// Export writes the archive of home's projects (and sessions) to w.
 func Export(ctx context.Context, home string, options Options, w io.Writer) (Manifest, Trailer, error) {
 	now := time.Now
 	if options.Now != nil {
@@ -60,7 +60,7 @@ func Export(ctx context.Context, home string, options Options, w io.Writer) (Man
 	store := board.Store{Home: home, Role: "cloud"}
 	events, err := store.Journal()
 	if err != nil {
-		return Manifest{}, Trailer{}, fmt.Errorf("read queues: %w", err)
+		return Manifest{}, Trailer{}, fmt.Errorf("read projects: %w", err)
 	}
 	journal, err := json.Marshal(events)
 	if err != nil {
@@ -71,13 +71,13 @@ func Export(ctx context.Context, home string, options Options, w io.Writer) (Man
 	manifest.Counts.Bytes = int64(len(journal))
 	projects, err := store.Projects()
 	if err != nil {
-		return Manifest{}, Trailer{}, fmt.Errorf("read queues: %w", err)
+		return Manifest{}, Trailer{}, fmt.Errorf("read projects: %w", err)
 	}
 	manifest.Counts.Projects = len(projects)
 	for _, project := range projects {
 		requests, err := store.Requests(project.ID)
 		if err != nil {
-			return Manifest{}, Trailer{}, fmt.Errorf("read queue %s: %w", project.ID, err)
+			return Manifest{}, Trailer{}, fmt.Errorf("read project %s: %w", project.ID, err)
 		}
 		manifest.Counts.Requests += len(requests)
 	}

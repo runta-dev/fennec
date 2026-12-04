@@ -2428,6 +2428,7 @@ mod tests {
         };
         let working = req("working", "");
         let running = req("running", "");
+        // Legacy status from old boards (FEN-332).
         let queued = req("queued", "");
         let review = req("review", "");
         let needs_you = req("needs_you", "");

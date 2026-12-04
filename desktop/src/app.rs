@@ -44,7 +44,7 @@ mod ingestions;
 mod main_composer;
 mod nav_history;
 mod keyboard;
-mod queue_resize;
+mod list_resize;
 mod rail_resize;
 #[cfg(test)]
 mod keyboard_tests;
@@ -75,9 +75,9 @@ mod knowledge_load_tests;
 #[cfg(test)]
 mod column_layout_tests;
 #[cfg(test)]
-mod queue_motion_tests;
+mod list_motion_tests;
 #[cfg(test)]
-mod queue_resize_tests;
+mod list_resize_tests;
 #[cfg(test)]
 mod rail_resize_tests;
 #[cfg(test)]
@@ -112,8 +112,8 @@ pub(crate) enum Route {
 }
 
 /// The New project dialog's fields.
-/// FEN-195: a new queue needs only its name. Description and repository are
-/// set in the queue's settings, and the agent is picked per request.
+/// FEN-195: a new project needs only its name. Description and repository are
+/// set in the project's settings, and the agent is picked per request.
 struct NewProject {
     name: Entity<InputState>,
     /// FEN-603: Create was pressed and the board hasn't answered yet; a
@@ -191,7 +191,7 @@ pub struct FennecWindow {
     viewer_return: Option<FocusHandle>,
     viewer_refocus: bool,
     session_modal: Option<session_modal::SessionModal>,
-    /// The last-saved queue and drafts, kept across restarts (THI-121).
+    /// The last-saved project and drafts, kept across restarts (THI-121).
     local_state: local_state::Saved,
     /// FEN-296: the tab shown in the column beside a channel (saved).
     side_tab: local_state::SideTab,
@@ -240,8 +240,8 @@ pub struct FennecWindow {
     done_generation: u64,
 	local_profiles: std::collections::BTreeMap<String, local_state::Saved>,
 	local_profiles_dirty: bool,
-    /// The queue reopened from the last run, until the board confirms it exists.
-    restored_queue: Option<String>,
+    /// The project reopened from the last run, until the board confirms it exists.
+    restored_project: Option<String>,
     opening_thread_session: bool,
     notice: Option<String>,
     /// FEN-125: the rail button that grows under the pointer, as in Slack.
@@ -251,15 +251,15 @@ pub struct FennecWindow {
     model_order: model_order::ModelOrder,
     /// FEN-203: the places visited, for back and forward.
     history: nav_history::History,
-    /// Queue cards easing to a new place after their status moved them.
-    queue_glide: glide::Shared,
+    /// Request cards easing to a new place after their status moved them.
+    list_glide: glide::Shared,
     /// FEN-430: what each Sessions card and group label showed when last
     /// rendered, so one that leaves can fade out as it was.
-    queue_ghosts: std::cell::RefCell<HashMap<String, QueueGhost>>,
-    /// The queue's request list, scrolled back to its top by ⌘N (FEN-106).
-    queue_scroll: ScrollHandle,
-    pub(crate) queue_resize: queue_resize::State,
-    queue_resize_from_auto: bool,
+    list_ghosts: std::cell::RefCell<HashMap<String, ListGhost>>,
+    /// The project's request list, scrolled back to its top by ⌘N (FEN-106).
+    list_scroll: ScrollHandle,
+    pub(crate) list_resize: list_resize::State,
+    list_resize_from_auto: bool,
     /// FEN-304: dragging the sidebar's right edge.
     pub(crate) rail_resize: rail_resize::State,
     focus: FocusHandle,
@@ -458,18 +458,18 @@ impl FennecWindow {
             done_generation: 0,
 			local_profiles: Default::default(),
 			local_profiles_dirty: false,
-            restored_queue: None,
+            restored_project: None,
 		    opening_thread_session: false,
             notice: None,
             rail_hover: Default::default(),
             rail_drag: Default::default(),
             model_order: Default::default(),
             history: Default::default(),
-            queue_glide: Default::default(),
-            queue_ghosts: Default::default(),
-            queue_scroll: ScrollHandle::new(),
-            queue_resize: Default::default(),
-            queue_resize_from_auto: false,
+            list_glide: Default::default(),
+            list_ghosts: Default::default(),
+            list_scroll: ScrollHandle::new(),
+            list_resize: Default::default(),
+            list_resize_from_auto: false,
             rail_resize: Default::default(),
             focus: cx.focus_handle(),
             pending_focus: None,
@@ -513,7 +513,7 @@ impl FennecWindow {
             this.app_preferences.billing = crate::preview::billing();
             this.preview_profile(window, cx);
             this.app_preferences.dashboard_url = Some("https://dashboard.runta.com".into());
-            this.request_images.by_queue=crate::preview::request_images();
+            this.request_images.by_project=crate::preview::request_images();
             this.sessions = sessions::from_terminals(&crate::preview::terminals());
             this.shells = crate::preview::shells();
             this.activity = crate::preview::activity();
@@ -530,7 +530,7 @@ impl FennecWindow {
                             this.local = Some(core);
                         }
                         // FEN-106: no terminal opens by itself; the window
-                        // shows the queue, and terminals open from threads.
+                        // shows the project, and terminals open from threads.
                         this.follow_core(window, cx);
                         this.has_connected = true;
                         cx.notify();
@@ -737,7 +737,7 @@ impl FennecWindow {
             // follow it. Preview only; nothing is saved.
             (Some("column-width"), Some(w), _) if crate::preview::active() => {
                 if let Ok(w) = w.parse() {
-                    self.app_preferences.value.queue_width = w;
+                    self.app_preferences.value.list_width = w;
                 }
             }
             // FEN-304: the sidebar at a width (0 is the default). Preview
@@ -939,7 +939,7 @@ impl FennecWindow {
             }
             (Some("side-scroll"), Some(offset), _) if crate::preview::active() || crate::shot::background() => {
                 if let Ok(offset) = offset.parse::<f32>() {
-                    self.queue_scroll.set_offset(point(px(0.0), px(-offset)));
+                    self.list_scroll.set_offset(point(px(0.0), px(-offset)));
                     cx.notify();
                 }
             }
@@ -949,10 +949,10 @@ impl FennecWindow {
                 segment_slide::SIDE_PIN.with(|p| p.set(pos.parse().ok()));
             }
             // FEN-430 (preview only): a Sessions card's status changed, as the
-            // board would (`queue-status:<n>:<status>`, kept across polls), and
+            // board would (`request-status:<n>:<status>`, kept across polls), and
             // the list's clock held for frames of its motion
-            // (`queue-clock:freeze`, then `queue-clock:<seconds>`, `off`).
-            (Some("queue-status"), Some(n), Some(status)) if crate::preview::active() => {
+            // (`list-clock:freeze`, then `list-clock:<seconds>`, `off`).
+            (Some("request-status"), Some(n), Some(status)) if crate::preview::active() => {
                 if let (Some(project), Ok(n)) = (self.project_id(), n.parse::<u64>()) {
                     crate::preview::set_status(n, status);
                     if let Some(r) = self.requests.get_mut(&project).and_then(|all| all.iter_mut().find(|r| r.number == n)) {
@@ -961,7 +961,7 @@ impl FennecWindow {
                     cx.notify();
                 }
             }
-            (Some("queue-clock"), Some(arg), _) if crate::preview::active() => {
+            (Some("list-clock"), Some(arg), _) if crate::preview::active() => {
                 glide::hold_clock(arg);
                 cx.notify();
             }
@@ -1374,8 +1374,8 @@ impl FennecWindow {
                 if scope_changed {
                     quick_refetches = 2;
                 }
-                // The first fetches can miss the shown queue's requests (made
-                // before the computer was known, or before a queue was chosen);
+                // The first fetches can miss the shown project's requests (made
+                // before the computer was known, or before a project was chosen);
                 // fetch again now rather than in 2 s, so the window opens with
                 // them (`board_ready`). Twice at most, so failures do not spin.
                 if !ready && quick_refetches > 0 {
@@ -1432,7 +1432,7 @@ impl FennecWindow {
                     changed |= !same_shown(&p, &self.projects);
                     self.projects = p;
                 }
-                self.check_restored_queue();
+                self.check_restored_project();
                 self.warm_uncached_main_channels(cx);
             }
             Err(e) if self.projects.is_empty() => tracing::debug!("board unavailable: {e:#}"),
@@ -1504,7 +1504,7 @@ impl FennecWindow {
     }
 
     /// Whether the board has loaded far enough to draw the window as it will
-    /// look: the queues, and the shown queue's requests. main.rs keeps the window
+    /// look: the projects, and the shown project's requests. main.rs keeps the window
     /// hidden until then (briefly), so it does not open empty and fill in.
     pub(crate) fn board_ready(&self) -> bool {
         self.board_scope.is_some()
@@ -1615,17 +1615,17 @@ impl FennecWindow {
         })
     }
 
-    /// The queue request a session was launched for, as (project, number, title):
+    /// The request a session was launched for, as (project, number, title):
     /// from the board's loaded requests, or else the session's own
-    /// `fennec.queue`/`fennec.request` labels.
+    /// `fennec.project`/`fennec.request` labels.
     pub(super) fn session_request(&self, s: &Session) -> Option<(String, u64, String)> {
 		if !s.address.starts_with("cloud:") && self.board_scope.as_ref().is_none_or(|scope| scope.0 != s.board_scope) { return None; }
         self.loaded_session_request(s)
             .map(|(pid, r)| (pid.to_owned(), r.number, r.title.clone()))
             .or_else(|| {
                 s.request
-                    .filter(|_| !s.queue.is_empty())
-                    .map(|n| (s.queue.clone(), n, t("view_thread")))
+                    .filter(|_| !s.project.is_empty())
+                    .map(|n| (s.project.clone(), n, t("view_thread")))
             })
     }
 
@@ -1750,12 +1750,12 @@ impl FennecWindow {
         }
     }
 
-    /// THI-47: the queue ends a done thread's sessions (queuescheduler
+    /// THI-47: the thread scheduler ends a done thread's sessions (threadscheduler
     /// reclaim), but only after the Mac's board syncs to the cloud and the
     /// cloud's scheduler and session list catch up, so the sidebar kept the
     /// row for several seconds. End them here, the way closing the tab does,
     /// so the row goes at once. A working agent is left to finish its turn,
-    /// as the queue does; the queue ends it afterwards.
+    /// as the thread scheduler does; it ends it afterwards.
     fn end_thread_sessions(&mut self, project: &str, n: u64, window: &mut Window, cx: &mut Context<Self>) {
 		let scoped: Vec<_> = self.sessions.iter().filter(|s| s.address.starts_with("cloud:") || self.board_scope.as_ref().is_some_and(|scope| scope.0 == s.board_scope)).cloned().collect();
         for key in thread_sessions_to_end(&scoped, project, n) {
@@ -2177,7 +2177,7 @@ impl FennecWindow {
         };
         let address = key.clone();
         let root = self.layout.members.get(&key).or_else(|| self.sessions.iter().find(|s| s.address == key));
-        let thread = root.filter(|s| !s.queue.is_empty()).and_then(|s| s.request.map(|number| (board::Scope(s.board_scope.clone()), s.queue.clone(), number, s.name.clone())));
+        let thread = root.filter(|s| !s.project.is_empty()).and_then(|s| s.request.map(|number| (board::Scope(s.board_scope.clone()), s.project.clone(), number, s.name.clone())));
         let remote_name = if remote {
             root.map(|s| s.name.clone())
         } else {
@@ -2432,7 +2432,7 @@ impl FennecWindow {
     }
 
     fn open_new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t("name_queue")));
+        let name = cx.new(|cx| InputState::new(window, cx).placeholder(t("name_project")));
         name.read(cx).focus_handle(cx).focus(window, cx);
         let enter = cx.subscribe_in(&name, window, |this, _, ev: &InputEvent, window, cx| {
             if let InputEvent::PressEnter { .. } = ev {
@@ -2482,7 +2482,7 @@ impl FennecWindow {
                         this.projects.push(p.clone());
                         this.go(Route::Project(p.id), window, cx);
                     }
-                    Err(_) => this.say(t("create_queue_failed"), cx),
+                    Err(_) => this.say(t("create_project_failed"), cx),
                 }
                 cx.notify();
             });
@@ -2623,17 +2623,17 @@ impl FennecWindow {
         let frame_at = glide::now();
         // FEN-430: Reduce motion switches at once; a card changing group is
         // lifted over the others unless something covers the list.
-        self.queue_glide
+        self.list_glide
             .borrow_mut()
             .frame(ui::reduce_motion(), !self.covers_panes());
-        let appear = |key: &str| self.queue_glide.borrow_mut().appear(&glide_scope, key, frame_at);
+        let appear = |key: &str| self.list_glide.borrow_mut().appear(&glide_scope, key, frame_at);
         if crate::shot::measuring_list() {
             let visible = sessions && !sliding && project_in >= 0.99
                 && shown.iter().take(3).all(|request| appear(&format!("req-{}", request.number)) >= 0.99);
             crate::shot::measure_list_rows(&p.id, &shown, visible);
         }
         let mut live: HashSet<String> = HashSet::new();
-        let mut snapshots: HashMap<String, QueueGhost> = HashMap::new();
+        let mut snapshots: HashMap<String, ListGhost> = HashMap::new();
         let cards = shown.iter().enumerate().map(|(index, r)| {
             let n = r.number;
             let card_key = format!("req-{n}");
@@ -2646,7 +2646,7 @@ impl FennecWindow {
                 .child(card)
                 .when(!last, |d| d.child(Self::card_hairline()));
             live.insert(card_key.clone());
-            snapshots.insert(card_key.clone(), QueueGhost::Card { request: (*r).clone(), done: just_done });
+            snapshots.insert(card_key.clone(), ListGhost::Card { request: (*r).clone(), done: just_done });
             let first = index == 0 || shown[index - 1].status != r.status;
             let header = first.then(|| {
                 let header_key = format!("group-{}", r.status);
@@ -2656,21 +2656,21 @@ impl FennecWindow {
                 // with no state or redraw of its own. FEN-430: a new number
                 // rolls in over the old one.
                 let count = shown[index..].iter().take_while(|s| s.status == r.status).count();
-                let roll = self.queue_glide.borrow_mut().count(&glide_scope, &header_key, count, frame_at);
+                let roll = self.list_glide.borrow_mut().count(&glide_scope, &header_key, count, frame_at);
                 live.insert(header_key.clone());
-                snapshots.insert(header_key.clone(), QueueGhost::Label {
+                snapshots.insert(header_key.clone(), ListGhost::Label {
                     status: r.status.clone(),
                     count,
                     top: if index == 0 { 0.0 } else { SIDE_LIST_TOP },
                 });
                 glide::glided(
-                    &self.queue_glide,
+                    &self.list_glide,
                     header_key.clone(),
                     Self::group_label(&r.status, count, roll, if index == 0 { 0.0 } else { SIDE_LIST_TOP }).opacity(appear(&header_key)),
                 )
                 .into_any_element()
             });
-            (header, glide::glided(&self.queue_glide, card_key, card).group(r.status.clone()).into_any_element())
+            (header, glide::glided(&self.list_glide, card_key, card).group(r.status.clone()).into_any_element())
         })
         .collect::<Vec<_>>();
         // FEN-318: each group (Needs you, In review, Running, ...) is a block
@@ -2699,20 +2699,20 @@ impl FennecWindow {
         // FEN-430: what left the list (a thread done or gone, a group
         // emptied) fades out where it was, under the cards gliding into its
         // slot.
-        let leaving = self.queue_glide.borrow_mut().leaving(&glide_scope, &live, frame_at);
+        let leaving = self.list_glide.borrow_mut().leaving(&glide_scope, &live, frame_at);
         let ghosts = {
-            let mut kept = self.queue_ghosts.borrow_mut();
+            let mut kept = self.list_ghosts.borrow_mut();
             let ghosts: Vec<AnyElement> = leaving
                 .iter()
                 .filter_map(|l| {
                     let ghost = kept.get(&l.key)?;
-                    let inset = if matches!(ghost, QueueGhost::Card { .. }) { CARD_INSET } else { 0.0 };
+                    let inset = if matches!(ghost, ListGhost::Card { .. }) { CARD_INSET } else { 0.0 };
                     let content = match ghost {
-                        QueueGhost::Card { request, done: true } => self.done_row(&p.key, request).into_any_element(),
-                        QueueGhost::Card { request, done: false } => {
+                        ListGhost::Card { request, done: true } => self.done_row(&p.key, request).into_any_element(),
+                        ListGhost::Card { request, done: false } => {
                             self.session_card(p, request, 1.0, false, false, now, cx)
                         }
-                        QueueGhost::Label { status, count, top } => Self::group_label(status, *count, None, *top).into_any_element(),
+                        ListGhost::Label { status, count, top } => Self::group_label(status, *count, None, *top).into_any_element(),
                     };
                     Some(
                         div()
@@ -2730,13 +2730,13 @@ impl FennecWindow {
             kept.extend(snapshots);
             ghosts
         };
-        if self.queue_glide.borrow().fading() {
+        if self.list_glide.borrow().fading() {
             window.request_animation_frame();
         }
         v_flex()
             .relative()
-            .debug_selector(|| "queue-column".into())
-            .w(px(self.queue_width(window)))
+            .debug_selector(|| "list-column".into())
+            .w(px(self.list_width(window)))
             .min_w_0()
             .h_full()
             .flex_none()
@@ -2756,7 +2756,7 @@ impl FennecWindow {
                     .flex_1()
                     .min_h_0()
                     .overflow_y_scroll()
-                    .track_scroll(&self.queue_scroll)
+                    .track_scroll(&self.list_scroll)
                     .px(px(14.0))
                     .pb(px(14.0))
                     .child(
@@ -2810,7 +2810,7 @@ impl FennecWindow {
                                         .relative()
                                         .w_full()
                                         .children(ghosts)
-                                        .child(glide::origin(&self.queue_glide, glide_scope))
+                                        .child(glide::origin(&self.list_glide, glide_scope))
                                         .children(cards),
                                 )
                                 .into_any_element()
@@ -2828,7 +2828,7 @@ impl FennecWindow {
                     }),
                     ),
             )
-            .child(self.queue_resize_handle(cx))
+            .child(self.list_resize_handle(cx))
             // FEN-318: the hovered card's whole summary, left of the column.
             .when(!sessions, |d| {
                 computer::occlude(None, window);
@@ -3330,8 +3330,8 @@ impl Render for FennecWindow {
         }
         if !matches!(route, Some(Route::Project(_))) {
             computer::retain(&[]);
-            // Hidden meanwhile: the queue's cards are placed at once when it shows again.
-            self.queue_glide.borrow_mut().reset();
+            // Hidden meanwhile: the list's cards are placed at once when it shows again.
+            self.list_glide.borrow_mut().reset();
         } else if self.channel_covered() {
             computer::hide_inline();
         }
@@ -3349,7 +3349,7 @@ impl Render for FennecWindow {
                 // final width (an opening pane's place is kept by a spacer in
                 // the channel's color) and the pane moves over it.
                 let slide = screen_motion::side(screen_now);
-                let queue_width = self.queue_width(window);
+                let list_width = self.list_width(window);
                 h_flex()
                     .relative()
                     .flex_1()
@@ -3369,31 +3369,31 @@ impl Render for FennecWindow {
                     )
                     .when(!self.side_hidden && slide.is_none(), |d| {
                         let style = StyleRefinement::default()
-                            .w(px(queue_width))
+                            .w(px(list_width))
                             .min_w_0()
                             .h_full()
                             .flex_none();
-                        d.child(self.pane(motion_layer::PaneId::Queue, style, cx))
+                        d.child(self.pane(motion_layer::PaneId::List, style, cx))
                     })
                     .when_some(slide, |d, slide| {
                         let out = slide.out(screen_now).unwrap_or(0.0);
                         let style = StyleRefinement::default().size_full();
                         d.when(slide.opening(), |d| {
-                            d.child(div().w(px(queue_width)).h_full().flex_none().bg(c("background")))
+                            d.child(div().w(px(list_width)).h_full().flex_none().bg(c("background")))
                         })
                         .child(
                             div()
                                 .absolute()
                                 .top_0()
                                 .bottom_0()
-                                .w(px(queue_width))
-                                .right(px(-queue_width * out))
-                                .child(self.pane(motion_layer::PaneId::Queue, style, cx)),
+                                .w(px(list_width))
+                                .right(px(-list_width * out))
+                                .child(self.pane(motion_layer::PaneId::List, style, cx)),
                         )
                     })
                     .into_any_element()
                 }
-                None => self.no_queue(window, cx),
+                None => self.no_project(window, cx),
             },
             Some(Route::Session(a)) => {
                 let a = a.clone();
@@ -3419,7 +3419,7 @@ impl Render for FennecWindow {
                     None => empty(),
                 }
             }
-            None => self.no_queue(window, cx),
+            None => self.no_project(window, cx),
         };
         // FEN-392: menus and dialogs draw their spinners in place: the
         // motion layer is painted under them.
@@ -3493,20 +3493,20 @@ impl Render for FennecWindow {
             .capture_action(cx.listener(|this,action:&ShellAction,window,cx|{
                 if matches!(action.id(),"terminal.paste"|"terminal.paste_image")&&this.paste_request_image(window,cx){cx.stop_propagation();}
             }))
-            .on_drag_move::<queue_resize::QueueDrag>(cx.listener(Self::drag_queue))
-            .on_drop(cx.listener(|this,_:&queue_resize::QueueDrag,window,cx|this.finish_queue_resize(window,cx)))
+            .on_drag_move::<list_resize::ListDrag>(cx.listener(Self::drag_list))
+            .on_drop(cx.listener(|this,_:&list_resize::ListDrag,window,cx|this.finish_list_resize(window,cx)))
             .on_drag_move::<rail_resize::RailResizeDrag>(cx.listener(Self::drag_rail))
             .on_drop(cx.listener(|this,_:&rail_resize::RailResizeDrag,window,cx|this.finish_rail_resize(window,cx)))
-            // FEN-281: a queue dragged off the rail goes back to its place.
+            // FEN-281: a project dragged off the rail goes back to its place.
             .on_drop(cx.listener(|this, _: &rail::ProjectDrag, _, cx| this.cancel_project_drag(cx)))
             // FEN-650: so does a model dragged off its list in Settings.
             .on_drop(cx.listener(|this, _: &model_order::ModelDrag, _, cx| this.cancel_model_drag(cx)))
             // FEN-866: so does an OKR objective dragged off the OKR tree.
             .on_drop(cx.listener(|this, _: &agenda::OkrObjectiveDrag, _, cx| this.cancel_okr_objective_drag(cx)))
             .capture_any_mouse_up(cx.listener(|this,event:&MouseUpEvent,window,cx| {
-                if event.button==MouseButton::Left {this.finish_queue_resize(window,cx);this.finish_rail_resize(window,cx);}
+                if event.button==MouseButton::Left {this.finish_list_resize(window,cx);this.finish_rail_resize(window,cx);}
             }))
-            .on_mouse_up_out(MouseButton::Left,cx.listener(|this,_,window,cx|{this.finish_queue_resize(window,cx);this.finish_rail_resize(window,cx);}))
+            .on_mouse_up_out(MouseButton::Left,cx.listener(|this,_,window,cx|{this.finish_list_resize(window,cx);this.finish_rail_resize(window,cx);}))
             // ⌘K (Ctrl-K elsewhere) goes to search; Esc there clears it.
             .on_key_down(cx.listener(|this, e: &KeyDownEvent, window, cx| {
                 if this.image_viewer_key(&e.keystroke.key, cx) {
@@ -3517,7 +3517,7 @@ impl Render for FennecWindow {
                 }
                 let k = &e.keystroke;
                 if k.key == "escape" && cx.has_active_drag() {
-                    this.cancel_queue_resize(window,cx);
+                    this.cancel_list_resize(window,cx);
                     this.cancel_rail_resize(window,cx);
                     this.cancel_okr_objective_drag(cx);
                     cx.stop_active_drag(window);
@@ -3671,7 +3671,7 @@ const CARD_INSET: f32 = 4.0;
 
 /// FEN-430: a Sessions list item as last rendered, drawn fading out once it
 /// leaves the list.
-enum QueueGhost {
+enum ListGhost {
     /// A card; `done` is the one-line "✓ Done" row (FEN-338).
     Card { request: Request, done: bool },
     /// A group's label and its count, with its original spacing above.
