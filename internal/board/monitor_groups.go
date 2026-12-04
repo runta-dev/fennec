@@ -43,6 +43,8 @@ func monitorService(w Watcher) (string, string) {
 		return "google-account", "Google Account"
 	case "notion-monitor":
 		return "notion", "Notion"
+	case "fennec-analytics":
+		return "fennec-analytics", "Fennec Analytics"
 	}
 	if w.Connection != "" || len(w.ConnectionParts) > 0 {
 		return w.Name, w.Title
@@ -99,16 +101,24 @@ func (list IngestionList) groupIntegrations() IngestionList {
 	for index := range list.Integrations {
 		group := &list.Integrations[index]
 		eventState := "disconnected"
+		eventsApplicable := false
 		for _, status := range list.Ingestions {
 			if !slices.Contains(group.Members, status.Name) {
 				continue
 			}
+			if list.Faces[status.Name].Events == "not_applicable" {
+				continue
+			}
+			eventsApplicable = true
 			if status.Health == "ok" && eventState != "error" {
 				eventState = "connected"
 			}
 			if status.Health == "down" || status.Health == "suspicious" {
 				eventState = "error"
 			}
+		}
+		if !eventsApplicable && len(group.Members) > 0 {
+			eventState = "not_applicable"
 		}
 		tools := integrationcatalog.Tools(group.ID)
 		toolState := "disconnected"

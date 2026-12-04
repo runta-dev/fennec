@@ -68,10 +68,10 @@ func TestIntegrationGuidesRedacted(t *testing.T) {
 		}
 		return nil
 	})
-	if err != nil || count != 8 {
+	if err != nil || count != 9 {
 		t.Fatalf("embedded inventory: %d files, %v", count, err)
 	}
-	t.Logf("checked %d embedded files: one skill and seven service references", count)
+	t.Logf("checked %d embedded files: one skill and eight service references", count)
 }
 
 func TestIntegrationRedactionDetectsLeaks(t *testing.T) {
@@ -94,10 +94,10 @@ func TestIntegrationKnowledgeNewProject(t *testing.T) {
 	store, project := setup(t)
 	tools := Tools{Store: store, Project: project.ID, Author: "test"}
 	list, err := tools.Call("knowledge", json.RawMessage(`{"action":"list","query":"builtin/integrations"}`))
-	if err != nil || strings.Count(list, integrationPrefix) != 8 || strings.Contains(list, "No note") {
+	if err != nil || strings.Count(list, integrationPrefix) != 9 || strings.Contains(list, "No note") {
 		t.Fatalf("fresh project catalog: %q, %v", list, err)
 	}
-	for _, name := range []string{"SKILL.md", "references/discord.md", "references/linear.md", "references/notion.md", "references/github.md", "references/google-account.md", "references/google-docs.md", "references/email.md"} {
+	for _, name := range []string{"SKILL.md", "references/discord.md", "references/linear.md", "references/notion.md", "references/github.md", "references/google-account.md", "references/google-docs.md", "references/email.md", "references/fennec-analytics.md"} {
 		args, _ := json.Marshal(map[string]string{"action": "read", "id": integrationPrefix + name})
 		text, err := tools.Call("knowledge", args)
 		if err != nil || len(text) < 100 {

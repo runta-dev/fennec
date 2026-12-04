@@ -580,6 +580,8 @@ type WatcherFace struct {
 	// state (connected, reauth, disconnected, error) when applicable (FEN-555).
 	Connection     string `json:"connection,omitempty"`
 	ConnectionNote string `json:"connection_note,omitempty"`
+	// Events is "not_applicable" when the integration has no event push (FEN-882).
+	Events string `json:"events,omitempty"`
 	// ConnectionParts: which parts work and which await login (FEN-689).
 	ConnectionParts []ConnectionPart `json:"connection_parts,omitempty"`
 }
@@ -634,7 +636,7 @@ func (l IngestionList) withFaces(f WatcherFile, scripts bool) IngestionList {
 			icon = ""
 		}
 		service, serviceTitle := monitorService(*w)
-		face := WatcherFace{Service: service, ServiceTitle: serviceTitle, What: w.What, Icon: icon, State: w.State, Connection: w.Connection, ConnectionNote: w.ConnectionNote, ConnectionParts: w.ConnectionParts}
+		face := WatcherFace{Service: service, ServiceTitle: serviceTitle, What: w.What, Icon: icon, State: w.State, Connection: w.Connection, ConnectionNote: w.ConnectionNote, Events: w.Events, ConnectionParts: w.ConnectionParts}
 		if scripts {
 			switch w.Watch.Kind {
 			case WatchCommand:

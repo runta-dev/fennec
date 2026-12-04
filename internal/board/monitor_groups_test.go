@@ -75,3 +75,19 @@ func TestIntegrationPartsMergeConservatively(t *testing.T) {
 		t.Fatalf("parts: %+v", parts)
 	}
 }
+
+func TestIntegrationEventsNotApplicableAndAnalyticsTools(t *testing.T) {
+	list := IngestionList{Ingestions: []ingestion.Status{{Name: "fennec-analytics", Health: "ok"}}, Faces: map[string]WatcherFace{
+		"fennec-analytics": {Service: "fennec-analytics", ServiceTitle: "Fennec Analytics", Connection: "connected", Events: "not_applicable"},
+	}}.groupIntegrations()
+	if len(list.Integrations) != 1 {
+		t.Fatalf("integrations: %+v", list.Integrations)
+	}
+	parts := list.Integrations[0].Parts
+	if parts.Credentials.State != "connected" || parts.Events.State != "not_applicable" || parts.Tools.State != "connected" {
+		t.Fatalf("parts: %+v", parts)
+	}
+	if len(parts.Tools.Items) != 4 || parts.Tools.Items[0] != "analytics status" {
+		t.Fatalf("tools: %+v", parts.Tools.Items)
+	}
+}

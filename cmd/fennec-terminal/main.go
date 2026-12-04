@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fennec/internal/agents/owner"
 	"fennec/internal/agylog"
+	"fennec/internal/analytics"
 	"fennec/internal/board"
 	"fennec/internal/builddispatch"
 	"fennec/internal/chatlog"
@@ -249,6 +250,11 @@ func run() (int, error) {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 		defer stop()
 		return 0, github.Command(ctx, os.Args[2:], os.Stdout)
+	}
+	if len(os.Args) >= 2 && os.Args[1] == "analytics" {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer stop()
+		return 0, analytics.Command(ctx, home, os.Args[2:], os.Stdin, os.Stdout)
 	}
 	// Email Monitor and approved-reply sender (FEN-715).
 	if len(os.Args) >= 2 && os.Args[1] == "email" {

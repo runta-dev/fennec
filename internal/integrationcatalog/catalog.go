@@ -11,6 +11,8 @@ func Tools(service string) []string {
 		return []string{"notion read", "notion search"}
 	case "github":
 		return []string{"github issue", "github pr"}
+	case "fennec-analytics":
+		return []string{"analytics status", "analytics events", "analytics users", "analytics sql"}
 	default:
 		return nil
 	}

@@ -80,6 +80,7 @@
     "desktop.integration_tools": {"en-US": "Tools", "zh-CN": "工具"},
     "desktop.integration_tools_available": {"en-US": "Fennec can use these tools directly", "zh-CN": "Fennec 可直接使用这些工具"},
     "desktop.integration_active": {"en-US": "Active", "zh-CN": "已启用"},
+    "desktop.integration_not_applicable": {"en-US": "Not applicable", "zh-CN": "不适用"},
     "desktop.integration_unavailable": {"en-US": "Unavailable", "zh-CN": "不可用"},
     "desktop.rail_sessions": {"en-US": "Sessions", "zh-CN": "会话"},
     "desktop.rail_local_terminal": {"en-US": "Local Terminal", "zh-CN": "本地终端"},

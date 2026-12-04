@@ -930,11 +930,19 @@ impl FennecWindow {
             if !group.face.connection_note.trim().is_empty() {
                 credentials = credentials.child(para(group.face.connection_note.clone()));
             }
-            let mut events = v_flex().gap(px(14.0)).child(para(t(if group.parts.events.state == "connected" { "integration_active" } else { "integration_unavailable" })));
+            let events_label = match group.parts.events.state.as_str() {
+                "connected" => "integration_active",
+                "not_applicable" => "integration_not_applicable",
+                _ => "integration_unavailable",
+            };
+            let mut events = v_flex().gap(px(14.0)).child(para(t(events_label)));
             for (member_index, (name, detail)) in details.iter().enumerate() {
                 let Some(feed) = self.ingestion_feeds.get(&m.project) else { continue };
                 let Some(status) = feed.ingestions.iter().find(|status| &status.name == name) else { continue };
                 credentials = credentials.child(self.routine_card(&m.project, status, feed.faces.get(name), false, false, false, None, cx));
+                if group.parts.events.state == "not_applicable" {
+                    continue;
+                }
                 if let Some(detail) = detail {
                     let rows = event_rows(&detail.status, &detail.events);
                     if rows.is_empty() { events = events.child(para(t("ingestion_woke_none"))); }

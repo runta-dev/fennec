@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"fennec/internal/analytics"
 	"fennec/internal/discord"
 	"fennec/internal/github"
 	"fennec/internal/linear"
@@ -98,6 +99,36 @@ func Call(ctx context.Context, home, service, action string, params map[string]a
 			return client.Read(ctx, text(params, "repo"), number(params, "number"), boolean(params, "pull"))
 		case "list", "search":
 			return client.List(ctx, text(params, "repo"), text(params, "query"), number(params, "limit"), boolean(params, "pull"))
+		}
+	case "fennec-analytics", "analytics":
+		client, err := analytics.Load(analytics.DefaultConfigPath(home))
+		if err != nil {
+			return nil, err
+		}
+		opts := analytics.QueryOptions{
+			Env:      text(params, "env"),
+			Days:     number(params, "days"),
+			From:     text(params, "from"),
+			To:       text(params, "to"),
+			Platform: text(params, "platform"),
+			Client:   text(params, "client"),
+			Channel:  text(params, "channel"),
+			Event:    text(params, "event"),
+			Limit:    number(params, "limit"),
+		}
+		switch action {
+		case "status":
+			return client.Status(ctx)
+		case "events", "list":
+			return client.Events(ctx, opts)
+		case "users":
+			return client.Users(ctx, opts)
+		case "sql", "read":
+			q := text(params, "sql")
+			if q == "" {
+				q = text(params, "query")
+			}
+			return client.SQL(ctx, q)
 		}
 	default:
 		return nil, fmt.Errorf("integration %q is not supported", service)

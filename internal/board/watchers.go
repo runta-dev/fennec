@@ -336,6 +336,9 @@ type Watcher struct {
 	// connected, reauth, disconnected, or error; empty for non-external tasks.
 	Connection     string `json:"connection,omitempty"`
 	ConnectionNote string `json:"connection_note,omitempty"`
+	// Events is an optional integration event-delivery declaration (FEN-882):
+	// "not_applicable" marks credential-only integrations that do not push events.
+	Events string `json:"events,omitempty"`
 	// ConnectionParts split a service whose parts connect separately
 	// (FEN-689), e.g. Discord's bot online while personal DMs await login;
 	// Connection is then derived from them.
