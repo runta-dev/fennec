@@ -31,9 +31,12 @@ enum Theme {
         RoundedRectangle(cornerRadius: controlRadius(for: size), style: .continuous)
     }
 
+    /// Circular controls keep equal dimensions and a fully round pressed state.
+    static func circularControlShape() -> Circle { Circle() }
+
     /// Send buttons intentionally stay circular, including their pressed state.
     /// Do not replace this with controlShape in rounded-control sweeps (FEN-797, #3293).
-    static func sendShape() -> Circle { Circle() }
+    static func sendShape() -> Circle { circularControlShape() }
 }
 
 extension Color {
@@ -101,6 +104,16 @@ struct PrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(Theme.onPrimary)
             .background(Theme.primary, in: Capsule())
             .opacity(configuration.isPressed ? 0.8 : 1)
+    }
+}
+
+struct CircularDismissButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .frame(width: 28, height: 28)
+            .background(Color.primary.opacity(configuration.isPressed ? 0.12 : 0), in: Theme.circularControlShape())
+            .contentShape(Theme.circularControlShape())
+            .hoverEffect(.highlight)
     }
 }
 

@@ -340,6 +340,7 @@ struct RoutineChannelView: View {
                         Text(channelPlainText(replying.body)).font(.caption).lineLimit(2)
                         Spacer()
                         Button { self.replying = nil } label: { Image(systemName: "xmark") }
+                            .buttonStyle(CircularDismissButtonStyle())
                             .accessibilityLabel(L10n.text("desktop.cancel"))
                     }.padding(.horizontal)
                 }

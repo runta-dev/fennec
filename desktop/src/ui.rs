@@ -895,10 +895,14 @@ pub fn round_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
         .justify_center()
 }
 
-/// Send buttons intentionally stay circular, including hover and press.
-/// Do not route them through the rounded-control sweep (FEN-797, #3293).
-pub fn send_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
+/// Circular controls keep a fixed square hit area and a fully round hover/press.
+/// Send and composer quote dismissal intentionally use this exception (FEN-797).
+pub fn circular_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
     round_shape(id, size).rounded_full()
+}
+
+pub fn send_shape(id: impl Into<ElementId>, size: f32) -> Stateful<Div> {
+    circular_shape(id, size)
 }
 
 fn icon_button_sized(id: impl Into<ElementId>, name: &str, glyph_size: f32) -> Stateful<Div> {

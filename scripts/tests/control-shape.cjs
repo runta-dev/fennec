@@ -18,6 +18,12 @@ const composer = fs.readFileSync('desktop/src/app/main_composer.rs', 'utf8');
 assert.match(composer, /ui::send_shape\("main-send"/, 'main composer send keeps its circular exception');
 const desktopForm = fs.readFileSync('desktop/src/app/main_channel/forms.rs', 'utf8');
 assert.match(desktopForm, /ui::send_shape\(/, 'form send keeps its circular exception');
+const composerQuote = fs.readFileSync('desktop/src/app/main_channel/quote.rs', 'utf8');
+assert.match(composerQuote, /ui::circular_shape\("main-reply-cancel", 20\.0\)/, 'composer quote dismiss has a circular hover');
+const desktopUI = fs.readFileSync('desktop/src/ui.rs', 'utf8');
+assert.match(desktopUI, /pub fn circular_shape[\s\S]*?\.rounded_full\(\)/, 'shared circular controls are fully round');
+const iosRoutine = fs.readFileSync('ios/Fennec/Projects/RoutinesView.swift', 'utf8');
+assert.match(iosRoutine, /\.buttonStyle\(CircularDismissButtonStyle\(\)\)/, 'iOS quote dismiss uses the shared circular style');
 for (const file of ['ios/Fennec/Views/ChatView.swift', 'ios/Fennec/Projects/NewRequestView.swift', 'ios/Fennec/Projects/RequestThreadView.swift', 'ios/Fennec/Projects/MessageFormView.swift']) {
   const source = fs.readFileSync(file, 'utf8');
   assert.match(source, /Theme\.sendShape\(\)/, `${file} keeps circular send`);

@@ -225,19 +225,13 @@ impl FennecWindow {
     pub(crate) fn composer_quote(&self, cx: &Context<Self>) -> Option<AnyElement> {
         let q = self.main.replying.as_ref()?;
         let id = q.id;
-        let dismiss = div()
-            .id("main-reply-cancel")
+        let dismiss = ui::circular_shape("main-reply-cancel", 20.0)
             .debug_selector(|| "main-reply-cancel".into())
             .absolute()
             .right(px(4.0))
             .top(px(0.0))
             .bottom(px(0.0))
             .my_auto()
-            .size(px(20.0))
-            .rounded(px(ui::control_radius(20.0)))
-            .flex()
-            .items_center()
-            .justify_center()
             .cursor_pointer()
             .hover(|s| s.bg(c("f_text").opacity(0.06)))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
