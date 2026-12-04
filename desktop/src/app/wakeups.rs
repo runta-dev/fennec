@@ -247,10 +247,13 @@ impl FennecWindow {
     }
 
     fn wakeups_heatmap(&self, feed: &WakeupsFeed, dark: bool) -> AnyElement {
-        let total_label = if feed.total == 1 {
+        let total_24h = feed
+            .total_24h
+            .unwrap_or_else(|| heatmap_last_24h_total(&feed.heatmap));
+        let total_label = if total_24h == 1 {
             t("wakeups_total_one")
         } else {
-            tf("wakeups_total", &[("n", &feed.total.to_string())])
+            tf("wakeups_total", &[("n", &total_24h.to_string())])
         };
         let today = Local::now().date_naive();
         let day_count = feed.heatmap.len();
@@ -993,19 +996,41 @@ fn heat_level(count: u32, max_hour: u32) -> u8 {
     }
 }
 
+fn heatmap_last_24h_total(heatmap: &[crate::board::WakeHeatmapDay]) -> u32 {
+    use chrono::Timelike;
+    let current_hour = Local::now().hour() as usize;
+    let mut sum = 0u32;
+    if let Some(today) = heatmap.last() {
+        for h in 0..=current_hour.min(23) {
+            if let Some(cell) = today.hours.get(h) {
+                sum += cell.count;
+            }
+        }
+    }
+    if heatmap.len() >= 2 && current_hour < 23 {
+        let yesterday = &heatmap[heatmap.len() - 2];
+        for h in (current_hour + 1)..24 {
+            if let Some(cell) = yesterday.hours.get(h) {
+                sum += cell.count;
+            }
+        }
+    }
+    sum
+}
+
 fn heat_color(level: u8, dark: bool) -> Hsla {
-    let accent = c("orange");
+    // Pale yellow (fewest) → deep, dark saturated amber-orange (most) in both themes.
     match (level, dark) {
         (0, true) => c("f_text").opacity(0.045),
-        (1, true) => accent.opacity(0.22),
-        (2, true) => accent.opacity(0.42),
-        (3, true) => accent.opacity(0.68),
-        (_, true) => accent.opacity(0.95),
+        (1, true) => rgb(0xDEC98F).into(),
+        (2, true) => rgb(0xE2AC48).into(),
+        (3, true) => rgb(0xD67916).into(),
+        (_, true) => rgb(0x9C460B).into(),
         (0, false) => c("f_text").opacity(0.05),
-        (1, false) => accent.opacity(0.20),
-        (2, false) => accent.opacity(0.42),
-        (3, false) => accent.opacity(0.70),
-        (_, false) => accent,
+        (1, false) => rgb(0xFCE8B2).into(),
+        (2, false) => rgb(0xF5C25C).into(),
+        (3, false) => rgb(0xE6841A).into(),
+        (_, false) => rgb(0xA84A08).into(),
     }
 }
 

@@ -75,6 +75,7 @@ type WakeHeatmapDay struct {
 type WakeupsResponse struct {
 	Days       int              `json:"days"`
 	Total      int              `json:"total"`
+	Total24h   int              `json:"total_24h"`
 	MaxHour    int              `json:"max_hour"`
 	TZOffset   int              `json:"tz_offset"`
 	Heatmap    []WakeHeatmapDay `json:"heatmap,omitempty"`
@@ -196,6 +197,13 @@ func (s Store) Wakeups(project string, tzOffsetMinutes int, before time.Time, li
 		Days:     windowDays,
 		TZOffset: tzOffsetMinutes,
 		Events:   []WakeRecord{},
+	}
+
+	cutoff24h := nowLocal.Add(-24 * time.Hour).UTC()
+	for _, rec := range records {
+		if !rec.At.Before(cutoff24h) {
+			resp.Total24h++
+		}
 	}
 
 	if includeHeatmap {

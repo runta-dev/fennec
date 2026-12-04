@@ -1854,6 +1854,8 @@ pub struct WakeHeatmapDay {
 pub struct WakeupsFeed {
     pub days: u32,
     pub total: u32,
+    #[serde(default)]
+    pub total_24h: Option<u32>,
     pub max_hour: u32,
     pub tz_offset: i32,
     pub heatmap: Vec<WakeHeatmapDay>,

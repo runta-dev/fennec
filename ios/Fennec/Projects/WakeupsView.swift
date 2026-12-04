@@ -34,6 +34,7 @@ struct WakeHeatmapDay: Decodable, Hashable {
 struct WakeupsFeed: Decodable {
     var days: Int?
     var total: Int?
+    var total24h: Int?
     var maxHour: Int?
     var tzOffset: Int?
     var heatmap: [WakeHeatmapDay]?
@@ -43,6 +44,7 @@ struct WakeupsFeed: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case days, total, heatmap, events
+        case total24h = "total_24h"
         case maxHour = "max_hour"
         case tzOffset = "tz_offset"
         case nextBefore = "next_before"
@@ -169,8 +171,8 @@ struct WakeupsView: View {
 
     @ViewBuilder
     private func heatmapSection(_ feed: WakeupsFeed) -> some View {
-        let total = feed.total ?? 0
         let days = feed.heatmap ?? []
+        let total = feed.total24h ?? heatmapLast24hTotal(days)
         let mergedBuckets: [[WakeHeatmapHour]] = days.map { day in
             (0..<6).map { slot in
                 mergeHourRange(day.hours, start: slot * 4, end: slot * 4 + 4)
@@ -576,19 +578,37 @@ struct WakeupsView: View {
         return 4
     }
 
+    private func heatmapLast24hTotal(_ days: [WakeHeatmapDay]) -> Int {
+        let currentHour = Calendar.current.component(.hour, from: Date())
+        var sum = 0
+        if let today = days.last {
+            for h in 0...min(currentHour, 23) where h < today.hours.count {
+                sum += today.hours[h].count ?? 0
+            }
+        }
+        if days.count >= 2 && currentHour < 23 {
+            let yesterday = days[days.count - 2]
+            for h in (currentHour + 1)..<24 where h < yesterday.hours.count {
+                sum += yesterday.hours[h].count ?? 0
+            }
+        }
+        return sum
+    }
+
     private func heatColor(level: Int) -> Color {
+        // Pale yellow (fewest) → deep, dark saturated amber-orange (most) in both themes.
         let dark = colorScheme == .dark
         switch (level, dark) {
         case (0, true): return Theme.fg.opacity(0.05)
-        case (1, true): return Theme.accent.opacity(0.22)
-        case (2, true): return Theme.accent.opacity(0.42)
-        case (3, true): return Theme.accent.opacity(0.68)
-        case (_, true): return Theme.accent.opacity(0.95)
+        case (1, true): return Color(red: 0xDE / 255.0, green: 0xC9 / 255.0, blue: 0x8F / 255.0)
+        case (2, true): return Color(red: 0xE2 / 255.0, green: 0xAC / 255.0, blue: 0x48 / 255.0)
+        case (3, true): return Color(red: 0xD6 / 255.0, green: 0x79 / 255.0, blue: 0x16 / 255.0)
+        case (_, true): return Color(red: 0x9C / 255.0, green: 0x46 / 255.0, blue: 0x0B / 255.0)
         case (0, false): return Theme.fg.opacity(0.05)
-        case (1, false): return Theme.accent.opacity(0.20)
-        case (2, false): return Theme.accent.opacity(0.42)
-        case (3, false): return Theme.accent.opacity(0.70)
-        case (_, false): return Theme.accent
+        case (1, false): return Color(red: 0xFC / 255.0, green: 0xE8 / 255.0, blue: 0xB2 / 255.0)
+        case (2, false): return Color(red: 0xF5 / 255.0, green: 0xC2 / 255.0, blue: 0x5C / 255.0)
+        case (3, false): return Color(red: 0xE6 / 255.0, green: 0x84 / 255.0, blue: 0x1A / 255.0)
+        case (_, false): return Color(red: 0xA8 / 255.0, green: 0x4A / 255.0, blue: 0x08 / 255.0)
         }
     }
 
