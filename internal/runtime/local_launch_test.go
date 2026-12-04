@@ -292,6 +292,26 @@ func TestClaudeLaunchMaterializesSettingsBeforeAgentStarts(t *testing.T) {
 	}
 }
 
+func TestLaunchWithoutPairedMac(t *testing.T) {
+	home := t.TempDir()
+	backend := &LocalRuntime{Home: home, Lookup: func(string) (string, error) { return "/bin/pi", nil }, Run: func(ctx context.Context, args ...string) ([]byte, error) {
+		if args[0] == "ls" {
+			return []byte(`{"terminals":[]}`), nil
+		}
+		return json.Marshal(LocalTerminal{Address: "t1", State: "live"})
+	}}
+	request := LocalLaunch{ID: "cone-leaf", Agent: "pi", LocalDirectory: "/"}
+	if _, err := backend.Launch(context.Background(), request); err != nil {
+		t.Fatal(err)
+	}
+	for _, device := range []string{"not-hex", "1234abcd\n"} {
+		request.Device = device
+		if err := request.Validate(); err == nil {
+			t.Errorf("invalid device accepted: %q", device)
+		}
+	}
+}
+
 func TestLaunchAllowsEmptyMacDirectory(t *testing.T) {
 	for _, agent := range []string{"codex", "claude", "pi", "grok"} {
 		t.Run(agent, func(t *testing.T) {

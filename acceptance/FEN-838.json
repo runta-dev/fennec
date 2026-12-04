@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "thread": "FEN-838",
+  "session": "8539df47e4bf2c0c597219147eb7a432",
+  "ui": false,
+  "human_review": false,
+  "steps": [
+    "Start the installed fennec-terminal and Herdr under a private HOME with a fake Pi executable.",
+    "Launch a cloud Pi session with no paired Mac device ID and require a live receipt plus proof that Pi started.",
+    "Stop only the private Herdr server and remove its temporary HOME."
+  ],
+  "command": ["bash", "acceptance/scripts/FEN-838.sh"],
+  "screenshots": [],
+  "timeout_seconds": 90
+}

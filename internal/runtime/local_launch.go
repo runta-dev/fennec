@@ -142,8 +142,9 @@ func (request LocalLaunch) Validate() error {
 	if err := hookbridge.ValidateBindings(request.Hooks); err != nil {
 		return err
 	}
-	// Sessions started from the iPhone have no Mac starting directory.
-	if !sessionIDPattern.MatchString(request.ID) || !regexp.MustCompile(`^[a-f0-9]{8,64}$`).MatchString(request.Device) ||
+	// Cloud sessions started without a paired Mac have neither its starting
+	// directory nor its device ID.
+	if !sessionIDPattern.MatchString(request.ID) || request.Device != "" && !regexp.MustCompile(`^[a-f0-9]{8,64}$`).MatchString(request.Device) ||
 		(request.LocalDirectory != "" && !filepath.IsAbs(request.LocalDirectory)) || strings.ContainsAny(request.LocalDirectory, "\x00\r\n") {
 		return fmt.Errorf("invalid local session identity")
 	}
