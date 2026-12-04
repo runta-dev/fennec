@@ -2,7 +2,7 @@
 use super::*;
 use crate::i18n::tf;
 
-fn message_content(source: &str) -> (String, Vec<String>) {
+pub(super) fn message_content(source: &str) -> (String, Vec<String>) {
     use markdown::mdast::Node;
     fn visit(node: &Node, text: &mut String, links: &mut Vec<String>) {
         let url = match node {

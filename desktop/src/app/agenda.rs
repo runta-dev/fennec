@@ -291,11 +291,13 @@ impl FennecWindow {
                         // the row is clickable (its hover inset below keeps this indent).
                         let indent = depth as f32 * INDENT + if depth > 0 { lead } else { 0.0 };
                         let fold_key = if depth == 0 { fold.key.clone() } else { None };
+                        let title = SharedString::from(super::context_menu::message_content(&md).0.replace('\n', " "));
+                        let tip = title.clone();
                         let row = h_flex()
                             .id(SharedString::from(format!("agenda-item-{i}")))
                             .debug_selector(move || format!("agenda-item-{i}"))
                             .w_full()
-                            .items_start()
+                            .items_center()
                             .mx(px(-6.0))
                             .pl(px(indent + 6.0))
                             .pr(px(6.0))
@@ -332,25 +334,28 @@ impl FennecWindow {
                                 h_flex()
                                     .flex_1()
                                     .min_w_0()
-                                    .items_start()
-                                    .flex_wrap()
-                                    .gap_x(px(8.0))
+                                    .items_center()
+                                    .gap(px(8.0))
                                     .child(
                                         div()
                                             .id(SharedString::from(format!("agenda-text-{i}")))
                                             .debug_selector(move || format!("agenda-text-{i}"))
                                             .flex_1()
-                                            .flex_basis(px(180.0))
                                             .min_w_0()
-                                            .child(text(i, &md, color, cx)),
+                                            .h(px(LINE))
+                                            .truncate()
+                                            .text_size(px(TEXT_SIZE))
+                                            .line_height(px(LINE))
+                                            .text_color(color)
+                                            .tooltip(move |_, cx| cx.new(|_| AgendaTip(tip.clone())).into())
+                                            .child(title),
                                     )
                                     .when(label.is_some() || times[i].is_some(), |content| {
                                         content.child(
                                             h_flex()
-                                                .ml_auto()
                                                 .flex_none()
-                                                .flex_wrap()
-                                                .gap_x(px(8.0))
+                                                .items_center()
+                                                .gap(px(8.0))
                                                 .when_some(label, |row, label| {
                                                     row.child(
                                                         div()
@@ -420,6 +425,26 @@ impl FennecWindow {
         page.into_any_element()
     }
 
+}
+
+/// FEN-934: tooltip showing the full Roadmap item title on hover when truncated.
+struct AgendaTip(SharedString);
+
+impl Render for AgendaTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .max_w(px(360.0))
+            .px(px(8.0))
+            .py(px(4.0))
+            .rounded(px(6.0))
+            .border_1()
+            .border_color(c("f_line"))
+            .bg(c("f_card"))
+            .text_size(px(12.0))
+            .line_height(px(17.0))
+            .text_color(c("f_text"))
+            .child(self.0.clone())
+    }
 }
 
 /// #669: nothing on the agenda: a thin icon over one line, centred

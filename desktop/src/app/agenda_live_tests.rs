@@ -203,8 +203,8 @@ fn nested_task_lists_draw_as_a_tree(cx: &mut TestAppContext) {
         assert_eq!(f32::from(m.size.height), 20.0, "the mark's gutter is one line tall");
         assert_eq!(m.origin.y, t.origin.y, "the mark is level with the first line");
     }
-    assert!(f32::from(t6.size.height) >= 40.0, "the long item wraps: {t6:?}");
-    assert!(t6.origin.x >= m6.origin.x + m6.size.width, "its lines start right of the checkbox, all of them");
+    assert_eq!(f32::from(t6.size.height), 20.0, "the long item stays on one line with ellipsis: {t6:?}");
+    assert!(t6.origin.x >= m6.origin.x + m6.size.width, "its text starts right of the checkbox");
     assert!(cx.debug_bounds("agenda-mark-5").is_none(), "a heading has no mark");
 }
 
@@ -310,11 +310,8 @@ fn narrow_rows_keep_text_and_metadata_readable(cx: &mut TestAppContext) {
     let body = "\n# Agenda\n\n## Now\n\n- [ ] Keep the agenda readable\n  - [x] Event lines follow the request and remain readable in a narrow sidebar (FEN-6)\n  - [x] 议程文字在窄侧栏里保持可读，编号与相对时间完整显示 (FEN-5)\n";
     let (_, cx) = window_with(cx, "fen496-layout", json!({"id": "AGENDA", "body": body}));
     open_fold(cx, "agenda-fold-1");
-    // At 1200px the nested sub-item content box is ~168.5px (below the 180px
-    // preferred body basis), so metadata wraps cleanly below the text. At
-    // 1800px it is ~369px, leaving clear room for the 180px body basis plus
-    // "FEN-6" and "2 days ago" inline (1600px sits at ~302.5px, just 3.5px
-    // shy of keeping "2 days ago" inline).
+    // FEN-934 (#4218): every Roadmap item stays on a single line at all widths;
+    // long titles truncate with an ellipsis while ref and time stay inline on the right.
     for width in [1200.0, 1800.0, 1200.0] {
         cx.simulate_resize(size(px(width), px(1000.0)));
         cx.run_until_parked();
@@ -326,15 +323,12 @@ fn narrow_rows_keep_text_and_metadata_readable(cx: &mut TestAppContext) {
             let text = cx.debug_bounds(text).unwrap();
             let number = cx.debug_bounds(number).unwrap();
             let time = cx.debug_bounds(time).unwrap();
-            assert!(text.size.width >= px(150.0), "body squeezed at {width}: {text:?}");
-            assert!(number.left() >= text.left() && time.right() <= row.right(), "metadata stays inside the row");
-            assert_eq!(number.top(), time.top(), "number and time share a line");
+            assert_eq!(f32::from(text.size.height), 20.0, "title stays single-line at {width}: {text:?}");
+            assert_eq!(f32::from(row.size.height), 20.0, "row stays single-line at {width}: {row:?}");
+            assert!(number.left() >= text.right() && time.right() <= row.right(), "metadata stays inline right of title at {width}");
+            assert_eq!(number.top(), text.top(), "thread number shares the title line at {width}");
+            assert_eq!(time.top(), text.top(), "time shares the title line at {width}");
             assert!(time.left() >= number.right(), "metadata does not overlap");
-            if width == 1200.0 {
-                assert!(number.top() >= text.bottom(), "narrow metadata follows the body");
-            } else {
-                assert_eq!(number.top(), text.top(), "wide rows keep metadata inline");
-            }
         }
     }
 }
@@ -588,21 +582,12 @@ fn multiline_roadmap_items_keep_full_height_without_clipping(cx: &mut TestAppCon
     for width in [1200.0, 1600.0] {
         cx.simulate_resize(size(px(width), px(900.0)));
         cx.run_until_parked();
-        let row = cx.debug_bounds("agenda-item-2").expect("multiline item row");
-        let text = cx.debug_bounds("agenda-text-2").expect("multiline item text");
+        let row = cx.debug_bounds("agenda-item-2").expect("single-line item row");
+        let text = cx.debug_bounds("agenda-text-2").expect("single-line item text");
         let next_heading = cx.debug_bounds("agenda-heading-3").expect("next section heading");
-        assert!(f32::from(text.size.height) >= 60.0, "expected >= 3 lines at width {width}, got {text:?}");
-        assert!(row.top() <= text.top() && row.bottom() >= text.bottom(), "row must enclose full text at width {width}: row={row:?} text={text:?}");
-        assert!(next_heading.top() >= row.bottom(), "next section must not overlap multiline row at width {width}: row={row:?} next={next_heading:?}");
-        app.read_with(cx, |app, cx| {
-            let states = app.agenda.get(project).expect("agenda state").text_states();
-            let (_, state) = states.into_iter().find(|(i, _)| *i == 2).expect("text state for block 2");
-            let tv_bounds = state.read(cx).bounds();
-            assert!(
-                tv_bounds.bottom() <= text.bottom() + px(1.0),
-                "TextView content must not overflow container at width {width}: tv={tv_bounds:?} text={text:?}"
-            );
-        });
+        assert_eq!(f32::from(text.size.height), 20.0, "long item stays single-line at width {width}, got {text:?}");
+        assert!(row.top() <= text.top() && row.bottom() >= text.bottom(), "row must enclose text at width {width}: row={row:?} text={text:?}");
+        assert!(next_heading.top() >= row.bottom(), "next section must not overlap row at width {width}: row={row:?} next={next_heading:?}");
     }
 }
 

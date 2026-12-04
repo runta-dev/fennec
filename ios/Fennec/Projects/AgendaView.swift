@@ -277,7 +277,7 @@ struct AgendaView: View {
                     case let .item(depth, check, text):
                         let thread = depth > 0 ? AgendaThread.parse(text) : nil
                         let request = thread.flatMap { ref in projectStore.list(projectID).first { $0.number == ref.number } }
-                        HStack(alignment: .top, spacing: 8) {
+                        HStack(alignment: .center, spacing: 8) {
                             if row.hasChildren {
                                 Button {
                                     if expanded.contains(text) { expanded.remove(text) } else { expanded.insert(text) }
@@ -290,13 +290,16 @@ struct AgendaView: View {
                                 .accessibilityValue(L10n.text(expanded.contains(text) ? "desktop.agenda_expanded" : "desktop.agenda_collapsed"))
                             }
                             itemMark(check, running: row.isRunning, request: request)
-                            MarkdownText(text: thread?.text ?? text)
+                            Text(channelPlainText(thread?.text ?? text))
+                                .font(.system(size: 15))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                                 .foregroundStyle(check == true || request?.status_ == .resolved ? .secondary : .primary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             if let thread {
-                                Spacer(minLength: 4)
                                 Text(thread.reference)
                                     .font(.system(size: 12)).foregroundStyle(.secondary)
+                                    .lineLimit(1)
                                     .fixedSize()
                                     .accessibilityIdentifier("agenda-thread-\(thread.reference)")
                             }
