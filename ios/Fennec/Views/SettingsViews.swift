@@ -274,26 +274,9 @@ struct TelemetrySettings: View {
                 .accessibilityIdentifier("telemetry-toggle")
                 Text(L10n.text("ios.share_analytics_detail"))
                     .font(.system(size: 12)).foregroundStyle(Theme.fg2)
-                // Signed in, events carry the account ID; the install ID only
-                // matters for signed-out reports (#3481).
-                if let id = telemetry.installID, !telemetry.identified {
-                    Button { UIPasteboard.general.string = id } label: {
-                        HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(L10n.text("ios.usage_install_id"))
-                                Text(id).font(.system(size: 11, design: .monospaced))
-                                    .lineLimit(1).minimumScaleFactor(0.75)
-                            }
-                            Spacer(minLength: 0)
-                            Image(systemName: "doc.on.doc")
-                        }
-                        .font(.system(size: 12)).foregroundStyle(Theme.fg2)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("telemetry-install-id")
-                    .accessibilityLabel(L10n.text("ios.usage_install_id"))
-                    .accessibilityValue(id)
-                }
+                // Settings is only reachable signed in, where events carry the
+                // account ID, so the install ID is not shown here (#3481). Signed
+                // out, the sign-in failure Details still include it.
             }.padding(14)
         }
     }

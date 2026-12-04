@@ -11,7 +11,6 @@
     "ui.provider_account_unavailable": {"en-US": "Unable to read this account. Check it in Control panel.", "zh-CN": "无法读取此账号，请在控制面板中检查。", "zh-TW": "無法讀取此帳號，請在控制面板中檢查。"},
     "ios.share_analytics": {"en-US": "Share analytics", "zh-CN": "共享分析数据"},
     "ios.share_analytics_detail": {"en-US": "Helps improve Fennec. Linked to your account ID, never your messages, files, prompts, email or name.", "zh-CN": "帮助改进 Fennec。关联你的账号 ID，不含消息、文件、提示词、邮箱或姓名。"},
-    "ios.usage_install_id": {"en-US": "Copy installation ID", "zh-CN": "复制安装 ID"},
     "ui.play": {"en-US": "Play", "zh-CN": "播放", "zh-TW": "播放", "ja": "再生", "ko": "재생"},
     "ui.pause": {"en-US": "Pause", "zh-CN": "暂停", "zh-TW": "暫停", "ja": "一時停止", "ko": "일시 정지"},
     "desktop.preview_close": {"en-US": "Close", "zh-CN": "关闭"},
