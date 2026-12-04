@@ -25,6 +25,8 @@ type definition struct {
 // Config files are stat'ed only; credentials and file contents are never read.
 var catalog = []definition{
 	{"claude", "Claude Code", "claudecode-color.svg", []string{"claude"}, []string{".claude/settings.json"}, nil, true},
+	// Antigravity CLI keeps its files in ~/.gemini/antigravity-cli; ~/.gemini alone is also Gemini CLI's.
+	{"agy", "Antigravity CLI", "antigravity-color.svg", []string{"agy"}, []string{".gemini/antigravity-cli/settings.json"}, nil, true},
 	{"codex", "Codex CLI", "codex-color.svg", []string{"codex"}, []string{".codex/config.toml"}, nil, true},
 	{"pi", "Pi", "pi.svg", []string{"pi"}, []string{".pi/agent/settings.json"}, nil, true},
 	{"kimi", "Kimi Code", "kimi-color.svg", []string{"kimi"}, []string{".kimi-code/config.toml"}, nil, true},
@@ -33,8 +35,6 @@ var catalog = []definition{
 	// 'grok' is also an unrelated program: do not treat PATH alone as evidence.
 	{"grok", "Grok Build", "xai.svg", nil, []string{".grok/config.toml", ".grok/auth.json"}, nil, true},
 	{"cursor", "Cursor CLI", "cursor.svg", []string{"cursor-agent"}, []string{".cursor/cli-config.json"}, nil, true},
-	// Antigravity CLI keeps its files in ~/.gemini/antigravity-cli; ~/.gemini alone is also Gemini CLI's.
-	{"agy", "Antigravity CLI", "antigravity-color.svg", []string{"agy"}, []string{".gemini/antigravity-cli/settings.json"}, nil, true},
 }
 
 func searchPaths(home string) []string {
@@ -121,7 +121,7 @@ func PanelCatalog(discovered []Agent) []Agent {
 
 // These cloud agents are available even when this Mac has no CLI installation.
 func CloudAgentIDs() []string {
-	return []string{"claude", "codex", "pi", "kimi", "zcode", "cursor", "grok", "opencode", "agy"}
+	return []string{"claude", "agy", "codex", "pi", "kimi", "zcode", "cursor", "grok", "opencode"}
 }
 
 // CodexDesktopID is ChatGPT.app's Codex (bundle com.openai.codex). Its codex
@@ -129,10 +129,10 @@ func CloudAgentIDs() []string {
 // It is a desktop application, never a CLI agent prepared on the runtime.
 const CodexDesktopID = "codex-desktop"
 
-var panelOrder = map[string]int{CodexDesktopID: 0, "codex": 1, "claude": 2, "pi": 3, "kimi": 4}
+var panelOrder = map[string]int{CodexDesktopID: 0, "codex": 1, "claude": 2, "agy": 3, "pi": 4, "kimi": 5}
 
 // PanelList is the Agents tab: Codex Desktop first, then the CLI catalog with
-// the cloud-capable agents ordered Codex, Claude Code, Pi, Kimi Code.
+// the cloud-capable agents ordered Codex, Claude Code, Antigravity CLI, Pi, Kimi Code.
 func PanelList(discovered []Agent) []Agent {
 	home, _ := os.UserHomeDir()
 	return panelList(discovered, []string{"/Applications", filepath.Join(home, "Applications")})

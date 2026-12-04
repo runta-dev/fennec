@@ -33,7 +33,7 @@ func TestDiscoveryEvidence(t *testing.T) {
 }
 
 func TestCloudCatalogDoesNotDependOnInstallation(t *testing.T) {
-	expected := []string{"claude", "codex", "pi", "kimi", "zcode", "opencode", "grok", "cursor", "agy"}
+	expected := []string{"claude", "agy", "codex", "pi", "kimi", "zcode", "opencode", "grok", "cursor"}
 	empty := PanelCatalog(nil)
 	if len(empty) != len(expected) {
 		t.Fatal(empty)
@@ -44,7 +44,7 @@ func TestCloudCatalogDoesNotDependOnInstallation(t *testing.T) {
 		}
 	}
 	present := PanelCatalog([]Agent{{ID: "codex", Installed: true, Name: "Codex", Evidence: "executable"}, {ID: "kimi", Installed: true, Name: "Kimi Code", Evidence: "configuration"}})
-	if len(present) != len(expected) || present[1].ID != "codex" || !present[1].Installed || !present[3].Installed || present[3].ID != "kimi" {
+	if len(present) != len(expected) || present[2].ID != "codex" || !present[2].Installed || !present[4].Installed || present[4].ID != "kimi" {
 		t.Fatal("missing or duplicate catalog entries", present)
 	}
 	if got := discoverAt(t.TempDir(), nil, nil); len(got) != 0 {
@@ -76,10 +76,10 @@ func TestPanelListOrdersCodexDesktopFirst(t *testing.T) {
 	os.MkdirAll(filepath.Join(root, "ChatGPT.app/Contents/Resources/codex-cli"), 0700)
 	panel := panelList(nil, []string{root})
 	order := []string{}
-	for _, entry := range panel[:5] {
+	for _, entry := range panel[:6] {
 		order = append(order, entry.ID)
 	}
-	if strings.Join(order, ",") != "codex-desktop,codex,claude,pi,kimi" || !panel[0].Installed || !panel[0].Cloud {
+	if strings.Join(order, ",") != "codex-desktop,codex,claude,agy,pi,kimi" || !panel[0].Installed || !panel[0].Cloud {
 		t.Fatal(order, panel[0])
 	}
 	if absent := panelList(nil, []string{t.TempDir()}); absent[0].ID != CodexDesktopID || absent[0].Installed {

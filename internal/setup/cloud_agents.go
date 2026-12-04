@@ -12,7 +12,7 @@ type CloudAgent struct {
 }
 
 // CloudAgentIDs are the agents a phone can start, by launcher ID.
-var CloudAgentIDs = []string{"claude", "codex", "pi", "kimi", "zcode", "cursor", "grok", "opencode", "agy"}
+var CloudAgentIDs = []string{"claude", "agy", "codex", "pi", "kimi", "zcode", "cursor", "grok", "opencode"}
 
 // CloudAgents reports CloudAgent for every agent in CloudAgentIDs.
 func CloudAgents(home string) map[string]CloudAgent {
