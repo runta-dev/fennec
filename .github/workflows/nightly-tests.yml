@@ -48,17 +48,19 @@ jobs:
           node-version: '22'
       - name: Checkout native dependencies
         run: git submodule update --init --depth 1 desktop/vendor/ghostty desktop/vendor/herdr-core
+      # The runner cancels a step by signalling only its shell; ci-guard
+      # stops everything the step started (FEN-923).
       - name: Package and native checks
-        run: sh scripts/check-macos.sh package
+        run: exec sh scripts/ci-guard.sh --label package -- sh scripts/check-macos.sh package
       - name: Platform tests
         if: always() && !cancelled()
-        run: sh scripts/check-macos.sh platform
+        run: exec sh scripts/ci-guard.sh --label platform -- sh scripts/check-macos.sh platform
       - name: Desktop tests
         if: always() && !cancelled()
-        run: sh scripts/check-macos.sh desktop
+        run: exec sh scripts/ci-guard.sh --label desktop -- sh scripts/check-macos.sh desktop
       - name: iOS tests
         if: always() && !cancelled()
-        run: bash scripts/check-ios.sh
+        run: exec sh scripts/ci-guard.sh --label ios -- bash scripts/check-ios.sh
   byoc:
     needs: linux
     if: always() && github.ref == 'refs/heads/main' && !cancelled()

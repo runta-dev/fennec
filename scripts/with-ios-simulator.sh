@@ -11,7 +11,12 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-if xcrun simctl boot "$device"; then booted=1; fi
+if xcrun simctl boot "$device"; then
+  booted=1
+  # Under scripts/ci-guard.sh, a cancelled step's simulator is shut down
+  # even when this script is killed before its cleanup runs (FEN-923).
+  if [ -n "${FENNEC_CI_GUARD_SIMULATORS:-}" ]; then printf '%s\n' "$device" >> "$FENNEC_CI_GUARD_SIMULATORS"; fi
+fi
 xcrun simctl bootstatus "$device" -b
 # Run the command as a child and pass INT/TERM on to it: run in the
 # foreground, a cancelled CI step left xcodebuild running on its own,

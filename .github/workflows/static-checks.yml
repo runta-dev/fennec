@@ -44,4 +44,4 @@ jobs:
       - name: Checkout native dependencies
         run: git submodule update --init --depth 1 desktop/vendor/ghostty desktop/vendor/herdr-core
       - name: Desktop cargo test --no-run
-        run: sh scripts/check-macos.sh desktop-compile
+        run: exec sh scripts/ci-guard.sh --label desktop-compile -- sh scripts/check-macos.sh desktop-compile
