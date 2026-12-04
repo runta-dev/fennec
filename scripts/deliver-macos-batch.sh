@@ -92,8 +92,46 @@ target="$dest/$sha-desktop1"
 direct=0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+case "$installed" in *[!0-9a-f]*|'') installed_base= ;; *) installed_base=$installed ;; esac
+if [ "${#installed_base}" = 40 ]; then
+  base_app="$(dirname "$(dirname "$app")")/$installed_base-desktop1/Fennec.app"
+  block="${app%/Fennec.app}/delivery-block-$installed_base"
+  if ssh_worker 30 "test -d '$base_app' && command -v zstd >/dev/null && command -v rsync >/dev/null" &&
+    ssh_mac 30 "test -x /opt/homebrew/bin/zstd && ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes '$worker_from_mac' test -d '$app'"; then
+    if block_sizes=$(ssh_worker 300 "set -e
+rm -rf '$block.base'; cp -cR '$base_app' '$block.base'
+rsync -ac --delete --no-whole-file --protocol=29 --only-write-batch='$block.rsync' '$app/' '$block.base/'
+zstd -q -19 -T2 -f '$block.rsync' -o '$block.rsync.zst'
+wc -c < '$block.rsync'; wc -c < '$block.rsync.zst'
+rm -rf '$block.base'; rm -f '$block.rsync.sh'"); then
+      block_bytes=$(printf '%s\n' "$block_sizes" | head -n 1 | tr -d ' ')
+      packed_bytes=$(printf '%s\n' "$block_sizes" | tail -n 1 | tr -d ' ')
+      transfer_start=$(date +%s)
+      log "tailnet block transfer started: $installed_base -> $sha, $block_bytes delta bytes -> $packed_bytes zstd bytes"
+      if ssh_mac 540 "set -e
+[ \"\$(cat ~/.cache/fennec-dev-install/installed-commit)\" = '$installed_base' ]
+rm -rf '$target.block'; mkdir -p '$target.block'
+cp -cR /Applications/Fennec.app '$target.block/Fennec.app'
+payload_start=\$(date +%s)
+ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o Compression=no -o ServerAliveInterval=15 -o ServerAliveCountMax=3 '$worker_from_mac' 'cat $block.rsync.zst' > '$target.block/update.rsync.zst'
+printf 'tailnet block payload received in %s seconds\\n' \"\$(( \$(date +%s) - payload_start ))\"
+/opt/homebrew/bin/zstd -q -d '$target.block/update.rsync.zst' -o '$target.block/update.rsync'
+rsync -a --delete --read-batch='$target.block/update.rsync' '$target.block/Fennec.app/'
+codesign --verify --deep --strict '$target.block/Fennec.app'
+printf '%s\\n' '$sha' > '$target.block/commit'
+rm -f '$target.block/update.rsync' '$target.block/update.rsync.zst'
+if [ -d '$target' ]; then rm -rf '$target.block'; else mv '$target.block' '$target'; fi"; then
+        direct=1
+        log "tailnet block transfer and verification finished in $(( $(date +%s) - transfer_start )) seconds: $sha"
+      else
+        log "block transfer failed; falling back to file delta: $sha"
+        ssh_mac 60 "rm -rf '$target.block'" || true
+      fi
+    fi
+  fi
+fi
 archive="${app%/Fennec.app}/delivery-delta.tar.xz"
-if ssh_mac 30 "ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes '$worker_from_mac' test -d '$app'" &&
+if [ "$direct" = 0 ] && ssh_mac 30 "ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes '$worker_from_mac' test -d '$app'" &&
   ssh_mac 120 'cd /Applications/Fennec.app 2>/dev/null && find . -type f -exec shasum -a 256 {} + || true' > "$work/old" &&
   ssh_worker 120 "cd '$app' && find . -type f -exec shasum -a 256 {} +" > "$work/new" &&
   ssh_worker 30 "cd '$app' && find . \\( -type f -o -type l \\)" > "$work/files" &&
