@@ -179,8 +179,7 @@ function appendProviderManagement(detail, key) {
       row.append(name, controls);
       editor.append(row);
     }
-    if (provider.account) actions.append(providerButton('provider_add_account', () => providerSignIn(editor, provider.account.agent)));
-    else {
+    if (!provider.account) {
       for (const keyInfo of provider.keyList || []) {
         const row = document.createElement('div');
         row.className = 'provider-login';
@@ -189,7 +188,6 @@ function appendProviderManagement(detail, key) {
         row.append(name, providerButton('provider_switch', () => providerChange(editor, '/api/keys/use', {id:provider.id, ref:keyInfo.id})), providerButton('provider_remove', () => providerConfirm(row, 'provider_remove', () => providerChange(editor, '/api/keys/remove', {id:provider.id, ref:keyInfo.id}))));
         editor.append(row);
       }
-      actions.append(providerButton('provider_add_key', () => providerInput(editor, providerText('provider_api_key'), 'password', value => providerChange(editor, '/api/keys/add', {id:provider.id, key:value}))));
     }
   }
   detail.append(editor);

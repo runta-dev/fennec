@@ -79,7 +79,7 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		}
 		return map[string]string{"url": link}, nil
 	}
-	providerPath := regexp.MustCompile(`^/api/(providers|plugin-signin(/prompt)?|signin(/[a-zA-Z0-9_-]+(/(callback|cancel))?)?|login/(switch|forget|on|off)|provider/(on|off)|keys/(add|use|remove))$`)
+	providerPath := regexp.MustCompile(`^/api/(providers|plugin-signin(/prompt)?|signin(/[a-zA-Z0-9_-]+(/(callback|cancel))?)?|login/(switch|forget|on|off)|provider/(on|off)|keys/(use|remove))$`)
 	c.Additional["magpie.providers"] = func(request context.Context, raw json.RawMessage) (any, error) {
 		var params struct {
 			Method string          `json:"method"`
