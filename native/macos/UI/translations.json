@@ -368,8 +368,6 @@
     "desktop.agenda_archive_failed": {"en-US": "Couldn't archive. Try again.", "zh-CN": "归档失败，请重试"},
     "desktop.agenda_section_goal": {"en-US": "Objective drafts", "zh-CN": "目标草案"},
     "desktop.agenda_section_now": {"en-US": "OKR", "zh-CN": "OKR"},
-    "desktop.agenda_kr_pending": {"en-US": "In progress", "zh-CN": "进行中"},
-    "desktop.agenda_kr_done": {"en-US": "Complete", "zh-CN": "已完成"},
     "desktop.agenda_expanded": {"en-US": "Expanded", "zh-CN": "已展开"},
     "desktop.agenda_collapsed": {"en-US": "Collapsed", "zh-CN": "已折叠"},
     "desktop.agenda_section_working": {"en-US": "Working", "zh-CN": "进行中"},

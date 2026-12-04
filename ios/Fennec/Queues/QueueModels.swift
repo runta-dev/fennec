@@ -376,7 +376,7 @@ struct AgendaSection: Codable, Hashable {
     }
 
     var displayTitle: String {
-        if canonicalRole == "now", title.lowercased().hasPrefix("okr") { return title }
+        if canonicalRole == "now", title.lowercased().hasPrefix("okr") { return L10n.text("desktop.agenda_section_now") }
         return switch canonicalRole {
         case "goal": L10n.text("desktop.agenda_section_goal")
         case "now": L10n.text("desktop.agenda_section_now")
@@ -437,6 +437,12 @@ struct AgendaKeyResult: Codable, Hashable, Identifiable {
     var target: String?
     var progress: Double?
     var done: Bool
+
+    var displayLine: String {
+        let localID = id.components(separatedBy: "·").last ?? ""
+        let text = line.hasPrefix(localID) ? line.dropFirst(localID.count).trimmingCharacters(in: .whitespaces) : line
+        return "\(id) \(text)"
+    }
 }
 
 struct KnowledgePage: Decodable {

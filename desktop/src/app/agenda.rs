@@ -35,6 +35,12 @@ const LINE: f32 = 20.0;
 /// column (14) and the gap after it (8) (#796).
 const INDENT: f32 = 22.0;
 
+fn key_result_line(result: &board::AgendaKeyResult) -> String {
+    let local_id = result.id.rsplit('·').next().unwrap_or("");
+    let text = result.line.strip_prefix(local_id).map(str::trim_start).unwrap_or(&result.line);
+    format!("{} {}", result.id, text)
+}
+
 /// #786: the fold control's column before a top-level item (a 20 px round
 /// button, one line tall, #794, and the gap after it), kept by every item of
 /// a section that has one.
@@ -73,41 +79,29 @@ impl FennecWindow {
     fn agenda_objectives(&self, section: &board::AgendaSection, cx: &mut Context<Self>) -> AnyElement {
         let mut content = v_flex().w_full().gap(px(16.0))
             .child(div().text_size(px(15.0)).font_weight(FontWeight::MEDIUM)
-                .text_color(c("f_text")).child(section.title.clone()));
+                .text_color(c("f_text")).child(SectionRole::Now.display_title(&section.title)));
         for objective in &section.objectives {
             let mut group = v_flex().w_full().gap(px(12.0)).pb(px(16.0))
                 .border_b_1().border_color(c("f_line"))
                 .child(div().text_size(px(14.0)).font_weight(FontWeight::MEDIUM)
                     .text_color(c("f_text")).child(format!("{}  {}", objective.id, objective.title)));
             for result in &objective.results {
-                let quoted = format!("{} {}", result.id, result.line);
+                let line = key_result_line(result);
                 let selector = format!("agenda-kr-{}", result.id);
-                let mut row = v_flex().id(SharedString::from(format!("agenda-kr-{}", result.id)))
+                let done_selector = format!("agenda-kr-done-{}", result.id);
+                let color = if result.done { c("f_muted") } else { c("f_text") };
+                let row = h_flex().id(SharedString::from(format!("agenda-kr-{}", result.id)))
                     .debug_selector(move || selector.clone())
-                    .w_full().gap(px(6.0))
-                    .capture_any_mouse_down(self.roadmap_menu_handler(&quoted, cx))
-                    .child(h_flex().w_full().items_start().gap(px(8.0))
-                        .child(div().flex_none().text_size(px(11.0)).font_weight(FontWeight::MEDIUM)
-                            .text_color(c("f_muted")).child(result.id.clone()))
-                        .child(div().flex_1().min_w_0().text_size(px(13.0))
-                            .text_color(c("f_text")).child(result.title.clone())));
-                let mut values = h_flex().w_full().gap(px(6.0)).text_size(px(12.0)).text_color(c("f_muted"));
-                if !result.current.is_empty() {
-                    values = values.child(div().child(result.current.clone()))
-                        .child(div().child("→"))
-                        .child(div().font_weight(FontWeight::MEDIUM).child(result.target.clone()));
-                }
-                if let Some(progress) = result.progress {
-                    values = values.child(div().ml_auto().child(format!("{:.0}%", progress * 100.0)));
-                } else {
-                    values = values.child(div().ml_auto().child(t(if result.done { "agenda_kr_done" } else { "agenda_kr_pending" })));
-                }
-                row = row.child(values);
-                if let Some(progress) = result.progress {
-                    row = row.child(div().w_full().h(px(3.0)).rounded_full().bg(c("f_line"))
-                        .child(div().w(relative(progress.clamp(0.0, 1.0) as f32)).h_full()
-                            .rounded_full().bg(c("f_muted").opacity(0.65))));
-                }
+                    .w_full().items_start().gap(px(8.0))
+                    .capture_any_mouse_down(self.roadmap_menu_handler(&line, cx))
+                    .child(div().flex_none().w(px(14.0)).h(px(LINE)).flex().items_center().justify_center()
+                        .when(result.done, |mark| {
+                            mark.child(div().id(SharedString::from(format!("agenda-kr-done-{}", result.id)))
+                                .debug_selector(move || done_selector.clone())
+                                .child(ui::icon("check", 12.0, c("f_muted"))))
+                        }))
+                    .child(div().flex_1().min_w_0().text_size(px(13.0)).line_height(px(LINE))
+                        .text_color(color).child(line));
                 group = group.child(row);
             }
             content = content.child(group);
@@ -240,6 +234,14 @@ impl FennecWindow {
         cx.notify();
     }
 
+    pub(super) fn open_agenda_item(&mut self, project: &str, index: usize, cx: &mut Context<Self>) {
+        let Some(doc) = self.agenda.get(project).and_then(|a| a.doc.as_ref()) else { return };
+        let blocks = blocks(&shown_body(&doc.body));
+        let Some(key) = folds(&blocks).get(index).and_then(|fold| fold.key.clone()) else { return };
+        self.agenda_open.entry(project.to_owned()).or_default().insert(key);
+        cx.notify();
+    }
+
     /// Plain markdown text of Roadmap block `index` (for preview shot requests).
     pub(super) fn agenda_item_text(&self, project: &str, index: usize) -> Option<String> {
         let doc = self.agenda.get(project)?.doc.as_ref()?;
@@ -345,7 +347,7 @@ impl FennecWindow {
                 |md| Some(sessions::rfc3339_ms(doc.line_times.get(md)?)).filter(|&ms| ms > 0),
             );
             let now = sessions::now_ms();
-            // #868, FEN-557 & FEN-628: display order is Goals → Priorities → Working → Next → Backlog → Shipped,
+            // #868, FEN-557 & FEN-628: display order is OKR → Working → Next → Backlog → Shipped,
             // with Shipped items sorted newest first by the times shown.
             let order = shown_order_with_sections(&blocks, &times, &doc.sections);
             let mut done = false;
@@ -472,9 +474,11 @@ impl FennecWindow {
                                             .flex_1()
                                             .flex_basis(px(180.0))
                                             .min_w_0()
-                                            .when_some(kr, |row, (tag, _)| row.child(div().text_size(px(11.0))
-                                                .font_weight(FontWeight::MEDIUM).text_color(c("f_muted")).child(tag.to_owned())))
-                                            .child(text(i, kr.map_or(md.as_str(), |(_, title)| title), color, cx)),
+                                            .child(h_flex().w_full().items_start().gap(px(8.0))
+                                                .when_some(kr, |row, (tag, _)| row.child(div().flex_none().pt(px(2.0)).text_size(px(11.0))
+                                                    .font_weight(FontWeight::MEDIUM).text_color(c("f_muted")).child(tag.to_owned())))
+                                                .child(div().flex_1().min_w_0()
+                                                    .child(text(i, kr.map_or(md.as_str(), |(_, title)| title), color, cx)))),
                                     )
                                     .when(label.is_some() || times[i].is_some(), |content| {
                                         content.child(
@@ -954,7 +958,7 @@ impl SectionRole {
     }
 
     pub(crate) fn display_title(self, raw: &str) -> String {
-        if self == Self::Now && raw.to_lowercase().starts_with("okr") { return raw.to_owned(); }
+        if self == Self::Now && raw.to_lowercase().starts_with("okr") { return t("agenda_section_now"); }
         match self {
             Self::Goal => t("agenda_section_goal"),
             Self::Now => t("agenda_section_now"),
@@ -1265,9 +1269,21 @@ mod tests {
         assert_eq!(shown_order(&b, &t), vec![8, 9, 10, 0, 6, 7, 1, 3, 4, 2, 5]);
     }
 
+    #[test]
+    fn key_result_lines_keep_their_complete_text() {
+        let result = board::AgendaKeyResult {
+            id: "O3·KR2".into(),
+            title: "Rescues".into(),
+            line: "KR2 Rescues: 21 → at most 1, review within half a day".into(),
+            current: "21".into(),
+            target: "at most 1, review within half a day".into(),
+            ..Default::default()
+        };
+        assert_eq!(super::key_result_line(&result), "O3·KR2 Rescues: 21 → at most 1, review within half a day");
+    }
+
     /// FEN-557, FEN-628 & FEN-788: old and new headings in both languages map to the canonical
-    /// roles, render in Goals → Priorities → Working → Next → Backlog → Shipped
-    /// order, and carry localized titles in both app languages.
+    /// roles, render in OKR → Working → Next → Backlog → Shipped order, and carry localized titles.
     #[test]
     fn old_and_new_headings_map_to_roadmap_roles_and_order() {
         use super::{shown_order, SectionRole};
@@ -1283,6 +1299,7 @@ mod tests {
             assert_eq!(SectionRole::from_heading(heading), want, "{heading}");
         }
         assert_eq!(SectionRole::from_role_str("working"), SectionRole::Working);
+        assert_eq!(SectionRole::Now.display_title("OKR (12-04 → 12-17)"), "OKR");
         let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 进行中\n- [ ] w\n## 现在\n- [ ] n\n## 接下来\n- [ ] nx\n## 以后\n- l\n");
         // 0 Goal, 1 g, 2 Done, 3 d1, 4 d2, 5 Working, 6 w, 7 Now, 8 n, 9 Next, 10 nx, 11 Later, 12 l
         let t = [None, None, None, Some(10), Some(50), None, None, None, None, None, None, None, None];

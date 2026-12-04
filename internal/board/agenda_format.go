@@ -115,7 +115,7 @@ func AgendaTitle(lang, role string) string {
 func AgendaRole(heading string) (role string, legacy bool) {
 	h := strings.ToLower(strings.TrimSpace(heading))
 	if h == "okr" || strings.HasPrefix(h, "okr (") || strings.HasPrefix(h, "okr（") {
-		return AgendaNow, false
+		return AgendaNow, h != "okr"
 	}
 	for _, t := range agendaTitles {
 		for i, s := range t.sections {
@@ -231,14 +231,14 @@ func AgendaFormat() string { return AgendaText("{AGENDA_FORMAT}") }
 
 // agendaFormat is the format rules, with placeholders AgendaText fills.
 const agendaFormat = `Roadmap is OKR + Initiatives for every project and person. Five sections: {SECTIONS}, localized as {SECTIONS_ZH}. OKR is always first. There is no Goals or Direction section.
-- {NOW}: human-owned objectives and key results for a cycle, two weeks by default. Heading: "## OKR (2026-12-04 → 2026-12-17)". Each objective: "- [ ] O1 A meaningful outcome", with two or three children: "  - [ ] KR1 Response time: 600 ms → 200 ms (baseline: 1000 ms)". Keep stable O/KR identifiers. Numeric KR lines carry current → target, plus an explicit baseline when known. Without a trustworthy baseline show current/target, not an invented percentage. Qualitative KRs have checkable completion criteria. Only human confirmation authorizes changing objectives, targets, criteria or closing them. Agents propose drafts in cards. Monitors may update current measured values with evidence, preserving the approved target and baseline.
+- {NOW}: human-owned objectives and key results for a cycle, two weeks by default. The heading is exactly "## OKR", with no dates or cycle label. Each objective: "- [ ] O1 A meaningful outcome", with two or three children: "  - [ ] KR1 Response time: 600 ms → 200 ms (baseline: 1000 ms)". Keep stable O/KR identifiers. Numeric KR lines carry current → target, plus an explicit baseline when known. Without a trustworthy baseline show current/target, not an invented percentage. Qualitative KRs have checkable completion criteria. Only human confirmation authorizes changing objectives, targets, criteria or closing them. Agents propose drafts in cards. Monitors may update current measured values with evidence, preserving the approved target and baseline.
 - {WORKING}: initiatives the owner agent executes. Every initiative begins with its approved KR label, e.g. "- [ ] [O1·KR1] Reduce cold start latency". Concrete second-level tasks end with thread keys: "  - [ ] Cache downloads (FEN-14)" and are folded by default. Before opening a thread or adding an initiative, decide which approved KR it serves. If none fits, ask on an alignment card; retain unmatched work pending that decision, never invent an approved KR. CI, small bugs and loose ends belong under their related KR; no separate maintenance bucket.
 - {NEXT} and {LATER}: queued and deferred initiatives, each with a KR label and no thread keys. Preserve dependencies. Each piece of work appears once.
 - {DONE}: outcomes grouped by KR with the change in KR numbers; second-level delivered results may carry thread keys. Move completed initiative work here and remove duplicates from Working. Leave human-owned KRs open until human confirmation. Clear after human alignment; retain at most seven days, with older content preserved in history.
 - Top-level initiatives read on their own as outcomes, never area labels. Nested "- [ ]" tasks, two spaces per level, one short item per line. No message numbers (#N). No thread keys in Direction or OKR or at the top level.
 - Migration next work session: retain every goal, priority, open/deferred task, dependency and thread link. Represent already approved priorities as objectives without changing meaning; propose any new KR targets or criteria for confirmation before adopting them. Redistribute maintenance under related KRs. Retain unmatched legacy content visibly pending alignment until the person decides; never drop it for format compliance.
 Example:
-## {NOW} (2026-12-04 → 2026-12-17)
+## {NOW}
 - [ ] O1 Work finishes reliably
   - [ ] KR1 Human rescues per week: 3 → 1 (baseline: 5)
   - [ ] KR2 Recovery works after a disconnected session

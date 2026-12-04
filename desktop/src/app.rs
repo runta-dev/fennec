@@ -859,6 +859,11 @@ impl FennecWindow {
             }
             // FEN-482 (#786): every agenda item of the shown project opened,
             // for a shot of the whole tree. Preview only.
+            (Some("agenda-open"), Some(index), _) if crate::preview::active() => {
+                if let (Some(project), Ok(index)) = (self.project_id(), index.parse::<usize>()) {
+                    self.open_agenda_item(&project, index, cx);
+                }
+            }
             (Some("agenda-open"), _, _) if crate::preview::active() => {
                 if let Some(project) = self.project_id() {
                     self.open_all_agenda_items(&project, cx);

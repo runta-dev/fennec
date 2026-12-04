@@ -12,7 +12,7 @@ import (
 // only at the end of Recently done's and Now's second-level items.
 const agendaInFormat = `# Agenda
 
-## OKR（2026-12-04 → 2026-12-17）
+## OKR
 - [ ] O1 可靠交付
   - [ ] KR1 人工恢复次数：3 → 1 (baseline: 5)
   - [ ] KR2 离线恢复通过实测
@@ -77,6 +77,12 @@ func TestAgendaSections(t *testing.T) {
 		if role, legacy := AgendaRole(head); role != want || !legacy {
 			t.Errorf("%s: %q %v", head, role, legacy)
 		}
+	}
+	if role, legacy := AgendaRole("OKR (2026-12-04 → 2026-12-17)"); role != AgendaNow || !legacy {
+		t.Fatalf("dated OKR heading must migrate: %q %v", role, legacy)
+	}
+	if role, legacy := AgendaRole("OKR"); role != AgendaNow || legacy {
+		t.Fatalf("plain OKR heading is current: %q %v", role, legacy)
 	}
 	if role, _ := AgendaRole("Users"); role != "" {
 		t.Fatal(role)
