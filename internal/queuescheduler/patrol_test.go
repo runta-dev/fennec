@@ -97,6 +97,73 @@ func TestPatrolStuckWakesOnceUntilActivity(t *testing.T) {
 	}
 }
 
+func TestPatrolRepeatsStuckStagesAfterIgnoredWakes(t *testing.T) {
+	pt, _, _ := patrolOn(t, Session{State: "live", Status: "working"}, 25*time.Minute)
+	now := pt.now()
+	pt.Now = func() time.Time { return now }
+	if _, err := pt.Store.ChangeLedger(pt.Project, func(book *board.WatcherBook) error {
+		book.Ledger[PatrolName] = &board.WatcherLedger{Weight: 0.17, Level: board.WeightPaused, Held: 82, PausedAt: now}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for stage := 0; stage < 20; stage++ {
+		patrolRun(t, pt)
+		if got := len(wakes(t, pt)); got != stage+1 {
+			t.Fatalf("stage %d: got %d wakes", stage, got)
+		}
+		patrolRun(t, pt)
+		if got := len(wakes(t, pt)); got != stage+1 {
+			t.Fatalf("duplicate in stage %d: got %d wakes", stage, got)
+		}
+		if _, err := pt.Store.LedgerActed(pt.Project, PatrolName, false, 3); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pt.Store.LedgerFeedback(pt.Project, PatrolName, "ignored", -0.5, "owner did not act"); err != nil {
+			t.Fatal(err)
+		}
+		now = now.Add(PatrolCadence)
+	}
+}
+
+func TestPatrolLongCommandDespiteRecentOutput(t *testing.T) {
+	pt, request, sessions := patrolOn(t, Session{State: "live", Status: "working"}, 59*time.Minute)
+	started := request.Runs[len(request.Runs)-1].Started
+	now := pt.now()
+	pt.Now = func() time.Time { return now }
+	tail := &tailFixture{at: now, data: []byte(logLine("assistant", started,
+		`[{"type":"tool_use","id":"build","name":"Bash","input":{"command":"xcodebuild test"}}]`) + "\n")}
+	pt.Log = tail
+	(*sessions)[0].StatusAt = now
+	patrolRun(t, pt)
+	if got := len(wakes(t, pt)); got != 0 {
+		t.Fatalf("command under an hour: %d wakes", got)
+	}
+	now = now.Add(2 * time.Minute)
+	tail.at, (*sessions)[0].StatusAt = now, now
+	patrolRun(t, pt)
+	messages := wakes(t, pt)
+	if len(messages) != 1 || messages[0].Wake.Kind != "stuck" || messages[0].Wake.Running != "Bash: xcodebuild test" || messages[0].Wake.Minutes != 61 {
+		t.Fatalf("long command wakes: %+v", messages)
+	}
+	patrolRun(t, pt)
+	if got := len(wakes(t, pt)); got != 1 {
+		t.Fatalf("duplicate command wake: %d", got)
+	}
+	now = now.Add(PatrolCadence)
+	tail.at, (*sessions)[0].StatusAt = now, now
+	patrolRun(t, pt)
+	if got := len(wakes(t, pt)); got != 2 {
+		t.Fatalf("command not reported in next stage: %d", got)
+	}
+	tail.data = append(tail.data, []byte(logLine("user", now,
+		`[{"type":"tool_result","tool_use_id":"build","content":"finished"}]`)+"\n")...)
+	patrolRun(t, pt)
+	if got := len(wakes(t, pt)); got != 2 {
+		t.Fatalf("finished command reported: %d", got)
+	}
+}
+
 func TestPatrolProcessGone(t *testing.T) {
 	pt, _, list := patrolOn(t, Session{State: "live"}, 10*time.Minute)
 	*list = nil

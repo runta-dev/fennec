@@ -41,6 +41,27 @@ When authentication requires the person, have the worker prepare the supported l
 
 Watcher updates that change scripts, execution or cadence, and retirement, use the tool's proposal/approval path. Metadata updates apply immediately. Preserve the user's authorization and do not bypass server-enforced approval by editing board files.
 
+## Monitor weight and task recovery
+
+Task recovery (`board-patrol`) only sends private findings to the project owner
+agent. It cannot publish those findings to the person's channel. The owner checks
+the task and decides whether any human action is needed. Not acting on a wake is
+an owner follow-through problem, not evidence that this monitor is unhelpful.
+Never lower its weight, slow its checks or pause it because wakes went ignored.
+The product keeps it at full weight in every project and restores legacy lowered
+or paused ledger entries automatically, preserving historical counts.
+
+It checks every five minutes. A silent working task is checked against the
+project's stuck threshold (20 minutes by default); a command still running after
+one hour is reported even if fresh log output has appeared. A stalled task gets
+one wake per five-minute stage of its stall. Rechecking the same stage does not
+duplicate the wake; the next stage can wake the owner again. Resolved tasks leave
+the deduplication set. This does not authorize the monitor to notify the person.
+
+Other monitors retain their feedback-based weight rules: quiet, less frequent,
+then paused. Inspect actual human feedback before changing them. Do not treat
+Task recovery's ignored counts as a reason to retire it or disable recovery.
+
 ## Retire
 
 Use `watcher action=retire` with why, replacement and ownership of remaining events. Check the accepted proposal and stopped process; verify the replacement does not duplicate events. Preserve checkpoints and delivery receipts for reconciliation. Remove only the retired integration's access when authorized; a shared Google login or Discord profile may serve other Monitors. Record private configuration location, scope, cadence rationale, verification and unresolved dependencies in project knowledge, never secret values.

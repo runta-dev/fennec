@@ -136,7 +136,10 @@ func (s Store) WatcherBook(project string) (WatcherBook, error) {
 	if b.Ledger == nil {
 		b.Ledger = map[string]*WatcherLedger{}
 	}
-	for _, l := range b.Ledger {
+	for name, l := range b.Ledger {
+		if name == "board-patrol" {
+			l.Weight, l.Level, l.PausedAt, l.Held = 1, WeightNormal, time.Time{}, 0
+		}
 		if l.Weight == 0 && len(l.Feedback) == 0 {
 			l.Weight = 1 // written before FEN-442's weight
 		}
@@ -457,6 +460,9 @@ func (s Store) LedgerFeedback(project, watcher, kind string, value float64, deta
 	now := s.now()
 	_, err = s.ChangeLedger(project, func(b *WatcherBook) error {
 		l := b.entry(watcher, now)
+		if watcher == "board-patrol" && kind == "ignored" {
+			return nil
+		}
 		l.Feedback = append(l.Feedback, WatcherFeedback{At: now, Kind: kind, Value: value, Detail: oneLineText(detail, 200)})
 		if n := len(l.Feedback); n > feedbackKept {
 			l.Feedback = append([]WatcherFeedback(nil), l.Feedback[n-feedbackKept:]...)
@@ -465,6 +471,9 @@ func (s Store) LedgerFeedback(project, watcher, kind string, value float64, deta
 			l.Positive += value
 		} else {
 			l.Negative -= value
+		}
+		if watcher == "board-patrol" {
+			return nil
 		}
 		w, neg := l.weigh()
 		l.Weight = w

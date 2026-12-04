@@ -28,8 +28,8 @@ import (
 //   - looping: the same error keeps coming back in its session;
 //   - conflict: another running thread works in the same directory.
 //
-// A finding is reported once per (thread, status, last activity): the same
-// stuck thread is not reported again until something changes. When all is
+// Stalled tasks repeat once per patrol-sized stage of the stall; other
+// findings repeat when their status or last activity changes. When all is
 // well it emits nothing. Threads going to review / needs you / failed keep
 // their immediate thread events (main_events.go); this only watches the
 // ones that are running.
@@ -132,8 +132,11 @@ type Finding struct {
 	SameError int
 }
 
-func (f Finding) key(status string) string {
+func (f Finding) key(status string, now time.Time) string {
 	k := f.Kind + "|" + status + "|" + strconv.FormatInt(f.Activity.Unix(), 10)
+	if f.Kind == "stuck" {
+		k += "|" + strconv.FormatInt(int64(now.Sub(f.Activity)/PatrolCadence), 10)
+	}
 	if f.Other != "" {
 		k += "|" + f.Other
 	}
@@ -194,7 +197,7 @@ func (p Patrol) Run(ctx context.Context) (ingestion.Result, error) {
 		status[fmt.Sprintf("%s-%d", proj.Key, r.Number)] = r.Status
 	}
 	for _, f := range findings {
-		current[f.Ref] = f.key(status[f.Ref])
+		current[f.Ref] = f.key(status[f.Ref], p.now())
 		byRef[f.Ref] = f
 	}
 	fresh, err := p.Store.DedupFindings(p.Project, current)
@@ -300,6 +303,11 @@ func (p Patrol) Check(ctx context.Context, proj board.Project, running []board.S
 			f.Detail += "."
 		case isEnded && now.Sub(ended.At) >= ended.wait():
 			endedFinding(&f, ended, now)
+		case tool != "" && !since.IsZero() && now.Sub(since) >= time.Hour:
+			f.Kind, f.Activity, f.Running = "stuck", since, tool
+			f.Minutes = mins(now.Sub(since))
+			f.Short = "command running " + minutes(now.Sub(since))
+			f.Detail = fmt.Sprintf("%s has a command still running after %s: %s. Check whether it is making progress before intervening.", ref, minutes(now.Sub(since)), tool)
 		default:
 			if e, n, at := RepeatedError(tail); n >= PatrolRepeats && now.Sub(at) <= patrolLoopWindow {
 				f.Kind, f.Short, f.Error, f.Count = "looping", fmt.Sprintf("same error %d×", n), e, n

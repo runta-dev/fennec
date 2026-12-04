@@ -20,6 +20,70 @@ func ledgerStore(t *testing.T) (Store, Project, *time.Time) {
 	return s, p, &now
 }
 
+func TestPatrolIgnoredNeverSuppressesOwnerWake(t *testing.T) {
+	s, project, now := ledgerStore(t)
+	for attempt := 0; attempt < 30; attempt++ {
+		if _, err := s.LedgerActed(project.ID, "board-patrol", false, 3); err != nil {
+			t.Fatal(err)
+		}
+		if paused, err := s.LedgerFeedback(project.ID, "board-patrol", "ignored", -0.5, "owner did not act"); err != nil || paused {
+			t.Fatalf("paused=%v err=%v", paused, err)
+		}
+		message, err := s.WakeOwner(project.ID, OwnerWake{Ingestion: "board-patrol", Kind: "stuck"}, "Check the stalled task")
+		if err != nil || message.ID == 0 || !message.Quiet || message.Wake == nil || message.Wake.Hush {
+			t.Fatalf("wake=%+v err=%v", message, err)
+		}
+		*now = now.Add(5 * time.Minute)
+	}
+	book, err := s.WatcherBook(project.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ledger := book.Ledger["board-patrol"]
+	if ledger.Weight != 1 || ledger.Level != WeightNormal || ledger.Held != 0 || ledger.Fired != 30 || ledger.Ignored != 30 || ledger.Negative != 0 {
+		t.Fatalf("ledger=%+v", ledger)
+	}
+	channel, err := s.Main(project.ID)
+	if err != nil || len(s.VisibleMain(project.ID, channel).Messages) != 0 {
+		t.Fatalf("visible patrol output: %+v err=%v", channel.Visible(), err)
+	}
+}
+
+func TestPatrolLegacyWeightMigration(t *testing.T) {
+	for _, level := range []string{WeightQuiet, WeightRare, WeightPaused} {
+		t.Run(level, func(t *testing.T) {
+			s, project, now := ledgerStore(t)
+			legacy := WatcherBook{Ledger: map[string]*WatcherLedger{
+				"board-patrol": {Weight: 0.17, Level: level, Held: 82, PausedAt: *now, Fired: 12, Negative: 10,
+					Feedback: []WatcherFeedback{{At: *now, Kind: "ignored", Value: -0.5}}},
+				"custom": {Weight: 0.17, Level: WeightPaused, Held: 7},
+			}}
+			if err := writeJSON(s.ledgerPath(project.ID), legacy); err != nil {
+				t.Fatal(err)
+			}
+			book, err := s.WatcherBook(project.ID)
+			if err != nil || book.Ledger["board-patrol"].Weight != 1 || book.Ledger["board-patrol"].Level != WeightNormal {
+				t.Fatalf("migration=%+v err=%v", book, err)
+			}
+			message, err := s.WakeOwner(project.ID, OwnerWake{Ingestion: "board-patrol", Kind: "stuck"}, "Check again")
+			if err != nil || message.ID == 0 || message.Wake.Hush {
+				t.Fatalf("wake=%+v err=%v", message, err)
+			}
+			var saved WatcherBook
+			if err := readJSON(s.ledgerPath(project.ID), &saved); err != nil {
+				t.Fatal(err)
+			}
+			ledger := saved.Ledger["board-patrol"]
+			if ledger.Weight != 1 || ledger.Level != WeightNormal || ledger.Held != 0 || !ledger.PausedAt.IsZero() || ledger.Fired != 13 || len(ledger.Feedback) != 1 {
+				t.Fatalf("saved=%+v", ledger)
+			}
+			if saved.Ledger["custom"].Level != WeightPaused || saved.Ledger["custom"].Held != 7 {
+				t.Fatalf("custom monitor changed: %+v", saved.Ledger["custom"])
+			}
+		})
+	}
+}
+
 // FEN-442: every wake counts as fired; the run's verdict counts as acted
 // or ignored; ignored N times in a row raises one review trigger per
 // streak; the person's answers to proposals count, and a rejection asks
@@ -246,16 +310,16 @@ func TestLogicProposalCards(t *testing.T) {
 func TestWatcherWeight(t *testing.T) {
 	s, p, now := ledgerStore(t)
 	wake := func() MainMessage {
-		m, err := s.WakeOwner(p.ID, OwnerWake{Ingestion: "board-patrol", Kind: "stuck", Finding: "stuck 20 min"}, "body")
+		m, err := s.WakeOwner(p.ID, OwnerWake{Ingestion: "custom-monitor", Kind: "stuck", Finding: "stuck 20 min"}, "body")
 		if err != nil {
 			t.Fatal(err)
 		}
 		return m
 	}
-	level := func() *WatcherLedger { b, _ := s.WatcherBook(p.ID); return b.Ledger["board-patrol"] }
+	level := func() *WatcherLedger { b, _ := s.WatcherBook(p.ID); return b.Ledger["custom-monitor"] }
 	neg := func(n int) {
 		for i := 0; i < n; i++ {
-			if _, err := s.LedgerFeedback(p.ID, "board-patrol", "said_noise", -1, "noise"); err != nil {
+			if _, err := s.LedgerFeedback(p.ID, "custom-monitor", "said_noise", -1, "noise"); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -275,7 +339,7 @@ func TestWatcherWeight(t *testing.T) {
 		t.Fatal("a quiet watcher's wake is not hushed")
 	}
 	// Positive feedback brings it back.
-	s.LedgerFeedback(p.ID, "board-patrol", "replied", 1, "")
+	s.LedgerFeedback(p.ID, "custom-monitor", "replied", 1, "")
 	if l := level(); l.Level != WeightNormal {
 		t.Fatalf("after a positive: %+v", *l)
 	}
@@ -311,15 +375,15 @@ func TestWatcherWeight(t *testing.T) {
 	if m := wake(); m.ID != 0 {
 		t.Fatal("a paused watcher woke the owner agent")
 	}
-	s.LedgerFeedback(p.ID, "board-patrol", "replied", 1, "")
+	s.LedgerFeedback(p.ID, "custom-monitor", "replied", 1, "")
 	if level().Level != WeightPaused {
 		t.Fatal("paused lifted without resume")
 	}
 	// Health trouble and the review always go through.
-	if m, _ := s.WakeOwner(p.ID, OwnerWake{Ingestion: "board-patrol", Kind: "health", Finding: "down"}, "down"); m.ID == 0 {
+	if m, _ := s.WakeOwner(p.ID, OwnerWake{Ingestion: "custom-monitor", Kind: "health", Finding: "down"}, "down"); m.ID == 0 {
 		t.Fatal("health wake held")
 	}
-	if err := s.ResumeWatcher(p.ID, "board-patrol"); err != nil {
+	if err := s.ResumeWatcher(p.ID, "custom-monitor"); err != nil {
 		t.Fatal(err)
 	}
 	if l := level(); l.Level != WeightNormal || l.Weight != 1 {

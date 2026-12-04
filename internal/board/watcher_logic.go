@@ -128,7 +128,7 @@ func (l PatrolLogic) Describe() string {
 	out := fmt.Sprintf("stuck after %s without output", s.After)
 	switch s.CommandRunning {
 	case "skip":
-		out += "; never while a command is still running"
+		out += "; silence alone does not flag a running command"
 	case "longer":
 		out += fmt.Sprintf("; %s while a command is still running", s.CommandAfter)
 	default:
@@ -137,6 +137,7 @@ func (l PatrolLogic) Describe() string {
 	for _, k := range s.Slow {
 		out += fmt.Sprintf("; %s for threads titled %s", k.After, strings.Join(k.Words, "/"))
 	}
+	out += "; commands running for 1h always wake the owner for inspection"
 	return out
 }
 
