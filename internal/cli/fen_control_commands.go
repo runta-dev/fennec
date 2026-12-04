@@ -288,7 +288,7 @@ func fenControlCommand(arguments []string, output io.Writer) (bool, error) {
 	default:
 		return false, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 75*time.Second)
 	defer cancel()
 	if err := ensureControl(ctx); err != nil {
 		return true, err
@@ -328,7 +328,7 @@ func fenLoginCommand(args []string, output io.Writer) error {
 			return fmt.Errorf("usage: fen login [--reauth] [--wait] [--timeout <duration>] [--json]")
 		}
 	}
-	startCtx, startCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	startCtx, startCancel := context.WithTimeout(context.Background(), 75*time.Second)
 	defer startCancel()
 	if err := ensureControl(startCtx); err != nil {
 		return err

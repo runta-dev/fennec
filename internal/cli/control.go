@@ -28,9 +28,15 @@ import (
 	"path/filepath"
 	"runtime"
 	"sort"
+	"sync"
 	"syscall"
 	"time"
 )
+
+// relayDrainLimit bounds how long a stopping daemon waits for in-flight Mac
+// relay SSH commands and file transfers to complete before tearing down the
+// transport and process groups (FEN-863). Must stay under launchd ExitTimeOut.
+var relayDrainLimit = 45 * time.Second
 
 func controlSocket() (string, error) {
 	home, err := os.UserHomeDir()
@@ -89,8 +95,9 @@ func serveControl(arguments []string) error {
 	defer func() { cancel(); services.close() }()
 	// A stop request (launchctl bootout when Fennec is upgraded or restarted)
 	// marks the restart for local clients, rejects new RPCs cleanly, lets
-	// ChatGPT's requests in flight finish over the still-open cloud link, then
-	// stops everything; a second signal stops at once.
+	// ChatGPT's requests and in-flight Mac relay commands/transfers finish over
+	// the still-open cloud link up to their drain limits, then stops everything;
+	// a second signal stops at once.
 	draining := make(chan struct{})
 	go func() {
 		select {
@@ -99,7 +106,17 @@ func serveControl(arguments []string) error {
 			log.Printf("fennec daemon stopping: pid=%d build=%.12s version=%s reason=signal", os.Getpid(), control.BuildID(), updater.BundleVersion(updater.BundlePath(executable)))
 			_ = control.MarkRestarting(socket)
 			close(draining)
-			services.chatgpt.drain(chatgptDrainLimit)
+			var drainWait sync.WaitGroup
+			drainWait.Add(2)
+			go func() {
+				defer drainWait.Done()
+				services.chatgpt.drain(chatgptDrainLimit)
+			}()
+			go func() {
+				defer drainWait.Done()
+				services.drainRelay(relayDrainLimit)
+			}()
+			drainWait.Wait()
 			cancel()
 		case <-ctx.Done():
 		}
@@ -161,7 +178,7 @@ func callControl(arguments []string, input io.Reader, output io.Writer) error {
 			return fmt.Errorf("invalid JSON parameters")
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 65*time.Second)
 	defer cancel()
 	if err := ensureControl(ctx); err != nil {
 		return err

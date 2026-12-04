@@ -237,3 +237,45 @@ func TestUpgradeRestartWindowAttributesOutagesAndRecords(t *testing.T) {
 		t.Fatalf("unexpected upgrade_restart_records: %+v", result.UpgradeRestartRecords)
 	}
 }
+
+func TestUpgradeRestartDrainDistinguishesPreservedAndInterrupted(t *testing.T) {
+	dir := t.TempDir()
+	macPath := filepath.Join(dir, "mac.log")
+	start := time.Date(2026, 12, 4, 14, 0, 0, 0, time.UTC)
+
+	mac := "" +
+		"2026-12-04T14:00:10Z fennec daemon stopping: pid=200 build=old1 version=0.3.1 reason=signal\n" +
+		"2026-12-04T14:00:12Z device relay drain finished: initial=2 preserved=2 interrupted=0 elapsed_ms=1450 timed_out=false\n" +
+		"2026-12-04T14:00:16Z fennec daemon starting: pid=201 build=new1 version=0.3.2 executable=/Applications/Fennec.app/Contents/MacOS/fen os=darwin/arm64\n" +
+		"2026-12-04T14:01:10Z fennec daemon stopping: pid=201 build=new1 version=0.3.2 reason=signal\n" +
+		"2026-12-04T14:01:55Z device relay drain finished: initial=2 preserved=1 interrupted=1 elapsed_ms=45001 timed_out=true\n" +
+		"2026-12-04T14:02:00Z fennec daemon starting: pid=202 build=new2 version=0.3.3 executable=/Applications/Fennec.app/Contents/MacOS/fen os=darwin/arm64\n"
+
+	if err := os.WriteFile(macPath, []byte(mac), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var output bytes.Buffer
+	if err := Command([]string{
+		"--mac-log", macPath,
+		"--device", "device",
+		"--window", "5m",
+		"--end", start.Add(5 * time.Minute).Format(time.RFC3339),
+	}, &output); err != nil {
+		t.Fatal(err)
+	}
+	var result report
+	if err := json.Unmarshal(output.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.UpgradeRestartCommands.Drains != 2 ||
+		result.UpgradeRestartCommands.Preserved != 3 ||
+		result.UpgradeRestartCommands.Interrupted != 1 ||
+		result.UpgradeRestartCommands.Timeouts != 1 {
+		t.Fatalf("unexpected upgrade_restart_commands: %+v", result.UpgradeRestartCommands)
+	}
+	if result.UpgradeRestartRecords["commands_preserved"] != 3 ||
+		result.UpgradeRestartRecords["commands_interrupted"] != 1 ||
+		result.UpgradeRestartRecords["drain_timeouts"] != 1 {
+		t.Fatalf("unexpected upgrade_restart_records: %+v", result.UpgradeRestartRecords)
+	}
+}

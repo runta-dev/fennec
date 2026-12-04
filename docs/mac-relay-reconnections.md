@@ -108,7 +108,13 @@ command-path failures overlapping a daemon restart window (`fennec daemon
 stopping:` / `fennec daemon starting:`) are attributed to `upgrade_restart` in
 `outage_reason_counts` and summarized in `upgrade_restart_records` so daily
 reports separate planned upgrade restarts from unexplained online disconnects
-(FEN-855).
+(FEN-855). During planned shutdown, the Mac daemon drains in-flight relay
+commands and transfers for up to 45 seconds before closing the link; `mac-relay-report`
+parses `device relay drain finished:` logs into `upgrade_restart_commands`
+(`drains`, `preserved`, `interrupted`, `timeouts`) and `upgrade_restart_records`
+(`commands_preserved`, `commands_interrupted`, `drain_timeouts`) to distinguish
+in-flight commands preserved across an upgrade from those interrupted at the
+drain cap (FEN-863).
 
 Classification uses the Mac's network-path flag and power events overlapping
 the failed probe. A known sleep or offline network path is `offline`; an awake

@@ -54,7 +54,7 @@ fn daemon_restarting(socket: &Path) -> bool {
         return false;
     };
     match SystemTime::now().duration_since(modified) {
-        Ok(age) => age <= Duration::from_secs(60),
+        Ok(age) => age <= Duration::from_secs(90),
         Err(err) => err.duration() <= Duration::from_secs(5),
     }
 }
@@ -75,7 +75,7 @@ pub fn call(method: &str, params: Value) -> Result<Value> {
     let mut line =
         serde_json::to_vec(&json!({"version": 1, "id": id, "method": method, "params": params}))?;
     line.push(b'\n');
-    let deadline = Instant::now() + Duration::from_secs(35);
+    let deadline = Instant::now() + Duration::from_secs(60);
     let mut delay = Duration::from_millis(150);
     loop {
         let mut stream = match std::os::unix::net::UnixStream::connect(&sock) {

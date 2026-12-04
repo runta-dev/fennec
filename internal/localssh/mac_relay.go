@@ -80,7 +80,7 @@ var (
 	macWaitProbe = 2 * time.Second
 	// A relay that already reached the Mac waits through a daemon upgrade
 	// restart (typically 10-30s) before failing new commands (FEN-855).
-	relayReconnectGrace        = 45 * time.Second
+	relayReconnectGrace        = 65 * time.Second
 	relayReconnectProbe        = time.Second
 	relayReconnectAttemptLimit = 5 * time.Second
 )

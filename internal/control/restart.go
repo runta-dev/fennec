@@ -14,12 +14,12 @@ const (
 
 	// RestartMarkerMaxAge bounds how long a restart marker is trusted so a
 	// crashed or killed upgrade cannot make clients wait forever.
-	RestartMarkerMaxAge = 60 * time.Second
+	RestartMarkerMaxAge = 90 * time.Second
 )
 
 // Variables for tests.
 var (
-	RestartWaitLimit = 35 * time.Second
+	RestartWaitLimit = 60 * time.Second
 	RestartPollDelay = 150 * time.Millisecond
 )
 

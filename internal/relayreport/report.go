@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
 
 const (
 	samplePrefix          = "device relay health sample: "
+	drainFinishedPrefix   = "device relay drain finished: "
 	maximumSampleGap      = time.Minute
 	reasonUpgradeRestart  = "upgrade_restart"
 	restartPairMaxGap     = 2 * time.Minute
@@ -62,24 +64,32 @@ type powerEvent struct {
 	Asleep bool
 }
 
+type upgradeRestartCommands struct {
+	Drains      int `json:"drains"`
+	Preserved   int `json:"preserved"`
+	Interrupted int `json:"interrupted"`
+	Timeouts    int `json:"timeouts"`
+}
+
 type report struct {
-	Schema                int            `json:"schema"`
-	Device                string         `json:"device"`
-	Start                 time.Time      `json:"window_start"`
-	End                   time.Time      `json:"window_end"`
-	Sources               []string       `json:"sources"`
-	Complete              bool           `json:"coverage_complete"`
-	Samples               int            `json:"health_samples"`
-	Unobserved            float64        `json:"unobserved_seconds"`
-	Online                *int           `json:"online_reconnections"`
-	ObservedOnline        int            `json:"observed_online_reconnections"`
-	ObservedOffline       int            `json:"observed_offline_reconnections"`
-	ObservedUnknown       int            `json:"observed_unknown_reconnections"`
-	Reasons               map[string]int `json:"outage_reason_counts"`
-	Outages               []outage       `json:"outages"`
-	Legacy                map[string]int `json:"legacy_records_not_reconnections"`
-	UpgradeRestartRecords map[string]int `json:"upgrade_restart_records"`
-	Limitations           []string       `json:"limitations"`
+	Schema                 int                    `json:"schema"`
+	Device                 string                 `json:"device"`
+	Start                  time.Time              `json:"window_start"`
+	End                    time.Time              `json:"window_end"`
+	Sources                []string               `json:"sources"`
+	Complete               bool                   `json:"coverage_complete"`
+	Samples                int                    `json:"health_samples"`
+	Unobserved             float64                `json:"unobserved_seconds"`
+	Online                 *int                   `json:"online_reconnections"`
+	ObservedOnline         int                    `json:"observed_online_reconnections"`
+	ObservedOffline        int                    `json:"observed_offline_reconnections"`
+	ObservedUnknown        int                    `json:"observed_unknown_reconnections"`
+	Reasons                map[string]int         `json:"outage_reason_counts"`
+	Outages                []outage               `json:"outages"`
+	Legacy                 map[string]int         `json:"legacy_records_not_reconnections"`
+	UpgradeRestartRecords  map[string]int         `json:"upgrade_restart_records"`
+	UpgradeRestartCommands upgradeRestartCommands `json:"upgrade_restart_commands"`
+	Limitations            []string               `json:"limitations"`
 }
 
 func Command(args []string, output io.Writer) error {
@@ -162,6 +172,25 @@ func Command(args []string, output io.Writer) error {
 			}
 			if at.Before(result.Start) || at.After(end) {
 				return nil
+			}
+			if idx := strings.Index(line, drainFinishedPrefix); idx >= 0 {
+				if preserved, interrupted, timedOut, ok := parseDrainFinished(line[idx+len(drainFinishedPrefix):]); ok {
+					result.UpgradeRestartCommands.Drains++
+					result.UpgradeRestartCommands.Preserved += preserved
+					result.UpgradeRestartCommands.Interrupted += interrupted
+					if timedOut {
+						result.UpgradeRestartCommands.Timeouts++
+					}
+					if preserved > 0 {
+						result.UpgradeRestartRecords["commands_preserved"] += preserved
+					}
+					if interrupted > 0 {
+						result.UpgradeRestartRecords["commands_interrupted"] += interrupted
+					}
+					if timedOut {
+						result.UpgradeRestartRecords["drain_timeouts"]++
+					}
+				}
 			}
 			for name, text := range map[string]string{
 				"daemon_starts":        "fennec daemon starting:",
@@ -464,4 +493,33 @@ func logTime(line string, location *time.Location) (time.Time, bool) {
 	}
 	at, err := time.ParseInLocation("2006/01/02 15:04:05.999999999", fields[0]+" "+fields[1], location)
 	return at, err == nil
+}
+
+func parseDrainFinished(payload string) (preserved, interrupted int, timedOut, ok bool) {
+	var sawPreserved, sawInterrupted bool
+	for _, field := range strings.Fields(payload) {
+		key, value, found := strings.Cut(field, "=")
+		if !found {
+			continue
+		}
+		switch key {
+		case "preserved":
+			n, err := strconv.Atoi(value)
+			if err != nil || n < 0 {
+				return 0, 0, false, false
+			}
+			preserved = n
+			sawPreserved = true
+		case "interrupted":
+			n, err := strconv.Atoi(value)
+			if err != nil || n < 0 {
+				return 0, 0, false, false
+			}
+			interrupted = n
+			sawInterrupted = true
+		case "timed_out":
+			timedOut = value == "true"
+		}
+	}
+	return preserved, interrupted, timedOut, sawPreserved && sawInterrupted
 }

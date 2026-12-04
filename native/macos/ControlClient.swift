@@ -39,14 +39,14 @@ final class ControlClient {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: marker),
               let modified = attrs[.modificationDate] as? Date else { return false }
         let age = Date().timeIntervalSince(modified)
-        return age >= -5 && age <= 60
+        return age >= -5 && age <= 90
     }
 
     private func request(_ method: String, _ params: [String: Any], timeout seconds: Int = 30) throws -> Any {
         let identity = UUID().uuidString
         var payload = try JSONSerialization.data(withJSONObject: ["version": 1, "id": identity, "method": method, "params": params])
         payload.append(10)
-        let deadline = Date().addingTimeInterval(max(TimeInterval(seconds), 35))
+        let deadline = Date().addingTimeInterval(max(TimeInterval(seconds), 60))
         var delay: TimeInterval = 0.15
         while true {
             do {
