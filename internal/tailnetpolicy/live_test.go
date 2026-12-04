@@ -195,7 +195,7 @@ unix_socket: /var/run/headscale/headscale.sock
 			if binaries != "" {
 				launch = append(launch, "-v", binaries+":/qa-bin:ro")
 			}
-			launch = append(launch, "--entrypoint", "sh", image, "-c", `mkdir -p /run/sshd /root/.ssh; chmod 700 /root/.ssh; ssh-keygen -A >/dev/null 2>&1; /usr/sbin/sshd -p 2222 -o PasswordAuthentication=no; /qa-bin/tailscaled --tun=userspace-networking --state=/tmp/qa.state --socket=/tmp/qa.sock >/tmp/qa.log 2>&1 & exec sleep infinity`)
+			launch = append(launch, "--entrypoint", "sh", image, "-c", `mkdir -p /run/sshd /root/.ssh; chmod 700 /root/.ssh; ssh-keygen -A >/dev/null 2>&1; /usr/sbin/sshd -p 2222 -o PasswordAuthentication=no -o LogLevel=VERBOSE -E /tmp/sshd.log; /qa-bin/tailscaled --tun=userspace-networking --state=/tmp/qa.state --socket=/tmp/qa.sock >/tmp/qa.log 2>&1 & exec sleep infinity`)
 			require(launch...)
 			containers = append(containers, name)
 			require("cp", filepath.Join(directory, name+".key"), name+":/tmp/authkey")
@@ -311,6 +311,8 @@ unix_socket: /var/run/headscale/headscale.sock
 			}
 			require("cp", key+".pub", target.name+":/root/.ssh/authorized_keys")
 			require("cp", key, source.name+":/root/.ssh/id_ed25519")
+			require("exec", target.name, "chown", "0:0", "/root/.ssh/authorized_keys")
+			require("exec", source.name, "chown", "0:0", "/root/.ssh/id_ed25519")
 			shim := "#!/bin/sh\nshift\nexec docker exec -i " + source.name + " /qa-bin/tailscale --socket=/tmp/qa.sock \"$@\"\n"
 			for name, script := range map[string]string{"tailscale": shim, "tailscaled": "#!/bin/sh\nexit 0\n"} {
 				if err := os.WriteFile(filepath.Join(binDirectory, name), []byte(script), 0700); err != nil {
@@ -329,6 +331,7 @@ unix_socket: /var/run/headscale/headscale.sock
 			}
 			device, err := tailnet.Add(ctx, home, tailnet.Request{ID: workerID, User: "root", Port: 2222})
 			if err != nil || device.Computer == nil || device.Computer.Error != "" {
+				t.Log(require("exec", target.name, "cat", "/tmp/sshd.log"))
 				t.Fatalf("Fennec SSH add failed: %v %+v", err, device.Computer)
 			}
 			if _, err := tailnet.Remove(ctx, home, tailnet.Request{ID: workerID}); err != nil {
