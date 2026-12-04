@@ -984,10 +984,6 @@ const (
 	DecideIgnore = "ignore"
 )
 
-// FeedbackStopped is the ledger's feedback kind for a watcher the person
-// stopped (#494); it counts −1 in its weight (FEN-442).
-const FeedbackStopped = "stopped"
-
 // ErrDecided: the proposal was already decided (or replaced).
 var ErrDecided = fmt.Errorf("%w: this proposal was already decided", ErrConflict)
 
@@ -1138,11 +1134,6 @@ func (s Store) decideWatcher(project string, id int, decision, by, reason string
 	}
 	if stopping && out.Proposal != nil {
 		s.closePendingWatcherProposals(project, out.Proposal.Watcher.Name)
-		// FEN-442's weight: a stop is the person's clearest "no" to a
-		// watcher (it is retired already, so a pause doesn't matter here).
-		if _, err := s.LedgerFeedback(project, out.Proposal.Watcher.Name, FeedbackStopped, -1, reason); err != nil {
-			log.Printf("watcher ledger %s: %v", project, err)
-		}
 	}
 	if out.Proposal != nil && out.Proposal.Action == ProposeRetire && out.Proposal.State == ProposalApproved {
 		s.closePendingWatcherProposals(project, out.Proposal.Watcher.Name)
@@ -1254,9 +1245,6 @@ func (s Store) StopWatcher(project, name, by string) error {
 		return err
 	}
 	s.closePendingWatcherProposals(project, name)
-	if _, err := s.LedgerFeedback(project, name, FeedbackStopped, -1, ""); err != nil {
-		log.Printf("watcher ledger %s: %v", project, err)
-	}
 	return s.writeRejectionKnowledge(project, f.Rejected)
 }
 

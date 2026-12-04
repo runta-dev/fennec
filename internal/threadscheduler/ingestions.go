@@ -172,12 +172,6 @@ func HandleRequests(ctx context.Context, sup IngestionControl, store board.Store
 			}
 			e := board.IngestionEvent{Ingestion: r.Name, Kind: board.IngestionAction, Verb: r.Action}
 			switch r.Action {
-			case "resume":
-				// FEN-442: the person turns a down-weighted watcher back on.
-				if err := store.ResumeWatcher(p.ID, r.Name); err != nil {
-					e.Detail = err.Error()
-				}
-				e.Text = r.Name + " turned back on by the person"
 			case "restart":
 				if err := sup.Restart(ctx, key); err != nil {
 					e.Detail = err.Error()

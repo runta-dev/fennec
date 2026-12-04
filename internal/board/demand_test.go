@@ -85,29 +85,8 @@ func TestFixWatcherFilesOnceAndAgainWhenItComesBack(t *testing.T) {
 	if strings.Join(verbs, " ") != "filed handed handed filed" {
 		t.Fatalf("activity: %v", verbs)
 	}
-	// #574: fixed twice, back a third time: raised as demand for a root
-	// fix, not filed again.
-	r4, _ := s.Request(p.ID, res4.Filed)
-	r4.Status = Review
-	writeJSON(s.requestPath(p.ID, res4.Filed), r4)
-	if _, err := s.Change(p.ID, res4.Filed, Resolved); err != nil {
-		t.Fatal(err)
-	}
-	res5, _ := s.FileFix(p.ID, "ci-main", again)
-	if res5.Filed != 0 || len(res5.Root) != 2 {
-		t.Fatalf("root: %+v", res5)
-	}
-	b0, _ := s.WatcherBook(p.ID)
-	if b0.Demand == nil || len(b0.Demand.Pending) == 0 || b0.Demand.Pending[len(b0.Demand.Pending)-1].Kind != "fix_recurring" {
-		t.Fatalf("no demand review asked for: %+v", b0.Demand)
-	}
-	// Seen again while that waits: still not filed.
-	if res6, _ := s.FileFix(p.ID, "ci-main", again); res6.Filed != 0 || len(res6.Root) != 2 {
-		t.Fatalf("again: %+v", res6)
-	}
 	b, _ := s.WatcherBook(p.ID)
-	// Five fires (the root one seen again is the same news, once).
-	if l := b.Ledger["ci-main"]; l == nil || l.Fired != 5 || l.Acted != 5 {
+	if l := b.Ledger["ci-main"]; l == nil || l.Fired != 4 || l.Acted != 4 {
 		t.Fatalf("ledger %+v", b.Ledger["ci-main"])
 	}
 }
@@ -135,7 +114,7 @@ func TestFixSignatureDropsWhatChangesBetweenRuns(t *testing.T) {
 }
 
 func demandIdea(key string) DemandIdea {
-	return DemandIdea{Key: key, Source: DemandTail, Title: "Fix the watcher crash at shutdown",
+	return DemandIdea{Key: key, Title: "Fix the watcher crash at shutdown",
 		Evidence: []DemandEvidence{{Ref: "FEN-1", Text: "watch_linux.go panics now and then when a test ends"}}}
 }
 
@@ -165,18 +144,12 @@ func TestDemandCardFilesTheThreadOnApproval(t *testing.T) {
 		t.Fatalf("decided twice: %v", err)
 	}
 	b, _ := s.WatcherBook(p.ID)
-	if src := b.Demand.Sources[DemandTail]; src == nil || src.Fired != 1 || src.Accepted != 1 || src.Weight <= 0.99 {
-		t.Fatalf("source %+v", b.Demand.Sources[DemandTail])
-	}
-	if c := b.Demand.Candidates["tail:watch_linux.go"]; c == nil || c.State != DemandAccepted {
-		t.Fatalf("candidate %+v", c)
-	}
 	if l := b.Ledger[DemandReviewName]; l == nil || l.Accepted != 1 {
 		t.Fatalf("ledger %+v", l)
 	}
 }
 
-func TestDemandRejectionKeepsTheReasonAndLowersTheSource(t *testing.T) {
+func TestDemandRejectionKeepsTheReason(t *testing.T) {
 	s, p := watcherProject(t)
 	m, err := s.ProposeDemand(p.ID, demandIdea("tail:x"), "Do x.", 0)
 	if err != nil {
@@ -194,9 +167,6 @@ func TestDemandRejectionKeepsTheReasonAndLowersTheSource(t *testing.T) {
 	d := b.Demand
 	if len(d.Rejected) != 1 || d.Rejected[0].Reason != "test-only race, not worth a thread" {
 		t.Fatalf("rejected %+v", d.Rejected)
-	}
-	if w := d.SourceWeight(DemandTail); w >= 1 {
-		t.Fatalf("weight %v", w)
 	}
 	_, taste, err := s.KnowledgeDoc(p.ID, TasteDoc)
 	if err != nil || !strings.Contains(taste, `Rejected the proposal "Fix the watcher crash at shutdown": test-only race`) {

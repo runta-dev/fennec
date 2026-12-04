@@ -183,12 +183,6 @@ func TestStopIsKeptAndCountsAgainstTheWatcher(t *testing.T) {
 	if err != nil || !strings.Contains(string(data), "部署后我自己会看") || !strings.Contains(string(data), "· stopped ") {
 		t.Fatalf("knowledge %q, %v", data, err)
 	}
-	// One place for the person's feedback: the ledger (FEN-442's weight).
-	book, _ := s.WatcherBook(p.ID)
-	l := book.Ledger["fen-1-recheck"]
-	if l == nil || l.Negative != 1 || l.Positive != 0 || len(l.Feedback) != 1 || l.Feedback[0].Kind != FeedbackStopped {
-		t.Fatalf("ledger %+v", l)
-	}
 	f, _ = s.Watchers(p.ID)
 	if r := f.RejectedLike(ProposeCreate, recheck("another-name")); r == nil || !r.Stopped {
 		t.Fatal("a watcher on the same thread is not recognised as stopped")

@@ -45,8 +45,6 @@ type Runner struct {
 	// Watch paces the watcher review (FEN-442, watchreview.go); the thread
 	// service reads it from the environment.
 	Watch WatchReviewConfig
-	// Demand paces the demand review (FEN-451).
-	Demand DemandConfig
 	// Agenda paces the work sessions (FEN-471, agenda.go).
 	Agenda AgendaConfig
 	// Usage reads the subscriptions' quota (usage.go): Start sets it from

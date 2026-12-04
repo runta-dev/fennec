@@ -1129,21 +1129,6 @@ impl FennecWindow {
                 )
                 .into_any_element()
         };
-        // FEN-442: a held-back trigger says so, and can be turned back on.
-        let held = d.ledger.as_ref().is_some_and(|l| !l.level.is_empty());
-        let ledger = held
-            .then(|| {
-                watcher_ledger::ledger_section(
-                    d,
-                    now,
-                    Some(
-                        secondary_button("ingestion-resume", t("ingestion_resume"), false)
-                            .on_click(cx.listener(|this, _, _, cx| this.ask_ingestion("resume", cx)))
-                            .into_any_element(),
-                    ),
-                )
-            })
-            .flatten();
         let implementation_head = h_flex()
             .id("ingestion-advanced")
             .debug_selector(|| "ingestion-advanced".into())
@@ -1184,7 +1169,6 @@ impl FennecWindow {
             .child(section(t("ingestion_watches"), para(what_of(st, face))))
             .child(section(t("routine_when"), para(routine_schedule(st, face, now))))
             .child(section(t("ingestion_recent_catches"), recent))
-            .children(ledger)
             .children(watcher_ledger::reviews_section(d, now))
             .child(h_flex().gap(px(8.0))
                 .child(secondary_button("routine-edit", t("routine_edit"), false)

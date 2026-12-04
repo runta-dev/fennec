@@ -203,14 +203,6 @@ func (r Runner) tickReviews(now time.Time, projects []string) {
 			log.Printf("watcher review %s: %v", p, err)
 			due = now.Add(time.Minute)
 		}
-		// FEN-451: the demand review keeps its own deadline in the same
-		// map: the earlier of the two.
-		if dd, err := r.demandIfDue(p, now); err != nil {
-			log.Printf("demand review %s: %v", p, err)
-			due = now.Add(time.Minute)
-		} else if !dd.IsZero() && dd.Before(due) {
-			due = dd
-		}
 		// FEN-475: the agenda alignment.
 		if al, err := r.alignIfDue(p, now); err != nil {
 			log.Printf("agenda alignment %s: %v", p, err)
@@ -464,12 +456,9 @@ func (r Runner) noteThreadChanges(project, key string) {
 			ts = append(ts, board.WatcherTrigger{Kind: "thread_stalled", Ref: ref, Text: ref + " stopped without reporting: " + title})
 		case was == board.Review && (s.Status == board.Working || s.Status == board.NeedsYou):
 			ts = append(ts, board.WatcherTrigger{Kind: "thread_sent_back", Ref: ref, Text: ref + " was sent back after review: " + title})
-			r.sentBack(project, ref, s.Number)
 		}
 	}
 	r.trigger(project, ts...)
-	// FEN-451: a thread done, failed or sent back may leave demand behind.
-	r.demandTrigger(project, ts...)
 }
 
 // releaseWords find a release or deploy in a thread's report.
@@ -491,9 +480,6 @@ func (r Runner) noteTaken(project string, c board.MainChannel, taken []board.Mai
 		if m.System || m.Agent || m.Quiet {
 			continue
 		}
-		r.feedbackFrom(project, c, m)
-		// FEN-451: the person's word in the channel may carry demand.
-		r.demandTrigger(project, board.WatcherTrigger{At: m.At, Kind: "feedback", Ref: fmt.Sprintf("#%d", m.ID)})
 		if prev, ok := askedBefore(c, m); ok {
 			ts = append(ts, board.WatcherTrigger{Kind: "repeat_question", Ref: fmt.Sprintf("#%d", m.ID),
 				Text: fmt.Sprintf("the person asked again (#%d, %s) what they asked in #%d (%s): %s",
@@ -666,20 +652,6 @@ func writeLedgerLine(b *strings.Builder, name, title string, cadence time.Durati
 		fmt.Fprintf(b, " [%s]", health)
 	}
 	fmt.Fprintf(b, ": fired %d, acted %d, accepted %d, rejected %d, ignored %d", l.Fired, l.Acted, l.Accepted, l.Rejected, l.Ignored)
-	if w := l.Weight; w > 0 && (w < 1 || l.Level != "" || len(l.Feedback) > 0) {
-		fmt.Fprintf(b, ", weight %.0f%%", w*100)
-		if l.Level != "" {
-			fmt.Fprintf(b, " (%s", l.Level)
-			if l.Held > 0 {
-				fmt.Fprintf(b, ", %d wakes held", l.Held)
-			}
-			b.WriteString(")")
-		}
-		if n := len(l.Feedback); n > 0 {
-			f := l.Feedback[n-1]
-			fmt.Fprintf(b, ", last feedback %s %+.1f", f.Kind, f.Value)
-		}
-	}
 	if !l.LastFired.IsZero() {
 		fmt.Fprintf(b, ", last fired %s ago", ago(now.Sub(l.LastFired)))
 	} else if !l.Since.IsZero() {
@@ -762,16 +734,6 @@ func (r Runner) settleLedger(project string, a *run, wakes []board.OwnerWake, on
 		return
 	}
 	for _, w := range wakes {
-		if w.Kind == "demand" {
-			// FEN-451: how the demand review ended.
-			if err := r.Store.FinishDemandRun(project, a.actions); err != nil {
-				log.Printf("demand review %s: %v", project, err)
-			}
-			if _, err := r.Store.LedgerActed(project, w.Ingestion, len(a.actions) > 0, 0); err != nil {
-				log.Printf("watcher ledger %s: %v", project, err)
-			}
-			continue
-		}
 		if w.Kind == "align" {
 			// FEN-475: the ask is recorded when it starts; the card is
 			// the outcome.
@@ -781,11 +743,6 @@ func (r Runner) settleLedger(project string, a *run, wakes []board.OwnerWake, on
 			// FEN-471: how the work session ended.
 			if err := r.Store.FinishAgendaSession(project, a.actions); err != nil {
 				log.Printf("work session %s: %v", project, err)
-			}
-			if w.Demand {
-				if err := r.Store.FinishDemandRun(project, a.actions); err != nil {
-					log.Printf("work demand %s: %v", project, err)
-				}
 			}
 			if _, err := r.Store.LedgerActed(project, w.Ingestion, len(a.actions) > 0, 0); err != nil {
 				log.Printf("work ledger %s: %v", project, err)
@@ -973,84 +930,4 @@ func hasTool(name string) bool {
 		}
 	}
 	return false
-}
-
-// The person's feedback on watchers' work, as the weight counts it
-// (FEN-442). All from what is already there: a reply quoting a message a
-// watcher caused, the person moving on past one without a word, a thread a
-// watcher nudged being sent back after review.
-
-// noiseWords: the person calls what a watcher caused noise.
-var noiseWords = regexp.MustCompile(`(?i)\b(noise|noisy|spam|useless|annoying|unnecessary|not needed|don't need|no need|stop (it|this|that|nudging|telling|pinging))\b|没用|别再|不用|不需要|烦|多余|噪音|别提醒|不要再|没必要`)
-
-// feedbackFrom reads a person's message m for feedback about the watchers
-// behind the owner agent's earlier posts: a quote reply to one is
-// feedback on it (noise, or engaging with it); a reply posted after one
-// without quoting it or naming its thread ignores it, a weak negative.
-func (r Runner) feedbackFrom(project string, c board.MainChannel, m board.MainMessage) {
-	byID := map[int]board.MainMessage{}
-	prevPerson := 0
-	for _, x := range c.Messages {
-		byID[x.ID] = x
-		if x.ID < m.ID && !x.Agent && !x.System && !x.Quiet {
-			prevPerson = x.ID
-		}
-	}
-	quoted := 0
-	if m.Quote != nil {
-		quoted = m.Quote.ID
-		if q, ok := byID[quoted]; ok && q.Agent {
-			for _, w := range q.Watchers {
-				kind, value := "replied", 1.0
-				if noiseWords.MatchString(m.Body) {
-					kind, value = "said_noise", -1
-				}
-				r.feedback(project, w, kind, value, fmt.Sprintf("#%d on #%d: %s", m.ID, quoted, oneLine(m.Body, 120)))
-			}
-		}
-	}
-	refs := threadRefs.FindAllString(m.Body, -1)
-	for _, x := range c.Messages {
-		if x.ID <= prevPerson || x.ID >= m.ID || !x.Agent || len(x.Watchers) == 0 || x.ID == quoted {
-			continue
-		}
-		named := false
-		for _, ref := range threadRefs.FindAllString(x.Body, -1) {
-			for _, mine := range refs {
-				named = named || ref == mine
-			}
-		}
-		for _, w := range x.Watchers {
-			if named {
-				r.feedback(project, w, "replied", 1, fmt.Sprintf("#%d answers #%d", m.ID, x.ID))
-			} else {
-				r.feedback(project, w, "ignored", -0.5, fmt.Sprintf("#%d went past #%d", m.ID, x.ID))
-			}
-		}
-	}
-}
-
-// sentBack: a thread a watcher nudged in the last two days was sent back
-// after review; that watcher's work counts against it.
-func (r Runner) sentBack(project, ref string, number int) {
-	f, err := r.Store.WatcherLogic(project)
-	if err != nil {
-		return
-	}
-	cut := r.now().Add(-48 * time.Hour)
-	seen := map[string]bool{}
-	for i := len(f.Outcomes) - 1; i >= 0; i-- {
-		o := f.Outcomes[i]
-		if o.Number == number && o.At.After(cut) && !seen[o.Watcher] {
-			seen[o.Watcher] = true
-			r.feedback(project, o.Watcher, "sent_back", -1, ref+" was sent back after it nudged it")
-		}
-	}
-}
-
-func (r Runner) feedback(project, watcher, kind string, value float64, detail string) {
-	if _, err := r.Store.LedgerFeedback(project, watcher, kind, value, detail); err != nil {
-		log.Printf("watcher ledger %s: %v", project, err)
-	}
-	r.review.poke(project)
 }

@@ -81,7 +81,6 @@ var fixtures = map[string]string{
 	"internal/board/agenda_format.go":                  "the agenda's section titles in Chinese, which it writes and reads (FEN-484)",
 	"internal/board/agenda_format_test.go":             "Chinese agendas (FEN-484)",
 	"internal/agents/owner/agenda_format_test.go":      "Chinese agenda sections and items (FEN-484)",
-	"internal/agents/owner/demand_scan.go":             "Chinese words agents and the person use for loose ends, blocks and recurring trouble (FEN-451)",
 	"internal/threadscheduler/patrol_outcomes.go":      "Chinese progress and stuck words in an agent's answer to a nudge (FEN-442)",
 	"internal/agents/owner/watchreview_test.go":        "multilingual repeated questions (FEN-442)",
 	"internal/board/watcher_ledger_test.go":            "multilingual thread titles (FEN-442)",

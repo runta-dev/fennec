@@ -9,54 +9,21 @@ import (
 	"unicode/utf8"
 )
 
-// The demand review (FEN-451, #544): a second kind of review on FEN-442's
-// machinery. Where the watcher review looks at the watchers, this one
-// reads the project's threads (agents' reports, follow-ups, reasons for
-// sending work back), the channel and the knowledge for demand the person
-// hasn't written down: loose ends an agent left ("I can open a thread for
-// that"), failures nobody fixed, what the person keeps asking, what
-// blocks thread after thread, one-off fixes that will be needed again, and
-// trouble nobody can see. A cheap pass in code finds and ranks candidates
-// (owner/demand.go); only new ones wake the owner agent, which thinks them
-// through and turns the few worth it into proposals: a card with one line
-// of what to do and the evidence. Approving files the thread; rejecting
-// keeps the reason (TASTE.md › Rejected proposals) so it isn't proposed
-// again. Each source's acceptance moves its weight with the same formula
-// as a watcher's (WatcherLedger.weigh), which ranks its candidates.
+// Demand proposals (FEN-451): the owner agent posts a proposal card for a new
+// thread when it spots work that needs the person's approval (direction,
+// design, removal, money, publishing). Approving files the thread; rejecting
+// keeps the reason (TASTE.md › Rejected proposals) so it isn't proposed again.
 //
 // Its state is the "demand" section of watcher-ledger.json, under the
 // ledger's lock.
 
-// DemandReviewName is the demand review's name among the watchers.
+// DemandReviewName is the demand proposal flow's identifier.
 const DemandReviewName = "demand-review"
 
 // ProposeRequest is a proposal card for a new thread (FEN-451).
 const ProposeRequest = "request"
 
-// Demand sources.
-const (
-	// DemandTail: an agent's report left something open (a known failure,
-	// a follow-up it offered, something it didn't get to).
-	DemandTail = "tail"
-	// DemandRepeat: the person asked for the same thing more than once.
-	DemandRepeat = "repeat"
-	// DemandBlocked: several threads were held up by the same thing.
-	DemandBlocked = "blocked"
-	// DemandRecur: the same kind of thread came back, or a one-off fix that
-	// will be needed again (#546): make it standing.
-	DemandRecur = "recur"
-	// DemandSensor: trouble nobody can see (intermittent, unexplained):
-	// a watcher or a sensor would make it visible.
-	DemandSensor = "sensor"
-	// DemandGoal: an entry of AGENDA.md's Goal or Now that nothing recent works
-	// on: the gap between goal and now (#565).
-	DemandGoal = "goal"
-)
-
-// DemandSources are the sources, in the order they are shown.
-var DemandSources = []string{DemandGoal, DemandRecur, DemandTail, DemandBlocked, DemandRepeat, DemandSensor}
-
-// DemandEvidence is a thread or message a candidate rests on.
+// DemandEvidence is a thread or message a proposal rests on.
 type DemandEvidence struct {
 	// Ref is "FEN-443" or "#544" (a channel message).
 	Ref  string    `json:"ref"`
@@ -67,92 +34,26 @@ type DemandEvidence struct {
 // DemandIdea is a proposal card's content (WatcherProposal.Demand).
 type DemandIdea struct {
 	Key      string           `json:"key"`
-	Source   string           `json:"source"`
+	Source   string           `json:"source,omitempty"`
 	Title    string           `json:"title"`
 	Evidence []DemandEvidence `json:"evidence"`
 	// Thread is the thread filed once approved.
 	Thread int `json:"thread,omitempty"`
 }
 
-// Candidate states.
-const (
-	DemandNew      = ""
-	DemandGiven    = "given" // the owner agent saw it and did nothing
-	DemandProposed = "proposed"
-	DemandDropped  = "dropped" // the owner agent decided it is not worth it
-	DemandAccepted = "accepted"
-	DemandRejected = "rejected"
-	DemandCovered  = "covered"  // a thread already does it
-	DemandStanding = "standing" // made a standing watcher
-)
-
-// DemandCandidate is something the cheap pass found.
-type DemandCandidate struct {
-	Key    string `json:"key"`
-	Source string `json:"source"`
-	// Title is a short label from the evidence (the owner agent writes the
-	// card's own).
-	Title    string           `json:"title"`
-	Evidence []DemandEvidence `json:"evidence"`
-	// Terms identify it in other threads (file names, test names, words).
-	Terms []string  `json:"terms,omitempty"`
-	Score float64   `json:"score"`
-	First time.Time `json:"first"`
-	Last  time.Time `json:"last"`
-	State string    `json:"state,omitempty"`
-	// Given is when the owner agent was last given it, with how much
-	// evidence: new evidence gives it again.
-	Given     time.Time `json:"given,omitzero"`
-	GivenRefs int       `json:"given_refs,omitempty"`
-	// Note: why it was dropped or covered, or the card / thread it led to.
-	Note     string `json:"note,omitempty"`
-	Proposal int    `json:"proposal,omitempty"`
-}
-
-// Refs counts the distinct threads and messages behind it.
-func (c DemandCandidate) Refs() int {
-	seen := map[string]bool{}
-	for _, e := range c.Evidence {
-		seen[e.Ref] = true
-	}
-	return len(seen)
-}
-
-// DemandRun is one demand review as remembered.
-type DemandRun struct {
-	At       time.Time `json:"at"`
-	Triggers []string  `json:"triggers"`
-	// Found: candidates the cheap pass holds; Given: those handed to the
-	// owner agent (0: the model was not called).
-	Found   int       `json:"found"`
-	Given   int       `json:"given"`
-	Outcome string    `json:"outcome"` // quiet, pending, silent, proposed
-	Done    time.Time `json:"done,omitzero"`
-	Actions []string  `json:"actions,omitempty"`
-}
-
 // DemandRejection is a proposal the person turned down.
 type DemandRejection struct {
 	Proposal int       `json:"proposal"`
 	Key      string    `json:"key"`
-	Source   string    `json:"source"`
+	Source   string    `json:"source,omitempty"`
 	Title    string    `json:"title"`
 	Reason   string    `json:"reason,omitempty"`
 	At       time.Time `json:"at"`
 }
 
-// DemandBook is the demand review's state.
+// DemandBook is the persisted state for demand proposals and daily summaries.
 type DemandBook struct {
-	Work    string           `json:"work,omitempty"`
-	LastRun time.Time        `json:"last_run,omitzero"`
-	Pending []WatcherTrigger `json:"pending,omitempty"`
-	// Candidates by key.
-	Candidates map[string]*DemandCandidate `json:"candidates,omitempty"`
-	// Sources: per source, its proposals (Fired), accepted and rejected,
-	// and its weight from them (FEN-442's formula).
-	Sources  map[string]*WatcherLedger `json:"sources,omitempty"`
-	Runs     []DemandRun               `json:"runs,omitempty"`
-	Rejected []DemandRejection         `json:"rejected,omitempty"`
+	Rejected []DemandRejection `json:"rejected,omitempty"`
 	// Posted: when each card went out (for the day's share).
 	Posted []time.Time `json:"posted,omitempty"`
 	// LastDigest is when the owner agent was last given the triggers'
@@ -160,33 +61,8 @@ type DemandBook struct {
 	LastDigest time.Time `json:"last_digest,omitzero"`
 }
 
-// Source is a source's ledger, created on first use.
-func (d *DemandBook) Source(name string, now time.Time) *WatcherLedger {
-	if d.Sources == nil {
-		d.Sources = map[string]*WatcherLedger{}
-	}
-	l := d.Sources[name]
-	if l == nil {
-		l = &WatcherLedger{Since: now, Weight: 1}
-		d.Sources[name] = l
-	}
-	return l
-}
-
-// SourceWeight is a source's weight (1 when it has no feedback yet).
-func (d DemandBook) SourceWeight(name string) float64 {
-	if l := d.Sources[name]; l != nil && l.Weight > 0 {
-		return l.Weight
-	}
-	return 1
-}
-
-const (
-	demandRunsKept       = 50
-	demandCandidatesKept = 300
-	// DemandPerDay is how many cards may go out per UTC day; the rest wait.
-	DemandPerDay = 3
-)
+// DemandPerDay is how many proposal cards may go out per UTC day; the rest wait.
+const DemandPerDay = 3
 
 // PostedToday counts the cards posted on now's UTC day.
 func (d DemandBook) PostedToday(now time.Time) int {
@@ -200,7 +76,7 @@ func (d DemandBook) PostedToday(now time.Time) int {
 	return n
 }
 
-// ChangeDemand changes the demand review's state under the ledger's lock.
+// ChangeDemand changes the demand state under the ledger's lock.
 func (s Store) ChangeDemand(project string, change func(*DemandBook) error) (DemandBook, error) {
 	var out DemandBook
 	_, err := s.ChangeLedger(project, func(b *WatcherBook) error {
@@ -208,17 +84,8 @@ func (s Store) ChangeDemand(project string, change func(*DemandBook) error) (Dem
 			b.Demand = &DemandBook{}
 		}
 		d := b.Demand
-		if d.Candidates == nil {
-			d.Candidates = map[string]*DemandCandidate{}
-		}
 		if err := change(d); err != nil {
 			return err
-		}
-		if n := len(d.Runs); n > demandRunsKept {
-			d.Runs = append([]DemandRun(nil), d.Runs[n-demandRunsKept:]...)
-		}
-		if n := len(d.Pending); n > watcherPendingKept {
-			d.Pending = append([]WatcherTrigger(nil), d.Pending[n-watcherPendingKept:]...)
 		}
 		if n := len(d.Posted); n > 30 {
 			d.Posted = append([]time.Time(nil), d.Posted[n-30:]...)
@@ -226,78 +93,10 @@ func (s Store) ChangeDemand(project string, change func(*DemandBook) error) (Dem
 		if n := len(d.Rejected); n > 100 {
 			d.Rejected = append([]DemandRejection(nil), d.Rejected[n-100:]...)
 		}
-		pruneCandidates(d)
 		out = *d
 		return nil
 	})
 	return out, err
-}
-
-// pruneCandidates keeps the newest candidates; decided ones are kept
-// longest (they answer "was this proposed before?").
-func pruneCandidates(d *DemandBook) {
-	if len(d.Candidates) <= demandCandidatesKept {
-		return
-	}
-	type kv struct {
-		k    string
-		last time.Time
-	}
-	var open []kv
-	for k, c := range d.Candidates {
-		switch c.State {
-		case DemandNew, DemandGiven, DemandCovered:
-			open = append(open, kv{k, c.Last})
-		}
-	}
-	for len(d.Candidates) > demandCandidatesKept && len(open) > 0 {
-		oldest := 0
-		for i := range open {
-			if open[i].last.Before(open[oldest].last) {
-				oldest = i
-			}
-		}
-		delete(d.Candidates, open[oldest].k)
-		open = append(open[:oldest], open[oldest+1:]...)
-	}
-}
-
-// AddDemandTriggers queues triggers for the next demand review.
-func (s Store) AddDemandTriggers(project string, ts ...WatcherTrigger) error {
-	if len(ts) == 0 {
-		return nil
-	}
-	now := s.now()
-	_, err := s.ChangeDemand(project, func(d *DemandBook) error {
-		for _, t := range ts {
-			if t.At.IsZero() {
-				t.At = now
-			}
-			d.Pending = append(d.Pending, t)
-		}
-		return nil
-	})
-	return err
-}
-
-// FinishDemandRun records how the owner agent ended the latest pending
-// demand review: the actions it took, or silent.
-func (s Store) FinishDemandRun(project string, actions []string) error {
-	now := s.now()
-	_, err := s.ChangeDemand(project, func(d *DemandBook) error {
-		for i := len(d.Runs) - 1; i >= 0; i-- {
-			if d.Runs[i].Outcome == "pending" {
-				d.Runs[i].Done, d.Runs[i].Actions = now, actions
-				d.Runs[i].Outcome = "silent"
-				if len(actions) > 0 {
-					d.Runs[i].Outcome = "proposed"
-				}
-				break
-			}
-		}
-		return nil
-	})
-	return err
 }
 
 // GlobalTaste, when set, also gets each proposal the person rejected with
@@ -340,24 +139,22 @@ func (s Store) ProposeDemand(project string, idea DemandIdea, body string, seen 
 	now := s.now()
 	var m MainMessage
 	_, err := s.ChangeDemand(project, func(d *DemandBook) error {
-		if c := d.Candidates[idea.Key]; c != nil {
-			switch c.State {
-			case DemandProposed, DemandAccepted, DemandRejected:
-				return fmt.Errorf("%w: %s was already %s (%s)", ErrInvalid, idea.Key, c.State, c.Note)
-			}
-		}
 		for _, r := range d.Rejected {
 			if r.Key == idea.Key || similarTitle(r.Title, idea.Title) {
 				return fmt.Errorf("%w: the person rejected a proposal like this on %s (%q): %s", ErrInvalid, r.At.UTC().Format("2006-01-02"), r.Title, orNoReason(r.Reason))
 			}
 		}
+		if c, err := s.Main(project); err == nil {
+			for _, msg := range c.Messages {
+				if p := msg.Proposal; p != nil && p.Demand != nil && p.State == ProposalPending {
+					if p.Demand.Key == idea.Key || similarTitle(p.Demand.Title, idea.Title) {
+						return fmt.Errorf("%w: a similar proposal is already pending (card #%d)", ErrInvalid, msg.ID)
+					}
+				}
+			}
+		}
 		if d.PostedToday(now) >= DemandPerDay {
 			return ErrDemandDay
-		}
-		if idea.Source == "" {
-			if c := d.Candidates[idea.Key]; c != nil {
-				idea.Source = c.Source
-			}
 		}
 		p := &WatcherProposal{Action: ProposeRequest, Watcher: Watcher{Name: DemandReviewName, Title: idea.Title}, State: ProposalPending, Demand: &idea}
 		var err error
@@ -365,17 +162,6 @@ func (s Store) ProposeDemand(project string, idea DemandIdea, body string, seen 
 			return err
 		}
 		d.Posted = append(d.Posted, now)
-		c := d.Candidates[idea.Key]
-		if c == nil {
-			c = &DemandCandidate{Key: idea.Key, Source: idea.Source, Title: idea.Title, Evidence: idea.Evidence, First: now, Last: now}
-			d.Candidates[idea.Key] = c
-		}
-		c.State, c.Proposal, c.Note = DemandProposed, m.ID, fmt.Sprintf("card #%d", m.ID)
-		if idea.Source != "" {
-			l := d.Source(idea.Source, now)
-			l.Fired++
-			l.LastFired = now
-		}
 		return nil
 	})
 	return m, err
@@ -509,28 +295,6 @@ func (s Store) decideDemand(project string, id int, decision, by, reason string)
 		return out, nil
 	}
 	_, err = s.ChangeDemand(project, func(d *DemandBook) error {
-		c := d.Candidates[idea.Key]
-		if first {
-			if c != nil {
-				c.State = DemandRejected
-				c.Note = "rejected: " + orNoReason(reason)
-				if approved {
-					c.State, c.Note = DemandAccepted, fmt.Sprintf("thread #%d", idea.Thread)
-				}
-			}
-			if idea.Source != "" {
-				l := d.Source(idea.Source, now)
-				l.LastAnswer = now
-				kind, value := "proposal_rejected", -1.0
-				if approved {
-					l.Accepted++
-					kind, value = "proposal_accepted", 1
-				} else {
-					l.Rejected++
-				}
-				l.addFeedback(kind, value, idea.Title, now)
-			}
-		}
 		if !approved {
 			found := false
 			for i := range d.Rejected {
@@ -540,9 +304,6 @@ func (s Store) decideDemand(project string, id int, decision, by, reason string)
 			}
 			if !found {
 				d.Rejected = append(d.Rejected, DemandRejection{Proposal: id, Key: idea.Key, Source: idea.Source, Title: idea.Title, Reason: reason, At: now})
-			}
-			if c != nil && reason != "" {
-				c.Note = "rejected: " + reason
 			}
 		}
 		return nil
@@ -597,20 +358,4 @@ func (s Store) fileDemand(project string, id int, idea DemandIdea, by, what stri
 		log.Printf("demand review %s: trigger: %v", project, err)
 	}
 	return r.Number, nil
-}
-
-// addFeedback records one piece of feedback and moves the weight, as
-// LedgerFeedback does for a watcher (without levels: a source isn't
-// paused, it only ranks lower).
-func (l *WatcherLedger) addFeedback(kind string, value float64, detail string, now time.Time) {
-	l.Feedback = append(l.Feedback, WatcherFeedback{At: now, Kind: kind, Value: value, Detail: oneLineText(detail, 200)})
-	if n := len(l.Feedback); n > feedbackKept {
-		l.Feedback = append([]WatcherFeedback(nil), l.Feedback[n-feedbackKept:]...)
-	}
-	if value > 0 {
-		l.Positive += value
-	} else {
-		l.Negative -= value
-	}
-	l.Weight, _ = l.weigh()
 }

@@ -264,7 +264,6 @@ func (s Store) DedupFindings(project string, current map[string]string) ([]strin
 // OwnerWake says why an ingestion woke the owner agent; it rides on a quiet
 // channel message, whose Body has the details for the agent.
 type OwnerWake struct {
-	Demand    bool   `json:"demand,omitempty"`
 	Ingestion string `json:"ingestion"`
 	// Kind: "stuck", "gone", "permission", "looping", "conflict" (patrol
 	// findings about a running thread) or "health" (the ingestion itself is
@@ -285,10 +284,6 @@ type OwnerWake struct {
 	// so what the finding leads to can be judged later.
 	Version int    `json:"version,omitempty"`
 	Running string `json:"running,omitempty"`
-	// Hush: the person has found this watcher's work unhelpful lately
-	// (its weight is low): act if needed, but post no reply about it of
-	// your own; the watcher review sums it up (FEN-442).
-	Hush bool `json:"hush,omitempty"`
 }
 
 // WakeOwner hands a project's owner agent an ingestion finding: a quiet
@@ -306,15 +301,6 @@ func (s Store) WakeOwnerWith(project string, w OwnerWake, body string, attachmen
 	body = strings.TrimSpace(body)
 	if body == "" {
 		return MainMessage{}, ErrInvalid
-	}
-	// FEN-442: a down-weighted watcher wakes the owner agent hushed, less
-	// often, or not at all (held: no message, no error).
-	if weighed(w) {
-		deliver, hush := s.wakeGate(project, w.Ingestion)
-		if !deliver {
-			return MainMessage{}, nil
-		}
-		w.Hush = hush
 	}
 	if len(body) > MainMaxBody {
 		cut := MainMaxBody - 3
@@ -475,7 +461,7 @@ func (s Store) AttachMain(project string, id int, images []Attachment) error {
 // RequestIngestion queues a restart or probe of one of a project's
 // ingestions for the thread service.
 func (s Store) RequestIngestion(project, name, action string) error {
-	if action != "restart" && action != "probe" && action != "resume" {
+	if action != "restart" && action != "probe" {
 		return ErrInvalid
 	}
 	_, err := s.changeIngestions(project, func(f *IngestionFeed) error {

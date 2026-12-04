@@ -101,12 +101,6 @@ func TestPatrolRepeatsStuckStagesAfterIgnoredWakes(t *testing.T) {
 	pt, _, _ := patrolOn(t, Session{State: "live", Status: "working"}, 25*time.Minute)
 	now := pt.now()
 	pt.Now = func() time.Time { return now }
-	if _, err := pt.Store.ChangeLedger(pt.Project, func(book *board.WatcherBook) error {
-		book.Ledger[PatrolName] = &board.WatcherLedger{Weight: 0.17, Level: board.WeightPaused, Held: 82, PausedAt: now}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
 	for stage := 0; stage < 20; stage++ {
 		patrolRun(t, pt)
 		if got := len(wakes(t, pt)); got != stage+1 {
@@ -117,9 +111,6 @@ func TestPatrolRepeatsStuckStagesAfterIgnoredWakes(t *testing.T) {
 			t.Fatalf("duplicate in stage %d: got %d wakes", stage, got)
 		}
 		if _, err := pt.Store.LedgerActed(pt.Project, PatrolName, false, 3); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := pt.Store.LedgerFeedback(pt.Project, PatrolName, "ignored", -0.5, "owner did not act"); err != nil {
 			t.Fatal(err)
 		}
 		now = now.Add(PatrolCadence)

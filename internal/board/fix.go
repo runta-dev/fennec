@@ -135,55 +135,8 @@ func (r FixResult) Outcome() (string, int) {
 	return "", 0
 }
 
-// FixRootAfter: a failure fixed in this many threads that comes back again
-// is raised as demand for a root-cause fix instead of being filed again.
+// FixRootAfter is kept for compatibility with historical recurring failure records.
 const FixRootAfter = 2
-
-// rootCause raises a failure that keeps coming back as a demand candidate
-// (source recur) and asks for a demand review. It reports whether the
-// failure is (still) waiting there; false when the person rejected the
-// root-cause idea or it was dropped, so it is filed as before.
-func (s Store) rootCause(project string, w Watcher, x FixFailure, numbers []int) bool {
-	p, err := s.Project(project)
-	if err != nil {
-		return false
-	}
-	sum := FixSignature(x.Sig)
-	if len(sum) > 60 {
-		sum = sum[:60]
-	}
-	key := "root:" + w.Name + ":" + sum
-	now := s.now()
-	waiting := false
-	_, err = s.ChangeDemand(project, func(d *DemandBook) error {
-		if c := d.Candidates[key]; c != nil {
-			switch c.State {
-			case DemandRejected, DemandDropped:
-				return nil
-			case DemandAccepted:
-				// Its root-cause thread: waiting while that is open.
-				if n, ok := refNumberOf(strings.TrimPrefix(c.Note, "thread #"), ""); ok {
-					if r, err := s.Request(project, n); err == nil && r.Status == Resolved {
-						return nil
-					}
-				}
-			}
-			waiting = true
-			return nil
-		}
-		c := &DemandCandidate{Key: key, Source: DemandRecur, Title: oneLine(x.Line, 80), First: now, Last: now,
-			Terms: []string{strings.ToLower(w.Name)}}
-		for _, n := range numbers {
-			c.Evidence = append(c.Evidence, DemandEvidence{Ref: fmt.Sprintf("%s-%d", p.Key, n), At: now,
-				Text: fmt.Sprintf("fixed here, then the trigger %s saw it again: %s", w.Name, oneLine(x.Line, 160))})
-		}
-		d.Candidates[key] = c
-		d.Pending = append(d.Pending, WatcherTrigger{At: now, Kind: "fix_recurring", Watcher: w.Name, Text: oneLine(x.Line, 200)})
-		waiting = true
-		return nil
-	})
-	return err == nil && waiting
-}
 
 var (
 	fixVolatile = regexp.MustCompile(`(?i)https?://\S+|\b[0-9a-f]{12,40}\b|\b\d{4}-\d\d-\d\dT[\d:.]+Z?\b|#\d+|\b\d+(\.\d+)?(ms|s)\b`)
@@ -321,14 +274,6 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher, 
 			case err == nil && req.Status != Resolved:
 				res.Covered[x.Line] = r.Number
 				continue
-			case err == nil && len(threads[x.Sig]) >= FixRootAfter:
-				// #574: fixed again and again: not another report but
-				// demand to fix it at the root.
-				if s.rootCause(project, *w, x, threads[x.Sig]) {
-					res.Root = append(res.Root, x)
-					continue
-				}
-				res.Again[x.Line] = r.Number
 			case err == nil:
 				res.Again[x.Line] = r.Number
 			}
@@ -351,12 +296,6 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher, 
 			res.New = nil
 			return res, w, nil
 		}
-	}
-	// FEN-442's weight: a fix watcher the person keeps reacting badly to
-	// files less, then nothing (held, like a wake).
-	if deliver, _ := s.wakeGate(project, name); !deliver {
-		res.New, res.Held = nil, true
-		return res, w, nil
 	}
 	p, err := s.Project(project)
 	if err != nil {

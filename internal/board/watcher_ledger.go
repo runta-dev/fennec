@@ -2,8 +2,6 @@ package board
 
 import (
 	"errors"
-	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -47,18 +45,6 @@ type WatcherLedger struct {
 	LastActed time.Time `json:"last_acted,omitzero"`
 	// LastAnswer is the person's last answer to a proposal about it.
 	LastAnswer time.Time `json:"last_answer,omitzero"`
-	// Weight (FEN-442): the person's feedback about its work, its weight
-	// (1 = trusted) and level ("", quiet, rare, paused), wakes held back,
-	// and the resume that cleared the slate.
-	Feedback      []WatcherFeedback `json:"feedback,omitempty"`
-	Positive      float64           `json:"positive,omitempty"`
-	Negative      float64           `json:"negative,omitempty"`
-	Weight        float64           `json:"weight"`
-	Level         string            `json:"level,omitempty"`
-	Held          int               `json:"held,omitempty"`
-	LastDelivered time.Time         `json:"last_delivered,omitzero"`
-	PausedAt      time.Time         `json:"paused_at,omitzero"`
-	Resumed       time.Time         `json:"resumed,omitzero"`
 }
 
 // WatcherTrigger is something that may call for a watcher review.
@@ -136,14 +122,6 @@ func (s Store) WatcherBook(project string) (WatcherBook, error) {
 	if b.Ledger == nil {
 		b.Ledger = map[string]*WatcherLedger{}
 	}
-	for name, l := range b.Ledger {
-		if name == "board-patrol" {
-			l.Weight, l.Level, l.PausedAt, l.Held = 1, WeightNormal, time.Time{}, 0
-		}
-		if l.Weight == 0 && len(l.Feedback) == 0 {
-			l.Weight = 1 // written before FEN-442's weight
-		}
-	}
 	return b, err
 }
 
@@ -192,7 +170,7 @@ func (b *WatcherBook) entry(name string, now time.Time) *WatcherLedger {
 	}
 	l := b.Ledger[name]
 	if l == nil {
-		l = &WatcherLedger{Since: now, Weight: 1}
+		l = &WatcherLedger{Since: now}
 		b.Ledger[name] = l
 	}
 	return l
@@ -267,13 +245,6 @@ func (s Store) LedgerProposal(project, watcher string, accepted bool, reason str
 		b.Pending = append(b.Pending, WatcherTrigger{At: now, Kind: "proposal_rejected", Watcher: watcher, Text: text})
 		return nil
 	})
-	if err == nil {
-		kind, value := "proposal_rejected", -1.0
-		if accepted {
-			kind, value = "proposal_accepted", 1.0
-		}
-		_, err = s.LedgerFeedback(project, watcher, kind, value, reason)
-	}
 	return err
 }
 
@@ -364,202 +335,4 @@ func WatcherTriggerKinds(ts []WatcherTrigger) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-// Weight (FEN-442, third part). The user: creating a watcher needs no
-// approval, but when the person keeps reacting badly to what a watcher's
-// events led to, the watcher is down-weighted. Each piece of feedback the
-// person gives about a watcher's work (a rejected proposal, a thread it
-// nudged sent back, calling it noise, ignoring its reports; or accepting,
-// replying, the nudged thread moving on) is recorded here, the one place,
-// and the weight is
-//
-//	weight = (2 + positives) / (2 + positives + negatives)
-//
-// over its last feedbackWindow pieces (a fresh watcher is at 1). The level
-// follows the weight, and never moves on fewer than 3 negatives:
-//
-//   - quiet (≥ 3 negatives, weight < 0.5): its wakes are hushed: the owner
-//     agent acts but posts no reply of its own about them; the watcher
-//     review sums them up;
-//   - rare (≥ 5, < 0.35): at most one wake an hour, the others held;
-//   - paused (≥ 7, < 0.25): no wakes; the owner agent tells the person
-//     once, and resume (the person, or the owner agent when asked) turns
-//     it back on with a clean slate.
-//
-// Positive feedback raises the weight again; quiet and rare lift as it
-// does. A paused watcher stays paused until resumed: it wakes nobody, so
-// it can't earn feedback.
-
-// Weight levels.
-const (
-	WeightNormal = ""
-	WeightQuiet  = "quiet"
-	WeightRare   = "rare"
-	WeightPaused = "paused"
-)
-
-// WatcherFeedback is one piece of the person's feedback about a watcher.
-type WatcherFeedback struct {
-	At time.Time `json:"at"`
-	// Kind: proposal_rejected, proposal_accepted, sent_back, said_noise,
-	// ignored, replied, outcome_positive, outcome_negative...
-	Kind string `json:"kind"`
-	// Value: +1 or −1, ±0.5 for a weak signal.
-	Value  float64 `json:"value"`
-	Detail string  `json:"detail,omitempty"`
-}
-
-const (
-	feedbackWindow = 12
-	feedbackKept   = 30
-	// rareEvery is how often a rare watcher may wake the owner agent.
-	rareEvery = time.Hour
-)
-
-// weigh is the weight and the negatives over the window, from feedback
-// since the last resume.
-func (l *WatcherLedger) weigh() (weight float64, negatives float64) {
-	var pos, neg float64
-	n := 0
-	for i := len(l.Feedback) - 1; i >= 0 && n < feedbackWindow; i-- {
-		f := l.Feedback[i]
-		if !l.Resumed.IsZero() && !f.At.After(l.Resumed) {
-			break
-		}
-		n++
-		if f.Value > 0 {
-			pos += f.Value
-		} else {
-			neg -= f.Value
-		}
-	}
-	return (2 + pos) / (2 + pos + neg), neg
-}
-
-// levelFor is the level a weight and its negatives call for.
-func levelFor(weight, negatives float64) string {
-	switch {
-	case negatives >= 7 && weight < 0.25:
-		return WeightPaused
-	case negatives >= 5 && weight < 0.35:
-		return WeightRare
-	case negatives >= 3 && weight < 0.5:
-		return WeightQuiet
-	}
-	return WeightNormal
-}
-
-// LedgerFeedback records the person's feedback about a watcher's work and
-// moves its weight and level. It reports the level when it just turned
-// paused, so the caller can have the person told.
-func (s Store) LedgerFeedback(project, watcher, kind string, value float64, detail string) (paused bool, err error) {
-	if strings.TrimSpace(watcher) == "" || value == 0 {
-		return false, ErrInvalid
-	}
-	now := s.now()
-	_, err = s.ChangeLedger(project, func(b *WatcherBook) error {
-		l := b.entry(watcher, now)
-		if watcher == "board-patrol" && kind == "ignored" {
-			return nil
-		}
-		l.Feedback = append(l.Feedback, WatcherFeedback{At: now, Kind: kind, Value: value, Detail: oneLineText(detail, 200)})
-		if n := len(l.Feedback); n > feedbackKept {
-			l.Feedback = append([]WatcherFeedback(nil), l.Feedback[n-feedbackKept:]...)
-		}
-		if value > 0 {
-			l.Positive += value
-		} else {
-			l.Negative -= value
-		}
-		if watcher == "board-patrol" {
-			return nil
-		}
-		w, neg := l.weigh()
-		l.Weight = w
-		level := levelFor(w, neg)
-		if l.Level == WeightPaused {
-			return nil // until resumed
-		}
-		if level != l.Level {
-			b.Pending = append(b.Pending, WatcherTrigger{At: now, Kind: "weight_" + orNormal(level), Watcher: watcher,
-				Text: fmt.Sprintf("%s's weight is %.0f%% after the person's feedback (%s): now %s", watcher, w*100, kind, orNormal(level))})
-		}
-		paused = level == WeightPaused
-		if paused {
-			l.PausedAt = now
-		}
-		l.Level = level
-		return nil
-	})
-	if err == nil && paused {
-		b, _ := s.WatcherBook(project)
-		l := b.Ledger[watcher]
-		body := fmt.Sprintf("## Watcher %s paused\n\n%s was paused: the person's feedback on what it led to has been negative (%.0f negative, %.0f positive lately; weight %.0f%%; last: %s). It wakes nobody now. Tell the person once, in one short line in their language, that you paused it and that they can turn it back on (by saying so here, or Resume in its details). Don't argue for it.\n",
-			watcher, watcher, l.Negative, l.Positive, l.Weight*100, kind)
-		if _, e := s.WakeOwner(project, OwnerWake{Ingestion: watcher, Kind: "paused", Finding: watcher + " paused"}, body); e != nil {
-			log.Printf("watcher ledger %s: %v", project, e)
-		}
-	}
-	return paused, err
-}
-
-func orNormal(level string) string {
-	if level == "" {
-		return "normal"
-	}
-	return level
-}
-
-// ResumeWatcher turns a down-weighted watcher back on with a clean slate:
-// feedback before now no longer counts.
-func (s Store) ResumeWatcher(project, watcher string) error {
-	now := s.now()
-	_, err := s.ChangeLedger(project, func(b *WatcherBook) error {
-		l := b.Ledger[watcher]
-		if l == nil {
-			return ErrNotFound
-		}
-		l.Level, l.Weight, l.Resumed, l.PausedAt, l.Held = WeightNormal, 1, now, time.Time{}, 0
-		return nil
-	})
-	return err
-}
-
-// WakeGate says what a watcher's level does to a wake: deliver it (hushed
-// or not), or hold it. It counts held wakes and remembers delivered ones.
-func (s Store) wakeGate(project, watcher string) (deliver, hush bool) {
-	now := s.now()
-	deliver = true
-	s.ChangeLedger(project, func(b *WatcherBook) error {
-		l := b.Ledger[watcher]
-		if l == nil {
-			return nil
-		}
-		switch l.Level {
-		case WeightQuiet:
-			hush = true
-		case WeightRare:
-			hush = true
-			if !l.LastDelivered.IsZero() && now.Sub(l.LastDelivered) < rareEvery {
-				deliver = false
-			}
-		case WeightPaused:
-			deliver = false
-		}
-		if deliver {
-			l.LastDelivered = now
-		} else {
-			l.Held++
-		}
-		return nil
-	})
-	return deliver, hush
-}
-
-// Weighed reports whether wakes of this kind follow the watcher's weight:
-// the review itself, a watcher's own health trouble and the notice that
-// one was paused always go through.
-func weighed(w OwnerWake) bool {
-	return w.Ingestion != WatcherReviewName && w.Kind != "health" && w.Kind != "paused"
 }

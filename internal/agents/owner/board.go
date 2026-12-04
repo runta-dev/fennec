@@ -127,15 +127,11 @@ type WatcherBoard interface {
 	ChangeLedger(project string, change func(*board.WatcherBook) error) (board.WatcherBook, error)
 	LedgerFile(project string) string
 	LedgerActed(project, watcher string, acted bool, streak int) (bool, error)
-	LedgerFeedback(project, watcher, kind string, value float64, detail string) (bool, error)
-	ResumeWatcher(project, watcher string) error
 	AddWatcherOutcome(project string, o board.WatcherOutcome) (board.WatcherOutcome, error)
 	AddWatcherLesson(project string, l board.WatcherLesson) error
 	AddWatcherTriggers(project string, triggers ...board.WatcherTrigger) error
-	// The demand review (FEN-451).
+	// Demand proposals and daily summaries (FEN-451).
 	ChangeDemand(project string, change func(*board.DemandBook) error) (board.DemandBook, error)
-	AddDemandTriggers(project string, triggers ...board.WatcherTrigger) error
-	FinishDemandRun(project string, actions []string) error
 	ProposeDemand(project string, idea board.DemandIdea, body string, seen int) (board.MainMessage, error)
 	// FEN-471: the work sessions and the weekly agenda card.
 	ChangeAgenda(project string, change func(*board.AgendaBook) error) (board.AgendaBook, error)

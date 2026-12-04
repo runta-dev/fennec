@@ -43,12 +43,11 @@ var ingestionTool = map[string]any{
 		"action=note records what you did in the Ingestions feed the person can look at (needs text; ref when it is about a thread). " +
 		"What you do with the thread tool about a finding is recorded for you; note the rest, e.g. \"board-patrol down → restarted\". " +
 		"action=outcomes shows a watcher's logic versions and what its actions led to, each with its context (needs name). " +
-		"action=resume turns a paused or down-weighted watcher back on with full weight, when the person asks (needs name). " +
 		"action=lesson writes what a watcher review learned to the project's knowledge (needs name, text, evidence; version when it is about one).",
 	"inputSchema": map[string]any{
 		"type": "object",
 		"properties": map[string]any{
-			"action":   map[string]any{"type": "string", "enum": []string{"status", "restart", "probe", "note", "outcomes", "lesson", "resume"}},
+			"action":   map[string]any{"type": "string", "enum": []string{"status", "restart", "probe", "note", "outcomes", "lesson"}},
 			"name":     map[string]any{"type": "string", "description": "restart, probe: the ingestion, e.g. board-patrol."},
 			"text":     map[string]any{"type": "string", "description": "note: one line, e.g. \"FEN-318 stuck 25 min → retried\"."},
 			"ref":      map[string]any{"type": "string", "description": "note: the thread it is about, e.g. FEN-318."},
@@ -219,15 +218,6 @@ func (t Tools) ingestion(raw json.RawMessage) (string, error) {
 			return "", errors.New("outcomes needs name")
 		}
 		return t.outcomes(name)
-	case "resume":
-		// FEN-442: a paused or down-weighted watcher back on, clean slate.
-		if name == "" {
-			return "", errors.New("resume needs name")
-		}
-		if err := t.Store.ResumeWatcher(t.Project, name); err != nil {
-			return "", err
-		}
-		return fmt.Sprintf("%s is back on with full weight; earlier feedback no longer counts.", name), nil
 	case "lesson":
 		if name == "" {
 			return "", errors.New("lesson needs name")
@@ -237,7 +227,7 @@ func (t Tools) ingestion(raw json.RawMessage) (string, error) {
 		}
 		return "Written to the project's knowledge (watcher-lessons).", nil
 	}
-	return "", errors.New("action is status, restart, probe, note, outcomes, lesson or resume")
+	return "", errors.New("action is status, restart, probe, note, outcomes or lesson")
 }
 
 // writeStatus spells out an ingestion's status, with up to logs log lines.
@@ -301,12 +291,7 @@ func writeFindings(b *strings.Builder, messages []board.MainMessage, loc *time.L
 	}
 	b.WriteString("\n# Ingestion findings (not shown to the person)\n\n")
 	for _, m := range quiet {
-		fmt.Fprintf(b, "%s\n(%s)\n", m.Body, stamp(m.At, loc, "2006-01-02 15:04"))
-		if m.Wake != nil && m.Wake.Hush {
-			// FEN-442: a down-weighted watcher.
-			b.WriteString("The person has found this watcher's reports unhelpful lately: act on it if needed, but post nothing about it unless it needs their decision; the watcher review sums it up.\n")
-		}
-		b.WriteString("\n")
+		fmt.Fprintf(b, "%s\n(%s)\n\n", m.Body, stamp(m.At, loc, "2006-01-02 15:04"))
 	}
 }
 

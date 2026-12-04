@@ -49,7 +49,6 @@ func agendaRunner(t *testing.T, level string) (Runner, board.Store, board.Projec
 	t.Helper()
 	r, s, p, now := reviewRunner(t)
 	r.Agenda = AgendaConfig{}
-	r.Demand = DemandConfig{Off: true}
 	lv := level
 	r.Usage = func() *Usage { return fakeUsage(lv, *now) }
 	r.Watch = WatchReviewConfig{}

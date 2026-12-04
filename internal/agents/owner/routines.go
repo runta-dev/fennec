@@ -1,24 +1,6 @@
 package owner
 
-import (
-	"strings"
-
-	"fennec/internal/board"
-)
-
-func intentInAgenda(candidate *board.DemandCandidate, agenda string) bool {
-	for _, line := range strings.Split(agenda, "\n") {
-		if !strings.HasPrefix(strings.TrimSpace(line), "- ") {
-			continue
-		}
-		for _, evidence := range candidate.Evidence {
-			if jaccard(tokens(line), tokens(evidence.Text)) >= 0.25 {
-				return true
-			}
-		}
-	}
-	return false
-}
+import "fennec/internal/board"
 
 func routineTriggers(triggers []board.WatcherTrigger) []board.WatcherTrigger {
 	var relevant []board.WatcherTrigger

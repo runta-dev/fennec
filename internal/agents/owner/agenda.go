@@ -193,9 +193,14 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 		return now.Add(agendaCheck), err
 	}
 	var why []string
-	demand := b.Demand != nil && b.Demand.Work != ""
-	if demand && now.Sub(a.Woke) >= r.Agenda.minGap() && !r.dispatchPending(project) {
-		why = append(why, "new demand evidence")
+	var lastDigest time.Time
+	if b.Demand != nil {
+		lastDigest = b.Demand.LastDigest
+	}
+	activity := r.triggerActivity(project, lastDigest, now)
+	digest := len(activity) > 0 && now.Sub(lastDigest) >= digestEvery
+	if digest && now.Sub(a.Woke) >= r.Agenda.minGap() && !r.dispatchPending(project) {
+		why = append(why, "daily summary")
 	}
 	if !dispatch.IdleSince.IsZero() && now.Sub(dispatch.IdleSince) >= dispatchGap && now.Sub(a.Woke) >= r.Agenda.minGap() && !r.dispatchPending(project) {
 		why = append(why, "unused dispatch capacity")
@@ -291,16 +296,16 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
 	if r.Agenda.AlignOff {
 		body += r.alignSection(project, a, focus, now)
 	}
-	if demand {
-		body += "\n" + b.Demand.Work
+	if digest {
+		body += digestSection(activity, loc)
 	}
-	if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.AgendaName, Kind: "agenda", Demand: demand,
+	if _, err := r.Store.WakeOwner(project, board.OwnerWake{Ingestion: board.AgendaName, Kind: "agenda",
 		Finding: "work session", Count: len(why)}, body); err != nil {
 		return now.Add(time.Minute), err
 	}
-	if demand {
+	if digest {
 		if _, err := r.Store.ChangeDemand(project, func(d *board.DemandBook) error {
-			d.Work = ""
+			d.LastDigest = now
 			return nil
 		}); err != nil {
 			return now.Add(agendaCheck), err
@@ -842,7 +847,7 @@ func cleanLines(in []string) []string {
 // agendaGuide is the system prompt's part on the roadmap/agenda (FEN-471, FEN-557, FEN-628).
 const agendaGuide = `Your agenda: AGENDA.md is the project's Roadmap. The person owns OKR; you own execution through KR-linked initiatives in Working, Next and Backlog.
 {AGENDA_FORMAT}
-Work sessions run around the clock after changes, demand evidence or unused capacity. Alignment owns weekly, stalled-KR and cycle-end cards; do not post duplicate confirmations.
+Work sessions run around the clock after changes or unused capacity. Alignment owns weekly, stalled-KR and cycle-end cards; do not post duplicate confirmations.
 - On "## Agenda format", migrate legacy content losslessly as the format rules specify. Preserve existing approved intent, dependencies and thread links. Ask for approval of new O/KR drafts; do not silently turn agent execution tasks into human-approved targets. Read the final agenda and acknowledge its review_revision with agenda action=reviewed after actually reviewing it.
 - Before creating a thread, use thread_search and choose the approved KR it serves. Record that [O1·KR1] attribution only on the Roadmap initiative in AGENDA.md—never include OKR/KR labels or terms (such as [O1·KR1], O1·KR1, KR, OKR, or objective) in thread titles, bodies, or follow-ups. Unmatched initiatives require agenda action=align. Maintenance goes under the related KR, never a separate upkeep bucket.
 - Execute Working initiatives by their contribution to approved KRs. Follow up or retry stalled threads; never restart work already moving. Update initiative tasks and merge delivered outcomes into Shipped grouped by KR, including measurement deltas, without duplicates. The human alone changes objectives, targets and acceptance criteria or closes KRs.

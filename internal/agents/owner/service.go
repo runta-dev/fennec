@@ -39,7 +39,7 @@ type Deps struct {
 // WatchReviewConfigFromEnv).
 func Start(ctx context.Context, d Deps) <-chan struct{} {
 	done := make(chan struct{})
-	r := Runner{Store: d.Board, Ingestions: d.Ingestions, DiscordReply: d.DiscordReply, DiscordWebSend: d.DiscordWebSend, NotionReply: d.NotionReply, IntegrationCall: d.IntegrationCall, LocalIntegrations: d.LocalIntegrations, Outbound: d.Outbound, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Demand: DemandConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
+	r := Runner{Store: d.Board, Ingestions: d.Ingestions, DiscordReply: d.DiscordReply, DiscordWebSend: d.DiscordWebSend, NotionReply: d.NotionReply, IntegrationCall: d.IntegrationCall, LocalIntegrations: d.LocalIntegrations, Outbound: d.Outbound, Reuse: ReuseConfigFromEnv(), Watch: WatchReviewConfigFromEnv(), Agenda: AgendaConfigFromEnv(), Usage: boardQuota(d.Board), ModelUsage: boardQuotaNow(d.Board)}
 	go func() {
 		defer close(done)
 		if err := r.Run(ctx); err != nil {
