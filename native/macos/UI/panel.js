@@ -183,7 +183,9 @@ window.renderProviders = value => {
   const focused = list.contains(document.activeElement) ? document.activeElement.closest('[data-provider]')?.dataset.provider : null;
   list.replaceChildren();
   const groups = new Map();
+  const configured = providerManagement ? new Set(providerManagement.providers.map(provider => provider.id)) : null;
   for (const account of providers) {
+    if (configured && !configured.has(account.provider)) continue;
     if (!groups.has(account.provider)) groups.set(account.provider, []);
     groups.get(account.provider).push(account);
   }
@@ -192,6 +194,7 @@ window.renderProviders = value => {
     if (!groups.has(key)) groups.set(key, [{provider:key, name:provider.name, windows:[]}]);
   }
   document.querySelector('#provider-count').textContent = groups.size;
+  status.hidden = groups.size > 0 && !value?.error;
   const remaining = left => translate('[[i18n:ui.provider_remaining]]').replace('{percent}', Math.round(Math.max(0, Math.min(100, left))));
   for (const [provider, accounts] of groups) {
     const row = document.createElement('div');row.className = 'provider-row';
