@@ -109,3 +109,14 @@ body { overflow-x:clip; }
   .sh-points { flex-direction:column; align-items:center; gap:10px; }
 }
 @media(prefers-reduced-motion:reduce) { .sh-wire::after { animation:none; } }
+
+/* FAQ in the homepage layout, shared with the Self-hosted page (which wraps its
+   FAQ in .fennec-landing): section padding, and the accordion's icon spin and
+   answer reveal. */
+.fennec-landing .faq-section { padding-block:80px; }
+.fennec-landing .faq-plus { display:inline-block; transition:transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease; }
+.fennec-landing .faq-section details[open] .faq-plus { transform:rotate(45deg); color:var(--primary, #f07818); }
+.fennec-landing .faq-section details[open] > p { animation:faq-open 0.28s cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes faq-open { from { opacity:0; transform:translateY(-5px); } to { opacity:1; transform:translateY(0); } }
+@media(max-width:760px) { .fennec-landing .faq-section { margin-inline:24px; padding-block:50px; } }
+@media(prefers-reduced-motion:reduce) { .fennec-landing .faq-section details[open] > p { animation:none !important; } }

@@ -74,7 +74,6 @@
 .computer-use-aside > a { flex-shrink:0; }
 .landing-routing { padding:72px 0; }
 .landing-routing .landing-section-heading { margin-bottom:32px; }
-.fennec-landing .faq-section { padding-block:80px; }
 .final-setup-link { display:block; width:fit-content; margin:14px auto 0; color:var(--muted); font-size:11px; text-decoration:underline; text-underline-offset:3px; }
 @media(max-width:1200px) {
   .landing-benefits, .landing-setup, .landing-compare, .landing-routing, .computer-use-aside { margin-inline:32px; }
@@ -104,7 +103,6 @@
   .setup-costs dl > div { grid-template-columns:80px 1fr; gap:12px; }
   .setup-costs h3 { font-size:17px; }
   .setup-actions { flex-wrap:wrap; gap:20px; }
-  .fennec-landing .faq-section { margin-inline:24px; padding-block:50px; }
   .fennec-landing .final-cta { padding-top:12px; }
 }
 @media(max-width:360px) {
@@ -272,23 +270,6 @@ html.motion-enabled .supported-agents[data-revealed="true"] li {
   transform: scale(1.08);
 }
 
-/* FAQ accordion smooth icon spin + reveal. */
-.fennec-landing .faq-plus {
-  display: inline-block;
-  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), color 0.2s ease;
-}
-.fennec-landing .faq-section details[open] .faq-plus {
-  transform: rotate(45deg);
-  color: var(--primary, #f07818);
-}
-.fennec-landing .faq-section details[open] > p {
-  animation: faq-open 0.28s cubic-bezier(0.16, 1, 0.3, 1);
-}
-@keyframes faq-open {
-  from { opacity: 0; transform: translateY(-5px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
 /* Final CTA floating fox mascot. */
 .final-cta-fox {
   animation: fox-float 3.8s ease-in-out infinite;
@@ -304,8 +285,7 @@ html.motion-enabled .supported-agents[data-revealed="true"] li {
   .terminal-cursor,
   .permission-proof li,
   .permission-proof li > svg,
-  .final-cta-fox,
-  .fennec-landing .faq-section details[open] > p {
+  .final-cta-fox {
     animation: none !important;
   }
   html.motion-enabled [data-reveal],

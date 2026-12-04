@@ -50,14 +50,16 @@ export default function SelfHosted() {
         </div>
       </section>
 
-      <section className="faq-section" id="faq"><h2>A few things to know.</h2><div>{[
+      {/* The fennec-landing wrapper gives this FAQ the homepage FAQ's layout:
+          heading centred above one 768px column, inside the page rails. */}
+      <div className="fennec-landing"><section className="faq-section" id="faq"><h2>A few things to know.</h2><div>{[
         ['Do I need a Runta account?', 'No. A paired server replaces the Runta cloud computer and account.'],
         ['What does the server need?', 'Linux (amd64 or arm64) with Docker, SSH from your Mac, and one port your Mac can reach. If your Mac reaches it at a different address than SSH does, pass --address.'],
         ['Where do my agents run?', 'In a container from the Fennec cloud image, with sudo inside it. Don’t mount the Docker socket or host folders you want left alone.'],
         ['What survives a restart?', 'Everything in the home volume. Agents that were running stop, as on any restart.'],
         ['How do I stop using it?', 'Run fen cloud byoc unpair with the ID from fen cloud byoc status. Remove the container and its volume to delete everything.'],
         ['Who pays for what?', 'Your host bills the machine and your model provider bills usage. There is no Runta billing.'],
-      ].map(([q, a]) => <details key={q}><summary>{q}<span className="faq-plus" aria-hidden="true">+</span></summary><p>{a}</p></details>)}</div></section>
+      ].map(([q, a]) => <details key={q}><summary>{q}<span className="faq-plus" aria-hidden="true">+</span></summary><p>{a}</p></details>)}</div></section></div>
 
       <section className="final-cta"><img src="/fennec.svg" width="72" height="72" alt="Fennec"/><h2>Your agents. Self-hosted.</h2><a className="button primary" href="#deploy"><Server size={17}/>Deploy in one command</a></section>
     </main>
