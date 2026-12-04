@@ -23,11 +23,10 @@ final class RoadmapUITests: XCTestCase {
         XCTAssertTrue(goal.waitForExistence(timeout: 5))
         XCTAssertTrue(working.waitForExistence(timeout: 5))
         XCTAssertTrue(next.waitForExistence(timeout: 5))
-        XCTAssertTrue(done.waitForExistence(timeout: 5))
+        XCTAssertFalse(done.exists)
         XCTAssertLessThan(goal.frame.minY, working.frame.minY)
         XCTAssertLessThan(working.frame.minY, next.frame.minY)
-        XCTAssertLessThan(next.frame.minY, done.frame.minY)
-        XCTAssertTrue(app.buttons["agenda-archive"].exists)
+        XCTAssertFalse(app.buttons["agenda-archive"].exists)
         let screenshot = app.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = screenshotName

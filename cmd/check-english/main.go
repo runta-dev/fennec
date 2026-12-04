@@ -28,6 +28,7 @@ var fixtures = map[string]string{
 	"desktop/src/app/main_channel/forms_tests.rs":   "multilingual message form wrapping fixtures (FEN-556)",
 	"ios/Fennec/Projects/MessageFormView.swift":     "debug-only multilingual message form wrapping fixture (FEN-556)",
 	"ios/FennecUITests/MessageFormUITests.swift":    "localized form placeholder assertions (FEN-556)",
+	"ios/FennecUITests/ActivitiesUITests.swift":     "localized Activities navigation and empty state assertions (FEN-946)",
 	"ios/FennecUITests/NewProjectUITests.swift":     "localized new project menu assertions (FEN-622)",
 	"ios/FennecUITests/ProjectHomeSupport.swift":    "localized Account and Sign out labels in the shared sign-out step (FEN-828)",
 	"desktop/src/app/agenda_live_tests.rs":          "multilingual agenda wrapping fixtures",
