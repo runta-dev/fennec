@@ -21,6 +21,9 @@
 # unreachable, another delivery running); systemd treats it as success.
 set -eu
 worker=${FENNEC_BATCH_WORKER:-shiqis-jarvis}
+worker_from_mac=${FENNEC_DELIVERY_WORKER_FROM_MAC:-$worker}
+if [ "$worker_from_mac" = shiqis-jarvis ]; then worker_from_mac=jarvis; fi
+case "$worker_from_mac" in *[!A-Za-z0-9_.@-]*|'') exit 2 ;; esac
 mac=${FENNEC_DELIVERY_MAC:-Shiqis-MacBook-Pro.local}
 state=${FENNEC_DELIVERY_STATE:-$HOME/.cache/fennec-delivery}
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -81,6 +84,32 @@ ssh_mac 300 "set -e; cd ~/repos/runta-dev/fennec && git fetch --quiet origin
 w=\$HOME/repos/runta-dev/fennec-delivery
 [ -e \"\$w/.git\" ] || git worktree add --quiet --detach \"\$w\" $sha
 git -C \"\$w\" checkout --quiet --detach --force $sha" || { log "could not prepare the MacBook worktree"; exit 75; }
+mac_home=$(ssh_mac 60 'printf %s "$HOME"') || { log "$mac is offline"; exit 75; }
+case "$mac_home" in /Users/*) ;; *) log "unexpected MacBook home"; exit 2 ;; esac
+case "$mac_home" in *[!A-Za-z0-9_./-]*) log "unexpected MacBook home"; exit 2 ;; esac
+dest="$mac_home/.cache/fennec-dev-install/delivered-artifacts"
+target="$dest/$sha-desktop1"
+direct=0
+archive="${app%/Fennec.app}/delivery.tar.gz"
+if ssh_mac 30 "ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes '$worker_from_mac' test -d '$app'" &&
+  transfer_bytes=$(ssh_worker 180 "set -e; [ -f '$archive' ] || { tar -C '${app%/Fennec.app}' -czf '$archive.tmp' Fennec.app commit; mv '$archive.tmp' '$archive'; }; wc -c < '$archive'"); then
+  transfer_start=$(date +%s)
+  log "direct SSH transfer started: $worker_from_mac -> $mac ($sha), $transfer_bytes bytes"
+  if ssh_mac 540 "set -e
+rm -rf '$target.direct'
+mkdir -p '$target.direct'
+ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o Compression=no -o ServerAliveInterval=15 -o ServerAliveCountMax=3 '$worker_from_mac' 'cat $archive' | tar -xzf - -C '$target.direct'
+[ \"\$(cat '$target.direct/commit')\" = '$sha' ]
+codesign --verify --deep --strict '$target.direct/Fennec.app'
+if [ -d '$target' ]; then rm -rf '$target.direct'; else mv '$target.direct' '$target'; fi"; then
+    direct=1
+    log "direct SSH transfer finished in $(( $(date +%s) - transfer_start )) seconds: $sha"
+  else
+    log "direct SSH transfer failed; falling back to relay: $sha"
+    ssh_mac 60 "rm -rf '$target.direct'" || true
+  fi
+fi
+if [ "$direct" = 0 ]; then
 # Stage the bundle here first: Jarvis -> cloud is fast (about 2 minutes for
 # 150 MB), and a staged copy survives a broken MacBook transfer.
 stage="$state/stage/$sha-desktop1"
@@ -102,11 +131,6 @@ fi
 # APFS clone of the installed app and codesign checks the result.
 # The MacBook's relay refuses `rm -rf` on a path held in a shell variable, so
 # every path the MacBook deletes is resolved here and sent as a literal.
-mac_home=$(ssh_mac 60 'printf %s "$HOME"') || { log "$mac is offline"; exit 75; }
-case "$mac_home" in /Users/*) ;; *) log "unexpected MacBook home"; exit 2 ;; esac
-case "$mac_home" in *[!A-Za-z0-9_./-]*) log "unexpected MacBook home"; exit 2 ;; esac
-dest="$mac_home/.cache/fennec-dev-install/delivered-artifacts"
-target="$dest/$sha-desktop1"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 ssh_mac 300 'cd /Applications/Fennec.app 2>/dev/null && find . -type f -exec shasum -a 256 {} + || true' > "$work/old" || {
@@ -137,6 +161,7 @@ mv '$target.part' '$target'" || {
   log "could not copy $build_id to $mac; retrying on the next tick"
   exit 75
 }
+fi
 # Keep the newest three delivered packages on the MacBook.
 ssh_mac 60 "ls -dt '$dest'/*-desktop1 '$dest'/*.part 2>/dev/null" | grep -vxF "$target" | grep -E "^$dest/[0-9a-f]{40}-desktop1(\.part)?$" |
   awk -v t="$target" '/\.part$/ { print; next } ++n > 2 { print }' | while read -r old; do
