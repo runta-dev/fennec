@@ -204,7 +204,7 @@ final class QueueStore {
 
     func routines(_ project: String) async throws -> RoutineFeed {
         if !hasBackend { return RoutineDemo.feed }
-        return try await get("/v1/projects/\(project)/ingestions?include_retired=1", as: RoutineFeed.self)
+        return try await get("/v1/projects/\(project)/ingestions?include_retired=1&view=summary", as: RoutineFeed.self)
     }
 
     func routine(_ project: String, name: String, before: Int? = nil) async throws -> RoutineDetail {

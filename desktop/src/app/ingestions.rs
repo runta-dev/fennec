@@ -708,7 +708,8 @@ impl FennecWindow {
     /// second stops it; then it reads "Stopped".
     fn stop_row(&self, st: &IngestionStatus, cx: &mut Context<Self>) -> Option<AnyElement> {
         let m = self.ingestion_modal.as_ref()?;
-        let face = self.ingestion_feeds.get(&m.project)?.faces.get(&st.name)?;
+        let face = m.detail.as_ref().and_then(|detail| detail.face.as_ref())
+            .or_else(|| self.ingestion_feeds.get(&m.project)?.faces.get(&st.name))?;
         let row = h_flex().debug_selector(|| "ingestion-stop-row".into()).gap(px(8.0)).items_center();
         let quiet = |text: String| div().text_size(px(12.5)).text_color(c("f_muted")).child(text);
         let row = match (face.state.as_str(), m.stop) {
@@ -1072,7 +1073,7 @@ impl FennecWindow {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let st = &d.status;
-        let face = self.ingestion_modal.as_ref().and_then(|m| self.ingestion_feeds.get(&m.project)).and_then(|f| f.faces.get(&st.name));
+        let face = d.face.as_ref().or_else(|| self.ingestion_modal.as_ref().and_then(|m| self.ingestion_feeds.get(&m.project)).and_then(|f| f.faces.get(&st.name)));
         let (fine, headline, sub) = hero_status(st, now);
         // Only trouble earns a line; "all good" is the quiet default.
         let trouble = (!fine && !face.is_some_and(|face| face.state == "retired")).then(|| {

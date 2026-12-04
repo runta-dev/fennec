@@ -3,6 +3,19 @@ import XCTest
 @testable import Fennec
 
 final class RoutineTests: XCTestCase {
+    func testSummaryAndDetailLoadImplementationSeparately() throws {
+        let summary = Data(#"{"ingestions":[{"name":"ci","title":"CI","builtin":false,"health":"ok"}],"faces":{"ci":{"what":"Watch CI","state":"active"}}}"#.utf8)
+        let feed = try JSONDecoder().decode(RoutineFeed.self, from: summary)
+        XCTAssertEqual(feed.activeRoutines(builtins: false).count, 1)
+        XCTAssertNil(feed.faces?["ci"]?.script)
+        let payload = Data(#"{"status":{"name":"ci","logs":["finished"]},"face":{"what":"Watch CI","script":"run-ci","state":"active"},"events":[],"more":false}"#.utf8)
+        let detail = try JSONDecoder().decode(RoutineDetail.self, from: payload)
+        XCTAssertEqual(detail.face?.script, "run-ci")
+        XCTAssertEqual(detail.status.logs, ["finished"])
+        let legacy = try JSONDecoder().decode(RoutineDetail.self, from: Data(#"{"status":{"name":"ci"},"events":[]}"#.utf8))
+        XCTAssertNil(legacy.face)
+    }
+
     func testBundledMessageSoundIsShortPCM() throws {
         let url = try XCTUnwrap(Bundle.main.url(forResource: "message", withExtension: "wav"))
         let data = try Data(contentsOf: url)

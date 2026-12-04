@@ -184,6 +184,33 @@ Results are stored on the cloud computer in `~/.fen/perf-guard/`:
 
 ## Running manually
 
+Desktop and iOS request Monitors with
+`/ingestions?include_retired=1&view=summary` (FEN-854). This opt-in view
+contains row identity, health, descriptions, icons, connection state and
+catch IDs for the existing activity pulse. It omits scripts, run/probe
+details, event bodies and ledger data. The unchanged default list preserves
+older clients. `/ingestions/{name}` adds an optional `face` containing that
+Monitor's implementation; clients retain their listed face when talking to
+an older server. Existing detail skeletons remain visible until the read
+finishes.
+
+For payload comparisons, `perf-guard board` includes `routines_payloads`
+for both list views on the same board copy: JSON bytes and gzip bytes at
+the server's BestSpeed compression level. `perf-guard mac` defaults to the
+summary view, and accepts `-routines-view legacy` for an interleaved control
+run. Its `payloads` report counts uncompressed control-socket response bytes
+(including the RPC envelope) and flags whether a script field is present.
+Do not compare those counts directly with HTTP body sizes. Pass `-source`
+only after verifying the serving cloud binary; deploying a client alone
+does not upgrade an existing resident stream's board handler.
+
+Run at least three rounds of each view with the same project and sample
+count, recording client/server versions, location, provider, region/zone
+(or explicitly unknown), concurrent load and measurement time alongside
+the raw reports. A summary response that still contains scripts means the
+cloud handler has not been upgraded. Compare the other Mac metrics from
+the same runs; unrelated UI budgets still belong to the full nightly run.
+
 ```sh
 go build -o /tmp/perf-guard ./scripts/perf-guard
 /tmp/perf-guard fixture -home <copy> -out fixture.json

@@ -12,6 +12,26 @@ use serde_json::json;
 const PROJECT: &str = "fen457-live";
 const CHROME_PROJECT: &str = "fen780-chrome";
 const ROWS_PROJECT: &str = "fen780-rows";
+
+#[test]
+fn monitor_summary_and_detail_decode_independently() {
+    let feed: IngestionFeed = serde_json::from_value(json!({
+        "ingestions": [{"name":"ci","title":"CI","builtin":false,"health":"ok"}],
+        "faces": {"ci":{"what":"Watch CI","state":"active"}},
+        "caught": {"ci":{"finding":{"id":42},"action":{"id":43}}}
+    })).unwrap();
+    assert_eq!(feed.ingestions.len(), 1);
+    assert!(feed.faces["ci"].script.is_empty());
+    assert_eq!(feed.caught["ci"].action.as_ref().unwrap().id, 43);
+    let detail: crate::board::IngestionDetail = serde_json::from_value(json!({
+        "status":{"name":"ci","logs":["finished"]},
+        "face":{"script":"run-ci","state":"active"},"events":[]
+    })).unwrap();
+    assert_eq!(detail.face.unwrap().script, "run-ci");
+    assert_eq!(detail.status.logs, vec!["finished"]);
+    let legacy: crate::board::IngestionDetail = serde_json::from_value(json!({"status":{"name":"ci"}})).unwrap();
+    assert!(legacy.face.is_none());
+}
 const NEW: &str = "ingestion-card-ci-main-standing-fix";
 
 #[gpui::test]
@@ -30,7 +50,7 @@ fn integrations_have_a_chrome_entry_and_three_part_details(cx: &mut TestAppConte
         }]
     });
     // The Integrations page reads the list again when it opens.
-    test_board::set(&format!("/v1/projects/{CHROME_PROJECT}/ingestions?include_retired=1"), list.clone());
+    test_board::set(&format!("/v1/projects/{CHROME_PROJECT}/ingestions?include_retired=1&view=summary"), list.clone());
     let feed: IngestionFeed = serde_json::from_value(list).unwrap();
     for name in ["bot", "dm"] {
         test_board::set(&format!("/v1/projects/{CHROME_PROJECT}/ingestions/{name}"), json!({"status":{"name":name,"title":name},"events":[]}));
@@ -128,7 +148,7 @@ fn an_added_trigger_shows_in_the_open_tab_and_a_stopped_one_leaves(cx: &mut Test
     let (app, cx) = window(cx);
     // The owner agent adds the trigger: the board lists it, and the
     // channel's long-poll brings its "Added a trigger" notice.
-    test_board::set(&format!("/v1/projects/{PROJECT}/ingestions?include_retired=1"), list(true));
+    test_board::set(&format!("/v1/projects/{PROJECT}/ingestions?include_retired=1&view=summary"), list(true));
     let read: MainChannel =
         serde_json::from_value(json!({"messages": [notice("started")], "handled": 2, "next": 4})).unwrap();
     cx.update(|_, cx| app.update(cx, |app, cx| app.show_main(read, true, cx)));
@@ -136,7 +156,7 @@ fn an_added_trigger_shows_in_the_open_tab_and_a_stopped_one_leaves(cx: &mut Test
     assert!(cx.debug_bounds(NEW).is_some(), "the new trigger is listed without reopening the tab");
 
     // The person stops it: it leaves the list at once.
-    test_board::set(&format!("/v1/projects/{PROJECT}/ingestions?include_retired=1"), list(false));
+    test_board::set(&format!("/v1/projects/{PROJECT}/ingestions?include_retired=1&view=summary"), list(false));
     test_board::set(&format!("/v1/projects/{PROJECT}/main/forms/3"), notice("stopped"));
     cx.update(|window, cx| app.update(cx, |app, cx| app.decide_proposal(PROJECT.into(), 3, "stop", window, cx)));
     cx.run_until_parked();
@@ -360,7 +380,7 @@ fn integration_rows_right_align_connection_badges_and_keep_login_tap(cx: &mut Te
         ]
     });
     // The Integrations page reads the list again when it opens.
-    test_board::set(&format!("/v1/projects/{ROWS_PROJECT}/ingestions?include_retired=1"), list.clone());
+    test_board::set(&format!("/v1/projects/{ROWS_PROJECT}/ingestions?include_retired=1&view=summary"), list.clone());
     let feed: IngestionFeed = serde_json::from_value(list).unwrap();
     let dm_login = format!("/v1/projects/{ROWS_PROJECT}/ingestions/discord-dm/login");
     test_board::set(&dm_login, json!({"requested": true}));

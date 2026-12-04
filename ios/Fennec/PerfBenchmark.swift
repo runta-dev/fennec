@@ -683,6 +683,7 @@ final class PerfFixtureBoard {
         put("/v1/projects/\(primary)/agenda", agenda)
         put("/v1/projects/\(secondary)/agenda", agenda)
         put("/v1/projects/\(primary)/ingestions?include_retired=1", routines)
+        put("/v1/projects/\(primary)/ingestions?include_retired=1&view=summary", routines)
         put("/v1/projects/\(primary)/ingestions", routines)
         put("/v1/agents", ["agents": ["claude", "codex"]])
 

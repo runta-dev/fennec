@@ -192,6 +192,7 @@ struct RoutineStatus: Decodable, Identifiable {
 }
 
 struct RoutineDetail: Decodable {
+    var face: RoutineFace? = nil
     var status: RoutineStatus
     var events: [RoutineEvent]?
     var more: Bool?

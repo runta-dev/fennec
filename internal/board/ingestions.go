@@ -525,6 +525,44 @@ type IngestionList struct {
 	Faces map[string]WatcherFace `json:"faces,omitempty"`
 }
 
+type IngestionRow struct {
+	Builtin bool             `json:"builtin"`
+	Name    string           `json:"name"`
+	Title   string           `json:"title"`
+	Health  ingestion.Health `json:"health"`
+}
+
+type IngestionSummary struct {
+	Integrations []MonitorIntegration      `json:"integrations,omitempty"`
+	Ingestions   []IngestionRow            `json:"ingestions"`
+	Caught       map[string]IngestionCatch `json:"caught,omitempty"`
+	Faces        map[string]WatcherFace    `json:"faces,omitempty"`
+}
+
+func (l IngestionList) Summary() IngestionSummary {
+	out := IngestionSummary{
+		Integrations: l.Integrations,
+		Ingestions:   make([]IngestionRow, 0, len(l.Ingestions)),
+		Faces:        l.Faces,
+	}
+	for _, status := range l.Ingestions {
+		out.Ingestions = append(out.Ingestions, IngestionRow{
+			Builtin: status.Builtin, Name: status.Name, Title: status.Title, Health: status.Health,
+		})
+	}
+	if len(l.Caught) > 0 {
+		out.Caught = make(map[string]IngestionCatch, len(l.Caught))
+		for name, caught := range l.Caught {
+			mark := IngestionCatch{Finding: IngestionEvent{ID: caught.Finding.ID}}
+			if caught.Action != nil {
+				mark.Action = &IngestionEvent{ID: caught.Action.ID}
+			}
+			out.Caught[name] = mark
+		}
+	}
+	return out
+}
+
 // WatcherFace is a declared watcher's description and icon for its row.
 type WatcherFace struct {
 	Service      string `json:"service,omitempty"`
@@ -576,6 +614,10 @@ func scriptFace(src WatchSource) string {
 
 // WithFaces adds the declared watchers' descriptions and icons.
 func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
+	return l.withFaces(f, true)
+}
+
+func (l IngestionList) withFaces(f WatcherFile, scripts bool) IngestionList {
 	for index, st := range l.Ingestions {
 		w := f.Find(st.Name)
 		l.Ingestions[index].Builtin = w == nil
@@ -593,11 +635,13 @@ func (l IngestionList) WithFaces(f WatcherFile) IngestionList {
 		}
 		service, serviceTitle := monitorService(*w)
 		face := WatcherFace{Service: service, ServiceTitle: serviceTitle, What: w.What, Icon: icon, State: w.State, Connection: w.Connection, ConnectionNote: w.ConnectionNote, ConnectionParts: w.ConnectionParts}
-		switch w.Watch.Kind {
-		case WatchCommand:
-			face.Script = w.Watch.Run
-		case WatchScript:
-			face.Script = scriptFace(w.Watch)
+		if scripts {
+			switch w.Watch.Kind {
+			case WatchCommand:
+				face.Script = w.Watch.Run
+			case WatchScript:
+				face.Script = scriptFace(w.Watch)
+			}
 		}
 		l.Faces[st.Name] = face
 	}
@@ -732,6 +776,7 @@ func (f IngestionFeed) latestCatch(name string) (IngestionCatch, bool) {
 // IngestionDetail is one ingestion with its events, newest page first
 // (the events before an id, at most a limit; More says older ones exist).
 type IngestionDetail struct {
+	Face   *WatcherFace     `json:"face,omitempty"`
 	Status ingestion.Status `json:"status"`
 	Events []IngestionEvent `json:"events"`
 	More   bool             `json:"more"`

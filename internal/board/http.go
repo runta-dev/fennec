@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fennec/internal/ingestion"
 	"fennec/internal/telemetry"
 	"io"
 	"net"
@@ -742,11 +743,18 @@ func (s Store) Handler() http.Handler {
 			}
 		}
 		list := f.List()
-		if b, e := s.WatcherBook(project); e == nil {
-			list = list.WithLedger(b)
+		summary := r.URL.Query().Get("view") == "summary"
+		if !summary {
+			if b, e := s.WatcherBook(project); e == nil {
+				list = list.WithLedger(b)
+			}
 		}
 		if werr == nil {
-			list = list.WithFaces(wf)
+			list = list.withFaces(wf, !summary)
+		}
+		if summary {
+			reply(w, list.Summary(), err)
+			return
 		}
 		reply(w, list, err)
 	})
@@ -765,10 +773,17 @@ func (s Store) Handler() http.Handler {
 			reply(w, nil, err)
 			return
 		}
-		if wf, e := s.Watchers(project); e == nil {
+		wf, watcherErr := s.Watchers(project)
+		if watcherErr == nil {
 			f = f.Declared(project, wf).WithRetired(project, wf, f)
 		}
 		d, err := f.Detail(r.PathValue("name"), before, limit)
+		if err == nil && watcherErr == nil {
+			faces := (IngestionFeed{Ingestions: []ingestion.Status{d.Status}}).List().WithFaces(wf).Faces
+			if face, ok := faces[d.Status.Name]; ok {
+				d.Face = &face
+			}
+		}
 		if b, e := s.WatcherBook(project); e == nil && err == nil {
 			d = d.WithLedger(b)
 		}

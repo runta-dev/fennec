@@ -351,10 +351,9 @@ struct RoutineDetailView: View {
 
     private func load() async {
         do {
-            async let read = queues.routine(projectID, name: routine.name)
-            async let list = queues.routines(projectID)
-            detail = try await read
-            face = try await list.faces?[routine.name]
+            let read = try await queues.routine(projectID, name: routine.name)
+            detail = read
+            face = read.face ?? face
         } catch {}
     }
 
