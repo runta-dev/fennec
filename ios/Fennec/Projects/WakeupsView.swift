@@ -596,19 +596,27 @@ struct WakeupsView: View {
     }
 
     private func heatColor(level: Int) -> Color {
-        // Pale yellow (fewest) → deep, dark saturated amber-orange (most) in both themes.
+        // Single amber-orange hue with rising opacity for low levels (receding into
+        // the background), then full-strength amber and deepest burnt amber for the
+        // highest wake counts.
         let dark = colorScheme == .dark
+        let mid = dark
+            ? Color(red: 0xD6 / 255.0, green: 0x79 / 255.0, blue: 0x16 / 255.0)
+            : Color(red: 0xE6 / 255.0, green: 0x84 / 255.0, blue: 0x1A / 255.0)
+        let deep = dark
+            ? Color(red: 0x9C / 255.0, green: 0x46 / 255.0, blue: 0x0B / 255.0)
+            : Color(red: 0xA8 / 255.0, green: 0x4A / 255.0, blue: 0x08 / 255.0)
         switch (level, dark) {
         case (0, true): return Theme.fg.opacity(0.05)
-        case (1, true): return Color(red: 0xDE / 255.0, green: 0xC9 / 255.0, blue: 0x8F / 255.0)
-        case (2, true): return Color(red: 0xE2 / 255.0, green: 0xAC / 255.0, blue: 0x48 / 255.0)
-        case (3, true): return Color(red: 0xD6 / 255.0, green: 0x79 / 255.0, blue: 0x16 / 255.0)
-        case (_, true): return Color(red: 0x9C / 255.0, green: 0x46 / 255.0, blue: 0x0B / 255.0)
+        case (1, true): return mid.opacity(0.30)
+        case (2, true): return mid.opacity(0.50)
+        case (3, true): return mid
+        case (_, true): return deep
         case (0, false): return Theme.fg.opacity(0.05)
-        case (1, false): return Color(red: 0xFC / 255.0, green: 0xE8 / 255.0, blue: 0xB2 / 255.0)
-        case (2, false): return Color(red: 0xF5 / 255.0, green: 0xC2 / 255.0, blue: 0x5C / 255.0)
-        case (3, false): return Color(red: 0xE6 / 255.0, green: 0x84 / 255.0, blue: 0x1A / 255.0)
-        case (_, false): return Color(red: 0xA8 / 255.0, green: 0x4A / 255.0, blue: 0x08 / 255.0)
+        case (1, false): return mid.opacity(0.28)
+        case (2, false): return mid.opacity(0.50)
+        case (3, false): return mid
+        case (_, false): return deep
         }
     }
 

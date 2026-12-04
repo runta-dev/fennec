@@ -1019,18 +1019,30 @@ fn heatmap_last_24h_total(heatmap: &[crate::board::WakeHeatmapDay]) -> u32 {
 }
 
 fn heat_color(level: u8, dark: bool) -> Hsla {
-    // Pale yellow (fewest) → deep, dark saturated amber-orange (most) in both themes.
+    // Single amber-orange hue with rising opacity for low levels (receding into
+    // the background), then full-strength amber and deepest burnt amber for the
+    // highest wake counts.
+    let mid: Hsla = if dark {
+        rgb(0xD67916).into()
+    } else {
+        rgb(0xE6841A).into()
+    };
+    let deep: Hsla = if dark {
+        rgb(0x9C460B).into()
+    } else {
+        rgb(0xA84A08).into()
+    };
     match (level, dark) {
         (0, true) => c("f_text").opacity(0.045),
-        (1, true) => rgb(0xDEC98F).into(),
-        (2, true) => rgb(0xE2AC48).into(),
-        (3, true) => rgb(0xD67916).into(),
-        (_, true) => rgb(0x9C460B).into(),
+        (1, true) => mid.opacity(0.30),
+        (2, true) => mid.opacity(0.50),
+        (3, true) => mid,
+        (_, true) => deep,
         (0, false) => c("f_text").opacity(0.05),
-        (1, false) => rgb(0xFCE8B2).into(),
-        (2, false) => rgb(0xF5C25C).into(),
-        (3, false) => rgb(0xE6841A).into(),
-        (_, false) => rgb(0xA84A08).into(),
+        (1, false) => mid.opacity(0.28),
+        (2, false) => mid.opacity(0.50),
+        (3, false) => mid,
+        (_, false) => deep,
     }
 }
 
