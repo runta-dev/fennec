@@ -181,7 +181,15 @@ func TestMacRelayDiscardsDeadPooledChannelsAfterRestart(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	// Close the underlying connection; watch closes clientEnded and invalidates.
+	u.mu.Lock()
+	ended := u.clientEnded
+	u.mu.Unlock()
 	first.Close()
+	select {
+	case <-ended:
+	case <-time.After(2 * time.Second):
+		t.Fatal("closed connection was not observed by watch")
+	}
 	channel, requests, err := u.session()
 	if err != nil {
 		t.Fatalf("session after dead pool failed: %v", err)
