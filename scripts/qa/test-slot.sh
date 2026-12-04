@@ -513,7 +513,16 @@ cmd_acquire() {
 
   if is_vm_slot "$claimed"; then
     if ! boot_vm_slot "$claimed" "$holder"; then
-      if [ "$persistent" != 1 ]; then rm -rf "$(lock_dir "$claimed")"; fi
+      if grep -q 'Failed to get current host key' "$STATE_DIR/$claimed.tart.log" 2>/dev/null; then
+        echo 'HINT: Virtualization.framework could not read the host key: no one is logged in to the Jarvis console since its last reboot (locked login keychain). A console login on Jarvis is needed before any VM can boot.' >&2
+      fi
+      if [ "$persistent" != 1 ]; then
+        rm -rf "$(lock_dir "$claimed")"
+      elif ! tart list 2>/dev/null | awk -v n="$PERSISTENT_VM" '$2 == n { print $NF }' | grep -qx running; then
+        # The patrol VM never came up: free the slot and the persistent lease,
+        # or every later patrol waits on a lease nobody holds (FEN-965).
+        rm -rf "$(lock_dir "$claimed")" "$PERSISTENT_LOCK"
+      fi
       exit 1
     fi
   else
