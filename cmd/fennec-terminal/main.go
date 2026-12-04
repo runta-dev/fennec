@@ -55,6 +55,8 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -484,7 +486,7 @@ func run() (int, error) {
 		}
 		os.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	ctx, cancel, receivedSignal := signalContext(os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer cancel()
 	if len(os.Args) == 3 && os.Args[1] == "magpie-service" {
 		switch os.Args[2] {
@@ -680,7 +682,36 @@ func run() (int, error) {
 		defer sharedOutput.Close()
 		panel := &magpieweb.Cloud{}
 		defer panel.Close()
-		return 0, terminalstream.ServeWithSockets(ctx, input, sharedOutput, func(ctx context.Context, request cloudruntime.LocalLaunch) (cloudruntime.LocalTerminal, *exec.Cmd, error) {
+		serveLogPath := filepath.Join(home, ".local/fennec/diagnostics/terminal-serve.log")
+		peer := servePeerFromEnv()
+		pid := os.Getpid()
+		build := terminalstream.ExecutableBuild()
+		terminalstream.AppendServeLog(serveLogPath, fmt.Sprintf("terminal-serve started: pid=%d peer=%s build=%s", pid, peer, build.Version))
+		serveCtx := terminalstream.WithServeObserver(ctx, func(info terminalstream.ServeCloseInfo) {
+			closer, reason := info.Closer, info.Reason
+			if closer == "signal" {
+				switch receivedSignal() {
+				case syscall.SIGHUP:
+					closer, reason = "peer_or_gateway", "sighup"
+				case syscall.SIGTERM:
+					closer, reason = "server", "signal_sigterm"
+				case os.Interrupt:
+					closer, reason = "server", "signal_sigint"
+				}
+			}
+			device := info.Device
+			if device == "" {
+				device = "-"
+			}
+			terminalstream.AppendServeLog(serveLogPath, fmt.Sprintf(
+				"terminal-serve ended: pid=%d peer=%s device=%s duration=%s closer=%s reason=%s last_recv=%s last_send=%s rx_frames=%d tx_frames=%d active_sessions=%d relay_sessions=%d err=%v",
+				pid, peer, device, info.Duration, closer, reason,
+				terminalstream.FormatDiagnosticTime(info.LastRecvAt, info.EndedAt),
+				terminalstream.FormatDiagnosticTime(info.LastSendAt, info.EndedAt),
+				info.RxFrames, info.TxFrames, info.ActiveSessions, info.RelaySessions, info.Err,
+			))
+		})
+		return 0, terminalstream.ServeWithSockets(serveCtx, input, sharedOutput, func(ctx context.Context, request cloudruntime.LocalLaunch) (cloudruntime.LocalTerminal, *exec.Cmd, error) {
 			terminal, err := runtime.Launch(ctx, request)
 			if err != nil {
 				return terminal, nil, err
@@ -777,4 +808,35 @@ func serveMode(arguments []string) (bool, error) {
 		return false, fmt.Errorf("terminal protocol incompatible")
 	}
 	return len(arguments) == 2 && arguments[0] == "serve-initial", nil
+}
+
+func signalContext(signals ...os.Signal) (context.Context, context.CancelFunc, func() os.Signal) {
+	ctx, cancel := context.WithCancel(context.Background())
+	ch := make(chan os.Signal, 1)
+	signal.Notify(ch, signals...)
+	var caught atomic.Value
+	go func() {
+		select {
+		case sig := <-ch:
+			caught.Store(sig)
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	stop := func() {
+		signal.Stop(ch)
+		cancel()
+	}
+	return ctx, stop, func() os.Signal {
+		sig, _ := caught.Load().(os.Signal)
+		return sig
+	}
+}
+
+func servePeerFromEnv() string {
+	fields := strings.Fields(os.Getenv("SSH_CONNECTION"))
+	if len(fields) >= 2 {
+		return net.JoinHostPort(fields[0], fields[1])
+	}
+	return "-"
 }

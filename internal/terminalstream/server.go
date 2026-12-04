@@ -96,9 +96,14 @@ func serve(ctx context.Context, input io.Reader, output io.Writer, start Starter
 }
 
 func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer, start Starter, stopSession Stopper, operate Operator, dial SocketDialer, idleTimeout time.Duration, attachers ...Attacher) error {
+	parentCtx := ctx
+	observer := serveObserver(parentCtx)
+	diag := newServeDiagnostics(time.Now())
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	touch := serverLease(ctx, cancel, idleTimeout)
+	touch := serverLease(ctx, cancel, idleTimeout, func() {
+		diag.record("server", "idle_timeout", nil)
+	})
 	if closer, ok := input.(io.Closer); ok {
 		stop := context.AfterFunc(ctx, func() { closer.Close() })
 		defer stop()
@@ -111,7 +116,10 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 	emitFrames := func(frames ...Frame) error {
 		err := writes.sendFrames(output, frames...)
 		if err != nil {
+			diag.record("server_write", classifyServeIOErr(err, "write_error"), err)
 			cancel()
+		} else {
+			diag.noteSend(time.Now(), uint64(len(frames)))
 		}
 		return err
 	}
@@ -121,14 +129,26 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 	sessions := map[string]*serverSession{}
 	var workers sync.WaitGroup
 	defer func() {
-		cancel()
+		endedAt := time.Now()
 		sessionsMu.Lock()
+		activeSessions := len(sessions)
+		relaySessions := 0
 		for _, session := range sessions {
+			if session.deviceRelay {
+				relaySessions++
+			}
 			session.cancel()
 			session.window.close()
 		}
 		sessionsMu.Unlock()
+		if parentCtx.Err() != nil {
+			diag.record("signal", "context_canceled", parentCtx.Err())
+		}
+		cancel()
 		workers.Wait()
+		if observer != nil {
+			observer(diag.snapshot(endedAt, activeSessions, relaySessions))
+		}
 	}()
 	capabilities := []string{"claude_settings_v1", "hook_bridge_v1", CapabilityViewHold, CapabilityImagePaste, CapabilityImageWebP, "probe_id", CapabilityTrafficPackets}
 	if guard, ok := output.(interface{ TCPQueueGuarded() bool }); ok && guard.TCPQueueGuarded() {
@@ -150,8 +170,10 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 	scanner.Split(scanFrameLines)
 	packets := packetDecoder{maximum: 262143}
 	for scanner.Scan() {
+		diag.noteRecv(time.Now())
 		frame, complete, err := packets.decode(scanner.Bytes())
 		if err != nil {
+			diag.record("server", "protocol_error", err)
 			return err
 		}
 		if !complete {
@@ -159,12 +181,17 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 			continue
 		}
 		if err := expandConfiguration(&frame); err != nil {
+			diag.record("server", "protocol_error", err)
 			return err
 		}
 		if ctx.Err() != nil {
+			if parentCtx.Err() != nil {
+				diag.record("signal", "context_canceled", parentCtx.Err())
+			}
 			return ctx.Err()
 		}
 		touch()
+		diag.noteRxFrame()
 		if frame.Type == "traffic_config" {
 			for _, feature := range frame.Features {
 				if feature == CapabilityTrafficPackets {
@@ -186,10 +213,15 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 		}
 		if frame.Type == "launch" || frame.Type == "attach" || frame.Type == "stop" || frame.Type == "operation" || frame.Type == "socket" {
 			if frame.validateOpen() != nil || (frame.Type == "socket" && dial == nil) || (frame.Type == "attach" && len(attachers) == 0) || (frame.Type == "stop" && stopSession == nil) || (frame.Type == "operation" && operate == nil) {
-				return fmt.Errorf("invalid terminal launch")
+				err := fmt.Errorf("invalid terminal launch")
+				diag.record("server", "protocol_error", err)
+				return err
 			}
 			sessionsMu.Lock()
 			deviceRelay := frame.Type == "socket" && frame.Target == SocketDeviceRelay
+			if deviceRelay {
+				diag.noteDevice(frame.Message)
+			}
 			commandStream := frame.Type == "socket" && frame.Target == SocketCommand
 			used := 0
 			for _, active := range sessions {
@@ -543,10 +575,20 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 		case "close":
 			session.cancel()
 		default:
-			return fmt.Errorf("unsupported terminal frame")
+			err := fmt.Errorf("unsupported terminal frame")
+			diag.record("server", "protocol_error", err)
+			return err
 		}
 	}
-	return scanner.Err()
+	err := scanner.Err()
+	if err != nil {
+		diag.record("client_or_gateway", classifyServeIOErr(err, "read_error"), err)
+	} else if parentCtx.Err() != nil {
+		diag.record("signal", "context_canceled", parentCtx.Err())
+	} else {
+		diag.record("client_or_gateway", "stdin_eof", nil)
+	}
+	return err
 }
 
 func (session *serverSession) read(data []byte) (int, error) {
