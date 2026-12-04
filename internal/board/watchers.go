@@ -652,9 +652,6 @@ func (s Store) Watchers(project string) (WatcherFile, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return f, err
 	}
-	for index := range f.Watchers {
-		watcher := &f.Watchers[index]
-	}
 	return f, nil
 }
 

@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"unicode/utf8"
+
+	"fennec/internal/board"
 )
 
 // Field is a single key-value metadata line rendered inside an untrusted detail block.
