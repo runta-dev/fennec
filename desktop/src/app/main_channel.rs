@@ -2594,12 +2594,7 @@ impl FennecWindow {
             .on_click(cx.listener(move |this, _, window, cx| {
                 this.open_thread(project.clone(), number, window, cx);
             }))
-            .child(ui::status_pill(status)
-                .when(status == "review", |pill| pill
-                    .text_color(c("ok"))
-                    .bg(c("ok").opacity(0.1))
-                    .border_color(c("ok").opacity(0.35)))
-                .debug_selector(move || status_selector.clone()).flex_none())
+            .child(ui::status_pill(status).debug_selector(move || status_selector.clone()).flex_none())
             .child(div().flex_none().text_color(c("f_muted")).child(reference))
             .child(
                 div()
