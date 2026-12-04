@@ -441,7 +441,7 @@ impl FennecWindow {
             archived
                 .into_iter()
                 .enumerate()
-                .map(|(index, (st, face))| self.routine_card(project, st, face, true, index + 1 < archived_count, false, None, cx))
+                .map(|(index, (st, face))| self.routine_card(project, st, face, true, index + 1 < archived_count, cx))
                 .collect()
         } else {
             Vec::new()
