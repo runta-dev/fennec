@@ -320,6 +320,7 @@ func portOr22(port int) int {
 }
 
 var computersMu sync.Mutex
+var workerLifecycleMu sync.Mutex
 
 // Add checks that the cloud computer can sign in to the device as user and
 // remembers it. The result is the device with its Computer, or an error code
@@ -328,6 +329,8 @@ func Add(ctx context.Context, home string, r Request) (Device, error) {
 	if err := r.Validate(true); err != nil {
 		return Device{}, err
 	}
+	workerLifecycleMu.Lock()
+	defer workerLifecycleMu.Unlock()
 	p := paths{home}
 	status := ReadStatus(ctx, home, false)
 	if status.State != "running" {
@@ -349,7 +352,7 @@ func Add(ctx context.Context, home string, r Request) (Device, error) {
 	}
 	// Tailscale SSH needs no password or key, only a policy that lets this
 	// sign-in through without a browser check.
-	if r.Password == "" && r.PrivateKey == "" && device.TailscaleSSH {
+	if r.Password == "" && r.PrivateKey == "" && device.TailscaleSSH && portOr22(port) == 22 {
 		port = 0
 		if code, url := tailscaleSSHCheck(ctx, p, host, r.User); code != "" {
 			device.Computer = &Computer{ID: r.ID, Name: device.Name, Host: host, User: r.User, Checked: time.Now().Unix(), Error: code, CheckURL: url}
@@ -394,28 +397,35 @@ func Add(ctx context.Context, home string, r Request) (Device, error) {
 	return *device, nil
 }
 
-// Remove forgets a computer. Its authorized_keys entry stays on that computer
-// until the user removes it there.
 func Remove(ctx context.Context, home string, r Request) (Status, error) {
 	if err := r.Validate(false); err != nil {
 		return Status{}, err
 	}
+	workerLifecycleMu.Lock()
+	defer workerLifecycleMu.Unlock()
 	p := paths{home}
-	computersMu.Lock()
-	list := loadComputers(p)
-	kept := list[:0]
-	for _, c := range list {
-		if c.ID != r.ID {
-			kept = append(kept, c)
-		}
-	}
-	err := saveComputers(p, kept)
-	computersMu.Unlock()
-	if err != nil {
+	if err := removeComputer(ctx, p, r.ID, revokeComputer); err != nil {
 		return Status{}, err
 	}
 	forgetProbe(r.ID)
 	return ReadStatus(ctx, home, false), nil
+}
+
+func removeComputer(ctx context.Context, p paths, id string, revoke func(context.Context, paths, Computer) error) error {
+	computersMu.Lock()
+	defer computersMu.Unlock()
+	list := loadComputers(p)
+	kept := make([]Computer, 0, len(list))
+	for _, c := range list {
+		if c.ID != id {
+			kept = append(kept, c)
+			continue
+		}
+		if err := revoke(ctx, p, c); err != nil {
+			return fmt.Errorf("computer retained: %w", err)
+		}
+	}
+	return saveComputers(p, kept)
 }
 
 // ThisMac is the Request ID that makes the Mac running Fennec the primary
