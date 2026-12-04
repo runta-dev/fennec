@@ -25,12 +25,17 @@ type RequestKey struct {
 
 // Config controls disk guard thresholds, cache caps, and testable hooks.
 type Config struct {
-	Home                     string
-	MountPath                string
-	TmpDir                   string
-	ThresholdPct             int
-	GoCacheCapMB             int64
-	GoCachePressureCapMB     int64
+	Home                 string
+	MountPath            string
+	TmpDir               string
+	ThresholdPct         int
+	GoCacheCapMB         int64
+	GoCachePressureCapMB int64
+	// SharedGoCaches are Go build caches owned by other accounts on the same
+	// disk (the self-hosted CI runner's HOME is /var/lib/fennec-ci). They count
+	// against the Go budget and are trimmed oldest-first like ~/.cache/go-build,
+	// never removed wholesale, so CI keeps a warm cache.
+	SharedGoCaches           []string
 	CargoTargetCapMB         int64
 	CargoTargetPressureCapMB int64
 	NpmCacheCapMB            int64
@@ -481,8 +486,7 @@ func threadBuildCaches(ctx context.Context, home string) (goCaches, cargoTargets
 			if walkErr != nil || !entry.IsDir() {
 				return nil
 			}
-			readme, _ := os.ReadFile(filepath.Join(path, "README"))
-			if bytes.HasPrefix(readme, []byte("This directory holds cached build artifacts from the Go build system.")) {
+			if isGoBuildCache(path) {
 				goCaches = append(goCaches, path)
 				return filepath.SkipDir
 			}
@@ -499,7 +503,29 @@ func threadBuildCaches(ctx context.Context, home string) (goCaches, cargoTargets
 	return goCaches, cargoTargets, nil
 }
 
-// TrimGoCache enforces a size cap on ~/.cache/go-build by removing oldest entries first.
+const goCacheReadmePrefix = "This directory holds cached build artifacts from the Go build system."
+
+func isGoBuildCache(dir string) bool {
+	readme, _ := os.ReadFile(filepath.Join(dir, "README"))
+	return bytes.HasPrefix(readme, []byte(goCacheReadmePrefix))
+}
+
+// sharedGoCaches returns the configured shared caches that really are Go build
+// caches and are not the user's own cache or a protected path.
+func sharedGoCaches(cfg Config, own string) []string {
+	var out []string
+	for _, dir := range cfg.SharedGoCaches {
+		dir = filepath.Clean(dir)
+		if dir == own || IsProtected(dir, cfg.Home) || !isGoBuildCache(dir) {
+			continue
+		}
+		out = append(out, dir)
+	}
+	return out
+}
+
+// TrimGoCache enforces a size cap on ~/.cache/go-build, shared caches such as
+// the CI runner's, and idle per-thread caches by removing oldest entries first.
 func TrimGoCache(ctx context.Context, cfg Config, activePaths []string, pressure bool) StepResult {
 	cfg = cfg.withDefaults()
 	res := StepResult{Name: "go_cache"}
@@ -531,8 +557,10 @@ func TrimGoCache(ctx context.Context, cfg Config, activePaths []string, pressure
 	}
 	var files []fileEntry
 	var total int64
-	for _, root := range append([]string{cacheDir}, customCaches...) {
-		custom := root != cacheDir
+	shared := sharedGoCaches(cfg, cacheDir)
+	roots := append(append([]string{cacheDir}, shared...), customCaches...)
+	for i, root := range roots {
+		custom := i > len(shared)
 		held := pathInUse(root, activePaths) || (custom && now.Sub(newestModTime(root)) < recentBuildGuard)
 		walkErr := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 			if ctxErr := ctx.Err(); ctxErr != nil {

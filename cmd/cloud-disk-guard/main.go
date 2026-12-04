@@ -26,6 +26,7 @@ func main() {
 	asJSON := fs.Bool("json", false, "print full JSON report")
 	routineJSON := fs.Bool("routine-json", false, "emit Fennec Monitor fire JSON line if still >= threshold after cleanup")
 	logFile := fs.String("log", "", "optional path to append summary log lines")
+	sharedGo := fs.String("shared-go-cache", "/var/lib/fennec-ci/.cache/go-build", "comma-separated Go build caches of other accounts (CI runner) trimmed within the Go budget")
 	_ = fs.Parse(os.Args[2:])
 
 	home, _ := os.UserHomeDir()
@@ -37,12 +38,19 @@ func main() {
 	}
 	defer unlock()
 
+	var sharedGoCaches []string
+	for _, dir := range strings.Split(*sharedGo, ",") {
+		if dir = strings.TrimSpace(dir); dir != "" {
+			sharedGoCaches = append(sharedGoCaches, dir)
+		}
+	}
 	cfg := diskguard.Config{
-		Home:          home,
-		MountPath:     "/",
-		ThresholdPct:  *threshold,
-		DryRun:        *dryRun,
-		ForcePressure: *force,
+		Home:           home,
+		MountPath:      "/",
+		ThresholdPct:   *threshold,
+		DryRun:         *dryRun,
+		ForcePressure:  *force,
+		SharedGoCaches: sharedGoCaches,
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -88,12 +96,10 @@ func main() {
 			fmt.Println(string(line))
 		}
 	case "report":
-		rep, err := diskguard.Run(ctx, diskguard.Config{
-			Home:         home,
-			MountPath:    "/",
-			ThresholdPct: *threshold,
-			DryRun:       true,
-		})
+		reportCfg := cfg
+		reportCfg.DryRun = true
+		reportCfg.ForcePressure = false
+		rep, err := diskguard.Run(ctx, reportCfg)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "cloud-disk-guard report: %v\n", err)
 			os.Exit(1)
@@ -122,5 +128,5 @@ func appendLog(path string, rep diskguard.Report) {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: cloud-disk-guard <sweep|check|report> [--threshold=85] [--dry-run] [--force] [--json] [--routine-json] [--log=PATH]")
+	fmt.Fprintln(os.Stderr, "usage: cloud-disk-guard <sweep|check|report> [--threshold=85] [--dry-run] [--force] [--json] [--routine-json] [--log=PATH] [--shared-go-cache=DIR[,DIR]]")
 }

@@ -222,6 +222,66 @@ func TestTrimGoCacheEnforcesCapOldestFirst(t *testing.T) {
 	}
 }
 
+func TestTrimGoCacheBudgetsSharedCICache(t *testing.T) {
+	home := t.TempDir()
+	ciHome := t.TempDir()
+	now := time.Date(2026, 12, 4, 3, 0, 0, 0, time.UTC)
+	mkCache := func(root string) string {
+		if err := os.MkdirAll(filepath.Join(root, "00"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "README"), []byte(goCacheReadmePrefix+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return root
+	}
+	mkFile := func(root, name string, size int, age time.Duration) string {
+		p := filepath.Join(root, "00", name)
+		if err := os.WriteFile(p, make([]byte, size), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		mt := now.Add(-age)
+		_ = os.Chtimes(p, mt, mt)
+		return p
+	}
+	own := mkCache(filepath.Join(home, ".cache", "go-build"))
+	ci := mkCache(filepath.Join(ciHome, ".cache", "go-build"))
+	notGo := filepath.Join(ciHome, "not-go")
+	if err := os.MkdirAll(filepath.Join(notGo, "00"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	ownMid := mkFile(own, "own-mid", 400*1024, 2*time.Hour)
+	ciOld := mkFile(ci, "ci-old", 800*1024, 5*time.Hour)
+	ciRecent := mkFile(ci, "ci-recent", 800*1024, 5*time.Minute)
+	foreign := mkFile(notGo, "keep", 800*1024, 48*time.Hour)
+
+	cfg := Config{
+		Home:           home,
+		GoCacheCapMB:   1, // total under the budget is 2.0 MiB
+		SharedGoCaches: []string{ci, notGo},
+		Now:            func() time.Time { return now },
+		ProcRunning:    func(names ...string) bool { return false },
+	}
+	res := TrimGoCache(context.Background(), cfg, nil, false)
+	if res.Removed != 2 {
+		t.Fatalf("removed %d files, want the old CI entry and the own entry: %+v", res.Removed, res)
+	}
+	for _, gone := range []string{ciOld, ownMid} {
+		if _, err := os.Stat(gone); !os.IsNotExist(err) {
+			t.Errorf("%s should be trimmed to fit the shared budget", gone)
+		}
+	}
+	for _, kept := range []string{ciRecent, foreign, filepath.Join(ci, "README")} {
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("%s must be preserved: %v", kept, err)
+		}
+	}
+	if _, err := os.Stat(ci); err != nil {
+		t.Errorf("shared cache directory must never be removed wholesale: %v", err)
+	}
+}
+
 func TestTrimCargoTargetsSkipsWhenCargoRunning(t *testing.T) {
 	home := t.TempDir()
 	inc := filepath.Join(home, ".cache", "cargo-target", "debug", "incremental", "old-session")

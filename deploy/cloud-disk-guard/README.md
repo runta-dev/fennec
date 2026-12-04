@@ -20,6 +20,12 @@ budgets with the default caches: Go 2 GiB (512 MiB under pressure), Cargo 6 GiB
 custom Cargo targets by `.rustc_info.json`. Nested caches are included, symlink
 directories are not followed, and unrelated files are preserved.
 
+The self-hosted CI runner (`HOME=/var/lib/fennec-ci`) keeps its own Go cache at
+`/var/lib/fennec-ci/.cache/go-build`, which reached 3.3 GiB unbudgeted (FEN-848).
+`--shared-go-cache` (default that path, comma-separated) adds such caches to the
+same Go budget. They are trimmed oldest-first like `~/.cache/go-build`, never
+removed wholesale, and must carry Go's cache README.
+
 Custom caches become eligible after 30 minutes without modifications, even
 below the cap. Open paths and running compilers protect caches; recent custom
 Cargo targets retain the full grace period even under pressure. Protected
