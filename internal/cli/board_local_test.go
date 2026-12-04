@@ -286,10 +286,20 @@ func TestLocalRoutineListIncludesRetiredQuery(t *testing.T) {
 	if err := json.Unmarshal(raw, &list); err != nil {
 		t.Fatal(err)
 	}
+	for _, query := range []string{"?include_retired=1&view=summary", "?view=summary"} {
+		raw, err := client.call(context.Background(), http.MethodGet, "/v1/projects/"+project.ID+"/ingestions"+query, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var summary board.IngestionSummary
+		if err := json.Unmarshal(raw, &summary); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if !boardPath.MatchString("/v1/projects/example/ingestions/patrol?before=123") {
 		t.Fatal("history pagination rejected")
 	}
-	for _, path := range []string{"/v1/projects/example/ingestions?include_retired=1;echo", "/v1/projects/example/ingestions?include_retired=1&other=x", "/v1/projects/example/ingestions?before=-1"} {
+	for _, path := range []string{"/v1/projects/example/ingestions?include_retired=1;echo", "/v1/projects/example/ingestions?include_retired=1&other=x", "/v1/projects/example/ingestions?before=-1", "/v1/projects/example/ingestions?include_retired=1&view=summary;echo", "/v1/projects/example/ingestions?view=other"} {
 		if boardPath.MatchString(path) {
 			t.Fatalf("accepted unsupported query %s", path)
 		}

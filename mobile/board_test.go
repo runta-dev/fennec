@@ -84,7 +84,7 @@ func TestBoardReadScriptCompressesAndPreservesFailures(t *testing.T) {
 }
 
 func TestBoardScriptQuotesOnlySafePaths(t *testing.T) {
-	for _, path := range []string{"/v1/projects/demo/ingestions?include_retired=1", "/v1/projects/demo/ingestions/check?before=12&limit=20"} {
+	for _, path := range []string{"/v1/projects/demo/ingestions?include_retired=1", "/v1/projects/demo/ingestions?include_retired=1&view=summary", "/v1/projects/demo/ingestions/check?before=12&limit=20"} {
 		if _, err := boardScript("GET", path); err != nil {
 			t.Fatal(err)
 		}

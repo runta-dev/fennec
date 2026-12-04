@@ -331,7 +331,7 @@ for my $i (1..%d) {
 			payloads[key] = append(payloads[key], value)
 		}
 	}
-	return writeMetrics(*out, "mac", *source, *alias, samples, map[string]any{
+	err = writeMetrics(*out, "mac", *source, *alias, samples, map[string]any{
 		"routines_view":           *routinesView,
 		"payloads":                payloads,
 		"payload_boundary":        "Uncompressed control.sock response bytes, including the RPC envelope; routines_scripts is 1 when the response contains a script field",
@@ -340,6 +340,20 @@ for my $i (1..%d) {
 		"server_environment":      "cloud board reached through the Mac resident stream; provider, region and zone not verified by this probe",
 		"boundary":                "Mac daemon control.sock: local_daemon_ms is local replica read; all other mac.* metrics traverse daemon + resident stream to the cloud board and back (ttfb_ms is first byte from control.sock; network_rtt_ms subtracts local_daemon_ms from channel_head_ms)",
 	})
+	if err != nil {
+		return err
+	}
+	if len(samples["mac.routines_ms"]) != *count {
+		return fmt.Errorf("mac probe: Monitors returned %d successful samples, expected %d; raw statuses: %s", len(samples["mac.routines_ms"]), *count, raw)
+	}
+	if *routinesView == "summary" {
+		for _, present := range payloads["routines_scripts"] {
+			if present != 0 {
+				return fmt.Errorf("mac probe: summary still contains scripts; verify the serving cloud version")
+			}
+		}
+	}
+	return nil
 }
 
 func writeMetrics(out, kind, source, host string, samples map[string][]float64, extra map[string]any) error {
