@@ -808,6 +808,7 @@ func writeEvent(b *strings.Builder, m board.MainMessage, loc *time.Location) {
 	case "stalled":
 		b.WriteString("The agent stopped without reporting back (stalled); its session is kept.\n")
 	}
+	b.WriteString(board.RecoveryLines(e.Recovery, loc))
 	if e.Summary != "" {
 		fmt.Fprintf(b, "The agent's last message:\n%s\n", e.Summary)
 		if refs := board.PreviewsJSON(e.Previews); refs != "" {

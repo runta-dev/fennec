@@ -41,6 +41,11 @@ type MainEvent struct {
 	State string `json:"state,omitempty"`
 	// Question is what an asking agent asks, with its options.
 	Question *Question `json:"question,omitempty"`
+	// Recovery is the thread's failure on record (FEN-962): how often the
+	// same failure repeated and what was tried, so the owner agent does not
+	// send the same nudge again. Repeated marks a repeated failure.
+	Recovery *Recovery `json:"recovery,omitempty"`
+	Repeated bool      `json:"repeated,omitempty"`
 	// Trigger names the routine that opened the thread, when any (#570, FEN-548).
 	Trigger string     `json:"trigger,omitempty"`
 	DoneAt  *time.Time `json:"done_at,omitempty"`
@@ -206,6 +211,9 @@ func eventOf(key string, r Request) MainEvent {
 	}
 	if r.Closed != nil {
 		e.Reason = r.Closed.Reason
+	}
+	if r.Recovery != nil && r.Status != Review && r.Status != Resolved {
+		e.Recovery, e.Repeated = r.Recovery, r.Recovery.Repeated()
 	}
 	run := ""
 	if len(r.Runs) > 0 {

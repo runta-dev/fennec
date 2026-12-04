@@ -698,6 +698,11 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 			}
 			r, err = t.Store.Change(p.ID, n, board.NeedsYou)
 		case "retry":
+			// FEN-962: a repeated failure is not retried the same way
+			// again until its backoff is over.
+			if after := r.Recovery.RetryAfter(); !running && time.Now().Before(after) {
+				return "", fmt.Errorf("%s-%d is a repeated failure, so a plain retry is held back until %s.\n%s", p.Key, n, board.LocalTime(after, p.Location(), "15:04"), board.RecoveryLines(r.Recovery, p.Location()))
+			}
 			if running {
 				r, err = t.Store.Stop(p.ID, n, t.Author, board.StopRetry)
 			} else {
@@ -763,6 +768,11 @@ func (t Tools) thread(action, title, body, agent, ref, status, text string, imag
 		t.noteAction(n, ref, "follow-up sent: "+oneLine(text, 120), "follow_up", oneLine(text, 300))
 		if _, isFinding := t.Findings[n]; !isFinding && t.inAgendaWake() {
 			t.recordAgendaAction(ref, n, "follow_up", "", oneLine(text, 300), ref+" follow-up: "+oneLine(text, 120))
+		}
+		if r.Recovery.Repeated() {
+			// FEN-962: the worker gets the record with this follow-up; say so,
+			// so the owner agent does not take it for a fix.
+			return fmt.Sprintf("Sent to %s-%d (%s). It is a repeated failure; its agent gets the record with this message.\n%s", p.Key, n, r.Status, board.RecoveryLines(r.Recovery, p.Location())), nil
 		}
 		return fmt.Sprintf("Sent to %s-%d (%s).", p.Key, n, r.Status), nil
 	}

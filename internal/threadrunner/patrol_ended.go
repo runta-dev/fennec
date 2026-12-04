@@ -309,7 +309,7 @@ func endedFinding(f *Finding, e TurnEnd, now time.Time) {
 
 // nudgeText is the follow-up typed into the session.
 func nudgeText(e TurnEnd) string {
-	return e.sentence() + " and nothing has happened since (noticed by the board patrol). " +
+	return e.sentence() + " and nothing has happened since " + board.PatrolNudgeMarker + ". " +
 		"Check where you stopped (for example `git status` / `git log` in your checkout), then carry on with the request and report back when it is done. " +
 		"If you cannot go on, report that with what blocks you."
 }
@@ -364,7 +364,8 @@ func sameErrorNudges(feed board.IngestionFeed, ref string, since time.Time, errT
 // once nudging has not helped (or when the error is deterministic or repeats
 // without progress).
 func (p Patrol) handleEnded(proj board.Project, f Finding) (string, error) {
-	r, err := p.Store.Request(p.Project, f.Number)
+	// FEN-962: remember the failure across runs, whatever is done about it.
+	r, err := p.Store.NoteFailure(p.Project, f.Number, f.Why, f.Error, f.Activity)
 	if err != nil {
 		return "", err
 	}
@@ -392,6 +393,10 @@ func (p Patrol) handleEnded(proj board.Project, f Finding) (string, error) {
 		f.Kind, f.Short = "ended", "failed to resume"
 		f.Detail += " This looks like a deterministic startup or request error rather than a transient failure; stopped nudging and escalated to investigate the root cause or continue in a fresh thread."
 		return "owner woken", p.report(proj, f)
+	case r.Recovery.Repeated():
+		f.Kind, f.Short = "ended", "repeated failure"
+		f.Detail += fmt.Sprintf(" Repeated failure: the same failure happened %d times in a row across runs without progress; stopped nudging and escalated to investigate the root cause or change the approach.", r.Recovery.Count)
+		return "owner woken", p.report(proj, f)
 	case f.SameError >= 2 || sameNudged >= 1:
 		f.Kind, f.Short = "ended", "failed to resume"
 		f.Detail += fmt.Sprintf(" The same error repeated without progress (nudged %d times for this error since last progress); stopped sending identical nudges and escalated to investigate the root cause or hand off in a fresh thread.", sameNudged)
@@ -402,6 +407,9 @@ func (p Patrol) handleEnded(proj board.Project, f Finding) (string, error) {
 		return "owner woken", p.report(proj, f)
 	}
 	text := nudgeText(TurnEnd{Why: f.Why, Text: f.Error})
+	if rec := r.Recovery; rec != nil && (rec.Count > 1 || len(rec.Tried) > 0) {
+		text += strings.TrimRight(board.RecoveryNote(proj, r), "\n")
+	}
 	author := r.Author
 	if author == "" {
 		author = "you"

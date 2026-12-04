@@ -137,6 +137,7 @@ func (s Store) Stopped(project string, n int, session string) (Request, error) {
 		if err != nil {
 			return r, err
 		}
+		noteRecovery(&r, "stop and retry: a new run of the same request", s.now())
 		return s.commitBegun(p, r)
 	}
 	return r, s.commit(s.requestPath(project, n), r)

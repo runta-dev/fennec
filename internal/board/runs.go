@@ -144,6 +144,7 @@ func (s Store) Retry(project string, n int) (Request, error) {
 	if err != nil {
 		return r, err
 	}
+	noteRecovery(&r, "retry: a new run of the same request", s.now())
 	return s.commitBegun(p, r)
 }
 
@@ -205,6 +206,7 @@ func (s Store) followUp(project string, n int, author, body string, attachments 
 		id := len(r.Messages) + 1
 		r.Messages = append(r.Messages, Message{UID: randomID(), FollowUp: true, ID: id, Author: author, External: from, Body: body, Attachments: images, At: now})
 	}
+	noteRecovery(&r, followUpAction(author, body), now)
 	if r.Status == Working || r.Status == Unknown {
 		r.Updated = now
 		return r, s.commit(s.requestPath(project, n), r)
@@ -362,6 +364,8 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	}
 	// The agent's reply proves the run started; an unconfirmed-input note is stale.
 	r.Status, r.Updated, r.Failure, r.FailureCode = status, now, "", ""
+	// A reply is progress: the failure on record is over (FEN-962).
+	r.Recovery = nil
 	clearQuestion(&r)
 	if !pending {
 		r.Delivered = id
@@ -469,6 +473,7 @@ func (s Store) fail(project string, n int, session string, input bool, code, fai
 		code = FailureCodeOther
 	}
 	r.Status, r.Failure, r.FailureCode, r.Updated = Unknown, failure, code, s.now()
+	noteRunFailure(&r, code, failure, r.Updated)
 	recordRun(&r, Unknown, r.Updated)
 	// Only an attempted input delivery is uncertain. A launch that failed
 	// before any input was sent is not, even when the thread has images
@@ -550,6 +555,9 @@ func (s Store) pauseWithReport(project string, n int, session, state, failure, r
 		code = FailureCodeAsking
 	}
 	r.Status, r.Failure, r.FailureCode, r.Updated = NeedsYou, failure, code, now
+	if state == "stalled" {
+		noteRunFailure(&r, FailureCodeStalled, failure, now)
+	}
 	run := &r.Runs[len(r.Runs)-1]
 	run.State, run.Finished = state, &now
 	if report != "" && len(r.Messages) < 2000 {
@@ -642,6 +650,7 @@ func (s Store) ProgressWithKey(project string, n int, session, agent, body, key 
 	id := r.Messages[len(r.Messages)-1].ID + 1
 	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Key: key})
 	r.Updated = now
+	r.Recovery = nil // progress (FEN-962)
 	if r.Delivered == id-1 {
 		r.Delivered = id
 	}
@@ -791,6 +800,7 @@ func (s Store) addReply(project string, n int, r Request, agent, body, outcome, 
 		status = Review
 	}
 	r.Status, r.Failure, r.FailureCode, r.Delivered = status, "", "", id
+	r.Recovery = nil
 	clearQuestion(&r)
 	recordRun(&r, outcome, now)
 	return r, s.commit(s.requestPath(project, n), r)

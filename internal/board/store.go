@@ -226,6 +226,9 @@ type Request struct {
 	RunningSince *time.Time `json:"running_since,omitempty"`
 	Failure      string     `json:"failure,omitempty"`
 	FailureCode  string     `json:"failure_code,omitempty"`
+	// Recovery is the latest failure, how often it repeated and what was
+	// tried, kept across runs until the agent makes progress (FEN-962).
+	Recovery *Recovery `json:"recovery,omitempty"`
 	// The agent and session working on it, once a worker has taken it.
 	Agent string `json:"agent,omitempty"`
 	// Model and Effort are what the person picked in the composer with the

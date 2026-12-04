@@ -306,7 +306,7 @@ func RunPrompt(p Project, r Request, command string) string {
 }
 
 func runPrompt(p Project, r Request, command string) string {
-	return fmt.Sprintf("Handle request %s-%d in project %s.\nProject instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%s%s%sReport your final result on stdin with `%s reply resolved`: resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. A final answer in the agent terminal does not post to this thread: end every turn with this command unless a background wait described above will resume you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back. `%s read` shows this request.\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages))+zoneNote(p, time.Now()), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), credentialNote(p, r, command), resourceWaitNote(p, r, command), ShortCommand, closeNote(p, r, command), ShortCommand)
+	return fmt.Sprintf("Handle request %s-%d in project %s.\nProject instructions: %s\nRepository (optional): %s\n\n%s\n\n%s\n\n%s\n\n%s%s%s%sReport your final result on stdin with `%s reply resolved`: resolved hands finished work to the user to review and mark done; use you for a question, or failed for a failure. %s These commands release the execution slot; do not use them for progress updates. A final answer in the agent terminal does not post to this thread: end every turn with this command unless a background wait described above will resume you; saying you will continue later keeps nothing running, and the request soon shows as stopped without reporting back. `%s read` shows this request.\n", p.Key, r.Number, p.Name, p.Description, p.Repository, Thread(p, r)+skillsNote(ownerBodies(r.Messages))+zoneNote(p, time.Now())+RecoveryNote(p, r), knowledgeNote(p), threadsNote(p, r, command), projectInfoNote(p, r, command), feedbackNote(p, r, command), credentialNote(p, r, command), resourceWaitNote(p, r, command), ShortCommand, closeNote(p, r, command), ShortCommand)
 }
 
 // zoneNote tells the agent which time zone the thread's times are in and to
@@ -422,7 +422,7 @@ func FollowUpPrompt(p Project, r Request, command string) string {
 	if len(bodies) == 0 && !images {
 		return ""
 	}
-	return fmt.Sprintf("%s%s\n\n[%s-%d · report back with: %s, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(owned), p.Key, r.Number, replyHint(p, r, command), closeHint(r)+credentialHint+resourceWaitHint(p, r, command))
+	return fmt.Sprintf("%s%s\n\n[%s-%d · report back with: %s, message on stdin%s]\n", strings.Join(bodies, "\n\n"), skillsNote(owned)+RecoveryNote(p, r), p.Key, r.Number, replyHint(p, r, command), closeHint(r)+credentialHint+resourceWaitHint(p, r, command))
 }
 
 // SteerPrompt is what the person wrote while the agent was still working on

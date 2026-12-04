@@ -447,6 +447,9 @@ func (p Patrol) report(proj board.Project, f Finding) error {
 		}
 		fmt.Fprintf(&b, "\n%s:\n```\n%s\n```\n", label, f.Error)
 	}
+	if f.Kind == "ended" && r.Recovery != nil {
+		fmt.Fprintf(&b, "\n%s", board.RecoveryLines(r.Recovery, proj.Location()))
+	}
 	if f.Kind == "stuck" {
 		b.WriteString("\nBefore a nudge, check what it is waiting on: a native background task, its output, or a scheduled wakeup that will resume it is a valid wait; leave it while that wait is alive or its output still advances. Never tell the agent to replace a native background wait with a foreground or more frequent polling loop; if a nudge is needed, ask for its status and let it keep the existing wait.\n")
 	}
