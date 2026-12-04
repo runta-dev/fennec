@@ -363,6 +363,10 @@ pub const STALLED_FAILURE: &str = "The agent stopped without reporting back";
 /// (board.AskingFailure, THI-163); shown localized.
 pub const ASKING_FAILURE: &str = "The agent is asking a question in its session";
 
+/// What threadscheduler's AgentNotSignedInFailure / AgentNotInstalledFailure
+/// say after the agent and the place it runs (FEN-910).
+const AGENT_SIGN_IN_FAILURE: &str = ". Sign in from the Fennec app";
+
 /// FEN-687: the catalog key (without `desktop.`) for a request's `failure`.
 /// The board keeps English reasons, some with the raw start or delivery
 /// error after them, for the agents that read it; the person sees fixed,
@@ -381,6 +385,12 @@ pub fn failure_key(failure: &str) -> &'static str {
         ("Its images did not reach", "failure_images_missing"),
         ("Its messages did not reach", "failure_messages_missing"),
     ];
+    // FEN-910: "<Agent> is not signed in on <where>. Sign in from the Fennec
+    // app or `fen agent login …`" (and "is not installed on") start with the
+    // agent's name, so they match on the shared advice, not a prefix.
+    if failure.contains(AGENT_SIGN_IN_FAILURE) {
+        return "failure_agent_sign_in";
+    }
     PREFIXES
         .iter()
         .find(|(prefix, _)| failure.starts_with(prefix))
@@ -697,6 +707,8 @@ mod failure_tests {
             ("No agent to work on it: pick one in the New Request box", "failure_no_agent"),
             ("Its images did not reach the computer that runs it", "failure_images_missing"),
             ("Its messages did not reach the computer that runs it", "failure_messages_missing"),
+            ("Inkwell is not signed in on cloud. Sign in from the Fennec app or `fen agent login inkwell`.", "failure_agent_sign_in"),
+            ("Claude is not installed on this Mac. Sign in from the Fennec app or `fen agent login claude`.", "failure_agent_sign_in"),
             ("dial tcp 10.0.0.4:22: i/o timeout", "failure_other"),
         ];
         for (failure, key) in cases {
@@ -704,7 +716,7 @@ mod failure_tests {
             for language in ["en-US", "zh-CN"] {
                 let shown = text_in(key, language);
                 assert_ne!(shown, key, "{key} has no {language} copy");
-                for raw in ["exec:", "tmux", "New Request box", "dial tcp"] {
+                for raw in ["exec:", "tmux", "New Request box", "dial tcp", "fen agent login"] {
                     assert!(!shown.contains(raw), "{language} {key}: {shown}");
                 }
             }

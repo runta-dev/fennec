@@ -14,6 +14,7 @@ final class BoardFailureTests: XCTestCase {
             ("queued, not submitted: tmux: pane %3 not found", "desktop.failure_not_submitted"),
             ("No agent to work on it: pick one in the New Request box", "desktop.failure_no_agent"),
             ("Its images did not reach the computer that runs it", "desktop.failure_images_missing"),
+            ("Inkwell is not signed in on cloud. Sign in from the Fennec app or `fen agent login inkwell`.", "desktop.failure_agent_sign_in"),
             ("dial tcp 10.0.0.4:22: i/o timeout", "desktop.failure_other"),
         ]
         for (failure, key) in cases {
@@ -21,7 +22,7 @@ final class BoardFailureTests: XCTestCase {
             for language in ["en-US", "zh-CN"] {
                 let shown = L10n.text(key, language: language)
                 XCTAssertNotEqual(shown, key, "\(key) has no \(language) copy")
-                for raw in ["exec:", "tmux", "New Request box", "dial tcp"] {
+                for raw in ["exec:", "tmux", "New Request box", "dial tcp", "fen agent login"] {
                     XCTAssertFalse(shown.contains(raw), "\(language) \(key): \(shown)")
                 }
             }

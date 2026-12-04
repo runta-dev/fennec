@@ -228,6 +228,9 @@ enum BoardFailure {
     /// An empty failure is the stalled one (the agent never said why).
     static func key(_ failure: String) -> String {
         if failure.isEmpty { return "desktop.stalled" }
+        // FEN-910: "<Agent> is not signed in on <where>. Sign in from the Fennec
+        // app or `fen agent login …`" starts with the agent's name.
+        if failure.contains(". Sign in from the Fennec app") { return "desktop.failure_agent_sign_in" }
         return prefixes.first { failure.hasPrefix($0.0) }?.1 ?? "desktop.failure_other"
     }
 

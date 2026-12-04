@@ -209,6 +209,7 @@
     "desktop.failure_no_agent": {"en-GB":"No agent is turned on in this project","en-US":"No agent is turned on in this project","zh-CN":"这个项目没有启用 Agent"},
     "desktop.failure_images_missing": {"en-GB":"Its images didn't reach the computer running it · retry it","en-US":"Its images didn't reach the computer running it · retry it","zh-CN":"图片没有传到运行它的电脑 · 可以重试"},
     "desktop.failure_messages_missing": {"en-GB":"Its messages didn't reach the computer running it · retry it","en-US":"Its messages didn't reach the computer running it · retry it","zh-CN":"消息没有传到运行它的电脑 · 可以重试"},
+    "desktop.failure_agent_sign_in": {"en-GB":"The agent isn't signed in · sign in from the menu bar, then retry","en-US":"The agent isn't signed in · sign in from the menu bar, then retry","zh-CN":"Agent 还没登录 · 在菜单栏登录后重试"},
     "desktop.failure_other": {"en-GB":"This run stopped unexpectedly","en-US":"This run stopped unexpectedly","zh-CN":"这次运行意外中断"},
     "desktop.owner_badge": {"en-GB":"Owner","en-US":"Owner","zh-CN":"Owner"},
     "desktop.asking": {"en-GB":"The agent is asking you a question · answer it in its session","en-US":"The agent is asking you a question · answer it in its session","zh-CN":"Agent 在会话里向你提问 · 去会话里回答"},
