@@ -14,10 +14,11 @@ import (
 // The owner agent is its own module (FEN-443). It knows the thread service
 // only through Board and IngestionControl: of Fennec's packages it imports
 // the board (its data types and Board's implementation), the ingestion
-// types and telemetry (a leaf package with no Fennec imports, for its
-// lifecycle traces, FEN-846), never the scheduler, executors or runtimes.
+// types, telemetry (for its lifecycle traces, FEN-846) and integrationcatalog
+// (project-local integration declarations, FEN-903), both leaf packages
+// with no Fennec imports; never the scheduler, executors or runtimes.
 func TestOwnerImportsOnlyTheBoardAndIngestionTypes(t *testing.T) {
-	allowed := map[string]bool{"fennec/internal/board": true, "fennec/internal/ingestion": true, "fennec/internal/telemetry": true}
+	allowed := map[string]bool{"fennec/internal/board": true, "fennec/internal/ingestion": true, "fennec/internal/telemetry": true, "fennec/internal/integrationcatalog": true}
 	files, _ := filepath.Glob("*.go")
 	for _, file := range files {
 		if strings.HasSuffix(file, "_test.go") {
@@ -91,25 +92,27 @@ func TestOnlyTheServiceEntryPointImportsOwner(t *testing.T) {
 	}
 }
 
-// telemetry is allowed to the owner agent only as a leaf (FEN-828): it must
-// not import any Fennec package, or the owner could reach the thread service
-// through it.
-func TestTelemetryStaysALeaf(t *testing.T) {
-	files, _ := filepath.Glob("../../telemetry/*.go")
-	if len(files) == 0 {
-		t.Fatal("internal/telemetry not found")
-	}
-	for _, file := range files {
-		if strings.HasSuffix(file, "_test.go") {
-			continue
+// telemetry and integrationcatalog are allowed to the owner agent only as
+// leaves (FEN-828): neither may import a Fennec package, or the owner could
+// reach the thread service through it.
+func TestOwnerLeafImportsStayLeaves(t *testing.T) {
+	for _, dir := range []string{"telemetry", "integrationcatalog"} {
+		files, _ := filepath.Glob("../../" + dir + "/*.go")
+		if len(files) == 0 {
+			t.Fatalf("internal/%s not found", dir)
 		}
-		f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, spec := range f.Imports {
-			if path, _ := strconv.Unquote(spec.Path.Value); strings.HasPrefix(path, "fennec/") {
-				t.Errorf("%s imports %s; telemetry must stay a leaf for the owner agent to use it", filepath.Base(file), path)
+		for _, file := range files {
+			if strings.HasSuffix(file, "_test.go") {
+				continue
+			}
+			f, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.ImportsOnly)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, spec := range f.Imports {
+				if path, _ := strconv.Unquote(spec.Path.Value); strings.HasPrefix(path, "fennec/") {
+					t.Errorf("%s/%s imports %s; it must stay a leaf for the owner agent to use it", dir, filepath.Base(file), path)
+				}
 			}
 		}
 	}
