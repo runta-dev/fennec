@@ -824,7 +824,9 @@ for (const [name, p] of Object.entries(previewPanes)) {
 }
 assert.match(panelCss, /\.wrapped-dialog\[open\]\{[^}]*display:flex;flex-direction:column;max-height:calc\(100vh - 28px\);overflow:hidden/);
 assert.match(panelCss, /\.wrapped-pane\{[^}]*display:flex;flex-direction:column;[^}]*min-height:0/);
-assert.match(panelCss, /\.wrapped-body\{[^}]*flex:1 1 auto;min-height:0;overflow-y:auto/);
+assert.match(panelCss, /\.wrapped-body\{[^}]*flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden/, 'wrapped-body prevents horizontal scrollbars');
+assert.match(panelCss, /\.wrapped-close\{[^}]*margin:0\b/, 'wrapped-close clears negative margins from .ios-app-close so it stays inside .wrapped-body');
+assert.doesNotMatch(panelCss, /\.wrapped-close\{[^}]*margin[^;}]*-/, 'wrapped-close has no negative margins that overflow .wrapped-body');
 assert.match(panelCss, /\.wrapped-actions\{flex:none;/);
 assert.match(panelCss, /\.wrapped-actions \.wrapped-open,\.wrapped-actions \.wrapped-retry,\.wrapped-actions \.wrapped-reopen\{[^}]*background:var\(--orange\)/, 'Open is styled as the primary button');
 assert.ok(!/wrapped-done/.test(panelCss), 'panel.css has no wrapped-done rule');
