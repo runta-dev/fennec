@@ -395,6 +395,7 @@ fn running_thread_items_show_spinner_and_update_live(cx: &mut TestAppContext) {
     // Blocks: 0 Priorities, 1 Ship login, 2 FEN-10, 3 FEN-11, 4 FEN-12, 5 FEN-13, 6 FEN-6.
     open_fold(cx, "agenda-fold-1");
 
+    assert!(cx.debug_bounds("agenda-running-1").is_some(), "parent with a running child also shows spinner");
     let spinner = cx.debug_bounds("agenda-running-2").expect("working thread shows spinner");
     assert_eq!(spinner.size, size(px(crate::ui::SPINNER_SIZE), px(crate::ui::SPINNER_SIZE)));
     let mark_running = cx.debug_bounds("agenda-mark-2").expect("running mark gutter");
@@ -423,9 +424,79 @@ fn running_thread_items_show_spinner_and_update_live(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
 
+    assert!(cx.debug_bounds("agenda-running-1").is_some(), "parent keeps spinner while FEN-11 is running");
     assert!(cx.debug_bounds("agenda-running-2").is_none(), "FEN-10 left running -> back to checkbox");
     assert!(cx.debug_bounds("agenda-running-3").is_some(), "FEN-11 started running -> spinner");
     assert!(cx.debug_bounds("agenda-ticked-4").is_some() && cx.debug_bounds("agenda-running-4").is_none(), "FEN-12 resolved -> ticked");
+
+    // Once no child is running, the parent returns to its unchecked checkbox.
+    app.update(cx, |app, cx| {
+        app.requests.insert(
+            project.into(),
+            vec![
+                req(10, "review"),
+                req(11, "review"),
+                req(12, "resolved"),
+                req(13, "working"),
+                req(6, "resolved"),
+            ],
+        );
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("agenda-running-1").is_none(), "parent returns to checkbox once no child runs");
+}
+
+/// FEN-934: in Working, a parent with any running child displays the spinner,
+/// spinner items sort to the top, and remaining items sort newest-first by
+/// last-updated time at both parent and child levels. Goals and Next stay in
+/// written order.
+#[gpui::test]
+fn working_section_shows_parent_spinner_and_sorts_running_then_recent(cx: &mut TestAppContext) {
+    let project = "fen934-working-sort";
+    let body = "\n# Agenda\n\n## Goals\n\n- Older goal\n- Newer goal\n\n## Working\n\n- [ ] Older idle\n  - [ ] Idle child (FEN-20)\n- [ ] Newer idle\n  - [x] Done child (FEN-21)\n- [ ] Running parent\n  - [x] Older done (FEN-22)\n  - [ ] Newer review (FEN-23)\n  - [ ] Running child (FEN-24)\n\n## Next\n\n- [ ] Next first\n- [ ] Next second\n";
+    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    let req = |number: u64, status: &str, updated: &str| Request {
+        number,
+        title: format!("Req {number}"),
+        status: status.into(),
+        updated: updated.into(),
+        ..Default::default()
+    };
+    app.update(cx, |app, cx| {
+        app.requests.insert(
+            project.into(),
+            vec![
+                req(20, "review", "2026-12-04T08:00:00Z"),
+                req(21, "resolved", "2026-12-04T11:00:00Z"),
+                req(22, "resolved", "2026-12-04T09:00:00Z"),
+                req(23, "review", "2026-12-04T12:00:00Z"),
+                req(24, "working", "2026-12-04T10:00:00Z"),
+            ],
+        );
+        cx.notify();
+    });
+    cx.run_until_parked();
+    // Blocks:
+    // 0 Goals, 1 Older goal, 2 Newer goal
+    // 3 Working
+    // 4 Older idle, 5 FEN-20
+    // 6 Newer idle, 7 FEN-21
+    // 8 Running parent, 9 FEN-22, 10 FEN-23, 11 FEN-24
+    // 12 Next, 13 Next first, 14 Next second
+    assert!(cx.debug_bounds("agenda-running-8").is_some(), "parent of running child shows spinner");
+    assert!(cx.debug_bounds("agenda-running-4").is_none());
+    assert!(cx.debug_bounds("agenda-running-6").is_none());
+
+    open_fold(cx, "agenda-fold-8");
+
+    let y = |cx: &mut VisualTestContext, s: &'static str| cx.debug_bounds(s).unwrap_or_else(|| panic!("{s} drawn")).origin.y;
+    assert!(y(cx, "agenda-item-8") < y(cx, "agenda-item-6"), "running parent sorts above newer idle parent");
+    assert!(y(cx, "agenda-item-6") < y(cx, "agenda-item-4"), "newer idle parent sorts above older idle parent");
+    assert!(y(cx, "agenda-item-11") < y(cx, "agenda-item-10"), "running child sorts above newer review child");
+    assert!(y(cx, "agenda-item-10") < y(cx, "agenda-item-9"), "newer review child sorts above older done child");
+    assert!(y(cx, "agenda-item-1") < y(cx, "agenda-item-2"), "Goals keep written order");
+    assert!(y(cx, "agenda-item-13") < y(cx, "agenda-item-14"), "Next keeps written order");
 }
 
 /// FEN-646: Roadmap items, goals, headings and plain text are read-only and

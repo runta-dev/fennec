@@ -64,6 +64,130 @@ struct AgendaThread: Equatable {
     }
 }
 
+struct AgendaDisplayRow: Equatable {
+    var line: AgendaLine
+    var isRunning: Bool
+    var updatedAt: Date?
+    var hasChildren: Bool
+
+    /// FEN-934: computes parent spinner propagation and Working section ordering
+    /// (running/spinner items first, then newest last-updated time, ties in written order;
+    /// Goals and Next keep written order).
+    static func build(
+        lines: [AgendaLine],
+        role: String,
+        requests: [BoardRequest],
+        lineTimes: [String: String]
+    ) -> [AgendaDisplayRow] {
+        let byNumber = Dictionary(requests.map { ($0.number, $0) }, uniquingKeysWith: { first, _ in first })
+        var running = Array(repeating: false, count: lines.count)
+        var times: [Date?] = Array(repeating: nil, count: lines.count)
+        var stack: [(depth: Int, index: Int, canRun: Bool)] = []
+        var openTop: (index: Int, newestThread: Date?, newestLine: Date?)?
+
+        func closeTop() {
+            if let top = openTop {
+                times[top.index] = top.newestThread ?? top.newestLine
+                openTop = nil
+            }
+        }
+
+        for (i, line) in lines.enumerated() {
+            switch line {
+            case let .item(depth, check, text):
+                while let last = stack.last, last.depth >= depth {
+                    stack.removeLast()
+                }
+                let req = AgendaThread.parse(text).flatMap { byNumber[$0.number] }
+                let selfResolved = check == true || req?.status_ == .resolved
+                let selfRunning = check == false && !selfResolved && req?.status_.running == true
+                running[i] = selfRunning
+                if selfRunning {
+                    for ancestor in stack where ancestor.canRun {
+                        running[ancestor.index] = true
+                    }
+                }
+                stack.append((depth: depth, index: i, canRun: check == false && !selfResolved))
+
+                let threadTime = req?.updated.flatMap(boardDate)
+                let lineTime = lineTimes[text].flatMap(boardDate)
+                if depth == 0 {
+                    closeTop()
+                    openTop = (index: i, newestThread: threadTime, newestLine: lineTime)
+                } else {
+                    times[i] = threadTime ?? lineTime
+                    if var top = openTop {
+                        if let t = threadTime, top.newestThread.map({ t > $0 }) ?? true {
+                            top.newestThread = t
+                        }
+                        if let l = lineTime, top.newestLine.map({ l > $0 }) ?? true {
+                            top.newestLine = l
+                        }
+                        openTop = top
+                    }
+                }
+            case .text:
+                stack.removeAll()
+                closeTop()
+            }
+        }
+        closeTop()
+
+        func sortRun(_ run: [Int], depth: Int) -> [Int] {
+            var groups: [[Int]] = []
+            for idx in run {
+                if case let .item(d, _, _) = lines[idx], d <= depth || groups.isEmpty {
+                    groups.append([idx])
+                } else if !groups.isEmpty {
+                    groups[groups.count - 1].append(idx)
+                }
+            }
+            let sorted = groups.enumerated().sorted { lhs, rhs in
+                let li = lhs.element[0], ri = rhs.element[0]
+                if running[li] != running[ri] { return running[li] }
+                switch (times[li], times[ri]) {
+                case let (lt?, rt?) where lt != rt: return lt > rt
+                case (_?, nil): return true
+                case (nil, _?): return false
+                default: return lhs.offset < rhs.offset
+                }
+            }.map(\.element)
+            return sorted.flatMap { group -> [Int] in
+                var out = [group[0]]
+                if depth == 0 {
+                    out.append(contentsOf: sortRun(Array(group.dropFirst()), depth: 1))
+                } else {
+                    out.append(contentsOf: group.dropFirst())
+                }
+                return out
+            }
+        }
+
+        var order: [Int] = []
+        order.reserveCapacity(lines.count)
+        var i = 0
+        while i < lines.count {
+            if role == "working", case .item = lines[i] {
+                let start = i
+                while i < lines.count, case .item = lines[i] { i += 1 }
+                order.append(contentsOf: sortRun(Array(start..<i), depth: 0))
+            } else {
+                order.append(i)
+                i += 1
+            }
+        }
+
+        return order.enumerated().map { pos, idx in
+            var hasKids = false
+            if case let .item(depth, _, _) = lines[idx], depth == 0, pos + 1 < order.count,
+               case let .item(nextDepth, _, _) = lines[order[pos + 1]], nextDepth > 0 {
+                hasKids = true
+            }
+            return AgendaDisplayRow(line: lines[idx], isRunning: running[idx], updatedAt: times[idx], hasChildren: hasKids)
+        }
+    }
+}
+
 private struct RoadmapQuoteSheet: Identifiable {
     let id = UUID()
     let text: String
@@ -91,13 +215,13 @@ struct AgendaView: View {
                                             .accessibilityIdentifier("agenda-section-\(section.canonicalRole.isEmpty ? "other" : section.canonicalRole)")
                                         Spacer()
                                     }
-                                    sectionContent(section.body)
+                                    sectionContent(section.body, role: section.canonicalRole, lineTimes: note.line_times ?? [:])
                                 }
                                 .transition(.opacity.combined(with: .move(edge: .top)))
                             }
                         }
                     } else {
-                        sectionContent(note.body ?? "")
+                        sectionContent(note.body ?? "", role: "", lineTimes: note.line_times ?? [:])
                     }
                 }
                 .padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -121,10 +245,10 @@ struct AgendaView: View {
         }
     }
 
-    private func visibleLines(_ lines: [AgendaLine]) -> [(offset: Int, element: AgendaLine)] {
+    private func visibleRows(_ rows: [AgendaDisplayRow]) -> [(offset: Int, element: AgendaDisplayRow)] {
         var parent: String?
-        return lines.enumerated().filter { entry in
-            switch entry.element {
+        return rows.enumerated().filter { entry in
+            switch entry.element.line {
             case let .item(depth, _, text):
                 if depth == 0 { parent = text; return true }
                 return parent.map { expanded.contains($0) } ?? true
@@ -135,26 +259,26 @@ struct AgendaView: View {
         }
     }
 
-    private func hasChildren(_ lines: [AgendaLine], at index: Int) -> Bool {
-        guard index + 1 < lines.count, case .item(let depth, _, _) = lines[index], depth == 0,
-              case .item(let nextDepth, _, _) = lines[index + 1] else { return false }
-        return nextDepth > 0
-    }
-
     @ViewBuilder
-    private func sectionContent(_ body: String) -> some View {
+    private func sectionContent(_ body: String, role: String, lineTimes: [String: String]) -> some View {
         let lines = AgendaLine.parse(body)
         if lines.isEmpty {
             MarkdownText(text: body)
         } else {
+            let rows = AgendaDisplayRow.build(
+                lines: lines,
+                role: role,
+                requests: projectStore.list(projectID),
+                lineTimes: lineTimes
+            )
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(visibleLines(lines), id: \.offset) { index, line in
-                    switch line {
+                ForEach(visibleRows(rows), id: \.offset) { _, row in
+                    switch row.line {
                     case let .item(depth, check, text):
                         let thread = depth > 0 ? AgendaThread.parse(text) : nil
                         let request = thread.flatMap { ref in projectStore.list(projectID).first { $0.number == ref.number } }
                         HStack(alignment: .top, spacing: 8) {
-                            if hasChildren(lines, at: index) {
+                            if row.hasChildren {
                                 Button {
                                     if expanded.contains(text) { expanded.remove(text) } else { expanded.insert(text) }
                                 } label: {
@@ -165,7 +289,7 @@ struct AgendaView: View {
                                 .accessibilityLabel(text)
                                 .accessibilityValue(L10n.text(expanded.contains(text) ? "desktop.agenda_expanded" : "desktop.agenda_collapsed"))
                             }
-                            itemMark(check, request: request)
+                            itemMark(check, running: row.isRunning, request: request)
                             MarkdownText(text: thread?.text ?? text)
                                 .foregroundStyle(check == true || request?.status_ == .resolved ? .secondary : .primary)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -193,9 +317,9 @@ struct AgendaView: View {
     }
 
     @ViewBuilder
-    private func itemMark(_ check: Bool?, request: BoardRequest? = nil) -> some View {
+    private func itemMark(_ check: Bool?, running: Bool, request: BoardRequest? = nil) -> some View {
         if check != nil {
-            if check == false, request?.status_.running == true {
+            if running {
                 ProgressView().controlSize(.mini).tint(Theme.accent)
                     .frame(width: 16, height: 20)
                     .accessibilityIdentifier("agenda-running-\(request?.number ?? 0)")

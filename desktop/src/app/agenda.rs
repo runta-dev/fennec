@@ -234,19 +234,21 @@ impl FennecWindow {
             };
             let blocks = blocks(&body);
             let requests = self.requests.get(&p.id);
+            let request_for = |md: &str| {
+                let n = item_thread(md, &p.key).1?;
+                requests?.iter().find(|r| r.number == n)
+            };
+            let marks = row_marks(&blocks, &request_for);
             let times = row_times(
                 &blocks,
-                |md| {
-                    let n = item_thread(md, &p.key).1?;
-                    let r = requests?.iter().find(|r| r.number == n)?;
-                    Some(sessions::rfc3339_ms(&r.updated)).filter(|&ms| ms > 0)
-                },
+                |md| Some(sessions::rfc3339_ms(&request_for(md)?.updated)).filter(|&ms| ms > 0),
                 |md| Some(sessions::rfc3339_ms(doc.line_times.get(md)?)).filter(|&ms| ms > 0),
             );
             let now = sessions::now_ms();
             let folds = folds(&blocks);
-            // FEN-926: display order is Goals → Working → Next (Shipped retired).
-            let order = shown_order_with_sections(&blocks, &times, &doc.sections);
+            // FEN-926 & FEN-934: display order is Goals → Working → Next (Shipped retired);
+            // Working sorts running (spinner) items first, then newest last-updated time.
+            let order = shown_order_with_sections(&blocks, &marks, &times, &doc.sections);
             let first_shown = order.first().copied();
             let mut blocks: Vec<Option<Block>> = blocks.into_iter().map(Some).collect();
             let open = self.agenda_open.get(&p.id);
@@ -279,12 +281,11 @@ impl FennecWindow {
                             .child(title))
                         .into_any_element()
                     }
-                    Block::Item { depth, check, text: md } => {
+                    Block::Item { depth, text: md, .. } => {
                         let (md, thread) = item_thread(&md, &p.key);
                         // #790: a sub-item shows its thread's number at its end; a top-level item doesn't.
                         let label = thread.filter(|_| depth > 0).map(|n| format!("{}-{n}", p.key));
-                        let request = thread.and_then(|n| self.requests.get(&p.id)?.iter().find(|r| r.number == n));
-                        let mark = item_mark_kind(check, request);
+                        let mark = marks[i];
                         let color = if mark == ItemMark::Checkbox(true) { c("f_muted") } else { c("f_text") };
                         // #796: sub-items step in under their parent's text, whether or not
                         // the row is clickable (its hover inset below keeps this indent).
@@ -581,6 +582,38 @@ pub(crate) fn item_mark_kind(check: Option<bool>, request: Option<&Request>) -> 
     }
 }
 
+/// FEN-630 & FEN-934: the leading mark for every block. A leaf item follows
+/// `item_mark_kind`; an unchecked parent item whose descendants include any
+/// running item (`ItemMark::Running`) also shows `ItemMark::Running`.
+pub(crate) fn row_marks<'a>(
+    blocks: &[Block],
+    request: impl Fn(&str) -> Option<&'a Request>,
+) -> Vec<ItemMark> {
+    let mut out = vec![ItemMark::Bullet; blocks.len()];
+    let mut stack: Vec<(usize, usize)> = Vec::new();
+    for (i, b) in blocks.iter().enumerate() {
+        match b {
+            Block::Item { depth, check, text } => {
+                while stack.last().is_some_and(|&(d, _)| d >= *depth) {
+                    stack.pop();
+                }
+                let mark = item_mark_kind(*check, request(text));
+                out[i] = mark;
+                if mark == ItemMark::Running {
+                    for &(_, ancestor) in &stack {
+                        if out[ancestor] == ItemMark::Checkbox(false) {
+                            out[ancestor] = ItemMark::Running;
+                        }
+                    }
+                }
+                stack.push((*depth, i));
+            }
+            _ => stack.clear(),
+        }
+    }
+    out
+}
+
 /// An item's mark, in a gutter one line tall so it sits level with the
 /// first line however far the text wraps: a thin read-only checkbox (#669:
 /// the agenda isn't edited here), ticked and muted when done, the shared
@@ -810,23 +843,24 @@ pub(crate) fn section_role(heading: &str, sections: &[board::AgendaSection]) -> 
     SectionRole::from_heading(trimmed)
 }
 
-/// #868, FEN-557 & FEN-628: the order blocks are drawn in. Sections are ordered as
-/// Goals → Priorities → Working → Next → Backlog → Shipped (unknown
-/// headings after). Inside Shipped (done), top-level items go newest first by
-/// the time each shows (`row_times`), and the sub-items under each too, each
-/// carrying its own sub-items along; items without a time go last, keeping
-/// their order. Every other section keeps the order it is written in.
-pub(crate) fn shown_order(blocks: &[Block], times: &[Option<u64>]) -> Vec<usize> {
-    shown_order_with_sections(blocks, times, &[])
+/// FEN-926 & FEN-934: the order blocks are drawn in. Sections are ordered as
+/// Goals → Working → Next (unknown headings after; retired Shipped / Done
+/// sections are omitted). Inside Working, top-level items and each item's
+/// direct children sort running (spinner) items first, then newest first by
+/// the time each shows (`row_times`), with untimed items last; ties keep
+/// written order. Goals and Next keep their written order.
+pub(crate) fn shown_order(blocks: &[Block], marks: &[ItemMark], times: &[Option<u64>]) -> Vec<usize> {
+    shown_order_with_sections(blocks, marks, times, &[])
 }
 
 pub(crate) fn shown_order_with_sections(
     blocks: &[Block],
+    marks: &[ItemMark],
     times: &[Option<u64>],
     sections: &[board::AgendaSection],
 ) -> Vec<usize> {
     // A run of items: each item at `depth` with the deeper ones under it.
-    fn sorted(run: &[usize], blocks: &[Block], times: &[Option<u64>], depth: usize) -> Vec<usize> {
+    fn sorted(run: &[usize], blocks: &[Block], marks: &[ItemMark], times: &[Option<u64>], depth: usize) -> Vec<usize> {
         let mut groups: Vec<Vec<usize>> = Vec::new();
         for &i in run {
             match &blocks[i] {
@@ -834,14 +868,14 @@ pub(crate) fn shown_order_with_sections(
                 _ => groups.last_mut().expect("a group").push(i),
             }
         }
-        // Newest first; a stable sort keeps the written order among equals.
-        groups.sort_by_key(|g| std::cmp::Reverse(times[g[0]]));
+        // Running (spinner) first, then newest last-updated time; stable sort keeps written order among equals.
+        groups.sort_by_key(|g| (marks[g[0]] != ItemMark::Running, std::cmp::Reverse(times[g[0]])));
         groups
             .into_iter()
             .flat_map(|g| {
                 let mut out = vec![g[0]];
                 if depth == 0 {
-                    out.extend(sorted(&g[1..], blocks, times, 1));
+                    out.extend(sorted(&g[1..], blocks, marks, times, 1));
                 } else {
                     out.extend_from_slice(&g[1..]);
                 }
@@ -864,8 +898,16 @@ pub(crate) fn shown_order_with_sections(
         let mut indices = vec![i];
         i += 1;
         while i < blocks.len() && !matches!(blocks[i], Block::Heading(_)) {
-            indices.push(i);
-            i += 1;
+            if role == SectionRole::Working && matches!(blocks[i], Block::Item { .. }) {
+                let start = i;
+                while i < blocks.len() && matches!(blocks[i], Block::Item { .. }) {
+                    i += 1;
+                }
+                indices.extend(sorted(&(start..i).collect::<Vec<_>>(), blocks, marks, times, 0));
+            } else {
+                indices.push(i);
+                i += 1;
+            }
         }
         // FEN-926: Shipped / Done sections are retired and omitted from Roadmap.
         if role != SectionRole::Done {
@@ -1064,8 +1106,9 @@ mod tests {
         assert_eq!(SectionRole::from_role_str("working"), SectionRole::Working);
         let b = blocks("## 目标\n- g\n## 最近完成\n- [x] d1\n- [x] d2\n## 进行中\n- [ ] w\n## 接下来\n- [ ] nx\n");
         // 0 Goal, 1 g, 2 Done (omitted), 3 d1, 4 d2, 5 Working, 6 w, 7 Next, 8 nx
+        let m = vec![super::ItemMark::Checkbox(false); b.len()];
         let t = [None, None, None, Some(10), Some(50), None, None, None, None];
-        assert_eq!(shown_order(&b, &t), vec![0, 1, 5, 6, 7, 8]);
+        assert_eq!(shown_order(&b, &m, &t), vec![0, 1, 5, 6, 7, 8]);
         for (key, en, zh) in [
             ("agenda", "Roadmap", "路线图"),
             ("agenda_section_goal", "Goals", "目标"),
@@ -1160,5 +1203,97 @@ mod tests {
         assert_eq!(item_mark_kind(Some(false), Some(&failed)), ItemMark::Checkbox(false));
         assert_eq!(item_mark_kind(Some(false), Some(&resolved)), ItemMark::Checkbox(true));
         assert_eq!(item_mark_kind(Some(false), None), ItemMark::Checkbox(false));
+    }
+
+    /// FEN-934: an unchecked parent with any running descendant shows the spinner,
+    /// while checked parents, plain bullets, and parents with only non-running
+    /// children keep their own mark.
+    #[test]
+    fn parent_inherits_spinner_from_running_descendants() {
+        use super::{item_thread, row_marks, ItemMark};
+        use crate::board::Request;
+        let body = "## Working\n\n- [ ] Has running child\n  - [ ] Done child (FEN-1)\n  - [ ] Active child (FEN-2)\n- [ ] Only review child\n  - [ ] Waiting (FEN-3)\n- [x] Checked parent\n  - [ ] Active under checked (FEN-2)\n- Plain parent\n  - [ ] Active under plain (FEN-2)\n- [ ] Grandparent\n  - [ ] Mid\n    - [ ] Deep active (FEN-2)\n";
+        let b = blocks(body);
+        let reqs = [
+            Request { number: 1, status: "resolved".into(), ..Default::default() },
+            Request { number: 2, status: "working".into(), ..Default::default() },
+            Request { number: 3, status: "review".into(), ..Default::default() },
+        ];
+        let m = row_marks(&b, |md| {
+            let n = item_thread(md, "FEN").1?;
+            reqs.iter().find(|r| r.number == n)
+        });
+        // 0 Heading, 1 parent1, 2 FEN-1, 3 FEN-2, 4 parent2, 5 FEN-3, 6 checked, 7 FEN-2, 8 plain, 9 FEN-2, 10 grandparent, 11 mid, 12 deep
+        assert_eq!(m[1], ItemMark::Running, "unchecked parent with running child shows spinner");
+        assert_eq!(m[2], ItemMark::Checkbox(true));
+        assert_eq!(m[3], ItemMark::Running);
+        assert_eq!(m[4], ItemMark::Checkbox(false), "parent with only review child stays unchecked");
+        assert_eq!(m[6], ItemMark::Checkbox(true), "checked parent stays ticked");
+        assert_eq!(m[8], ItemMark::Bullet, "plain bullet parent stays a bullet");
+        assert_eq!(m[10], ItemMark::Running, "grandparent inherits spinner from running grandchild");
+        assert_eq!(m[11], ItemMark::Running, "intermediate parent inherits spinner");
+    }
+
+    /// FEN-934: Working sorts running (spinner) items first, then remaining items
+    /// newest-first by last-updated time (untimed last, ties in written order),
+    /// at both top-level and child levels. Goals and Next stay in written order.
+    #[test]
+    fn working_sorts_running_first_then_newest_at_both_levels() {
+        use super::{shown_order, ItemMark};
+        let body = "\
+## Goals
+- Goal older
+- Goal newer
+
+## Working
+- [ ] Older idle
+  - [ ] old child
+- [ ] Newer idle
+  - [x] done newer
+  - [ ] open older
+- [ ] Running parent
+  - [x] done child
+  - [ ] active child
+  - [ ] review child
+- [ ] Untimed idle
+
+## Next
+- [ ] Next first
+- [ ] Next second
+";
+        let b = blocks(body);
+        // 0 Goals, 1 Goal older, 2 Goal newer
+        // 3 Working
+        // 4 Older idle, 5 old child
+        // 6 Newer idle, 7 done newer, 8 open older
+        // 9 Running parent, 10 done child, 11 active child, 12 review child
+        // 13 Untimed idle
+        // 14 Next, 15 Next first, 16 Next second
+        let mut m = vec![ItemMark::Checkbox(false); b.len()];
+        m[7] = ItemMark::Checkbox(true);
+        m[9] = ItemMark::Running;
+        m[10] = ItemMark::Checkbox(true);
+        m[11] = ItemMark::Running;
+        let t = [
+            None, Some(10), Some(90),
+            None,
+            Some(100), Some(100),
+            Some(300), Some(300), Some(200),
+            Some(50), Some(40), Some(50), Some(250),
+            None,
+            None, Some(10), Some(90),
+        ];
+        assert_eq!(
+            shown_order(&b, &m, &t),
+            vec![
+                0, 1, 2,
+                3,
+                9, 11, 12, 10,
+                6, 7, 8,
+                4, 5,
+                13,
+                14, 15, 16,
+            ]
+        );
     }
 }

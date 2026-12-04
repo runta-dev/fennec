@@ -94,4 +94,52 @@ final class AgendaTests: XCTestCase {
         )
         XCTAssertNil(AgendaThread.parse("No thread reference"))
     }
+
+    func testWorkingSectionPropagatesParentSpinnerAndSortsRunningThenRecent() {
+        let body = """
+        - [ ] Older idle
+          - [ ] Idle child (FEN-20)
+        - [ ] Newer idle
+          - [x] Done child (FEN-21)
+        - [ ] Running parent
+          - [x] Older done (FEN-22)
+          - [ ] Newer review (FEN-23)
+          - [ ] Running child (FEN-24)
+        - [ ] Untimed idle
+        """
+        let lines = AgendaLine.parse(body)
+        let requests = [
+            BoardRequest(number: 20, title: "Idle", status: "review", updated: "2026-12-04T08:00:00Z"),
+            BoardRequest(number: 21, title: "Done", status: "resolved", updated: "2026-12-04T11:00:00Z"),
+            BoardRequest(number: 22, title: "Old done", status: "resolved", updated: "2026-12-04T09:00:00Z"),
+            BoardRequest(number: 23, title: "Review", status: "review", updated: "2026-12-04T12:00:00Z"),
+            BoardRequest(number: 24, title: "Active", status: "working", updated: "2026-12-04T10:00:00Z"),
+        ]
+        let working = AgendaDisplayRow.build(lines: lines, role: "working", requests: requests, lineTimes: [:])
+        let workingTexts = working.compactMap { row -> String? in
+            if case let .item(_, _, text) = row.line { return text }
+            return nil
+        }
+        XCTAssertEqual(workingTexts, [
+            "Running parent",
+            "Running child (FEN-24)",
+            "Newer review (FEN-23)",
+            "Older done (FEN-22)",
+            "Newer idle",
+            "Done child (FEN-21)",
+            "Older idle",
+            "Idle child (FEN-20)",
+            "Untimed idle",
+        ])
+        XCTAssertTrue(working[0].isRunning, "parent with running child shows spinner")
+        XCTAssertTrue(working[1].isRunning, "running child shows spinner")
+        XCTAssertFalse(working[4].isRunning, "idle parent does not show spinner")
+
+        let next = AgendaDisplayRow.build(lines: lines, role: "next", requests: requests, lineTimes: [:])
+        let nextTexts = next.compactMap { row -> String? in
+            if case let .item(_, _, text) = row.line { return text }
+            return nil
+        }
+        XCTAssertEqual(nextTexts.first, "Older idle", "Next section keeps written order")
+    }
 }

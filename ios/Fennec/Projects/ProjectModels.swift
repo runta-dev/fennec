@@ -359,6 +359,7 @@ struct KnowledgeConcept: Codable, Hashable, Identifiable {
     /// FEN-454: the person's TASTE shared by all projects, listed first.
     var global: Bool?
     var sections: [AgendaSection]?
+    var line_times: [String: String]? = nil
 }
 
 struct AgendaSection: Codable, Hashable {
