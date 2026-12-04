@@ -1015,7 +1015,7 @@ func (s Store) decideWatcher(project string, id int, decision, by, reason string
 			}
 			// FEN-471: so is the weekly agenda card.
 			if m.ID == id && m.Proposal != nil && m.Proposal.Agenda != nil {
-				return s.decideAgenda(project, id, decision, by, strings.TrimSpace(reason))
+				return MainMessage{}, fmt.Errorf("%w: historical Roadmap cards are read-only", ErrInvalid)
 			}
 		}
 	}

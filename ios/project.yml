@@ -33,7 +33,6 @@ targets:
         buildPhase: resources
       - path: ../desktop/assets/icons/routine-progress.svg
         buildPhase: resources
-      - path: ../desktop/assets/icons/routine-alignment.svg
         buildPhase: resources
       - path: ../desktop/assets/icons/routine-recovery.svg
         buildPhase: resources

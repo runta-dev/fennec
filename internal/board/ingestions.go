@@ -123,6 +123,13 @@ func (s Store) Ingestions(project string) (IngestionFeed, error) {
 	if errors.Is(err, ErrNotFound) {
 		err = nil
 	}
+	active := f.Ingestions[:0]
+	for _, status := range f.Ingestions {
+		if status.Name != AgendaAlignName {
+			active = append(active, status)
+		}
+	}
+	f.Ingestions = active
 	if f.Ingestions == nil {
 		f.Ingestions = []ingestion.Status{}
 	}
@@ -724,7 +731,7 @@ func (f IngestionFeed) List() IngestionList {
 	out := IngestionList{Ingestions: make([]ingestion.Status, 0, len(f.Ingestions))}
 	for _, st := range f.Ingestions {
 		st.Logs, st.Runs, st.Output = nil, nil, ""
-		if st.Name == DemandReviewName {
+		if st.Name == DemandReviewName || st.Name == AgendaAlignName {
 			continue
 		}
 		out.Ingestions = append(out.Ingestions, st)

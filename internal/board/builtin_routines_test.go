@@ -22,11 +22,11 @@ func TestBuiltinConsolidationKeepsLegacyHistoryAndCustomRoutines(t *testing.T) {
 		if status.Builtin {
 			builtins++
 		}
-		if status.Name == DemandReviewName {
+		if status.Name == DemandReviewName || status.Name == AgendaAlignName {
 			t.Fatal("retired discovery row still listed")
 		}
 	}
-	if builtins != 4 || len(list.Ingestions) != 5 {
+	if builtins != 3 || len(list.Ingestions) != 4 {
 		t.Fatalf("catalog lost builtins or custom routine: %+v", list)
 	}
 	detail, err := feed.Detail(AgendaName, 0, 1)

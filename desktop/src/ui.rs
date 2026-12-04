@@ -304,7 +304,6 @@ pub(crate) const FILES: &[(&str, &[u8])] = &[
     ("icons/watcher-board-patrol.svg", include_bytes!("../assets/icons/watcher-board-patrol.svg")),
     ("icons/watcher-review.svg", include_bytes!("../assets/icons/watcher-review.svg")),
     ("icons/routine-progress.svg", include_bytes!("../assets/icons/routine-progress.svg")),
-    ("icons/routine-alignment.svg", include_bytes!("../assets/icons/routine-alignment.svg")),
     ("icons/routine-recovery.svg", include_bytes!("../assets/icons/routine-recovery.svg")),
     ("icons/routine-upkeep.svg", include_bytes!("../assets/icons/routine-upkeep.svg")),
     ("icons/watcher-default.svg", include_bytes!("../assets/icons/watcher-default.svg")),

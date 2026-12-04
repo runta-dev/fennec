@@ -89,7 +89,6 @@ func TestWorkSessionDispatchesWithoutChanges(t *testing.T) {
 	drain(t, store, project)
 	store.ChangeAgenda(project.ID, func(book *board.AgendaBook) error {
 		book.Woke = *now
-		book.Week = board.ISOWeek(*now, r.zone(project.ID))
 		return nil
 	})
 	r.tickAgenda(*now, []string{project.ID})

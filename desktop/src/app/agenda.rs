@@ -2351,7 +2351,6 @@ mod tests {
             ("agenda_section_done", "Shipped", "已交付"),
             ("agenda_unlinked", "Unlinked", "未挂 KR"),
             ("agenda_metrics", "Roadmap alignment", "Roadmap 对齐"),
-            ("agenda_week", "This week", "本周 Roadmap"),
         ] {
             assert_eq!(crate::i18n::text_in(key, "en-US"), en, "{key} en-US");
             assert_eq!(crate::i18n::text_in(key, "zh-CN"), zh, "{key} zh-CN");

@@ -282,7 +282,7 @@ struct RoutineChannelView: View {
                                 MessageFormView(projectID: projectID, messageID: message.id, form: form, refresh: { await load() }, returnFocus: { composerFocused = true }, screenEnded: message.screenEndedLabel)
                             }
                             if let proposal = message.proposal, proposal.isRoutine || proposal.isDecision {
-                                proposalActions(message.id, proposal)
+                                if proposal.action != "agenda" { proposalActions(message.id, proposal) }
                             }
                             if let ended = message.screenEndedLabel, message.proposal == nil, message.form == nil || ["pending", "closed"].contains(message.form?.state) {
                                 HStack {

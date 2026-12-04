@@ -26,7 +26,7 @@ Stop and mark done, or an authorized agent closure transitions the request to
 done. Worker reports only enter review. Reopening clears this timestamp; later
 comments and repeated completion actions preserve it. The field replicates with
 the request and reaches board context, thread lookup/read tools, thread mirrors,
-events, agenda alignment and weekly reports in the project's time zone, including
+events and work sessions in the project's time zone, including
 seconds and the UTC offset. Event notice times are labeled separately.
 
 Older records may use an explicit `Closure.At`; otherwise completion time is
@@ -87,7 +87,7 @@ Service instructions live in the repository’s `.agent/skills/` directories. Th
 | `watchers.go` | `watcher` tool: watchers it declares, proposal cards (FEN-441) |
 | `watchreview.go` | watcher ledger and the event-driven watcher review (FEN-442) |
 | `knowledge.go` | `knowledge` tool: the project knowledge, the shared GLOBAL_TASTE (all projects), TASTE.md, AGENDA.md |
-| `agenda.go` | work sessions on AGENDA.md paced by quota, Focus triggers, agenda cards (`agenda` tool) (FEN-471) |
+| `agenda.go` | work sessions on AGENDA.md paced by quota, KR monitors and format review acknowledgments (`agenda action=reviewed`) (FEN-471) |
 | `usage.go` | the subscriptions' quota (level and Quota line) from the board's Magpie reading, `Board.SubscriptionUsage` (FEN-471, FEN-472) |
 | `watch_*.go` | channel file watch |
 

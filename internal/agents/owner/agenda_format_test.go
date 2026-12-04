@@ -17,7 +17,7 @@ func TestAgendaFormatInPrompt(t *testing.T) {
 	if !strings.Contains(sys, board.AgendaFormat()) {
 		t.Fatal("the system prompt lacks the agenda's format")
 	}
-	for _, want := range []string{"Five sections", `"## Agenda format"`, "migrate legacy content losslessly", "approved KR", "agenda action=reviewed", "no separate maintenance bucket", "Only human confirmation", "legacy Goals", "two weeks", "Never include OKR/KR labels or terms"} {
+	for _, want := range []string{"Five sections", `"## Agenda format"`, "migrate legacy content losslessly", "approved KR", "agenda action=reviewed", "no separate maintenance bucket", "Only human confirmation", "legacy Goals", "Never include OKR/KR labels or terms"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}
@@ -108,7 +108,6 @@ func TestAgendaOutcomeReviewMigration(t *testing.T) {
 // the format gets none.
 func TestAgendaFormatSession(t *testing.T) {
 	r, s, p, now, _ := agendaRunner(t, QuotaTight)
-	s.ChangeAgenda(p.ID, func(a *board.AgendaBook) error { a.Week = board.ISOWeek(*now, r.zone(p.ID)); return nil })
 	withAgenda(t, s, p, "# Agenda\n\n## Direction\n- Tiles for the delivery app (#12)\n- Keep the bill low\n\n## Focus\n- p95 tile latency under 50 ms\n\n## Dirty work\n- [ ] Cache headers on 404s (TIL-9)\n")
 	tick(r, p, *now)
 	w := agendaWakes(t, s, p)

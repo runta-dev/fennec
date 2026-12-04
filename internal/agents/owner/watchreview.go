@@ -203,12 +203,17 @@ func (r Runner) tickReviews(now time.Time, projects []string) {
 			log.Printf("watcher review %s: %v", p, err)
 			due = now.Add(time.Minute)
 		}
-		// FEN-475: the agenda alignment.
-		if al, err := r.alignIfDue(p, now); err != nil {
-			log.Printf("agenda alignment %s: %v", p, err)
-			due = now.Add(time.Minute)
-		} else if !al.IsZero() && al.Before(due) {
-			due = al
+		if book, err := r.Store.WatcherBook(p); err == nil && !r.Agenda.Off {
+			var agenda board.AgendaBook
+			if book.Agenda != nil {
+				agenda = *book.Agenda
+			}
+			if _, next, err := r.onboardIfDue(p, agenda, now); err != nil {
+				log.Printf("project onboarding %s: %v", p, err)
+				due = now.Add(time.Minute)
+			} else if !next.IsZero() && (due.IsZero() || next.Before(due)) {
+				due = next
+			}
 		}
 		w.mu.Lock()
 		if w.pokes[p] == poked { // else a trigger came in meanwhile: read again
@@ -909,7 +914,7 @@ var reviewWithoutCards = strings.NewReplacer(
 // withReviewGuide puts the watcher review's part before the prompt's last
 // paragraph.
 func withReviewGuide(prompt string) string {
-	guide := reviewGuide + demandGuide + agendaGuide + agendaAlignGuide + completionGuide
+	guide := reviewGuide + demandGuide + agendaGuide + completionGuide
 	if !hasTool("watcher") {
 		guide = reviewWithoutCards.Replace(guide)
 	}

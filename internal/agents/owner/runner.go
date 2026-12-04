@@ -642,7 +642,7 @@ func (r Runner) writeTurnWith(b *strings.Builder, project string, c board.MainCh
 	case !hasEvent(taken) && onlyOnboard(taken):
 		b.WriteString("\nThis is a new project onboarding. Follow the onboarding instructions above: post one short greeting message (post with notify=false) and one multi-select form (form tool), then call finish.")
 	case !hasEvent(taken) && onlyReview(taken):
-		b.WriteString("\nNo message from the person: this is a review (watcher or demand), a work session or an agenda alignment. Do what the system prompt says for it; propose only what the evidence supports, and end without posting if you reach no conclusion.")
+		b.WriteString("\nNo message from the person: this is a review (watcher or demand), a work session. Do what the system prompt says for it; propose only what the evidence supports, and end without posting if you reach no conclusion.")
 	case !hasEvent(taken):
 		b.WriteString("\nNo message from the person: you were started by your ingestions' findings above. Act on them as the system prompt says. Post only when the person needs to know or decide something now: monitor actions stay in the monitor's activity and the day's one summary.")
 	case r.onlyTriggerThreads(project, taken):

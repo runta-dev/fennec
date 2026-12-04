@@ -1198,7 +1198,6 @@ pub(in crate::app) fn builtin_title_in(name: &str, language: &str) -> Option<Str
         watcher_ledger::REVIEW => "ingestion_title_watcher_review",
         watcher_ledger::DEMAND => "ingestion_title_demand_review",
         "agenda" => "ingestion_title_agenda",
-        "agenda-align" => "ingestion_title_agenda_align",
         _ => return None,
     };
     Some(crate::i18n::text_in(key, language))
@@ -1224,7 +1223,6 @@ fn about_of(st: &IngestionStatus) -> String {
         watcher_ledger::REVIEW => tf("ingestion_about_watcher_review", &[("every", &span(st.cadence_ms()))]),
         watcher_ledger::DEMAND => tf("ingestion_about_demand_review", &[("every", &span(st.cadence_ms()))]),
         "agenda" => t("ingestion_about_agenda"),
-        "agenda-align" => t("ingestion_about_agenda_align"),
         _ => tf("ingestion_about", &[("every", &span(st.cadence_ms()))]),
     }
 }
@@ -1423,7 +1421,6 @@ fn watcher_icon(st: &IngestionStatus, face: Option<&board::WatcherFace>, color: 
         "board-patrol" => "routine-recovery",
         watcher_ledger::REVIEW => "routine-upkeep",
         "agenda" | watcher_ledger::DEMAND => "routine-progress",
-        "agenda-align" => "routine-alignment",
         _ => "watcher-default",
     };
     ui::watcher_icon(face.map(|f| f.icon.as_str()).unwrap_or(""), builtin, WATCHER_ICON, color)
@@ -1465,7 +1462,6 @@ fn what_of(st: &IngestionStatus, face: Option<&board::WatcherFace>) -> String {
         watcher_ledger::REVIEW => t("ingestion_line_watcher_review"),
         watcher_ledger::DEMAND => t("ingestion_line_demand_review"),
         "agenda" => t("ingestion_line_agenda"),
-        "agenda-align" => t("ingestion_line_agenda_align"),
         _ => face.map(|f| f.what.trim()).filter(|w| !w.is_empty()).map(str::to_owned).unwrap_or_else(|| t("ingestion_line_other")),
     }
 }
@@ -1514,7 +1510,6 @@ fn routine_schedule(st: &IngestionStatus, face: Option<&board::WatcherFace>, now
     }
     match st.name.as_str() {
         "agenda" => return t("routine_schedule_agenda"),
-        "agenda-align" => return t("routine_schedule_agenda_align"),
         watcher_ledger::REVIEW => return t("routine_schedule_watcher_review"),
         _ => {}
     }
@@ -1841,8 +1836,8 @@ mod tests {
     #[test]
     fn builtin_copy_and_schedules_follow_the_catalog() {
         let han = |s: &str| s.chars().any(|ch| ('\u{4E00}'..='\u{9FFF}').contains(&ch));
-        let names = ["agenda", "agenda-align", "board-patrol", "watcher-review", "demand-review"];
-        let keys = ["agenda", "agenda_align", "board_patrol", "watcher_review", "demand_review"];
+        let names = ["agenda", "board-patrol", "watcher-review", "demand-review"];
+        let keys = ["agenda", "board_patrol", "watcher_review", "demand_review"];
         for (name, key) in names.into_iter().zip(keys) {
             let status = crate::board::IngestionStatus { name: name.into(), cadence: 600_000_000_000, ..Default::default() };
             assert_eq!(super::title_of(&status), crate::i18n::t(&format!("ingestion_title_{key}")));

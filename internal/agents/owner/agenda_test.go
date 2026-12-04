@@ -161,58 +161,6 @@ func drain(t *testing.T, s board.Store, p board.Project) {
 
 // #686: right after a start, a project without a Focus gets its session
 // at once; a restart while the alignment card waits doesn't ask again.
-func TestWorkSessionStartsAtOnce(t *testing.T) {
-	r, s, p, now, _ := agendaRunner(t, QuotaUnknown)
-	// FEN-475: with the agenda alignment on, no Focus is its to ask; the
-	// session at start is for when it is off.
-	r.Agenda.AlignOff = true
-	withAgenda(t, s, p, "# Agenda\n\n## OKR\n")
-	// An empty project gets no session.
-	tick(r, p, *now)
-	if len(agendaWakes(t, s, p)) != 0 {
-		t.Fatal("a session in a project with nothing in it")
-	}
-	drain(t, s, p)
-	s.CreateRequest(p.ID, "shiqimei", "First thread", "b")
-	r.review = newWatchReview()
-	s.ChangeAgenda(p.ID, func(a *board.AgendaBook) error { a.Asked = ""; return nil })
-	tick(r, p, *now)
-	w := agendaWakes(t, s, p)
-	if len(w) != 1 {
-		t.Fatalf("no session at start: %d", len(w))
-	}
-	for _, want := range []string{"## Work session", "has no approved KRs", "Quota: unknown"} {
-		if !strings.Contains(w[0].Body, want) {
-			t.Errorf("body lacks %q:\n%s", want, w[0].Body)
-		}
-	}
-	if b := book(t, s, p); b.Sessions[0].Why[0] != "start, no milestone" {
-		t.Fatalf("why: %+v", b.Sessions)
-	}
-	drain(t, s, p)
-	*now = now.Add(time.Minute)
-	tick(r, p, *now)
-	if len(agendaWakes(t, s, p)) != 0 {
-		t.Fatal("a second session with nothing new")
-	}
-	// A restart with nothing new since that session: none.
-	r.review = newWatchReview()
-	*now = now.Add(time.Minute)
-	tick(r, p, *now)
-	if len(agendaWakes(t, s, p)) != 0 {
-		t.Fatal("a restart with nothing new started another session")
-	}
-	// The agent answered with an alignment card; the service restarts.
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
-	tools.Call("agenda", json.RawMessage(`{"action":"align","title":"t","plan":["p"]}`))
-	drain(t, s, p)
-	r.review = newWatchReview()
-	*now = now.Add(time.Minute)
-	tick(r, p, *now)
-	if len(agendaWakes(t, s, p)) != 0 {
-		t.Fatal("a restart asked again while the card waits")
-	}
-}
 
 // Sessions follow changes: none while nothing changes, whatever the time;
 // a change wakes one once it settles (5 min), at most 15 min after the
@@ -221,7 +169,6 @@ func TestWorkSessionStartsAtOnce(t *testing.T) {
 func TestWorkSessionFollowsChanges(t *testing.T) {
 	r, s, p, now, level := agendaRunner(t, QuotaTight)
 	withAgenda(t, s, p, testAgenda)
-	s.ChangeAgenda(p.ID, func(a *board.AgendaBook) error { a.Week = board.ISOWeek(*now, r.zone(p.ID)); return nil })
 	start := *now
 	at := func(d time.Duration) { *now = start.Add(d); tick(r, p, *now) }
 	at(0)
@@ -301,7 +248,6 @@ func TestWorkSessionFollowsChanges(t *testing.T) {
 func TestWorkSessionFocusTrigger(t *testing.T) {
 	r, s, p, now, _ := agendaRunner(t, QuotaPlenty)
 	withAgenda(t, s, p, testAgenda)
-	s.ChangeAgenda(p.ID, func(a *board.AgendaBook) error { a.Week = board.ISOWeek(*now, r.zone(p.ID)); return nil })
 	tick(r, p, *now)
 	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
 	out, err := tools.Call("watcher", json.RawMessage(`{"action":"create","name":"idle-cpu","title":"空闲 CPU","what":"空闲 CPU 变化时","why":"量 Focus","run":"echo 4.2%","focus":"O1·KR1 daemon 空闲 CPU: 5% → 1%"}`))
@@ -335,112 +281,21 @@ func TestWorkSessionFocusTrigger(t *testing.T) {
 	}
 }
 
-// Agenda cards: the week's card is rewritten while it waits; an alignment
-// card can come any time; approving one wakes the agent to write it into
-// AGENDA.md, turning one down with words wakes it to change it.
-func TestAgendaCards(t *testing.T) {
-	r, s, p, now, _ := agendaRunner(t, QuotaPlenty)
-	_ = r
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
-	out, err := tools.Call("agenda", json.RawMessage(`{"action":"week","title":"本周议程","done":["FEN-12 空闲 CPU 5% → 3%"],"plan":["空闲 CPU 降到 1%","发送延迟"]}`))
-	if err != nil || !strings.Contains(out, "posted") {
-		t.Fatalf("week: %q %v", out, err)
-	}
-	card := lastProposal(t, s, p)
-	if card.Proposal.Action != board.ProposeAgenda || card.Proposal.Agenda.Kind != board.AgendaCardWeek ||
-		card.Body != "**上周**\n- FEN-12 空闲 CPU 5% → 3%\n\n**本周**\n- 空闲 CPU 降到 1%\n- 发送延迟" {
-		t.Fatalf("card: %+v %q", card.Proposal, card.Body)
-	}
-	out, _ = tools.Call("agenda", json.RawMessage(`{"action":"week","title":"本周议程","plan":["空闲 CPU 降到 1%"]}`))
-	if again := lastProposal(t, s, p); again.ID != card.ID || !strings.Contains(out, "rewritten") || len(again.Proposal.Agenda.Plan) != 1 {
-		t.Fatalf("rewrite: %q %+v", out, again)
-	}
-	if _, err := s.DecideWatcher(p.ID, card.ID, board.DecideApprove, "shiqimei", ""); err != nil {
-		t.Fatal(err)
-	}
-	if len(agendaWakes(t, s, p)) != 0 {
-		t.Fatal("approving the week's card woke the agent")
-	}
-	// Progress calls for alignment: an align card.
-	out, err = tools.Call("agenda", json.RawMessage(`{"action":"align","title":"下一个里程碑","done":["空闲 CPU 到 0.8%"],"plan":["Focus 换成冷启动 < 1 s"]}`))
-	if err != nil || !strings.Contains(out, "Alignment card") {
-		t.Fatalf("align: %q %v", out, err)
-	}
-	align := lastProposal(t, s, p)
-	if !strings.HasPrefix(align.Body, "**已完成**") || !strings.Contains(align.Body, "**接下来**") {
-		t.Fatalf("align body %q", align.Body)
-	}
-	*now = now.Add(time.Minute)
-	if _, err := s.DecideWatcher(p.ID, align.ID, board.DecideApprove, "shiqimei", ""); err != nil {
-		t.Fatal(err)
-	}
-	w := agendaWakes(t, s, p)
-	if len(w) != 1 || !strings.Contains(w[0].Body, "approved card") {
-		t.Fatalf("approve wake: %+v", w)
-	}
-	if b := book(t, s, p); !b.Aligned.Equal(*now) {
-		t.Fatalf("aligned at %v", b.Aligned)
-	}
-	s.TakeMainThrough(p.ID, mustMain(t, s, p).Next-1, false)
-	// Another one, turned down with a few words.
-	tools.Call("agenda", json.RawMessage(`{"action":"align","title":"调整","plan":["先做发送延迟"]}`))
-	next := lastProposal(t, s, p)
-	if next.ID == align.ID {
-		t.Fatal("an answered card was rewritten")
-	}
-	if _, err := s.DecideWatcher(p.ID, next.ID, board.DecideReject, "shiqimei", "延迟先放一放"); err != nil {
-		t.Fatal(err)
-	}
-	if w := agendaWakes(t, s, p); len(w) != 1 || !strings.Contains(w[0].Body, "延迟先放一放") {
-		t.Fatalf("reject wake: %+v", w)
-	}
-}
-
-func lastProposal(t *testing.T, s board.Store, p board.Project) board.MainMessage {
-	t.Helper()
-	c := mustMain(t, s, p)
-	for i := len(c.Messages) - 1; i >= 0; i-- {
-		if c.Messages[i].Proposal != nil {
-			return c.Messages[i]
-		}
-	}
-	t.Fatal("no card")
-	return board.MainMessage{}
-}
-
-// Alignment follows progress: no Focus, or enough done since the person
-// last aligned, and the session asks; not while an alignment card waits.
-func TestAlignmentSection(t *testing.T) {
-	r, s, p, now, _ := agendaRunner(t, QuotaPlenty)
-	r.Agenda.AlignOff = true // FEN-475: else no Focus is the alignment's to ask
-	a := board.AgendaBook{Aligned: now.Add(-time.Hour)}
-	if got := r.alignSection(p.ID, a, nil, *now); !strings.Contains(got, "has no approved KRs") {
-		t.Fatalf("no focus: %q", got)
-	}
-	focus := []string{"x"}
-	if got := r.alignSection(p.ID, a, focus, *now); got != "" {
-		t.Fatalf("nothing done: %q", got)
-	}
-	for i := 0; i < alignAfter; i++ {
-		req, _ := s.CreateRequest(p.ID, "shiqimei", "t", "b")
-		finishNum(t, s, p, req.Number)
-	}
-	if got := r.alignSection(p.ID, a, focus, *now); !strings.Contains(got, "threads were done since the person last aligned") {
-		t.Fatalf("progress: %q", got)
-	}
-	tools := Tools{Store: s, Author: "shiqimei", Project: p.ID}
-	tools.Call("agenda", json.RawMessage(`{"action":"align","title":"t","plan":["p"]}`))
-	if got := r.alignSection(p.ID, book(t, s, p), focus, *now); got != "" {
-		t.Fatalf("while a card waits: %q", got)
-	}
-}
-
 // The system prompt tells the owner agent about its agenda, the quota and
 // accepting threads itself; a trigger's wake carries the quota.
 func TestAgendaPrompt(t *testing.T) {
 	r, s, p, _, _ := agendaRunner(t, QuotaTight)
 	sys := r.systemPrompt(p.ID)
-	for _, want := range []string{"Your agenda: AGENDA.md", "agenda action=align", "Self-acceptance", "Quota:", "tight: necessary repairs", "Review, decisions and credentials", "Promote approved KR-linked Next initiatives"} {
+	for _, action := range []string{"week", "align", "cycle", "metrics"} {
+		if strings.Contains(sys, "agenda action="+action) {
+			t.Fatalf("prompt still requests removed action %s", action)
+		}
+		tools := Tools{Store: s, Project: p.ID}
+		if _, err := tools.agenda(json.RawMessage(`{"action":"` + action + `"}`)); err == nil {
+			t.Fatalf("removed action %s accepted", action)
+		}
+	}
+	for _, want := range []string{"Your agenda: AGENDA.md", "ordinary conversation", "Self-acceptance", "Quota:", "tight: necessary repairs", "Review, decisions and credentials", "Promote approved KR-linked Next initiatives"} {
 		if !strings.Contains(sys, want) {
 			t.Errorf("system prompt lacks %q", want)
 		}

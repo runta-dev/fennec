@@ -55,6 +55,7 @@ impl FennecWindow {
         window: &mut Window,
         cx: &Context<Self>,
     ) -> Vec<AnyElement> {
+        if p.action == "agenda" { return vec![]; }
         if p.action == "create" && matches!(p.state.as_str(), "started" | "stopped") {
             if p.state != "stopped" {
                 let project = project.to_owned();
@@ -145,22 +146,6 @@ impl FennecWindow {
                         this.decide_proposal(project.clone(), id, "approve", window, cx);
                     }))
             };
-            // FEN-477 (#716): an agenda card can also be closed without
-            // approving it: a quiet Ignore left of Approve.
-            if p.action == "agenda" {
-                let project = project.to_owned();
-                let forget = SharedString::from(format!("proposal-ignore-{id}"));
-                let ignore = crate::app::mark_done::quiet_message_button(forget.clone(), t("agenda_ignore"), window)
-                    .debug_selector(move || format!("proposal-ignore-{id}"))
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        crate::app::hover_fade::forget(&forget);
-                        this.decide_proposal(project.clone(), id, "ignore", window, cx);
-                    }));
-                out.push(ignore.into_any_element());
-                out.push(approve.into_any_element());
-                return out;
-            }
             out.push(reject.into_any_element());
             out.push(approve.into_any_element());
             return out;
@@ -179,8 +164,6 @@ impl FennecWindow {
             "closed" if decision => (false, "decision_closed", None),
             "closed" => (false, "decision_action_closed", None),
             "approved" | "auto" => (true, "proposal_approved", (p.action == "request").then(|| demand_ref(p, key)).flatten()),
-            "rejected" if p.action == "agenda" => (false, "agenda_answered", None),
-            "ignored" => (false, "agenda_ignored", None),
             "rejected" => (false, "proposal_rejected", None),
             _ => (false, "watcher_superseded", None),
         };
@@ -384,7 +367,6 @@ mod tests {
             ("watcher-review", "watcher_review", "Routine review"),
             ("demand-review", "demand_review", "Demand review"),
             ("agenda", "agenda", "Agenda"),
-            ("agenda-align", "agenda_align", "Agenda alignment"),
         ];
         for action in ["logic", "update", "create", "retire"] {
             for (name, key, legacy_title) in builtins {
@@ -442,8 +424,8 @@ mod tests {
     #[test]
     fn card_labels_are_the_apps_in_both_languages() {
         let keys = [
-            "watcher_retire", "watcher_keep", "watcher_approve", "watcher_reject", "proposal_approved", "agenda_answered",
-            "proposal_rejected", "proposal_failed", "watcher_superseded", "ingestion_stopped", "resolve", "resolved", "agenda_ignore", "agenda_ignored",
+            "watcher_retire", "watcher_keep", "watcher_approve", "watcher_reject", "proposal_approved",
+            "proposal_rejected", "proposal_failed", "watcher_superseded", "ingestion_stopped", "resolve", "resolved",
             "decision_approve", "decision_decline", "decision_declined", "decision_closed",
             "decision_action_done", "decision_action_later", "decision_action_deferred", "decision_action_closed",
         ];

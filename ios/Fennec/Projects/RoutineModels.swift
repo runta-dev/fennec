@@ -60,7 +60,6 @@ struct RoutineStatus: Decodable, Identifiable {
         "watcher-review": "watcher_review",
         "demand-review": "demand_review",
         "agenda": "agenda",
-        "agenda-align": "agenda_align",
     ]
 
     static func builtinTitle(for name: String?, language: String? = nil) -> String? {
@@ -93,14 +92,14 @@ struct RoutineStatus: Decodable, Identifiable {
 
     func icon(_ face: RoutineFace?) -> String? {
         if let icon = face?.icon, !icon.isEmpty { return icon }
-        let resources = ["board-patrol": "routine-recovery", "watcher-review": "routine-upkeep", "agenda": "routine-progress", "demand-review": "routine-progress", "agenda-align": "routine-alignment"]
+        let resources = ["board-patrol": "routine-recovery", "watcher-review": "routine-upkeep", "agenda": "routine-progress", "demand-review": "routine-progress"]
         let resource = resources[name] ?? "watcher-default"
         return RoutineIcons.sources[resource]
     }
 
     func schedule(_ face: RoutineFace?) -> String {
         if face?.state == "retired" { return L10n.text("desktop.ingestion_stopped") }
-        let schedules = ["agenda": "agenda", "agenda-align": "agenda_align", "watcher-review": "watcher_review"]
+        let schedules = ["agenda": "agenda", "watcher-review": "watcher_review"]
         if let key = schedules[name] { return L10n.text("desktop.routine_schedule_\(key)") }
         let seconds = (cadence ?? 0) / 1_000_000_000
         var text = seconds > 0
@@ -505,7 +504,7 @@ enum RoutineDemo {
 }
 
 private enum RoutineIcons {
-    static let sources = Dictionary(uniqueKeysWithValues: ["routine-progress", "routine-alignment", "routine-recovery", "routine-upkeep", "watcher-default"].compactMap { name -> (String, String)? in
+    static let sources = Dictionary(uniqueKeysWithValues: ["routine-progress", "routine-recovery", "routine-upkeep", "watcher-default"].compactMap { name -> (String, String)? in
         guard let url = Bundle.main.url(forResource: name, withExtension: "svg"), let source = try? String(contentsOf: url, encoding: .utf8) else { return nil }
         return (name, source)
     })

@@ -6,8 +6,51 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestHistoricalRoadmapCardsRemainReadableWithoutActions(t *testing.T) {
+	store := testStore(t)
+	project, err := store.CreateProject(Project{Name: "Historical cards"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = store.changeMain(project.ID, func(channel *MainChannel) error {
+		for index, kind := range []string{"week", "align", "cycle", "metrics"} {
+			channel.Messages = append(channel.Messages, MainMessage{
+				ID: index + 1, At: store.now(), Agent: true,
+				Proposal: &WatcherProposal{Action: ProposeAgenda, State: ProposalPending,
+					Watcher: Watcher{Title: kind}, Agenda: &AgendaWeek{Kind: kind, Plan: []string{"Historical plan"}}},
+			})
+		}
+		channel.Next = 5
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	channel, err := store.Main(project.ID)
+	if err != nil || len(channel.Messages) != 4 || channel.Next != 5 {
+		t.Fatalf("channel: %+v, %v", channel, err)
+	}
+	for _, message := range channel.Messages {
+		if message.Proposal != nil || !strings.Contains(message.Body, "Historical plan") {
+			t.Fatalf("unreadable or interactive legacy card: %+v", message)
+		}
+		if _, err := store.DecideWatcher(project.ID, message.ID, DecideApprove, "person", ""); err == nil {
+			t.Fatal("historical card accepted a decision")
+		}
+	}
+	history, err := store.MainHistory(project.ID, dayOf(MainMessage{At: store.now()}))
+	if err != nil || !reflect.DeepEqual(history, channel.Messages) {
+		t.Fatalf("history differs from live channel: %+v, %v", history, err)
+	}
+	stored, err := store.readMain(project.ID)
+	if err != nil || stored.Messages[0].Proposal == nil {
+		t.Fatalf("read projection changed stored history: %+v, %v", stored, err)
+	}
+}
 
 func TestAgendaEditsDoNotPostMainEvents(t *testing.T) {
 	store := testStore(t)
