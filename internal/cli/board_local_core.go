@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"fennec/internal/runtime"
 )
 
 // One resident local-core connection per dispatcher; never rerun a mutation
@@ -140,7 +142,7 @@ func (c *boardLocalCore) callLocked(ctx context.Context, method string, params a
 		fail()
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, runtime.HerdrQueryTimeout(method))
 	defer cancel()
 	select {
 	case <-ctx.Done():

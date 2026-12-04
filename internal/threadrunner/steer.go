@@ -42,7 +42,14 @@ func (s Runner) steer(ctx context.Context, p board.Project, request board.Reques
 	marker := filepath.Join(root, request.Session+"-steer-"+uids[len(uids)-1]+".json")
 	file, err := os.OpenFile(marker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if errors.Is(err, os.ErrExist) {
-		if data, _ := os.ReadFile(marker); string(data) == "busy" {
+		data, readErr := os.ReadFile(marker)
+		if readErr != nil {
+			return readErr
+		}
+		if string(data) != "busy" && string(data) != "done" {
+			return s.failUnconfirmedInput(p.ID, request, fmt.Errorf("steer outcome needs confirmation"))
+		}
+		if string(data) == "busy" {
 			submitted, err := submitWhenIdle(ctx, querier.Query, terminal)
 			if err != nil || !submitted {
 				return err
@@ -65,7 +72,7 @@ func (s Runner) steer(ctx context.Context, p board.Project, request board.Reques
 		os.Remove(marker)
 		return err
 	}
-	attempt, cancel := context.WithTimeout(ctx, 30*time.Second)
+	attempt, cancel := context.WithTimeout(ctx, r.HerdrSendTimeout+30*time.Second)
 	defer cancel()
 	images := board.RequestAttachments(board.Request{Messages: messages})
 	paths, err := uploadImages(attempt, s.Store, querier.Query, terminal, images)
@@ -85,7 +92,7 @@ func (s Runner) steer(ctx context.Context, p board.Project, request board.Reques
 			os.Remove(marker)
 			return nil
 		}
-		return err
+		return s.failUnconfirmedInput(p.ID, request, err)
 	}
 	// Typed is not delivered: the agent may have swallowed the Enter and left
 	// the draft in its input box, with its status still working. Confirm it
@@ -106,6 +113,15 @@ func (s Runner) steer(ctx context.Context, p board.Project, request board.Reques
 	}
 	os.WriteFile(marker, []byte("done"), 0600)
 	_, err = s.Store.Steer(p.ID, request.Number, request.Session, uids)
+	return err
+}
+
+func (s Runner) failUnconfirmedInput(project string, request board.Request, cause error) error {
+	err := fmt.Errorf("%w: %w", ErrInputUnconfirmed, cause)
+	_, failed := s.Store.FailInputWith(project, request.Number, request.Session, unsubmittedReason(err))
+	if failed != nil && !errors.Is(failed, board.ErrConflict) {
+		return errors.Join(err, failed)
+	}
 	return err
 }
 

@@ -11,6 +11,15 @@ import (
 	"time"
 )
 
+const HerdrSendTimeout = 90 * time.Second
+
+func HerdrQueryTimeout(method string) time.Duration {
+	if method == "terminal.send" {
+		return HerdrSendTimeout
+	}
+	return 20 * time.Second
+}
+
 // Use the public API through connect so Herdr resolves its own socket and
 // configuration. The CLI's ls formatter drops labels and titles, requiring an
 // extra get per terminal; terminal.list returns one complete, current snapshot.
@@ -20,12 +29,15 @@ func herdrQuery(home string) func(context.Context, string, any) (json.RawMessage
 		if err != nil {
 			return nil, err
 		}
-		step, cancel := context.WithTimeout(ctx, 20*time.Second)
+		step, cancel := context.WithTimeout(ctx, HerdrQueryTimeout(method))
 		defer cancel()
 		command := exec.CommandContext(step, filepath.Join(home, ".local/bin/herdr-core"), "connect")
 		command.Stdin = bytes.NewReader(append(request, '\n'))
 		raw, err := command.Output()
 		if err != nil {
+			if step.Err() != nil {
+				return nil, fmt.Errorf("Herdr %s was not confirmed: %w", method, step.Err())
+			}
 			return nil, err
 		}
 		return decodeHerdrReply(raw)

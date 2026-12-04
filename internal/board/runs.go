@@ -396,7 +396,7 @@ func (s Store) fail(project string, n int, session string, input bool, failure s
 	if err != nil {
 		return r, err
 	}
-	if r.Session != session || r.Status != Working {
+	if r.Session != session || (r.Status != Working && !(input && r.Asking() && r.Answer != nil && r.Answer.Sent)) {
 		return r, ErrConflict
 	}
 	if failure == "" {

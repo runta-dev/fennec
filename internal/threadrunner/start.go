@@ -16,13 +16,13 @@ import (
 
 // StartTimeout bounds one session start: creating or reusing the terminal,
 // waiting for the agent to be ready and typing the prompt.
-var StartTimeout = 2 * time.Minute
+var StartTimeout = 4 * time.Minute
 
 // StartWithin is how long a run routed to the Mac may stay "starting". The
 // Mac starts it when the run reaches its replica; one that the Mac has not
 // started by then (it is offline or asleep) fails, so the person sees it and
 // can retry, instead of the request waiting for the Mac (FEN-332).
-var StartWithin = 2 * time.Minute
+var StartWithin = 4 * time.Minute
 
 // MissingImagesFailure: the request's images are not on the computer that
 // runs it.

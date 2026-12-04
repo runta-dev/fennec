@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fennec/internal/board"
+	"fennec/internal/runtime"
 	"fmt"
 	"io"
 	"os"
@@ -442,7 +443,9 @@ func (s Runner) askingStep(ctx context.Context, project string, r board.Request,
 		s.report(err)
 		return
 	}
-	attempt, cancel := context.WithTimeout(ctx, 30*time.Second)
+	attempt, cancel := context.WithTimeout(ctx, time.Duration(len(r.Question.Items)+1)*runtime.HerdrSendTimeout+30*time.Second)
 	defer cancel()
-	s.report(TypeAnswer(attempt, querier.Query, session.Address, *r.Question, *r.Answer))
+	if err := TypeAnswer(attempt, querier.Query, session.Address, *r.Question, *r.Answer); err != nil {
+		s.report(s.failUnconfirmedInput(project, r, err))
+	}
 }
