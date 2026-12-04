@@ -145,6 +145,17 @@ final class RoutineTests: XCTestCase {
         XCTAssertEqual(messages[2].screenEndedLabel, L10n.text("desktop.computer_closed"))
         XCTAssertNotEqual(messages[0].screenEndedLabel, L10n.text("desktop.done"))
     }
+
+    /// FEN-921: only the latest active screen in a channel stays live; earlier
+    /// active screens collapse to the compact ended status, matching Desktop.
+    func testOnlyLatestActiveScreenStaysLive() throws {
+        let data = Data(#"{"messages":[{"id":4112,"agent":true,"author":"owner","body":"Sign in to Stripe","computer":{"id":"1111","state":"active"}},{"id":4115,"agent":true,"author":"owner","body":"Sign in to Metronome","computer":{"id":"2222","state":"active"}}]}"#.utf8)
+        let messages = try JSONDecoder().decode(RoutineChannel.self, from: data).messages ?? []
+        let liveID = RoutineChannel.liveComputerMessageID(in: messages)
+        XCTAssertEqual(liveID, 4115)
+        XCTAssertEqual(messages[0].screenEndedLabel(liveMessageID: liveID), L10n.text("desktop.computer_ended"))
+        XCTAssertNil(messages[1].screenEndedLabel(liveMessageID: liveID))
+    }
     func testZeroTimeIsNotARun() {
         XCTAssertNil(RoutineTime.date("0001-01-01T00:00:00Z"))
         XCTAssertNotNil(RoutineTime.date("2026-12-01T18:00:00.123456Z"))

@@ -117,11 +117,15 @@ func TestStreamCompletionClosesBothConnections(t *testing.T) {
 			}
 			defer listener.Close()
 			service, record, store := streamRecord(t, root)
-			otherID := strings.Repeat("b", 32)
-			if _, err := store.PostComputer(record.Project, "Other screen", otherID); err != nil {
+			otherProject, err := store.CreateProject(board.Project{Name: "Other project"})
+			if err != nil {
 				t.Fatal(err)
 			}
-			other := &Record{ID: otherID, Project: record.Project, State: "active", Session: record.Session}
+			otherID := strings.Repeat("b", 32)
+			if _, err := store.PostComputer(otherProject.ID, "Other screen", otherID); err != nil {
+				t.Fatal(err)
+			}
+			other := &Record{ID: otherID, Project: otherProject.ID, State: "active", Session: record.Session}
 			if completion == "idle" {
 				service.idleTimeout = 200 * time.Millisecond
 			}
@@ -214,6 +218,58 @@ func TestStreamCompletionClosesBothConnections(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestNewScreenInSameChannelClosesEarlierStream(t *testing.T) {
+	root := t.TempDir()
+	listener, err := net.Listen("unix", filepath.Join(root, "vnc.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	service, record, store := streamRecord(t, root)
+	peers := make(chan net.Conn, 2)
+	go func() {
+		for {
+			peer, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			peers <- peer
+		}
+	}()
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		service.stream(writer, request, record)
+	}))
+	defer server.Close()
+	address := "ws" + strings.TrimPrefix(server.URL, "http")
+	client, _, err := websocket.DefaultDialer.Dial(address, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	peer := <-peers
+	defer peer.Close()
+
+	if _, err := store.PostComputer(record.Project, "Replacement screen", strings.Repeat("b", 32)); err != nil {
+		t.Fatal(err)
+	}
+	client.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, _, err := client.ReadMessage(); err == nil || isTimeout(err) {
+		t.Fatalf("superseded viewer connection was not closed: %v", err)
+	}
+	peer.SetReadDeadline(time.Now().Add(time.Second))
+	if _, err := peer.Read(make([]byte, 1)); err == nil || isTimeout(err) {
+		t.Fatalf("superseded VNC connection was not closed: %v", err)
+	}
+	reopened, response, err := websocket.DefaultDialer.Dial(address, nil)
+	if err == nil {
+		reopened.Close()
+		t.Fatal("superseded stream reopened")
+	}
+	if response == nil || response.StatusCode != http.StatusGone {
+		t.Fatalf("expected gone: %v %v", response, err)
 	}
 }
 

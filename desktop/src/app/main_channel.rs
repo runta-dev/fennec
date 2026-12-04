@@ -1652,6 +1652,7 @@ impl FennecWindow {
             h.finish()
         };
         let plan = self.main.cull.borrow_mut().plan(&self.main.scroll, !crate::bench::no_cull(), toward, change, shape_stamp);
+        let live_computer_msg = super::computer::live_message_id(&visible);
         let active_computers = super::computer::active_ids(&visible);
         super::computer::retain(&active_computers);
         for m in visible {
@@ -1691,7 +1692,8 @@ impl FennecWindow {
                 // FEN-734: a submitted form stays a card showing its answers.
                 // FEN-769: a sign-in screen that ended says so on the form:
                 // after its settled badge, or below a form still open.
-                let ended = m.computer.as_ref().filter(|_| m.agent).and_then(|computer| super::computer::ended_label(&computer.state));
+                let is_live_computer = live_computer_msg == Some(m.id);
+                let ended = m.computer.as_ref().filter(|_| m.agent).and_then(|computer| super::computer::ended_label_for(&computer.state, is_live_computer));
                 let settled = !matches!(form.state.as_str(), "pending" | "closed");
                 let mut actions = self.form_actions(&project, m.id, form, ended.as_deref().filter(|_| settled), window, cx);
                 if let Some(label) = ended.filter(|_| !settled) {
@@ -1707,7 +1709,7 @@ impl FennecWindow {
                     body: SharedString::from(if duplicate_title { String::new() } else { m.body.clone() }),
                     images,
                     actions,
-                    content: m.computer.as_ref().filter(|_| m.agent).and_then(|computer| self.computer_message(computer, window)),
+                    content: m.computer.as_ref().filter(|_| m.agent && is_live_computer).and_then(|computer| self.computer_message(computer, window)),
                     on_menu: Some(self.message_menu_handler(m.id, &m.body, cx)),
                     divider_spacer,
                     ..Default::default()
@@ -1715,6 +1717,8 @@ impl FennecWindow {
                 continue;
             }
             if let Some(computer) = m.computer.as_ref().filter(|_| m.agent) {
+                let is_live_computer = live_computer_msg == Some(m.id);
+                let ended = super::computer::ended_label_for(&computer.state, is_live_computer);
                 rows.push(bubbles::Row {
                     key: row_key,
                     agent: true,
@@ -1723,9 +1727,14 @@ impl FennecWindow {
                     // text. Emptied, only its status was left, and that read
                     // as a stray "✓ Done" under the agent's previous reply.
                     body: SharedString::from(m.body.clone()),
-                    content: self.computer_message(computer, window),
-                    actions: match (m.proposal.as_ref(), super::computer::ended_label(&computer.state)) {
-                        (Some(proposal), _) => self.proposal_actions(&project, &key, m.id, proposal, window, cx),
+                    content: is_live_computer.then(|| self.computer_message(computer, window)).flatten(),
+                    actions: match (m.proposal.as_ref(), ended) {
+                        (Some(proposal), Some(label)) => {
+                            let actions = self.proposal_actions(&project, &key, m.id, proposal, window, cx);
+                            let badge = self.computer_ended(label);
+                            vec![v_flex().w_full().min_w_0().gap(px(10.0)).children(actions).child(h_flex().w_full().justify_end().child(badge)).into_any_element()]
+                        }
+                        (Some(proposal), None) => self.proposal_actions(&project, &key, m.id, proposal, window, cx),
                         (None, Some(label)) => vec![self.computer_ended(label)],
                         (None, None) => Vec::new(),
                     },

@@ -246,6 +246,13 @@ struct RoutineChannel: Decodable {
         }
         return zip(filtered, keep).compactMap { $1 ? $0 : nil }
     }
+
+    /// FEN-921: only the latest live agent non-system screen message stays live
+    /// in a channel; any earlier still-active message is treated as ended so
+    /// Desktop and iOS stay consistent.
+    static func liveComputerMessageID(in messages: [RoutineMessage]) -> Int? {
+        messages.last(where: { $0.agent == true && $0.system != true && $0.computer?.state == "active" })?.id
+    }
 }
 
 struct RoutineReviewItem: Decodable, Equatable {
@@ -305,7 +312,16 @@ struct RoutineMessage: Decodable, Identifiable {
     /// right, like Desktop: "Screen sharing ended" when the agent finished it,
     /// "Browser closed" otherwise (FEN-645). Never a bare "✓ Done".
     var screenEndedLabel: String? {
-        guard agent == true, let state = computer?.state, state != "active" else { return nil }
+        screenEndedLabel(liveMessageID: id)
+    }
+
+    /// FEN-921: treats an earlier `active` screen superseded by a newer one as
+    /// ended, matching Desktop's single-live-screen rule.
+    func screenEndedLabel(liveMessageID: Int?) -> String? {
+        guard agent == true, let state = computer?.state else { return nil }
+        if state == "active" {
+            return liveMessageID == id ? nil : L10n.text("desktop.computer_ended")
+        }
         return L10n.text(state == "done" ? "desktop.computer_ended" : "desktop.computer_closed")
     }
 

@@ -262,7 +262,10 @@ struct RoutineChannelView: View {
                     if hasOlder {
                         Button(L10n.text("desktop.routine_older")) { Task { await older() } }.disabled(loadingOlder)
                     }
-                    ForEach(RoutineChannel.visibleMessages(channel?.messages ?? [])) { message in
+                    let visible = RoutineChannel.visibleMessages(channel?.messages ?? [])
+                    let liveComputerID = RoutineChannel.liveComputerMessageID(in: visible)
+                    ForEach(visible) { message in
+                        let endedScreen = message.screenEndedLabel(liveMessageID: liveComputerID)
                         VStack(alignment: .leading, spacing: 8) {
                             if let quote = message.quote {
                                 Text(channelPlainText(quote.body ?? "")).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -279,12 +282,12 @@ struct RoutineChannelView: View {
                             }
                             ChannelMessageImages(projectID: projectID, message: message)
                             if let form = message.form {
-                                MessageFormView(projectID: projectID, messageID: message.id, form: form, refresh: { await load() }, returnFocus: { composerFocused = true }, screenEnded: message.screenEndedLabel)
+                                MessageFormView(projectID: projectID, messageID: message.id, form: form, refresh: { await load() }, returnFocus: { composerFocused = true }, screenEnded: endedScreen)
                             }
                             if let proposal = message.proposal, proposal.isRoutine || proposal.isDecision {
                                 if proposal.action != "agenda" { proposalActions(message.id, proposal) }
                             }
-                            if let ended = message.screenEndedLabel, message.proposal == nil, message.form == nil || ["pending", "closed"].contains(message.form?.state) {
+                            if let ended = endedScreen, message.form == nil || ["pending", "closed"].contains(message.form?.state) {
                                 HStack {
                                     Spacer()
                                     Text(ended).font(.caption).foregroundStyle(.secondary)

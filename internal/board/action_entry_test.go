@@ -51,7 +51,7 @@ func TestLoginScreenAndConfirmationShareLatestMessage(t *testing.T) {
 			if len(channel.Messages) != 1 {
 				t.Fatal("duplicate request")
 			}
-			_, err = store.PostComputer(project.ID, "Unrelated screen", strings.Repeat("b", 32))
+			_, err = store.PostMain(project.ID, "person", "Any update?", false)
 			if err != nil {
 				t.Fatal(err)
 			}

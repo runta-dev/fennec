@@ -532,13 +532,62 @@ func (s Store) closeStaleForms(project string, channel MainChannel) (bool, error
 		if message.Form != nil && message.Form.State == "pending" && message.Form.Number != 0 {
 			form := message.Form
 			request, requestErr := s.Request(project, form.Number)
-			stale := requestErr == nil && (request.Status == Resolved || request.Status == Review || request.Session != form.Session || form.QuestionID != "" && (!request.Asking() || request.Question == nil || request.Question.ID != form.QuestionID || request.Answer != nil))
+			stale := requestErr == nil && (request.Status == Resolved || request.Status == Review || request.Status == Failed || request.Session != form.Session || form.QuestionID != "" && (!request.Asking() || request.Question == nil || request.Question.ID != form.QuestionID || request.Answer != nil))
 			if stale || errors.Is(requestErr, ErrNotFound) {
 				_, err := s.changeMain(project, func(channel *MainChannel) error {
 					for index := range channel.Messages {
 						current := &channel.Messages[index]
 						if current.ID == message.ID && current.Form != nil && current.Form.State == "pending" {
 							current.Form.State = "closed"
+							channel.Next++
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					return changed, err
+				}
+				changed = true
+				continue
+			}
+		}
+		if message.Proposal != nil && message.Proposal.Decision != nil && message.Proposal.State == ProposalPending && message.Proposal.Decision.Number != 0 {
+			request, requestErr := s.Request(project, message.Proposal.Decision.Number)
+			closeProposal := errors.Is(requestErr, ErrNotFound) || requestErr == nil && (request.Status == Resolved || request.Status == Review || request.Status == Failed)
+			finishComputer := !closeProposal && requestErr == nil && request.Status != NeedsYou && message.Computer != nil && message.Computer.State == "active"
+			if closeProposal || finishComputer {
+				_, err := s.changeMain(project, func(channel *MainChannel) error {
+					for index := range channel.Messages {
+						current := &channel.Messages[index]
+						if current.ID != message.ID {
+							continue
+						}
+						if closeProposal && current.Proposal != nil && current.Proposal.State == ProposalPending {
+							current.Proposal.State = ProposalClosed
+							channel.Next++
+						} else if finishComputer && current.Computer != nil && current.Computer.State == "active" {
+							current.Computer.State = "done"
+							channel.Next++
+						}
+					}
+					return nil
+				})
+				if err != nil {
+					return changed, err
+				}
+				changed = true
+				continue
+			}
+		}
+		if message.Computer != nil && message.Computer.State == "active" && message.Computer.Number != 0 {
+			request, requestErr := s.Request(project, message.Computer.Number)
+			stale := errors.Is(requestErr, ErrNotFound) || requestErr == nil && (request.Status == Resolved || request.Status == Review || request.Status == Failed)
+			if stale {
+				_, err := s.changeMain(project, func(channel *MainChannel) error {
+					for index := range channel.Messages {
+						current := &channel.Messages[index]
+						if current.ID == message.ID && current.Computer != nil && current.Computer.State == "active" {
+							current.Computer.State = "done"
 							channel.Next++
 						}
 					}
