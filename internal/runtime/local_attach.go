@@ -3,6 +3,7 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"golang.org/x/term"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"time"
 )
 
 // SessionReferenceError is only returned after an authoritative identity check.
@@ -105,6 +107,18 @@ func (runtime *LocalRuntime) Attach(ctx context.Context, address, id string, inp
 		originalOutput := output
 		output = detachNotice
 		code, err := run("attach", address)
+		for reattached := 0; err == nil && code == 0 && detachNotice.lost && reattached < maxCoreReattach && ctx.Err() == nil; reattached++ {
+			// The core restarted under the attachment (an hc upgrade, or
+			// `hc server restart`); its holder kept the terminal running.
+			// Attach again once the new core answers instead of ending the view.
+			detachNotice.lost = false
+			terminal, err = runtime.awaitCore(ctx, address, id)
+			if err != nil || terminal.State == "finished" {
+				code, err = 11, nil
+				break
+			}
+			code, err = run("attach", address)
+		}
 		detachNotice.Flush()
 		output = originalOutput
 		if err != nil || code != 11 {
@@ -123,4 +137,29 @@ func (runtime *LocalRuntime) Attach(ctx context.Context, address, id string, inp
 		return code, err
 	}
 	return *terminal.ExitCode, nil
+}
+
+// maxCoreReattach bounds reattaching after core restarts within one Attach, so
+// a core that keeps dropping attachments cannot spin forever.
+const maxCoreReattach = 8
+
+// coreReturnWait is how long a lost attachment waits for the restarted core.
+// Herdr gives a core 15 s to start after an update.
+var coreReturnWait, coreReturnPoll = 20 * time.Second, 250 * time.Millisecond
+
+// awaitCore waits until the core answers for the terminal again.
+func (runtime *LocalRuntime) awaitCore(ctx context.Context, address, id string) (LocalTerminal, error) {
+	deadline := time.Now().Add(coreReturnWait)
+	for {
+		terminal, err := runtime.Terminal(ctx, address, id)
+		var reference SessionReferenceError
+		if err == nil || errors.As(err, &reference) || time.Now().After(deadline) {
+			return terminal, err
+		}
+		select {
+		case <-ctx.Done():
+			return terminal, ctx.Err()
+		case <-time.After(coreReturnPoll):
+		}
+	}
 }

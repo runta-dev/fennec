@@ -38,7 +38,8 @@ on an authorized signed-in client. The reported binary sizes do not imply that
 every user's preparation has the same credential payload.
 
 Contrary to the original issue description, **herdr-core is already downloaded
-by the guest**, from `releases.herdr.dev/core/0.1.18/`, with architecture-specific
+by the guest**, from `releases.herdr.dev/core/<version>/` (the version in
+`desktop/distribution/core-version`), with architecture-specific
 SHA-256 verification. Mac upload size for that binary is zero. Node, fd, Magpie,
 vendor CLIs and npm agent packages likewise download/install on the guest;
 their Mac upload size is zero. Board replication, project-file synchronization

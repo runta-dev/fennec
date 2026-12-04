@@ -15,7 +15,7 @@ func TestHerdrReconcileStartsStoppedCoreOnce(t *testing.T) {
 	os.MkdirAll(bin, 0700)
 	fake := `#!/bin/sh
 case "$1 $2" in
- '--version ') echo 'hc 0.1.18';;
+ '--version ') echo 'hc ` + HerdrCoreVersion + `';;
  'server status') test -f "$HOME/core-running";;
  'server start') echo start >> "$HOME/starts"; touch "$HOME/core-running";;
  'ls --json') test -f "$HOME/core-running";;
@@ -78,7 +78,7 @@ func TestHerdrSelfHealsStaleSocketAndLock(t *testing.T) {
 	fake := `#!/bin/sh
 state="$HOME/.local/state/herdr-core/default"
 case "$1 $2" in
- '--version ') echo 'hc 0.1.18';;
+ '--version ') echo 'hc ` + HerdrCoreVersion + `';;
  'server status') test -f "$HOME/core-running";;
  'server start')
   if [ -e "$state/default.sock" ] || [ -e "$state/core.lock" ]; then

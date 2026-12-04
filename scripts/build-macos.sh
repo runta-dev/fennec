@@ -129,6 +129,14 @@ if [ "${FENNEC_BUILD_DESKTOP:-0}" = 1 ]; then
   # herdr-core for the window's local shell tabs (Fennec's own instance, HC_SESSION=fennec).
   (cd desktop/vendor/herdr-core && PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH" cargo build --release --locked -p herdr-core)
   cp desktop/vendor/herdr-core/target/release/herdr-core "$app/Contents/MacOS/hc"
+  # One herdr-core release everywhere (FEN-930): the bundled core must be the
+  # one desktop/distribution/core-version pins, which the cloud installs too.
+  core_pin=$(tr -d '[:space:]' < desktop/distribution/core-version)
+  bundled_core=$("$app/Contents/MacOS/hc" --version)
+  if [ "$bundled_core" != "hc $core_pin" ]; then
+    echo "bundled herdr-core is '$bundled_core' but desktop/distribution/core-version pins $core_pin; move the submodule and the pin together" >&2
+    exit 1
+  fi
   sign_artifact "$app/Contents/MacOS/hc"
   install -m 755 desktop/fennec-hc-local "$app/Contents/Resources/fennec-hc-local"
   cp desktop/target/release/fennec-desktop "$app/Contents/MacOS/fennec-desktop"
