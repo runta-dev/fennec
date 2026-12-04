@@ -402,36 +402,6 @@ impl FennecWindow {
         cx.notify();
     }
 
-    /// The project details panel's knowledge book (FEN-211): opens the
-    /// current project's knowledge, or goes back to the project when it's
-    /// already showing.
-    fn knowledge_project(&self) -> Option<String> {
-        self.project_id()
-            .or_else(|| self.local_state.last_project.clone())
-            .filter(|id| self.projects.iter().any(|p| &p.id == id))
-    }
-
-    /// Opens that project's knowledge, or goes back to the project when it's
-    /// already showing (the book button and ⌘⇧K, FEN-213).
-    pub(super) fn toggle_knowledge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.knowledge_project() else { return };
-        let route = match self.route {
-            Some(Route::Knowledge(_)) => Route::Project(id),
-            _ => Route::Knowledge(id),
-        };
-        self.go(route, window, cx);
-    }
-
-    /// The book in the project details panel's top row.
-    pub(super) fn knowledge_button(&self, cx: &mut Context<Self>) -> Stateful<Div> {
-        let showing = matches!(self.route, Some(Route::Knowledge(_)));
-        ui::icon_button("side-knowledge", "book")
-            .debug_selector(|| "side-knowledge".into())
-            .when(showing, |d| d.bg(c("f_line")))
-            .when(self.knowledge_project().is_none(), |d| d.opacity(0.45))
-            .on_click(cx.listener(|this, _, window, cx| this.toggle_knowledge(window, cx)))
-    }
-
     /// The sidebar's search field (⌘K), under its top row while shown. It
     /// filters the project list and the shown project's Sessions.
     fn search_field(&self) -> Stateful<Div> {
@@ -470,7 +440,7 @@ impl FennecWindow {
             .map(|p| {
                 let selected = matches!(
                     route,
-                    Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id) | Route::Integrations(id))
+                    Some(Route::Project(id) | Route::Settings(id, _) | Route::Integrations(id))
                         if id == &p.id
                 );
                 let id = p.id.clone();
@@ -775,7 +745,7 @@ impl FennecWindow {
                 let ghost = dragging.as_ref().is_some_and(|(id, _)| id == &p.id);
                 let detail = detail(p);
                 let drag = ProjectDrag { id: p.id.clone(), project: p.clone(), detail: detail.clone(), width };
-                let selected = matches!(&route, Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id) | Route::Integrations(id)) if id == &p.id);
+                let selected = matches!(&route, Some(Route::Project(id) | Route::Settings(id, _) | Route::Integrations(id)) if id == &p.id);
                 let id = p.id.clone();
                 let needs_you = p.needs_you;
                 let unread = self.main_unread(&p.id);

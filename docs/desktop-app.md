@@ -26,7 +26,7 @@ open http://127.0.0.1:5188). Screens and routes in the mockup:
 | `#` | Project: request list beside the open request's thread |
 | `#agent-<id>` | Session: the agent's terminal, plus local shell tabs |
 | `#new-session` | New session dialog |
-| `#settings-<project>-<tab>` | Project settings: General, Execution (the app moved Knowledge to its own page, opened from the book right of search; FEN-211) |
+| `#settings-<project>-<tab>` | Project settings: General, Execution (the Knowledge page FEN-211 added was removed in FEN-916: the knowledge bundle is for agents only) |
 
 ## Layout
 
@@ -90,14 +90,10 @@ project's channel at what was said about it.
 
 - **General**: icon (8 colors, or *Upload image…*; *Remove* returns to the
   initial), name, key, description, repository (`owner/repo`).
-- **Knowledge**: what agents learned in this project, stored as an
+- **Knowledge** is not shown (FEN-916): agents read and write the project's
   [OKF](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
-  bundle. Shown by section (Architecture, Runbooks, Decisions, Glossary, or the
-  folder name made readable), never as file paths. Filters: All, Needs review,
-  Draft, Deprecated. A concept shows its status (Draft, Current, Deprecated),
-  who wrote it, who reviewed it, tags and sources; actions *Mark reviewed*
-  (adds `human:<user>` to `verified`, Draft becomes Current) and
-  *Deprecate*/*Restore*.
+  bundle on the cloud computer, and the owner agent edits it with its
+  `knowledge` tool. No client page, route or HTTP endpoint shows it.
 - **Execution**: *Requests worked on at once* (1–10, default 3), and *Now*: the
   requests holding a slot (with their agent) then the waiting ones in order,
   "*n* of *limit* in progress · *m* waiting". Rows open the thread's session
@@ -157,7 +153,6 @@ The Mac daemon exposes it to the app as the control method `board.call`
 | `POST /v1/projects/{id}/requests/{n}/messages` | Agent or person comment (no new run) |
 | `POST /v1/projects/{id}/requests/{n}/continue` | A person's follow-up: typed into the running session, or starts a new run at once |
 | `PATCH /v1/projects/{id}/requests/{n}` | Resolve, reopen (`status`) |
-| `GET /v1/projects/{id}/knowledge` | Knowledge concepts |
 | `GET /v1/running` | Running and stalled requests, for the scheduler |
 | `GET /v1/agents` | Agents ready on this computer, with their models and reasoning efforts (FEN-145) |
 | `POST /v1/projects/{id}/requests/{n}/release` | Fail a run whose session did not start |

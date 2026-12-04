@@ -2,7 +2,7 @@
 //! with FENNEC_DESKTOP_SHOT=<file.png>, writing `<file.png>.request` makes the
 //! window show what it names (`project:<id>`, `request:<n>` (FEN-316: that
 //! thread of the shown project in the session modal),
-//! `settings:<id>:<general|knowledge|channels>`, `session:<address>`,
+//! `settings:<id>:<general|channels>`, `session:<address>`,
 //! `main[:<id>]` (a project's owner agent channel, FEN-298), `main-session:<n>`
 //! (the home project's channel with that card's session modal open, as a
 //! click on the card does),

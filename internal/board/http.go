@@ -510,42 +510,6 @@ func (s Store) Handler() http.Handler {
 			reply(w, req, err)
 		}
 	})
-	mux.HandleFunc("GET /v1/projects/{id}/knowledge", func(w http.ResponseWriter, r *http.Request) {
-		list, err := s.Knowledge(r.PathValue("id"))
-		reply(w, list, err)
-	})
-	// FEN-483: the Knowledge page reads in pieces. /index[/{offset}] is a
-	// page of light entries; /since/{at} only what changed after a read
-	// that started at {at}; /doc/{doc...} one note's text and history.
-	// Path segments, not a query: the daemon's boardPath refuses "?".
-	index := func(w http.ResponseWriter, r *http.Request, offset string) {
-		n, err := strconv.Atoi(offset)
-		if err != nil || n < 0 {
-			reply(w, nil, ErrInvalid)
-			return
-		}
-		page, err := s.KnowledgeIndex(r.PathValue("id"), n, KnowledgePageSize)
-		reply(w, page, err)
-	}
-	mux.HandleFunc("GET /v1/projects/{id}/knowledge/index", func(w http.ResponseWriter, r *http.Request) {
-		index(w, r, "0")
-	})
-	mux.HandleFunc("GET /v1/projects/{id}/knowledge/index/{offset}", func(w http.ResponseWriter, r *http.Request) {
-		index(w, r, r.PathValue("offset"))
-	})
-	mux.HandleFunc("GET /v1/projects/{id}/knowledge/since/{at}", func(w http.ResponseWriter, r *http.Request) {
-		at, err := strconv.ParseInt(r.PathValue("at"), 10, 64)
-		if err != nil {
-			reply(w, nil, ErrInvalid)
-			return
-		}
-		page, err := s.KnowledgeSince(r.PathValue("id"), at)
-		reply(w, page, err)
-	})
-	mux.HandleFunc("GET /v1/projects/{id}/knowledge/doc/{doc...}", func(w http.ResponseWriter, r *http.Request) {
-		c, err := s.KnowledgeNote(r.PathValue("id"), r.PathValue("doc"))
-		reply(w, c, err)
-	})
 	// FEN-470: the project's agenda (AGENDA.md) and its newest edits, for
 	// the Agenda tab beside the channel.
 	mux.HandleFunc("GET /v1/projects/{id}/agenda", func(w http.ResponseWriter, r *http.Request) {
@@ -560,17 +524,6 @@ func (s Store) Handler() http.Handler {
 		var body struct{ Order []string }
 		if decode(w, r, &body) {
 			c, err := s.ReorderAgendaObjectives(r.PathValue("id"), body.Order)
-			reply(w, c, err)
-		}
-	})
-	// FEN-454: the person edits a knowledge note from the Knowledge page,
-	// the global TASTE (id GLOBAL_TASTE) included. The edit is logged like
-	// an agent's, with its author and reason.
-	mux.HandleFunc("POST /v1/projects/{id}/knowledge/edit", func(w http.ResponseWriter, r *http.Request) {
-		var body struct{ ID, Action, Section, Text, Old, Why, By string }
-		if decode(w, r, &body) {
-			c, _, err := s.EditKnowledge(r.PathValue("id"), KnowledgeEdit{ID: body.ID, Action: body.Action, Section: body.Section,
-				Text: body.Text, Old: body.Old, Why: body.Why, By: body.By})
 			reply(w, c, err)
 		}
 	})

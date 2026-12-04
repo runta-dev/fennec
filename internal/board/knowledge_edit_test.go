@@ -177,7 +177,7 @@ func TestGlobalTaste(t *testing.T) {
 	if _, _, err := s.EditKnowledge(b.ID, KnowledgeEdit{ID: GlobalTasteDoc, Action: KnowledgeCreate, Title: "x", Text: "y", Why: "w"}); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
-	// The person rewrites it from the Knowledge page.
+	// A whole rewrite (the store action FEN-454 added for people).
 	c, ch, err := s.EditKnowledge(b.ID, KnowledgeEdit{ID: GlobalTasteDoc, Action: KnowledgeRewrite, Text: "# Taste\n\n## Wording\n\n- Follow my language\n", Why: "edited in Fennec", By: "human:shiqimei"})
 	if err != nil || !strings.Contains(c.Body, "- Follow my language") || strings.Contains(c.Body, "mark done") || !strings.Contains(ch.Summary, "+ - Follow my language") || !strings.Contains(ch.Summary, "− - May mark done") || ch.Before == "" {
 		t.Fatalf("%+v %+v %v", c, ch, err)

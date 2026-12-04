@@ -387,8 +387,8 @@ const (
 	KnowledgeReplaceSection = "replace_section"
 	KnowledgeSet            = "set"
 	// KnowledgeRewrite replaces a document's whole body, front matter kept.
-	// Only the person does this, from the Knowledge page (FEN-454); agents
-	// make targeted edits.
+	// FEN-454 added it for the person's edits on the Knowledge page, which
+	// FEN-916 removed with its HTTP route; agents make targeted edits.
 	KnowledgeRewrite           = "rewrite"
 	KnowledgeArchiveDone       = "archive_done"
 	KnowledgeReorderObjectives = "reorder_objectives"

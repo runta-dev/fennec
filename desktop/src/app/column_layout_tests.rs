@@ -228,7 +228,7 @@ fn three_panes_without_a_title_bar(cx: &mut TestAppContext) {
     // and the Sessions / Ingestions segment (no longer in a title bar).
     assert_eq!(column.right(), px(1200.0));
     assert_eq!(column.top(), px(0.0));
-    for id in ["side-close", "side-settings", "side-knowledge"] {
+    for id in ["side-close", "side-settings"] {
         let button = cx.debug_bounds(id).expect(id);
         assert!(button.left() >= column.left() && button.top() < px(46.0), "{id} in the pane's top row");
     }

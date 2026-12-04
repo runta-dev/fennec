@@ -33,8 +33,6 @@ var boardPath = regexp.MustCompile(`^/v1/[A-Za-z0-9/_.?=&%-]*$`)
 // that share the link, which took the list 2.3 s instead of 1.1 s (FEN-248).
 var requestList = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/requests(?:\?[A-Za-z0-9_=&%-]+)?$`)
 
-var knowledgeRead = regexp.MustCompile(`^/v1/projects/[A-Za-z0-9_-]+/knowledge/(index(?:/[0-9]+)?|doc/[A-Za-z0-9/_.%-]+)$`)
-
 // boardScript runs one board API call on the cloud computer, the way the
 // desktop app does there (`fennec-terminal board-call`); the body, if any,
 // goes on standard input.
@@ -60,8 +58,8 @@ func boardReadScript(path string) (string, error) {
 }
 
 // Board makes one call to the board on the cloud computer and returns
-// its JSON reply: projects, requests, threads, knowledge (internal/board
-// http.go has the API). Reads retry over a dropped link; changes never
+// its JSON reply: projects, requests, threads, the agenda
+// (internal/board http.go has the API). Reads retry over a dropped link; changes never
 // repeat a call whose outcome is unknown.
 func (s *Sessions) Board(method, path, body string) (out0 string, err error) {
 	defer func() { err = boardError(classify(err)) }()
@@ -70,7 +68,7 @@ func (s *Sessions) Board(method, path, body string) (out0 string, err error) {
 		var raw []byte
 		var err error
 		compressedScript := func(string) (string, error) { return boardReadScript(path) }
-		if path != "/v1/projects" && !requestList.MatchString(path) && !knowledgeRead.MatchString(path) {
+		if path != "/v1/projects" && !requestList.MatchString(path) {
 			raw, _, err = s.runRead(compressedScript)
 		} else {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

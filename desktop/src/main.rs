@@ -143,7 +143,6 @@ mod dispatch_env;
 mod dock_icon;
 mod i18n;
 mod inertia;
-mod knowledge_kept;
 mod local_time;
 mod mermaid;
 mod code_copy;

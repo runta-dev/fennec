@@ -71,8 +71,6 @@ mod agenda_live_tests;
 #[cfg(test)]
 mod load_failure_tests;
 #[cfg(test)]
-mod knowledge_load_tests;
-#[cfg(test)]
 mod column_layout_tests;
 #[cfg(test)]
 mod list_motion_tests;
@@ -105,8 +103,6 @@ pub(crate) enum Route {
     Session(String),
     /// A project's settings, on one of its tabs.
     Settings(String, crate::project_settings::Tab),
-    /// A project's knowledge, opened from the book right of search (FEN-211).
-    Knowledge(String),
     /// A project's integrations, opened from the right pane's plug icon.
     Integrations(String),
 }
@@ -1123,9 +1119,6 @@ impl FennecWindow {
                 let address = rest.map_or_else(|| a.to_owned(), |rest| format!("{a}:{rest}"));
                 self.go(Route::Session(address), window, cx)
             }
-            (Some("knowledge"), Some(id), _) | (Some("settings"), Some(id), Some("knowledge")) => {
-                self.go(Route::Knowledge(id.into()), window, cx)
-            }
             (Some("settings"), Some(id), _) => {
                 self.go(Route::Settings(id.into(), Tab::General), window, cx);
             }
@@ -1522,7 +1515,7 @@ impl FennecWindow {
 
     pub(crate) fn project_id(&self) -> Option<String> {
         match &self.route {
-            Some(Route::Project(id) | Route::Settings(id, _) | Route::Knowledge(id) | Route::Integrations(id)) => Some(id.clone()),
+            Some(Route::Project(id) | Route::Settings(id, _) | Route::Integrations(id)) => Some(id.clone()),
             _ => None,
         }
     }
@@ -1591,7 +1584,7 @@ impl FennecWindow {
                     view.read(cx).detach();
                 }
             }
-            if let Route::Settings(id, _) | Route::Knowledge(id) = &route {
+            if let Route::Settings(id, _) = &route {
                 self.open_settings(id.clone(), window, cx);
             }
             if let Route::Integrations(id) = &route {
@@ -2246,10 +2239,6 @@ impl FennecWindow {
         match a.id() {
             "app.settings" => {
                 self.open_app_settings(window, cx);
-                return;
-            }
-            "app.knowledge" => {
-                self.toggle_knowledge(window, cx);
                 return;
             }
             "tab.new" => {
@@ -3415,12 +3404,6 @@ impl Render for FennecWindow {
                     None => empty(),
                 }
             }
-            Some(Route::Knowledge(id)) => {
-                match self.projects.iter().find(|p| &p.id == id).cloned() {
-                    Some(p) => self.knowledge_page(&p, cx).into_any_element(),
-                    None => empty(),
-                }
-            }
             Some(Route::Integrations(id)) => {
                 match self.projects.iter().find(|p| &p.id == id).cloned() {
                     Some(p) => self.integrations_page(&p, cx).into_any_element(),
@@ -3452,7 +3435,7 @@ impl Render for FennecWindow {
             .line_height(relative(1.45))
             .bg(c("f_card"))
             .text_color(c("f_text"))
-            // Text views (thread messages, knowledge) select through this window-wide layer;
+            // Text views (thread messages) select through this window-wide layer;
             // without it nothing in the window can be selected (THI-169).
             .child(gpui_base::TextSelectionLayer)
             // Trackpad flicks keep gliding after the fingers lift (FEN-205).
@@ -3571,9 +3554,8 @@ impl Render for FennecWindow {
                     cx.stop_propagation();
                     return;
                 }
-                // FEN-675: Esc on Settings, a project's settings or its
-                // knowledge does what their back arrow does, unless a text
-                // field there has the cursor.
+                // FEN-675: Esc on Settings or a project's settings does what
+                // their back arrow does, unless a text field there has the cursor.
                 if k.key == "escape" && (this.escape_page(window, cx) || this.escape_stop(window, cx)) {
                     cx.stop_propagation();
                     return;
@@ -3749,7 +3731,7 @@ fn offline_badge(synced_at: &str, now: u64) -> impl IntoElement {
         .child(text)
 }
 
-/// ⌘C copies the text selected in the window's text views (thread messages, knowledge);
+/// ⌘C copies the text selected in the window's text views (thread messages);
 /// with nothing selected there, the focused input handles it as before.
 fn copy_selected_text(window: &mut Window, cx: &mut App) {
     let text = gpui_base::TextSelection::selected_text(window, cx);

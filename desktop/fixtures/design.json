@@ -123,7 +123,6 @@
     },
     "/v1/projects/website/agenda": {"id": "AGENDA", "type": "Agenda", "title": "AGENDA.md", "fixed": true, "body": "\n# Agenda\n\n## Direction\n\n## Focus\n\n## Routines\n\n## Dirty work\n\n## Not now\n"},
     "/v1/projects/fennec/agenda": {"id": "AGENDA", "type": "Agenda", "title": "AGENDA.md", "fixed": true, "body": "\n# Agenda\n\n## Direction\n\n- Hand work to agents asynchronously: one channel per project, Fennec follows up and asks for review (FEN-38)\n- Proactive: Fennec proposes and keeps its own triggers\n\n## Focus\n\n- Idle CPU of the daemon: 5% → under 1% (now 2.4%, FEN-39)\n- Send latency in the channel: p95 under 200 ms (now 340 ms)\n\n## Routines\n\n- [x] CI on main stays green\n- [ ] Weekly dependency upgrades\n- [ ] Clear the review backlog every morning\n\n## Dirty work\n\n- [ ] Flaky connector cancellation test (FEN-41)\n- [x] Stale knowledge note on billing removed\n\n## Not now\n\n- Switching the model behind Fennec\n"},
-    "/v1/projects/fennec/knowledge": [],
     "/v1/projects/fennec/requests": [
       {
         "agent": "claude",

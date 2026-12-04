@@ -863,7 +863,6 @@ impl FennecWindow {
                                     ("shortcut_project_step", crate::keys::shortcut_pair("project.prev", "project.next")),
                                     ("shortcut_focus", crate::keys::shortcut_pair("focus.next", "focus.prev")),
                                     ("shortcut_close", crate::keys::shortcut("tab.close")),
-                                    ("knowledge", crate::keys::shortcut("app.knowledge")),
                                     ("settings", crate::keys::shortcut("app.settings")),
                                 ]
                                 .into_iter()

@@ -55,7 +55,7 @@ pub(super) enum Target {
     Terminal { session: String, tab: String },
     /// A request card in a project's request list (FEN-5).
     Request { project: String, number: u64 },
-    /// Right-click with text selected in a thread or knowledge page (THI-169).
+    /// Right-click with text selected in a thread (THI-169).
     Text(String),
     /// FEN-366: a channel message (right-click, or its tray's "…").
     Message { id: u64, text: String },
@@ -604,7 +604,7 @@ impl FennecWindow {
         }
         self.projects[pos].archived = archived;
         if archived
-            && matches!(&self.route, Some(Route::Project(p) | Route::Settings(p, _) | Route::Knowledge(p) | Route::Integrations(p)) if p == &id)
+            && matches!(&self.route, Some(Route::Project(p) | Route::Settings(p, _) | Route::Integrations(p)) if p == &id)
         {
             self.settings = Default::default();
             if let Some(home) = self.home_route() {

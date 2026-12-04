@@ -5,10 +5,9 @@ enum ProjectRoute: Hashable {
     case done(String)
     case settings(String)
     case workers(String)
-    case knowledge(String)
     case routines(String)
     case integrations(String)
-    case concept(String, String)
+    case agenda(String)
     case chat(String)
     /// The blank page of a new request for an agent (FEN-110).
     case newRequest(String, AgentKind)
@@ -26,12 +25,9 @@ struct ProjectDestinations: ViewModifier {
             case .done(let project): DoneView(projectID: project, path: $path)
             case .settings(let project): ProjectSettingsView(projectID: project, path: $path)
             case .workers(let project): ProjectWorkersView(projectID: project)
-            case .knowledge(let project): KnowledgeView(projectID: project, path: $path)
             case .routines(let project): RoutinesView(projectID: project)
             case .integrations(let project): IntegrationsView(projectID: project)
-            case let .concept(project, id):
-                if id == "AGENDA" { AgendaView(projectID: project, openThread: { path.append(.thread(project, $0)) }) }
-                else { ConceptView(projectID: project, conceptID: id, path: $path) }
+            case .agenda(let project): AgendaView(projectID: project, openThread: { path.append(.thread(project, $0)) })
             case .chat(let id): ChatView(sessionID: id)
             case let .newRequest(project, agent): NewRequestView(projectID: project, agent: agent, path: $path)
             case .account: AccountView(openAgents: { path.append(.agents) })
@@ -321,8 +317,7 @@ struct ProjectsView: View {
             }
             if let project = projectStore.selected {
                 Section {
-                    Button(L10n.text("desktop.agenda"), systemImage: "list.bullet") { path.append(.concept(project.id, "AGENDA")) }
-                    Button(L10n.text("desktop.knowledge"), systemImage: "book") { path.append(.knowledge(project.id)) }
+                    Button(L10n.text("desktop.agenda"), systemImage: "list.bullet") { path.append(.agenda(project.id)) }
                     Button(L10n.text("desktop.ingestions"), systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { path.append(.routines(project.id)) }
                     Button(L10n.text("desktop.project_settings"), systemImage: "gearshape") { path.append(.settings(project.id)) }
                 }

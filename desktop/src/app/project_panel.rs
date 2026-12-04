@@ -1,5 +1,5 @@
 //! FEN-318: the project page's right pane, the project's details: a top row
-//! with the knowledge book, Integrations, project settings (gear) and close, the Sessions /
+//! with Integrations, project settings (gear) and close, the Sessions /
 //! Ingestions segment (FEN-296 had put it in the window's title bar, which is
 //! gone; since FEN-482 (#791) it stays put and only what is under it
 //! scrolls), then the threads grouped under status labels, with no cards
@@ -40,7 +40,6 @@ impl FennecWindow {
             // click aimed at a tab landed on the list.
             .when(p.sync_status == "offline", |d| d.child(offline_badge(&p.synced_at, sessions::now_ms())))
             .child(div().flex_1())
-            .child(self.knowledge_button(cx))
             .child(
                 ui::icon_button("side-integrations", "integrations")
                     .debug_selector(|| "side-integrations".into())
