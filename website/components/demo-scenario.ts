@@ -11,8 +11,8 @@ export type Task = (typeof tasks)[number];
 // Sessions already running in the cloud when the demo starts, shown in the
 // native panel beside the recorded tasks. The Mac mini and Linux box entries
 // match the worker computers in demo/native-bridge.js (their "in use" lines).
-// "blocked" sessions are waiting on you and show under the native panel's
-// Needs input group.
+// "blocked" sessions are waiting on you and show at the top of the native
+// panel, under Needs input.
 export const backgroundSessions = [
   { agent: "claude", session: "ivy-summit", title: "Approve the App Store release", state: "blocked" },
   { agent: "pi", session: "dune-hollow", title: "Choose a database for the sync service", state: "blocked" },

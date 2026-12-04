@@ -758,8 +758,9 @@ window.renderRuntimes = (rows, message) => {
   text.textContent = message || "[[i18n:ui.no_active_sessions]]";
   feedback.append(text);
   list.hidden = false;
+  // Sessions waiting on you come first.
   const groups = [
-    ['working',"[[i18n:ui.working]]"],['idle',"[[i18n:ui.idle]]"],['blocked',"[[i18n:ui.needs_input]]"],['error',"[[i18n:ui.errored]]"]
+    ['blocked',"[[i18n:ui.needs_input]]"],['working',"[[i18n:ui.working]]"],['idle',"[[i18n:ui.idle]]"],['error',"[[i18n:ui.errored]]"]
   ];
   for (const [group,label] of groups) {
    const members=rows.filter(row=>(row.group || 'unknown')===group);
