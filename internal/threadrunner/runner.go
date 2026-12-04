@@ -153,6 +153,24 @@ func stopped(status string) bool { return status == "done" || status == "idle" }
 // AskUserQuestion or a permission prompt (herdr-core status "blocked").
 func asking(status string) bool { return status == "blocked" }
 
+// screenIdle reports whether a statusless Cursor session's screen shows it is
+// idle with nothing pending.
+func (s Runner) screenIdle(ctx context.Context, r board.Request, session Session) bool {
+	runAgent := r.Agent
+	if len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].Agent != "" {
+		runAgent = r.Runs[len(r.Runs)-1].Agent
+	}
+	if runAgent != "cursor" || session.Address == "" {
+		return false
+	}
+	querier, ok := s.Executor.(Querier)
+	if !ok {
+		return false
+	}
+	screen := readScreen(ctx, querier.Query, session.Address)
+	return screen.readable && !screen.busy && !screen.pending()
+}
+
 type Executor interface {
 	List(context.Context) ([]Session, error)
 	Start(context.Context, board.Project, board.Request, board.Prompt) error
@@ -409,10 +427,18 @@ func (s Runner) step(ctx context.Context) (quiet bool, err error) {
 			// reply` is not running: nothing will move it on by itself. The
 			// idle time counts from the later of delivery and the agent's last
 			// status change, so a prompt that never started a turn stalls too.
-			if r.Status == board.Working && state == "live" && len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "running" && stopped(agents[r.ExecutionSession()]) {
+			agent := agents[r.ExecutionSession()]
+			idleSince := since[r.ExecutionSession()]
+			if r.Status == board.Working && state == "live" && len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "running" && agent == "" && s.screenIdle(ctx, r, sessions[r.ExecutionSession()]) {
+				agent = "idle"
+				if r.Updated.After(idleSince) {
+					idleSince = r.Updated
+				}
+			}
+			if r.Status == board.Working && state == "live" && len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "running" && stopped(agent) {
 				idle := r.Runs[len(r.Runs)-1].Started
-				if at := since[r.ExecutionSession()]; at.After(idle) {
-					idle = at
+				if idleSince.After(idle) {
+					idle = idleSince
 				}
 				if now.Sub(idle) >= stallAfter(apps[r.ExecutionSession()]) {
 					reason := board.StalledFailure
@@ -451,7 +477,7 @@ func (s Runner) step(ctx context.Context) (quiet bool, err error) {
 			// writes. Cursor never reports a status, which Herdr counts as
 			// working until it exits. Updated follows, throttled.
 			if r.Status == board.Working && state == "live" && len(r.Runs) > 0 && r.Runs[len(r.Runs)-1].State == "running" &&
-				(sessions[r.ExecutionSession()].Busy() || agents[r.ExecutionSession()] == "") && now.Sub(r.Updated) >= board.ActivityEvery {
+				(sessions[r.ExecutionSession()].Busy() || agent == "") && now.Sub(r.Updated) >= board.ActivityEvery {
 				_, err := s.Store.Touch(q.Project, r.Number, r.Session)
 				s.report(err)
 			}
