@@ -7,6 +7,9 @@ final class RequestPaginationTests: XCTestCase {
         let store = QueueStore(core: nil)
         var calls: [String] = []
         store.boardCaller = { method, path, _ in
+            if path == "/v1/telemetry/preferences" {
+                return Data("{}".utf8)
+            }
             calls.append("\(method) \(path)")
             if path == "/v1/projects/p/requests?view=mobile&paged=1&done_limit=\(QueueStore.initialDoneLimit)" {
                 return Data(#"""
