@@ -1424,6 +1424,9 @@ func TestPersonaNoteClearsWrappedHighlights(t *testing.T) {
 	if strings.Contains(string(css), ".c5 .wrap>.excl{position:absolute") {
 		t.Fatal(".c5 .wrap>.excl must not be absolutely positioned over highlights")
 	}
+	if !strings.Contains(string(css), ".c5 .wrap>.excl{margin-top:auto;padding-top:16px;font-size:22px;line-height:1.35;color:var(--faint)}") || strings.Contains(string(css), ".ca .excl,.c5 .excl") {
+		t.Fatal(".c5 .wrap>.excl must match .ca .note/.cm.timed .note typography without sharing .ca .excl")
+	}
 	chrome := FindChrome(os.Getenv("HOME"), "")
 	if chrome == "" {
 		t.Skip("no local Chrome for layout assertion")

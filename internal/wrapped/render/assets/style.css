@@ -161,10 +161,10 @@ body.story{background:#111;width:100vw;height:100vh;overflow:hidden;touch-action
 .ca .persona{font-size:120px;font-weight:600;letter-spacing:-4.5px;line-height:1.02;margin-top:0}
 .ca .sty{margin-top:18px;font-size:42px;font-weight:500;letter-spacing:-.6px;line-height:1.35;color:#3a3a3a}
 .ca .kpi{margin-top:36px;font-size:80px;font-weight:600;letter-spacing:-2.5px;line-height:1.1;color:#202020}
-.ca .excl,.c5 .excl{margin-top:16px;font-size:28px;font-weight:500;letter-spacing:-.3px;line-height:1.35;color:var(--muted)}
+.ca .excl{margin-top:16px;font-size:28px;font-weight:500;letter-spacing:-.3px;line-height:1.35;color:var(--muted)}
 .c5 .wrap{display:flex;flex-direction:column;padding-bottom:148px}
 .story .c5 .wrap{padding-bottom:188px}
-.c5 .wrap>.excl{margin-top:auto;padding-top:16px}
+.c5 .wrap>.excl{margin-top:auto;padding-top:16px;font-size:22px;line-height:1.35;color:var(--faint)}
 .ca .panel{margin-top:44px;border:1px solid var(--border);border-radius:28px;background:var(--soft);padding:8px 32px}
 .ca .ag{display:flex;gap:20px;align-items:flex-start;padding:18px 0;border-top:1px solid var(--border)}
 .ca .ag:first-child{border-top:0}
@@ -382,7 +382,7 @@ body.single .start{position:static;width:1080px;height:1920px;inset:auto}
 
 /* persona: larger fox (~1.5x), tighter stack so title, bars and highlights still fit one screen */
 .c5{--persona-font:"Bricolage Grotesque","SF Pro","SF Pro Display",-apple-system,BlinkMacSystemFont,"Inter","Helvetica Neue",Arial,sans-serif}
-.c5 .art{width:440px;height:440px;margin:12px auto 0;flex:none}
+.c5 .art{width:460px;height:460px;margin:12px auto 0;flex:none}
 .c5 .lede{margin-top:10px;font-size:42px}
 .c5 .pre-lede{display:none}
 .c5 .h{margin-top:4px;font-size:112px;letter-spacing:-4.5px}
