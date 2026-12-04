@@ -1185,6 +1185,7 @@ fn agenda_bars() -> Div {
 #[cfg(test)]
 mod tests {
     use super::{blocks, shown_body, Block};
+    use crate::board;
 
     #[gpui::test]
     fn archive_collapse_endpoint_matches_the_committed_layout(cx: &mut gpui::TestAppContext) {
