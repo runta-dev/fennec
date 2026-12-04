@@ -7,6 +7,11 @@ const elements=new Map();
 function element(key){if(!elements.has(key))elements.set(key,{hidden:false,disabled:false,textContent:'',attributes:{},classList:{add(){},remove(){},toggle(){}},setAttribute(name,value){this.attributes[name]=value},removeAttribute(name){delete this.attributes[name]},replaceChildren(){}});return elements.get(key);}
 const actions=[];
 const context=vm.createContext({window:{renderAgents(){},renderBilling(){}},authorized:false,selfHosted:false,sessionListConnecting:true,visibleSessionCount:0,detectedAgents:[],routeResults:new Map(),takeoverAgents:new Set(),activeTakeoverAgents:new Set(),takeoverChanging:false,gatewayModels:[],localGatewayModels:new Map(),localGatewayPending:new Set(),nativeModelStates:new Map(),nativeAccountStates:new Map(),nativeAccountPending:new Set(),nativeModelRequests:new Map(),modelSaving:false,userMenu:{hidden:false},tab:x=>actions.push('tab:'+x),send:x=>actions.push(x),document:{createElement:()=>({textContent:"",classList:{toggle(){}}}),querySelector:element,querySelectorAll:selector=>selector==='.login'?[element('.header-login')]:selector.split(',').map(part=>element(part.trim()))}});
+context.expandedProviders=new Set();
+context.clearTimeout=clearTimeout;
+context.translate=value=>value;
+vm.runInContext(fs.readFileSync('native/macos/UI/providers.js','utf8'),context);
+vm.runInContext("providerManagement={providers:[{id:'codex'}]}; providerEditors.set('codex',{}); expandedProviders.add('codex'); const pendingFlow={stopped:false}; providerFlows.add(pendingFlow);",context);
 {
  const start=source.indexOf('function renderAccountMenu()');const end=source.indexOf('\n}',start)+2;
  vm.runInContext(source.slice(start,end),context);
@@ -29,6 +34,10 @@ assert.equal(element('.header-login').attributes['data-i18n'],undefined,'user id
 assert.equal(element('#session-signin').hidden,true);
 assert.equal(element('.header-login').disabled,false);
 context.window.renderSignedOut();
+assert.equal(vm.runInContext('providerManagement',context),null,'sign out clears the provider catalog');
+assert.equal(vm.runInContext('providerEditors.size',context),0,'sign out clears account editors');
+assert.equal(vm.runInContext('pendingFlow.stopped',context),true,'sign out stops provider sign-in polling');
+assert.equal(context.expandedProviders.size,0,'sign out clears expanded provider rows');
 assert.equal(element('#app-footer').hidden,true,'sign out hides the iOS link again');
 assert.equal(element('#session-signin').hidden,false);
 assert.equal(element('#runtime-panel').hidden,true);
