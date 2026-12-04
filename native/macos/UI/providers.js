@@ -8,6 +8,19 @@ const providerEditors = new Map();
 const providerFlows = new Set();
 const providerText = key => translate(`[[i18n:ui.${key}]]`);
 
+document.querySelector('#magpie-panel').onclick = () => {
+  const button = document.querySelector('#magpie-panel');
+  button.disabled = true;
+  button.querySelector('span').textContent = providerText('magpie_panel_opening');
+  send('open-magpie-panel');
+};
+
+window.renderMagpiePanelResult = opened => {
+  const button = document.querySelector('#magpie-panel');
+  button.disabled = false;
+  button.querySelector('span').textContent = opened ? 'Magpie' : providerText('magpie_panel_retry');
+};
+
 function providerRequest(path, body) {
   return new Promise((resolve, reject) => {
     const id = String(++providerRequestSequence);
@@ -41,9 +54,6 @@ function resetProviderManagement() {
     pending.reject(new Error(providerText('providers_unavailable')));
   }
   providerRequests.clear();
-  document.querySelector('#provider-connect').replaceChildren();
-  delete document.querySelector('#provider-connect').dataset.editing;
-  document.querySelector('#provider-connect').hidden = true;
 }
 
 function providerUsageKey(provider) {
@@ -73,7 +83,6 @@ async function loadProviderManagement() {
       if (!editor.dataset.editing) providerEditors.delete(key);
     }
     window.renderProviders(providerUsage || {providers:[]});
-    renderProviderConnect();
   } catch {
     if (generation !== providerManagementGeneration) return;
     const status = document.querySelector('#providers-status');
@@ -287,7 +296,6 @@ async function providerFollowSignIn(box, initial) {
         providerManagementRevision++;
         const parent = box.closest('.provider-management');
         if (parent) delete parent.dataset.editing;
-        delete document.querySelector('#provider-connect').dataset.editing;
         await loadProviderManagement();
         send('load-providers');
         send('refresh');
@@ -316,33 +324,4 @@ async function providerFollowSignIn(box, initial) {
   } catch {
     if (!flow.stopped && generation === providerManagementGeneration) providerMessage(box, providerText('provider_action_failed'));
   } finally { providerFlows.delete(flow); }
-}
-
-function renderProviderConnect() {
-  const container = document.querySelector('#provider-connect');
-  if (container.dataset.editing) return;
-  container.hidden = false;
-  container.replaceChildren();
-  const choices = new Map([['codex','Codex'], ['claude','Claude Code'], ['gemini','Gemini']]);
-  for (const id of providerManagement?.onPlugins || []) choices.delete(id);
-  for (const plugin of providerManagement?.plugins || []) {
-    if (plugin.methods?.length) choices.set(plugin.id, plugin.name);
-  }
-  const add = providerButton('provider_add_account', () => {
-    const select = document.createElement('select');
-    select.setAttribute('aria-label', providerText('providers'));
-    for (const [id, name] of choices) {
-      const option = document.createElement('option'); option.value = id; option.textContent = name; select.append(option);
-    }
-    const form = document.createElement('div'); form.className = 'provider-management';
-    form.append(select, providerButton('sign_in', () => providerSignIn(form, select.value)), providerButton('cancel', () => {
-      if (form.querySelector('.provider-signin')) return;
-      delete container.dataset.editing;
-      renderProviderConnect();
-    }));
-    container.replaceChildren(form);
-    container.dataset.editing = 'true';
-  });
-  add.className = 'agent-head provider-add';
-  container.append(add);
 }

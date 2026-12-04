@@ -53,7 +53,7 @@ func TestPanelAuthenticationForwardingAndDisable(t *testing.T) {
 	get(http.DefaultClient, origin, 403)
 	jar, _ := cookiejar.New(nil)
 	client := &http.Client{Jar: jar}
-	if got := get(client, link, 200); got != "GET /?view=agents" {
+	if got := get(client, link, 200); got != "GET /?view=providers" {
 		t.Fatal(got)
 	}
 	if got := get(client, origin+"/events?q=1", 200); got != "GET /events?q=1" {

@@ -107,7 +107,7 @@ func (s *Local) URL(ctx context.Context, dial func(context.Context) (net.Conn, e
 			if r.URL.Path == "/" && r.URL.Query().Get("fennec_access") == key {
 				w.Header().Set("Cache-Control", "no-store")
 				http.SetCookie(w, &http.Cookie{Name: "fennec_magpie", Value: key, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode})
-				http.Redirect(w, r, "/?view=agents", http.StatusSeeOther)
+				http.Redirect(w, r, "/?view=providers", http.StatusSeeOther)
 				return
 			}
 			// Cross-site OAuth navigation omits the Strict panel cookie. The

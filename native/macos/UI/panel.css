@@ -875,7 +875,5 @@ nav button{padding:3px 7px}
 .provider-form label{display:flex;flex:1;flex-direction:column;gap:5px;font-size:12px}
 .provider-form input,.provider-form select{width:100%;min-width:0;box-sizing:border-box}
 .provider-management select,.provider-form input{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 7px}
-#provider-connect{border-top:1px solid var(--line)}
-#provider-connect>.provider-management{padding:12px}
-.provider-add{width:100%;border:0;background:transparent;border-radius:0;text-align:left;color:var(--muted)}
+.providers-head{padding:12px 13px 8px;margin:0;border-bottom:1px solid var(--line)}
 .provider-signin{padding:8px 0}
