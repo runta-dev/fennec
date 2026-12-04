@@ -140,6 +140,7 @@ type ReviewItem struct {
 
 // MainChannel is the channel as clients read it.
 type MainChannel struct {
+	SignInNoticed  *bool                    `json:"sign_in_noticed,omitempty"`
 	TelemetryID    string                   `json:"telemetry_id,omitempty"`
 	Messages       []MainMessage            `json:"messages"`
 	NeedsFollowups map[string]NeedsFollowup `json:"needs_followups,omitempty"`
@@ -580,6 +581,22 @@ func (s Store) SetMainWorking(project string, working bool) error {
 		if !working {
 			c.InFlight = nil
 		}
+		return nil
+	})
+	return err
+}
+
+func (s Store) SetMainModelAvailable(project string) error {
+	channel, err := s.Main(project)
+	if err != nil {
+		return err
+	}
+	if channel.SignInNoticed != nil && !*channel.SignInNoticed {
+		return nil
+	}
+	_, err = s.changeMain(project, func(channel *MainChannel) error {
+		noticed := false
+		channel.SignInNoticed = &noticed
 		return nil
 	})
 	return err

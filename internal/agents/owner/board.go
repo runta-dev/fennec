@@ -47,6 +47,7 @@ type ChannelBoard interface {
 	TakeMainThrough(project string, id int, working bool) ([]board.MainMessage, error)
 	ReleaseMain(project string, handled, through int) error
 	SetMainWorking(project string, working bool) error
+	SetMainModelAvailable(project string) error
 	PostMain(project, author, body string, agent bool) (board.MainMessage, error)
 	PostMainReply(project string, r board.MainReply) (board.MainMessage, error)
 	MainAttachment(project, id string) (board.Attachment, error)

@@ -266,6 +266,10 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 		}
 
 		if targetIdx < 0 {
+			if r.Notice == MainSignInNotice {
+				noticed := true
+				c.SignInNoticed = &noticed
+			}
 			m = MainMessage{Traces: slices.Clone(r.Traces), ID: c.Next, Author: "owner", Agent: true, Notify: r.Notify, Body: body, Notice: r.Notice, At: now, Previews: slices.Clone(r.Previews),
 				Reviews: reviews, ReplyTo: slices.Clone(r.ReplyTo), ReviewItems: anchors, Watchers: slices.Clone(r.Watchers), Model: r.Model}
 			c.Next++

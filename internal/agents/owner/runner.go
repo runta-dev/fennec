@@ -382,15 +382,12 @@ func (r Runner) start(ctx context.Context, project string, c board.MainChannel, 
 	return runDone{project: project, through: through, unavailable: err, traces: traces.snapshot()}
 }
 
-// noteNoModel posts the sign-in notice when no model can answer, once
-// until the owner agent next replies: a retry does not repeat it, and a
-// restarted runner finds it already in the channel.
 func (r Runner) noteNoModel(project string, traces []telemetry.Trace) {
 	c, err := r.Store.Main(project)
 	if err != nil {
 		return
 	}
-	if noModelNoticed(c.Messages) {
+	if !board.HasPersonMessage(c.MainPending()) || noModelNoticed(c) {
 		return
 	}
 	started := time.Now()
@@ -405,19 +402,17 @@ func (r Runner) noteNoModel(project string, traces []telemetry.Trace) {
 	}
 }
 
-// noModelNoticed reports whether the sign-in notice is in the channel since
-// the owner agent's last reply.
-func noModelNoticed(messages []board.MainMessage) bool {
-	for i := len(messages) - 1; i >= 0; i-- {
-		m := messages[i]
+func noModelNoticed(channel board.MainChannel) bool {
+	if channel.SignInNoticed != nil {
+		return *channel.SignInNoticed
+	}
+	for i := len(channel.Messages) - 1; i >= 0; i-- {
+		m := channel.Messages[i]
 		if !m.Agent || m.Author != "owner" || m.System {
 			continue
 		}
 		if m.Notice == board.MainSignInNotice {
 			return true
-		}
-		if m.Notice == "" {
-			return false
 		}
 	}
 	return false
