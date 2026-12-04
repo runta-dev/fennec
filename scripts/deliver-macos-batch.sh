@@ -30,9 +30,15 @@ repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 mkdir -p "$state"
 exec 9>"$state/lock"
 flock -n 9 || exit 75
-ssh_mac() { timeout "$1" ssh -o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none "$mac" "$2"; }
-ssh_worker() { timeout "$1" ssh -o BatchMode=yes -o ConnectTimeout=15 -o ControlMaster=no -o ControlPath=none "$worker" "$2"; }
-log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >&2; }
+ssh_mac() { timeout "$1" ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=no -o ControlPath=none "$mac" "$2"; }
+ssh_worker() { timeout "$1" ssh -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -o ControlMaster=no -o ControlPath=none "$worker" "$2"; }
+log() {
+  at=$(TZ=Asia/Singapore date +%Y-%m-%dT%H:%M:%S%:z)
+  printf '%s %s\n' "$at" "$*" >&2
+  jq -cn --arg at "$at" --arg sha "${sha:-}" --arg message "$*" \
+    '{at:$at,source_sha:$sha,message:$message}' > "$state/progress.tmp"
+  mv "$state/progress.tmp" "$state/progress.json"
+}
 
 ready=$(ssh_worker 60 's=$HOME/.cache/fennec-dev-install; t=$(ls -td "$s"/tools/*/dev-build-ready 2>/dev/null | head -n 1); [ -n "$t" ] || exit 75; "$t" --state "$s" --repo "${FENNEC_DEV_SOURCE_REPO:-$HOME/repos/runta-dev/fennec}"') || {
   log "could not read the newest package from $worker"
@@ -47,10 +53,12 @@ case "$build_id" in *[!A-Za-z0-9_.-]*|'') log "bad build id"; exit 2 ;; esac
 case "$sha" in *[!0-9a-f]*) log "bad sha"; exit 2 ;; esac
 [ "${#sha}" = 40 ] || { log "bad sha"; exit 2; }
 case "$app" in *[!A-Za-z0-9_./-]*|'') log "bad artifact path"; exit 2 ;; esac
+printf '%s\n' "$ready" > "$state/ready.tmp"
+mv "$state/ready.tmp" "$state/ready.json"
 [ "$(cat "$state/delivered-sha" 2>/dev/null || true)" != "$sha" ] || exit 0
 # A package whose installation failed twice waits for the next one.
 failures=$(cat "$state/failures-$sha" 2>/dev/null || echo 0)
-[ "$failures" -lt 2 ] || exit 0
+[ "$failures" -lt 2 ] || { log "installation failed twice for $sha; waiting for a newer package"; exit 0; }
 
 git -C "$repo" fetch --quiet origin main
 record() {
@@ -124,7 +132,13 @@ if [ -d '$target' ]; then rm -rf '$target.block'; else mv '$target.block' '$targ
         direct=1
         log "tailnet block transfer and verification finished in $(( $(date +%s) - transfer_start )) seconds: $sha"
       else
-        log "block transfer failed; falling back to file delta: $sha"
+        transfer_status=$?
+        case "$transfer_status" in
+          255|124|137)
+            log "block transfer connection failed (exit $transfer_status); retrying on the next tick: $sha"
+            exit 75 ;;
+        esac
+        log "block reconstruction failed (exit $transfer_status); falling back to file delta: $sha"
         ssh_mac 60 "rm -rf '$target.block'" || true
       fi
     fi
@@ -168,6 +182,12 @@ if [ -d '$target' ]; then rm -rf '$target.direct'; else mv '$target.direct' '$ta
     direct=1
     log "tailnet SSH transfer finished in $(( $(date +%s) - transfer_start )) seconds: $sha"
   else
+    transfer_status=$?
+    case "$transfer_status" in
+      255|124|137)
+        log "direct transfer connection failed (exit $transfer_status); retrying on the next tick: $sha"
+        exit 75 ;;
+    esac
     log "direct SSH transfer failed; falling back to relay: $sha"
     ssh_mac 60 "rm -rf '$target.direct'" || true
   fi
@@ -225,11 +245,13 @@ mv '$target.part' '$target'" || {
 }
 fi
 # Keep the newest three delivered packages on the MacBook.
+log "package verified; pruning old packages before installation: $sha"
 ssh_mac 60 "ls -dt '$dest'/*-desktop1 '$dest'/*.part 2>/dev/null" | grep -vxF "$target" | grep -E "^$dest/[0-9a-f]{40}-desktop1(\.part)?$" |
   awk -v t="$target" '/\.part$/ { print; next } ++n > 2 { print }' | while read -r old; do
     ssh_mac 120 "rm -rf '$old'" || true
   done
 install_log=/tmp/fennec-dev-install-batch-$(printf '%s' "$sha" | cut -c1-12).log
+log "installing $sha; MacBook log: $install_log"
 ssh_mac 60 "cd ~/repos/runta-dev/fennec-delivery && FENNEC_BUILD_DESKTOP=1 FENNEC_DEV_BACKGROUND=1 FENNEC_DEV_REUSE_ONLY=1 FENNEC_DEV_ARTIFACT_DIR=$dest nohup scripts/dev-install-mac.sh --tag batch $sha > $install_log 2>&1 < /dev/null & echo started" >/dev/null || {
   # The install restarts the app, which drops the relay and can cut this call
   # after the installer started; carry on to the wait when its log exists.
@@ -254,6 +276,7 @@ case "$result" in
     log "install of $build_id failed: $result"
     exit 0 ;;
 esac
+log "installer finished; verifying installed commit and version: $sha"
 installed=$(ssh_mac 60 'cat ~/.cache/fennec-dev-install/installed-commit') || exit 75
 version=$(ssh_mac 60 'defaults read /Applications/Fennec.app/Contents/Info.plist CFBundleShortVersionString') || exit 75
 git -C "$repo" merge-base --is-ancestor "$sha" "$installed" || {

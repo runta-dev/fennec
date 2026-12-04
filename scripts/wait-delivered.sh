@@ -15,14 +15,49 @@
 # costs nothing on Jarvis or the MacBook.
 set -eu
 want=$(git rev-parse --verify "${1:?usage: wait-delivered.sh <commit> [timeout]}^{commit}")
-ledger=${FENNEC_DELIVERY_STATE:-$HOME/.cache/fennec-delivery}/deliveries.jsonl
-deadline=$(( $(date +%s) + ${2:-1800} ))
+state=${FENNEC_DELIVERY_STATE:-$HOME/.cache/fennec-delivery}
+ledger=$state/deliveries.jsonl
+limit=${2:-1800}
+case "$limit" in ''|*[!0-9]*) echo 'timeout must be a nonnegative number of seconds' >&2; exit 2 ;; esac
+started=$(date +%s)
+deadline=$((started + limit))
+next_progress=0
+progress() {
+  printf 'WAITING %s elapsed=%ss timeout=%ss\n' "$want" "$(( $(date +%s) - started ))" "$limit" >&2
+  ready_sha=$(jq -r '.source_sha // empty' "$state/ready.json" 2>/dev/null || true)
+  if [ -n "$ready_sha" ] && git merge-base --is-ancestor "$want" "$ready_sha" 2>/dev/null; then
+    printf 'stage=delivery: package %s is published; awaiting verified installation receipt\n' "$ready_sha" >&2
+  else
+    printf 'stage=build-or-discovery: no locally known published package contains this commit; latest package=%s\n' "${ready_sha:-unknown}" >&2
+  fi
+  if [ -s "$state/progress.json" ]; then
+    jq -r '"delivery: \(.message) [sha=\(.source_sha), updated=\(.at)]"' "$state/progress.json" >&2 || true
+  fi
+  for unit in fennec-macos-batch.service fennec-macos-delivery.service; do
+    budget=$((deadline - $(date +%s)))
+    [ "$budget" -gt 0 ] || break
+    [ "$budget" -le 2 ] || budget=2
+    printf '%s: ' "$unit" >&2
+    timeout "$budget" systemctl show "$unit" -p ActiveState -p SubState --value 2>/dev/null | tr '\n' ' ' >&2 || true
+    printf '\n' >&2
+    budget=$((deadline - $(date +%s)))
+    [ "$budget" -gt 0 ] || break
+    [ "$budget" -le 2 ] || budget=2
+    TZ=Asia/Singapore timeout "$budget" journalctl -u "$unit" -n 3 --no-pager -o short-iso 2>/dev/null >&2 || true
+  done
+}
 while :; do
   if [ -s "$ledger" ]; then
-    git fetch --quiet origin main 2>/dev/null || true
     line=$(tail -n 50 "$ledger" | tac | while read -r entry; do
       installed=$(printf '%s' "$entry" | jq -r '.installed_sha // empty')
       [ -n "$installed" ] || continue
+      if ! git cat-file -e "$installed^{commit}" 2>/dev/null; then
+        remaining=$((deadline - $(date +%s)))
+        if [ "$remaining" -gt 0 ]; then
+          [ "$remaining" -le 10 ] || remaining=10
+          timeout "$remaining" git fetch --quiet origin main 2>/dev/null || true
+        fi
+      fi
       if git merge-base --is-ancestor "$want" "$installed" 2>/dev/null; then
         printf '%s' "$entry" | jq -r '"DELIVERED \(.installed_sha) \(.version) \(.installed_at) \(.build_id)"'
         break
@@ -34,8 +69,16 @@ while :; do
     fi
   fi
   if [ "$(date +%s)" -ge "$deadline" ]; then
-    echo "WAITING: no delivered package contains $want yet"
+    progress
+    echo "WAITING: timeout; no delivered receipt contains $want (ledger: $ledger). Stage evidence above; still working, exit 75." >&2
     exit 75
   fi
-  sleep 15
+  if [ "$(date +%s)" -ge "$next_progress" ]; then
+    progress
+    next_progress=$(( $(date +%s) + 60 ))
+  fi
+  remaining=$((deadline - $(date +%s)))
+  [ "$remaining" -gt 0 ] || continue
+  [ "$remaining" -le 15 ] || remaining=15
+  sleep "$remaining"
 done
