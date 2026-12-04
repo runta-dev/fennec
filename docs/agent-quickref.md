@@ -8,6 +8,7 @@ Verified against repository sources on 2026-12-04 (UTC+8), for FEN-852. Read roo
 - Packages belong to the shared main batch (`scripts/run-macos-batch-cloud.sh`, `scripts/run-macos-batch.sh`); Mac delivery uses `scripts/deliver-macos-batch.sh` and `scripts/wait-delivered.sh <sha>`, while iOS goes to TestFlight; no agent-side screenshot acceptance (FEN-847, root `AGENTS.md`). Documentation alone needs no app install.
 - Complete tests run nightly at 02:30 (UTC+8), via `.github/workflows/nightly-tests.yml`; main pushes have no test/compile gate, so absence of a run is not green CI. Do not dispatch nightly to close an ordinary development thread.
 - Edit and use Git on Linux/cloud; native macOS, Desktop, signing and iOS/Xcode work goes to Jarvis (`shiqis-jarvis`). Heavy commands below are references for batch/nightly or explicitly requested diagnostics: invoke through `fennec-terminal build-exec --platform linux|macos|any -- <command>`, choosing one platform, and retain script-level build-pool locks; exit 75 means wait, not bypass admission.
+- Long validation: inside `build-exec`, use `bash scripts/long-verify.sh -- command args...`; for iOS reproduction use `bash scripts/verify-ios.sh <owned-simulator-uuid> -only-testing:Target/Class` (shared CI signing/internal DerivedData). Deadlines, stages, stacks and completion events: [long validation](long-validation.md) (FEN-860).
 
 ## Module map
 

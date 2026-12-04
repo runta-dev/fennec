@@ -6,7 +6,8 @@ export FENNEC_TEST_MODE=1
 export GOMAXPROCS="${GOMAXPROCS:-2}"
 export GOFLAGS="${GOFLAGS:--p=2}"
 . ./scripts/macos-ci-cache.sh
-output="$cache_root/ios"
+. ./scripts/ios-validation-settings.sh
+output="$ios_validation_root"
 mkdir -p "$output"
 export FENNEC_DEV_STORAGE_DIR="$output"
 . ./scripts/macos-build-pool.sh
@@ -16,7 +17,7 @@ pool_acquire
 trap 'result=$?; pool_event "finished:$result"' EXIT
 command -v gomobile >/dev/null || go install golang.org/x/mobile/cmd/gomobile
 command -v gobind >/dev/null || go install golang.org/x/mobile/cmd/gobind
-make ios
+bash scripts/long-verify.sh --startup 30m --total 40m -- make ios
 device=$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name == "Fennec Nightly Tests")][0].udid // empty')
 if [ -z "$device" ]; then
   device_type="${FENNEC_NIGHTLY_DEVICE_TYPE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}"
@@ -37,14 +38,6 @@ xcrun simctl erase "$device"
 # the result bundle still keeps each test's logs.
 # The performance suites belong to scripts/ios-perf-guard, which runs them
 # with its own fixture in /tmp/fennec-ios-perf (owned by that user, 0700).
-bash scripts/with-ios-simulator.sh "$device" xcodebuild \
-  -project ios/Fennec.xcodeproj -scheme Fennec \
-  -destination "platform=iOS Simulator,id=$device" \
-  -derivedDataPath "$output/DerivedData" \
-  -resultBundlePath "$output/$(date +%Y%m%d-%H%M%S)-$$.xcresult" \
-  -parallel-testing-enabled NO -jobs 4 \
-  -skipPackagePluginValidation -skipMacroValidation \
+bash scripts/verify-ios.sh "$device" \
   -skip-testing:FennecTests/IOSPerformanceBenchmarkTests \
-  -skip-testing:FennecUITests/IOSLaunchPerformanceUITests \
-  -collect-test-diagnostics never \
-  test
+  -skip-testing:FennecUITests/IOSLaunchPerformanceUITests
