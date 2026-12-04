@@ -222,16 +222,24 @@ final class ReviewDemoUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: "privacy-policy").firstMatch
     }
 
-    private func assertSafariOpensPrivacyPolicy() {
+    private func assertSafariOpensPrivacyPolicy(site: String = "runfennec.com") {
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         XCTAssertTrue(safari.wait(for: .runningForeground, timeout: 15))
-        // Safari's own address bar shows the privacy policy's site. The page
-        // body is in Safari's web content process, which XCTest on CI often
-        // cannot read ("failure to get hierarchy for remote element") even
-        // when the page has loaded, so it is not required (FEN-828).
-        let site = NSPredicate(format: "label CONTAINS[c] 'runfennec.com' OR value CONTAINS[c] 'runfennec.com'")
-        let address = safari.descendants(matching: .any).matching(site).firstMatch
-        XCTAssertTrue(address.waitForExistence(timeout: 30), "Safari did not open runfennec.com")
+        // Safari's address bar (TextField "TabBarItemTitle", label "Address")
+        // shows the site's host. Only that field is checked: the page body is
+        // in Safari's web content process, which XCTest on CI often cannot
+        // read even when the page has loaded (FEN-828).
+        let address = safari.textFields["TabBarItemTitle"]
+        let showsSite = NSPredicate(format: "value CONTAINS[c] %@", site)
+        let matched = XCTNSPredicateExpectation(predicate: showsSite, object: address)
+        let found = XCTWaiter().wait(for: [matched], timeout: 30) == .completed
+        let seen = address.exists ? "type=\(address.elementType.rawValue) id=\(address.identifier) label=\(address.label) value=\(String(describing: address.value))" : "no address bar"
+        print("Safari address bar: \(seen)")
+        let note = XCTAttachment(string: seen)
+        note.name = "Safari-Address-Bar"
+        note.lifetime = .keepAlways
+        add(note)
+        XCTAssertTrue(found, "Safari's address bar does not show \(site): \(seen)")
         _ = safari.staticTexts["Privacy Policy"].firstMatch.waitForExistence(timeout: 10)
         attach(safari, "Privacy-Policy-Safari")
     }
