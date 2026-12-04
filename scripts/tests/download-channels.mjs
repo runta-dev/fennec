@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import worker, { clientKey, DOWNLOAD_LIMITS, downloadBudget } from '../../website/deploy/worker.js';
-import { PushLimiter } from '../../website/deploy/push.js';
+import { costOf, DownloadLimiter, PRICES, resetGuard, UsageMeter } from '../../website/deploy/cost-guard.js';
 
 test('update metadata uses the stable R2 pointer and version-pinned checksums', async () => {
   const reads = [];
@@ -129,7 +129,7 @@ function limiterNamespace() {
           get: async k => data.get(k), put: async (k, v) => { data.set(k, v); },
           setAlarm: async () => {}, deleteAll: async () => { data.clear(); },
         };
-        const limiter = new PushLimiter({ storage });
+        const limiter = new DownloadLimiter({ storage });
         objects.set(id, { fetch: (url, init) => limiter.fetch(new Request(url, init)) });
       }
       return objects.get(id);
@@ -141,7 +141,7 @@ function fileEnv() {
   const reads = [];
   return {
     reads,
-    PUSH_LIMITER: limiterNamespace(),
+    DOWNLOAD_LIMITER: limiterNamespace(),
     RELEASES: {
       async get(key) {
         reads.push(key);
@@ -175,6 +175,7 @@ test('IPv6 callers count by their /64', () => {
 });
 
 test('over a budget a caller gets 429 with retry-after and R2 is not read', async () => {
+  resetGuard();
   const env = fileEnv();
   const path = 'fennec/v0.5.39/Fennec-0.5.39-macos-arm64.zip';
   for (let i = 0; i < DOWNLOAD_LIMITS.file; i++) {
@@ -192,10 +193,11 @@ test('over a budget a caller gets 429 with retry-after and R2 is not read', asyn
   assert.equal((await worker.fetch(get('fennec/v0.5.39/fennec-terminal-linux-amd64.gz'), env)).status, 200);
   assert.equal((await worker.fetch(get(path, '198.51.100.9'), env)).status, 200);
   // Keys are hashes, never the address.
-  assert.ok(env.PUSH_LIMITER.names.every(n => /^[0-9a-f]{64}$/.test(n)));
+  assert.ok(env.DOWNLOAD_LIMITER.names.every(n => /^[0-9a-f]{64}$/.test(n)));
 });
 
 test('the meta budget limits update checks and redirects', async () => {
+  resetGuard();
   const env = fileEnv();
   for (let i = 0; i < DOWNLOAD_LIMITS.meta; i++) {
     assert.notEqual((await worker.fetch(get(i % 2 ? 'fennec/latest.json' : 'fennec/latest'), env)).status, 429);
@@ -207,8 +209,131 @@ test('the meta budget limits update checks and redirects', async () => {
 
 test('a missing or failing limiter never blocks a download', async () => {
   const env = fileEnv();
-  delete env.PUSH_LIMITER;
+  delete env.DOWNLOAD_LIMITER;
   assert.equal((await worker.fetch(get('fennec/latest.json'), env)).status, 200);
-  env.PUSH_LIMITER = { idFromName: n => n, get: () => ({ fetch: async () => { throw new Error('limiter down'); } }) };
+  env.DOWNLOAD_LIMITER = { idFromName: n => n, get: () => ({ fetch: async () => { throw new Error('limiter down'); } }) };
   assert.equal((await worker.fetch(get('fennec/v0.5.39/Fennec-0.5.39-macos-arm64.dmg'), env)).status, 200);
+});
+
+test('the shared cloud egress address is never limited per IP', async () => {
+  resetGuard();
+  const env = { ...fileEnv(), UNLIMITED_IPS: '40.160.72.21, 192.0.2.1' };
+  for (let i = 0; i < DOWNLOAD_LIMITS.file + 5; i++) {
+    assert.equal((await worker.fetch(get('fennec/v0.5.39/Fennec-0.5.39-macos-arm64.zip', '40.160.72.21'), env)).status, 200);
+  }
+  assert.deepEqual(env.DOWNLOAD_LIMITER.names, [], 'no limiter call for the egress address');
+});
+
+// meterNamespace runs one real UsageMeter in memory.
+function meterNamespace() {
+  const data = new Map();
+  const meter = new UsageMeter({ storage: { get: async k => data.get(k), put: async (k, v) => { data.set(k, structuredClone(v)); } } });
+  return { meter, data, calls: 0, idFromName: n => n, get() { const ns = this; return { fetch: (u, i) => { ns.calls++; return meter.fetch(new Request(u, i)); } }; } };
+}
+
+test('the meter prices a day and switches modes at the thresholds', async () => {
+  const meter = meterNamespace().meter;
+  const post = (day, counts) => meter.fetch(new Request('https://m/', { method: 'POST', body: JSON.stringify({ day, counts, limits: { github: 400, closed: 500 } }) })).then(r => r.json());
+  let r = await post('2026-12-04', { worker: 1e6, r2: 1e6, limiter: 1e6 });
+  assert.equal(r.mode, 'normal');
+  assert.ok(Math.abs(r.cost - (0.30 + 0.36 + 0.15 + PRICES.flush / 1e6)) < 1e-9);
+  r = await post('2026-12-04', { worker: 700e6, r2: 700e6 });
+  assert.equal(r.mode, 'github', `${r.cost}`);
+  r = await post('2026-12-04', { worker: 200e6 });
+  assert.equal(r.mode, 'closed', `${r.cost}`);
+  // A late flush from an earlier day is dropped; a new day starts at zero.
+  r = await post('2026-12-03', { worker: 1e9 });
+  assert.equal(r.day, '2026-12-04');
+  r = await post('2026-12-05', { worker: 1 });
+  assert.equal(r.mode, 'normal');
+  assert.ok(r.cost < 0.001);
+  assert.ok(Math.abs(costOf({ worker: 1e6 }) - 0.30) < 1e-12);
+});
+
+// guardEnv is fileEnv with a meter whose day already costs `usd`.
+async function guardEnv(usd, override) {
+  resetGuard();
+  const env = { ...fileEnv(), USAGE_METER: meterNamespace(), GUARD_GITHUB_USD: '800', GUARD_CLOSED_USD: '900' };
+  if (override) env.DOWNLOAD_GUARD = { get: async () => JSON.stringify(override) };
+  const day = new Date().toISOString().slice(0, 10);
+  await env.USAGE_METER.meter.fetch(new Request('https://m/', { method: 'POST', body: JSON.stringify({ day, counts: { worker: Math.round(usd / 0.30 * 1e6) }, limits: { github: 800, closed: 900 } }) }));
+  // The first request of an isolate asks the meter; wait for that answer.
+  const pending = [];
+  await worker.fetch(get('fennec/latest.json', '198.51.100.200'), env, { waitUntil: p => pending.push(p) });
+  await Promise.all(pending);
+  env.reads.length = 0;
+  env.DOWNLOAD_LIMITER.names.length = 0;
+  return env;
+}
+
+test('below the threshold downloads come from R2 as before', async () => {
+  const env = await guardEnv(10);
+  const res = await worker.fetch(get('fennec/v0.5.39/Fennec-0.5.39-macos-arm64.zip'), env, { waitUntil() {} });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-fennec-guard'), null);
+  assert.deepEqual(env.reads, ['fennec/v0.5.39/Fennec-0.5.39-macos-arm64.zip']);
+});
+
+test('github mode sends every download to the same file on GitHub without R2 or the limiter', async () => {
+  const env = await guardEnv(850);
+  const cases = {
+    'fennec/v0.5.39/Fennec-0.5.39-macos-arm64.zip': 'https://github.com/runta-dev/fennec/releases/download/v0.5.39/Fennec-0.5.39-macos-arm64.zip',
+    'fennec/v0.5.39/fennec-terminal-linux-amd64.gz': 'https://github.com/runta-dev/fennec/releases/download/v0.5.39/fennec-terminal-linux-amd64.gz',
+    'fen/v0.5.39/fen-0.5.39-SHA256SUMS': 'https://github.com/runta-dev/fennec/releases/download/v0.5.39/fen-0.5.39-SHA256SUMS',
+    'computer-use/v0.1.0/Computer-Use-0.1.0.dmg': 'https://github.com/runta-dev/fennec/releases/download/fennec-cua-v0.1.0/Computer-Use-0.1.0.dmg',
+    'fennec/latest.json': 'https://api.github.com/repos/runta-dev/fennec/releases/latest',
+  };
+  for (const [path, location] of Object.entries(cases)) {
+    const res = await worker.fetch(get(path), env, { waitUntil() {} });
+    assert.equal(res.status, 302, path);
+    assert.equal(res.headers.get('location'), location, path);
+    assert.equal(res.headers.get('x-fennec-guard'), 'github');
+  }
+  assert.deepEqual(env.reads, []);
+  assert.deepEqual(env.DOWNLOAD_LIMITER.names, []);
+  // latest reads its pointer once, then serves it from memory.
+  for (let i = 0; i < 3; i++) {
+    const res = await worker.fetch(get('fennec/latest/zip'), env, { waitUntil() {} });
+    assert.equal(res.headers.get('location'), 'https://github.com/runta-dev/fennec/releases/download/v0.5.39/Fennec-0.5.39-macos-arm64.zip');
+  }
+  assert.deepEqual(env.reads, ['fennec/latest.json']);
+});
+
+test('closed mode answers from the path alone', async () => {
+  const env = await guardEnv(950);
+  const cases = {
+    'fennec/v0.5.39/Fennec-0.5.39-macos-arm64.dmg': 'https://github.com/runta-dev/fennec/releases/download/v0.5.39/Fennec-0.5.39-macos-arm64.dmg',
+    'fennec/latest': 'https://github.com/runta-dev/fennec/releases/latest',
+    'fennec/latest.json': 'https://api.github.com/repos/runta-dev/fennec/releases/latest',
+    'fen/latest/checksums': 'https://github.com/runta-dev/fennec/releases',
+  };
+  for (const [path, location] of Object.entries(cases)) {
+    const res = await worker.fetch(get(path), env, { waitUntil() {} });
+    assert.equal(res.status, 302, path);
+    assert.equal(res.headers.get('location'), location, path);
+    assert.equal(res.headers.get('x-fennec-guard'), 'closed');
+  }
+  assert.deepEqual(env.reads, []);
+});
+
+test('the KV override forces a mode, for listed callers only', async () => {
+  const env = await guardEnv(1, { mode: 'github', ips: ['203.0.113.50'] });
+  const forced = await worker.fetch(get('fennec/v0.5.39/Fennec-0.5.39-macos-arm64.zip', '203.0.113.50'), env, { waitUntil() {} });
+  assert.equal(forced.status, 302);
+  assert.equal(forced.headers.get('x-fennec-guard'), 'github');
+  const others = await worker.fetch(get('fennec/v0.5.39/Fennec-0.5.39-macos-arm64.zip', '203.0.113.51'), env, { waitUntil() {} });
+  assert.equal(others.status, 200);
+  const expired = await guardEnv(1, { mode: 'closed', until: '2000-01-01T00:00:00Z' });
+  assert.equal((await worker.fetch(get('fennec/latest.json'), expired, { waitUntil() {} })).status, 200);
+});
+
+test('isolates report to the meter in batches, not per request', async () => {
+  resetGuard();
+  const env = { ...fileEnv(), USAGE_METER: meterNamespace() };
+  const pending = [];
+  for (let i = 0; i < 1200; i++) await worker.fetch(get('fennec/latest.json', `198.51.100.${i % 250}`), env, { waitUntil: p => pending.push(p) });
+  await Promise.all(pending);
+  // Each request here counts 3 units (Worker, limiter, R2 read): one meter
+  // call per ~167 requests, never one per request.
+  assert.ok(env.USAGE_METER.calls <= 10, `${env.USAGE_METER.calls} meter calls for 1200 requests`);
 });

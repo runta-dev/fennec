@@ -20,9 +20,14 @@
 import { sshTunnel } from './ssh-tunnel.js';
 import { handleTelemetry } from './telemetry.js';
 import { handlePush, limited } from './push.js';
+import {
+  cachedPointer, closedTarget, count, githubFeed, githubFile, guardMode, maybeFlush, redirect,
+} from './cost-guard.js';
 
 // The push rate limiter's Durable Object class (FEN-849).
 export { PushLimiter } from './push.js';
+// The download limiter and the daily cost meter (FEN-876).
+export { DownloadLimiter, UsageMeter } from './cost-guard.js';
 
 const PRODUCTS = {
   fennec: { '': 'dmg', dmg: 'dmg', zip: 'zip', checksums: 'checksums' },
@@ -33,27 +38,25 @@ const PRODUCTS = {
     checksums: 'checksums',
   },
 };
-// Download rate limits (FEN-876). Each caller IP (an IPv6 caller by its /64)
-// gets three budgets per 60 s window, counted by the PushLimiter Durable
-// Object (FEN-849 found Workers' rate-limiting binding counts per machine).
-// Over a budget the request gets 429 with retry-after and never reaches R2.
+// Per-IP download limits (FEN-876). They only stop one runaway client (a
+// script in a loop); what bounds the money is the daily cost guard
+// (cost-guard.js). Each caller IP (an IPv6 caller by its /64) gets three
+// budgets per 60 s, counted in memory by a DownloadLimiter Durable Object
+// (FEN-849 found Workers' rate-limiting binding counts per machine). Over a
+// budget the request gets 429 with retry-after and never reaches R2.
+// Addresses in UNLIMITED_IPS (the Runta egress all cloud computers share)
+// are not limited per IP at all.
 //
 //   meta   latest.json, latest/nightly redirects, SHA256SUMS and other
 //          checksum/provenance files. A Mac checks every 5 minutes with two
-//          requests (latest.json, SHA256SUMS): 0.4 a minute. 300 a minute is
-//          about 750 Macs behind one address (an office NAT).
+//          requests: 0.4 a minute. 3000 a minute is about 7500 Macs behind
+//          one office NAT, or one client looping 50 times a second.
 //   file   versioned DMG, ZIP and fen archives. One install or update is 1 to
-//          3 requests (a 302 plus the file, a retried range). 30 a minute lets
-//          a shared address start 30 installs a minute; past that the updater
-//          falls back to GitHub (fallback_urls below) and install.sh retries.
-//   cloud  fennec-terminal-linux-*.gz. Every cloud computer leaves through the
-//          same Runta egress address and fetches one when its Mac's version
-//          changes, so a release makes a burst; over the limit preparation
-//          falls back to uploading from the Mac (FEN-792), slower but whole.
-//
-// The free zone WAF rule (scripts/cloudflare-waf.sh) is a coarser ceiling in
-// front of this one that stops floods before they cost a Worker request.
-export const DOWNLOAD_LIMITS = { meta: 300, file: 30, cloud: 300 };
+//          3 requests; 300 a minute is 100 installs a minute from one
+//          address. Past it the updater falls back to GitHub (fallback_urls
+//          below) and install.sh retries.
+//   cloud  fennec-terminal-linux-*.gz from any other address, same as meta.
+export const DOWNLOAD_LIMITS = { meta: 3000, file: 300, cloud: 3000 };
 export const DOWNLOAD_PERIOD = 60;
 const CLOUD_BINARY = /^fennec-terminal-linux-(amd64|arm64)\.gz$/;
 const SMALL_FILE = /(^|-)SHA256SUMS$|\.sha256$|\.json$/;
@@ -96,16 +99,21 @@ function notFound() {
   return new Response('Not found\n', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
 }
 
-async function latest(env, url, product, kind, channel = 'latest') {
+// latest redirects to the newest version's file: on this site normally, on
+// GitHub (from a pointer cached per isolate) in the cost guard's github mode.
+async function latest(env, url, product, kind, channel = 'latest', mode = 'normal') {
   const name = Object.hasOwn(PRODUCTS[product], kind ?? '') && PRODUCTS[product][kind ?? ''];
   if (!name) return notFound();
-  const obj = await env.RELEASES.get(`${product}/${channel}.json`);
-  if (!obj) return notFound();
-  const info = await obj.json();
+  const read = async () => {
+    const obj = await env.RELEASES.get(`${product}/${channel}.json`);
+    return obj ? obj.json() : null;
+  };
+  const info = mode === 'github' ? await cachedPointer(`${product}/${channel}`, read) : await read();
   // 0.1.0 of computer-use has no disk image: its default is the full archive.
   const file = info && info.files && (info.files[name] || (!kind && info.files.full));
   if (!file || !VERSION.test('v' + info.version) || !FILE.test(file)) return notFound();
   if (info.version.includes('-nightly.') !== (channel === 'nightly')) return notFound();
+  if (mode === 'github') return redirect(githubFile(product, `v${info.version}`, file), mode);
   const to = new URL(`/download/${product}/v${info.version}/${file}`, url);
   return new Response(null, { status: 302, headers: { location: to.toString(), 'cache-control': 'no-store' } });
 }
@@ -216,9 +224,31 @@ export async function handlePreparationFailure(request, logFn = console.log) {
   return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } });
 }
 
+// countedReleases is the R2 bucket with every read counted for the cost
+// guard (each Get/HeadObject is a Class B operation).
+function countedReleases(bucket) {
+  if (!bucket) return bucket;
+  return {
+    get(key, options) { count('r2'); return bucket.get(key, options); },
+    head(key) { count('r2'); return bucket.head(key); },
+  };
+}
+
+function unlimited(env, ip) {
+  return !!ip && String(env.UNLIMITED_IPS || '').split(',').map(s => s.trim()).includes(ip);
+}
+
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    count('worker');
+    maybeFlush(env, ctx);
     const url = new URL(request.url);
+    // The cost guard's closed mode answers before anything else runs.
+    const ip = request.headers.get('cf-connecting-ip') || '';
+    const mode = url.pathname.startsWith('/download/') ? guardMode(ip) : 'normal';
+    if (mode === 'closed') {
+      return redirect(closedTarget(url.pathname.slice('/download/'.length).split('/').filter(Boolean), VERSION, FILE), mode);
+    }
     if (url.pathname === '/api/telemetry') {
       return handleTelemetry(request, env);
     }
@@ -239,17 +269,23 @@ export default {
     const parts = url.pathname.slice('/download/'.length).split('/').filter(Boolean);
     const product = parts[0];
     if (!Object.hasOwn(PRODUCTS, product)) return notFound();
-    const budget = downloadBudget(parts);
-    const caller = clientKey(request.headers.get('cf-connecting-ip'));
-    if (await limited(env.PUSH_LIMITER, `download:${budget}:${caller}`, DOWNLOAD_LIMITS[budget], DOWNLOAD_PERIOD)) {
-      return tooManyDownloads(budget);
+    env = { ...env, RELEASES: countedReleases(env.RELEASES) };
+    const versioned = parts.length === 3 && VERSION.test(parts[1]) && FILE.test(parts[2]);
+    if (mode === 'github') {
+      // Over the daily guard: no limiter, no R2 file reads; GitHub serves.
+      if (versioned) return redirect(githubFile(product, parts[1], parts[2]), mode);
+      if (product === 'fennec' && parts[1] === 'latest.json' && parts.length === 2) return redirect(githubFeed, mode);
+    } else if (!unlimited(env, ip)) {
+      const budget = downloadBudget(parts);
+      count('limiter');
+      if (await limited(env.DOWNLOAD_LIMITER, `download:${budget}:${clientKey(ip)}`, DOWNLOAD_LIMITS[budget], DOWNLOAD_PERIOD)) {
+        return tooManyDownloads(budget);
+      }
     }
     if (product === 'fennec' && parts[1] === 'latest.json' && parts.length === 2) return updateFeed(env, request);
-    if (parts[1] === 'latest' && parts.length <= 3) return latest(env, url, product, parts[2]);
-    if (product === 'fennec' && parts[1] === 'nightly' && parts.length <= 3) return latest(env, url, product, parts[2], 'nightly');
-    if (parts.length === 3 && VERSION.test(parts[1]) && FILE.test(parts[2])) {
-      return file(env, request, parts.join('/'), parts[2]);
-    }
+    if (parts[1] === 'latest' && parts.length <= 3) return latest(env, url, product, parts[2], 'latest', mode);
+    if (product === 'fennec' && parts[1] === 'nightly' && parts.length <= 3) return latest(env, url, product, parts[2], 'nightly', mode);
+    if (versioned) return file(env, request, parts.join('/'), parts[2]);
     return notFound();
   },
 };

@@ -11,19 +11,18 @@
 # Needs CLOUDFLARE_API_TOKEN with Zone > Zone WAF > Edit and Zone > Zone >
 # Read on both zones (or CLOUDFLARE_API_TOKEN_FILE naming a file holding it).
 #
-# The zones are on the Free plan, which allows one rate limiting rule per
-# zone, counted per IP (and Cloudflare location), matching the path only,
-# with a 10 s period and a 10 s block. Over the limit Cloudflare answers 429
-# before the Worker runs, so a flood costs neither Worker requests nor R2
-# reads. The Worker's own per-IP budgets (website/deploy/worker.js) are the
-# finer limit behind it: 300 metadata, 30 large-file and 300 cloud-binary
-# requests a minute, about 105 per 10 s at most when spread evenly. 200 per
-# 10 s leaves room for a burst of cloud computers fetching their binary after
-# a release (they share one egress address and fall back to an upload from
-# the Mac) while stopping anything above 20 requests a second.
+# Optional (FEN-876): the budget guard is the Worker's daily cost guard
+# (website/deploy/cost-guard.js); this rule only adds a free outer ceiling
+# once someone with Zone WAF access runs it. The zones are on the Free plan:
+# one rate limiting rule per zone, per IP and Cloudflare location, path only,
+# 10 s period and block. Requests it blocks are not billed for the Worker or
+# R2. 1000 per 10 s (100 a second) sits above the Worker's per-IP limits
+# (3000 metadata + 300 file + 3000 cloud binary a minute) and the burst the
+# shared cloud egress address can make after a release, so it only stops
+# floods.
 #
 # The Free plan cannot match the host, so on runta.com the rule also covers
-# runta.com/download/*; at 20 requests a second per IP no person notices.
+# runta.com/download/*; at 100 requests a second per IP no person notices.
 #
 # The script touches only the rule whose ref is fennec_download_ceiling. If
 # a zone's free slot holds another rule, apply stops instead of replacing it.
@@ -40,7 +39,7 @@ RULE=$(cat <<'JSON'
   "ratelimit": {
     "characteristics": ["cf.colo.id", "ip.src"],
     "period": 10,
-    "requests_per_period": 200,
+    "requests_per_period": 1000,
     "mitigation_timeout": 10
   },
   "enabled": true
