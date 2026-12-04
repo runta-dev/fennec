@@ -12,8 +12,22 @@
 // is waiting for the person's Mac). The raw token never leaves the phone and
 // this Worker, and nothing here is stored: a handle carries all there is.
 //
-// Send through the workers.dev address: on the custom domains the fetch to
-// APNs fails with Cloudflare 520 (FEN-830, 2026-12-04). Register works on both.
+// Send through the workers.dev address (or runfennec.com), never
+// fennec.runta.com: the runta.com zone has Authenticated Origin Pulls on, so
+// Cloudflare presents its origin-pull.cloudflare.net client certificate on
+// every outbound TLS connection of a Worker served there, APNs takes it for
+// certificate-based provider auth and drops the handshake, and the fetch
+// fails with 520 (FEN-849). Register makes no APNs call and works anywhere.
+//
+// Rate limits (FEN-849): a PushLimiter Durable Object per key counts one
+// fixed window. Per phone (APNs token) caps how often one phone is notified
+// however many handles or callers it has; per caller IP caps both routes.
+// Over either the route answers 429 with retry-after and nothing reaches
+// APNs. Keys are SHA-256 hashes and each object deletes its count once its
+// window is over, so no token or address is kept. Workers' rate-limiting
+// binding was tried first: it counts per machine, and 40 requests a second
+// apart on one key all passed. Without the binding (local runs), or if the
+// limiter fails, nothing is limited.
 //
 // Secrets: APNS_KEY (the .p8, PEM), APNS_KEY_ID, APNS_TEAM_ID, PUSH_SEAL_KEY
 // (32 random bytes, base64). Without them both routes answer 503.
@@ -29,6 +43,12 @@ const MAX_BODY = 400;
 // APNs accepts a provider token for an hour and rejects one renewed more
 // often than every 20 minutes; reuse one for 40.
 const JWT_SECONDS = 40 * 60;
+// Both limits count per 60 s. A request waits on the person's Mac at most a
+// few times a minute; six notifications a minute is already more than anyone
+// wants on their Lock Screen.
+export const DEVICE_LIMIT = 6;
+export const CLIENT_LIMIT = 60;
+export const LIMIT_PERIOD = 60;
 
 function reply(status, body) {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -133,10 +153,64 @@ export function payload(input) {
   return out;
 }
 
+// PushLimiter counts the requests of one key (the object's name) in a fixed
+// window of `period` seconds and answers whether this one is within `limit`.
+// An alarm deletes the count when the window is over.
+export class PushLimiter {
+  constructor(state) {
+    this.storage = state.storage;
+  }
+
+  async fetch(request) {
+    const { limit, period } = await request.json();
+    const now = Date.now();
+    let window = await this.storage.get('window');
+    if (!window || now - window.start >= period * 1000) {
+      window = { start: now, count: 0 };
+      await this.storage.setAlarm(now + period * 1000);
+    }
+    window.count++;
+    await this.storage.put('window', window);
+    return new Response(JSON.stringify({ success: window.count <= limit }), { headers: { 'content-type': 'application/json' } });
+  }
+
+  async alarm() {
+    await this.storage.deleteAll();
+  }
+}
+
+async function sha256(text) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+// limited asks the PushLimiter for key whether this request is over limit; a
+// missing binding or a failing limiter lets it through (fail open: the limit
+// guards against abuse, not normal sends).
+async function limited(namespace, key, limit) {
+  if (!namespace) return false;
+  try {
+    const stub = namespace.get(namespace.idFromName(await sha256(key)));
+    const res = await stub.fetch('https://push-limiter/', { method: 'POST', body: JSON.stringify({ limit, period: LIMIT_PERIOD }) });
+    const { success } = await res.json();
+    return success === false;
+  } catch {
+    return false;
+  }
+}
+
+function tooMany(scope) {
+  const res = reply(429, { error: 'rate limited', scope });
+  res.headers.set('retry-after', String(LIMIT_PERIOD));
+  return res;
+}
+
 export async function handlePush(request, env, fetchFn = fetch) {
   const path = new URL(request.url).pathname;
   if (path !== '/api/push/register' && path !== '/api/push/send') return reply(404, { error: 'not found' });
   if (!configured(env)) return reply(503, { error: 'push is not configured' });
+  const client = request.headers.get('cf-connecting-ip') || 'unknown';
+  if (await limited(env.PUSH_LIMITER, `client:${client}`, CLIENT_LIMIT)) return tooMany('client');
   const { value, error } = await body(request);
   if (error) return error;
   if (path === '/api/push/register') {
@@ -148,6 +222,7 @@ export async function handlePush(request, env, fetchFn = fetch) {
   if (!device) return reply(400, { error: 'invalid handle' });
   const notification = payload(value);
   if (!notification) return reply(400, { error: 'invalid notification' });
+  if (await limited(env.PUSH_LIMITER, `device:${device.env}:${device.token}`, DEVICE_LIMIT)) return tooMany('device');
   const apns = await fetchFn(`${HOSTS[device.env]}/3/device/${device.token}`, {
     method: 'POST',
     headers: {

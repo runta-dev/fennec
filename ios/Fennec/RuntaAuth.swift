@@ -284,11 +284,14 @@ final class RuntaAuth {
 
     func signOut() {
         profileGeneration = UUID()
-        PushNotifications.shared.forget()
         Telemetry.shared.identify(nil)
         let core = self.core
         profile = nil
-        Task.detached { try? core.logout() }
+        // The board drops this phone first: that call still needs the sign-in.
+        Task {
+            await PushNotifications.shared.signOut()
+            await Task.detached { try? core.logout() }.value
+        }
     }
 
     /// The App Review demo's account, shown without signing in to Runta.

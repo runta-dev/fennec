@@ -34,6 +34,16 @@ remote = true
 binding = "TELEMETRY"
 dataset = "fennec_telemetry"
 
+# Push rate limits (push.js, FEN-849): one PushLimiter Durable Object per
+# phone and per caller IP. The test Worker gets its own objects.
+[[durable_objects.bindings]]
+name = "PUSH_LIMITER"
+class_name = "PushLimiter"
+
+[[migrations]]
+tag = "fen849-push-limiter"
+new_sqlite_classes = ["PushLimiter"]
+
 [[routes]]
 pattern = "fennec.runta.com"
 custom_domain = true
@@ -59,3 +69,7 @@ remote = true
 [[env.test.analytics_engine_datasets]]
 binding = "TELEMETRY"
 dataset = "fennec_telemetry_test"
+
+[[env.test.durable_objects.bindings]]
+name = "PUSH_LIMITER"
+class_name = "PushLimiter"

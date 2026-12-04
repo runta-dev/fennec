@@ -2,7 +2,9 @@ package board
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -158,5 +160,57 @@ func TestPushDeviceHTTPRoutes(t *testing.T) {
 	}
 	if code := call("DELETE", "/v1/push/devices/phone", ""); code != 200 || len(store.pushDevices()) != 0 {
 		t.Fatal("delete", code)
+	}
+}
+
+func TestPushSendTellsGoneFromRateLimitedAtTheWorker(t *testing.T) {
+	status := map[string]int{"gone": http.StatusGone, "busy": http.StatusTooManyRequests, "fine": http.StatusOK}
+	worker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Handle string }
+		if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" || json.NewDecoder(r.Body).Decode(&body) != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(status[strings.TrimRight(body.Handle, "h")])
+	}))
+	defer worker.Close()
+	t.Setenv("FENNEC_PUSH_URL", worker.URL)
+	store := Store{Home: t.TempDir()}
+	for _, name := range []string{"gone", "busy", "fine"} {
+		if err := store.RegisterPushDevice(name, name+testHandle, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := store.Notify(Notification{Title: "t", Body: "b"})
+	if err == nil || !strings.Contains(err.Error(), "rate limited") || errors.Is(err, errPushGone) {
+		t.Fatalf("Notify error = %v, want only the rate limit", err)
+	}
+	var left []string
+	for _, d := range store.pushDevices() {
+		left = append(left, d.Device)
+	}
+	if strings.Join(left, ",") != "fine,busy" {
+		t.Fatalf("devices left %v: a rate-limited phone must stay, a gone one must not", left)
+	}
+}
+
+func TestSignOutRemovesOnlyThatPhone(t *testing.T) {
+	store := Store{Home: t.TempDir()}
+	store.RegisterPushDevice("ios-a", testHandle, "Shiqi's iPhone")
+	store.RegisterPushDevice("ios-b", testHandle+"b", "iPad")
+	if err := store.RemovePushDevice("ios-a"); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.RemovePushDevice("ios-a"); err != nil {
+		t.Fatal("removing twice must succeed: sign-out retries are harmless", err)
+	}
+	left := store.pushDevices()
+	if len(left) != 1 || left[0].Device != "ios-b" {
+		t.Fatalf("left %+v", left)
+	}
+	sent := recordPushes(t, nil)
+	store.Notify(Notification{Title: "t", Body: "b"})
+	if len(*sent) != 1 || (*sent)[0].Handle != testHandle+"b" {
+		t.Fatalf("a signed-out phone was notified: %+v", *sent)
 	}
 }

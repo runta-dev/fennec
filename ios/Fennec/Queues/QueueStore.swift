@@ -121,6 +121,12 @@ final class QueueStore {
         _ = try await call("POST", "/v1/push/devices", ["device": device, "handle": handle, "name": name])
     }
 
+    /// FEN-849: stop this phone's notifications from this board (sign-out).
+    func removePushDevice(device: String) async throws {
+        let path = device.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: "/"))) ?? device
+        _ = try await call("DELETE", "/v1/push/devices/\(path)")
+    }
+
     private func call(_ method: String, _ path: String, _ body: Any? = nil) async throws -> Data {
         await syncTelemetry()
         let sending = method == "POST" && (path.hasSuffix("/messages") || path.hasSuffix("/continue") || path.hasSuffix("/requests"))

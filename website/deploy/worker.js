@@ -21,6 +21,9 @@ import { sshTunnel } from './ssh-tunnel.js';
 import { handleTelemetry } from './telemetry.js';
 import { handlePush } from './push.js';
 
+// The push rate limiter's Durable Object class (FEN-849).
+export { PushLimiter } from './push.js';
+
 const PRODUCTS = {
   fennec: { '': 'dmg', dmg: 'dmg', zip: 'zip', checksums: 'checksums' },
   'computer-use': { '': 'dmg', dmg: 'dmg', full: 'full', core: 'core', checksums: 'checksums' },

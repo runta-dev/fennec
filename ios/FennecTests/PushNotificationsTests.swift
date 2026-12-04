@@ -23,4 +23,50 @@ final class PushNotificationsTests: XCTestCase {
         XCTAssertEqual(PushNotifications.apnsEnvironment, "sandbox")
         XCTAssertTrue(PushNotifications.deviceID.hasPrefix("ios-"))
     }
+
+    // MARK: Sign-out (FEN-849)
+
+    @MainActor
+    func testSignOutRemovesThisPhoneFromTheBoard() async {
+        let store = QueueStore(core: nil)
+        var calls: [String] = []
+        store.boardCaller = { method, path, _ in
+            calls.append("\(method) \(path)")
+            return Data(#"{"removed":true}"#.utf8)
+        }
+        await PushNotifications.unregister(from: store, deadline: .seconds(5))
+        XCTAssertEqual(calls, ["DELETE /v1/push/devices/\(PushNotifications.deviceID)"])
+    }
+
+    @MainActor
+    func testAnOfflineBoardDoesNotHoldUpSigningOut() async {
+        let store = QueueStore(core: nil)
+        var asked = false
+        store.boardCaller = { _, _, _ in
+            asked = true
+            try await Task.sleep(for: .seconds(30))
+            return Data()
+        }
+        let start = ContinuousClock.now
+        await PushNotifications.unregister(from: store, deadline: .milliseconds(200))
+        XCTAssertTrue(asked)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))
+    }
+
+    @MainActor
+    func testAFailingBoardStillLetsSignOutFinish() async {
+        let store = QueueStore(core: nil)
+        store.boardCaller = { _, _, _ in throw URLError(.notConnectedToInternet) }
+        await PushNotifications.unregister(from: store, deadline: .seconds(5))
+    }
+
+    @MainActor
+    func testSignOutForgetsTheRegistrationStamp() async {
+        let defaults = UserDefaults.standard
+        defaults.set("token|url|env", forKey: "push.registered")
+        defaults.set(Date(), forKey: "push.registeredAt")
+        await PushNotifications.shared.signOut(deadline: .milliseconds(100))
+        XCTAssertNil(defaults.string(forKey: "push.registered"))
+        XCTAssertNil(defaults.object(forKey: "push.registeredAt"))
+    }
 }

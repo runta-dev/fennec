@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { handlePush, open, payload, providerToken, TOPIC } from './push.js';
+import { CLIENT_LIMIT, DEVICE_LIMIT, handlePush, LIMIT_PERIOD, open, payload, providerToken, PushLimiter, TOPIC } from './push.js';
 
 const TOKEN = 'a1'.repeat(32);
 
@@ -12,8 +12,38 @@ async function testEnv() {
   return { env: { APNS_KEY: pem, APNS_KEY_ID: 'TESTKEY123', APNS_TEAM_ID: 'TEAM123456', PUSH_SEAL_KEY: seal }, publicKey: pair.publicKey };
 }
 
-function post(path, body) {
-  return new Request(`https://runfennec.com${path}`, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) });
+function post(path, body, ip) {
+  const headers = ip ? { 'cf-connecting-ip': ip } : {};
+  return new Request(`https://runfennec.com${path}`, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) });
+}
+
+// limiterNamespace runs the real PushLimiter objects in memory, one per
+// name, the way the Durable Object binding does.
+function limiterNamespace() {
+  const objects = new Map();
+  const storages = new Map();
+  return {
+    objects,
+    storages,
+    idFromName: name => name,
+    get(id) {
+      if (!objects.has(id)) {
+        const data = new Map();
+        const storage = {
+          data,
+          alarm: undefined,
+          async get(key) { return structuredClone(data.get(key)); },
+          async put(key, value) { data.set(key, structuredClone(value)); },
+          async setAlarm(at) { storage.alarm = at; },
+          async deleteAll() { data.clear(); },
+        };
+        storages.set(id, storage);
+        const limiter = new PushLimiter({ storage });
+        objects.set(id, { limiter, fetch: (url, init) => limiter.fetch(new Request(url, init)) });
+      }
+      return objects.get(id);
+    },
+  };
 }
 
 async function register(env, token = TOKEN, apnsEnv = 'sandbox') {
@@ -117,4 +147,82 @@ test('the provider token is reused, not re-signed on every send', async () => {
 
 test('payload without a thread has no thread fields', () => {
   assert.deepEqual(payload({ title: 't', body: 'b' }), { aps: { alert: { title: 't', body: 'b' }, sound: 'default' } });
+});
+
+test('one phone is notified at most DEVICE_LIMIT times a period, whatever handle is used', async () => {
+  const { env } = await testEnv();
+  env.PUSH_LIMITER = limiterNamespace();
+  const first = await register(env);
+  const second = await register(env); // same phone, freshly sealed handle
+  const otherPhone = await register(env, 'b2'.repeat(32));
+  let apns = 0;
+  const fetchFn = async () => { apns++; return new Response(null, { status: 200 }); };
+  const send = handle => handlePush(post('/api/push/send', { handle, title: 't', body: 'b' }), env, fetchFn);
+  for (let i = 0; i < DEVICE_LIMIT; i++) assert.equal((await send(i % 2 ? second : first)).status, 200);
+  const over = await send(second);
+  assert.equal(over.status, 429);
+  assert.equal(over.headers.get('retry-after'), String(LIMIT_PERIOD));
+  assert.deepEqual(await over.json(), { error: 'rate limited', scope: 'device' });
+  assert.equal(apns, DEVICE_LIMIT, 'nothing over the limit reaches APNs');
+  assert.equal((await send(otherPhone)).status, 200, 'other phones keep their own count');
+});
+
+test('limiter keys are hashes, never the token or the address', async () => {
+  const { env } = await testEnv();
+  env.PUSH_LIMITER = limiterNamespace();
+  const handle = await register(env);
+  await handlePush(post('/api/push/send', { handle, title: 't', body: 'b' }, '203.0.113.7'), env, async () => new Response(null, { status: 200 }));
+  const names = [...env.PUSH_LIMITER.objects.keys()];
+  assert.equal(names.length, 3); // the register caller, the send caller (same IP, one object) and the phone
+  for (const name of names) {
+    assert.match(name, /^[0-9a-f]{64}$/);
+    assert.ok(!name.includes(TOKEN) && !name.includes('203.0.113.7'));
+  }
+});
+
+test('one caller is capped across register and send', async () => {
+  const { env } = await testEnv();
+  env.PUSH_LIMITER = limiterNamespace();
+  let apns = 0;
+  const fetchFn = async () => { apns++; return new Response(null, { status: 200 }); };
+  const res = await handlePush(post('/api/push/register', { token: TOKEN, env: 'sandbox' }, '203.0.113.7'), env);
+  const handle = (await res.json()).handle;
+  let sent = 0;
+  for (let i = 1; i < CLIENT_LIMIT; i++) {
+    // A fresh phone each time, so only the caller's limit can stop it.
+    const other = await handlePush(post('/api/push/register', { token: (i % 256).toString(16).padStart(2, '0').repeat(32), env: 'sandbox' }, '198.51.100.9'), env);
+    const status = (await handlePush(post('/api/push/send', { handle: (await other.json()).handle, title: 't', body: 'b' }, '203.0.113.7'), env, fetchFn)).status;
+    assert.equal(status, 200, `send ${i}`);
+    sent++;
+  }
+  for (const path of ['/api/push/register', '/api/push/send']) {
+    const over = await handlePush(post(path, { handle, token: TOKEN, env: 'sandbox', title: 't', body: 'b' }, '203.0.113.7'), env, fetchFn);
+    assert.equal(over.status, 429, path);
+    assert.equal((await over.json()).scope, 'client');
+  }
+  assert.equal(apns, sent);
+  assert.equal((await handlePush(post('/api/push/register', { token: TOKEN, env: 'sandbox' }, '198.51.100.2'), env)).status, 200);
+});
+
+test('a window ends: the count restarts and the alarm deletes it', async () => {
+  const storage = { data: new Map(), alarm: undefined,
+    async get(k) { return this.data.get(k); }, async put(k, v) { this.data.set(k, v); },
+    async setAlarm(at) { this.alarm = at; }, async deleteAll() { this.data.clear(); } };
+  const limiter = new PushLimiter({ storage });
+  const hit = async () => (await (await limiter.fetch(new Request('https://l/', { method: 'POST', body: JSON.stringify({ limit: 2, period: 60 }) }))).json()).success;
+  assert.deepEqual([await hit(), await hit(), await hit()], [true, true, false]);
+  assert.ok(storage.alarm > Date.now() + 59_000);
+  storage.data.get('window').start -= 61_000; // the window is over
+  assert.equal(await hit(), true);
+  await limiter.alarm();
+  assert.equal(storage.data.size, 0);
+});
+
+test('a missing or failing limiter never blocks a notification', async () => {
+  const { env } = await testEnv();
+  const handle = await register(env);
+  const ok = async () => new Response(null, { status: 200 });
+  assert.equal((await handlePush(post('/api/push/send', { handle, title: 't', body: 'b' }), env, ok)).status, 200);
+  env.PUSH_LIMITER = { idFromName: n => n, get: () => ({ fetch: async () => { throw new Error('limiter down'); } }) };
+  assert.equal((await handlePush(post('/api/push/send', { handle, title: 't', body: 'b' }), env, ok)).status, 200);
 });

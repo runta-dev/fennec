@@ -34,10 +34,12 @@ var (
 )
 
 // PushURL is the Worker route that sends a notification. It is the Worker's
-// workers.dev address, not fennec.runta.com: from the custom domain the
-// Worker's call to APNs fails with Cloudflare 520, while the same Worker on
-// workers.dev reaches it (checked 2026-12-04). Both share PUSH_SEAL_KEY, so
-// handles the phone registered at fennec.runta.com open here.
+// workers.dev address, not fennec.runta.com: the runta.com zone has
+// Authenticated Origin Pulls on, so a Worker served there presents
+// Cloudflare's origin-pull client certificate to APNs, which drops the
+// handshake (Cloudflare 520; FEN-849, see website/deploy/push.js). All hosts
+// share PUSH_SEAL_KEY, so handles the phone registered at fennec.runta.com
+// open here.
 func PushURL() string {
 	if custom := strings.TrimSpace(os.Getenv("FENNEC_PUSH_URL")); custom != "" {
 		return custom
@@ -154,6 +156,10 @@ var PushSend = func(ctx context.Context, handle string, n Notification) error {
 	switch {
 	case response.StatusCode == http.StatusGone:
 		return errPushGone
+	case response.StatusCode == http.StatusTooManyRequests:
+		// The Worker's per-phone limit (FEN-849): this one is dropped, the
+		// phone stays registered for the next.
+		return errors.New("push: rate limited")
 	case response.StatusCode >= 300:
 		return errors.New("push: " + response.Status)
 	}

@@ -134,6 +134,49 @@ final class PushNotifications {
         defaults.removeObject(forKey: "push.registeredAt")
     }
 
+    /// How long sign-out waits for the board to drop this phone.
+    nonisolated static let signOutDeadline: Duration = .seconds(3)
+
+    /// FEN-849: signing out takes this phone off the board it registered
+    /// with, so a signed-out phone stops getting that account's
+    /// notifications, then forgets the local stamp. Runs before the Runta
+    /// sign-in is dropped, because the board call goes through it, and gives
+    /// up after `deadline` so an offline cloud computer never holds up
+    /// signing out (the board then keeps the phone until the next sign-in
+    /// on it replaces or removes it).
+    func signOut(deadline: Duration = signOutDeadline) async {
+        let registered = defaults.string(forKey: "push.registered") != nil
+        forget()
+        guard registered, let app, !app.preview else { return }
+        await Self.unregister(from: app.queues, deadline: deadline)
+    }
+
+    /// Asks the board to drop this phone, returning when it answered or the
+    /// deadline passed, whichever comes first.
+    static func unregister(from queues: QueueStore, deadline: Duration) async {
+        let device = deviceID
+        await Self.finish(within: deadline) {
+            do { try await queues.removePushDevice(device: device) }
+            catch { NSLog("Fennec push unregister failed: %@", String(describing: error)) }
+        }
+    }
+
+    /// Runs `work` and returns when it finishes or after `deadline`; work
+    /// still running then finishes on its own.
+    static func finish(within deadline: Duration, _ work: @escaping @MainActor () async -> Void) async {
+        let (done, signal) = AsyncStream<Void>.makeStream()
+        Task { @MainActor in
+            await work()
+            signal.yield()
+        }
+        Task {
+            try? await Task.sleep(for: deadline)
+            signal.yield()
+        }
+        for await _ in done { break }
+        signal.finish()
+    }
+
     func open(_ thread: PushThread) { openThread = thread }
 
     nonisolated static func hex(_ token: Data) -> String {
