@@ -13,7 +13,7 @@ export const metadata = {
 // ios/Fennec/PrivacyInfo.xcprivacy. It supplements the Runta Privacy Notice
 // (runtaNotice): keep the operator, contact, named providers, retention,
 // changes and transfers wording in step with it. Change the date when the text changes.
-const updated = 'December 3, 2026';
+const updated = 'December 4, 2026';
 const contact = 'support@runta.com';
 const runtaNotice = 'https://runta.com/privacy-policy/';
 
@@ -37,6 +37,7 @@ export default function Privacy() {
         <ul>
           <li><b>Email address.</b> With email sign-in we send a one-time code to it. Email sign-in is protected by Cloudflare Turnstile, which checks that the request comes from a person.</li>
           <li><b>Profile from Google or GitHub.</b> If you continue with Google or GitHub, we receive your name, email address, profile picture and account ID from that provider. We never see your Google or GitHub password.</li>
+          <li><b>Sign in with Apple.</b> We receive your Apple account identifier and the name and email address Apple shares with us, which may be an Apple private relay address. We never see your Apple password.</li>
           <li><b>Device keys.</b> Each signed-in device gets its own API key, named after the device type and a random four-letter ID, for example &ldquo;Fennec iPhone (ab3k)&rdquo;. It lets you see and revoke each device.</li>
           <li><b>Billing.</b> Your plan, credit balance and cloud computer usage. Stripe processes card and bank details, and Metronome processes usage billing; we receive only the billing and transaction information needed to run your account.</li>
         </ul>
@@ -75,14 +76,21 @@ export default function Privacy() {
         <p>If you install a beta through TestFlight and choose to send feedback or crash reports, Apple shares them with us.</p>
       </Section>
 
+      <Section id="analytics" title="App usage and performance analytics">
+        <p>Fennec collects product interactions and performance data to understand which actions fail or are slow and improve the app. These events include actions such as signing in, opening a channel and sending a message, their duration and outcome, app and operating-system versions, and random installation and session identifiers. Once you sign in, events are linked to your internal Runta account ID. Events sent before sign-in do not include an account ID.</p>
+        <p>Analytics payloads do not contain your email address, name, prompts, messages, code, file paths, attachments or terminal output. Account information and the content you choose to send are processed separately to provide the app&apos;s functionality. We do not use these data types for advertising or tracking you across other companies&apos; apps or websites.</p>
+        <p>Events are sent over HTTPS to our Cloudflare Worker and stored in Cloudflare Workers Analytics Engine for three months. Cloudflare processes this data for us; access to analytics is limited to the Fennec team.</p>
+        <p>Sharing analytics is on by default. You can turn off <b>Share analytics</b> in the iPhone app&apos;s Account settings or the Mac app&apos;s Settings. This stops future analytics reporting and removes the local installation identifier; on iPhone it also discards queued events. Events already delivered are not recalled. Turning analytics off does not stop the account and service requests needed to use Fennec.</p>
+      </Section>
+
       <Section id="sharing" title="Who else handles your data">
         <p>We share data only with service providers that help us run Fennec, and only for that purpose:</p>
         <ul>
           <li>Supabase, for sign-in and account data.</li>
           <li>Google Cloud and object-storage providers, which host your cloud computer, our databases, logs and backups.</li>
-          <li>Cloudflare, for this website, downloads, Turnstile and security.</li>
+          <li>Cloudflare, for this website, downloads, Turnstile, security and app usage and performance analytics.</li>
           <li>Google Analytics, to measure visits to this website.</li>
-          <li>Google and GitHub, if you sign in with them.</li>
+          <li>Apple, Google and GitHub, if you sign in with them.</li>
           <li>Resend, to send sign-in codes and other email.</li>
           <li>Stripe for payments and Metronome for usage billing.</li>
           <li>The AI providers you choose, such as Anthropic or OpenAI, when your agents send them requests.</li>
@@ -92,7 +100,7 @@ export default function Privacy() {
 
       <Section id="retention" title="Keeping and deleting your data">
         <p>We keep your account information and cloud computer data while your account is active. Billing and transaction records are kept as the law requires. We may keep information longer to resolve disputes, prevent fraud or abuse, comply with law, or in limited backups; when we no longer need it, we delete or deidentify it. You can stop sessions and delete files on your cloud computer at any time, and sign out to remove your sign-in from a device.</p>
-        <p>To delete your Runta account, email <a href={'mailto:' + contact}>{contact}</a> from the address on the account. We then delete the account, its cloud computer and its session data, except what we must keep as described above.</p>
+        <p>To delete your Runta account from the iPhone app, tap your account avatar, then <b>Account &gt; Delete account &gt; Continue</b>. The app opens the account-deletion page in an in-app browser. Sign in if asked, enter your account email address and confirm the request. Signing in and API access stop immediately after you submit the request. Your account and personal data are removed within seven days after cloud resources are cleaned up, except what we must keep as described above. You can also contact <a href={'mailto:' + contact}>{contact}</a> from the address on the account for help. In the on-device App Review demo, this action only exits the demo session.</p>
         <p>Depending on where you live, you may also ask us for access to your data, a copy of it, or a correction, at the same address. We may need to verify your identity before completing a request.</p>
       </Section>
 
