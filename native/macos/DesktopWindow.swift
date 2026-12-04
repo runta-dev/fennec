@@ -59,9 +59,6 @@ final class DesktopWindow: NSObject {
         }
     }
 
-    // The native window owns its preferences independently of menu bar state.
-    func update(_ change: [String: Any]) {}
-
     // Stops the window's process (Settings › Fennec Desktop turned off).
     func close() {
         if let process, process.isRunning { process.terminate() }

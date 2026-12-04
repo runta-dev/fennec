@@ -96,8 +96,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         FileManager.default.isExecutableFile(atPath: Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/fennec-desktop").path)
     }
     private var fennecDesktopOn: Bool { fennecDesktopAvailable && fennecDesktopEnabled }
-    private var desktopAccountName = ""
-    private var lastDesktopSettings: [String:Any]?
     private var authorized = false
     // A paired self-hosted cloud computer is the principal: no Runta profile or
     // billing, and the account menu unpairs it.
@@ -294,17 +292,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             popupPresentationID = nil
             popup.orderOut(nil)
         }
-        pushDesktopState()
         desktop.show(background: background)
-    }
-
-    // What the desktop window shows that the menu bar app already knows.
-    private func pushDesktopState() {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
-        var state: [String:Any] = ["language": nativeLanguage, "dashboard": activeDashboardURL, "account": ["signedIn": authorized, "name": desktopAccountName], "version": version, "agents": Array(takeoverAgents).sorted()]
-        if let settings = lastDesktopSettings { state["settings"] = settings }
-        if let data = lastSessionsData, let terminals = try? JSONSerialization.jsonObject(with: data) { state["sessions"] = terminals }
-        desktop.update(state)
     }
 
     @objc private func statusItemClicked() {
@@ -1021,9 +1009,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        }
 	        render("renderFennecDesktopAvailable", [fennecDesktopAvailable])
 	        render("renderPreferences",[preferences])
-	        let shared=["theme":preferences["theme"] ?? "system","language":preferences["language"] ?? nativeLanguage,"permission_mode":preferences["permission_mode"] ?? "ask"]
-	        if lastDesktopSettings.map({NSDictionary(dictionary:$0) != NSDictionary(dictionary:shared)}) ?? true {lastDesktopSettings=shared;desktop.update(["settings":shared])}
-	        if let setting=preferences["language"] as? String, case let language=L10n.shownLanguage(setting), language != nativeLanguage {nativeLanguage=language;shownApprovalID=nil;desktop.update(["language":language])}
+	        if let setting=preferences["language"] as? String, case let language=L10n.shownLanguage(setting), language != nativeLanguage {nativeLanguage=language;shownApprovalID=nil}
 	    }
         if visibleRefreshTab == "notifications" {
             loadAuditLog()
@@ -1065,8 +1051,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             }
             selfHosted = isSelfHosted
             if !selfHosted { selfHostedMachine = "" }
-            if !authorized { profileLoaded = false; lastSessionsData = nil; desktopAccountName = "" }
-            desktop.update(["account": ["signedIn": authorized, "name": desktopAccountName]])
+            if !authorized { profileLoaded = false; lastSessionsData = nil }
             if authorized { render("renderAuthorized", [selfHosted]) } else { render("renderSignedOut") }
             // FEN-581: a new user who opens Fennec saw nothing but an icon in
             // the menu bar. Opened by hand and signed out, the panel with
@@ -1137,7 +1122,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
         preparationState["session_service_ready"] = services["broker_ready"] as? Bool == true ? "true" : "false"
         render("renderPreparation", [preparationState])
         let selected = Set(services["selected"] as? [String] ?? [])
-        if selected != takeoverAgents { desktop.update(["agents": Array(selected).sorted()]) }
         takeoverAgents = selected
         let ready = services["broker_ready"] as? Bool == true
         let sessionServiceBecameReady = ready && !sessionServiceReady
@@ -1162,8 +1146,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             guard let self, self.accountEpoch == epoch, case .success(let value) = result, let profile = value as? [String:Any] else { return }
             self.profileLoaded = true
             let name = profile["display_name"] as? String ?? profile["email"] as? String
-            self.desktopAccountName = name ?? ""
-            self.desktop.update(["account": ["signedIn": self.authorized, "name": self.desktopAccountName]])
             self.render("renderProfile", [name ?? "", name == nil])
         }
     }
@@ -1209,7 +1191,6 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             let data = try? JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys])
             guard data != self.lastSessionsData else { return }
             self.lastSessionsData = data
-            self.desktop.update(["sessions": rows])
             self.render("renderSessionSnapshot", [rows])
         }
     }
