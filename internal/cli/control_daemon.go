@@ -123,6 +123,7 @@ func ensureControlReplacing(ctx context.Context, retiringPID int) error {
 	// A live job can still point to an old location, or be crash-looping without
 	// answering ping. Replace its registration before bootstrapping the new path.
 	if exec.CommandContext(ctx, "/bin/launchctl", "print", daemonTarget()).Run() == nil {
+		_ = control.MarkRestarting(socket)
 		if exec.CommandContext(ctx, "/bin/launchctl", "bootout", daemonTarget()).Run() != nil {
 			return fmt.Errorf("unable to replace the previous Fennec service")
 		}

@@ -293,6 +293,11 @@ install_app() {
   # herdr's hc. A menu-bar app updated in-app runs with extra arguments.
   pids=$(pgrep -f '^/Applications/Fennec.app/Contents/MacOS/(Fennec|fennec-desktop)( |$)' || true)
   if [ -n "$pids" ]; then
+    # Mark planned restart before signaling so local IPC clients wait for the
+    # replacement daemon even when upgrading from an older binary.
+    mkdir -p "$HOME/.config/fennec/ipc" 2>/dev/null || true
+    printf 'installer=%s\n' "$$" > "$HOME/.config/fennec/ipc/control.sock.restarting" 2>/dev/null || true
+    chmod 600 "$HOME/.config/fennec/ipc/control.sock.restarting" 2>/dev/null || true
     step "stopping $(echo $pids)"
     kill -TERM $pids 2>/dev/null || true
     i=0

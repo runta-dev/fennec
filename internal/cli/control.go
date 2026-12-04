@@ -88,12 +88,17 @@ func serveControl(arguments []string) error {
 	manager, services, controller := newControlApplication(ctx, home, executable)
 	defer func() { cancel(); services.close() }()
 	// A stop request (launchctl bootout when Fennec is upgraded or restarted)
-	// first lets ChatGPT's requests in flight finish over the still-open cloud
-	// link, then stops everything; a second signal stops at once.
+	// marks the restart for local clients, rejects new RPCs cleanly, lets
+	// ChatGPT's requests in flight finish over the still-open cloud link, then
+	// stops everything; a second signal stops at once.
+	draining := make(chan struct{})
 	go func() {
 		select {
 		case <-signals.Done():
 			stopSignals()
+			log.Printf("fennec daemon stopping: pid=%d build=%.12s version=%s reason=signal", os.Getpid(), control.BuildID(), updater.BundleVersion(updater.BundlePath(executable)))
+			_ = control.MarkRestarting(socket)
+			close(draining)
 			services.chatgpt.drain(chatgptDrainLimit)
 			cancel()
 		case <-ctx.Done():
@@ -101,7 +106,7 @@ func serveControl(arguments []string) error {
 	}()
 	// Acquire the control socket before any Keychain access so competing starts
 	// cannot create duplicate system authorization prompts.
-	return control.Serve(ctx, socket, controller.Handlers(), func() {
+	return control.ServeWithDrain(ctx, draining, socket, controller.Handlers(), func() {
 		installComputerServer(ctx, services)
 		if err := refreshInstalledLaunchers(home, executable); err != nil {
 			_ = writePublicJSON(filepath.Join(home, ".config/fennec/diagnostics/launchers.json"), map[string]string{"error": err.Error()})

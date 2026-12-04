@@ -34,7 +34,38 @@ final class ControlClient {
         }
     }
 
+    private func isDaemonRestarting() -> Bool {
+        let marker = socketPath + ".restarting"
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: marker),
+              let modified = attrs[.modificationDate] as? Date else { return false }
+        let age = Date().timeIntervalSince(modified)
+        return age >= -5 && age <= 60
+    }
+
     private func request(_ method: String, _ params: [String: Any], timeout seconds: Int = 30) throws -> Any {
+        let identity = UUID().uuidString
+        var payload = try JSONSerialization.data(withJSONObject: ["version": 1, "id": identity, "method": method, "params": params])
+        payload.append(10)
+        let deadline = Date().addingTimeInterval(max(TimeInterval(seconds), 35))
+        var delay: TimeInterval = 0.15
+        while true {
+            do {
+                return try requestOnce(identity: identity, payload: payload, timeout: seconds)
+            } catch let error as NSError {
+                let code = error.userInfo["FennecCode"] as? String ?? ""
+                let shouldRetry = method != "daemon.ping" && (code == "daemon_restarting" || (code == "daemon_unavailable" && isDaemonRestarting()))
+                if shouldRetry && Date() < deadline {
+                    let remaining = max(0.01, deadline.timeIntervalSinceNow)
+                    Thread.sleep(forTimeInterval: min(delay, remaining))
+                    delay = min(delay * 2, 0.5)
+                    continue
+                }
+                throw error
+            }
+        }
+    }
+
+    private func requestOnce(identity: String, payload: Data, timeout seconds: Int = 30) throws -> Any {
         let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { throw failure("Unable to open daemon connection") }
         defer { Darwin.close(fd) }
@@ -54,10 +85,7 @@ final class ControlClient {
         let connected = withUnsafePointer(to: &address) { pointer in
             pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
         }
-        guard connected == 0 else { throw failure("Fennec daemon is unavailable") }
-        let identity = UUID().uuidString
-        var payload = try JSONSerialization.data(withJSONObject: ["version": 1, "id": identity, "method": method, "params": params])
-        payload.append(10)
+        guard connected == 0 else { throw failure("Fennec daemon is unavailable", code: "daemon_unavailable") }
         try payload.withUnsafeBytes { buffer in
             var offset = 0
             while offset < buffer.count {

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -23,6 +24,46 @@ func (client Client) Call(ctx context.Context, method string, params any, result
 		return err
 	}
 	request := Request{Version: Version, ID: hex.EncodeToString(nonce[:]), Method: method, Params: payload}
+	deadline := time.Time{}
+	delay := RestartPollDelay
+	for {
+		err := client.callOnce(ctx, request, result)
+		if err == nil {
+			return nil
+		}
+		if ctx.Err() != nil || method == "daemon.ping" || !client.shouldWaitForRestart(err) {
+			return err
+		}
+		if deadline.IsZero() {
+			deadline = time.Now().Add(RestartWaitLimit)
+		}
+		if !time.Now().Before(deadline) {
+			return err
+		}
+		wait := min(delay, time.Until(deadline))
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+		delay = min(2*delay, 500*time.Millisecond)
+	}
+}
+
+func (client Client) shouldWaitForRestart(err error) bool {
+	var fault *Fault
+	if !errors.As(err, &fault) {
+		return false
+	}
+	if fault.Code == CodeDaemonRestarting {
+		return true
+	}
+	return fault.Code == "daemon_unavailable" && IsRestarting(client.Socket)
+}
+
+func (client Client) callOnce(ctx context.Context, request Request, result any) error {
 	connection, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "unix", client.Socket)
 	if err != nil {
 		return &Fault{Code: "daemon_unavailable", Message: "Fennec daemon is not running", Retryable: true}

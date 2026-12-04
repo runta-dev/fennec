@@ -103,7 +103,12 @@ Coverage permits at most one sample interval allowance at each window boundary
 (conservatively bounded by one minute); internal gaps invalidate coverage.
 An unmeasured daemon/relay restart, link end, empty-pool failure, handshake retry/exhaustion, or
 missing cloud command log also prevents a definitive zero. Intentional installs
-remain online interruptions; they are not exempted from the KR.
+remain online interruptions; they are not exempted from the KR. Outages and
+command-path failures overlapping a daemon restart window (`fennec daemon
+stopping:` / `fennec daemon starting:`) are attributed to `upgrade_restart` in
+`outage_reason_counts` and summarized in `upgrade_restart_records` so daily
+reports separate planned upgrade restarts from unexplained online disconnects
+(FEN-855).
 
 Classification uses the Mac's network-path flag and power events overlapping
 the failed probe. A known sleep or offline network path is `offline`; an awake

@@ -78,6 +78,11 @@ var (
 	// the Mac comes back within it.
 	macWaitGrace = 45 * time.Second
 	macWaitProbe = 2 * time.Second
+	// A relay that already reached the Mac waits through a daemon upgrade
+	// restart (typically 10-30s) before failing new commands (FEN-855).
+	relayReconnectGrace        = 45 * time.Second
+	relayReconnectProbe        = time.Second
+	relayReconnectAttemptLimit = 5 * time.Second
 )
 
 // macUnreachable is a dial that gave up on a transient error: the Mac or its
@@ -127,7 +132,11 @@ func ServeMacRelay(ctx context.Context, home, device, port string, input io.Read
 		return dialer.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(state.AgentPort)))
 	}}
 	options.Report = func(phase string, err error) {
-		appendRelayLog(filepath.Join(home, ".local/fennec/relay-"+device), fmt.Sprintf("mac relay %s: %v", phase, err))
+		message := "mac relay " + phase
+		if err != nil {
+			message = fmt.Sprintf("mac relay %s: %v", phase, err)
+		}
+		appendRelayLog(filepath.Join(home, ".local/fennec/relay-"+device), message)
 	}
 	options.Wait = macWaitReporter(home, device)
 	return RunMacRelay(ctx, stdioConn{Reader: input, WriteCloser: output}, options)
@@ -165,7 +174,7 @@ func RunMacRelay(ctx context.Context, local net.Conn, options MacRelayOptions) e
 		return nil, fmt.Errorf("unknown key")
 	}}
 	config.AddHostKey(options.HostKey)
-	upstream := &macUpstream{options: options, ctx: ctx, pool: make(chan pooledSession, relayPoolSize)}
+	upstream := &macUpstream{options: options, ctx: ctx, pool: make(chan pooledSession, relayPoolSize), reached: &atomic.Bool{}}
 	upstream.lanes = newRelayLanes(upstream)
 	defer upstream.close()
 	// Cancellation must retire the local SSH connection as well as the Mac
@@ -219,16 +228,28 @@ type macUpstream struct {
 
 	mu          sync.Mutex
 	client      *gossh.Client
+	clientEnded chan struct{} // closed when client.Wait() returns
 	dialing     chan struct{} // closed when the current dial attempt ends
 	err         error
 	filling     *gossh.Client
 	closed      bool
 	pool        chan pooledSession
 	downstream  *gossh.ServerConn
-	forwardUsed bool        // a lost Mac connection must not leave a successful -R alive
-	health      sync.Map    // data client -> independent authenticated health connection
-	lanes       *relayLanes // the relay's upstream only: sessions spread over lanes
-	reached     atomic.Bool // some dial reached the Mac; later waits are not this session's
+	forwardUsed bool         // a lost Mac connection must not leave a successful -R alive
+	health      sync.Map     // data client -> independent authenticated health connection
+	lanes       *relayLanes  // the relay's upstream only: sessions spread over lanes
+	reached     *atomic.Bool // shared across lanes; some dial reached the Mac
+}
+
+func (u *macUpstream) hasReached() bool {
+	return u.reached != nil && u.reached.Load()
+}
+
+func (u *macUpstream) markReached() bool {
+	if u.reached == nil {
+		return false
+	}
+	return u.reached.Swap(true)
 }
 
 // connect returns the live connection to the Mac, dialing once for all
@@ -267,31 +288,45 @@ func (u *macUpstream) connect() (*gossh.Client, error) {
 		u.closeHealth(client)
 		client, err = nil, net.ErrClosed
 	}
+	var ended chan struct{}
+	if err == nil {
+		ended = make(chan struct{})
+	}
 	u.err = err
 	u.client = client
+	u.clientEnded = ended
 	u.mu.Unlock()
 	close(done)
 	if err != nil {
 		return nil, err
 	}
-	go u.watch(client)
+	go u.watch(client, ended)
 	go u.fill(client)
 	return client, nil
 }
 
 // dial reaches the Mac. A first connection that cannot reach it keeps trying
-// for macWaitGrace, then reports the wait and gives up.
+// for macWaitGrace, then reports the wait and gives up. A relay that already
+// reached the Mac waits through relayReconnectGrace so commands survive a
+// daemon upgrade restart without failing or duplicating execution (FEN-855).
 func (u *macUpstream) dial() (*gossh.Client, error) {
+	previouslyReached := u.hasReached()
 	client, err := u.dialRound()
 	wait := u.options.Wait
 	if err == nil {
-		if !u.reached.Swap(true) && wait != nil {
+		if !u.markReached() && wait != nil {
 			wait(false)
 		}
 		return client, nil
 	}
 	var unreachable macUnreachable
-	if wait == nil || u.reached.Load() || !errors.As(err, &unreachable) {
+	if !errors.As(err, &unreachable) {
+		return nil, err
+	}
+	if previouslyReached {
+		return u.waitReconnect(err)
+	}
+	if wait == nil {
 		return nil, err
 	}
 	deadline := time.Now().Add(macWaitGrace)
@@ -305,7 +340,7 @@ func (u *macUpstream) dial() (*gossh.Client, error) {
 		}
 		next, nextErr := u.dialRound()
 		if nextErr == nil {
-			u.reached.Store(true)
+			u.markReached()
 			wait(false)
 			return next, nil
 		}
@@ -316,6 +351,55 @@ func (u *macUpstream) dial() (*gossh.Client, error) {
 	}
 	wait(true)
 	return nil, fmt.Errorf("the Mac is asleep or offline, so this command was not started; the request now shows it is waiting for this Mac. Keep the request working (queue progress), retry this command every few minutes, and continue once the Mac is back (last error: %w)", err)
+}
+
+// waitReconnect keeps probing after a previously connected Mac drops (such as
+// during a 10-30s daemon upgrade restart) until it returns or
+// relayReconnectGrace expires. No command bytes have been sent yet.
+func (u *macUpstream) waitReconnect(initialErr error) (*gossh.Client, error) {
+	if relayReconnectGrace <= 0 {
+		return nil, initialErr
+	}
+	if u.options.Report != nil {
+		u.options.Report("reconnect wait", initialErr)
+	}
+	lastErr := initialErr
+	deadline := time.Now().Add(relayReconnectGrace)
+	for time.Now().Before(deadline) {
+		timer := time.NewTimer(relayReconnectProbe)
+		select {
+		case <-u.ctx.Done():
+			timer.Stop()
+			return nil, u.ctx.Err()
+		case <-timer.C:
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			break
+		}
+		limit := min(remaining, relayReconnectAttemptLimit)
+		attemptCtx, cancel := context.WithTimeout(u.ctx, limit)
+		client, err := u.dialOnce(attemptCtx)
+		cancel()
+		if err == nil {
+			if u.options.Report != nil {
+				u.options.Report("reconnected", nil)
+			}
+			return client, nil
+		}
+		if u.ctx.Err() != nil {
+			return nil, u.ctx.Err()
+		}
+		if !transientRelayError(err) {
+			return nil, err
+		}
+		lastErr = err
+	}
+	failure := fmt.Errorf("Mac relay is reconnecting; command was not started after waiting %s for daemon restart; retry shortly (last error: %w)", relayReconnectGrace.Round(time.Second), lastErr)
+	if u.options.Report != nil {
+		u.options.Report("dial failed", failure)
+	}
+	return nil, macUnreachable{failure}
 }
 
 func (u *macUpstream) dialRound() (*gossh.Client, error) {
@@ -430,9 +514,8 @@ func (u *macUpstream) dialSSH(ctx context.Context) (*gossh.Client, error) {
 
 // watch keeps the connection alive and forgets it once it ends, so the next
 // session dials again.
-func (u *macUpstream) watch(client *gossh.Client) {
+func (u *macUpstream) watch(client *gossh.Client, ended chan struct{}) {
 	defer u.closeHealth(client)
-	ended := make(chan struct{})
 	go func() {
 		client.Wait()
 		close(ended)
@@ -508,8 +591,15 @@ func (u *macUpstream) session() (gossh.Channel, <-chan *gossh.Request, error) {
 	for {
 		select {
 		case pooled := <-u.pool:
-			if pooled.client != client {
+			if pooled.client != client || u.clientDead(client) {
 				pooled.channel.Close()
+				if pooled.client == client {
+					u.invalidate(client)
+					client, err = u.connect()
+					if err != nil {
+						return nil, nil, err
+					}
+				}
 				continue
 			}
 			go u.fill(client)
@@ -518,6 +608,27 @@ func (u *macUpstream) session() (gossh.Channel, <-chan *gossh.Request, error) {
 			go u.fill(client)
 			return u.openChannel(client, "session", nil)
 		}
+	}
+}
+
+func (u *macUpstream) clientDead(client *gossh.Client) bool {
+	u.mu.Lock()
+	var ended chan struct{}
+	if u.client == client {
+		ended = u.clientEnded
+	} else {
+		u.mu.Unlock()
+		return true
+	}
+	u.mu.Unlock()
+	if ended == nil {
+		return false
+	}
+	select {
+	case <-ended:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -533,12 +644,33 @@ func (u *macUpstream) invalidate(client *gossh.Client) {
 	closeDownstream := u.client == client && u.forwardUsed
 	if u.client == client {
 		u.client = nil
+		u.clientEnded = nil
 	}
 	u.mu.Unlock()
 	client.Close()
 	u.closeHealth(client)
+	u.drainPool(client)
 	if closeDownstream && u.downstream != nil {
 		u.downstream.Close()
+	}
+}
+
+func (u *macUpstream) drainPool(client *gossh.Client) {
+	for range cap(u.pool) {
+		select {
+		case pooled := <-u.pool:
+			if pooled.client == client {
+				pooled.channel.Close()
+				continue
+			}
+			select {
+			case u.pool <- pooled:
+			default:
+				pooled.channel.Close()
+			}
+		default:
+			return
+		}
 	}
 }
 

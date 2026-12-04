@@ -13,8 +13,30 @@ import (
 	"time"
 )
 
-const samplePrefix = "device relay health sample: "
-const maximumSampleGap = time.Minute
+const (
+	samplePrefix          = "device relay health sample: "
+	maximumSampleGap      = time.Minute
+	reasonUpgradeRestart  = "upgrade_restart"
+	restartPairMaxGap     = 2 * time.Minute
+	restartBeforeStopPad  = 5 * time.Second
+	restartBeforeStartPad = 30 * time.Second
+	restartAfterStartPad  = 35 * time.Second
+)
+
+type restartEvent struct {
+	At       time.Time
+	Stopping bool
+}
+
+type restartWindow struct {
+	Start time.Time
+	End   time.Time
+}
+
+type diagnosticEvent struct {
+	Name string
+	At   time.Time
+}
 
 type sample struct {
 	Schema        int       `json:"schema"`
@@ -41,22 +63,23 @@ type powerEvent struct {
 }
 
 type report struct {
-	Schema          int            `json:"schema"`
-	Device          string         `json:"device"`
-	Start           time.Time      `json:"window_start"`
-	End             time.Time      `json:"window_end"`
-	Sources         []string       `json:"sources"`
-	Complete        bool           `json:"coverage_complete"`
-	Samples         int            `json:"health_samples"`
-	Unobserved      float64        `json:"unobserved_seconds"`
-	Online          *int           `json:"online_reconnections"`
-	ObservedOnline  int            `json:"observed_online_reconnections"`
-	ObservedOffline int            `json:"observed_offline_reconnections"`
-	ObservedUnknown int            `json:"observed_unknown_reconnections"`
-	Reasons         map[string]int `json:"outage_reason_counts"`
-	Outages         []outage       `json:"outages"`
-	Legacy          map[string]int `json:"legacy_records_not_reconnections"`
-	Limitations     []string       `json:"limitations"`
+	Schema                int            `json:"schema"`
+	Device                string         `json:"device"`
+	Start                 time.Time      `json:"window_start"`
+	End                   time.Time      `json:"window_end"`
+	Sources               []string       `json:"sources"`
+	Complete              bool           `json:"coverage_complete"`
+	Samples               int            `json:"health_samples"`
+	Unobserved            float64        `json:"unobserved_seconds"`
+	Online                *int           `json:"online_reconnections"`
+	ObservedOnline        int            `json:"observed_online_reconnections"`
+	ObservedOffline       int            `json:"observed_offline_reconnections"`
+	ObservedUnknown       int            `json:"observed_unknown_reconnections"`
+	Reasons               map[string]int `json:"outage_reason_counts"`
+	Outages               []outage       `json:"outages"`
+	Legacy                map[string]int `json:"legacy_records_not_reconnections"`
+	UpgradeRestartRecords map[string]int `json:"upgrade_restart_records"`
+	Limitations           []string       `json:"limitations"`
 }
 
 func Command(args []string, output io.Writer) error {
@@ -85,11 +108,11 @@ func Command(args []string, output io.Writer) error {
 			return err
 		}
 	}
-	result := report{Schema: 1, Device: *device, Start: end.Add(-*window), End: end, Sources: []string{}, Reasons: map[string]int{}, Outages: []outage{}, Legacy: map[string]int{}, Limitations: []string{
+	result := report{Schema: 1, Device: *device, Start: end.Add(-*window), End: end, Sources: []string{}, Reasons: map[string]int{}, Outages: []outage{}, Legacy: map[string]int{}, UpgradeRestartRecords: map[string]int{}, Limitations: []string{
 		"One reconnection is a failed end-to-end health probe episode followed by a successful probe; concurrent bridge retries are not additional reconnections.",
 		"Durations run from failed-probe completion to successful-probe completion, not exact physical disconnect/recovery times. Unobserved gaps and daemon restarts cannot be counted as zero.",
 		"Network-online means the Mac network monitor reports an available path; it does not prove Internet reachability. Sleep requires power-log evidence; missing evidence remains unknown.",
-		"Legacy failure/retry/start records are diagnostics, not reconnect counts. Planned deployment interruptions are not excluded from the online KR.",
+		"Legacy failure/retry/start records are diagnostics, not reconnect counts. Planned deployment interruptions are attributed as upgrade_restart but are not excluded from the online KR.",
 	}}
 	paths, err := filepath.Glob(*mac)
 	if err != nil {
@@ -102,6 +125,8 @@ func Command(args []string, output io.Writer) error {
 		paths = append(paths, *cloud)
 	}
 	var samples []sample
+	var restarts []restartEvent
+	var diagnostics []diagnosticEvent
 	seen := map[string]int{}
 	for _, path := range paths {
 		result.Sources = append(result.Sources, path)
@@ -125,21 +150,38 @@ func Command(args []string, output io.Writer) error {
 				return nil
 			}
 			at, ok := logTime(line, location)
-			if !ok || at.Before(result.Start) || at.After(end) {
+			if !ok {
+				return nil
+			}
+			if !at.Before(result.Start.Add(-restartPairMaxGap)) && !at.After(end.Add(restartPairMaxGap)) {
+				if strings.Contains(line, "fennec daemon stopping:") {
+					restarts = append(restarts, restartEvent{At: at, Stopping: true})
+				} else if strings.Contains(line, "fennec daemon starting:") {
+					restarts = append(restarts, restartEvent{At: at, Stopping: false})
+				}
+			}
+			if at.Before(result.Start) || at.After(end) {
 				return nil
 			}
 			for name, text := range map[string]string{
-				"daemon_starts":       "fennec daemon starting:",
-				"bridge_failures":     "device relay retry:",
-				"probe_failures":      "device relay probe failed",
-				"link_ends":           "device relay link ended:",
-				"empty_pool_failures": "dropped: no Mac bridge within",
-				"handshake_retries":   "mac relay dial retry",
-				"exhausted_dials":     "mac relay dial failed:",
-				"cloud_relay_starts":  " started: bridge ",
+				"daemon_starts":        "fennec daemon starting:",
+				"daemon_stops":         "fennec daemon stopping:",
+				"bridge_failures":      "device relay retry:",
+				"probe_failures":       "device relay probe failed",
+				"link_ends":            "device relay link ended:",
+				"empty_pool_failures":  "dropped: no Mac bridge within",
+				"handshake_retries":    "mac relay dial retry",
+				"exhausted_dials":      "mac relay dial failed:",
+				"reconnect_waits":      "mac relay reconnect wait:",
+				"reconnect_recoveries": "mac relay reconnected",
+				"cloud_relay_starts":   " started: bridge ",
 			} {
 				if strings.Contains(line, text) {
 					result.Legacy[name]++
+					switch name {
+					case "bridge_failures", "probe_failures", "link_ends", "empty_pool_failures", "handshake_retries", "exhausted_dials", "reconnect_waits":
+						diagnostics = append(diagnostics, diagnosticEvent{Name: name, At: at})
+					}
 				}
 			}
 			return nil
@@ -176,7 +218,13 @@ func Command(args []string, output io.Writer) error {
 			return err
 		}
 	}
-	analyze(&result, samples, powerEvents)
+	windows := buildRestartWindows(restarts)
+	for _, event := range diagnostics {
+		if inRestartWindow(event.At, windows) {
+			result.UpgradeRestartRecords[event.Name]++
+		}
+	}
+	analyze(&result, samples, powerEvents, windows)
 	if *cloud == "" || result.Legacy["daemon_starts"] > 0 || result.Legacy["cloud_relay_starts"] > 0 || result.Legacy["link_ends"] > 0 || result.Legacy["handshake_retries"] > 0 || result.Legacy["exhausted_dials"] > 0 || result.Legacy["empty_pool_failures"] > 0 {
 		result.Complete = false
 		result.Online = nil
@@ -194,7 +242,11 @@ func Command(args []string, output io.Writer) error {
 	return json.NewEncoder(output).Encode(result)
 }
 
-func analyze(result *report, samples []sample, power []powerEvent) {
+func analyze(result *report, samples []sample, power []powerEvent, restartSets ...[]restartWindow) {
+	var restarts []restartWindow
+	if len(restartSets) > 0 {
+		restarts = restartSets[0]
+	}
 	sort.Slice(samples, func(left, right int) bool { return samples[left].Finished.Before(samples[right].Finished) })
 	sort.Slice(power, func(left, right int) bool { return power[left].At.Before(power[right].At) })
 	var previous *sample
@@ -249,10 +301,19 @@ func analyze(result *report, samples []sample, power []powerEvent) {
 		}
 		if !entry.Healthy {
 			classification := classify(*entry, power)
+			reason := entry.Reason
+			if overlapsRestartWindow(entry.Started, entry.Finished, restarts) {
+				reason = reasonUpgradeRestart
+			}
 			if active == nil {
-				active = &outage{Started: entry.Finished, Class: classification, Reason: entry.Reason, Censored: previous == nil || gap}
-			} else if active.Class != classification {
-				active.Class = "unknown"
+				active = &outage{Started: entry.Finished, Class: classification, Reason: reason, Censored: previous == nil || gap}
+			} else {
+				if active.Class != classification {
+					active.Class = "unknown"
+				}
+				if reason == reasonUpgradeRestart {
+					active.Reason = reasonUpgradeRestart
+				}
 			}
 		} else if active != nil {
 			at := entry.Finished
@@ -323,6 +384,74 @@ func scanFile(path string, visit func(string) error) error {
 		return fmt.Errorf("%s exceeds read limit; select daily logs", path)
 	}
 	return scanner.Err()
+}
+
+func buildRestartWindows(events []restartEvent) []restartWindow {
+	if len(events) == 0 {
+		return nil
+	}
+	sort.Slice(events, func(left, right int) bool {
+		if events[left].At.Equal(events[right].At) {
+			return events[left].Stopping && !events[right].Stopping
+		}
+		return events[left].At.Before(events[right].At)
+	})
+	var windows []restartWindow
+	for i := 0; i < len(events); i++ {
+		current := events[i]
+		if current.Stopping {
+			if i+1 < len(events) && !events[i+1].Stopping && events[i+1].At.Sub(current.At) <= restartPairMaxGap {
+				windows = append(windows, restartWindow{
+					Start: current.At.Add(-restartBeforeStopPad),
+					End:   events[i+1].At.Add(restartAfterStartPad),
+				})
+				i++
+				continue
+			}
+			windows = append(windows, restartWindow{
+				Start: current.At.Add(-restartBeforeStopPad),
+				End:   current.At.Add(restartAfterStartPad),
+			})
+			continue
+		}
+		windows = append(windows, restartWindow{
+			Start: current.At.Add(-restartBeforeStartPad),
+			End:   current.At.Add(restartAfterStartPad),
+		})
+	}
+	sort.Slice(windows, func(left, right int) bool { return windows[left].Start.Before(windows[right].Start) })
+	merged := windows[:0]
+	for _, w := range windows {
+		if len(merged) == 0 || w.Start.After(merged[len(merged)-1].End) {
+			merged = append(merged, w)
+			continue
+		}
+		if w.End.After(merged[len(merged)-1].End) {
+			merged[len(merged)-1].End = w.End
+		}
+	}
+	return merged
+}
+
+func inRestartWindow(at time.Time, windows []restartWindow) bool {
+	for _, w := range windows {
+		if !at.Before(w.Start) && !at.After(w.End) {
+			return true
+		}
+	}
+	return false
+}
+
+func overlapsRestartWindow(start, end time.Time, windows []restartWindow) bool {
+	if start.IsZero() {
+		start = end
+	}
+	for _, w := range windows {
+		if !end.Before(w.Start) && !start.After(w.End) {
+			return true
+		}
+	}
+	return false
 }
 
 func logTime(line string, location *time.Location) (time.Time, bool) {
