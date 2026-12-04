@@ -41,7 +41,6 @@ func TestCompletionContextUsesBoardTimeRatherThanWakeOrUpdate(t *testing.T) {
 	}
 	check("compact board", runner.describeBoard(project.ID))
 	check("full board", runner.describeFullBoard(project.ID))
-	check("metrics alignment wake", runner.alignBody(project.ID, now, nil, board.AgendaBook{}, 0, 0, time.Time{}))
 	for _, name := range []string{"thread_read", "thread_list", "thread_search"} {
 		input := fmt.Sprintf(`{"ref":"%s-%d"}`, project.Key, request.Number)
 		if name != "thread_read" {

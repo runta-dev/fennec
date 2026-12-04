@@ -385,7 +385,7 @@ const (
 	// KnowledgeRewrite replaces a document's whole body, front matter kept.
 	// FEN-454 added it for the person's edits on the Knowledge page, which
 	// FEN-916 removed with its HTTP route; agents make targeted edits.
-	KnowledgeRewrite           = "rewrite"
+	KnowledgeRewrite     = "rewrite"
 	KnowledgeArchiveDone = "archive_done"
 )
 

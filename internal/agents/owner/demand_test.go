@@ -68,7 +68,7 @@ func TestThreadsRecordTheTriggerThatOpenedThem(t *testing.T) {
 // the work session; with nothing done, nothing.
 func TestTriggerActivityIsSummedUpOnceADay(t *testing.T) {
 	r, s, p, now, _ := agendaRunner(t, QuotaPlenty)
-	withAgenda(t, s, p, fullAgenda)
+	withAgenda(t, s, p, testAgenda)
 	s.ChangeAgenda(p.ID, func(a *board.AgendaBook) error {
 		a.Woke = *now
 		return nil
