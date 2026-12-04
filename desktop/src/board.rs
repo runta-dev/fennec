@@ -332,6 +332,9 @@ pub struct PreviewReference {
     pub session: String,
     pub r#ref: String,
     pub title: String,
+    pub name: String,
+    pub mime: String,
+    pub size: u64,
 }
 
 pub fn format_bytes(bytes: u64) -> String {

@@ -193,6 +193,7 @@ func (s Store) PostMainReply(project string, r MainReply) (MainMessage, error) {
 	if _, err := previewAttachments(r.Previews); err != nil {
 		return MainMessage{}, err
 	}
+	r.Previews = s.enrichPreviews(r.Previews)
 	body, anchors, reviews := r.Compose()
 	if err := checkMainProject(project); err != nil {
 		return MainMessage{}, err

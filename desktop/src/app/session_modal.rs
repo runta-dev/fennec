@@ -265,7 +265,7 @@ impl FennecWindow {
                 }
                 match result {
                     Ok(request) => {
-                        for message in &request.messages { file_preview::prefetch(&message.body, &message.attachments); }
+                        for message in &request.messages { this.prefetch_previews(&message.body, &message.attachments, cx); }
                         if let Some(m) = this.session_modal.as_mut().filter(|m| m.thread == thread) {
                             m.detail = Some(request);
                             m.load_failed = None;

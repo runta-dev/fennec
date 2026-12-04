@@ -299,6 +299,7 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 			return r, nil
 		}
 	}
+	previews = s.enrichPreviews(previews)
 	if r.Status == status && outcome != Done {
 		for _, m := range r.Messages {
 			if m.RunID == session && m.Agent == agent && m.Body == body && slices.Equal(m.Previews, previews) {
@@ -736,6 +737,7 @@ func (s Store) addReply(project string, n int, r Request, agent, body, outcome s
 	now := s.now()
 	id := len(r.Messages) + 1
 	session := r.Runs[len(r.Runs)-1].ID
+	previews = s.enrichPreviews(previews)
 	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews})
 	r.Updated = now
 	status := outcome

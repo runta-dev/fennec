@@ -132,6 +132,7 @@ func (s Store) PostForm(project, question string, form MessageForm) (MainMessage
 	if _, err := previewAttachments(form.Previews); err != nil {
 		return MainMessage{}, err
 	}
+	form.Previews = s.enrichPreviews(form.Previews)
 	if form.Kind == "task" || form.Entry != nil {
 		var err error
 		question, err = prepareActionEntry(question, form.Entry)

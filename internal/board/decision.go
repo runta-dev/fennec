@@ -76,6 +76,7 @@ func (s Store) PostDecision(project string, n int, body string, d Decision, seen
 	if _, err := previewAttachments(d.Previews); err != nil {
 		return MainMessage{}, err
 	}
+	d.Previews = s.enrichPreviews(d.Previews)
 	body = strings.TrimSpace(body)
 	d.Reply = strings.TrimSpace(d.Reply)
 	d.Kind = strings.TrimSpace(d.Kind)

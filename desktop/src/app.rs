@@ -186,6 +186,8 @@ pub struct FennecWindow {
     pub(crate) search: Entity<InputState>,
     request_images: request_attachments::Drafts,
     image_viewer: Option<request_attachments::Viewer>,
+    preview_metadata: HashMap<(String, String), file_preview::PreviewMeta>,
+    preview_metadata_loading: HashSet<(String, String)>,
     /// FEN-867: what had the keyboard focus when a preview or image opened,
     /// given back when it closes (`viewer_refocus`, applied on the next render).
     viewer_return: Option<FocusHandle>,
@@ -443,6 +445,8 @@ impl FennecWindow {
             search,
             request_images: Default::default(),
             image_viewer: None,
+            preview_metadata: HashMap::new(),
+            preview_metadata_loading: HashSet::new(),
             viewer_return: None,
             viewer_refocus: false,
             session_modal: None,

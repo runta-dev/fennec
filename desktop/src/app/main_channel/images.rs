@@ -101,6 +101,22 @@ impl FennecWindow {
         agent: bool,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let missing_previews: Vec<(String, String)> = files
+            .iter()
+            .filter_map(|file| file.preview.as_ref().map(|p| (file.size, p)))
+            .filter(|(size, p)| *size == 0 && p.size == 0)
+            .map(|(_, p)| (p.session.clone(), p.r#ref.clone()))
+            .filter(|pair| {
+                !self.preview_metadata.contains_key(pair)
+                    && !self.preview_metadata_loading.contains(pair)
+            })
+            .collect();
+        if !missing_previews.is_empty() {
+            let this = cx.weak_entity();
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |this, cx| this.fetch_preview_metadata(missing_previews, cx));
+            });
+        }
         v_flex()
             .gap(px(6.0))
             .when(!agent, |d| d.items_end())
@@ -108,15 +124,45 @@ impl FennecWindow {
             .children(files.iter().enumerate().map(|(index, file)| {
                 let id = file.id.clone();
                 let preview = file.preview.clone();
+                let meta = preview
+                    .as_ref()
+                    .and_then(|p| self.preview_metadata.get(&(p.session.clone(), p.r#ref.clone())));
                 let selector = format!("chat-file-{}", file.id);
                 let thumb_selector = format!("chat-file-thumb-{}", file.id);
                 let name_selector = format!("chat-file-name-{}", file.id);
                 let size_selector = format!("chat-file-size-{}", file.id);
-                let kind = file_format_kind(&file.media_type, &file.name);
+                let effective_media = if !file.media_type.is_empty() && file.media_type != "application/octet-stream" {
+                    file.media_type.as_str()
+                } else if let Some(p) = preview.as_ref().filter(|p| !p.mime.is_empty()) {
+                    p.mime.as_str()
+                } else if let Some(m) = meta.filter(|m| !m.mime.is_empty()) {
+                    m.mime.as_str()
+                } else {
+                    file.media_type.as_str()
+                };
+                let effective_ext_name = if let Some(m) = meta.filter(|m| !m.name.is_empty()) {
+                    m.name.as_str()
+                } else if let Some(p) = preview.as_ref().filter(|p| !p.name.is_empty()) {
+                    p.name.as_str()
+                } else {
+                    file.name.as_str()
+                };
+                let kind = file_format_kind(effective_media, effective_ext_name);
                 let audio = kind == request_attachments::FileFormatKind::Audio;
                 let playback = attachment_audio::status(&id);
                 let display_name = truncate_middle_filename(&file.name, 28);
-                let size_label = file.display_size();
+                let resolved_size = if file.size > 0 {
+                    Some(file.size)
+                } else if let Some(p) = preview.as_ref().filter(|p| p.size > 0) {
+                    Some(p.size)
+                } else if let Some(m) = meta {
+                    Some(m.size)
+                } else if preview.is_none() {
+                    Some(file.size)
+                } else {
+                    None
+                };
+                let size_label = resolved_size.map(board::format_bytes).unwrap_or_default();
                 h_flex()
                     .id(SharedString::from(format!("chat-file-{key}-{index}")))
                     .debug_selector(move || selector.clone())

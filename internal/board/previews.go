@@ -30,6 +30,34 @@ func (channel MainChannel) withPreviewAttachments() MainChannel {
 	return channel
 }
 
+func (s Store) enrichPreviews(refs []PreviewReference) []PreviewReference {
+	if len(refs) == 0 {
+		return refs
+	}
+	out := make([]PreviewReference, len(refs))
+	store := preview.Store{Home: s.Home}
+	for i, ref := range refs {
+		if ref.Size == 0 || ref.Name == "" || ref.MIME == "" {
+			if metadata, err := store.Metadata(ref.Session, ref.Ref); err == nil {
+				if ref.Name == "" {
+					ref.Name = metadata.Name
+				}
+				if ref.MIME == "" {
+					ref.MIME = metadata.MIME
+				}
+				if ref.Size == 0 {
+					ref.Size = metadata.Size
+				}
+				if ref.Title == "" && metadata.Title != "" {
+					ref.Title = metadata.Title
+				}
+			}
+		}
+		out[i] = ref
+	}
+	return out
+}
+
 func (s Store) previewMetadata(attachment *Attachment) {
 	if attachment.Preview == nil {
 		return
@@ -39,7 +67,23 @@ func (s Store) previewMetadata(attachment *Attachment) {
 	if err != nil {
 		return
 	}
-	attachment.Name, attachment.MediaType, attachment.Size = metadata.Name, metadata.MIME, metadata.Size
+	if attachment.Name == "" || attachment.Name == "Preview" {
+		if metadata.Title != "" {
+			attachment.Name = metadata.Title
+		} else {
+			attachment.Name = metadata.Name
+		}
+	}
+	attachment.MediaType, attachment.Size = metadata.MIME, metadata.Size
+	if ref.Name == "" {
+		ref.Name = metadata.Name
+	}
+	if ref.MIME == "" {
+		ref.MIME = metadata.MIME
+	}
+	if ref.Size == 0 {
+		ref.Size = metadata.Size
+	}
 }
 
 func (s Store) mainPreviews(channel MainChannel) MainChannel {
@@ -68,10 +112,17 @@ func previewAttachments(refs []PreviewReference) ([]Attachment, error) {
 		digest := sha256.Sum256([]byte(ref.Session + "/" + ref.Ref))
 		title := ref.Title
 		if title == "" {
+			title = ref.Name
+		}
+		if title == "" {
 			title = "Preview"
 		}
+		mediaType := ref.MIME
+		if mediaType == "" {
+			mediaType = "application/octet-stream"
+		}
 		copy := ref
-		attachments = append(attachments, Attachment{ID: hex.EncodeToString(digest[:]), Name: title, MediaType: "application/octet-stream", Preview: &copy})
+		attachments = append(attachments, Attachment{ID: hex.EncodeToString(digest[:]), Name: title, MediaType: mediaType, Size: ref.Size, Preview: &copy})
 	}
 	return attachments, nil
 }
