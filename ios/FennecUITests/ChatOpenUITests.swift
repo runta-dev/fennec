@@ -19,7 +19,13 @@ final class ChatOpenUITests: XCTestCase {
         add(shot)
         // The oldest turns are drawn as you reach the top.
         let first = app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Answer 1.'")).firstMatch
-        for _ in 0..<80 { if first.exists { break }; app.swipeDown(velocity: .fast) }
+        // Fling hard and look for it every few flings: each existence check
+        // snapshots the whole conversation, which made this test take up to
+        // 6 minutes on CI, past the per-test limit (FEN-828).
+        for round in 0..<60 {
+            if round % 3 == 0, first.exists { break }
+            app.swipeDown(velocity: XCUIGestureVelocity(6000))
+        }
         XCTAssertTrue(first.waitForExistence(timeout: 5), "never reached the first turn")
     }
 
