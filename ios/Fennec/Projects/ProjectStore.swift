@@ -209,6 +209,33 @@ final class ProjectStore {
         return try await get(path, as: WakeupsFeed.self)
     }
 
+    func subscriptionUsage(waitStamp: String? = nil) async throws -> SubscriptionUsage {
+        if !hasBackend {
+            return SubscriptionUsage.demo()
+        }
+        let path: String
+        if let stamp = waitStamp, !stamp.isEmpty {
+            let encoded = stamp.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? stamp
+            path = "/v1/usage/wait/\(encoded)"
+        } else {
+            path = "/v1/usage"
+        }
+        return try await get(path, as: SubscriptionUsage.self)
+    }
+
+    func resetSubscriptionUsage(account: String, credit: String) async throws -> UsageResetResult {
+        if !hasBackend {
+            return UsageResetResult(code: "reset", usage: SubscriptionUsage.demo())
+        }
+        let data = try await call("POST", "/v1/usage/reset", [
+            "provider": "codex",
+            "account": account,
+            "credit": credit,
+            "confirmed": true,
+        ])
+        return try JSONDecoder().decode(UsageResetResult.self, from: data)
+    }
+
     func routines(_ project: String) async throws -> RoutineFeed {
         if !hasBackend { return RoutineDemo.feed }
         return try await get("/v1/projects/\(project)/ingestions?include_retired=1&view=summary", as: RoutineFeed.self)

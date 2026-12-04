@@ -7,6 +7,7 @@ enum ProjectRoute: Hashable {
     case workers(String)
     case wakeups(String)
     case agenda(String)
+    case usages
     case chat(String)
     /// The blank page of a new request for an agent (FEN-110).
     case newRequest(String, AgentKind)
@@ -26,6 +27,7 @@ struct ProjectDestinations: ViewModifier {
             case .workers(let project): ProjectWorkersView(projectID: project)
             case .wakeups(let project): WakeupsView(projectID: project, openThread: { path.append(.thread(project, $0)) })
             case .agenda(let project): AgendaView(projectID: project, openThread: { path.append(.thread(project, $0)) })
+            case .usages: UsagesView()
             case .chat(let id): ChatView(sessionID: id)
             case let .newRequest(project, agent): NewRequestView(projectID: project, agent: agent, path: $path)
             case .account: AccountView(openAgents: { path.append(.agents) })
@@ -310,6 +312,7 @@ struct ProjectsView: View {
                 Section {
                     Button(L10n.text("desktop.agenda"), systemImage: "list.bullet") { path.append(.agenda(project.id)) }
                     Button(L10n.text("desktop.wakeups"), systemImage: "square.grid.3x3") { path.append(.wakeups(project.id)) }
+                    Button(L10n.text("desktop.usages"), systemImage: "gauge.with.needle") { path.append(.usages) }
                     Button(L10n.text("desktop.project_settings"), systemImage: "gearshape") { path.append(.settings(project.id)) }
                 }
             }
