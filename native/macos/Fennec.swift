@@ -286,10 +286,10 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
     }
 
     @objc private func openDesktop() {
-        openDesktop(background: false)
+        launchDesktop(background: false)
     }
 
-    private func openDesktop(background: Bool) {
+    private func launchDesktop(background: Bool) {
         if !background {
             popupPresentationID = nil
             popup.orderOut(nil)
@@ -1017,7 +1017,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
 	        }
 	        if fennecDesktopLaunchPending {
 	            fennecDesktopLaunchPending = false
-	            if fennecDesktopOn { if authorized { openDesktop(background: launchedInBackground) } else { desktopAwaitingSignIn = true; desktopLaunchInBackground = launchedInBackground } }
+	            if fennecDesktopOn { if authorized { launchDesktop(background: launchedInBackground) } else { desktopAwaitingSignIn = true; desktopLaunchInBackground = launchedInBackground } }
 	        }
 	        render("renderFennecDesktopAvailable", [fennecDesktopAvailable])
 	        render("renderPreferences",[preferences])
@@ -1061,7 +1061,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
                 let inBackground = desktopLaunchInBackground
                 desktopAwaitingSignIn = false
                 desktopLaunchInBackground = false
-                if fennecDesktopOn { openDesktop(background: inBackground) }
+                if fennecDesktopOn { launchDesktop(background: inBackground) }
             }
             selfHosted = isSelfHosted
             if !selfHosted { selfHostedMachine = "" }

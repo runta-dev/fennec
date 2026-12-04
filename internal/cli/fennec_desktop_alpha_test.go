@@ -124,7 +124,7 @@ func TestFennecDesktopEntriesOnlyWhileOn(t *testing.T) {
 	if !strings.Contains(swift, "if !fennecDesktopOn { desktop.close();") {
 		t.Error("turning Fennec Desktop off must close the window, which takes its Dock icon away")
 	}
-	if !strings.Contains(swift, "if fennecDesktopOn { if authorized { openDesktop(background: launchedInBackground) } else { desktopAwaitingSignIn = true; desktopLaunchInBackground = launchedInBackground } }") {
+	if !strings.Contains(swift, "if fennecDesktopOn { if authorized { launchDesktop(background: launchedInBackground) } else { desktopAwaitingSignIn = true; desktopLaunchInBackground = launchedInBackground } }") {
 		t.Error("Fennec must start the window at launch only while Fennec Desktop is on, and relaunch it in the background on --background upgrades")
 	}
 	build := readRepoFile(t, "scripts/build-macos.sh")
@@ -142,8 +142,8 @@ func TestFennecDesktopRelaunchesInBackgroundOnUpgrade(t *testing.T) {
 	for _, want := range []string{
 		`launchedByUser = !atLogin && !CommandLine.arguments.contains("--background")`,
 		`private var launchedInBackground: Bool { CommandLine.arguments.contains("--background") }`,
-		`if authorized { openDesktop(background: launchedInBackground) } else { desktopAwaitingSignIn = true; desktopLaunchInBackground = launchedInBackground }`,
-		`if fennecDesktopOn { openDesktop(background: inBackground) }`,
+		`if authorized { launchDesktop(background: launchedInBackground) } else { desktopAwaitingSignIn = true; desktopLaunchInBackground = launchedInBackground }`,
+		`if fennecDesktopOn { launchDesktop(background: inBackground) }`,
 	} {
 		if !strings.Contains(swift, want) {
 			t.Errorf("native/macos/Fennec.swift lacks %q", want)
