@@ -282,6 +282,10 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 				c.runtime.Offline = false
 				c.runtime.Stage = "failed"
 				c.runtime.Error = "runtime_preparation_failed"
+				if setup.HerdrUpdateRequired(err) {
+					c.runtime.Error = setup.HerdrUpdateRequiredStatus
+					c.runtimeAgain = false
+				}
 			}
 		} else {
 			c.lastFailureKey = ""
@@ -522,6 +526,9 @@ func deterministicFailureKey(err error) string {
 // a host key that no longer matches. Session launches are never replayed by
 // this loop.
 func transientPreparationFailure(err error) bool {
+	if setup.HerdrUpdateRequired(err) {
+		return false
+	}
 	if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, cloudstate.ErrDisabled) {
 		return false
 	}
