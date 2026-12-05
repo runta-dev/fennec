@@ -5,7 +5,7 @@ description: Query Fennec telemetry for development of runta-dev/fennec only; ne
 
 # fennec-analytics
 
-This is a repository development tool, not a Fennec product integration. The adjacent fennec-analytics.ts is its complete implementation. Copy this directory anywhere and run it with Bun; it has no package dependencies, product imports, private executables or sibling-skill dependencies.
+This is a repository development tool, not a Fennec product integration. The adjacent fennec-analytics.ts is its complete implementation. Copy this directory anywhere and run it with Bun.
 
 ## Run
 

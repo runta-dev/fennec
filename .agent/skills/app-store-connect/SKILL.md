@@ -7,8 +7,7 @@ description: Read TestFlight screenshot/crash feedback and App Store customer re
 
 This standalone repository development skill follows the existing Bun service
 skill structure. Its adjacent `app-store-connect.ts` is the complete implementation:
-copy this directory anywhere and run it with Bun 1.2 or newer. No package install,
-product imports, private executable, or sibling skill is required.
+copy this directory anywhere and run it with Bun 1.2 or newer.
 
 ## Credentials
 

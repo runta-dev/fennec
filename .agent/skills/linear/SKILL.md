@@ -5,7 +5,7 @@ description: Read Linear issues through GraphQL and perform explicitly authorize
 
 # linear
 
-This is a repository development tool, not a Fennec product integration. The adjacent linear.ts is its complete implementation. Copy this directory anywhere and run it with Bun; it has no package dependencies, product imports, private executables or sibling-skill dependencies.
+This is a repository development tool, not a Fennec product integration. The adjacent linear.ts is its complete implementation. Copy this directory anywhere and run it with Bun.
 
 ## Run
 

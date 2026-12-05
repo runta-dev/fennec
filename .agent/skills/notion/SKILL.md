@@ -5,7 +5,7 @@ description: Search and read Notion pages and perform explicitly authorized Noti
 
 # notion
 
-This is a repository development tool, not a Fennec product integration. The adjacent notion.ts is its complete implementation. Copy this directory anywhere and run it with Bun; it has no package dependencies, product imports, private executables or sibling-skill dependencies.
+This is a repository development tool, not a Fennec product integration. The adjacent notion.ts is its complete implementation. Copy this directory anywhere and run it with Bun.
 
 ## Run
 
