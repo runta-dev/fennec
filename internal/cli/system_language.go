@@ -25,4 +25,3 @@ var systemPreferredLanguage = func() string {
 	}
 	return os.Getenv("LANG")
 }
-

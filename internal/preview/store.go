@@ -386,4 +386,3 @@ func (s Store) UploadFile(session, id, name string, source io.Reader) (Upload, e
 	}
 	return result, nil
 }
-

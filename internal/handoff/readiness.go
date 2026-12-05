@@ -15,4 +15,3 @@ func RequiredChecks() []Check {
 		{ID: "budget", Label: "Execution budget enforced"},
 	}
 }
-
