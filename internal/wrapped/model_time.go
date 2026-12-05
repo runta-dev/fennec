@@ -110,13 +110,6 @@ func eachAgent(r Report, fn func(id string, s Stats)) {
 	}
 }
 
-// combineMonthScores is YYYY-MM to model to a message-weighted share, from
-// every agent that recorded models, derived from the same rollup used for
-// the headline and per-agent cards.
-func combineMonthScores(r Report) map[string]map[string]float64 {
-	return modelRollup(r).monthScores
-}
-
 func modelTime(r Report) (grain string, periods []ModelPeriod, claudeNote bool) {
 	return modelTimeFromRollup(r, modelRollup(r))
 }
@@ -359,14 +352,6 @@ func uniqueSorted(in []string) []string {
 		}
 	}
 	return out[:w]
-}
-
-func monthKeys(by map[string]map[string]int) []string {
-	var keys []string
-	for k := range by {
-		keys = append(keys, k)
-	}
-	return keys
 }
 
 func quarterKeys(months []string) []string {

@@ -45,8 +45,7 @@ type ocBox struct {
 type opencodeProfile struct {
 	width       int
 	placeholder []Cell // home/session placeholder from the text column
-	text        Attr
-	blockTop    int // home screen: the block top last seen with its logo
+	blockTop    int    // home screen: the block top last seen with its logo
 }
 
 func newOpencodeProfile() *opencodeProfile {

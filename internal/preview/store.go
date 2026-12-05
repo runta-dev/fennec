@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -391,7 +390,3 @@ func (s Store) UploadFile(session, id, name string, source io.Reader) (Upload, e
 // DesktopPort is where Fennec on the Mac serves previews from the cloud
 // computer, on loopback only.
 const DesktopPort = 47823
-
-func DesktopURL(session, ref string) string {
-	return fmt.Sprintf("http://localhost:%d/p/%s/%s", DesktopPort, session, ref)
-}

@@ -96,9 +96,6 @@ func (a *Auth) Environment() string {
 	return string(data)
 }
 
-// EnvironmentKey is "" for production, else a filesystem-safe name.
-func (a *Auth) EnvironmentKey() string { return a.environment.Key() }
-
 // Close stops background work; call when switching environments.
 func (a *Auth) Close() { a.cancel() }
 
@@ -114,25 +111,7 @@ func (a *Auth) Restore() error { return a.manager.Restore(context.Background()) 
 // dashboard page to open.
 func (a *Auth) Login() string { return snapshotJSON(a.manager.Login()) }
 
-// LoginMethod opens Google, GitHub, or email-code sign-in in the system browser.
-// Provider sessions stay in the browser; only the Runta device credential is saved.
-func (a *Auth) LoginMethod(method string) (string, error) {
-	state, err := a.manager.LoginMethod(method)
-	return snapshotJSON(state), err
-}
-
 func (a *Auth) Snapshot() string { return snapshotJSON(a.manager.Snapshot()) }
-
-// WaitForChange blocks until the login state changes or the timeout passes,
-// then returns the current snapshot.
-func (a *Auth) WaitForChange(timeoutMillis int64) string {
-	changes := a.manager.Changes()
-	select {
-	case <-changes:
-	case <-time.After(time.Duration(timeoutMillis) * time.Millisecond):
-	}
-	return a.Snapshot()
-}
 
 // PairingAPI returns the Runta API origin in a QR code from Fennec on the
 // Mac, so the app can switch to that environment before Redeem.
@@ -693,17 +672,6 @@ func (s *Sessions) runOnContext(ctx context.Context, script func(runtimeID strin
 		return output, runtimeID, nil
 	}
 	return nil, "", lastErr
-}
-
-// runReadPlain is runRead on its own SSH channel (see requestList).
-func (s *Sessions) runReadPlain(script func(runtimeID string) (string, error)) ([]byte, string, error) {
-	for attempt := 1; ; attempt++ {
-		output, runtimeID, err := s.runOn(script, nil, true)
-		if err == nil || attempt == 3 || !transient(err) {
-			return output, runtimeID, err
-		}
-		time.Sleep(time.Duration(attempt) * 700 * time.Millisecond)
-	}
 }
 
 // runRead runs a script that only reads, reconnecting and trying again when

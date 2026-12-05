@@ -13,21 +13,6 @@ import (
 	"strings"
 )
 
-func GatewayModels(ctx context.Context, client *ssh.Client) ([]string, error) {
-	session, err := commandstream.NewSession(ctx, client)
-	if err != nil {
-		return nil, err
-	}
-	defer session.Close()
-	stop := context.AfterFunc(ctx, func() { session.Close() })
-	defer stop()
-	raw, err := session.Output("curl --fail --silent --max-time 15 http://127.0.0.1:3425/v1/models")
-	if err != nil {
-		return nil, fmt.Errorf("model catalog unavailable")
-	}
-	return parseGatewayModels(raw)
-}
-
 type GatewayModelItem struct {
 	ID       string `json:"id"`
 	Name     string `json:"name,omitempty"`
@@ -339,25 +324,6 @@ func reconcileRoutesWith(ctx context.Context, routes []AgentRoute, write func(co
 		results = append(results, result)
 	}
 	return results, nil
-}
-
-func probeFailureStatus(err error) string {
-	if code, exited := commandstream.RemoteExitStatus(err); exited {
-		switch code {
-		case 75:
-			return "model_rate_limited"
-		case 76:
-			return "model_temporarily_unavailable"
-		case 77:
-			return "model_authentication_required"
-		case 78:
-			return "model_access_denied"
-		}
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return "model_temporarily_unavailable"
-	}
-	return "model_unavailable"
 }
 
 // Shared provider/config mutations serialize across daemon processes as well.

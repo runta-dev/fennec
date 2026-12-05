@@ -142,30 +142,6 @@ func (s *Sessions) PreviewMetadata(id, ref string) (out0 string, err error) {
 	return string(data), err
 }
 
-func (s *Sessions) DownloadPreview(id, ref, destination string) (err error) {
-	defer func() { err = classify(err) }()
-	endpoint, err := previewEndpoint(id, ref)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	client, close, err := s.previewClient(ctx)
-	if err != nil {
-		return err
-	}
-	defer close()
-	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/content", nil)
-	response, err := client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if err = checkPreviewResponse(response); err != nil {
-		return err
-	}
-	return savePreview(response, destination)
-}
 func savePreview(response *http.Response, destination string) error {
 	if response.ContentLength < 0 || response.ContentLength > preview.MaxBytes {
 		return errors.New("invalid preview size")

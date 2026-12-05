@@ -250,19 +250,6 @@ func fromBoard(u board.Usage) *Usage {
 	return out
 }
 
-// quota is the current reading for the runner: Runner.Usage (the board's,
-// set by Start; tests stand in their own), nil (unknown) without one.
-func (r Runner) quota() *Usage {
-	if r.Usage != nil {
-		u := r.Usage()
-		if u != nil && r.Magpie != nil {
-			u.Own = providerOf(r.Magpie.Current())
-		}
-		return u
-	}
-	return nil
-}
-
 // modelQuota is the reading the model choice goes by (FEN-485): the
 // board's last one without waiting for a stale one to be read again (a
 // person's message must not wait for Magpie's quota report); the read it

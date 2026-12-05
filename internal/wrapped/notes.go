@@ -248,13 +248,6 @@ func NoteBounds(n NoteLayout) (minX, minY, maxX, maxY float64) {
 	return
 }
 
-// NotesOverlap reports whether two notes' rotated bounding boxes overlap.
-func NotesOverlap(a, b NoteLayout) bool {
-	ax0, ay0, ax1, ay1 := NoteBounds(a)
-	bx0, by0, bx1, by1 := NoteBounds(b)
-	return ax0 < bx1 && ax1 > bx0 && ay0 < by1 && ay1 > by0
-}
-
 // NoteOverlapWidth is the horizontal overlap of two notes' unrotated boxes
 // (0 when they do not overlap in x). Used to keep the two-up overlap narrow.
 func NoteOverlapWidth(a, b NoteLayout) float64 {

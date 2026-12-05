@@ -2,10 +2,8 @@ package preview
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"regexp"
@@ -30,31 +28,6 @@ type Desktop struct {
 }
 
 var desktopRef = regexp.MustCompile(`^pv_[a-f0-9]{32}$`)
-
-// Serve listens on 127.0.0.1:DesktopPort until ctx ends, retrying while the
-// port is taken (another Fennec, or a previous daemon still exiting).
-func (d *Desktop) Serve(ctx context.Context) {
-	server := &http.Server{Handler: d.Handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second}
-	context.AfterFunc(ctx, func() { server.Close() })
-	warned := false
-	for ctx.Err() == nil {
-		ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", DesktopPort))
-		if err == nil {
-			err = server.Serve(ln)
-			if errors.Is(err, http.ErrServerClosed) {
-				return
-			}
-		}
-		if !warned {
-			log.Printf("preview server on port %d unavailable: %v", DesktopPort, err)
-			warned = true
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(30 * time.Second):
-		}
-	}
-}
 
 func (d *Desktop) Handler() http.Handler {
 	origin := fmt.Sprintf("http://localhost:%d", DesktopPort)

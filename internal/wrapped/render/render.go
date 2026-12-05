@@ -403,24 +403,6 @@ func rankedIDs(r wrapped.Report, c wrapped.Card) []string {
 	return nil
 }
 
-func colorFor(model string, seen map[string]string) string {
-	if c, ok := seen[model]; ok {
-		return c
-	}
-	c := modelColors[len(seen)%len(modelColors)]
-	seen[model] = c
-	return c
-}
-
-func legendHas(legend []modelSeg, label string) bool {
-	for _, s := range legend {
-		if s.Label == label {
-			return true
-		}
-	}
-	return false
-}
-
 var tipLook = map[string]struct {
 	label string
 	icon  template.HTML
@@ -951,12 +933,6 @@ func build(r wrapped.Report) view {
 		}
 	}
 	return v
-}
-
-// crewRole is the fixed role title of an agent not in the crew rows.
-func crewRole(_ wrapped.Card, id string) string {
-	return map[string]string{"claude": "The strategist", "codex": "The camera crew", "cursor": "The builders", "grok": "The coordinator",
-		"grokbot": "The operator", "pi": "The scout", "kimi": "The researcher", "agy": "The architect"}[id]
 }
 
 // ShareText is the fixed post text: fixed copy and the collector's totals.

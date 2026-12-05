@@ -29,18 +29,6 @@ func copyMetricsMap(src map[string]any) map[string]any {
 	return out
 }
 
-func (s *daemonServices) cachedRuntimeMetrics(runtimeID string) map[string]any {
-	if runtimeID == "" {
-		return nil
-	}
-	s.metricsAPIMu.Lock()
-	defer s.metricsAPIMu.Unlock()
-	if s.metricsCache == nil || s.metricsCache["runtime_id"] != runtimeID || time.Since(s.metricsCacheAt) > 15*time.Second {
-		return nil
-	}
-	return copyMetricsMap(s.metricsCache)
-}
-
 // metricsDemandWindow is how long after the UI's last metrics call it counts
 // as watching (1 s samples); metricsIdleRefresh is how often the cache is
 // refreshed while nobody watches (FEN-468: every 2 s, the idle daemon's most

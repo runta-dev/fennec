@@ -98,13 +98,6 @@ type edge struct {
 	Sources  []Mention
 }
 
-// edges lists every link among a project's requests: explicit ones, then
-// mentions that no explicit link already covers. Links to requests that do
-// not exist are dropped.
-func edges(p Project, requests map[int]Request) []edge {
-	return edgesWith(p, requests, func(n int, r Request) []found { return scanMentions(p, r) })
-}
-
 // found is one mention of another request in a request's text.
 type found struct {
 	To     int

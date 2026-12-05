@@ -29,14 +29,6 @@ type Policy struct {
 	WritableRoots []string `json:"writable_roots,omitempty"`
 }
 
-func DefaultPolicy() Policy {
-	return Policy{
-		Approval: PresetAsk,
-		Mode:     ModeWorkspace,
-		Network:  false,
-	}
-}
-
 func ValidPreset(preset string) bool {
 	switch strings.TrimSpace(strings.ToLower(preset)) {
 	case "", PresetAsk, PresetAuto, PresetFull, "ask-for-approval", "approve-for-me", "full-access", "danger-full-access", ModeReadOnly, ModeWorkspace:

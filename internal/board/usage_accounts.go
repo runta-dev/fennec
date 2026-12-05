@@ -147,9 +147,6 @@ func newProviders(before, after []string) []string {
 	return out
 }
 
-// accountsKey is the stamp of the accounts in the stores.
-func accountsKey(paths ...string) string { return namesKey(accountNames(paths...)) }
-
 // accountNames reads only the accounts' names, never their sign-ins.
 func accountNames(paths ...string) []string {
 	logins, plugins := paths[0], paths[1]

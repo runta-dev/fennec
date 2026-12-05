@@ -103,10 +103,9 @@ type cacheSim struct {
 	ccPrefix float64 // Claude Code's own system prompt and tools
 	clock    *benchClock
 
-	mu      sync.Mutex
-	prefix  map[string]time.Time // system+tools hash: last use
-	convs   map[string]convState // hash of a call's messages: its state
-	records []Calls
+	mu     sync.Mutex
+	prefix map[string]time.Time // system+tools hash: last use
+	convs  map[string]convState // hash of a call's messages: its state
 }
 
 type convState struct {

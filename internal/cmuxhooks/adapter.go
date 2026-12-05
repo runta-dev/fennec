@@ -73,17 +73,6 @@ func newAdapter(local *Local, event, hash string) *Adapter {
 	a.Ref.ID = a.fingerprintWithHash(hash)
 	return a
 }
-func NewAdapter(local *Local, event string) (*Adapter, error) {
-	if !ValidContext(local) || !ValidEvent(event) {
-		return nil, fmt.Errorf("cmux context unavailable")
-	}
-	local = cleanLocal(local)
-	hash, err := hookbridge.FileDigest(local.Executable)
-	if err != nil {
-		return nil, err
-	}
-	return newAdapter(local, event, hash), nil
-}
 func (a *Adapter) Binding() hookbridge.Binding { return a.Ref }
 func (a *Adapter) Fingerprint() (string, error) {
 	hash, err := hookbridge.FileDigest(a.Local.Executable)

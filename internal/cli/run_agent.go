@@ -97,7 +97,6 @@ func resolveRunAgentOriginal(agent, home, self string) (string, error) {
 	return resolved.Original, err
 }
 
-var brokerLaunchRequest = launcher.RequestLaunch
 var brokerPlanRequest = launcher.RequestPlan
 var brokerReadiness = waitForAgentBroker
 

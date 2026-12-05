@@ -376,14 +376,6 @@ func Untracked(r Report, metric string) []string {
 	return out
 }
 
-// verb picks the singular or plural form for a list of names.
-func verb(names []string, one, many string) string {
-	if len(names) > 1 {
-		return many
-	}
-	return one
-}
-
 func buildCards(r Report) []Card {
 	solo := IsSolo(r)
 
