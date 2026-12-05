@@ -358,6 +358,8 @@ func run() (int, error) {
 				log.Printf("clock sync: %v", err)
 			}
 		}()
+		// Upgrade an already-running idle computer serve after terminal upgrades (FEN-993).
+		go computer.EnsureFreshService(ctx, home)
 		store := board.Store{Home: home, Role: "cloud", FormSecrets: board.ConfiguredFormSecrets()}
 		executor := threadrunner.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
 		runner := threadrunner.Runner{Store: store, Executor: executor, Command: threadCommand, OnError: func(err error) { log.Printf("thread runner: %v", err) }}

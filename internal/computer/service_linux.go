@@ -9,11 +9,12 @@ import (
 	"errors"
 	"fennec/internal/board"
 	"fennec/internal/filewatch"
+	"fennec/internal/terminalstream"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"syscall"
@@ -35,14 +36,21 @@ type Record struct {
 }
 
 type Service struct {
-	Home        string
-	mu          sync.Mutex
-	shared      *Session
-	records     map[string]*Record
-	trace       *streamTrace
-	egress      *egressPriority
-	ctx         context.Context
-	idleTimeout time.Duration
+	Home          string
+	mu            sync.Mutex
+	shared        *Session
+	records       map[string]*Record
+	trace         *streamTrace
+	egress        *egressPriority
+	ctx           context.Context
+	idleTimeout   time.Duration
+	activeStreams int
+	upgrading     bool
+	upgrade       *upgradePlan
+	screenEnded   chan struct{}
+	onUpgrade     func()
+	runningBuild  terminalstream.BuildInfo
+	binaryLink    string
 }
 
 func serviceSocket(home string) string {
@@ -50,6 +58,7 @@ func serviceSocket(home string) string {
 }
 
 func DialService(ctx context.Context, home string) (net.Conn, error) {
+	EnsureFreshService(ctx, home)
 	path := serviceSocket(home)
 	dial := func() (net.Conn, error) { return (&net.Dialer{}).DialContext(ctx, "unix", path) }
 	if connection, err := dial(); err == nil {
@@ -58,20 +67,16 @@ func DialService(ctx context.Context, home string) (net.Conn, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	executable, err := os.Executable()
+	executable, err := preferredServiceBinary(home)
 	if err != nil {
 		return nil, err
 	}
-	command := exec.Command(executable, "computer", "serve")
-	command.Env = append(os.Environ(), "HOME="+home)
-	command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := command.Start(); err != nil {
+	if err := startDetachedService(home, executable); err != nil {
 		return nil, err
 	}
-	go command.Wait()
 	ticker := time.NewTicker(50 * time.Millisecond)
 	defer ticker.Stop()
-	timer := time.NewTimer(10 * time.Second)
+	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
 	for {
 		if connection, err := dial(); err == nil {
@@ -96,7 +101,11 @@ func Serve(ctx context.Context, home string) error {
 	if err != nil {
 		return err
 	}
-	defer lock.Close()
+	defer func() {
+		if lock != nil {
+			lock.Close()
+		}
+	}()
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
 		return err
 	}
@@ -105,13 +114,29 @@ func Serve(ctx context.Context, home string) error {
 	if err != nil {
 		return err
 	}
-	defer listener.Close()
+	defer func() {
+		if listener != nil {
+			listener.Close()
+		}
+	}()
 	if err := os.Chmod(path, 0600); err != nil {
 		return err
 	}
-	service := &Service{Home: home, records: make(map[string]*Record), trace: openStreamTrace(), egress: newEgressPriority(), ctx: ctx}
+	serveCtx, serveCancel := context.WithCancel(ctx)
+	defer serveCancel()
+	service := &Service{
+		Home:         home,
+		records:      make(map[string]*Record),
+		trace:        openStreamTrace(),
+		egress:       newEgressPriority(),
+		ctx:          serveCtx,
+		screenEnded:  make(chan struct{}, 1),
+		runningBuild: terminalstream.ExecutableBuild(),
+	}
 	service.egress.reset()
-	defer service.egress.close()
+	var egressCloseOnce sync.Once
+	closeEgress := func() { egressCloseOnce.Do(service.egress.close) }
+	defer closeEgress()
 	store := board.Store{Home: home, Role: "cloud"}
 	projects, err := store.MainProjects()
 	if err != nil {
@@ -133,7 +158,15 @@ func Serve(ctx context.Context, home string) error {
 	server := &http.Server{Handler: service, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
 	stop := context.AfterFunc(ctx, func() { server.Close() })
 	defer stop()
-	defer func() {
+	service.onUpgrade = func() {
+		go func() {
+			shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = server.Shutdown(shutdownCtx)
+			_ = server.Close()
+		}()
+	}
+	closeShared := func() {
 		service.mu.Lock()
 		shared := service.shared
 		service.shared = nil
@@ -141,8 +174,35 @@ func Serve(ctx context.Context, home string) error {
 		if shared != nil {
 			shared.Close()
 		}
-	}()
-	return server.Serve(listener)
+	}
+	defer closeShared()
+	go service.watchUpgrade(serveCtx, 30*time.Second, 2*time.Second)
+
+	serveErr := server.Serve(listener)
+	serveCancel()
+	closeShared()
+	closeEgress()
+	listener.Close()
+	listener = nil
+	os.Remove(path)
+	lock.Close()
+	lock = nil
+
+	service.mu.Lock()
+	plan := service.upgrade
+	service.mu.Unlock()
+	if plan != nil {
+		logUpgrade(home, plan.Reason, plan.From, plan.To)
+		if startErr := startDetachedService(home, plan.Binary); startErr != nil {
+			logServiceLine(home, fmt.Sprintf("failed to start upgraded binary %s: %v", plan.Binary, startErr))
+			return startErr
+		}
+		return nil
+	}
+	if errors.Is(serveErr, http.ErrServerClosed) && ctx.Err() != nil {
+		return nil
+	}
+	return serveErr
 }
 
 func (service *Service) ensureSharedLocked(ctx context.Context, initialURL string) (*Session, bool, error) {
@@ -166,13 +226,18 @@ func (service *Service) ensureSharedLocked(ctx context.Context, initialURL strin
 		if service.shared == watched {
 			service.shared = nil
 		}
+		ended := false
 		for _, record := range service.records {
 			if record.Session == watched && record.State == "active" {
 				record.State = "failed"
 				store.FinishComputer(record.Project, record.ID, "failed")
+				ended = true
 			}
 		}
 		watched.Close()
+		if ended {
+			service.notifyScreenEnded()
+		}
 	}(session)
 	return session, true, nil
 }
@@ -189,6 +254,14 @@ func (service *Service) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	}
 	if request.Method == "GET" && request.URL.Path == "/cdp" {
 		service.cdp(writer, request)
+		return
+	}
+	if request.Method == "GET" && request.URL.Path == "/version" {
+		service.handleVersion(writer, request)
+		return
+	}
+	if request.Method == "POST" && request.URL.Path == "/upgrade" {
+		service.handleUpgrade(writer, request)
 		return
 	}
 	id := request.URL.Query().Get("id")
@@ -217,6 +290,7 @@ func (service *Service) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		service.mu.Lock()
 		record.State = "done"
 		service.mu.Unlock()
+		service.notifyScreenEnded()
 		_ = record.Session.CloseTab(request.Context(), record.TargetID)
 	} else if request.Method != "GET" || request.URL.Path != "/status" {
 		http.NotFound(writer, request)
@@ -279,6 +353,10 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 	}
 	service.mu.Lock()
 	defer service.mu.Unlock()
+	if service.upgrading {
+		http.Error(writer, "browser service restarting for upgrade", http.StatusServiceUnavailable)
+		return
+	}
 	session, startedFresh, err := service.ensureSharedLocked(request.Context(), input.URL)
 	if err != nil {
 		http.Error(writer, "browser could not start; check cloud computer setup", 503)
@@ -340,6 +418,20 @@ func (service *Service) start(writer http.ResponseWriter, request *http.Request)
 }
 
 func (service *Service) stream(writer http.ResponseWriter, request *http.Request, record *Record) {
+	service.mu.Lock()
+	if service.upgrading {
+		service.mu.Unlock()
+		http.Error(writer, "browser service restarting for upgrade", http.StatusServiceUnavailable)
+		return
+	}
+	service.activeStreams++
+	service.mu.Unlock()
+	defer func() {
+		service.mu.Lock()
+		service.activeStreams--
+		service.mu.Unlock()
+		service.notifyScreenEnded()
+	}()
 	ctx, cancel := context.WithCancel(request.Context())
 	defer cancel()
 	if service.ctx != nil {
@@ -452,7 +544,11 @@ func (service *Service) viewState(record *Record, resume bool) string {
 		return "closed"
 	}
 	if state != "active" {
+		wasActive := record.State == "active"
 		record.State = state
+		if wasActive {
+			service.notifyScreenEnded()
+		}
 		return state
 	}
 	if record.State != "active" {
