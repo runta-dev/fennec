@@ -54,6 +54,8 @@
 .year-keep { display:grid; grid-template-columns:1fr 1fr; gap:48px; border-top:1px solid var(--border); padding:48px 0 56px; }
 .year-keep h2 { display:flex; align-items:center; gap:8px; margin:0 0 10px; font-size:20px; font-weight:500; letter-spacing:-.02em; }
 .year-keep p { margin:0; max-width:52ch; color:var(--muted); font-size:15px; line-height:1.5; }
+.year-keep-wide { grid-column:1 / -1; }
+.year-keep-wide p { max-width:72ch; }
 .year-keep-actions { display:flex; flex-wrap:wrap; gap:8px; list-style:none; margin:16px 0 0; padding:0; }
 .year-keep-actions li { display:inline-flex; align-items:center; gap:6px; padding:5px 12px; border:1px solid var(--border-strong); border-radius:999px; font-size:14px; color:var(--text); }
 .year-keep-actions svg { color:var(--muted); }
@@ -101,8 +103,11 @@
 
 /* Persona lineup (components/YearPersonas.tsx): eight personas in one row, one in the spotlight. */
 .year-lineup { width:calc(100% - 2 * var(--site-gutter)); max-width:var(--site-width); margin:0 auto 6px; }
-.year-lineup ul { display:grid; grid-template-columns:repeat(8, minmax(0, 1fr)); gap:4px; list-style:none; margin:0; padding:30px 0 0; }
+.year-lineup ul { display:grid; grid-template-columns:repeat(9, minmax(0, 1fr)); gap:4px; list-style:none; margin:0; padding:30px 0 0; }
 .year-lineup button { display:flex; flex-direction:column; align-items:center; width:100%; padding:0 0 6px; border:0; border-radius:10px; background:none; font:inherit; color:var(--muted); cursor:pointer; -webkit-tap-highlight-color:transparent; }
+.year-lineup .year-lineup-secret .year-lineup-art img { opacity:.8; filter:none; }
+.year-lineup .year-lineup-secret button[aria-pressed="true"] .year-lineup-art img { opacity:.92; filter:none; }
+:root[data-theme='dark'] .year-lineup .year-lineup-secret .year-lineup-art img, :root[data-theme='dark'] .year-lineup .year-lineup-secret button[aria-pressed="true"] .year-lineup-art img { filter:invert(1); opacity:.75; }
 .year-lineup button:focus-visible { outline:2px solid var(--text); outline-offset:2px; }
 .year-lineup-art { display:block; width:100%; max-width:132px; }
 .year-lineup-art img { display:block; width:100%; height:auto; aspect-ratio:1; object-fit:contain; pointer-events:none; opacity:.55; filter:saturate(.75); transform-origin:50% 100%; transition:transform .5s cubic-bezier(.2, .9, .25, 1.2), opacity .3s ease, filter .3s ease; }
@@ -132,6 +137,22 @@
 .year-card-standin-you b { font-weight:700; color:#17171a; }
 .year-card-standin strong { margin-top:1cqw; font-family:'Bricolage Grotesque', var(--font-sans); font-size:14.5cqw; font-weight:700; line-height:1; letter-spacing:-.03em; color:#d9661c; }
 .year-card-standin-line { margin-top:4cqw; font-size:5.4cqw; line-height:1.3; color:#17171a; }
+/* With the secret persona picked, the other sample cards step back: they are
+   an ordinary year's, and this one has no sample to show. */
+.year-cards-locked li > img { filter:saturate(.2) contrast(.38) brightness(1.32); transition:filter .3s ease; }
+:root[data-theme='dark'] .year-cards-locked li > img { filter:saturate(.2) contrast(.5) brightness(.55); }
+/* The secret persona's locked card: dark like the real one, with nothing of it shown. */
+.year-card-secret { background:radial-gradient(1.6px 1.6px at 7% 6%, rgba(255,255,255,0.9) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 18% 13%, rgba(255,255,255,0.6) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 31% 4%, rgba(255,255,255,0.7) 50%, transparent 51%), radial-gradient(1.6px 1.6px at 44% 10%, rgba(255,255,255,0.5) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 58% 5%, rgba(255,255,255,0.8) 50%, transparent 51%), radial-gradient(1.6px 1.6px at 69% 14%, rgba(255,255,255,0.6) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 83% 7%, rgba(255,255,255,0.9) 50%, transparent 51%), radial-gradient(1.6px 1.6px at 93% 16%, rgba(255,255,255,0.5) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 4% 27%, rgba(255,255,255,0.5) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 95% 33%, rgba(255,255,255,0.7) 50%, transparent 51%), radial-gradient(1.6px 1.6px at 9% 52%, rgba(255,255,255,0.4) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 91% 58%, rgba(255,255,255,0.5) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 5% 78%, rgba(255,255,255,0.5) 50%, transparent 51%), radial-gradient(1.6px 1.6px at 96% 84%, rgba(255,255,255,0.4) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 52% 97%, rgba(255,255,255,0.4) 50%, transparent 51%), radial-gradient(1.2px 1.2px at 24% 93%, rgba(255,255,255,0.5) 50%, transparent 51%), radial-gradient(1.6px 1.6px at 78% 95%, rgba(255,255,255,0.5) 50%, transparent 51%), linear-gradient(180deg, #0b0c17, #14152a); color:#f4f4f8; border-color:#2a2d40; }
+.year-card-secret .year-card-standin-label, .year-card-secret .year-card-standin-you { color:#8a8ea0; }
+.year-card-secret .year-card-standin-label i { color:#b4b7c4; }
+.year-card-secret .year-card-standin-you b { color:#f4f4f8; }
+.year-cards .year-card-secret img { filter:invert(1); opacity:.2; }
+.year-card-secret strong { color:#f4f4f8; }
+.year-card-secret .year-card-standin-line { color:#8a8ea0; }
+.year-cards .year-card-secret img { width:52cqw; margin:6cqw auto 5cqw; }
+.year-card-secret-label { margin-top:9cqw; font-size:3.4cqw; font-weight:700; letter-spacing:.1em; color:#f4f4f8; }
+.year-card-standin > .year-card-secret-stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:5cqw; margin-top:3cqw; }
+.year-card-secret-stats b { font-family:'Bricolage Grotesque', var(--font-sans); font-size:11cqw; font-weight:700; line-height:1; color:#f4f4f8; }
 
 /* The visitor's undealt persona card above the steps: same card as the stand-in, art replaced by the eight silhouettes taking turns. */
 .year-yours { width:188px; transform:rotate(-4deg); margin-bottom:8px; animation:none; }
@@ -167,6 +188,7 @@
 @media (max-width:760px) {
   .year-lineup { margin-bottom:4px; }
   .year-lineup ul { grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px 4px; padding-top:24px; }
+  .year-lineup-secret { grid-column:1 / -1; }
   .year-lineup-name { font-size:12.5px; }
   .year-lineup-art { max-width:104px; }
   .year-lineup button[aria-pressed="true"] .year-lineup-art img { transform:translateY(-2px) scale(1.14); }

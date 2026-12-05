@@ -1,11 +1,13 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, PointerEvent } from "react";
 
 export type PersonaTile = { id: string; name: string; line: string; set: string; rest: string };
 export type RecapCard = { id: string; src: string; alt: string };
 
 const ADVANCE_MS = 3200;
+// After the visitor picks a persona or leaves the lineup and cards, the walk waits this long, then goes on.
+const RESUME_MS = 8000;
 // The generated sample cards (public/year/*.webp) are a Conductor year.
 const SAMPLE_PERSONA = "conductor";
 
@@ -17,7 +19,7 @@ const SAMPLE_PERSONA = "conductor";
 // read differently.
 const OWN_CARDS = ["persona", "words", "advice"];
 const SET_CARDS = ["tokens", "crew", "rhythm"];
-const CARD_NAMES: Record<string, string> = { tokens: "tokens", words: "words", crew: "crew", rhythm: "rhythm", models_by_agent: "by-agent models", persona: "persona", notes: "notes", advice: "playbook" };
+const CARD_NAMES: Record<string, string> = { tokens: "tokens", words: "words", crew: "crew", rhythm: "rhythm", models_by_agent: "by-agent models", persona: "title", notes: "notes", advice: "playbook" };
 
 // The picture of card for persona p: its own copy when have lists one, else null (the Conductor's).
 const ownSrc = (card: RecapCard, p: PersonaTile, have: string[]) => {
@@ -26,17 +28,24 @@ const ownSrc = (card: RecapCard, p: PersonaTile, have: string[]) => {
   return from !== SAMPLE_PERSONA && have.includes(from + "/" + file) ? "/year/" + from + "/" + file : null;
 };
 
+// The secret persona's place in the lineup, like a blind box's secret figure:
+// a shadow and a tease. Its name, art and unlock rule stay off this page.
+const SECRET: PersonaTile = { id: "secret", name: "Secret", line: "One more is out there. Not everyone gets it.", set: SAMPLE_PERSONA, rest: SAMPLE_PERSONA };
+
 const art = (id: string) => "/year/personas/" + id + ".webp";
 const article = (name: string) => (/^[aeiou]/i.test(name) ? "an" : "a");
 
 // Persona lineup plus the sample recap it drives. All eight personas stand in
 // one row with one in the spotlight; its name and line show in a fixed slot
-// below. The spotlight walks the row until the visitor hovers, focuses or
-// taps a persona, then it stays where they put it. The recap's subtitle and persona
+// below. The spotlight walks the row. When the visitor hovers, focuses or taps
+// a persona it stays there while their pointer is on the lineup or the cards,
+// and for a few seconds after, then walks on. The recap's subtitle and persona
 // card follow the spotlight.
 export default function YearPersonas({ personas, cards, have }: { personas: PersonaTile[]; cards: RecapCard[]; have: string[] }) {
   const [active, setActive] = useState(SAMPLE_PERSONA);
-  const touched = useRef(false);
+  const tiles = [...personas, SECRET];
+  const heldUntil = useRef(0);
+  const inside = useRef(false);
   const visible = useRef(true);
   const row = useRef<HTMLUListElement>(null);
 
@@ -51,8 +60,8 @@ export default function YearPersonas({ personas, cards, have }: { personas: Pers
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const timer = window.setInterval(() => {
-      if (touched.current || !visible.current || document.hidden) return;
-      setActive((current) => personas[(personas.findIndex((p) => p.id === current) + 1) % personas.length].id);
+      if (inside.current || Date.now() < heldUntil.current || !visible.current || document.hidden) return;
+      setActive((current) => tiles[(tiles.findIndex((p) => p.id === current) + 1) % tiles.length].id);
     }, ADVANCE_MS);
     return () => window.clearInterval(timer);
   }, [personas]);
@@ -68,11 +77,19 @@ export default function YearPersonas({ personas, cards, have }: { personas: Pers
     return () => window.clearTimeout(timer);
   }, [personas, cards, have]);
 
-  const shown = personas.find((p) => p.id === active) ?? personas[0];
+  const shown = tiles.find((p) => p.id === active) ?? tiles[0];
+  const secret = shown.id === SECRET.id;
 
   const pick = (id: string) => {
-    touched.current = true;
+    heldUntil.current = Date.now() + RESUME_MS;
     setActive(id);
+  };
+
+  // A mouse resting on the lineup or the cards holds the walk; touch has no
+  // leave event to rely on, so there the timer alone resumes it.
+  const hold = {
+    onPointerEnter: (e: PointerEvent) => { if (e.pointerType === "mouse") inside.current = true; },
+    onPointerLeave: () => { inside.current = false; heldUntil.current = Date.now() + RESUME_MS; },
   };
 
   // The card as this persona's year shows it, or null to keep the Conductor one.
@@ -82,11 +99,11 @@ export default function YearPersonas({ personas, cards, have }: { personas: Pers
   };
 
   return <>
-    <p className="year-personas-lead">Your recap names your persona. Which one are you?</p>
-    <section className="year-lineup" aria-label="Personas in Your Year with Agents">
+    <p className="year-personas-lead">Your recap gives you a title. Which one are you?</p>
+    <section className="year-lineup" aria-label="Titles in Your Year with Agents" {...hold}>
       <ul ref={row}>
-        {personas.map((p) => (
-          <li key={p.id}>
+        {tiles.map((p) => (
+          <li key={p.id} className={p.id === SECRET.id ? "year-lineup-secret" : undefined}>
             <button type="button" aria-pressed={active === p.id} onPointerEnter={(e) => { if (e.pointerType === "mouse") pick(p.id); }} onFocus={() => pick(p.id)} onClick={() => pick(p.id)}>
               <span className="year-lineup-art"><img src={art(p.id)} width="320" height="320" alt="" draggable={false}/></span>
               <span className="year-lineup-ground" aria-hidden/>
@@ -103,19 +120,21 @@ export default function YearPersonas({ personas, cards, have }: { personas: Pers
       </div>
     </section>
 
-    <section className="year-recap">
-      <p className="year-recap-sub">A sample year from {article(shown.name)} {shown.name}. Demo numbers, not a real person.</p>
-      <ul className="year-cards" style={{ "--n": cards.length } as CSSProperties}>
+    <section className="year-recap" {...hold}>
+      <p className="year-recap-sub">{secret ? "No sample for this one. You have to unlock it." : "A sample year from " + article(shown.name) + " " + shown.name + ". Demo numbers, not a real person."}</p>
+      <ul className={secret ? "year-cards year-cards-locked" : "year-cards"} style={{ "--n": cards.length } as CSSProperties}>
         {cards.map((card, i) => (
           <li key={card.id} style={{ "--i": i } as CSSProperties}>
             {card.id === "persona" && shown.id !== SAMPLE_PERSONA && !own(card) ? (
               // Stand-in for a persona whose own cards have not been generated.
-              <div className="year-card-standin" key={shown.id} role="img" aria-label={"Sample persona card: Alex, you're the " + shown.name}>
-                <span className="year-card-standin-label"><i>07</i> / YOUR TITLE</span>
+              <div className={secret ? "year-card-standin year-card-secret" : "year-card-standin"} key={shown.id} role="img" aria-label={secret ? "The secret title card, still locked" : "Sample title card: Alex, you're the " + shown.name}>
+                <span className="year-card-standin-label"><i>07</i> / {secret ? "YOUR SECRET TITLE" : "YOUR TITLE"}</span>
                 <img src={art(shown.id)} width="320" height="320" alt="" draggable={false}/>
                 <span className="year-card-standin-you"><b>Alex,</b> you&rsquo;re the</span>
-                <strong>{shown.name}</strong>
-                <span className="year-card-standin-line">{shown.line}</span>
+                <strong>{secret ? "???" : shown.name}</strong>
+                {!secret && <span className="year-card-standin-line">{shown.line}</span>}
+                {secret && <span className="year-card-secret-label">HIGHLIGHTS</span>}
+                {secret && <span className="year-card-secret-stats" aria-hidden><b>?</b><b>?</b><b>?</b></span>}
               </div>
             ) : (
               // Only the persona card remounts (and so animates); the others keep

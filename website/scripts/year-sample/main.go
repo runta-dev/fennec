@@ -115,6 +115,13 @@ func main() {
 		all(*out, *chrome, *site)
 		return
 	}
+	// The secret persona sits on top of an axes pick: its sample is the
+	// Conductor year with a token total past the secret bar. Its cards stay
+	// in -out and never go to the site, which does not show the secret one.
+	secret := *want == wrapped.SecretPersona.ID
+	if secret {
+		*want = "conductor"
+	}
 	who := wrapped.PersonaByID(*want)
 	if who.ID == "" {
 		fail("unknown persona %q", *want)
@@ -132,6 +139,9 @@ func main() {
 	// keeps no local token counts); a solo year gives them all to its one agent.
 	only := soloAgent(who)
 	total := yearTokens(who)
+	if secret {
+		total = wrapped.SecretMinTokens + 2_000_000_000
+	}
 	tokenTarget = map[string]int64{"codex": total / 2, "claude": total * 3 / 10, "cursor": total - total/2 - total*3/10}
 	if only != "" {
 		tokenTarget = map[string]int64{only: total}
@@ -161,7 +171,7 @@ func main() {
 	check(db.Close())
 
 	r := wrapped.Collect(home, wrapped.Options{Year: 2026, Location: loc})
-	fmt.Printf("persona: %s\n", r.Persona.Persona)
+	fmt.Printf("persona: %s secret: %q by %q\n", r.Persona.Persona, r.Persona.Secret, r.Persona.SecretBy)
 	fmt.Printf("total tokens: %d\n", r.Total.Tokens.Total)
 	for _, a := range []string{"codex", "claude", "cursor", "kimi"} {
 		st, ok := r.Agents[a]
@@ -184,6 +194,9 @@ func main() {
 	}
 	if r.Persona.Persona != who.ID {
 		fail("persona is %q, want %s", r.Persona.Persona, who.ID)
+	}
+	if (r.Persona.Secret != "") != secret {
+		fail("secret persona is %q, want secret %v", r.Persona.Secret, secret)
 	}
 	if r.Total.Tokens.Total != total {
 		fail("total tokens %d, want %d", r.Total.Tokens.Total, total)
@@ -214,6 +227,10 @@ func main() {
 		fail("no local Chrome; pass -chrome")
 	}
 	check(render.Write(r, dir, path, "Alex", os.Stdout))
+	if secret {
+		fmt.Printf("secret persona cards are in %s (not copied to the site)\n", dir)
+		return
+	}
 	dstDir := *site
 	if who.ID != "conductor" {
 		dstDir = filepath.Join(*site, who.ID)
@@ -303,6 +320,10 @@ func plan(p wrapped.Persona) []sess {
 					if rng.IntN(40) == 0 {
 						turns = 18 + rng.IntN(8)
 					}
+				case "kimi":
+					// An occasional helper: under a tenth of the prompts, so
+					// the sample squad has three agents in regular use.
+					turns = 1 + turns/3
 				}
 				s := sess{agent: agent, id: fmt.Sprintf("%s-%04d", agent, n)}
 				for k := 0; k < turns; k++ {

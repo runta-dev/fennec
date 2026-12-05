@@ -14,7 +14,7 @@ export const metadata = {
   title,
   description,
   // The page's own share preview (public/year/og.png, 1200x630): the wide card on X, with this page's title and description instead of the site's.
-  openGraph: { url: 'https://runfennec.com/year/', title, description, type: 'website', siteName: 'Fennec', images: [{ url: '/year/og.png', width: 1200, height: 630, alt: 'The eight fox personas of Your Year with Agents under the question: which one are you?' }] },
+  openGraph: { url: 'https://runfennec.com/year/', title, description, type: 'website', siteName: 'Fennec', images: [{ url: '/year/og.png', width: 1200, height: 630, alt: 'The eight fox titles of Your Year with Agents and the shadow of a secret ninth, under the question: which one are you?' }] },
   twitter: { card: 'summary_large_image', title, description, images: ['/year/og.png'] },
 };
 
@@ -33,7 +33,7 @@ const recapCards = [
   { id: 'crew', src: '/year/crew.webp', alt: 'Sample crew card: Cursor says you run a whole crew, listing Cursor, Codex, Claude, and Kimi' },
   { id: 'rhythm', src: '/year/rhythm.webp', alt: 'Sample rhythm card: Codex says busiest hour Tuesday 10 AM' },
   { id: 'models_by_agent', src: '/year/models-by-agent.webp', alt: 'Sample by-agent models card: The Matchmaker, 3 agents and 4 models' },
-  { id: 'persona', src: '/year/persona.webp', alt: "Sample persona card: Alex, you're the Conductor. Highlights: 2B tokens, 4 agents, and the tokens of work behind every word typed" },
+  { id: 'persona', src: '/year/persona.webp', alt: "Sample title card: Alex, you're the Conductor. Highlights: 2B tokens, 4 agents, and the tokens of work behind every word typed" },
   { id: 'notes', src: '/year/notes.webp', alt: 'Sample notes card: Your agents signed your card, with notes from Codex, Claude, and Cursor' },
   { id: 'advice', src: '/year/playbook.webp', alt: 'Sample playbook card: tips for next year, each picked from the numbers of the year itself' },
 ].filter((card) => existsSync(join(process.cwd(), 'public', card.src)));
@@ -78,7 +78,7 @@ export default function YearWithAgents() {
 
       <section className="year-how" id="year-get">
         {/* The visitor's own persona card, not dealt yet: the eight silhouettes shuffle under a question mark, the praise line is a blank, the three axis markers have not settled, and the highlights are question marks. */}
-        <div className="year-card-standin year-yours" role="img" aria-label="Your persona card, not revealed yet">
+        <div className="year-card-standin year-yours" role="img" aria-label="Your title card, not revealed yet">
           <span className="year-card-standin-label"><i>07</i> / YOUR TITLE</span>
           <span className="year-yours-art">
             {personas.map((p, i) => <img key={p.id} src={'/year/personas/' + p.id + '.webp'} width="320" height="320" alt="" style={{ '--i': i } as CSSProperties}/>)}
@@ -117,7 +117,7 @@ export default function YearWithAgents() {
       <section className="year-keep">
         <div>
           <h2>Keep it, share it.</h2>
-          <p>Save any card as an image, or the whole year at once. Share sends your persona card.</p>
+          <p>Save any card as an image, or the whole year at once. Share sends your title card.</p>
           <ul className="year-keep-actions" aria-label="On every card">
             <li><Download size={15} aria-hidden/>Save image</li>
             <li><FolderDown size={15} aria-hidden/>Save all</li>
@@ -127,6 +127,10 @@ export default function YearWithAgents() {
         <div>
           <h2><Lock size={18} aria-hidden/>Stays on your Mac.</h2>
           <p>Your Year with Agents is built on your computer and makes no network requests of its own. It counts sessions, messages and tokens. Your words are never kept or uploaded. Optional: you can let your agents write you a short note. They get only a fixed, generic question, never your usage history. Skip it and nothing is sent.</p>
+        </div>
+        <div className="year-keep-wide">
+          <h2>Your real year was bigger.</h2>
+          <p>Your recap counts only what your agents keep on this Mac. Agents keep history differently: some clear old sessions, and some record no token counts. Sessions on other computers or in the cloud are not included. So every number here is a lower bound.</p>
         </div>
       </section>
 
