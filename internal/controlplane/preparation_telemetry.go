@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"fennec/internal/commandstream"
+	"fennec/internal/runta"
 	"fennec/internal/setup"
 	"fennec/internal/telemetry"
 )
@@ -29,7 +30,7 @@ type preparationTiming struct {
 
 // knownStages are the steps and stages telemetry may name (the schema's step
 // list); anything else is sent as unknown.
-var knownStages = []string{"resolve", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes",
+var knownStages = []string{"resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes",
 	"allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed"}
 
 func stageName(stage string) string {
@@ -137,6 +138,12 @@ func (p *preparationTiming) failed(err, ctxErr error, retrying bool) {
 	if code, ok := commandstream.RemoteExitStatus(err); ok {
 		fields["exit_code"], fields["error"] = code, "remote_command"
 	}
+	var resolve *runta.ResolveError
+	if fields["step"] == "resolve" && errors.As(err, &resolve) {
+		fields["step"] = stageName("resolve_" + resolve.Phase)
+		fields["duration_ms"] = resolve.Elapsed.Milliseconds()
+		fields["runtime_state"] = runtimeStateCode(resolve.Last)
+	}
 	telemetry.Record("preparation_failed", fields)
 	if retrying {
 		return
@@ -147,4 +154,34 @@ func (p *preparationTiming) failed(err, ctxErr error, retrying bool) {
 	}
 	telemetry.Record("operation_finished", telemetry.Fields{"op": "preparation", "outcome": outcome, "error": kind, "duration_ms": time.Since(p.started).Milliseconds(), "attempts": p.attempts})
 	p.end()
+}
+
+// runtimeStateCodes number the Runta runtime statuses for runtime_state
+// (FEN-1031). The Analytics Engine text columns are all taken, so the last
+// runtime state seen is one number: status code * 100 + degraded * 10 +
+// ssh_enabled; -1 when no state was read. docs/telemetry.md lists the codes;
+// only ever append to them.
+var runtimeStateCodes = map[string]int{
+	"running": 1, "provisioning": 2, "creating": 3, "starting": 4,
+	"paused": 5, "suspended": 5, "shutdown": 6, "stopped": 6,
+	"failed": 7, "error": 7, "crashed": 7, "unavailable": 8,
+	"deleting": 9, "deleted": 9,
+}
+
+func runtimeStateCode(state *runta.RuntimeState) int {
+	if state == nil {
+		return -1
+	}
+	code, ok := runtimeStateCodes[state.Status]
+	if !ok {
+		code = 99
+	}
+	code *= 100
+	if state.Degraded {
+		code += 10
+	}
+	if state.SSHEnabled {
+		code++
+	}
+	return code
 }

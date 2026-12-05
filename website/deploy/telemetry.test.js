@@ -63,7 +63,7 @@ test('stores only schema fields in the documented columns', async () => {
   assert.match(p.indexes[0], /^[0-9a-f-]{36}$/);
   assert.notEqual(p.indexes[0], INSTALL);
   assert.deepEqual(p.blobs, ['preparation_failed', 'menubar', '0.5.38', 'stable', 'darwin', 'arm64', INSTALL, SESSION, '', '', 'remote_command', 'install_agents', '', '', '', '', '', '', '', '']);
-  assert.deepEqual(p.doubles, [1, -1, -1, 1, 3, -1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
+  assert.deepEqual(p.doubles, [1, -1, -1, 1, 3, -1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
   const stored = JSON.stringify(p);
   for (const leak of ['alice', '203.0.113.7', '01a239a6', 'secret']) assert.equal(stored.includes(leak), false, leak);
 });
@@ -97,7 +97,7 @@ test('accepts a single event object', async () => {
   const res = await handleTelemetry(post({ ...base, event: 'operation_finished', op: 'project_create', outcome: 'ok', first: true, duration_ms: 812.4 }), env);
   assert.equal(res.status, 202);
   assert.deepEqual(points[0].blobs.slice(8, 10), ['project_create', 'ok']);
-  assert.deepEqual(points[0].doubles, [1, 812, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
+  assert.deepEqual(points[0].doubles, [1, 812, -1, -1, -1, 1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1]);
 });
 
 test('owner correlation and occurrence time are validated without raw diagnostics', () => {

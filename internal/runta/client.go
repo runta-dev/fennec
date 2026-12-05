@@ -631,15 +631,67 @@ func (c *Client) RuntimeGone(ctx context.Context, owner, id string) (bool, error
 	}
 	return true, nil
 }
+
+// RuntimeState is the part of a runtime's state that preparation telemetry
+// may report (FEN-1031): never its ID, owner or address.
+type RuntimeState struct {
+	Status     string
+	Degraded   bool
+	SSHEnabled bool
+}
+
+func StateOf(r Runtime) RuntimeState {
+	return RuntimeState{Status: r.Status, Degraded: r.Degraded, SSHEnabled: r.SSHEnabled}
+}
+
+// ReadyWaitError is a WaitReady failure with how long it waited and the last
+// state it read (nil when no read succeeded). Error and Unwrap are the
+// underlying error's, so existing checks see the same error.
+type ReadyWaitError struct {
+	Waited time.Duration
+	Last   *RuntimeState
+	Err    error
+}
+
+func (e *ReadyWaitError) Error() string { return e.Err.Error() }
+func (e *ReadyWaitError) Unwrap() error { return e.Err }
+
+// Resolve phases: finding or creating the runtime, starting or resuming it,
+// waiting until it runs with SSH enabled, and preparing and dialing SSH.
+const (
+	ResolveDiscover  = "discover"
+	ResolveStart     = "start"
+	ResolveWaitReady = "wait_ready"
+	ResolveSSH       = "ssh"
+)
+
+// ResolveError says which phase of resolving the cloud computer failed, how
+// long that phase ran and the last runtime state seen (nil when none).
+type ResolveError struct {
+	Phase   string
+	Elapsed time.Duration
+	Last    *RuntimeState
+	Err     error
+}
+
+func (e *ResolveError) Error() string { return e.Err.Error() }
+func (e *ResolveError) Unwrap() error { return e.Err }
+
 func (c *Client) WaitReady(ctx context.Context, id string, emit func(Runtime)) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	started := time.Now()
+	var last *RuntimeState
+	fail := func(err error) error {
+		return &ReadyWaitError{Waited: time.Since(started), Last: last, Err: err}
+	}
 	for {
 		r, err := c.Get(ctx, id)
 		if err != nil {
-			return err
+			return fail(err)
 		}
+		state := StateOf(r)
+		last = &state
 		if emit != nil {
 			emit(r)
 		}
@@ -650,16 +702,16 @@ func (c *Client) WaitReady(ctx context.Context, id string, emit func(Runtime)) e
 			}
 		case "failed", "error", "crashed", "unavailable", "deleted", "deleting":
 			if r.ErrorCode == "balance_exhausted" || r.ErrorCode == "billing_restricted" {
-				return fmt.Errorf("billing_restricted: %s", r.ErrorCode)
+				return fail(fmt.Errorf("billing_restricted: %s", r.ErrorCode))
 			}
 			if r.ErrorCode != "" {
-				return fmt.Errorf("runtime %s (%s)", r.Status, r.ErrorCode)
+				return fail(fmt.Errorf("runtime %s (%s)", r.Status, r.ErrorCode))
 			}
-			return fmt.Errorf("runtime %s", r.Status)
+			return fail(fmt.Errorf("runtime %s", r.Status))
 		case "shutdown", "stopped":
-			return fmt.Errorf("runtime stopped; explicit start required")
+			return fail(fmt.Errorf("runtime stopped; explicit start required"))
 		case "paused", "suspended":
-			return fmt.Errorf("runtime paused; explicit resume required")
+			return fail(fmt.Errorf("runtime paused; explicit resume required"))
 		}
 		interval := c.PollInterval
 		if interval <= 0 {
@@ -673,7 +725,7 @@ func (c *Client) WaitReady(ctx context.Context, id string, emit func(Runtime)) e
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return ctx.Err()
+			return fail(ctx.Err())
 		case <-timer.C:
 		}
 	}

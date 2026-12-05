@@ -165,11 +165,28 @@ computer; only these fields are sent:
 
 | Field | Meaning | Values |
 | --- | --- | --- |
-| `step` | The step that failed | `resolve`, `shell_check`, `start_resident`, `install_magpie`, `start_magpie`, `sync_accounts`, `install_node`, `install_agents`, `recover_routes`, `unknown` |
+| `step` | The step that failed | `resolve_discover`, `resolve_start`, `resolve_wait_ready`, `resolve_ssh`, `resolve`, `shell_check`, `start_resident`, `install_magpie`, `start_magpie`, `sync_accounts`, `install_node`, `install_agents`, `recover_routes`, `unknown` |
 | `error` | Kind of error | as above |
 | `exit_code` | Exit code of the command that failed on the cloud computer | number |
 | `retrying` | Whether Fennec will retry by itself | `true`, `false` |
 | `attempts` | Which pass this was | number |
+| `duration_ms` | Resolve failures only: how long the failed phase ran | number |
+| `runtime_state` | Resolve failures only: the last state of the cloud computer that Fennec read | number, see below |
+
+Finding and connecting to the cloud computer (resolve) has four phases, sent
+as the step: `resolve_discover` (finding or creating it), `resolve_start`
+(asking Runta to start or resume it), `resolve_wait_ready` (waiting, at most
+10 minutes, until it runs with SSH enabled) and `resolve_ssh` (preparing and
+opening the SSH connection). `resolve` is a client older than this split or a
+paired self-hosted computer; query `step LIKE 'resolve%'` for all of them.
+
+`runtime_state` is one number because every text column is taken:
+status code × 100, plus 10 when the computer reports itself degraded, plus 1
+when SSH is enabled, or -1 when no state was read. Status codes: 1 running,
+2 provisioning, 3 creating, 4 starting, 5 paused or suspended, 6 shutdown or
+stopped, 7 failed, error or crashed, 8 unavailable, 9 deleting or deleted,
+99 anything else. For example 100 is running without SSH yet and 110 is
+running but degraded. It never carries the computer's ID.
 
 ### `preparation_slow`
 

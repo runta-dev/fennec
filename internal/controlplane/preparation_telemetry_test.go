@@ -1,11 +1,13 @@
 package controlplane
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
 	"time"
 
+	"fennec/internal/runta"
 	"fennec/internal/setup"
 	"fennec/internal/telemetry/telemetrytest"
 )
@@ -77,5 +79,37 @@ func TestPreparationSlowStep(t *testing.T) {
 		if got := slowStep(c.state); got != c.want {
 			t.Errorf("slowStep(%v) = %q, want %q", c.state.Events, got, c.want)
 		}
+	}
+}
+
+// FEN-1031: a resolve failure names its phase, how long that phase ran and
+// the last runtime state, without any runtime identifier.
+func TestPreparationTelemetryResolvePhase(t *testing.T) {
+	r := telemetrytest.Start(t)
+	c := &Controller{}
+	c.beginPreparationLocked(1)
+	wait := &runta.ResolveError{
+		Phase: runta.ResolveWaitReady, Elapsed: 10 * time.Minute,
+		Last: &runta.RuntimeState{Status: "running", Degraded: true},
+		Err:  &runta.ReadyWaitError{Waited: 10 * time.Minute, Err: context.DeadlineExceeded},
+	}
+	c.preparation.failed(&setup.StepError{Step: "resolve", Err: wait}, nil, true)
+	c.preparation.failed(&setup.StepError{Step: "resolve", Err: &runta.ResolveError{Phase: runta.ResolveSSH, Err: errors.New("dial")}}, nil, true)
+	c.preparation.failed(&setup.StepError{Step: "resolve", Err: errors.New("byoc")}, nil, true)
+	events := r.Take()
+	if len(events) != 3 {
+		t.Fatalf("events: %v", events)
+	}
+	if e := events[0]; e["step"] != "resolve_wait_ready" || e["error"] != "timeout" || e["duration_ms"].(float64) != 600000 || e["runtime_state"].(float64) != 110 {
+		t.Fatalf("wait_ready: %v", e)
+	}
+	if e := events[1]; e["step"] != "resolve_ssh" || e["runtime_state"].(float64) != -1 {
+		t.Fatalf("ssh: %v", e)
+	}
+	if e := events[2]; e["step"] != "resolve" || e["runtime_state"] != nil {
+		t.Fatalf("unsplit resolve: %v", e)
+	}
+	if got := runtimeStateCode(&runta.RuntimeState{Status: "relocating", SSHEnabled: true}); got != 9901 {
+		t.Fatalf("unknown status code: %d", got)
 	}
 }

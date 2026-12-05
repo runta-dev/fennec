@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fennec/internal/commandstream"
 	"fennec/internal/runta"
 	"fennec/internal/setup"
@@ -20,7 +21,13 @@ import (
 // computer preparation pass fails. It never carries credentials, emails, or
 // local usernames.
 type PreparationFailure struct {
-	Step      string `json:"step"`
+	Step string `json:"step"`
+	// Phase, PhaseMs and LastState say where a resolve failure stopped
+	// (discover, start, wait_ready, ssh), how long that phase ran and the
+	// last runtime state seen, as "status[,degraded][,ssh]" (FEN-1031).
+	Phase     string `json:"phase,omitempty"`
+	PhaseMs   int64  `json:"phase_ms,omitempty"`
+	LastState string `json:"last_state,omitempty"`
 	ExitCode  *int   `json:"exit_code,omitempty"`
 	Reason    string `json:"reason"`
 	Stderr    string `json:"stderr,omitempty"`
@@ -49,6 +56,19 @@ func buildPreparationFailure(home, step, runtimeID string, err error) Preparatio
 	if code, ok := commandstream.RemoteExitStatus(err); ok {
 		failure.ExitCode = &code
 	}
+	var resolveErr *runta.ResolveError
+	if errors.As(err, &resolveErr) {
+		failure.Phase, failure.PhaseMs = resolveErr.Phase, resolveErr.Elapsed.Milliseconds()
+		if last := resolveErr.Last; last != nil {
+			failure.LastState = last.Status
+			if last.Degraded {
+				failure.LastState += ",degraded"
+			}
+			if last.SSHEnabled {
+				failure.LastState += ",ssh"
+			}
+		}
+	}
 	raw := err.Error()
 	// setup.Exec and InstallTerminalBinary format remote failures as
 	// "<exit error>: <stderr tail>". Separate the summary from the tail so
@@ -71,7 +91,7 @@ func reportPreparationFailure(ctx context.Context, home string, conn *ssh.Client
 	if failure.ExitCode != nil {
 		exitText = fmt.Sprintf("%d", *failure.ExitCode)
 	}
-	log.Printf("preparation failure: step=%s runtime=%s exit=%s reason=%q stderr=%q", failure.Step, failure.RuntimeID, exitText, failure.Reason, failure.Stderr)
+	log.Printf("preparation failure: step=%s phase=%s phase_ms=%d last_state=%s runtime=%s exit=%s reason=%q stderr=%q", failure.Step, failure.Phase, failure.PhaseMs, failure.LastState, failure.RuntimeID, exitText, failure.Reason, failure.Stderr)
 	// The details stay on this device's log and the cloud computer's
 	// preparation-failures.jsonl. Only the preparation_failed
 	// telemetry event (step, kind of error, exit code) leaves them (FEN-785);

@@ -31,7 +31,7 @@
     "$comment": "Where each field is stored in Workers Analytics Engine. A field an event does not have is stored as an empty string or -1. Columns are only ever appended, never reused. index1 is a random value made by the receiver for each event, not a field: Analytics Engine thins out writes that share an index, and a random one keeps every event. Queries still weight rows by _sample_interval.",
     "index1": "random",
     "blobs": ["event", "client", "version", "channel", "os", "arch", "install_id", "session_id", "op", "outcome", "error", "step", "route", "surface", "method", "user_id", "project_id", "message_id", "run_id", "message_kind"],
-    "doubles": ["schema", "duration_ms", "status", "exit_code", "attempts", "first", "retrying", "occurred_at_ms", "calls_started", "calls_completed", "calls_with_usage", "missing_usage", "usage_written", "retry_delay_ms", "in_flight", "last_completion_ms", "instrumentation", "accounts", "magpie"]
+    "doubles": ["schema", "duration_ms", "status", "exit_code", "attempts", "first", "retrying", "occurred_at_ms", "calls_started", "calls_completed", "calls_with_usage", "missing_usage", "usage_written", "retry_delay_ms", "in_flight", "last_completion_ms", "instrumentation", "accounts", "magpie", "runtime_state"]
   },
   "enums": {
     "env": ["prod", "integration"],
@@ -43,7 +43,7 @@
     "outcome": ["ok", "failed", "timeout", "canceled"],
     "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown", "quota", "provider", "no_model", "decode", "unavailable", "invalid"],
     "message_kind": ["channel", "request", "followup", "session"],
-    "step": ["resolve", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history", "imported", "no_credentials", "no_model", "disabled", "offline", "checking", "latest", "found", "download", "retry", "verify", "unpack", "signature", "prepare", "waiting_for_install", "install", "not-bundle", "read-only", "uninstalled-location", "development-build", "not-writable"],
+    "step": ["resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history", "imported", "no_credentials", "no_model", "disabled", "offline", "checking", "latest", "found", "download", "retry", "verify", "unpack", "signature", "prepare", "waiting_for_install", "install", "not-bundle", "read-only", "uninstalled-location", "development-build", "not-writable"],
     "route": ["sign_in", "account", "runtime", "projects", "threads", "messages", "send", "computer"],
     "method": ["apple", "google", "github", "email", "browser"],
     "surface": ["panel", "channel", "thread", "terminal", "settings", "onboarding", "other"]
@@ -80,8 +80,8 @@
     "client_reply_received": { "description": "A client decoded a correlated reply; live is a message sent in this client session, history is a first observation of another message. Empty and repeated reads emit nothing.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
     "client_reply_displayed": { "description": "A reply entered the visible client view; live/history distinguishes this session's sends from other observations. Duration starts at server message acceptance.", "fields": {"step":"enum:step","duration_ms":"number","outcome":"enum:outcome","error":"enum:error"} },
     "preparation_failed": {
-      "description": "A cloud computer preparation pass failed at a step. The detailed reason stays in the logs on your device and your cloud computer.",
-      "fields": { "step": "enum:step", "error": "enum:error", "exit_code": "number", "retrying": "bool", "attempts": "number" }
+      "description": "A cloud computer preparation pass failed at a step. The detailed reason stays in the logs on your device and your cloud computer. A resolve failure names its phase (resolve_discover, resolve_start, resolve_wait_ready, resolve_ssh) with duration_ms, how long that phase ran, and runtime_state, the last runtime state seen (docs/telemetry.md; -1 none). Never a runtime ID.",
+      "fields": { "step": "enum:step", "error": "enum:error", "exit_code": "number", "retrying": "bool", "attempts": "number", "duration_ms": "number", "runtime_state": "number" }
     },
     "preparation_slow": {
       "description": "Preparation has not finished after 3 minutes. Sent once per preparation, with the stage it is on.",

@@ -11,6 +11,7 @@ import (
 	"fennec/internal/runta"
 	"os"
 	hostruntime "runtime"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -100,6 +101,15 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 		_ = json.Unmarshal(data, &hint)
 	}
 	var computer resolvedComputer
+	// Telemetry tells the resolve phases apart (FEN-1031): which one failed,
+	// how long it ran and the last runtime state seen, never an identifier.
+	phase, phaseStarted := runta.ResolveDiscover, time.Now()
+	enter := func(next string) { phase, phaseStarted = next, time.Now() }
+	var last *runta.RuntimeState
+	observe := func(r runta.Runtime) {
+		state := runta.StateOf(r)
+		last = &state
+	}
 	connection, err := client.ConnectResolved(ctx, hint.RuntimeID, c.Directory(), func(resolveCtx context.Context) (string, error) {
 		var runtime runta.Runtime
 		var err error
@@ -126,28 +136,39 @@ func (c runtaComputer) Resolve(ctx context.Context, progress func(stage, id, sta
 				return "", err
 			}
 		}
+		observe(runtime)
 		computer = resolvedComputer{ID: runtime.ID, Owner: runtime.Owner}
 		if err := resolved(computer); err != nil {
 			return "", err
 		}
 		switch runtime.Status {
 		case "shutdown", "stopped":
+			enter(runta.ResolveStart)
 			err = client.Start(resolveCtx, runtime.ID)
 		case "paused", "suspended":
+			enter(runta.ResolveStart)
 			err = client.Resume(resolveCtx, runtime.ID)
 		}
 		if err != nil {
 			return "", err
 		}
 		if runtime.Status != "running" || runtime.Degraded || !runtime.SSHEnabled {
-			err = client.WaitReady(resolveCtx, runtime.ID, func(r runta.Runtime) { progress("starting", r.ID, r.Status) })
+			enter(runta.ResolveWaitReady)
+			err = client.WaitReady(resolveCtx, runtime.ID, func(r runta.Runtime) {
+				observe(r)
+				progress("starting", r.ID, r.Status)
+			})
 		}
 		if err != nil {
 			return "", err
 		}
+		enter(runta.ResolveSSH)
 		progress("connecting", runtime.ID, "")
 		return runtime.ID, nil
 	})
+	if err != nil {
+		err = &runta.ResolveError{Phase: phase, Elapsed: time.Since(phaseStarted), Last: last, Err: err}
+	}
 	return connection, computer, err
 }
 
