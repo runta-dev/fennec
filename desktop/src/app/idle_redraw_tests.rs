@@ -233,6 +233,8 @@ fn unfocused_visible_spinner_keeps_running_and_hidden_pauses(cx: &mut TestAppCon
         assert!(!window.is_window_active(), "window starts unfocused");
         assert!(window.is_visible(), "window starts visible");
         app.update(cx, |app, cx| {
+            // The spinner is on the Sessions row (Activities opens first since FEN-926).
+            app.side_tab = super::SideTab::Sessions;
             app.requests.insert(
                 "alpha".into(),
                 vec![Request {

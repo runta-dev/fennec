@@ -180,8 +180,13 @@ func TestDemandRejectionKeepsTheReason(t *testing.T) {
 
 func TestDemandCardsPerDay(t *testing.T) {
 	s, p := watcherProject(t)
+	// Distinct titles: similar pending ones are refused on their own (FEN-914).
+	titles := []string{"Cache tile responses", "Rotate signing keys", "Trim startup logs", "Index search results", "Compress backup archives"}
+	if DemandPerDay > len(titles) {
+		t.Fatalf("need %d distinct titles", DemandPerDay)
+	}
 	for i := 0; i < DemandPerDay; i++ {
-		idea := DemandIdea{Key: fmt.Sprintf("k%d", i), Title: fmt.Sprintf("Thing number %d to do", i), Evidence: []DemandEvidence{{Ref: "FEN-1", Text: "x"}}}
+		idea := DemandIdea{Key: fmt.Sprintf("k%d", i), Title: titles[i], Evidence: []DemandEvidence{{Ref: "FEN-1", Text: "x"}}}
 		if _, err := s.ProposeDemand(p.ID, idea, "Do it.", 0); err != nil {
 			t.Fatal(err)
 		}

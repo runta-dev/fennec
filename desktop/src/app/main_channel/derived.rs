@@ -274,15 +274,15 @@ mod reopen_compact_tests {
 
     #[test]
     fn preserves_unicode_summaries_without_a_duplicate_reference() {
-        for summary in ["修复项目启动", "✅修复启动", "éééé summary"] {
+        for summary in ["\u{4fee}\u{590d}\u{9879}\u{76ee}\u{542f}\u{52a8}", "✅\u{4fee}\u{590d}\u{542f}\u{52a8}", "éééé summary"] {
             assert_eq!(
                 compact_reopen_line(summary, "FEN", 123),
                 ("FEN-123".into(), summary.into())
             );
         }
         assert_eq!(
-            compact_reopen_line("fen-123：修复启动", "FEN", 123),
-            ("FEN-123".into(), "修复启动".into())
+            compact_reopen_line("fen-123\u{ff1a}\u{4fee}\u{590d}\u{542f}\u{52a8}", "FEN", 123),
+            ("FEN-123".into(), "\u{4fee}\u{590d}\u{542f}\u{52a8}".into())
         );
         assert_eq!(
             compact_reopen_line("FEN-1234 summary", "FEN", 123),

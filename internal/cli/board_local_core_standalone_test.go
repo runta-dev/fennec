@@ -83,8 +83,8 @@ func TestStandaloneFenSkipsLocalSchedulerWithoutHC(t *testing.T) {
 	if strings.Contains(output, "no such file") {
 		t.Fatalf("daemon logged missing hc error:\n%s", output)
 	}
-	if count := strings.Count(output, "skipping local scheduler"); count != 1 {
-		t.Fatalf("expected skipping local scheduler to be logged once, got %d:\n%s", count, output)
+	if count := strings.Count(output, "skipping local runner"); count != 1 {
+		t.Fatalf("expected skipping local runner to be logged once, got %d:\n%s", count, output)
 	}
 }
 

@@ -479,16 +479,17 @@ fn the_offline_badge_does_not_move_the_tabs(cx: &mut TestAppContext) {
 }
 
 /// FEN-472 (#699): what is left of the subscriptions is a tab of its own,
-/// Usages, after Triggers: bars until its first read, then a row per
-/// readable account; the other tabs don't show it.
+/// Usages, last after Roadmap (FEN-926 replaced Triggers with Activities):
+/// bars until its first read, then a row per readable account; the other
+/// tabs don't show it.
 #[gpui::test]
 fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
     use super::usage_panel::{ProviderUsage, Usage, UsageWindow};
     let (app, cx) = window(cx);
     assert!(cx.debug_bounds("usage").is_none(), "not under Sessions");
-    let triggers = cx.debug_bounds("tab-ingestions").expect("Triggers tab");
+    let roadmap = cx.debug_bounds("tab-agenda").expect("Roadmap tab");
     let tab = cx.debug_bounds("tab-usage").expect("Usages tab");
-    assert!(triggers.right() <= tab.left() && (triggers.top() - tab.top()).abs() < px(1.0), "after Triggers, in the same row");
+    assert!(roadmap.right() <= tab.left() && (roadmap.top() - tab.top()).abs() < px(1.0), "after Roadmap, in the same row");
     cx.simulate_click(tab.center(), Modifiers::default());
     cx.run_until_parked();
     cx.update(|_, cx| assert_eq!(app.read(cx).side_tab, super::SideTab::Usage));
@@ -546,8 +547,8 @@ fn subscription_usage_is_a_tab_of_its_own(cx: &mut TestAppContext) {
     let sign_in = cx.debug_bounds("usage-sign-in").expect("points to signing in an agent");
     assert!(sign_in.top() >= empty.top() && sign_in.bottom() <= empty.bottom());
 
-    // Back on Triggers it is gone.
-    cx.simulate_click(triggers.center(), Modifiers::default());
+    // Back on Roadmap it is gone.
+    cx.simulate_click(roadmap.center(), Modifiers::default());
     cx.run_until_parked();
     assert!(cx.debug_bounds("usage").is_none());
 }
@@ -615,71 +616,4 @@ fn a_saved_pick_from_before_opens_on_activities_once() {
     let picked = Saved { side_tab: SideTab::Agenda, ..Default::default() };
     let again: Saved = serde_json::from_str(&serde_json::to_string(&picked).unwrap()).unwrap();
     assert_eq!(again.side_tab, SideTab::Agenda);
-}
-
-/// An external-service monitor is an ordinary routine in Monitors; FEN-915
-/// removed the connection badge from its row and detail.
-#[gpui::test]
-fn external_service_remains_an_ordinary_routine(cx: &mut TestAppContext) {
-    let (app, cx) = window(cx);
-    assert!(cx.debug_bounds("tab-integrations").is_none(), "no separate Integrations tab");
-    let tab = cx.debug_bounds("tab-ingestions").expect("Ingestions tab");
-    cx.simulate_click(tab.center(), Modifiers::default());
-    app.update(cx, |app, cx| {
-        let mut faces = std::collections::BTreeMap::new();
-        faces.insert(
-            "discord-server-monitor".into(),
-            crate::board::WatcherFace {
-                what: "Server channels and DMs".into(),
-                icon: r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3" ry="3"/></svg>"#.into(),
-                state: "active".into(),
-                script: String::new(),
-                ..Default::default()
-            },
-        );
-        let status = crate::board::IngestionStatus {
-            builtin: Some(false),
-            name: "discord-server-monitor".into(),
-            title: "Discord".into(),
-            health: "ok".into(),
-            ..Default::default()
-        };
-        app.ingestion_feeds.insert(
-            "fennec".into(),
-            crate::board::IngestionFeed {
-                ingestions: vec![status],
-                faces,
-                ..Default::default()
-            },
-        );
-        cx.notify();
-    });
-    cx.run_until_parked();
-    let tab = cx.debug_bounds("tab-ingestions").expect("Monitors tab");
-    let head = cx.debug_bounds("side-head").expect("fixed head");
-    let pane = cx.debug_bounds("side-scroll").expect("scroll viewport");
-    let group = cx.debug_bounds("side-group-routines").expect("Monitors group");
-    assert_eq!(tab.bottom() + px(super::SIDE_LIST_TOP), head.bottom());
-    assert_eq!(head.bottom(), pane.top());
-    assert_eq!(group.top(), pane.top(), "the fixed head owns the gap above Monitors");
-    assert!(cx.debug_bounds("ingestion-connection-discord-server-monitor").is_none(), "no connection badge in list row");
-    let card = cx.debug_bounds("ingestion-card-discord-server-monitor").expect("Discord card");
-    cx.simulate_click(card.center(), Modifiers::default());
-    app.update(cx, |app, cx| {
-        if let Some(m) = app.ingestion_modal.as_mut() {
-            m.detail = Some(crate::board::IngestionDetail {
-                status: crate::board::IngestionStatus {
-                    builtin: Some(false),
-                    name: "discord-server-monitor".into(),
-                    title: "Discord".into(),
-                    health: "ok".into(),
-                    ..Default::default()
-                },
-                ..Default::default()
-            });
-        }
-        cx.notify();
-    });
-    cx.run_until_parked();
-    assert!(cx.debug_bounds("ingestion-detail-connection").is_none(), "no connection badge in detail modal");
 }

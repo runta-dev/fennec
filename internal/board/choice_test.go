@@ -37,7 +37,7 @@ func TestCreateRequestResponseCarriesStoredTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	response := httptest.NewRecorder()
-	store.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/projects/"+project.ID+"/requests", strings.NewReader(`{"author":"me","title":"Work","body":"Do it"}`)))
+	store.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "http://board.fennec/v1/projects/"+project.ID+"/requests", strings.NewReader(`{"author":"me","title":"Work","body":"Do it"}`)))
 	if response.Code != http.StatusOK {
 		t.Fatalf("create: %d %s", response.Code, response.Body.String())
 	}

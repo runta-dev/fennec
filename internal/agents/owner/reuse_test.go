@@ -22,7 +22,8 @@ func TestBreakEven(t *testing.T) {
 	if cstar < 50e3 || cstar > 70e3 {
 		t.Fatalf("C* = %.0f", cstar)
 	}
-	c := ReuseConfig{CacheTTL: 5 * time.Minute}
+	// The cost comparison alone, above the default quality cap (FEN-959: 55k).
+	c := ReuseConfig{CacheTTL: 5 * time.Minute, MaxContext: 100e3}
 	below, above := turn, turn
 	below.C, above.C = cstar-1000, cstar+1000
 	if d := c.decide(p, below, time.Minute); !d.reuse {

@@ -33,7 +33,7 @@ func (p installationFixture) Apply(ctx context.Context) error {
 
 func TestServicePreparesAndPublishesRealInstallationCopy(t *testing.T) {
 	r := newFullRelease(t)
-	installed := createInstalledFixtureBundle(t, t.TempDir(), "0.2.100")
+	installed := installedOutsideTemp(t, "0.2.100")
 	svc := NewService(Config{Bundle: installed, Current: "0.2.100", Arch: "arm64",
 		Feed: func() string { return r.URL + "/latest" }, HTTPClient: r.Client(), Transport: r.Client().Transport, VerifySigner: acceptSigner,
 		PrepareUpdate: func(ctx context.Context, source, dest string) (PreparedUpdate, error) {
@@ -206,7 +206,7 @@ func (p *preparedFixture) Close() { p.closed++ }
 
 func TestServiceIsNotReadyUntilPreparedCandidateFinishes(t *testing.T) {
 	r := newFullRelease(t)
-	installed := createInstalledFixtureBundle(t, t.TempDir(), "0.2.100")
+	installed := installedOutsideTemp(t, "0.2.100")
 	entered, release := make(chan struct{}), make(chan struct{})
 	prepared := &preparedFixture{}
 	svc := NewService(Config{Bundle: installed, Current: "0.2.100", Arch: "arm64",
@@ -293,6 +293,22 @@ func TestServiceAppliesPreparedCandidateWithoutRestaging(t *testing.T) {
 }
 
 func acceptSigner(context.Context, string, string) error { return nil }
+
+// installedOutsideTemp creates an installed Fennec.app fixture outside
+// os.TempDir: StuckReason treats temp locations as uninstalled staging paths.
+func installedOutsideTemp(t *testing.T, version string) string {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sandbox, err := os.MkdirTemp(home, ".fennec-updater-test-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(sandbox) })
+	return createInstalledFixtureBundle(t, sandbox, version)
+}
 
 func newFullRelease(t *testing.T) *httptest.Server {
 	t.Helper()

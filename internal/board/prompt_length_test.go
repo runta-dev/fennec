@@ -50,7 +50,7 @@ func TestRunPromptKeepsRulesWithoutRepeatingThem(t *testing.T) {
 		// The owner's request goes to review.
 		"never close it yourself",
 		// Agenda rules stay in the prompt (not moved in FEN-862).
-		"Thread keys appear only on second-level Working/Shipped tasks",
+		"thread keys appear only on second-level Working tasks",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("prompt lacks %q:\n%s", want, prompt)

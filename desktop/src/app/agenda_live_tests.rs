@@ -11,49 +11,32 @@ use serde_json::json;
 
 const PROJECT: &str = "fen470-agenda";
 
-#[gpui::test]
-fn four_section_roadmap_renders_in_order_with_archive_on_shipped(cx: &mut TestAppContext) {
-    let body = "\n# Agenda\n\n## 目标\n\n1. Keep things fast\n\n## 已交付\n\n- [x] Shipped item\n\n## 进行中\n\n- [ ] Agent-driven work\n\n## 接下来\n\n- [ ] Next milestone\n";
-    let (_, cx) = window_with(cx, "fen919-order", json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
-    // Blocks: 0 Goal, 1 text, 2 Done, 3 item, 4 Working, 5 item, 6 Next, 7 item.
-    let goal = cx.debug_bounds("agenda-heading-0").expect("goal heading");
-    let working = cx.debug_bounds("agenda-heading-4").expect("working heading");
-    let next = cx.debug_bounds("agenda-heading-6").expect("next heading");
-    let done = cx.debug_bounds("agenda-heading-2").expect("done heading");
-    let archive = cx.debug_bounds("agenda-archive").expect("archive button on Shipped");
-    assert!(goal.origin.y < working.origin.y, "Goals before Working");
-    assert!(working.origin.y < next.origin.y, "Working before Next");
-    assert!(next.origin.y < done.origin.y, "Next before Shipped");
-    assert!(archive.center().y >= done.top() && archive.center().y <= done.bottom(), "archive button sits on Shipped heading");
+/// The server's `sections` (FEN-938) give each heading its role.
+fn with_sections(sections: &[(&str, &str, &str)]) -> serde_json::Value {
+    let body: String = sections.iter().map(|(title, _, body)| format!("## {title}\n\n{body}\n")).collect();
+    let sections: Vec<_> = sections.iter().map(|(title, role, body)| json!({"title": title, "role": role, "body": body})).collect();
+    json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": format!("\n# Agenda\n\n{body}"), "sections": sections})
 }
 
+/// FEN-926: Goals → Working → Next whatever the written order; a leftover
+/// Shipped section is not drawn and there is no archive button.
 #[gpui::test]
-fn archive_button_clears_only_after_confirmation(cx: &mut TestAppContext) {
-    let project = "fen528-archive";
-    let before = json!({"id":"AGENDA", "body":"## Recently done\n\n- [x] Shipped\n\n## Now\n\n- [ ] Keep working\n"});
-    let after = json!({"id":"AGENDA", "body":"## Recently done\n\n## Now\n\n- [ ] Keep working\n"});
-    let (app, cx) = window_with(cx, project, before);
-    let button = cx.debug_bounds("agenda-archive").expect("archive button");
-    assert_eq!(button.size.width, button.size.height);
-    test_board::set(&format!("/v1/projects/{project}/agenda/archive"), json!({"test_error":"offline"}));
-    cx.simulate_click(button.center(), Modifiers::default());
-    cx.run_until_parked();
-    cx.update(|_, cx| assert!(app.read(cx).agenda.get(project).unwrap().doc.as_ref().unwrap().body.contains("Shipped")));
-    assert!(cx.debug_bounds("agenda-archive").is_some());
-    test_board::set(&format!("/v1/projects/{project}/agenda/archive"), after.clone());
-    test_board::set(&format!("/v1/projects/{project}/agenda"), after);
-    let button = cx.debug_bounds("agenda-archive").unwrap();
-    cx.simulate_click(button.center(), Modifiers::default());
-    cx.run_until_parked();
-    cx.executor().advance_clock(std::time::Duration::from_millis(250));
-    cx.run_until_parked();
-    cx.update(|_, cx| {
-        let body = &app.read(cx).agenda.get(project).unwrap().doc.as_ref().unwrap().body;
-        assert!(!body.contains("Shipped"));
-        assert!(body.contains("Keep working"));
-        assert!(body.contains("## Recently done"));
-    });
-    assert!(cx.debug_bounds("agenda-archive").is_none());
+fn roadmap_renders_goals_working_next_without_shipped(cx: &mut TestAppContext) {
+    let doc = with_sections(&[
+        ("Goals", "goal", "1. Keep things fast\n"),
+        ("Shipped", "done", "- [x] Shipped item\n"),
+        ("Next", "next", "- [ ] Next milestone\n"),
+        ("Working", "working", "- [ ] Agent-driven work\n"),
+    ]);
+    let (_, cx) = window_with(cx, "fen919-order", doc);
+    // Blocks (Shipped dropped): 0 Goals, 1 text, 2 Next, 3 item, 4 Working, 5 item.
+    let goal = cx.debug_bounds("agenda-heading-0").expect("goal heading");
+    let next = cx.debug_bounds("agenda-heading-2").expect("next heading");
+    let working = cx.debug_bounds("agenda-heading-4").expect("working heading");
+    assert!(goal.origin.y < working.origin.y, "Goals before Working");
+    assert!(working.origin.y < next.origin.y, "Working before Next");
+    assert!(cx.debug_bounds("agenda-heading-6").is_none(), "no Shipped heading");
+    assert!(cx.debug_bounds("agenda-archive").is_none(), "no archive button");
 }
 
 fn agenda(focus: &str) -> serde_json::Value {
@@ -448,8 +431,12 @@ fn running_thread_items_show_spinner_and_update_live(cx: &mut TestAppContext) {
 #[gpui::test]
 fn working_section_shows_parent_spinner_and_sorts_running_then_recent(cx: &mut TestAppContext) {
     let project = "fen934-working-sort";
-    let body = "\n# Agenda\n\n## Goals\n\n- Older goal\n- Newer goal\n\n## Working\n\n- [ ] Older idle\n  - [ ] Idle child (FEN-20)\n- [ ] Newer idle\n  - [x] Done child (FEN-21)\n- [ ] Running parent\n  - [x] Older done (FEN-22)\n  - [ ] Newer review (FEN-23)\n  - [ ] Running child (FEN-24)\n\n## Next\n\n- [ ] Next first\n- [ ] Next second\n";
-    let (app, cx) = window_with(cx, project, json!({"id": "AGENDA", "title": "AGENDA.md", "fixed": true, "body": body}));
+    let doc = with_sections(&[
+        ("Goals", "goal", "- Older goal\n- Newer goal\n"),
+        ("Working", "working", "- [ ] Older idle\n  - [ ] Idle child (FEN-20)\n- [ ] Newer idle\n  - [x] Done child (FEN-21)\n- [ ] Running parent\n  - [x] Older done (FEN-22)\n  - [ ] Newer review (FEN-23)\n  - [ ] Running child (FEN-24)\n"),
+        ("Next", "next", "- [ ] Next first\n- [ ] Next second\n"),
+    ]);
+    let (app, cx) = window_with(cx, project, doc);
     let req = |number: u64, status: &str, updated: &str| Request {
         number,
         title: format!("Req {number}"),

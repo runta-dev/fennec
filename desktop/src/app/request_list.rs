@@ -370,7 +370,7 @@ mod tests {
         let (app, cx) = cx.add_window_view(|window, cx| {
             let (_, receive) = async_channel::unbounded();
             let mut app = FennecWindow::build(receive, window, cx, false);
-            app.side_tab = Default::default();
+            app.side_tab = super::super::SideTab::Sessions;
             app.projects = vec![Project { id:project.into(), name:"Fennec".into(), key:"FEN".into(), ..Default::default() }];
             app.requests.insert(project.into(), vec![Request { number: 1, title: "Running".into(), status: "working".into(), ..Default::default() }]);
             app.load_failed.insert(format!("requests:{project}"));

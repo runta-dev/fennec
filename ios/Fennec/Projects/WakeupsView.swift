@@ -646,22 +646,14 @@ struct WakeupsView: View {
     private func monthDayFormatter(language: String = L10n.language) -> DateFormatter {
         let f = DateFormatter()
         f.locale = Locale(identifier: language)
-        if language == "zh-CN" {
-            f.dateFormat = "M月d日"
-        } else {
-            f.setLocalizedDateFormatFromTemplate("MMMd")
-        }
+        f.setLocalizedDateFormatFromTemplate("MMMd")
         return f
     }
 
     private func monthYearFormatter(language: String = L10n.language) -> DateFormatter {
         let f = DateFormatter()
         f.locale = Locale(identifier: language)
-        if language == "zh-CN" {
-            f.dateFormat = "yyyy年M月"
-        } else {
-            f.setLocalizedDateFormatFromTemplate("yyyyMMMM")
-        }
+        f.setLocalizedDateFormatFromTemplate("yyyyMMMM")
         return f
     }
 

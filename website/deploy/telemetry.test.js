@@ -132,7 +132,9 @@ test('schema columns cover every event field exactly once', () => {
   assert.equal(schema.columns.index1, 'random');
   for (const field of Object.keys(schema.common)) assert.ok(stored.has(field), field);
   for (const [field, values] of Object.entries(schema.enums)) {
-    for (const v of values) assert.match(v, /^[a-z0-9_]{1,32}$/, `${field}=${v}`);
+    // Short lower-case labels only. The updater's stuck reasons keep their
+    // hyphens (not-bundle, read-only…); production accepts them since FEN-1013.
+    for (const v of values) assert.match(v, /^[a-z0-9_-]{1,32}$/, `${field}=${v}`);
   }
   for (const name of Object.keys(schema.events)) assert.match(name, /^[a-z]+(_[a-z]+)+$/, name);
   for (const [name, spec] of Object.entries(schema.events)) {

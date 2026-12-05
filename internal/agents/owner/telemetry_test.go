@@ -99,14 +99,17 @@ func TestOwnerTelemetryCanceledCall(t *testing.T) {
 }
 
 func TestModelTelemetryErrorCategories(t *testing.T) {
+	// FEN-938: the category comes from Magpie's structured error code and
+	// the HTTP status, never from the message's English.
 	for _, test := range []struct {
-		status     int
-		text, kind string
+		status           int
+		code, text, kind string
 	}{
-		{401, "private provider failure", "auth"}, {429, "private provider failure", "rate_limited"},
-		{429, "quota for private account", "quota"}, {0, "private provider failure", "provider"},
+		{401, "", "private provider failure", "auth"}, {429, "", "private provider failure", "rate_limited"},
+		{429, "insufficient_quota", "private provider failure", "quota"}, {429, "", "quota for private account", "rate_limited"},
+		{0, "", "private provider failure", "provider"},
 	} {
-		if got := telemetry.ErrorKind(&modelError{status: test.status, err: errors.New(test.text)}); got != test.kind {
+		if got := telemetry.ErrorKind(&modelError{status: test.status, code: test.code, err: errors.New(test.text)}); got != test.kind {
 			t.Fatalf("category = %q", got)
 		}
 	}

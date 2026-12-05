@@ -1904,12 +1904,14 @@ impl FennecWindow {
         // FEN-964 / FEN-997: `switch_project` resets `grow`, so on the first
         // frames back `composer_drawn` transitions `Some(h) -> None -> Some(h)`
         // while `max_offset` is still the previous project's (0 for an empty
-        // channel). Only react to an actual height change (`Some(a) -> Some(b)`
-        // with `a != b`), and never while a restored scroll position is still
-        // waiting for its first layout (`scroll_layout_pending`) or `hold_scroll`.
+        // channel). React only to a drawn height that changed, and never while
+        // a restored scroll position is still waiting for its first layout
+        // (`scroll_layout_pending`) or `hold_scroll`. FEN-1014: the composer
+        // coming back (`None -> Some`) counts too; a list at the bottom then
+        // stays there (FEN-693's typing bubble test).
         let composer = self.main.composer_drawn.get();
         let prev_composer = self.main.list_saw_composer.replace(composer);
-        if matches!((prev_composer, composer), (Some(a), Some(b)) if a != b)
+        if composer.is_some() && prev_composer != composer
             && !self.main.hold_scroll
             && !self.main.scroll_layout_pending.get()
             && self.main.follow.get().is_none()
