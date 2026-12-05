@@ -29,6 +29,9 @@ type Highlight struct {
 	Value    int64  `json:"value"`
 	Display  string `json:"display"`
 	Line     string `json:"line"`
+	// Rare marks a number that cleared one of the secret persona's bars
+	// (see secret.go); the card makes those sparkle.
+	Rare bool `json:"rare,omitempty"`
 }
 
 // Caption is one highlight line split around its bold unit word, so the

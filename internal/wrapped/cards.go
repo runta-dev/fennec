@@ -486,7 +486,7 @@ func buildCards(r Report) []Card {
 	bars := StatBars(p.Axes, pp.Night, pp.Squad, pp.Chatty)
 	persona := Card{ID: "persona", Speaker: "crew", TemplateID: "persona_v10", Lines: []string{"You're the " + p.Title, p.Praise},
 		Footnote: soloPick(solo, crewAgrees, soloAgrees),
-		Vars:     map[string]any{"persona": p.Persona, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "highlights": highlightsFor(r), "agents_with_data": CrewSize(r)}}
+		Vars:     map[string]any{"persona": p.Persona, "rare_persona": p.Secret, "art": p.Art, "praise": p.Praise, "axes": axes, "stat_bars": bars, "highlights": highlightsFor(r), "agents_with_data": CrewSize(r)}}
 	for _, c := range []*Card{&wordsCard, &crew, &rhythm} {
 		b := map[string]func(Report) Beat{"words": wordsBeat, "crew": crewBeat, "rhythm": rhythmBeat}[c.ID](r)
 		c.Beat = &b
@@ -633,6 +633,14 @@ type PersonaResult struct {
 	Title   string `json:"title"`
 	Art     string `json:"art"`
 	Praise  string `json:"praise"`
+	// Secret is the hidden persona's ID when the year unlocked it (see
+	// secret.go). Persona and Axes still hold the axes pick; Title, Art and
+	// Praise are the secret persona's. SecretBy is every bar the year
+	// cleared, comma-separated ("tokens,prompts").
+	// The JSON keys avoid the word itself, which the privacy tests treat as
+	// leaked user text.
+	Secret   string `json:"rare_persona,omitempty"`
+	SecretBy string `json:"rare_by,omitempty"`
 }
 
 // UnmarshalJSON reads a saved result; a retired persona ID comes back as
@@ -654,7 +662,7 @@ func (p *PersonaResult) UnmarshalJSON(b []byte) error {
 // Choose is the persona of the three axes and its fixed praise line.
 func Choose(in PersonaInput) PersonaResult {
 	p := persona(rule(in))
-	return PersonaResult{p.ID, axesOf(in), p.Title, p.ID, strings.TrimSpace(p.Praise)}
+	return PersonaResult{Persona: p.ID, Axes: axesOf(in), Title: p.Title, Art: p.ID, Praise: strings.TrimSpace(p.Praise)}
 }
 
 // JoinAnd joins names as "A, B and C".

@@ -330,6 +330,10 @@ func Collect(home string, opt Options) Report {
 	report.highlightIn = highlightInputs(tagged, opt.Location)
 	report.Highlights = computeHighlights(report)
 	report.Persona = Choose(PersonaInputFrom(report))
+	if bars := secretBars(report); len(bars) > 0 {
+		report.Persona = report.Persona.asSecret(bars)
+		report.Highlights = secretHighlights(report, bars)
+	}
 	report.Cards = buildCards(report)
 	return report
 }

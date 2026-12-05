@@ -41,9 +41,9 @@ func report(t *testing.T, extra ...string) wrapped.Report {
 
 var network = regexp.MustCompile(`(?i)(src|href)\s*=\s*"(https?:|//)|url\(\s*['"]?(https?:|//)|@import|fonts\.googleapis`)
 
-// siteLink is the story page's only link out: runfennec.com under the logo,
+// siteLink is the story page's only link out: runfennec.com/year under the logo,
 // a click-to-open new tab that the page never fetches.
-const siteLink = `<a class="site" href="https://runfennec.com" target="_blank" rel="noopener">runfennec.com</a>`
+const siteLink = `<a class="site" href="https://runfennec.com/year" target="_blank" rel="noopener">runfennec.com/year</a>`
 
 func TestDeckIsLocalStory(t *testing.T) {
 	page, err := Deck(report(t), Options{PNG: true, Music: true, SharePNG: []byte("\x89PNG")})
@@ -1405,10 +1405,10 @@ func TestPersonaNoteClearsWrappedHighlights(t *testing.T) {
 }
 
 // Every card header (story deck, exported card, start cover) carries
-// runfennec.com under the logo; the footer URL stays as it was.
+// runfennec.com/year under the logo; the footer URL stays as it was.
 func TestHeaderSiteUnderLogo(t *testing.T) {
 	const logo = `<div class="bw"><div class="brand"><img alt="" src="data:`
-	const site = `Fennec</div><div class="site">runfennec.com</div></div>`
+	const site = `Fennec</div><div class="site">runfennec.com/year</div></div>`
 	r := report(t)
 	for n, c := range r.Cards {
 		page, err := Card(r, n+1)

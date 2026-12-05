@@ -533,3 +533,70 @@ cite{font-style:italic;font-weight:inherit;color:inherit}
 .card .wrap .ic.full{background:transparent;border:0;border-radius:0;overflow:visible}
 .card .wrap .ic.full img{width:116%;height:116%;object-fit:contain;display:block}
 .card .wrap .ic.full.fit img{width:100%;height:100%}
+/* The secret persona's card: a night sky where the other eight are white,
+   and Earth blue where they are orange, so it reads as the rare one at a glance. */
+.c5.secret{--primary:#5db4ff;--muted:#b4b7c4;--faint:#8a8ea0;--gray:#a2a6b5;--border:#2a2d40;--soft:#161829;color:#f4f4f8;isolation:isolate;
+ background:radial-gradient(3.2px 3.2px at 7% 6%,rgba(255,255,255,0.9) 45%,transparent 100%),radial-gradient(2.4px 2.4px at 18% 13%,rgba(255,255,255,0.6) 45%,transparent 100%),radial-gradient(2.4px 2.4px at 31% 4%,rgba(255,255,255,0.7) 45%,transparent 100%),radial-gradient(3px 3px at 44% 10%,rgba(255,255,255,0.5) 45%,transparent 100%),radial-gradient(2.4px 2.4px at 58% 5%,rgba(255,255,255,0.8) 45%,transparent 100%),radial-gradient(3px 3px at 69% 14%,rgba(255,255,255,0.6) 45%,transparent 100%),radial-gradient(2.6px 2.6px at 83% 7%,rgba(255,255,255,0.9) 45%,transparent 100%),radial-gradient(3px 3px at 93% 16%,rgba(255,255,255,0.5) 45%,transparent 100%),radial-gradient(2.4px 2.4px at 4% 27%,rgba(255,255,255,0.5) 45%,transparent 100%),radial-gradient(2.6px 2.6px at 95% 33%,rgba(255,255,255,0.7) 45%,transparent 100%),radial-gradient(3px 3px at 9% 52%,rgba(255,255,255,0.45) 45%,transparent 100%),radial-gradient(2.4px 2.4px at 91% 58%,rgba(255,255,255,0.5) 45%,transparent 100%),radial-gradient(2.4px 2.4px at 5% 78%,rgba(255,255,255,0.5) 45%,transparent 100%),radial-gradient(3px 3px at 96% 84%,rgba(255,255,255,0.45) 45%,transparent 100%),radial-gradient(2.4px 2.4px at 52% 97%,rgba(255,255,255,0.4) 45%,transparent 100%),radial-gradient(2.4px 2.4px at 24% 93%,rgba(255,255,255,0.5) 45%,transparent 100%),radial-gradient(3px 3px at 78% 95%,rgba(255,255,255,0.5) 45%,transparent 100%),radial-gradient(2.2px 2.2px at 13% 40%,rgba(255,255,255,0.4) 45%,transparent 100%),radial-gradient(2.2px 2.2px at 88% 45%,rgba(255,255,255,0.45) 45%,transparent 100%),radial-gradient(2.2px 2.2px at 3% 64%,rgba(255,255,255,0.4) 45%,transparent 100%),linear-gradient(180deg,#0b0c17,#14152a)}
+.c5.secret .art{mix-blend-mode:normal}
+.c5.secret .lede .who{color:#fff}
+.c5.secret .hh,.c5.secret .ht,.c5.secret .sb .ends .lean,.c5.secret .sb .mw{color:#f4f4f8}
+.c5.secret .sb .sp,.c5.secret .sb .sp-time,.c5.secret .sb .sp-crew,.c5.secret .sb .sp-talk{background:#2c2f45}
+.c5.secret .sb .sp .tick{background:#4a4e6a}
+.c5.secret .sb .sp .mk{background:#e8e9f2}
+.c5.secret .sb .ends{color:#8a8ea0}
+.c5.secret .foot .dots i{background:#2c2f45}
+.c5.secret .foot .dots i.on{background:var(--primary)}
+.c5.secret .foot .qcap{color:#b4b7c4}
+.c5.secret .foot .qrc{padding:6px;border-radius:6px}
+/* Until the story reveals it, the secret persona's card looks like any other:
+   white, orange, a black silhouette and "Your title". The night sky, the
+   blue and the word "secret" all arrive with the reveal. */
+.lt-pre{display:none}
+.story .c5.secret.pre:not(.skip),body.single .c5.secret.pre{--primary:#f07818;--muted:#6b6b6b;--faint:#a3a3a3;--gray:#858585;--border:#e5e5e5;--soft:#fafafa;color:#202020;background:#fff}
+.story .c5.secret.pre:not(.skip) .lt-pre,body.single .c5.secret.pre .lt-pre{display:inline}
+.story .c5.secret.pre:not(.skip) .lt-rev,body.single .c5.secret.pre .lt-rev{display:none}
+.story .c5.secret.pre:not(.skip) .sky,body.single .c5.secret.pre .sky{display:none}
+.story .c5.secret.pre:not(.skip) .lede .who,body.single .c5.secret.pre .lede .who{color:#202020}
+.story .c5.secret.pre:not(.skip) .foot .dots i,body.single .c5.secret.pre .foot .dots i{background:#e0e0e0}
+.story .c5.secret.pre:not(.skip) .foot .dots i.on,body.single .c5.secret.pre .foot .dots i.on{background:var(--primary)}
+.story .c5.secret.pre:not(.skip) .foot .qcap,body.single .c5.secret.pre .foot .qcap{color:#6b6b6b}
+.story .c5.secret.on:not(.pre) .sky{animation:rv-fade .9s ease-out both}
+/* The sky behind the secret persona: a soft glow, a dense field of stars
+   around the art, and seven four-point sparkles that twinkle in the story. */
+.c5.secret .sky{position:absolute;left:0;right:0;top:220px;height:720px;z-index:-1;pointer-events:none;
+ background:radial-gradient(400px 330px at 50% 54%,rgba(93,180,255,.24),transparent 100%),radial-gradient(6px 6px at 64.2% 10.7%,rgba(255,255,255,0.55) 0,rgba(210,232,255,0.25) 45%,transparent 100%),radial-gradient(6px 6px at 37.4% 9.3%,rgba(255,255,255,0.7) 0,rgba(210,232,255,0.32) 45%,transparent 100%),radial-gradient(3px 3px at 6.5% 43.9%,rgba(255,255,255,0.7) 0,rgba(210,232,255,0.32) 45%,transparent 100%),radial-gradient(6px 6px at 11.5% 43.1%,rgba(255,255,255,0.55) 0,rgba(210,232,255,0.25) 45%,transparent 100%),radial-gradient(6px 6px at 92.1% 62.0%,rgba(255,255,255,0.55) 0,rgba(210,232,255,0.25) 45%,transparent 100%),radial-gradient(3.5px 3.5px at 94.8% 8.3%,rgba(255,255,255,0.85) 0,rgba(210,232,255,0.38) 45%,transparent 100%),radial-gradient(6px 6px at 12.2% 69.5%,rgba(255,255,255,0.55) 0,rgba(210,232,255,0.25) 45%,transparent 100%),radial-gradient(3px 3px at 19.9% 75.7%,rgba(255,255,255,0.85) 0,rgba(210,232,255,0.38) 45%,transparent 100%),radial-gradient(3px 3px at 71.6% 30.5%,rgba(255,255,255,0.55) 0,rgba(210,232,255,0.25) 45%,transparent 100%),radial-gradient(3px 3px at 42.6% 92.5%,rgba(255,255,255,0.85) 0,rgba(210,232,255,0.38) 45%,transparent 100%),radial-gradient(4px 4px at 9.5% 12.6%,rgba(255,255,255,1) 0,rgba(210,232,255,0.45) 45%,transparent 100%),radial-gradient(4px 4px at 68.5% 10.0%,rgba(255,255,255,1) 0,rgba(210,232,255,0.45) 45%,transparent 100%),radial-gradient(4px 4px at 29.8% 39.5%,rgba(255,255,255,0.55) 0,rgba(210,232,255,0.25) 45%,transparent 100%),radial-gradient(6px 6px at 91.4% 36.7%,rgba(255,255,255,0.55) 0,rgba(210,232,255,0.25) 45%,transparent 100%),radial-gradient(6px 6px at 15.9% 43.6%,rgba(255,255,255,0.85) 0,rgba(210,232,255,0.38) 45%,transparent 100%),radial-gradient(5px 5px at 69.4% 94.8%,rgba(255,255,255,0.7) 0,rgba(210,232,255,0.32) 45%,transparent 100%),radial-gradient(3.5px 3.5px at 17.2% 20.2%,rgba(255,255,255,0.7) 0,rgba(210,232,255,0.32) 45%,transparent 100%),radial-gradient(3.5px 3.5px at 4.1% 80.5%,rgba(255,255,255,0.85) 0,rgba(210,232,255,0.38) 45%,transparent 100%),radial-gradient(6px 6px at 29.5% 17.4%,rgba(255,255,255,0.85) 0,rgba(210,232,255,0.38) 45%,transparent 100%),radial-gradient(6px 6px at 14.8% 83.0%,rgba(255,255,255,0.55) 0,rgba(210,232,255,0.25) 45%,transparent 100%),radial-gradient(6px 6px at 92.5% 66.6%,rgba(255,255,255,1) 0,rgba(210,232,255,0.45) 45%,transparent 100%),radial-gradient(5px 5px at 20.9% 94.6%,rgba(255,255,255,0.7) 0,rgba(210,232,255,0.32) 45%,transparent 100%),radial-gradient(3px 3px at 13.3% 59.3%,rgba(255,255,255,0.55) 0,rgba(210,232,255,0.25) 45%,transparent 100%),radial-gradient(3px 3px at 92.2% 60.5%,rgba(255,255,255,0.7) 0,rgba(210,232,255,0.32) 45%,transparent 100%),radial-gradient(4px 4px at 26.7% 36.0%,rgba(255,255,255,1) 0,rgba(210,232,255,0.45) 45%,transparent 100%),radial-gradient(5px 5px at 14.5% 82.1%,rgba(255,255,255,1) 0,rgba(210,232,255,0.45) 45%,transparent 100%),radial-gradient(3px 3px at 48.5% 11.9%,rgba(255,255,255,0.85) 0,rgba(210,232,255,0.38) 45%,transparent 100%),radial-gradient(3.5px 3.5px at 72.6% 48.0%,rgba(255,255,255,0.55) 0,rgba(210,232,255,0.25) 45%,transparent 100%),radial-gradient(4px 4px at 22.3% 91.6%,rgba(255,255,255,0.7) 0,rgba(210,232,255,0.32) 45%,transparent 100%),radial-gradient(3px 3px at 74.3% 31.4%,rgba(255,255,255,0.85) 0,rgba(210,232,255,0.38) 45%,transparent 100%),radial-gradient(3.5px 3.5px at 77.1% 73.8%,rgba(255,255,255,0.7) 0,rgba(210,232,255,0.32) 45%,transparent 100%),radial-gradient(3.5px 3.5px at 79.9% 72.1%,rgba(255,255,255,0.7) 0,rgba(210,232,255,0.32) 45%,transparent 100%),radial-gradient(4px 4px at 5.7% 6.6%,rgba(255,255,255,1) 0,rgba(210,232,255,0.45) 45%,transparent 100%),radial-gradient(4px 4px at 27.4% 67.7%,rgba(255,255,255,1) 0,rgba(210,232,255,0.45) 45%,transparent 100%)}
+.c5.secret .sky i{position:absolute;display:block;width:var(--s);height:var(--s);filter:drop-shadow(0 0 10px rgba(150,205,255,.95))}
+.c5.secret .sky i:before{content:"";display:block;width:100%;height:100%;background:#fff;clip-path:polygon(50% 0,59% 41%,100% 50%,59% 59%,50% 100%,41% 59%,0 50%,41% 41%)}
+.c5.secret .sky i:nth-child(1){--s:50px;left:118px;top:92px}
+.c5.secret .sky i:nth-child(2){--s:36px;left:902px;top:56px}
+.c5.secret .sky i:nth-child(3){--s:30px;left:206px;top:440px}
+.c5.secret .sky i:nth-child(4){--s:54px;left:858px;top:350px}
+.c5.secret .sky i:nth-child(5){--s:24px;left:770px;top:610px}
+.c5.secret .sky i:nth-child(6){--s:26px;left:300px;top:22px}
+.c5.secret .sky i:nth-child(7){--s:32px;left:964px;top:548px}
+@keyframes rare-tw{0%,100%{opacity:1;transform:scale(1) rotate(0)}50%{opacity:.2;transform:scale(.55) rotate(45deg)}}
+.story .c5.secret.on .sky i{animation:rare-tw 2.6s ease-in-out infinite}
+.story .c5.secret.on .sky i:nth-child(2){animation-delay:-.7s}
+.story .c5.secret.on .sky i:nth-child(3){animation-delay:-1.3s}
+.story .c5.secret.on .sky i:nth-child(4){animation-delay:-1.9s}
+.story .c5.secret.on .sky i:nth-child(5){animation-delay:-.4s}
+.story .c5.secret.on .sky i:nth-child(6){animation-delay:-2.2s}
+.story .c5.secret.on .sky i:nth-child(7){animation-delay:-1s}
+/* A highlight that unlocked the secret persona: a glint runs across the
+   number and two sparkles sit beside it. */
+.c5 .hi.rare .hn{position:relative;background:linear-gradient(100deg,var(--primary) 0,var(--primary) 40%,#fff 50%,var(--primary) 60%,var(--primary) 100%);background-size:260% 100%;background-position:50% 0;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+.c5 .hi.rare .hn:before,.c5 .hi.rare .hn:after{content:"";position:absolute;background:#fff;clip-path:polygon(50% 0,59% 41%,100% 50%,59% 59%,50% 100%,41% 59%,0 50%,41% 41%);filter:none}
+.c5 .hi.rare .hn:after{left:calc(100% + 4px);top:-16px;width:30px;height:30px}
+.c5 .hi.rare .hn:before{left:calc(100% + 30px);top:16px;width:15px;height:15px}
+@keyframes rare-shine{0%{background-position:100% 0}55%,100%{background-position:0 0}}
+.story .c5.on .hi.rare .hn{animation:rare-shine 2.8s linear infinite}
+.story .c5.on .hi.rare .hn:after{animation:rare-tw 2s ease-in-out infinite}
+.story .c5.on .hi.rare .hn:before{animation:rare-tw 2s ease-in-out -1s infinite}
+/* The gold SECRET seal beside "you're the": the one mark that says, at a
+   glance and in a small preview, that this card is the rare one. */
+.c5.secret .lede{position:relative}
+.c5.secret .lede:after{content:"SECRET";position:absolute;right:0;top:50%;transform:translateY(-50%) rotate(-4deg);padding:12px 26px 12px 60px;border-radius:999px;font-size:30px;font-weight:800;letter-spacing:6px;line-height:1;color:#3d2a00;
+ background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%20viewBox%3D%270%200%2024%2024%27%3E%3Cpath%20fill%3D%27%233d2a00%27%20d%3D%27M12%200l2.2%209.8L24%2012l-9.8%202.2L12%2024l-2.2-9.8L0%2012l9.8-2.2z%27%2F%3E%3C%2Fsvg%3E") 22px 50%/26px 26px no-repeat,linear-gradient(120deg,#ffe9a8 0,#f5c451 38%,#fff6d0 52%,#eab23a 70%,#ffe08a 100%) 50% 0/220% 100% no-repeat;box-shadow:0 0 0 3px rgba(255,236,170,.35),0 0 34px rgba(245,196,81,.55)}
+.story .c5.secret.pre:not(.skip) .lede:after,body.single .c5.secret.pre .lede:after{display:none}
+@keyframes rare-seal{0%{background-position:22px 50%,100% 0}60%,100%{background-position:22px 50%,0 0}}
+.story .c5.secret.on:not(.pre) .lede:after{animation:rare-seal 3.2s linear infinite}

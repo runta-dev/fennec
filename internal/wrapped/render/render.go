@@ -143,6 +143,10 @@ type frame struct {
 	Crew int
 	// Lede is the persona kicker box on the export PNG (data-lede).
 	Lede string
+	// Before is the label shown until the story reveals the card, when it
+	// differs from Title: the secret persona's card opens as an ordinary
+	// "Your title" so the reveal is the surprise.
+	Before string
 }
 
 // cardExportName is the Save-image / zip-entry name for one deck card:
@@ -159,6 +163,9 @@ func zipExportName(year int) string {
 func frameFor(v view, id, title string) frame {
 	f := frame{Fennec: v.Brand.Fennec, Year: v.Year, Num: v.Pos[id], ID: id, Title: title, Story: v.Story,
 		Share: id == "persona" || v.ShareEvery, Caption: qrExportCaption && !v.Story, File: cardExportName(v.Year, v.Pos[id], id), ShareText: v.ShareText, Crew: v.Persona.Crew}
+	if id == "persona" && v.Persona.Secret {
+		f.Before = PersonaLabel
+	}
 	for i := range v.Order {
 		f.Dots = append(f.Dots, i+1 == f.Num)
 	}
@@ -240,8 +247,12 @@ func barLean(marker int) string {
 	return ""
 }
 
-// PersonaLabel is the persona card's section header label.
-const PersonaLabel = "Your title"
+// PersonaLabel is the persona card's section header label, and
+// SecretPersonaLabel the same for a year that unlocked the secret persona.
+const (
+	PersonaLabel       = "Your title"
+	SecretPersonaLabel = "Your secret title"
+)
 
 // highlight is one persona card highlight: a big orange number, a small emoji,
 // and a short playful line.
@@ -250,6 +261,8 @@ type highlight struct {
 	// LineHTML is Line with escaped text and the unit word in <b>.
 	LineHTML template.HTML
 	Emoji    template.HTML
+	// Rare marks a number that unlocked the secret persona; it sparkles.
+	Rare bool
 }
 
 type signedNote struct {
@@ -524,6 +537,8 @@ type view struct {
 		Highlights []highlight
 		Note       string
 		Crew       int
+		// Secret marks the hidden persona's card, which wears its own color.
+		Secret bool
 	}
 	Notes struct {
 		Head, Sub, State string
@@ -845,6 +860,12 @@ func build(r wrapped.Report) view {
 			v.Persona.Label = PersonaLabel
 			v.Persona.Slot = "assets/" + PersonaArtSlot(id)
 			v.Persona.Art = art(id, dataURL(PersonaArtSlot(id), "image/svg+xml"))
+			if secret := str(c.Vars["rare_persona"]); secret != "" {
+				// The secret persona's art; until it is drawn, the mystery silhouette.
+				v.Persona.Secret, v.Persona.Label = true, SecretPersonaLabel
+				v.Persona.Slot = "assets/" + PersonaArtFile(secret)
+				v.Persona.Art = art(secret, v.Start)
+			}
 			v.Persona.Verdict = c.Footnote
 			head := line(c, 0) // You're the Sprinter
 			if id != str(c.Vars["persona"]) {
@@ -879,7 +900,7 @@ func build(r wrapped.Report) view {
 					if h.Display == "" || h.Line == "" {
 						continue
 					}
-					v.Persona.Highlights = append(v.Persona.Highlights, highlight{ID: h.ID, Display: highlightHeadline(h.ID, h.Display), Line: h.Line, LineHTML: template.HTML(wrapped.CaptionFor(h).HTML()), Emoji: highlightEmoji[h.ID]})
+					v.Persona.Highlights = append(v.Persona.Highlights, highlight{ID: h.ID, Display: highlightHeadline(h.ID, h.Display), Line: h.Line, LineHTML: template.HTML(wrapped.CaptionFor(h).HTML()), Emoji: highlightEmoji[h.ID], Rare: h.Rare})
 				}
 			}
 			v.Persona.Note = personaTotalsNote
@@ -939,9 +960,14 @@ func crewRole(_ wrapped.Card, id string) string {
 }
 
 // ShareText is the fixed post text: fixed copy and the collector's totals.
+// A year that unlocked the secret persona says so, since that is the news.
 func ShareText(r wrapped.Report) string {
-	return fmt.Sprintf("My Year with Agents %d: I'm the %s. %d sessions with %d agents over %d active days. Made with Fennec.",
-		r.Year, r.Persona.Title, r.Total.Sessions, wrapped.CrewSize(r), r.Total.ActiveDays)
+	who := "I'm the " + r.Persona.Title
+	if r.Persona.Secret != "" {
+		who = "I unlocked the secret title, " + r.Persona.Title
+	}
+	return fmt.Sprintf("My Year with Agents %d: %s. %d sessions with %d agents over %d active days. Made with Fennec.",
+		r.Year, who, r.Total.Sessions, wrapped.CrewSize(r), r.Total.ActiveDays)
 }
 
 // Deck renders the story page: one card a screen, a progress bar, tap,

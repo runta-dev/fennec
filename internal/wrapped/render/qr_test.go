@@ -18,7 +18,7 @@ var (
 const (
 	qrCaption = `<span class="qcap">Get your Year with Agents</span>`
 	qrBlock   = `<div class="qrb">`
-	qrCard    = `<div class="qrc"><svg class="qr" role="img" aria-label="QR code for runfennec.com"`
+	qrCard    = `<div class="qrc"><svg class="qr" role="img" aria-label="QR code for runfennec.com/year"`
 )
 
 // checkQRFoot asserts the one QR on a page sits in the last block of the
@@ -45,7 +45,7 @@ func checkQRFoot(t *testing.T, name, page string, buttons, caption bool) {
 	if !strings.HasPrefix(foot[blk:], want) || !strings.HasSuffix(foot, `</svg></div></div></div>`) {
 		t.Errorf("%s: QR block markup is %.120q, want it to start with %q", name, foot[blk:], want)
 	}
-	if !strings.Contains(foot, `<title>QR code for runfennec.com</title>`) || strings.Contains(foot, `<div class="foot">`+qrBlock) {
+	if !strings.Contains(foot, `<title>QR code for runfennec.com/year</title>`) || strings.Contains(foot, `<div class="foot">`+qrBlock) {
 		t.Errorf("%s: QR lacks its title or the dots before it", name)
 	}
 	if got := strings.Count(page, "Get your Year with Agents"); got != map[bool]int{true: 1, false: 0}[caption] {
@@ -70,7 +70,7 @@ func checkQRFoot(t *testing.T, name, page string, buttons, caption bool) {
 }
 
 // Every exported card (no buttons) and every story section carries exactly one
-// QR for runfennec.com at the far right of the footer row, after the dots (and
+// QR for runfennec.com/year at the far right of the footer row, after the dots (and
 // after the buttons on the story page), with no footer url text and no
 // network reference. Exports carry the "Get your Year with Agents" caption; the story
 // page never does. The cover is not a shared-footer card and has none.
@@ -236,9 +236,9 @@ func beforeFoot(html string) string {
 	return html
 }
 
-// qrURL is what the footer QR encodes: the Fennec site root (version 2,
-// level M, 25x25 matrix).
-const qrURL = "https://runfennec.com"
+// qrURL is what the footer QR encodes: the Your Year with Agents page
+// (version 2, level M, 25x25 matrix).
+const qrURL = "https://runfennec.com/year"
 
 // The footer QR decodes to qrURL: format bits, unmasked byte-mode payload and
 // Reed-Solomon codewords are all checked against the committed SVG path.
@@ -344,7 +344,7 @@ func TestQREncodesSiteURL(t *testing.T) {
 // beforeQRTitleEnd keeps the page from the QR title on, so qrRunRe reads the
 // QR path and not another path earlier in the page.
 func beforeQRTitleEnd(page string) string {
-	i := strings.Index(page, `<title>QR code for runfennec.com</title>`)
+	i := strings.Index(page, `<title>QR code for runfennec.com/year</title>`)
 	if i < 0 {
 		return ""
 	}
