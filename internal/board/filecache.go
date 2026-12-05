@@ -388,14 +388,42 @@ func (s Store) appendJournal(view journalView, added []Mutation) error {
 
 // cachedSummary is one request file's summary. data is the summary as JSON,
 // so callers outside the package get their own copy (summaries carry slices
-// and pointers); sum is the decoded value read-only code here shares.
+// and pointers); sum() is the decoded value read-only code here shares, and
+// head the part of it list order, counts and the link graph read, which an
+// entry from the digest has without decoding the rest.
 type cachedSummary struct {
 	key         fileKey
 	data        []byte
-	sum         Summary
+	head        summaryHead
+	decoded     *decodedSummary
 	deleted     bool
 	followUp    bool
 	attachments []Attachment
+}
+
+type summaryHead struct {
+	Number  int       `json:"number"`
+	Title   string    `json:"title"`
+	Status  string    `json:"status"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+	Links   []Link    `json:"links,omitempty"`
+}
+
+func headOf(sum Summary) summaryHead {
+	return summaryHead{Number: sum.Number, Title: sum.Title, Status: sum.Status, Created: sum.Created, Updated: sum.Updated, Links: sum.Links}
+}
+
+type decodedSummary struct {
+	once sync.Once
+	sum  Summary
+}
+
+// sum is the entry's whole summary, decoded from data on first use. Shared:
+// read only.
+func (c cachedSummary) sum() Summary {
+	c.decoded.once.Do(func() { _ = json.Unmarshal(c.data, &c.decoded.sum) })
+	return c.decoded.sum
 }
 
 var summaries sync.Map // request path -> cachedSummary
@@ -427,6 +455,10 @@ func (s Store) summaryEntryIncludingDeleted(project string, n int) (cachedSummar
 		c := v.(cachedSummary)
 		return c, nil
 	}
+	if c, ok := s.digestSummary(project, n, key); ok {
+		summaries.Store(path, c)
+		return c, nil
+	}
 	var r Request
 	if err = readJSON(path, &r); err != nil {
 		return cachedSummary{}, err
@@ -437,10 +469,14 @@ func (s Store) summaryEntryIncludingDeleted(project string, n int) (cachedSummar
 	}
 	// Decode the stored JSON rather than keep summarize's value, which still
 	// points into r.
-	if err = json.Unmarshal(c.data, &c.sum); err != nil {
+	c.decoded = &decodedSummary{}
+	if err = json.Unmarshal(c.data, &c.decoded.sum); err != nil {
 		return cachedSummary{}, err
 	}
+	c.decoded.once.Do(func() {})
+	c.head = headOf(c.decoded.sum)
 	summaries.Store(path, c)
+	s.recordSummary(project, n, c)
 	return c, nil
 }
 
@@ -468,7 +504,27 @@ func (s Store) summary(project string, n int) (Summary, bool, error) {
 type cachedList struct {
 	key     fileKey
 	entries []cachedSummary // in list order (requestBefore)
-	sums    []Summary       // entries' summaries, same order
+	sums    *listSummaries  // entries' summaries, same order; nil for no list
+}
+
+type listSummaries struct {
+	once sync.Once
+	sums []Summary
+}
+
+// summaries is the list's entries' summaries, decoded when first asked for.
+// Shared: read only.
+func (l cachedList) summaries() []Summary {
+	if l.sums == nil {
+		return nil
+	}
+	l.sums.once.Do(func() {
+		l.sums.sums = make([]Summary, len(l.entries))
+		for i, c := range l.entries {
+			l.sums.sums[i] = c.sum()
+		}
+	})
+	return l.sums.sums
 }
 
 var requestLists sync.Map // requests dir -> cachedList
@@ -504,29 +560,29 @@ func (s Store) requestList(project string) (cachedList, error) {
 		return cachedList{}, err
 	}
 	out := make([]cachedSummary, 0, len(entries))
+	numbers := make(map[int]bool, len(entries))
 	for _, entry := range entries {
 		n, err := strconv.Atoi(strings.TrimSuffix(entry.Name(), ".json"))
 		if err != nil || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
+		numbers[n] = true
 		if c, err := s.summaryEntry(project, n); err == nil {
 			out = append(out, c)
 		}
 	}
+	s.keepRequests(project, numbers)
+	s.saveDigest(project)
 	slices.SortStableFunc(out, func(a, b cachedSummary) int {
-		if requestBefore(a.sum, b.sum) {
+		if headBefore(a.head, b.head) {
 			return -1
 		}
-		if requestBefore(b.sum, a.sum) {
+		if headBefore(b.head, a.head) {
 			return 1
 		}
 		return 0
 	})
-	list := cachedList{key: key, entries: slices.Clip(out), sums: make([]Summary, len(out))}
-	for i, c := range out {
-		list.sums[i] = c.sum
-	}
-	list.sums = slices.Clip(list.sums)
+	list := cachedList{key: key, entries: slices.Clip(out), sums: &listSummaries{}}
 	// A write within the file system's time granularity of the read could
 	// leave the directory's time unchanged (Linux keeps coarse times), so a
 	// directory changed in the last second isn't trusted yet.
@@ -541,7 +597,7 @@ func (s Store) requestList(project string) (cachedList, error) {
 // scheduler lists every project several times a step).
 func (s Store) sharedRequests(project string) ([]Summary, error) {
 	list, err := s.requestList(project)
-	return list.sums, err
+	return list.summaries(), err
 }
 
 // RequestsReadOnly is Requests without the copies, for callers that only
@@ -556,7 +612,7 @@ func (s Store) RequestsReadOnly(project string) ([]Summary, error) {
 	if list.sums == nil {
 		return []Summary{}, nil
 	}
-	return list.sums, nil
+	return list.summaries(), nil
 }
 
 // FEN-465: the desktop polls GET /v1/projects every 2 s, and each call
@@ -595,10 +651,10 @@ func (s Store) requestCounts(project string) (open, needsYou int, err error) {
 		return 0, 0, err
 	}
 	for _, c := range entries {
-		if c.sum.Status != Resolved {
+		if c.head.Status != Resolved {
 			open++
 		}
-		if c.sum.Status == NeedsYou || c.sum.Status == Review {
+		if c.head.Status == NeedsYou || c.head.Status == Review {
 			needsYou++
 		}
 	}
@@ -712,11 +768,12 @@ func (s Store) related(project string, n int) ([]Related, error) {
 		// project for one thread's links took ~90 ms; the requests and their
 		// references come from the per-file caches MirrorThreads uses, so
 		// only changed files are read and scanned again.
-		requests, keys, err := s.mirrorRequests(project)
+		requests, keys, err := s.graphRequests(project)
 		if err != nil {
 			return nil, err
 		}
-		all := edgesWith(p, requests, func(n int, r Request) []found { return s.cachedMentions(project, p, n, r, keys[n]) })
+		all := edgesWith(p, requests, s.mentionsOf(project, p, keys))
+		s.saveDigest(project)
 		graph = cachedGraph{signature: signature, edges: all, requests: map[int]Request{}}
 		for number, r := range requests {
 			graph.requests[number] = Request{Number: r.Number, Title: r.Title, Status: r.Status}

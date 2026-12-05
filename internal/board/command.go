@@ -21,6 +21,7 @@ import (
 //	fennec-terminal reply FEN-42 "Fixed: …"  answer; the request then needs the person
 //	fennec-terminal reply FEN-42 -            read the answer from standard input
 func Command(home, name string, args []string, stdin io.Reader, out io.Writer) error {
+	digestWrites.Store(true)
 	s := Store{Home: home}
 	switch name {
 	case "request":
@@ -113,6 +114,7 @@ func Thread(p Project, r Request) string {
 // The Fennec desktop app uses it when it runs on the cloud computer itself;
 // on a Mac it uses the daemon's board.call.
 func Call(home, method, path string, body io.Reader, out io.Writer) error {
+	digestWrites.Store(true)
 	if !strings.HasPrefix(path, "/v1/") || strings.Contains(path, "..") {
 		return fmt.Errorf("board-call: path must start with /v1/")
 	}

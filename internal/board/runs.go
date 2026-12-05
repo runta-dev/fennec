@@ -89,6 +89,10 @@ func sortRequests(list []Summary) {
 // newest filed first: a running request's Updated moves with each bit of
 // output, and ordering by it swapped the running rows every few seconds.
 func requestBefore(a, b Summary) bool {
+	return headBefore(headOf(a), headOf(b))
+}
+
+func headBefore(a, b summaryHead) bool {
 	group := func(status string) int {
 		switch status {
 		case NeedsYou:

@@ -14,7 +14,7 @@ func (s Store) DeletedSession(project string, number int, session, location stri
 	if !owner.Deleted && !entry.deleted {
 		return false, nil
 	}
-	for _, run := range entry.sum.Runs {
+	for _, run := range entry.sum().Runs {
 		if session != "" && run.Session == session && run.Location == location {
 			return true, nil
 		}

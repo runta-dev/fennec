@@ -17,12 +17,15 @@ import (
 // `fennec-terminal thread …` process starts without it.
 func newProcess(t *testing.T) {
 	t.Helper()
-	for _, m := range []interface{ Clear() }{&replicas, &summaries, &requestLists, &counts, &attachmentsPresent, &graphs, &fullRequests, &seededDirs, &projectFiles, &threadDocs, &mirrored, &mentionLists, &noMissingAttachments} {
+	for _, m := range []interface{ Clear() }{&replicas, &summaries, &requestLists, &counts, &attachmentsPresent, &graphs, &fullRequests, &seededDirs, &projectFiles, &threadDocs, &mirrored, &mentionLists, &digests, &noMissingAttachments} {
 		m.Clear()
 	}
 	mirrorMu.Lock()
 	pendingMirrors = map[string]pendingMirror{}
 	mirrorMu.Unlock()
+	// As a one-shot command's process, which leaves its digest for the next.
+	digestWrites.Store(true)
+	t.Cleanup(func() { digestWrites.Store(false) })
 }
 
 func trickyEvents(id string) []Mutation {
