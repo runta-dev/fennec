@@ -211,8 +211,9 @@ picked by number or title, and explicit link rows have a remove button.
 Implementation: the window is a native program, [`desktop/`](../desktop/)
 (`Contents/MacOS/fennec-desktop`), built on GPUI with the Herdr desktop app's
 terminal core kept unchanged ([`desktop/UPSTREAM.md`](../desktop/UPSTREAM.md),
-Apache-2.0). `native/macos/DesktopWindow.swift` only starts it, brings it to
-the front and stops it with Fennec. The window calls the daemon directly:
+Apache-2.0). `native/macos/DesktopWindow.swift` starts it, brings it to
+the front, stops it with Fennec, and submits its sound-only system notifications.
+The window calls the daemon directly:
 `board.call`, `sessions.start` (a session on the cloud computer with no Mac
 folder), `sessions.local_folder` (a Claude Code session on this Mac starts in
 a folder under `~/.fen/desktop-sessions` that Fennec marks trusted, since
@@ -223,6 +224,26 @@ the cloud computer's core, reached through `fen hc connect` (control method
 `hc.open`: a command stream over the resident connection). Copy comes from the
 panel's catalog (`desktop.*` in `native/macos/UI/translations.json`), in the
 menu bar app's language.
+
+Notification sounds use a private pair of child stdin/stdout pipes (FEN-994).
+Desktop checks its sound preferences and sends a `notification-sound` JSON line;
+the bundle's main executable, `Fennec` (`com.runta.fennec`), requests sound
+authorization on first use and submits the notification. It replies with
+`notification-sound-result`. Desktop's dedicated sound worker waits for that
+reply, including while the permission prompt is open; the UI remains responsive.
+The parent PID in `FENNEC_DESKTOP_SOUND_BRIDGE` prevents terminal descendants from
+mistaking an inherited marker for their own connection. Desktop logs use stderr.
+macOS enforces Focus for accepted notifications. Denied permission, submission
+errors, a missing/disconnected parent, and external custom sounds retain direct
+playback; the application sound switch is checked again before delayed delivery
+or fallback. There is no direct fallback merely because Focus suppresses a sound.
+
+Acceptance must use a signed, packaged `Fennec.app` with Desktop launched by its
+main executable. A standalone notification probe cannot validate this identity
+boundary. QA builds support the `notification-sound` screenshot request in
+preview mode to exercise the real Desktop worker and parent pipe without an
+account. Record system audio with Focus off/on/off, allow notifications while
+sharing the display during recording, and restore that setting afterward.
 
 
 - The app stays a menu bar app. Opening the window (panel button, menu bar
