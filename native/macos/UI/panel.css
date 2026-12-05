@@ -869,7 +869,7 @@ nav button{padding:3px 7px}
 .provider-login>.provider-action{margin-left:10px}
 .provider-detail>.runtime-note{margin:6px 0 2px;padding:0;color:var(--muted)}
 .provider-keys{border-top:1px solid var(--line);margin-top:8px;padding:8px 0 4px}
-.provider-section-head{padding:0 0 4px;font-size:11px;color:var(--muted)}
+.provider-section-head{padding:0 0 6px;font-size:11px;color:var(--muted)}
 .provider-key{display:flex;flex-wrap:wrap;align-items:center;margin:0 -8px;border-radius:7px}
 .provider-key:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
 .provider-key-pick{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border:0;border-radius:7px;background:transparent;box-shadow:none;text-align:left;font-size:12.5px;white-space:nowrap}
@@ -889,11 +889,19 @@ nav button{padding:3px 7px}
 .provider-key-add{display:flex;align-items:center;gap:10px;width:calc(100% + 16px);height:32px;margin:0 -8px;padding:0 8px;border:0;border-radius:7px;background:transparent;box-shadow:none;color:var(--muted);font-size:12.5px;text-align:left}
 .provider-key-add:hover{color:var(--text);background:color-mix(in srgb,var(--text) 4%,transparent);filter:none}
 .provider-keys>div:last-child>.provider-form{padding-left:24px}
-.provider-detail>.provider-management:first-child>.provider-keys:first-child{border-top:0;margin-top:0;padding-top:2px}
+.provider-detail>.provider-management:first-child>.provider-keys:first-child{border-top:0;margin-top:0;padding-top:14px}
 .provider-form{display:flex;flex-wrap:wrap;align-items:end;gap:8px;padding:8px 0}
 .provider-form label{display:flex;flex:1;flex-direction:column;gap:5px;font-size:12px}
 .provider-form input,.provider-form select{width:100%;min-width:0;box-sizing:border-box}
 .provider-management select,.provider-form input{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:5px 7px}
+.provider-form input,.provider-form select{height:28px}
+.provider-form>.provider-action{height:28px;padding:0 10px;border-radius:7px;font-size:12px;line-height:28px;transition:background-color .12s ease,opacity .12s ease}
+.provider-form>.provider-action[type=submit]{order:1;padding:0 14px;background:var(--text);color:var(--card);font-weight:500}
+.provider-form>.provider-action[type=submit]:hover{background:var(--text);color:var(--card);opacity:.86}
+.provider-form>.provider-action[type=submit]:active{opacity:.74}
+.provider-form>.provider-action:not([type=submit]){margin-right:-4px}
+.provider-form>.provider-action:not([type=submit]):hover{background:color-mix(in srgb,var(--text) 6%,transparent)}
+.provider-form>.provider-action:not([type=submit]):active{background:color-mix(in srgb,var(--text) 11%,transparent)}
 .provider-signin{padding:8px 0}
 .provider-add-head .agent-name{color:var(--muted)}
 .provider-add-head:hover .agent-name{color:var(--text)}
