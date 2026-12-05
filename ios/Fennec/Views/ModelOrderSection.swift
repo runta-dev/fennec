@@ -80,7 +80,7 @@ struct ModelOrderSection: View {
     private func row(_ option: ModelOrderList.Option, place: Int, inUse: Bool) -> some View {
         HStack(spacing: 10) {
             Text("\(place)").font(.system(size: 13)).foregroundStyle(Theme.fg3).monospacedDigit().frame(width: 14)
-            if let kind = AgentKind(launcherID: option.provider) { AgentIcon(agent: kind, size: 20) }
+            ProviderIcon(provider: option.provider, size: 20)
             VStack(alignment: .leading, spacing: 1) {
                 Text(option.provider_name).font(.system(size: 15.5)).foregroundStyle(Theme.fg)
                 Text(option.model_name).font(.caption2Muted).foregroundStyle(Theme.fg3).lineLimit(1)

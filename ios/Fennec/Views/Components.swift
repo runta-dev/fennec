@@ -37,6 +37,56 @@ struct AgentIcon: View {
     }
 }
 
+/// A model provider's logo, by its Magpie id ("anthropic", "minimax-cn"),
+/// as the Mac's Providers tab shows it: an agent's own icon for an agent,
+/// the vendor's logo for the rest, and a neutral mark for one without.
+struct ProviderIcon: View {
+    var provider: String
+    var size: CGFloat = 20
+
+    var body: some View {
+        if let agent = AgentKind(launcherID: provider) {
+            AgentIcon(agent: agent, size: size)
+        } else if let asset = Self.asset(provider) {
+            Image(asset)
+                .resizable()
+                .scaledToFit()
+                .foregroundStyle(Theme.fg)
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: "cube")
+                .font(.system(size: size * 0.78))
+                .foregroundStyle(Theme.fg2)
+                .frame(width: size, height: size)
+        }
+    }
+
+    /// The asset for a provider id; a China preset (minimax-cn, qwen-china)
+    /// wears its vendor's logo.
+    static func asset(_ provider: String) -> String? {
+        let id = provider.lowercased()
+        if let name = assets[id] { return name }
+        for suffix in ["-cn", "-china"] where id.hasSuffix(suffix) {
+            return assets[String(id.dropLast(suffix.count))]
+        }
+        return nil
+    }
+
+    private static let assets: [String: String] = [
+        "openai": "provider-openai", "openai-codex": "provider-openai",
+        "anthropic": "provider-anthropic", "google": "provider-gemini", "gemini": "provider-gemini",
+        "xai": "agent-xai", "zai": "provider-zai", "zhipu": "provider-zhipu",
+        "deepseek": "provider-deepseek", "qwen": "provider-qwen", "minimax": "provider-minimax",
+        "mistral": "provider-mistral", "openrouter": "provider-openrouter", "groq": "provider-groq",
+        "moonshot": "provider-moonshot", "kimi-code": "agent-kimi",
+        "devin": "provider-devin", "copilot": "provider-copilot", "github-copilot": "provider-copilot",
+        "antigravity": "agent-antigravity", "workbuddy": "provider-workbuddy", "commandcode": "provider-commandcode",
+        "qoder": "provider-qoder", "zed": "provider-zed", "factory": "provider-factory",
+        "mimo": "provider-mimocode", "kiro": "provider-kiro",
+        "magpie": "provider-magpie", "group": "provider-magpie", "auto": "provider-magpie",
+    ]
+}
+
 /// Dot pinned to the icon's bottom-right corner.
 struct StatusDot: View {
     var state: SessionState
