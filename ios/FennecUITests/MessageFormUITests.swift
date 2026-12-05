@@ -7,7 +7,7 @@ final class MessageFormUITests: XCTestCase {
         let app = XCUIApplication()
         for appearance in ["light", "dark"] {
             for kind in ["onboarding", "single", "multi"] {
-                app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", kind, "-PreviewFormFailure", "NO", "-appLanguage", "en-US", "-appearance", appearance]
+                app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewMessageForm", kind, "-PreviewFormFailure", "NO", "-appLanguage", "en-US", "-appearance", appearance]
                 app.launch()
                 let option = app.buttons[kind == "onboarding" ? "form-option-first_tasks-code" : "form-option-region-sg"]
                 XCTAssertTrue(option.waitForExistence(timeout: 10))
@@ -48,7 +48,7 @@ final class MessageFormUITests: XCTestCase {
     func testSubmissionReturnsFocusToComposerForEveryInputForm() {
         let app = XCUIApplication()
         for kind in ["other", "multi-other", "text", "fields", "steps"] {
-            app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", kind, "-PreviewFormFailure", "NO", "-appLanguage", "en-US"]
+            app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewMessageForm", kind, "-PreviewFormFailure", "NO", "-appLanguage", "en-US"]
             app.launch()
             XCTAssertTrue(app.textFields["preview-composer"].waitForExistence(timeout: 10))
             if kind == "other" || kind == "multi-other" || kind == "steps" {
@@ -79,7 +79,7 @@ final class MessageFormUITests: XCTestCase {
 
     func testClosedFormDisablesInputsAndReturnsFocus() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", "other", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewMessageForm", "other", "-appLanguage", "en-US"]
         app.launch()
         let other = app.textFields["form-other-input-region"]
         XCTAssertTrue(other.waitForExistence(timeout: 10))
@@ -94,7 +94,7 @@ final class MessageFormUITests: XCTestCase {
 
     func testFailedSubmissionKeepsAnswerEditable() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", "other", "-PreviewFormFailure", "YES", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewMessageForm", "other", "-PreviewFormFailure", "YES", "-appLanguage", "en-US"]
         app.launch()
         let other = app.textFields["form-other-input-region"]
         XCTAssertTrue(other.waitForExistence(timeout: 10))
@@ -109,7 +109,7 @@ final class MessageFormUITests: XCTestCase {
         let app = XCUIApplication()
         for language in ["en-US", "zh-CN"] {
             for kind in ["single", "multi", "other", "steps", "password", "fields", "task", "decision", "submitted"] {
-                app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", kind, "-appLanguage", language, "-appearance", "light"]
+                app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewMessageForm", kind, "-appLanguage", language, "-appearance", "light"]
                 app.launch()
                 XCTAssertTrue(app.staticTexts["Please fill in the details below."].waitForExistence(timeout: 10))
                 if kind == "steps" {
@@ -144,7 +144,7 @@ final class MessageFormUITests: XCTestCase {
         let app = XCUIApplication()
         for language in ["en-US", "zh-CN"] {
             for appearance in ["light", "dark"] {
-                app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", "long", "-appLanguage", language, "-appearance", appearance]
+                app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewMessageForm", "long", "-appLanguage", language, "-appearance", appearance]
                 app.launch()
                 let other = app.textFields["form-other-input-region"]
                 XCTAssertTrue(other.waitForExistence(timeout: 10))
@@ -173,7 +173,7 @@ final class MessageFormUITests: XCTestCase {
     /// badge; a one-time code shows only its ends.
     func testSubmittedFormShowsAnswers() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", "submitted", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewMessageForm", "submitted", "-appLanguage", "en-US"]
         app.launch()
         XCTAssertTrue(app.staticTexts["✓ Submitted"].waitForExistence(timeout: 10))
         let region = app.descendants(matching: .any)["form-answer-region"]
@@ -190,7 +190,7 @@ final class MessageFormUITests: XCTestCase {
     /// FEN-734: typed text starts inside the box, not on its outline.
     func testTextFieldKeepsInnerPadding() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", "text", "-appLanguage", "en-US", "-appearance", "dark"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewMessageForm", "text", "-appLanguage", "en-US", "-appearance", "dark"]
         app.launch()
         let name = app.textFields["Your name"]
         XCTAssertTrue(name.waitForExistence(timeout: 10))
@@ -204,7 +204,7 @@ final class MessageFormUITests: XCTestCase {
 
     func testOtherReturnAdvancesAndPreservesAnswer() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewMessageForm", "steps", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewMessageForm", "steps", "-appLanguage", "en-US"]
         app.launch()
         let other = app.textFields["form-other-input-region"]
         XCTAssertTrue(other.waitForExistence(timeout: 10))

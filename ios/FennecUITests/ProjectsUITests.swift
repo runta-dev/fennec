@@ -24,7 +24,7 @@ final class ProjectsUITests: XCTestCase {
     /// and says so quietly (no button) only after 30 s.
     func testProjectFailureKeepsSkeletonThenSaysSo() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "failed", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewProjectsState", "failed", "-appLanguage", "en-US"]
         app.launch()
         let failed = app.descendants(matching: .any)["load-failed"]
         sleep(5)
@@ -36,7 +36,7 @@ final class ProjectsUITests: XCTestCase {
 
     func testEmptyProjectsEndsLoading() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "empty", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewProjectsState", "empty", "-appLanguage", "en-US"]
         app.launch()
         XCTAssertTrue(app.buttons["projects-retry"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Couldn’t load the list."].exists)
@@ -45,7 +45,7 @@ final class ProjectsUITests: XCTestCase {
 
     func testStalledProjectsStopsShowingSkeleton() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "loading", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewProjectsState", "loading", "-appLanguage", "en-US"]
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["load-failed"].waitForExistence(timeout: 60))
         shot(app, "projects-timeout")
@@ -53,7 +53,7 @@ final class ProjectsUITests: XCTestCase {
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
         return app
     }
@@ -135,6 +135,26 @@ final class ProjectsUITests: XCTestCase {
         shot(app, "19-project-menu")
     }
 
+    /// Home opens on every live session, not a project's requests; the
+    /// title's menu offers Sessions above the projects, and a session opens
+    /// its chat from there.
+    func testHomeShowsLiveSessions() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-homeMode", "sessions", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launch()
+        let session = app.descendants(matching: .any)["session-s1"].firstMatch
+        XCTAssertTrue(session.waitForExistence(timeout: 10), "home does not list live sessions")
+        XCTAssertFalse(app.descendants(matching: .any)["request-117"].firstMatch.exists, "the sessions home lists requests")
+        shot(app, "18-home-sessions")
+        app.buttons["project-menu"].tap()
+        XCTAssertTrue(app.buttons["home-sessions"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.buttons["Usages"].exists)
+        app.buttons["home-sessions"].tap()
+        XCTAssertTrue(session.waitForExistence(timeout: 3))
+        session.tap()
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 5), "a session did not open its chat")
+    }
+
     /// FEN-236: with the keyboard up, its rounded top corners show Fennec's
     /// background, not the system black. The whole screen is captured, since
     /// the keyboard is not part of the app's own screenshot.
@@ -179,7 +199,7 @@ final class ProjectsUITests: XCTestCase {
     func testThreadHeaderShowsTheModel() {
         for (language, appearance) in [("en-US", "light"), ("en-US", "dark"), ("zh-CN", "light"), ("zh-CN", "dark")] {
             let app = XCUIApplication()
-            app.launchArguments = ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production",
+            app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production",
                                    "-appLanguage", language, "-appearance", appearance]
             app.launch()
             for (number, model) in [(125, "magpie/kimi-code/k3.1-pro"), (117, "claude-opus-5-5")] {

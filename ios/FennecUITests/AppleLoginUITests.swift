@@ -4,7 +4,7 @@ final class AppleLoginUITests: XCTestCase {
     @MainActor
     func testFailedExchangeDetailsAreTappable() {
         let app = XCUIApplication()
-        app.launchArguments = ["-RuntaEnvironment", "integration", "-PreviewLoginFailure", "YES", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-RuntaEnvironment", "integration", "-PreviewLoginFailure", "YES", "-appLanguage", "en-US"]
         app.launch()
         app.signOutIfSignedIn()
         let error = app.descendants(matching: .any).matching(identifier: "sign-in-error").firstMatch
@@ -31,7 +31,7 @@ final class AppleLoginUITests: XCTestCase {
     @MainActor
     private func checkButton(language: String, appearance: String) {
         let app = XCUIApplication()
-        app.launchArguments = ["-RuntaEnvironment", "integration", "-appLanguage", language, "-appearance", appearance]
+        app.launchArguments = ["-homeMode", "tasks", "-RuntaEnvironment", "integration", "-appLanguage", language, "-appearance", appearance]
         app.launch()
         app.signOutIfSignedIn()
         let button = app.buttons["sign-in-with-apple"]

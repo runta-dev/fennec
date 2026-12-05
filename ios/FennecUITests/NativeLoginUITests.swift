@@ -6,7 +6,7 @@ final class NativeLoginUITests: XCTestCase {
 
     func testNativeProvidersAndEmailKeepScanAvailable() {
         let app = XCUIApplication()
-        app.launchArguments += ["-RuntaEnvironment", "integration", "-appLanguage", "en-US"]
+        app.launchArguments += ["-homeMode", "tasks", "-RuntaEnvironment", "integration", "-appLanguage", "en-US"]
         app.launch()
         app.signOutIfSignedIn()
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")

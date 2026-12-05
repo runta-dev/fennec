@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// Every live session on the cloud computer, grouped by state. A request's
-/// session also opens from its thread; a session started on its own (on the
-/// Mac, or with fen launch) has no thread, so this page is where it opens.
-struct SessionsView: View {
+/// Home's list of every live session on the cloud computer, grouped by
+/// state. A request's session also opens from its thread; a session started
+/// on its own (on the Mac, or with fen launch) has no thread, so it opens here.
+/// Home reads the list; this view only shows it.
+struct SessionsList: View {
     @Environment(SessionStore.self) private var store
     @Environment(ProjectStore.self) private var projectStore
     @Binding var path: [ProjectRoute]
@@ -31,20 +32,11 @@ struct SessionsView: View {
         }
         .listStyle(.plain)
         .listSectionSpacing(0)
+        .contentMargins(.top, 0, for: .scrollContent)
         .environment(\.defaultMinListHeaderHeight, 0)
         .environment(\.defaultMinListRowHeight, 0)
         .scrollContentBackground(.hidden)
-        .pageBackground()
-        .navigationTitle(L10n.text("ui.sessions"))
-        .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await store.refresh() }
-        .task {
-            // The list and each changed session's latest line, while the page is open.
-            while !Task.isCancelled {
-                await store.refresh()
-                try? await Task.sleep(for: .seconds(4))
-            }
-        }
+        .animation(.snappy, value: store.sessions.map(\.id))
         .accessibilityIdentifier("sessions-list")
     }
 

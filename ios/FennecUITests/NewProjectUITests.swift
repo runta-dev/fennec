@@ -10,7 +10,7 @@ final class NewProjectUITests: XCTestCase {
         screenshotName: String
     ) {
         let app = XCUIApplication()
-        app.launchArguments = [
+        app.launchArguments = ["-homeMode", "tasks", 
             "-PreviewSignedIn", "YES",
             "-PreviewReadyAgents", "codex,claude,kimi",
             "-RuntaEnvironment", "production",

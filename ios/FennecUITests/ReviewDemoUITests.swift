@@ -247,14 +247,14 @@ final class ReviewDemoUITests: XCTestCase {
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launchArguments += ["-homeMode", "tasks", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
         return app
     }
 
     private func previewDemo() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-PreviewSignedIn", "YES", "-PreviewWorkspaceSession", "s10", "-RuntaEnvironment", "integration", "-appLanguage", "en-US"]
+        app.launchArguments += ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewWorkspaceSession", "s10", "-RuntaEnvironment", "integration", "-appLanguage", "en-US"]
         app.launch()
         return app
     }

@@ -10,7 +10,7 @@ final class AntigravityUITests: XCTestCase {
 
     func testAntigravityRequestInDemo() {
         let app = XCUIApplication()
-        app.launchArguments += ["-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launchArguments += ["-homeMode", "tasks", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
         app.signOutIfSignedIn()
         app.signInToReviewDemo()

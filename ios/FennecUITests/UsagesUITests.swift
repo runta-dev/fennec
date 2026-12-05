@@ -18,7 +18,7 @@ final class UsagesUITests: XCTestCase {
 
     func testChineseDarkUsagesAndProjectMenu() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "zh-CN", "-appearance", "dark"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-appLanguage", "zh-CN", "-appearance", "dark"]
         app.launch()
 
         let menu = app.buttons["project-menu"]
@@ -44,7 +44,7 @@ final class UsagesUITests: XCTestCase {
 
     func testEnglishLightUsages() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-appearance", "light"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-appearance", "light"]
         app.launch()
 
         let menu = app.buttons["project-menu"]

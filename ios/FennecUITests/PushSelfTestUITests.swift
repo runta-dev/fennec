@@ -8,7 +8,7 @@ final class PushSelfTestUITests: XCTestCase {
         let worker = ProcessInfo.processInfo.environment["PUSH_WORKER_URL"] ?? ""
         try XCTSkipIf(worker.isEmpty, "PUSH_WORKER_URL not set")
         let app = XCUIApplication()
-        app.launchArguments += ["-PushSelfTest", "YES", "-PushWorkerURL", worker, "-PreviewSignedIn", "YES"]
+        app.launchArguments += ["-homeMode", "tasks", "-PushSelfTest", "YES", "-PushWorkerURL", worker, "-PreviewSignedIn", "YES"]
         app.launch()
         // On a freshly erased simulator the permission alert can take most of
         // a minute to appear; it may be hosted by SpringBoard or the app.

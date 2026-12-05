@@ -12,7 +12,7 @@ final class TelemetryUITests: XCTestCase {
             throw XCTSkip("Start the isolated installed guest fixture and its loopback bridge")
         }
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-telemetry.enabled", "YES"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-telemetry.enabled", "YES"]
         app.launchEnvironment["FENNEC_TELEMETRY_TEST"] = "1"
         app.launchEnvironment["FENNEC_OWNER_QA_BRIDGE"] = "http://127.0.0.1:18746"
         app.launch()
@@ -39,7 +39,7 @@ final class TelemetryUITests: XCTestCase {
     @MainActor
     private func settings(language: String, appearance: String, account: String, title: String) {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", language, "-appearance", appearance, "-telemetry.enabled", "YES"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-appLanguage", language, "-appearance", appearance, "-telemetry.enabled", "YES"]
         app.launchEnvironment["FENNEC_TELEMETRY_TEST"] = "1"
         app.launch()
         XCTAssertTrue(app.buttons[account].waitForExistence(timeout: 10))
