@@ -22,10 +22,9 @@
 //   - Antigravity CLI lists conversations with their folder in
 //     ~/.gemini/antigravity-cli/conversation_summaries.db; `fennec-terminal
 //     agy-transcript <cwd>` prints the newest one's transcript_full.jsonl.
-//   - Cursor CLI keeps chats in SQLite databases under CURSOR_CONFIG_DIR (or
-//     ~/.cursor); `fennec-terminal cursor-transcript <config> <cwd>` exports
-//     the folder's newest chat to a log (package cursorlog) and prints it,
-//     and every read first brings that log up to date (refresh).
+//   - Cursor CLI appends to <CURSOR_DATA_DIR or ~/.cursor>/projects/<cwd,
+//     other characters as ->/agent-transcripts/<chat>/<chat>.jsonl; the
+//     newest one there is the running chat's.
 package chatlog
 
 import (
@@ -140,14 +139,14 @@ func (r *Reader) path(address, sessionID string) (string, error) {
 		fmt.Fprintf(&script, `c=$(readlink /proc/%s/cwd); "$HOME/.local/fennec/bin/fennec-terminal" agy-transcript "$c" 2>/dev/null | sed -n 's|^/|agy /|p'; `, p)
 	}
 	if terminal.Labels["fennec.agent"] == "cursor" {
-		// Cursor keeps its chats in a database under its config folder, which
-		// a process of the session names (CURSOR_CONFIG_DIR, else ~/.cursor);
-		// fennec-terminal exports the newest one of the folder to a log.
+		// Cursor CLI's data folder is CURSOR_DATA_DIR (set on a process of
+		// the session) or ~/.cursor; the newest transcript of the folder is
+		// the running chat's.
 		script.WriteString(`d=$(for p in`)
 		for _, pid := range pids {
 			script.WriteString(" " + strconv.Itoa(pid))
 		}
-		fmt.Fprintf(&script, `; do tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^CURSOR_CONFIG_DIR=//p'; done | head -n 1); "$HOME/.local/fennec/bin/fennec-terminal" cursor-transcript "${d:-$HOME/.cursor}" %s 2>/dev/null | sed -n 's|^/|cursor /|p'; `, ShellQuote(terminal.Cwd))
+		fmt.Fprintf(&script, `; do tr '\0' '\n' < /proc/$p/environ 2>/dev/null | sed -n 's/^CURSOR_DATA_DIR=//p'; done | head -n 1); d=${d:-$HOME/.cursor}; ls -t "$d"/projects/%s/agent-transcripts/*/*.jsonl 2>/dev/null | head -n 1 | sed -n 's|^/|cursor /|p'; `, ShellQuote(CursorProject(terminal.Cwd)))
 	}
 	if terminal.Labels["fennec.agent"] == "pi" {
 		// The deepest process is Pi itself; its cwd names the sessions folder.
@@ -169,7 +168,7 @@ func (r *Reader) path(address, sessionID string) (string, error) {
 			path = strings.TrimSpace(dir) + "/agents/main/wire.jsonl"
 		}
 		if log, ok := strings.CutPrefix(line, "cursor "); ok && path == "" {
-			if log = strings.TrimSpace(log); cursorExport(log) {
+			if log = strings.TrimSpace(log); strings.HasPrefix(log, "/") && !strings.Contains(log, "..") && strings.Contains(log, "/agent-transcripts/") && strings.HasSuffix(log, ".jsonl") {
 				path = log
 			}
 		}
@@ -219,25 +218,14 @@ func Descendants(table string, root int) []int {
 	return out
 }
 
-// cursorExport reports a Cursor chat's log as package cursorlog writes it:
-// ~/.local/fennec/cursor-transcripts/<chat id>.<generation>.jsonl.
-func cursorExport(path string) bool {
-	dir, name, _ := strings.Cut(path, "/.local/fennec/cursor-transcripts/")
-	return strings.HasPrefix(dir, "/") && cursorExportName.MatchString(name) && !strings.Contains(path, "..")
+// CursorProject is the folder Cursor CLI names after a working directory
+// under <data dir>/projects: every run of other characters as one "-",
+// none at either end (/root/.fen/oxford-forge is root-fen-oxford-forge).
+func CursorProject(cwd string) string {
+	return strings.Trim(nonAlphanumerics.ReplaceAllString(cwd, "-"), "-")
 }
 
-var cursorExportName = regexp.MustCompile(`^[A-Za-z0-9-]{8,64}\.[0-9]{1,9}\.jsonl$`)
-
-// refresh is the shell that brings a Cursor chat's log up to date before it
-// is read (nothing for the other agents, which write their own logs). When
-// the chat was exported again to a new file, the old one is gone afterwards:
-// the read finds no log and the next one resolves the new file.
-func refresh(path string) string {
-	if !cursorExport(path) {
-		return ""
-	}
-	return `"$HOME/.local/fennec/bin/fennec-terminal" cursor-transcript --refresh ` + ShellQuote(path) + ` >/dev/null 2>&1; `
-}
+var nonAlphanumerics = regexp.MustCompile(`[^A-Za-z0-9]+`)
 
 // PiSessions is the folder Pi writes this agent's logs to, from the
 // resolver's "pi <agent dir> <cwd>" line.
@@ -309,7 +297,7 @@ func (r *Reader) readLimit(address, sessionID, path string, offset, limit int64)
 		command = fmt.Sprintf(`s=$(stat -c %%s %s) && echo "$s %d" && if [ "$s" -ge %d ]; then tail -c +%d %s | head -c %d | LC_ALL=C awk -v skip=0 %s; fi`,
 			file, offset, offset, offset+1, file, limit, keepLines)
 	}
-	command = refresh(path) + `[ -e ` + file + ` ] || { printf '__FENNEC_TRANSCRIPT_PENDING__\n'; exit 0; }; ` + command
+	command = `[ -e ` + file + ` ] || { printf '__FENNEC_TRANSCRIPT_PENDING__\n'; exit 0; }; ` + command
 	raw, err := r.Run(command)
 	if err != nil {
 		r.forget(address, sessionID) // the agent may have moved to a new log
@@ -421,7 +409,7 @@ func (r *Reader) Since(address, sessionID string, c Cursor) ([]transcript.Item, 
 		return nil, c, err
 	}
 	if c.Path == "" {
-		raw, err := r.Run(refresh(path) + `stat -c %s ` + ShellQuote(path))
+		raw, err := r.Run(`stat -c %s ` + ShellQuote(path))
 		if err != nil {
 			r.forget(address, sessionID)
 			return nil, c, err
@@ -467,7 +455,7 @@ func (r *Reader) Tail(address, sessionID string, n int64) (time.Time, []byte, er
 	if err != nil || path == "" {
 		return time.Time{}, nil, err
 	}
-	raw, err := r.Run(refresh(path) + `stat -c %Y ` + ShellQuote(path) + ` && tail -c ` + strconv.FormatInt(n, 10) + ` ` + ShellQuote(path))
+	raw, err := r.Run(`stat -c %Y ` + ShellQuote(path) + ` && tail -c ` + strconv.FormatInt(n, 10) + ` ` + ShellQuote(path))
 	if err != nil {
 		r.forget(address, sessionID)
 		return time.Time{}, nil, err

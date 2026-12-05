@@ -3,7 +3,7 @@
 // ~/.pi/agent/sessions/--<cwd>--/*.jsonl, Kimi Code
 // ~/.kimi-code/sessions/*/session_*/agents/main/wire.jsonl, Antigravity CLI
 // ~/.gemini/antigravity-cli/brain/*/.system_generated/logs/transcript_full.jsonl,
-// Cursor CLI chats exported by package cursorlog)
+// Cursor CLI ~/.cursor/projects/<cwd>/agent-transcripts/*/*.jsonl)
 // into chat items for Fennec clients.
 //
 // Parse reads one line at a time, so callers can feed new lines as a log
@@ -76,8 +76,12 @@ func Parse(line []byte, offset int64) []Item {
 	case "USER_INPUT", "PLANNER_RESPONSE", "GENERIC", "SYSTEM_MESSAGE", "ERROR_MESSAGE":
 		items = agy(kind, record)
 		when = timestamp(record["created_at"])
-	case "cursor.message":
-		items = cursor(record["message"])
+	case "", "turn_ended":
+		// Cursor CLI's lines carry no type, only a role.
+		items = cursorLine(kind, record)
+		if len(items) > 0 && items[0].Time > 0 {
+			when = items[0].Time
+		}
 	case "context.append_message", "context.append_loop_event", "turn.ended":
 		items = kimi(kind, record)
 		var ms int64

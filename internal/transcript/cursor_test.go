@@ -1,26 +1,48 @@
 package transcript
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
-// Lines as package cursorlog exports them from a Cursor CLI chat; synthetic.
+// Lines in Cursor CLI's agent-transcripts format; synthetic.
 func TestCursorTurn(t *testing.T) {
 	expect(t, parseAll(
-		`{"blob":"aa","message":{"id":"m1","role":"user","content":"<user_info>OS: linux</user_info>\n<user_query>\nwho are you\n</user_query>"},"type":"cursor.message"}`,
-		`{"blob":"bb","message":{"id":"m2","role":"assistant","content":[{"type":"reasoning","text":"hm"},{"type":"text","text":"Checking."},{"type":"tool-call","toolCallId":"t1","toolName":"Shell","args":{"command":"git pull\ngit log"}},{"type":"tool-call","toolCallId":"t2","toolName":"read_file","args":{"target_file":"/root/a/main.go"}}]},"type":"cursor.message"}`,
-		`{"blob":"cc","message":{"id":"m3","role":"assistant","content":"I'm an AI coding assistant."},"type":"cursor.message"}`,
-		`{"blob":"dd","message":{"id":"m4","role":"user","content":[{"type":"text","text":"<user_query>look</user_query>"},{"type":"image","image":"iVBO","mediaType":"image/png"}]},"type":"cursor.message"}`,
-		`{"blob":"ee","message":{"id":"m5","role":"user","content":"plain words"},"type":"cursor.message"}`,
-		`{"blob":"ff","message":{"id":"m6","role":"user","content":"<user_info>context only</user_info>"},"type":"cursor.message"}`,
-		`{"blob":"gg","message":{"id":"m7","role":"assistant","content":[{"type":"tool-call","toolName":"mcp__github__create_pr","input":{}}]},"type":"cursor.message"}`,
+		`{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Saturday, Dec 5, 2026, 11:46 AM (UTC-8)</timestamp>\n<user_query>\nls\n</user_query>"}]}}`,
+		`{"role":"assistant","message":{"content":[{"type":"text","text":"Listing the workspace."},{"type":"tool_use","name":"Shell","input":{"command":"ls -la\npwd","description":"List files"}},{"type":"tool_use","name":"Read","input":{"path":"/root/.fen/oxford-forge/AGENTS.md"}}]}}`,
+		`{"role":"assistant","message":{"content":[{"type":"tool_use","name":"StrReplace","input":{"path":"/a/main.go","old_string":"x","new_string":"y"}},{"type":"tool_use","name":"Glob","input":{"glob_pattern":"**/*.go"}},{"type":"tool_use","name":"CallDynamicTool","input":{"namespace":"github","toolName":"create_pull_request"}},{"type":"tool_use","name":"TodoWrite","input":{}}]}}`,
+		`{"role":"assistant","message":{"content":[{"type":"text","text":"The workspace only contains AGENTS.md."}]}}`,
+		`{"type":"turn_ended","status":"success"}`,
+		`{"role":"user","message":{"content":[{"type":"text","text":"<image_files>\n/tmp/a.png\n</image_files>\n<user_query>what is this</user_query>"}]}}`,
+		`{"type":"turn_ended","status":"aborted"}`,
+		`{"role":"user","message":{"content":"plain words"}}`,
+		`{"type":"turn_ended","status":"error"}`,
 	),
-		Item{Kind: "user", Text: "who are you"},
-		Item{Kind: "agent", Text: "Checking."},
-		Item{Kind: "tool", Tool: "ran", Text: "git pull …"},
-		Item{Kind: "tool", Tool: "read", Text: "main.go"},
-		Item{Kind: "agent", Text: "I'm an AI coding assistant."},
+		Item{Kind: "user", Text: "ls"},
+		Item{Kind: "agent", Text: "Listing the workspace."},
+		Item{Kind: "tool", Tool: "ran", Text: "ls -la …"},
+		Item{Kind: "tool", Tool: "read", Text: "AGENTS.md"},
+		Item{Kind: "tool", Tool: "edited", Text: "main.go"},
+		Item{Kind: "tool", Tool: "searched", Text: "**/*.go"},
+		Item{Kind: "tool", Tool: "called", Text: "create_pull_request"},
+		Item{Kind: "agent", Text: "The workspace only contains AGENTS.md."},
 		Item{Kind: "end"},
-		Item{Kind: "user", Text: "look", Images: []string{"data:image/png;base64,iVBO"}},
+		Item{Kind: "user", Text: "what is this"},
+		Item{Kind: "end", Reason: "interrupted"},
 		Item{Kind: "user", Text: "plain words"},
-		Item{Kind: "tool", Tool: "called", Text: "create_pr"},
+		Item{Kind: "end", Reason: "error"},
 	)
+}
+
+// The person's message carries when it was sent, in Cursor's words.
+func TestCursorMessageTime(t *testing.T) {
+	items := Parse([]byte(`{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Saturday, Dec 5, 2026, 11:46 AM (UTC-8)</timestamp>\n<user_query>ls</user_query>"}]}}`), 0)
+	want := time.Date(2026, 12, 5, 19, 46, 0, 0, time.UTC).UnixMilli()
+	if len(items) != 1 || items[0].Time != want {
+		t.Fatalf("got %+v, want time %d", items, want)
+	}
+	items = Parse([]byte(`{"role":"user","message":{"content":[{"type":"text","text":"<timestamp>Saturday, Dec 5, 2026, 9:16 AM (UTC+5:30)</timestamp>\n<user_query>hi</user_query>"}]}}`), 0)
+	if want = time.Date(2026, 12, 5, 3, 46, 0, 0, time.UTC).UnixMilli(); len(items) != 1 || items[0].Time != want {
+		t.Fatalf("got %+v, want time %d", items, want)
+	}
 }

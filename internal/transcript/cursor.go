@@ -4,43 +4,51 @@ import (
 	"encoding/json"
 	"regexp"
 	"strings"
+	"time"
 )
 
-// Cursor CLI's messages come from its chat database through package
-// cursorlog, one {"type":"cursor.message","message":{…}} line each. A message
-// is {"role":"user"|"assistant","content":…}, content a string or blocks:
-// text, reasoning, image, tool-call ({toolName, args or input}). Cursor wraps
-// the person's words in <user_query> after context blocks (<user_info>, open
-// files…); only the query is theirs. It records no end of a turn, but an
-// assistant message that calls no tool is its last word: the turn ended.
+// Cursor CLI appends {"role":"user"|"assistant","message":{"content":[…]}}
+// lines, with no "type": blocks are text and tool_use ({name, input}); tool
+// results are not logged. {"type":"turn_ended","status":…} ends a turn:
+// success, error or aborted. Cursor wraps the person's words in <user_query>
+// after context blocks (<timestamp>, <image_files>, …); only the query is
+// theirs, and the timestamp says when they sent it.
 
-var cursorQuery = regexp.MustCompile(`(?s)<user_query>\s*(.*?)\s*</user_query>`)
+var (
+	cursorQuery = regexp.MustCompile(`(?s)<user_query>\s*(.*?)\s*</user_query>`)
+	cursorSent  = regexp.MustCompile(`<timestamp>([^<]+?) \(UTC([+-]\d{1,2})(?::(\d{2}))?\)</timestamp>`)
+)
+
+// cursorTools maps Cursor's tool names and inputs to what describe reads.
+var cursorTools = map[string]string{
+	"strreplace": "edit", "readfile": "read",
+	"semanticsearch": "search", "codebasesearch": "search", "deletefile": "edit", "delete": "edit",
+}
 
 type cursorBlock struct {
-	Type      string          `json:"type"`
-	Text      string          `json:"text"`
-	Image     string          `json:"image"`
-	MimeType  string          `json:"mimeType"`
-	MediaType string          `json:"mediaType"`
-	ToolName  string          `json:"toolName"`
-	Args      json.RawMessage `json:"args"`
-	Input     json.RawMessage `json:"input"`
+	Type  string          `json:"type"`
+	Text  string          `json:"text"`
+	Name  string          `json:"name"`
+	Input json.RawMessage `json:"input"`
 }
 
-// cursorTools maps Cursor's tool names to the ones describe knows.
-var cursorTools = map[string]string{
-	"run_terminal_cmd": "bash", "run_terminal_command": "bash",
-	"read_file": "read", "ls": "read", "list_dir": "read",
-	"edit_file": "edit", "search_replace": "edit", "strreplace": "edit", "str_replace": "edit", "delete": "edit", "delete_file": "edit",
-	"codebase_search": "search", "grep_search": "grep", "file_search": "glob", "web_search": "web_search",
-}
-
-func cursor(raw json.RawMessage) []Item {
+func cursorLine(kind string, record map[string]json.RawMessage) []Item {
+	if kind == "turn_ended" {
+		var status string
+		json.Unmarshal(record["status"], &status)
+		switch status {
+		case "aborted":
+			return []Item{end(0, "interrupted")}
+		case "error":
+			return []Item{end(0, "error")}
+		}
+		return []Item{end(0, "")}
+	}
+	var role string
 	var message struct {
-		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
 	}
-	if json.Unmarshal(raw, &message) != nil {
+	if json.Unmarshal(record["role"], &role) != nil || json.Unmarshal(record["message"], &message) != nil {
 		return nil
 	}
 	var blocks []cursorBlock
@@ -50,80 +58,86 @@ func cursor(raw json.RawMessage) []Item {
 	} else if json.Unmarshal(message.Content, &blocks) != nil {
 		return nil
 	}
-	switch message.Role {
+	switch role {
 	case "user":
-		var texts, images []string
+		var texts []string
+		var sent int64
 		for _, b := range blocks {
-			switch b.Type {
-			case "text":
-				if match := cursorQuery.FindStringSubmatch(b.Text); match != nil {
-					texts = append(texts, match[1])
-				} else if !strings.HasPrefix(strings.TrimSpace(b.Text), "<") {
-					texts = append(texts, b.Text) // context blocks alone are not the person's words
-				}
-			case "image":
-				mime := b.MimeType
-				if mime == "" {
-					mime = b.MediaType
-				}
-				switch {
-				case strings.HasPrefix(b.Image, "data:image/"):
-					images = append(images, b.Image)
-				case strings.HasPrefix(mime, "image/") && b.Image != "":
-					images = append(images, "data:"+mime+";base64,"+b.Image)
-				}
+			if b.Type != "text" {
+				continue
+			}
+			if match := cursorSent.FindStringSubmatch(b.Text); match != nil && sent == 0 {
+				sent = cursorTime(match)
+			}
+			if match := cursorQuery.FindStringSubmatch(b.Text); match != nil {
+				texts = append(texts, match[1])
+			} else if !strings.HasPrefix(strings.TrimSpace(b.Text), "<") {
+				texts = append(texts, b.Text) // context blocks alone are not the person's words
 			}
 		}
-		return userItem(texts, images)
+		items := userItem(texts, nil)
+		for i := range items {
+			items[i].Time = sent
+		}
+		return items
 	case "assistant":
 		var items []Item
-		called := false
 		for _, b := range blocks {
 			switch b.Type {
 			case "text":
 				items = append(items, agentItem(b.Text)...)
-			case "tool-call", "tool_use":
-				called = true
-				name := b.ToolName
-				if mapped, ok := cursorTools[strings.ToLower(name)]; ok {
-					name = mapped
-				}
-				args := b.Args
-				if len(args) == 0 {
-					args = b.Input
-				}
-				items = append(items, describe(name, cursorArgs(args))...)
+			case "tool_use":
+				items = append(items, cursorTool(b.Name, b.Input)...)
 			}
-		}
-		if !called && len(items) > 0 {
-			items = append(items, end(0, ""))
 		}
 		return items
 	}
 	return nil
 }
 
-// cursorArgs gives describe the keys it reads: Cursor names a file
-// target_file or path, a search query, a command command.
-func cursorArgs(raw json.RawMessage) json.RawMessage {
+// cursorTool reads a Cursor tool call as describe's steps.
+func cursorTool(name string, raw json.RawMessage) []Item {
 	var input map[string]any
-	if json.Unmarshal(raw, &input) != nil {
-		var encoded string // arguments sent as a JSON string
-		if json.Unmarshal(raw, &encoded) != nil || json.Unmarshal([]byte(encoded), &input) != nil {
-			return raw
+	json.Unmarshal(raw, &input)
+	text := func(key string) string { value, _ := input[key].(string); return value }
+	switch strings.ToLower(name) {
+	case "calldynamictool":
+		if tool := text("toolName"); tool != "" {
+			return []Item{step("called", tool)}
 		}
+	case "getdynamictools", "askquestion":
+		return nil
+	case "glob":
+		return []Item{step("searched", text("glob_pattern"))}
+	case "websearch":
+		return []Item{step("searched", text("search_term"))}
+	case "awaitshell":
+		return []Item{step("waited", "for a running command")}
 	}
-	for _, key := range []string{"target_file", "targetFile", "filePath"} {
-		if value, ok := input[key].(string); ok && input["path"] == nil {
-			input["path"] = value
-		}
+	if mapped, ok := cursorTools[strings.ToLower(name)]; ok {
+		name = mapped
 	}
-	if value, ok := input["globPattern"].(string); ok && input["pattern"] == nil {
-		input["pattern"] = value
+	return describe(name, raw)
+}
+
+// cursorTime reads Cursor's "Thursday, Dec 3, 2026, 9:54 AM" and its UTC
+// offset as Unix milliseconds; 0 when it can't.
+func cursorTime(match []string) int64 {
+	hours := 0
+	for _, c := range strings.TrimLeft(match[2], "+-") {
+		hours = hours*10 + int(c-'0')
 	}
-	data, err := json.Marshal(input)
+	minutes := 0
+	for _, c := range match[3] {
+		minutes = minutes*10 + int(c-'0')
+	}
+	offset := hours*3600 + minutes*60
+	if strings.HasPrefix(match[2], "-") {
+		offset = -offset
+	}
+	when, err := time.ParseInLocation("Monday, Jan 2, 2006, 3:04 PM", match[1], time.FixedZone("", offset))
 	if err != nil {
-		return raw
+		return 0
 	}
-	return data
+	return when.UnixMilli()
 }
