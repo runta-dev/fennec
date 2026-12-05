@@ -19,6 +19,25 @@ done
 run_dir=$(mktemp -d "$ios_validation_root/run.XXXXXXXX")
 test_seconds="${FENNEC_VERIFY_TEST_SECONDS:-180}"
 exec 9>&-
+# Resolve Swift packages before booting the simulator, retrying transient
+# GitHub HTTP/2 or network glitches on Jarvis (FEN-1016).
+resolve_ok=0
+for attempt in 1 2 3; do
+  if GIT_HTTP_VERSION=HTTP/1.1 xcodebuild -resolvePackageDependencies \
+    -project ios/Fennec.xcodeproj -scheme Fennec \
+    -derivedDataPath "$run_dir/DerivedData" \
+    -skipPackagePluginValidation -skipMacroValidation; then
+    resolve_ok=1
+    break
+  fi
+  if [ "$attempt" -lt 3 ]; then
+    echo "SwiftPM resolve failed (attempt $attempt/3); retrying in 15s..." >&2
+    sleep 15
+  fi
+done
+if [ "$resolve_ok" != 1 ]; then
+  exit 74
+fi
 exec bash scripts/with-ios-simulator.sh "$device" xcodebuild \
   -project ios/Fennec.xcodeproj -scheme Fennec \
   -destination "platform=iOS Simulator,id=$device" \
