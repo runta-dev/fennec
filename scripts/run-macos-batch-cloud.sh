@@ -4,10 +4,14 @@ runtime="$HOME/.cache/fennec-batch-runtime"
 mkdir -p "$runtime"
 volume_failure="$runtime/worker-volume-unavailable"
 [ ! -e "$volume_failure" ] || exit 75
-if ! timeout --kill-after=5 25 ssh -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none shiqis-jarvis /bin/sh -s <<'PROBE'
-cd / || exit 1
+# Exit 42 inside the remote probe for JarvisData mount/read failures so a
+# transient SSH timeout or disconnect (exit 124/255) retries on the next tick
+# instead of permanently latching worker-volume-unavailable (FEN-1044).
+probe_status=0
+timeout --kill-after=5 25 ssh -o BatchMode=yes -o ConnectTimeout=10 -o ControlMaster=no -o ControlPath=none shiqis-jarvis /bin/sh -s <<'PROBE' || probe_status=$?
+cd / || exit 42
 (
-  /sbin/mount | /usr/bin/grep -q ' on /Volumes/JarvisData (apfs,' || exit 1
+  /sbin/mount | /usr/bin/grep -q ' on /Volumes/JarvisData (apfs,' || exit 42
   exec /bin/ls -f /Volumes/JarvisData/FennecBuilds-FEN789/shiqi >/dev/null
 ) &
 probe=$!
@@ -17,12 +21,18 @@ wait "$probe"
 result=$?
 kill "$watchdog" 2>/dev/null || true
 wait "$watchdog" 2>/dev/null || true
-exit "$result"
+if [ "$result" -ne 0 ]; then
+  exit 42
+fi
+exit 0
 PROBE
-then
+if [ "$probe_status" -eq 42 ]; then
   printf '%s\n' 'JarvisData is unavailable or its read probe timed out. Batch paused; recover the volume, then remove this file to resume.' > "$volume_failure"
   printf 'macOS batch: JarvisData probe failed; retries paused. After recovery remove %s\n' "$volume_failure" >&2
   exit 1
+elif [ "$probe_status" -ne 0 ]; then
+  printf 'macOS batch: SSH probe to shiqis-jarvis failed (exit %s); will retry on next timer tick\n' "$probe_status" >&2
+  exit "$probe_status"
 fi
 cd "${FENNEC_BATCH_CHECKOUT:-/root/repos/runta-dev/fennec-batch-runtime}"
 git diff --quiet

@@ -346,15 +346,9 @@ func (control *controller) tick(ctx context.Context) error {
 	}
 	blocked := control.failed[sha] || queue.blocked(sha, time.Now()) || time.Now().Before(control.retryAt[sha])
 	mainBuilding := control.active[sha] != nil && !control.active[sha].Cancelled
-	if len(waiting) == 0 && len(control.active) == 0 && (covered || blocked) {
-		if control.idleSince.IsZero() {
-			control.idleSince = time.Now()
-		}
-	} else {
-		control.idleSince = time.Time{}
-	}
 	var threads []string
 	needed := false
+	waitingOnMain := 0
 	for _, candidate := range waiting {
 		threads = append(threads, candidate.Thread)
 		contains, err := control.ancestor(ctx, candidate.SHA, sha)
@@ -362,6 +356,7 @@ func (control *controller) tick(ctx context.Context) error {
 			return err
 		}
 		if contains {
+			waitingOnMain++
 			alreadyBuilding := false
 			for _, build := range control.active {
 				if build.Cancelled {
@@ -377,6 +372,15 @@ func (control *controller) tick(ctx context.Context) error {
 		}
 	}
 	needed = needed || (!covered && !mainBuilding)
+	// Off-main (e.g. rebased/unpublished) requests cannot be satisfied by
+	// origin/main; do not let them block idle-exit forever (FEN-1044).
+	if waitingOnMain == 0 && len(control.active) == 0 && (covered || blocked) {
+		if control.idleSince.IsZero() {
+			control.idleSince = time.Now()
+		}
+	} else {
+		control.idleSince = time.Time{}
+	}
 	if err := control.event("queue", map[string]any{"waiting_threads": threads, "waiting_count": len(waiting), "active_builds": len(control.active), "main_sha": sha, "main_covered": covered, "main_blocked": blocked}); err != nil {
 		return err
 	}
