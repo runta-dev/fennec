@@ -29,6 +29,9 @@ jobs:
       - name: check-english
         if: always() && !cancelled() && steps.setup.outcome == 'success'
         run: make check-english
+      - name: check-agent-rules
+        if: always() && !cancelled() && steps.setup.outcome == 'success'
+        run: make check-agent-rules
       - name: go vet
         if: always() && !cancelled() && steps.setup.outcome == 'success'
         run: make check-vet

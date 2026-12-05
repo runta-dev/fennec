@@ -1,4 +1,4 @@
-.PHONY: dev build test check check-vet check-gofmt check-english
+.PHONY: dev build test check check-vet check-gofmt check-english check-agent-rules
 .PHONY: preview-ui
 preview-ui:
 	go run ./cmd/ui-preview
@@ -32,7 +32,10 @@ check-gofmt:
 check-english:
 	go run ./cmd/check-english
 
-check: check-vet check-gofmt check-english
+check-agent-rules:
+	go run ./cmd/check-agent-rules
+
+check: check-vet check-gofmt check-english check-agent-rules
 
 .PHONY: macos macos-run
 macos:

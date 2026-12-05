@@ -65,6 +65,7 @@ var fixtures = map[string]string{
 	"internal/predict/keys_test.go":               "UTF-8 key decoding",
 	"internal/predict/wrap_test.go":               "wide-character wrapping",
 	"cmd/check-english/main_test.go":              "language-policy fixtures",
+	"cmd/check-agent-rules/main_test.go":          "Chinese full stops in UI copy period fixtures",
 	"scripts/tests/session-status.cjs":            "Unicode user-authored session titles",
 	"scripts/tests/terminal-bridge.cjs":           "UTF-8 split across terminal frames",
 	"internal/agents/owner/agenda_test.go":        "multilingual agenda and agenda cards (FEN-471)",
