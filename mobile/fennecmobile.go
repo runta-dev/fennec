@@ -113,6 +113,18 @@ func (a *Auth) Login() string { return snapshotJSON(a.manager.Login()) }
 
 func (a *Auth) Snapshot() string { return snapshotJSON(a.manager.Snapshot()) }
 
+// WaitForChange blocks until the login state changes or the timeout passes,
+// then returns the current snapshot. The iPhone app follows sign-in through
+// it: gomobile names it wait(forChange:) in Swift (RuntaAuth.watch).
+func (a *Auth) WaitForChange(timeoutMillis int64) string {
+	changes := a.manager.Changes()
+	select {
+	case <-changes:
+	case <-time.After(time.Duration(timeoutMillis) * time.Millisecond):
+	}
+	return a.Snapshot()
+}
+
 // PairingAPI returns the Runta API origin in a QR code from Fennec on the
 // Mac, so the app can switch to that environment before Redeem.
 func PairingAPI(pairingURL string) (string, error) {
