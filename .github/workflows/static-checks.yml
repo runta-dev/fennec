@@ -32,6 +32,9 @@ jobs:
       - name: check-gomobile-api
         if: always() && !cancelled() && steps.setup.outcome == 'success'
         run: make check-gomobile-api
+      - name: check-agent-rules
+        if: always() && !cancelled() && steps.setup.outcome == 'success'
+        run: make check-agent-rules
       - name: go vet
         if: always() && !cancelled() && steps.setup.outcome == 'success'
         run: make check-vet
