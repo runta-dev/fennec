@@ -685,6 +685,8 @@ struct RequestSearchSheet: View {
     var open: (ProjectRoute) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    // The search bar takes the keyboard as the sheet opens: search is why it opened.
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         NavigationStack {
@@ -698,6 +700,8 @@ struct RequestSearchSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
                         prompt: L10n.text("ios.search_requests"))
+            .searchFocused($searchFocused)
+            .task { searchFocused = true }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(L10n.text("desktop.cancel")) { dismiss() } }
             }
