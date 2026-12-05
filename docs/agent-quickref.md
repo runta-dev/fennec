@@ -40,6 +40,7 @@ Commands start at repository root unless stated; these are not a per-thread chec
 | Website / Worker / Linux or macOS | In `website/`: `npm ci`, `npm run build` | In `website/`: `npm run typecheck`; root `make check-ui` includes Worker Node tests; no npm lint script. |
 | BYOC / Linux + Docker | `docker build -f deploy/byoc/Dockerfile -t fennec-cloud:e2e .` | `make test-e2e-byoc`; nightly delegates to `.github/workflows/byoc-image.yml`. |
 | CUA / Jarvis macOS | `scripts/package-cua-release-macos.sh` | Packaging check includes `go -C cua test -race ./cmd/cua-package`; see `cua/README.md` for platform checks. |
+| Invariants / Linux or macOS + Java | — | `sh scripts/check-invariants.sh` runs the TLA+ models, guards, fuzz targets and counterexample reproductions in [the invariant inventory](invariants/README.md). |
 
 ## Pitfalls (one sentence per source)
 
