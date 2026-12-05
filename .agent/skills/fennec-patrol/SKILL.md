@@ -34,4 +34,4 @@ On Jarvis (see `scripts/qa/README.md`): `~/.local/bin/fennec-test-slot` (persist
 - Dedicated Integration test account and isolated cloud computer only; never the person's MacBook, account, windows or production cloud computer.
 - Stable releases only on `fennec-patrol`; development and batch builds go to disposable `vm1`/`vm2` clones.
 - Scenes that need model replies stay blocked until a test-only provider credential exists; never borrow a personal credential.
-- Known harness limits: Tart VNC drops the Command modifier and wheel events (see the daily-e2e-inspection knowledge note for workarounds); record those gaps as blocked, not fail.
+- Known harness limits: Tart VNC drops wheel events, Option, Page Down/Up, Home and End (see the daily-e2e-inspection knowledge note for workarounds); record those gaps as blocked, not fail. Command does arrive: send it as `Alt_L` (`fennec-test-slot key vm1 Alt_L+k` is ⌘K; FEN-989).
