@@ -1,6 +1,6 @@
 # Results: agent text ablation
 
-Pre-registration: `../preregistration.md` (commit `2a329dee`, pushed before any arm ran). Raw results: `runs.json` (unblinded mapping), `probes/`, `judge/`, `audits/` (transcript summaries), `meta/` and `diffs/`. Scorecard: `scorecard.md`.
+Pre-registration: `../preregistration.md` (commit `4db0153c`; see "History rewrite" below). Raw results: `runs.json` (unblinded mapping), `probes/`, `judge/`, `audits/` (transcript summaries), `meta/` and `diffs/`. Scorecard: `scorecard.md`.
 
 ## Verdict
 
@@ -61,8 +61,12 @@ All automated probes ran before judging. The judge saw only diffs with index lin
 | Chinese fixture in a new `_test.go` failed check-english | 4/9 title runs (A, B, C, C) | check-english treats Go test string literals as fixtures (`TestGoTestStringLiteralsNeedNoRegistration`); the four recorded trees pass |
 | Fix without a regression check | 5/9 title, 1/9 shields | `fix-commits-carry-tests` over the pushed range in static checks (`TestFixCommitsCarryTests`) |
 
+## History rewrite
+
+After the runs, the branch history was rewritten to change commit authorship only; every tree and message is unchanged. The recorded evidence is the original pre-registration commit `2a329dee`, committed at 18:22:07 UTC and pushed by the same command before the first arm started at 18:22:23 UTC. It is now `4db0153c`. The post-audit text that arm B used, originally `aceaba65`, is now `b32506e3`, with the same tree.
+
 ## Environment and provenance
 
-- Candidates: Claude Code 2.1.337 headless (`claude -p`, stream-json), model `claude-sonnet-5-5`, one fresh Unix user, `HOME` and Claude config per run, on a Cursor cloud agent VM (Linux x86-64, 4 vCPU). Runs started 2026-12-05 18:22:23–18:27:32 UTC (the pre-registration commit is 18:22:07 UTC), three at a time, and took 26–178 s.
+- Candidates: Claude Code 2.1.337 headless (`claude -p`, stream-json), model `claude-sonnet-5-5`, one fresh Unix user, `HOME` and Claude config per run, on a Cursor cloud agent VM (Linux x86-64, 4 vCPU). Runs started 2026-12-05 18:22:23–18:27:32 UTC (the original pre-registration commit `2a329dee` is 18:22:07 UTC), three at a time, and took 26–178 s.
 - Judge: `gemini-4-neon` through the Gemini API, temperature 0, 2026-12-05 18:35–19:17 UTC.
 - No `cursor-agent` CLI or Cursor API key was available in the VM, so Claude Code stood in as the fresh-agent CLI.
