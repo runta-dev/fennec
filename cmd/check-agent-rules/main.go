@@ -329,6 +329,17 @@ func main() {
 			failures = append(failures, fmt.Errorf("[%s] %w", c.name, err))
 		}
 	}
+	// AGENT_RULES_COMMITS (A..B) also checks the pushed commits; CI sets it to
+	// the push's range, and an all-zero or empty start means no range.
+	if spec := os.Getenv("AGENT_RULES_COMMITS"); spec != "" && !strings.HasPrefix(spec, "0000000") && !strings.HasPrefix(spec, "..") {
+		commits, err := commitsIn(spec)
+		if err != nil {
+			failures = append(failures, err)
+		}
+		for _, err := range fixCommitsWithoutTests(commits) {
+			failures = append(failures, fmt.Errorf("[fix-commits-carry-tests] %w", err))
+		}
+	}
 	if len(failures) != 0 {
 		fmt.Fprintln(os.Stderr, errors.Join(failures...))
 		os.Exit(1)
