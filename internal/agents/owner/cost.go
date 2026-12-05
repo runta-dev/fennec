@@ -148,8 +148,8 @@ type ReuseConfig struct {
 }
 
 const (
-	defaultCacheTTL = time.Hour
-	defaultMargin   = 2 * time.Minute
+	defaultCacheTTL   = time.Hour
+	defaultMargin     = 2 * time.Minute
 	defaultMaxContext = 40_000
 )
 
