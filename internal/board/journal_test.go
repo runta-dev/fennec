@@ -38,7 +38,7 @@ func trickyEvents(id string) []Mutation {
 		{Version: Version{2, id}, Object: "projects/fennec/requests/1.json", Fields: field(`"quote \" brace } bracket ] \\\" still a string { [ \\\\"`)},
 		// Raw JSON in a field, with an "object" key of its own deeper down.
 		{Version: Version{3, id}, Object: "projects/fennec/requests/2.json", Fields: field(`{"object":"projects/fennec/requests/1.json","rows":[{"a":"}"},[["]"]]]}`)},
-		{Version: Version{4, id}, Object: "projects/fennec/requests/1.json", Fields: field(`"<tag> & é 字 \u2028"`)},
+		{Version: Version{4, id}, Object: "projects/fennec/requests/1.json", Fields: field(`"<tag> & é ü ß \u2028"`)},
 		{Version: Version{5, id}, Object: "routing.json", Fields: field(`null`)},
 	})
 	var events []Mutation
