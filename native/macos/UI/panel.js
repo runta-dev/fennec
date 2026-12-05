@@ -66,7 +66,8 @@ function gatewayProviderIconSpec(provider) {
     group: { src: 'icons/magpie.svg', mono: true },
     auto: { src: 'icons/magpie.svg', mono: true }
   };
-  return table[p] || { svg: GENERIC_PROVIDER_SVG };
+  // A China preset (minimax-cn, moonshot-cn, qwen-cn) wears its vendor's icon.
+  return table[p] || table[p.replace(/-(?:cn|china)$/, '')] || { svg: GENERIC_PROVIDER_SVG };
 }
 
 function describeGatewayModel(id, catalogLookup) {

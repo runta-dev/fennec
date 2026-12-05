@@ -678,10 +678,10 @@ function providerKeyPreset(preset) {
   return Boolean(preset.chat || preset.responses || preset.anthropic || preset.gemini);
 }
 
-function providerAddKeyForm(flow, presets) {
+function providerAddKeyForm(flow, presets, preferred = null) {
   if (flow.querySelector('.provider-signin, .provider-form')) return;
   flow.replaceChildren();
-  let preset = presets.find(item => !item.added) || presets[0];
+  let preset = (preferred && !preferred.added && preferred) || presets.find(item => !item.added) || presets[0];
   const box = document.createElement('div');
   box.className = 'provider-signin';
   const title = document.createElement('div');
@@ -741,7 +741,13 @@ function drawProviderAdd(sheet, searching = false) {
   delete sheet.dataset.editing;
   tiles.replaceChildren();
   const query = providerAddQuery.trim().toLowerCase();
-  const matches = (...words) => !query || words.some(word => String(word || '').toLowerCase().includes(query));
+  // Every word typed must appear somewhere in the item, so "minimax cn"
+  // finds MiniMax (China) through its id minimax-cn.
+  const terms = query.split(/\s+/).filter(Boolean);
+  const matches = (...words) => {
+    const text = words.map(word => String(word || '').toLowerCase()).join(' ');
+    return terms.every(term => text.includes(term));
+  };
   const providers = providerManagement?.providers || [];
   const plugins = providerManagement?.plugins || [];
   let any = false;
@@ -792,10 +798,11 @@ function drawProviderAdd(sheet, searching = false) {
   const presets = (providerManagement?.presets || []).filter(providerKeyPreset);
   const chinaOf = preset => presets.find(item => item.id === preset.id + '-cn');
   const globalOf = preset => preset.id.endsWith('-cn') && presets.find(item => item.id === preset.id.slice(0, -3));
+  const presetMatches = preset => matches(preset.name, preset.short, preset.id, preset.chat || preset.responses || preset.anthropic);
   for (const [kind, title, hint] of [['vendor', 'provider_kind_vendors', 'provider_kind_vendors_hint'], ['relay', 'provider_kind_relays', 'provider_kind_relays_hint']]) {
     const rows = presets.filter(preset => preset.kind === kind && !globalOf(preset))
       .map(preset => [preset, chinaOf(preset)].filter(Boolean))
-      .filter(pair => pair.some(preset => matches(preset.name, preset.short, preset.id, preset.chat || preset.responses || preset.anthropic)));
+      .filter(pair => pair.some(presetMatches));
     if (!rows.length) continue;
     any = true;
     const {grid, flow} = providerAddSection(tiles, title, hint);
@@ -805,7 +812,8 @@ function drawProviderAdd(sheet, searching = false) {
       const title = added ? providerText('provider_already_added').replace('{name}', preset.name) : [preset.name, (preset.chat || preset.responses || preset.anthropic || '').replace(/^https?:\/\//, '').split('/')[0]].join(' · ');
       grid.append(providerAddTile(preset.icon, (preset.short || preset.name).replace(/\s*[(（][^()（）]*[)）]\s*$/, ''), title, pair.some(item => item.added), 1, () => {
         if (added) providerOpenExisting(item => pair.some(found => item.preset === found.id || item.id === found.id));
-        else providerAddKeyForm(flow, pair);
+        // A search only the China preset answers opens on China.
+        else providerAddKeyForm(flow, pair, pair[1] && query && !presetMatches(pair[0]) && presetMatches(pair[1]) ? pair[1] : null);
       }));
     }
   }
