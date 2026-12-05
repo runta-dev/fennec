@@ -338,11 +338,13 @@ impl FennecWindow {
         // Y-axis: 6 four-hour rows (0–4, 4–8, 8–12, 12–16, 16–20, 20–24) × 30 day columns.
         let rows = (0..6usize).map(|slot| {
             let start_hour = slot * 4;
+            // Label every other row. Rows are 6 px apart and the labels are
+            // 9 px tall, so labelling two adjacent rows ("16" and "20") made
+            // them overlap (FEN-982).
             let hour_label = match slot {
                 0 => "0",
                 2 => "8",
                 4 => "16",
-                5 => "20",
                 _ => "",
             };
             let cells = feed.heatmap.iter().enumerate().map(|(day_idx, day)| {
