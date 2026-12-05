@@ -46,9 +46,52 @@ func (s *daemonServices) cachedRuntimeMetrics(runtimeID string) map[string]any {
 // refreshed while nobody watches (FEN-468: every 2 s, the idle daemon's most
 // frequent cloud call).
 const (
-	metricsDemandWindow = 8 * time.Second
-	metricsIdleRefresh  = 10 * time.Second
+	metricsDemandWindow     = 8 * time.Second
+	metricsIdleRefresh      = 10 * time.Second
+	metricsAPIActiveRefresh = 15 * time.Second
+	metricsAPIIdleRefresh   = time.Minute
 )
+
+type runtimeMetricsAPIRefresh struct {
+	principal    account.Principal
+	runtimeID    string
+	pending      bool
+	succeededAt  time.Time
+	retryAt      time.Time
+	failureDelay time.Duration
+}
+
+func (s *daemonServices) beginMetricsAPIRefresh(now time.Time, principal account.Principal, runtimeID string) *runtimeMetricsAPIRefresh {
+	s.metricsAPIMu.Lock()
+	defer s.metricsAPIMu.Unlock()
+	refresh := s.metricsRefresh
+	if refresh == nil || refresh.principal != principal || refresh.runtimeID != runtimeID {
+		refresh = &runtimeMetricsAPIRefresh{principal: principal, runtimeID: runtimeID}
+		s.metricsRefresh = refresh
+		s.metricsRuntimeID = ""
+	}
+	interval := metricsAPIActiveRefresh
+	if s.metricsDemandAt.IsZero() || now.Sub(s.metricsDemandAt) > metricsDemandWindow {
+		interval = metricsAPIIdleRefresh
+	}
+	if refresh.pending || now.Before(refresh.retryAt) || (!refresh.succeededAt.IsZero() && now.Sub(refresh.succeededAt) < interval) {
+		return nil
+	}
+	refresh.pending = true
+	return refresh
+}
+
+func (refresh *runtimeMetricsAPIRefresh) finish(now time.Time, success bool) {
+	refresh.pending = false
+	if success {
+		refresh.succeededAt = now
+		refresh.retryAt = time.Time{}
+		refresh.failureDelay = 0
+		return
+	}
+	refresh.failureDelay = min(max(refresh.failureDelay*2, 5*time.Second), time.Minute)
+	refresh.retryAt = now.Add(refresh.failureDelay)
+}
 
 // runMetricsCollector keeps recent CPU/Memory/Network samples warm in the
 // control plane whenever the resident channel is connected, so opening the UI
@@ -143,28 +186,28 @@ func (s *daemonServices) fetchMetricsFromTransport(opCtx context.Context, transp
 			metrics.MemoryMaxMiB = runta.SharedRuntimeMaxMemoryMiB
 		}
 	}
-	s.metricsAPIMu.Lock()
-	needAPIRefresh := s.metricsRuntimeID != runtimeID || time.Since(s.metricsAPIAt) > 15*time.Second
-	s.metricsAPIMu.Unlock()
 	// Resource requests and limits come from the Runta API; a self-hosted
 	// computer reports only what the terminal service measures.
-	if token, isRunta := principal.RuntaToken(); needAPIRefresh && isRunta {
-		apiCtx, apiCancel := context.WithTimeout(opCtx, 1500*time.Millisecond)
-		rt, apiErr := runta.NewClient(s.home, token).Get(apiCtx, runtimeID)
-		apiCancel()
-		if apiErr == nil && rt.Resources != nil {
+	if token, isRunta := principal.RuntaToken(); isRunta {
+		if refresh := s.beginMetricsAPIRefresh(time.Now(), principal, runtimeID); refresh != nil {
+			apiCtx, apiCancel := context.WithTimeout(opCtx, 1500*time.Millisecond)
+			rt, apiErr := runta.NewClient(s.home, token).Get(apiCtx, runtimeID)
+			apiCancel()
 			s.metricsAPIMu.Lock()
-			s.metricsRuntimeID = runtimeID
-			s.metricsAPIAt = time.Now()
-			s.metricsMinMiB = rt.Resources.Requests.Memory
-			s.metricsCurMiB = rt.Resources.Current.Memory
-			s.metricsMaxMiB = rt.Resources.Limits.Memory
-			// The card shows the machine's ceiling (e.g. 8 vCPU · 16 GiB): with
-			// dynamic vCPU the limit is what a burst can use; fixed runtimes
-			// report no vCPU limit, so fall back to the request.
-			s.metricsVCPUs = int(rt.Resources.Limits.VCPUs)
-			if s.metricsVCPUs <= 0 {
-				s.metricsVCPUs = int(rt.Resources.Requests.VCPUs)
+			success := apiErr == nil && rt.Resources != nil
+			refresh.finish(time.Now(), success)
+			if success && s.metricsRefresh == refresh {
+				s.metricsRuntimeID = runtimeID
+				s.metricsMinMiB = rt.Resources.Requests.Memory
+				s.metricsCurMiB = rt.Resources.Current.Memory
+				s.metricsMaxMiB = rt.Resources.Limits.Memory
+				// The card shows the machine's ceiling (e.g. 8 vCPU · 16 GiB): with
+				// dynamic vCPU the limit is what a burst can use; fixed runtimes
+				// report no vCPU limit, so fall back to the request.
+				s.metricsVCPUs = int(rt.Resources.Limits.VCPUs)
+				if s.metricsVCPUs <= 0 {
+					s.metricsVCPUs = int(rt.Resources.Requests.VCPUs)
+				}
 			}
 			s.metricsAPIMu.Unlock()
 		}

@@ -49,7 +49,7 @@ type daemonServices struct {
 	nativeAccountPending                       map[string]chan struct{}
 	metricsAPIMu                               sync.Mutex
 	metricsRuntimeID                           string
-	metricsAPIAt                               time.Time
+	metricsRefresh                             *runtimeMetricsAPIRefresh
 	metricsMinMiB                              uint64
 	metricsCurMiB                              uint64
 	metricsMaxMiB                              uint64
