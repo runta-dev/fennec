@@ -2776,8 +2776,7 @@ impl FennecWindow {
                     .when(sessions, |d| {
                         // FEN-549: a read that failed with nothing to show is
                         // not "Nothing in progress": it keeps the skeleton
-                        // while the reader tries again by itself (no Retry
-                        // button), and FEN-764: only reads failing for
+                        // while the reader tries again by itself, and FEN-764: only reads failing for
                         // `skeleton::FAILED_AFTER` show `skeleton::failed`.
                         let failed = self.load_failed.contains(&format!("requests:{}", p.id));
                         let failed_long = self.load_failed.shown(&format!("requests:{}", p.id));
@@ -2820,6 +2819,13 @@ impl FennecWindow {
                             )
                             .w_full(),
                         )
+                        .when(failed_long, |d| {
+                            let project = p.id.clone();
+                            d.child(secondary_button("retry-request-list", t("try_again"), false)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.refresh_request_list(project.clone(), cx);
+                                })))
+                        })
                     }),
                     ),
             )

@@ -150,6 +150,14 @@ Operations (`op`):
 
 Who measures what today:
 
+Mac/Desktop and CLI board reads share the daemon's operation recorder.
+`threads_load` includes each request-index page and incremental changes read,
+as well as the legacy list; counts are requests, not list openings. Board faults
+retain timeout, cancellation, network and decoding causes; an unavailable
+channel without a more specific cause is `unavailable`. Unknown errors still
+use `unknown`. Payload JSON validation happens in the daemon; client-specific
+model decoding after a successful reply is outside this measurement.
+
 | Client | Operations and events |
 | --- | --- |
 | Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang` |

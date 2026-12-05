@@ -85,8 +85,8 @@ impl FennecWindow {
         self.refresh_request_list_with(project, true, cx);
     }
 
-    /// FEN-549: a failed read is tried again by itself, sooner first (no
-    /// Retry button). The board's own refresh only reads again when the board
+    /// FEN-549: a failed read is tried again by itself, sooner first.
+    /// The board's own refresh only reads again when the board
     /// changes, so a quiet board would otherwise keep the failure. Skipped when
     /// a newer read started, the read recovered, or another project is shown.
     fn retry_request_list(&mut self, project: String, generation: u64, cx: &mut Context<Self>) {
