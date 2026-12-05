@@ -2,6 +2,8 @@ import { readFile, writeFile, rename, mkdir, rm, readdir } from "node:fs/promise
 import { rmSync, readFileSync, statSync, existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname, basename } from "node:path";
+import { request as httpsRequest } from "node:https";
+import { randomBytes } from "node:crypto";
 const args = process.argv.slice(2);
 const action = args.find(value => !value.startsWith("-")) || "read";
 const flag = (name: string, fallback = "") => { const index = args.indexOf("--" + name); return index < 0 ? fallback : args[index + 1] || fallback; };
@@ -59,23 +61,41 @@ async function browserPage(url:string, operation:(evalJS:(source:string)=>Promis
     return await operation(evalJS,cdp,session);
   } finally {if(target)await cdp.call("Target.closeTarget",{targetId:target}).catch(()=>{});cdp.close();}
 }
+// Discord Web host the personal DM monitor uses: --web-host, DISCORD_WEB_HOST, or ~/.fen/discord/web-host; each official host keeps its own sign-in.
+const WEB_HOSTS=["discord.com","ptb.discord.com","canary.discord.com"];
+async function webHost(){
+  const host=(flag("web-host")||process.env.DISCORD_WEB_HOST||await text(join(home,".fen/discord/web-host")).catch(()=>"")||"discord.com").trim();
+  if(!WEB_HOSTS.includes(host))throw Error("Unsupported Discord web host "+host);return host;
+}
+// HTTP status of one web gateway handshake as a page on host sends it (101 = accepted, 403 = Cloudflare refused this egress IP for that Origin), 0 if unknown.
+function gatewayStatus(host:string):Promise<number>{
+  return new Promise(resolve=>{let done=false;const finish=(code:number)=>{if(!done){done=true;resolve(code);}};
+    const req=httpsRequest({host:"gateway.discord.gg",path:"/?encoding=json&v=9",headers:{Connection:"Upgrade",Upgrade:"websocket","Sec-WebSocket-Version":"13","Sec-WebSocket-Key":randomBytes(16).toString("base64"),Origin:"https://"+host},timeout:10000});
+    req.on("upgrade",(_res,socket)=>{socket.destroy();finish(101);});
+    req.on("response",res=>{res.resume();finish(res.statusCode||0);req.destroy();});
+    req.on("timeout",()=>{req.destroy();finish(0);});req.on("error",()=>finish(0));req.end();});
+}
+const gatewayRefused=(host:string,tab:string)=>Error("Discord Web gateway refused for this host (Cloudflare HTTP 403 for Origin https://"+host+"); "+tab+"; checkpoint unchanged");
 // The personal DM monitor keeps one connected Discord tab between runs (same ledger as the former Go web-poll) and switches DMs inside the app.
 // Every page load opens a new gateway session; after a fresh tab plus a reload per DM every 5 min, Cloudflare answered this host's
 // web gateway handshakes (Origin https://discord.com) with 403, while already-connected tabs kept working (FEN-945).
-async function keptDiscordPage(operation:(evalJS:(source:string)=>Promise<any>, fresh:boolean, drop:()=>Promise<void>)=>Promise<any>) {
+// The block outlived that fix: when Chrome restarted and the kept tab was gone, every new tab hung on Discord's connecting screen (FEN-1003).
+// While the handshake is refused, a new tab cannot connect, so none is opened, and a kept tab is left to reconnect by itself.
+async function keptDiscordPage(host:string, operation:(evalJS:(source:string)=>Promise<any>, fresh:boolean, drop:()=>Promise<void>)=>Promise<any>) {
   const ledger=join(home,".fen/discord/web-poll-tab"),created=ledger+".created";
   const cdp=new CDP(await endpoint());await cdp.ready();
   try {
     const {targetInfos}=await cdp.call("Target.getTargets");
     let target=(await text(ledger).catch(()=>"")).trim();const owned=(await text(created).catch(()=>"")).trim();
     // Only a tab this monitor created is reused or closed; other Discord tabs may be the person's or the send tool's.
-    const fresh=!(target&&target===owned&&targetInfos.some((info:any)=>info.targetId===target&&info.type==="page"&&/^https:\/\/discord\.com\//.test(info.url)));
+    const fresh=!(target&&target===owned&&targetInfos.some((info:any)=>info.targetId===target&&info.type==="page"&&info.url.startsWith("https://"+host+"/")));
+    if(fresh&&await gatewayStatus(host)===403)throw gatewayRefused(host,"no new tab opened");
     if(fresh){target=(await cdp.call("Target.createTarget",{url:"about:blank",background:true})).targetId;await atomic(created,target+"\n");await atomic(ledger,target+"\n");}
     const session=(await cdp.call("Target.attachToTarget",{targetId:target,flatten:true})).sessionId;
     const drop=async()=>{await cdp.call("Target.closeTarget",{targetId:target}).catch(()=>{});await rm(ledger,{force:true});await rm(created,{force:true});};
     try {
       const evalJS=async(source:string)=>{const reply=await cdp.call("Runtime.evaluate",{expression:source,awaitPromise:true,returnByValue:true},session);if(reply.exceptionDetails)throw Error("Browser page operation failed");return reply.result?.value;};
-      if(fresh){await cdp.call("Page.navigate",{url:"https://discord.com/channels/@me"},session);for(let attempt=0;attempt<40;attempt++){await Bun.sleep(500);if(await evalJS("document.readyState === 'complete' && location.href !== 'about:blank'"))break;}}
+      if(fresh){await cdp.call("Page.navigate",{url:"https://"+host+"/channels/@me"},session);for(let attempt=0;attempt<40;attempt++){await Bun.sleep(500);if(await evalJS("document.readyState === 'complete' && location.href !== 'about:blank'"))break;}}
       return await operation(evalJS,fresh,drop);
     } finally {await cdp.call("Target.detachFromTarget",{sessionId:session}).catch(()=>{});}
   } finally {cdp.close();}
@@ -166,11 +186,12 @@ async function pollDiscordWeb(){
     const started=Date.now(),seen=new Set<string>(state.seen_ids),sent=new Set<string>();
     const receipts=process.env.DISCORD_SEND_RECEIPTS||join(home,".fen/discord/web-send-receipts");
     try{for(const name of await readdir(receipts)){if(!name.endsWith(".json"))continue;const value=await config(join(receipts,name));if(value.result?.status==="sent")sent.add(value.result.message_id);}}catch(error:any){if(error.code!=="ENOENT")throw error;}
-    return keptDiscordPage(async(evalJS,fresh,drop)=>{
+    const host=await webHost();
+    return keptDiscordPage(host,async(evalJS,fresh,drop)=>{
       let identity:any;
       for(let attempt=0;attempt<30;attempt++){identity=await evalJS(discordInspectJS);if(identity.logged_out)throw Error("Discord browser requires sign-in");if(identity.has_app&&identity.self_id&&identity.dm_count)break;await Bun.sleep(1000);}
       // No account ID means Discord Web never connected (e.g. gateway handshake refused), not a different account.
-      if(!identity.self_id||!identity.dm_count){if(!fresh)await drop();throw Error("Discord Web did not connect (account not identified"+(fresh?" in a new tab":"; kept tab replaced next run")+"); checkpoint unchanged");}
+      if(!identity.self_id||!identity.dm_count){if(await gatewayStatus(host)===403)throw gatewayRefused(host,"tab kept to reconnect");if(!fresh)await drop();throw Error("Discord Web did not connect (account not identified"+(fresh?" in a new tab":"; kept tab replaced next run")+"); checkpoint unchanged");}
       if(!state.identity.endsWith(":"+identity.self_id))throw Error("Discord account identity mismatch; checkpoint unchanged");
       const listed=await evalJS(discordListJS);const candidates=[...listed.filter((dm:any)=>dm.unread),...listed.filter((dm:any)=>!dm.unread)].slice(0,Number(flag("max-dms","5")));
       let messagesRead=0;const ids:string[]=[];
