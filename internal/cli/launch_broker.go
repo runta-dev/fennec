@@ -183,6 +183,11 @@ func serveLaunchBroker(ctx context.Context, home string, configuration func() br
 		shared.Changes = config.Network.Changes
 	}
 	channel := &terminalChannel{ctx: ctx, network: config.Network, shared: shared, home: home, runtimeID: config.RuntimeID}
+	if invalidator, ok := computer.(interface{ InvalidateSSHCache(string) }); ok {
+		invalidate := func() { invalidator.InvalidateSSHCache(config.RuntimeID) }
+		shared.OnAuthError = invalidate
+		channel.onAuthError = invalidate
+	}
 	channel.connect = func(operation context.Context) (*ssh.Client, error) {
 		return computer.Reconnect(operation, config.RuntimeID)
 	}

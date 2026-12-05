@@ -36,6 +36,16 @@ func (c *Client) PrepareSSH(ctx context.Context, id, directory string) (*SSHConn
 }
 
 func (c *Client) PrepareOwnedSSH(ctx context.Context, id, directory string) (*SSHConnectionConfig, error) {
+	if cached := verifiedSSHCache.get(c.Endpoint, c.Token, id, directory, true, !c.NoSSHNoDelay); cached != nil {
+		return cached, nil
+	}
+	return c.prepareSSH(ctx, id, directory, true)
+}
+
+// RefreshOwnedSSH invalidates any cached SSH keys, host key, and ownership
+// identity for id and re-fetches them from the Runta API.
+func (c *Client) RefreshOwnedSSH(ctx context.Context, id, directory string) (*SSHConnectionConfig, error) {
+	c.InvalidateSSHCache(id, directory)
 	return c.prepareSSH(ctx, id, directory, true)
 }
 
@@ -203,7 +213,9 @@ func (c *Client) prepareSSH(ctx context.Context, id, directory string, owned boo
 		return nil, err
 	}
 	config := &ssh.ClientConfig{User: id, Auth: []ssh.AuthMethod{ssh.PublicKeys(signer)}, HostKeyCallback: ssh.FixedHostKey(hostKey), Timeout: 20 * time.Second}
-	return &SSHConnectionConfig{Address: address, Config: config, HostKey: hostKey, ClientKey: signer.PublicKey(), NoDelay: !c.NoSSHNoDelay}, nil
+	prepared := &SSHConnectionConfig{Address: address, Config: config, HostKey: hostKey, ClientKey: signer.PublicKey(), NoDelay: !c.NoSSHNoDelay}
+	verifiedSSHCache.put(c.Endpoint, c.Token, id, directory, prepared, owned)
+	return prepared, nil
 }
 
 func (c *Client) Connect(ctx context.Context, id, directory string) (*ssh.Client, error) {
@@ -215,16 +227,38 @@ func (c *Client) Connect(ctx context.Context, id, directory string) (*ssh.Client
 	return connectPreparedSSH(ctx, cached, func(ctx context.Context) (*SSHConnectionConfig, error) { return c.PrepareSSH(ctx, id, directory) }, dialPreparedSSH)
 }
 
-// ConnectOwned verifies current account/runtime ownership before returning a
-// replacement for the daemon's single resident SSH connection.
+// ConnectOwned reuses cached SSH keys, host key, and ownership identity for the
+// daemon's single resident SSH connection, re-fetching from Runta only on cache
+// miss or SSH authentication/host-key failure.
 func (c *Client) ConnectOwned(ctx context.Context, id, directory string) (*ssh.Client, error) {
+	dial := c.retainedSSHDialer(directory)
+	if verified := verifiedSSHCache.get(c.Endpoint, c.Token, id, directory, true, !c.NoSSHNoDelay); verified != nil {
+		return connectCachedSSH(ctx, verified, func(ctx context.Context) (*SSHConnectionConfig, error) {
+			return c.RefreshOwnedSSH(ctx, id, directory)
+		}, dial)
+	}
 	cached := cachedSSHConfig(c.Endpoint, id, directory)
 	if cached != nil {
 		cached.NoDelay = !c.NoSSHNoDelay
 	}
 	return connectPreparedSSH(ctx, cached, func(ctx context.Context) (*SSHConnectionConfig, error) {
 		return c.PrepareOwnedSSH(ctx, id, directory)
-	}, c.retainedSSHDialer(directory))
+	}, dial)
+}
+
+func connectCachedSSH(ctx context.Context, verified *SSHConnectionConfig, refresh func(context.Context) (*SSHConnectionConfig, error), dial func(context.Context, *SSHConnectionConfig) (*ssh.Client, error)) (*ssh.Client, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	client, err := dial(ctx, verified)
+	if err == nil || !IsSSHAuthError(err) {
+		return client, err
+	}
+	fresh, prepErr := refresh(ctx)
+	if prepErr != nil {
+		return nil, prepErr
+	}
+	return dial(ctx, fresh)
 }
 
 // ConnectResolved overlaps only a cached, pinned authentication handshake with
@@ -241,9 +275,13 @@ func (c *Client) ConnectResolved(ctx context.Context, hint, directory string, re
 		if cached != nil {
 			readHint = hint
 		}
-		return resolvePreparedSSH(ctx, readHint, resolve, func(ctx context.Context, id string, verify func() error) (*SSHConnectionConfig, error) {
+		prepared, err := resolvePreparedSSH(ctx, readHint, resolve, func(ctx context.Context, id string, verify func() error) (*SSHConnectionConfig, error) {
 			return c.prepareSSH(ctx, id, directory, false, verify)
 		})
+		if err == nil && prepared != nil && prepared.Config != nil && prepared.Config.User != "" {
+			verifiedSSHCache.put(c.Endpoint, c.Token, prepared.Config.User, directory, prepared, true)
+		}
+		return prepared, err
 	}, c.retainedSSHDialer(directory))
 }
 

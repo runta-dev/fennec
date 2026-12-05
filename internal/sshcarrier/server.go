@@ -153,6 +153,7 @@ func (s *server) lease(raw net.Conn) {
 	go func() { local.Wait(); cancel() }()
 	upstream, err := s.connection(ctx)
 	if err != nil {
+		rejectPendingChannel(ctx, channels, err)
 		return
 	}
 	s.mu.Lock()
@@ -376,4 +377,20 @@ func bridge(a ssh.Channel, ar <-chan *ssh.Request, b ssh.Channel, br <-chan *ssh
 	requestReply.Unlock()
 	b.Close()
 	workers.Wait()
+}
+
+// rejectPendingChannel surfaces an upstream dial error (such as an SSH auth or
+// host-key failure) to a local client waiting to open its first channel before
+// closing the lease, without delaying idle leases.
+func rejectPendingChannel(ctx context.Context, channels <-chan ssh.NewChannel, err error) {
+	timer := time.NewTimer(50 * time.Millisecond)
+	defer timer.Stop()
+	select {
+	case incoming, ok := <-channels:
+		if ok {
+			_ = incoming.Reject(ssh.ConnectionFailed, err.Error())
+		}
+	case <-timer.C:
+	case <-ctx.Done():
+	}
 }

@@ -160,6 +160,10 @@ func (c runtaComputer) Reconnect(ctx context.Context, id string) (*ssh.Client, e
 	return c.client.ConnectOwned(ctx, id, c.Directory())
 }
 
+func (c runtaComputer) InvalidateSSHCache(id string) {
+	c.client.InvalidateSSHCache(id, c.Directory())
+}
+
 // selfHostedComputer is a paired BYOC computer. It is never allocated,
 // started or deleted by Fennec; its owner manages its lifecycle.
 type selfHostedComputer struct {
