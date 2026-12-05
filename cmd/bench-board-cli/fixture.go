@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,14 +139,15 @@ func fixture(args []string) error {
 	if err := s.Recover(); err != nil {
 		return err
 	}
-	// What earlier commands leave behind on a board in use: every project's
-	// thread mirror and, from builds that keep one, its derived digest.
+	// What earlier agent commands leave behind on a board in use: every
+	// project's thread mirror and, from builds that keep one, its derived
+	// digest.
 	all, err := s.Projects()
 	if err != nil {
 		return err
 	}
 	for _, p := range all {
-		if err := s.MirrorThreads(p.ID); err != nil {
+		if err := board.AgentCommand(*home, []string{"threads", p.ID}, strings.NewReader(""), io.Discard); err != nil {
 			return err
 		}
 	}
