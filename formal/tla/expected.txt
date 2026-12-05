@@ -1,0 +1,20 @@
+# Expected TLC outcome for every model: "<config> holds" or
+# "<config> violates <Invariant>". scripts/check-invariants.sh tla fails when
+# an outcome changes; update docs/invariants/README.md with it.
+BoardReplication_production holds
+BoardReplication_production_seen violates SeenNotAhead
+BoardReplication_production_loss violates AckedIsStored
+BoardReplication_production_converge violates ConvergedWhenDrained
+BoardReplication_plain violates AcceptedClaimWins
+BoardReplication_restamp holds
+BoardReplication_restamp_nofilter holds
+BoardReplication_lww holds
+PrimaryHandoff_takeover violates AtMostOneStart
+PrimaryHandoff_skew violates AtMostOneStart
+PrimaryHandoff_primary violates AtMostOnePrimary
+PrimaryHandoff_rundevice holds
+RunStart_production holds
+RunStart_crash violates AtMostOneStart
+RunStart_reconcile_fails violates AtMostOneStart
+RunStart_three_callers_lock violates MutualExclusion
+RunStart_three_callers_start holds
