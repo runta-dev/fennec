@@ -130,7 +130,7 @@ Analytics Engine dataset, and analysis-sharing switch described here.
 | `error` | Kind of error, when it did not work | `timeout`, `network`, `canceled`, `auth`, `billing`, `rate_limited`, `http_4xx`, `http_5xx`, `remote_command`, `disk`, `not_found`, `conflict`, `quota`, `provider`, `no_model`, `decode` (an answer that could not be read), `unavailable` (the cloud computer could not be reached, not a timeout or network error), `invalid` (the request was refused before it was sent), `unknown` |
 | `status` | HTTP status code, when the operation is a single request | number |
 | `route` | Kind of request, for `op` = `request` | `sign_in`, `account`, `runtime`, `projects`, `threads`, `messages`, `send`, `computer` |
-| `first` | For `project_create`: whether this was the first project created on this install | `true`, `false` |
+| `first` | For `project_create`: whether this was the first project created on this install; for `owner_reply_persisted`: whether this was the run's first saved reply | `true`, `false` |
 | `attempts` | For `preparation`: how many passes it took | number |
 | `method` | For `login`: how you signed in | `apple`, `google`, `github`, `email`, `browser` |
 | `step` | Sub-classification for some operations: `update_download` last stage; `channel_open_fresh` and `project_switch_fresh` cache status (`cache_hit` or `cache_miss`) | see `enums.step` |
