@@ -55,7 +55,7 @@ final class ChatWidthUITests: XCTestCase {
     /// FEN-108, so the conversation opens directly.
     private func openChat() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments += ["-PreviewSignedIn", "YES", "-PreviewWorkspaceSession", "s8", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launchArguments += ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewWorkspaceSession", "s8", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
         return app
     }

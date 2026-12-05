@@ -499,6 +499,9 @@ struct SessionSummary: Codable {
     var activity: String?
     var status_ms: Int64?
     var created_ms: Int64?
+    /// The project and request this session works on; nil for one started on its own.
+    var project: String?
+    var request: Int?
 }
 
 /// transcript.Item from internal/transcript.
@@ -682,6 +685,8 @@ extension SessionStore {
             session.activity = row.activity
             session.statusSince = row.status_ms.map { Date(timeIntervalSince1970: TimeInterval($0) / 1000) }
             if let created = row.created_ms { session.createdAt = Date(timeIntervalSince1970: TimeInterval(created) / 1000) }
+            session.boardProject = row.project
+            session.boardRequest = row.request
             // Seen working, or done after the message: the real state takes over.
             if let sent = awaitingWork[row.session_id], state == .working || (session.statusSince ?? .distantPast) > sent {
                 awaitingWork[row.session_id] = nil

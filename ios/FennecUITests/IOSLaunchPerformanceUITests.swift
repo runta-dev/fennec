@@ -108,7 +108,7 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
     }
 
     private func baseLaunchArguments(signedOut: Bool) -> [String] {
-        var args = ["-PerfRealisticScale", "YES", "-appLanguage", "en-US"]
+        var args = ["-homeMode", "tasks", "-PerfRealisticScale", "YES", "-appLanguage", "en-US"]
         let env = ProcessInfo.processInfo.environment
         let fixturePath = env["FENNEC_IOS_PERF_FIXTURE"] ?? Self.defaultFixturePath
         if FileManager.default.fileExists(atPath: fixturePath) {

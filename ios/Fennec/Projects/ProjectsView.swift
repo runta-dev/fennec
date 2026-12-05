@@ -37,8 +37,8 @@ struct ProjectDestinations: ViewModifier {
     }
 }
 
-/// 18 Home: the open project's requests grouped like the desktop board. The
-/// app's only list: sessions are opened from a thread (FEN-108).
+/// 18 Home: the cloud computer's live sessions, or (homeMode "tasks") a
+/// project's requests grouped like the desktop board.
 struct ProjectsView: View {
     @Environment(ProjectStore.self) private var projectStore
     @Environment(SessionStore.self) private var store
@@ -52,6 +52,12 @@ struct ProjectsView: View {
     /// Picking one in a project leaves the other projects' picks alone.
     @AppStorage("newRequestAgentByProject") private var newRequestAgentByProject = ""
     @State private var creatingProject = false
+    /// What home shows: "sessions" (every live session, the default, with a
+    /// plain title) or "tasks" (the selected project's requests, with the
+    /// project menu). Only a launch argument picks tasks: UI tests pass
+    /// -homeMode tasks.
+    @AppStorage("homeMode") private var homeMode = "sessions"
+    private var showingSessions: Bool { homeMode != "tasks" }
     @State private var linking: BoardRequest?
     @State private var refreshTick = 0
     /// FEN-764: the board has been unreachable for `LoadFailure.after`.
@@ -67,23 +73,36 @@ struct ProjectsView: View {
     var body: some View {
         NavigationStack(path: $path) {
             Group {
-                // FEN-764: reads that fail keep the skeleton while they are
-                // tried again; only after `LoadFailure.after` does the page
-                // say so.
-                switch projectStore.homeState {
-                case .empty: loadFailure
-                case .failed: if unavailableLong { LoadFailedView() } else { ListSkeleton() }
-                case .loading: ListSkeleton()
-                case .ready:
-                    if let project = projectStore.selected {
-                        if projectStore.requests[project.id] != nil { list(project) }
-                        else if projectStore.unavailable && unavailableLong { LoadFailedView() }
-                        else { ListSkeleton() }
+                if showingSessions {
+                    if store.loaded { SessionsList(path: $path) } else { ListSkeleton() }
+                } else {
+                    // FEN-764: reads that fail keep the skeleton while they are
+                    // tried again; only after `LoadFailure.after` does the page
+                    // say so.
+                    switch projectStore.homeState {
+                    case .empty: loadFailure
+                    case .failed: if unavailableLong { LoadFailedView() } else { ListSkeleton() }
+                    case .loading: ListSkeleton()
+                    case .ready:
+                        if let project = projectStore.selected {
+                            if projectStore.requests[project.id] != nil { list(project) }
+                            else if projectStore.unavailable && unavailableLong { LoadFailedView() }
+                            else { ListSkeleton() }
+                        }
                     }
                 }
             }
             .pageBackground()
-            .refreshable { await projectStore.refresh() }
+            .refreshable { if showingSessions { await store.refresh() } else { await projectStore.refresh() } }
+            .task(id: "\(showingSessions)/\(path.isEmpty)/\(scenePhase == .active)") {
+                // The sessions home reads the list, and each changed session's
+                // latest line, every 4 seconds while it is on screen.
+                guard showingSessions, path.isEmpty, scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    await store.refresh()
+                    try? await Task.sleep(for: .seconds(4))
+                }
+            }
             .task(id: "\(refreshTick)/\(projectStore.selected?.id ?? "")") {
                 do { try await Task.sleep(for: .seconds(10)) } catch { return }
                 if projectStore.homeState == .loading || projectStore.selected.map({ projectStore.requests[$0.id] == nil }) == true {
@@ -163,7 +182,7 @@ struct ProjectsView: View {
                     }
                     .accessibilityLabel(L10n.text("ui.account"))
                 }
-                ToolbarItem(placement: .principal) { projectMenu }
+                ToolbarItem(placement: .principal) { if showingSessions { sessionsTitle } else { projectMenu } }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 16) {
                         Button { searching = true } label: { Image(systemName: "magnifyingglass").regularIconWeight() }
@@ -232,15 +251,26 @@ struct ProjectsView: View {
         }
     }
 
-    /// Bottom bar within thumb reach (FEN-184): the agent picker on the left
-    /// (switching agents is rare), + on the right opens the picked agent's
-    /// blank page in one tap. Search moved to the top right.
+    /// Bottom bar within thumb reach (FEN-184): one + button. Tapping it
+    /// lists the agents ready on the cloud computer (FEN-110, FEN-73), each
+    /// with its own mark and none checked; picking one opens its blank page.
     private var bottomBar: some View {
-        HStack(spacing: 12) {
-            agentPicker
+        HStack {
             Spacer(minLength: 0)
-            Button {
-                if let project = projectStore.selected, let agent = currentAgent { path.append(.newRequest(project.id, agent)) }
+            Menu {
+                let agents = store.newSessionAgents
+                ForEach(agents) { agent in
+                    Button {
+                        pickAgent(agent)
+                        if let project = projectStore.selected { path.append(.newRequest(project.id, agent)) }
+                    } label: {
+                        Label { Text(agent.displayName) } icon: { AgentIcon(agent: agent, size: 20) }
+                    }
+                    .accessibilityIdentifier("new-request-agent-\(agent.rawValue)")
+                }
+                if agents.isEmpty {
+                    Text(L10n.text("ios.no_cloud_agents"))
+                }
             } label: {
                 Image(systemName: "plus").font(.system(size: 22, weight: .medium))
                     .foregroundStyle(Theme.fg)
@@ -249,7 +279,7 @@ struct ProjectsView: View {
             }
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: Circle())
-            .disabled(projectStore.selected == nil || currentAgent == nil)
+            .disabled(projectStore.selected == nil)
             .accessibilityLabel(L10n.text("desktop.new_request"))
             .accessibilityIdentifier("new-request")
         }
@@ -257,41 +287,16 @@ struct ProjectsView: View {
         .padding(.bottom, 4)
     }
 
-    /// Tapping it pops up the agents ready on the cloud computer (FEN-110,
-    /// FEN-73); the pick is remembered for the next + in this project.
-    private var agentPicker: some View {
-        Menu {
-            let agents = store.newSessionAgents
-            ForEach(agents) { agent in
-                Button { pickAgent(agent) } label: {
-                    if agent == currentAgent { Label(agent.displayName, systemImage: "checkmark") }
-                    else { Label { Text(agent.displayName) } icon: { AgentIcon(agent: agent, size: 20) } }
-                }
-                .accessibilityIdentifier("new-request-agent-\(agent.rawValue)")
-            }
-            if agents.isEmpty {
-                Text(L10n.text("ios.no_cloud_agents"))
-            }
-        } label: {
-            HStack(spacing: 8) {
-                if let agent = currentAgent {
-                    AgentIcon(agent: agent, size: 22)
-                    Text(agent.displayName).lineLimit(1)
-                } else {
-                    Text(L10n.text("ios.no_cloud_agents")).lineLimit(1)
-                }
-                Image(systemName: "chevron.up.chevron.down").regularIconWeight().font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.fg3)
-            }
-            .font(.system(size: 16, weight: .medium))
-            .foregroundStyle(Theme.fg)
-            .padding(.horizontal, 16)
-            .frame(height: 50)
-            .contentShape(Capsule())
+    /// The sessions home's title: no menu, since projects, New project and
+    /// Usages are not offered on the phone's sessions home.
+    private var sessionsTitle: some View {
+        VStack(spacing: 0) {
+            Text(L10n.text("ui.sessions")).font(.system(size: 15, weight: .semibold))
+            Text(sessionsSummary).font(.system(size: 11)).foregroundStyle(Theme.fg3).monospacedDigit()
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Capsule())
-        .accessibilityIdentifier("agent-picker")
+        .foregroundStyle(Theme.fg)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home-title")
     }
 
     // MARK: Project menu (19)
@@ -299,27 +304,41 @@ struct ProjectsView: View {
     private var projectMenu: some View {
         Menu {
             Section {
+                Button { homeMode = "sessions" } label: {
+                    if showingSessions { Label(L10n.text("ui.sessions"), systemImage: "checkmark") }
+                    else { Text(L10n.text("ui.sessions")) }
+                    Text(sessionsSummary)
+                }
+                .accessibilityIdentifier("home-sessions")
+            }
+            Section {
                 ForEach(projectStore.projects) { project in
-                    Button { projectStore.selectedID = project.id; Task { await projectStore.refresh() } } label: {
-                        if project.id == projectStore.selected?.id { Label(project.name, systemImage: "checkmark") }
+                    Button {
+                        homeMode = "tasks"
+                        projectStore.selectedID = project.id
+                        Task { await projectStore.refresh() }
+                    } label: {
+                        if !showingSessions, project.id == projectStore.selected?.id { Label(project.name, systemImage: "checkmark") }
                         else { Text(project.name) }
                         Text(projectSummary(project))
                     }
                 }
                 Button(L10n.text("desktop.new_project"), systemImage: "plus") { creatingProject = true }
             }
-            if projectStore.selected != nil {
-                Section {
-                    Button(L10n.text("desktop.usages"), systemImage: "gauge.with.needle") { path.append(.usages) }
-                }
+            Section {
+                Button(L10n.text("desktop.usages"), systemImage: "gauge.with.needle") { path.append(.usages) }
             }
         } label: {
             VStack(spacing: 0) {
                 HStack(spacing: 3) {
-                    Text(projectStore.selected?.name ?? L10n.text("ios.projects")).font(.system(size: 15, weight: .semibold))
+                    Text(showingSessions ? L10n.text("ui.sessions") : projectStore.selected?.name ?? L10n.text("ios.projects"))
+                        .font(.system(size: 15, weight: .semibold))
                     Image(systemName: "chevron.down").regularIconWeight().font(.system(size: 10, weight: .semibold))
                 }
-                if let project = projectStore.selected {
+                if showingSessions {
+                    Text(sessionsSummary)
+                        .font(.system(size: 11)).foregroundStyle(Theme.fg3).monospacedDigit()
+                } else if let project = projectStore.selected {
                     Text(projectSummary(project))
                         .font(.system(size: 11)).foregroundStyle(Theme.fg3).monospacedDigit()
                 }
@@ -327,6 +346,11 @@ struct ProjectsView: View {
             .foregroundStyle(Theme.fg)
         }
         .accessibilityIdentifier("project-menu")
+    }
+
+    /// "2 in progress": the live sessions working now.
+    private var sessionsSummary: String {
+        L10n.text("desktop.in_progress", values: ["n": String(store.sessions.filter { $0.state == .working }.count)])
     }
 
     private func projectSummary(_ project: BoardProject) -> String {

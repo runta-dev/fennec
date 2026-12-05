@@ -8,7 +8,7 @@ final class ScreenTourUITests: XCTestCase {
 
     func testMessageNotificationSoundTogglePersists() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "zh-CN"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "zh-CN"]
         app.launch()
         let account = app.buttons["账户"]
         XCTAssertTrue(account.waitForExistence(timeout: 10))
@@ -45,7 +45,7 @@ final class ScreenTourUITests: XCTestCase {
 
     func testSettingsSegmentsLanguageAndPersistence() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
         XCTAssertTrue(app.buttons["Account"].waitForExistence(timeout: 10))
         app.buttons["Account"].tap()
@@ -65,7 +65,7 @@ final class ScreenTourUITests: XCTestCase {
         shot.lifetime = .keepAlways
         add(shot)
         app.terminate()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production"]
         app.launch()
         XCTAssertTrue(app.buttons["账户"].waitForExistence(timeout: 10))
         app.buttons["账户"].tap()
@@ -81,7 +81,7 @@ final class ScreenTourUITests: XCTestCase {
     /// sends with the keyboard's Send key.
     func testChatKeyboardSendKeySendsMessage() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
         app.openLiveSession(request: 121)
         XCTAssertEqual(app.sheets.count, 0)
@@ -106,7 +106,7 @@ final class ScreenTourUITests: XCTestCase {
 
     func testSendingWhileWorkingClearsComposer() {
         let app = XCUIApplication()
-        app.launchArguments += ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launchArguments += ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
         // "Fennec iOS mockups", working on request 121.
         app.openLiveSession(request: 121)
@@ -136,7 +136,7 @@ final class ScreenTourUITests: XCTestCase {
 
     func testDraftSurvivesNavigationAndRelaunchAboveKeyboard() {
         let app = XCUIApplication()
-        app.launchArguments += ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launchArguments += ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
         // The session behind request 121's live card ("Fennec iOS mockups").
         app.openLiveSession(request: 121)
@@ -163,7 +163,7 @@ final class ScreenTourUITests: XCTestCase {
 
     func testTour() throws {
         let app = XCUIApplication()
-        app.launchArguments += ["-RuntaEnvironment", "integration"]
+        app.launchArguments += ["-homeMode", "tasks", "-RuntaEnvironment", "integration"]
         app.launch()
         let account = app.buttons.matching(NSPredicate(format: "label == 'Account'")).firstMatch
         try XCTSkipUnless(app.staticTexts["Idle"].waitForExistence(timeout: 20), "not signed in")

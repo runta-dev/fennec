@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -732,10 +733,11 @@ func (s *Sessions) List() (out0 string, err error) {
 	// Herdr's own line about what the agent is doing, and since when.
 	var listing struct {
 		Terminals []struct {
-			Address   string          `json:"address"`
-			Status    json.RawMessage `json:"status"`
-			StatusMS  int64           `json:"status_ms"`
-			CreatedMS int64           `json:"created_ms"`
+			Address   string            `json:"address"`
+			Status    json.RawMessage   `json:"status"`
+			StatusMS  int64             `json:"status_ms"`
+			CreatedMS int64             `json:"created_ms"`
+			Labels    map[string]string `json:"labels"`
 		} `json:"terminals"`
 	}
 	json.Unmarshal(raw, &listing)
@@ -744,6 +746,10 @@ func (s *Sessions) List() (out0 string, err error) {
 		Activity  string `json:"activity,omitempty"`
 		StatusMS  int64  `json:"status_ms,omitempty"`
 		CreatedMS int64  `json:"created_ms,omitempty"`
+		// The project and request a request's session works on; empty for a
+		// session started on its own (fen launch, the Mac's terminals).
+		Project string `json:"project,omitempty"`
+		Request int    `json:"request,omitempty"`
 	}
 	rows := make([]row, 0, len(sessions))
 	for _, session := range sessions {
@@ -757,6 +763,9 @@ func (s *Sessions) List() (out0 string, err error) {
 			}
 			json.Unmarshal(t.Status, &status)
 			r.Activity, r.StatusMS, r.CreatedMS = strings.TrimSpace(status.Msg), t.StatusMS, t.CreatedMS
+			if number, err := strconv.Atoi(t.Labels["fennec.request"]); err == nil && number > 0 && t.Labels["fennec.project"] != "" {
+				r.Project, r.Request = t.Labels["fennec.project"], number
+			}
 		}
 		rows = append(rows, r)
 	}

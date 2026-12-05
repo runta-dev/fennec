@@ -8,13 +8,12 @@ final class ProjectsUITests: XCTestCase {
 
     func testZCodeCanCreateARequest() {
         let app = launch()
-        XCTAssertTrue(app.buttons["agent-picker"].waitForExistence(timeout: 10))
-        app.buttons["agent-picker"].tap()
+        XCTAssertTrue(app.buttons["new-request"].waitForExistence(timeout: 10))
+        app.buttons["new-request"].tap()
         let agent = app.buttons["new-request-agent-zcode"]
         XCTAssertTrue(agent.waitForExistence(timeout: 5))
         shot(app, "zcode-agent-picker")
         agent.tap()
-        app.buttons["new-request"].tap()
         XCTAssertTrue(app.buttons["send-request"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["ZCode"].firstMatch.exists)
         shot(app, "zcode-new-request")
@@ -24,7 +23,7 @@ final class ProjectsUITests: XCTestCase {
     /// and says so quietly (no button) only after 30 s.
     func testProjectFailureKeepsSkeletonThenSaysSo() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "failed", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewProjectsState", "failed", "-appLanguage", "en-US"]
         app.launch()
         let failed = app.descendants(matching: .any)["load-failed"]
         sleep(5)
@@ -36,7 +35,7 @@ final class ProjectsUITests: XCTestCase {
 
     func testEmptyProjectsEndsLoading() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "empty", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewProjectsState", "empty", "-appLanguage", "en-US"]
         app.launch()
         XCTAssertTrue(app.buttons["projects-retry"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Couldn’t load the list."].exists)
@@ -45,7 +44,7 @@ final class ProjectsUITests: XCTestCase {
 
     func testStalledProjectsStopsShowingSkeleton() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-PreviewProjectsState", "loading", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-PreviewProjectsState", "loading", "-appLanguage", "en-US"]
         app.launch()
         XCTAssertTrue(app.descendants(matching: .any)["load-failed"].waitForExistence(timeout: 60))
         shot(app, "projects-timeout")
@@ -53,7 +52,7 @@ final class ProjectsUITests: XCTestCase {
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
         return app
     }
@@ -99,6 +98,9 @@ final class ProjectsUITests: XCTestCase {
         shot(app, "18-projects-tab")
 
         app.buttons["new-request"].tap()
+        let pick = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'new-request-agent-'")).firstMatch
+        XCTAssertTrue(pick.waitForExistence(timeout: 5))
+        pick.tap()
         let text = app.textViews["new-request-text"]
         XCTAssertTrue(text.waitForExistence(timeout: 5))
         text.tap()
@@ -133,6 +135,22 @@ final class ProjectsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["Resume project"].exists)
         XCTAssertFalse(app.buttons["Reorder queued"].exists)
         shot(app, "19-project-menu")
+    }
+
+    /// Home opens on every live session, not a project's requests, under a
+    /// plain title with no project menu, and a session opens its chat.
+    func testHomeShowsLiveSessions() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-homeMode", "sessions", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
+        app.launch()
+        let session = app.descendants(matching: .any)["session-s1"].firstMatch
+        XCTAssertTrue(session.waitForExistence(timeout: 10), "home does not list live sessions")
+        XCTAssertFalse(app.descendants(matching: .any)["request-117"].firstMatch.exists, "the sessions home lists requests")
+        XCTAssertTrue(app.descendants(matching: .any)["home-title"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["project-menu"].exists, "the sessions home offers the project menu")
+        shot(app, "18-home-sessions")
+        session.tap()
+        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 5), "a session did not open its chat")
     }
 
     /// FEN-236: with the keyboard up, its rounded top corners show Fennec's
@@ -179,7 +197,7 @@ final class ProjectsUITests: XCTestCase {
     func testThreadHeaderShowsTheModel() {
         for (language, appearance) in [("en-US", "light"), ("en-US", "dark"), ("zh-CN", "light"), ("zh-CN", "dark")] {
             let app = XCUIApplication()
-            app.launchArguments = ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production",
+            app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production",
                                    "-appLanguage", language, "-appearance", appearance]
             app.launch()
             for (number, model) in [(125, "magpie/kimi-code/k3.1-pro"), (117, "claude-opus-5-5")] {
@@ -206,12 +224,11 @@ final class ProjectsUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         // The bottom-left picker chooses the agent; + opens its blank page
         // in one tap (FEN-184, was a + menu at the top right in FEN-110).
-        app.buttons["agent-picker"].tap()
+        app.buttons["new-request"].tap()
         let codex = app.buttons["new-request-agent-codex"]
         XCTAssertTrue(codex.waitForExistence(timeout: 5))
         shot(app, "32-new-request-agents")
         codex.tap()
-        app.buttons["new-request"].tap()
         XCTAssertTrue(app.buttons["send-request"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["empty-conversation"].exists)
         // The page can attach images (FEN-64).

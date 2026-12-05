@@ -5,7 +5,7 @@ final class AccountDeletionUITests: XCTestCase {
 
     func testAccountDeletionEntryAndConfirmationEnglishLight() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-appearance", "light"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-appLanguage", "en-US", "-appearance", "light"]
         app.launch()
 
         let accountButton = app.buttons["Account"].firstMatch
@@ -30,7 +30,7 @@ final class AccountDeletionUITests: XCTestCase {
 
     func testAccountDeletionEntryAndConfirmationChineseDark() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-appLanguage", "zh-CN", "-appearance", "dark"]
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-appLanguage", "zh-CN", "-appearance", "dark"]
         app.launch()
 
         let accountButton = app.buttons["\u{8d26}\u{6237}"].firstMatch

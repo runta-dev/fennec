@@ -219,21 +219,32 @@ window.renderProviders = value => {
     head.append(icon, identity, arrow);
     const detail = document.createElement('div');detail.className = 'provider-detail';detail.hidden = !expandedProviders.has(provider);
     for (const account of accounts) {
-      const title = document.createElement('div');title.className = 'provider-account';title.textContent = [account.account, account.plan].filter(Boolean).join(' · ') || account.name;detail.append(title);
+      // The head already says who is signed in: name the account here only
+      // when there are several to tell apart.
+      if (accounts.length > 1 || !managed[0]?.account) {
+        const title = document.createElement('div');title.className = 'provider-account';title.textContent = [account.account, providerPlanName(account.plan)].filter(Boolean).join(' · ') || account.name;detail.append(title);
+      }
       if (account.error || !(account.windows || []).length) {
         const message = document.createElement('p');message.className = 'runtime-note';message.textContent = translate(account.error ? '[[i18n:ui.provider_account_unavailable]]' : '[[i18n:ui.provider_unknown]]');detail.append(message);
       }
       for (const window of account.windows || []) {
         if (!Number.isFinite(window.left)) continue;
+        // One block per window: its name over when it renews, what is left
+        // on the right, and a thin meter of it underneath.
+        const left = Math.max(0, Math.min(100, window.left));
         const line = document.createElement('div');line.className = 'provider-window';
-        const label = document.createElement('span');label.textContent = window.name;
-        const amount = document.createElement('span');amount.textContent = remaining(window.left);line.append(label, amount);detail.append(line);
+        if (left < 15) line.classList.add('low');
+        const label = document.createElement('span');label.className = 'provider-window-name';label.textContent = window.name;
+        const amount = document.createElement('span');amount.className = 'provider-window-left';amount.textContent = remaining(window.left);line.append(label, amount);
         if (window.resets_at) {
           const date = new Date(window.resets_at);
           if (Number.isFinite(date.getTime()) && date.getFullYear() > 2000) {
-            const reset = document.createElement('div');reset.className = 'provider-reset';reset.textContent = translate('[[i18n:ui.provider_resets]]').replace('{time}', date.toLocaleString(language, {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}));detail.append(reset);
+            const reset = document.createElement('span');reset.className = 'provider-reset';reset.textContent = translate('[[i18n:ui.provider_resets]]').replace('{time}', date.toLocaleString(language, {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}));line.append(reset);
           }
         }
+        const meter = document.createElement('span');meter.className = 'provider-meter';
+        const fill = document.createElement('span');fill.style.width = left + '%';meter.append(fill);line.append(meter);
+        detail.append(line);
       }
     }
     appendProviderManagement(detail, provider);

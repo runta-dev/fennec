@@ -1253,6 +1253,10 @@
       "en-US": "1 session",
       "zh-CN": "1 个会话"
     },
+    "ios.provider": {
+      "en-US": "Provider",
+      "zh-CN": "提供方"
+    },
     "ios.sending": {
       "en-US": "Sending",
       "zh-CN": "正在发送"

@@ -8,7 +8,7 @@ final class LargeTextUITests: XCTestCase {
 
     func testThreadIconsAtLargestTextSize() {
         let app = XCUIApplication()
-        app.launchArguments = ["-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US",
+        app.launchArguments = ["-homeMode", "tasks", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
         app.launch()
         let reviewed = app.descendants(matching: .any)["request-117"].firstMatch

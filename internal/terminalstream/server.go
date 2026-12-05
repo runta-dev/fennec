@@ -104,12 +104,23 @@ func serveWithIdleTimeout(ctx context.Context, input io.Reader, output io.Writer
 	touch := serverLease(ctx, cancel, idleTimeout, func() {
 		diag.record("server", "idle_timeout", nil)
 	})
+	// Closing the streams on cancellation makes their pending read or write
+	// fail with a closed pipe. Record a cancelled parent first, so the close
+	// is not reported as the client's (the first recorded reason wins).
+	closeOnCancel := func(closer io.Closer) func() {
+		return func() {
+			if parentCtx.Err() != nil {
+				diag.record("signal", "context_canceled", parentCtx.Err())
+			}
+			closer.Close()
+		}
+	}
 	if closer, ok := input.(io.Closer); ok {
-		stop := context.AfterFunc(ctx, func() { closer.Close() })
+		stop := context.AfterFunc(ctx, closeOnCancel(closer))
 		defer stop()
 	}
 	if closer, ok := output.(io.Closer); ok {
-		stop := context.AfterFunc(ctx, func() { closer.Close() })
+		stop := context.AfterFunc(ctx, closeOnCancel(closer))
 		defer stop()
 	}
 	writes := newWriteScheduler(ctx)

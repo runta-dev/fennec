@@ -324,6 +324,10 @@ struct Session: Identifiable, Hashable {
     var transcriptItems: [TranscriptItem] = []
     var transcriptLoaded = false
     var transcriptError: String?
+    /// The board project and request number this session works on, from its
+    /// labels; nil for a session started on its own.
+    var boardProject: String?
+    var boardRequest: Int?
 
     var preview: String {
         if address != nil {
