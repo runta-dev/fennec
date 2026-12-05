@@ -54,6 +54,23 @@ final class AccountUsage {
         /// Out of credits: the cloud computer cannot run until the user picks a
         /// plan or adds credits.
         var outOfCredits: Bool { access_state == "restricted" && restriction_reason == "balance_exhausted" }
+
+        var hasAccessIssue: Bool { access_state == "past_due" || access_state == "restricted" }
+
+        var accountStatus: String? {
+            switch access_state {
+            case "past_due":
+                return L10n.text(restriction_reason == "payment_failed" ? "ios.billing_payment_failed_grace" : "ios.billing_past_due")
+            case "restricted":
+                switch restriction_reason {
+                case "payment_failed": return L10n.text("ios.billing_payment_failed_restricted")
+                case "manual": return L10n.text("ios.billing_manually_restricted")
+                case "balance_exhausted": return nil
+                default: return L10n.text("ios.billing_account_restricted")
+                }
+            default: return nil
+            }
+        }
     }
 
     struct PlanAllowance: Decodable, Hashable {
@@ -72,7 +89,7 @@ final class AccountUsage {
         if let data = json?.data(using: .utf8), let value = try? JSONDecoder().decode(Billing.self, from: data) {
             billing = value
             billingFailed = false
-        } else if billing == nil {
+        } else {
             billingFailed = true
         }
     }
@@ -223,6 +240,10 @@ struct BillingCard: View {
 
     private var planName: String? { Self.planName(billing?.plan) }
 
+    private var billingAvailable: Bool {
+        billing != nil && !failed && billing?.web_only != true && billing?.reauth_required != true
+    }
+
     static func planName(_ plan: String?) -> String? {
         switch plan {
         case "starter": L10n.text("ui.plan_starter")
@@ -233,7 +254,8 @@ struct BillingCard: View {
 
     /// "Renews on Dec 28", "Ends on Dec 28" or "Changes to Starter on Dec 28".
     private var planStatus: String? {
-        guard let text = billing?.plan_period_end,
+        guard billingAvailable, billing?.hasAccessIssue != true,
+              let text = billing?.plan_period_end,
               let date = ISO8601DateFormatter().date(from: text) else { return nil }
         let day = date.formatted(.dateTime.month(.abbreviated).day())
         if let next = Self.planName(billing?.plan_next) {
@@ -264,11 +286,22 @@ struct BillingCard: View {
                 Image(systemName: "creditcard").regularIconWeight().foregroundStyle(Theme.fg2).frame(width: 20)
                 Text(L10n.text("ios.billing")).font(.system(size: 15.5, weight: .medium))
                 Spacer(minLength: 8)
-                Text(planName ?? L10n.text("ui.pay_as_you_go")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.accent)
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(Theme.accent.opacity(0.12), in: Capsule())
+                if billingAvailable {
+                    Text(planName ?? L10n.text("ui.pay_as_you_go")).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .background(Theme.accent.opacity(0.12), in: Capsule())
+                }
             }
             .padding(.horizontal, 16).padding(.vertical, 13)
+            if billingAvailable, let status = billing?.accountStatus {
+                Divider().overlay(Theme.line)
+                Text(status)
+                    .font(.system(size: 14)).foregroundStyle(Theme.fg2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.vertical, 13)
+                    .accessibilityIdentifier("billing-account-status")
+            }
             if billing?.web_only == true || billing?.reauth_required == true || (failed && billing == nil) {
                 Divider().overlay(Theme.line)
                 Button(action: openDashboard) {
