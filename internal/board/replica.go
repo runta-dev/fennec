@@ -99,17 +99,11 @@ func (s Store) commit(path string, value any) error {
 			fields[key] = json.RawMessage("null")
 		}
 	}
-	state, err := s.replica()
+	journal, err := s.journalFor(object)
 	if err != nil {
 		return err
 	}
-	known := false
-	for _, event := range state.Events {
-		if event.Object == object {
-			known = true
-			break
-		}
-	}
+	known := journal.known
 	if !known {
 		fields = next
 	}
@@ -178,19 +172,21 @@ func (s Store) commit(path string, value any) error {
 	if len(fields) > 0 {
 		parts = append([]map[string]json.RawMessage{fields}, parts...)
 	}
+	head := &journal.head
+	var added []Mutation
 	for _, part := range parts {
-		state.Clock++
-		state.Events = append(state.Events, Mutation{Version: Version{state.Clock, state.ID}, Object: object, Fields: part})
+		head.Clock++
+		added = append(added, Mutation{Version: Version{head.Clock, head.ID}, Object: object, Fields: part})
 	}
-	state.Seen[state.ID] = state.Clock
-	if err = s.saveReplica(state); err != nil {
+	head.Seen[head.ID] = head.Clock
+	if err = s.appendJournal(journal, added); err != nil {
 		return err
 	}
 	// Every other object is already materialized: the board lock brought
 	// them up to date (recoverReplica), and only this object's events were
 	// added. Replaying all of them for every write took ~50 ms on a board of
 	// 7,000 events, in front of every agent start (FEN-332).
-	return s.materializeObjects(state, map[string]bool{object: true})
+	return s.materializeEvents(append(journal.object, added...), map[string]bool{object: true}, journal.head.Events+len(added))
 }
 func sameJSON(a, b json.RawMessage) bool {
 	var av, bv any
@@ -221,10 +217,17 @@ func (s Store) materialize(state ReplicaState) error {
 // materializeObjects writes the objects in only (all of them when only is
 // nil) from the journal.
 func (s Store) materializeObjects(state ReplicaState, only map[string]bool) error {
+	return s.materializeEvents(state.Events, only, len(state.Events))
+}
+
+// materializeEvents writes the objects in only (all of them when only is
+// nil) from events, which hold at least every event of those objects, in
+// journal order; applied is how many events the whole journal has.
+func (s Store) materializeEvents(events []Mutation, only map[string]bool, applied int) error {
 	objects := map[string]map[string]stampedField{}
 	members := map[string]map[string]map[string]stampedField{}
 	births := map[string]map[string]Version{}
-	for _, event := range state.Events {
+	for _, event := range events {
 		if only != nil && !only[event.Object] {
 			continue
 		}
@@ -341,7 +344,7 @@ func (s Store) materializeObjects(state ReplicaState, only map[string]bool) erro
 		}
 	}
 	s.mirrorThreads(objects, mirror)
-	if err := writeJSON(filepath.Join(s.root(), "replica-applied.json"), len(state.Events)); err != nil {
+	if err := writeJSON(filepath.Join(s.root(), "replica-applied.json"), applied); err != nil {
 		return err
 	}
 	notifyChanged()
