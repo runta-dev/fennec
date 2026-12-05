@@ -369,10 +369,24 @@ impl FennecWindow {
         // FEN-468 / FEN-735: keep cloud views live whenever the window is
         // visible (even when unfocused, matching FEN-634); hold output only
         // when occluded, minimized, in a hidden Space, or not the shown tab.
-        subs.push(cx.observe_window_activation(window, |this, window, _| this.sync_view_states(window)));
+        // FEN-1041: invalidate in-flight telemetry timers when backgrounded or
+        // minimized/hidden, matching iOS FEN-1039.
+        subs.push(cx.observe_window_activation(window, |this, window, _| {
+            this.sync_view_states(window);
+            if !window.is_window_active() {
+                crate::telemetry::set_timing_active(false);
+            } else if window.is_visible() {
+                crate::telemetry::set_timing_active(true);
+            }
+        }));
         // FEN-634: pause motion animations when occluded/minimized/hidden and resume immediately on reveal.
         subs.push(cx.observe_window_visibility(window, |this, visibility, window, cx| {
             this.sync_view_states(window);
+            if !visibility.is_visible() {
+                crate::telemetry::set_timing_active(false);
+            } else if window.is_window_active() {
+                crate::telemetry::set_timing_active(true);
+            }
             motion_layer::on_visibility_change(window, visibility, cx);
         }));
         subs.push(cx.observe_window_appearance(window, |this, window, cx| {

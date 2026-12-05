@@ -140,7 +140,11 @@ pub(crate) struct MainState {
     pub(super) wait_episode: u64,
     /// FEN-785: a channel being opened or switched to, timed until its
     /// messages show (telemetry's channel_open and project_switch).
-    opening: Option<(std::time::Instant, &'static str)>,
+    opening: Option<crate::telemetry::OpSpan>,
+    /// FEN-1041: timed from opening/switching until fresh server data shows
+    /// (or the first server read fails/times out), carrying `cache_hit` or
+    /// `cache_miss`.
+    refreshing: Option<crate::telemetry::OpSpan>,
     /// FEN-384: the waiting state was drawn during this wait.
     wait_shown: std::cell::Cell<bool>,
     /// FEN-384: the first read came in after a wait: when, how visible the
@@ -300,6 +304,7 @@ impl MainState {
             seeking: None,
             wait_episode: 0,
             opening: None,
+            refreshing: None,
             wait_shown: std::cell::Cell::new(false),
             reveal: None,
             preview_hold: false,
@@ -327,8 +332,12 @@ impl MainState {
         if self.project.is_some() {
             super::screen_motion::project_switched();
         }
-        let op = if self.project.is_some() { "project_switch" } else { "channel_open" };
-        self.opening = Some((std::time::Instant::now(), op));
+        let (op, fresh_op) = if self.project.is_some() {
+            ("project_switch", "project_switch_fresh")
+        } else {
+            ("channel_open", "channel_open_fresh")
+        };
+        self.opening = crate::telemetry::begin_op(op);
         self.switch_channel(main_draft(project), window, cx);
         if let Some(old) = self.project.take().filter(|_| self.loaded) {
             self.cull.borrow_mut().capture(&self.scroll);
@@ -415,15 +424,25 @@ impl MainState {
             }
         }
         self.project = Some(project.to_owned());
+        let cache_step = if self.loaded { "cache_hit" } else { "cache_miss" };
+        self.refreshing = crate::telemetry::begin_op_with_step(fresh_op, Some(cache_step));
         if self.loaded {
-            self.opened(true);
+            self.opened(Ok(()));
         }
     }
 
     /// FEN-785: the channel being opened shows (or failed to load).
-    pub(super) fn opened(&mut self, ok: bool) {
-        if let Some((started, op)) = self.opening.take() {
-            crate::telemetry::telemetry_op(op, started, ok);
+    pub(super) fn opened(&mut self, result: Result<(), &anyhow::Error>) {
+        if let Some(span) = self.opening.take() {
+            crate::telemetry::finish_op(span, result);
+        }
+    }
+
+    /// FEN-1041: the first server refresh after opening or switching finished
+    /// (shown on screen, or failed/timed out).
+    pub(super) fn refreshed(&mut self, result: Result<(), &anyhow::Error>) {
+        if let Some(span) = self.refreshing.take() {
+            crate::telemetry::finish_op(span, result);
         }
     }
 
@@ -465,6 +484,8 @@ impl MainState {
         self.notified.clear();
         self.previews.clear();
         self.read = read;
+        self.opening = None;
+        self.refreshing = None;
     }
 
     /// FEN-550: records `notify` (the newest notifying owner-agent message id)
@@ -763,7 +784,10 @@ impl FennecWindow {
                             this.main.loaded = true;
                             this.main.from_disk = true;
                             this.main.load_failed = false;
-                            this.main.opened(true);
+                            if let Some(span) = &mut this.main.refreshing {
+                                span.set_step("cache_hit");
+                            }
+                            this.main.opened(Ok(()));
                             this.main.hold_scroll = false;
                             this.main.scroll.scroll_to_bottom();
                             changed = true;
@@ -946,6 +970,10 @@ impl FennecWindow {
                             || this.main.project.as_deref() != Some(project.as_str())
                         {
                             this.main.polling = None;
+                            if this.main.project.as_deref() == Some(project.as_str()) {
+                                this.main.opening = None;
+                                this.main.refreshing = None;
+                            }
                             return None;
                         }
                         match &read {
@@ -961,9 +989,10 @@ impl FennecWindow {
                             }
                             Err(e) => {
                                 tracing::warn!("main channel: {e:#}");
+                                this.main.refreshed(Err(e));
                                 if !this.main.loaded && !this.main.load_failed {
                                     this.main.load_failed = true;
-                                    this.main.opened(false);
+                                    this.main.opened(Err(e));
                                     cx.notify();
                                 }
                             }
@@ -1132,7 +1161,8 @@ impl FennecWindow {
         }
         self.main.channel = channel;
         self.main.loaded = true;
-        self.main.opened(true);
+        self.main.opened(Ok(()));
+        self.main.refreshed(Ok(()));
         self.main.from_disk = false;
         self.main.load_failed = false;
         self.main.live = true;

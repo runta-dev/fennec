@@ -220,3 +220,33 @@ test('accepts preparation_step with existing step enum and strips unknown fields
   assert.equal(p.doubles[schema.columns.doubles.indexOf('duration_ms')], 4120);
   assert.equal(p.doubles[schema.columns.doubles.indexOf('attempts')], 2);
 });
+
+test('accepts desktop fresh-data channel_open_fresh and project_switch_fresh with cache_hit/cache_miss', () => {
+  for (const [op, step, outcome, error] of [
+    ['channel_open_fresh', 'cache_hit', 'ok', undefined],
+    ['project_switch_fresh', 'cache_miss', 'timeout', 'timeout'],
+  ]) {
+    const raw = {
+      ...base,
+      client: 'desktop',
+      event: 'operation_finished',
+      op,
+      step,
+      outcome,
+      duration_ms: 345,
+      ...(error ? { error } : {}),
+      project_name: 'secret-project',
+    };
+    const e = sanitizeEvent(raw);
+    assert.equal(e.op, op);
+    assert.equal(e.step, step);
+    assert.equal(e.outcome, outcome);
+    assert.equal(e.error, error);
+    assert.equal(e.duration_ms, 345);
+    assert.equal(e.project_name, undefined);
+    const p = dataPoint(e);
+    assert.equal(p.blobs[schema.columns.blobs.indexOf('op')], op);
+    assert.equal(p.blobs[schema.columns.blobs.indexOf('step')], step);
+    assert.equal(p.doubles[schema.columns.doubles.indexOf('duration_ms')], 345);
+  }
+});

@@ -88,15 +88,209 @@ pub fn record(event: &'static str, fields: Value) {
     });
 }
 
-/// Records `operation_finished` for `op`, started at `started`.
-pub fn telemetry_op(op: &'static str, started: Instant, ok: bool) {
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+static TIMING_ACTIVE: AtomicBool = AtomicBool::new(true);
+static TIMING_GENERATION: AtomicU64 = AtomicU64::new(1);
+
+/// FEN-1041: mirrors iOS FEN-1039 `setTimingActive`. When the app goes to the
+/// background or the window is minimized/hidden, invalidate all in-flight
+/// operation timers and do not start new ones until active and visible again.
+pub fn set_timing_active(active: bool) {
+    let was = TIMING_ACTIVE.swap(active, Ordering::AcqRel);
+    if !active && was {
+        TIMING_GENERATION.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+/// An in-flight Desktop telemetry timing span (FEN-1041).
+#[derive(Clone, Copy, Debug)]
+pub struct OpSpan {
+    op: &'static str,
+    started: Instant,
+    generation: u64,
+    step: Option<&'static str>,
+}
+
+impl OpSpan {
+    pub fn set_step(&mut self, step: &'static str) {
+        self.step = Some(step);
+    }
+
+    fn is_valid(&self) -> bool {
+        TIMING_ACTIVE.load(Ordering::Acquire)
+            && TIMING_GENERATION.load(Ordering::Acquire) == self.generation
+    }
+}
+
+/// Starts timing `op` when the window is active and visible.
+pub fn begin_op(op: &'static str) -> Option<OpSpan> {
+    begin_op_with_step(op, None)
+}
+
+/// Starts timing `op` with an optional schema `step` value.
+pub fn begin_op_with_step(op: &'static str, step: Option<&'static str>) -> Option<OpSpan> {
+    if !TIMING_ACTIVE.load(Ordering::Acquire) {
+        return None;
+    }
+    let generation = TIMING_GENERATION.load(Ordering::Acquire);
+    Some(OpSpan { op, started: Instant::now(), generation, step })
+}
+
+/// Finishes `span` and records `operation_finished` unless the window was
+/// backgrounded or minimized while it was in flight.
+pub fn finish_op(span: OpSpan, result: Result<(), &anyhow::Error>) {
+    if !span.is_valid() {
+        return;
+    }
     let mut fields = json!({
-        "op": op,
-        "outcome": if ok { "ok" } else { "failed" },
-        "duration_ms": started.elapsed().as_millis() as u64,
+        "op": span.op,
+        "duration_ms": span.started.elapsed().as_millis() as u64,
     });
-    if !ok {
-        fields["error"] = json!("unknown");
+    if let Some(step) = span.step {
+        fields["step"] = json!(step);
+    }
+    match result {
+        Ok(()) => {
+            fields["outcome"] = json!("ok");
+        }
+        Err(err) => {
+            let (outcome, kind) = classify_error(err);
+            fields["outcome"] = json!(outcome);
+            fields["error"] = json!(kind);
+        }
     }
     record("operation_finished", fields);
+}
+
+fn classify_text(text: &str) -> Option<&'static str> {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("context canceled") || lower.contains("context cancelled") {
+        return Some("canceled");
+    }
+    if lower.contains("timeout")
+        || lower.contains("timed out")
+        || lower.contains("deadline exceeded")
+    {
+        return Some("timeout");
+    }
+    if lower.contains("invalid reply from fennec") {
+        return Some("decode");
+    }
+    if lower.contains("fennec isn't running") {
+        return Some("unavailable");
+    }
+    if lower.contains("connection")
+        || lower.contains("disconnected")
+        || lower.contains("eof")
+        || lower.contains("network is unreachable")
+        || lower.contains("network is down")
+        || lower.contains("no route to host")
+        || lower.contains("no such host")
+        || lower.contains("broken pipe")
+    {
+        return Some("network");
+    }
+    None
+}
+
+/// Reduces a Desktop board/control error to the existing telemetry schema's
+/// `(outcome, error)` enum pair (matching `internal/cli/board_telemetry.go`
+/// and `internal/telemetry/errors.go`). Never sends raw error text.
+pub fn classify_error(err: &anyhow::Error) -> (&'static str, &'static str) {
+    let kind = if err.chain().any(|cause| cause.is::<serde_json::Error>()) {
+        "decode"
+    } else if let Some(fault) = err
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<crate::control::Fault>())
+    {
+        match fault.code.as_str() {
+            "not_found" => "not_found",
+            "conflict" | "key_taken" | "board_changed" => "conflict",
+            "model_refused" => "http_4xx",
+            "invalid_params" => {
+                if fault.message == "Invalid board request" {
+                    "invalid"
+                } else {
+                    "http_4xx"
+                }
+            }
+            "board_failed" => "http_5xx",
+            "timeout" => "timeout",
+            "canceled" => "canceled",
+            "login_required" => "auth",
+            "not_ready" | "unavailable" => {
+                classify_text(&fault.message).unwrap_or("unavailable")
+            }
+            _ => classify_text(&fault.message).unwrap_or("unknown"),
+        }
+    } else if let Some(io_err) = err
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<std::io::Error>())
+    {
+        use std::io::ErrorKind;
+        match io_err.kind() {
+            ErrorKind::TimedOut | ErrorKind::WouldBlock => "timeout",
+            ErrorKind::ConnectionRefused
+            | ErrorKind::ConnectionReset
+            | ErrorKind::ConnectionAborted
+            | ErrorKind::NotConnected
+            | ErrorKind::BrokenPipe
+            | ErrorKind::UnexpectedEof => "network",
+            ErrorKind::NotFound => "unavailable",
+            _ => classify_text(&format!("{err:#}")).unwrap_or("unknown"),
+        }
+    } else {
+        classify_text(&format!("{err:#}")).unwrap_or("unknown")
+    };
+    let outcome = match kind {
+        "timeout" => "timeout",
+        "canceled" => "canceled",
+        _ => "failed",
+    };
+    (outcome, kind)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn classify_error_maps_faults_io_and_decode() {
+        let fault = |code: &str, message: &str| {
+            anyhow::Error::new(crate::control::Fault {
+                code: code.to_owned(),
+                message: message.to_owned(),
+            })
+        };
+        assert_eq!(classify_error(&fault("timeout", "request timed out")), ("timeout", "timeout"));
+        assert_eq!(classify_error(&fault("canceled", "context canceled")), ("canceled", "canceled"));
+        assert_eq!(classify_error(&fault("not_found", "missing")), ("failed", "not_found"));
+        assert_eq!(classify_error(&fault("board_failed", "500")), ("failed", "http_5xx"));
+        assert_eq!(classify_error(&fault("login_required", "sign in")), ("failed", "auth"));
+        assert_eq!(classify_error(&fault("unavailable", "cloud sleeping")), ("failed", "unavailable"));
+        assert_eq!(
+            classify_error(&fault("not_ready", "context deadline exceeded")),
+            ("timeout", "timeout")
+        );
+        let io_timeout = anyhow::Error::new(std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out"));
+        assert_eq!(classify_error(&io_timeout), ("timeout", "timeout"));
+        let decode_err: anyhow::Error = serde_json::from_str::<serde_json::Value>("{").unwrap_err().into();
+        assert_eq!(classify_error(&decode_err), ("failed", "decode"));
+    }
+
+    #[test]
+    fn backgrounding_invalidates_in_flight_spans() {
+        set_timing_active(true);
+        let span = begin_op_with_step("project_switch_fresh", Some("cache_hit")).expect("active span");
+        assert!(span.is_valid());
+        set_timing_active(false);
+        assert!(!span.is_valid());
+        assert!(begin_op("channel_open_fresh").is_none());
+        set_timing_active(true);
+        // Old span stays invalid after returning to foreground.
+        assert!(!span.is_valid());
+        let fresh = begin_op("channel_open_fresh").expect("new span after foreground");
+        assert!(fresh.is_valid());
+    }
 }

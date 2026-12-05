@@ -133,6 +133,7 @@ Analytics Engine dataset, and analysis-sharing switch described here.
 | `first` | For `project_create`: whether this was the first project created on this install | `true`, `false` |
 | `attempts` | For `preparation`: how many passes it took | number |
 | `method` | For `login`: how you signed in | `apple`, `google`, `github`, `email`, `browser` |
+| `step` | Sub-classification for some operations: `update_download` last stage; `channel_open_fresh` and `project_switch_fresh` cache status (`cache_hit` or `cache_miss`) | see `enums.step` |
 
 Operations (`op`):
 
@@ -141,8 +142,10 @@ Operations (`op`):
 | `login` | starting sign-in to signed in (or the failure) |
 | `preparation` | starting to prepare the cloud computer to ready (or giving up) |
 | `project_create` | asking for a new project to it existing |
-| `project_switch` | choosing another project to its content showing |
-| `channel_open` | opening a channel to its messages showing |
+| `project_switch` | choosing another project to its content showing (cache or first load) |
+| `project_switch_fresh` | choosing another project on Desktop to fresh server data showing (or failing/timing out); `step` is `cache_hit` or `cache_miss` |
+| `channel_open` | opening a channel to its messages showing (cache or first load) |
+| `channel_open_fresh` | opening a channel on Desktop to fresh server data showing (or failing/timing out); `step` is `cache_hit` or `cache_miss` |
 | `message_send` | sending a message to the cloud computer accepting it |
 | `projects_load`, `threads_load`, `messages_load` | asking for the list to receiving it |
 | `reconnect` | losing the connection to the cloud computer to being connected again |
@@ -161,7 +164,7 @@ model decoding after a successful reply is outside this measurement.
 | Client | Operations and events |
 | --- | --- |
 | Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang` |
-| Fennec Desktop | `project_switch`, `channel_open`, and the service's operations above for the requests it makes |
+| Fennec Desktop | `project_switch`, `project_switch_fresh`, `channel_open`, `channel_open_fresh`, and the service's operations above for the requests it makes (in-flight timings are discarded when the app goes to background or the window is minimized/hidden) |
 | `fen` command line | the same service operations, as `client` = `cli` |
 | iOS | nothing yet |
 
