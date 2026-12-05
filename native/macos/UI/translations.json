@@ -3693,11 +3693,11 @@
       "zh-TW": "檢查更新"
     },
     "ui.cloud_requires_fennec_update": {
-      "en-US": "Update Fennec to connect to this cloud computer.",
-      "ja": "このクラウドコンピュータに接続するには、Fennec を更新してください。",
-      "ko": "이 클라우드 컴퓨터에 연결하려면 Fennec을 업데이트하세요.",
-      "zh-CN": "需要更新 Fennec 才能连接这台云电脑。",
-      "zh-TW": "需要更新 Fennec 才能連接這台雲端電腦。"
+      "en-US": "Update Fennec to connect to this cloud computer",
+      "ja": "このクラウドコンピュータに接続するには、Fennec を更新してください",
+      "ko": "이 클라우드 컴퓨터에 연결하려면 Fennec을 업데이트하세요",
+      "zh-CN": "需要更新 Fennec 才能连接这台云电脑",
+      "zh-TW": "需要更新 Fennec 才能連接這台雲端電腦"
     },
     "ui.setup_failed_session_service": {
       "en-US": "Could not start the session service on the cloud computer. Please retry.",

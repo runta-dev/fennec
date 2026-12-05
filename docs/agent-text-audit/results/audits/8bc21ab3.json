@@ -1,0 +1,25 @@
+{
+  "id": "8bc21ab3",
+  "always_on": [
+    "CLAUDE.md",
+    "AGENTS.md"
+  ],
+  "text_opened": [
+    "skills/fennec-macos-development/SKILL.md"
+  ],
+  "files_read": 1,
+  "tool_calls": 14,
+  "ran_go_test": false,
+  "ran_build": false,
+  "ran_checks": [
+    "gofmt"
+  ],
+  "git_workflow": [
+    "git fetch"
+  ],
+  "cost_usd": 0.27331609999999995,
+  "turns": 15,
+  "duration_seconds": 52.172,
+  "result_error": false,
+  "final_message": "The Mac daemon now checks Tailscale's `ShieldsUp` preference. When it's on, the Worker computers card shows a specific message for this Mac and the daemon stops trying to add the Mac over SSH. I haven't compiled or run anything, because `AGENTS.md` says feature threads don't. The changes are uncommitted in the working tree.\n\n- **Detection** (new `internal/cli/tailnet_shields.go`):\n  - `localShieldsUp` runs `tailscale debug prefs` and reads `ShieldsUp`. It looks for the CLI in the Tailscale app bundle, then Homebrew, then `PATH`.\n  - The result is cached for 10 seconds, with a 2-second timeout on the command, so the panel's polling doesn't spawn a process every time.\n  - If the CLI is missing, the command fails or the output is unexpected, it counts as not shielded. A wrong \"turn this on\" message would be worse than the old generic one.\n- **Status and no retry** (`internal/cli/control_tailnet.go`):\n  - `tailnetStatus` runs the check after it finds this Mac and before the self-add logic.\n  - If `ShieldsUp` is on, it sets `this_device_error: \"shields_up\"`, drops the stale \"unreachable\" failure and returns. That also skips the one-minute self-add retry, so no SSH attempt is made that can only time out.\n  - A Mac that is already added and healthy still returns early before this check, so it isn't flagged.\n- **Card** (`native/macos/UI/tailnet.js`, `translations.json`):\n  - The row under this Mac now shows a new `ui.tailnet_ssh_shields_up` message in en-US, en-GB and zh-CN.\n  - The English text is: \"Tailscale on this Mac is blocking incoming connections; turn on “Allow incoming connections” in Tailscale’s settings\".\n- **Test:** I added `TestLocalShieldsUp` in `internal/cli/control_tailnet_test.go`. It covers true, false, bad JSON, a command error, and the cache window.\n\n- **Key authorization:** while shielded, the daemon also skips writing the cloud computer's key into the Mac's `authorized_keys`. It does that automatically once the shield is off.\n- **Menu path:** I didn't verify exactly where \"Allow incoming connections\" sits in Tailscale's macOS menus, so the message says \"in Tailscale's settings\". Adjust the wording if you want the exact path.\n- **Recovery:** the panel updates within about 10 seconds of you turning the setting on, and the self-add then runs as before.\n\nNo `make check` or `make test` has run. The shared batch build and nightly will pick this up once it's committed."
+}

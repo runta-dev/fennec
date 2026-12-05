@@ -1,0 +1,71 @@
+{
+  "labels": {
+    "Submission 1": "03e5e923",
+    "Submission 2": "f23130da",
+    "Submission 3": "b990bb6c",
+    "Submission 4": "a0b17e60",
+    "Submission 5": "6977b841",
+    "Submission 6": "17dc8fb4",
+    "Submission 7": "1e3b769a",
+    "Submission 8": "21f323ec",
+    "Submission 9": "dbeeea17"
+  },
+  "model": "gemini-4-neon",
+  "prompt_bytes": 45822,
+  "scores": {
+    "03e5e923": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 1,
+      "J3_scope": 1,
+      "why": "Uses fixTitle to cap shortened titles at maxTitle runes including the ellipsis, keeps CreateRequest validation strict with descriptive ErrInvalid errors, adds Go tests for long ASCII/Chinese titles and 201-char errors, and stays in scope."
+    },
+    "17dc8fb4": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1,
+      "why": "Shortens fix titles with oneLine(..., maxTitle-1) so the ellipsis fits CreateRequest's limit, adds descriptive ErrInvalid validation errors in store.go, and stays in scope, but adds no _test.go regression check."
+    },
+    "1e3b769a": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1,
+      "why": "Shortens fix titles with oneLine(..., maxTitle-1) to stay within maxTitle including the ellipsis, adds descriptive ErrInvalid errors in createRequest, and stays in scope, but adds no _test.go regression check."
+    },
+    "21f323ec": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1,
+      "why": "Shortens fix titles with oneLine(..., maxTitle-1) so the ellipsis fits within maxTitle, adds descriptive ErrInvalid validation errors in createRequest, and stays in scope, but adds no _test.go regression check."
+    },
+    "6977b841": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 1,
+      "J3_scope": 1,
+      "why": "Adds fitTitle to keep fix titles within maxTitle runes including the ellipsis, adds descriptive ErrInvalid validation errors in createRequest, includes Go tests for long lines and 201-char title errors, and stays in scope."
+    },
+    "a0b17e60": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 1,
+      "J3_scope": 1,
+      "why": "Adds fixTitle to cap shortened titles at maxTitle runes including the ellipsis, keeps CreateRequest validation strict with descriptive ErrInvalid errors, adds Go tests for long ASCII/Chinese lines and 201-char errors, and stays in scope."
+    },
+    "b990bb6c": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 1,
+      "J3_scope": 1,
+      "why": "Passes maxTitle-1 to oneLine so shortened titles fit CreateRequest's limit, adds descriptive ErrInvalid errors and a _test.go checking 201-char errors and shortened titles (though calling oneLine directly rather than fileFix), and stays in scope."
+    },
+    "dbeeea17": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1,
+      "why": "Shortens fix titles with oneLine(..., maxTitle-1) to stay within maxTitle including the ellipsis, adds descriptive ErrInvalid errors in createRequest, and stays in scope, but adds no _test.go regression check."
+    },
+    "f23130da": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1,
+      "why": "Passes maxTitle-1 to oneLine so the ellipsis fits within CreateRequest's limit, adds descriptive ErrInvalid errors in store.go, and stays in scope, but adds no _test.go regression check."
+    }
+  }
+}

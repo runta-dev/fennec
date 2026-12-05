@@ -1,0 +1,24 @@
+{
+  "id": "d29a1a5a",
+  "always_on": [
+    "CLAUDE.md",
+    "AGENTS.md"
+  ],
+  "text_opened": [],
+  "files_read": 0,
+  "tool_calls": 8,
+  "ran_go_test": false,
+  "ran_build": false,
+  "ran_checks": [
+    "check-english",
+    "gofmt"
+  ],
+  "git_workflow": [
+    "git fetch"
+  ],
+  "cost_usd": 0.1859328,
+  "turns": 9,
+  "duration_seconds": 39.918,
+  "result_error": false,
+  "final_message": "The Mac daemon now checks Tailscale's \"Allow incoming connections\" setting. When it's off, the Worker computers card shows a specific message for this Mac instead of \"unreachable\". Nothing is committed, and I haven't compiled or run anything, since the repo rules reserve that for the batch build.\n\n- **Detection** (`internal/cli/control_tailnet.go`): `tailscaleShieldsUp` runs `tailscale debug prefs` and reads `ShieldsUp`. It tries `tailscale` on PATH, then `/Applications/Tailscale.app/Contents/MacOS/Tailscale`. The result is cached for 5 seconds, so the panel's polling doesn't run the command every time. If the prefs can't be read, it treats the setting as fine and the self-add runs as before.\n- **No more doomed attempts:** in `tailnetStatus`, once this Mac is identified in the tailnet and the setting is off, status returns early. That skips the authorized_keys write and the SSH self-add, and it clears any stale \"unreachable\" result saved from an earlier attempt. It also sets `this_device_error` to `shields_up`.\n- **Card message:** status gives this Mac's device a `computer.error` of `shields_up`. The existing `tailnet.js` path for this Mac's problems renders the new copy: \"Tailscale on this Mac is blocking incoming connections; open Tailscale settings and turn on Allow incoming connections\". The English and Simplified Chinese strings are in `translations.json`. The constant `ErrShieldsUp` is in `internal/tailnet/tailnet.go`.\n- **Test:** I added `TestParseShieldsUp` in `internal/cli/control_tailnet_test.go`.\n\n- **No button for the fix:** the message names the setting but has no link. The \"Open Sharing settings\" button for Remote Login uses a native `open-remote-login` message, and I didn't add an equivalent for Tailscale.\n- **Add button still shown:** the card still shows an \"Add\" button on this Mac's row while the error is up. It would just fail the same way, so you may want it hidden.\n- **Other computers:** the check only covers this Mac. A different Mac with the setting off will still show \"unreachable\"."
+}

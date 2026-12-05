@@ -1,0 +1,142 @@
+diff --git a/internal/cli/control_tailnet.go b/internal/cli/control_tailnet.go
+index ba9a268..4570123 100644
+--- a/internal/cli/control_tailnet.go
++++ b/internal/cli/control_tailnet.go
+@@ -10,6 +10,7 @@ import (
+ 	"log"
+ 	"net"
+ 	"os"
++	"os/exec"
+ 	"os/user"
+ 	"path/filepath"
+ 	"strings"
+@@ -153,6 +154,21 @@ func (s *daemonServices) tailnetStatus(ctx context.Context, probe bool) (any, er
+ 	}
+ 	device := view.Devices[index]
+ 	status["this_device"] = device.ID
++	// With "Allow incoming connections" off, Tailscale on this Mac drops the
++	// cloud computer's SSH: pings answer but the banner exchange times out.
++	// Say what to turn on and don't retry an add that can only time out.
++	if tailscaleShieldsUp(ctx) {
++		tailnetAutoAdd.Lock()
++		delete(tailnetAutoAdd.failed, device.ID)
++		tailnetAutoAdd.Unlock()
++		status["this_device_error"] = tailnet.ErrShieldsUp
++		if devices, ok := status["devices"].([]any); ok && index < len(devices) {
++			if entry, ok := devices[index].(map[string]any); ok {
++				entry["computer"] = map[string]any{"id": device.ID, "name": device.Name, "error": tailnet.ErrShieldsUp}
++			}
++		}
++		return status, nil
++	}
+ 	if device.Computer != nil && device.Computer.Error == "" || view.PublicKey == "" || name == "" {
+ 		tailnetAutoAdd.Lock()
+ 		delete(tailnetAutoAdd.failed, device.ID)
+@@ -209,6 +225,49 @@ func (s *daemonServices) tailnetAddSelf(id, name string) {
+ 	tailnetAutoAdd.failed[id] = added
+ }
+ 
++// tailscaleShieldsUp reports whether Tailscale on this Mac has "Allow
++// incoming connections" off (ShieldsUp in `tailscale debug prefs`). Any
++// failure to read the preferences counts as off, so the add still runs. The
++// panel polls status every few seconds, so a reading is reused for 5 s.
++func tailscaleShieldsUp(ctx context.Context) bool {
++	shields.Lock()
++	defer shields.Unlock()
++	if time.Since(shields.at) < 5*time.Second {
++		return shields.up
++	}
++	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
++	defer cancel()
++	shields.up, shields.at = false, time.Now()
++	for _, binary := range tailscaleCLIs() {
++		out, err := exec.CommandContext(ctx, binary, "debug", "prefs").Output()
++		if err != nil {
++			continue
++		}
++		shields.up = parseShieldsUp(out)
++		break
++	}
++	return shields.up
++}
++
++var shields struct {
++	sync.Mutex
++	at time.Time
++	up bool
++}
++
++func tailscaleCLIs() []string {
++	var found []string
++	if path, err := exec.LookPath("tailscale"); err == nil {
++		found = append(found, path)
++	}
++	return append(found, "/Applications/Tailscale.app/Contents/MacOS/Tailscale")
++}
++
++func parseShieldsUp(prefs []byte) bool {
++	var parsed struct{ ShieldsUp bool }
++	return json.Unmarshal(prefs, &parsed) == nil && parsed.ShieldsUp
++}
++
+ func localUser() string {
+ 	if current, err := user.Current(); err == nil && current.Username != "" {
+ 		return current.Username
+diff --git a/internal/cli/control_tailnet_test.go b/internal/cli/control_tailnet_test.go
+index 110fd21..7aaf39e 100644
+--- a/internal/cli/control_tailnet_test.go
++++ b/internal/cli/control_tailnet_test.go
+@@ -27,3 +27,16 @@ func TestAuthorizeTailnetKey(t *testing.T) {
+ 		t.Fatal("invalid key accepted")
+ 	}
+ }
++
++func TestParseShieldsUp(t *testing.T) {
++	for prefs, want := range map[string]bool{
++		`{"ControlURL":"x","ShieldsUp":true}`:  true,
++		`{"ControlURL":"x","ShieldsUp":false}`: false,
++		`{}`:                                   false,
++		`not json`:                             false,
++	} {
++		if got := parseShieldsUp([]byte(prefs)); got != want {
++			t.Errorf("parseShieldsUp(%s) = %v", prefs, got)
++		}
++	}
++}
+diff --git a/internal/tailnet/tailnet.go b/internal/tailnet/tailnet.go
+index 08f3843..e5908e4 100644
+--- a/internal/tailnet/tailnet.go
++++ b/internal/tailnet/tailnet.go
+@@ -107,6 +107,8 @@ const (
+ 	ErrUnreachable   = "unreachable" // offline or no route
+ 	ErrHostKeyChange = "host_key_changed"
+ 	ErrSSHFailed     = "ssh_failed"
++	// ErrShieldsUp: Tailscale on that Mac has "Allow incoming connections" off.
++	ErrShieldsUp = "shields_up"
+ )
+ 
+ type paths struct{ home string }
+diff --git a/native/macos/UI/tailnet.js b/native/macos/UI/tailnet.js
+index 1a10386..48882e4 100644
+--- a/native/macos/UI/tailnet.js
++++ b/native/macos/UI/tailnet.js
+@@ -35,6 +35,7 @@
+     unreachable: '[[i18n:ui.tailnet_ssh_unreachable]]',
+     host_key_changed: '[[i18n:ui.tailnet_ssh_host_key_changed]]',
+     ssh_failed: '[[i18n:ui.tailnet_ssh_failed]]',
++    shields_up: '[[i18n:ui.tailnet_ssh_shields_up]]',
+   };
+   // The add dialog's own wording for a failed first sign-in.
+   const addErrors = {
+diff --git a/native/macos/UI/translations.json b/native/macos/UI/translations.json
+index c023421..45b28c2 100644
+--- a/native/macos/UI/translations.json
++++ b/native/macos/UI/translations.json
+@@ -4442,6 +4442,7 @@
+     "ui.tailnet_ssh_refused": {"en-US": "SSH is off there; on a Mac, turn on Remote Login in System Settings › General › Sharing", "en-GB": "SSH is off there; on a Mac, turn on Remote Login in System Settings › General › Sharing", "zh-CN": "那台电脑没开 SSH；Mac 上请在 系统设置 › 通用 › 共享 里打开「远程登录」"},
+     "ui.tailnet_ssh_unreachable": {"en-US": "Couldn’t reach it over Tailscale; check that it’s online", "en-GB": "Couldn’t reach it over Tailscale; check that it’s online", "zh-CN": "无法通过 Tailscale 连到它，请确认它在线"},
+     "ui.tailnet_ssh_host_key_changed": {"en-US": "Its SSH host key changed since it was added", "en-GB": "Its SSH host key changed since it was added", "zh-CN": "它的 SSH 主机密钥和添加时不一样了"},
++    "ui.tailnet_ssh_shields_up": {"en-US": "Tailscale on this Mac is blocking incoming connections; open Tailscale settings and turn on Allow incoming connections", "en-GB": "Tailscale on this Mac is blocking incoming connections; open Tailscale settings and turn on Allow incoming connections", "zh-CN": "这台 Mac 上的 Tailscale 拦截了传入连接；请打开 Tailscale 设置，开启「允许传入连接」"},
+     "ui.tailnet_ssh_failed": {"en-US": "Couldn’t sign in over SSH", "en-GB": "Couldn’t sign in over SSH", "zh-CN": "无法通过 SSH 登录"},
+     "ui.tailnet_card_intro": {"en-US": "Let agents build and test on your own computers", "en-GB": "Let agents build and test on your own computers", "zh-CN": "让 agent 用你自己的电脑构建、测试"},
+     "ui.tailnet_worker": {"en-US": "Worker", "en-GB": "Worker", "zh-CN": "工作机"},

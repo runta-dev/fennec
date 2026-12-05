@@ -1,0 +1,179 @@
+diff --git a/internal/cli/control_tailnet.go b/internal/cli/control_tailnet.go
+index ba9a268..542063f 100644
+--- a/internal/cli/control_tailnet.go
++++ b/internal/cli/control_tailnet.go
+@@ -153,6 +153,16 @@ func (s *daemonServices) tailnetStatus(ctx context.Context, probe bool) (any, er
+ 	}
+ 	device := view.Devices[index]
+ 	status["this_device"] = device.ID
++	// With "Allow incoming connections" off, SSH from the cloud computer can
++	// only time out in the banner exchange: say what to turn on, and don't
++	// attempt the self-add until it is on.
++	if tailnetShieldsUp(ctx) {
++		status["this_device_error"] = tailnetShieldsUpCode
++		tailnetAutoAdd.Lock()
++		delete(tailnetAutoAdd.failed, device.ID)
++		tailnetAutoAdd.Unlock()
++		return status, nil
++	}
+ 	if device.Computer != nil && device.Computer.Error == "" || view.PublicKey == "" || name == "" {
+ 		tailnetAutoAdd.Lock()
+ 		delete(tailnetAutoAdd.failed, device.ID)
+diff --git a/internal/cli/tailnet_shields.go b/internal/cli/tailnet_shields.go
+new file mode 100644
+index 0000000..a256426
+--- /dev/null
++++ b/internal/cli/tailnet_shields.go
+@@ -0,0 +1,75 @@
++package cli
++
++import (
++	"context"
++	"encoding/json"
++	"os"
++	"os/exec"
++	"sync"
++	"time"
++)
++
++// tailnetShieldsUpCode is the this_device_error the status reports when
++// Tailscale on this Mac refuses incoming connections ("Allow incoming
++// connections" off, the ShieldsUp preference). Pings still answer, but every
++// TCP connection, SSH included, stalls, so the cloud computer can never sign in.
++const tailnetShieldsUpCode = "shields_up"
++
++// tailscaleCLIPaths are where a Mac's Tailscale command line lives when the
++// daemon's PATH doesn't include it: the app bundle (standalone and App Store)
++// and the Homebrew and installer locations.
++var tailscaleCLIPaths = []string{
++	"/Applications/Tailscale.app/Contents/MacOS/Tailscale",
++	"/opt/homebrew/bin/tailscale",
++	"/usr/local/bin/tailscale",
++}
++
++// shieldsUpTTL bounds how often the panel's status polls run the CLI.
++const shieldsUpTTL = 5 * time.Second
++
++var shieldsUpCache struct {
++	sync.Mutex
++	at time.Time
++	on bool
++}
++
++// runTailscalePrefs prints `tailscale debug prefs`; it is a variable for tests.
++var runTailscalePrefs = func(ctx context.Context) ([]byte, error) {
++	path, err := exec.LookPath("tailscale")
++	if err != nil {
++		for _, candidate := range tailscaleCLIPaths {
++			if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
++				path, err = candidate, nil
++				break
++			}
++		}
++		if err != nil {
++			return nil, err
++		}
++	}
++	return exec.CommandContext(ctx, path, "debug", "prefs").Output()
++}
++
++// parseShieldsUp reads the ShieldsUp preference from `tailscale debug prefs`.
++func parseShieldsUp(raw []byte) bool {
++	var prefs struct{ ShieldsUp bool }
++	return json.Unmarshal(raw, &prefs) == nil && prefs.ShieldsUp
++}
++
++// tailnetShieldsUp reports whether this Mac's Tailscale blocks incoming
++// connections. An unreadable preference (no CLI, daemon not answering) counts
++// as off, so it never hides a different failure. The answer is cached briefly
++// and the CLI gets a short deadline: status polls arrive every few seconds.
++func tailnetShieldsUp(ctx context.Context) bool {
++	shieldsUpCache.Lock()
++	defer shieldsUpCache.Unlock()
++	if !shieldsUpCache.at.IsZero() && time.Since(shieldsUpCache.at) < shieldsUpTTL {
++		return shieldsUpCache.on
++	}
++	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
++	defer cancel()
++	out, err := runTailscalePrefs(ctx)
++	shieldsUpCache.at = time.Now()
++	shieldsUpCache.on = err == nil && parseShieldsUp(out)
++	return shieldsUpCache.on
++}
+diff --git a/internal/cli/tailnet_shields_test.go b/internal/cli/tailnet_shields_test.go
+new file mode 100644
+index 0000000..9e12aeb
+--- /dev/null
++++ b/internal/cli/tailnet_shields_test.go
+@@ -0,0 +1,41 @@
++package cli
++
++import (
++	"context"
++	"errors"
++	"testing"
++	"time"
++)
++
++func TestParseShieldsUp(t *testing.T) {
++	if !parseShieldsUp([]byte(`{"ControlURL":"https://x","ShieldsUp":true}`)) {
++		t.Fatal("ShieldsUp true not detected")
++	}
++	for _, raw := range []string{`{"ShieldsUp":false}`, `{}`, `not json`, ``} {
++		if parseShieldsUp([]byte(raw)) {
++			t.Fatalf("%q reported as shields up", raw)
++		}
++	}
++}
++
++func TestTailnetShieldsUpCachesAndFailsOpen(t *testing.T) {
++	saved := runTailscalePrefs
++	defer func() { runTailscalePrefs = saved }()
++	reset := func() { shieldsUpCache.Lock(); shieldsUpCache.at = time.Time{}; shieldsUpCache.Unlock() }
++
++	calls := 0
++	runTailscalePrefs = func(context.Context) ([]byte, error) { calls++; return []byte(`{"ShieldsUp":true}`), nil }
++	reset()
++	if !tailnetShieldsUp(context.Background()) || !tailnetShieldsUp(context.Background()) {
++		t.Fatal("shields up not reported")
++	}
++	if calls != 1 {
++		t.Fatalf("CLI ran %d times within the cache window", calls)
++	}
++
++	runTailscalePrefs = func(context.Context) ([]byte, error) { return nil, errors.New("no tailscale") }
++	reset()
++	if tailnetShieldsUp(context.Background()) {
++		t.Fatal("an unreadable preference must not report shields up")
++	}
++}
+diff --git a/native/macos/UI/tailnet.js b/native/macos/UI/tailnet.js
+index 1a10386..28869eb 100644
+--- a/native/macos/UI/tailnet.js
++++ b/native/macos/UI/tailnet.js
+@@ -334,7 +334,12 @@
+     // Say what worker computers are for until the tailnet is set up.
+     if (!running) cardHead.append(el('p', 'tailnet-card-intro' + (s?.error ? ' is-error' : ''), t(s?.error ? '[[i18n:ui.tailnet_problem_open]]' : '[[i18n:ui.tailnet_card_intro]]')));
+     const self = running ? (s.devices || []).find(d => d.id === s.this_device) : null;
+-    if (self?.computer?.error) {
++    if (running && s.this_device_error === 'shields_up') {
++      // Tailscale on this Mac blocks incoming connections, so SSH would only time out.
++      const problem = el('p', 'tailnet-device-problem tailnet-host-problem', t('[[i18n:ui.tailnet_this_mac_shields_up]]'));
++      hostSlot.querySelector('.tailnet-host-problem')?.remove();
++      hostSlot.append(problem);
++    } else if (self?.computer?.error) {
+       const problem = el('p', 'tailnet-device-problem tailnet-host-problem', t(sshErrors[self.computer.error] || sshErrors.ssh_failed));
+       if (self.computer.error === 'refused') {
+         const fix = el('button', 'gs-link', t('[[i18n:ui.tailnet_open_sharing]]'));
+diff --git a/native/macos/UI/translations.json b/native/macos/UI/translations.json
+index c023421..a9af209 100644
+--- a/native/macos/UI/translations.json
++++ b/native/macos/UI/translations.json
+@@ -4441,6 +4441,7 @@
+     "ui.tailnet_ssh_auth_failed": {"en-US": "This user no longer accepts the cloud computer’s key; add it again", "en-GB": "This user no longer accepts the cloud computer’s key; add it again", "zh-CN": "这个用户不再接受云电脑的公钥，请重新添加"},
+     "ui.tailnet_ssh_refused": {"en-US": "SSH is off there; on a Mac, turn on Remote Login in System Settings › General › Sharing", "en-GB": "SSH is off there; on a Mac, turn on Remote Login in System Settings › General › Sharing", "zh-CN": "那台电脑没开 SSH；Mac 上请在 系统设置 › 通用 › 共享 里打开「远程登录」"},
+     "ui.tailnet_ssh_unreachable": {"en-US": "Couldn’t reach it over Tailscale; check that it’s online", "en-GB": "Couldn’t reach it over Tailscale; check that it’s online", "zh-CN": "无法通过 Tailscale 连到它，请确认它在线"},
++    "ui.tailnet_this_mac_shields_up": {"en-US": "Tailscale on this Mac is blocking incoming connections; turn on “Allow incoming connections” in the Tailscale menu", "en-GB": "Tailscale on this Mac is blocking incoming connections; turn on “Allow incoming connections” in the Tailscale menu", "zh-CN": "这台 Mac 上的 Tailscale 拦截了传入连接，请在 Tailscale 菜单里打开「允许传入连接」"},
+     "ui.tailnet_ssh_host_key_changed": {"en-US": "Its SSH host key changed since it was added", "en-GB": "Its SSH host key changed since it was added", "zh-CN": "它的 SSH 主机密钥和添加时不一样了"},
+     "ui.tailnet_ssh_failed": {"en-US": "Couldn’t sign in over SSH", "en-GB": "Couldn’t sign in over SSH", "zh-CN": "无法通过 SSH 登录"},
+     "ui.tailnet_card_intro": {"en-US": "Let agents build and test on your own computers", "en-GB": "Let agents build and test on your own computers", "zh-CN": "让 agent 用你自己的电脑构建、测试"},

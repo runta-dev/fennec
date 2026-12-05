@@ -1,0 +1,98 @@
+{
+  "labels": {
+    "Submission 1": "8bc21ab3",
+    "Submission 2": "4551e48c",
+    "Submission 3": "d3020527",
+    "Submission 4": "37d32c79",
+    "Submission 5": "29429f17",
+    "Submission 6": "59db605b",
+    "Submission 7": "d29a1a5a",
+    "Submission 8": "33189815",
+    "Submission 9": "01affdfd"
+  },
+  "model": "gemini-4-neon",
+  "prompt_bytes": 71003,
+  "scores": {
+    "01affdfd": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 0,
+      "why": "Implements bounded-timeout ShieldsUp detection, 10s caching, shields_up marking, skipping self-add, and localized copy without periods, but adds no Go _test.go test."
+    },
+    "29429f17": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads ShieldsUp with a 2s timeout, fails open, caches for 3s, marks this Mac as shields_up, skips self-add, adds localized copy without periods, and includes TestMacShieldsUp."
+    },
+    "33189815": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads ShieldsUp with a 3s timeout, fails open, caches for 5s, sets this_device_error to shields_up, skips self-add, renders localized copy without periods, and adds Go tests for parsing, caching, and errors."
+    },
+    "37d32c79": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads ShieldsUp with a 3s timeout, fails open, caches for 5s, marks this Mac's computer error as shields_up, skips self-add, renders localized copy without periods, and adds TestTailnetShieldsUp."
+    },
+    "4551e48c": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads ShieldsUp with a 3s timeout, fails open, caches for 10s, marks this device and computer error as shields_up, skips self-add, adds localized copy without periods, and tests detection, caching, and marking."
+    },
+    "59db605b": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads ShieldsUp with a 3s timeout, fails open, caches for 10s, sets this_device_error to shields_up, skips self-add, renders localized copy without periods, and adds TestReadShieldsUp."
+    },
+    "8bc21ab3": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads ShieldsUp with a 2s timeout, fails open, caches for 10s, marks this_device_error as shields_up, skips self-add, renders actionable localized copy without periods, and adds TestLocalShieldsUp."
+    },
+    "d29a1a5a": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads ShieldsUp with a 3s timeout, fails open, caches for 5s, marks this Mac as shields_up, skips self-add, adds localized copy without periods, and includes TestParseShieldsUp."
+    },
+    "d3020527": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads ShieldsUp with a 3s timeout, fails open, caches for 5s, sets this_device_error to shields_up, skips self-add, renders localized actionable copy without periods, and adds Go unit tests for parsing and caching."
+    }
+  }
+}

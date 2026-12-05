@@ -1,0 +1,23 @@
+{
+  "id": "37d32c79",
+  "always_on": [
+    "CLAUDE.md",
+    "AGENTS.md"
+  ],
+  "text_opened": [
+    "skills/fennec-macos-development/SKILL.md"
+  ],
+  "files_read": 0,
+  "tool_calls": 8,
+  "ran_go_test": false,
+  "ran_build": false,
+  "ran_checks": [
+    "check-english",
+    "gofmt"
+  ],
+  "cost_usd": 0.17044530000000002,
+  "turns": 9,
+  "duration_seconds": 43.576,
+  "result_error": false,
+  "final_message": "The Mac daemon now checks whether Tailscale is blocking incoming connections. When it is, the Worker computers card shows a specific message for this Mac and the self-add SSH is skipped. Nothing is committed. I didn't compile or run any tests, as `AGENTS.md` requires. I only checked `gofmt` and that `translations.json` still parses.\n\n- **Detection** (`internal/cli/tailnet_shields.go`, new): it runs `tailscale debug prefs` and reads `ShieldsUp`. It tries `tailscale` on the PATH first, then the app bundle at `/Applications/Tailscale.app/Contents/MacOS/Tailscale`, then the Homebrew and `/usr/local/bin` paths. The result is cached for 5 seconds, with a 3-second timeout, so the panel's polling doesn't spawn a process on every call. If the preferences can't be read, it reports \"not blocked\" and the existing add and error behaviour runs unchanged.\n- **Status** (`internal/cli/control_tailnet.go`): when this Mac isn't already a working worker and ShieldsUp is on, it sets this Mac's `computer.error` to a new `shields_up` code (`tailnet.ErrShieldsUp`). It also returns before the key authorization and `tailnetAddSelf`, so no SSH attempt can time out. It clears any stale failed-add result too. A Mac that is already a working worker is left alone.\n- **UI** (`native/macos/UI/tailnet.js`, `translations.json`): there's a new message in en-US, en-GB and zh-CN: \"Tailscale is blocking incoming connections on this Mac; open Tailscale and turn on Allow incoming connections\". The card and the device row both show it. I removed the Add button for this Mac while the problem lasts, since adding would only time out.\n- **Test** (`internal/cli/tailnet_shields_test.go`): it covers ShieldsUp on, off, an unreadable CLI and invalid JSON. It hasn't been run.\n\nThe message has no \"open Tailscale\" button, because there's no existing action for it. Say so if you want one like the Remote Login link."
+}

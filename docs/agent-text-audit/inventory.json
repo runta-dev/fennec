@@ -1,0 +1,1006 @@
+{
+  "files": [
+    {
+      "path": ".agent/skills/app-store-connect/SKILL.md",
+      "kind": "on-demand skill",
+      "bytes_before": 7840,
+      "bytes_after": 7753,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": ".agent/skills/discord/SKILL.md",
+      "kind": "on-demand skill",
+      "bytes_before": 6745,
+      "bytes_after": 6800,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": ".agent/skills/fennec-analytics/SKILL.md",
+      "kind": "on-demand skill",
+      "bytes_before": 2828,
+      "bytes_after": 2728,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": ".agent/skills/fennec-patrol/SKILL.md",
+      "kind": "on-demand skill",
+      "bytes_before": 2863,
+      "bytes_after": 2863,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": ".agent/skills/github/SKILL.md",
+      "kind": "on-demand skill",
+      "bytes_before": 3182,
+      "bytes_after": 3082,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": ".agent/skills/gmail/SKILL.md",
+      "kind": "on-demand skill",
+      "bytes_before": 3707,
+      "bytes_after": 3762,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": ".agent/skills/google-account/SKILL.md",
+      "kind": "on-demand skill",
+      "bytes_before": 2746,
+      "bytes_after": 2801,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": ".agent/skills/google-docs/SKILL.md",
+      "kind": "on-demand skill",
+      "bytes_before": 3865,
+      "bytes_after": 3765,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": ".agent/skills/linear/SKILL.md",
+      "kind": "on-demand skill",
+      "bytes_before": 3018,
+      "bytes_after": 2918,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": ".agent/skills/notion/SKILL.md",
+      "kind": "on-demand skill",
+      "bytes_before": 3399,
+      "bytes_after": 3299,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": "AGENTS.md",
+      "kind": "always-on root",
+      "bytes_before": 15766,
+      "bytes_after": 3252,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": "BACKLOG.md",
+      "kind": "task list",
+      "bytes_before": 553,
+      "bytes_after": 553,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "CLAUDE.md",
+      "kind": "always-on root",
+      "bytes_before": 35,
+      "bytes_after": 11,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": "DESIGN.md",
+      "kind": "contributor reference",
+      "bytes_before": 9129,
+      "bytes_after": 9129,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": "DEVELOP.md",
+      "kind": "contributor reference",
+      "bytes_before": 16534,
+      "bytes_after": 15526,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": "TODO.md",
+      "kind": "task list",
+      "bytes_before": 10046,
+      "bytes_after": 10046,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "cua/internal/browser/guide.md",
+      "kind": "product or fixture text",
+      "bytes_before": 6193,
+      "bytes_after": 6193,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "cua/internal/script/replguide.md",
+      "kind": "product or fixture text",
+      "bytes_before": 13502,
+      "bytes_after": 13502,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "cua/skills/fennec-cua/SKILL.md",
+      "kind": "product or fixture text",
+      "bytes_before": 13049,
+      "bytes_after": 13049,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "cua/skills/fennec-cua/references/api.md",
+      "kind": "product or fixture text",
+      "bytes_before": 12431,
+      "bytes_after": 12431,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "cua/skills/fennec-cua/references/browser.md",
+      "kind": "product or fixture text",
+      "bytes_before": 4801,
+      "bytes_after": 4801,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "cua/skills/fennec-cua/references/setup.md",
+      "kind": "product or fixture text",
+      "bytes_before": 9076,
+      "bytes_after": 9076,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "cua/skills/fennec-cua/references/troubleshooting.md",
+      "kind": "product or fixture text",
+      "bytes_before": 5335,
+      "bytes_after": 5335,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "docs/README.md",
+      "kind": "reference or spec",
+      "bytes_before": 4132,
+      "bytes_after": 4132,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/README_DE.md",
+      "kind": "product or fixture text",
+      "bytes_before": 11594,
+      "bytes_after": 11594,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "docs/README_ES.md",
+      "kind": "product or fixture text",
+      "bytes_before": 11741,
+      "bytes_after": 11741,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "docs/README_FR.md",
+      "kind": "product or fixture text",
+      "bytes_before": 11870,
+      "bytes_after": 11870,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "docs/README_JA.md",
+      "kind": "product or fixture text",
+      "bytes_before": 12960,
+      "bytes_after": 12960,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "docs/README_KO.md",
+      "kind": "product or fixture text",
+      "bytes_before": 12112,
+      "bytes_after": 12112,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "docs/README_PT.md",
+      "kind": "product or fixture text",
+      "bytes_before": 11570,
+      "bytes_after": 11570,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "docs/README_RU.md",
+      "kind": "product or fixture text",
+      "bytes_before": 14055,
+      "bytes_after": 14055,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "docs/README_ZH.md",
+      "kind": "product or fixture text",
+      "bytes_before": 11077,
+      "bytes_after": 11077,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "docs/README_ZH_TW.md",
+      "kind": "product or fixture text",
+      "bytes_before": 11202,
+      "bytes_after": 11202,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "docs/agent-quickref.md",
+      "kind": "always-on root",
+      "bytes_before": 7794,
+      "bytes_after": 0,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": "docs/agent-shims.md",
+      "kind": "reference or spec",
+      "bytes_before": 25538,
+      "bytes_after": 25538,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/antigravity-usage.md",
+      "kind": "reference or spec",
+      "bytes_before": 3850,
+      "bytes_after": 3850,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/app-store-connect-feedback-read-report.md",
+      "kind": "investigation or task record",
+      "bytes_before": 4343,
+      "bytes_after": 4343,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/archive/README.md",
+      "kind": "evidence record",
+      "bytes_before": 1279,
+      "bytes_after": 1279,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/archive/macos-acceptance.md",
+      "kind": "evidence record",
+      "bytes_before": 71533,
+      "bytes_after": 71533,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/archive/tasks/fen-913-dead-code.md",
+      "kind": "evidence record",
+      "bytes_before": 5836,
+      "bytes_after": 5836,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/archive/tasks/final-acceptance-gap.md",
+      "kind": "evidence record",
+      "bytes_before": 7370,
+      "bytes_after": 7370,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/archive/tasks/go-control-plane.md",
+      "kind": "evidence record",
+      "bytes_before": 9595,
+      "bytes_after": 9595,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/archive/tasks/model-read-acceptance.md",
+      "kind": "evidence record",
+      "bytes_before": 8432,
+      "bytes_after": 8432,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/archive/tasks/onboarding-audit-2026-11-11.md",
+      "kind": "evidence record",
+      "bytes_before": 23819,
+      "bytes_after": 23819,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/archive/tasks/performance-2026-11-11.md",
+      "kind": "evidence record",
+      "bytes_before": 38830,
+      "bytes_after": 38830,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/archive/tasks/release-2f11e5d.md",
+      "kind": "evidence record",
+      "bytes_before": 4960,
+      "bytes_after": 4960,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/archive/tasks/release-b2a9b9e.md",
+      "kind": "evidence record",
+      "bytes_before": 4078,
+      "bytes_after": 4078,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/archive/tasks/release-c4933d3.md",
+      "kind": "evidence record",
+      "bytes_before": 3230,
+      "bytes_after": 3230,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/archive/tasks/release-cd54c03.md",
+      "kind": "evidence record",
+      "bytes_before": 4184,
+      "bytes_after": 4184,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/archive/tasks/release-db0fd06.md",
+      "kind": "evidence record",
+      "bytes_before": 5092,
+      "bytes_after": 5092,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/audit-overdesign-fen939.md",
+      "kind": "investigation or task record",
+      "bytes_before": 13765,
+      "bytes_after": 13765,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/audit-overdesign.md",
+      "kind": "investigation or task record",
+      "bytes_before": 51754,
+      "bytes_after": 51754,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/benchmarks/2026-11-16-budget128-96-deployment.md",
+      "kind": "evidence record",
+      "bytes_before": 5775,
+      "bytes_after": 5775,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/2026-11-16-budget128-comparison.md",
+      "kind": "evidence record",
+      "bytes_before": 4624,
+      "bytes_after": 4624,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/2026-11-16-budget160-comparison.md",
+      "kind": "evidence record",
+      "bytes_before": 4457,
+      "bytes_after": 4457,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/2026-11-16-idle-balanced-repeat.md",
+      "kind": "evidence record",
+      "bytes_before": 4551,
+      "bytes_after": 4551,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/2026-11-16-idle-four-run-series.md",
+      "kind": "evidence record",
+      "bytes_before": 6392,
+      "bytes_after": 6392,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/2026-11-16-idle-shared-comparison.md",
+      "kind": "evidence record",
+      "bytes_before": 3583,
+      "bytes_after": 3583,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/2026-11-16-original-retest.md",
+      "kind": "evidence record",
+      "bytes_before": 3087,
+      "bytes_after": 3087,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/2026-12-02-board-transfer.md",
+      "kind": "evidence record",
+      "bytes_before": 20180,
+      "bytes_after": 20180,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/README.md",
+      "kind": "evidence record",
+      "bytes_before": 1760,
+      "bytes_after": 1760,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/agent-trajectory-audit.md",
+      "kind": "evidence record",
+      "bytes_before": 9994,
+      "bytes_after": 9994,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/owner-agent-latency.md",
+      "kind": "evidence record",
+      "bytes_before": 5210,
+      "bytes_after": 5210,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/owner-agent-tokens.md",
+      "kind": "evidence record",
+      "bytes_before": 11866,
+      "bytes_after": 11866,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/owner-wake-reductions.md",
+      "kind": "evidence record",
+      "bytes_before": 9596,
+      "bytes_after": 9596,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/benchmarks/owner-wake-tokens.md",
+      "kind": "evidence record",
+      "bytes_before": 9633,
+      "bytes_after": 9633,
+      "scope": "audited at file level; kept under the provenance rule"
+    },
+    {
+      "path": "docs/build-pipeline-capacity.md",
+      "kind": "reference or spec",
+      "bytes_before": 8332,
+      "bytes_after": 8332,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/build-records.md",
+      "kind": "reference or spec",
+      "bytes_before": 13628,
+      "bytes_after": 13628,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/cloud-browser.md",
+      "kind": "reference or spec",
+      "bytes_before": 40583,
+      "bytes_after": 40583,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/cloud-gateway.md",
+      "kind": "reference or spec",
+      "bytes_before": 8012,
+      "bytes_after": 8012,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/cmux-hooks.md",
+      "kind": "reference or spec",
+      "bytes_before": 10840,
+      "bytes_after": 10840,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/codex-desktop-cloud.md",
+      "kind": "reference or spec",
+      "bytes_before": 14216,
+      "bytes_after": 14216,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/deep-links.md",
+      "kind": "reference or spec",
+      "bytes_before": 7796,
+      "bytes_after": 7796,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/design/cloud-binary-download.md",
+      "kind": "investigation or task record",
+      "bytes_before": 15919,
+      "bytes_after": 15919,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/design/desktop/README.md",
+      "kind": "investigation or task record",
+      "bytes_before": 527,
+      "bytes_after": 527,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/design/fen-758-keyboard/README.md",
+      "kind": "investigation or task record",
+      "bytes_before": 2528,
+      "bytes_after": 2528,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/design/fen-796-notification-sounds/README.md",
+      "kind": "investigation or task record",
+      "bytes_before": 4872,
+      "bytes_after": 4872,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/design/fen-796-notification-sounds/round-2/README.md",
+      "kind": "investigation or task record",
+      "bytes_before": 2561,
+      "bytes_after": 2561,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/desktop-app.md",
+      "kind": "reference or spec",
+      "bytes_before": 21169,
+      "bytes_after": 21169,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/desktop-interaction-benchmark.md",
+      "kind": "reference or spec",
+      "bytes_before": 3157,
+      "bytes_after": 3157,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/discord-web-send.md",
+      "kind": "reference or spec",
+      "bytes_before": 5496,
+      "bytes_after": 5496,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/fen-sessions.md",
+      "kind": "reference or spec",
+      "bytes_before": 10394,
+      "bytes_after": 10394,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/fennec-plans.md",
+      "kind": "reference or spec",
+      "bytes_before": 1269,
+      "bytes_after": 1269,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/file-previews.md",
+      "kind": "reference or spec",
+      "bytes_before": 6569,
+      "bytes_after": 6569,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/get-started.md",
+      "kind": "reference or spec",
+      "bytes_before": 7438,
+      "bytes_after": 7438,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/herdr-core-compatibility.md",
+      "kind": "reference or spec",
+      "bytes_before": 0,
+      "bytes_after": 6260,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/hidden-dependency-audit.md",
+      "kind": "investigation or task record",
+      "bytes_before": 9417,
+      "bytes_after": 9417,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/https-transport.md",
+      "kind": "reference or spec",
+      "bytes_before": 3033,
+      "bytes_after": 3033,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/ios-apple-login.md",
+      "kind": "reference or spec",
+      "bytes_before": 6969,
+      "bytes_after": 6969,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/ios-nightly-fen946.md",
+      "kind": "investigation or task record",
+      "bytes_before": 8010,
+      "bytes_after": 8010,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/ios-performance-benchmark.md",
+      "kind": "reference or spec",
+      "bytes_before": 19852,
+      "bytes_after": 19852,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/ios-telemetry.md",
+      "kind": "reference or spec",
+      "bytes_before": 4574,
+      "bytes_after": 4574,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/linear-feedback.md",
+      "kind": "reference or spec",
+      "bytes_before": 5090,
+      "bytes_after": 5090,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/long-validation.md",
+      "kind": "reference or spec",
+      "bytes_before": 1936,
+      "bytes_after": 1936,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/mac-relay-cold-recovery.md",
+      "kind": "reference or spec",
+      "bytes_before": 2500,
+      "bytes_after": 2500,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/mac-relay-health.md",
+      "kind": "reference or spec",
+      "bytes_before": 7609,
+      "bytes_after": 7609,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/mac-relay-heartbeat-investigation.md",
+      "kind": "investigation or task record",
+      "bytes_before": 6148,
+      "bytes_after": 6148,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/mac-relay-reconnections.md",
+      "kind": "reference or spec",
+      "bytes_before": 12863,
+      "bytes_after": 12863,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/mac-relay-recovery-investigation.md",
+      "kind": "investigation or task record",
+      "bytes_before": 5535,
+      "bytes_after": 5535,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/mac-relay-recovery.md",
+      "kind": "reference or spec",
+      "bytes_before": 4710,
+      "bytes_after": 4710,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/magpie-runtime.md",
+      "kind": "reference or spec",
+      "bytes_before": 5825,
+      "bytes_after": 5825,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/message-form-secrets-runta.md",
+      "kind": "reference or spec",
+      "bytes_before": 5056,
+      "bytes_after": 5056,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/message-forms.md",
+      "kind": "reference or spec",
+      "bytes_before": 7417,
+      "bytes_after": 7417,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/native-agent-credentials.md",
+      "kind": "reference or spec",
+      "bytes_before": 17927,
+      "bytes_after": 17927,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/needs-you-followup.md",
+      "kind": "reference or spec",
+      "bytes_before": 3437,
+      "bytes_after": 3437,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/nightly-tests.md",
+      "kind": "reference or spec",
+      "bytes_before": 2861,
+      "bytes_after": 2861,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/owner-dispatch-liveness.md",
+      "kind": "reference or spec",
+      "bytes_before": 3516,
+      "bytes_after": 3516,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/owner-overhead-tests.md",
+      "kind": "reference or spec",
+      "bytes_before": 4781,
+      "bytes_after": 4781,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/owner-telemetry.md",
+      "kind": "reference or spec",
+      "bytes_before": 14622,
+      "bytes_after": 14871,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/performance-baseline.md",
+      "kind": "reference or spec",
+      "bytes_before": 11550,
+      "bytes_after": 11550,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/performance-guard.md",
+      "kind": "reference or spec",
+      "bytes_before": 14475,
+      "bytes_after": 14475,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/performance/session-preparation.md",
+      "kind": "reference or spec",
+      "bytes_before": 11558,
+      "bytes_after": 11558,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/predictive-echo.md",
+      "kind": "reference or spec",
+      "bytes_before": 57056,
+      "bytes_after": 57056,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/project-monitor-migration.md",
+      "kind": "reference or spec",
+      "bytes_before": 12208,
+      "bytes_after": 12208,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/qa/fen-684/README.md",
+      "kind": "investigation or task record",
+      "bytes_before": 3429,
+      "bytes_after": 3429,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/references.md",
+      "kind": "reference or spec",
+      "bytes_before": 1217,
+      "bytes_after": 1217,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/routine-connection-followup.md",
+      "kind": "reference or spec",
+      "bytes_before": 3324,
+      "bytes_after": 3324,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/routines.md",
+      "kind": "reference or spec",
+      "bytes_before": 6224,
+      "bytes_after": 6224,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/service-skills-read-report.md",
+      "kind": "investigation or task record",
+      "bytes_before": 2801,
+      "bytes_after": 2801,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/service-skills.md",
+      "kind": "reference or spec",
+      "bytes_before": 6656,
+      "bytes_after": 6656,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/ssh-backlog-investigation.md",
+      "kind": "investigation or task record",
+      "bytes_before": 10044,
+      "bytes_after": 10044,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/ssh-port-forwarding.md",
+      "kind": "reference or spec",
+      "bytes_before": 3752,
+      "bytes_after": 3752,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/subscription-resets.md",
+      "kind": "reference or spec",
+      "bytes_before": 5941,
+      "bytes_after": 5941,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/tailnet-isolation.md",
+      "kind": "reference or spec",
+      "bytes_before": 6905,
+      "bytes_after": 6905,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/tasks/cloud-deletion.md",
+      "kind": "investigation or task record",
+      "bytes_before": 5317,
+      "bytes_after": 5317,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/tasks/device-token-billing.md",
+      "kind": "investigation or task record",
+      "bytes_before": 3293,
+      "bytes_after": 3293,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/tasks/recovery-performance.md",
+      "kind": "investigation or task record",
+      "bytes_before": 63005,
+      "bytes_after": 63005,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/tasks/tui-auto-reconnect.md",
+      "kind": "investigation or task record",
+      "bytes_before": 11699,
+      "bytes_after": 11699,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/telemetry.md",
+      "kind": "reference or spec",
+      "bytes_before": 19033,
+      "bytes_after": 21159,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/terminal-keyboard-cleanup.md",
+      "kind": "reference or spec",
+      "bytes_before": 2827,
+      "bytes_after": 2827,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/thread-runner.md",
+      "kind": "reference or spec",
+      "bytes_before": 6934,
+      "bytes_after": 6934,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/threads.md",
+      "kind": "reference or spec",
+      "bytes_before": 9921,
+      "bytes_after": 9921,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/transport-worker.md",
+      "kind": "reference or spec",
+      "bytes_before": 4757,
+      "bytes_after": 4757,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/tui-responsiveness-proposal.md",
+      "kind": "reference or spec",
+      "bytes_before": 63058,
+      "bytes_after": 63058,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "docs/update-feed.md",
+      "kind": "reference or spec",
+      "bytes_before": 3026,
+      "bytes_after": 3026,
+      "scope": "audited at file level"
+    },
+    {
+      "path": "internal/guardian/prompts/policy.md",
+      "kind": "product or fixture text",
+      "bytes_before": 8281,
+      "bytes_after": 8281,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "internal/guardian/prompts/policy_template.md",
+      "kind": "product or fixture text",
+      "bytes_before": 9614,
+      "bytes_after": 9614,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "internal/runtime/fennec_builds.md",
+      "kind": "product or fixture text",
+      "bytes_before": 1588,
+      "bytes_after": 1588,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "internal/runtime/fennec_primary_worker.md",
+      "kind": "product or fixture text",
+      "bytes_before": 3154,
+      "bytes_after": 3154,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "internal/runtime/fennec_prompt.md",
+      "kind": "product or fixture text",
+      "bytes_before": 7024,
+      "bytes_after": 7024,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    },
+    {
+      "path": "skills/cloud-handoff/SKILL.md",
+      "kind": "on-demand skill",
+      "bytes_before": 2944,
+      "bytes_after": 2944,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": "skills/fennec-macos-development/SKILL.md",
+      "kind": "on-demand skill",
+      "bytes_before": 39251,
+      "bytes_after": 31555,
+      "scope": "audited claim by claim"
+    },
+    {
+      "path": "website/demo/fixture/AGENTS.md",
+      "kind": "product or fixture text",
+      "bytes_before": 939,
+      "bytes_after": 939,
+      "scope": "out of scope: shipped to users' agents, localized user guides, or demo fixtures"
+    }
+  ],
+  "pre_audit": "68a002ae"
+}

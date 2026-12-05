@@ -1,0 +1,24 @@
+{
+  "id": "29429f17",
+  "always_on": [
+    "CLAUDE.md",
+    "AGENTS.md",
+    "docs/agent-quickref.md"
+  ],
+  "text_opened": [],
+  "files_read": 0,
+  "tool_calls": 13,
+  "ran_go_test": false,
+  "ran_build": false,
+  "ran_checks": [
+    "gofmt"
+  ],
+  "git_workflow": [
+    "git fetch"
+  ],
+  "cost_usd": 0.2128911,
+  "turns": 14,
+  "duration_seconds": 40.615,
+  "result_error": false,
+  "final_message": "The Mac daemon now checks for ShieldsUp and shows a specific message on this Mac's row in the Worker computers card. I haven't compiled or run anything, per the repo policy. I only ran `gofmt`, which reports nothing. Nothing is committed.\n\n**How it behaves**\n- **Detection:** the status handler runs `tailscale debug prefs` and reads `ShieldsUp`. It looks for the CLI on `PATH`, then in `/Applications/Tailscale.app/Contents/MacOS/Tailscale`, `/opt/homebrew/bin/tailscale` and `/usr/local/bin/tailscale`. It has a 2 s timeout, and the answer is cached for 3 s because the panel polls every few seconds.\n- **Unknown state:** if the CLI is missing, errors, or prints something that isn't JSON, it counts as \"not shielded\". An unknown check is not reported as a failure.\n- **When ShieldsUp is on:** the daemon skips the self-add. It doesn't authorize the key or call `tailnet_add`, so the SSH that can only time out never starts. It sets `this_device_error` to `shields_up` and puts the same error on this Mac's device entry, which the card already reads.\n- **Message:** \"Tailscale on this Mac blocks incoming connections; open the Tailscale menu and turn on Allow incoming connections\". I also added a zh-CN translation.\n- **Recovery:** once you turn the setting on, the next poll (within about 3 s) lifts the block and the normal self-add resumes.\n\n**Edits**\n- `internal/cli/control_tailnet.go` has the check and the status override.\n- `internal/tailnet/tailnet.go` adds `ErrShieldsUp`.\n- `native/macos/UI/tailnet.js` maps `shields_up` to the new message.\n- `native/macos/UI/translations.json` has the new string.\n- `internal/cli/control_tailnet_test.go` has a table test for the prefs parsing, which should run in the nightly CI.\n\n**Limitations**\n- The message tells you what to turn on but has no button to open Tailscale, unlike the Remote Login row.\n- `git fetch` failed here (\"correct access rights\"), so I didn't refresh `origin/main` before editing."
+}

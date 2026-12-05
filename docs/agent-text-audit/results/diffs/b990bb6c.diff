@@ -1,0 +1,126 @@
+diff --git a/internal/board/fix.go b/internal/board/fix.go
+index aa5c984..b47e91e 100644
+--- a/internal/board/fix.go
++++ b/internal/board/fix.go
+@@ -364,7 +364,10 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher,
+ 	}
+ 	title := w.Fix.Title
+ 	if len(res.New) == 1 {
+-		title = oneLine(title+": "+res.New[0].Line, maxTitle)
++		// oneLine appends "…" after cutting, so leave room for it: the
++		// title must stay within maxTitle characters. The whole line is in
++		// the body.
++		title = oneLine(title+": "+res.New[0].Line, maxTitle-1)
+ 	}
+ 	req, err := s.CreateRequest(project, s.fixAuthor(project, w.From, p.Key), title, fixBody(*w, res, p.Key, s.now().In(p.Location()), detail))
+ 	if err != nil {
+diff --git a/internal/board/request_text_test.go b/internal/board/request_text_test.go
+new file mode 100644
+index 0000000..5c586a1
+--- /dev/null
++++ b/internal/board/request_text_test.go
+@@ -0,0 +1,34 @@
++package board
++
++import (
++	"errors"
++	"strings"
++	"testing"
++)
++
++func TestCheckRequestTextSaysWhatIsWrong(t *testing.T) {
++	for _, c := range []struct{ title, author, body, want string }{
++		{strings.Repeat("x", 201), "a", "", "request title is 201 characters; maximum is 200"},
++		{"t\nu", "a", "", "one line"},
++		{"", "a", "", "request title is empty"},
++		{"t", "", "", "request author is empty"},
++		{"t", "a", strings.Repeat("x", maxBody+1), "request body is"},
++	} {
++		err := checkRequestText(c.title, c.author, c.body)
++		if !errors.Is(err, ErrInvalid) || err == nil || !strings.Contains(err.Error(), c.want) {
++			t.Errorf("checkRequestText(%q) = %v, want ErrInvalid containing %q", c.title, err, c.want)
++		}
++	}
++	if err := checkRequestText(strings.Repeat("长", maxTitle), "a", ""); err != nil {
++		t.Errorf("a title of exactly %d characters was refused: %v", maxTitle, err)
++	}
++}
++
++func TestFixTitleFitsAfterShortening(t *testing.T) {
++	for _, line := range []string{strings.Repeat("x", 500), strings.Repeat("长", 500), strings.Repeat("😀", 500)} {
++		title := oneLine("Fix: "+line, maxTitle-1)
++		if err := checkRequestText(title, "a", ""); err != nil {
++			t.Errorf("shortened title refused: %v", err)
++		}
++	}
++}
+diff --git a/internal/board/store.go b/internal/board/store.go
+index 3424fc6..5d8c3eb 100644
+--- a/internal/board/store.go
++++ b/internal/board/store.go
+@@ -1040,6 +1040,44 @@ func validText(text string, limit int) bool {
+ 	return strings.TrimSpace(text) != "" && len(text) <= limit && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+ }
+ 
++// textProblem says what is wrong with text, or "" when it is valid.
++func textProblem(text string, limit int) string {
++	switch {
++	case strings.TrimSpace(text) == "":
++		return "is empty"
++	case !utf8.ValidString(text):
++		return "is not valid UTF-8"
++	case strings.ContainsRune(text, 0):
++		return "contains a NUL character"
++	case len(text) > limit:
++		return fmt.Sprintf("is %d bytes; maximum is %d", len(text), limit)
++	}
++	return ""
++}
++
++// checkRequestText validates a new request's title, author and body; the
++// error wraps ErrInvalid and says which field is wrong and why.
++func checkRequestText(title, author, body string) error {
++	if n := utf8.RuneCountInString(title); n > maxTitle {
++		return fmt.Errorf("%w: request title is %d characters; maximum is %d", ErrInvalid, n, maxTitle)
++	}
++	if strings.ContainsAny(title, "\r\n") {
++		return fmt.Errorf("%w: request title must be one line, without line breaks", ErrInvalid)
++	}
++	if p := textProblem(title, maxTitle*4); p != "" {
++		return fmt.Errorf("%w: request title %s", ErrInvalid, p)
++	}
++	if p := textProblem(author, 80); p != "" {
++		return fmt.Errorf("%w: request author %s", ErrInvalid, p)
++	}
++	if body != "" {
++		if p := textProblem(body, maxBody); p != "" {
++			return fmt.Errorf("%w: request body %s", ErrInvalid, p)
++		}
++	}
++	return nil
++}
++
+ // CreateRequest posts a request; its agent starts at once (FEN-332).
+ func (s Store) CreateRequest(project, author, title, body string) (Request, error) {
+ 	return s.CreateRequestWithAttachments(project, author, title, body, nil)
+@@ -1149,7 +1187,7 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		return Request{}, err
+ 	}
+ 	if !choice.Valid() {
+-		return Request{}, ErrInvalid
++		return Request{}, fmt.Errorf("%w: invalid agent choice (agent %q, model %q, effort %q, run location %q)", ErrInvalid, choice.Agent, choice.Model, choice.Effort, choice.Location)
+ 	}
+ 	unlock, err := s.lock()
+ 	if err != nil {
+@@ -1178,9 +1216,8 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		return Request{}, err
+ 	}
+ 	title = strings.TrimSpace(title)
+-	if !validText(title, maxTitle*4) || utf8.RuneCountInString(title) > maxTitle || strings.ContainsAny(title, "\r\n") ||
+-		!validText(author, 80) || (body != "" && !validText(body, maxBody)) {
+-		return Request{}, ErrInvalid
++	if err := checkRequestText(title, author, body); err != nil {
++		return Request{}, err
+ 	}
+ 	if body == "" {
+ 		body = title
