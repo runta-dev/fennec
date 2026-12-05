@@ -290,8 +290,10 @@ func (r Runner) answer(parent context.Context, project string, c board.MainChann
 		tracesIn(ctx).record("owner_wake_failed", woke, err)
 		return err
 	}
-	if err := r.Store.SetMainModelAvailable(project); err != nil {
-		return err
+	if c.SignInNoticed == nil || *c.SignInNoticed {
+		if err := r.Store.SetMainModelAvailable(project); err != nil {
+			return err
+		}
 	}
 	last := pending[len(pending)-1].ID
 	background := make(chan struct{})

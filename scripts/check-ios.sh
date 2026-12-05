@@ -8,6 +8,16 @@ fi
 export FENNEC_TEST_MODE=1
 export GOMAXPROCS="${GOMAXPROCS:-2}"
 export GOFLAGS="${GOFLAGS:--p=2}"
+# gomobile bind runs `go mod tidy` in a temporary module and hits GOPROXY.
+# On Jarvis, proxy.golang.org can time out; probe quickly and prefer goproxy.cn
+# with fallback when proxy.golang.org is unreachable (FEN-1021).
+if [ -z "${GOPROXY:-}" ]; then
+  if curl -sfI --max-time 3 https://proxy.golang.org/ >/dev/null 2>&1; then
+    export GOPROXY="https://proxy.golang.org|https://goproxy.cn,direct"
+  else
+    export GOPROXY="https://goproxy.cn|https://proxy.golang.org,direct"
+  fi
+fi
 . ./scripts/ios-validation-settings.sh
 output="$ios_validation_root"
 mkdir -p "$output"
