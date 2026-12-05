@@ -246,32 +246,64 @@ function appendProviderManagement(detail, key) {
       add.className = 'provider-actions';
       add.append(providerButton('provider_add_account', () => providerBeginSignIn(editor, provider.account.agent)));
       editor.append(add);
-    } else {
+    } else if (provider.preset || (provider.keyList || []).length) {
+      // API keys: a small heading with Add on its right, then one line per
+      // key: a dot marking the one in use, the masked key, and its actions.
+      const section = document.createElement('div');
+      section.className = 'provider-keys';
+      const heading = document.createElement('div');
+      heading.className = 'provider-section-head';
+      const title = document.createElement('span');
+      title.dataset.i18n = 'ui.provider_api_keys';
+      title.textContent = providerText('provider_api_keys');
+      const slot = document.createElement('div');
+      heading.append(title, providerButton('provider_add_submit', () => {
+        if (editor.querySelector('.provider-form')) return;
+        providerInput(slot, providerText('provider_api_key'), 'password', async key => {
+          if (!key.trim()) throw new Error('Missing key');
+          await providerRequest('/api/keys/add', {id:provider.id, name:'', key:key.trim(), protocol:''});
+          await providerRefreshAfterChange(editor);
+        }, null, 'provider_add_submit');
+      }));
+      section.append(heading);
       for (const keyInfo of provider.keyList || []) {
         const row = document.createElement('div');
-        row.className = 'provider-login';
-        const name = document.createElement('div');
-        name.textContent = [keyInfo.name, keyInfo.masked, keyInfo.active ? providerText('provider_current_key') : ''].filter(Boolean).join(' · ') || keyInfo.id;
-        const controls = document.createElement('div');
-        controls.className = 'provider-actions';
-        if (!keyInfo.active) controls.append(providerButton('provider_use_key', () => providerChange(editor, '/api/keys/use', {id:provider.id, ref:keyInfo.id})));
+        row.className = 'provider-key';
+        if (keyInfo.active) row.classList.add('active');
+        const dot = document.createElement('span');
+        dot.className = 'provider-key-dot';
+        const name = document.createElement('span');
+        name.className = 'provider-key-name';
+        if (keyInfo.name) {
+          const label = document.createElement('span');
+          label.className = 'provider-key-label';
+          label.textContent = keyInfo.name;
+          name.append(label);
+        }
+        if (keyInfo.masked || !keyInfo.name) {
+          const mask = document.createElement('span');
+          mask.className = 'provider-key-mask';
+          mask.textContent = keyInfo.masked || keyInfo.id;
+          name.append(mask);
+        }
+        name.title = [keyInfo.name, keyInfo.masked].filter(Boolean).join(' · ');
+        const controls = document.createElement('span');
+        controls.className = 'provider-key-actions';
+        if (keyInfo.active) {
+          const state = document.createElement('span');
+          state.className = 'provider-key-state';
+          state.dataset.i18n = 'ui.provider_key_in_use';
+          state.textContent = providerText('provider_key_in_use');
+          controls.append(state);
+        } else {
+          controls.append(providerButton('provider_use', () => providerChange(editor, '/api/keys/use', {id:provider.id, ref:keyInfo.id})));
+        }
         controls.append(providerButton('provider_remove', () => providerConfirm(row, 'provider_remove', () => providerChange(editor, '/api/keys/remove', {id:provider.id, ref:keyInfo.id}), 'provider_remove_key_confirmation')));
-        row.append(name, controls);
-        editor.append(row);
+        row.append(dot, name, controls);
+        section.append(row);
       }
-      if (provider.preset || (provider.keyList || []).length) {
-        const add = document.createElement('div');
-        add.className = 'provider-actions';
-        add.append(providerButton('provider_add_key', () => {
-          if (editor.querySelector('.provider-form')) return;
-          providerInput(add, providerText('provider_api_key'), 'password', async key => {
-            if (!key.trim()) throw new Error('Missing key');
-            await providerRequest('/api/keys/add', {id:provider.id, name:'', key:key.trim(), protocol:''});
-            await providerRefreshAfterChange(editor);
-          }, null, 'provider_add_submit');
-        }));
-        editor.append(add);
-      }
+      section.append(slot);
+      editor.append(section);
     }
     appendProviderModels(editor, provider);
     const remove = document.createElement('div');

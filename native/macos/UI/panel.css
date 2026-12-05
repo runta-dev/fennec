@@ -867,6 +867,22 @@ nav button{padding:3px 7px}
 .provider-login-name{color:var(--text)}
 .provider-login>.provider-actions{padding:4px 0 2px}
 .provider-login>.provider-action{margin-left:10px}
+.provider-detail>.runtime-note{margin:6px 0 2px;padding:0;color:var(--muted)}
+.provider-keys{border-top:1px solid var(--line);margin-top:8px;padding:8px 0 2px}
+.provider-detail>.provider-management:first-child>.provider-keys:first-child{border-top:0;margin-top:0;padding-top:2px}
+.provider-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:24px;font-size:11px;color:var(--muted)}
+.provider-section-head>.provider-action{font-size:11.5px}
+.provider-key{display:flex;flex-wrap:wrap;align-items:center;column-gap:9px;min-height:28px;font-size:12px}
+.provider-key-dot{width:6px;height:6px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 1.2px var(--muted);opacity:.7}
+.provider-key.active .provider-key-dot{background:#5aa56a;box-shadow:none;opacity:1}
+.provider-key-name{flex:1;min-width:0;display:flex;align-items:baseline;gap:7px;overflow:hidden;white-space:nowrap;color:var(--muted)}
+.provider-key.active .provider-key-name{color:var(--text)}
+.provider-key-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.provider-key-mask{min-width:0;overflow:hidden;text-overflow:ellipsis;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;letter-spacing:.01em}
+.provider-key-actions{display:flex;align-items:center;gap:12px;flex:none}
+.provider-key-state{font-size:11.5px;color:var(--muted)}
+.provider-key>.provider-confirm{flex-basis:100%;padding:0 0 6px 15px}
+.provider-keys>div:last-child>.provider-form{padding-left:15px}
 .provider-form{display:flex;flex-wrap:wrap;align-items:end;gap:8px;padding:8px 0}
 .provider-form label{display:flex;flex:1;flex-direction:column;gap:5px;font-size:12px}
 .provider-form input,.provider-form select{width:100%;min-width:0;box-sizing:border-box}

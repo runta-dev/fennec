@@ -251,12 +251,17 @@ window.renderProviders = value => {
     head.append(icon, identity, arrow);
     const detail = document.createElement('div');detail.className = 'provider-detail';detail.hidden = !expandedProviders.has(provider);
     for (const account of accounts) {
-      // The head already says who is signed in: name the account here only
-      // when there are several to tell apart.
-      if (accounts.length > 1 || !managed[0]?.account) {
-        const title = document.createElement('div');title.className = 'provider-account';title.textContent = [account.account, providerPlanName(account.plan)].filter(Boolean).join(' · ') || account.name;detail.append(title);
+      // The head already names the provider and who is signed in: name the
+      // account here only when there are several to tell apart, or when an
+      // API-key provider reports an account the head does not show.
+      const accountName = [account.account, providerPlanName(account.plan)].filter(Boolean).join(' · ');
+      if (accounts.length > 1 || (accountName && !managed[0]?.account)) {
+        const title = document.createElement('div');title.className = 'provider-account';title.textContent = accountName || account.name;detail.append(title);
       }
-      if (account.error || !(account.windows || []).length) {
+      // Pay-as-you-go keys have no usage windows to show; only say so for
+      // a provider with a plan, or when reading usage failed.
+      const keyed = managed.length > 0 && !managed[0].account;
+      if (account.error || (!keyed && !(account.windows || []).length)) {
         const message = document.createElement('p');message.className = 'runtime-note';message.textContent = translate(account.error ? '[[i18n:ui.provider_account_unavailable]]' : '[[i18n:ui.provider_unknown]]');detail.append(message);
       }
       for (const window of account.windows || []) {
