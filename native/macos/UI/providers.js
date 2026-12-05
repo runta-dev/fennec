@@ -64,7 +64,7 @@ function providerKeyTail(masked) {
 
 function providerPlanName(plan) {
   const text = String(plan || '').trim();
-  if (!/^[a-z0-9]+(_[a-z0-9]+)+$/.test(text)) return text;
+  if (!/^[a-z][a-z0-9]*(_[a-z0-9]+)*$/.test(text)) return text;
   const words = text.split('_').filter(word => !['self', 'serve'].includes(word));
   const shown = (words.length ? words : text.split('_')).join(' ');
   return shown.charAt(0).toUpperCase() + shown.slice(1);
@@ -220,6 +220,81 @@ function providerConfirm(parent, label, action, question = 'provider_remove_conf
   parent.append(confirmation);
 }
 
+const PROVIDER_REMOVE_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4"/></svg>';
+const PROVIDER_REFRESH_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.5 6.5A4.75 4.75 0 1 0 12.8 9.5M12.5 3v3.5H9"/></svg>';
+const PROVIDER_POWER_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.75V8M5 4.6a4.75 4.75 0 1 0 6 0"/></svg>';
+const PROVIDER_PLUS_SVG = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
+
+// A choice list's frame: a small heading over its rows.
+function providerChoices(heading) {
+  const section = document.createElement('div');
+  section.className = 'provider-choices';
+  const title = document.createElement('div');
+  title.className = 'provider-section-head';
+  title.dataset.i18n = 'ui.' + heading;
+  title.textContent = providerText(heading);
+  section.append(title);
+  return section;
+}
+
+// One account or key: a radio and its name that pick it, then icon
+// buttons (a bin last) that act on it.
+function providerChoice({active, off, label, detail, title, pick, icons = [], remove}) {
+  const row = document.createElement('div');
+  row.className = 'provider-choice';
+  row.classList.toggle('active', !!active);
+  row.classList.toggle('off', !!off);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'provider-choice-pick';
+  button.setAttribute('role', 'radio');
+  button.setAttribute('aria-checked', String(!!active));
+  button.title = title || [label, detail].filter(Boolean).join(' · ');
+  const radio = document.createElement('span');
+  radio.className = 'provider-choice-radio';
+  button.append(radio);
+  for (const [text, className] of [[label, 'provider-choice-label'], [detail, 'provider-choice-detail']]) {
+    if (!text) continue;
+    const span = document.createElement('span');
+    span.className = className;
+    span.textContent = text;
+    button.append(span);
+  }
+  if (pick) button.onclick = pick;
+  row.append(button);
+  const iconButton = (svg, label, action) => {
+    const icon = document.createElement('button');
+    icon.type = 'button';
+    icon.className = 'provider-choice-icon';
+    icon.title = providerText(label);
+    icon.setAttribute('aria-label', icon.title);
+    icon.innerHTML = svg;
+    icon.onclick = action;
+    return icon;
+  };
+  for (const icon of icons) row.append(iconButton(icon.svg, icon.label, icon.action));
+  if (remove) {
+    const bin = iconButton(PROVIDER_REMOVE_SVG, 'provider_remove', () => remove(row));
+    bin.classList.add('danger');
+    row.append(bin);
+  }
+  return row;
+}
+
+// The row that ends a choice list and adds another entry.
+function providerChoiceAdd(label, action) {
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.className = 'provider-choice-add';
+  add.innerHTML = PROVIDER_PLUS_SVG;
+  const text = document.createElement('span');
+  text.dataset.i18n = 'ui.' + label;
+  text.textContent = providerText(label);
+  add.append(text);
+  add.onclick = action;
+  return add;
+}
+
 function appendProviderManagement(detail, key) {
   if (providerEditors.has(key)) { detail.append(providerEditors.get(key)); return; }
   const providers = (providerManagement?.providers || []).filter(item => providerUsageKey(item) === key);
@@ -228,94 +303,48 @@ function appendProviderManagement(detail, key) {
   editor.className = 'provider-management';
   providerEditors.set(key, editor);
   for (const provider of providers) {
-    // The provider's own Connect/Disconnect sits with Remove provider at the
-    // bottom; each account line keeps its own only when there are several,
-    // or when that account is off.
-    const logins = provider.account?.logins || [];
-    for (const login of logins) {
-      const row = document.createElement('div');
-      row.className = 'provider-login';
-      const name = document.createElement('div');
-      name.className = 'provider-login-name';
-      name.textContent = [login.user, providerPlanName(login.plan), login.active && logins.length > 1 ? providerText('provider_current') : ''].filter(Boolean).join(' · ');
-      const controls = document.createElement('div');
-      controls.className = 'provider-actions';
-      const body = {agent:provider.account.agent, user:login.user};
-      if (!login.active) controls.append(providerButton('provider_switch', () => providerChange(editor, '/api/login/switch', body)));
-      if (logins.length > 1 || !login.on) controls.append(providerButton(login.on ? 'provider_disconnect' : 'provider_connect', () => providerChange(editor, '/api/login/' + (login.on ? 'off' : 'on'), body)));
-      controls.append(providerButton('sign_in_again', () => providerSignIn(editor, provider.account.agent, login.user)));
-      controls.append(providerButton('provider_remove', () => providerConfirm(row, 'provider_remove', () => providerChange(editor, '/api/login/forget', body))));
-      row.append(name, controls);
-      editor.append(row);
-    }
+    // Accounts and API keys read like a choice list: click a row to use it
+    // (the filled radio marks the one in use), the icons on its right act
+    // on it, and the last row adds another. The provider's own
+    // Connect/Disconnect sits with Remove provider at the bottom.
     if (provider.account) {
-      const add = document.createElement('div');
-      add.className = 'provider-actions';
-      add.append(providerButton('provider_add_account', () => providerBeginSignIn(editor, provider.account.agent)));
-      editor.append(add);
-    } else if (provider.preset || (provider.keyList || []).length) {
-      // API keys read like a choice list: tap a key to use it (the filled
-      // radio marks the one in use), the bin on its right removes it, and
-      // the last row adds another.
-      const section = document.createElement('div');
-      section.className = 'provider-keys';
-      const heading = document.createElement('div');
-      heading.className = 'provider-section-head';
-      heading.dataset.i18n = 'ui.provider_api_keys';
-      heading.textContent = providerText('provider_api_keys');
-      section.append(heading);
-      for (const keyInfo of provider.keyList || []) {
-        const row = document.createElement('div');
-        row.className = 'provider-key';
-        if (keyInfo.active) row.classList.add('active');
-        const pick = document.createElement('button');
-        pick.type = 'button';
-        pick.className = 'provider-key-pick';
-        pick.setAttribute('role', 'radio');
-        pick.setAttribute('aria-checked', String(!!keyInfo.active));
-        pick.title = [keyInfo.name, keyInfo.masked].filter(Boolean).join(' · ');
-        const radio = document.createElement('span');
-        radio.className = 'provider-key-radio';
-        pick.append(radio);
-        if (keyInfo.name) {
-          const label = document.createElement('span');
-          label.className = 'provider-key-label';
-          label.textContent = keyInfo.name;
-          pick.append(label);
-        }
-        const mask = document.createElement('span');
-        mask.className = 'provider-key-mask';
-        mask.textContent = providerKeyTail(keyInfo.masked) || (keyInfo.name ? '' : keyInfo.id);
-        if (mask.textContent) pick.append(mask);
-        if (!keyInfo.active) pick.onclick = () => providerChange(editor, '/api/keys/use', {id:provider.id, ref:keyInfo.id});
-        const remove = document.createElement('button');
-        remove.type = 'button';
-        remove.className = 'provider-key-remove';
-        remove.title = providerText('provider_remove');
-        remove.setAttribute('aria-label', remove.title);
-        remove.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4"/></svg>';
-        remove.onclick = () => providerConfirm(row, 'provider_remove', () => providerChange(editor, '/api/keys/remove', {id:provider.id, ref:keyInfo.id}), 'provider_remove_key_confirmation');
-        row.append(pick, remove);
+      const logins = provider.account.logins || [];
+      const section = providerChoices('provider_accounts');
+      for (const login of logins) {
+        const body = {agent:provider.account.agent, user:login.user};
+        const icons = [{svg:PROVIDER_REFRESH_SVG, label:'sign_in_again', action:() => providerSignIn(editor, provider.account.agent, login.user)}];
+        if (logins.length > 1 || !login.on) icons.push({svg:PROVIDER_POWER_SVG, label:login.on ? 'provider_disconnect' : 'provider_connect', action:() => providerChange(editor, '/api/login/' + (login.on ? 'off' : 'on'), body)});
+        const row = providerChoice({
+          active: login.active, off: !login.on,
+          label: login.user, detail: providerPlanName(login.plan),
+          pick: login.active ? null : () => providerChange(editor, '/api/login/switch', body),
+          icons,
+          remove: row => providerConfirm(row, 'provider_remove', () => providerChange(editor, '/api/login/forget', body)),
+        });
         section.append(row);
       }
+      section.append(providerChoiceAdd('provider_add_account', () => providerBeginSignIn(editor, provider.account.agent)));
+      editor.append(section);
+    } else if (provider.preset || (provider.keyList || []).length) {
+      const section = providerChoices('provider_api_keys');
+      for (const keyInfo of provider.keyList || []) {
+        section.append(providerChoice({
+          active: keyInfo.active,
+          label: keyInfo.name, detail: providerKeyTail(keyInfo.masked) || (keyInfo.name ? '' : keyInfo.id),
+          title: [keyInfo.name, keyInfo.masked].filter(Boolean).join(' · '),
+          pick: keyInfo.active ? null : () => providerChange(editor, '/api/keys/use', {id:provider.id, ref:keyInfo.id}),
+          remove: row => providerConfirm(row, 'provider_remove', () => providerChange(editor, '/api/keys/remove', {id:provider.id, ref:keyInfo.id}), 'provider_remove_key_confirmation'),
+        }));
+      }
       const slot = document.createElement('div');
-      const add = document.createElement('button');
-      add.type = 'button';
-      add.className = 'provider-key-add';
-      add.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
-      const addLabel = document.createElement('span');
-      addLabel.dataset.i18n = 'ui.provider_add_key';
-      addLabel.textContent = providerText('provider_add_key');
-      add.append(addLabel);
-      add.onclick = () => {
+      section.append(providerChoiceAdd('provider_add_key', () => {
         if (editor.querySelector('.provider-form')) return;
         providerInput(slot, providerText('provider_api_key'), 'password', async key => {
           if (!key.trim()) throw new Error('Missing key');
           await providerRequest('/api/keys/add', {id:provider.id, name:'', key:key.trim(), protocol:''});
           await providerRefreshAfterChange(editor);
         }, null, 'provider_add_submit');
-      };
-      section.append(add, slot);
+      }), slot);
       editor.append(section);
     }
     appendProviderModels(editor, provider);

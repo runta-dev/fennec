@@ -862,34 +862,39 @@ nav button{padding:3px 7px}
 .provider-actions{display:flex;flex-wrap:wrap;gap:6px 12px;padding:6px 0;align-items:center}
 .provider-action{border:0;background:transparent;box-shadow:none;color:var(--muted);padding:3px 0;font-size:12px}
 .provider-action:hover{color:var(--text);background:transparent}
-.provider-login{border-top:1px solid var(--line);margin-top:8px;padding:10px 0 0;font-size:12px;overflow-wrap:anywhere}
-.provider-login+.provider-login{margin-top:0}
-.provider-login-name{color:var(--text)}
-.provider-login>.provider-actions{padding:4px 0 2px}
-.provider-login>.provider-action{margin-left:10px}
 .provider-detail>.runtime-note{margin:6px 0 2px;padding:0;color:var(--muted)}
-.provider-keys{border-top:1px solid var(--line);margin-top:8px;padding:8px 0 4px}
+.provider-choices{border-top:1px solid var(--line);margin-top:8px;padding:8px 0 4px}
+.provider-detail>.provider-management:first-child>.provider-choices:first-child{border-top:0;margin-top:0;padding-top:14px}
+.provider-choice{display:flex;flex-wrap:wrap;align-items:center;margin:0 -8px;border-radius:7px}
+.provider-choice:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
+.provider-choice-pick{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border:0;border-radius:7px;background:transparent;box-shadow:none;text-align:left;font-size:12.5px;white-space:nowrap}
+.provider-choice-pick:hover{filter:none}
+.provider-choice.active .provider-choice-pick{cursor:default}
+.provider-choice-radio{width:14px;height:14px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--muted) 70%,transparent);transition:box-shadow .15s ease}
+.provider-choice-pick:hover .provider-choice-radio{box-shadow:inset 0 0 0 1.5px var(--muted)}
+.provider-choice.active .provider-choice-radio{box-shadow:inset 0 0 0 4px var(--orange)}
+.provider-choice-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.provider-choice-detail{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-variant-numeric:tabular-nums}
+.provider-choice-radio+.provider-choice-detail{color:var(--text);letter-spacing:.02em}
+.provider-choice.off .provider-choice-label{color:var(--muted)}
+.provider-choice-icon{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0;border:0;border-radius:6px;background:transparent;box-shadow:none;color:var(--muted);opacity:.55}
+.provider-choice-icon:last-of-type{margin-right:2px}
+.provider-choice:hover .provider-choice-icon,.provider-choice-icon:focus-visible{opacity:1}
+.provider-choice-icon:hover{color:var(--text);background:color-mix(in srgb,var(--text) 7%,transparent);filter:none}
+.provider-choice-icon.danger:hover{color:#c4453c;background:color-mix(in srgb,#c4453c 10%,transparent)}
+.provider-choice-icon svg,.provider-choice-add svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.provider-choice>.provider-confirm{flex-basis:100%;padding:0 8px 6px 32px}
+.provider-choice-add{display:flex;align-items:center;gap:10px;width:calc(100% + 16px);height:32px;margin:0 -8px;padding:0 8px;border:0;border-radius:7px;background:transparent;box-shadow:none;color:var(--muted);font-size:12.5px;text-align:left}
+.provider-choice-add:hover{color:var(--text);background:color-mix(in srgb,var(--text) 4%,transparent);filter:none}
+.provider-choices>div:last-child>.provider-form{padding-left:24px}
+.provider-models{padding:2px 0 4px}
+.provider-models>.provider-action{display:inline-flex;align-items:center;height:28px;padding:0}
+.provider-models>.provider-action::after{content:'';width:5px;height:5px;margin-left:7px;border-right:1.4px solid currentColor;border-bottom:1.4px solid currentColor;transform:translateY(-1.5px) rotate(45deg);transition:transform .2s ease}
+.provider-models>.provider-action[aria-expanded=false]::after{transform:translateX(-1px) rotate(-45deg)}
+.provider-model-list{list-style:none;display:flex;flex-wrap:wrap;gap:4px;margin:0;padding:2px 0 6px;max-height:180px;overflow:auto}
+.provider-model-list[hidden]{display:none}
+.provider-model-list li{max-width:100%;padding:2px 8px;border-radius:5px;background:color-mix(in srgb,var(--text) 5%,transparent);font-size:11.5px;line-height:18px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .provider-section-head{padding:0 0 6px;font-size:11px;color:var(--muted)}
-.provider-key{display:flex;flex-wrap:wrap;align-items:center;margin:0 -8px;border-radius:7px}
-.provider-key:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
-.provider-key-pick{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border:0;border-radius:7px;background:transparent;box-shadow:none;text-align:left;font-size:12.5px;white-space:nowrap}
-.provider-key-pick:hover{filter:none}
-.provider-key.active .provider-key-pick{cursor:default}
-.provider-key-radio{width:14px;height:14px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--muted) 70%,transparent);transition:box-shadow .15s ease}
-.provider-key-pick:hover .provider-key-radio{box-shadow:inset 0 0 0 1.5px var(--muted)}
-.provider-key.active .provider-key-radio{box-shadow:inset 0 0 0 4px var(--orange)}
-.provider-key-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.provider-key-mask{flex:none;color:var(--muted);font-variant-numeric:tabular-nums;letter-spacing:.02em}
-.provider-key-radio+.provider-key-mask{color:var(--text)}
-.provider-key-remove{width:28px;height:28px;flex:none;display:grid;place-items:center;margin-right:2px;padding:0;border:0;border-radius:6px;background:transparent;box-shadow:none;color:var(--muted);opacity:.55}
-.provider-key:hover .provider-key-remove,.provider-key-remove:focus-visible{opacity:1}
-.provider-key-remove:hover{color:#c4453c;background:color-mix(in srgb,#c4453c 10%,transparent);filter:none}
-.provider-key-remove svg,.provider-key-add svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
-.provider-key>.provider-confirm{flex-basis:100%;padding:0 8px 6px 32px}
-.provider-key-add{display:flex;align-items:center;gap:10px;width:calc(100% + 16px);height:32px;margin:0 -8px;padding:0 8px;border:0;border-radius:7px;background:transparent;box-shadow:none;color:var(--muted);font-size:12.5px;text-align:left}
-.provider-key-add:hover{color:var(--text);background:color-mix(in srgb,var(--text) 4%,transparent);filter:none}
-.provider-keys>div:last-child>.provider-form{padding-left:24px}
-.provider-detail>.provider-management:first-child>.provider-keys:first-child{border-top:0;margin-top:0;padding-top:14px}
 .provider-form{display:flex;flex-wrap:wrap;align-items:end;gap:8px;padding:8px 0}
 .provider-form label{display:flex;flex:1;flex-direction:column;gap:5px;font-size:12px}
 .provider-form input,.provider-form select{width:100%;min-width:0;box-sizing:border-box}
@@ -926,15 +931,10 @@ nav button{padding:3px 7px}
 .provider-add-flow:empty{display:none}
 .provider-add-flow{padding:0 2px}
 .provider-regions button[aria-pressed=true]{color:var(--text);font-weight:500}
-.provider-models{padding:2px 0}
-.provider-model-list{list-style:none;margin:0;padding:2px 0 4px;max-height:180px;overflow:auto}
-.provider-model-list li{font-size:11.5px;line-height:20px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .provider-remove{border-top:1px solid var(--line);margin-top:6px;padding-top:8px}
 .provider-remove>.provider-action.danger{color:#c4453c}
 .provider-remove>.provider-action.danger:hover{color:#e0564c}
 .provider-confirm span{font-size:12px}
-.provider-models>.provider-action::after{content:'';display:inline-block;width:5px;height:5px;margin-left:6px;border-right:1.4px solid currentColor;border-bottom:1.4px solid currentColor;transform:translateY(-2px) rotate(45deg)}
-.provider-models>.provider-action[aria-expanded=false]::after{transform:translateY(0) rotate(-45deg)}
 #providers .card:has(#provider-list:empty){display:none}
 .providers-empty{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px;margin:0;padding:28px 12px;font-size:12.5px;line-height:1.5;color:var(--muted)}
 .providers-empty-action{border:0;border-radius:4px;background:transparent;box-shadow:none;padding:2px 5px;font-size:12.5px;font-weight:500;line-height:1.5;color:var(--text);transition:background-color .12s ease}
