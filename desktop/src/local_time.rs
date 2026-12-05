@@ -17,27 +17,27 @@ where
     parse(at, tz).map_or_else(|| at.to_owned(), |t| t.format(fmt).to_string())
 }
 
-/// FEN-983: a short date ("Nov 6" / "11月6日") in the app's language.
+/// FEN-983: a short date ("Nov 6" in English, numeric month-day in zh-CN) in the app's language.
 pub fn month_day<D: Datelike>(d: &D) -> String {
     month_day_in(d, crate::i18n::language())
 }
 
 fn month_day_in<D: Datelike>(d: &D, language: &str) -> String {
     if language == "zh-CN" {
-        format!("{}月{}日", d.month(), d.day())
+        format!("{}\u{6708}{}\u{65e5}", d.month(), d.day())
     } else {
         format!("{} {}", MONTHS[d.month0() as usize], d.day())
     }
 }
 
-/// FEN-983: a month heading ("November 2026" / "2026年11月") in the app's language.
+/// FEN-983: a month heading ("November 2026" in English, numeric year-month in zh-CN) in the app's language.
 pub fn month_year<D: Datelike>(d: &D) -> String {
     month_year_in(d, crate::i18n::language())
 }
 
 fn month_year_in<D: Datelike>(d: &D, language: &str) -> String {
     if language == "zh-CN" {
-        format!("{}年{}月", d.year(), d.month())
+        format!("{}\u{5e74}{}\u{6708}", d.year(), d.month())
     } else {
         format!("{} {}", MONTHS_LONG[d.month0() as usize], d.year())
     }
@@ -212,8 +212,8 @@ mod tests {
     fn short_dates_follow_the_apps_language() {
         let d = chrono::NaiveDate::from_ymd_opt(2026, 11, 6).unwrap();
         assert_eq!(month_day_in(&d, "en-US"), "Nov 6");
-        assert_eq!(month_day_in(&d, "zh-CN"), "11月6日");
+        assert_eq!(month_day_in(&d, "zh-CN"), "11\u{6708}6\u{65e5}");
         assert_eq!(month_year_in(&d, "en-US"), "November 2026");
-        assert_eq!(month_year_in(&d, "zh-CN"), "2026年11月");
+        assert_eq!(month_year_in(&d, "zh-CN"), "2026\u{5e74}11\u{6708}");
     }
 }
