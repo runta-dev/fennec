@@ -1,4 +1,4 @@
-# check-agent-rules proof against f84ced5c
+# check-agent-rules proof against de52e9f0
 
 ## clean tree
 $ make check-agent-rules
