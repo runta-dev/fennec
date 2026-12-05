@@ -41,6 +41,7 @@ func TestEachCheckRejectsAViolation(t *testing.T) {
 		{generatedLocaleArtifacts, map[string]string{"native/macos/UI/locale-data.js": "x"}, "delete it from source control"},
 		{productionUIUninstall, map[string]string{"native/macos/UI/index.html": `<button data-i18n="ui.uninstall_fennec">Uninstall Fennec</button>`}, "stay internal CLI tools"},
 		{productionUIUninstall, map[string]string{"native/macos/UI/panel.js": `call('cloud.delete', {label: '[[i18n:ui.delete_cloud_computer]]'})`}, "stay internal CLI tools"},
+		{guardianNoSubprocess, map[string]string{"internal/guardian/review.go": "package guardian\nimport \"os/exec\"\n"}, "never shell out to `codex exec`"},
 		{permissionPresets, map[string]string{"native/macos/UI/index.html": `<select id="permission-mode"><option value="ask">a</option><option value="workspace">w</option><option value="auto">b</option><option value="full">c</option></select>`}, "exactly Ask for approval (ask)"},
 	} {
 		failures := tc.check(memoryTree(tc.files))
@@ -57,14 +58,15 @@ func TestEachCheckRejectsAViolation(t *testing.T) {
 func TestChecksAcceptConformingSources(t *testing.T) {
 	sha := strings.Repeat("a", 40)
 	files := map[string]string{
-		".github/workflows/x.yml":     "jobs:\n  a:\n    uses: ./.github/workflows/y.yml\n    steps:\n      - uses: actions/setup-go@" + sha + "\n",
-		catalogPath:                   goodCatalog,
-		"native/macos/UI/panel.css":   "/* note */b,strong,th{font-weight:600}.title{font-weight:500}",
-		"native/macos/UI/index.html":  `<select id="permission-mode" hidden><option value="ask">a</option><option value="auto">b</option><option value="full">c</option></select>`,
-		"native/macos/Bridge.swift":   "let opened = NSWorkspace.shared.open(url)\ndone?(opened)\n",
-		".agent/skills/x/x.ts":        "import { join } from \"node:path\";\nimport { dlopen } from \"bun:ffi\";\nimport { h } from \"./helper.ts\";\n",
-		"internal/board/trigger.go":   "const hint = \"python3 check.py\"\n",
-		"native/macos/UI/settings.js": "const label = '[[i18n:ui.sign_out]]';\n",
+		".github/workflows/x.yml":       "jobs:\n  a:\n    uses: ./.github/workflows/y.yml\n    steps:\n      - uses: actions/setup-go@" + sha + "\n",
+		catalogPath:                     goodCatalog,
+		"native/macos/UI/panel.css":     "/* note */b,strong,th{font-weight:600}.title{font-weight:500}",
+		"native/macos/UI/index.html":    `<select id="permission-mode" hidden><option value="ask">a</option><option value="auto">b</option><option value="full">c</option></select>`,
+		"native/macos/Bridge.swift":     "let opened = NSWorkspace.shared.open(url)\ndone?(opened)\n",
+		".agent/skills/x/x.ts":          "import { join } from \"node:path\";\nimport { dlopen } from \"bun:ffi\";\nimport { h } from \"./helper.ts\";\n",
+		"internal/board/trigger.go":     "const hint = \"python3 check.py\"\n",
+		"native/macos/UI/settings.js":   "const label = '[[i18n:ui.sign_out]]';\n",
+		"internal/guardian/guardian.go": "package guardian\nimport \"net/http\"\n",
 	}
 	for _, c := range checks {
 		if c.name == "no-new-python" {
