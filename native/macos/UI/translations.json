@@ -1090,10 +1090,6 @@
       "en-US": "Shows the whole message",
       "zh-CN": "展开完整消息"
     },
-    "ios.mac_signin": {
-      "en-US": "Sign in on your Mac",
-      "zh-CN": "在 Mac 上登录"
-    },
     "ios.signed_in": {
       "en-US": "You're signed in",
       "zh-CN": "登录成功"

@@ -17,8 +17,9 @@ enum AgentKind: String, CaseIterable, Identifiable, Codable {
         }
     }
 
-    // Display order: Codex first (the default), then Claude Code, then Antigravity CLI, then Pi.
-    case codex, claudeCode, antigravity, pi, grokBuild, kimiCode, cursor, openCode, zcode
+    // Display order: Codex first (the default), then Claude Code, Antigravity CLI,
+    // Pi, Grok Build and Cursor CLI.
+    case codex, claudeCode, antigravity, pi, grokBuild, cursor, kimiCode, openCode, zcode
 
     /// The id internal/launcher uses.
     var launcherID: String {

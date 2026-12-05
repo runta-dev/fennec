@@ -145,7 +145,7 @@ final class SessionStore {
     @ObservationIgnored private var sessionListRevision = 0
 
     init(sessions: [Session], macOnline: Bool = true, cloudRunning: Bool = true,
-         enabledAgents: Set<AgentKind> = [.claudeCode, .codex, .grokBuild, .kimiCode, .pi, .antigravity, .zcode],
+         enabledAgents: Set<AgentKind> = [.claudeCode, .codex, .grokBuild, .kimiCode, .pi, .antigravity, .zcode, .cursor],
          core: FennecmobileSessions? = nil) {
         self.core = core
         self.loaded = core == nil
@@ -281,7 +281,10 @@ final class SessionStore {
     /// session fails to start (FEN-73). Until the cloud computer says, or when
     /// it is too old to, every agent turned on in Settings.
     var newSessionAgents: [AgentKind] {
-        let enabled = AgentKind.allCases.filter { enabledAgents.contains($0) || $0 == .codex }
+        // The agents you already have sessions with; before your first
+        // session, every agent you enabled.
+        let used = Set(sessions.map(\.agent))
+        let enabled = AgentKind.allCases.filter { used.isEmpty ? enabledAgents.contains($0) || $0 == .codex : used.contains($0) }
         guard core != nil, let cloudAgents else { return enabled }
         guard cloudAgents.connected else { return [] }
         guard cloudAgents.known else { return enabled }

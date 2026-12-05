@@ -23,15 +23,12 @@ struct AgentsView: View {
 
     private func agentRow(_ agent: AgentKind, last: Bool) -> some View {
         let count = store.sessions.filter { $0.agent == agent }.count
-        let needsMacLogin = agent == .cursor
         return VStack(spacing: 0) {
             HStack(spacing: 14) {
                 AgentIcon(agent: agent, size: 24)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(agent.displayName).font(.system(size: 15.5))
-                    if needsMacLogin {
-                        Text(L10n.text("ios.mac_signin")).font(.caption2Muted).foregroundStyle(Theme.accent)
-                    } else if count > 0 {
+                    if count > 0 {
                         Text(count == 1 ? L10n.text("ios.one_session") : L10n.text("ios.session_count", values: ["count": String(count)]))
                             .font(.caption2Muted).foregroundStyle(Theme.fg3)
                     }
@@ -42,7 +39,6 @@ struct AgentsView: View {
                     set: { on in if on { store.enabledAgents.insert(agent) } else { store.enabledAgents.remove(agent) } }))
                     .labelsHidden()
                     .tint(Theme.accent)
-                    .disabled(needsMacLogin)
             }
             .padding(.horizontal, 16).padding(.vertical, 11)
             if !last { Divider().overlay(Theme.line).padding(.leading, 16) }

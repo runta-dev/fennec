@@ -277,6 +277,9 @@ struct ProjectsView: View {
                     .frame(width: 50, height: 50)
                     .contentShape(Circle())
             }
+            // Codex at the top, as listed: a menu opening upward would otherwise
+            // put the first agent nearest the button, at the bottom.
+            .menuOrder(.fixed)
             .buttonStyle(.plain)
             .glassEffect(.regular.interactive(), in: Circle())
             .disabled(projectStore.selected == nil)
