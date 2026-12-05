@@ -143,6 +143,9 @@ struct BoardMessage: Codable, Hashable, Identifiable {
     var follow_up: Bool?
     /// Set on Feedback (FEN-222): someone outside the project wrote it.
     var external: BoardExternal?
+    /// An agent's reply on a traced request (FEN-1028): reported as
+    /// client_reply_received / client_reply_displayed like channel replies.
+    var trace: Telemetry.Trace?
 
     var date: Date? { at.flatMap(boardDate) }
     var fromAgent: Bool { !(agent ?? "").isEmpty }

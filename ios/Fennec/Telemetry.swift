@@ -5,7 +5,7 @@ import Observation
 @MainActor
 @Observable
 final class Telemetry {
-    struct Trace: Decodable {
+    struct Trace: Codable, Hashable {
         var project_id: String
         var message_id: String
         var run_id: String?
@@ -212,6 +212,12 @@ final class Telemetry {
             default: return "network"
             }
         }
+        if error is DecodingError { return "decode" }
+        // FEN-1028: errors from the Go core arrive as text only; the same
+        // words internal/telemetry/errors.go reads.
+        let text = failure.localizedDescription.lowercased()
+        if text.contains("deadline exceeded") || text.contains("timeout") || text.contains("timed out") { return "timeout" }
+        if text.contains("connection") || text.contains("disconnected") || text.contains("eof") || text.contains("network") { return "network" }
         return "unknown"
     }
 

@@ -197,6 +197,18 @@ pub struct Message {
     /// e.g. a player on Discord. Messages with neither this nor `agent` are
     /// the project's own people, shown with an Owner badge.
     pub external: Option<External>,
+    /// An agent's reply on a traced request (FEN-1028), reported as
+    /// client_reply_received like the channel's replies.
+    pub trace: Option<crate::telemetry::Trace>,
+}
+
+/// FEN-1028: the traced agent replies in these threads, once each.
+fn report_thread_replies<'a>(requests: impl IntoIterator<Item = &'a Request>) {
+    let traces: Vec<crate::telemetry::Trace> =
+        requests.into_iter().flat_map(|r| r.messages.iter().filter_map(|m| m.trace.clone())).collect();
+    if !traces.is_empty() {
+        crate::telemetry::reply("client_reply_received", &traces);
+    }
 }
 
 /// Authors the board writes itself, never a person's account (FEN-631).
@@ -914,11 +926,13 @@ pub fn projects() -> Result<Vec<Project>> {
 }
 
 pub fn requests(project: &str) -> Result<Vec<Request>> {
-    Ok(serde_json::from_value(call(
+    let requests: Vec<Request> = serde_json::from_value(call(
         "GET",
         &format!("/v1/projects/{project}/requests"),
         None,
-    )?)?)
+    )?)?;
+    report_thread_replies(&requests);
+    Ok(requests)
 }
 
 /// A new request's placeholder title: its first line, or "Image request".
@@ -978,11 +992,13 @@ pub fn delete_request(project: &str, n: u64) -> Result<Value> {
 
 /// FEN-330: one request with its whole thread (the modal's overview).
 pub fn request(project: &str, n: u64) -> Result<Request> {
-    Ok(serde_json::from_value(call(
+    let request: Request = serde_json::from_value(call(
         "GET",
         &format!("/v1/projects/{project}/requests/{n}"),
         None,
-    )?)?)
+    )?)?;
+    report_thread_replies([&request]);
+    Ok(request)
 }
 
 pub fn set_status(project: &str, n: u64, status: &str) -> Result<Value> {

@@ -38,6 +38,7 @@ struct RequestThreadView: View {
                                     .id(message.id)
                                     .accessibilityElement(children: .contain)
                                     .accessibilityIdentifier("thread-message-\(message.id)")
+                                    .onAppear { Telemetry.shared.reply("client_reply_displayed", traces: message.trace.map { [$0] } ?? []) }
                             }
                             if request.status_ == .resolved, let closed = request.closed { ClosureCard(closure: closed) }
                             if request.status_ == .failed { FailureCard(request: request) }

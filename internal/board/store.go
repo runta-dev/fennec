@@ -200,6 +200,20 @@ type Message struct {
 	// message (`thread reply` / `thread progress`, FEN-937): a retry of that
 	// command adds nothing, while the same words sent again are a new message.
 	Key string `json:"key,omitempty"`
+	// Trace is set on an agent's reply on a traced request: the request's
+	// trace with the run of the session that replied, so clients can report
+	// client_reply_received for threads as they do for the channel (FEN-1028).
+	Trace *telemetry.Trace `json:"trace,omitempty"`
+}
+
+// replyTrace is the trace for an agent reply from session, or nil when the
+// request was created without one.
+func (r Request) replyTrace(session string) *telemetry.Trace {
+	if r.Trace.MessageID == "" {
+		return nil
+	}
+	trace := r.Trace.RunFor(session)
+	return &trace
 }
 
 // PermissionAnswer is what a person decided about a permission prompt.

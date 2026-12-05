@@ -215,3 +215,26 @@ func TestThreadReplyTooShortIsUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// FEN-1028: an agent's reply on a traced request carries the request's trace
+// with one run per session, so clients can report the reply they received.
+func TestAgentReplyCarriesRequestTrace(t *testing.T) {
+	store := Store{Home: t.TempDir(), RunID: RunIDs("calm-fox")}
+	p, _ := store.CreateProject(Project{Name: "Trace"})
+	r, _ := store.CreateRequest(p.ID, "me", "Is X a good idea?", "Discuss")
+	if r.Trace.MessageID == "" {
+		t.Fatal("request has no trace")
+	}
+	got, err := store.Complete(p.ID, r.Number, "calm-fox", "claude", "Yes, because…", NeedsYou)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply := got.Messages[len(got.Messages)-1]
+	if reply.Trace == nil || reply.Trace.MessageID != r.Trace.MessageID || reply.Trace.ProjectID != r.Trace.ProjectID ||
+		reply.Trace.RunID == "" || reply.Trace.RunID == "calm-fox" || *reply.Trace != r.Trace.RunFor("calm-fox") {
+		t.Fatalf("reply trace %+v, request %+v", reply.Trace, r.Trace)
+	}
+	if got.Messages[0].Trace != nil {
+		t.Fatalf("the person's message got a reply trace: %+v", got.Messages[0].Trace)
+	}
+}

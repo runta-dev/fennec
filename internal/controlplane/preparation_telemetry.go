@@ -39,6 +39,31 @@ func stageName(stage string) string {
 	return "unknown"
 }
 
+// slowStep is the step a preparation that is taking long is on (FEN-1028:
+// every preparation_slow said unknown). The cloud computer's own stages
+// before allocation map onto the schema: starting is Runta starting or
+// resuming it, connecting is the SSH connection that ends resolve. A pass
+// that failed and waits for its retry names the step that failed; between
+// passes it is retry_wait, and a pass that has not reported a stage yet is
+// still gathering this device's inputs (prepare).
+func slowStep(state RuntimeState) string {
+	progress := state.Events["runtime_progress"]
+	stage := progress["stage"]
+	switch {
+	case stage == "failed" && progress["failure_step"] != "":
+		return stageName(progress["failure_step"])
+	case !state.Running:
+		return "retry_wait"
+	case stage == "connecting":
+		return "resolve"
+	case stage == "starting":
+		return "starting"
+	case stage == "":
+		return "prepare"
+	}
+	return stageName(stage)
+}
+
 // beginPreparationLocked counts a pass, starting the timing when this is the
 // first pass of a new preparation.
 func (c *Controller) beginPreparationLocked(epoch uint64) {
@@ -57,11 +82,7 @@ func (c *Controller) beginPreparationLocked(epoch uint64) {
 			if c.preparation.started != started {
 				return
 			}
-			stage := ""
-			if progress := c.runtime.Events["runtime_progress"]; progress != nil {
-				stage = progress["stage"]
-			}
-			telemetry.Record("preparation_slow", telemetry.Fields{"step": stageName(stage), "duration_ms": time.Since(started).Milliseconds(), "attempts": c.preparation.attempts})
+			telemetry.Record("preparation_slow", telemetry.Fields{"step": slowStep(c.runtime), "duration_ms": time.Since(started).Milliseconds(), "attempts": c.preparation.attempts})
 		})
 	}
 	p.attempts++

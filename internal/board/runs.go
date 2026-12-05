@@ -360,7 +360,7 @@ func (s Store) complete(project string, n int, session, agent, body, outcome, re
 	id := r.Delivered
 	if body != "" {
 		id = len(r.Messages) + 1
-		r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews, Key: key})
+		r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews, Key: key, Trace: r.replyTrace(session)})
 	}
 	// The agent's reply proves the run started; an unconfirmed-input note is stale.
 	r.Status, r.Updated, r.Failure, r.FailureCode = status, now, "", ""
@@ -578,7 +578,7 @@ func (s Store) pauseWithReport(project string, n int, session, state, failure, r
 		}
 		if !duplicate {
 			pending := r.HasPendingFollowUp()
-			r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: r.Agent, Agent: r.Agent, Body: body, At: now})
+			r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: r.Agent, Agent: r.Agent, Body: body, At: now, Trace: r.replyTrace(session)})
 			if !pending {
 				r.Delivered = id
 			}
@@ -793,7 +793,7 @@ func (s Store) addReply(project string, n int, r Request, agent, body, outcome, 
 	id := len(r.Messages) + 1
 	session := r.Runs[len(r.Runs)-1].ID
 	previews = s.enrichPreviews(previews)
-	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews, Key: key})
+	r.Messages = append(r.Messages, Message{UID: randomID(), RunID: session, ID: id, Author: agent, Agent: agent, Body: body, At: now, Previews: previews, Key: key, Trace: r.replyTrace(session)})
 	r.Updated = now
 	status := outcome
 	if outcome == Resolved {

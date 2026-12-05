@@ -127,7 +127,7 @@ Analytics Engine dataset, and analysis-sharing switch described here.
 | `op` | Which operation | see below |
 | `outcome` | How it ended | `ok`, `failed`, `timeout`, `canceled` |
 | `duration_ms` | How long it took, in milliseconds | number |
-| `error` | Kind of error, when it did not work | `timeout`, `network`, `canceled`, `auth`, `billing`, `rate_limited`, `http_4xx`, `http_5xx`, `remote_command`, `disk`, `not_found`, `conflict`, `unknown` |
+| `error` | Kind of error, when it did not work | `timeout`, `network`, `canceled`, `auth`, `billing`, `rate_limited`, `http_4xx`, `http_5xx`, `remote_command`, `disk`, `not_found`, `conflict`, `quota`, `provider`, `no_model`, `decode` (an answer that could not be read), `unavailable` (the cloud computer could not be reached, not a timeout or network error), `invalid` (the request was refused before it was sent), `unknown` |
 | `status` | HTTP status code, when the operation is a single request | number |
 | `route` | Kind of request, for `op` = `request` | `sign_in`, `account`, `runtime`, `projects`, `threads`, `messages`, `send`, `computer` |
 | `first` | For `project_create`: whether this was the first project created on this install | `true`, `false` |
@@ -177,7 +177,10 @@ Preparation has not finished 3 minutes after it started. Sent once per
 preparation, with `step` (the stage it is on: `allocating`,
 `migrating_credentials`, `installing_session_service`, `installing_magpie`,
 `starting_magpie`, `configuring_routes`, `agents_installed`, or one of the
-steps above), `duration_ms` and `attempts`.
+steps above; `prepare` while it still reads this device's settings, `starting`
+while the cloud computer starts or resumes, `resolve` while it connects, the
+failed step while a failed pass waits for its retry, `retry_wait` between
+passes), `duration_ms` and `attempts`.
 
 ### `credential_import`
 

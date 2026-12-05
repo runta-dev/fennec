@@ -5,7 +5,10 @@ same random project identity as channel messages. Subsequent thread events
 carry that trace into the owner's existing wake/run/reply instrumentation.
 A new request starts its worker directly: its owner wake occurs when a thread
 event reaches the owner, not necessarily when the request is created.
-Existing untraced requests are not backfilled. These lifecycle events are
+Existing untraced requests are not backfilled. An agent's reply in a traced
+request's thread stores the request's trace with a run ID hashed from the
+agent session (FEN-1028), so a request reaches "reply received" through the
+same client events as a channel message; no message text or account is added. These lifecycle events are
 enabled in stable and development builds alike, subject to the shared
 telemetry preference; there is no release-build exclusion. A missing trace
 previously suppressed the events even when an owner execution occurred.
@@ -44,8 +47,8 @@ mistaking a reply's board ID for the input message.
 | `owner_retry_scheduled/owner_retry_exhausted` | Runner retry decision; attempts and delay on scheduled retries; unavailable gateways and `error=no_model` retain the unbounded backoff policy |
 | `owner_notice` | `step=no_model`: Magpie answers but lists none of the owner's models (no agent account or API key on the cloud computer); the owner posted the sign-in notice, once until its next reply (FEN-902) |
 | `owner_usage_finished` | Completion metadata for the local usage write: calls with usage, missing usage, and whether the file was written; the file itself is never sent |
-| `client_reply_received` | Desktop or iOS successfully decodes a traced reply; elapsed since original board acceptance |
-| `client_reply_displayed` | Desktop paint intersects the visible viewport, or iOS message view appears; elapsed since original board acceptance |
+| `client_reply_received` | Desktop or iOS successfully decodes a traced reply (a channel reply, or an agent's reply in a traced request's thread); elapsed since original board acceptance |
+| `client_reply_displayed` | Desktop paint intersects the visible viewport, or iOS message view appears (channel, and on iOS also thread replies); elapsed since original board acceptance |
 
 `outcome` is `ok`, `failed`, `timeout`, or `canceled`. Errors use only schema
 enums, including `auth`, `quota`, `rate_limited`, `provider`, and `no_model`

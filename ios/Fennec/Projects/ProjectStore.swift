@@ -352,8 +352,8 @@ final class ProjectStore {
             // The open project is known from the last read (or the saved
             // choice), so its requests needn't wait for the project list.
             let guess = selected?.id ?? selectedID
-            async let projectList = get("/v1/projects", as: [BoardProject].self)
-            async let early = readRequests(guess)
+            async let projectList = loadProjectList()
+            async let early = withDeadline(Self.readDeadline) { try await self.readRequests(guess) }
             applyProjects(try await projectList)
             loaded = true
             let page = try await early
@@ -376,6 +376,51 @@ final class ProjectStore {
             unavailable = true
         }
         loaded = true
+    }
+
+    /// FEN-1028: how long one read of the project list (or the open project's
+    /// requests) may take. 0.1.126 waited 161 s and 792 s on a stalled native
+    /// call before failing, and every refresh queued behind it.
+    static let readDeadline: Duration = .seconds(20)
+    /// Tries of the project list before the page shows its load failure.
+    static let projectListAttempts = 2
+
+    /// The project list, each try bounded by `readDeadline`; a failed try is
+    /// retried once by itself. Each try is one projects_load event, so a
+    /// timeout is reported as one rather than as the late failure.
+    private func loadProjectList() async throws -> [BoardProject] {
+        var attempt = 1
+        while true {
+            let span = Telemetry.shared.begin(.projectsLoad)
+            do {
+                let list = try await withDeadline(Self.readDeadline) {
+                    try JSONDecoder().decode([BoardProject].self, from: try await self.call("GET", "/v1/projects"))
+                }
+                Telemetry.shared.finish(span, extra: ["attempts": attempt])
+                return list
+            } catch {
+                Telemetry.shared.finish(span, error: error, extra: ["attempts": attempt])
+                guard attempt < Self.projectListAttempts, !(error is CancellationError) else { throw error }
+                attempt += 1
+                try await Task.sleep(for: .seconds(2))
+            }
+        }
+    }
+
+    /// Runs `operation` but stops waiting after `limit` with a timeout error.
+    /// A native call cannot be stopped; its late answer is dropped.
+    private func withDeadline<T>(_ limit: Duration, _ operation: @escaping @MainActor () async throws -> T) async throws -> T {
+        let race = DeadlineRace<T>()
+        return try await withCheckedThrowingContinuation { continuation in
+            race.continuation = continuation
+            race.work = Task { @MainActor in
+                do { race.finish(.success(try await operation())) } catch { race.finish(.failure(error)) }
+            }
+            race.timer = Task { @MainActor in
+                try? await Task.sleep(for: limit)
+                if !Task.isCancelled { race.finish(.failure(URLError(.timedOut))) }
+            }
+        }
     }
 
     /// Tells the board the phone's time zone, so the agent on the cloud
@@ -696,6 +741,7 @@ final class ProjectStore {
         if pending == nil { threadLoads[key] = task }
         defer { if pending == nil { threadLoads[key] = nil } }
         if let request = try? await task.value {
+            Telemetry.shared.reply("client_reply_received", traces: (request.messages ?? []).compactMap(\.trace))
             threadFailingSince[key] = nil
             threadLoadFailed.remove(key)
             applyThread(project, number, request)
@@ -1170,6 +1216,21 @@ struct UnsentRequest: Equatable {
     var images: [BoardAttachment]
     var agent: AgentKind?
     var error: String
+}
+
+/// The first of an operation's answer and its deadline (ProjectStore.withDeadline).
+@MainActor
+private final class DeadlineRace<T> {
+    var continuation: CheckedContinuation<T, Error>?
+    var work: Task<Void, Never>?
+    var timer: Task<Void, Never>?
+
+    func finish(_ result: Result<T, Error>) {
+        guard let continuation else { return }
+        self.continuation = nil
+        timer?.cancel()
+        continuation.resume(with: result)
+    }
 }
 
 enum ProjectError: LocalizedError {

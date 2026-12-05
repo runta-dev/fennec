@@ -47,11 +47,35 @@ func TestPreparationTelemetry(t *testing.T) {
 	slowPreparation = 20 * time.Millisecond
 	defer func() { slowPreparation = 3 * time.Minute }()
 	c.mu.Lock()
+	c.runtime.Running = true
 	c.runtime.Events = map[string]map[string]string{"runtime_progress": {"stage": "installing_magpie"}}
 	c.beginPreparationLocked(3)
 	c.mu.Unlock()
 	time.Sleep(60 * time.Millisecond)
 	if events := r.Take(); len(events) != 1 || events[0]["event"] != "preparation_slow" || events[0]["step"] != "installing_magpie" {
 		t.Fatalf("slow: %v", events)
+	}
+}
+
+func TestPreparationSlowStep(t *testing.T) {
+	progress := func(fields map[string]string) map[string]map[string]string {
+		return map[string]map[string]string{"runtime_progress": fields}
+	}
+	for _, c := range []struct {
+		state RuntimeState
+		want  string
+	}{
+		{RuntimeState{Running: true, Events: map[string]map[string]string{}}, "prepare"},
+		{RuntimeState{Running: true, Events: progress(map[string]string{"stage": "allocating"})}, "allocating"},
+		{RuntimeState{Running: true, Events: progress(map[string]string{"stage": "starting", "status": "provisioning"})}, "starting"},
+		{RuntimeState{Running: true, Events: progress(map[string]string{"stage": "connecting"})}, "resolve"},
+		{RuntimeState{Running: true, Events: progress(map[string]string{"stage": "configuring_routes"})}, "configuring_routes"},
+		{RuntimeState{Events: progress(map[string]string{"stage": "failed", "failure_step": "install_agents"})}, "install_agents"},
+		{RuntimeState{Events: map[string]map[string]string{}}, "retry_wait"},
+		{RuntimeState{Running: true, Events: progress(map[string]string{"stage": "something_new"})}, "unknown"},
+	} {
+		if got := slowStep(c.state); got != c.want {
+			t.Errorf("slowStep(%v) = %q, want %q", c.state.Events, got, c.want)
+		}
 	}
 }

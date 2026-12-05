@@ -25,7 +25,8 @@ func ErrorKind(err error) string {
 	var classified interface{ TelemetryKind() string }
 	if errors.As(err, &classified) {
 		switch kind := classified.TelemetryKind(); kind {
-		case "quota", "provider", "auth", "billing", "rate_limited", "timeout", "http_4xx", "http_5xx", "not_found", "conflict", "no_model":
+		case "quota", "provider", "auth", "billing", "rate_limited", "timeout", "http_4xx", "http_5xx", "not_found", "conflict", "no_model",
+			"network", "canceled", "disk", "remote_command", "decode", "unavailable", "invalid":
 			return kind
 		}
 	}

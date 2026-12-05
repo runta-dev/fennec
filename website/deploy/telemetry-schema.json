@@ -41,7 +41,7 @@
     "arch": ["arm64", "amd64"],
     "op": ["login", "preparation", "project_create", "project_switch", "channel_open", "message_send", "projects_load", "threads_load", "messages_load", "reconnect", "request", "update_check", "update_download", "update_install"],
     "outcome": ["ok", "failed", "timeout", "canceled"],
-    "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown", "quota", "provider", "no_model"],
+    "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown", "quota", "provider", "no_model", "decode", "unavailable", "invalid"],
     "message_kind": ["channel", "request", "followup", "session"],
     "step": ["resolve", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history", "imported", "no_credentials", "no_model", "disabled", "offline", "checking", "latest", "found", "download", "retry", "verify", "unpack", "signature", "prepare", "waiting_for_install", "install", "not-bundle", "read-only", "uninstalled-location", "development-build", "not-writable"],
     "route": ["sign_in", "account", "runtime", "projects", "threads", "messages", "send", "computer"],

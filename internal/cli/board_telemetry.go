@@ -2,12 +2,15 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
+	"fennec/internal/board"
+	"fennec/internal/control"
 	"fennec/internal/telemetry"
 )
 
@@ -67,6 +70,13 @@ func recordBoardOperationResult(home, op, path string, result json.RawMessage, s
 	if status := telemetry.Status(err); status != 0 {
 		extra["status"] = status
 	}
+	// An answer that is not JSON fails in every client that reads it.
+	if err == nil && result != nil && !json.Valid(result) {
+		err = errBoardDecode
+	}
+	if err != nil {
+		err = boardFailure{kind: boardErrorKind(err)}
+	}
 	if op == "project_create" && err == nil {
 		marker := filepath.Join(home, ".config/fennec/telemetry-project-created")
 		_, statErr := os.Stat(marker)
@@ -76,4 +86,62 @@ func recordBoardOperationResult(home, op, path string, result json.RawMessage, s
 		}
 	}
 	telemetry.Operation(op, started, err, extra)
+}
+
+var errBoardDecode = errors.New("board answer is not JSON")
+
+// boardFailure carries the kind boardErrorKind chose to telemetry.Operation,
+// so it is sent as is.
+type boardFailure struct{ kind string }
+
+func (f boardFailure) Error() string         { return f.kind }
+func (f boardFailure) TelemetryKind() string { return f.kind }
+
+// boardErrorKind is the schema error value for a failed board request
+// (FEN-1028). The board client turns HTTP answers and connection failures
+// into control faults, which carry no status; their codes say what happened.
+// A connection failure is classified by its cause (timeout, network,
+// canceled), or unavailable when the cloud computer could not be reached
+// for another reason.
+func boardErrorKind(err error) string {
+	if errors.Is(err, errBoardDecode) {
+		return "decode"
+	}
+	var syntax *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &syntax) || errors.As(err, &typeErr) {
+		return "decode"
+	}
+	var fault *control.Fault
+	if errors.As(err, &fault) {
+		switch fault.Code {
+		case "not_found":
+			return "not_found"
+		case "conflict", board.KeyTaken, "board_changed":
+			return "conflict"
+		case board.ModelRefused:
+			return "http_4xx"
+		case "invalid_params":
+			if fault.Message == "Invalid board request" {
+				return "invalid"
+			}
+			return "http_4xx"
+		case "board_failed":
+			return "http_5xx"
+		case "not_ready":
+			if kind := telemetry.ErrorKind(fault.Cause); kind == "timeout" || kind == "canceled" || kind == "network" {
+				return kind
+			}
+			return "unavailable"
+		}
+	}
+	switch {
+	case errors.Is(err, board.ErrNotFound):
+		return "not_found"
+	case errors.Is(err, board.ErrConflict):
+		return "conflict"
+	case errors.Is(err, board.ErrInvalid):
+		return "invalid"
+	}
+	return telemetry.ErrorKind(err)
 }
