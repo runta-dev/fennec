@@ -877,12 +877,13 @@ nav button{padding:3px 7px}
 .provider-choice-detail{flex:none;max-width:45%;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-variant-numeric:tabular-nums}
 .provider-choice-radio+.provider-choice-detail{color:var(--text);letter-spacing:.02em}
 .provider-choice.off .provider-choice-label{color:var(--muted)}
-.provider-choice-icon{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0;border:0;border-radius:6px;background:transparent;box-shadow:none;color:var(--muted);opacity:.55}
-.provider-choice-icon:last-of-type{margin-right:2px}
+.provider-choice-icon{width:22px;height:22px;flex:none;display:grid;place-items:center;margin-left:2px;padding:0;border:0;border-radius:5px;background:transparent;box-shadow:none;color:var(--muted);opacity:.55}
+.provider-choice-icon:last-of-type{margin-right:5px}
 .provider-choice:hover .provider-choice-icon,.provider-choice-icon:focus-visible{opacity:1}
 .provider-choice-icon:hover{color:var(--text);background:color-mix(in srgb,var(--text) 7%,transparent);filter:none}
 .provider-choice-icon.danger:hover{color:#c4453c;background:color-mix(in srgb,#c4453c 10%,transparent)}
-.provider-choice-icon svg,.provider-choice-add svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.provider-choice-icon svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.provider-choice-add svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
 .provider-choice>.provider-confirm{flex-basis:100%;padding:0 8px 6px 32px}
 .provider-choice-add{display:flex;align-items:center;gap:10px;width:calc(100% + 16px);height:32px;margin:0 -8px;padding:0 8px;border:0;border-radius:7px;background:transparent;box-shadow:none;color:var(--muted);font-size:12.5px;text-align:left}
 .provider-choice-add:hover{color:var(--text);background:color-mix(in srgb,var(--text) 4%,transparent);filter:none}
