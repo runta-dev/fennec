@@ -387,6 +387,3 @@ func (s Store) UploadFile(session, id, name string, source io.Reader) (Upload, e
 	return result, nil
 }
 
-// DesktopPort is where Fennec on the Mac serves previews from the cloud
-// computer, on loopback only.
-const DesktopPort = 47823

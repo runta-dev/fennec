@@ -16,20 +16,3 @@ func RequiredChecks() []Check {
 	}
 }
 
-func Ready(checks []Check) bool {
-	for _, required := range RequiredChecks() {
-		count := 0
-		for _, check := range checks {
-			if check.ID == required.ID {
-				if !check.Passed {
-					return false
-				}
-				count++
-			}
-		}
-		if count != 1 {
-			return false
-		}
-	}
-	return true
-}

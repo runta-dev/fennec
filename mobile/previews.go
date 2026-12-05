@@ -142,33 +142,6 @@ func (s *Sessions) PreviewMetadata(id, ref string) (out0 string, err error) {
 	return string(data), err
 }
 
-func savePreview(response *http.Response, destination string) error {
-	if response.ContentLength < 0 || response.ContentLength > preview.MaxBytes {
-		return errors.New("invalid preview size")
-	}
-	file, err := os.CreateTemp(filepath.Dir(destination), ".preview-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	digest := sha256.New()
-	n, err := io.Copy(io.MultiWriter(file, digest), io.LimitReader(response.Body, preview.MaxBytes+1))
-	if err != nil {
-		return err
-	}
-	if n != response.ContentLength || n > preview.MaxBytes {
-		return errors.New("incomplete preview")
-	}
-	if response.Header.Get("ETag") != `"`+hex.EncodeToString(digest.Sum(nil))+`"` {
-		return errors.New("preview content verification failed")
-	}
-	if err = file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), destination)
-}
-
 // UploadFile returns the canonical workspace path and registered preview metadata.
 // uploadID comes from the draft's UUID and is retained across manual retries.
 func (s *Sessions) UploadFile(address, sessionID, uploadID, localPath, name string) (out0 string, err error) {
