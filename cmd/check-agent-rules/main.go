@@ -38,6 +38,7 @@ var checks = []check{
 	{"generated-locale-artifacts", generatedLocaleArtifacts},
 	{"production-ui-uninstall", productionUIUninstall},
 	{"permission-presets", permissionPresets},
+	{"guardian-no-subprocess", guardianNoSubprocess},
 }
 
 var vendored = []string{"third_party/", "desktop/vendor/", "ios/Vendor/", "website/demo/fixture/"}
@@ -333,4 +334,27 @@ func main() {
 		os.Exit(1)
 	}
 	fmt.Printf("PASS %d agent rules\n", len(checks))
+}
+
+var subprocessImport = regexp.MustCompile(`"os/exec"`)
+
+// Auto-review calls the Responses API in-process; `codex exec` costs seconds
+// of cold start and cannot send the reviewer header.
+func guardianNoSubprocess(t tree) []error {
+	var failures []error
+	for _, path := range t.paths {
+		if !strings.HasPrefix(path, "internal/guardian/") || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		data, err := t.read(path)
+		if err != nil {
+			failures = append(failures, err)
+			continue
+		}
+		if loc := subprocessImport.FindIndex(data); loc != nil {
+			line := bytes.Count(data[:loc[0]], []byte{'\n'}) + 1
+			failures = append(failures, fmt.Errorf("%s:%d: imports %s; auto-review must call the Responses API directly (POST .../codex/responses with x-codex-guardian: reviewer), never shell out to `codex exec`", path, line, data[loc[0]:loc[1]]))
+		}
+	}
+	return failures
 }
