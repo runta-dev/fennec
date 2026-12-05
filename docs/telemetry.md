@@ -63,7 +63,7 @@ Every event carries these:
 | `install_id` | A random ID made on this device only for telemetry. Turning telemetry off deletes it; turning it back on makes a new one. | random UUID |
 | `session_id` | A random ID made each time the app starts, so the events of one run can be put in order | random UUID |
 | `user_id` | Your Fennec account ID, only while you are signed in (schema 2 and later). Never your email or name. | lower-case UUID |
-| `project_id`, `message_id`, `run_id` | Optional random correlation IDs for the owner lifecycle, unrelated to names, slugs or message text | version-4 UUID |
+| `project_id`, `message_id`, `run_id` | Optional owner correlation IDs; session sends use `run_id` for a terminal identity digest | UUID format |
 | `occurred_at_ms` | Time the sender recorded the event, distinct from the collector's `timestamp` | Unix milliseconds |
 | `instrumentation` | Owner-lifecycle capability, absent on older schema-2 senders | `1` |
 | `env` *(routing only)* | Runta backend environment derived from the active Runta API domain; chooses the dataset (`fennec_telemetry` vs `fennec_telemetry_integration`) and is not stored as a column | `prod`, `integration` |
@@ -78,9 +78,20 @@ other fields.
 ### `operation_finished`
 
 A user-facing operation finished: how long it took and whether it worked.
-For `message_send`, `message_kind` distinguishes `channel`, `request`, and
-`followup`. Successful channel sends carry the accepted message's random
-project and message IDs. A transport failure has no accepted-message ID.
+For `message_send`, `message_kind` distinguishes `channel`, `request`,
+`followup`, and `session`. Successful channel and new-request sends carry
+the accepted message's random project and message IDs. A transport failure
+has no accepted-message ID.
+
+Session sends type into a terminal and do not wake the owner. Their `run_id`
+is the first 16 bytes of SHA-256 of `fennec-terminal:` plus the session ID
+(iOS/Menu bar) or terminal address (Desktop), formatted with UUID v4 version
+and variant bits. It is a correlation digest, not an owner execution ID;
+filter by `message_kind` before joining owner runs. Raw session names,
+addresses and input are never sent. `session_id` still identifies the app
+process. Desktop records Enter input handed to its terminal transport
+with zero duration; `ok` does not confirm remote delivery or an agent reply.
+iOS/Menu bar record their send operation's actual duration and outcome.
 
 The complete owner lifecycle, health signals, column mapping, support queries,
 privacy propagation, and installed-guest verification are documented in

@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Observation
 
 @MainActor
@@ -156,6 +157,15 @@ final class Telemetry {
     func begin(_ operation: Operation) -> Span? {
         guard enabled, permitted else { return nil }
         return Span(operation: operation, generation: generation, userID: userID)
+    }
+
+    static func sessionFields(_ identity: String) -> [String: Any] {
+        var digest = Array(SHA256.hash(data: Data(("fennec-terminal:" + identity).utf8)).prefix(16))
+        digest[6] = (digest[6] & 0x0f) | 0x40
+        digest[8] = (digest[8] & 0x3f) | 0x80
+        let hex = digest.map { String(format: "%02x", $0) }
+        let id = [hex[0..<4], hex[4..<6], hex[6..<8], hex[8..<10], hex[10..<16]].map { $0.joined() }.joined(separator: "-")
+        return ["message_kind": "session", "run_id": id]
     }
 
     func finish(_ span: Span?, error: Error? = nil, extra: [String: Any] = [:]) {

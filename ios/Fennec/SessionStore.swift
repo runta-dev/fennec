@@ -204,16 +204,17 @@ final class SessionStore {
             pendingSends[id] = PendingSend(message: .init(kind: .user(text), time: .now), session: session)
             let messageID = pendingSends[id]?.message.id
             let span = Telemetry.shared.begin(.messageSend)
+            let telemetryFields = Telemetry.sessionFields(id)
             Task {
                 do {
                     _ = try await Task.detached { try goCall { core.send(address, sessionID: id, text: text, error: $0) } }.value
-                    Telemetry.shared.finish(span)
+                    Telemetry.shared.finish(span, extra: telemetryFields)
                     if pendingSends[id]?.message.id == messageID {
                         pendingSends[id]?.delivery = .sent
                         awaitingWork[id] = .now
                     }
                 } catch {
-                    Telemetry.shared.finish(span, error: error)
+                    Telemetry.shared.finish(span, error: error, extra: telemetryFields)
                     // A transport failure does not prove the server rejected the message.
                     if pendingSends[id]?.message.id == messageID {
                         pendingSends[id]?.delivery = .unconfirmed

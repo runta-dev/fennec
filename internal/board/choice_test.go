@@ -30,6 +30,31 @@ func TestCreateRequestWithModelAndEffort(t *testing.T) {
 	}
 }
 
+func TestCreateRequestResponseCarriesStoredTrace(t *testing.T) {
+	store := testStore(t)
+	project, err := store.CreateProject(Project{Name: "Trace"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := httptest.NewRecorder()
+	store.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/v1/projects/"+project.ID+"/requests", strings.NewReader(`{"author":"me","title":"Work","body":"Do it"}`)))
+	if response.Code != http.StatusOK {
+		t.Fatalf("create: %d %s", response.Code, response.Body.String())
+	}
+	var request Request
+	if err := json.Unmarshal(response.Body.Bytes(), &request); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := store.Request(project.ID, request.Number)
+	if err != nil || request.Trace.MessageID == "" || request.Trace.SentAt <= 0 || stored.Trace != request.Trace {
+		t.Fatalf("response=%+v stored=%+v err=%v", request.Trace, stored.Trace, err)
+	}
+	message, err := store.PostMain(project.ID, "me", "Next", false)
+	if err != nil || message.Trace.ProjectID != request.Trace.ProjectID || message.Trace.MessageID == request.Trace.MessageID {
+		t.Fatalf("channel=%+v request=%+v err=%v", message.Trace, request.Trace, err)
+	}
+}
+
 func TestCreateRequestHonorsCloudLocationOverride(t *testing.T) {
 	s := Store{Home: t.TempDir(), Role: "cloud"}
 	if err := s.SetRouting(Routing{Locations: map[string]string{"claude": "local"}}); err != nil {

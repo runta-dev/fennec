@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -16,6 +17,13 @@ type Trace struct {
 	MessageID string `json:"message_id,omitempty"`
 	RunID     string `json:"run_id,omitempty"`
 	SentAt    int64  `json:"sent_at_ms,omitempty"`
+}
+
+func SessionFields(identity string) Fields {
+	digest := sha256.Sum256([]byte("fennec-terminal:" + identity))
+	digest[6] = (digest[6] & 0x0f) | 0x40
+	digest[8] = (digest[8] & 0x3f) | 0x80
+	return Fields{"message_kind": "session", "run_id": fmt.Sprintf("%x-%x-%x-%x-%x", digest[:4], digest[4:6], digest[6:8], digest[8:10], digest[10:16])}
 }
 
 func NewTrace(project string) Trace {

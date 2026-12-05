@@ -7,6 +7,17 @@ const INSTALL = '3f1c2b9e-8a4d-4c1e-9f2a-6b7c8d9e0f1a';
 const SESSION = '7e0f4a51-2b6c-4d8e-a1f3-0c9b8a7d6e5f';
 const base = { schema: 1, session_id: SESSION, client: 'menubar', version: '0.5.38', channel: 'stable', os: 'darwin', arch: 'arm64', install_id: INSTALL };
 
+test('stable terminal sends retain classification and only safe correlation IDs', () => {
+  for (const client of ['ios', 'desktop', 'menubar']) {
+    const event = sanitizeEvent({ ...base, client, event: 'operation_finished', op: 'message_send', message_kind: 'session', run_id: SESSION, email: 'private@example.com', text: 'private input' });
+    assert.equal(event.message_kind, 'session');
+    assert.equal(event.run_id, SESSION);
+    assert.equal(event.email, undefined);
+    assert.equal(event.text, undefined);
+    assert.equal(sanitizeEvent({ ...event, run_id: 'private@example.com' }).run_id, undefined);
+  }
+});
+
 function post(body) {
   return new Request('https://runfennec.com/api/telemetry', {
     method: 'POST',

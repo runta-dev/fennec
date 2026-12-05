@@ -7,6 +7,7 @@ package board
 import (
 	"encoding/json"
 	"errors"
+	"fennec/internal/telemetry"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -211,6 +212,7 @@ type PermissionAnswer struct {
 }
 
 type Request struct {
+	Trace telemetry.Trace `json:"trace,omitempty"`
 	// Deleted is a replicated tombstone (FEN-5): the request is gone from its
 	// project everywhere, and later edits from offline replicas cannot bring it back.
 	Deleted bool   `json:"deleted,omitempty"`
@@ -1256,6 +1258,13 @@ func (s Store) createRequest(project, author, title string, body string, images 
 	}
 	r := Request{Number: p.Next, Title: title, Author: author, Agent: agent, Model: choice.Model, Effort: choice.Effort, Created: now,
 		Messages: []Message{{UID: randomID(), ID: 1, Author: author, External: from, Body: body, At: now, Attachments: attachments}}, Origin: origin}
+	if _, err = s.changeMain(project, func(channel *MainChannel) error {
+		r.Trace = telemetry.NewTrace(channel.TelemetryID)
+		channel.TelemetryID = r.Trace.ProjectID
+		return nil
+	}); err != nil {
+		return Request{}, err
+	}
 	s.beginAt(p, &r, now, choice.Location)
 	p.Next++
 	release := s.holdStart(r)

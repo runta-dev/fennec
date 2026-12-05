@@ -181,7 +181,7 @@ func (s Store) noteMainThreadEvents(project string) (int, error) {
 				continue
 			}
 			e := eventOf(p.Key, full)
-			m := MainMessage{ID: c.Next, Author: MainEventAuthor, System: true, Quiet: full.Trigger != "", Event: &e, At: s.now(),
+			m := MainMessage{ID: c.Next, Author: MainEventAuthor, System: true, Quiet: full.Trigger != "", Event: &e, At: s.now(), Trace: full.Trace,
 				Body: fmt.Sprintf("%s → %s · %s", e.Ref, EventStatusWord(e.Status), oneLineText(e.Title, 120))}
 			c.Next++
 			c.Messages = append(c.Messages, m)

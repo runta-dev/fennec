@@ -1,5 +1,15 @@
 # Owner message telemetry
 
+New requests persist a `trace` and return it from `POST /requests`, using the
+same random project identity as channel messages. Subsequent thread events
+carry that trace into the owner's existing wake/run/reply instrumentation.
+A new request starts its worker directly: its owner wake occurs when a thread
+event reaches the owner, not necessarily when the request is created.
+Existing untraced requests are not backfilled. These lifecycle events are
+enabled in stable and development builds alike, subject to the shared
+telemetry preference; there is no release-build exclusion. A missing trace
+previously suppressed the events even when an owner execution occurred.
+
 FEN-846 adds application lifecycle events to the existing schema-2 Worker and
 Analytics Engine path. `instrumentation=1` distinguishes these senders from
 older schema-2 builds. Deploying the receiver does not install a sender in

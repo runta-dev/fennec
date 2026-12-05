@@ -7,6 +7,16 @@
 use serde_json::{Value, json};
 use std::time::Instant;
 
+pub fn terminal_send(identity: &str) {
+    use sha2::{Digest, Sha256};
+    let mut digest = Sha256::digest(format!("fennec-terminal:{identity}").as_bytes());
+    digest[6] = (digest[6] & 0x0f) | 0x40;
+    digest[8] = (digest[8] & 0x3f) | 0x80;
+    let hex: Vec<String> = digest[..16].iter().map(|byte| format!("{byte:02x}")).collect();
+    let identity = [hex[..4].concat(), hex[4..6].concat(), hex[6..8].concat(), hex[8..10].concat(), hex[10..16].concat()].join("-");
+    record("operation_finished", json!({"op": "message_send", "message_kind": "session", "run_id": identity, "outcome": "ok", "duration_ms": 0}));
+}
+
 #[derive(Clone, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(default)]
 pub struct Trace {

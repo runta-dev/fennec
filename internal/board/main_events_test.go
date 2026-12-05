@@ -36,6 +36,9 @@ func TestMainEventsFromFinishedRuns(t *testing.T) {
 		t.Fatalf("pending = %+v", pending)
 	}
 	e := pending[0]
+	if a.Trace.MessageID == "" || e.Trace != a.Trace || pending[1].Trace != b.Trace {
+		t.Fatalf("thread event traces lost: request=%+v events=%+v", a.Trace, pending)
+	}
 	if !e.System || e.Author != MainEventAuthor || e.Body != "FEN-2 → review · Remove the toast" || e.Event == nil ||
 		e.Event.Status != Review || !strings.Contains(e.Event.Summary, "abc123") {
 		t.Fatalf("event = %+v %+v", e, e.Event)

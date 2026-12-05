@@ -50,6 +50,9 @@ func TestOwnerReplyTelemetryChain(t *testing.T) {
 	found := map[string]bool{}
 	for _, event := range receiver.Take() {
 		name, _ := event["event"].(string)
+		if event["channel"] != "stable" {
+			t.Fatalf("owner lifecycle must be covered with a release version: %#v", event)
+		}
 		if event["message_id"] != message.Trace.MessageID || event["run_id"] != runID || event["project_id"] != message.Trace.ProjectID {
 			t.Fatalf("broken correlation: %#v", event)
 		}

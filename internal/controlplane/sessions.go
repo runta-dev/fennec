@@ -7,8 +7,10 @@ import (
 	"fennec/internal/control"
 	cloudruntime "fennec/internal/runtime"
 	"fennec/internal/sessionid"
+	"fennec/internal/telemetry"
 	"io"
 	"regexp"
+	"time"
 )
 
 // SessionParams contains client-controlled fields only. Runtime identity and
@@ -24,7 +26,7 @@ type SessionParams struct {
 }
 
 func (c *Controller) sessionHandler(operation string) control.Handler {
-	return func(ctx context.Context, raw json.RawMessage) (any, error) {
+	return func(ctx context.Context, raw json.RawMessage) (result any, resultErr error) {
 		var params SessionParams
 		if len(raw) > 0 && string(raw) != "null" {
 			decoder := json.NewDecoder(bytes.NewReader(raw))
@@ -44,6 +46,12 @@ func (c *Controller) sessionHandler(operation string) control.Handler {
 		}
 		if operation == "send" && !cloudruntime.ValidSendInput(params.Text) {
 			return nil, &control.Fault{Code: "invalid_params", Message: "Session input must contain 1-16384 bytes without NUL (use a lone newline/CR or --enter to press Enter)"}
+		}
+		if operation == "send" {
+			started := time.Now()
+			defer func() {
+				telemetry.Operation("message_send", started, resultErr, telemetry.SessionFields(params.SessionID))
+			}()
 		}
 		lifecycle, principal, epoch, ok := c.Account.Session()
 		if !ok {

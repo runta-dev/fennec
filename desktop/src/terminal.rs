@@ -729,6 +729,10 @@ impl TerminalView {
     }
 
     fn send(&self, bytes: &[u8]) {
+        self.send_input(bytes, bytes == b"\r" || bytes == b"\n");
+    }
+
+    fn send_input(&self, bytes: &[u8], submit: bool) {
         self.typed_at.set(Some(Instant::now()));
         let mut g = self.grid.borrow_mut();
         if let Some(ch) = g.channel
@@ -736,6 +740,9 @@ impl TerminalView {
         {
             g.vt.scroll_to_bottom();
             g.core.input(ch, bytes);
+            if submit {
+                crate::telemetry::terminal_send(&self.address);
+            }
         }
     }
 
@@ -1095,7 +1102,7 @@ impl TerminalView {
         }
         let bytes = key_bytes(&mut self.grid.borrow_mut().vt, ev);
         if let Some(bytes) = bytes {
-            self.send(&bytes);
+            self.send_input(&bytes, k.key == "enter");
             cx.stop_propagation();
         }
     }
