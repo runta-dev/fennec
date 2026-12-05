@@ -37,8 +37,8 @@ struct ProjectDestinations: ViewModifier {
     }
 }
 
-/// 18 Home: the cloud computer's live sessions, or, picked in the title's
-/// menu, a project's requests grouped like the desktop board.
+/// 18 Home: the cloud computer's live sessions, or (homeMode "tasks") a
+/// project's requests grouped like the desktop board.
 struct ProjectsView: View {
     @Environment(ProjectStore.self) private var projectStore
     @Environment(SessionStore.self) private var store
@@ -52,8 +52,10 @@ struct ProjectsView: View {
     /// Picking one in a project leaves the other projects' picks alone.
     @AppStorage("newRequestAgentByProject") private var newRequestAgentByProject = ""
     @State private var creatingProject = false
-    /// What home shows: "sessions" (every live session) or "tasks" (the
-    /// selected project's requests). UI tests pass -homeMode to pick one.
+    /// What home shows: "sessions" (every live session, the default, with a
+    /// plain title) or "tasks" (the selected project's requests, with the
+    /// project menu). Only a launch argument picks tasks: UI tests pass
+    /// -homeMode tasks.
     @AppStorage("homeMode") private var homeMode = "sessions"
     private var showingSessions: Bool { homeMode != "tasks" }
     @State private var linking: BoardRequest?
@@ -180,7 +182,7 @@ struct ProjectsView: View {
                     }
                     .accessibilityLabel(L10n.text("ui.account"))
                 }
-                ToolbarItem(placement: .principal) { projectMenu }
+                ToolbarItem(placement: .principal) { if showingSessions { sessionsTitle } else { projectMenu } }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 16) {
                         Button { searching = true } label: { Image(systemName: "magnifyingglass").regularIconWeight() }
@@ -309,6 +311,18 @@ struct ProjectsView: View {
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: Capsule())
         .accessibilityIdentifier("agent-picker")
+    }
+
+    /// The sessions home's title: no menu, since projects, New project and
+    /// Usages are not offered on the phone's sessions home.
+    private var sessionsTitle: some View {
+        VStack(spacing: 0) {
+            Text(L10n.text("ui.sessions")).font(.system(size: 15, weight: .semibold))
+            Text(sessionsSummary).font(.system(size: 11)).foregroundStyle(Theme.fg3).monospacedDigit()
+        }
+        .foregroundStyle(Theme.fg)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("home-title")
     }
 
     // MARK: Project menu (19)

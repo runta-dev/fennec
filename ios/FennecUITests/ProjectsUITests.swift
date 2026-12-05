@@ -135,9 +135,8 @@ final class ProjectsUITests: XCTestCase {
         shot(app, "19-project-menu")
     }
 
-    /// Home opens on every live session, not a project's requests; the
-    /// title's menu offers Sessions above the projects, and a session opens
-    /// its chat from there.
+    /// Home opens on every live session, not a project's requests, under a
+    /// plain title with no project menu, and a session opens its chat.
     func testHomeShowsLiveSessions() {
         let app = XCUIApplication()
         app.launchArguments = ["-homeMode", "sessions", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
@@ -145,12 +144,9 @@ final class ProjectsUITests: XCTestCase {
         let session = app.descendants(matching: .any)["session-s1"].firstMatch
         XCTAssertTrue(session.waitForExistence(timeout: 10), "home does not list live sessions")
         XCTAssertFalse(app.descendants(matching: .any)["request-117"].firstMatch.exists, "the sessions home lists requests")
+        XCTAssertTrue(app.descendants(matching: .any)["home-title"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["project-menu"].exists, "the sessions home offers the project menu")
         shot(app, "18-home-sessions")
-        app.buttons["project-menu"].tap()
-        XCTAssertTrue(app.buttons["home-sessions"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["Usages"].exists)
-        app.buttons["home-sessions"].tap()
-        XCTAssertTrue(session.waitForExistence(timeout: 3))
         session.tap()
         XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 5), "a session did not open its chat")
     }
