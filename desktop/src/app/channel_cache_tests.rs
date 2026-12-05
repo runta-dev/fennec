@@ -551,3 +551,40 @@ fn sidebar_preview_of_the_sign_in_notice_is_in_the_apps_language(cx: &mut TestAp
         });
     });
 }
+
+/// FEN-997: switching back to a scrolled-up channel keeps its scroll position
+/// even when the composer resets (`Some(h) -> None -> Some(h)`), a trailing
+/// indicator appears, and `show_main` clears `hold_scroll` before the first
+/// frame lays out the restored list.
+#[gpui::test]
+fn switching_back_keeps_scroll_when_show_main_clears_hold_scroll_before_first_layout(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    let scrolled = app.read_with(cx, |app, _| {
+        let max = app.main.scroll.max_offset().y;
+        assert!(max > px(200.0), "40 messages overflow the window");
+        let y = -(max - px(180.0));
+        app.main.scroll.set_offset(point(px(0.0), y));
+        app.main.composer_drawn.set(Some(42.0));
+        y
+    });
+    cx.update(|_, cx| app.update(cx, |_, cx| cx.notify()));
+    cx.run_until_parked();
+
+    go(&app, cx, "beta");
+    cx.run_until_parked();
+
+    // Switch back to alpha, simulate a fast `show_main` clearing `hold_scroll`
+    // before the first frame paints, and a trailing indicator appearing while
+    // `max_offset` is still beta's (0).
+    go(&app, cx, "alpha");
+    cx.update(|_, cx| {
+        app.update(cx, |app, cx| {
+            let delta = MainChannel { messages: vec![], working: true, next: 41, ..Default::default() };
+            app.show_main(delta, true, cx);
+        });
+    });
+    cx.run_until_parked();
+    app.read_with(cx, |app, _| {
+        assert_eq!(app.main.scroll.offset().y, scrolled, "restored offset survives early show_main and composer reset");
+    });
+}

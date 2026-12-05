@@ -74,6 +74,11 @@ pub(crate) struct MainState {
     /// A channel came back scrolled up (FEN-322): the read that catches it
     /// up doesn't move the list.
     hold_scroll: bool,
+    /// FEN-997: set when `switch_project` restores a scrolled-up offset and
+    /// cleared in `main_jump_watch` after the first layout updates `max_offset`.
+    /// Prevents stale `max_offset` checks in render from jumping to the bottom
+    /// even if `show_main` clears `hold_scroll` before the first frame paints.
+    scroll_layout_pending: std::rc::Rc<std::cell::Cell<bool>>,
     /// FEN-336: whether the last frame drew the typing bubble (or FEN-609's
     /// agent readiness notice). When it appears with the list at the bottom,
     /// the list scrolls to show it whole (it comes without a new message, which
@@ -270,6 +275,7 @@ impl MainState {
             disk_saved_stamp: Default::default(),
             prewarmed_scope: None,
             hold_scroll: false,
+            scroll_layout_pending: std::rc::Rc::new(std::cell::Cell::new(false)),
             typing_shown: std::cell::Cell::new(false),
             agent_readiness: readiness::AgentReadiness::ReadyOrUnknown,
             agent_readiness_polling: false,
@@ -368,6 +374,7 @@ impl MainState {
                 self.loaded = true;
                 self.from_disk = kept.from_disk;
                 self.hold_scroll = kept.offset.is_some();
+                self.scroll_layout_pending.set(kept.offset.is_some());
                 *self.cull.get_mut() = kept.cull;
                 *self.derived.get_mut() = kept.derived;
                 match kept.offset {
@@ -392,6 +399,7 @@ impl MainState {
                     self.loaded = true;
                     self.from_disk = true;
                     self.hold_scroll = false;
+                    self.scroll_layout_pending.set(false);
                     self.scroll.scroll_to_bottom();
                 } else {
                     self.channel = board::MainChannel::default();
@@ -400,6 +408,7 @@ impl MainState {
                     self.loaded = false;
                     self.from_disk = false;
                     self.hold_scroll = false;
+                    self.scroll_layout_pending.set(false);
                     self.scroll.scroll_to_bottom();
                     self.begin_wait();
                 }
@@ -1892,14 +1901,17 @@ impl FennecWindow {
         // a list at the bottom stays there, its last message moving with
         // the composer's top edge. Applied at this layout, which has the
         // list's new height. Scrolled up, it stays where it was.
-        // FEN-964 (FEN-981 repro): `switch_project` resets `grow`, so on the
-        // first frame back in a channel left scrolled up the composer always
-        // "changed", and `max_offset` was still the previous project's (0 for
-        // an empty one), so any offset read as the bottom and the list jumped
-        // there. A channel kept scrolled up (`hold_scroll`) stays put.
+        // FEN-964 / FEN-997: `switch_project` resets `grow`, so on the first
+        // frames back `composer_drawn` transitions `Some(h) -> None -> Some(h)`
+        // while `max_offset` is still the previous project's (0 for an empty
+        // channel). Only react to an actual height change (`Some(a) -> Some(b)`
+        // with `a != b`), and never while a restored scroll position is still
+        // waiting for its first layout (`scroll_layout_pending`) or `hold_scroll`.
         let composer = self.main.composer_drawn.get();
-        if self.main.list_saw_composer.replace(composer) != composer
+        let prev_composer = self.main.list_saw_composer.replace(composer);
+        if matches!((prev_composer, composer), (Some(a), Some(b)) if a != b)
             && !self.main.hold_scroll
+            && !self.main.scroll_layout_pending.get()
             && self.main.follow.get().is_none()
             && self.main.scroll.offset().y <= -self.main.scroll.max_offset().y + px(2.0)
         {
@@ -1997,6 +2009,7 @@ impl FennecWindow {
             // the bubble or sign-in hint "appearing" pulled it to the bottom.
             if at_bottom
                 && !self.main.hold_scroll
+                && !self.main.scroll_layout_pending.get()
                 && self.main.follow.get().is_none()
                 && !self.main.seek_moving()
             {
@@ -2147,9 +2160,11 @@ impl FennecWindow {
     fn main_jump_watch(&self) -> impl IntoElement {
         let scroll = self.main.scroll.clone();
         let jump = self.main.jump.clone();
+        let layout_pending = self.main.scroll_layout_pending.clone();
         let wanted = self.main.loaded && self.main.follow.get().is_none();
         canvas(
             move |_, window, _| {
+                layout_pending.set(false);
                 let away = wanted && !follow::near_bottom(&scroll);
                 let mut j = jump.get();
                 if j.set(away, std::time::Instant::now(), ui::reduce_motion()) {
