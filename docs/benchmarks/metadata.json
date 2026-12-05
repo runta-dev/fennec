@@ -1,5 +1,41 @@
 {
   "artifacts": {
+    "2026-12-05-agent-board-commands-after-upgrade.json": {
+      "client_origin": "cloud-local: the measured build, its board and the harness on one Linux VM (Cursor cloud agent VM; provider, region and zone not verified, unknown); no network in the measured path",
+      "historical_gaps": "none beyond the unknown VM placement; the fixture is synthetic (see docs/benchmarks/agent-board-commands.md)",
+      "recorded_metadata": {
+        "boundary": "fork/exec of fennec-terminal until exit, one fresh process per command; journal in the layout before the header-first change and no derived digest (the first command after an upgrade)",
+        "builds": "before 4a8d121cca7efd8ff220b8d196c610da64578725, after 7f5dbcce149b3209866b2ba1851178412bcb6313",
+        "started_utc": "2026-12-05T20:42:11Z"
+      },
+      "sample_records": 30,
+      "server_location_at_capture": "same VM as the client; provider/region/zone unknown",
+      "sha256": "c658464ea31a0ce79dbc9f6157825804a72f5d8d678428aaf690be27e8812276"
+    },
+    "2026-12-05-agent-board-commands-no-digest.json": {
+      "client_origin": "cloud-local: the measured build, its board and the harness on one Linux VM (Cursor cloud agent VM; provider, region and zone not verified, unknown); no network in the measured path",
+      "historical_gaps": "none beyond the unknown VM placement; the fixture is synthetic (see docs/benchmarks/agent-board-commands.md)",
+      "recorded_metadata": {
+        "boundary": "fork/exec of fennec-terminal until exit, one fresh process per command; header-first journal, derived digest deleted before each sample",
+        "builds": "before 4a8d121cca7efd8ff220b8d196c610da64578725, after 7f5dbcce149b3209866b2ba1851178412bcb6313",
+        "started_utc": "2026-12-05T20:40:52Z"
+      },
+      "sample_records": 50,
+      "server_location_at_capture": "same VM as the client; provider/region/zone unknown",
+      "sha256": "2c23b50d085029e740cfea8bcd9b850d86456fec06d55f9aa7ed336cc8d27291"
+    },
+    "2026-12-05-agent-board-commands-steady.json": {
+      "client_origin": "cloud-local: the measured build, its board and the harness on one Linux VM (Cursor cloud agent VM; provider, region and zone not verified, unknown); no network in the measured path",
+      "historical_gaps": "none beyond the unknown VM placement; the fixture is synthetic (see docs/benchmarks/agent-board-commands.md)",
+      "recorded_metadata": {
+        "boundary": "fork/exec of fennec-terminal until exit, one fresh process per command, on a hard-linked copy of the fixture as earlier agent commands leave it (header-first journal, derived digest present)",
+        "builds": "before 4a8d121cca7efd8ff220b8d196c610da64578725, after 7f5dbcce149b3209866b2ba1851178412bcb6313",
+        "started_utc": "2026-12-05T20:39:18Z"
+      },
+      "sample_records": 98,
+      "server_location_at_capture": "same VM as the client; provider/region/zone unknown",
+      "sha256": "d5d2b0b41ee14556e65278347212bea5846f3a3e44d25340090fa929b884bbf1"
+    },
     "2026-11-15-menu-restart.json": {
       "client_origin": "unknown; use recorded boundary for host role",
       "historical_gaps": "Client location/carrier, exact historical server placement, source versions and timestamp are unknown unless explicitly recorded below or in the linked investigation. Current inventory is not retroactive evidence.",
@@ -2975,5 +3011,5 @@
   "purpose": "Retrospective per-artifact provenance catalog; missing historical facts remain unknown, not reconstructed from current settings",
   "recorded_utc": "2026-11-16T12:04:23Z",
   "schema_version": 1,
-  "updated_utc": "2026-11-24T15:39:33Z"
+  "updated_utc": "2026-12-05T20:50:00Z"
 }

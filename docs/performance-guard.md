@@ -138,6 +138,11 @@ detail read rescan every request (90 → 5 ms), and the journal keeps the
 encoding of events it already saved, so a write encodes only its new events
 (Mark done 130 → 43 ms median).
 
+Agent commands on the cloud computer (`fennec-terminal thread …`,
+`board-call`) are each a new process without those in-memory caches.
+`make bench-board-cli` times them on a board of that size; see
+[agent board commands](benchmarks/agent-board-commands.md).
+
 ## Pass / fail rules
 
 - **Threshold (p95):** any metric whose `p95` exceeds its budget fails

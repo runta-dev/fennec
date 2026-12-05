@@ -1,0 +1,762 @@
+{
+  "environment": {
+    "host": "cursor",
+    "kernel": "6.18.66+",
+    "cpu": "Intel(R) Xeon(R) Processor",
+    "cpus": 4,
+    "go_version": "go1.26.0",
+    "loadavg_before": "0.26 0.97 1.09 1/262 50247",
+    "loadavg_after": "0.62 0.99 1.09 1/258 50944",
+    "started_utc": "2026-12-05T20:39:18Z",
+    "finished_utc": "2026-12-05T20:39:52Z",
+    "boundary": "fork/exec of the build until it exits (wall clock), one fresh process per command, on a fresh copy of the fixture whose files are in the page cache; copying and verification are outside the timed window",
+    "client": "cloud-local: the build, its board and this harness on the same machine; no network"
+  },
+  "fixture": {
+    "projects": 30,
+    "threads": 633,
+    "project": "project-0-7b6632",
+    "number": 1,
+    "session": "run-0001",
+    "agent": "claude",
+    "events": 61000,
+    "journal_bytes": 25747030,
+    "channel_posts": 200,
+    "generated_utc": "2026-12-05T20:35:04Z",
+    "generator_note": "synthetic; sized like FEN-836's account (633 threads, 26 MB / 61,000-event replica.json)"
+  },
+  "builds": [
+    {
+      "name": "before",
+      "path": "/tmp/ft-before",
+      "sha256": "486e34a82c099b421fcac13e0515ce288cd305a0314e6804aac8b4bd51984df3",
+      "source": "4a8d121cca7efd8ff220b8d196c610da64578725"
+    },
+    {
+      "name": "after",
+      "path": "/tmp/ft-after",
+      "sha256": "29ddff10156f388ed5f6feae19da8a922d801eecc95e684545300c769b37b87b",
+      "source": "7f5dbcce149b3209866b2ba1851178412bcb6313"
+    }
+  ],
+  "rounds": 7,
+  "drop_digest": false,
+  "summaries": [
+    {
+      "command": "thread help (process floor)",
+      "build": "before",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 11.23,
+      "min_ms": 10.209,
+      "max_ms": 13.004
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "after",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 10.529,
+      "min_ms": 10.303,
+      "max_ms": 11.27
+    },
+    {
+      "command": "thread read",
+      "build": "before",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 11.135,
+      "min_ms": 10.392,
+      "max_ms": 12.903
+    },
+    {
+      "command": "thread read",
+      "build": "after",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 10.804,
+      "min_ms": 9.979,
+      "max_ms": 12.822
+    },
+    {
+      "command": "thread list",
+      "build": "before",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 163.216,
+      "min_ms": 155.329,
+      "max_ms": 193.348
+    },
+    {
+      "command": "thread list",
+      "build": "after",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 26.576,
+      "min_ms": 24.33,
+      "max_ms": 27.701
+    },
+    {
+      "command": "board-call projects",
+      "build": "before",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 365.686,
+      "min_ms": 361.443,
+      "max_ms": 498.13
+    },
+    {
+      "command": "board-call projects",
+      "build": "after",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 18.43,
+      "min_ms": 17.092,
+      "max_ms": 19.188
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "before",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 803.58,
+      "min_ms": 792.774,
+      "max_ms": 883.88
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "after",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 19.849,
+      "min_ms": 19.306,
+      "max_ms": 22.097
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "before",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 1041.762,
+      "min_ms": 1015.809,
+      "max_ms": 1098.051
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "after",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 81.26,
+      "min_ms": 73.533,
+      "max_ms": 91.623
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "before",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 1036,
+      "min_ms": 1003.756,
+      "max_ms": 1172.788
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "after",
+      "n": 7,
+      "errors": 0,
+      "median_ms": 85.494,
+      "min_ms": 75.881,
+      "max_ms": 95.177
+    }
+  ],
+  "samples": [
+    {
+      "command": "thread help (process floor)",
+      "build": "before",
+      "round": 0,
+      "ms": 11.347
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "after",
+      "round": 0,
+      "ms": 11.266
+    },
+    {
+      "command": "thread read",
+      "build": "before",
+      "round": 0,
+      "ms": 12.903
+    },
+    {
+      "command": "thread read",
+      "build": "after",
+      "round": 0,
+      "ms": 10.533
+    },
+    {
+      "command": "thread list",
+      "build": "before",
+      "round": 0,
+      "ms": 155.329
+    },
+    {
+      "command": "thread list",
+      "build": "after",
+      "round": 0,
+      "ms": 26.822
+    },
+    {
+      "command": "board-call projects",
+      "build": "before",
+      "round": 0,
+      "ms": 361.569
+    },
+    {
+      "command": "board-call projects",
+      "build": "after",
+      "round": 0,
+      "ms": 17.092
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "before",
+      "round": 0,
+      "ms": 792.774
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "after",
+      "round": 0,
+      "ms": 19.629
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "before",
+      "round": 0,
+      "ms": 1020.744
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "after",
+      "round": 0,
+      "ms": 91.623
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "before",
+      "round": 0,
+      "ms": 1003.756
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "after",
+      "round": 0,
+      "ms": 75.881
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "after",
+      "round": 1,
+      "ms": 10.529
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "before",
+      "round": 1,
+      "ms": 12.677
+    },
+    {
+      "command": "thread read",
+      "build": "after",
+      "round": 1,
+      "ms": 10.579
+    },
+    {
+      "command": "thread read",
+      "build": "before",
+      "round": 1,
+      "ms": 10.893
+    },
+    {
+      "command": "thread list",
+      "build": "after",
+      "round": 1,
+      "ms": 25.604
+    },
+    {
+      "command": "thread list",
+      "build": "before",
+      "round": 1,
+      "ms": 159.226
+    },
+    {
+      "command": "board-call projects",
+      "build": "after",
+      "round": 1,
+      "ms": 17.261
+    },
+    {
+      "command": "board-call projects",
+      "build": "before",
+      "round": 1,
+      "ms": 365.686
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "after",
+      "round": 1,
+      "ms": 19.849
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "before",
+      "round": 1,
+      "ms": 803.58
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "after",
+      "round": 1,
+      "ms": 81.26
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "before",
+      "round": 1,
+      "ms": 1098.051
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "after",
+      "round": 1,
+      "ms": 79.971
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "before",
+      "round": 1,
+      "ms": 1040.199
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "before",
+      "round": 2,
+      "ms": 10.209
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "after",
+      "round": 2,
+      "ms": 10.484
+    },
+    {
+      "command": "thread read",
+      "build": "before",
+      "round": 2,
+      "ms": 11.023
+    },
+    {
+      "command": "thread read",
+      "build": "after",
+      "round": 2,
+      "ms": 10.9
+    },
+    {
+      "command": "thread list",
+      "build": "before",
+      "round": 2,
+      "ms": 155.527
+    },
+    {
+      "command": "thread list",
+      "build": "after",
+      "round": 2,
+      "ms": 25.484
+    },
+    {
+      "command": "board-call projects",
+      "build": "before",
+      "round": 2,
+      "ms": 361.443
+    },
+    {
+      "command": "board-call projects",
+      "build": "after",
+      "round": 2,
+      "ms": 18.43
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "before",
+      "round": 2,
+      "ms": 795.291
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "after",
+      "round": 2,
+      "ms": 19.306
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "before",
+      "round": 2,
+      "ms": 1080.037
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "after",
+      "round": 2,
+      "ms": 83.904
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "before",
+      "round": 2,
+      "ms": 1035.635
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "after",
+      "round": 2,
+      "ms": 86.299
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "after",
+      "round": 3,
+      "ms": 11.27
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "before",
+      "round": 3,
+      "ms": 10.338
+    },
+    {
+      "command": "thread read",
+      "build": "after",
+      "round": 3,
+      "ms": 9.979
+    },
+    {
+      "command": "thread read",
+      "build": "before",
+      "round": 3,
+      "ms": 10.392
+    },
+    {
+      "command": "thread list",
+      "build": "after",
+      "round": 3,
+      "ms": 24.33
+    },
+    {
+      "command": "thread list",
+      "build": "before",
+      "round": 3,
+      "ms": 180.023
+    },
+    {
+      "command": "board-call projects",
+      "build": "after",
+      "round": 3,
+      "ms": 19.188
+    },
+    {
+      "command": "board-call projects",
+      "build": "before",
+      "round": 3,
+      "ms": 370.53
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "after",
+      "round": 3,
+      "ms": 19.64
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "before",
+      "round": 3,
+      "ms": 800.287
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "after",
+      "round": 3,
+      "ms": 73.533
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "before",
+      "round": 3,
+      "ms": 1021.173
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "after",
+      "round": 3,
+      "ms": 95.177
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "before",
+      "round": 3,
+      "ms": 1037.162
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "before",
+      "round": 4,
+      "ms": 10.95
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "after",
+      "round": 4,
+      "ms": 10.344
+    },
+    {
+      "command": "thread read",
+      "build": "before",
+      "round": 4,
+      "ms": 11.511
+    },
+    {
+      "command": "thread read",
+      "build": "after",
+      "round": 4,
+      "ms": 12.822
+    },
+    {
+      "command": "thread list",
+      "build": "before",
+      "round": 4,
+      "ms": 193.348
+    },
+    {
+      "command": "thread list",
+      "build": "after",
+      "round": 4,
+      "ms": 26.576
+    },
+    {
+      "command": "board-call projects",
+      "build": "before",
+      "round": 4,
+      "ms": 498.13
+    },
+    {
+      "command": "board-call projects",
+      "build": "after",
+      "round": 4,
+      "ms": 18.641
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "before",
+      "round": 4,
+      "ms": 853.547
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "after",
+      "round": 4,
+      "ms": 21.317
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "before",
+      "round": 4,
+      "ms": 1049.37
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "after",
+      "round": 4,
+      "ms": 89.144
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "before",
+      "round": 4,
+      "ms": 1172.788
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "after",
+      "round": 4,
+      "ms": 94.265
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "after",
+      "round": 5,
+      "ms": 10.303
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "before",
+      "round": 5,
+      "ms": 13.004
+    },
+    {
+      "command": "thread read",
+      "build": "after",
+      "round": 5,
+      "ms": 11.014
+    },
+    {
+      "command": "thread read",
+      "build": "before",
+      "round": 5,
+      "ms": 12.266
+    },
+    {
+      "command": "thread list",
+      "build": "after",
+      "round": 5,
+      "ms": 27.701
+    },
+    {
+      "command": "thread list",
+      "build": "before",
+      "round": 5,
+      "ms": 165.11
+    },
+    {
+      "command": "board-call projects",
+      "build": "after",
+      "round": 5,
+      "ms": 18.248
+    },
+    {
+      "command": "board-call projects",
+      "build": "before",
+      "round": 5,
+      "ms": 470.673
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "after",
+      "round": 5,
+      "ms": 20.596
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "before",
+      "round": 5,
+      "ms": 883.88
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "after",
+      "round": 5,
+      "ms": 79.134
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "before",
+      "round": 5,
+      "ms": 1041.762
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "after",
+      "round": 5,
+      "ms": 81.955
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "before",
+      "round": 5,
+      "ms": 1036
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "before",
+      "round": 6,
+      "ms": 11.23
+    },
+    {
+      "command": "thread help (process floor)",
+      "build": "after",
+      "round": 6,
+      "ms": 10.825
+    },
+    {
+      "command": "thread read",
+      "build": "before",
+      "round": 6,
+      "ms": 11.135
+    },
+    {
+      "command": "thread read",
+      "build": "after",
+      "round": 6,
+      "ms": 10.804
+    },
+    {
+      "command": "thread list",
+      "build": "before",
+      "round": 6,
+      "ms": 163.216
+    },
+    {
+      "command": "thread list",
+      "build": "after",
+      "round": 6,
+      "ms": 27.029
+    },
+    {
+      "command": "board-call projects",
+      "build": "before",
+      "round": 6,
+      "ms": 362.136
+    },
+    {
+      "command": "board-call projects",
+      "build": "after",
+      "round": 6,
+      "ms": 18.88
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "before",
+      "round": 6,
+      "ms": 814.717
+    },
+    {
+      "command": "board-call thread detail",
+      "build": "after",
+      "round": 6,
+      "ms": 22.097
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "before",
+      "round": 6,
+      "ms": 1015.809
+    },
+    {
+      "command": "thread progress (write)",
+      "build": "after",
+      "round": 6,
+      "ms": 79.208
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "before",
+      "round": 6,
+      "ms": 1021.626
+    },
+    {
+      "command": "thread reply (write)",
+      "build": "after",
+      "round": 6,
+      "ms": 85.494
+    }
+  ]
+}

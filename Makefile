@@ -13,6 +13,15 @@ test:
 # FEN-600: board operations behind send/open/scroll at a real account's size.
 test-board-performance:
 	FENNEC_BOARD_PERF=1 go test ./internal/board -run '^TestBoardOperationBudgets$$' -count=1 -v
+.PHONY: bench-board-cli
+# Agent board commands as fresh processes on a board the size of a real
+# account, BENCH_BASE against HEAD (docs/benchmarks/agent-board-commands.md).
+BENCH_BASE ?= origin/main
+BENCH_FIXTURE ?= /tmp/fennec-board-fixture
+bench-board-cli:
+	rm -rf $(BENCH_FIXTURE) && mkdir -p $(BENCH_FIXTURE)
+	go run ./cmd/bench-board-cli fixture -home $(BENCH_FIXTURE)
+	go run ./cmd/bench-board-cli run -fixture $(BENCH_FIXTURE) -build before=$(BENCH_BASE) -build after=HEAD -rounds 7
 .PHONY: test-owner-performance
 test-owner-performance:
 	FENNEC_OWNER_PERF=1 go test ./internal/agents/owner -run '^TestOverheadUnderTenMilliseconds$$' -count=3 -v
