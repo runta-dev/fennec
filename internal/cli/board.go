@@ -224,6 +224,9 @@ func (b boardClient) do(ctx context.Context, method, path string, body any) (int
 	if !b.local && b.channel == nil {
 		b.s.awaitChannel(ctx, cloudChannelWait)
 	}
+	if err := ctx.Err(); err != nil {
+		return 0, nil, err
+	}
 	store, channel, lifetime := b.s.boardSnapshot()
 	if b.scope != "" && b.scope != store.Namespace {
 		return 0, nil, &control.Fault{Code: "board_changed", Message: "The cloud computer changed; refresh the project", Retryable: true}

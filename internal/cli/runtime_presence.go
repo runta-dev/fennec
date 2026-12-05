@@ -53,16 +53,34 @@ func (s *daemonServices) runRuntimePresence(ctx context.Context, epoch uint64) {
 		firstGoneAt time.Time
 	)
 	reset := func() { suspect, confirmed, firstGoneAt = "", 0, time.Time{} }
+	var checkedRuntime string
+	var nextCheck time.Time
+	failureDelay := runtimePresenceInterval
+	resetPoll := func() {
+		checkedRuntime = ""
+		nextCheck = time.Time{}
+		failureDelay = runtimePresenceInterval
+	}
+	var networkChanged <-chan struct{}
+	if s.network != nil {
+		networkChanged = s.network.Changes()
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 		}
+		if s.network != nil && networkChanged != s.network.Changes() {
+			networkChanged = s.network.Changes()
+			reset()
+			resetPoll()
+		}
 		if s.network != nil && !s.network.Online() {
 			// The Mac is offline: nothing observed now says anything about the
 			// machine, and evidence gathered before the outage is stale.
 			reset()
+			resetPoll()
 			continue
 		}
 		lifecycle, principal, current, ok := s.account.Session()
@@ -80,6 +98,15 @@ func (s *daemonServices) runRuntimePresence(ctx context.Context, epoch uint64) {
 		s.mu.Unlock()
 		if replacing.Load() || channel == nil || runtimeID == "" || owner == "" || replace == nil || channel.peekAlive() != nil {
 			reset()
+			resetPoll()
+			continue
+		}
+		if checkedRuntime != runtimeID {
+			reset()
+			resetPoll()
+			checkedRuntime = runtimeID
+		}
+		if time.Now().Before(nextCheck) {
 			continue
 		}
 		check, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -87,6 +114,17 @@ func (s *daemonServices) runRuntimePresence(ctx context.Context, epoch uint64) {
 		cancel()
 		if ctx.Err() != nil {
 			return
+		}
+		if err != nil {
+			nextCheck = time.Now().Add(failureDelay)
+			failureDelay = min(failureDelay*2, 12*runtimePresenceInterval)
+		} else {
+			failureDelay = runtimePresenceInterval
+			if gone {
+				nextCheck = time.Time{}
+			} else {
+				nextCheck = time.Now().Add(6 * runtimePresenceInterval)
+			}
 		}
 		if err != nil || !gone {
 			// Exists (running, paused, stopped, ...) or unknown (network, 5xx,

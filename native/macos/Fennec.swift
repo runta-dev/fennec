@@ -1093,7 +1093,7 @@ final class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandler, 
             preparationState["stage"] = "failed"
             // Keep the specific reason the UI can act on (out of credits: add
             // credits); anything else is the generic preparation failure.
-            if preparationState["status"] != "billing_restricted" { preparationState["status"] = "runtime_preparation_failed" }
+            if preparationState["status"] != "billing_restricted" && preparationState["status"] != "fennec_update_required" { preparationState["status"] = "runtime_preparation_failed" }
             if runtime["retrying"] as? Bool == true {
                 preparationState["stage"] = "setup_retrying"
             }

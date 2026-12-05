@@ -116,3 +116,33 @@ func TestLazyImagesAreFetchedByReference(t *testing.T) {
 		}
 	}
 }
+
+// A Cursor chat's log is an export (package cursorlog) that each read first
+// brings up to date; other agents' logs are read as they are.
+func TestCursorExportsAreRefreshedBeforeReads(t *testing.T) {
+	export := "/root/.local/fennec/cursor-transcripts/0b7c5a1e-2f3d-4c5b-8a9e-1d2c3b4a5f6e.0.jsonl"
+	for path, want := range map[string]bool{
+		export: true,
+		"/root/.local/fennec/cursor-transcripts/0b7c5a1e.jsonl":        false,
+		"/root/.local/fennec/cursor-transcripts/../x/0b7c5a1e.0.jsonl": false,
+		"/root/.claude/projects/-root/0b7c5a1e.jsonl":                  false,
+	} {
+		if cursorExport(path) != want {
+			t.Fatalf("cursorExport(%s) = %v", path, !want)
+		}
+	}
+	if refresh("/root/.claude/projects/-root/x.jsonl") != "" {
+		t.Fatal("refreshed another agent's log")
+	}
+	var commands []string
+	reader := &Reader{Run: func(command string) ([]byte, error) {
+		commands = append(commands, command)
+		return []byte("__FENNEC_TRANSCRIPT_PENDING__\n"), nil
+	}}
+	if _, err := reader.ReadPath("t18", "center-bush", export, 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(commands) != 1 || !strings.HasPrefix(commands[0], `"$HOME/.local/fennec/bin/fennec-terminal" cursor-transcript --refresh '`+export+`' >/dev/null 2>&1; [ -e `) {
+		t.Fatalf("read without a refresh first: %q", commands)
+	}
+}

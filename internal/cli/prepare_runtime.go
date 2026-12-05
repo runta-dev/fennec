@@ -147,6 +147,9 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 		if err == nil {
 			return nil
 		}
+		if setup.HerdrUpdateRequired(&setup.StepError{Step: step, Err: err}) {
+			status = setup.HerdrUpdateRequiredStatus
+		}
 		reportPreparationFailure(ctx, home, conn, buildPreparationFailure(home, step, id, err))
 		finishStage()
 		stageStarted, previousStage = time.Now(), "failed"
@@ -360,7 +363,7 @@ func prepareRuntime(ctx context.Context, computer cloudComputer, output io.Write
 				return setup.Exec(stepCtx, connection, setup.GuestCapacityScript)
 			}},
 			{"session service reconciliation failed", "herdr", func(stepCtx context.Context) error {
-				return setup.Exec(stepCtx, connection, setup.HerdrSetupScript)
+				return setup.ReconcileHerdr(stepCtx, connection)
 			}},
 			{"Go terminal service installation failed", "terminal_binary", func(stepCtx context.Context) error {
 				return setup.InstallTerminalBinary(stepCtx, connection, artifactsDir(executable))

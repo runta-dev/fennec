@@ -130,9 +130,10 @@ Analytics Engine dataset, and analysis-sharing switch described here.
 | `error` | Kind of error, when it did not work | `timeout`, `network`, `canceled`, `auth`, `billing`, `rate_limited`, `http_4xx`, `http_5xx`, `remote_command`, `disk`, `not_found`, `conflict`, `quota`, `provider`, `no_model`, `decode` (an answer that could not be read), `unavailable` (the cloud computer could not be reached, not a timeout or network error), `invalid` (the request was refused before it was sent), `unknown` |
 | `status` | HTTP status code, when the operation is a single request | number |
 | `route` | Kind of request, for `op` = `request` | `sign_in`, `account`, `runtime`, `projects`, `threads`, `messages`, `send`, `computer` |
-| `first` | For `project_create`: whether this was the first project created on this install | `true`, `false` |
+| `first` | For `project_create`: whether this was the first project created on this install; for `owner_reply_persisted`: whether this was the run's first saved reply | `true`, `false` |
 | `attempts` | For `preparation`: how many passes it took | number |
 | `method` | For `login`: how you signed in | `apple`, `google`, `github`, `email`, `browser` |
+| `step` | Sub-classification for some operations: `update_download` last stage; `channel_open_fresh` and `project_switch_fresh` cache status (`cache_hit` or `cache_miss`) | see `enums.step` |
 
 Operations (`op`):
 
@@ -141,8 +142,10 @@ Operations (`op`):
 | `login` | starting sign-in to signed in (or the failure) |
 | `preparation` | starting to prepare the cloud computer to ready (or giving up) |
 | `project_create` | asking for a new project to it existing |
-| `project_switch` | choosing another project to its content showing |
-| `channel_open` | opening a channel to its messages showing |
+| `project_switch` | choosing another project to its content showing (cache or first load) |
+| `project_switch_fresh` | choosing another project on Desktop to fresh server data showing (or failing/timing out); `step` is `cache_hit` or `cache_miss` |
+| `channel_open` | opening a channel to its messages showing (cache or first load) |
+| `channel_open_fresh` | opening a channel on Desktop to fresh server data showing (or failing/timing out); `step` is `cache_hit` or `cache_miss` |
 | `message_send` | sending a message to the cloud computer accepting it |
 | `projects_load`, `threads_load`, `messages_load` | asking for the list to receiving it |
 | `reconnect` | losing the connection to the cloud computer to being connected again |
@@ -150,10 +153,18 @@ Operations (`op`):
 
 Who measures what today:
 
+Mac/Desktop and CLI board reads share the daemon's operation recorder.
+`threads_load` includes each request-index page and incremental changes read,
+as well as the legacy list; counts are requests, not list openings. Board faults
+retain timeout, cancellation, network and decoding causes; an unavailable
+channel without a more specific cause is `unavailable`. Unknown errors still
+use `unknown`. Payload JSON validation happens in the daemon; client-specific
+model decoding after a successful reply is outside this measurement.
+
 | Client | Operations and events |
 | --- | --- |
-| Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang` |
-| Fennec Desktop | `project_switch`, `channel_open`, and the service's operations above for the requests it makes |
+| Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang` |
+| Fennec Desktop | `project_switch`, `project_switch_fresh`, `channel_open`, `channel_open_fresh`, and the service's operations above for the requests it makes (in-flight timings are discarded when the app goes to background or the window is minimized/hidden) |
 | `fen` command line | the same service operations, as `client` = `cli` |
 | iOS | nothing yet |
 
@@ -165,9 +176,9 @@ computer; only these fields are sent:
 
 | Field | Meaning | Values |
 | --- | --- | --- |
-| `step` | The step that failed | `resolve_discover`, `resolve_start`, `resolve_wait_ready`, `resolve_ssh`, `resolve`, `shell_check`, `start_resident`, `install_magpie`, `start_magpie`, `sync_accounts`, `install_node`, `install_agents`, `recover_routes`, `unknown` |
+| `step` | The step that failed | `resolve_discover`, `resolve_start`, `resolve_wait_ready`, `resolve_ssh`, `resolve`, `shell_check`, `start_resident`, `install_magpie`, `start_magpie`, `sync_accounts`, `install_node`, `install_agents`, `recover_routes`, `capacity` (checking the cloud computer's CPU and memory), `herdr` (installing or starting the session service, Herdr Core), `terminal_binary` (installing Fennec's terminal service), `unknown` |
 | `error` | Kind of error | as above |
-| `exit_code` | Exit code of the command that failed on the cloud computer | number |
+| `exit_code` | Exit code of the command that failed on the cloud computer; absent when the connection ended before the command reported one (`error` is then `network`) | number |
 | `retrying` | Whether Fennec will retry by itself | `true`, `false` |
 | `attempts` | Which pass this was | number |
 | `duration_ms` | Resolve failures only: how long the failed phase ran | number |
@@ -198,6 +209,16 @@ steps above; `prepare` while it still reads this device's settings, `starting`
 while the cloud computer starts or resumes, `resolve` while it connects, the
 failed step while a failed pass waits for its retry, `retry_wait` between
 passes), `duration_ms` and `attempts`.
+
+### `preparation_step`
+
+Sent once per step when a cloud computer preparation succeeds, so slow
+successful preparations can be attributed to the step that took the time. Uses
+the same `step` names as `preparation_slow` (`prepare`, `allocating`,
+`starting`, `resolve`, `installing_session_service`, `installing_magpie`,
+`starting_magpie`, `migrating_credentials`, `configuring_routes`,
+`agents_installed`), `duration_ms` (how long that step ran in the successful
+pass), and `attempts` (which pass succeeded). No new identifiers are sent.
 
 ### `credential_import`
 

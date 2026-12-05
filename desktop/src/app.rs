@@ -369,10 +369,24 @@ impl FennecWindow {
         // FEN-468 / FEN-735: keep cloud views live whenever the window is
         // visible (even when unfocused, matching FEN-634); hold output only
         // when occluded, minimized, in a hidden Space, or not the shown tab.
-        subs.push(cx.observe_window_activation(window, |this, window, _| this.sync_view_states(window)));
+        // FEN-1041: invalidate in-flight telemetry timers when backgrounded or
+        // minimized/hidden, matching iOS FEN-1039.
+        subs.push(cx.observe_window_activation(window, |this, window, _| {
+            this.sync_view_states(window);
+            if !window.is_window_active() {
+                crate::telemetry::set_timing_active(false);
+            } else if window.is_visible() {
+                crate::telemetry::set_timing_active(true);
+            }
+        }));
         // FEN-634: pause motion animations when occluded/minimized/hidden and resume immediately on reveal.
         subs.push(cx.observe_window_visibility(window, |this, visibility, window, cx| {
             this.sync_view_states(window);
+            if !visibility.is_visible() {
+                crate::telemetry::set_timing_active(false);
+            } else if window.is_window_active() {
+                crate::telemetry::set_timing_active(true);
+            }
             motion_layer::on_visibility_change(window, visibility, cx);
         }));
         subs.push(cx.observe_window_appearance(window, |this, window, cx| {
@@ -2776,8 +2790,7 @@ impl FennecWindow {
                     .when(sessions, |d| {
                         // FEN-549: a read that failed with nothing to show is
                         // not "Nothing in progress": it keeps the skeleton
-                        // while the reader tries again by itself (no Retry
-                        // button), and FEN-764: only reads failing for
+                        // while the reader tries again by itself, and FEN-764: only reads failing for
                         // `skeleton::FAILED_AFTER` show `skeleton::failed`.
                         let failed = self.load_failed.contains(&format!("requests:{}", p.id));
                         let failed_long = self.load_failed.shown(&format!("requests:{}", p.id));
@@ -2820,6 +2833,13 @@ impl FennecWindow {
                             )
                             .w_full(),
                         )
+                        .when(failed_long, |d| {
+                            let project = p.id.clone();
+                            d.child(secondary_button("retry-request-list", t("try_again"), false)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.refresh_request_list(project.clone(), cx);
+                                })))
+                        })
                     }),
                     ),
             )

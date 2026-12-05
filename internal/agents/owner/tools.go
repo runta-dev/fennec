@@ -67,6 +67,9 @@ type Tools struct {
 	// was refused (FEN-938), so direct.go checks a boolean instead of parsing
 	// postAnswer's English text.
 	postRefused *bool
+	// created are the refs of the threads filed in the current tool batch
+	// (FEN-1040), so a post in the same batch can name them as {{created}}.
+	created *[]string
 	// DiscordReply sends a reply to a Discord channel, thread, or DM (FEN-554).
 	DiscordReply DiscordReplyFunc
 	// DiscordWebSend sends a Discord message as the logged-in web user (FEN-554).
@@ -321,7 +324,7 @@ var toolList = []map[string]any{
 	},
 	{
 		"name":        "post",
-		"description": "Post a short Markdown reply to the project channel (plain text output is hidden).",
+		"description": "Post a short Markdown reply to the project channel (plain text output is hidden). After thread create in the same batch, write {{created}} (second: {{created:2}}) for the new ref instead of waiting for its result; a post after a failed call in its batch is not sent.",
 		"inputSchema": map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -657,6 +660,9 @@ func (t Tools) create(title, body, agent, model string, images []board.Attachmen
 		return "", fmt.Errorf("could not file the thread: %w", err)
 	}
 	ref := fmt.Sprintf("%s-%d", p.Key, r.Number)
+	if t.created != nil {
+		*t.created = append(*t.created, ref)
+	}
 	if t.inAgendaWake() {
 		t.recordAgendaAction(ref, r.Number, "create", "filed", oneLine(r.Title, 160), ref+" started: "+oneLine(r.Title, 120))
 	}

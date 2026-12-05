@@ -1,5 +1,7 @@
 package controlplane
 
+import "fennec/internal/setup"
+
 func runtimePreparation(state RuntimeState) map[string]string {
 	result := make(map[string]string)
 	for key, value := range state.Events["runtime_progress"] {
@@ -11,7 +13,7 @@ func runtimePreparation(state RuntimeState) map[string]string {
 		return map[string]string{"stage": state.Stage}
 	case "failed":
 		result["stage"] = "failed"
-		if result["status"] != "billing_restricted" {
+		if result["status"] != "billing_restricted" && result["status"] != setup.HerdrUpdateRequiredStatus {
 			result["status"] = "runtime_preparation_failed"
 			if state.Retrying {
 				result["stage"] = "setup_retrying"
@@ -26,6 +28,10 @@ func runtimePreparation(state RuntimeState) map[string]string {
 		if result["stage"] == "" {
 			result["stage"] = "connecting"
 		}
+	}
+	if state.Stage == "failed" && state.Error == setup.HerdrUpdateRequiredStatus {
+		result["stage"], result["status"] = "failed", setup.HerdrUpdateRequiredStatus
+		return result
 	}
 	if state.Connection == "unreachable" || state.Stage == "unreachable" {
 		result["stage"], result["status"] = "unreachable", "cloud_unreachable"

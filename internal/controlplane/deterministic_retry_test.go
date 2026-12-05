@@ -89,3 +89,31 @@ func TestTransientFailureNeverHitsDeterministicCap(t *testing.T) {
 		t.Fatalf("unexpected deterministic key: %q", key)
 	}
 }
+
+func TestHerdrCompatibilityFailureNeedsUpdateWithoutRetry(t *testing.T) {
+	for _, test := range []struct {
+		step string
+		code int
+		want bool
+	}{
+		{"herdr", 78, false},
+		{"herdr", 69, true},
+		{"herdr", 1, true},
+		{"terminal_binary", 78, true},
+	} {
+		err := &setup.StepError{Step: test.step, Err: fmt.Errorf("remote setup: %w", &commandstream.ExitError{Code: test.code})}
+		if got := transientPreparationFailure(err); got != test.want {
+			t.Fatalf("%s exit %d: retryable=%v, want %v", test.step, test.code, got, test.want)
+		}
+	}
+	state := RuntimeState{
+		Stage: "failed", Error: setup.HerdrUpdateRequiredStatus, Connection: "unreachable",
+		Events: map[string]map[string]string{"runtime_progress": {
+			"stage": "failed", "status": setup.HerdrUpdateRequiredStatus, "failure_step": "herdr",
+		}},
+	}
+	got := runtimePreparation(state)
+	if got["stage"] != "failed" || got["status"] != setup.HerdrUpdateRequiredStatus || got["failure_step"] != "herdr" {
+		t.Fatalf("update instruction lost: %v", got)
+	}
+}

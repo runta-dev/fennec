@@ -17,6 +17,7 @@ type runTraces struct {
 	items     []telemetry.Trace
 	started   int
 	completed int
+	replies   int // persisted replies, for first on owner_reply_persisted (FEN-1040)
 }
 
 func tracesIn(ctx context.Context) *runTraces {
@@ -71,6 +72,11 @@ func (traces *runTraces) record(event string, started time.Time, err error) {
 	if event == "owner_model_finished" {
 		traces.completed++
 	}
+	first := false
+	if event == "owner_reply_persisted" && err == nil {
+		traces.replies++
+		first = traces.replies == 1
+	}
 	called, completed := traces.started, traces.completed
 	traces.mu.Unlock()
 	for _, trace := range traces.snapshot() {
@@ -78,6 +84,10 @@ func (traces *runTraces) record(event string, started time.Time, err error) {
 		switch event {
 		case "owner_run_started", "owner_run_finished", "owner_model_started", "owner_model_finished":
 			fields["calls_started"], fields["calls_completed"] = called, completed
+		case "owner_reply_persisted":
+			// FEN-1040: the model calls it took to get here, and whether
+			// it is the run's first reply: wake to first reply in rounds.
+			fields["calls_started"], fields["calls_completed"], fields["first"] = called, completed, first
 		}
 		telemetry.Lifecycle(event, started, err, fields)
 	}

@@ -57,6 +57,10 @@ func TestOwnerReplyTelemetryChain(t *testing.T) {
 			t.Fatalf("broken correlation: %#v", event)
 		}
 		found[name] = true
+		// FEN-1040: the first reply says so, with the model calls before it.
+		if name == "owner_reply_persisted" && (event["first"] != true || event["calls_started"] != float64(1) || event["calls_completed"] != float64(1)) {
+			t.Fatalf("first reply without its rounds: %#v", event)
+		}
 	}
 	for _, event := range []string{"owner_wake", "owner_run_started", "owner_model_started", "owner_model_finished", "owner_reply_persisted", "owner_run_finished", "owner_usage_finished"} {
 		if !found[event] {

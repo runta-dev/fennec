@@ -209,6 +209,15 @@ func TestErrorKind(t *testing.T) {
 		{nil, ""},
 		{context.DeadlineExceeded, "timeout"},
 		{context.Canceled, "canceled"},
+		{&json.SyntaxError{}, "decode"},
+		{&json.UnmarshalTypeError{}, "decode"},
+		{syscall.ENETDOWN, "network"},
+		{syscall.ENETUNREACH, "network"},
+		{syscall.EHOSTUNREACH, "network"},
+		{errors.New("remote: context canceled"), "canceled"},
+		{errors.New("remote: context deadline exceeded"), "timeout"},
+		{errors.New("remote: no route to host"), "network"},
+		{errors.New("remote: no such host"), "network"},
 		{&statusError{401}, "auth"},
 		{&statusError{402}, "billing"},
 		{&statusError{429}, "rate_limited"},
@@ -217,6 +226,7 @@ func TestErrorKind(t *testing.T) {
 		{syscall.ECONNRESET, "network"},
 		{syscall.ENOSPC, "disk"},
 		{errors.New("exit status 1: /Users/alice/x"), "remote_command"},
+		{errors.New("wait: remote command exited without exit status or exit signal: partial output"), "network"},
 		{errors.New("something odd"), "unknown"},
 	} {
 		if got := ErrorKind(c.err); got != c.want {

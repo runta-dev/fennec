@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	boardThreadsPath  = regexp.MustCompile(`^/v1/projects/[^/]+/requests(/index)?/?$`)
+	boardThreadsPath  = regexp.MustCompile(`^/v1/projects/[^/]+/requests(/index(/[0-9]+/[^/]+)?|/changes/[0-9]+)?/?$`)
 	boardMessagesPath = regexp.MustCompile(`^/v1/projects/[^/]+/main(/bare)?(/last/[0-9]+)?/?$|^/v1/projects/[^/]+/requests/[0-9]+/?$`)
 	boardSendPath     = regexp.MustCompile(`^/v1/projects/[^/]+/(main/messages|requests|requests/[0-9]+/messages)/?$`)
 )
@@ -128,8 +128,17 @@ func boardErrorKind(err error) string {
 			return "http_4xx"
 		case "board_failed":
 			return "http_5xx"
-		case "not_ready":
-			if kind := telemetry.ErrorKind(fault.Cause); kind == "timeout" || kind == "canceled" || kind == "network" {
+		case "timeout":
+			return "timeout"
+		case "canceled":
+			return "canceled"
+		case "login_required":
+			return "auth"
+		case "not_ready", "unavailable":
+			if kind := telemetry.ErrorKind(fault.Cause); kind == "timeout" || kind == "canceled" || kind == "network" || kind == "decode" {
+				return kind
+			}
+			if kind := telemetry.ErrorKind(fault); kind == "timeout" || kind == "canceled" || kind == "network" || kind == "decode" {
 				return kind
 			}
 			return "unavailable"

@@ -2,6 +2,7 @@ package telemetry
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net"
@@ -21,6 +22,11 @@ func ErrorKind(err error) string {
 	}
 	if errors.Is(err, context.Canceled) {
 		return "canceled"
+	}
+	var syntax *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	if errors.As(err, &syntax) || errors.As(err, &typeErr) {
+		return "decode"
 	}
 	var classified interface{ TelemetryKind() string }
 	if errors.As(err, &classified) {
@@ -46,7 +52,8 @@ func ErrorKind(err error) string {
 	var opErr *net.OpError
 	var dnsErr *net.DNSError
 	if errors.As(err, &opErr) || errors.As(err, &dnsErr) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
-		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE) {
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.EPIPE) ||
+		errors.Is(err, syscall.ENETDOWN) || errors.Is(err, syscall.ENETUNREACH) || errors.Is(err, syscall.EHOSTUNREACH) {
 		return "network"
 	}
 	var coded interface{ ExitStatus() int }
@@ -57,11 +64,20 @@ func ErrorKind(err error) string {
 	switch {
 	case strings.Contains(text, "billing") || strings.Contains(text, "balance"):
 		return "billing"
-	case strings.Contains(text, "timeout") || strings.Contains(text, "timed out"):
+	case strings.Contains(text, "context canceled") || strings.Contains(text, "context cancelled"):
+		return "canceled"
+	case strings.Contains(text, "timeout") || strings.Contains(text, "timed out") || strings.Contains(text, "deadline exceeded"):
 		return "timeout"
+	case strings.Contains(text, "without exit status"):
+		// ssh.ExitMissingError: the SSH channel closed before the remote
+		// command reported how it ended, so the connection was lost; the
+		// command itself did not fail (FEN-1034).
+		return "network"
 	case strings.Contains(text, "exit status") || strings.Contains(text, "exited with status"):
 		return "remote_command"
-	case strings.Contains(text, "connection") || strings.Contains(text, "disconnected") || strings.Contains(text, "eof"):
+	case strings.Contains(text, "connection") || strings.Contains(text, "disconnected") || strings.Contains(text, "eof") ||
+		strings.Contains(text, "network is unreachable") || strings.Contains(text, "network is down") ||
+		strings.Contains(text, "no route to host") || strings.Contains(text, "no such host") || strings.Contains(text, "broken pipe"):
 		return "network"
 	}
 	return "unknown"

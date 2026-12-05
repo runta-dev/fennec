@@ -63,6 +63,7 @@ struct FennecApp: App {
             .environment(\.locale, Locale(identifier: L10n.language))
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
+                    Telemetry.shared.setTimingActive(true)
                     L10n.preferences.systemLanguages = Locale.preferredLanguages
                     // Back within the grace period: the stream is still open.
                     grace.cancel()
@@ -70,6 +71,7 @@ struct FennecApp: App {
                     if let core = app.store.core { Task.detached { core.warm() } }
                 }
                 if phase == .background {
+                    Telemetry.shared.setTimingActive(false)
                     Telemetry.shared.flush()
                     // FEN-234: keep the board stream for a short while, so a
                     // quick return finds the list live, and have iOS refresh

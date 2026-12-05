@@ -41,7 +41,8 @@ func TestBoardOperationNamesAreSchemaValues(t *testing.T) {
 		{"POST", "/v1/projects/p1/requests", "message_send"},
 		{"POST", "/v1/projects/p1/requests/12/messages", "message_send"},
 		{"GET", "/v1/projects/p1/main/wait/5", ""},
-		{"GET", "/v1/projects/p1/requests/index/0/3", ""},
+		{"GET", "/v1/projects/p1/requests/index/0/3", "threads_load"},
+		{"GET", "/v1/projects/p1/requests/changes/123", "threads_load"},
 		{"POST", "/v1/projects/order", ""},
 		{"GET", "/v1/projects?archived=1", "projects_load"},
 	} {
@@ -61,6 +62,14 @@ func TestBoardErrorKind(t *testing.T) {
 		want string
 	}{
 		{&control.Fault{Code: "not_ready", Cause: context.DeadlineExceeded}, "timeout"},
+		{&control.Fault{Code: "not_ready", Cause: context.Canceled}, "canceled"},
+		{&control.Fault{Code: "not_ready", Message: "context deadline exceeded"}, "timeout"},
+		{&control.Fault{Code: "not_ready", Message: "Connecting", Cause: errors.New("remote: context deadline exceeded")}, "timeout"},
+		{&control.Fault{Code: "not_ready", Cause: &json.SyntaxError{}}, "decode"},
+		{&control.Fault{Code: "timeout"}, "timeout"},
+		{&control.Fault{Code: "canceled"}, "canceled"},
+		{&control.Fault{Code: "login_required"}, "auth"},
+		{&control.Fault{Code: "unavailable"}, "unavailable"},
 		{&control.Fault{Code: "not_ready", Cause: &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}}, "network"},
 		{&control.Fault{Code: "not_ready", Cause: errors.New("no cloud channel")}, "unavailable"},
 		{&control.Fault{Code: "not_found", Message: "Not found"}, "not_found"},

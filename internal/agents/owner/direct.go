@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -165,8 +167,44 @@ func (r *run) turn(ctx context.Context, sent func(time.Time)) turnResult {
 		if r.tools.postRefused == nil {
 			r.tools.postRefused = new(bool)
 		}
+		// FEN-1040: a post may name threads filed earlier in its batch, so
+		// filing and answering take one model call instead of two.
+		var created []string
+		r.tools.created = &created
+		// Consecutive reads run at once (FEN-1040); their results keep
+		// the calls' order.
+		read := make(map[int]callResult)
 		for index, call := range m.ToolCalls {
-			out, err := r.call(ctx, call.Function.Name, call.Function.Arguments)
+			var out string
+			var err error
+			switch res, ok := read[index]; {
+			case ok:
+				out, err = res.out, res.err
+			case readOnly(call.Function.Name):
+				group := m.ToolCalls[index:]
+				for n, c := range group {
+					if !readOnly(c.Function.Name) {
+						group = group[:n]
+						break
+					}
+				}
+				for n, res := range r.readAll(ctx, group) {
+					read[index+n] = res
+				}
+				out, err = read[index].out, read[index].err
+			case call.Function.Name == "post" && failed:
+				err = errors.New("not posted: an earlier call in this batch failed; resolve it, then post")
+			case call.Function.Name == "post":
+				args, names, fillErr := fillCreated(call.Function.Arguments, created)
+				if err = fillErr; err == nil {
+					out, err = r.call(ctx, call.Function.Name, args)
+					if err == nil && names != "" {
+						out += " (" + names + ")"
+					}
+				}
+			default:
+				out, err = r.call(ctx, call.Function.Name, call.Function.Arguments)
+			}
 			if toolNeedsInspection(call.Function.Name, call.Function.Arguments) {
 				needsResults = true
 			}
@@ -244,6 +282,73 @@ func (r *run) call(ctx context.Context, name, args string) (string, error) {
 	out, err := r.tools.Call(name, raw)
 	r.wake.noteTool(name, raw, out, err)
 	return out, err
+}
+
+type callResult struct {
+	out string
+	err error
+}
+
+// readOnly calls only read: the thread lookups and the history tools.
+func readOnly(name string) bool {
+	return isLookup(name) || strings.HasPrefix(name, "history_")
+}
+
+// readAll runs read-only calls at once and returns their results in order
+// (FEN-1040).
+func (r *run) readAll(ctx context.Context, calls []toolCall) []callResult {
+	out := make([]callResult, len(calls))
+	if len(calls) == 1 {
+		out[0].out, out[0].err = r.call(ctx, calls[0].Function.Name, calls[0].Function.Arguments)
+		return out
+	}
+	var wg sync.WaitGroup
+	for i, c := range calls {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[i].out, out[i].err = r.call(ctx, c.Function.Name, c.Function.Arguments)
+		}()
+	}
+	wg.Wait()
+	return out
+}
+
+// createdRef is a post's name for a thread filed earlier in its batch:
+// {{created}} for the first, {{created:N}} for the Nth (FEN-1040).
+var createdRef = regexp.MustCompile(`\{\{\s*created(?:\s*:\s*(\d+))?\s*\}\}`)
+
+// fillCreated puts the refs of the threads filed earlier in the batch in
+// place of a post's {{created}} names, in its raw JSON arguments (a ref has
+// nothing JSON would escape). It also says which refs it put in, for the
+// tool result. A name with no such thread refuses the post: it is not sent
+// with a hole in it.
+func fillCreated(args string, created []string) (string, string, error) {
+	var missing string
+	used := map[string]string{}
+	filled := createdRef.ReplaceAllStringFunc(args, func(match string) string {
+		n := 1
+		if m := createdRef.FindStringSubmatch(match); m[1] != "" {
+			n, _ = strconv.Atoi(m[1])
+		}
+		if n < 1 || n > len(created) {
+			if missing == "" {
+				missing = match
+			}
+			return match
+		}
+		used[match] = created[n-1]
+		return created[n-1]
+	})
+	if missing != "" {
+		return "", "", fmt.Errorf("not posted: %s names no thread filed earlier in this batch (%d filed); post again with the ref", missing, len(created))
+	}
+	var names []string
+	for match, ref := range used {
+		names = append(names, match+" = "+ref)
+	}
+	slices.Sort(names)
+	return filled, strings.Join(names, ", "), nil
 }
 
 func toolNeedsInspection(name, arguments string) bool {

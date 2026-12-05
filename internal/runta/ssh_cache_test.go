@@ -131,3 +131,84 @@ func TestConnectCachedSSHOnlyRefreshesOnAuthError(t *testing.T) {
 		})
 	}
 }
+
+func TestConnectResolvedReusesCacheAndRefreshesOnlyOnAuthError(t *testing.T) {
+	public, _, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hostKey, err := ssh.NewPublicKey(public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(hostKey)))
+
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/v2/ssh-host-key":
+			fmt.Fprintf(w, `{"data":{"public_key":%q}}`, host)
+		case r.Method == "POST" && r.URL.Path == "/v2/ssh-keys":
+			fmt.Fprint(w, `{"data":{"id":"k1"}}`)
+		case r.Method == "GET" && r.URL.Path == "/v2/runtimes/r1":
+			fmt.Fprint(w, `{"data":{"id":"r1","revision":1}}`)
+		case r.Method == "PUT":
+			fmt.Fprint(w, `{}`)
+		default:
+			fmt.Fprint(w, `{"data":[]}`)
+		}
+	}))
+	defer server.Close()
+
+	dir := t.TempDir()
+	client := Client{Endpoint: server.URL, Token: "tok-resolved-cache-test"}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	resolve := func(context.Context) (string, error) { return "r1", nil }
+	okDial := func(context.Context, *SSHConnectionConfig) (*ssh.Client, error) {
+		return &ssh.Client{Conn: &trackedSSHConn{}}, nil
+	}
+
+	// First ConnectResolved populates verifiedSSHCache via Runta API.
+	if _, err := client.connectResolvedWithDialer(ctx, "r1", dir, resolve, okDial); err != nil {
+		t.Fatalf("first ConnectResolved failed: %v", err)
+	}
+	firstCount := requests.Load()
+	if firstCount == 0 {
+		t.Fatal("expected initial ConnectResolved to query Runta API")
+	}
+
+	// Second ConnectResolved must reuse verifiedSSHCache with 0 Runta SSH API requests.
+	if _, err := client.connectResolvedWithDialer(ctx, "r1", dir, resolve, okDial); err != nil {
+		t.Fatalf("cached ConnectResolved failed: %v", err)
+	}
+	if got := requests.Load(); got != firstCount {
+		t.Fatalf("expected 0 extra API requests on ConnectResolved cache hit, got %d", got-firstCount)
+	}
+
+	// Non-auth dial failure must NOT invalidate cache or re-query Runta.
+	netErr := errors.New("dial tcp 198.51.100.1:22: i/o timeout")
+	if _, err := client.connectResolvedWithDialer(ctx, "r1", dir, resolve, func(context.Context, *SSHConnectionConfig) (*ssh.Client, error) {
+		return nil, netErr
+	}); !errors.Is(err, netErr) {
+		t.Fatalf("expected network error, got %v", err)
+	}
+	if got := requests.Load(); got != firstCount {
+		t.Fatalf("expected 0 API requests on non-auth dial failure, got %d", got-firstCount)
+	}
+
+	// Auth failure must invalidate cache, re-fetch from Runta, and retry dial.
+	var dialAttempts atomic.Int32
+	if _, err := client.connectResolvedWithDialer(ctx, "r1", dir, resolve, func(context.Context, *SSHConnectionConfig) (*ssh.Client, error) {
+		if dialAttempts.Add(1) <= 2 {
+			return nil, errors.New("ssh: handshake failed: ssh: unable to authenticate")
+		}
+		return &ssh.Client{Conn: &trackedSSHConn{}}, nil
+	}); err != nil {
+		t.Fatalf("ConnectResolved auth refresh failed: %v", err)
+	}
+	if got := requests.Load(); got <= firstCount {
+		t.Fatalf("expected Runta API refresh after SSH auth failure, got total=%d initial=%d", got, firstCount)
+	}
+}
