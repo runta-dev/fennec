@@ -1,0 +1,262 @@
+/* Hero loop (components/HeroLoop.tsx): Fennec in the center, four
+   machines around it, each on a two-lane link. Every link runs the same 6 s
+   cycle, offset by its node's --d (0 to -4.5 s), so traffic never stops.
+   Percentages are positions within one cycle:
+   0–16 work travels cloud → device (out lane) · 0–4 cloud dock flashes ·
+   14–42 device works (badge spins, progress fills, LEDs blink) ·
+   40–56 result travels device → cloud (back lane) · 42–72 device shows done ·
+   56–66 cloud dock flashes green on arrival. */
+.hero-loop { display:block; width:100%; max-width:760px; height:auto; margin:-4px auto 32px; overflow:visible; }
+.hero-loop text { font-family:var(--font-sans); }
+.hero-loop .hl-label { font-size:12.5px; font-weight:500; fill:var(--text); }
+.hero-loop .hl-label-muted { font-weight:400; fill:var(--muted); }
+.hero-loop .hl-title { font-size:13px; font-weight:500; fill:var(--text); }
+.hero-loop .hl-meta { font-size:11px; fill:var(--muted); }
+.hero-loop .hl-row { font-size:12px; fill:var(--text); }
+.hero-loop .hl-dev-mono { font-family:var(--font-mono); font-size:7.5px; fill:var(--text); }
+
+.hero-loop :is(.hl-panel,.hl-card,.hl-dev-body,.hl-dev-line,.hl-lane,.hl-badge-ring) { vector-effect:non-scaling-stroke; }
+
+/* Cloud */
+.hero-loop .hl-panel { fill:var(--surface-subtle); stroke:var(--border-strong); }
+.hero-loop .hl-card { fill:var(--hl-card-bg, var(--surface)); stroke:var(--border-strong); }
+.hero-loop .hl-horizon-stop { stop-color:var(--hl-card-bg, #fff); }
+.hero-loop .hl-live, .hero-loop .hl-running-dot { fill:var(--green); }
+.hero-loop .hl-live-ring { transform-box:fill-box; transform-origin:center; animation:hl-ping 1.25s ease-out infinite; }
+.hero-loop .hl-block { fill:var(--border-strong); }
+.hero-loop .hl-block-accent { fill:var(--primary); }
+.hero-loop .hl-stream { animation:hl-stream 4s linear infinite; }
+
+/* Devices */
+.hero-loop .hl-dev-body { fill:var(--surface); stroke:var(--border-strong); }
+.hero-loop .hl-dev-screen { fill:var(--bg); }
+.hero-loop .hl-dev-line { fill:none; stroke:var(--border-strong); stroke-linecap:round; }
+.hero-loop .hl-dev-detail, .hero-loop .hl-led { fill:var(--border-strong); }
+.hero-loop .hl-dev-mark { fill:var(--muted); }
+.hero-loop .hl-dev-cursor { fill:var(--text); animation:hl-blink 1s step-end infinite; }
+.hero-loop .hl-island { fill:#0b0b0d; }
+.hero-loop .hl-bubble-out { fill:var(--text); opacity:.72; }
+.hero-loop .hl-row-hi { fill:var(--text); opacity:0; }
+.hero-loop .hl-led-on { fill:var(--green); opacity:0; }
+.hero-loop .hl-progress { fill:var(--text); transform-box:fill-box; transform-origin:left center; transform:scaleX(0); }
+
+/* Links: two hairline lanes, each with one pulse. Dashes are 10 of 100
+   path units with a gap longer than the path, so a pulse is hidden before
+   it starts (offset 10) and after it ends (offset -100). */
+.hero-loop .hl-lane { fill:none; stroke:var(--border-strong); stroke-width:1; }
+.hero-loop .hl-pulse { fill:none; stroke-width:2; stroke-linecap:round; stroke-dasharray:10 200; stroke-dashoffset:10; }
+.hero-loop .hl-pulse-out { stroke:var(--text); }
+.hero-loop .hl-pulse-back { stroke:var(--green); }
+.hero-loop .hl-dock { opacity:0; }
+.hero-loop .hl-dock-out { fill:var(--text); }
+.hero-loop .hl-dock-back { fill:var(--green); }
+
+/* Badges: a spinner while the device works, then a green check. */
+.hero-loop :is(.hl-badge-work,.hl-badge-done) { opacity:0; transform-box:fill-box; transform-origin:center; }
+.hero-loop .hl-badge-ring { fill:var(--surface); stroke:var(--border-strong); }
+.hero-loop .hl-badge-spin { fill:none; stroke:var(--text); stroke-width:1.3; stroke-linecap:round; stroke-dasharray:30 70; transform-box:fill-box; transform-origin:center; animation:hl-spin .9s linear infinite; }
+.hero-loop .hl-badge-ok { fill:var(--green); }
+.hero-loop .hl-badge-check { fill:none; stroke:#fff; stroke-width:1.4; stroke-linecap:round; stroke-linejoin:round; }
+
+.hero-loop :is(.hl-pulse-out,.hl-pulse-back,.hl-dock-out,.hl-dock-back,.hl-badge-work,.hl-badge-done,.hl-progress,.hl-work,.hl-blink) { animation-duration:6s; animation-iteration-count:infinite; animation-delay:var(--d, 0s); }
+.hero-loop .hl-pulse-out { animation-name:hl-pulse-out; }
+.hero-loop .hl-pulse-back { animation-name:hl-pulse-back; }
+.hero-loop .hl-dock-out { animation-name:hl-dock-out; }
+.hero-loop .hl-dock-back { animation-name:hl-dock-back; }
+.hero-loop .hl-badge-work { animation-name:hl-badge-work; }
+.hero-loop .hl-badge-done { animation-name:hl-badge-done; }
+.hero-loop .hl-progress { animation-name:hl-progress; }
+.hero-loop .hl-progress-late { animation-name:hl-progress-late; }
+.hero-loop .hl-work { animation-name:hl-work; }
+.hero-loop .hl-work-late { animation-name:hl-work-late; }
+.hero-loop .hl-row-hi.hl-work { animation-name:hl-row-hi; }
+.hero-loop .hl-blink { animation-name:hl-led; }
+.hero-loop .hl-blink-late { animation-name:hl-led-late; }
+
+@keyframes hl-pulse-out {
+  0% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
+  16%, 100% { stroke-dashoffset:-100; }
+}
+@keyframes hl-pulse-back {
+  0%, 40% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
+  56%, 100% { stroke-dashoffset:-100; }
+}
+@keyframes hl-dock-out { 0% { opacity:1; } 5%, 100% { opacity:0; } }
+@keyframes hl-dock-back { 0%, 55% { opacity:0; } 57% { opacity:1; } 66%, 100% { opacity:0; } }
+@keyframes hl-badge-work { 0%, 14% { opacity:0; transform:scale(.6); } 17%, 39% { opacity:1; transform:scale(1); } 42%, 100% { opacity:0; transform:scale(.6); } }
+@keyframes hl-badge-done { 0%, 40% { opacity:0; transform:scale(.6); } 44% { opacity:1; transform:scale(1.1); } 47%, 69% { opacity:1; transform:scale(1); } 73%, 100% { opacity:0; transform:scale(.8); } }
+@keyframes hl-progress {
+  0%, 15% { transform:scaleX(0); animation-timing-function:cubic-bezier(.3,.1,.5,1); }
+  40%, 72% { transform:scaleX(1); }
+  76%, 100% { transform:scaleX(0); }
+}
+@keyframes hl-progress-late {
+  0%, 22% { transform:scaleX(0); animation-timing-function:cubic-bezier(.3,.1,.5,1); }
+  40%, 72% { transform:scaleX(1); }
+  76%, 100% { transform:scaleX(0); }
+}
+@keyframes hl-work { 0%, 17% { opacity:0; } 20%, 72% { opacity:1; } 76%, 100% { opacity:0; } }
+@keyframes hl-work-late { 0%, 27% { opacity:0; } 30%, 72% { opacity:1; } 76%, 100% { opacity:0; } }
+@keyframes hl-row-hi { 0%, 17% { opacity:0; } 20%, 72% { opacity:.08; } 76%, 100% { opacity:0; } }
+@keyframes hl-led { 0%, 15% { opacity:0; } 16%, 19% { opacity:1; } 20%, 23% { opacity:0; } 24%, 30% { opacity:1; } 31%, 33% { opacity:0; } 34%, 41% { opacity:1; } 42%, 100% { opacity:0; } }
+@keyframes hl-led-late { 0%, 18% { opacity:0; } 19%, 25% { opacity:1; } 26%, 28% { opacity:0; } 29%, 35% { opacity:1; } 36%, 37% { opacity:0; } 38%, 41% { opacity:1; } 42%, 100% { opacity:0; } }
+@keyframes hl-spin { to { transform:rotate(360deg); } }
+@keyframes hl-blink { 50% { opacity:0; } }
+@keyframes hl-stream { from { transform:translateX(-120px); } to { transform:translateX(0); } }
+@keyframes hl-ping { 0% { opacity:.45; transform:scale(1); } 100% { opacity:0; transform:scale(2.6); } }
+
+
+/* Mac mini (HeroLoop.tsx): top face and recessed foot give it depth. */
+.hero-loop .hl-dev-top { fill:var(--surface-subtle); stroke:var(--border-strong); vector-effect:non-scaling-stroke; }
+.hero-loop .hl-dev-foot { fill:var(--border-strong); }
+.hero-loop .hl-dev-port { fill:var(--muted); opacity:.55; }
+
+/* Stories (HeroLoop.tsx, story devices and chips): two rounds of 8 s each,
+   16 s in all. Round A: the laptop asks Fennec to build the iPhone app and
+   Fennec hands it to the Mac mini. Round B: the laptop asks Fennec to
+   compile the project and Fennec hands it to the spare machine. Each round
+   ends with Fennec sending the result to the laptop and the iPhone. The
+   laptop and iPhone play the same part both rounds, so they loop every 8 s;
+   the workers and chips loop every 16 s on keyframes that cover the first
+   half, and round B (the spare machine, .hl-chip-b) runs them 8 s out of
+   phase.
+   Within a round, in seconds: 0–0.4 laptop types the request · 0.4–1.5 it
+   travels laptop → Fennec (dark pulse on the back lane) · 1.6–2.2 Fennec
+   answers at once (green pulse) and the laptop shows a check · 1.7–2.7
+   Fennec hands the job to the worker · 2.7–4.6 the worker runs it (spinner,
+   lights, progress) · 3–3.4 the laptop's lid closes and it sleeps (z's)
+   until 5.4–5.8, when it opens again · 4.6–5.6 the result travels back
+   (green) · 5.8–6.6 Fennec sends it on to the laptop and iPhone, which show
+   a check until the round ends. Chips name each message while it is in
+   flight. */
+.hero-loop :is(.hl-story-laptop,.hl-story-iphone) :is(.hl-pulse-out,.hl-pulse-back,.hl-dock-out,.hl-dock-back,.hl-badge-work,.hl-badge-done,.hl-work) { animation-duration:8s; animation-delay:0s; animation-iteration-count:infinite; }
+.hero-loop :is(.hl-story-mini,.hl-story-spare) :is(.hl-pulse-out,.hl-pulse-back,.hl-dock-out,.hl-dock-back,.hl-badge-work,.hl-badge-done,.hl-progress,.hl-blink),
+.hero-loop .hl-chip { animation-duration:16s; animation-delay:0s; animation-iteration-count:infinite; }
+.hero-loop .hl-story-spare :is(.hl-pulse-out,.hl-pulse-back,.hl-dock-out,.hl-dock-back,.hl-badge-work,.hl-badge-done,.hl-progress,.hl-blink),
+.hero-loop .hl-chip-b { animation-delay:-8s; }
+
+.hero-loop .hl-story-laptop .hl-pulse-back { stroke:var(--text); animation-name:hlx-ask; }
+.hero-loop :is(.hl-story-laptop,.hl-story-iphone) .hl-pulse-out { stroke:var(--green); }
+.hero-loop .hl-story-laptop .hl-pulse-out { animation-name:hlx-laptop-in; }
+.hero-loop .hl-story-laptop .hl-dock-back { fill:var(--text); animation-name:hlx-dock-ask; }
+.hero-loop :is(.hl-story-laptop,.hl-story-iphone) .hl-dock-out { fill:var(--green); }
+.hero-loop .hl-story-laptop .hl-dock-out { animation-name:hlx-dock-laptop-in; }
+.hero-loop :is(.hl-story-laptop,.hl-story-iphone) .hl-badge-work { animation-name:none; }
+.hero-loop .hl-story-laptop .hl-badge-done { animation-name:hlx-laptop-badge; }
+.hero-loop .hl-story-laptop .hl-work { animation-name:hlx-type; }
+.hero-loop .hl-story-laptop .hl-work-late { animation-name:hlx-reply; }
+.hero-loop .hl-lid { transform-box:fill-box; transform-origin:50% 100%; }
+.hero-loop .hl-story-laptop .hl-lid { animation:hlx-lid 8s infinite; }
+.hero-loop .hl-sleep { opacity:0; }
+.hero-loop .hl-z { font-size:8px; font-weight:500; fill:var(--muted); }
+.hero-loop .hl-z-late { font-size:10px; }
+.hero-loop .hl-story-laptop .hl-z { animation:hlx-z 8s infinite; }
+.hero-loop .hl-story-laptop .hl-z-late { animation-name:hlx-z-late; }
+.hero-loop .hl-story-laptop .hl-sleep { opacity:1; }
+.hero-loop .hl-story-iphone .hl-pulse-out { animation-name:hlx-notify; }
+.hero-loop .hl-story-iphone :is(.hl-pulse-back,.hl-dock-back) { animation-name:none; }
+.hero-loop .hl-story-iphone .hl-dock-out { animation-name:hlx-dock-notify; }
+.hero-loop .hl-story-iphone .hl-badge-done { animation-name:hlx-result-badge; }
+.hero-loop .hl-story-iphone .hl-work { animation-name:hlx-phone-msg; }
+
+.hero-loop :is(.hl-story-mini,.hl-story-spare) .hl-pulse-out { animation-name:hlr-job; }
+.hero-loop :is(.hl-story-mini,.hl-story-spare) .hl-pulse-back { animation-name:hlr-result; }
+.hero-loop :is(.hl-story-mini,.hl-story-spare) .hl-dock-out { animation-name:hlr-dock-job; }
+.hero-loop :is(.hl-story-mini,.hl-story-spare) .hl-dock-back { animation-name:hlr-dock-result; }
+.hero-loop :is(.hl-story-mini,.hl-story-spare) .hl-badge-work { animation-name:hlr-run; }
+.hero-loop :is(.hl-story-mini,.hl-story-spare) .hl-badge-done { animation-name:hlr-ran; }
+.hero-loop :is(.hl-story-mini,.hl-story-spare) .hl-blink { animation-name:hlr-led; }
+.hero-loop :is(.hl-story-mini,.hl-story-spare) .hl-blink-late { animation-name:hlr-led-late; }
+.hero-loop .hl-story-spare .hl-progress { animation-name:hlr-progress; }
+.hero-loop .hl-story-spare .hl-progress-late { animation-name:hlr-progress-late; }
+
+.hero-loop .hl-chip { opacity:0; }
+.hero-loop .hl-chip rect { fill:var(--surface); stroke:var(--border-strong); vector-effect:non-scaling-stroke; }
+.hero-loop .hl-chip text { font-size:10px; font-weight:500; fill:var(--text); }
+.hero-loop .hl-chip-ok rect { stroke:var(--green); }
+.hero-loop .hl-chip-ask { animation-name:hlr-chip-ask; }
+.hero-loop .hl-chip-ack { animation-name:hlr-chip-ack; }
+.hero-loop .hl-chip-job { animation-name:hlr-chip-job; }
+.hero-loop .hl-chip-done { animation-name:hlr-chip-done; }
+.hero-loop .hl-chip-notify { animation-name:hlr-chip-notify; }
+
+/* Laptop and iPhone, 8 s. The laptop's out lane carries two pulses a round
+   (the answer, then the result): step-end holds the first one hidden until
+   the second starts. */
+@keyframes hlx-ask { 0%, 5% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); } 18.75%, 100% { stroke-dashoffset:-100; } }
+@keyframes hlx-laptop-in {
+  0%, 20% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
+  27.5% { stroke-dashoffset:-100; animation-timing-function:step-end; }
+  72.5% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); }
+  82.5%, 100% { stroke-dashoffset:-100; }
+}
+@keyframes hlx-notify { 0%, 72.5% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); } 82.5%, 100% { stroke-dashoffset:-100; } }
+@keyframes hlx-dock-ask { 0%, 18% { opacity:0; } 19% { opacity:1; } 24%, 100% { opacity:0; } }
+@keyframes hlx-dock-laptop-in { 0%, 19.5% { opacity:0; } 20% { opacity:1; } 24%, 72% { opacity:0; } 72.5% { opacity:1; } 77%, 100% { opacity:0; } }
+@keyframes hlx-dock-notify { 0%, 72% { opacity:0; } 72.5% { opacity:1; } 77%, 100% { opacity:0; } }
+@keyframes hlx-laptop-badge {
+  0%, 27% { opacity:0; transform:scale(.6); } 30% { opacity:1; transform:scale(1.1); } 32%, 35% { opacity:1; transform:scale(1); } 37.5% { opacity:0; transform:scale(.8); }
+  82% { opacity:0; transform:scale(.6); } 85% { opacity:1; transform:scale(1.1); } 87%, 95% { opacity:1; transform:scale(1); } 98%, 100% { opacity:0; transform:scale(.8); }
+}
+@keyframes hlx-result-badge { 0%, 82% { opacity:0; transform:scale(.6); } 85% { opacity:1; transform:scale(1.1); } 87%, 95% { opacity:1; transform:scale(1); } 98%, 100% { opacity:0; transform:scale(.8); } }
+@keyframes hlx-type { 0%, 1% { opacity:0; } 4%, 94% { opacity:1; } 97%, 100% { opacity:0; } }
+@keyframes hlx-reply { 0%, 27% { opacity:0; } 30%, 94% { opacity:1; } 97%, 100% { opacity:0; } }
+@keyframes hlx-lid {
+  0%, 37.5% { transform:scaleY(1); animation-timing-function:cubic-bezier(.55,0,.75,.4); }
+  42.5% { transform:scaleY(.06); }
+  67.5% { transform:scaleY(.06); animation-timing-function:cubic-bezier(.25,.6,.45,1); }
+  72.5%, 100% { transform:scaleY(1); }
+}
+@keyframes hlx-z { 0%, 44% { opacity:0; transform:translateY(2px); } 48%, 62% { opacity:1; transform:translateY(0); } 66%, 100% { opacity:0; transform:translateY(-2px); } }
+@keyframes hlx-z-late { 0%, 48% { opacity:0; transform:translateY(2px); } 52%, 62% { opacity:1; transform:translateY(0); } 66%, 100% { opacity:0; transform:translateY(-2px); } }
+@keyframes hlx-phone-msg { 0%, 82% { opacity:0; } 85%, 95% { opacity:1; } 98%, 100% { opacity:0; } }
+
+/* Workers and chips, 16 s: active in the first half, idle in the second. */
+@keyframes hlr-job { 0%, 10.6% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); } 16.9%, 100% { stroke-dashoffset:-100; } }
+@keyframes hlr-result { 0%, 28.75% { stroke-dashoffset:10; animation-timing-function:cubic-bezier(.45,.05,.55,.95); } 35%, 100% { stroke-dashoffset:-100; } }
+@keyframes hlr-dock-job { 0%, 10.2% { opacity:0; } 10.6% { opacity:1; } 13%, 100% { opacity:0; } }
+@keyframes hlr-dock-result { 0%, 34.5% { opacity:0; } 35% { opacity:1; } 38%, 100% { opacity:0; } }
+@keyframes hlr-run { 0%, 16% { opacity:0; transform:scale(.6); } 17.5%, 27.5% { opacity:1; transform:scale(1); } 29%, 100% { opacity:0; transform:scale(.6); } }
+@keyframes hlr-ran { 0%, 28.5% { opacity:0; transform:scale(.6); } 30% { opacity:1; transform:scale(1.1); } 31.5%, 44% { opacity:1; transform:scale(1); } 47%, 100% { opacity:0; transform:scale(.8); } }
+@keyframes hlr-led { 0%, 17% { opacity:0; } 17.5%, 19.5% { opacity:1; } 20%, 21% { opacity:0; } 21.5%, 24% { opacity:1; } 24.5%, 25% { opacity:0; } 25.5%, 28% { opacity:1; } 28.5%, 100% { opacity:0; } }
+@keyframes hlr-led-late { 0%, 18.5% { opacity:0; } 19%, 21.5% { opacity:1; } 22%, 22.5% { opacity:0; } 23%, 25.5% { opacity:1; } 26%, 26.5% { opacity:0; } 27%, 28% { opacity:1; } 28.5%, 100% { opacity:0; } }
+@keyframes hlr-progress {
+  0%, 17% { transform:scaleX(0); animation-timing-function:cubic-bezier(.3,.1,.5,1); }
+  28.75%, 44% { transform:scaleX(1); }
+  47%, 100% { transform:scaleX(0); }
+}
+@keyframes hlr-progress-late {
+  0%, 19.5% { transform:scaleX(0); animation-timing-function:cubic-bezier(.3,.1,.5,1); }
+  28.75%, 44% { transform:scaleX(1); }
+  47%, 100% { transform:scaleX(0); }
+}
+@keyframes hlr-chip-ask { 0%, 1% { opacity:0; } 2.5%, 9% { opacity:1; } 10.5%, 100% { opacity:0; } }
+@keyframes hlr-chip-ack { 0%, 10% { opacity:0; } 11.5%, 19% { opacity:1; } 21%, 100% { opacity:0; } }
+@keyframes hlr-chip-job { 0%, 11% { opacity:0; } 12.5%, 27% { opacity:1; } 29%, 100% { opacity:0; } }
+@keyframes hlr-chip-done { 0%, 28.5% { opacity:0; } 30%, 37% { opacity:1; } 39%, 100% { opacity:0; } }
+@keyframes hlr-chip-notify { 0%, 40% { opacity:0; } 41.5%, 47.5% { opacity:1; } 49.5%, 100% { opacity:0; } }
+
+/* Tall layout for phones (HeroLoop.tsx, layouts.tall): screens above the
+   center, workers below, so the 380-wide scene renders near its design size. */
+.hero-loop.is-tall { display:none; max-width:400px; }
+
+@media (max-width:760px) { .hero-loop { margin:-6px auto 22px; } }
+@media (max-width:560px) {
+  .hero-loop.is-wide { display:none; }
+  .hero-loop.is-tall { display:block; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-loop *, .hero-loop { animation:none !important; }
+  .hero-loop .hl-live-ring { opacity:0; }
+  .hero-loop .hl-progress { transform:scaleX(.6); }
+  .hero-loop .hl-chip-ask.hl-chip-a { opacity:1; }
+  .hero-loop .hl-story-laptop .hl-sleep { opacity:0; }
+}
+
+/* Worker computers are optional: a dashed box marked "Optional" around them
+   (OptionalGroup in HeroLoop.tsx), and dashed links to Fennec. The label sits
+   on a patch of page background that breaks the box's top edge. */
+.hero-loop .hl-optional-box { fill:none; stroke:var(--border-strong); stroke-dasharray:4 4; vector-effect:non-scaling-stroke; }
+.hero-loop .hl-optional-gap { fill:var(--bg); }
+.hero-loop .hl-optional-label { font-size:11px; font-weight:500; fill:var(--muted); }
+.hero-loop :is(.hl-story-mini, .hl-story-spare) .hl-lane { stroke-dasharray:3 3; }

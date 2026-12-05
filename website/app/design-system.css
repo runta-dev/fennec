@@ -214,7 +214,7 @@
 :root[data-theme] .fennec-landing {
   background: var(--bg);
 }
-:root[data-theme] .fennec-landing :is(.benefit-proof, .permission-showcase, .mobile-stage, .magpie-architecture, .architecture-side, .workload-panel) {
+:root[data-theme] .fennec-landing :is(.benefit-proof, .permission-showcase, .mobile-stage, .magpie-architecture, .architecture-side) {
   background-color: var(--frost-base);
   background-image:
     url('/textures/frost-noise.svg'),

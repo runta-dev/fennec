@@ -65,8 +65,8 @@ FEN-948 re-exported every website-derived README image from the deployed site
 in this visual system (light theme, 1280px viewport). All 10 README files share
 them; re-export rather than edit the files when the website figures change:
 
-- `docs/images/hero-loop.gif`: `.hero-loop .workflow-architecture`, a static
-  diagram since FEN-991. Keep the GIF filename for the shared README references.
+- `docs/images/hero-loop.gif`: `.hero-loop.is-wide`, one 16s loop (both story
+  rounds) at 15fps, 1200px wide.
 - `feature-cloud.png` `.workflow-architecture`, `feature-reattach.png`
   `.resume-proof`, `feature-permissions.png` `.permission-showcase`,
   `feature-workers.png` `.worker-showcase`, `feature-magpie.png`
@@ -77,9 +77,3 @@ them; re-export rather than edit the files when the website figures change:
   cropped text at 2x; correct the ResizeObserver entries before capturing.
 
 The logo and wordmark assets are branding, not website screenshots; keep them.
-
-FEN-991 replaces both HeroLoop and WorkflowArchitecture with the same two-panel
-diagram: local devices run code, builds and tests; the cloud computer hosts
-agent sessions. It retains the FEN-826 fonts, colors and frosted background.
-The diagram stacks below 600px. This is website presentation only, with no
-change to product execution or routing. Deployment awaits owner approval.
