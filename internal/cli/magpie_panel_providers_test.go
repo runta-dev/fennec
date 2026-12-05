@@ -1,8 +1,12 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"testing"
+
+	"fennec/internal/control"
 )
 
 func TestProviderSaveAllowedOnlyAddsPresets(t *testing.T) {
@@ -22,5 +26,17 @@ func TestProviderSaveAllowedOnlyAddsPresets(t *testing.T) {
 		if got := providerSaveAllowed(c.path, json.RawMessage(c.body)); got != c.want {
 			t.Errorf("providerSaveAllowed(%s, %s) = %v, want %v", c.path, c.body, got, c.want)
 		}
+	}
+}
+
+// A rejected key once read only "Could not complete this action": the
+// daemon turned Magpie's reason into its generic fallback.
+func TestProviderFaultKeepsMagpieReason(t *testing.T) {
+	var fault *control.Fault
+	if err := providerFault(errors.New("API key not valid.\n Please pass a valid API key.")); !errors.As(err, &fault) || fault.Message != "API key not valid. Please pass a valid API key." {
+		t.Fatalf("%v", err)
+	}
+	if err := providerFault(context.DeadlineExceeded); !errors.As(err, &fault) || fault.Message != "Providers are unavailable" {
+		t.Fatalf("%v", err)
 	}
 }

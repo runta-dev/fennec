@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fennec/internal/cloudops"
+	"fennec/internal/control"
 	"fennec/internal/controlplane"
 	"fennec/internal/magpieweb"
 	"fennec/internal/setup"
@@ -86,7 +88,7 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		return map[string]string{"url": link}, nil
 	}
 	providerPath := regexp.MustCompile(`^/api/(providers|plugin-signin(/prompt)?|signin(/[a-zA-Z0-9_-]+(/(callback|cancel))?)?|login/(switch|forget|on|off)|provider/(on|off|save|delete|show)|keys/(use|remove|add))$`)
-	c.Additional["magpie.providers"] = func(request context.Context, raw json.RawMessage) (any, error) {
+	providers := func(request context.Context, raw json.RawMessage) (any, error) {
 		var params struct {
 			Method string          `json:"method"`
 			Path   string          `json:"path"`
@@ -127,6 +129,25 @@ func installMagpiePanel(ctx context.Context, s *daemonServices, c *controlplane.
 		}
 		return result, nil
 	}
+	c.Additional["magpie.providers"] = func(request context.Context, raw json.RawMessage) (any, error) {
+		result, err := providers(request, raw)
+		if err != nil {
+			return nil, providerFault(err)
+		}
+		return result, nil
+	}
+}
+
+// providerFault gives a failed provider operation its reason, such as
+// Magpie's word on a rejected key. A plain error reaches the Providers tab
+// as the daemon's generic "control operation failed", and the tab then says
+// only that the action could not be completed.
+func providerFault(err error) error {
+	message := strings.Join(strings.Fields(err.Error()), " ")
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || message == "" {
+		message = "Providers are unavailable"
+	}
+	return &control.Fault{Code: "provider_failed", Message: message, Cause: err}
 }
 
 func shouldRefreshCatalogAfterProviderCall(method, path string, result json.RawMessage) bool {

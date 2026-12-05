@@ -48,6 +48,17 @@ function resetProviderManagement() {
   providerRequests.clear();
 }
 
+// Some vendors report a plan as its internal id, such as
+// "self_serve_business_prolite": show it as words, keeping names that
+// already read as one ("Pro", "team").
+function providerPlanName(plan) {
+  const text = String(plan || '').trim();
+  if (!/^[a-z0-9]+(_[a-z0-9]+)+$/.test(text)) return text;
+  const words = text.split('_').filter(word => !['self', 'serve'].includes(word));
+  const shown = (words.length ? words : text.split('_')).join(' ');
+  return shown.charAt(0).toUpperCase() + shown.slice(1);
+}
+
 function providerUsageKey(provider) {
   return provider.id;
 }
@@ -100,6 +111,20 @@ function providerIconSpec(provider) {
   return resource ? {src:'icons/' + resource} : gatewayProviderIconSpec(provider);
 }
 
+// Magpie names a few vendors only in their own language; the Providers tab
+// shows every name in English, keyed by preset id. An added provider keeps
+// a name the person typed in English.
+const PROVIDER_ENGLISH_NAMES = {yylx:'YYLX'};
+function providerEnglishNames(value) {
+  for (const preset of value.presets || []) {
+    if (PROVIDER_ENGLISH_NAMES[preset.id]) preset.name = PROVIDER_ENGLISH_NAMES[preset.id];
+  }
+  for (const provider of value.providers || []) {
+    const english = PROVIDER_ENGLISH_NAMES[provider.preset || provider.id];
+    if (english && (!provider.name || /[^\x00-\x7f]/.test(provider.name))) provider.name = english;
+  }
+}
+
 async function loadProviderManagement() {
   if (providerManagementLoading) return;
   providerManagementLoading = true;
@@ -109,6 +134,7 @@ async function loadProviderManagement() {
     const value = await providerRequest('/api/providers');
     if (generation !== providerManagementGeneration || revision !== providerManagementRevision) return;
     if (!Array.isArray(value?.providers) || value.fileError) throw new Error('Provider catalog unavailable');
+    providerEnglishNames(value);
     providerManagement = value;
     syncGatewayModelsFromProviders(value.providers);
     for (const [key, editor] of providerEditors) {
@@ -193,20 +219,21 @@ function appendProviderManagement(detail, key) {
   editor.className = 'provider-management';
   providerEditors.set(key, editor);
   for (const provider of providers) {
-    const actions = document.createElement('div');
-    actions.className = 'provider-actions';
-    actions.append(providerButton(provider.off ? 'provider_connect' : 'provider_disconnect', () => providerChange(editor, '/api/provider/' + (provider.off ? 'on' : 'off'), {id:provider.id})));
-    editor.append(actions);
-    for (const login of provider.account?.logins || []) {
+    // The provider's own Connect/Disconnect sits with Remove provider at the
+    // bottom; each account line keeps its own only when there are several,
+    // or when that account is off.
+    const logins = provider.account?.logins || [];
+    for (const login of logins) {
       const row = document.createElement('div');
       row.className = 'provider-login';
       const name = document.createElement('div');
-      name.textContent = [login.user, login.plan, login.active ? providerText('provider_current') : ''].filter(Boolean).join(' · ');
+      name.className = 'provider-login-name';
+      name.textContent = [login.user, providerPlanName(login.plan), login.active && logins.length > 1 ? providerText('provider_current') : ''].filter(Boolean).join(' · ');
       const controls = document.createElement('div');
       controls.className = 'provider-actions';
       const body = {agent:provider.account.agent, user:login.user};
       if (!login.active) controls.append(providerButton('provider_switch', () => providerChange(editor, '/api/login/switch', body)));
-      controls.append(providerButton(login.on ? 'provider_disconnect' : 'provider_connect', () => providerChange(editor, '/api/login/' + (login.on ? 'off' : 'on'), body)));
+      if (logins.length > 1 || !login.on) controls.append(providerButton(login.on ? 'provider_disconnect' : 'provider_connect', () => providerChange(editor, '/api/login/' + (login.on ? 'off' : 'on'), body)));
       controls.append(providerButton('sign_in_again', () => providerSignIn(editor, provider.account.agent, login.user)));
       controls.append(providerButton('provider_remove', () => providerConfirm(row, 'provider_remove', () => providerChange(editor, '/api/login/forget', body))));
       row.append(name, controls);
@@ -247,7 +274,10 @@ function appendProviderManagement(detail, key) {
     appendProviderModels(editor, provider);
     const remove = document.createElement('div');
     remove.className = 'provider-actions provider-remove';
-    remove.append(providerButton('provider_remove_provider', () => providerConfirm(remove, 'provider_remove', () => providerChange(editor, '/api/provider/delete', {id:provider.id}), provider.account ? 'provider_remove_account_provider_confirmation' : 'provider_remove_provider_confirmation')));
+    remove.append(providerButton(provider.off ? 'provider_connect' : 'provider_disconnect', () => providerChange(editor, '/api/provider/' + (provider.off ? 'on' : 'off'), {id:provider.id})));
+    const removeProvider = providerButton('provider_remove_provider', () => providerConfirm(remove, 'provider_remove', () => providerChange(editor, '/api/provider/delete', {id:provider.id}), provider.account ? 'provider_remove_account_provider_confirmation' : 'provider_remove_provider_confirmation'));
+    removeProvider.classList.add('danger');
+    remove.append(removeProvider);
     editor.append(remove);
   }
   detail.append(editor);
