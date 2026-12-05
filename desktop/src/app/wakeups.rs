@@ -282,7 +282,7 @@ impl FennecWindow {
             .iter()
             .map(|day| {
                 NaiveDate::parse_from_str(&day.date, "%Y-%m-%d")
-                    .map(|d| d.format("%b %-d").to_string())
+                    .map(|d| crate::local_time::month_day(&d))
                     .unwrap_or_else(|_| day.date.clone())
             })
             .collect();
@@ -1062,7 +1062,7 @@ fn month_group_label(rfc3339: &str) -> String {
     let Ok(dt) = chrono::DateTime::parse_from_rfc3339(rfc3339) else {
         return String::new();
     };
-    dt.with_timezone(&Local).format("%B %Y").to_string()
+    crate::local_time::month_year(&dt.with_timezone(&Local))
 }
 
 struct WakeTimeTip(String);
@@ -1110,7 +1110,7 @@ fn format_relative_time(rfc3339: &str) -> String {
     } else if secs < 14 * 86400 {
         tf("ago_days", &[("n", &(secs / 86400).to_string())])
     } else {
-        local.format("%b %-d").to_string()
+        crate::local_time::month_day(&local)
     }
 }
 

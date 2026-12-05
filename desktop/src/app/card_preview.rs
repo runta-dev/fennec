@@ -310,7 +310,7 @@ pub(super) fn question_preview(q: Option<&crate::board::Question>) -> String {
 /// `Form response: {json}` (plus, for "cannot", a note to the agent). The
 /// agent reads it as is; the person saw that raw JSON in the Sessions hover
 /// panel. This is what they answered, in words: Completed / Ignored (FEN-643), the
-/// typed answers, else Submitted. Other bodies are returned unchanged.
+/// picked option labels and typed answers, else Submitted. Other bodies are returned unchanged.
 pub(super) fn readable_body(body: &str) -> String {
     let Some(rest) = body.trim_start().strip_prefix("Form response:") else {
         return body.to_owned();
@@ -330,6 +330,16 @@ pub(super) fn readable_body(body: &str) -> String {
     if let Some(values) = response["values"].as_object() {
         for (id, value) in values {
             let field = v["fields"].as_array().and_then(|fields| fields.iter().find(|field| field["id"].as_str() == Some(id.as_str())));
+            // FEN-979: picked options are answers too. Responses carry their
+            // fields since FEN-901; older ones have only option ids, so they
+            // keep reading as the typed text or Submitted.
+            let options = field.and_then(|field| field["options"].as_array());
+            let picked: Vec<&str> = value["picks"].as_array().into_iter().flatten().filter_map(|pick| {
+                options?.iter().find(|option| option["id"] == *pick)?["label"].as_str().map(str::trim).filter(|label| !label.is_empty())
+            }).collect();
+            if !picked.is_empty() {
+                answers.push(picked.join(", "));
+            }
             for key in ["text", "other"] {
                 if let Some(text) = value[key].as_str().map(str::trim).filter(|t| !t.is_empty()) {
                     let hint = format!("{} {}", id.replace('_', " "), field.and_then(|field| field["label"].as_str()).unwrap_or_default());
@@ -484,6 +494,10 @@ mod tests {
         assert_eq!(readable_body(r#"Form response: {"fields":[{"id":"postal","label":"Postal code"}],"values":{"postal":{"text":"018956"}}}"#), "018956");
         assert_eq!(readable_body(r#"Form response: {"values":{"token":{"secret_ref":"private-ref"}}}"#), crate::i18n::t("form_submitted"));
         assert_eq!(readable_body("Form response: []"), crate::i18n::t("form_submitted"));
+        // FEN-979: picked options read as their labels; without fields they can't.
+        let fields = r#""fields":[{"id":"checks","kind":"multi","options":[{"id":"picker","label":"File picker"},{"id":"drop","label":"Drag and drop"}]},{"id":"note","kind":"text"}]"#;
+        assert_eq!(readable_body(&format!(r#"Form response: {{{fields},"values":{{"checks":{{"picks":["picker","drop"]}},"note":{{"text":"paste needs a real keyboard"}}}}}}"#)), "File picker, Drag and drop\npaste needs a real keyboard");
+        assert_eq!(readable_body(r#"Form response: {"values":{"checks":{"picks":["picker"]}}}"#), crate::i18n::t("form_submitted"));
     }
 
     #[test]

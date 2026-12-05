@@ -18,6 +18,8 @@ final class FormResponseTextTests: XCTestCase {
             XCTAssertEqual(FormResponseText.readable("Form response:" + payload), L10n.text("desktop.form_submitted"))
         }
         XCTAssertEqual(FormResponseText.readable("Please ship it"), "Please ship it")
+        let picked = #"Form response: {"fields":[{"id":"checks","kind":"multi","options":[{"id":"picker","label":"File picker"},{"id":"drop","label":"Drag and drop"}]},{"id":"note","kind":"text"}],"values":{"checks":{"picks":["picker","drop"]},"note":{"text":"paste needs a real keyboard"}}}"#
+        XCTAssertEqual(FormResponseText.readable(picked), "File picker, Drag and drop\npaste needs a real keyboard")
     }
 
     func testSecretsWithAndWithoutFieldMetadata() {

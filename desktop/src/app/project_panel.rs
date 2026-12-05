@@ -32,8 +32,6 @@ impl FennecWindow {
             .px(px(10.0))
             .gap(px(4.0))
             .on_mouse_down(MouseButton::Left, ui::drag_titlebar)
-            // FEN-246: the Fennec plan, at the top left of the pane.
-            .children(self.plan_chip(cx))
             // FEN-581: "Offline" sits in this row's free space. Above the
             // tabs it pushed them down each time it came and went, and a
             // click aimed at a tab landed on the list.
