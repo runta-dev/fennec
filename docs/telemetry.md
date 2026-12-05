@@ -70,6 +70,30 @@ Every event carries these:
 
 ## Events
 
+### `update_state`
+
+The Mac updater reports `checking`, `latest`, `found`, `download`, `retry`,
+`verify`, `unpack`, `signature`, `prepare`, `waiting_for_install`, and `install`.
+`waiting_for_install` means a verified update is staged and awaiting a user
+click; background checks do not install it on idle, quit, or restart.
+Repeated checks report that state again so a missed initial event is recoverable.
+Background checks blocked by the setting or connectivity report `disabled` or
+`offline`, at most once per check interval (normally five minutes).
+An installation that cannot replace itself reports `not-bundle`, `read-only`,
+`uninstalled-location`, `development-build`, or `not-writable`.
+
+`operation_finished` also accepts `update_check`, `update_download`, and
+`update_install`, with duration, outcome and classified error. Download includes
+verification and preparation; its `step` identifies the last stage reached.
+Install starts at the explicit install request and can include downloading.
+Events use the running sender's version, not the target release's version.
+Install completion is best-effort because the old daemon is replaced; an `ok`
+means apply returned successfully, not proof that the replacement app started.
+Confirm adoption with subsequent events on the same install ID and new version.
+These events cannot diagnose older clients retroactively, and a missing event
+alone does not prove a hung updater or distinguish opt-out from an offline app.
+Deploy the receiver schema before releasing clients that emit these events.
+
 ### `app_started`
 
 Fennec started. Used to count how many installs reach each later step. No

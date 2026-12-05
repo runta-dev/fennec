@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fennec/internal/connectivity"
 	"fennec/internal/installation"
+	"fennec/internal/telemetry"
 	"fmt"
 	"log"
 	"net/http"
@@ -137,8 +138,21 @@ func (s *Service) Start(ctx context.Context) {
 		}
 		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
+		var reportedBlocked time.Time
 		for ctx.Err() == nil {
-			if s.autoEnabled() && (s.cfg.Network == nil || s.cfg.Network.Online()) {
+			enabled := s.autoEnabled()
+			online := s.cfg.Network == nil || s.cfg.Network.Online()
+			if !enabled || !online {
+				if time.Since(reportedBlocked) >= s.cfg.CheckInterval {
+					step := "offline"
+					if !enabled {
+						step = "disabled"
+					}
+					telemetry.Record("update_state", telemetry.Fields{"step": step})
+					reportedBlocked = time.Now()
+				}
+			} else {
+				reportedBlocked = time.Time{}
 				s.mu.Lock()
 				since := time.Since(s.askedAt)
 				due := s.askedAt.IsZero() || since >= s.cfg.CheckInterval || (s.state == "error" && s.retryable && since >= RetryAfterError)
@@ -228,6 +242,8 @@ func (s *Service) Check(ctx context.Context, downloadIfFound bool) Snapshot {
 	s.askedAt = time.Now()
 	s.mu.Unlock()
 
+	telemetry.Record("update_state", telemetry.Fields{"step": "checking"})
+	started := time.Now()
 	checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	rel, err := FetchLatest(checkCtx, s.cfg.HTTPClient, s.cfg.Feed())
 	var download int64
@@ -235,6 +251,7 @@ func (s *Service) Check(ctx context.Context, downloadIfFound bool) Snapshot {
 		download = rel.Assets[AppAssetName(rel.Version, s.cfg.Arch)].Size
 	}
 	cancel()
+	telemetry.Operation("update_check", started, err, nil)
 
 	s.mu.Lock()
 	if err != nil {
@@ -242,6 +259,7 @@ func (s *Service) Check(ctx context.Context, downloadIfFound bool) Snapshot {
 		if s.staged != "" && s.latest != nil {
 			if _, statErr := os.Stat(s.staged); statErr == nil {
 				s.state = "ready"
+				telemetry.Record("update_state", telemetry.Fields{"step": "waiting_for_install"})
 				snap := s.snapshotLocked(time.Now())
 				s.mu.Unlock()
 				return snap
@@ -270,6 +288,7 @@ func (s *Service) Check(ctx context.Context, downloadIfFound bool) Snapshot {
 				s.latest = &updated
 			}
 			s.state = "ready"
+			telemetry.Record("update_state", telemetry.Fields{"step": "waiting_for_install"})
 			snap := s.snapshotLocked(time.Now())
 			s.mu.Unlock()
 			return snap
@@ -281,6 +300,7 @@ func (s *Service) Check(ctx context.Context, downloadIfFound bool) Snapshot {
 	s.download = download
 	switch {
 	case !Released(s.cfg.Current):
+		telemetry.Record("update_state", telemetry.Fields{"step": "development-build"})
 		if Newer(rel.Version, s.cfg.Current) {
 			s.state = "available"
 			if s.stuck == "" {
@@ -294,16 +314,19 @@ func (s *Service) Check(ctx context.Context, downloadIfFound bool) Snapshot {
 		return snap
 	case !Newer(rel.Version, s.cfg.Current):
 		s.state = "latest"
+		telemetry.Record("update_state", telemetry.Fields{"step": "latest"})
 		snap := s.snapshotLocked(time.Now())
 		s.mu.Unlock()
 		return snap
 	case s.cfg.Bundle == "" || s.stuck != "":
 		s.state = "available"
+		telemetry.Record("update_state", telemetry.Fields{"step": s.stuck})
 		snap := s.snapshotLocked(time.Now())
 		s.mu.Unlock()
 		return snap
 	case !downloadIfFound:
 		s.state = "found"
+		telemetry.Record("update_state", telemetry.Fields{"step": "found"})
 		snap := s.snapshotLocked(time.Now())
 		s.mu.Unlock()
 		return snap
@@ -361,6 +384,9 @@ func (s *Service) Download(ctx context.Context) Snapshot {
 }
 
 func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch string) Snapshot {
+	started := time.Now()
+	step := StepDownload
+	telemetry.Record("update_state", telemetry.Fields{"step": step})
 	s.closePrepared()
 	staged, err := StageBundle(ctx, s.cfg.Transport, rel, bundle, arch, progressOptions{
 		onProgress: func(done, total int64) {
@@ -371,14 +397,20 @@ func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch s
 			s.rates = recordProgressSample(s.rates, done, now)
 			s.mu.Unlock()
 		},
-		onStep: func(step string) {
+		onStep: func(next string) {
+			if next != step {
+				telemetry.Record("update_state", telemetry.Fields{"step": next})
+				step = next
+			}
 			s.mu.Lock()
-			s.step = step
+			s.step = next
 			s.mu.Unlock()
 		},
 	}, s.cfg.VerifySigner)
 	var prepared PreparedUpdate
 	if err == nil && s.cfg.PrepareUpdate != nil {
+		step = "prepare"
+		telemetry.Record("update_state", telemetry.Fields{"step": step})
 		prepared, err = prepareStagedUpdate(ctx, staged, bundle, s.cfg.PrepareUpdate)
 		if err == nil && prepared == nil {
 			err = fmt.Errorf("installation preparation unavailable")
@@ -391,6 +423,7 @@ func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch s
 		prepared.Close()
 		prepared = nil
 	}
+	telemetry.Operation("update_download", started, err, telemetry.Fields{"step": step})
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -408,6 +441,7 @@ func (s *Service) stageRelease(ctx context.Context, rel *Release, bundle, arch s
 		return s.snapshotLocked(time.Now())
 	}
 	s.state = "ready"
+	telemetry.Record("update_state", telemetry.Fields{"step": "waiting_for_install"})
 	s.step = ""
 	s.staged = staged
 	s.prepared = prepared
@@ -442,7 +476,10 @@ func (s *Service) closePrepared() {
 }
 
 // Install applies a staged update (downloading first if needed) using ApplyUpdate.
-func (s *Service) Install(ctx context.Context) (Snapshot, error) {
+func (s *Service) Install(ctx context.Context) (result Snapshot, installErr error) {
+	started := time.Now()
+	telemetry.Record("update_state", telemetry.Fields{"step": "install"})
+	defer func() { telemetry.Operation("update_install", started, installErr, nil) }()
 	snap := s.Download(ctx)
 	s.mu.Lock()
 	if s.installing {
