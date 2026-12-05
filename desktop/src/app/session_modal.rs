@@ -754,9 +754,20 @@ impl FennecWindow {
         let connecting = on_session && view.is_none() && !cloud_failed && !shell_only && (address.is_some() || resuming);
         // FEN-302: Mark done, only while the session's thread is In review.
         // FEN-316: just marked done, "✓ Done" stands there (FEN-342: no Undo).
+        // FEN-999: and stays while the thread is done, however it got there
+        // (this Mark done, a card's, another device's), not only the 1.5 s
+        // the just-done linger lasts.
         let done_pending = request
             .as_ref()
-            .filter(|(project, n, _)| self.is_just_done(project, *n))
+            .filter(|(project, n, _)| {
+                self.is_just_done(project, *n)
+                    || self
+                        .requests
+                        .get(project)
+                        .and_then(|list| list.iter().find(|r| r.number == *n))
+                        .or(detail.as_ref())
+                        .is_some_and(|r| r.status == "resolved")
+            })
             .map(|_| self.done_badge(None, 12.0));
         let done_target = request.as_ref().and_then(|(project, n, _)| {
             self.requests
