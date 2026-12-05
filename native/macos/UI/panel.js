@@ -806,12 +806,12 @@ window.renderRuntimes = (rows, message) => {
   text.textContent = message || "[[i18n:ui.no_active_sessions]]";
   feedback.append(text);
   list.hidden = false;
-  // Sessions waiting on you come first.
+  // Sessions waiting on you come first; within a group, newest first.
   const groups = [
     ['blocked',"[[i18n:ui.needs_input]]"],['working',"[[i18n:ui.working]]"],['idle',"[[i18n:ui.idle]]"],['error',"[[i18n:ui.errored]]"]
   ];
   for (const [group,label] of groups) {
-   const members=rows.filter(row=>(row.group || 'unknown')===group);
+   const members=rows.filter(row=>(row.group || 'unknown')===group).sort((a,b)=>(b.created||0)-(a.created||0));
    if (!members.length) continue;
    const section=document.createElement('section');section.className='session-group';
    const heading=document.createElement('div');heading.className='session-group-heading';
@@ -1938,7 +1938,8 @@ window.renderHerdrSessions = terminals => {
    const sessionID=terminal.labels?.['fennec.session'];
    const agent=terminal.labels?.['fennec.agent'] || terminal.agent;
    const name=readableName(terminal.title,sessionID,agent)||readableName(terminal.name,sessionID,agent);
-   return {agent,name:name||"[[i18n:ui.untitled_session]]",untitled:!name,group,status:raw||'',displayStatus,address:terminal.address,parent:typeof terminal.parent==='string'?terminal.parent:null,sessionID,canStop:terminal.state==='live' && /^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{32})$/.test(sessionID||'')};
+   const created=Number(terminal.created_ms)||0;
+   return {agent,name:name||"[[i18n:ui.untitled_session]]",untitled:!name,group,status:raw||'',displayStatus,created,address:terminal.address,parent:typeof terminal.parent==='string'?terminal.parent:null,sessionID,canStop:terminal.state==='live' && /^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{32})$/.test(sessionID||'')};
  });
  window.renderRuntimes(rows,'');
 };
