@@ -48,6 +48,7 @@ func fixture(args []string) error {
 	threads := fs.Int("threads", 633, "threads, all in the first project")
 	events := fs.Int("events", 61000, "journal events to reach with progress messages")
 	posts := fs.Int("channel-posts", 200, "main channel messages in the first project")
+	oldLayout := fs.Bool("old-layout", false, "leave the journal in the layout builds before the header-first one wrote (events before seen, no count)")
 	fs.Parse(args)
 	if *home == "" {
 		return errors.New("-home is required")
@@ -151,6 +152,11 @@ func fixture(args []string) error {
 			return err
 		}
 	}
+	if *oldLayout {
+		if err := writeOldLayout(journal); err != nil {
+			return err
+		}
+	}
 	r, err := s.Request(project, 1)
 	if err != nil {
 		return err
@@ -171,6 +177,26 @@ func fixture(args []string) error {
 	}
 	fmt.Printf("%s\n", out)
 	return nil
+}
+
+// writeOldLayout rewrites the journal, same events, as builds before the
+// header-first layout wrote it: {"id","clock","events","seen"}.
+func writeOldLayout(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var state board.ReplicaState
+	if err := json.Unmarshal(data, &state); err != nil {
+		return err
+	}
+	id, _ := json.Marshal(state.ID)
+	events, err := json.Marshal(state.Events)
+	if err != nil {
+		return err
+	}
+	seen, _ := json.Marshal(state.Seen)
+	return os.WriteFile(path, fmt.Appendf(nil, `{"id":%s,"clock":%d,"events":%s,"seen":%s}`+"\n", id, state.Clock, events, seen), 0600)
 }
 
 func randomHex() string {
