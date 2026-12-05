@@ -172,9 +172,10 @@ function tab(name) {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(syncTabIndicator);
 }
 let providerUsage = null;
+let providerUsageError = false;
 const expandedProviders = new Set();
 window.renderProvidersLoading = () => {
-  if (!providerUsage) {
+  if (!providerUsage && !providerUsageError && !providerManagementError) {
     const status = document.querySelector('#providers-status');
     status.hidden = false;
     status.className = 'runtime-note';
@@ -182,6 +183,7 @@ window.renderProvidersLoading = () => {
   }
 };
 window.renderProviders = value => {
+  if (value) providerUsageError = !!value.error;
   if (Array.isArray(value?.providers)) providerUsage = value;
   const providers = providerUsage?.providers || [];
   const status = document.querySelector('#providers-status');
@@ -202,10 +204,15 @@ window.renderProviders = value => {
     if (!groups.has(key)) groups.set(key, [{provider:key, name:provider.name, windows:[]}]);
   }
   document.querySelector('#provider-count').textContent = groups.size;
-  if (value?.error) {
+  if (providerUsageError || providerManagementError) {
     status.hidden = false;
     status.className = 'runtime-note';
     status.textContent = translate('[[i18n:ui.providers_unavailable]]');
+    if (providerManagementError) status.append(' ', providerButton('retry', () => loadProviderManagement()));
+  } else if (groups.size === 0 && (!providerManagement || !providerUsage || providerManagementLoading)) {
+    status.hidden = false;
+    status.className = 'runtime-note';
+    status.textContent = translate('[[i18n:ui.loading]]');
   } else if (groups.size === 0) {
     status.hidden = false;
     status.className = 'providers-empty';
@@ -215,9 +222,13 @@ window.renderProviders = value => {
     const action = document.createElement('button');
     action.type = 'button';
     action.className = 'providers-empty-action';
-    action.dataset.i18n = 'ui.providers_sign_in';
-    action.textContent = translate('[[i18n:ui.providers_sign_in]]');
-    action.onclick = () => tab('agents');
+    action.dataset.i18n = 'ui.provider_add';
+    action.textContent = translate('[[i18n:ui.provider_add]]');
+    action.onclick = () => {
+      providerAddOpen = true;
+      window.renderProviders();
+      document.querySelector('.provider-add-sheet input.provider-find')?.focus({preventScroll:true});
+    };
     status.replaceChildren(label, action);
   } else {
     status.hidden = true;
@@ -276,7 +287,7 @@ window.renderProviders = value => {
     row.append(head, detail);list.append(row);
     if (focused === provider) head.focus({preventScroll:true});
   }
-  appendProviderAdd(list);
+  if (groups.size > 0 || providerAddOpen) appendProviderAdd(list);
   if (addFocus?.isConnected) {
     addFocus.focus({preventScroll:true});
     if (addSelection) addFocus.setSelectionRange(...addSelection);
@@ -1006,7 +1017,7 @@ window.renderPreferences = value => {
   window.rerenderUpdater?.();
   window.rerenderDeveloper?.();
   window.rerenderSandboxAudit?.();
-  if(providerUsage) window.renderProviders(providerUsage);
+  if(providerUsage) window.renderProviders();
    window.rerenderRuntimeMetrics?.();window.rerenderHostMetrics?.();window.rerenderCloudComputers?.();window.rerenderTailnet?.();
   const trigger=languageSelect.nextElementSibling;
   if(trigger?.classList.contains('choice-trigger')){const label=trigger.querySelector('span');if(label)label.textContent=languageSelect.selectedOptions[0].textContent;}

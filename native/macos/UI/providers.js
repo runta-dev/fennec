@@ -1,5 +1,6 @@
 let providerManagement = null;
 let providerManagementLoading = false;
+let providerManagementError = false;
 let providerManagementGeneration = 0;
 let providerManagementRevision = 0;
 let providerRequestSequence = 0;
@@ -34,6 +35,9 @@ function resetProviderManagement() {
   providerManagementGeneration++;
   providerManagement = null;
   providerManagementLoading = false;
+  providerManagementError = false;
+  providerUsageError = false;
+  providerUsage = null;
   providerEditors.clear();
   providerAddOpen = false;
   providerAddSheet = null;
@@ -128,6 +132,8 @@ function providerEnglishNames(value) {
 async function loadProviderManagement() {
   if (providerManagementLoading) return;
   providerManagementLoading = true;
+  providerManagementError = false;
+  window.renderProviders();
   const generation = providerManagementGeneration;
   const revision = providerManagementRevision;
   try {
@@ -140,18 +146,13 @@ async function loadProviderManagement() {
     for (const [key, editor] of providerEditors) {
       if (!editor.dataset.editing) providerEditors.delete(key);
     }
-    window.renderProviders(providerUsage || {providers:[]});
   } catch {
     if (generation !== providerManagementGeneration) return;
-    const status = document.querySelector('#providers-status');
-    status.hidden = false;
-    status.className = 'runtime-note';
-    status.textContent = providerText('providers_unavailable');
-    const retry = providerButton('retry', () => loadProviderManagement());
-    status.append(' ', retry);
+    providerManagementError = true;
   } finally {
     if (generation === providerManagementGeneration) {
       providerManagementLoading = false;
+      window.renderProviders();
       if (revision !== providerManagementRevision) loadProviderManagement();
     }
   }
@@ -644,7 +645,7 @@ function providerAddFinished(match) {
   loadProviderManagement().then(() => {
     const added = (providerManagement?.providers || []).find(match);
     if (added) expandedProviders.add(providerUsageKey(added));
-    window.renderProviders(providerUsage || {providers:[]});
+    window.renderProviders();
     document.querySelector(`#provider-list [data-provider="${CSS.escape(added ? providerUsageKey(added) : '')}"]`)?.scrollIntoView({block:'nearest'});
   });
   send('load-providers');
@@ -656,7 +657,7 @@ function providerOpenExisting(match) {
   providerAddOpen = false;
   providerAddSheet = null;
   if (existing) expandedProviders.add(providerUsageKey(existing));
-  window.renderProviders(providerUsage || {providers:[]});
+  window.renderProviders();
   if (existing) document.querySelector(`#provider-list [data-provider="${CSS.escape(providerUsageKey(existing))}"]`)?.scrollIntoView({block:'nearest'});
 }
 
@@ -761,7 +762,7 @@ function appendProviderAdd(list) {
     if (providerAddOpen && providerAddSheet?.querySelector('.provider-signin[data-running]')) return;
     providerAddOpen = !providerAddOpen;
     if (!providerAddOpen) { providerAddSheet = null; providerAddQuery = ''; }
-    window.renderProviders(providerUsage || {providers:[]});
+    window.renderProviders();
     if (providerAddOpen) document.querySelector('.provider-add-sheet input.provider-find')?.focus({preventScroll:true});
   };
   row.append(head);

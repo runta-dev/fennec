@@ -58,7 +58,7 @@
     "ui.provider_action_failed": {"en-US":"Could not complete this action. Try again.","zh-CN":"未能完成操作，请重试。","zh-TW":"未能完成操作，請重試。","ja":"操作を完了できませんでした。もう一度お試しください。","ko":"작업을 완료할 수 없습니다. 다시 시도하세요."},
     "ui.machines": {"en-US": "Machines", "zh-CN": "机器", "zh-TW": "機器", "ja": "マシン", "ko": "머신"},
     "ui.providers": {"en-US": "Providers", "zh-CN": "服务商", "zh-TW": "服務商", "ja": "プロバイダー", "ko": "제공업체"},
-    "ui.providers_empty": {"en-US":"No subscriptions.","zh-CN":"没有订阅。","zh-TW":"沒有訂閱。","ja":"サブスクリプションはありません。","ko":"구독이 없습니다."},
+    "ui.providers_empty": {"en-US":"No model accounts connected yet.","zh-CN":"还没有连接模型账号。","zh-TW":"尚未連接模型帳號。","ja":"モデルアカウントはまだ接続されていません。","ko":"아직 연결된 모델 계정이 없습니다."},
     "ui.providers_sign_in": {"en-US":"Sign in to an agent","zh-CN":"登录智能体","zh-TW":"登入智慧代理","ja":"エージェントにサインイン","ko":"에이전트에 로그인"},
     "ui.providers_unavailable": {"en-US":"Could not refresh usage. Try again shortly.","zh-CN":"暂时无法刷新用量，请稍后重试。","zh-TW":"暫時無法重新整理用量，請稍後再試。","ja":"使用量を更新できません。しばらくしてからお試しください。","ko":"사용량을 새로 고칠 수 없습니다. 잠시 후 다시 시도하세요."},
     "ui.provider_remaining": {"en-US":"{percent}% left","zh-CN":"剩余 {percent}%","zh-TW":"剩餘 {percent}%","ja":"残り {percent}%","ko":"{percent}% 남음"},
