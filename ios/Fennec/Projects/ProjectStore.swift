@@ -260,23 +260,6 @@ final class ProjectStore {
         return try JSONDecoder().decode(UsageResetResult.self, from: data)
     }
 
-    func routines(_ project: String) async throws -> RoutineFeed {
-        if !hasBackend { return RoutineDemo.feed }
-        return try await get("/v1/projects/\(project)/ingestions?include_retired=1&view=summary", as: RoutineFeed.self)
-    }
-
-    func routine(_ project: String, name: String, before: Int? = nil) async throws -> RoutineDetail {
-        if !hasBackend, let status = RoutineDemo.feed.ingestions?.first(where: { $0.name == name }) {
-            return RoutineDetail(status: status, events: [], more: false)
-        }
-        let query = before.map { "?before=\($0)" } ?? ""
-        return try await get("/v1/projects/\(project)/ingestions/\(name)\(query)", as: RoutineDetail.self)
-    }
-
-    func stopRoutine(_ project: String, name: String) async throws {
-        _ = try await call("POST", "/v1/projects/\(project)/ingestions/\(name)/stop", ["author": author])
-    }
-
     func routineChannel(_ project: String, before: Int? = nil) async throws -> RoutineChannel {
         if !hasBackend { return RoutineChannel(messages: [], working: false) }
         let page = before.map { "/before/\($0)/last/80" } ?? "/last/80"
