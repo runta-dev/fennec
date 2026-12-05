@@ -5,36 +5,36 @@
       "historical_gaps": "none beyond the unknown VM placement; the fixture is synthetic (see docs/benchmarks/agent-board-commands.md)",
       "recorded_metadata": {
         "boundary": "fork/exec of fennec-terminal until exit, one fresh process per command; journal in the layout before the header-first change and no derived digest (the first command after an upgrade)",
-        "builds": "before 4a8d121cca7efd8ff220b8d196c610da64578725, after 7f5dbcce149b3209866b2ba1851178412bcb6313",
-        "started_utc": "2026-12-05T20:42:11Z"
+        "builds": "before 13dd1bbad64c57b437a64b41e64082a7af708a43, after 1f12b5a2732759b4e26ad89df2062b1a7182ff24",
+        "started_utc": "2026-12-05T20:51:33Z"
       },
       "sample_records": 30,
       "server_location_at_capture": "same VM as the client; provider/region/zone unknown",
-      "sha256": "0594bc6734fe4642e9536a33a68060a6432f6d333fc341163e11aff5c5514035"
+      "sha256": "5756cee7129d098774bf3ba2127f9b2c5e71a8d09eba195ce063d3c08f8c89dd"
     },
     "2026-12-05-agent-board-commands-no-digest.json": {
       "client_origin": "cloud-local: the measured build, its board and the harness on one Linux VM (a hosted development VM; provider, region and zone not verified, unknown; hostname not recorded); no network in the measured path",
       "historical_gaps": "none beyond the unknown VM placement; the fixture is synthetic (see docs/benchmarks/agent-board-commands.md)",
       "recorded_metadata": {
         "boundary": "fork/exec of fennec-terminal until exit, one fresh process per command; header-first journal, derived digest deleted before each sample",
-        "builds": "before 4a8d121cca7efd8ff220b8d196c610da64578725, after 7f5dbcce149b3209866b2ba1851178412bcb6313",
-        "started_utc": "2026-12-05T20:40:52Z"
+        "builds": "before 13dd1bbad64c57b437a64b41e64082a7af708a43, after 1f12b5a2732759b4e26ad89df2062b1a7182ff24",
+        "started_utc": "2026-12-05T20:49:58Z"
       },
       "sample_records": 50,
       "server_location_at_capture": "same VM as the client; provider/region/zone unknown",
-      "sha256": "e2728c00b72fcd50823f9f02ff0275636644eb5d9dd6cad6ac066df7c93df250"
+      "sha256": "9d4c085022a764e73dd5620fe1b37298257af2d94a4547f8d099acc8e133899b"
     },
     "2026-12-05-agent-board-commands-steady.json": {
       "client_origin": "cloud-local: the measured build, its board and the harness on one Linux VM (a hosted development VM; provider, region and zone not verified, unknown; hostname not recorded); no network in the measured path",
       "historical_gaps": "none beyond the unknown VM placement; the fixture is synthetic (see docs/benchmarks/agent-board-commands.md)",
       "recorded_metadata": {
         "boundary": "fork/exec of fennec-terminal until exit, one fresh process per command, on a hard-linked copy of the fixture as earlier agent commands leave it (header-first journal, derived digest present)",
-        "builds": "before 4a8d121cca7efd8ff220b8d196c610da64578725, after 7f5dbcce149b3209866b2ba1851178412bcb6313",
-        "started_utc": "2026-12-05T20:39:18Z"
+        "builds": "before 13dd1bbad64c57b437a64b41e64082a7af708a43, after 1f12b5a2732759b4e26ad89df2062b1a7182ff24",
+        "started_utc": "2026-12-05T20:48:24Z"
       },
       "sample_records": 98,
       "server_location_at_capture": "same VM as the client; provider/region/zone unknown",
-      "sha256": "0d6c8d7bbe358796e1d7c05a8359611c1b39081399dbf038f488a97e7c0a03ca"
+      "sha256": "0b989d43d9a5698593c3284a206c159e800f24d3eb0735ac4b9770597c1ffd5d"
     },
     "2026-11-15-menu-restart.json": {
       "client_origin": "unknown; use recorded boundary for host role",

@@ -1,7 +1,7 @@
 # Board commands agents run as fresh processes
 
-Measured 2026-12-05 (UTC). Builds: before `4a8d121c` (main), after
-`7f5dbcce`. Raw reports:
+Measured 2026-12-05 from 20:48 UTC. Builds: before `13dd1bba` (main), after
+`1f12b5a2` (this change on that main). Raw reports:
 [steady](2026-12-05-agent-board-commands-steady.json),
 [no digest](2026-12-05-agent-board-commands-no-digest.json),
 [after upgrade](2026-12-05-agent-board-commands-after-upgrade.json);
@@ -11,19 +11,19 @@ provenance in [metadata.json](metadata.json).
 
 On a board the size of the largest account the performance guard records
 (FEN-836: 633 threads, a 26 MB / 61,000-event `replica.json`), the board
-commands cloud agents run are 12x to 40x faster end to end, and the list
+commands cloud agents run are 11.7x to 39.6x faster end to end, and the list
 command is 6x faster. This is not 100x. The rest is the cost of starting a Go
 process (~11 ms) and, for writes, rewriting and fsyncing the 26 MB journal.
 
 | Command (fresh process) | Before median (range), ms | After median (range), ms | Speedup |
 | --- | ---: | ---: | ---: |
-| `thread progress` (write) | 1,041.8 (1,015.8–1,098.1) | 81.3 (73.5–91.6) | 12.8x |
-| `thread reply … you` (write) | 1,036.0 (1,003.8–1,172.8) | 85.5 (75.9–95.2) | 12.1x |
-| `board-call GET /v1/projects` | 365.7 (361.4–498.1) | 18.4 (17.1–19.2) | 19.8x |
-| `board-call GET …/requests/2` (thread detail) | 803.6 (792.8–883.9) | 19.8 (19.3–22.1) | 40.5x |
-| `thread list` | 163.2 (155.3–193.3) | 26.6 (24.3–27.7) | 6.1x |
-| `thread read` (control: no board scan) | 11.1 (10.4–12.9) | 10.8 (10.0–12.8) | 1.0x |
-| `thread help` (process floor) | 11.2 (10.2–13.0) | 10.5 (10.3–11.3) | 1.1x |
+| `thread progress` (write) | 1,065.9 (1,030.9–1,092.6) | 91.1 (75.8–104.1) | 11.7x |
+| `thread reply … you` (write) | 1,055.4 (1,027.3–1,121.4) | 80.2 (73.0–90.5) | 13.2x |
+| `board-call GET /v1/projects` | 378.7 (354.6–408.9) | 18.6 (17.6–22.0) | 20.3x |
+| `board-call GET …/requests/2` (thread detail) | 841.4 (815.0–886.5) | 21.2 (19.7–24.2) | 39.6x |
+| `thread list` | 164.2 (156.6–195.9) | 26.7 (25.0–29.8) | 6.1x |
+| `thread read` (control: no board scan) | 10.8 (10.0–11.4) | 10.4 (9.9–12.4) | 1.0x |
+| `thread help` (process floor) | 10.8 (10.5–12.2) | 10.4 (9.6–11.7) | 1.0x |
 
 Seven rounds; each round runs every command once per build, alternating which
 build goes first. All 98 samples succeeded.
@@ -82,17 +82,18 @@ from ~1.1 s to under 100 ms, and board-call reads from 0.4–0.9 s to ~20 ms.
 
 | Scenario | Command | Before ms | After ms |
 | --- | --- | ---: | ---: |
-| Digest deleted (`-drop-digest`) | `thread progress` | 1,041.3 | 743.7 |
-| | `board-call` projects | 374.1 | 161.7 |
-| | thread detail | 811.1 | 642.2 |
-| | `thread list` | 165.4 | 168.3 |
-| First command after upgrade (old journal layout, no digest) | `thread progress` | 1,073.0 | 1,010.0 |
-| | `thread reply` | 1,028.7 | 952.3 |
-| | `board-call` projects | 376.2 | 385.8 |
+| Digest deleted (`-drop-digest`) | `thread progress` | 1,045.5 | 772.7 |
+| | `thread reply` | 1,010.2 | 766.8 |
+| | `board-call` projects | 380.4 | 159.4 |
+| | thread detail | 825.6 | 671.1 |
+| | `thread list` | 160.5 | 164.9 |
+| First command after upgrade (old journal layout, no digest) | `thread progress` | 1,051.8 | 925.0 |
+| | `thread reply` | 1,007.2 | 919.4 |
+| | `board-call` projects | 372.6 | 376.0 |
 
 Five rounds each, medians; ranges are in the raw reports. The fallbacks are
-never slower than before. That first command after an upgrade leaves the
-journal in the new layout and writes the digest.
+no slower than before, within the run-to-run range. That first command after
+an upgrade leaves the journal in the new layout and writes the digest.
 
 ## Method and boundary
 
@@ -125,8 +126,8 @@ journal in the new layout and writes the digest.
   Xeon), 16 GB RAM and ext4 on a virtio disk, runs kernel 6.18.66+, and the
   builds use Go 1.26.0. Fixture files were in the page cache. There is no
   network in the path.
-- **Load:** 1-minute load average 0.26 before and 0.62 after the steady run,
-  0.23→0.63 and 0.36→1.06 for the other two. Nothing else ran; the harness and
+- **Load:** 1-minute load average 0.10 before and 0.46 after the steady run,
+  0.23→0.63 and 0.23→0.49 for the other two. Nothing else ran; the harness and
   its verification are the load.
 - **Not measured:** a real account's board (the fixture is synthetic;
   real message sizes and mention density differ), macOS, and the Mac-to-cloud
