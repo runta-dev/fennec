@@ -497,7 +497,7 @@ impl MainState {
         cx: &mut App,
     ) {
         let text = saved.remove(&self.key).unwrap_or_default();
-        self.input.update(cx, |s, cx| s.set_value(text, window, cx));
+        self.input.update(cx, |s, cx| set_draft(s, text, window, cx));
         self.drafts = saved;
     }
 
@@ -519,8 +519,17 @@ impl MainState {
             self.drafts.insert(old, text);
             next.or(legacy)
         };
-        self.input.update(cx, |s, cx| s.set_value(next.unwrap_or_default(), window, cx));
+        self.input.update(cx, |s, cx| set_draft(s, next.unwrap_or_default(), window, cx));
     }
+}
+
+/// FEN-989: a draft put back in the message box keeps the cursor after it,
+/// so typing goes on from where the person stopped. `set_value` puts a
+/// multi-line box's cursor at the start.
+pub(super) fn set_draft(input: &mut TextareaState, text: String, window: &mut Window, cx: &mut Context<TextareaState>) {
+    let end = text.len();
+    input.set_value(text, window, cx);
+    input.set_selected_range(end..end, cx);
 }
 
 impl FennecWindow {
@@ -1405,7 +1414,7 @@ impl FennecWindow {
         if self.main.replying.is_none() {
             self.main.replying = p.quote;
         }
-        self.main.input.update(cx, |s, cx| s.set_value(p.body, window, cx));
+        self.main.input.update(cx, |s, cx| set_draft(s, p.body, window, cx));
         if !p.images.is_empty() {
             self.request_images.by_project.insert(self.main.key.clone(), p.images);
         }

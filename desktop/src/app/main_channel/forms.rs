@@ -167,8 +167,22 @@ impl FennecWindow {
                         // rounded edge, also while a long value scrolls.
                         row = row.w_full().border_1().border_color(c("f_field")).px(px(TEXT_BOX_INSET));
                     }
+                    // FEN-989: a closed card shows its field as text. A
+                    // disabled input stays a Tab stop, so ⇧Tab from the
+                    // message box went into it and never got out.
+                    let field_view = if closed {
+                        let value = input.read(cx).value().to_string();
+                        let (text, color) = if value.trim().is_empty() {
+                            (if field.other { other_placeholder.to_string() } else { String::new() }, "f_muted")
+                        } else {
+                            (value, "f_text")
+                        };
+                        div().truncate().text_color(c(color)).child(text).into_any_element()
+                    } else {
+                        Input::new(input).into_any_element()
+                    };
                     view = view.child(row.child(div().debug_selector({ let selector = format!("form-input-text-{id}-{}", field.id); move || selector.clone() })
-                        .flex_1().min_w_0().overflow_hidden().child(Input::new(input))));
+                        .flex_1().min_w_0().overflow_hidden().child(field_view)));
                 }
             }
         }

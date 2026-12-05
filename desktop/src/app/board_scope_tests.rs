@@ -67,6 +67,8 @@ fn main_channel_draft_survives_a_restart(cx: &mut TestAppContext) {
                 .update(cx, |input, cx| input.set_value("Beta draft", window, cx));
             app.main.switch_channel(main_draft("alpha"), window, cx);
             assert_eq!(app.main.input.read(cx).value().as_ref(), "Alpha draft");
+            // FEN-989: the cursor waits after the draft, not before it.
+            assert_eq!(app.main.input.read(cx).selected_range(), 11..11);
             // Leaving the scope stores its snapshot, as the save loop does.
             app.switch_board_scope(Scope("b".repeat(64)), window, cx);
             assert!(app.main.input.read(cx).value().is_empty());

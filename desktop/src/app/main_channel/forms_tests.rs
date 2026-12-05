@@ -53,6 +53,27 @@ fn closed_form_releases_focus_and_cannot_advance(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("form-send-1").is_none());
 }
 
+/// FEN-989: a closed card's fields are text, not Tab stops: ⇧Tab from the
+/// message box went into the disabled "Something else" field, and the card
+/// then sent focus back, so ⇧Tab never left the box.
+#[gpui::test]
+fn closed_form_fields_are_not_tab_stops(cx: &mut TestAppContext) {
+    use gpui::Focusable as _;
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| app.update(cx, |app, cx| {
+        app.main.channel.messages[0].form.as_mut().unwrap().state = "closed".into();
+        cx.notify();
+    }));
+    cx.run_until_parked();
+    let inputs: Vec<_> = app.read_with(cx, |app, _| app.main.forms.borrow()[&("forms".into(), 1)].inputs.values().cloned().collect());
+    assert_eq!(inputs.len(), 2);
+    cx.update(|window, cx| {
+        app.read(cx).main.input.read(cx).focus_handle(cx).focus(window, cx);
+        window.focus_prev(cx);
+        assert!(!inputs.iter().any(|input| input.read(cx).focus_handle(cx).is_focused(window)));
+    });
+}
+
 #[gpui::test]
 fn single_choice_advances_without_submit_button(cx: &mut TestAppContext) {
     let (app, cx) = window(cx);
