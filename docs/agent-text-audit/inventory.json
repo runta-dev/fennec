@@ -596,6 +596,13 @@
       "scope": "audited at file level"
     },
     {
+      "path": "docs/herdr-core-compatibility.md",
+      "kind": "reference or spec",
+      "bytes_before": 0,
+      "bytes_after": 6260,
+      "scope": "audited at file level"
+    },
+    {
       "path": "docs/hidden-dependency-audit.md",
       "kind": "investigation or task record",
       "bytes_before": 9417,
@@ -753,7 +760,7 @@
       "path": "docs/owner-telemetry.md",
       "kind": "reference or spec",
       "bytes_before": 14622,
-      "bytes_after": 14622,
+      "bytes_after": 14871,
       "scope": "audited at file level"
     },
     {
@@ -893,7 +900,7 @@
       "path": "docs/telemetry.md",
       "kind": "reference or spec",
       "bytes_before": 19033,
-      "bytes_after": 19033,
+      "bytes_after": 21159,
       "scope": "audited at file level"
     },
     {
