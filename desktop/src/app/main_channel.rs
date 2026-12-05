@@ -1156,6 +1156,10 @@ impl FennecWindow {
     /// cloud agent/model is configured. While the channel is waiting on an
     /// unconfigured agent, rechecks every 2 s until an agent is ready so the
     /// notice disappears as soon as the person signs in or picks a model.
+    /// FEN-986: it also rechecks while readiness is unknown. Right after a
+    /// network drop the runtime is still `connecting`, which reads as
+    /// unknown (typing dots); stopping there left the dots up ~45 s, until
+    /// the next channel read, though no agent was signed in.
     pub(super) fn refresh_agent_readiness(&mut self, cx: &mut Context<Self>) {
         if self.board_scope.is_none() || crate::preview::active() {
             return;
@@ -1177,7 +1181,7 @@ impl FennecWindow {
                     let waiting = !this.main.channel.working
                         && (this.main.channel.awaiting_agent()
                             || this.main.pending.iter().any(|p| p.failed.is_none()));
-                    if next.is_blocked() && waiting && !this.main.agent_readiness_polling {
+                    if waiting && !this.main.agent_readiness_polling {
                         this.main.agent_readiness_polling = true;
                         true
                     } else {
@@ -1192,7 +1196,7 @@ impl FennecWindow {
                     let waiting = !this.main.channel.working
                         && (this.main.channel.awaiting_agent()
                             || this.main.pending.iter().any(|p| p.failed.is_none()));
-                    if this.main.agent_readiness.is_blocked() && waiting {
+                    if waiting {
                         this.refresh_agent_readiness(cx);
                     }
                 });
