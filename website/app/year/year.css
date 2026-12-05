@@ -150,6 +150,11 @@
 .year-card-secret strong { color:#f4f4f8; }
 .year-card-secret .year-card-standin-line { color:#8a8ea0; }
 .year-cards .year-card-secret img { width:52cqw; margin:6cqw auto 5cqw; }
+/* The gold seal the real card wears: the one piece of it this page shows. */
+.year-card-secret .year-card-standin-you { position:relative; }
+/* The locked card comes to the front of the fan, so its right side, where the seal sits as on the real card, is not covered. */
+.year-cards-locked li:has(.year-card-secret) { z-index:calc(var(--n) + 2); }
+.year-card-secret-seal { position:absolute; right:0; top:50%; transform:translateY(-50%) rotate(-4deg); padding:1.6cqw 3.2cqw; border-radius:99px; font-style:normal; font-size:3.6cqw; font-weight:800; letter-spacing:.18em; line-height:1; color:#3d2a00; background:linear-gradient(120deg, #ffe9a8 0, #f5c451 38%, #fff6d0 52%, #eab23a 70%, #ffe08a 100%); box-shadow:0 0 0 .4cqw rgba(255,236,170,.35), 0 0 4cqw rgba(245,196,81,.55); }
 .year-card-secret-label { margin-top:9cqw; font-size:3.4cqw; font-weight:700; letter-spacing:.1em; color:#f4f4f8; }
 .year-card-standin > .year-card-secret-stats { display:grid; grid-template-columns:repeat(3, 1fr); gap:5cqw; margin-top:3cqw; }
 .year-card-secret-stats b { font-family:'Bricolage Grotesque', var(--font-sans); font-size:11cqw; font-weight:700; line-height:1; color:#f4f4f8; }

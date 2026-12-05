@@ -12,3 +12,7 @@
 # Local dev server output
 *.log
 *.pid
+
+# Local dev server output
+*.log
+*.pid

@@ -130,7 +130,7 @@ export default function YearPersonas({ personas, cards, have }: { personas: Pers
               <div className={secret ? "year-card-standin year-card-secret" : "year-card-standin"} key={shown.id} role="img" aria-label={secret ? "The secret title card, still locked" : "Sample title card: Alex, you're the " + shown.name}>
                 <span className="year-card-standin-label"><i>07</i> / {secret ? "YOUR SECRET TITLE" : "YOUR TITLE"}</span>
                 <img src={art(shown.id)} width="320" height="320" alt="" draggable={false}/>
-                <span className="year-card-standin-you"><b>Alex,</b> you&rsquo;re the</span>
+                <span className="year-card-standin-you"><b>Alex,</b> you&rsquo;re the{secret && <em className="year-card-secret-seal" aria-hidden>SECRET</em>}</span>
                 <strong>{secret ? "???" : shown.name}</strong>
                 {!secret && <span className="year-card-standin-line">{shown.line}</span>}
                 {secret && <span className="year-card-secret-label">HIGHLIGHTS</span>}
