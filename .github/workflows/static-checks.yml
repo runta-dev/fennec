@@ -29,6 +29,9 @@ jobs:
       - name: check-english
         if: always() && !cancelled() && steps.setup.outcome == 'success'
         run: make check-english
+      - name: check-gomobile-api
+        if: always() && !cancelled() && steps.setup.outcome == 'success'
+        run: make check-gomobile-api
       - name: go vet
         if: always() && !cancelled() && steps.setup.outcome == 'success'
         run: make check-vet

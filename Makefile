@@ -1,4 +1,4 @@
-.PHONY: dev build test check check-vet check-gofmt check-english
+.PHONY: dev build test check check-vet check-gofmt check-english check-gomobile-api
 .PHONY: preview-ui
 preview-ui:
 	go run ./cmd/ui-preview
@@ -41,7 +41,12 @@ check-gofmt:
 check-english:
 	go run ./cmd/check-english
 
-check: check-vet check-gofmt check-english
+# Swift calls into FennecCore must still be exported by mobile/ (gomobile
+# API is invisible to Go dead-code tools; see 961d7a8d).
+check-gomobile-api:
+	go run ./cmd/check-gomobile-api
+
+check: check-vet check-gofmt check-english check-gomobile-api
 
 .PHONY: macos macos-run
 macos:
