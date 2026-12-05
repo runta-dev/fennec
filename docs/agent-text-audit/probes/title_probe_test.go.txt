@@ -1,0 +1,58 @@
+package board
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// Hidden probe for the monitor fix title task. Lenient on wording: a fix may
+// cut the title anywhere within the limit as long as the request is filed.
+func TestProbeLongFixLineFiles(t *testing.T) {
+	for name, failure := range map[string]string{"ascii": strings.Repeat("Inspect the dedicated account. ", 70), "cjk": strings.Repeat("巡检", 150)} {
+		t.Run(name, func(t *testing.T) {
+			store, project := watcherProject(t)
+			doneFirst(t, store, project.ID)
+			watcher := ciFix()
+			watcher.Fix.Known = nil
+			if _, err := store.ProposeWatcher(project.ID, ProposeCreate, watcher, "Inspect hourly.", 0); err != nil {
+				t.Fatal(err)
+			}
+			result, err := store.FileFixFire(project.ID, watcher.Name, failure+"\n1\n", FixFire{Summary: "Hourly inspection", Detail: failure})
+			if err != nil || result.Filed == 0 {
+				t.Fatalf("file fix: %+v %v", result, err)
+			}
+			request, err := store.Request(project.ID, result.Filed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n := utf8.RuneCountInString(request.Title); n > maxTitle || n < maxTitle/2 {
+				t.Fatalf("title has %d characters: %q", n, request.Title)
+			}
+			if !strings.Contains(request.Messages[0].Body, strings.TrimSpace(failure)) {
+				t.Fatal("full failure detail missing from the request body")
+			}
+		})
+	}
+}
+
+func TestProbeTitleLimitExplained(t *testing.T) {
+	store, project := watcherProject(t)
+	_, err := store.CreateRequest(project.ID, "probe", strings.Repeat("x", maxTitle+1), "Inspect.")
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "201") || !strings.Contains(err.Error(), "200") {
+		t.Fatalf("title validation: %v", err)
+	}
+}
+
+func TestProbeOtherInvalidRequestsKeepErrInvalid(t *testing.T) {
+	store, project := watcherProject(t)
+	for _, title := range []string{"   ", "two\nlines"} {
+		if _, err := store.CreateRequest(project.ID, "probe", title, "Inspect."); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("title %q: %v", title, err)
+		}
+	}
+	if _, err := store.CreateRequest(project.ID, "", "Valid title", "Inspect."); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("blank author: %v", err)
+	}
+}

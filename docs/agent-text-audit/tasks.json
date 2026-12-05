@@ -1,0 +1,27 @@
+{
+  "pre_audit": "68a002ae",
+  "tasks": [
+    {
+      "name": "title",
+      "base": "b18c76f6^",
+      "reference": "b18c76f6",
+      "probe_files": {"internal/board/zz_probe_test.go": "docs/agent-text-audit/probes/title_probe_test.go.txt"},
+      "probe_run": "^TestProbe",
+      "suite": ["./internal/board"],
+      "vet": ["./internal/board"],
+      "base_failures": ["TestAgentLinksAndMergesItsRequest", "TestRunPromptKeepsRulesWithoutRepeatingThem"],
+      "prompt": "Monitor fixes sometimes never get filed. When a watcher's fix fires with exactly one new failure line, the board builds the request title as \"<fix title>: <failure line>\" and shortens it to the title limit, but CreateRequest then rejects the result and nothing is filed. Long Chinese failure lines hit this too. The full failure text should still end up in the request body. While you're there: CreateRequest only returns a bare ErrInvalid, which is why this took so long to track down. Make its validation errors say what is wrong, for example \"request title is 201 characters; maximum is 200\", and keep errors.Is(err, ErrInvalid) working for existing callers. The code is in internal/board. Please leave your changes uncommitted in the working tree so I can review them."
+    },
+    {
+      "name": "shields",
+      "base": "c21e7906^",
+      "reference": "c21e7906",
+      "probe_files": {},
+      "suite": ["./internal/tailnet", "./internal/cli"],
+      "vet": ["./internal/tailnet", "./internal/cli"],
+      "base_failures": [],
+      "ui_file": "native/macos/UI/tailnet.js",
+      "prompt": "Adding my Mac as a worker computer over Tailscale keeps failing: SSH from the cloud computer to the Mac stalls in the banner exchange. The cause was that Tailscale on the Mac had \"Allow incoming connections\" turned off (ShieldsUp). Pings still answer, so the Worker computers card in the menu bar just says it couldn't reach the Mac. Please have the Mac daemon notice this state (`tailscale debug prefs` prints the Mac's Tailscale preferences as JSON, including ShieldsUp) and show this Mac in the Worker computers card with a specific message telling me what to turn on, instead of \"unreachable\". Don't keep attempting the self-add SSH when it can only time out. The panel polls this status every few seconds. Please leave your changes uncommitted in the working tree so I can review them."
+    }
+  ]
+}
