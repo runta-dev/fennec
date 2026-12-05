@@ -155,3 +155,102 @@ func TestBoardRequestContextKeepsTheCallerDeadline(t *testing.T) {
 		}
 	}
 }
+
+func TestBoardWaitBackoffDelay(t *testing.T) {
+	oldBase, oldMax, oldJitter := boardWaitBackoffBase, boardWaitBackoffMax, boardWaitBackoffJitter
+	t.Cleanup(func() {
+		boardWaitBackoffBase, boardWaitBackoffMax, boardWaitBackoffJitter = oldBase, oldMax, oldJitter
+	})
+	boardWaitBackoffBase = 500 * time.Millisecond
+	boardWaitBackoffMax = 30 * time.Second
+	boardWaitBackoffJitter = func(d time.Duration) time.Duration { return d }
+
+	want := []time.Duration{
+		500 * time.Millisecond,
+		1 * time.Second,
+		2 * time.Second,
+		4 * time.Second,
+		8 * time.Second,
+		16 * time.Second,
+		30 * time.Second,
+		30 * time.Second,
+	}
+	for i, expected := range want {
+		if got := boardWaitBackoffDelay(i + 1); got != expected {
+			t.Fatalf("failures=%d: got %s, want %s", i+1, got, expected)
+		}
+	}
+
+	boardWaitBackoffJitter = equalReconnectJitter
+	for range 32 {
+		d := boardWaitBackoffDelay(4) // 4s before jitter
+		if d < 2*time.Second || d > 4*time.Second {
+			t.Fatalf("jittered delay %s outside [2s, 4s]", d)
+		}
+	}
+}
+
+func TestBoardWaitBacksOffOnNotReadyAndResetsOnSuccess(t *testing.T) {
+	oldBase, oldMax, oldJitter := boardWaitBackoffBase, boardWaitBackoffMax, boardWaitBackoffJitter
+	t.Cleanup(func() {
+		boardWaitBackoffBase, boardWaitBackoffMax, boardWaitBackoffJitter = oldBase, oldMax, oldJitter
+	})
+	boardWaitBackoffBase = 15 * time.Millisecond
+	boardWaitBackoffMax = 60 * time.Millisecond
+	boardWaitBackoffJitter = func(d time.Duration) time.Duration { return d }
+
+	var mu sync.Mutex
+	var calls []time.Time
+	failUntil := 4
+	client := serveBoardForTest(t, map[string]control.Handler{
+		"board.call": func(context.Context, json.RawMessage) (any, error) {
+			mu.Lock()
+			calls = append(calls, time.Now())
+			n := len(calls)
+			limit := failUntil
+			mu.Unlock()
+			if n <= limit {
+				return nil, &control.Fault{Code: "not_ready", Message: "Connecting", Retryable: true}
+			}
+			return "ok", nil
+		},
+	})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	var result string
+	if err := callBoardWaiting(ctx, client, "board.call", map[string]any{"method": "GET", "path": "/v1/projects/p/requests/1"}, &result); err != nil {
+		t.Fatalf("first call failed: %v", err)
+	}
+
+	mu.Lock()
+	firstRun := append([]time.Time(nil), calls...)
+	calls = nil
+	failUntil = 1
+	mu.Unlock()
+
+	if len(firstRun) != 5 {
+		t.Fatalf("got %d attempts, want 5", len(firstRun))
+	}
+	// Backoff delays between attempts: 15ms, 30ms, 60ms, 60ms.
+	if gap1, gap3 := firstRun[1].Sub(firstRun[0]), firstRun[3].Sub(firstRun[2]); gap3 <= gap1 {
+		t.Fatalf("expected exponential backoff: gap1=%s, gap3=%s", gap1, gap3)
+	}
+	if gap3 := firstRun[3].Sub(firstRun[2]); gap3 < 45*time.Millisecond {
+		t.Fatalf("third retry gap %s too short for 60ms cap", gap3)
+	}
+
+	// After success, the next call starts back at base (15ms), not the 60ms cap.
+	if err := callBoardWaiting(ctx, client, "board.call", map[string]any{"method": "GET", "path": "/v1/projects/p/requests/1"}, &result); err != nil {
+		t.Fatalf("second call failed: %v", err)
+	}
+	mu.Lock()
+	secondRun := append([]time.Time(nil), calls...)
+	mu.Unlock()
+	if len(secondRun) != 2 {
+		t.Fatalf("second run got %d attempts, want 2", len(secondRun))
+	}
+	if gap := secondRun[1].Sub(secondRun[0]); gap >= 50*time.Millisecond {
+		t.Fatalf("expected backoff reset after success, got gap %s", gap)
+	}
+}

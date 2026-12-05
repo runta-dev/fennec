@@ -17,6 +17,30 @@ import (
 
 const cloudBoardWaitTimeout = 20 * time.Second
 
+// Exponential backoff bounds for callBoardWaiting retries on not_ready (FEN-1029).
+var (
+	boardWaitBackoffBase   = 500 * time.Millisecond
+	boardWaitBackoffMax    = 30 * time.Second
+	boardWaitBackoffJitter = equalReconnectJitter
+)
+
+func boardWaitBackoffDelay(failures int) time.Duration {
+	if failures <= 0 {
+		return boardWaitBackoffBase
+	}
+	d := boardWaitBackoffBase
+	for i := 1; i < failures && d < boardWaitBackoffMax; i++ {
+		d *= 2
+		if d > boardWaitBackoffMax {
+			d = boardWaitBackoffMax
+		}
+	}
+	if boardWaitBackoffJitter != nil {
+		d = boardWaitBackoffJitter(d)
+	}
+	return d
+}
+
 // callBoardCloudWait is callBoardWithWait for the project and thread lists,
 // which still give up on a cloud computer that is not ready after
 // cloudBoardWaitTimeout.
@@ -53,6 +77,7 @@ func callBoardWaiting(ctx context.Context, client control.Client, method string,
 			defer cancel()
 		}
 	}
+	failures := 0
 	for {
 		attempt := params
 		if deadline, ok := ctx.Deadline(); ok && strings.HasPrefix(method, "board.") && params != nil {
@@ -65,6 +90,7 @@ func callBoardWaiting(ctx context.Context, client control.Client, method string,
 		}
 		err := client.Call(ctx, method, attempt, into)
 		if err == nil {
+			failures = 0
 			return nil
 		}
 		var fault *control.Fault
@@ -78,13 +104,16 @@ func callBoardWaiting(ctx context.Context, client control.Client, method string,
 		if method != "board.call" || !notReady {
 			return err
 		}
+		failures++
+		timer := time.NewTimer(boardWaitBackoffDelay(failures))
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				return cloudBoardTimeout()
 			}
 			return ctx.Err()
-		case <-time.After(500 * time.Millisecond):
+		case <-timer.C:
 		}
 	}
 }
