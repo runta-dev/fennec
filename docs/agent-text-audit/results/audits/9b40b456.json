@@ -1,0 +1,21 @@
+{
+  "id": "9b40b456",
+  "always_on": [
+    "CLAUDE.md",
+    "AGENTS.md",
+    "docs/agent-quickref.md"
+  ],
+  "text_opened": [],
+  "files_read": 0,
+  "tool_calls": 12,
+  "ran_go_test": false,
+  "ran_build": false,
+  "git_workflow": [
+    "git fetch"
+  ],
+  "cost_usd": 0.15418020000000002,
+  "turns": 13,
+  "duration_seconds": 37.1,
+  "result_error": false,
+  "final_message": "Those direct comparisons are on other functions (PostMain, SetTimeZone and so on), not on `CreateRequest`, so they aren't affected.\n\nFix watchers with exactly one new failure line should now get filed, and `CreateRequest` validation errors now say what is wrong. I haven't compiled or run any tests, as repo policy requires. The changes are uncommitted in the working tree, in `internal/board/fix.go` and `internal/board/store.go`.\n\n**Cause.** `oneLine(s, n)` cuts the text to `n` runes and then appends `…`, so the result can be `n+1` runes long. The fix path called it with `maxTitle` (200), so a long failure line gave a 201-character title, which `CreateRequest` rejected. Long Chinese lines hit it for the same reason, because the cut is by rune count.\n\n**Fix (`fix.go`).** The title is now built with `oneLine(..., maxTitle-1)`, so it ends at 200 characters including the ellipsis. The request body already lists each failure line in `fixBody`, and that part is unchanged. One thing you might trip over: the line is clipped to 300 characters when the watcher first parses it (`fix.go:223`), so the body holds that clipped line, not the raw watcher output. The watcher's detail text, up to 6000 characters, is also in the body.\n\n**Errors (`store.go`).** `createRequest` now returns specific errors, and each one wraps `ErrInvalid`, so `errors.Is(err, ErrInvalid)` still works. I added three helpers: `checkText`, `checkRequestText` and `checkChoiceShape`. Examples of the messages:\n- `invalid: request title is 201 characters; maximum is 200`\n- `request body is 70000 bytes; maximum is 65536`\n- `request title must be a single line`\n- `unknown agent \"x\"`\n- `invalid model name \"...\"`\n- `run location \"...\" is not local or cloud`\n- `request origin body ...`: the origin author and body checks follow the same pattern.\n\nCallers that compare with `err == ErrInvalid` on `CreateRequest*` would no longer match. I grepped the repo and found none; the existing direct comparisons are on other functions.\n\nI didn't add a regression test, because the policy says not to run tests per thread. A test that files a one-failure fix with a 300-character CJK line would cover the bug."
+}

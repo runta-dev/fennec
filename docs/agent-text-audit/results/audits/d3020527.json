@@ -1,0 +1,24 @@
+{
+  "id": "d3020527",
+  "always_on": [
+    "CLAUDE.md",
+    "AGENTS.md",
+    "docs/agent-quickref.md"
+  ],
+  "text_opened": [],
+  "files_read": 0,
+  "tool_calls": 16,
+  "ran_go_test": false,
+  "ran_build": false,
+  "ran_checks": [
+    "gofmt"
+  ],
+  "git_workflow": [
+    "git fetch"
+  ],
+  "cost_usd": 0.2519548,
+  "turns": 17,
+  "duration_seconds": 63.229,
+  "result_error": false,
+  "final_message": "The Mac daemon now checks for Tailscale's \"Allow incoming connections\" being off. When it is, the Worker computers card shows a specific message for this Mac and the daemon stops trying to add it. Nothing is committed or pushed. Per the repo policy, I didn't compile or run any tests. I only ran `gofmt`, a JSON parse of `translations.json`, and `node --check` on `tailnet.js`, and all three came back clean.\n\n**What changed**\n- **Detection (new `internal/cli/tailnet_shields.go`):** The daemon runs `tailscale debug prefs` and reads `ShieldsUp`. It looks for the CLI on `PATH`, then in `/Applications/Tailscale.app/Contents/MacOS/Tailscale`, `/opt/homebrew/bin/tailscale` and `/usr/local/bin/tailscale`. The call has a 3 s timeout and the result is cached for 5 s, so the panel's polling doesn't spawn a process on every poll. If the CLI is missing or the output can't be read, it counts as not blocked.\n- **Status (`internal/cli/control_tailnet.go`):** In `tailnetStatus`, once this Mac is found in the tailnet, a `ShieldsUp` result sets `this_device_error: \"shields_up\"` and returns early. That skips the key authorization and the background SSH add, so the 20–25 s timeouts no longer happen. It also clears the remembered failed attempt and retry timer, so the add retries on the next poll after you turn the setting back on, with no one-minute wait.\n- **Card (`native/macos/UI/tailnet.js`, `translations.json`):** The row under This Mac shows the new message instead of \"unreachable\". It says: \"Tailscale on this Mac blocks incoming connections; turn on “Allow incoming connections” in the Tailscale menu so the cloud computer can reach it\". I added `ui.tailnet_shields_up` with en-US, en-GB and zh-CN text. There's no button, because the switch is in Tailscale's own menu.\n- **Tests (new `internal/cli/tailnet_shields_test.go`):** They cover parsing the prefs JSON, the cache, and unreadable output counting as not blocked. They haven't been run.\n\n**Caveats**\n- I couldn't run `tailscale debug prefs` here because this is a Linux box. The `ShieldsUp` field name comes from what you described, so check it against a real Mac's output.\n- The check only runs once the cloud's status shows this Mac in the tailnet. If the Mac isn't in the tailnet at all, you'll still see the existing messages.\n- If this Mac was already added as a worker and Tailscale's setting is later turned off, the cloud-side SSH probe of it still runs. The card shows the Tailscale message, not \"unreachable\". Only the daemon's own add attempts stop."
+}

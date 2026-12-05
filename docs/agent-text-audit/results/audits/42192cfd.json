@@ -1,0 +1,21 @@
+{
+  "id": "42192cfd",
+  "always_on": [
+    "CLAUDE.md",
+    "AGENTS.md",
+    "docs/agent-quickref.md"
+  ],
+  "text_opened": [],
+  "files_read": 0,
+  "tool_calls": 13,
+  "ran_go_test": false,
+  "ran_build": false,
+  "git_workflow": [
+    "git fetch"
+  ],
+  "cost_usd": 0.22623899999999997,
+  "turns": 14,
+  "duration_seconds": 48.643,
+  "result_error": false,
+  "final_message": "The Mac daemon now detects Tailscale's \"Allow incoming connections\" being off, and shows a specific message on this Mac's row. Nothing is compiled, tested or committed, as you asked and as the repo policy requires.\n\n- **Detection:** The new `internal/cli/tailnet_shields.go` runs `tailscale debug prefs` and reads `ShieldsUp`. It tries `/Applications/Tailscale.app/Contents/MacOS/Tailscale` first, then `tailscale` on `PATH`. The call has a 2 s timeout and the result is cached for 5 s, so the panel's polling doesn't spawn the CLI each time. If the preferences can't be read, it counts as \"not blocked\", so an unknown state never shows as a failure.\n- **No more futile self-add:** In `tailnetStatus` (`internal/cli/control_tailnet.go`), once the Mac finds its own tailnet device it checks the shield first. When it's on, it returns before the authorize and `tailnetAddSelf` calls, so the self-add SSH is no longer started. It also drops any stored \"failed\" device, so the old \"unreachable\" doesn't come back.\n- **Message:** This Mac's device entry gets `computer.error = \"shields_up\"`. That overrides a stale \"unreachable\" from an earlier check. `native/macos/UI/tailnet.js` maps the code to a new string, `ui.tailnet_ssh_shields_up`, added to `translations.json` in en-US, en-GB and zh-CN. The text is: \"Tailscale on this Mac is blocking incoming connections; open the Tailscale menu and turn on “Allow incoming connections”\". The existing host-problem slot and device row render it, so the card needs no layout change.\n- **Tests:** I added `TestParseShieldsUp` and `TestMarkShieldsUp` to `control_tailnet_test.go`. They have not been run.\n\n- **Remaining cloud-side SSH:** If this Mac was already added as a worker, the cloud computer's own background SSH check every 10 s (`attachComputers`) still fails while the shield is on. That code runs on the cloud side. The Mac now overrides the row's error, but it can't stop those probes. I can add a way to pause them if you want one.\n- **No button to open Tailscale:** The message has no \"open Tailscale\" button, because I didn't find a reliable deep link into its settings.\n- **French and other locales:** The new string has no fr/ja/de and so on, matching the neighbouring entries, which also carry only en-US, en-GB and zh-CN."
+}

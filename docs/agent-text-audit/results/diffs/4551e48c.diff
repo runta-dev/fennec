@@ -1,0 +1,192 @@
+diff --git a/internal/cli/control_tailnet.go b/internal/cli/control_tailnet.go
+index ba9a268..c109c01 100644
+--- a/internal/cli/control_tailnet.go
++++ b/internal/cli/control_tailnet.go
+@@ -153,6 +153,12 @@ func (s *daemonServices) tailnetStatus(ctx context.Context, probe bool) (any, er
+ 	}
+ 	device := view.Devices[index]
+ 	status["this_device"] = device.ID
++	healthy := device.Computer != nil && device.Computer.Error == ""
++	if !healthy && tailscaleShieldsUp(ctx) {
++		// SSH would only stall in the banner exchange, so don't try it.
++		markShieldsUp(status, index)
++		return status, nil
++	}
+ 	if device.Computer != nil && device.Computer.Error == "" || view.PublicKey == "" || name == "" {
+ 		tailnetAutoAdd.Lock()
+ 		delete(tailnetAutoAdd.failed, device.ID)
+diff --git a/internal/cli/control_tailnet_test.go b/internal/cli/control_tailnet_test.go
+index 110fd21..cc84b5d 100644
+--- a/internal/cli/control_tailnet_test.go
++++ b/internal/cli/control_tailnet_test.go
+@@ -1,9 +1,11 @@
+ package cli
+ 
+ import (
++	"context"
+ 	"os"
+ 	"path/filepath"
+ 	"testing"
++	"time"
+ )
+ 
+ func TestAuthorizeTailnetKey(t *testing.T) {
+@@ -27,3 +29,32 @@ func TestAuthorizeTailnetKey(t *testing.T) {
+ 		t.Fatal("invalid key accepted")
+ 	}
+ }
++
++func TestTailscaleShieldsUpIsCachedAndMarksThisDevice(t *testing.T) {
++	saved := tailscalePrefs
++	defer func() { tailscalePrefs = saved }()
++	calls := 0
++	tailscalePrefs = func(context.Context) ([]byte, error) {
++		calls++
++		return []byte(`{"ShieldsUp": true, "WantRunning": true}`), nil
++	}
++	shieldsUpCache.at = time.Time{}
++	if !tailscaleShieldsUp(context.Background()) || !tailscaleShieldsUp(context.Background()) {
++		t.Fatal("ShieldsUp not reported")
++	}
++	if calls != 1 {
++		t.Fatalf("tailscale debug prefs ran %d times for two polls", calls)
++	}
++	// Unreadable preferences never block the self-add.
++	tailscalePrefs = func(context.Context) ([]byte, error) { return nil, os.ErrNotExist }
++	shieldsUpCache.at = time.Time{}
++	if tailscaleShieldsUp(context.Background()) {
++		t.Fatal("missing CLI reported as ShieldsUp")
++	}
++	status := map[string]any{"devices": []any{map[string]any{"id": "a", "computer": map[string]any{"error": "unreachable"}}}}
++	markShieldsUp(status, 0)
++	computer := status["devices"].([]any)[0].(map[string]any)["computer"].(map[string]any)
++	if computer["error"] != "shields_up" || status["this_device_error"] != "shields_up" {
++		t.Fatalf("status = %v", status)
++	}
++}
+diff --git a/internal/cli/tailnet_shields.go b/internal/cli/tailnet_shields.go
+new file mode 100644
+index 0000000..fa803b5
+--- /dev/null
++++ b/internal/cli/tailnet_shields.go
+@@ -0,0 +1,96 @@
++package cli
++
++import (
++	"context"
++	"encoding/json"
++	"os"
++	"os/exec"
++	"sync"
++	"time"
++)
++
++// This Mac's own Tailscale can refuse every incoming connection ("Allow
++// incoming connections" off, ShieldsUp in its preferences). Pings still
++// answer, but the cloud computer's SSH stalls in the banner exchange and
++// only times out, so the Mac says what to turn on instead of trying to add
++// itself.
++const tailnetErrShieldsUp = "shields_up"
++
++// tailscalePrefs runs `tailscale debug prefs` and returns its JSON. Tests
++// replace it.
++var tailscalePrefs = func(ctx context.Context) ([]byte, error) {
++	var lastErr error = exec.ErrNotFound
++	for _, binary := range tailscaleBinaries() {
++		out, err := exec.CommandContext(ctx, binary, "debug", "prefs").Output()
++		if err == nil {
++			return out, nil
++		}
++		lastErr = err
++	}
++	return nil, lastErr
++}
++
++// tailscaleBinaries lists the CLIs a Mac can have: on PATH, in the Homebrew
++// prefixes, and inside the Tailscale app, whose executable doubles as the CLI.
++func tailscaleBinaries() []string {
++	var found []string
++	if path, err := exec.LookPath("tailscale"); err == nil {
++		found = append(found, path)
++	}
++	for _, path := range []string{"/Applications/Tailscale.app/Contents/MacOS/Tailscale", "/opt/homebrew/bin/tailscale", "/usr/local/bin/tailscale"} {
++		if info, err := os.Stat(path); err == nil && !info.IsDir() && info.Mode()&0111 != 0 {
++			found = append(found, path)
++		}
++	}
++	return found
++}
++
++// shieldsUpCache keeps the last answer: the panel polls tailnet.status every
++// few seconds and each check starts a process.
++var shieldsUpCache struct {
++	sync.Mutex
++	at time.Time
++	up bool
++}
++
++const shieldsUpTTL = 10 * time.Second
++
++// tailscaleShieldsUp reports that this Mac's Tailscale blocks incoming
++// connections. When the preferences can't be read it answers false, so a Mac
++// that merely lacks the CLI behaves as before.
++func tailscaleShieldsUp(ctx context.Context) bool {
++	shieldsUpCache.Lock()
++	defer shieldsUpCache.Unlock()
++	if !shieldsUpCache.at.IsZero() && time.Since(shieldsUpCache.at) < shieldsUpTTL {
++		return shieldsUpCache.up
++	}
++	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
++	defer cancel()
++	up := false
++	if out, err := tailscalePrefs(ctx); err == nil {
++		var prefs struct{ ShieldsUp bool }
++		up = json.Unmarshal(out, &prefs) == nil && prefs.ShieldsUp
++	}
++	shieldsUpCache.at, shieldsUpCache.up = time.Now(), up
++	return up
++}
++
++// markShieldsUp shows the problem on this Mac's device row, where the card
++// reads it as the computer's error.
++func markShieldsUp(status map[string]any, index int) {
++	status["this_device_error"] = tailnetErrShieldsUp
++	devices, ok := status["devices"].([]any)
++	if !ok || index >= len(devices) {
++		return
++	}
++	device, ok := devices[index].(map[string]any)
++	if !ok {
++		return
++	}
++	computer, _ := device["computer"].(map[string]any)
++	if computer == nil {
++		computer = map[string]any{}
++	}
++	computer["error"] = tailnetErrShieldsUp
++	device["computer"] = computer
++}
+diff --git a/native/macos/UI/tailnet.js b/native/macos/UI/tailnet.js
+index 1a10386..b52f492 100644
+--- a/native/macos/UI/tailnet.js
++++ b/native/macos/UI/tailnet.js
+@@ -34,6 +34,7 @@
+     refused: '[[i18n:ui.tailnet_ssh_refused]]',
+     unreachable: '[[i18n:ui.tailnet_ssh_unreachable]]',
+     host_key_changed: '[[i18n:ui.tailnet_ssh_host_key_changed]]',
++    shields_up: '[[i18n:ui.tailnet_ssh_shields_up]]',
+     ssh_failed: '[[i18n:ui.tailnet_ssh_failed]]',
+   };
+   // The add dialog's own wording for a failed first sign-in.
+diff --git a/native/macos/UI/translations.json b/native/macos/UI/translations.json
+index c023421..f770d12 100644
+--- a/native/macos/UI/translations.json
++++ b/native/macos/UI/translations.json
+@@ -4442,6 +4442,7 @@
+     "ui.tailnet_ssh_refused": {"en-US": "SSH is off there; on a Mac, turn on Remote Login in System Settings › General › Sharing", "en-GB": "SSH is off there; on a Mac, turn on Remote Login in System Settings › General › Sharing", "zh-CN": "那台电脑没开 SSH；Mac 上请在 系统设置 › 通用 › 共享 里打开「远程登录」"},
+     "ui.tailnet_ssh_unreachable": {"en-US": "Couldn’t reach it over Tailscale; check that it’s online", "en-GB": "Couldn’t reach it over Tailscale; check that it’s online", "zh-CN": "无法通过 Tailscale 连到它，请确认它在线"},
+     "ui.tailnet_ssh_host_key_changed": {"en-US": "Its SSH host key changed since it was added", "en-GB": "Its SSH host key changed since it was added", "zh-CN": "它的 SSH 主机密钥和添加时不一样了"},
++    "ui.tailnet_ssh_shields_up": {"en-US": "Tailscale on this Mac is blocking incoming connections; open the Tailscale menu and turn on Allow incoming connections", "en-GB": "Tailscale on this Mac is blocking incoming connections; open the Tailscale menu and turn on Allow incoming connections", "zh-CN": "这台 Mac 上的 Tailscale 拦截了传入连接；请打开 Tailscale 菜单，打开「允许传入连接」"},
+     "ui.tailnet_ssh_failed": {"en-US": "Couldn’t sign in over SSH", "en-GB": "Couldn’t sign in over SSH", "zh-CN": "无法通过 SSH 登录"},
+     "ui.tailnet_card_intro": {"en-US": "Let agents build and test on your own computers", "en-GB": "Let agents build and test on your own computers", "zh-CN": "让 agent 用你自己的电脑构建、测试"},
+     "ui.tailnet_worker": {"en-US": "Worker", "en-GB": "Worker", "zh-CN": "工作机"},

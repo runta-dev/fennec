@@ -56,6 +56,7 @@ func TestSourceLanguagePolicy(t *testing.T) {
 		}
 	}
 }
+
 // Four of nine agent runs fixing FEN-888 wrote a Chinese regression fixture
 // into a new test file and failed check-english for not registering it.
 func TestGoTestStringLiteralsNeedNoRegistration(t *testing.T) {

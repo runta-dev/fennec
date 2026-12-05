@@ -116,7 +116,8 @@ usage: agent-text-eval [flags] <command> [args]
   audit <run-id>...            summarize which files each transcript opened and flag leaks
   judge <task> <pass>          score all collected runs of a task in one blinded pass
   pairwise <task>              order-swapped pairwise judgments
-  report                       write the scorecard`))
+  report                       write the scorecard
+  inventory                    write the before/after inventory of agent-facing text`))
 	os.Exit(2)
 }
 
@@ -164,6 +165,8 @@ func main() {
 		pairwise(s, s.task(args[1]))
 	case "report":
 		report(s)
+	case "inventory":
+		inventory(s)
 	default:
 		usage()
 	}

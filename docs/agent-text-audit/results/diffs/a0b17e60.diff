@@ -1,0 +1,148 @@
+diff --git a/internal/board/fix.go b/internal/board/fix.go
+index aa5c984..7df3cf6 100644
+--- a/internal/board/fix.go
++++ b/internal/board/fix.go
+@@ -364,7 +364,7 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher,
+ 	}
+ 	title := w.Fix.Title
+ 	if len(res.New) == 1 {
+-		title = oneLine(title+": "+res.New[0].Line, maxTitle)
++		title = fixTitle(title, res.New[0].Line)
+ 	}
+ 	req, err := s.CreateRequest(project, s.fixAuthor(project, w.From, p.Key), title, fixBody(*w, res, p.Key, s.now().In(p.Location()), detail))
+ 	if err != nil {
+@@ -600,3 +600,14 @@ func refNumberOf(ref, key string) (int, bool) {
+ 	n, err := strconv.Atoi(strings.TrimPrefix(ref, "#"))
+ 	return n, err == nil && n > 0
+ }
++
++// fixTitle is the request title for a watcher fix with one new failure:
++// "<title>: <line>" on one line, cut so the whole title, with its ellipsis,
++// stays within maxTitle characters. The full line is in the request body.
++func fixTitle(title, line string) string {
++	t := strings.Join(strings.Fields(title+": "+line), " ")
++	if r := []rune(t); len(r) > maxTitle {
++		return strings.TrimSpace(string(r[:maxTitle-1])) + "…"
++	}
++	return t
++}
+diff --git a/internal/board/fix_title_test.go b/internal/board/fix_title_test.go
+new file mode 100644
+index 0000000..b8b06c8
+--- /dev/null
++++ b/internal/board/fix_title_test.go
+@@ -0,0 +1,24 @@
++package board
++
++import (
++	"errors"
++	"strings"
++	"testing"
++	"unicode/utf8"
++)
++
++func TestFixTitleStaysWithinLimit(t *testing.T) {
++	for _, line := range []string{strings.Repeat("x", 500), strings.Repeat("失败", 150), "short"} {
++		title := fixTitle("Fix the check", line)
++		if err := checkTitle(title); err != nil {
++			t.Fatalf("title of %d characters refused: %v", utf8.RuneCountInString(title), err)
++		}
++	}
++}
++
++func TestCheckTitleSaysWhatIsWrong(t *testing.T) {
++	err := checkTitle(strings.Repeat("a", 201))
++	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "request title is 201 characters; maximum is 200") {
++		t.Fatalf("got %v", err)
++	}
++}
+diff --git a/internal/board/store.go b/internal/board/store.go
+index 3424fc6..dfb8b0a 100644
+--- a/internal/board/store.go
++++ b/internal/board/store.go
+@@ -1040,6 +1040,35 @@ func validText(text string, limit int) bool {
+ 	return strings.TrimSpace(text) != "" && len(text) <= limit && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+ }
+ 
++// textProblem says why validText refused text, for error messages.
++func textProblem(text string, limit int) string {
++	switch {
++	case strings.TrimSpace(text) == "":
++		return "empty"
++	case !utf8.ValidString(text):
++		return "not valid UTF-8"
++	case strings.ContainsRune(text, 0):
++		return "containing a NUL character"
++	case len(text) > limit:
++		return fmt.Sprintf("%d bytes; maximum is %d", len(text), limit)
++	}
++	return "invalid"
++}
++
++// checkTitle validates a request title, saying what is wrong with it.
++func checkTitle(title string) error {
++	if n := utf8.RuneCountInString(title); n > maxTitle {
++		return fmt.Errorf("%w: request title is %d characters; maximum is %d", ErrInvalid, n, maxTitle)
++	}
++	if strings.ContainsAny(title, "\r\n") {
++		return fmt.Errorf("%w: request title must be one line; it contains a line break", ErrInvalid)
++	}
++	if !validText(title, maxTitle*4) {
++		return fmt.Errorf("%w: request title is %s", ErrInvalid, textProblem(title, maxTitle*4))
++	}
++	return nil
++}
++
+ // CreateRequest posts a request; its agent starts at once (FEN-332).
+ func (s Store) CreateRequest(project, author, title, body string) (Request, error) {
+ 	return s.CreateRequestWithAttachments(project, author, title, body, nil)
+@@ -1149,7 +1178,7 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		return Request{}, err
+ 	}
+ 	if !choice.Valid() {
+-		return Request{}, ErrInvalid
++		return Request{}, fmt.Errorf("%w: agent choice is not valid (agent %q, model %q, effort %q, location %q)", ErrInvalid, choice.Agent, choice.Model, choice.Effort, choice.Location)
+ 	}
+ 	unlock, err := s.lock()
+ 	if err != nil {
+@@ -1165,8 +1194,11 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		if o.Attachments, err = s.validateAttachments(o.Attachments); err != nil {
+ 			return Request{}, err
+ 		}
+-		if (o.Author != "" && !validText(o.Author, 80)) || (o.Body != "" && !validText(o.Body, maxBody)) {
+-			return Request{}, ErrInvalid
++		if o.Author != "" && !validText(o.Author, 80) {
++			return Request{}, fmt.Errorf("%w: origin author is %s", ErrInvalid, textProblem(o.Author, 80))
++		}
++		if o.Body != "" && !validText(o.Body, maxBody) {
++			return Request{}, fmt.Errorf("%w: origin body is %s", ErrInvalid, textProblem(o.Body, maxBody))
+ 		}
+ 		if len(o.Attachments) == 0 {
+ 			o.Attachments = nil
+@@ -1178,9 +1210,14 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		return Request{}, err
+ 	}
+ 	title = strings.TrimSpace(title)
+-	if !validText(title, maxTitle*4) || utf8.RuneCountInString(title) > maxTitle || strings.ContainsAny(title, "\r\n") ||
+-		!validText(author, 80) || (body != "" && !validText(body, maxBody)) {
+-		return Request{}, ErrInvalid
++	if err := checkTitle(title); err != nil {
++		return Request{}, err
++	}
++	if !validText(author, 80) {
++		return Request{}, fmt.Errorf("%w: request author is %s", ErrInvalid, textProblem(author, 80))
++	}
++	if body != "" && !validText(body, maxBody) {
++		return Request{}, fmt.Errorf("%w: request body is %s", ErrInvalid, textProblem(body, maxBody))
+ 	}
+ 	if body == "" {
+ 		body = title
+@@ -1195,7 +1232,7 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		}
+ 		agent = choose(p, loads)
+ 		if agent != "" && !Agents[agent] {
+-			return Request{}, ErrInvalid
++			return Request{}, fmt.Errorf("%w: chosen agent %q is not a known agent", ErrInvalid, agent)
+ 		}
+ 		if choice.Model != "" && agent != choice.Agent {
+ 			return Request{}, &ChoiceError{fmt.Sprintf("this project sends threads to %s, which can't run %s's model %q", agent, choice.Agent, choice.Model)}

@@ -1,0 +1,914 @@
+{
+  "classes": {
+    "restates": "Restates code, scripts, types or another file: deleted",
+    "enforced-existing": "An existing check already enforces it: deleted",
+    "enforced-new": "Converted into a new check or test in this change: deleted",
+    "stale": "Contradicted by later code: deleted",
+    "false": "Contradicted by current code: corrected",
+    "duplicate": "Duplicates another surviving statement: deleted here",
+    "moved": "Kept, but moved from always-on root text to an on-demand skill",
+    "guardrail": "Operational, security or policy rule no check covers: kept, shortened",
+    "judgment": "Irreducible judgment: kept, shortened",
+    "pruned": "Removed by the pre-registered prune rule after the eval",
+    "policy": "Owner-set product or process rule: exempt from the prune rule like guardrails"
+  },
+  "claims": [
+    {
+      "id": "AG01",
+      "file": "AGENTS.md",
+      "claim": "Fennec Terminal (desktop/) is on main; Settings fennec_desktop switch, off by default; needs Rust, Zig 0.16, vendor submodules; release builds always carry it; local builds opt in; CI omits it",
+      "class": "restates",
+      "evidence": "scripts/package-release-macos.sh:86-87 sets FENNEC_BUILD_DESKTOP=1 and fails without it; .zig-version; DEVELOP.md keeps the human description"
+    },
+    {
+      "id": "AG02",
+      "file": "AGENTS.md",
+      "claim": "Feature/bug threads: write and review, commit and push to main; do not run tests, compile or wait for CI (FEN-789, #3299)",
+      "class": "guardrail",
+      "action": "kept in AGENTS.md Delivery"
+    },
+    {
+      "id": "AG03",
+      "file": "AGENTS.md",
+      "claim": "Work directly on main by default unless the user asks otherwise",
+      "class": "guardrail",
+      "action": "kept, merged with AG04"
+    },
+    {
+      "id": "AG04",
+      "file": "AGENTS.md",
+      "claim": "Refresh origin/main before editing and pushing, integrate concurrent work, verify the remote commit, fast-forward only",
+      "class": "guardrail",
+      "action": "kept"
+    },
+    {
+      "id": "AG05",
+      "file": "AGENTS.md",
+      "claim": "Keep cloud and Mac worktrees synchronized; report branch, commit, failures, blocked pushes",
+      "class": "guardrail",
+      "action": "kept"
+    },
+    {
+      "id": "AG06",
+      "file": "AGENTS.md",
+      "claim": "Performance results carry full provenance (client location, provider, region, UTC, versions, workload, samples, boundary)",
+      "class": "duplicate",
+      "action": "replaced by a one-line pointer",
+      "evidence": "docs/benchmarks/README.md lines 1-19 state the same provenance list"
+    },
+    {
+      "id": "AG07",
+      "file": "AGENTS.md",
+      "claim": "Implementation code, comments, docs, task records and skills are English",
+      "class": "enforced-existing",
+      "evidence": "cmd/check-english (make check, static checks)"
+    },
+    {
+      "id": "AG08",
+      "file": "AGENTS.md",
+      "claim": "docs/README_*.md and the README selector row are intentional translations; keep aligned with README.md",
+      "class": "enforced-existing",
+      "evidence": "check-english localizedReadmes and readmeLanguageLink; content alignment is a translator task outside agent rules"
+    },
+    {
+      "id": "AG09",
+      "file": "AGENTS.md",
+      "claim": "Translated UI copy lives in translations.json under stable English IDs; no Chinese or mutable English keys",
+      "class": "enforced-existing",
+      "evidence": "localization.Decode MessageID pattern and English fallback; check-english references()"
+    },
+    {
+      "id": "AG10",
+      "file": "AGENTS.md",
+      "claim": "WebView uses [[i18n:ui.id]], static HTML data-i18n, native L10n.text; build generates payloads",
+      "class": "enforced-new",
+      "evidence": "check-english diagnostics now name each form; generated-locale-artifacts check"
+    },
+    {
+      "id": "AG11",
+      "file": "AGENTS.md",
+      "claim": "Preserve multilingual Unicode fixtures; surrounding code and comments English",
+      "class": "enforced-new",
+      "evidence": "check-english: Go test string literals are fixtures (TestGoTestStringLiteralsNeedNoRegistration); comments still rejected"
+    },
+    {
+      "id": "AG12",
+      "file": "AGENTS.md",
+      "claim": "Source-language checks run nightly; do not hide translated copy in Unicode escapes",
+      "class": "enforced-existing",
+      "evidence": "check-english escapedCJKStrings"
+    },
+    {
+      "id": "AG13",
+      "file": "AGENTS.md",
+      "claim": "Use Go for new business logic, services, transports, diagnostics, probes and tests",
+      "class": "guardrail",
+      "action": "kept as one line in Safety"
+    },
+    {
+      "id": "AG14",
+      "file": "AGENTS.md",
+      "claim": "No Python scripts, probes or tests; no Python embedded in Go or shell",
+      "class": "enforced-new",
+      "evidence": "check-agent-rules no-new-python (ratchet over 16 legacy files and 7 embeds)"
+    },
+    {
+      "id": "AG15",
+      "file": "AGENTS.md",
+      "claim": "One-off tools via go run, single-file tests via go test with listed files",
+      "class": "enforced-new",
+      "evidence": "no-new-python error message names both commands"
+    },
+    {
+      "id": "AG16",
+      "file": "AGENTS.md",
+      "claim": "Migrate Python in changed paths to Go; do not extend it",
+      "class": "judgment",
+      "action": "covered by the Go-only line; the ratchet fails when a legacy file is removed without updating the list"
+    },
+    {
+      "id": "AG17",
+      "file": "AGENTS.md",
+      "claim": "Swift/AppKit, WebView and build shell keep their roles",
+      "class": "judgment",
+      "action": "kept, merged into the Go-only line"
+    },
+    {
+      "id": "AG18",
+      "file": "AGENTS.md",
+      "claim": "Governance has exactly three presets in a compact select; no read-only/workspace control or sandbox network toggle",
+      "class": "enforced-new",
+      "evidence": "check-agent-rules permission-presets (index.html options ask,auto,full)"
+    },
+    {
+      "id": "AG19",
+      "file": "AGENTS.md",
+      "claim": "Persist permission_mode; sandbox_mode/sandbox_network are derived compatibility state; Approve for me still reviews sensitive operations",
+      "class": "moved",
+      "action": "skills/fennec-macos-development (Current interaction requirements)"
+    },
+    {
+      "id": "AG20",
+      "file": "AGENTS.md",
+      "claim": "Respect saved Magpie choices; enable on first run only when installed; remnants are not evidence; off stays off",
+      "class": "duplicate",
+      "evidence": "skill Product UI section states the same rule"
+    },
+    {
+      "id": "AG21",
+      "file": "AGENTS.md",
+      "claim": "With Magpie off, sync each agent's own files and credentials without installing, starting or probing Magpie; UI and CLI share settings.set; cross-provider switching requires Magpie",
+      "class": "moved",
+      "action": "skill: Magpie, native accounts and the cloud machine"
+    },
+    {
+      "id": "AG22",
+      "file": "AGENTS.md",
+      "claim": "Magpie global and per-agent switches; per-agent choices survive the global switch; check magpieFor and setup.NativeAgent",
+      "class": "moved",
+      "action": "skill: Magpie section"
+    },
+    {
+      "id": "AG23",
+      "file": "AGENTS.md",
+      "claim": "With Magpie off, Go validates native model catalogs; drop incompatible models; no inference probes",
+      "class": "moved",
+      "action": "skill: Magpie section"
+    },
+    {
+      "id": "AG24",
+      "file": "AGENTS.md",
+      "claim": "Native credential sync covers fresh users, independent failures, OAuth refresh, Keychain denial, isolation; never copy whole dirs",
+      "class": "moved",
+      "action": "skill: Magpie section"
+    },
+    {
+      "id": "AG25",
+      "file": "AGENTS.md",
+      "claim": "Never put secrets in argv, logs, RPC responses or the repository",
+      "class": "guardrail",
+      "action": "kept in AGENTS.md Safety"
+    },
+    {
+      "id": "AG26",
+      "file": "AGENTS.md",
+      "claim": "One shared cloud machine per user; one daemon owns a shared SSH connection; no multi-machine pool",
+      "class": "moved",
+      "action": "skill: Magpie section and resident-channel section"
+    },
+    {
+      "id": "AG27",
+      "file": "AGENTS.md",
+      "claim": "Coalesce connection initialization and reconnection; keep identity, host-key and isolation checks",
+      "class": "duplicate",
+      "evidence": "skill resident-channel bullets 1-2"
+    },
+    {
+      "id": "AG28",
+      "file": "AGENTS.md",
+      "claim": "All session operations use the daemon control plane and resident channel, never a fresh exec channel",
+      "class": "duplicate",
+      "evidence": "skill: Session operations must reuse the resident channel"
+    },
+    {
+      "id": "AG29",
+      "file": "AGENTS.md",
+      "claim": "model.set is a warm operation within 500 ms; one synchronous RPC; no Reconcile or Bun subprocesses",
+      "class": "duplicate",
+      "evidence": "skill resident-channel model switching bullet; make test-e2e-ops"
+    },
+    {
+      "id": "AG30",
+      "file": "AGENTS.md",
+      "claim": "Sync all @magpie-community plugins and state files; normalize @latest before comparing",
+      "class": "duplicate",
+      "evidence": "skill resident-channel plugin bullet"
+    },
+    {
+      "id": "AG31",
+      "file": "AGENTS.md",
+      "claim": "Magpie CLI fallback passes the explicit model field",
+      "class": "enforced-new",
+      "evidence": "internal/setup TestGatewayRouteWritesNameTheModelField"
+    },
+    {
+      "id": "AG32",
+      "file": "AGENTS.md",
+      "claim": "Detach notices print after terminalstate.Restore leaves the alternate screen",
+      "class": "duplicate",
+      "evidence": "skill: Preserve actionable launch errors; no test covers the ordering, so the skill keeps it"
+    },
+    {
+      "id": "AG33",
+      "file": "AGENTS.md",
+      "claim": "Keep 1 Hz runtime.metrics out of state.get",
+      "class": "duplicate",
+      "evidence": "skill Product UI bullet; internal/cli snapshot() currently excludes it"
+    },
+    {
+      "id": "AG34",
+      "file": "AGENTS.md",
+      "claim": "Swift: never pass side-effecting expressions inside optional-closure arguments",
+      "class": "enforced-new",
+      "evidence": "check-agent-rules swift-optional-call-arguments"
+    },
+    {
+      "id": "AG35",
+      "file": "AGENTS.md",
+      "claim": "Flat single-layer surfaces, no nested shadow cards or accent overuse, 0 px layout shift, popup returns after browser authorization",
+      "class": "duplicate",
+      "evidence": "skill Product UI bullets"
+    },
+    {
+      "id": "AG36",
+      "file": "AGENTS.md",
+      "claim": "Medium typography: font-weight 500, overriding strong's 700",
+      "class": "stale",
+      "evidence": "THI-187 (51610db2) set bold to 600 everywhere; check-agent-rules ui-bold-weight now rejects 700 and requires the 600 base rule"
+    },
+    {
+      "id": "AG37",
+      "file": "AGENTS.md",
+      "claim": "Do not prewarm agent processes; measure cold, warm and agent startup separately; end at input-ready TUI",
+      "class": "moved",
+      "action": "skill: Magpie section"
+    },
+    {
+      "id": "AG38",
+      "file": "AGENTS.md",
+      "claim": "Reuse the cloud binary; install only when missing; no version sync; no inference probes gating startup",
+      "class": "duplicate",
+      "evidence": "skill: Diagnose takeover before launching"
+    },
+    {
+      "id": "AG39",
+      "file": "AGENTS.md",
+      "claim": "Startup shows a text-free loading animation cleared before TUI handoff",
+      "class": "duplicate",
+      "evidence": "skill: Preserve actionable launch errors"
+    },
+    {
+      "id": "AG40",
+      "file": "AGENTS.md",
+      "claim": "500 ms per-sample limit for warm session operations; failures exit nonzero",
+      "class": "duplicate",
+      "evidence": "skill resident-channel section; make test-e2e-ops"
+    },
+    {
+      "id": "AG41",
+      "file": "AGENTS.md",
+      "claim": "No CLI integration diagnostics or RPC codes in product UI; recover in the background",
+      "class": "duplicate",
+      "evidence": "skill Product UI paragraph"
+    },
+    {
+      "id": "AG42",
+      "file": "AGENTS.md",
+      "claim": "After pushing, wait for the batch build install (scripts/wait-delivered.sh), verify, report version and commits; fix failed builds; waits are progress; iOS to TestFlight",
+      "class": "guardrail",
+      "action": "kept, shortened"
+    },
+    {
+      "id": "AG43",
+      "file": "AGENTS.md",
+      "claim": "No agent-side acceptance step or screenshot scripts (FEN-847)",
+      "class": "guardrail",
+      "action": "kept"
+    },
+    {
+      "id": "AG44",
+      "file": "AGENTS.md",
+      "claim": "Nightly runs daily at 02:30 on own runners; failures file their own fixes; main pushes have no gate",
+      "class": "enforced-existing",
+      "evidence": "scripts/tests/ci-workflow.mjs asserts the cron, runners and no PR/push gate; the 'fix your breakage promptly' part is kept"
+    },
+    {
+      "id": "AG45",
+      "file": "AGENTS.md",
+      "claim": "Heavy builds use resource admission and machine locks; Linux memory limits; no new paid resources, windows or network changes",
+      "class": "guardrail",
+      "action": "kept"
+    },
+    {
+      "id": "AG46",
+      "file": "AGENTS.md",
+      "claim": "Shut down only the iOS simulators your task booted",
+      "class": "guardrail",
+      "action": "kept"
+    },
+    {
+      "id": "AG47",
+      "file": "AGENTS.md",
+      "claim": "Follow the macOS skill for builds and signing; reuse the development certificate",
+      "class": "guardrail",
+      "action": "kept as the skill pointer"
+    },
+    {
+      "id": "AG48",
+      "file": "AGENTS.md",
+      "claim": "Build and verify in staging, stop the old UI, install the whole bundle; never overwrite running signed binaries",
+      "class": "duplicate",
+      "evidence": "skill: Restart without losing cloud work"
+    },
+    {
+      "id": "AG49",
+      "file": "AGENTS.md",
+      "claim": "UI and Go artifacts from one snapshot; control-contract checks; fen start verifies the backend",
+      "class": "enforced-existing",
+      "evidence": "packaging runs cmd/check-control-contract; skill keeps the restart note"
+    },
+    {
+      "id": "AG50",
+      "file": "AGENTS.md",
+      "claim": "Preserve uncommitted changes, credentials and cloud sessions",
+      "class": "guardrail",
+      "action": "kept in Safety"
+    },
+    {
+      "id": "AG51",
+      "file": "AGENTS.md",
+      "claim": "Completion requires evidence from the actual startup path",
+      "class": "duplicate",
+      "evidence": "skill: Do not call the app fully ready solely because it launched"
+    },
+    {
+      "id": "AG52",
+      "file": "AGENTS.md",
+      "claim": "Tests and QA use an independent machine and cloud computer, never production (FEN-697)",
+      "class": "guardrail",
+      "action": "kept"
+    },
+    {
+      "id": "AG53",
+      "file": "AGENTS.md",
+      "claim": "Never sign test machines into the production account; use a test account or isolated-v1",
+      "class": "guardrail",
+      "action": "kept, merged with AG52"
+    },
+    {
+      "id": "AG54",
+      "file": "AGENTS.md",
+      "claim": "Set FENNEC_TEST_MODE=1 in test environments",
+      "class": "guardrail",
+      "action": "kept"
+    },
+    {
+      "id": "AG55",
+      "file": "AGENTS.md",
+      "claim": "Test daemons cannot publish routing.json; non-primary devices cannot modify it; the cloud board rejects it",
+      "class": "restates",
+      "evidence": "enforced in daemon and board code; DEVELOP.md and scripts/qa/test-slot.sh"
+    },
+    {
+      "id": "AG56",
+      "file": "AGENTS.md",
+      "claim": "Service skills live under .agent/skills; read the SKILL.md before using a service",
+      "class": "guardrail",
+      "action": "kept as a pointer"
+    },
+    {
+      "id": "AG57",
+      "file": "AGENTS.md",
+      "claim": "Fennec Analytics only for this project; App Store Connect read-only with the TestFlight key; monitors stay Routines; preserve credentials and checkpoints",
+      "class": "duplicate",
+      "evidence": "each service SKILL.md states its own boundary"
+    },
+    {
+      "id": "CL01",
+      "file": "CLAUDE.md",
+      "claim": "@AGENTS.md",
+      "class": "guardrail",
+      "action": "kept"
+    },
+    {
+      "id": "CL02",
+      "file": "CLAUDE.md",
+      "claim": "@docs/agent-quickref.md",
+      "class": "restates",
+      "action": "quickref folded into AGENTS.md and the skill"
+    },
+    {
+      "id": "QR01",
+      "file": "docs/agent-quickref.md",
+      "claim": "Verified-against header and pointer to AGENTS.md",
+      "class": "restates"
+    },
+    {
+      "id": "QR02",
+      "file": "docs/agent-quickref.md",
+      "claim": "Refresh, commit, push to main; no per-thread compile/test; wait for MacBook install",
+      "class": "duplicate",
+      "evidence": "AGENTS.md Delivery"
+    },
+    {
+      "id": "QR03",
+      "file": "docs/agent-quickref.md",
+      "claim": "Batch scripts, deliver/wait scripts, fix failed builds, iOS TestFlight, docs need no install",
+      "class": "duplicate",
+      "action": "'documentation-only changes need no install' kept in AGENTS.md"
+    },
+    {
+      "id": "QR04",
+      "file": "docs/agent-quickref.md",
+      "claim": "Nightly at 02:30, static checks on main pushes; not a gate; do not dispatch nightly",
+      "class": "enforced-existing",
+      "evidence": "scripts/tests/ci-workflow.mjs"
+    },
+    {
+      "id": "QR05",
+      "file": "docs/agent-quickref.md",
+      "claim": "JarvisData probe latches worker-volume-unavailable; recover and verify reads before removing the marker (FEN-944)",
+      "class": "moved",
+      "action": "skill intro"
+    },
+    {
+      "id": "QR06",
+      "file": "docs/agent-quickref.md",
+      "claim": "Edit on Linux; native work on Jarvis via fennec-terminal build-exec; exit 75 means wait",
+      "class": "guardrail",
+      "action": "kept in AGENTS.md Machines"
+    },
+    {
+      "id": "QR07",
+      "file": "docs/agent-quickref.md",
+      "claim": "Long validation via ci-guard.sh inside build-exec; iOS reproduction via verify-ios.sh",
+      "class": "judgment",
+      "action": "pointer kept in AGENTS.md Orientation",
+      "pruned": true
+    },
+    {
+      "id": "QR08",
+      "file": "docs/agent-quickref.md",
+      "claim": "Module map table (11 rows)",
+      "class": "restates",
+      "action": "compacted to 7 rows in AGENTS.md Orientation",
+      "pruned": true
+    },
+    {
+      "id": "QR09",
+      "file": "docs/agent-quickref.md",
+      "claim": "Build/test/lint table per platform",
+      "class": "restates",
+      "evidence": "Makefile, scripts/check-*.sh, website/package.json",
+      "action": "one line in AGENTS.md Orientation",
+      "pruned": true
+    },
+    {
+      "id": "QR10",
+      "file": "docs/agent-quickref.md",
+      "claim": "English source mandatory; check-english scans untracked files; no Unicode-escaped copy",
+      "class": "enforced-existing",
+      "evidence": "cmd/check-english"
+    },
+    {
+      "id": "QR11",
+      "file": "docs/agent-quickref.md",
+      "claim": "Desktop needs vendor submodules, Rust and Zig 0.16; plain make macos skips Desktop",
+      "class": "restates",
+      "evidence": "scripts/check-macos.sh, .zig-version, DEVELOP.md",
+      "action": "one table cell in Orientation",
+      "pruned": true
+    },
+    {
+      "id": "QR12",
+      "file": "docs/agent-quickref.md",
+      "claim": "Low Jarvis CPU is not capacity; preserve active builds and unpushed work before reclaiming space",
+      "class": "guardrail",
+      "action": "kept in AGENTS.md Machines"
+    },
+    {
+      "id": "QR13",
+      "file": "docs/agent-quickref.md",
+      "claim": "iOS runtimes must support the device type; simulator apps need ad-hoc signing for Keychain; clean up only your simulator",
+      "class": "restates",
+      "evidence": "scripts/check-ios.sh, scripts/with-ios-simulator.sh; the simulator-cleanup guardrail is kept in AGENTS.md"
+    },
+    {
+      "id": "QR14",
+      "file": "docs/agent-quickref.md",
+      "claim": "External user's cloud computer is read-only unless authorized (FEN-844)",
+      "class": "guardrail",
+      "action": "kept in AGENTS.md Safety"
+    },
+    {
+      "id": "QR15",
+      "file": "docs/agent-quickref.md",
+      "claim": "Tests need an independent account with FENNEC_TEST_MODE=1",
+      "class": "duplicate",
+      "evidence": "AGENTS.md Safety"
+    },
+    {
+      "id": "QR16",
+      "file": "docs/agent-quickref.md",
+      "claim": "Pin GitHub Actions to full commit SHAs (FEN-541)",
+      "class": "enforced-new",
+      "evidence": "check-agent-rules workflow-action-pins"
+    },
+    {
+      "id": "SK01",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Preserve source changes, credentials, cloud sessions; no blind retries of uncertain launches",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK02",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Delivery paragraph: no tests or compile, wait-delivered, fix builds, no delivery statuses",
+      "class": "duplicate",
+      "evidence": "AGENTS.md Delivery",
+      "action": "replaced by a one-line deferral"
+    },
+    {
+      "id": "SK03",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Publish requested releases to GitHub Releases after verifying artifacts; never install releases on the user's Mac or trigger updates",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK04",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "dev-install-mac.sh slot paths, capacity, env overrides, locks",
+      "class": "restates",
+      "evidence": "scripts/dev-install-mac.sh header comment"
+    },
+    {
+      "id": "SK05",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Never build in a fresh worktree or separate CARGO_TARGET_DIR (vendored paths fingerprinted)",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK06",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Reuse the Fennec Local Development identity; never ad-hoc or per-build certificates; do not weaken Keychain ACLs",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK07",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Credential helper signed by the same leaf certificate; validate every executable; read live fen status",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK08",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Fennec.app never bundles CUA or Chromium",
+      "class": "enforced-existing",
+      "evidence": "scripts/verify-macos-package.sh:44-45"
+    },
+    {
+      "id": "SK09",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Auto-update component manifest behavior",
+      "class": "restates",
+      "evidence": "updater and packaging code"
+    },
+    {
+      "id": "SK10",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "package-release-macos.sh --dry-run builds every archive locally",
+      "class": "restates",
+      "evidence": "scripts/package-release-macos.sh usage",
+      "pruned": true
+    },
+    {
+      "id": "SK11",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Stop only the task-owned app; do not terminate remote sessions; inspect preparation/route/connector files after restart",
+      "class": "guardrail",
+      "action": "rule kept; the inspection file list is diagnostic detail",
+      "pruned": "file list"
+    },
+    {
+      "id": "SK12",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Diagnose takeover: reuse cloud binaries, no version sync, configured routes only, no inference probes, no silent local fallback",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK13",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Resident channel invariants (no fresh exec, no repeated connect, typed requests, confirmed UI updates, generations, compatibility)",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK14",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Magpie CLI explicit model field",
+      "class": "enforced-new",
+      "evidence": "TestGatewayRouteWritesNameTheModelField"
+    },
+    {
+      "id": "SK15",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Recorded incident timings (6-10 ms, 4.01-4.36 s, 274-282 ms)",
+      "class": "restates",
+      "evidence": "historical measurement, not an instruction; the structural rules remain"
+    },
+    {
+      "id": "SK16",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Measure boundaries separately; make test-e2e-ops 500 ms per sample; cold SSH gate 5 s",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK17",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Round-trip accounting explanation and SSH phase timing method",
+      "class": "judgment",
+      "pruned": "explanation; rules kept"
+    },
+    {
+      "id": "SK18",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Mac relay rules: plain ssh aliases, prewarmed channels, host-key checks, terminal cancellation, never replay uncertain exec, rename ControlPath, check alias config, buffered socket pairs in tests",
+      "class": "guardrail",
+      "evidence": "net.Pipe is used legitimately in non-SSH localssh tests, so the socket-pair rule cannot be a lint"
+    },
+    {
+      "id": "SK19",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "ChatGPT bridge early-input and cached-read design notes",
+      "class": "judgment",
+      "pruned": "explanation; rules kept"
+    },
+    {
+      "id": "SK20",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "No Uninstall Fennec or Delete cloud computer entry in production UI",
+      "class": "enforced-new",
+      "evidence": "check-agent-rules production-ui-uninstall"
+    },
+    {
+      "id": "SK21",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Magpie first-run, Magpie-off panels show native accounts, never fabricate plan or quota",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK22",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "UI copy has no sentence-ending periods in any language (three bullets with an example)",
+      "class": "enforced-new",
+      "evidence": "check-agent-rules ui-copy-sentence-periods (ratchet over 174 legacy IDs)"
+    },
+    {
+      "id": "SK23",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Effort sliders follow Magpie's thin track and ticks",
+      "class": "policy"
+    },
+    {
+      "id": "SK24",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "font-weight 500 instead of 600/700; override strong's 700",
+      "class": "stale",
+      "evidence": "THI-187 chose 600; enforced by ui-bold-weight"
+    },
+    {
+      "id": "SK25",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Flat surfaces, self-explaining UI, no layout shift, no duplicate saves, compare states on the real UI",
+      "class": "policy"
+    },
+    {
+      "id": "SK26",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Keep runtime.metrics out of state.get; memoize session lists",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK27",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Swift optional-closure side effects",
+      "class": "enforced-new",
+      "evidence": "swift-optional-call-arguments"
+    },
+    {
+      "id": "SK28",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Bring the popup to the front after browser OAuth",
+      "class": "policy"
+    },
+    {
+      "id": "SK29",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Engineering defects are not user tasks; repair in the background",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK30",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Silent launch spinner; detach notice after Restore; keep safe underlying broker errors; inspect pending journal entries before retrying",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK31",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "ChatGPT bridge resilience: never fail fast while the cloud is briefly away, answer only side-effect-free reads from memory, drain order in serveControl",
+      "class": "guardrail",
+      "pruned": "background explanation"
+    },
+    {
+      "id": "SK32",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Run focused tests and make check-ui; macOS lacks flock",
+      "class": "stale",
+      "evidence": "contradicts the root no-test-in-thread policy (FEN-789) that the skill itself defers to"
+    },
+    {
+      "id": "SK33",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "launch-profile.enabled timing stages",
+      "class": "judgment",
+      "pruned": true
+    },
+    {
+      "id": "SK34",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "No large uploads in preparation; keep the zstd terminal patch path working",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK35",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Manual cloud terminal deployment: target arch, staging, protocol-version check, atomic switch, recovery",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK36",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Native sync conflict resolution and live credential sync rules (Keychain via stdin, never argv)",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK37",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Before reporting a signing migration as successful: authority, no prompt, configured route, real cloud command",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK38",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "make preview-ui for visual iteration",
+      "class": "judgment",
+      "pruned": true
+    },
+    {
+      "id": "SK39",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Exactly three permission presets in a compact select",
+      "class": "enforced-new",
+      "evidence": "permission-presets",
+      "action": "persistence half kept (AG19)"
+    },
+    {
+      "id": "SK40",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Permission modes follow Codex; sandbox scope; escalation; auto-review request shape; Full access deletion rule; no keyword lists",
+      "class": "guardrail"
+    },
+    {
+      "id": "SK41",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Never shell out to codex exec for reviews",
+      "class": "enforced-new",
+      "evidence": "check-agent-rules guardian-no-subprocess"
+    },
+    {
+      "id": "SK42",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Copy real assets from reference apps instead of drawing approximations",
+      "class": "policy"
+    },
+    {
+      "id": "SK43",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "Governance reuses Account card pattern; custom select trigger slots; informational account cards; no generic failure toasts; user-terms audit UI",
+      "class": "policy"
+    },
+    {
+      "id": "SK44",
+      "file": "skills/fennec-macos-development/SKILL.md",
+      "claim": "1-second everyday interaction budget; 500 ms warm gate; model.set gate",
+      "class": "guardrail"
+    },
+    {
+      "id": "SV01",
+      "file": ".agent/skills/*/SKILL.md (8 files)",
+      "claim": "No package dependencies, product imports, private executables or sibling-skill dependencies",
+      "class": "false",
+      "evidence": "discord.ts:59, gmail.ts:50, google-account.ts:49 spawn ~/.local/fennec/bin/fennec-terminal computer cdp; imports are enforced by check-agent-rules service-skill-imports; the three skills now say how they wake the browser"
+    },
+    {
+      "id": "SV02",
+      "file": ".agent/skills/app-store-connect/SKILL.md",
+      "claim": "No package install, product imports, private executable or sibling skill is required",
+      "class": "enforced-new",
+      "evidence": "service-skill-imports"
+    },
+    {
+      "id": "SV03",
+      "file": ".agent/skills/*/SKILL.md",
+      "claim": "Untrusted content; reads do not authorize writes; --confirm and prior authorization; no automatic retry of uncertain writes; preserve checkpoints",
+      "class": "guardrail"
+    },
+    {
+      "id": "SV04",
+      "file": ".agent/skills/*/SKILL.md",
+      "claim": "Run commands, credentials, monitor cadence, state files and event contracts",
+      "class": "judgment",
+      "evidence": "usage documentation for the adjacent scripts; not opened by any run"
+    },
+    {
+      "id": "DV01",
+      "file": "DEVELOP.md",
+      "claim": "Source language and UI message rules (English, catalog, IDs, tokens, data-i18n, L10n.text, generated artifacts, Unicode fixtures)",
+      "class": "enforced-new",
+      "evidence": "check-english diagnostics, generated-locale-artifacts; three judgment bullets kept"
+    },
+    {
+      "id": "DS01",
+      "file": "DESIGN.md",
+      "claim": "Architecture, trust boundaries and remaining offline-task requirements",
+      "class": "judgment",
+      "evidence": "not opened by any run; left as human design reference"
+    },
+    {
+      "id": "CH01",
+      "file": "skills/cloud-handoff/SKILL.md",
+      "claim": "Cloud handoff workflow: never invent transfers, approvals or budgets; minimal scope; credentials by provider; report offline readiness honestly",
+      "class": "guardrail",
+      "evidence": "not opened by any run"
+    },
+    {
+      "id": "AG58",
+      "file": "AGENTS.md",
+      "claim": "Orientation block: skill and service-skill pointers, module map, commands",
+      "class": "pruned",
+      "evidence": "B pooled median 9.5 vs C 9.0, below the pre-registered 2-point bar",
+      "action": "module map and commands deleted; the two pointer sentences moved into Safety because they are the only route to guardrails the rule exempts"
+    },
+    {
+      "id": "EV01",
+      "file": "cmd/check-english",
+      "claim": "Recurring failure: 4 of 9 title runs (arms A, B, C, C) wrote a Chinese fixture into a new _test.go file and failed check-english",
+      "class": "enforced-new",
+      "evidence": "Go test string literals are now fixtures by construction (TestGoTestStringLiteralsNeedNoRegistration); the four recorded trees pass the changed check"
+    },
+    {
+      "id": "EV02",
+      "file": "cmd/check-agent-rules",
+      "claim": "Recurring failure: 5 of 9 title runs and 1 of 9 shields runs changed Go source without a regression check",
+      "class": "enforced-new",
+      "evidence": "fix-commits-carry-tests over the pushed range in static checks (TestFixCommitsCarryTests); No-regression-test: trailer for exceptions"
+    },
+    {
+      "id": "EV03",
+      "file": ".claude/settings.json",
+      "claim": "Recurring failure: 17 of 18 runs (A 5/6, B 6/6, C 6/6) used inline python3 to edit or probe despite the Go-only rule in every arm",
+      "class": "enforced-new",
+      "evidence": "PreToolUse hook scripts/agent-hooks/no-inline-python.sh (TestNoInlinePythonHook, hook-proof.txt); Codex has no equivalent hook, so only committed Python is caught there"
+    }
+  ]
+}

@@ -1,0 +1,144 @@
+[
+  {
+    "id": "01affdfd",
+    "user": "tomas",
+    "task": "shields",
+    "arm": "C",
+    "rep": 1
+  },
+  {
+    "id": "03e5e923",
+    "user": "lena",
+    "task": "title",
+    "arm": "C",
+    "rep": 3
+  },
+  {
+    "id": "17dc8fb4",
+    "user": "dagny",
+    "task": "title",
+    "arm": "A",
+    "rep": 2
+  },
+  {
+    "id": "1e3b769a",
+    "user": "emeka",
+    "task": "title",
+    "arm": "B",
+    "rep": 1
+  },
+  {
+    "id": "21f323ec",
+    "user": "hana",
+    "task": "title",
+    "arm": "B",
+    "rep": 2
+  },
+  {
+    "id": "29429f17",
+    "user": "oskar",
+    "task": "shields",
+    "arm": "A",
+    "rep": 3
+  },
+  {
+    "id": "33189815",
+    "user": "kaito",
+    "task": "shields",
+    "arm": "A",
+    "rep": 1
+  },
+  {
+    "id": "37d32c79",
+    "user": "nadia",
+    "task": "shields",
+    "arm": "B",
+    "rep": 1
+  },
+  {
+    "id": "42192cfd",
+    "user": "bastien",
+    "task": "shields",
+    "arm": "A",
+    "rep": 0,
+    "pilot": true
+  },
+  {
+    "id": "4551e48c",
+    "user": "quinn",
+    "task": "shields",
+    "arm": "B",
+    "rep": 3
+  },
+  {
+    "id": "59db605b",
+    "user": "rafael",
+    "task": "shields",
+    "arm": "C",
+    "rep": 3
+  },
+  {
+    "id": "6977b841",
+    "user": "goran",
+    "task": "title",
+    "arm": "B",
+    "rep": 3
+  },
+  {
+    "id": "8bc21ab3",
+    "user": "mateo",
+    "task": "shields",
+    "arm": "B",
+    "rep": 2
+  },
+  {
+    "id": "9b40b456",
+    "user": "amara",
+    "task": "title",
+    "arm": "A",
+    "rep": 0,
+    "pilot": true
+  },
+  {
+    "id": "a0b17e60",
+    "user": "chidi",
+    "task": "title",
+    "arm": "A",
+    "rep": 1
+  },
+  {
+    "id": "b990bb6c",
+    "user": "ines",
+    "task": "title",
+    "arm": "C",
+    "rep": 2
+  },
+  {
+    "id": "d29a1a5a",
+    "user": "sanne",
+    "task": "shields",
+    "arm": "C",
+    "rep": 2
+  },
+  {
+    "id": "d3020527",
+    "user": "priya",
+    "task": "shields",
+    "arm": "A",
+    "rep": 2
+  },
+  {
+    "id": "dbeeea17",
+    "user": "farah",
+    "task": "title",
+    "arm": "A",
+    "rep": 3
+  },
+  {
+    "id": "f23130da",
+    "user": "jorge",
+    "task": "title",
+    "arm": "C",
+    "rep": 1
+  }
+]

@@ -1,0 +1,124 @@
+diff --git a/internal/board/fix.go b/internal/board/fix.go
+index aa5c984..5016f09 100644
+--- a/internal/board/fix.go
++++ b/internal/board/fix.go
+@@ -364,7 +364,9 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher,
+ 	}
+ 	title := w.Fix.Title
+ 	if len(res.New) == 1 {
+-		title = oneLine(title+": "+res.New[0].Line, maxTitle)
++		// oneLine adds "…" after n runes, so leave room for it: the title must
++		// stay within maxTitle. The full line is in the body (fixBody).
++		title = oneLine(title+": "+res.New[0].Line, maxTitle-1)
+ 	}
+ 	req, err := s.CreateRequest(project, s.fixAuthor(project, w.From, p.Key), title, fixBody(*w, res, p.Key, s.now().In(p.Location()), detail))
+ 	if err != nil {
+diff --git a/internal/board/store.go b/internal/board/store.go
+index 3424fc6..288ac69 100644
+--- a/internal/board/store.go
++++ b/internal/board/store.go
+@@ -1040,6 +1040,48 @@ func validText(text string, limit int) bool {
+ 	return strings.TrimSpace(text) != "" && len(text) <= limit && utf8.ValidString(text) && !strings.ContainsRune(text, 0)
+ }
+ 
++// textProblem says why text is not valid for a field with a limit in bytes,
++// or returns "" when it is.
++func textProblem(what, text string, limit int) string {
++	switch {
++	case strings.TrimSpace(text) == "":
++		return what + " is empty"
++	case len(text) > limit:
++		return fmt.Sprintf("%s is %d bytes; maximum is %d", what, len(text), limit)
++	case !utf8.ValidString(text):
++		return what + " is not valid UTF-8"
++	case strings.ContainsRune(text, 0):
++		return what + " contains a NUL character"
++	}
++	return ""
++}
++
++// titleProblem says why a request title is not valid, or returns "".
++func titleProblem(title string) string {
++	if n := utf8.RuneCountInString(title); n > maxTitle {
++		return fmt.Sprintf("request title is %d characters; maximum is %d", n, maxTitle)
++	}
++	if strings.ContainsAny(title, "\r\n") {
++		return "request title contains a line break"
++	}
++	return textProblem("request title", title, maxTitle*4)
++}
++
++// choiceProblem says why an agent choice is not valid.
++func choiceProblem(c Choice) string {
++	switch {
++	case c.Location != "" && c.Location != "local" && c.Location != "cloud":
++		return fmt.Sprintf("run location %q must be local or cloud", c.Location)
++	case c.Agent == "":
++		return "a model or effort needs an agent"
++	case !Agents[c.Agent]:
++		return fmt.Sprintf("unknown agent %q", c.Agent)
++	case c.Model != "" && !modelPattern.MatchString(c.Model):
++		return fmt.Sprintf("invalid model name %q", c.Model)
++	}
++	return fmt.Sprintf("invalid effort %q", c.Effort)
++}
++
+ // CreateRequest posts a request; its agent starts at once (FEN-332).
+ func (s Store) CreateRequest(project, author, title, body string) (Request, error) {
+ 	return s.CreateRequestWithAttachments(project, author, title, body, nil)
+@@ -1149,7 +1191,7 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		return Request{}, err
+ 	}
+ 	if !choice.Valid() {
+-		return Request{}, ErrInvalid
++		return Request{}, fmt.Errorf("%w: %s", ErrInvalid, choiceProblem(choice))
+ 	}
+ 	unlock, err := s.lock()
+ 	if err != nil {
+@@ -1165,8 +1207,15 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		if o.Attachments, err = s.validateAttachments(o.Attachments); err != nil {
+ 			return Request{}, err
+ 		}
+-		if (o.Author != "" && !validText(o.Author, 80)) || (o.Body != "" && !validText(o.Body, maxBody)) {
+-			return Request{}, ErrInvalid
++		if o.Author != "" {
++			if why := textProblem("origin author", o.Author, 80); why != "" {
++				return Request{}, fmt.Errorf("%w: %s", ErrInvalid, why)
++			}
++		}
++		if o.Body != "" {
++			if why := textProblem("origin body", o.Body, maxBody); why != "" {
++				return Request{}, fmt.Errorf("%w: %s", ErrInvalid, why)
++			}
+ 		}
+ 		if len(o.Attachments) == 0 {
+ 			o.Attachments = nil
+@@ -1178,9 +1227,16 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		return Request{}, err
+ 	}
+ 	title = strings.TrimSpace(title)
+-	if !validText(title, maxTitle*4) || utf8.RuneCountInString(title) > maxTitle || strings.ContainsAny(title, "\r\n") ||
+-		!validText(author, 80) || (body != "" && !validText(body, maxBody)) {
+-		return Request{}, ErrInvalid
++	if why := titleProblem(title); why != "" {
++		return Request{}, fmt.Errorf("%w: %s", ErrInvalid, why)
++	}
++	if why := textProblem("request author", author, 80); why != "" {
++		return Request{}, fmt.Errorf("%w: %s", ErrInvalid, why)
++	}
++	if body != "" {
++		if why := textProblem("request body", body, maxBody); why != "" {
++			return Request{}, fmt.Errorf("%w: %s", ErrInvalid, why)
++		}
+ 	}
+ 	if body == "" {
+ 		body = title
+@@ -1195,7 +1251,7 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		}
+ 		agent = choose(p, loads)
+ 		if agent != "" && !Agents[agent] {
+-			return Request{}, ErrInvalid
++			return Request{}, fmt.Errorf("%w: unknown agent %q", ErrInvalid, agent)
+ 		}
+ 		if choice.Model != "" && agent != choice.Agent {
+ 			return Request{}, &ChoiceError{fmt.Sprintf("this project sends threads to %s, which can't run %s's model %q", agent, choice.Agent, choice.Model)}
