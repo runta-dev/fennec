@@ -156,7 +156,7 @@ func sourceLanguage(path string, data []byte) error {
 					break
 				}
 				if kind != token.STRING && kind != token.CHAR && strings.IndexFunc(literal, localization.IsCJK) >= 0 {
-					failures = append(failures, fmt.Errorf("%s: non-English code/comment outside a Unicode fixture (found %q)", fset.Position(pos), cjkSnippet(literal)))
+					failures = append(failures, fmt.Errorf("%s: non-English code/comment outside a Unicode fixture (found %q); write it in English and keep Unicode only inside string literals of a file listed in fixtures in cmd/check-english/main.go", fset.Position(pos), cjkSnippet(literal)))
 				}
 			}
 			return errors.Join(failures...)
@@ -173,7 +173,7 @@ func sourceLanguage(path string, data []byte) error {
 					end = i + 2 + n + 2
 				}
 				if strings.IndexFunc(string(data[i:end]), localization.IsCJK) >= 0 {
-					failures = append(failures, fmt.Errorf("%s:%d: non-English fixture comment (found %q)", path, bytes.Count(data[:i], []byte{'\n'})+1, cjkSnippet(string(data[i:end]))))
+					failures = append(failures, fmt.Errorf("%s:%d: non-English fixture comment (found %q); comments stay English even in Unicode fixtures", path, bytes.Count(data[:i], []byte{'\n'})+1, cjkSnippet(string(data[i:end]))))
 				}
 				i = end - 1
 				continue
@@ -196,7 +196,7 @@ func sourceLanguage(path string, data []byte) error {
 			if data[i] >= utf8.RuneSelf {
 				r, n := utf8.DecodeRune(data[i:])
 				if localization.IsCJK(r) {
-					failures = append(failures, fmt.Errorf("%s:%d: non-English code/comment outside a Unicode fixture (found %q)", path, bytes.Count(data[:i], []byte{'\n'})+1, cjkSnippet(string(data[i:]))))
+					failures = append(failures, fmt.Errorf("%s:%d: non-English code/comment outside a Unicode fixture (found %q); write it in English and keep Unicode only inside string literals of a file listed in fixtures in cmd/check-english/main.go", path, bytes.Count(data[:i], []byte{'\n'})+1, cjkSnippet(string(data[i:]))))
 				}
 				i += n - 1
 			}
@@ -205,7 +205,7 @@ func sourceLanguage(path string, data []byte) error {
 	}
 	for index, line := range bytes.Split(data, []byte{'\n'}) {
 		if strings.IndexFunc(string(line), localization.IsCJK) >= 0 {
-			failures = append(failures, fmt.Errorf("%s:%d: move translated copy to the catalog or write source/documentation in English (found %q)", path, index+1, cjkSnippet(string(line))))
+			failures = append(failures, fmt.Errorf("%s:%d: move translated copy to native/macos/UI/translations.json under a stable English ID (dynamic WebView copy as [[i18n:ui.id]], static HTML as data-i18n, native as L10n.text), list a genuine multilingual test fixture in fixtures in cmd/check-english/main.go, or write source/documentation in English (found %q)", path, index+1, cjkSnippet(string(line))))
 		}
 	}
 	failures = append(failures, escapedCJKStrings(path, data)...)
@@ -226,7 +226,7 @@ func escapedCJKStrings(path string, data []byte) []error {
 			}
 			if (kind == token.STRING || kind == token.CHAR) && !strings.HasPrefix(literal, "`") {
 				if snip := escapedCJKInLiteral(literal); snip != "" {
-					failures = append(failures, fmt.Errorf("%s: move translated copy to the catalog or write source/documentation in English (found escaped %q)", fset.Position(pos), snip))
+					failures = append(failures, fmt.Errorf("%s: move translated copy to native/macos/UI/translations.json instead of hiding it in Unicode escapes, or write source/documentation in English (found escaped %q)", fset.Position(pos), snip))
 				}
 			}
 		}
@@ -277,7 +277,7 @@ func escapedCJKStrings(path string, data []byte) []error {
 			i++
 		}
 		if snip := escapedCJKInLiteral(string(data[start:min(i+1, len(data))])); snip != "" {
-			failures = append(failures, fmt.Errorf("%s:%d: move translated copy to the catalog or write source/documentation in English (found escaped %q)", path, bytes.Count(data[:start], []byte{'\n'})+1, snip))
+			failures = append(failures, fmt.Errorf("%s:%d: move translated copy to native/macos/UI/translations.json instead of hiding it in Unicode escapes, or write source/documentation in English (found escaped %q)", path, bytes.Count(data[:start], []byte{'\n'})+1, snip))
 		}
 	}
 	return failures
@@ -355,7 +355,7 @@ func references(path string, data []byte, c localization.Catalog) error {
 			for _, m := range desktopReferencePattern.FindAllStringSubmatch(line, -1) {
 				key := "desktop." + m[1]
 				if _, ok := c.Messages[key]; !ok {
-					return fmt.Errorf("%s: unknown localization key %s", path, key)
+					return fmt.Errorf("%s: unknown localization key %s; add it to native/macos/UI/translations.json with an en-US fallback", path, key)
 				}
 			}
 		}
@@ -377,7 +377,7 @@ func references(path string, data []byte, c localization.Catalog) error {
 	}
 	for _, key := range keys {
 		if _, ok := c.Messages[key]; !ok {
-			return fmt.Errorf("%s: unknown localization key %s", path, key)
+			return fmt.Errorf("%s: unknown localization key %s; add it to native/macos/UI/translations.json with an en-US fallback", path, key)
 		}
 	}
 	return nil
