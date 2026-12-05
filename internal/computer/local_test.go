@@ -41,6 +41,57 @@ func TestLocalBrowserBoundary(t *testing.T) {
 	}
 }
 
+// FEN-987: a cloud service older than /view-status answers it 404 for a live
+// screen; the bridge falls back to /status so the page does not end.
+func TestLocalViewStatusOlderService(t *testing.T) {
+	const DesktopAddress = "127.0.0.1:54321"
+	const live, gone = "0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"
+	for _, test := range []struct {
+		name    string
+		service http.HandlerFunc
+		id      string
+		status  int
+		body    string
+	}{
+		{"older service, live screen", func(writer http.ResponseWriter, request *http.Request) {
+			if request.URL.Path == "/status" && request.URL.Query().Get("id") == live {
+				io.WriteString(writer, `{"id":"`+live+`","state":"active"}`)
+				return
+			}
+			http.NotFound(writer, request)
+		}, live, 200, `{"state":"active"}`},
+		{"older service, ended screen", func(writer http.ResponseWriter, request *http.Request) {
+			if request.URL.Path == "/status" {
+				io.WriteString(writer, `{"state":"done"}`)
+				return
+			}
+			http.NotFound(writer, request)
+		}, live, 404, ""},
+		{"current service, unknown screen", func(writer http.ResponseWriter, request *http.Request) {
+			http.NotFound(writer, request)
+		}, gone, 404, ""},
+		{"current service, idle screen", func(writer http.ResponseWriter, request *http.Request) {
+			if request.URL.Path != "/view-status" {
+				t.Errorf("unexpected fallback to %s", request.URL.Path)
+			}
+			io.WriteString(writer, `{"state":"idle"}`)
+		}, live, 200, `{"state":"idle"}`},
+	} {
+		upstream := httptest.NewServer(test.service)
+		transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "tcp", strings.TrimPrefix(upstream.URL, "http://"))
+		}}
+		request := httptest.NewRequest("GET", "http://"+DesktopAddress+"/test-token/view-status?id="+test.id, nil)
+		request.Host = DesktopAddress
+		response := httptest.NewRecorder()
+		localHandler(transport, DesktopAddress, "test-token").ServeHTTP(response, request)
+		upstream.Close()
+		if response.Code != test.status || (test.body != "" && strings.TrimSpace(response.Body.String()) != test.body) {
+			t.Fatalf("%s: got %d %q, want %d %q", test.name, response.Code, response.Body.String(), test.status, test.body)
+		}
+	}
+}
+
 func startLocalUser(t *testing.T, home, identity string) (string, func()) {
 	t.Helper()
 	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -89,7 +91,11 @@ func localHandler(transport http.RoundTripper, address, token string) http.Handl
 			http.Error(writer, "method not allowed", 405)
 			return
 		}
-		if (request.URL.Path == "/vnc" || request.URL.Path == "/view-status") && validID.MatchString(request.URL.Query().Get("id")) {
+		if request.URL.Path == "/view-status" && validID.MatchString(request.URL.Query().Get("id")) {
+			viewStatus(writer, request, transport)
+			return
+		}
+		if request.URL.Path == "/vnc" && validID.MatchString(request.URL.Query().Get("id")) {
 			proxy.ServeHTTP(writer, request)
 			return
 		}
@@ -111,4 +117,47 @@ func localHandler(transport http.RoundTripper, address, token string) http.Handl
 		}
 		writer.Write(data)
 	})
+}
+
+// viewStatus answers the page's /view-status for screen id. FEN-987: a
+// cloud browser service started before /view-status existed (64fe6aeb)
+// keeps running across terminal upgrades and answers it 404 even for a
+// live screen; the page reads 404 as "ended" and leaves an empty box. Such
+// a service still answers /status for its screens, so ask that before
+// passing the 404 on. A current service has no record on either path for
+// an unknown screen, so its 404 still ends the page.
+func viewStatus(writer http.ResponseWriter, request *http.Request, transport http.RoundTripper) {
+	id := request.URL.Query().Get("id")
+	client := &http.Client{Transport: transport}
+	get := func(path string) (int, []byte, error) {
+		outbound, err := http.NewRequestWithContext(request.Context(), "GET", "http://computer.fennec"+path+"?id="+id, nil)
+		if err != nil {
+			return 0, nil, err
+		}
+		response, err := client.Do(outbound)
+		if err != nil {
+			return 0, nil, err
+		}
+		defer response.Body.Close()
+		body, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+		return response.StatusCode, body, err
+	}
+	status, body, err := get("/view-status")
+	if err != nil {
+		http.Error(writer, "unavailable", 503)
+		return
+	}
+	if status == http.StatusNotFound {
+		var record struct {
+			State string `json:"state"`
+		}
+		if legacy, legacyBody, err := get("/status"); err == nil && legacy == http.StatusOK && json.Unmarshal(legacyBody, &record) == nil && record.State == "active" {
+			status, body = http.StatusOK, []byte(`{"state":"active"}`+"\n")
+		}
+	}
+	if status == http.StatusOK {
+		writer.Header().Set("Content-Type", "application/json")
+	}
+	writer.WriteHeader(status)
+	writer.Write(body)
 }
