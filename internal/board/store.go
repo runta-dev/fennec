@@ -1014,6 +1014,7 @@ func (s Store) Requests(project string) ([]Summary, error) {
 		}
 		list = append(list, sum)
 	}
+	s.saveDigest(project)
 	sortRequests(list)
 	return list, nil
 }

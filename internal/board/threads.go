@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -43,20 +44,45 @@ func (s Store) MirrorThreads(project string) error {
 	// rendering every thread (~0.5% of a core on the idle Mac). Requests and
 	// their references come from caches by file identity, and a thread whose
 	// request and links are unchanged is neither rendered nor compared.
-	requests, keys, err := s.mirrorRequests(project)
+	requests, keys, err := s.graphRequests(project)
 	if err != nil {
 		return err
 	}
-	all := edgesWith(p, requests, func(n int, r Request) []found { return s.cachedMentions(project, p, n, r, keys[n]) })
+	defer s.saveDigest(project)
+	all := edgesWith(p, requests, s.mentionsOf(project, p, keys))
 	dir := s.threadsDir(project)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
 	// What is there now, so a thread file removed by hand is written again.
-	present := map[string]bool{}
+	present := map[string]fs.DirEntry{}
 	if entries, err := os.ReadDir(dir); err == nil {
 		for _, entry := range entries {
-			present[entry.Name()] = true
+			present[entry.Name()] = entry
+		}
+	}
+	// upToDate: the file holds what version renders, as this process wrote
+	// it or, in a new process, as the digest records it was written (by any
+	// process) and the file is unchanged since.
+	upToDate := func(name, path, version string) bool {
+		entry, ok := present[name]
+		if !ok {
+			return false
+		}
+		if v, ok := mirrored.Load(path); ok && v.(string) == version {
+			return true
+		}
+		info, err := entry.Info()
+		if err != nil || !s.mirroredOnDisk(project, name, version, keyOf(info)) {
+			return false
+		}
+		mirrored.Store(path, version)
+		return true
+	}
+	written := func(name, path, version string) {
+		mirrored.Store(path, version)
+		if key, err := statKey(path); err == nil {
+			s.recordMirror(project, name, version, key)
 		}
 	}
 	keep := map[string]bool{"INDEX.md": true}
@@ -71,25 +97,30 @@ func (s Store) MirrorThreads(project string) error {
 		path := filepath.Join(dir, name)
 		related := relatedFor(r.Number, requests, all)
 		version := threadVersion(p, keys[r.Number], related)
-		if v, ok := mirrored.Load(path); ok && v.(string) == version && present[name] {
+		if upToDate(name, path, version) {
 			continue
 		}
-		if err := writeIfChanged(path, []byte(threadMarkdown(p, r, related))); err != nil {
+		full, err := s.sharedRequestAt(s.requestPath(project, r.Number), keys[r.Number])
+		if err != nil {
+			continue
+		}
+		if err := writeIfChanged(path, []byte(threadMarkdown(p, full, related))); err != nil {
 			return err
 		}
-		mirrored.Store(path, version)
+		written(name, path, version)
 	}
 	indexPath := filepath.Join(dir, "INDEX.md")
-	if v, ok := mirrored.Load(indexPath); !ok || v.(string) != index.String() || !present["INDEX.md"] {
+	if !upToDate("INDEX.md", indexPath, index.String()) {
 		if err := writeIfChanged(indexPath, []byte(index.String())); err != nil {
 			return err
 		}
-		mirrored.Store(indexPath, index.String())
+		written("INDEX.md", indexPath, index.String())
 	}
 	for name := range present {
 		if !keep[name] && strings.HasSuffix(name, ".md") {
 			os.Remove(filepath.Join(dir, name))
 			mirrored.Delete(filepath.Join(dir, name))
+			s.forgetMirror(project, name)
 		}
 	}
 	return nil
@@ -188,9 +219,11 @@ func threadVersion(p Project, key fileKey, related []Related) string {
 	return b.String()
 }
 
-// mirrorRequests is every live request of a project through the
-// full-request cache, with each request file's version. Read only.
-func (s Store) mirrorRequests(project string) (map[int]Request, map[int]fileKey, error) {
+// graphRequests is every live request of a project as the link graph and
+// the mirror's index read it (number, title, status and links; no
+// messages), from the summary cache, with each request file's version.
+// Read only: the requests share their slices with the cache.
+func (s Store) graphRequests(project string) (map[int]Request, map[int]fileKey, error) {
 	entries, err := s.requestEntries(project)
 	if err != nil {
 		return nil, nil, err
@@ -198,12 +231,8 @@ func (s Store) mirrorRequests(project string) (map[int]Request, map[int]fileKey,
 	requests := make(map[int]Request, len(entries))
 	keys := make(map[int]fileKey, len(entries))
 	for _, c := range entries {
-		r, err := s.sharedRequestAt(s.requestPath(project, c.sum.Number), c.key)
-		if err != nil {
-			continue
-		}
-		requests[r.Number] = r
-		keys[r.Number] = c.key
+		requests[c.head.Number] = Request{Number: c.head.Number, Title: c.head.Title, Status: c.head.Status, Links: c.head.Links}
+		keys[c.head.Number] = c.key
 	}
 	return requests, keys, nil
 }
@@ -216,19 +245,40 @@ type cachedMentionList struct {
 
 var mentionLists sync.Map // request path -> cachedMentionList
 
-// cachedMentions is scanMentions, kept per request file version.
-func (s Store) cachedMentions(project string, p Project, n int, r Request, key fileKey) []found {
+// mentionsOf is edgesWith's scan over graphRequests: each request's
+// references, kept per request file version.
+func (s Store) mentionsOf(project string, p Project, keys map[int]fileKey) func(int, Request) []found {
+	return func(n int, _ Request) []found { return s.cachedMentions(project, p, n, keys[n]) }
+}
+
+// cachedMentions is scanMentions of request n, kept per request file
+// version key, in memory and in the project's digest; the request is read
+// only when neither has it.
+func (s Store) cachedMentions(project string, p Project, n int, key fileKey) []found {
 	path := s.requestPath(project, n)
-	if v, ok := mentionLists.Load(path); ok && key != (fileKey{}) {
+	if key == (fileKey{}) {
+		r, err := s.sharedRequest(project, n)
+		if err != nil {
+			return nil
+		}
+		return scanMentions(p, r)
+	}
+	if v, ok := mentionLists.Load(path); ok {
 		c := v.(cachedMentionList)
 		if c.key == key && c.project == p.Key {
 			return cloneFound(c.found)
 		}
 	}
-	list := scanMentions(p, r)
-	if key != (fileKey{}) {
-		mentionLists.Store(path, cachedMentionList{key: key, project: p.Key, found: list})
+	list, ok := s.digestMentions(project, n, key, p.Key)
+	if !ok {
+		r, err := s.sharedRequestAt(path, key)
+		if err != nil {
+			return nil
+		}
+		list = scanMentions(p, r)
+		s.recordMentions(project, n, key, p.Key, list)
 	}
+	mentionLists.Store(path, cachedMentionList{key: key, project: p.Key, found: list})
 	return cloneFound(list)
 }
 

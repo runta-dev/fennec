@@ -63,6 +63,7 @@ type ThreadItem struct {
 }
 
 func AgentCommand(home string, args []string, in io.Reader, out io.Writer) error {
+	digestWrites.Store(true)
 	s := Store{Home: home, Role: "cloud", FormSecrets: ConfiguredFormSecrets()}
 	// thread help [topic]: formats read on demand (FEN-857, FEN-862).
 	if len(args) >= 1 && len(args) <= 2 && args[0] == "help" {
