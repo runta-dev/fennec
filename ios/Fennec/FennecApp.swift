@@ -58,6 +58,7 @@ struct FennecApp: App {
             .environment(app)
             .environment(app.auth)
             .environment(app.store)
+            .environment(app.projectStore)
             .tint(Theme.fg)
             .environment(\.locale, Locale(identifier: L10n.language))
             .onChange(of: scenePhase) { _, phase in

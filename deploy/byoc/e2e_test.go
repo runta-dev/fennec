@@ -459,7 +459,7 @@ func TestEndToEnd(t *testing.T) {
 		release()
 		h.waitReady(5 * time.Minute)
 		if err := inContainer(`test -x "$HOME/.local/fennec/agents/bin/codex" && test -e "$HOME/.local/bin/codex"`); err != nil {
-			t.Fatal("preparation did not reinstall codex after the lock was released")
+			t.Fatalf("preparation did not reinstall codex after the lock was released:\n%s", h.daemonLog())
 		}
 	})
 

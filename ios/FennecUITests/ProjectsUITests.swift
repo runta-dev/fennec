@@ -143,7 +143,7 @@ final class ProjectsUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["-homeMode", "sessions", "-PreviewSignedIn", "YES", "-RuntaEnvironment", "production", "-appLanguage", "en-US"]
         app.launch()
-        let session = app.descendants(matching: .any)["session-s1"].firstMatch
+        let session = app.descendants(matching: .any)["session-s3"].firstMatch
         XCTAssertTrue(session.waitForExistence(timeout: 10), "home does not list live sessions")
         XCTAssertFalse(app.descendants(matching: .any)["request-117"].firstMatch.exists, "the sessions home lists requests")
         XCTAssertTrue(app.descendants(matching: .any)["home-title"].firstMatch.exists)
