@@ -252,9 +252,8 @@ struct ProjectsView: View {
     }
 
     /// Bottom bar within thumb reach (FEN-184): one + button. Tapping it
-    /// lists the agents ready on the cloud computer (FEN-110, FEN-73), the
-    /// last one picked checked; picking one opens its blank page and is
-    /// remembered for this project (FEN-285).
+    /// lists the agents ready on the cloud computer (FEN-110, FEN-73), each
+    /// with its own mark and none checked; picking one opens its blank page.
     private var bottomBar: some View {
         HStack {
             Spacer(minLength: 0)
@@ -265,8 +264,7 @@ struct ProjectsView: View {
                         pickAgent(agent)
                         if let project = projectStore.selected { path.append(.newRequest(project.id, agent)) }
                     } label: {
-                        if agent == currentAgent { Label(agent.displayName, systemImage: "checkmark") }
-                        else { Label { Text(agent.displayName) } icon: { AgentIcon(agent: agent, size: 20) } }
+                        Label { Text(agent.displayName) } icon: { AgentIcon(agent: agent, size: 20) }
                     }
                     .accessibilityIdentifier("new-request-agent-\(agent.rawValue)")
                 }
