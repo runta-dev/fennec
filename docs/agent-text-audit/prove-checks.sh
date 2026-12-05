@@ -52,6 +52,22 @@ run "a fourth permission preset"
 sed -i '0,/^import (/s//import (\n\t"os\/exec"/' internal/guardian/guardian.go
 run "auto-review shelling out from internal/guardian"
 
+printf '\n## fix commit without a regression check\n'
+printf '// probe\n' >> internal/board/fix.go
+git -c commit.gpgsign=false -c core.hooksPath=/dev/null -c user.name=probe -c user.email=probe@localhost commit -qam 'fix(board): probe'
+printf '$ AGENT_RULES_COMMITS=HEAD~1..HEAD make check-agent-rules\n'
+AGENT_RULES_COMMITS=HEAD~1..HEAD go run ./cmd/check-agent-rules 2>&1 | sed 's/^/  /'
+git reset -q --hard HEAD~1
+
+printf '\n## Chinese literal outside and inside a Go test (check-english)\n'
+printf 'package board\n\nvar probe = "\345\267\241\346\243\200"\n' > internal/board/zz_probe.go
+printf '$ make check-english (internal/board/zz_probe.go)\n'
+go run ./cmd/check-english 2>&1 | sed 's/^/  /' | cut -c1-200
+mv internal/board/zz_probe.go internal/board/zz_probe_test.go
+printf '$ make check-english (internal/board/zz_probe_test.go)\n'
+go run ./cmd/check-english 2>&1 | sed 's/^/  /'
+rm -f internal/board/zz_probe_test.go
+
 printf '\n## Magpie argv (internal/setup)\n'
 sed -i 's|magpie " + shellQuote(id) + " model " + shellQuote(selected) + "\\nfi|magpie " + shellQuote(id) + " " + shellQuote(selected) + "\\nfi|' internal/setup/gateway.go
 printf '$ go test ./internal/setup -run TestGatewayRouteWritesNameTheModelField (model field dropped)\n'
