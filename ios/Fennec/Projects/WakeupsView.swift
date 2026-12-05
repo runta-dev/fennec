@@ -643,11 +643,31 @@ struct WakeupsView: View {
         return Calendar.current.isDateInToday(d)
     }
 
+    private func monthDayFormatter(language: String = L10n.language) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: language)
+        if language == "zh-CN" {
+            f.dateFormat = "M月d日"
+        } else {
+            f.setLocalizedDateFormatFromTemplate("MMMd")
+        }
+        return f
+    }
+
+    private func monthYearFormatter(language: String = L10n.language) -> DateFormatter {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: language)
+        if language == "zh-CN" {
+            f.dateFormat = "yyyy年M月"
+        } else {
+            f.setLocalizedDateFormatFromTemplate("yyyyMMMM")
+        }
+        return f
+    }
+
     private func shortMonthDay(_ ymd: String) -> String {
         guard let d = parseDay(ymd) else { return ymd }
-        let f = DateFormatter()
-        f.dateFormat = "MMM d"
-        return f.string(from: d)
+        return monthDayFormatter().string(from: d)
     }
 
     private func parseRFC3339(_ raw: String) -> Date? {
@@ -661,8 +681,7 @@ struct WakeupsView: View {
 
     private func groupByMonth(_ events: [WakeRecord]) -> [(label: String, events: [WakeRecord])] {
         var groups: [(label: String, events: [WakeRecord])] = []
-        let f = DateFormatter()
-        f.dateFormat = "MMMM yyyy"
+        let f = monthYearFormatter()
         for ev in events {
             let label = parseRFC3339(ev.at).map { f.string(from: $0) } ?? ""
             if let last = groups.last, last.label == label {
@@ -702,8 +721,6 @@ struct WakeupsView: View {
         if secs < 14 * 86400 {
             return L10n.text("desktop.ago_days", values: ["n": String(secs / 86400)])
         }
-        let f = DateFormatter()
-        f.dateFormat = "MMM d"
-        return f.string(from: d)
+        return monthDayFormatter().string(from: d)
     }
 }
