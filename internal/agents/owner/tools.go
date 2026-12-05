@@ -295,7 +295,7 @@ func personIDs(messages []board.MainMessage) []int {
 var toolList = []map[string]any{
 	{
 		"name":        "form",
-		"description": "Ask via inline form: kind=decision (approval), task (manual step: done/cannot), or form (fields, optional stepwise). Optional number routes reply to a thread. Never request credentials or payment data.",
+		"description": "Inline form; see Tools policy. Optional number routes reply to a thread.",
 		"inputSchema": map[string]any{
 			"type": "object", "required": []string{"question", "form"}, "additionalProperties": false,
 			"properties": map[string]any{
@@ -319,7 +319,7 @@ var toolList = []map[string]any{
 	},
 	{
 		"name":        "finish",
-		"description": "End turn explicitly without another model call. Put last in final action batch when no results need inspection; errors or refused review buttons cancel it.",
+		"description": "End turn without another model call; see Tools policy for batching and refusals.",
 		"inputSchema": map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 	},
 	{
@@ -344,7 +344,7 @@ var toolList = []map[string]any{
 				"images":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Channel/request image or file IDs."},
 				"attachments": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Channel/request file or image IDs."},
 				"previews":    previewSchema(),
-				"notify":      map[string]any{"type": "boolean", "description": "Sound alert (default false); true only for new human action/review/decision or answering a new human message."},
+				"notify":      map[string]any{"type": "boolean", "description": "Sound alert (default false); see Tools policy."},
 			},
 			"required":             []string{},
 			"additionalProperties": false,

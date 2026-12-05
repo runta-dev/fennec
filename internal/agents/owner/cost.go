@@ -150,11 +150,7 @@ type ReuseConfig struct {
 const (
 	defaultCacheTTL = time.Hour
 	defaultMargin   = 2 * time.Minute
-	// FEN-604/FEN-959: after FEN-525's explicit finish cut calls per turn to ~2,
-	// BreakEven C* rose past 200k and reused sessions drifted high. With the
-	// leaner prefix/dynamic baseline (~30k fresh), capping reuse at 55k keeps
-	// high reuse (~25k headroom) while keeping mean prompt tokens under 100k.
-	defaultMaxContext = 55_000
+	defaultMaxContext = 40_000
 )
 
 // ReuseConfigFromEnv reads FENNEC_OWNER_REUSE (off), FENNEC_OWNER_CACHE_TTL
