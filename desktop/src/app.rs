@@ -40,7 +40,6 @@ mod segment_slide;
 pub(crate) mod screen_motion;
 mod summary_panel;
 mod request_list;
-mod ingestions;
 mod wakeups;
 mod main_composer;
 mod nav_history;
@@ -157,7 +156,6 @@ pub struct FennecWindow {
     deleted_projects: std::collections::HashSet<String>,
     pub(crate) requests: HashMap<String, Vec<Request>>,
     /// FEN-398: lists whose first read failed (`"requests:<project>"`,
-    /// `"ingestions:<project>"`, `"ingestion:<project>/<name>"`,
     /// `"agenda:<project>"`, usage). FEN-764: they keep the skeleton, and
     /// show `skeleton::failed` only once the reads have kept failing for
     /// `skeleton::FAILED_AFTER` (`Failures::shown`; `read_failed` redraws
@@ -193,15 +191,11 @@ pub struct FennecWindow {
     local_state: local_state::Saved,
     /// FEN-296: the tab shown in the column beside a channel (saved).
     side_tab: local_state::SideTab,
-    /// FEN-334: each project's Ingestions feed, as last polled.
-    ingestion_feeds: HashMap<String, board::IngestionFeed>,
     /// FEN-926: each project's Wakeups feed (heatmap + lazy-loaded timeline).
     wakeups_feeds: HashMap<String, board::WakeupsFeed>,
     wakeups_loading_more: HashSet<String>,
     wakeups_errors: HashMap<String, String>,
     wakeups_expanded: HashSet<String>,
-    routine_builtins_project: Option<String>,
-    routine_archived_open: HashSet<String>,
     /// FEN-619: whether the sidebar's Archived projects list is expanded.
     archived_projects_open: bool,
     /// FEN-470: each project's agenda as last read.
@@ -209,15 +203,6 @@ pub struct FennecWindow {
     /// FEN-482 (#786): per project, the agenda's top-level items opened to
     /// show their sub-items (`agenda::fold_key`); saved.
     agenda_open: std::collections::BTreeMap<String, std::collections::BTreeSet<String>>,
-    /// FEN-334: an ingestion's modal (Overview / Events / Health).
-    ingestion_modal: Option<ingestions::IngestionModal>,
-    /// FEN-689: a login asked for from a routine's connection status.
-    /// FEN-410: watchers that just acted ("<project>/<name>" → when): their
-    /// cards light up for `motion_layer::FLASH`.
-    watcher_flash: HashMap<String, std::time::Instant>,
-    /// FEN-334: when the Ingestions tab was picked (and whether its list was
-    /// already there), until the list is read: for the timing log.
-    ingestions_opened: Option<(std::time::Instant, bool)>,
     /// FEN-318: the project details panel is closed (its × button).
     side_hidden: bool,
     /// FEN-318: the sidebar shows its search field (focused or holding a
@@ -456,19 +441,13 @@ impl FennecWindow {
             status_override: HashMap::new(),
             local_state: Default::default(),
             side_tab: Default::default(),
-            ingestion_feeds: HashMap::new(),
             wakeups_feeds: HashMap::new(),
             wakeups_loading_more: HashSet::new(),
             wakeups_errors: HashMap::new(),
             wakeups_expanded: HashSet::new(),
-            routine_builtins_project: None,
-            routine_archived_open: HashSet::new(),
             archived_projects_open: false,
             agenda: HashMap::new(),
             agenda_open: Default::default(),
-            ingestion_modal: None,
-            watcher_flash: HashMap::new(),
-            ingestions_opened: None,
             side_hidden: false,
             search_shown: Default::default(),
             search_pick: 0,
@@ -911,29 +890,6 @@ impl FennecWindow {
                     cx.notify();
                 }
             }
-            // FEN-410: that watcher's card lights up as if it just acted.
-            (Some("watcher-flash"), Some(name), _) => {
-                if let Some(project) = self.project_id() {
-                    self.watcher_flash.insert(format!("{project}/{name}"), std::time::Instant::now());
-                    cx.notify();
-                }
-            }
-            // FEN-334: an ingestion's modal on a tab:
-            // ingestion:<name>[:events|events-all|health]. FEN-388: health is
-            // the Overview with Advanced open; events-all shows routine rows.
-            (Some("ingestion"), Some(name), tab) => {
-                if let Some(project) = self.project_id() {
-                    self.open_ingestion(project, name.into(), window, cx);
-                    if let Some(m) = self.ingestion_modal.as_mut() {
-                        m.tab = match tab {
-                            Some("events" | "events-all") => ingestions::IngestionTab::Events,
-                            _ => ingestions::IngestionTab::Overview,
-                        };
-                        m.advanced = tab == Some("health");
-                        m.show_all = tab == Some("events-all");
-                    }
-                }
-            }
             // FEN-296: a tab of the column beside the channel.
             (Some("side-tab"), Some(which), _) => {
                 self.side_tab = match which {
@@ -947,13 +903,6 @@ impl FennecWindow {
                     SideTab::Agenda => self.agenda_tab_opened(cx),
                     SideTab::Usage => self.usage_tab_opened(cx),
                     SideTab::Sessions => self.sessions_tab_opened(cx),
-                }
-                if which == "builtins" {
-                    self.routine_builtins_project = self.channel_project().map(str::to_owned);
-                } else if which == "archived" {
-                    if let Some(project) = self.channel_project().map(str::to_owned) {
-                        self.routine_archived_open.insert(project);
-                    }
                 }
             }
             (Some("side-scroll"), Some(offset), _) if crate::preview::active() || crate::shot::background() => {
@@ -1564,7 +1513,6 @@ impl FennecWindow {
             crate::interaction::action(operation, project, cached);
         }
         self.close_session_modal(window, cx);
-        self.ingestion_modal = None;
         self.close_others = None;
         self.prefix = false;
         self.layout.intent += 1;
@@ -3431,7 +3379,6 @@ impl Render for FennecWindow {
         self.restore_viewer_focus(window, cx);
         let image_viewer = self.image_viewer_view(window, cx);
         let session_modal = self.session_modal_view(window, cx);
-        let ingestion_modal = self.ingestion_modal_view(cx);
         let archive = self.archive_dialog(cx);
         let leaving = self.leaving_views(window, cx);
         let root = h_flex()
@@ -3544,10 +3491,6 @@ impl Render for FennecWindow {
                     cx.notify();
                     return;
                 }
-                if k.key == "escape" && this.close_ingestion_modal(cx) {
-                    cx.stop_propagation();
-                    return;
-                }
                 if this.new_project.is_some() && k.key == "escape" {
                     this.close_new_project(cx);
                     return;
@@ -3647,7 +3590,6 @@ impl Render for FennecWindow {
             .when_some(context_menu, |d, m| d.child(m))
             .when_some(dialog, |d, m| d.child(m))
             .when_some(session_modal, |d, m| d.child(m))
-            .when_some(ingestion_modal, |d, m| d.child(m))
             .when_some(archive, |d, m| d.child(m))
             .when_some(image_viewer, |d, m| d.child(m))
             .when(self.prefix, |d| {

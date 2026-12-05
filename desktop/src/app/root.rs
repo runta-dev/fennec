@@ -85,7 +85,6 @@ impl FennecWindow {
             || self.leaving.iter().any(|leaving| leaving.covers_inline_computers())
             || self.new_project.is_some()
             || self.session_modal.is_some()
-            || self.ingestion_modal.is_some()
             || self.archive.is_some()
             || self.image_viewer.is_some()
     }
@@ -95,7 +94,6 @@ impl FennecWindow {
     /// rebuild the channel underneath.
     pub(crate) fn channel_covered(&self) -> bool {
         self.session_modal.is_some()
-            || self.ingestion_modal.is_some()
             || self.image_viewer.is_some()
     }
 

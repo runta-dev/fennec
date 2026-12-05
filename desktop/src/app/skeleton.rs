@@ -1,9 +1,8 @@
 //! FEN-398: what a list or page shows until its first read comes in: gray
 //! bars where its rows will be, in the rows' own geometry (same heights,
 //! paddings, icon circles), breathing. One component for all of them: the
-//! Sessions and Ingestions lists beside the channel, the session modal's
-//! Overview and the ingestion modal's tabs (it started on FEN-215's
-//! Knowledge page, since removed by FEN-916).
+//! Sessions list beside the channel and the session modal's Overview (it
+//! started on FEN-215's Knowledge page, since removed by FEN-916).
 //!
 //! Rules (FEN-215's): only before the first read, so a refresh keeps what is
 //! shown and never flashes back to bars. FEN-764: a first read that fails
@@ -272,27 +271,6 @@ pub(crate) fn sessions() -> Div {
     v_flex().w_full().child(group(0, 2)).child(group(2, 3))
 }
 
-/// The Ingestions ("Watchers", FEN-410) list beside the channel.
-pub(crate) fn ingestions() -> Div {
-    // FEN-445: the watcher rows' shape: an icon in the 16 px slot, centred
-    // on the title and its one-line description.
-    v_flex().children((0..3).map(|i| {
-        h_flex()
-            .px(px(11.0))
-            .py(px(7.0))
-            .gap(px(8.0))
-            .child(h_flex().w(px(16.0)).flex_none().justify_center().child(dot(16.0)))
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .gap(px(1.0))
-                    .child(h_flex().h(px(20.0)).child(line(13.5, relative(WIDTHS[i] * 0.5))))
-                    .child(line(12.0, relative(WIDTHS[i + 1] * 0.8))),
-            )
-    }))
-}
-
 /// A labelled block of text: the label, then `lines` lines of `font` px
 /// text (the last one shorter).
 pub(crate) fn section(font: f32, lines: usize, seed: usize) -> Div {
@@ -342,35 +320,4 @@ pub(crate) fn session_conversation() -> AnyElement {
         .child(message(false, 1, 0.3, 0))
         .child(message(true, 3, 0.62, 0))
         .into_any_element()
-}
-
-/// A text page of labelled sections (the ingestion modal's Overview and
-/// Health tabs).
-pub(crate) fn sections() -> Div {
-    v_flex().gap(px(18.0)).child(section(13.0, 2, 0)).child(section(13.0, 2, 1)).child(section(13.0, 4, 0))
-}
-
-/// A table on `f_card`: a 30 px header and `rows` 34 px rows, with fixed
-/// columns of the given widths (`None` = the flexible one).
-pub(crate) fn table(columns: &[Option<f32>], gap: f32, rows: usize) -> Div {
-    let row = |height: f32, font: f32, i: usize| {
-        h_flex().h(px(height)).px(px(12.0)).gap(px(gap)).children(columns.iter().enumerate().map(move |(col, w)| {
-            let fill = match col {
-                1 => 0.7,
-                _ if w.is_none() => WIDTHS[i % WIDTHS.len()],
-                _ => 0.55 + 0.1 * ((i + col) % 3) as f32,
-            };
-            let cell = match w {
-                Some(w) => div().w(px(*w)).flex_none(),
-                None => div().flex_1().min_w_0(),
-            };
-            cell.child(line(font, relative(fill))).into_any_element()
-        }))
-    };
-    v_flex()
-        .rounded(px(10.0))
-        .overflow_hidden()
-        .bg(c("f_card"))
-        .child(row(30.0, 11.5, 0).sep_b())
-        .children((0..rows).map(|i| row(34.0, 12.5, i + 1)))
 }
