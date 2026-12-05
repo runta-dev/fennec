@@ -119,8 +119,9 @@ journal in the new layout and writes the digest.
 
   Add `-drop-digest` for the no-digest case, and generate a fixture with
   `-old-layout` for the first command after an upgrade.
-- **Environment:** client and server are the same Linux VM, a Cursor cloud
-  agent VM; provider, region and zone are unknown. It has 4 vCPU (Intel
+- **Environment:** client and server are the same Linux VM, a hosted
+  development VM; provider, region and zone are unknown, and its hostname is
+  not recorded. It has 4 vCPU (Intel
   Xeon), 16 GB RAM and ext4 on a virtio disk, runs kernel 6.18.66+, and the
   builds use Go 1.26.0. Fixture files were in the page cache. There is no
   network in the path.

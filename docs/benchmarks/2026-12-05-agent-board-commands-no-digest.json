@@ -1,6 +1,5 @@
 {
   "environment": {
-    "host": "cursor",
     "kernel": "6.18.66+",
     "cpu": "Intel(R) Xeon(R) Processor",
     "cpus": 4,

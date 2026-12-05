@@ -63,7 +63,6 @@ type summary struct {
 }
 
 type environment struct {
-	Host        string `json:"host"`
 	Kernel      string `json:"kernel"`
 	CPU         string `json:"cpu"`
 	CPUs        int    `json:"cpus"`
@@ -177,7 +176,7 @@ func run(args []string) error {
 	}
 	rep := report{Fixture: info, Builds: builds, Rounds: *rounds, DropDigest: *dropDigest}
 	rep.Environment = environment{
-		Host: hostname(), Kernel: readTrim("/proc/sys/kernel/osrelease"), CPU: cpuModel(), CPUs: runtime.NumCPU(),
+		Kernel: readTrim("/proc/sys/kernel/osrelease"), CPU: cpuModel(), CPUs: runtime.NumCPU(),
 		GoVersion: runtime.Version(), LoadBefore: readTrim("/proc/loadavg"), StartedUTC: time.Now().UTC().Format(time.RFC3339),
 		Boundary: "fork/exec of the build until it exits (wall clock), one fresh process per command, on a fresh copy of the fixture whose files are in the page cache; copying and verification are outside the timed window",
 		Client:   "cloud-local: the build, its board and this harness on the same machine; no network",
@@ -506,11 +505,6 @@ func fileSHA256(path string) (string, error) {
 func readTrim(path string) string {
 	data, _ := os.ReadFile(path)
 	return strings.TrimSpace(string(data))
-}
-
-func hostname() string {
-	h, _ := os.Hostname()
-	return h
 }
 
 func cpuModel() string {
