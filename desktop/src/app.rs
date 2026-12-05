@@ -614,6 +614,9 @@ impl FennecWindow {
         use crate::project_settings::Tab;
         let mut parts = what.splitn(3, ':');
         match (parts.next(), parts.next(), parts.next()) {
+            (Some("notification-sound"), _, _) if crate::preview::active() => {
+                crate::sound::play("notification-acceptance", 1, std::time::Instant::now());
+            }
             (Some("measure-interaction"), Some(operation @ ("open" | "switch" | "open_first")), Some(id))
                 if crate::shot::background() => {
                 let cached = self.main.project.as_deref() == Some(id) && self.main.loaded

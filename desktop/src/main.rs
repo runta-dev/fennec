@@ -222,6 +222,7 @@ fn main() {
     // `claude`, `codex`, ... to the cloud computer like any other shell.
     dispatch_env::clear();
     tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_env("FENNEC_DESKTOP_LOG")
                 .unwrap_or_else(|_| "warn,fennec_desktop=info".into()),

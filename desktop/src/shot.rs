@@ -20,6 +20,7 @@
 //! `other-menu:<session name>[:<x>,<y>]` (FEN-749: a sidebar Sessions row's
 //! menu at the point), `new-session-menu[:<x>,<y>]` (FEN-749: the Sessions +'s menu),
 //! `main-reply:<id>` (FEN-366: Reply on that channel message, its quote above
+//! `notification-sound` triggers the production sound path in preview mode.
 //! the box), `main-menu:<id>[:<x>,<y>]` (that message's menu at the point),
 //! `compose:<text>` (FEN-428: the channel's draft, `\n` for new lines; preview
 //! only), `grow-at:<t>` (FEN-428: the composer's last height change held at

@@ -1,4 +1,5 @@
 import AppKit
+import UserNotifications
 
 // The desktop window (docs/desktop-app.md) is its own native program,
 // Contents/MacOS/fennec-desktop (desktop/: GPUI with herdr-app's terminal core).
@@ -10,6 +11,7 @@ final class DesktopWindow: NSObject {
     var openPanel: () -> Void = {}
     var refreshSessions: () -> Void = {}
     private var process: Process?
+    private var soundBridge: DesktopSoundBridge?
 
     init(control: ControlClient, fen: @escaping () -> URL) {
         self.control = control
@@ -46,15 +48,28 @@ final class DesktopWindow: NSObject {
         // This Mac's own herdr-core (bundled, an isolated instance) for local shell tabs.
         environment["FENNEC_LOCAL_HC"] = contents.appendingPathComponent("Resources/fennec-hc-local").path
         environment["FENNEC_LANGUAGE"] = Locale.preferredLanguages.first ?? "en-US"
+        environment["FENNEC_DESKTOP_SOUND_BRIDGE"] = "1"
+        let soundBridge = DesktopSoundBridge()
+        process.standardInput = soundBridge.input
+        process.standardOutput = soundBridge.output
         process.environment = environment
         process.terminationHandler = { [weak self] ended in
-            DispatchQueue.main.async { if self?.process === ended { self?.process = nil } }
+            DispatchQueue.main.async {
+                soundBridge.close()
+                if self?.process === ended {
+                    self?.process = nil
+                    self?.soundBridge = nil
+                }
+            }
         }
         do {
             try process.run()
+            soundBridge.started()
             self.process = process
+            self.soundBridge = soundBridge
             refreshSessions()
         } catch {
+            soundBridge.close()
             NSLog("Fennec: cannot open the desktop window: \(error.localizedDescription)")
         }
     }
@@ -62,10 +77,117 @@ final class DesktopWindow: NSObject {
     // Stops the window's process (Settings › Fennec Desktop turned off).
     func close() {
         if let process, process.isRunning { process.terminate() }
+        soundBridge?.close()
+        soundBridge = nil
         process = nil
     }
 
     @objc private func quit() {
         process?.terminate()
+    }
+}
+
+private final class DesktopSoundBridge: NSObject, UNUserNotificationCenterDelegate {
+    let input = Pipe()
+    let output = Pipe()
+    private var buffer = Data()
+    private var closed = false
+
+    func started() {
+        try? input.fileHandleForReading.close()
+        try? output.fileHandleForWriting.close()
+        output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            DispatchQueue.main.async { self?.receive(data) }
+        }
+    }
+
+    func close() {
+        guard !closed else { return }
+        closed = true
+        output.fileHandleForReading.readabilityHandler = nil
+        try? output.fileHandleForReading.close()
+        try? output.fileHandleForWriting.close()
+        try? input.fileHandleForReading.close()
+        try? input.fileHandleForWriting.close()
+        buffer.removeAll()
+    }
+
+    private func receive(_ data: Data) {
+        guard !closed else { return }
+        guard !data.isEmpty else { close(); return }
+        buffer.append(data)
+        while let newline = buffer.firstIndex(of: 10) {
+            let line = buffer.subdata(in: buffer.startIndex..<newline)
+            buffer.removeSubrange(buffer.startIndex...newline)
+            guard let request = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+                  request["event"] as? String == "notification-sound",
+                  let sound = request["sound"] as? String,
+                  !sound.isEmpty, sound == (sound as NSString).lastPathComponent else { continue }
+            play(sound)
+        }
+        if buffer.count > 65536 { buffer.removeAll() }
+    }
+
+    private var enabled: Bool {
+        let path = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".config/fennec/desktop-sounds.json")
+        guard let data = try? Data(contentsOf: path),
+              let prefs = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return true }
+        return prefs["enabled"] as? Bool != false
+    }
+
+    private func reply(_ delivered: Bool) {
+        guard !closed else { return }
+        let line = "{\"command\":\"notification-sound-result\",\"delivered\":\(delivered)}\n"
+        do {
+            try input.fileHandleForWriting.write(contentsOf: Data(line.utf8))
+        } catch {
+            close()
+        }
+    }
+
+    private func play(_ sound: String, authorizationAttempted: Bool = false) {
+        guard !closed else { return }
+        guard enabled else { reply(true); return }
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.getNotificationSettings { [weak self] settings in
+            DispatchQueue.main.async {
+                guard let self, !self.closed else { return }
+                guard self.enabled else { self.reply(true); return }
+                switch settings.authorizationStatus {
+                case .notDetermined where !authorizationAttempted:
+                    center.requestAuthorization(options: [.sound]) { [weak self] granted, error in
+                        DispatchQueue.main.async {
+                            NSLog("Fennec: notification sound authorization granted=%d error=%@", granted, error?.localizedDescription ?? "none")
+                            if granted && error == nil {
+                                self?.play(sound, authorizationAttempted: true)
+                            } else {
+                                self?.reply(false)
+                            }
+                        }
+                    }
+                case .authorized, .provisional:
+                    guard settings.soundSetting == .enabled else { self.reply(false); return }
+                    let content = UNMutableNotificationContent()
+                    content.sound = UNNotificationSound(named: UNNotificationSoundName(rawValue: sound))
+                    let request = UNNotificationRequest(identifier: "fennec-sound-\(UUID().uuidString)", content: content, trigger: nil)
+                    center.add(request) { [weak self] error in
+                        DispatchQueue.main.async {
+                            NSLog("Fennec: notification sound submitted bundle=%@ error=%@", Bundle.main.bundleIdentifier ?? "unknown", error?.localizedDescription ?? "none")
+                            self?.reply(error == nil)
+                        }
+                    }
+                default:
+                    self.reply(false)
+                }
+            }
+        }
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.sound])
     }
 }

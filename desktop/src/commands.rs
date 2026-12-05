@@ -30,6 +30,7 @@ pub fn listen() {
     std::thread::spawn(move || {
         for line in stdin.lock().lines() {
             let Ok(line) = line else { break };
+            if crate::sound::parent_sound_reply(&line) { continue; }
             match parse(&line) {
                 Some(command) => {
                     if tx.send_blocking(command).is_err() {
@@ -40,6 +41,7 @@ pub fn listen() {
                 None => tracing::warn!("ignored a command the window does not know"),
             }
         }
+        crate::sound::parent_disconnected();
     });
 }
 
