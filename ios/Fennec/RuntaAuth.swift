@@ -31,7 +31,7 @@ final class RuntaAuth {
                 }
             case .signedIn: break
             case .failed:
-                Telemetry.shared.finish(loginSpan, error: loginError ?? NSError(domain: "Login", code: 0))
+                Telemetry.shared.finish(loginSpan, error: loginError ?? Telemetry.LoginFailure(code: "authorization_failed"))
                 loginSpan = nil
                 Telemetry.shared.identify(nil)
             case .signedOut:
@@ -236,6 +236,7 @@ final class RuntaAuth {
     /// The sign-in window ended without a callback for a reason other than
     /// the person closing it; say so instead of looking cancelled.
     func windowFailed(_ error: Error) {
+        loginError = Telemetry.category(error) == "unknown" ? Telemetry.LoginFailure(code: "authorization_failed") : error
         let ns = error as NSError
         failSignIn("sign-in window: \(ns.domain) \(ns.code)")
     }
@@ -263,11 +264,15 @@ final class RuntaAuth {
             do {
                 token = try await turnstile.token(siteKey: environment.turnstileSiteKey, origin: environment.dashboard, action: "login_magic_link")
             } catch {
+                loginError = Telemetry.category(error) == "unknown" ? Telemetry.LoginFailure(code: "authorization_failed") : error
                 status = .failed(L10n.text("ios.verification_failed"))
                 return
             }
             do { apply(try goCall { core.emailLogin(email, turnstileToken: token, error: $0) }) }
-            catch { status = .failed(L10n.text("ios.invalid_email")) }
+            catch {
+                loginError = Telemetry.LoginFailure(code: "authorization_failed")
+                status = .failed(L10n.text("ios.invalid_email"))
+            }
         }
     }
 
@@ -355,12 +360,7 @@ final class RuntaAuth {
         emailVerifying = snapshot.email_verifying ?? false
         emailError = snapshot.error == "invalid_email_code"
         if let failure = snapshot.error {
-            switch failure {
-            case "network_unavailable": loginError = URLError(.notConnectedToInternet)
-            case "authorization_expired": loginError = URLError(.timedOut)
-            case "access_denied", "session_expired", "authorization_failed": loginError = URLError(.userAuthenticationRequired)
-            default: loginError = NSError(domain: "Login", code: 0)
-            }
+            loginError = Telemetry.LoginFailure(code: failure)
         }
         failureDetail = Self.loginFailureDetail(snapshot, environment: environment.rawValue)
         if let detail = failureDetail, let appleDiagnostic {

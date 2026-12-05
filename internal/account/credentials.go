@@ -18,6 +18,22 @@ import (
 // helper remains responsible for verifying its caller before returning secrets.
 type HelperCredentials struct{ Path string }
 
+func saveLoginCredentials(ctx context.Context, credentials Credentials, token string) error {
+	var err error
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		attemptContext, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err = credentials.Write(attemptContext, token)
+		cancel()
+		if err == nil {
+			return nil
+		}
+	}
+	return err
+}
+
 func (h HelperCredentials) operation(ctx context.Context, operation, token string) (string, error) {
 	if !filepath.IsAbs(h.Path) {
 		return "", fmt.Errorf("absolute credential helper path required")

@@ -185,7 +185,23 @@ final class Telemetry {
         record(event: "operation_finished", fields: fields, identity: span.operation == .login ? userID : span.userID)
     }
 
+    struct LoginFailure: Error {
+        let code: String
+    }
+
     static func category(_ error: Error) -> String {
+        if let failure = error as? LoginFailure {
+            switch failure.code {
+            case "canceled", "access_denied": return "canceled"
+            case "authorization_expired": return "timeout"
+            case "network_unavailable": return "network"
+            case "credential_save_failed", "credentials_unavailable": return "disk"
+            case "authorization_failed", "organization_unavailable", "account_deletion_pending",
+                 "credential_creation_failed", "access_approval_required", "account_access_blocked",
+                 "session_expired", "invalid_email_code", "apple_email_required", "apple_session_email_required": return "auth"
+            default: return "unknown"
+            }
+        }
         if error is CancellationError { return "canceled" }
         let failure = error as NSError
         if failure.domain == NSURLErrorDomain {

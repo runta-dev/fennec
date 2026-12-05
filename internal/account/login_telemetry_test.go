@@ -26,3 +26,16 @@ func TestLoginTelemetry(t *testing.T) {
 		t.Fatalf("expired: %v", e)
 	}
 }
+
+func TestLoginErrorKinds(t *testing.T) {
+	for code, expected := range map[string]string{
+		"network_unavailable": "network", "credential_save_failed": "disk", "credentials_unavailable": "disk",
+		"access_approval_required": "auth", "account_access_blocked": "auth", "apple_email_required": "auth",
+		"apple_session_email_required": "auth", "session_expired": "auth", "invalid_email_code": "auth",
+		"access_denied": "canceled", "authorization_expired": "timeout", "future_failure": "unknown",
+	} {
+		if actual := loginErrorKind(code); actual != expected {
+			t.Errorf("%s: got %s, want %s", code, actual, expected)
+		}
+	}
+}

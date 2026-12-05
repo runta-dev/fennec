@@ -412,7 +412,7 @@ func (m *Manager) registerNative(ctx context.Context, epoch uint64, a *nativeAtt
 	if !valid {
 		return
 	}
-	if err := m.credentials.Write(ctx, created.Data.Key); err != nil {
+	if err := saveLoginCredentials(ctx, m.credentials, created.Data.Key); err != nil {
 		m.failNativeRejection(epoch, err, "credential_save_failed", "keychain")
 		return
 	}

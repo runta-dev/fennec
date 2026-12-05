@@ -561,7 +561,7 @@ func (m *Manager) pollTokenFrom(ctx context.Context, epoch uint64, deviceCode st
 				return
 			}
 			m.mu.Unlock()
-			if err := m.credentials.Write(ctx, response.Token); err != nil {
+			if err := saveLoginCredentials(ctx, m.credentials, response.Token); err != nil {
 				m.fail(epoch, "credential_save_failed")
 				return
 			}

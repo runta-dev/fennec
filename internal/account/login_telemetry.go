@@ -46,10 +46,14 @@ func loginErrorKind(code string) string {
 		return "canceled"
 	case "authorization_expired":
 		return "timeout"
-	case "authorization_failed", "organization_unavailable", "account_deletion_pending", "credential_creation_failed":
+	case "authorization_failed", "organization_unavailable", "account_deletion_pending", "credential_creation_failed",
+		"access_approval_required", "account_access_blocked", "session_expired", "invalid_email_code",
+		"apple_email_required", "apple_session_email_required":
 		return "auth"
-	case "credential_save_failed":
+	case "credential_save_failed", "credentials_unavailable":
 		return "disk"
+	case "network_unavailable":
+		return "network"
 	}
 	return "unknown"
 }

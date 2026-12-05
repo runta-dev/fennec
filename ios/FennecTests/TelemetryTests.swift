@@ -37,6 +37,22 @@ final class TelemetryProtocol: URLProtocol {
 
 @MainActor
 final class TelemetryTests: XCTestCase {
+    func testLoginFailureCategories() {
+        let cases = [
+            "credential_save_failed": "disk", "credentials_unavailable": "disk",
+            "access_approval_required": "auth", "account_access_blocked": "auth",
+            "apple_email_required": "auth", "apple_session_email_required": "auth",
+            "organization_unavailable": "auth", "account_deletion_pending": "auth",
+            "credential_creation_failed": "auth", "authorization_failed": "auth",
+            "session_expired": "auth", "invalid_email_code": "auth",
+            "network_unavailable": "network", "authorization_expired": "timeout",
+            "access_denied": "canceled", "canceled": "canceled", "future_failure": "unknown"
+        ]
+        for (code, expected) in cases {
+            XCTAssertEqual(Telemetry.category(Telemetry.LoginFailure(code: code)), expected, code)
+        }
+    }
+
     private var defaults: UserDefaults!
     private var suite: String!
     private var telemetry: Telemetry!
