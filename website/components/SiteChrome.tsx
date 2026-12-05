@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUpRight } from 'lucide-react';
 import ThemeToggle from './ThemeToggle';
+import { YEAR_LIVE } from './yearLive';
 export const runta = 'https://runta.com/';
 export const repo = 'https://github.com/runta-dev/fennec';
 
@@ -9,10 +10,11 @@ export type Brand = { name: string; sub?: string; logo: string; home: string; na
 
 // Links are absolute ("/self-hosted/") so they work from every page. Fennec's
 // header shows no nav links (only the wordmark, theme toggle and Download);
-// its footer links Self-hosted, Year with Agents, GitHub, Runta and Privacy.
+// its footer links Self-hosted, Year with Agents (once yearLive.ts says it is
+// live), GitHub, Runta and Privacy.
 export const fennecBrand: Brand = {
   name: 'Fennec', logo: '/fennec.svg', home: '/',
-  nav: [{ label: 'Self-hosted', href: '/self-hosted/' }, { label: 'Year with Agents', href: '/year/' }],
+  nav: [{ label: 'Self-hosted', href: '/self-hosted/' }, ...(YEAR_LIVE ? [{ label: 'Year with Agents', href: '/year/' }] : [])],
 };
 
 function Wordmark({ brand, size }: { brand: Brand; size: number }) {

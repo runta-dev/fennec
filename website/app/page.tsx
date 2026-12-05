@@ -11,6 +11,7 @@ import Comparison from '../components/Comparison';
 import WorkerShowcase from '../components/WorkerShowcase';
 import { agents } from '../components/agents';
 import { SiteHeader, SiteFooter, repo } from '../components/SiteChrome';
+import { YEAR_LIVE } from '../components/yearLive';
 import './landing.css';
 
 const download = '/download/fennec/latest';
@@ -39,7 +40,7 @@ export default function Home() {
           <a className="button secondary" href={repo}><Github size={18}/>GitHub</a>
         </div>
       </section>
-      <a className="year-banner" href="/year/"><b>New:</b> See Your Year with Agents 2026 <ArrowRight size={14}/></a>
+      {YEAR_LIVE && <a className="year-banner" href="/year/"><b>New:</b> See Your Year with Agents 2026 <ArrowRight size={14}/></a>}
 
       <div className="demo-wrap hero-enter hero-delay-5"><Demo/></div>
       <section className="supported-agents" aria-labelledby="supported-agents-title" data-reveal>

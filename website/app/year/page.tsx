@@ -4,12 +4,15 @@ import type { CSSProperties } from 'react';
 import { AppWindow, Bell, Download, FolderDown, Lock, Settings, Share } from 'lucide-react';
 import { SiteHeader, SiteFooter } from '../../components/SiteChrome';
 import YearPersonas from '../../components/YearPersonas';
+import { YEAR_LIVE } from '../../components/yearLive';
 import './year.css';
 
 const title = 'Your Year with Agents | Fennec';
 const description = 'See how you worked with Codex, Claude Code, Cursor and more in 2026, all in one recap. Generated on your Mac from local agent history.';
 
-export const metadata = {
+// Until launch (components/yearLive.ts) the page carries no title, preview or
+// description of its own and asks search engines to leave it out.
+export const metadata = !YEAR_LIVE ? { title: 'Fennec', robots: { index: false, follow: false } } : {
   alternates: { canonical: '/year/' },
   title,
   description,
@@ -65,7 +68,21 @@ const personas = [
 const sampleDir = (id: string) => join(process.cwd(), 'public/year', id);
 const have = personas.flatMap((p) => existsSync(sampleDir(p.id)) ? readdirSync(sampleDir(p.id)).map((f) => p.id + '/' + f) : []);
 
-export default function YearWithAgents() {
+export default function Page() {
+  if (YEAR_LIVE) return <YearWithAgents/>;
+  return <>
+    <SiteHeader/>
+    <main>
+      <section className="hero year-hero year-closed">
+        <h1>Nothing here yet.</h1>
+        <p><a href="/">Back to Fennec</a></p>
+      </section>
+    </main>
+    <SiteFooter/>
+  </>;
+}
+
+function YearWithAgents() {
   return <>
     <SiteHeader cta={null}/>
     <main>

@@ -19,6 +19,14 @@
   const settingsIcon = document.querySelector('#agents-wrapped-icon');
   const labelNode = card?.querySelector('#agents-wrapped-label');
   if (!copy || !card || !toggle) return;
+  // Your Year with Agents stays switched off until its launch. To launch, set
+  // SEASON_OPEN to true: the header gift button and the Settings entry come
+  // back, and nothing else needs to change. The tests open the season through
+  // window.__wrappedSeasonOpen so they keep covering the whole flow.
+  const SEASON_OPEN = false;
+  const seasonOpen = SEASON_OPEN || window.__wrappedSeasonOpen === true;
+  // on() is the single test for showing or starting anything.
+  const on = () => seasonOpen && enabled;
   const post = message => (typeof send === 'function' ? send(message) : window.webkit?.messageHandlers?.fennec?.postMessage(message));
 
   // Stall windows mirror internal/wrapped/liveness.go (ms).
@@ -199,7 +207,7 @@
   // Unseen = colored emoji; seen = line-style SVG matching #bell/#settings.
   const bell = document.querySelector('#bell');
   let giftBtn = document.querySelector('#wrapped-gift');
-  if (!giftBtn && bell?.parentNode) {
+  if (seasonOpen && !giftBtn && bell?.parentNode) {
     giftBtn = document.createElement('button');
     giftBtn.type = 'button';
     giftBtn.className = 'icon';
@@ -229,7 +237,7 @@
 
   function drawGift() {
     if (!giftBtn) return;
-    giftBtn.hidden = !enabled;
+    giftBtn.hidden = !on();
     if (seen) {
       if (!giftBtn.querySelector('svg')) {
         giftBtn.textContent = '';
@@ -329,7 +337,7 @@
   }
 
   function openConsent() {
-    if (!enabled) return;
+    if (!on()) return;
     markSeen();
     if (opening) {
       if (!dialog.open && typeof dialog.showModal === 'function') dialog.showModal();
@@ -352,7 +360,7 @@
 
   function beginOpen() {
     if (opening) return;
-    if (!enabled) return;
+    if (!on()) return;
     opening = true;
     regenerating = false;
     regeneratedPath = '';
@@ -476,11 +484,11 @@
   if (giftBtn) giftBtn.onclick = openConsent;
 
   function draw() {
-    card.hidden = false;
+    card.hidden = !seasonOpen;
     toggle.setAttribute('aria-checked', String(enabled));
     drawAsk();
     drawGift();
-    if (!enabled && dialog.open) dialog.close();
+    if (!on() && dialog.open) dialog.close();
   }
 
   window.renderAgentsWrapped = prefs => {

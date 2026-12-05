@@ -9,6 +9,8 @@
 /* Every section sits on the site grid (design-system.css: --site-width, --site-gutter), so edges line up with the hero and header. */
 .year-personas-section, .year-recap, .year-how, .year-keep, .year-made { width:calc(100% - 2 * var(--site-gutter)); max-width:var(--site-width); margin-inline:auto; }
 :root .year-hero { padding-top:44px; padding-bottom:20px; }
+:root .year-closed { min-height:46vh; padding-top:120px; }
+:root .year-closed a { color:inherit; }
 :root .year-hero > p { margin-bottom:0; }
 .year-personas-lead { margin:0 auto 14px; padding-inline:var(--site-gutter); text-align:center; color:var(--text); font-size:16px; }
 
