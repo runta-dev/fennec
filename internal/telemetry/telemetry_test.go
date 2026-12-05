@@ -226,6 +226,7 @@ func TestErrorKind(t *testing.T) {
 		{syscall.ECONNRESET, "network"},
 		{syscall.ENOSPC, "disk"},
 		{errors.New("exit status 1: /Users/alice/x"), "remote_command"},
+		{errors.New("wait: remote command exited without exit status or exit signal: partial output"), "network"},
 		{errors.New("something odd"), "unknown"},
 	} {
 		if got := ErrorKind(c.err); got != c.want {

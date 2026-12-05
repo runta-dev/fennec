@@ -29,8 +29,12 @@ type preparationTiming struct {
 }
 
 // knownStages are the steps and stages telemetry may name (the schema's step
-// list); anything else is sent as unknown.
+// list); anything else is sent as unknown. capacity, herdr and terminal_binary
+// are the concurrent core install steps (FEN-1034: a Herdr Core refusal was
+// sent as unknown); TestPreparationStepsAreKnown keeps prepare_runtime.go's
+// step names in this list.
 var knownStages = []string{"resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes",
+	"capacity", "herdr", "terminal_binary",
 	"allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed"}
 
 func stageName(stage string) string {

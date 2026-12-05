@@ -68,6 +68,11 @@ func ErrorKind(err error) string {
 		return "canceled"
 	case strings.Contains(text, "timeout") || strings.Contains(text, "timed out") || strings.Contains(text, "deadline exceeded"):
 		return "timeout"
+	case strings.Contains(text, "without exit status"):
+		// ssh.ExitMissingError: the SSH channel closed before the remote
+		// command reported how it ended, so the connection was lost; the
+		// command itself did not fail (FEN-1034).
+		return "network"
 	case strings.Contains(text, "exit status") || strings.Contains(text, "exited with status"):
 		return "remote_command"
 	case strings.Contains(text, "connection") || strings.Contains(text, "disconnected") || strings.Contains(text, "eof") ||

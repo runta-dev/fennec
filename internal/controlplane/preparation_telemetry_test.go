@@ -4,9 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"regexp"
+	"slices"
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
+	"fennec/internal/commandstream"
 	"fennec/internal/runta"
 	"fennec/internal/setup"
 	"fennec/internal/telemetry/telemetrytest"
@@ -112,4 +118,46 @@ func TestPreparationTelemetryResolvePhase(t *testing.T) {
 	if got := runtimeStateCode(&runta.RuntimeState{Status: "relocating", SSHEnabled: true}); got != 9901 {
 		t.Fatalf("unknown status code: %d", got)
 	}
+}
+
+// TestPreparationStepsAreKnown keeps every step name prepare_runtime.go can
+// fail with in knownStages, so preparation_failed never says unknown for a
+// step that has a name (FEN-1034: the Herdr Core step was sent as unknown).
+func TestPreparationStepsAreKnown(t *testing.T) {
+	source, err := os.ReadFile("../cli/prepare_runtime.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var steps []string
+	for _, pattern := range []string{`failStep\("([a-z_]+)"`, `setupStep\{"[^"]*", "([a-z_]+)"`, `\{"[^"]*", "([a-z_]+)", func\(stepCtx`} {
+		for _, m := range regexp.MustCompile(pattern).FindAllStringSubmatch(string(source), -1) {
+			steps = append(steps, m[1])
+		}
+	}
+	for _, want := range []string{"resolve", "install_agents", "capacity", "herdr", "terminal_binary", "git_identity"} {
+		if !slices.Contains(steps, want) {
+			t.Fatalf("source scan missed %q; found %v", want, steps)
+		}
+	}
+	for _, step := range steps {
+		if step == "git_identity" {
+			continue // never fails a preparation
+		}
+		if stageName(step) != step {
+			t.Errorf("step %q from prepare_runtime.go is not in knownStages", step)
+		}
+	}
+
+	r := telemetrytest.Start(t)
+	c := &Controller{}
+	c.beginPreparationLocked(1)
+	c.preparation.failed(&setup.StepError{Step: "herdr", Err: &commandstream.ExitError{Code: 69}}, nil, true)
+	if events := r.Take(); len(events) != 1 || events[0]["step"] != "herdr" || events[0]["error"] != "remote_command" || events[0]["exit_code"].(float64) != 69 {
+		t.Fatalf("herdr failure: %v", events)
+	}
+	c.preparation.failed(&setup.StepError{Step: "herdr", Err: fmt.Errorf("%w: partial output", &ssh.ExitMissingError{})}, nil, true)
+	if events := r.Take(); len(events) != 1 || events[0]["error"] != "network" || events[0]["exit_code"] != nil {
+		t.Fatalf("connection lost mid-command: %v", events)
+	}
+	c.preparation.end()
 }
