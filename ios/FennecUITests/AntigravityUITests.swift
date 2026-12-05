@@ -15,7 +15,7 @@ final class AntigravityUITests: XCTestCase {
         app.signOutIfSignedIn()
         app.signInToReviewDemo()
 
-        let picker = app.buttons["agent-picker"]
+        let picker = app.buttons["new-request"]
         XCTAssertTrue(picker.waitForExistence(timeout: 5))
         picker.tap()
         let agy = app.buttons["new-request-agent-antigravity"]
@@ -23,9 +23,7 @@ final class AntigravityUITests: XCTestCase {
         XCTAssertTrue(agy.label.contains("Antigravity CLI"), agy.label)
         attach(app, "Antigravity-Agent-Picker")
         agy.tap()
-        XCTAssertTrue(picker.label.contains("Antigravity CLI"), "picker shows \(picker.label)")
 
-        app.buttons["new-request"].tap()
         XCTAssertTrue(app.buttons["send-request"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Antigravity CLI"].firstMatch.exists, "the blank page isn't Antigravity CLI's")
         let text = app.textViews["new-request-text"]

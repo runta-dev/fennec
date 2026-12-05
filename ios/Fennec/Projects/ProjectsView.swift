@@ -251,66 +251,54 @@ struct ProjectsView: View {
         }
     }
 
-    /// Bottom bar within thumb reach (FEN-184): the agent picker on the left
-    /// (switching agents is rare), + on the right opens the picked agent's
-    /// blank page in one tap. Search moved to the top right.
+    /// Bottom bar within thumb reach (FEN-184): one button, "+" with the
+    /// agent a new request runs with. Tapping it lists the agents ready on
+    /// the cloud computer (FEN-110, FEN-73), the current one checked; picking
+    /// one opens its blank page and is remembered for this project (FEN-285).
     private var bottomBar: some View {
-        HStack(spacing: 12) {
-            agentPicker
+        HStack {
             Spacer(minLength: 0)
-            Button {
-                if let project = projectStore.selected, let agent = currentAgent { path.append(.newRequest(project.id, agent)) }
+            Menu {
+                let agents = store.newSessionAgents
+                ForEach(agents) { agent in
+                    Button {
+                        pickAgent(agent)
+                        if let project = projectStore.selected { path.append(.newRequest(project.id, agent)) }
+                    } label: {
+                        if agent == currentAgent { Label(agent.displayName, systemImage: "checkmark") }
+                        else { Label { Text(agent.displayName) } icon: { AgentIcon(agent: agent, size: 20) } }
+                    }
+                    .accessibilityIdentifier("new-request-agent-\(agent.rawValue)")
+                }
+                if agents.isEmpty {
+                    Text(L10n.text("ios.no_cloud_agents"))
+                }
             } label: {
-                Image(systemName: "plus").font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(Theme.fg)
-                    .frame(width: 50, height: 50)
-                    .contentShape(Circle())
+                HStack(spacing: 8) {
+                    Image(systemName: "plus").font(.system(size: 18, weight: .medium))
+                    if let agent = currentAgent {
+                        AgentIcon(agent: agent, size: 22)
+                        Text(agent.displayName).lineLimit(1)
+                    } else {
+                        Text(L10n.text("ios.no_cloud_agents")).lineLimit(1)
+                    }
+                    Image(systemName: "chevron.up.chevron.down").regularIconWeight().font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.fg3)
+                }
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Theme.fg)
+                .padding(.horizontal, 18)
+                .frame(height: 50)
+                .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: Circle())
-            .disabled(projectStore.selected == nil || currentAgent == nil)
+            .glassEffect(.regular.interactive(), in: Capsule())
+            .disabled(projectStore.selected == nil)
             .accessibilityLabel(L10n.text("desktop.new_request"))
             .accessibilityIdentifier("new-request")
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 4)
-    }
-
-    /// Tapping it pops up the agents ready on the cloud computer (FEN-110,
-    /// FEN-73); the pick is remembered for the next + in this project.
-    private var agentPicker: some View {
-        Menu {
-            let agents = store.newSessionAgents
-            ForEach(agents) { agent in
-                Button { pickAgent(agent) } label: {
-                    if agent == currentAgent { Label(agent.displayName, systemImage: "checkmark") }
-                    else { Label { Text(agent.displayName) } icon: { AgentIcon(agent: agent, size: 20) } }
-                }
-                .accessibilityIdentifier("new-request-agent-\(agent.rawValue)")
-            }
-            if agents.isEmpty {
-                Text(L10n.text("ios.no_cloud_agents"))
-            }
-        } label: {
-            HStack(spacing: 8) {
-                if let agent = currentAgent {
-                    AgentIcon(agent: agent, size: 22)
-                    Text(agent.displayName).lineLimit(1)
-                } else {
-                    Text(L10n.text("ios.no_cloud_agents")).lineLimit(1)
-                }
-                Image(systemName: "chevron.up.chevron.down").regularIconWeight().font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.fg3)
-            }
-            .font(.system(size: 16, weight: .medium))
-            .foregroundStyle(Theme.fg)
-            .padding(.horizontal, 16)
-            .frame(height: 50)
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: Capsule())
-        .accessibilityIdentifier("agent-picker")
     }
 
     /// The sessions home's title: no menu, since projects, New project and

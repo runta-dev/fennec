@@ -8,13 +8,12 @@ final class ProjectsUITests: XCTestCase {
 
     func testZCodeCanCreateARequest() {
         let app = launch()
-        XCTAssertTrue(app.buttons["agent-picker"].waitForExistence(timeout: 10))
-        app.buttons["agent-picker"].tap()
+        XCTAssertTrue(app.buttons["new-request"].waitForExistence(timeout: 10))
+        app.buttons["new-request"].tap()
         let agent = app.buttons["new-request-agent-zcode"]
         XCTAssertTrue(agent.waitForExistence(timeout: 5))
         shot(app, "zcode-agent-picker")
         agent.tap()
-        app.buttons["new-request"].tap()
         XCTAssertTrue(app.buttons["send-request"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["ZCode"].firstMatch.exists)
         shot(app, "zcode-new-request")
@@ -99,6 +98,9 @@ final class ProjectsUITests: XCTestCase {
         shot(app, "18-projects-tab")
 
         app.buttons["new-request"].tap()
+        let pick = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'new-request-agent-'")).firstMatch
+        XCTAssertTrue(pick.waitForExistence(timeout: 5))
+        pick.tap()
         let text = app.textViews["new-request-text"]
         XCTAssertTrue(text.waitForExistence(timeout: 5))
         text.tap()
@@ -222,12 +224,11 @@ final class ProjectsUITests: XCTestCase {
         app.navigationBars.buttons.element(boundBy: 0).tap()
         // The bottom-left picker chooses the agent; + opens its blank page
         // in one tap (FEN-184, was a + menu at the top right in FEN-110).
-        app.buttons["agent-picker"].tap()
+        app.buttons["new-request"].tap()
         let codex = app.buttons["new-request-agent-codex"]
         XCTAssertTrue(codex.waitForExistence(timeout: 5))
         shot(app, "32-new-request-agents")
         codex.tap()
-        app.buttons["new-request"].tap()
         XCTAssertTrue(app.buttons["send-request"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.descendants(matching: .any)["empty-conversation"].exists)
         // The page can attach images (FEN-64).

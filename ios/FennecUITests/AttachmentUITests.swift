@@ -9,6 +9,9 @@ final class AttachmentUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.buttons["new-request"].waitForExistence(timeout: 10))
         app.buttons["new-request"].tap()
+        let pick = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'new-request-agent-'")).firstMatch
+        XCTAssertTrue(pick.waitForExistence(timeout: 5))
+        pick.tap()
         XCTAssertTrue(app.buttons["new-request-image"].waitForExistence(timeout: 5))
         app.buttons["new-request-image"].tap()
         let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
