@@ -243,6 +243,7 @@ impl FennecWindow {
     }
 
     pub(super) fn pick_modal_tab(&mut self, tab: ModalTab, window: &mut Window, cx: &mut Context<Self>) {
+        let failed = self.modal_thread_failure().is_some();
         let Some(m) = self.session_modal.as_mut() else {
             return;
         };
@@ -251,7 +252,9 @@ impl FennecWindow {
         }
         m.tab = tab;
         m.focused = false;
-        let resume = (tab == ModalTab::Session && m.address.is_none() && !m.resuming)
+        // FEN-998: a failed thread's ended session is not resumed: that only
+        // gave a bare shell; the tab shows why it failed instead.
+        let resume = (tab == ModalTab::Session && m.address.is_none() && !m.resuming && !failed)
             .then(|| m.thread.clone())
             .flatten();
         if let Some((project, number)) = resume {
@@ -267,6 +270,14 @@ impl FennecWindow {
             self.focus.focus(window, cx);
         }
         cx.notify();
+    }
+
+    /// FEN-998: the modal's thread when it failed, as the list or the read
+    /// thread has it.
+    fn modal_thread_failure(&self) -> Option<&Request> {
+        self.modal_thread_summary()
+            .or_else(|| self.session_modal.as_ref()?.detail.as_ref())
+            .filter(|r| r.status == "failed")
     }
 
     /// The modal's thread as the loaded list has it.
@@ -524,6 +535,9 @@ impl FennecWindow {
             });
         }
         let working = thread_running(&r.status);
+        // FEN-998: a failed thread says so, with its reason, as the
+        // conversation's last line (the same mark and catalog copy as cards).
+        let failed = (r.status == "failed").then(|| board::failure_key(&r.failure_code));
         // Each bubble carries its time, so no time dividers between them
         // (`bubbles` draws one only for a row with `at`).
         let (mut items, _) = bubbles::bubbles(rows, None);
@@ -590,6 +604,21 @@ impl FennecWindow {
                         .text_color(c("f_muted"))
                         .when(!who.is_empty(), |d| d.child(ui::agent_icon(&who, 13.0)))
                         .child(tf("thread_working", &[("agent", if who.is_empty() { "" } else { sessions::agent_name(&who) })])),
+                )
+            })
+            .when_some(failed, |d, reason| {
+                d.child(
+                    h_flex()
+                        .debug_selector(|| "overview-failed".into())
+                        .pt(px(14.0))
+                        .px(px(4.0))
+                        .gap(px(6.0))
+                        .text_size(px(12.5))
+                        .text_color(c("f_muted"))
+                        .child(ui::card_state_mark(ui::CardState::Failed))
+                        .child(div().flex_none().text_color(c("bug")).child(t("failed")))
+                        .child("·")
+                        .child(div().min_w_0().child(t(reason))),
                 )
             });
         Some(
@@ -677,19 +706,6 @@ impl FennecWindow {
         let resuming = modal.resuming;
         let retrying = modal.retrying;
         let on_session = tab == ModalTab::Session;
-        // The terminal streams only while the Session tab shows it.
-        let view = match (&address, on_session) {
-            (Some(address), true) => self.terminal(address, window, cx),
-            _ => None,
-        };
-        // The terminal schedules output paints only while marked in this frame.
-        if let Some(view) = &view {
-            view.read(cx).mark_shown();
-            if let Some(m) = self.session_modal.as_mut().filter(|m| !m.focused) {
-                view.read(cx).focus_target(cx).focus(window, cx);
-                m.focused = true;
-            }
-        }
         let session = address
             .as_ref()
             .and_then(|a| self.sessions.iter().find(|s| &s.address == a).cloned());
@@ -716,7 +732,26 @@ impl FennecWindow {
             let (project, number, _) = request.as_ref()?;
             self.requests.get(project)?.iter().find(|r| r.number == *number)
         }).filter(|r| r.status == "failed").cloned();
-        let connecting = on_session && view.is_none() && !cloud_failed && (address.is_some() || resuming);
+        // FEN-998: when no agent ever ran (not signed in, none set up, could
+        // not start), the session is only a bare shell; the failure stands in
+        // its place instead of a prompt and a local address.
+        let shell_only = failure
+            .as_ref()
+            .is_some_and(|f| matches!(f.failure_code.as_str(), "agent_sign_in" | "no_agent" | "could_not_start"));
+        // The terminal streams only while the Session tab shows it.
+        let view = match (&address, on_session && !shell_only) {
+            (Some(address), true) => self.terminal(address, window, cx),
+            _ => None,
+        };
+        // The terminal schedules output paints only while marked in this frame.
+        if let Some(view) = &view {
+            view.read(cx).mark_shown();
+            if let Some(m) = self.session_modal.as_mut().filter(|m| !m.focused) {
+                view.read(cx).focus_target(cx).focus(window, cx);
+                m.focused = true;
+            }
+        }
+        let connecting = on_session && view.is_none() && !cloud_failed && !shell_only && (address.is_some() || resuming);
         // FEN-302: Mark done, only while the session's thread is In review.
         // FEN-316: just marked done, "✓ Done" stands there (FEN-342: no Undo).
         let done_pending = request
@@ -760,8 +795,12 @@ impl FennecWindow {
             let n = request.as_ref().map(|(_, n, _)| *n).unwrap_or_default();
             self.thread_overview(n, &agent, window, cx)
         } else {
-            let not_started = (address.is_none() && !resuming).then(|| {
-                if started {
+            let not_started = ((address.is_none() && !resuming) || shell_only).then(|| {
+                if failure.is_some() {
+                    // FEN-998: the reason is in the notice above; this says
+                    // why there is no terminal under it.
+                    tf("thread_failed_no_session", &[("ref", reference.as_deref().unwrap_or_default())])
+                } else if started {
                     String::new()
                 } else {
                     tf("thread_not_started", &[("ref", reference.as_deref().unwrap_or_default())])
@@ -800,7 +839,7 @@ impl FennecWindow {
                         .text_color(c("f_muted"))
                         .child(text)
                 })
-                .when_some(address.clone().filter(|_| cloud_failed), |d, address| {
+                .when_some(address.clone().filter(|_| cloud_failed && !shell_only), |d, address| {
                     d.flex()
                         .items_center()
                         .justify_center()
