@@ -204,7 +204,7 @@ impl FennecWindow {
         } else if self.session_modal.is_some() {
             self.close_session_modal(window, cx);
         } else {
-            return self.close_ingestion_modal(cx);
+            return false;
         }
         true
     }

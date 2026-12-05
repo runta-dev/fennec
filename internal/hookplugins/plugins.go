@@ -14,7 +14,6 @@ type Context struct {
 	Cmux  *cmuxhooks.Local `json:"cmux,omitempty"`
 }
 
-func Capture() Context { return Context{Cmux: cmuxhooks.Capture()} }
 func CaptureAgent(agent string) Context {
 	return Context{Agent: agent, Cmux: cmuxhooks.CaptureAgent(agent)}
 }

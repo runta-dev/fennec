@@ -6,7 +6,7 @@
 //! `main[:<id>]` (a project's owner agent channel, FEN-298), `main-session:<n>`
 //! (the home project's channel with that card's session modal open, as a
 //! click on the card does),
-//! `side-tab:<sessions|agenda|ingestions|usage>` (the column's tab beside a channel),
+//! `side-tab:<sessions|agenda|wakeups|usage>` (the column's tab beside a channel),
 //! `side-scroll:<px>` (its list scrolled down; preview/background only),
 //! `column-width:<pt>` (preview only),
 //! `mark-done:<n>` (Mark done on the shown project's card, with its Undo toast),
@@ -14,9 +14,6 @@
 //! `hover:<x>,<y>` (a mouse move to that point, for hover states; preview only),
 //! `press:<x>,<y>` (FEN-402: the left button held down there, for press states;
 //! nothing is clicked; preview only),
-//! `ingestion:<name>[:events|health]` (FEN-334: that ingestion's modal on a
-//! tab, Overview by default), `watcher-flash:<name>` (its
-//! card's 1 s highlight, as when it acts),
 //! `other-menu:<session name>[:<x>,<y>]` (FEN-749: a sidebar Sessions row's
 //! menu at the point), `new-session-menu[:<x>,<y>]` (FEN-749: the Sessions +'s menu),
 //! `notification-sound` triggers the production sound path in preview mode.

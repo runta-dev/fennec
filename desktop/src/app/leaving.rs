@@ -17,7 +17,6 @@ pub(super) enum Ghost {
     /// `detach`: the terminal to stop streaming once the modal is gone,
     /// unless it is on screen again by then.
     Session { modal: super::session_modal::SessionModal, detach: Option<String> },
-    Ingestion(super::ingestions::IngestionModal),
     Archive(crate::app_archive::Dialog),
     Image(super::request_attachments::Viewer),
     Menu(super::context_menu::ContextMenu),
@@ -111,10 +110,6 @@ impl FennecWindow {
                 let (modal, el) =
                     lend(self, |s| &mut s.session_modal, modal, |s| s.session_modal_view(window, cx))?;
                 (Ghost::Session { modal, detach }, el, true)
-            }
-            Ghost::Ingestion(m) => {
-                let (m, el) = lend(self, |s| &mut s.ingestion_modal, m, |s| s.ingestion_modal_view(cx))?;
-                (Ghost::Ingestion(m), el, true)
             }
             Ghost::Archive(d) => {
                 let (d, el) = lend(self, |s| &mut s.archive, d, |s| s.archive_dialog(cx))?;

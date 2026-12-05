@@ -84,7 +84,6 @@ native/macos/                   Swift shell and bundled UI
 internal/agent/                 Local harness discovery
 internal/daemon/                Read-only development HTTP preview
 internal/gui/assets/            Embedded HTML, CSS, JavaScript
-internal/connector/             Local execution contracts
 internal/runtime/               Cloud session lifecycle and PTY attachment
 internal/handoff/               Readiness policy
 skills/cloud-handoff/SKILL.md    Agent-guided preparation workflow

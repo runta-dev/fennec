@@ -9,13 +9,6 @@ import (
 	"strings"
 )
 
-// SSHTransportOptions returns low-latency OpenSSH client flags for the active
-// Runta gateway, using an HTTP CONNECT stdio ProxyCommand when a proxy applies
-// or fd-passing with TCP_NODELAY=1 when enabled.
-func SSHTransportOptions(home string) []string {
-	return SSHTransportOptionsForTarget(home, cloudtarget.Target{Host: runta.ActiveSSHHost(home), Port: 22})
-}
-
 // SSHTransportOptionsForTarget returns OpenSSH client transport flags for
 // target. For Runta targets when an HTTP CONNECT proxy applies, it uses the
 // shared stdio proxy helper (without ProxyUseFdpass so bytes buffered after

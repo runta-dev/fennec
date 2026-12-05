@@ -78,10 +78,6 @@ func Serve(ctx context.Context, input io.Reader, output io.Writer, start Starter
 	return serve(ctx, input, output, start, nil, nil, nil, attachers...)
 }
 
-func ServeWithStop(ctx context.Context, input io.Reader, output io.Writer, start Starter, attach Attacher, stop Stopper) error {
-	return serve(ctx, input, output, start, stop, nil, nil, attach)
-}
-
 func ServeWithOperations(ctx context.Context, input io.Reader, output io.Writer, start Starter, attach Attacher, stop Stopper, operate Operator) error {
 	return serve(ctx, input, output, start, stop, operate, nil, attach)
 }

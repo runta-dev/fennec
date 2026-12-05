@@ -319,7 +319,6 @@ type Store struct {
 var (
 	projectID  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`)
 	projectKey = regexp.MustCompile(`^[A-Z0-9]{1,6}$`)
-	channelID  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,23}$`)
 	color      = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 	repository = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}$`)
 	iconData   = regexp.MustCompile(`^data:image/(png|jpeg|gif|webp);base64,[A-Za-z0-9+/=]+$`)

@@ -71,9 +71,6 @@ func New(t testing.TB) *Computer {
 // SetIdentity replaces the raw identity document the computer reports.
 func (c *Computer) SetIdentity(raw string) { c.identity.Store(raw) }
 
-// Commands counts commands other than the identity read.
-func (c *Computer) Commands() int64 { return c.commands.Load() }
-
 // Fingerprint is the SHA256 fingerprint of the computer's host key.
 func (c *Computer) Fingerprint() string { return ssh.FingerprintSHA256(c.HostSigner.PublicKey()) }
 

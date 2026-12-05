@@ -117,15 +117,6 @@ final class RoutineTests: XCTestCase {
         XCTAssertNil(image.thumbnail)
     }
 
-    @MainActor
-    func testSharedSVGIconRenders() async {
-        let source = RoutineDemo.feed.ingestions!.first!.icon(nil)
-        XCTAssertNotNil(source)
-        let image = await RoutineIconRenderer.render(source ?? "")
-        XCTAssertNotNil(image)
-        XCTAssertEqual(image?.size.width, 72)
-    }
-
     func testChannelKeepsUnrelatedProposalsReadable() throws {
         let data = Data(#"{"messages":[{"id":1,"body":"Agenda","proposal":{"action":"agenda","state":"pending","watcher":{}}},{"id":2,"body":"Keep CI healthy","proposal":{"action":"create","state":"started","watcher":{"name":"ci","title":"CI"}}}]}"#.utf8)
         let channel = try JSONDecoder().decode(RoutineChannel.self, from: data)

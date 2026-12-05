@@ -171,6 +171,7 @@ Evidence notes:
 - **Impact:** about -250 lines across Go, Rust and Swift. Not user-visible. Low risk.
 
 ### 6. FEN-926 / FEN-918 leftovers: unreachable UI and agenda card code [Overdesign]
+- **Status:** Partially done. Desktop `ingestions.rs` with its window state, qa routes and board client types, and the iOS `RoutinesView`, `RoutineDetailView`, `RoutineIcon` and `ProjectStore.routines()` are removed. The iOS routine models and tests, the Go agenda leftovers and the owner prompt wording remain.
 - **Where:**
   - **Desktop:** `desktop/src/app/ingestions.rs` (2,227 lines). `follow_ingestions` and `ingestions_view` are never called, and `open_ingestion` is only reachable from the QA-only `show()` route. References in `app.rs`, `keyboard.rs:207`, `leaving.rs:116` and `board.rs`. `ingestions.rs:618` sleeps 4 s because "the thread service looks every 3 s".
   - **iOS:** `RoutinesView`, `RoutineDetailView`, `RoutineModels.swift` (510), `RoutineIcon.swift` (84), `ProjectStore.routines()`, `RoutineTests.swift` (335). These have had no entry point since `eae4daee`; `RoutineChannelView` is only used by a DEBUG harness.

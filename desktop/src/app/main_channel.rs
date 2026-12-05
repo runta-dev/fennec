@@ -1100,12 +1100,6 @@ impl FennecWindow {
             }
         }
         self.main.hold_scroll = false;
-        // FEN-457: a trigger card that came or changed (added, stopped,
-        // approved) means the Triggers list changed too.
-        let triggers_moved = self.main.loaded && trigger_cards(&channel) != trigger_cards(&self.main.channel);
-        if let (true, Some(project)) = (triggers_moved, self.main.project.clone()) {
-            self.triggers_changed(project, cx);
-        }
         if !self.main.loaded {
             // FEN-376: when the text first shows, to time a launch against.
             tracing::info!("main channel: first read shown, {} messages", channel.messages.len());
@@ -2715,17 +2709,4 @@ impl FennecWindow {
             )
             .into_any_element()
     }
-}
-
-/// FEN-457: the channel's trigger cards (added, change, stop proposals and
-/// their states), to tell when the Triggers list changed. Thread proposals
-/// (`request`) are not triggers.
-fn trigger_cards(channel: &board::MainChannel) -> Vec<(u64, &str)> {
-    channel
-        .messages
-        .iter()
-        .filter_map(|m| Some((m.id, m.proposal.as_ref()?)))
-        .filter(|(_, p)| p.action != "request")
-        .map(|(id, p)| (id, p.state.as_str()))
-        .collect()
 }

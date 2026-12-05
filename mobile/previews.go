@@ -142,57 +142,6 @@ func (s *Sessions) PreviewMetadata(id, ref string) (out0 string, err error) {
 	return string(data), err
 }
 
-func (s *Sessions) DownloadPreview(id, ref, destination string) (err error) {
-	defer func() { err = classify(err) }()
-	endpoint, err := previewEndpoint(id, ref)
-	if err != nil {
-		return err
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	client, close, err := s.previewClient(ctx)
-	if err != nil {
-		return err
-	}
-	defer close()
-	request, _ := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"/content", nil)
-	response, err := client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if err = checkPreviewResponse(response); err != nil {
-		return err
-	}
-	return savePreview(response, destination)
-}
-func savePreview(response *http.Response, destination string) error {
-	if response.ContentLength < 0 || response.ContentLength > preview.MaxBytes {
-		return errors.New("invalid preview size")
-	}
-	file, err := os.CreateTemp(filepath.Dir(destination), ".preview-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	defer file.Close()
-	digest := sha256.New()
-	n, err := io.Copy(io.MultiWriter(file, digest), io.LimitReader(response.Body, preview.MaxBytes+1))
-	if err != nil {
-		return err
-	}
-	if n != response.ContentLength || n > preview.MaxBytes {
-		return errors.New("incomplete preview")
-	}
-	if response.Header.Get("ETag") != `"`+hex.EncodeToString(digest.Sum(nil))+`"` {
-		return errors.New("preview content verification failed")
-	}
-	if err = file.Close(); err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), destination)
-}
-
 // UploadFile returns the canonical workspace path and registered preview metadata.
 // uploadID comes from the draft's UUID and is retained across manual retries.
 func (s *Sessions) UploadFile(address, sessionID, uploadID, localPath, name string) (out0 string, err error) {

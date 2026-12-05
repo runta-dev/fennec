@@ -15,9 +15,6 @@ pub fn c(name: &str) -> Hsla {
 pub const HAIRLINE: f32 = 0.5;
 
 pub trait Hairline: Styled + Sized {
-    fn sep(self) -> Self {
-        self.border(px(HAIRLINE)).border_color(c("f_sep"))
-    }
     fn sep_t(self) -> Self {
         self.border_t(px(HAIRLINE)).border_color(c("f_sep"))
     }
@@ -348,52 +345,6 @@ fn drawn() -> &'static std::sync::Mutex<std::collections::HashMap<String, std::s
     static DRAWN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<[u8]>>>> =
         std::sync::OnceLock::new();
     DRAWN.get_or_init(Default::default)
-}
-
-/// FEN-445: the watcher icons' stroke on the 24 grid (the board's
-/// `WatcherIconStroke`): 1.23 px at 16 px, like Grok Bot's Routines icons.
-pub const WATCHER_STROKE: &str = "1.85";
-
-/// FEN-445: the board sanitizes drawings into one form; anything else (a
-/// tampered file) is not drawn, and the caller shows the default. A
-/// drawing made under an older stroke (a proposal card's copy) passes and
-/// is drawn with today's (`restyled`).
-pub fn drawn_icon_ok(svg: &str) -> bool {
-    restyled(svg).is_some()
-}
-
-/// The sanitized form with today's stroke, or None if `svg` isn't one.
-fn restyled(svg: &str) -> Option<String> {
-    const OPEN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width=""#;
-    const CLOSE: &str = r#"" stroke-linecap="round" stroke-linejoin="round">"#;
-    let rest = svg.strip_prefix(OPEN)?;
-    let (width, body) = rest.split_once(CLOSE)?;
-    let ok = svg.len() <= 4096
-        && !width.is_empty()
-        && width.len() <= 5
-        && width.chars().all(|c| c.is_ascii_digit() || c == '.')
-        && body.ends_with("</svg>")
-        && !["href", "script", "style", "url(", "<!", "&", "<svg"].iter().any(|bad| body.contains(bad));
-    ok.then(|| format!("{OPEN}{WATCHER_STROKE}{CLOSE}{body}"))
-}
-
-/// FEN-445: a watcher's icon: the agent's drawing when it is one the board
-/// sanitized, else `fallback` (a built-in icon's name).
-pub fn watcher_icon(drawing: &str, fallback: &str, size: f32, color: Hsla) -> Svg {
-    let Some(drawing) = restyled(drawing) else {
-        return icon(fallback, size, color);
-    };
-    let drawing = drawing.as_str();
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    drawing.hash(&mut h);
-    let key = format!("{:016x}.svg", h.finish());
-    if let Ok(mut m) = drawn().lock() {
-        // The renderer takes the colour from the mask, like the built-in
-        // icons drawn in black.
-        m.entry(key.clone()).or_insert_with(|| drawing.replace("currentColor", "#000").into_bytes().into());
-    }
-    svg().path(SharedString::from(format!("{DRAWN_PREFIX}{key}"))).size(px(size)).flex_none().text_color(color)
 }
 
 /// A 1.5 px line icon, tinted.

@@ -313,10 +313,3 @@ func shortDescription(s string) string {
 	}
 	return s
 }
-
-// AgentCommand starts agent with args the way the scheduler launches it on
-// this computer (native or through the gateway); the owner agent of the main
-// channel uses it (FEN-291).
-func AgentCommand(ctx context.Context, home, agent string, args []string) (*exec.Cmd, error) {
-	return agentCommand(ctx, home, agent, setup.NativeAgent(home, agent), args)
-}

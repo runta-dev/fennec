@@ -9,16 +9,6 @@ import (
 	"time"
 )
 
-func installManagedEntry(ctx context.Context, id string) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	executable, err := os.Executable()
-	if err != nil {
-		return "", err
-	}
-	return installManagedEntryAt(ctx, executable, id)
-}
 func installManagedEntryAt(ctx context.Context, executable, id string) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err

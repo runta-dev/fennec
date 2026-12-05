@@ -185,14 +185,6 @@ func (b *Broker) decide(d Decision) {
 	}
 }
 
-// Run uses parent-owned stdin/stdout as private approval IPC; EOF shuts down SSH.
-// Paired keys execute as the current OS user by default. No password auth,
-// PTY, shell or agent forwarding is enabled. SFTP and TCP forwarding
-// (-L/-D/-R) use the same approval and pairing/revocation policy.
-func Run(ctx context.Context, directory string, input io.Reader, output io.Writer) error {
-	return RunWithApproval(ctx, directory, input, output, true)
-}
-
 func RunWithApproval(ctx context.Context, directory string, input io.Reader, output io.Writer, requireApproval bool, shared ...*Broker) error {
 	broker := NewBroker(directory, output)
 	if len(shared) > 0 && shared[0] != nil {

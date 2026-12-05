@@ -71,23 +71,6 @@ impl FennecWindow {
         self.proposal_footer(project, key, id, p, window, cx)
     }
 
-    /// FEN-456: a stop from the trigger's detail page shows on its notice at
-    /// once (the board changed it too).
-    pub(in crate::app) fn mark_notice_stopped(&mut self, project: &str, name: &str) {
-        let channel = if self.main.project.as_deref() == Some(project) {
-            &mut self.main.channel
-        } else if let Some(kept) = self.main.kept.get_mut(project) {
-            &mut kept.channel
-        } else {
-            return;
-        };
-        for m in channel.messages.iter_mut() {
-            if let Some(p) = m.proposal.as_mut().filter(|p| p.action == "create" && p.state == "started" && p.watcher.name == name) {
-                p.state = "stopped".into();
-            }
-        }
-    }
-
     fn proposal_footer(&self, project: &str, key: &str, id: u64, p: &board::WatcherProposal, window: &mut Window, cx: &Context<Self>) -> Vec<AnyElement> {
         let retire = p.action == "retire";
         let decision = p.action == "decision";
@@ -251,9 +234,6 @@ impl FennecWindow {
                                 card.proposal = Some(p);
                             }
                         }
-                        // FEN-457: a stopped or approved trigger leaves or joins the
-                        // Triggers list now.
-                        this.triggers_changed(project.clone(), cx);
                     }
                     Err((e, refreshed)) => {
                         tracing::warn!("watcher proposal {id}: {decision} failed: {e:#}");
@@ -263,7 +243,6 @@ impl FennecWindow {
                             if let Some(card) = this.main_message_mut(&project, id) {
                                 card.proposal = Some(server_proposal);
                             }
-                            this.triggers_changed(project.clone(), cx);
                         } else if let Some(card) = this.main_message_mut(&project, id) {
                             let still_optimistic = card
                                 .proposal
@@ -313,11 +292,21 @@ fn proposal_title_in(p: &board::WatcherProposal, language: &str) -> String {
         }
     }
     if matches!(p.action.as_str(), "create" | "update" | "retire") {
-        if let Some(title) = crate::app::ingestions::builtin_title_in(&p.watcher.name, language) {
+        if let Some(title) = builtin_title_in(&p.watcher.name, language) {
             return title;
         }
     }
     p.watcher.title.trim().to_owned()
+}
+
+fn builtin_title_in(name: &str, language: &str) -> Option<String> {
+    let key = match name {
+        "board-patrol" => "ingestion_title_board_patrol",
+        "demand-review" => "ingestion_title_demand_review",
+        "agenda" => "ingestion_title_agenda",
+        _ => return None,
+    };
+    Some(crate::i18n::text_in(key, language))
 }
 
 /// FEN-451: the thread an approved thread proposal filed, for its label.

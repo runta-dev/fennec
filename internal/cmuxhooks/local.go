@@ -31,9 +31,6 @@ type Local struct {
 	Env                                    []string
 }
 
-func Capture() *Local {
-	return CaptureAgent("codex")
-}
 func CaptureAgent(agent string) *Local {
 	workspace, surface := os.Getenv("CMUX_WORKSPACE_ID"), os.Getenv("CMUX_SURFACE_ID")
 	if !uuid.MatchString(workspace) || !uuid.MatchString(surface) || os.Getenv("CMUX_"+strings.ToUpper(agent)+"_HOOKS_DISABLED") == "1" {

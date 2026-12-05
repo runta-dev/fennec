@@ -935,56 +935,6 @@ pub fn requests(project: &str) -> Result<Vec<Request>> {
     Ok(requests)
 }
 
-/// A new request's placeholder title: its first line, or "Image request".
-pub fn title_for(text: &str) -> String {
-    let first = text.trim().lines().next().unwrap_or_default().trim();
-    if first.is_empty() {
-        crate::i18n::t("image_request")
-    } else {
-        first.chars().take(200).collect()
-    }
-}
-
-/// A new request: the whole text is its first message (the request itself);
-/// its first line is only a placeholder title until the agent's session
-/// names the work, which the thread scheduler then copies onto the thread.
-pub fn post(
-    project: &str,
-    text: &str,
-    author: &str,
-    attachments: &[Attachment],
-    choice: &Choice,
-) -> Result<Request> {
-    let text = text.trim();
-    let title = title_for(text);
-    let mut body = json!({"title": title, "body": text, "author": author, "attachments":attachments});
-    // FEN-145: the agent, model and effort picked in the composer. Empty
-    // fields are left out, so an older board still takes the request.
-    for (key, value) in [("agent", &choice.agent), ("model", &choice.model), ("effort", &choice.effort)] {
-        if !value.is_empty() {
-            body[key] = json!(value);
-        }
-    }
-    Ok(serde_json::from_value(call(
-        "POST",
-        &format!("/v1/projects/{project}/requests"),
-        Some(body),
-    )?)?)
-}
-
-/// What a new request asks for (FEN-145): an agent, and optionally a model
-/// and reasoning effort; empty strings mean the agent's defaults.
-#[derive(Clone, Debug, Default, Deserialize, serde::Serialize, PartialEq, Eq)]
-#[serde(default)]
-pub struct Choice {
-    pub agent: String,
-    pub model: String,
-    pub effort: String,
-}
-
-
-
-
 /// FEN-5: deletes request `n` from its project on every device.
 pub fn delete_request(project: &str, n: u64) -> Result<Value> {
     call("DELETE", &format!("/v1/projects/{project}/requests/{n}"), None)
@@ -1065,9 +1015,6 @@ pub fn update_project(id: &str, change: Value) -> Result<Project> {
         Some(change),
     )?)?)
 }
-
-/// FEN-470: the knowledge note the Agenda tab shows (board.AgendaDoc).
-pub const AGENDA_DOC: &str = "AGENDA";
 
 /// FEN-470: the project's agenda (AGENDA.md) with its newest edits, newest
 /// first.
@@ -1672,155 +1619,9 @@ pub fn decide_proposal(project: &str, id: u64, decision: &str, author: &str, rea
     Ok(serde_json::from_value(call("POST", &format!("/v1/projects/{project}/main/forms/{id}"), Some(payload))?)?)
 }
 
-/// FEN-334: a project's ingestions, as the Ingestions tab lists them: each
-/// one's health and last run as the cloud's supervisor stored them (no
-/// logs, runs or events; those come with `IngestionDetail`).
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IngestionFeed {
-    pub ingestions: Vec<IngestionStatus>,
-    /// FEN-388: each ingestion's latest finding and what was done about it,
-    /// by name (absent from older clouds and when nothing was found).
-    pub caught: std::collections::BTreeMap<String, IngestionCatch>,
-    /// FEN-442: each watcher's ledger, by name (absent from older clouds).
-    pub ledger: std::collections::BTreeMap<String, WatcherLedger>,
-    /// FEN-445: each declared watcher's description and the icon the owner
-    /// agent drew, by name (absent for built-in ones and older clouds).
-    pub faces: std::collections::BTreeMap<String, WatcherFace>,
-}
-
-/// FEN-445: a declared watcher's row: what it watches, its drawn icon
-/// (sanitized SVG on a 24 grid; empty: the default glyph).
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct WatcherFace {
-    pub what: String,
-    pub icon: String,
-    /// FEN-456: the declaration's state (active, retired, …); the detail
-    /// page offers Stop only while it is active.
-    pub state: String,
-    /// FEN-456: what it runs (a command trigger's command; FEN-458's script
-    /// source), shown read-only under "View implementation".
-    pub script: String,
-
-}
-
-/// FEN-442: a watcher's counts: how often it woke Fennec, how often that
-/// led somewhere, and the person's answers to proposals about it.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct WatcherLedger {
-    pub fired: u64,
-    pub acted: u64,
-    pub accepted: u64,
-    pub rejected: u64,
-    pub ignored: u64,
-    /// FEN-445: when it last woke Fennec (RFC 3339; empty: never).
-    pub last_fired: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IngestionCatch {
-    pub finding: IngestionEvent,
-    pub action: Option<IngestionEvent>,
-}
-
-/// One ingestion for its modal: its status with logs and runs, and its
-/// events (patrol findings, what the owner agent did, health changes),
-/// oldest first; `more`: older events can be read with `before`.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IngestionDetail {
-    pub face: Option<WatcherFace>,
-    pub status: IngestionStatus,
-    pub events: Vec<IngestionEvent>,
-    pub more: bool,
-    pub ledger: Option<WatcherLedger>,
-}
-
-/// Go durations arrive as nanoseconds.
-const NS_PER_MS: u64 = 1_000_000;
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IngestionStatus {
-    pub builtin: Option<bool>,
-    pub name: String,
-    pub title: String,
-    pub health: String,
-    pub reason: String,
-    pub since: String,
-    /// When the run in progress started (a zero time when idle).
-    pub running: String,
-    pub cadence: u64,
-    pub max_run: u64,
-    pub idle_after: u64,
-    pub last: Option<IngestionBeat>,
-    pub probe: Option<IngestionProbe>,
-    pub usual: f64,
-    pub logs: Vec<String>,
-    pub output: String,
-    pub kills: u64,
-    pub last_items: String,
-    /// The latest runs, oldest first.
-    pub runs: Vec<IngestionBeat>,
-    /// FEN-457: when its next check is due (a new trigger's first check
-    /// may be hours away); empty from an older cloud.
-    pub next: String,
-}
-
-impl IngestionStatus {
-    pub fn cadence_ms(&self) -> u64 {
-        self.cadence / NS_PER_MS
-    }
-}
-
 /// Go's zero time ("0001-01-01T00:00:00Z") means "never".
 pub fn is_set(at: &str) -> bool {
     !at.is_empty() && !at.starts_with("0001-")
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IngestionBeat {
-    pub started: String,
-    pub at: String,
-    pub ok: bool,
-    pub items: u64,
-    pub error: String,
-    pub duration: u64,
-    pub counts: std::collections::BTreeMap<String, u64>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IngestionProbe {
-    pub at: String,
-    pub ok: bool,
-    pub error: String,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct IngestionEvent {
-    pub id: u64,
-    pub at: String,
-    pub ingestion: String,
-    pub kind: String,
-    #[serde(rename = "ref")]
-    pub reference: String,
-    pub text: String,
-    pub health: String,
-    pub from: String,
-    pub code: String,
-    pub minutes: u64,
-    pub count: u64,
-    pub other: String,
-    pub verb: String,
-    pub detail: String,
-    /// FEN-467: the end time a retired watcher reached, for `local_time`.
-    pub until: String,
 }
 
 /// FEN-926: owner-agent wake records for the Wakeups tab (7-day hourly
@@ -1886,29 +1687,6 @@ pub fn wakeups(project: &str, tz_offset: i32, before: Option<&str>, limit: usize
         path.push_str(&format!("&before={cursor}&heatmap=0"));
     }
     Ok(serde_json::from_value(call("GET", &path, None)?)?)
-}
-
-pub fn ingestions(project: &str) -> Result<IngestionFeed> {
-    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions?include_retired=1&view=summary"), None)?)?)
-}
-
-pub fn ingestion_detail(project: &str, name: &str, before: u64) -> Result<IngestionDetail> {
-    let query = if before > 0 { format!("?before={before}") } else { String::new() };
-    Ok(serde_json::from_value(call("GET", &format!("/v1/projects/{project}/ingestions/{name}{query}"), None)?)?)
-}
-
-/// Asks the cloud's supervisor to restart an ingestion or probe its
-/// dependencies now (`action`: restart or probe).
-/// FEN-456: the person stops a trigger from its detail page (the channel
-/// notice has no Stop any more): it is retired at once.
-pub fn stop_watcher(project: &str, name: &str, author: &str) -> Result<()> {
-    call("POST", &format!("/v1/projects/{project}/ingestions/{name}/stop"), Some(serde_json::json!({"author": author})))?;
-    Ok(())
-}
-
-pub fn ingestion_request(project: &str, name: &str, action: &str) -> Result<()> {
-    call("POST", &format!("/v1/projects/{project}/ingestions/{name}/{action}"), Some(serde_json::json!({})))?;
-    Ok(())
 }
 
 /// The agents that can start on the cloud computer (`/v1/agents`, the

@@ -2,34 +2,11 @@
 
 use super::request_attachments::main_draft;
 use super::{FennecWindow, Route, SideTab};
-use crate::board::{IngestionFeed, MainChannel, MainMessage, Project, WakeupsFeed};
+use crate::board::{MainChannel, MainMessage, Project, WakeupsFeed};
 use gpui::{px, size, TestAppContext};
 use serde_json::json;
 
 const PROJECT: &str = "fen926-wakeups";
-
-#[test]
-fn monitor_summary_and_detail_decode_independently() {
-    let feed: IngestionFeed = serde_json::from_value(json!({
-        "ingestions": [{"name":"ci","title":"CI","builtin":false,"health":"ok"}],
-        "faces": {"ci":{"what":"Watch CI","state":"active"}},
-        "caught": {"ci":{"finding":{"id":42},"action":{"id":43}}}
-    }))
-    .unwrap();
-    assert_eq!(feed.ingestions.len(), 1);
-    assert!(feed.faces["ci"].script.is_empty());
-    assert_eq!(feed.caught["ci"].action.as_ref().unwrap().id, 43);
-    let detail: crate::board::IngestionDetail = serde_json::from_value(json!({
-        "status":{"name":"ci","logs":["finished"]},
-        "face":{"script":"run-ci","state":"active"},"events":[]
-    }))
-    .unwrap();
-    assert_eq!(detail.face.unwrap().script, "run-ci");
-    assert_eq!(detail.status.logs, vec!["finished"]);
-    let legacy: crate::board::IngestionDetail =
-        serde_json::from_value(json!({"status":{"name":"ci"}})).unwrap();
-    assert!(legacy.face.is_none());
-}
 
 #[gpui::test]
 fn wakeups_tab_renders_heatmap_and_timeline_without_monitors(cx: &mut TestAppContext) {

@@ -3,31 +3,13 @@ package setup
 import (
 	"context"
 	"encoding/json"
-	"fennec/internal/commandstream"
 	"fmt"
-	"golang.org/x/crypto/ssh"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 )
-
-func RestoreCodexIdentity(ctx context.Context, client *ssh.Client) error {
-	session, err := commandstream.NewSession(ctx, client)
-	if err != nil {
-		return err
-	}
-	defer session.Close()
-	stop := context.AfterFunc(ctx, func() { session.Close() })
-	defer stop()
-	stderr := &boundedBuffer{limit: 64 << 10}
-	session.Stderr = stderr
-	if err := session.Run(`"$HOME/.local/fennec/bin/fennec-terminal" restore-model-identity`); err != nil {
-		return remoteStepFailure("model account restoration failed", err, stderr.Bytes())
-	}
-	return nil
-}
 
 func RestoreLocalCodexIdentity(ctx context.Context, home string) error {
 	return restoreLocalCodexIdentity(ctx, home, func(ctx context.Context, args ...string) ([]byte, error) {

@@ -40,13 +40,6 @@ func boardOperation(method, path string) string {
 	return ""
 }
 
-// recordBoardOperation sends operation_finished for a timed board request.
-// A created project is marked first when it is the first one made on this
-// install (a marker file, which holds nothing).
-func recordBoardOperation(home, op string, started time.Time, err error) {
-	recordBoardOperationResult(home, op, "", nil, started, err)
-}
-
 func recordBoardOperationResult(home, op, path string, result json.RawMessage, started time.Time, err error) {
 	extra := telemetry.Fields{}
 	if op == "message_send" {

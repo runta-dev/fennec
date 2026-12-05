@@ -12,15 +12,6 @@ import (
 	"time"
 )
 
-func jsonLines(values ...any) []byte {
-	var b bytes.Buffer
-	for _, v := range values {
-		b.Write(encodeAny(v))
-		b.WriteByte('\n')
-	}
-	return b.Bytes()
-}
-
 func TestCodexCompactionPreservesCheckpointAndMetadata(t *testing.T) {
 	old := strings.Repeat("obsolete-screenshot", 10000)
 	lines := []string{

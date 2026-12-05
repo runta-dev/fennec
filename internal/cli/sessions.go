@@ -36,9 +36,6 @@ type sessionRequest struct {
 func launchSession(input io.Reader, output io.Writer) error {
 	return sessionOperation(input, output, "launch")
 }
-func listSessions(input io.Reader, output io.Writer) error {
-	return sessionOperation(input, output, "list")
-}
 func sessionOperation(input io.Reader, output io.Writer, operation string) error {
 	return sessionOperationContext(context.Background(), input, output, operation)
 }

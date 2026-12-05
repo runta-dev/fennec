@@ -280,18 +280,6 @@ func attachPersistentTab(ctx context.Context, home, idPath, startURL string, fre
 	return s, false, nil
 }
 
-// discard closes a tab kept by attachPersistentTab and detaches.
-func (s *cdpSession) discard() {
-	if s.discardURL != "" {
-		client := &http.Client{Timeout: 3 * time.Second}
-		if resp, err := client.Get(s.discardURL); err == nil {
-			_ = resp.Body.Close()
-		}
-		s.discardURL = ""
-	}
-	s.Close()
-}
-
 // attachSharedBrowser opens a temporary background tab in the resident FEN-647
 // shared persistent Chrome browser over loopback CDP, avoiding SingletonLock
 // conflicts and profile duplication.

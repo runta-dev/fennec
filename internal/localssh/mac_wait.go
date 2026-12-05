@@ -16,14 +16,6 @@ var MacWaitHook func(home, session, device, name string, waiting bool) error
 
 var sessionDir = regexp.MustCompile(`^(?:[a-z]{3,12}-[a-z]{3,12}|[a-f0-9]{16,64})$`)
 
-// macWaitReporter is the relay's MacRelayOptions.Wait for the agent session
-// whose command started it. A marker file per session remembers a reported
-// wait, so a later connection from that session clears it, and connections
-// that never waited do not touch the board.
-func macWaitReporter(home, device string) func(bool) {
-	return macWaitReporterForSession(home, device, detectCallerSession(home))
-}
-
 func macWaitReporterForSession(home, device, session string) func(bool) {
 	if MacWaitHook == nil || session == "" {
 		return nil

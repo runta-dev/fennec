@@ -43,10 +43,6 @@ func checkedServiceCommand(check, service string) string {
 	return "sh -c '" + strings.ReplaceAll(script, "'", "'\"'\"'") + "'"
 }
 
-func checkpointTerminalCommand(fingerprint string, agents []string) string {
-	return checkpointTerminalCommandForMarker(fingerprint, agents, "prepared-runtime")
-}
-
 func checkpointTerminalCommandForMarker(fingerprint string, agents []string, marker string, magpie ...bool) string {
 	return checkedServiceCommand(checkpointHealthScriptForMarker(fingerprint, agents, marker, magpie...), fmt.Sprintf(`"$HOME/.local/fennec/bin/fennec-terminal" serve --protocol=%d`, terminalstream.ProtocolVersion))
 }
