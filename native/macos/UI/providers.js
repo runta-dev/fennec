@@ -145,6 +145,7 @@ async function loadProviderManagement() {
     if (generation !== providerManagementGeneration) return;
     const status = document.querySelector('#providers-status');
     status.hidden = false;
+    status.className = 'runtime-note';
     status.textContent = providerText('providers_unavailable');
     const retry = providerButton('retry', () => loadProviderManagement());
     status.append(' ', retry);

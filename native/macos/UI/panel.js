@@ -175,16 +175,16 @@ let providerUsage = null;
 const expandedProviders = new Set();
 window.renderProvidersLoading = () => {
   if (!providerUsage) {
-    document.querySelector('#providers-status').hidden = false;
-    document.querySelector('#providers-status').textContent = translate('[[i18n:ui.loading]]');
+    const status = document.querySelector('#providers-status');
+    status.hidden = false;
+    status.className = 'runtime-note';
+    status.textContent = translate('[[i18n:ui.loading]]');
   }
 };
 window.renderProviders = value => {
   if (Array.isArray(value?.providers)) providerUsage = value;
   const providers = providerUsage?.providers || [];
   const status = document.querySelector('#providers-status');
-  status.hidden = providers.length > 0 && !value?.error;
-  status.textContent = translate(value?.error ? '[[i18n:ui.providers_unavailable]]' : '[[i18n:ui.providers_empty]]');
   const list = document.querySelector('#provider-list');
   const focused = list.contains(document.activeElement) ? document.activeElement.closest('[data-provider]')?.dataset.provider : null;
   const addFocus = providerAddSheet?.contains(document.activeElement) ? document.activeElement : null;
@@ -202,7 +202,28 @@ window.renderProviders = value => {
     if (!groups.has(key)) groups.set(key, [{provider:key, name:provider.name, windows:[]}]);
   }
   document.querySelector('#provider-count').textContent = groups.size;
-  status.hidden = groups.size > 0 && !value?.error;
+  if (value?.error) {
+    status.hidden = false;
+    status.className = 'runtime-note';
+    status.textContent = translate('[[i18n:ui.providers_unavailable]]');
+  } else if (groups.size === 0) {
+    status.hidden = false;
+    status.className = 'providers-empty';
+    const label = document.createElement('span');
+    label.dataset.i18n = 'ui.providers_empty';
+    label.textContent = translate('[[i18n:ui.providers_empty]]');
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'providers-empty-action';
+    action.dataset.i18n = 'ui.providers_sign_in';
+    action.textContent = translate('[[i18n:ui.providers_sign_in]]');
+    action.onclick = () => tab('agents');
+    status.replaceChildren(label, action);
+  } else {
+    status.hidden = true;
+    status.className = 'runtime-note';
+    status.replaceChildren();
+  }
   const remaining = left => translate('[[i18n:ui.provider_remaining]]').replace('{percent}', Math.round(Math.max(0, Math.min(100, left))));
   for (const [provider, accounts] of groups) {
     const row = document.createElement('div');row.className = 'provider-row';
