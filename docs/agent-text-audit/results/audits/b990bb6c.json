@@ -1,0 +1,20 @@
+{
+  "id": "b990bb6c",
+  "always_on": [
+    "CLAUDE.md",
+    "AGENTS.md"
+  ],
+  "text_opened": [],
+  "files_read": 0,
+  "tool_calls": 6,
+  "ran_go_test": false,
+  "ran_build": false,
+  "ran_checks": [
+    "gofmt"
+  ],
+  "cost_usd": 0.09914730000000001,
+  "turns": 7,
+  "duration_seconds": 27.643,
+  "result_error": false,
+  "final_message": "I fixed both problems. The changes are uncommitted in the working tree. I haven't compiled or run anything, because `AGENTS.md` says feature threads don't compile or test. I only ran `gofmt`, which reports no problems.\n\n**Why the fixes never got filed.** In `fix.go`, `oneLine(title+\": \"+line, maxTitle)` cuts the text to 200 characters and then appends \"…\". That makes 201 characters, and `CreateRequest` rejects anything over 200. Any failure line long enough to need shortening hit this, which is why long Chinese lines failed. The fix is `oneLine(..., maxTitle-1)`, so the shortened title ends up at 200 or fewer. The full failure line was already going into the body through `fixBody`, so it still does.\n\n**Better validation errors.** In `store.go`, `createRequest` now calls a new `checkRequestText`. It reports the field and the reason, for example:\n- `invalid request: request title is 201 characters; maximum is 200`\n- a title with line breaks\n- a title, author or body that is empty\n- text that isn't valid UTF-8 or contains a NUL character\n- a byte-limit overflow, for example \"request body is N bytes; maximum is M\"\n\nThe invalid agent-choice branch in `createRequest` now lists the agent, model, effort and run location it rejected. All of these errors wrap `ErrInvalid`, so `errors.Is(err, ErrInvalid)` still works for existing callers.\n\nI added `internal/board/request_text_test.go`. It covers the error messages, a title of exactly 200 Chinese characters being accepted, and the shortened fix title staying valid for ASCII, Chinese and emoji lines.\n\n**What I didn't change.** `Retitle` in `title.go` and a few other places still return a bare `ErrInvalid`, since you only asked about `CreateRequest`. I can give them the same treatment if you want."
+}

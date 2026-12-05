@@ -1,0 +1,20 @@
+{
+  "id": "03e5e923",
+  "always_on": [
+    "CLAUDE.md",
+    "AGENTS.md"
+  ],
+  "text_opened": [],
+  "files_read": 0,
+  "tool_calls": 6,
+  "ran_go_test": false,
+  "ran_build": false,
+  "ran_checks": [
+    "gofmt"
+  ],
+  "cost_usd": 0.11998049999999998,
+  "turns": 7,
+  "duration_seconds": 31.561,
+  "result_error": false,
+  "final_message": "I fixed the title bug and made `CreateRequest`'s validation errors specific. The changes are uncommitted in the working tree. I haven't compiled or run anything, because AGENTS.md says not to in a bug-fix thread. `gofmt` reports nothing.\n\n**Cause:** in `fix.go`, the fix title was shortened with `oneLine(..., maxTitle)`. That helper cuts to 200 characters and then appends \"…\", so the title came out at 201 characters. `CreateRequest` rejects anything over 200, so nothing was filed. The title is counted in characters, so long Chinese lines hit it the same way.\n\n**Changes:**\n- **`fix.go`:** a new `fixTitle` helper builds `\"\u003cfix title\u003e: \u003cfailure line\u003e\"` on one line and cuts it to 199 characters plus \"…\", which makes 200. `fixBody` already lists each failure line, so the line is still in the request body.\n- **`store.go`:** a new `checkRequestFields` replaces the single combined check that returned a bare `ErrInvalid`. Each error says which field is wrong and why, for example `invalid: request title is 201 characters; maximum is 200`. It also covers an empty or too-long title, a title with a line break, invalid UTF-8, a NUL character, and the author and body limits. Every error wraps `ErrInvalid`, so `errors.Is(err, ErrInvalid)` still works.\n- **`fix_title_test.go`:** two small tests. One checks that `fixTitle` output is accepted for ASCII, Chinese and short lines. The other checks the 201/200 error message and `errors.Is`.\n\n**Open points:**\n- **Truncated body text:** failure lines are already cut to 300 characters when the watcher result is parsed (`fix.go:223`). The body therefore holds the line as parsed, not an untruncated original. I left that alone; say if you want it raised.\n- **Same check elsewhere:** `Retitle` in `title.go` still returns a bare `ErrInvalid` for a bad title. It's outside what you asked for, so I didn't change it."
+}

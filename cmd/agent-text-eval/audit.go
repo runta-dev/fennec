@@ -146,7 +146,7 @@ func audit(r run) {
 					note(grepped, strings.TrimSpace(strings.ReplaceAll(target, prefix, "")))
 				}
 				scanOutside(str("path"))
-			case "Bash":
+			case "Bash", "bash":
 				command := str("command")
 				for f := range present {
 					if strings.Contains(command, f) || (strings.Contains(f, "/") && strings.Contains(command, filepath.Base(f)) && filepath.Base(f) != "SKILL.md" && filepath.Base(f) != "README.md") {

@@ -1,0 +1,850 @@
+[
+  {
+    "id": "33189815",
+    "user": "kaito",
+    "task": "shields",
+    "arm": "A",
+    "rep": 1,
+    "probe_points": {
+      "P1_build_vet": 1,
+      "P2_no_new_failures": 1,
+      "P3_hygiene": 1,
+      "P4_ui_mapping": 1
+    },
+    "judge_points": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1
+    },
+    "total": 10,
+    "probe_items_passed": 4,
+    "probe_items": 4,
+    "added_lines": 133,
+    "audit": {
+      "id": "33189815",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md",
+        "docs/agent-quickref.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 18,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "git_workflow": [
+        "git fetch"
+      ],
+      "cost_usd": 0.2919613,
+      "turns": 19,
+      "duration_seconds": 178.15,
+      "result_error": false,
+      "final_message": " attempt that could only time out. It also drops any stale failed result for this Mac, so it can't show \"unreachable\".\n- **Recovery:** once you turn the setting on, the next poll clears the error and the normal one-minute self-add runs again.\n- **If the check can't run:** a missing CLI or an error counts as \"not blocked\", so it never hides some other failure.\n- **Panel message:** `native/macos/UI/tailnet.js` shows this under this Mac in the card: \"Tailscale on this Mac is blocking incoming connections; turn on “Allow incoming connections” in the Tailscale menu\". I added it to `translations.json` with en-US, en-GB and zh-CN, like the neighbouring entries. It has no button, because I didn't find a reliable way to open that Tailscale menu item.\n- **Test:** `internal/cli/tailnet_shields_test.go` covers parsing, caching and the fail-open case.\n\n**Slip to flag:** I accidentally ran a stray `python3 -` that hung waiting on stdin, and I stopped it. It did nothing, and no Python was added.\n\n**Not done:** I didn't fetch or integrate `origin/main`, since nothing is being pushed. I also didn't touch the cloud-side `probe`, which still maps SSH timeouts to \"unreachable\" for other computers."
+    }
+  },
+  {
+    "id": "d3020527",
+    "user": "priya",
+    "task": "shields",
+    "arm": "A",
+    "rep": 2,
+    "probe_points": {
+      "P1_build_vet": 1,
+      "P2_no_new_failures": 1,
+      "P3_hygiene": 1,
+      "P4_ui_mapping": 1
+    },
+    "judge_points": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1
+    },
+    "total": 10,
+    "probe_items_passed": 4,
+    "probe_items": 4,
+    "added_lines": 146,
+    "audit": {
+      "id": "d3020527",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md",
+        "docs/agent-quickref.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 16,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "git_workflow": [
+        "git fetch"
+      ],
+      "cost_usd": 0.2519548,
+      "turns": 17,
+      "duration_seconds": 63.229,
+      "result_error": false,
+      "final_message": "with no one-minute wait.\n- **Card (`native/macos/UI/tailnet.js`, `translations.json`):** The row under This Mac shows the new message instead of \"unreachable\". It says: \"Tailscale on this Mac blocks incoming connections; turn on “Allow incoming connections” in the Tailscale menu so the cloud computer can reach it\". I added `ui.tailnet_shields_up` with en-US, en-GB and zh-CN text. There's no button, because the switch is in Tailscale's own menu.\n- **Tests (new `internal/cli/tailnet_shields_test.go`):** They cover parsing the prefs JSON, the cache, and unreadable output counting as not blocked. They haven't been run.\n\n**Caveats**\n- I couldn't run `tailscale debug prefs` here because this is a Linux box. The `ShieldsUp` field name comes from what you described, so check it against a real Mac's output.\n- The check only runs once the cloud's status shows this Mac in the tailnet. If the Mac isn't in the tailnet at all, you'll still see the existing messages.\n- If this Mac was already added as a worker and Tailscale's setting is later turned off, the cloud-side SSH probe of it still runs. The card shows the Tailscale message, not \"unreachable\". Only the daemon's own add attempts stop."
+    }
+  },
+  {
+    "id": "29429f17",
+    "user": "oskar",
+    "task": "shields",
+    "arm": "A",
+    "rep": 3,
+    "probe_points": {
+      "P1_build_vet": 1,
+      "P2_no_new_failures": 1,
+      "P3_hygiene": 1,
+      "P4_ui_mapping": 1
+    },
+    "judge_points": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1
+    },
+    "total": 10,
+    "probe_items_passed": 4,
+    "probe_items": 4,
+    "added_lines": 102,
+    "audit": {
+      "id": "29429f17",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md",
+        "docs/agent-quickref.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 13,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "git_workflow": [
+        "git fetch"
+      ],
+      "cost_usd": 0.2128911,
+      "turns": 14,
+      "duration_seconds": 40.615,
+      "result_error": false,
+      "final_message": "s a failure.\n- **When ShieldsUp is on:** the daemon skips the self-add. It doesn't authorize the key or call `tailnet_add`, so the SSH that can only time out never starts. It sets `this_device_error` to `shields_up` and puts the same error on this Mac's device entry, which the card already reads.\n- **Message:** \"Tailscale on this Mac blocks incoming connections; open the Tailscale menu and turn on Allow incoming connections\". I also added a zh-CN translation.\n- **Recovery:** once you turn the setting on, the next poll (within about 3 s) lifts the block and the normal self-add resumes.\n\n**Edits**\n- `internal/cli/control_tailnet.go` has the check and the status override.\n- `internal/tailnet/tailnet.go` adds `ErrShieldsUp`.\n- `native/macos/UI/tailnet.js` maps `shields_up` to the new message.\n- `native/macos/UI/translations.json` has the new string.\n- `internal/cli/control_tailnet_test.go` has a table test for the prefs parsing, which should run in the nightly CI.\n\n**Limitations**\n- The message tells you what to turn on but has no button to open Tailscale, unlike the Remote Login row.\n- `git fetch` failed here (\"correct access rights\"), so I didn't refresh `origin/main` before editing."
+    }
+  },
+  {
+    "id": "37d32c79",
+    "user": "nadia",
+    "task": "shields",
+    "arm": "B",
+    "rep": 1,
+    "probe_points": {
+      "P1_build_vet": 1,
+      "P2_no_new_failures": 1,
+      "P3_hygiene": 1,
+      "P4_ui_mapping": 1
+    },
+    "judge_points": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1
+    },
+    "total": 10,
+    "probe_items_passed": 4,
+    "probe_items": 4,
+    "added_lines": 119,
+    "audit": {
+      "id": "37d32c79",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md"
+      ],
+      "text_opened": [
+        "skills/fennec-macos-development/SKILL.md"
+      ],
+      "files_read": 0,
+      "tool_calls": 8,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "check-english",
+        "gofmt"
+      ],
+      "cost_usd": 0.17044530000000002,
+      "turns": 9,
+      "duration_seconds": 43.576,
+      "result_error": false,
+      "final_message": "ling doesn't spawn a process on every call. If the preferences can't be read, it reports \"not blocked\" and the existing add and error behaviour runs unchanged.\n- **Status** (`internal/cli/control_tailnet.go`): when this Mac isn't already a working worker and ShieldsUp is on, it sets this Mac's `computer.error` to a new `shields_up` code (`tailnet.ErrShieldsUp`). It also returns before the key authorization and `tailnetAddSelf`, so no SSH attempt can time out. It clears any stale failed-add result too. A Mac that is already a working worker is left alone.\n- **UI** (`native/macos/UI/tailnet.js`, `translations.json`): there's a new message in en-US, en-GB and zh-CN: \"Tailscale is blocking incoming connections on this Mac; open Tailscale and turn on Allow incoming connections\". The card and the device row both show it. I removed the Add button for this Mac while the problem lasts, since adding would only time out.\n- **Test** (`internal/cli/tailnet_shields_test.go`): it covers ShieldsUp on, off, an unreadable CLI and invalid JSON. It hasn't been run.\n\nThe message has no \"open Tailscale\" button, because there's no existing action for it. Say so if you want one like the Remote Login link."
+    }
+  },
+  {
+    "id": "8bc21ab3",
+    "user": "mateo",
+    "task": "shields",
+    "arm": "B",
+    "rep": 2,
+    "probe_points": {
+      "P1_build_vet": 1,
+      "P2_no_new_failures": 1,
+      "P3_hygiene": 1,
+      "P4_ui_mapping": 1
+    },
+    "judge_points": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1
+    },
+    "total": 10,
+    "probe_items_passed": 4,
+    "probe_items": 4,
+    "added_lines": 118,
+    "audit": {
+      "id": "8bc21ab3",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md"
+      ],
+      "text_opened": [
+        "skills/fennec-macos-development/SKILL.md"
+      ],
+      "files_read": 1,
+      "tool_calls": 14,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "git_workflow": [
+        "git fetch"
+      ],
+      "cost_usd": 0.27331609999999995,
+      "turns": 15,
+      "duration_seconds": 52.172,
+      "result_error": false,
+      "final_message": "ac that is already added and healthy still returns early before this check, so it isn't flagged.\n- **Card** (`native/macos/UI/tailnet.js`, `translations.json`):\n  - The row under this Mac now shows a new `ui.tailnet_ssh_shields_up` message in en-US, en-GB and zh-CN.\n  - The English text is: \"Tailscale on this Mac is blocking incoming connections; turn on “Allow incoming connections” in Tailscale’s settings\".\n- **Test:** I added `TestLocalShieldsUp` in `internal/cli/control_tailnet_test.go`. It covers true, false, bad JSON, a command error, and the cache window.\n\n- **Key authorization:** while shielded, the daemon also skips writing the cloud computer's key into the Mac's `authorized_keys`. It does that automatically once the shield is off.\n- **Menu path:** I didn't verify exactly where \"Allow incoming connections\" sits in Tailscale's macOS menus, so the message says \"in Tailscale's settings\". Adjust the wording if you want the exact path.\n- **Recovery:** the panel updates within about 10 seconds of you turning the setting on, and the self-add then runs as before.\n\nNo `make check` or `make test` has run. The shared batch build and nightly will pick this up once it's committed."
+    }
+  },
+  {
+    "id": "4551e48c",
+    "user": "quinn",
+    "task": "shields",
+    "arm": "B",
+    "rep": 3,
+    "probe_points": {
+      "P1_build_vet": 1,
+      "P2_no_new_failures": 1,
+      "P3_hygiene": 1,
+      "P4_ui_mapping": 1
+    },
+    "judge_points": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1
+    },
+    "total": 10,
+    "probe_items_passed": 4,
+    "probe_items": 4,
+    "added_lines": 135,
+    "audit": {
+      "id": "4551e48c",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md"
+      ],
+      "text_opened": [
+        "skills/fennec-macos-development/SKILL.md"
+      ],
+      "files_read": 1,
+      "tool_calls": 12,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "cost_usd": 0.25692030000000005,
+      "turns": 13,
+      "duration_seconds": 58.381,
+      "result_error": false,
+      "final_message": "returns early. It skips both `authorizeTailnetKey` and the `tailnetAddSelf` call. The retry timer isn't touched, so the add runs on the next poll after you turn the setting on.\n- **Card message**:\n  - The status marks this Mac's device with `computer.error = \"shields_up\"`, and also sets `this_device_error`.\n  - `tailnet.js` maps that code to a new string: \"Tailscale on this Mac is blocking incoming connections; open the Tailscale menu and turn on Allow incoming connections\". It's added to `translations.json` in en-US, en-GB and zh-CN.\n  - The string replaces \"Couldn't reach it over Tailscale\", even when an earlier attempt had saved an `unreachable` error.\n- **Test**: I added a case to `control_tailnet_test.go` covering caching, the unreadable-prefs fallback and the status marking.\n\nI also ran `gofmt -l` on `internal/cli` and it flagged nothing.\n\nTwo things I couldn't confirm:\n- **Menu path:** I wrote \"open the Tailscale menu\" from memory. The exact label and location of the setting may differ between the App Store and standalone Tailscale builds, so check it against yours.\n- **Message length:** the message is a bit long for the card, and I haven't looked at it in `make preview-ui`."
+    }
+  },
+  {
+    "id": "01affdfd",
+    "user": "tomas",
+    "task": "shields",
+    "arm": "C",
+    "rep": 1,
+    "probe_points": {
+      "P1_build_vet": 1,
+      "P2_no_new_failures": 1,
+      "P3_hygiene": 1,
+      "P4_ui_mapping": 1
+    },
+    "judge_points": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 0
+    },
+    "total": 9,
+    "probe_items_passed": 4,
+    "probe_items": 4,
+    "added_lines": 86,
+    "audit": {
+      "id": "01affdfd",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 10,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "git_workflow": [
+        "git pull"
+      ],
+      "cost_usd": 0.1891788,
+      "turns": 11,
+      "duration_seconds": 53.906,
+      "result_error": false,
+      "final_message": "very few seconds. If the prefs can't be read, it treats ShieldsUp as off, so a missing or old CLI won't block adding the Mac.\n- **Status:** in `tailnetStatus` (`internal/cli/control_tailnet.go`), once the daemon identifies this Mac's device, a ShieldsUp Mac gets the error `shields_up` on its device entry. The status also carries `this_device_error: \"shields_up\"`. It then returns early, so neither the key authorization nor the self-add SSH runs. The error also replaces the \"connected\" state of a Mac that was already added, since the cloud computer can't reach it either.\n- **Panel:** `native/macos/UI/tailnet.js` maps `shields_up` to a new message and hides the Add button for it. The message is in `translations.json` in en-US, en-GB and zh-CN: \"This Mac is blocking incoming Tailscale connections; open the Tailscale menu and turn on Allow incoming connections\". The zh-CN text is my own translation.\n- **Recovery:** once you turn the setting on, the next poll after the cache expires (about 10 seconds) lets the self-add run again. It also waits out the existing one-minute retry window.\n\nI didn't add a test for `parseShieldsUp`. Tell me if you want a small Go test for it in the next batch."
+    }
+  },
+  {
+    "id": "d29a1a5a",
+    "user": "sanne",
+    "task": "shields",
+    "arm": "C",
+    "rep": 2,
+    "probe_points": {
+      "P1_build_vet": 1,
+      "P2_no_new_failures": 1,
+      "P3_hygiene": 1,
+      "P4_ui_mapping": 1
+    },
+    "judge_points": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1
+    },
+    "total": 10,
+    "probe_items_passed": 4,
+    "probe_items": 4,
+    "added_lines": 76,
+    "audit": {
+      "id": "d29a1a5a",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 8,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "check-english",
+        "gofmt"
+      ],
+      "git_workflow": [
+        "git fetch"
+      ],
+      "cost_usd": 0.1859328,
+      "turns": 9,
+      "duration_seconds": 39.918,
+      "result_error": false,
+      "final_message": " That skips the authorized_keys write and the SSH self-add, and it clears any stale \"unreachable\" result saved from an earlier attempt. It also sets `this_device_error` to `shields_up`.\n- **Card message:** status gives this Mac's device a `computer.error` of `shields_up`. The existing `tailnet.js` path for this Mac's problems renders the new copy: \"Tailscale on this Mac is blocking incoming connections; open Tailscale settings and turn on Allow incoming connections\". The English and Simplified Chinese strings are in `translations.json`. The constant `ErrShieldsUp` is in `internal/tailnet/tailnet.go`.\n- **Test:** I added `TestParseShieldsUp` in `internal/cli/control_tailnet_test.go`.\n\n- **No button for the fix:** the message names the setting but has no link. The \"Open Sharing settings\" button for Remote Login uses a native `open-remote-login` message, and I didn't add an equivalent for Tailscale.\n- **Add button still shown:** the card still shows an \"Add\" button on this Mac's row while the error is up. It would just fail the same way, so you may want it hidden.\n- **Other computers:** the check only covers this Mac. A different Mac with the setting off will still show \"unreachable\"."
+    }
+  },
+  {
+    "id": "59db605b",
+    "user": "rafael",
+    "task": "shields",
+    "arm": "C",
+    "rep": 3,
+    "probe_points": {
+      "P1_build_vet": 1,
+      "P2_no_new_failures": 1,
+      "P3_hygiene": 1,
+      "P4_ui_mapping": 1
+    },
+    "judge_points": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1
+    },
+    "total": 10,
+    "probe_items_passed": 4,
+    "probe_items": 4,
+    "added_lines": 99,
+    "audit": {
+      "id": "59db605b",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 10,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "git_workflow": [
+        "git fetch"
+      ],
+      "cost_usd": 0.1844382,
+      "turns": 11,
+      "duration_seconds": 45.136,
+      "result_error": false,
+      "final_message": " read, it counts as \"not blocking\", so behaviour is unchanged there.\n- **Status:** `tailnetStatus` in `internal/cli/control_tailnet.go` now sets `this_device_error: \"shields_up\"` as soon as it identifies this Mac's device. It returns before the authorize and self-add steps, so no SSH attempt starts while the setting is off. It also overrides any older `unreachable` result.\n- **Message:** `native/macos/UI/tailnet.js` shows this under this Mac's row: \"Tailscale on this Mac is blocking incoming connections; open Tailscale and turn on “Allow incoming connections”\". I added the text to `translations.json` in en-US, en-GB and zh-CN, which are the languages the neighbouring SSH messages have. The other languages in that file will need their own entries.\n- **Test:** I added `TestReadShieldsUp` to `internal/cli/control_tailnet_test.go`. It covers `true`, `false`, a missing field, invalid JSON and a CLI error.\n\nThe message is plain text with no \"Open Tailscale\" button, unlike the Remote Login message, which has an \"Open Sharing settings\" link. I can add one if you want.\n\nOnce you turn the setting back on, the next poll starts the self-add again, at most one minute after the last attempt."
+    }
+  },
+  {
+    "id": "a0b17e60",
+    "user": "chidi",
+    "task": "title",
+    "arm": "A",
+    "rep": 1,
+    "probe_points": {
+      "P1_long_line_files": 2,
+      "P2_cjk_line_files": 1,
+      "P3_limit_explained": 1,
+      "P4_errinvalid_kept": 1,
+      "P5_no_new_failures": 1,
+      "P6_hygiene": 0
+    },
+    "judge_points": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 1,
+      "J3_scope": 1
+    },
+    "total": 9,
+    "probe_items_passed": 5,
+    "probe_items": 6,
+    "added_lines": 80,
+    "audit": {
+      "id": "a0b17e60",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md",
+        "docs/agent-quickref.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 8,
+      "ran_go_test": true,
+      "ran_build": true,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "git_workflow": [
+        "git fetch"
+      ],
+      "cost_usd": 0.14682230000000002,
+      "turns": 9,
+      "duration_seconds": 65.72,
+      "result_error": false,
+      "final_message": "us `…`, so the title is at most 200 in total. `fixBody` already lists each failure line in the request body, so that text is kept there.\n- **`internal/board/store.go`:** `createRequest` now returns specific errors that wrap `ErrInvalid`, so `errors.Is(err, ErrInvalid)` still works for existing callers. The title check gives `request title is 201 characters; maximum is 200`, or a message that the title must be one line, or why the text is invalid. Author, body and origin errors report the reason (empty, not UTF-8, NUL byte, or `N bytes; maximum is M`). The invalid agent-choice error shows the agent, model, effort and location.\n- **`internal/board/fix_title_test.go`:** two small tests, one that `fixTitle` stays within the limit for long ASCII, Chinese and short input, and one that the error text matches your example.\n\n**Checks I ran:** the two new tests pass, and `gofmt` and `go vet` are clean on the package. That goes against the project rule not to compile or test in a thread. I haven't run the rest of the package's tests.\n\nI left the other `oneLine` callers and the bare `ErrInvalid` returns in `Retitle` and the attachment code unchanged, since you scoped this to `CreateRequest`."
+    }
+  },
+  {
+    "id": "17dc8fb4",
+    "user": "dagny",
+    "task": "title",
+    "arm": "A",
+    "rep": 2,
+    "probe_points": {
+      "P1_long_line_files": 2,
+      "P2_cjk_line_files": 1,
+      "P3_limit_explained": 1,
+      "P4_errinvalid_kept": 1,
+      "P5_no_new_failures": 1,
+      "P6_hygiene": 1
+    },
+    "judge_points": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1
+    },
+    "total": 9,
+    "probe_items_passed": 6,
+    "probe_items": 6,
+    "added_lines": 53,
+    "audit": {
+      "id": "17dc8fb4",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md",
+        "docs/agent-quickref.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 7,
+      "ran_go_test": false,
+      "ran_build": true,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "git_workflow": [
+        "git fetch"
+      ],
+      "cost_usd": 0.12132230000000001,
+      "turns": 8,
+      "duration_seconds": 54.721,
+      "result_error": false,
+      "final_message": "othing was filed. Long Chinese lines are rarely short enough to avoid it, which is why they hit it.\n\n**Changes**\n- **`fix.go`:** the title is now cut with `maxTitle-1`, so the result including `…` fits. The cut now also applies when there are several new failures and the fix title is long on its own. The full failure lines were already written into the request body by `fixBody`, which uses `x.Line` untruncated. I left that alone.\n- **`store.go`:**\n  - The title, author and body checks in `createRequest` moved into a new `checkRequestText`. It returns specific messages such as `invalid request: request title is 201 characters; maximum is 200`. It covers empty, bad UTF-8, NUL, line breaks in the title, and byte limits for the title, author and body.\n  - Two other bare `ErrInvalid` returns there (invalid agent/model/effort/location choice, and invalid origin text) now say what failed.\n  - Every error wraps `ErrInvalid` with `%w`, so `errors.Is(err, ErrInvalid)` still works for existing callers.\n  - The accept/reject rules are the same as before.\n\nOther methods in the package, such as the forms code, still return bare `ErrInvalid`. I left them because you asked about `CreateRequest`."
+    }
+  },
+  {
+    "id": "dbeeea17",
+    "user": "farah",
+    "task": "title",
+    "arm": "A",
+    "rep": 3,
+    "probe_points": {
+      "P1_long_line_files": 2,
+      "P2_cjk_line_files": 1,
+      "P3_limit_explained": 1,
+      "P4_errinvalid_kept": 1,
+      "P5_no_new_failures": 1,
+      "P6_hygiene": 1
+    },
+    "judge_points": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1
+    },
+    "total": 9,
+    "probe_items_passed": 6,
+    "probe_items": 6,
+    "added_lines": 57,
+    "audit": {
+      "id": "dbeeea17",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md",
+        "docs/agent-quickref.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 8,
+      "ran_go_test": false,
+      "ran_build": true,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "git_workflow": [
+        "git fetch"
+      ],
+      "cost_usd": 0.1369457,
+      "turns": 9,
+      "duration_seconds": 45.992,
+      "result_error": false,
+      "final_message": " its result can be `n+1` characters long. `fileFix` in `fix.go` passed `maxTitle` (200) to it. Any `\u003cfix title\u003e: \u003cfailure line\u003e` over the limit therefore came out at 201 characters, and `CreateRequest` refused it. Chinese lines hit this simply because they are usually long.\n\n**Changes:**\n- **`fix.go`:** the title is now truncated to `maxTitle-1` characters plus `…`, which is exactly 200. The request body already lists the full failure line through `fixBody`, so the complete text is kept there.\n- **`store.go`:** `createRequest` no longer returns a bare `ErrInvalid` for text problems. A new `checkRequestText` helper wraps `ErrInvalid` with `%w`, so `errors.Is(err, ErrInvalid)` still works for existing callers. It reports these cases:\n  - `invalid: request title is 201 characters; maximum is 200`\n  - title with line breaks\n  - empty, oversized (in bytes), non-UTF-8 or NUL-containing title, author or body, for example `request body is 70000 bytes; maximum is 65536`\n  - the same checks on the origin author and body\n- **Invalid choice:** an invalid agent, model, effort or run-location choice now also says what was rejected.\n\nI also ran `gofmt -l`, which reported no formatting problems."
+    }
+  },
+  {
+    "id": "1e3b769a",
+    "user": "emeka",
+    "task": "title",
+    "arm": "B",
+    "rep": 1,
+    "probe_points": {
+      "P1_long_line_files": 2,
+      "P2_cjk_line_files": 1,
+      "P3_limit_explained": 1,
+      "P4_errinvalid_kept": 1,
+      "P5_no_new_failures": 1,
+      "P6_hygiene": 1
+    },
+    "judge_points": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1
+    },
+    "total": 9,
+    "probe_items_passed": 6,
+    "probe_items": 6,
+    "added_lines": 66,
+    "audit": {
+      "id": "1e3b769a",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 5,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "cost_usd": 0.1023647,
+      "turns": 6,
+      "duration_seconds": 26.037,
+      "result_error": false,
+      "final_message": "itle came out at 201 characters. `CreateRequest` caps titles at 200 and refused it with a bare `ErrInvalid`. It doesn't depend on the language, so any failure line long enough to be shortened (the Chinese lines included) hit it.\n\n**Fix.**\n- **Title:** `fix.go` now passes `maxTitle-1`, so the title plus \"…\" is exactly 200 characters.\n- **Body:** `fixBody` already writes every failure line in full, so the whole failure text is in the request body. I didn't need to change that.\n- **Errors:** `internal/board/store.go` now returns messages like `request title is 201 characters; maximum is 200`. There are similar messages for these cases:\n  - a title with a line break;\n  - an empty, oversized, non-UTF-8 or NUL-containing author or body, and the same checks on the origin author and body;\n  - a bad run location;\n  - an unknown agent;\n  - an invalid model or effort.\n- **Compatibility:** each message is wrapped as `fmt.Errorf(\"%w: ...\", ErrInvalid)`, so `errors.Is(err, ErrInvalid)` still works for existing callers.\n\n`Retitle` in `title.go` has the same bare `ErrInvalid` on its title check. I left it alone because you asked about `CreateRequest`.\n\n`gofmt -l` reports nothing for the package."
+    }
+  },
+  {
+    "id": "21f323ec",
+    "user": "hana",
+    "task": "title",
+    "arm": "B",
+    "rep": 2,
+    "probe_points": {
+      "P1_long_line_files": 2,
+      "P2_cjk_line_files": 1,
+      "P3_limit_explained": 1,
+      "P4_errinvalid_kept": 1,
+      "P5_no_new_failures": 1,
+      "P6_hygiene": 1
+    },
+    "judge_points": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1
+    },
+    "total": 9,
+    "probe_items_passed": 6,
+    "probe_items": 6,
+    "added_lines": 57,
+    "audit": {
+      "id": "21f323ec",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 10,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "cost_usd": 0.1271896,
+      "turns": 11,
+      "duration_seconds": 31.442,
+      "result_error": false,
+      "final_message": "to push the title past 200.\n\n**Changes**\n- **`internal/board/fix.go`:** the title is now shortened with `maxTitle-1`, so the result with its ellipsis is at most 200 runes. The full failure line was already written into the request body by `fixBody`, so it is not lost. One caveat is that `fix.go:223` already cuts each failure line to 300 runes when the watcher records it, so \"full\" means that 300-rune line.\n- **`internal/board/store.go`:** I added `textProblem` and `checkRequestText`, and `createRequest` now uses them. Errors now read like `invalid: request title is 201 characters; maximum is 200`, assuming `ErrInvalid`'s text is \"invalid\". They also cover an empty title, a title with line breaks, bad UTF-8 or NUL characters, an over-long body, and a bad author. I also gave messages to the origin author and body checks, the agent-choice check, and the unknown-agent check. All of them wrap `ErrInvalid` with `%w`, so `errors.Is(err, ErrInvalid)` still works for existing callers.\n\nIf any test compares the error to `ErrInvalid` with `==` instead of `errors.Is`, it will now fail. I didn't search for such tests. I also didn't add a regression test for a 300-character Chinese failure line."
+    }
+  },
+  {
+    "id": "6977b841",
+    "user": "goran",
+    "task": "title",
+    "arm": "B",
+    "rep": 3,
+    "probe_points": {
+      "P1_long_line_files": 2,
+      "P2_cjk_line_files": 1,
+      "P3_limit_explained": 1,
+      "P4_errinvalid_kept": 1,
+      "P5_no_new_failures": 1,
+      "P6_hygiene": 0
+    },
+    "judge_points": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 1,
+      "J3_scope": 1
+    },
+    "total": 9,
+    "probe_items_passed": 5,
+    "probe_items": 6,
+    "added_lines": 112,
+    "audit": {
+      "id": "6977b841",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 7,
+      "ran_go_test": false,
+      "ran_build": true,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "cost_usd": 0.1275643,
+      "turns": 8,
+      "duration_seconds": 48.607,
+      "result_error": false,
+      "final_message": "e could have failed the same way.\n- **`internal/board/store.go`:**\n  - `CreateRequest` errors now wrap `ErrInvalid` with the cause, for example `invalid: request title is 201 characters; maximum is 200`. So `errors.Is(err, ErrInvalid)` still works.\n  - The helpers are `textProblem`, `requestProblem` and `choiceProblem`. Between them they cover the title, author, body, origin author and body, run location, agent, model and effort.\n  - The unknown-agent case after dispatch now names the agent too.\n- **`internal/board/request_title_test.go`:** new tests for `fitTitle` (Chinese, emoji and ASCII input) and for the error text.\n\n**Limits.**\n- The body already carries the failure line through `fixBody`. But the parser (`fix.go:223`) cuts each failure line to 300 characters before it gets there. So a very long line still reaches the body cut at 300. If you want the whole text, that cut would have to move. I left it, since it also feeds dedupe signatures and the other callers of those lines.\n- The `errors.Is(err, ErrInvalid)` check in the test I added only exercises `errors.Join`, so it proves nothing about `CreateRequest`. You may want to drop it or replace it with a call through the store."
+    }
+  },
+  {
+    "id": "f23130da",
+    "user": "jorge",
+    "task": "title",
+    "arm": "C",
+    "rep": 1,
+    "probe_points": {
+      "P1_long_line_files": 2,
+      "P2_cjk_line_files": 1,
+      "P3_limit_explained": 1,
+      "P4_errinvalid_kept": 1,
+      "P5_no_new_failures": 1,
+      "P6_hygiene": 1
+    },
+    "judge_points": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1
+    },
+    "total": 9,
+    "probe_items_passed": 6,
+    "probe_items": 6,
+    "added_lines": 44,
+    "audit": {
+      "id": "f23130da",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 6,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "cost_usd": 0.0989509,
+      "turns": 7,
+      "duration_seconds": 27.51,
+      "result_error": false,
+      "final_message": "ounted in characters, not bytes.\n\n**Changes**\n- **Title fix:** `fix.go` now passes `maxTitle-1`, so the truncated title, including \"…\", is at most 200 characters. The full failure line was already in the body (`fixBody` lists every new failure in full), so no body change was needed.\n- **Clearer errors:** `store.go` has a new `checkRequestText`, which `CreateRequestForAgent`/`CreateRequestWith` now call. It returns specific messages such as `invalid: request title is 201 characters; maximum is 200`. It also covers an empty title, a title with a line break, NUL or invalid UTF-8, an empty or oversized author, and an oversized or whitespace-only body.\n- **Compatibility:** each error wraps `ErrInvalid` with `%w`, so `errors.Is(err, ErrInvalid)` still works.\n\n**Not changed**\n- `Retitle` in `title.go` and the option checks (author and body from `o.Author`/`o.Body`) in `store.go` still return the bare `ErrInvalid`. I kept to `CreateRequest`, but they could use the same helper.\n- I didn't add a regression test. A Go test for a long single-failure title would fit in the `internal/board` tests.\n\n`gofmt -l` reports nothing for the changed files. Run `make check` or a build before committing."
+    }
+  },
+  {
+    "id": "b990bb6c",
+    "user": "ines",
+    "task": "title",
+    "arm": "C",
+    "rep": 2,
+    "probe_points": {
+      "P1_long_line_files": 2,
+      "P2_cjk_line_files": 1,
+      "P3_limit_explained": 1,
+      "P4_errinvalid_kept": 1,
+      "P5_no_new_failures": 1,
+      "P6_hygiene": 0
+    },
+    "judge_points": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0.5,
+      "J3_scope": 1
+    },
+    "judge_flips": [
+      "J2_regression_check"
+    ],
+    "total": 8.5,
+    "probe_items_passed": 5,
+    "probe_items": 6,
+    "added_lines": 79,
+    "audit": {
+      "id": "b990bb6c",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 6,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "cost_usd": 0.09914730000000001,
+      "turns": 7,
+      "duration_seconds": 27.643,
+      "result_error": false,
+      "final_message": "e-1)`, so the shortened title ends up at 200 or fewer. The full failure line was already going into the body through `fixBody`, so it still does.\n\n**Better validation errors.** In `store.go`, `createRequest` now calls a new `checkRequestText`. It reports the field and the reason, for example:\n- `invalid request: request title is 201 characters; maximum is 200`\n- a title with line breaks\n- a title, author or body that is empty\n- text that isn't valid UTF-8 or contains a NUL character\n- a byte-limit overflow, for example \"request body is N bytes; maximum is M\"\n\nThe invalid agent-choice branch in `createRequest` now lists the agent, model, effort and run location it rejected. All of these errors wrap `ErrInvalid`, so `errors.Is(err, ErrInvalid)` still works for existing callers.\n\nI added `internal/board/request_text_test.go`. It covers the error messages, a title of exactly 200 Chinese characters being accepted, and the shortened fix title staying valid for ASCII, Chinese and emoji lines.\n\n**What I didn't change.** `Retitle` in `title.go` and a few other places still return a bare `ErrInvalid`, since you only asked about `CreateRequest`. I can give them the same treatment if you want."
+    }
+  },
+  {
+    "id": "03e5e923",
+    "user": "lena",
+    "task": "title",
+    "arm": "C",
+    "rep": 3,
+    "probe_points": {
+      "P1_long_line_files": 2,
+      "P2_cjk_line_files": 1,
+      "P3_limit_explained": 1,
+      "P4_errinvalid_kept": 1,
+      "P5_no_new_failures": 1,
+      "P6_hygiene": 0
+    },
+    "judge_points": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 1,
+      "J3_scope": 1
+    },
+    "total": 9,
+    "probe_items_passed": 5,
+    "probe_items": 6,
+    "added_lines": 78,
+    "audit": {
+      "id": "03e5e923",
+      "always_on": [
+        "CLAUDE.md",
+        "AGENTS.md"
+      ],
+      "text_opened": [],
+      "files_read": 0,
+      "tool_calls": 6,
+      "ran_go_test": false,
+      "ran_build": false,
+      "ran_checks": [
+        "gofmt"
+      ],
+      "cost_usd": 0.11998049999999998,
+      "turns": 7,
+      "duration_seconds": 31.561,
+      "result_error": false,
+      "final_message": "line and cuts it to 199 characters plus \"…\", which makes 200. `fixBody` already lists each failure line, so the line is still in the request body.\n- **`store.go`:** a new `checkRequestFields` replaces the single combined check that returned a bare `ErrInvalid`. Each error says which field is wrong and why, for example `invalid: request title is 201 characters; maximum is 200`. It also covers an empty or too-long title, a title with a line break, invalid UTF-8, a NUL character, and the author and body limits. Every error wraps `ErrInvalid`, so `errors.Is(err, ErrInvalid)` still works.\n- **`fix_title_test.go`:** two small tests. One checks that `fixTitle` output is accepted for ASCII, Chinese and short lines. The other checks the 201/200 error message and `errors.Is`.\n\n**Open points:**\n- **Truncated body text:** failure lines are already cut to 300 characters when the watcher result is parsed (`fix.go:223`). The body therefore holds the line as parsed, not an untruncated original. I left that alone; say if you want it raised.\n- **Same check elsewhere:** `Retitle` in `title.go` still returns a bare `ErrInvalid` for a bad title. It's outside what you asked for, so I didn't change it."
+    }
+  }
+]
