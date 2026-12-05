@@ -31,6 +31,14 @@ final class AccountUsage {
         var cpu: String?
         var memory: String?
         var disk: String?
+        /// The part of cpu / memory / disk the Fennec plan covers; set only
+        /// when some of it is covered. *_fully_included when all of it is.
+        var cpu_included: String?
+        var memory_included: String?
+        var disk_included: String?
+        var cpu_fully_included: Bool?
+        var memory_fully_included: Bool?
+        var disk_fully_included: Bool?
         var web_only: Bool?
         var reauth_required: Bool?
         var access_state: String?
@@ -278,11 +286,14 @@ struct BillingCard: View {
                 row(icon: "chart.line.uptrend.xyaxis", title: L10n.text("ui.last_30_days_spend"), value: money(billing?.spend))
                 Divider().overlay(Theme.line)
                 HStack(spacing: 0) {
-                    usage(icon: "cpu", title: "CPU", value: billing?.cpu)
+                    usage(icon: "cpu", title: "CPU", value: billing?.cpu,
+                          included: includedNote(billing?.cpu_included, all: billing?.cpu_fully_included))
                     Divider().overlay(Theme.line)
-                    usage(icon: "memorychip", title: L10n.text("ui.memory"), value: billing?.memory)
+                    usage(icon: "memorychip", title: L10n.text("ui.memory"), value: billing?.memory,
+                          included: includedNote(billing?.memory_included, all: billing?.memory_fully_included))
                     Divider().overlay(Theme.line)
-                    usage(icon: "internaldrive", title: L10n.text("ui.disk"), value: billing?.disk)
+                    usage(icon: "internaldrive", title: L10n.text("ui.disk"), value: billing?.disk,
+                          included: includedNote(billing?.disk_included, all: billing?.disk_fully_included))
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 if let plan = billing?.plan {
@@ -349,11 +360,21 @@ struct BillingCard: View {
         }
     }
 
-    private func usage(icon: String, title: String, value: String?) -> some View {
+    /// Hours the Fennec plan covers cost nothing; the note marks them so they
+    /// don't read as charged.
+    private func includedNote(_ amount: String?, all: Bool?) -> String? {
+        guard let amount else { return nil }
+        return all == true ? L10n.text("ui.included_in_plan") : L10n.text("ui.included_in_plan_amount", values: ["amount": amount])
+    }
+
+    private func usage(icon: String, title: String, value: String?, included: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label { Text(title) } icon: { Image(systemName: icon).regularIconWeight() }.font(.system(size: 13)).foregroundStyle(Theme.fg2)
             if let value {
                 Text(value).font(.system(size: 13.5)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
+                if let included {
+                    Text(included).font(.system(size: 12)).foregroundStyle(Theme.fg2).lineLimit(1).minimumScaleFactor(0.8)
+                }
             } else {
                 SkeletonBar(width: 60, height: 10)
             }

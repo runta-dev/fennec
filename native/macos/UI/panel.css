@@ -263,6 +263,7 @@ nav .tab-indicator{position:absolute;left:0;top:0;z-index:0;border:1px solid var
 .billing-resources>.billing-row+.billing-row{border-left:1px solid var(--line)}
 .billing-resources .billing-value{text-align:left;min-width:0;max-width:100%;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .billing-resources .billing-skeleton-value{width:52px;max-width:100%}
+.billing-resources .billing-included{display:block;margin-top:2px;font-size:10.5px;color:var(--muted)}
 .billing-card .billing-footnote{margin:8px 0 0;font-size:10.5px}
 .billing-card .billing-footer{min-height:34px;margin-top:5px}
 .billing-plan-detail{display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--line);margin-top:2px;padding-top:10px}

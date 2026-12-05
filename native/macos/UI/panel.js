@@ -1296,6 +1296,14 @@ function renderBillingRows(payload,loading){
   const value=document.createElement('span');value.className='billing-value';
   if(loading&&!valid){value.classList.add('setting-skeleton','billing-skeleton-value');value.setAttribute('aria-label',"[[i18n:ui.loading]]");}
   else value.textContent=valid?(money?new Intl.NumberFormat(document.documentElement.lang,{style:'currency',currency:payload.currency||'USD'}).format(raw/100):String(raw)):'—';
+  // Hours the Fennec plan covers cost nothing: mark them, so they don't read as charged.
+  const included=!money&&valid&&!loading?payload[`${key}_included`]:null;
+  if(included){
+   const tr=token=>(typeof translate==='function'?translate(token):token);
+   const note=document.createElement('span');note.className='billing-included';
+   note.textContent=payload[`${key}_fully_included`]===true?tr("[[i18n:ui.included_in_plan]]"):tr("[[i18n:ui.included_in_plan_amount]]").replace('{amount}',String(included));
+   value.append(note);
+  }
   row.append(title,value);
   if(money)content.append(row);else resources.append(row);
  }

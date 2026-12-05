@@ -4064,6 +4064,8 @@
     "ui.manage_plan": {"en-GB": "Manage Runta saving plan", "en-US": "Manage Runta saving plan", "ja": "Runta 月額節約プランを管理", "ko": "Runta 월간 절약 요금제 관리", "zh-CN": "管理 Runta 月度节省计划", "zh-TW": "管理 Runta 月度節省計畫"},
     "ui.plan_starter": {"en-GB": "Starter", "en-US": "Starter", "ja": "Starter", "ko": "Starter", "zh-CN": "Starter", "zh-TW": "Starter"},
     "ui.plan_pro": {"en-GB": "Pro", "en-US": "Pro", "ja": "Pro", "ko": "Pro", "zh-CN": "Pro", "zh-TW": "Pro"},
+    "ui.included_in_plan": {"en-GB": "Included", "en-US": "Included", "ja": "プラン内", "ko": "플랜 포함", "zh-CN": "额度内", "zh-TW": "額度內"},
+    "ui.included_in_plan_amount": {"en-GB": "{amount} included", "en-US": "{amount} included", "ja": "プラン内 {amount}", "ko": "플랜 포함 {amount}", "zh-CN": "额度内 {amount}", "zh-TW": "額度內 {amount}"},
     "ui.plan_included_this_month": {"en-GB": "Left in your Runta saving plan this month", "en-US": "Left in your Runta saving plan this month", "ja": "Runta 月額節約プランの今月の残量", "ko": "Runta 월간 절약 요금제의 이번 달 잔여량", "zh-CN": "Runta 月度节省计划本月剩余", "zh-TW": "Runta 月度節省計畫本月剩餘"},
     "ui.plan_renews_on": {"en-GB": "Renews on {date}", "en-US": "Renews on {date}", "ja": "{date} に更新", "ko": "{date}에 갱신", "zh-CN": "{date} 续费", "zh-TW": "{date} 續訂"},
     "ui.plan_ends_on": {"en-GB": "Ends on {date}, then pay as you go", "en-US": "Ends on {date}, then pay as you go", "ja": "{date} に終了、その後は従量課金", "ko": "{date}에 종료, 이후 사용량 기반 과금", "zh-CN": "{date} 到期，之后按量付费", "zh-TW": "{date} 到期，之後隨用隨付"},

@@ -25,7 +25,11 @@ func TestBillingAggregationAndPublicProfile(t *testing.T) {
 		case "/v2/organizations/org/billing/account":
 			data = map[string]any{"currency": "USD", "access_state": "active", "credit_balance": map[string]any{"amount_minor": 123, "freshness": "stale"}}
 		case "/v2/organizations/org/billing/usage":
-			data = map[string]any{"freshness": "fresh", "breakdown": []any{map[string]any{"amount_minor": 20}, map[string]any{"amount_minor": 30}}, "quantities": []any{map[string]any{"metric": "runta_vcpu_hours", "quantity_decimal": "1.25"}}}
+			data = map[string]any{"freshness": "fresh", "breakdown": []any{map[string]any{"amount_minor": 20}, map[string]any{"amount_minor": 30}}, "quantities": []any{
+				// The plan covers 1 of the 1.25 vCPU hours; the second row is from an API without the field.
+				map[string]any{"metric": "runta_vcpu_hours", "quantity_decimal": "1", "covered_quantity_decimal": "1"},
+				map[string]any{"metric": "runta_vcpu_hours", "quantity_decimal": "0.25"},
+			}}
 		case "/v2/organizations/org/billing/plan":
 			data = map[string]any{"plan": "starter", "next_plan": nil, "period_start": "2026-11-28T12:00:00Z", "period_end": "2026-12-28T12:00:00Z", "cancel_at_period_end": false, "allowances": []any{
 				map[string]any{"resource": "cpu", "unit": "vCPU-h", "included_quantity_decimal": "6000", "remaining_quantity_decimal": "5990"},
@@ -60,6 +64,12 @@ func TestBillingAggregationAndPublicProfile(t *testing.T) {
 	}
 	if result["memory"] != "0.00 GiB-h" || result["disk"] != "0.00 GiB-h" {
 		t.Fatalf("expected omitted fresh metrics to report 0.00 instead of missing: %+v", result)
+	}
+	if result["cpu_included"] != "1.00 vCPU-h" || result["cpu_fully_included"] != false {
+		t.Fatalf("plan-covered vCPU hours: %+v", result)
+	}
+	if _, found := result["memory_included"]; found {
+		t.Fatalf("no plan-covered memory expected: %+v", result)
 	}
 	allowances, _ := result["plan_allowances"].([]map[string]any)
 	if result["plan"] != "starter" || result["plan_period_end"] != "2026-12-28T12:00:00Z" || result["plan_cancel_at_period_end"] != false ||

@@ -304,7 +304,7 @@ func (m *Manager) billing(parent context.Context, apiOrigin string) (map[string]
 		}
 		quantities, _ := usage["quantities"].([]any)
 		for _, measure := range []struct{ field, metric, unit string }{{"cpu", "vcpu_hours", "vCPU-h"}, {"memory", "memory_gib_hours", "GiB-h"}, {"disk", "disk_gib_hours", "GiB-h"}} {
-			total := float64(0)
+			total, covered := float64(0), float64(0)
 			for _, row := range quantities {
 				item, ok := row.(map[string]any)
 				if !ok {
@@ -320,11 +320,23 @@ func (m *Manager) billing(parent context.Context, apiOrigin string) (map[string]
 					continue
 				}
 				total += quantity
+				// The part the Fennec plan covers costs nothing; spend above already
+				// leaves it out. Older APIs omit the field.
+				text, _ = item["covered_quantity_decimal"].(string)
+				if part, err := strconv.ParseFloat(text, 64); err == nil {
+					covered += part
+				}
 			}
 			// When freshness is fresh or stale, an omitted metric row represents 0.00
 			// billable usage rather than missing data. Only freshness=="unavailable"
 			// leaves the field unset.
 			result[measure.field] = fmt.Sprintf("%.2f %s", total, measure.unit)
+			// <field>_included: the plan-covered hours, and <field>_fully_included
+			// when the plan covers all of them, so the card can mark them Included.
+			if covered > 0 {
+				result[measure.field+"_included"] = fmt.Sprintf("%.2f %s", min(covered, total), measure.unit)
+				result[measure.field+"_fully_included"] = covered >= total
+			}
 		}
 	}
 	addPlan(result, plan)
