@@ -337,3 +337,18 @@ authorization is attempted.
 Acceptance still requires the real FEN-603 checks in stable 0.5.35 or later:
 two Return presses create one project; a new project includes all available agents;
 the floating panel displays the form rather than its raw JSON.
+
+## VM egress after a Jarvis reboot (FEN-964)
+
+Tart VMs share Jarvis's network through macOS Internet Sharing, whose pf rule
+NATs `192.168.64.0/24` to `(en0:0)`, en0's first IPv4. en0 also carries a
+link-local `169.254.x` address; when that comes first after a reboot, guests reach
+the gateway and DNS but every HTTP/HTTPS request times out. `vm-nat-guard.sh`
+(installed as root at `/usr/local/libexec/fennec-vm-nat-guard`, LaunchDaemon
+`dev.runta.fennec.vm-nat-guard`, log `/var/log/fennec-vm-nat-guard.log`) runs at
+boot, on network changes and every 30 s, and reloads only the
+`com.apple.internet-sharing/shared_v4` anchor with en0's DHCP address. It does not
+change interfaces, Wi-Fi, network services or the main pf ruleset. Before a scene,
+check egress from the guest with
+`curl -sS -m 15 -o /dev/null -w '%{http_code}' https://api.runta.xyz`; a timeout is
+an environment wait, not a blocked ledger record.
