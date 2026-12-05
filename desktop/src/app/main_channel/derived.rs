@@ -110,7 +110,7 @@ fn strip_inline_markdown(input: &str) -> String {
 
 fn strip_leading_ref(text: &str, reference: &str) -> String {
     let trimmed = text.trim();
-    if trimmed.len() >= reference.len() && trimmed[..reference.len()].eq_ignore_ascii_case(reference) {
+    if trimmed.get(..reference.len()).is_some_and(|prefix| prefix.eq_ignore_ascii_case(reference)) {
         let rest = &trimmed[reference.len()..];
         let boundary = rest.chars().next().is_none_or(|c| !c.is_ascii_alphanumeric() && c != '-');
         if boundary {
@@ -271,6 +271,24 @@ impl DerivedCache {
 #[cfg(test)]
 mod reopen_compact_tests {
     use super::{compact_reopen_line, split_reopen_lead};
+
+    #[test]
+    fn preserves_unicode_summaries_without_a_duplicate_reference() {
+        for summary in ["修复项目启动", "✅修复启动", "éééé summary"] {
+            assert_eq!(
+                compact_reopen_line(summary, "FEN", 123),
+                ("FEN-123".into(), summary.into())
+            );
+        }
+        assert_eq!(
+            compact_reopen_line("fen-123：修复启动", "FEN", 123),
+            ("FEN-123".into(), "修复启动".into())
+        );
+        assert_eq!(
+            compact_reopen_line("FEN-1234 summary", "FEN", 123),
+            ("FEN-123".into(), "FEN-1234 summary".into())
+        );
+    }
 
     #[test]
     fn splits_intro_paragraph_from_first_reopen_item() {
