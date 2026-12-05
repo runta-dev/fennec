@@ -53,6 +53,7 @@ final class Telemetry {
         let operation: Operation
         let started = ContinuousClock.now
         let generation: UUID
+        let timingGeneration: UUID
         let userID: String?
     }
 
@@ -81,6 +82,8 @@ final class Telemetry {
     private let session: URLSession
     private let sessionID = UUID().uuidString.lowercased()
     private var generation = UUID()
+    private var timingGeneration = UUID()
+    private var timingActive = true
     private var pendingEvents: [[String: Any]] = []
     private var pending: Task<Void, Never>?
     private var request: URLSessionDataTask?
@@ -155,8 +158,13 @@ final class Telemetry {
     }
 
     func begin(_ operation: Operation) -> Span? {
-        guard enabled, permitted else { return nil }
-        return Span(operation: operation, generation: generation, userID: userID)
+        guard enabled, permitted, timingActive else { return nil }
+        return Span(operation: operation, generation: generation, timingGeneration: timingGeneration, userID: userID)
+    }
+
+    func setTimingActive(_ active: Bool) {
+        timingActive = active
+        if !active { timingGeneration = UUID() }
     }
 
     static func sessionFields(_ identity: String) -> [String: Any] {
@@ -169,7 +177,7 @@ final class Telemetry {
     }
 
     func finish(_ span: Span?, error: Error? = nil, extra: [String: Any] = [:]) {
-        guard let span, span.generation == generation else { return }
+        guard let span, span.generation == generation, span.timingGeneration == timingGeneration else { return }
         let duration = span.started.duration(to: .now).components
         var fields: [String: Any] = [
             "op": span.operation.rawValue,

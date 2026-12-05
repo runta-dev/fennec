@@ -59,6 +59,10 @@ final class ProjectStore {
             if selectedID != oldValue {
                 Telemetry.shared.finish(projectSwitchSpan, error: CancellationError())
                 projectSwitchSpan = Telemetry.shared.begin(.projectSwitch)
+                if let selectedID, project(selectedID) != nil, requests[selectedID] != nil {
+                    Telemetry.shared.finish(projectSwitchSpan)
+                    projectSwitchSpan = nil
+                }
             }
             if let selectedID { defaults.set(selectedID, forKey: "projects.selected") }
             sendFollow()
@@ -75,16 +79,23 @@ final class ProjectStore {
 
     @ObservationIgnored private var telemetryPreferences: Data?
     @ObservationIgnored private var telemetrySynced = Date.distantPast
+    @ObservationIgnored private var telemetrySync: Task<Void, Never>?
     private func syncTelemetry() async {
-        guard hasBackend else { return }
+        guard hasBackend, telemetrySync == nil else { return }
         let preferences = Telemetry.shared.cloudPreferences
         guard let data = try? JSONSerialization.data(withJSONObject: preferences, options: .sortedKeys),
               data != telemetryPreferences || Date().timeIntervalSince(telemetrySynced) > 60 else { return }
-        do {
-            _ = try await performCall("POST", "/v1/telemetry/preferences", preferences)
-            telemetryPreferences = data
-            telemetrySynced = Date()
-        } catch { }
+        telemetrySync = Task {
+            defer { telemetrySync = nil }
+            do {
+                _ = try await performCall("POST", "/v1/telemetry/preferences", preferences)
+                telemetryPreferences = data
+                telemetrySynced = Date()
+                if let current = try? JSONSerialization.data(withJSONObject: Telemetry.shared.cloudPreferences, options: .sortedKeys), current != data {
+                    Task { await syncTelemetry() }
+                }
+            } catch { }
+        }
     }
 
     var selected: BoardProject? {
@@ -139,7 +150,7 @@ final class ProjectStore {
     }
 
     private func call(_ method: String, _ path: String, _ body: Any? = nil) async throws -> Data {
-        await syncTelemetry()
+        Task { await syncTelemetry() }
         let sending = method == "POST" && (path.hasSuffix("/messages") || path.hasSuffix("/continue") || path.hasSuffix("/requests"))
         let span = sending ? Telemetry.shared.begin(.messageSend) : nil
         var extra: [String: Any] = sending ? ["message_kind": path.contains("/main/") ? "channel" : path.hasSuffix("/requests") ? "request" : "followup"] : [:]
@@ -174,14 +185,27 @@ final class ProjectStore {
         else if path.contains("/requests?") { operation = .threadsLoad }
         else if path.contains("/main/bare") || path.contains("/requests/") { operation = .messagesLoad }
         else { operation = nil }
-        let span = operation.flatMap { Telemetry.shared.begin($0) }
-        do {
-            let value = try JSONDecoder().decode(T.self, from: try await call("GET", path))
-            Telemetry.shared.finish(span)
-            return value
-        } catch {
-            Telemetry.shared.finish(span, error: error)
-            throw error
+        let bounded = operation == .messagesLoad || operation == .threadsLoad
+        var attempt = 1
+        while true {
+            try Task.checkCancellation()
+            let span = operation.flatMap { Telemetry.shared.begin($0) }
+            do {
+                let data: Data
+                if bounded {
+                    data = try await withDeadline(Self.readDeadline) { try await self.call("GET", path) }
+                } else {
+                    data = try await call("GET", path)
+                }
+                let value = try JSONDecoder().decode(T.self, from: data)
+                Telemetry.shared.finish(span, extra: ["attempts": attempt])
+                return value
+            } catch {
+                Telemetry.shared.finish(span, error: error, extra: ["attempts": attempt])
+                guard bounded, attempt < Self.projectListAttempts, !(error is CancellationError), !Task.isCancelled else { throw error }
+                attempt += 1
+                try await Task.sleep(for: .seconds(2))
+            }
         }
     }
 
@@ -302,14 +326,15 @@ final class ProjectStore {
     /// waits for that one instead of starting a second.
     func refresh() async {
         guard hasBackend else { return }
-        if let running = refreshing {
+        let target = selected?.id ?? selectedID
+        if let running = refreshing, refreshingFor == target {
             await running.value
-            // It read the project that was open then; another was picked since.
-            if refreshingFor == selected?.id { return }
+            return
         }
-        let task = Task { await readBoard() }
+        let requestsOnly = target != refreshingFor && target.flatMap { project($0) } != nil
+        let task = Task { await readBoard(project: target, requestsOnly: requestsOnly) }
         refreshing = task
-        refreshingFor = selected?.id ?? selectedID
+        refreshingFor = target
         await task.value
         if refreshing == task { refreshing = nil }
     }
@@ -346,20 +371,26 @@ final class ProjectStore {
         return try decodeRequestPage(data)
     }
 
-    private func readBoard() async {
+    private func readBoard(project guess: String?, requestsOnly: Bool) async {
         let switchStarted = projectSwitchSpan?.started
+        let selection = selectedID
         do {
             // The open project is known from the last read (or the saved
             // choice), so its requests needn't wait for the project list.
-            let guess = selected?.id ?? selectedID
-            async let projectList = loadProjectList()
-            async let early = withDeadline(Self.readDeadline) { try await self.readRequests(guess) }
-            applyProjects(try await projectList)
-            loaded = true
-            let page = try await early
-            if let id = selected?.id {
-                if id == guess, let page { applyRequestPage(id, page) } else { try await loadRequests(id) }
+            if requestsOnly {
+                if let guess { try await loadRequests(guess) }
+            } else {
+                async let projectList = loadProjectList()
+                async let early = withDeadline(Self.readDeadline) { try await self.readRequests(guess) }
+                applyProjects(try await projectList)
+                loaded = true
+                let page = try await early
+                if let guess, let page { applyRequestPage(guess, page) }
+                if let id = selected?.id, id != guess, selectedID == selection {
+                    try await loadRequests(id)
+                }
             }
+            guard selectedID == selection else { return }
             unavailable = false
             lastSync = .now
             saveCache()
@@ -369,6 +400,7 @@ final class ProjectStore {
             }
             Task { await reportTimeZone() }
         } catch {
+            guard selectedID == selection else { return }
             if projectSwitchSpan?.started == switchStarted {
                 Telemetry.shared.finish(projectSwitchSpan, error: error)
                 projectSwitchSpan = nil
@@ -439,7 +471,9 @@ final class ProjectStore {
     }
 
     func loadRequests(_ project: String) async throws {
-        let data = try await call("GET", "/v1/projects/\(project)/requests?view=mobile&paged=1&done_limit=\(Self.initialDoneLimit)")
+        let data = try await withDeadline(Self.readDeadline) {
+            try await self.call("GET", "/v1/projects/\(project)/requests?view=mobile&paged=1&done_limit=\(Self.initialDoneLimit)")
+        }
         applyRequestPage(project, try decodeRequestPage(data))
     }
 
