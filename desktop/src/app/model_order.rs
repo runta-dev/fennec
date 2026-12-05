@@ -285,7 +285,9 @@ impl FennecWindow {
             return vec![title, detail, note(text.into())];
         };
         if view.models.is_empty() {
-            return vec![title, detail, note(t("model_order_unavailable").into())];
+            // FEN-983: an empty list is not a failed read; the account has no
+            // agent signed in yet, so say what to do (same copy as the channel).
+            return vec![title, detail, note(t("channel_sign_in_agent_hint").into())];
         }
         let mut models = shown(view, self.model_order.pending.as_ref());
         let dragging = self.model_order.hover.clone().filter(|_| cx.has_active_drag());

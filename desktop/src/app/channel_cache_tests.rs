@@ -536,3 +536,18 @@ fn in_place_checklist_edit_updates_message_and_chimes_only_on_notify_rev(cx: &mu
     let events = crate::sound::take_captured();
     assert_eq!(events.len(), 1, "expected exactly 1 chime for notify_rev advance, got {events:?}");
 }
+
+/// FEN-983: the owner's agent_sign_in notice keeps its English fallback body
+/// on the board; the sidebar line shows the app's copy, like the channel does.
+#[gpui::test]
+fn sidebar_preview_of_the_sign_in_notice_is_in_the_apps_language(cx: &mut TestAppContext) {
+    let (app, cx) = window(cx);
+    cx.update(|_, cx| {
+        app.update(cx, |app, _| {
+            app.update_main_preview_notice("alpha", 5, "Board fallback text", "agent_sign_in");
+            assert_eq!(app.main_preview("alpha"), Some(crate::i18n::t("channel_sign_in_agent_hint")));
+            app.update_main_preview_notice("alpha", 6, "Plain reply", "");
+            assert_eq!(app.main_preview("alpha").as_deref(), Some("Plain reply"));
+        });
+    });
+}

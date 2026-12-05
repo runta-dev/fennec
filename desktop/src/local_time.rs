@@ -17,6 +17,37 @@ where
     parse(at, tz).map_or_else(|| at.to_owned(), |t| t.format(fmt).to_string())
 }
 
+/// FEN-983: a short date ("Nov 6" / "11月6日") in the app's language.
+pub fn month_day<D: Datelike>(d: &D) -> String {
+    month_day_in(d, crate::i18n::language())
+}
+
+fn month_day_in<D: Datelike>(d: &D, language: &str) -> String {
+    if language == "zh-CN" {
+        format!("{}月{}日", d.month(), d.day())
+    } else {
+        format!("{} {}", MONTHS[d.month0() as usize], d.day())
+    }
+}
+
+/// FEN-983: a month heading ("November 2026" / "2026年11月") in the app's language.
+pub fn month_year<D: Datelike>(d: &D) -> String {
+    month_year_in(d, crate::i18n::language())
+}
+
+fn month_year_in<D: Datelike>(d: &D, language: &str) -> String {
+    if language == "zh-CN" {
+        format!("{}年{}月", d.year(), d.month())
+    } else {
+        format!("{} {}", MONTHS_LONG[d.month0() as usize], d.year())
+    }
+}
+
+const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_LONG: [&str; 12] = [
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
+];
+
 /// `YYYY-MM-DD HH:MM`, for a knowledge entry.
 pub fn stamp(at: &str) -> String {
     format_in(at, &Local, "%Y-%m-%d %H:%M")
@@ -175,5 +206,14 @@ mod tests {
         assert_eq!(chat_divider_in("2026-11-30T11:31:00Z", &now, "zh-CN"), "\u{6628}\u{5929} 19:31");
         assert_eq!(chat_divider_in("2025-11-20T11:31:00Z", &now, "zh-CN"), "2025\u{5e74}11\u{6708}20\u{65e5} 19:31");
         assert_eq!(at("soon"), "soon");
+    }
+
+    #[test]
+    fn short_dates_follow_the_apps_language() {
+        let d = chrono::NaiveDate::from_ymd_opt(2026, 11, 6).unwrap();
+        assert_eq!(month_day_in(&d, "en-US"), "Nov 6");
+        assert_eq!(month_day_in(&d, "zh-CN"), "11月6日");
+        assert_eq!(month_year_in(&d, "en-US"), "November 2026");
+        assert_eq!(month_year_in(&d, "zh-CN"), "2026年11月");
     }
 }

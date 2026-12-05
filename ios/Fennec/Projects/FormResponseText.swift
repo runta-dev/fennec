@@ -22,6 +22,14 @@ enum FormResponseText {
         for id in values.keys.sorted() {
             guard let value = values[id] else { continue }
             let field = fields.first { $0["id"] as? String == id }
+            // FEN-979: picked options are answers too. Responses carry their
+            // fields since FEN-901; older ones have only option ids.
+            let options = field?["options"] as? [[String: Any]] ?? []
+            let picked = (value["picks"] as? [String] ?? []).compactMap { pick in
+                (options.first { $0["id"] as? String == pick }?["label"] as? String)?
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }.filter { !$0.isEmpty }
+            if !picked.isEmpty { answers.append(picked.joined(separator: ", ")) }
             for key in ["text", "other"] {
                 guard let raw = value[key] as? String else { continue }
                 let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
