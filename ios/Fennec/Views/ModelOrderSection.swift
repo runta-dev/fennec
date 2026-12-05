@@ -46,11 +46,8 @@ struct ModelOrderSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            GroupHeader(title: L10n.text("desktop.model_order")).padding(.horizontal, -18)
+            GroupHeader(title: L10n.text("ios.provider")).padding(.horizontal, -18)
                 .accessibilityIdentifier("model-order-heading")
-            Text(L10n.text("desktop.model_order_detail"))
-                .font(.caption2Muted).foregroundStyle(Theme.fg2)
-                .padding(.horizontal, 2)
             if let list, !list.models.isEmpty {
                 // A List gives the system's drag handles and lift on press.
                 List {
