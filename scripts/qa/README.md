@@ -80,6 +80,78 @@ cloud computer (never the user's production `shared-v1` cloud computer), and
 keep `~/.config/fennec/test-mode` present so the guest can never publish shared
 routing or claim primary execution.
 
+### Host key unavailable after reboot (FEN-976)
+
+Read-only SSH investigation, 2026-12-05 08:52–08:55 (UTC+8): Jarvis runs
+macOS 27.0.1 (26A434), arm64, Tart 2.42.0. Boot time: 00:46:55 (UTC+8).
+`who` is empty, `/dev/console` belongs to root, and the user's GUI launchd
+domain is absent. FileVault is already off; `autoLoginUser` is absent.
+
+Existing `~/.local/state/fennec-test-slots/vm1.tart.log` error chain:
+
+```text
+VZErrorDomain Code=-9 "The virtual machine encountered a security error."
+NSLocalizedFailure=Unable to access security information.
+NSPOSIXErrorDomain Code=22 "Invalid argument"
+NSLocalizedFailureReason=Failed to get current host key.
+NSLocalizedFailureReason=Failed to create new HostKey.
+```
+
+Unified logs for `com.apple.Virtualization.VirtualMachine` at 05:19:21
+(UTC+8) identify Secure Enclave operations (key identifiers omitted):
+
+```text
+SecKeyCreateSignature failed: NSOSStatusErrorDomain Code=-25308
+unable to sign digest; AKSError=-536870174
+SecKeyCreateRandomKey_ios failed: NSOSStatusErrorDomain Code=-25308
+Failed to generate keypair; errSecInteractionNotAllowed
+Interaction is not allowed with the Security Server.
+```
+
+`security show-keychain-info ~/Library/Keychains/login.keychain-db` also
+returns `User interaction is not allowed.` Signing fails before replacement
+HostKey creation. This identifies Apple's virtual-platform host identity
+path; the private framework does not expose the exact keychain item label.
+No credential contents were read. This does not establish that replacing a
+particular keychain item would fix boot.
+
+The on-demand `.agent/skills/fennec-patrol` skill uses
+`~/.local/bin/fennec-test-slot acquire --persistent`, which launches
+`nohup tart run --vnc-experimental --no-audio fennec-patrol`. Disposable slots
+first clone local `fennec-base`. Storage is local
+`~/.tart/vms/<name>/{config.json,disk.img,nvram.bin}`; `tart list` works.
+Tart 2.42.0 `Run.swift` opens `VMStorageLocal`; `VM.swift` calls
+`VZVirtualMachine.start`. Default NAT is used, not Softnet. VNC already
+suppresses the local VM window. Registry passwords (`Tart Credentials` in
+`KeychainCredentialsProvider`) are a separate path, not the failing operation.
+`fennec-patrol-record` / `fennec-patrol-pass-rate` only call the metrics binary;
+the guest health helper runs after boot. None unlocks the host keychain.
+
+The [Tart 2.42.0 headless FAQ](https://github.com/openai/tart/blob/2.42.0/docs/faq.md#headless-machines)
+describes an unlocked login-keychain requirement from macOS 15 onward, with
+terminal unlocking as an alternative to graphical login. Thus the installed
+script's console-login-only hint is too strong. Also see
+[upstream issue 1137](https://github.com/openai/tart/issues/1137) and
+[versioned sources](https://github.com/openai/tart/tree/2.42.0/Sources/tart).
+
+| Option | Security and effectiveness | Decision |
+| --- | --- | --- |
+| Interactive SSH unlock of existing login keychain | Upstream-supported, no desktop login or saved password; still needs a person after reboot and unlocks that user's other items. Use a private terminal prompt, without `-p`. | Candidate recovery; not tried on Jarvis. |
+| LaunchAgent / LaunchDaemon | GUI agent waits for login; daemon runs earlier but supplies no keychain unlock. Root is not a bypass (same failure reported upstream). | No demonstrated fix. |
+| Remove registry access / add `--no-graphics` / change networking | Local boot already avoids registry authentication and the local VM window. Does not address Apple's host identity failure. | Not a fix for this cause. |
+| Separate keychain / dedicated VM host user | Adding a search-list keychain does not redirect Apple's login-keychain dependency; encryption still needs unlocking. Upstream's empty-password login-keychain recipe weakens protection. Separate user limits exposure but requires account/VM migration. | Security decision required; never replace the current login keychain or clone the authenticated patrol disk as a shortcut. |
+| Password in a script, plist, environment file, or argument | Disclosure risk. Encryption with a key available to the same job is not independent protection; keeping the password in the locked keychain is circular. | Outside authorization. |
+| External secret service delivering an unlock secret only in memory | Potentially avoids plaintext on disk; needs approved machine authentication, delivery/access policy, and verification of secure input to the unlock operation. Moves trust to service/bootstrap identity. | Architecture candidate only; no such integration established here. |
+| Automatic login, then screen locking | Upstream-supported unattended workaround; changes login security and creates a user session after reboot. Locking afterward does not undo that exposure. | Outside authorization. |
+
+No verified unattended solution meeting all three FEN-976 constraints was
+found. This is a diagnosis, not a repaired boot path. No VM was started,
+cloned, modified, or installed into; no Jarvis configuration, FEN-964 waiting
+job, or MacBook was changed. No reboot, build, test suite, or CI wait.
+Owner decision: retain human-assisted SSH unlocking or authorize a separately
+reviewed unattended credential/security design. Recovery must be confirmed
+by a successful leased VM boot, not merely console presence or keychain settings.
+
 ### Stable-only patrol machine (FEN-897)
 
 Never install development or batch packages on `fennec-patrol`, including signed
