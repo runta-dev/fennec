@@ -198,6 +198,9 @@ func (c *Controller) ensureRuntime(_ context.Context, _ json.RawMessage) (any, e
 			default:
 				return
 			}
+			if event["type"] == "runtime_progress" {
+				c.preparation.progress(event["stage"], time.Now())
+			}
 			if event["type"] == "runtime_progress" && event["stage"]+event["status"] != lastStage {
 				lastStage = event["stage"] + event["status"]
 				log.Printf("cloud computer preparation %d: %s %s %s", generation, event["stage"], event["runtime_id"], event["status"])

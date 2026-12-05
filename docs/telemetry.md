@@ -160,7 +160,7 @@ model decoding after a successful reply is outside this measurement.
 
 | Client | Operations and events |
 | --- | --- |
-| Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang` |
+| Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang` |
 | Fennec Desktop | `project_switch`, `channel_open`, and the service's operations above for the requests it makes |
 | `fen` command line | the same service operations, as `client` = `cli` |
 | iOS | nothing yet |
@@ -206,6 +206,16 @@ steps above; `prepare` while it still reads this device's settings, `starting`
 while the cloud computer starts or resumes, `resolve` while it connects, the
 failed step while a failed pass waits for its retry, `retry_wait` between
 passes), `duration_ms` and `attempts`.
+
+### `preparation_step`
+
+Sent once per step when a cloud computer preparation succeeds, so slow
+successful preparations can be attributed to the step that took the time. Uses
+the same `step` names as `preparation_slow` (`prepare`, `allocating`,
+`starting`, `resolve`, `installing_session_service`, `installing_magpie`,
+`starting_magpie`, `migrating_credentials`, `configuring_routes`,
+`agents_installed`), `duration_ms` (how long that step ran in the successful
+pass), and `attempts` (which pass succeeded). No new identifiers are sent.
 
 ### `credential_import`
 

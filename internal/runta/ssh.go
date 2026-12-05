@@ -32,6 +32,9 @@ type SSHConnectionConfig struct {
 }
 
 func (c *Client) PrepareSSH(ctx context.Context, id, directory string) (*SSHConnectionConfig, error) {
+	if cached := verifiedSSHCache.get(c.Endpoint, c.Token, id, directory, false, !c.NoSSHNoDelay); cached != nil {
+		return cached, nil
+	}
 	return c.prepareSSH(ctx, id, directory, false)
 }
 
@@ -220,6 +223,12 @@ func (c *Client) prepareSSH(ctx context.Context, id, directory string, owned boo
 
 func (c *Client) Connect(ctx context.Context, id, directory string) (*ssh.Client, error) {
 	defer launchprofile.Begin("ssh.provision_and_connect")()
+	if verified := verifiedSSHCache.get(c.Endpoint, c.Token, id, directory, false, !c.NoSSHNoDelay); verified != nil {
+		return connectCachedSSH(ctx, verified, func(ctx context.Context) (*SSHConnectionConfig, error) {
+			c.InvalidateSSHCache(id, directory)
+			return c.prepareSSH(ctx, id, directory, false)
+		}, dialPreparedSSH)
+	}
 	cached := cachedSSHConfig(c.Endpoint, id, directory)
 	if cached != nil {
 		cached.NoDelay = !c.NoSSHNoDelay
@@ -262,27 +271,75 @@ func connectCachedSSH(ctx context.Context, verified *SSHConnectionConfig, refres
 }
 
 // ConnectResolved overlaps only a cached, pinned authentication handshake with
-// runtime discovery. The hint is not authority: resolve and fresh SSH API checks
-// must succeed and agree before the resulting connection is returned.
+// runtime discovery. The hint is not authority: resolve must still succeed and
+// agree before the resulting connection is returned. When verifiedSSHCache
+// already holds the resolved runtime's SSH material, it is reused without
+// querying Runta's SSH key endpoints, refreshing only on SSH auth/host-key
+// failure (FEN-1038).
 func (c *Client) ConnectResolved(ctx context.Context, hint, directory string, resolve func(context.Context) (string, error)) (*ssh.Client, error) {
 	defer launchprofile.Begin("ssh.resolve_and_connect")()
-	cached := cachedSSHConfig(c.Endpoint, hint, directory)
-	if cached != nil {
-		cached.NoDelay = !c.NoSSHNoDelay
+	return c.connectResolvedWithDialer(ctx, hint, directory, resolve, c.retainedSSHDialer(directory))
+}
+
+func (c *Client) connectResolvedWithDialer(ctx context.Context, hint, directory string, resolve func(context.Context) (string, error), dial func(context.Context, *SSHConnectionConfig) (*ssh.Client, error)) (*ssh.Client, error) {
+	cached := verifiedSSHCache.get(c.Endpoint, c.Token, hint, directory, true, !c.NoSSHNoDelay)
+	if cached == nil {
+		cached = cachedSSHConfig(c.Endpoint, hint, directory)
+		if cached != nil {
+			cached.NoDelay = !c.NoSSHNoDelay
+		}
 	}
-	return connectPreparedSSH(ctx, cached, func(ctx context.Context) (*SSHConnectionConfig, error) {
+	var cacheMu sync.Mutex
+	usedCache := false
+	resolvedID := ""
+	client, err := connectPreparedSSH(ctx, cached, func(ctx context.Context) (*SSHConnectionConfig, error) {
 		readHint := ""
 		if cached != nil {
 			readHint = hint
 		}
 		prepared, err := resolvePreparedSSH(ctx, readHint, resolve, func(ctx context.Context, id string, verify func() error) (*SSHConnectionConfig, error) {
-			return c.prepareSSH(ctx, id, directory, false, verify)
+			if verified := verifiedSSHCache.get(c.Endpoint, c.Token, id, directory, true, !c.NoSSHNoDelay); verified != nil {
+				if verify != nil {
+					if err := verify(); err != nil {
+						return nil, err
+					}
+				}
+				cacheMu.Lock()
+				usedCache = true
+				resolvedID = id
+				cacheMu.Unlock()
+				return verified, nil
+			}
+			cfg, err := c.prepareSSH(ctx, id, directory, false, verify)
+			if err == nil {
+				cacheMu.Lock()
+				usedCache = false
+				resolvedID = id
+				cacheMu.Unlock()
+			}
+			return cfg, err
 		})
 		if err == nil && prepared != nil && prepared.Config != nil && prepared.Config.User != "" {
 			verifiedSSHCache.put(c.Endpoint, c.Token, prepared.Config.User, directory, prepared, true)
 		}
 		return prepared, err
-	}, c.retainedSSHDialer(directory))
+	}, dial)
+	if err != nil && IsSSHAuthError(err) {
+		cacheMu.Lock()
+		retryCached := usedCache && resolvedID != ""
+		id := resolvedID
+		cacheMu.Unlock()
+		if retryCached {
+			c.InvalidateSSHCache(id, directory)
+			fresh, prepErr := c.prepareSSH(ctx, id, directory, false)
+			if prepErr != nil {
+				return nil, prepErr
+			}
+			verifiedSSHCache.put(c.Endpoint, c.Token, id, directory, fresh, true)
+			return dial(ctx, fresh)
+		}
+	}
+	return client, err
 }
 
 // Initial preparation and network recovery must use the same retention policy.

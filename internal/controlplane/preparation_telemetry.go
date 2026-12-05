@@ -16,6 +16,12 @@ import (
 // preparation_slow (docs/telemetry.md).
 var slowPreparation = 3 * time.Minute
 
+// preparationStepTiming records how long one step of a preparation pass ran.
+type preparationStepTiming struct {
+	step     string
+	duration time.Duration
+}
+
 // preparationTiming follows one preparation, from its first pass to ready or
 // to giving up, across automatic retries.
 type preparationTiming struct {
@@ -26,6 +32,10 @@ type preparationTiming struct {
 	// offlineSince is when the connection to the cloud computer was lost;
 	// the next ready is then timed as a reconnect, not a preparation.
 	offlineSince time.Time
+	// Per-pass step timing, emitted as preparation_step when preparation succeeds (FEN-1038).
+	currentStep string
+	stepStarted time.Time
+	steps       []preparationStepTiming
 }
 
 // knownStages are the steps and stages telemetry may name (the schema's step
@@ -44,6 +54,19 @@ func stageName(stage string) string {
 	return "unknown"
 }
 
+func progressStepName(stage string) string {
+	switch stage {
+	case "":
+		return "prepare"
+	case "starting":
+		return "starting"
+	case "connecting":
+		return "resolve"
+	default:
+		return stageName(stage)
+	}
+}
+
 // slowStep is the step a preparation that is taking long is on (FEN-1028:
 // every preparation_slow said unknown). The cloud computer's own stages
 // before allocation map onto the schema: starting is Runta starting or
@@ -59,27 +82,22 @@ func slowStep(state RuntimeState) string {
 		return stageName(progress["failure_step"])
 	case !state.Running:
 		return "retry_wait"
-	case stage == "connecting":
-		return "resolve"
-	case stage == "starting":
-		return "starting"
-	case stage == "":
-		return "prepare"
 	}
-	return stageName(stage)
+	return progressStepName(stage)
 }
 
 // beginPreparationLocked counts a pass, starting the timing when this is the
 // first pass of a new preparation.
 func (c *Controller) beginPreparationLocked(epoch uint64) {
 	p := &c.preparation
+	now := time.Now()
 	if p.started.IsZero() || p.epoch != epoch {
 		offlineSince := p.offlineSince
 		if p.epoch != epoch && !p.started.IsZero() {
 			offlineSince = time.Time{}
 		}
 		p.end()
-		p.epoch, p.started, p.offlineSince = epoch, time.Now(), offlineSince
+		p.epoch, p.started, p.offlineSince = epoch, now, offlineSince
 		started := p.started
 		p.slow = time.AfterFunc(slowPreparation, func() {
 			c.mu.Lock()
@@ -91,6 +109,49 @@ func (c *Controller) beginPreparationLocked(epoch uint64) {
 		})
 	}
 	p.attempts++
+	p.startPass(now)
+}
+
+func (p *preparationTiming) startPass(at time.Time) {
+	p.currentStep = "prepare"
+	p.stepStarted = at
+	p.steps = nil
+}
+
+// progress advances per-pass step timing when runtime_progress changes stage.
+// Repeated events for the same mapped step keep accumulating into that step.
+func (p *preparationTiming) progress(stage string, at time.Time) {
+	if p.started.IsZero() || stage == "failed" {
+		return
+	}
+	next := progressStepName(stage)
+	if next == p.currentStep {
+		return
+	}
+	p.finishCurrentStep(at)
+	p.currentStep = next
+	p.stepStarted = at
+}
+
+func (p *preparationTiming) finishCurrentStep(at time.Time) {
+	if p.currentStep == "" || p.stepStarted.IsZero() {
+		return
+	}
+	d := at.Sub(p.stepStarted)
+	if d < 0 {
+		d = 0
+	}
+	for i := range p.steps {
+		if p.steps[i].step == p.currentStep {
+			p.steps[i].duration += d
+			p.currentStep = ""
+			p.stepStarted = time.Time{}
+			return
+		}
+	}
+	p.steps = append(p.steps, preparationStepTiming{step: p.currentStep, duration: d})
+	p.currentStep = ""
+	p.stepStarted = time.Time{}
 }
 
 func (p *preparationTiming) end() {
@@ -120,7 +181,14 @@ func (p *preparationTiming) ready() {
 	if p.started.IsZero() {
 		return
 	}
-	telemetry.Record("operation_finished", telemetry.Fields{"op": "preparation", "outcome": "ok", "duration_ms": time.Since(p.started).Milliseconds(), "attempts": p.attempts})
+	now := time.Now()
+	p.finishCurrentStep(now)
+	attempts := p.attempts
+	steps := p.steps
+	telemetry.Record("operation_finished", telemetry.Fields{"op": "preparation", "outcome": "ok", "duration_ms": now.Sub(p.started).Milliseconds(), "attempts": attempts})
+	for _, s := range steps {
+		telemetry.Record("preparation_step", telemetry.Fields{"step": s.step, "duration_ms": s.duration.Milliseconds(), "attempts": attempts})
+	}
 	p.end()
 }
 

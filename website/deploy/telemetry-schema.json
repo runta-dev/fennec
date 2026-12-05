@@ -87,6 +87,10 @@
       "description": "Preparation has not finished after 3 minutes. Sent once per preparation, with the stage it is on.",
       "fields": { "step": "enum:step", "duration_ms": "number", "attempts": "number" }
     },
+    "preparation_step": {
+      "description": "Duration of one step in a successful cloud computer preparation pass (FEN-1038). Reuses the existing step names, without any new identifiers.",
+      "fields": { "step": "enum:step", "duration_ms": "number", "attempts": "number" }
+    },
     "credential_import": {
       "description": "Preparation gave the cloud computer's agents and its Magpie this device's agent sign-ins. step imported or no_credentials; accounts is how many agents are signed in there now; magpie whether a local Magpie's accounts were included. Never an account name or a credential.",
       "fields": { "step": "enum:step", "duration_ms": "number", "outcome": "enum:outcome", "error": "enum:error", "accounts": "number", "magpie": "bool" }

@@ -27,7 +27,7 @@ func TestPreparationTelemetry(t *testing.T) {
 	c.beginPreparationLocked(1)
 	c.preparation.ready()
 	events := r.Take()
-	if len(events) != 2 {
+	if len(events) != 3 {
 		t.Fatalf("events: %v", events)
 	}
 	if e := events[0]; e["event"] != "preparation_failed" || e["step"] != "install_agents" || e["retrying"] != true || e["attempts"].(float64) != 1 {
@@ -35,6 +35,9 @@ func TestPreparationTelemetry(t *testing.T) {
 	}
 	if e := events[1]; e["op"] != "preparation" || e["outcome"] != "ok" || e["attempts"].(float64) != 2 {
 		t.Fatalf("ready: %v", e)
+	}
+	if e := events[2]; e["event"] != "preparation_step" || e["step"] != "prepare" || e["attempts"].(float64) != 2 {
+		t.Fatalf("step: %v", e)
 	}
 
 	c.preparation.offline()
@@ -160,4 +163,62 @@ func TestPreparationStepsAreKnown(t *testing.T) {
 		t.Fatalf("connection lost mid-command: %v", events)
 	}
 	c.preparation.end()
+}
+
+// FEN-1038: successful preparation emits per-step durations reusing existing
+// step names, coalescing repeated progress events for the same stage and
+// resetting step timings across retry passes.
+func TestPreparationStepTimingsOnSuccess(t *testing.T) {
+	r := telemetrytest.Start(t)
+	c := &Controller{}
+
+	// Pass 1 fails after allocating; its steps must not leak into pass 2.
+	c.beginPreparationLocked(1)
+	t0 := c.preparation.stepStarted
+	c.preparation.progress("allocating", t0.Add(50*time.Millisecond))
+	c.preparation.failed(&setup.StepError{Step: "resolve", Err: errors.New("boom")}, nil, true)
+	_ = r.Take()
+
+	// Pass 2 succeeds across multiple stages, with repeated "starting" events.
+	c.beginPreparationLocked(1)
+	base := c.preparation.stepStarted
+	c.preparation.progress("allocating", base.Add(20*time.Millisecond))
+	c.preparation.progress("starting", base.Add(120*time.Millisecond))
+	c.preparation.progress("starting", base.Add(220*time.Millisecond))
+	c.preparation.progress("connecting", base.Add(420*time.Millisecond))
+	c.preparation.progress("installing_session_service", base.Add(520*time.Millisecond))
+	c.preparation.progress("agents_installed", base.Add(920*time.Millisecond))
+	// Simulate ready() right after agents_installed.
+	c.preparation.stepStarted = time.Now().Add(-15 * time.Millisecond)
+	c.preparation.ready()
+
+	events := r.Take()
+	if len(events) != 7 {
+		t.Fatalf("expected 1 operation_finished + 6 preparation_step events, got %d: %v", len(events), events)
+	}
+	if events[0]["event"] != "operation_finished" || events[0]["op"] != "preparation" || events[0]["outcome"] != "ok" || events[0]["attempts"].(float64) != 2 {
+		t.Fatalf("unexpected operation_finished: %v", events[0])
+	}
+	want := []struct {
+		step  string
+		minMS float64
+		maxMS float64
+	}{
+		{"prepare", 20, 20},
+		{"allocating", 100, 100},
+		{"starting", 300, 300},
+		{"resolve", 100, 100},
+		{"installing_session_service", 400, 400},
+		{"agents_installed", 10, 5000},
+	}
+	for i, w := range want {
+		e := events[i+1]
+		if e["event"] != "preparation_step" || e["step"] != w.step || e["attempts"].(float64) != 2 {
+			t.Fatalf("step %d: got %v, want step=%s attempts=2", i, e, w.step)
+		}
+		ms := e["duration_ms"].(float64)
+		if ms < w.minMS || ms > w.maxMS {
+			t.Fatalf("step %s duration_ms=%v, want [%v, %v]", w.step, ms, w.minMS, w.maxMS)
+		}
+	}
 }
