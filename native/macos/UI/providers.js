@@ -55,6 +55,13 @@ function resetProviderManagement() {
 // Some vendors report a plan as its internal id, such as
 // "self_serve_business_prolite": show it as words, keeping names that
 // already read as one ("Pro", "team").
+// A masked key such as "AQ.A...ckrg" shown the way people tell keys apart:
+// its last few characters behind dots.
+function providerKeyTail(masked) {
+  const tail = String(masked || '').trim().split(/\.{3}|…/).pop().trim();
+  return tail ? '•••• ' + tail.slice(-4) : '';
+}
+
 function providerPlanName(plan) {
   const text = String(plan || '').trim();
   if (!/^[a-z0-9]+(_[a-z0-9]+)+$/.test(text)) return text;
@@ -247,62 +254,68 @@ function appendProviderManagement(detail, key) {
       add.append(providerButton('provider_add_account', () => providerBeginSignIn(editor, provider.account.agent)));
       editor.append(add);
     } else if (provider.preset || (provider.keyList || []).length) {
-      // API keys: a small heading with Add on its right, then one line per
-      // key: a dot marking the one in use, the masked key, and its actions.
+      // API keys read like a choice list: tap a key to use it (the filled
+      // radio marks the one in use), the bin on its right removes it, and
+      // the last row adds another.
       const section = document.createElement('div');
       section.className = 'provider-keys';
       const heading = document.createElement('div');
       heading.className = 'provider-section-head';
-      const title = document.createElement('span');
-      title.dataset.i18n = 'ui.provider_api_keys';
-      title.textContent = providerText('provider_api_keys');
+      heading.dataset.i18n = 'ui.provider_api_keys';
+      heading.textContent = providerText('provider_api_keys');
+      section.append(heading);
+      for (const keyInfo of provider.keyList || []) {
+        const row = document.createElement('div');
+        row.className = 'provider-key';
+        if (keyInfo.active) row.classList.add('active');
+        const pick = document.createElement('button');
+        pick.type = 'button';
+        pick.className = 'provider-key-pick';
+        pick.setAttribute('role', 'radio');
+        pick.setAttribute('aria-checked', String(!!keyInfo.active));
+        pick.title = [keyInfo.name, keyInfo.masked].filter(Boolean).join(' · ');
+        const radio = document.createElement('span');
+        radio.className = 'provider-key-radio';
+        pick.append(radio);
+        if (keyInfo.name) {
+          const label = document.createElement('span');
+          label.className = 'provider-key-label';
+          label.textContent = keyInfo.name;
+          pick.append(label);
+        }
+        const mask = document.createElement('span');
+        mask.className = 'provider-key-mask';
+        mask.textContent = providerKeyTail(keyInfo.masked) || (keyInfo.name ? '' : keyInfo.id);
+        if (mask.textContent) pick.append(mask);
+        if (!keyInfo.active) pick.onclick = () => providerChange(editor, '/api/keys/use', {id:provider.id, ref:keyInfo.id});
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'provider-key-remove';
+        remove.title = providerText('provider_remove');
+        remove.setAttribute('aria-label', remove.title);
+        remove.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M7 7v4M9 7v4"/></svg>';
+        remove.onclick = () => providerConfirm(row, 'provider_remove', () => providerChange(editor, '/api/keys/remove', {id:provider.id, ref:keyInfo.id}), 'provider_remove_key_confirmation');
+        row.append(pick, remove);
+        section.append(row);
+      }
       const slot = document.createElement('div');
-      heading.append(title, providerButton('provider_add_submit', () => {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'provider-key-add';
+      add.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>';
+      const addLabel = document.createElement('span');
+      addLabel.dataset.i18n = 'ui.provider_add_key';
+      addLabel.textContent = providerText('provider_add_key');
+      add.append(addLabel);
+      add.onclick = () => {
         if (editor.querySelector('.provider-form')) return;
         providerInput(slot, providerText('provider_api_key'), 'password', async key => {
           if (!key.trim()) throw new Error('Missing key');
           await providerRequest('/api/keys/add', {id:provider.id, name:'', key:key.trim(), protocol:''});
           await providerRefreshAfterChange(editor);
         }, null, 'provider_add_submit');
-      }));
-      section.append(heading);
-      for (const keyInfo of provider.keyList || []) {
-        const row = document.createElement('div');
-        row.className = 'provider-key';
-        if (keyInfo.active) row.classList.add('active');
-        const dot = document.createElement('span');
-        dot.className = 'provider-key-dot';
-        const name = document.createElement('span');
-        name.className = 'provider-key-name';
-        if (keyInfo.name) {
-          const label = document.createElement('span');
-          label.className = 'provider-key-label';
-          label.textContent = keyInfo.name;
-          name.append(label);
-        }
-        if (keyInfo.masked || !keyInfo.name) {
-          const mask = document.createElement('span');
-          mask.className = 'provider-key-mask';
-          mask.textContent = keyInfo.masked || keyInfo.id;
-          name.append(mask);
-        }
-        name.title = [keyInfo.name, keyInfo.masked].filter(Boolean).join(' · ');
-        const controls = document.createElement('span');
-        controls.className = 'provider-key-actions';
-        if (keyInfo.active) {
-          const state = document.createElement('span');
-          state.className = 'provider-key-state';
-          state.dataset.i18n = 'ui.provider_key_in_use';
-          state.textContent = providerText('provider_key_in_use');
-          controls.append(state);
-        } else {
-          controls.append(providerButton('provider_use', () => providerChange(editor, '/api/keys/use', {id:provider.id, ref:keyInfo.id})));
-        }
-        controls.append(providerButton('provider_remove', () => providerConfirm(row, 'provider_remove', () => providerChange(editor, '/api/keys/remove', {id:provider.id, ref:keyInfo.id}), 'provider_remove_key_confirmation')));
-        row.append(dot, name, controls);
-        section.append(row);
-      }
-      section.append(slot);
+      };
+      section.append(add, slot);
       editor.append(section);
     }
     appendProviderModels(editor, provider);

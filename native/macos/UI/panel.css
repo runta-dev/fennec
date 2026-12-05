@@ -868,21 +868,28 @@ nav button{padding:3px 7px}
 .provider-login>.provider-actions{padding:4px 0 2px}
 .provider-login>.provider-action{margin-left:10px}
 .provider-detail>.runtime-note{margin:6px 0 2px;padding:0;color:var(--muted)}
-.provider-keys{border-top:1px solid var(--line);margin-top:8px;padding:8px 0 2px}
-.provider-detail>.provider-management:first-child>.provider-keys:first-child{border-top:0;margin-top:0;padding-top:2px}
-.provider-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:24px;font-size:11px;color:var(--muted)}
-.provider-section-head>.provider-action{font-size:11.5px}
-.provider-key{display:flex;flex-wrap:wrap;align-items:center;column-gap:9px;min-height:28px;font-size:12px}
-.provider-key-dot{width:6px;height:6px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 1.2px var(--muted);opacity:.7}
-.provider-key.active .provider-key-dot{background:#5aa56a;box-shadow:none;opacity:1}
-.provider-key-name{flex:1;min-width:0;display:flex;align-items:baseline;gap:7px;overflow:hidden;white-space:nowrap;color:var(--muted)}
-.provider-key.active .provider-key-name{color:var(--text)}
+.provider-keys{border-top:1px solid var(--line);margin-top:8px;padding:8px 0 4px}
+.provider-section-head{padding:0 0 4px;font-size:11px;color:var(--muted)}
+.provider-key{display:flex;flex-wrap:wrap;align-items:center;margin:0 -8px;border-radius:7px}
+.provider-key:hover{background:color-mix(in srgb,var(--text) 4%,transparent)}
+.provider-key-pick{flex:1;min-width:0;display:flex;align-items:center;gap:10px;height:32px;padding:0 8px;border:0;border-radius:7px;background:transparent;box-shadow:none;text-align:left;font-size:12.5px;white-space:nowrap}
+.provider-key-pick:hover{filter:none}
+.provider-key.active .provider-key-pick{cursor:default}
+.provider-key-radio{width:14px;height:14px;flex:none;border-radius:50%;box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--muted) 70%,transparent);transition:box-shadow .15s ease}
+.provider-key-pick:hover .provider-key-radio{box-shadow:inset 0 0 0 1.5px var(--muted)}
+.provider-key.active .provider-key-radio{box-shadow:inset 0 0 0 4px var(--orange)}
 .provider-key-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.provider-key-mask{min-width:0;overflow:hidden;text-overflow:ellipsis;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;letter-spacing:.01em}
-.provider-key-actions{display:flex;align-items:center;gap:12px;flex:none}
-.provider-key-state{font-size:11.5px;color:var(--muted)}
-.provider-key>.provider-confirm{flex-basis:100%;padding:0 0 6px 15px}
-.provider-keys>div:last-child>.provider-form{padding-left:15px}
+.provider-key-mask{flex:none;color:var(--muted);font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.provider-key-radio+.provider-key-mask{color:var(--text)}
+.provider-key-remove{width:28px;height:28px;flex:none;display:grid;place-items:center;margin-right:2px;padding:0;border:0;border-radius:6px;background:transparent;box-shadow:none;color:var(--muted);opacity:.55}
+.provider-key:hover .provider-key-remove,.provider-key-remove:focus-visible{opacity:1}
+.provider-key-remove:hover{color:#c4453c;background:color-mix(in srgb,#c4453c 10%,transparent);filter:none}
+.provider-key-remove svg,.provider-key-add svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.provider-key>.provider-confirm{flex-basis:100%;padding:0 8px 6px 32px}
+.provider-key-add{display:flex;align-items:center;gap:10px;width:calc(100% + 16px);height:32px;margin:0 -8px;padding:0 8px;border:0;border-radius:7px;background:transparent;box-shadow:none;color:var(--muted);font-size:12.5px;text-align:left}
+.provider-key-add:hover{color:var(--text);background:color-mix(in srgb,var(--text) 4%,transparent);filter:none}
+.provider-keys>div:last-child>.provider-form{padding-left:24px}
+.provider-detail>.provider-management:first-child>.provider-keys:first-child{border-top:0;margin-top:0;padding-top:2px}
 .provider-form{display:flex;flex-wrap:wrap;align-items:end;gap:8px;padding:8px 0}
 .provider-form label{display:flex;flex:1;flex-direction:column;gap:5px;font-size:12px}
 .provider-form input,.provider-form select{width:100%;min-width:0;box-sizing:border-box}
