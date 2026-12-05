@@ -358,8 +358,12 @@ func run() (int, error) {
 				log.Printf("clock sync: %v", err)
 			}
 		}()
-		// Upgrade an already-running idle computer serve after terminal upgrades (FEN-993).
-		go computer.EnsureFreshService(ctx, home)
+		// Upgrade an already-running idle computer serve after terminal upgrades (FEN-993)
+		// and ensure the shared browser stays available when a persistent profile exists (FEN-1004).
+		go func() {
+			computer.EnsureFreshService(ctx, home)
+			computer.EnsureSharedBrowser(ctx, home)
+		}()
 		store := board.Store{Home: home, Role: "cloud", FormSecrets: board.ConfiguredFormSecrets()}
 		executor := threadrunner.CloudExecutor{Runtime: cloudruntime.NewLocalRuntime(home), Store: store}
 		runner := threadrunner.Runner{Store: store, Executor: executor, Command: threadCommand, OnError: func(err error) { log.Printf("thread runner: %v", err) }}

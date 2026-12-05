@@ -616,3 +616,17 @@ func EnsureFreshService(ctx context.Context, home string) {
 	}
 	waitForServiceSocket(ctx, home, 10*time.Second)
 }
+
+// EnsureSharedBrowser ensures computer serve and the shared Chromium session
+// are running when a persistent browser profile already exists on this host.
+func EnsureSharedBrowser(ctx context.Context, home string) {
+	profileDir, err := DefaultProfileDir()
+	if err != nil || !hasPersistedProfile(profileDir) {
+		return
+	}
+	ensureCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	if _, err := QueryCDP(ensureCtx, home); err != nil {
+		logServiceLine(home, fmt.Sprintf("ensure shared browser failed: %v", err))
+	}
+}

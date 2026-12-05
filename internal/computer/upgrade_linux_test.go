@@ -331,3 +331,96 @@ func TestLogUpgradeWritesReasonAndVersions(t *testing.T) {
 		}
 	}
 }
+
+func TestAdoptSessionCleansUpDeadState(t *testing.T) {
+	home := t.TempDir()
+	profile := filepath.Join(home, "profile")
+	if err := os.MkdirAll(profile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FENNEC_COMPUTER_PROFILE", profile)
+	if err := os.WriteFile(filepath.Join(profile, "DevToolsActivePort"), []byte("12345\n/devtools/browser/stale\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dead := &Session{
+		Display:    ":99",
+		Root:       filepath.Join(home, "runtime-dead"),
+		Profile:    profile,
+		vncPID:     999998,
+		browserPID: 999999,
+	}
+	if err := saveSessionState(home, dead); err != nil {
+		t.Fatal(err)
+	}
+
+	adopted, hadState, err := adoptSession(context.Background(), home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hadState {
+		t.Fatal("expected hadState=true when stale session.json existed")
+	}
+	if adopted != nil {
+		t.Fatal("expected nil adopted session for dead PIDs")
+	}
+	if _, err := os.Stat(sessionStatePath(home)); !os.IsNotExist(err) {
+		t.Fatalf("expected stale session.json to be removed, err=%v", err)
+	}
+	if _, err := os.Stat(filepath.Join(profile, "DevToolsActivePort")); !os.IsNotExist(err) {
+		t.Fatalf("expected stale DevToolsActivePort to be removed, err=%v", err)
+	}
+}
+
+func TestWatchSharedAutomaticallyRelaunchesOnUnexpectedExit(t *testing.T) {
+	home := t.TempDir()
+	profile := filepath.Join(home, "profile")
+	if err := os.MkdirAll(profile, 0700); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	firstDone := make(chan struct{})
+	first := &Session{
+		Display:    ":71",
+		Root:       filepath.Join(home, "runtime-1"),
+		Profile:    profile,
+		done:       []chan struct{}{firstDone},
+		browserPID: 1001,
+	}
+	relaunched := make(chan *Session, 1)
+	service := &Service{
+		Home:           home,
+		shared:         first,
+		records:        make(map[string]*Record),
+		ctx:            ctx,
+		screenEnded:    make(chan struct{}, 1),
+		recoveryDelays: []time.Duration{20 * time.Millisecond},
+		startSession: func(_ context.Context, initialURL string) (*Session, error) {
+			if initialURL != "about:blank" {
+				t.Errorf("recovery initialURL = %q, want about:blank", initialURL)
+			}
+			second := &Session{
+				Display:    ":72",
+				Root:       filepath.Join(home, "runtime-2"),
+				Profile:    profile,
+				done:       []chan struct{}{make(chan struct{})},
+				browserPID: 1002,
+			}
+			relaunched <- second
+			return second, nil
+		},
+	}
+
+	go service.watchShared(first)
+	close(firstDone)
+
+	select {
+	case second := <-relaunched:
+		if second.BrowserPID() != 1002 {
+			t.Fatalf("relaunched browser pid = %d, want 1002", second.BrowserPID())
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for automatic browser relaunch")
+	}
+}

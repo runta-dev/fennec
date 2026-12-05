@@ -36,21 +36,24 @@ type Record struct {
 }
 
 type Service struct {
-	Home          string
-	mu            sync.Mutex
-	shared        *Session
-	records       map[string]*Record
-	trace         *streamTrace
-	egress        *egressPriority
-	ctx           context.Context
-	idleTimeout   time.Duration
-	activeStreams int
-	upgrading     bool
-	upgrade       *upgradePlan
-	screenEnded   chan struct{}
-	onUpgrade     func()
-	runningBuild  terminalstream.BuildInfo
-	binaryLink    string
+	Home           string
+	mu             sync.Mutex
+	shared         *Session
+	records        map[string]*Record
+	trace          *streamTrace
+	egress         *egressPriority
+	ctx            context.Context
+	idleTimeout    time.Duration
+	activeStreams  int
+	upgrading      bool
+	relaunching    bool
+	upgrade        *upgradePlan
+	screenEnded    chan struct{}
+	onUpgrade      func()
+	runningBuild   terminalstream.BuildInfo
+	binaryLink     string
+	startSession   func(context.Context, string) (*Session, error)
+	recoveryDelays []time.Duration
 }
 
 func serviceSocket(home string) string {
@@ -166,6 +169,7 @@ func Serve(ctx context.Context, home string) error {
 			_ = server.Close()
 		}()
 	}
+	detached := false
 	closeShared := func() {
 		service.mu.Lock()
 		shared := service.shared
@@ -174,13 +178,29 @@ func Serve(ctx context.Context, home string) error {
 		if shared != nil {
 			shared.Close()
 		}
+		removeSessionState(home)
 	}
-	defer closeShared()
+	defer func() {
+		if !detached {
+			closeShared()
+		}
+	}()
+	service.adoptOrRecoverShared(serveCtx)
 	go service.watchUpgrade(serveCtx, 30*time.Second, 2*time.Second)
 
 	serveErr := server.Serve(listener)
 	serveCancel()
-	closeShared()
+
+	service.mu.Lock()
+	plan := service.upgrade
+	service.mu.Unlock()
+	if plan != nil {
+		// Preserve the shared browser across binary upgrades so open tabs
+		// and CDP monitor connections stay alive (FEN-1004).
+		detached = true
+	} else {
+		closeShared()
+	}
 	closeEgress()
 	listener.Close()
 	listener = nil
@@ -188,9 +208,6 @@ func Serve(ctx context.Context, home string) error {
 	lock.Close()
 	lock = nil
 
-	service.mu.Lock()
-	plan := service.upgrade
-	service.mu.Unlock()
 	if plan != nil {
 		logUpgrade(home, plan.Reason, plan.From, plan.To)
 		if startErr := startDetachedService(home, plan.Binary); startErr != nil {
@@ -205,6 +222,146 @@ func Serve(ctx context.Context, home string) error {
 	return serveErr
 }
 
+func (service *Service) adoptOrRecoverShared(ctx context.Context) {
+	session, hadState, err := adoptSession(ctx, service.Home)
+	if err != nil {
+		logServiceLine(service.Home, fmt.Sprintf("ignoring corrupt session state: %v", err))
+		return
+	}
+	if session != nil {
+		service.mu.Lock()
+		service.shared = session
+		service.mu.Unlock()
+		logServiceLine(service.Home, fmt.Sprintf("adopted existing shared browser (pid=%d, display=%s)", session.BrowserPID(), session.Display))
+		go service.watchShared(session)
+		return
+	}
+	if hadState {
+		logServiceLine(service.Home, "previous shared browser is no longer running; scheduling automatic relaunch")
+		service.scheduleBrowserRecovery()
+	}
+}
+
+func (service *Service) watchShared(watched *Session) {
+	ctx := service.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if watched.adopted {
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		cdpFailures := 0
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			if !watched.Running() {
+				break
+			}
+			if watched.cdpAlive(ctx) {
+				cdpFailures = 0
+			} else {
+				cdpFailures++
+				if cdpFailures >= 3 {
+					break
+				}
+			}
+		}
+	} else if len(watched.done) > 0 {
+		select {
+		case <-ctx.Done():
+			return
+		case <-watched.done[len(watched.done)-1]:
+		}
+	} else {
+		return
+	}
+
+	service.mu.Lock()
+	if service.upgrading || ctx.Err() != nil {
+		service.mu.Unlock()
+		return
+	}
+	if service.shared == watched {
+		service.shared = nil
+	}
+	store := board.Store{Home: service.Home, Role: "cloud"}
+	ended := false
+	for _, record := range service.records {
+		if record.Session == watched && record.State == "active" {
+			record.State = "failed"
+			store.FinishComputer(record.Project, record.ID, "failed")
+			ended = true
+		}
+	}
+	service.mu.Unlock()
+
+	watched.Close()
+	removeSessionState(service.Home)
+	if ended {
+		service.notifyScreenEnded()
+	}
+	logServiceLine(service.Home, fmt.Sprintf("shared browser exited unexpectedly (pid=%d); scheduling automatic relaunch", watched.BrowserPID()))
+	service.scheduleBrowserRecovery()
+}
+
+func (service *Service) scheduleBrowserRecovery() {
+	ctx := service.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	service.mu.Lock()
+	if service.upgrading || service.relaunching || ctx.Err() != nil {
+		service.mu.Unlock()
+		return
+	}
+	service.relaunching = true
+	delays := service.recoveryDelays
+	if len(delays) == 0 {
+		delays = []time.Duration{2 * time.Second, 5 * time.Second, 15 * time.Second, 30 * time.Second, 60 * time.Second}
+	}
+	service.mu.Unlock()
+
+	go func() {
+		defer func() {
+			service.mu.Lock()
+			service.relaunching = false
+			service.mu.Unlock()
+		}()
+		for attempt := 0; ; attempt++ {
+			delay := delays[min(attempt, len(delays)-1)]
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+			service.mu.Lock()
+			if service.upgrading || ctx.Err() != nil {
+				service.mu.Unlock()
+				return
+			}
+			if service.shared != nil && service.shared.Running() {
+				service.mu.Unlock()
+				return
+			}
+			startCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+			session, _, err := service.ensureSharedLocked(startCtx, "about:blank")
+			cancel()
+			service.mu.Unlock()
+			if err != nil {
+				logServiceLine(service.Home, fmt.Sprintf("automatic browser relaunch failed (attempt %d): %v", attempt+1, err))
+				continue
+			}
+			logServiceLine(service.Home, fmt.Sprintf("shared browser relaunched automatically (pid=%d, display=%s)", session.BrowserPID(), session.Display))
+			return
+		}
+	}()
+}
+
 func (service *Service) ensureSharedLocked(ctx context.Context, initialURL string) (*Session, bool, error) {
 	if service.shared != nil && service.shared.Running() {
 		return service.shared, false, nil
@@ -212,33 +369,21 @@ func (service *Service) ensureSharedLocked(ctx context.Context, initialURL strin
 	if service.shared != nil {
 		service.shared.Close()
 		service.shared = nil
+		removeSessionState(service.Home)
 	}
-	session, err := Start(ctx, initialURL)
+	startFn := service.startSession
+	if startFn == nil {
+		startFn = Start
+	}
+	session, err := startFn(ctx, initialURL)
 	if err != nil {
 		return nil, false, err
 	}
 	service.shared = session
-	store := board.Store{Home: service.Home, Role: "cloud"}
-	go func(watched *Session) {
-		<-watched.done[len(watched.done)-1]
-		service.mu.Lock()
-		defer service.mu.Unlock()
-		if service.shared == watched {
-			service.shared = nil
-		}
-		ended := false
-		for _, record := range service.records {
-			if record.Session == watched && record.State == "active" {
-				record.State = "failed"
-				store.FinishComputer(record.Project, record.ID, "failed")
-				ended = true
-			}
-		}
-		watched.Close()
-		if ended {
-			service.notifyScreenEnded()
-		}
-	}(session)
+	if err := saveSessionState(service.Home, session); err != nil {
+		logServiceLine(service.Home, fmt.Sprintf("failed to persist shared browser state: %v", err))
+	}
+	go service.watchShared(session)
 	return session, true, nil
 }
 

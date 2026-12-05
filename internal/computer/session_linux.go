@@ -25,13 +25,174 @@ import (
 )
 
 type Session struct {
-	Display  string
-	Root     string
-	Profile  string
-	mu       sync.Mutex
-	commands []*exec.Cmd
-	done     []chan struct{}
-	closed   bool
+	Display    string
+	Root       string
+	Profile    string
+	mu         sync.Mutex
+	commands   []*exec.Cmd
+	done       []chan struct{}
+	vncPID     int
+	wmPID      int
+	browserPID int
+	adopted    bool
+	closed     bool
+}
+
+type persistedSession struct {
+	Display    string `json:"display"`
+	Root       string `json:"root"`
+	Profile    string `json:"profile"`
+	VNCPID     int    `json:"vnc_pid"`
+	WMPID      int    `json:"wm_pid,omitempty"`
+	BrowserPID int    `json:"browser_pid"`
+}
+
+func sessionStatePath(home string) string {
+	return filepath.Join(home, ".fen", "computer", "session.json")
+}
+
+func saveSessionState(home string, session *Session) error {
+	if session == nil {
+		return nil
+	}
+	state := persistedSession{
+		Display:    session.Display,
+		Root:       session.Root,
+		Profile:    session.profileDir(),
+		VNCPID:     session.vncPID,
+		WMPID:      session.wmPID,
+		BrowserPID: session.browserPID,
+	}
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	path := sessionStatePath(home)
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	tmp := fmt.Sprintf("%s.%d.tmp", path, os.Getpid())
+	if err := os.WriteFile(tmp, data, 0600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
+}
+
+func loadSessionState(home string) (persistedSession, error) {
+	data, err := os.ReadFile(sessionStatePath(home))
+	if err != nil {
+		return persistedSession{}, err
+	}
+	var state persistedSession
+	if err := json.Unmarshal(data, &state); err != nil {
+		return persistedSession{}, err
+	}
+	return state, nil
+}
+
+func removeSessionState(home string) {
+	_ = os.Remove(sessionStatePath(home))
+}
+
+func hasPersistedProfile(profileDir string) bool {
+	if profileDir == "" {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(profileDir, "Default"))
+	return err == nil && info.IsDir()
+}
+
+func processAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	err := syscall.Kill(pid, 0)
+	return err == nil || errors.Is(err, syscall.EPERM)
+}
+
+func processMatches(pid int, needle string) bool {
+	if !processAlive(pid) {
+		return false
+	}
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(string(data)), strings.ToLower(needle))
+}
+
+func cleanupStalePersistedSession(state persistedSession) {
+	for _, entry := range []struct {
+		pid    int
+		needle string
+	}{
+		{state.BrowserPID, "chrom"},
+		{state.WMPID, "openbox"},
+		{state.VNCPID, "vnc"},
+	} {
+		if entry.pid > 0 && processMatches(entry.pid, entry.needle) {
+			_ = syscall.Kill(-entry.pid, syscall.SIGTERM)
+			time.Sleep(200 * time.Millisecond)
+			if processMatches(entry.pid, entry.needle) {
+				_ = syscall.Kill(-entry.pid, syscall.SIGKILL)
+			}
+		}
+	}
+	if state.Root != "" && state.Root != state.Profile && strings.HasPrefix(filepath.Base(state.Root), "runtime-") {
+		_ = os.RemoveAll(state.Root)
+	}
+	if state.Profile != "" {
+		cleanStaleProfileLocks(state.Profile)
+	}
+}
+
+func adoptSession(ctx context.Context, home string) (*Session, bool, error) {
+	state, err := loadSessionState(home)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, false, nil
+		}
+		removeSessionState(home)
+		return nil, false, err
+	}
+	if expected, err := DefaultProfileDir(); err == nil && expected != "" && state.Profile != expected {
+		return nil, false, nil
+	}
+	if !processMatches(state.BrowserPID, "chrom") || !processMatches(state.VNCPID, "vnc") {
+		cleanupStalePersistedSession(state)
+		removeSessionState(home)
+		return nil, true, nil
+	}
+	vncSock := filepath.Join(state.Root, "vnc.sock")
+	dialCtx, dialCancel := context.WithTimeout(ctx, 2*time.Second)
+	conn, dialErr := (&net.Dialer{}).DialContext(dialCtx, "unix", vncSock)
+	dialCancel()
+	if dialErr != nil {
+		cleanupStalePersistedSession(state)
+		removeSessionState(home)
+		return nil, true, nil
+	}
+	conn.Close()
+
+	session := &Session{
+		Display:    state.Display,
+		Root:       state.Root,
+		Profile:    state.Profile,
+		vncPID:     state.VNCPID,
+		wmPID:      state.WMPID,
+		browserPID: state.BrowserPID,
+		adopted:    true,
+	}
+	if !session.cdpAlive(ctx) {
+		cleanupStalePersistedSession(state)
+		removeSessionState(home)
+		return nil, true, nil
+	}
+	return session, true, nil
 }
 
 // CDPEndpoint describes the loopback DevTools endpoint of the shared browser.
@@ -196,7 +357,7 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 		command := exec.Command(name, args...)
 		command.Env = env
 		command.Dir = root
-		command.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		command.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		if os.Geteuid() == 0 {
 			command.SysProcAttr.Credential = &syscall.Credential{Uid: uint32(uid), Gid: uint32(gid)}
 		}
@@ -217,6 +378,7 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 	if err = session.start(server); err != nil {
 		return nil, err
 	}
+	session.vncPID = server.Process.Pid
 	writer.Close()
 	ready := make(chan string, 1)
 	go func() { line, _ := bufio.NewReader(reader).ReadString('\n'); ready <- strings.TrimSpace(line) }()
@@ -233,9 +395,11 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 	}
 	env = append(env, "DISPLAY="+session.Display)
 	if _, lookupErr := exec.LookPath("openbox"); lookupErr == nil {
-		if err = session.start(newCommand("openbox", "--sm-disable")); err != nil {
+		wm := newCommand("openbox", "--sm-disable")
+		if err = session.start(wm); err != nil {
 			return nil, err
 		}
+		session.wmPID = wm.Process.Pid
 	}
 	browser := ""
 	for _, candidate := range []string{"chromium", "chromium-browser", "google-chrome-stable"} {
@@ -247,7 +411,7 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 	if browser == "" {
 		return nil, errors.New("run deploy/computer/setup.sh first")
 	}
-	if err = session.start(newCommand(browser,
+	browserArgs := []string{
 		"--no-first-run",
 		"--no-default-browser-check",
 		"--disable-dev-shm-usage",
@@ -256,14 +420,20 @@ func Start(ctx context.Context, address string) (_ *Session, resultErr error) {
 		"--disable-backgrounding-occluded-windows",
 		"--remote-debugging-port=0",
 		"--password-store=basic",
-		"--user-data-dir="+profileDir,
+		"--user-data-dir=" + profileDir,
 		"--window-size=1280,720",
 		"--window-position=0,0",
 		"--start-maximized",
-		address,
-	)); err != nil {
+	}
+	if address == "about:blank" && hasPersistedProfile(profileDir) {
+		browserArgs = append(browserArgs, "--restore-last-session", "--hide-crash-restore-bubble")
+	}
+	browserArgs = append(browserArgs, address)
+	browserCmd := newCommand(browser, browserArgs...)
+	if err = session.start(browserCmd); err != nil {
 		return nil, err
 	}
+	session.browserPID = browserCmd.Process.Pid
 	return session, nil
 }
 
@@ -507,11 +677,47 @@ func (session *Session) Dial(ctx context.Context) (net.Conn, error) {
 	return (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(session.Root, "vnc.sock"))
 }
 
+func (session *Session) BrowserPID() int {
+	if session == nil {
+		return 0
+	}
+	return session.browserPID
+}
+
+func (session *Session) cdpAlive(ctx context.Context) bool {
+	port, ok := session.cdpPort()
+	if !ok {
+		return false
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, fmt.Sprintf("http://127.0.0.1:%d/json/version", port), nil)
+	if err != nil {
+		return false
+	}
+	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil, DisableKeepAlives: true}}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var info struct {
+		WebSocket string `json:"webSocketDebuggerUrl"`
+	}
+	return json.NewDecoder(resp.Body).Decode(&info) == nil && info.WebSocket != ""
+}
+
 func (session *Session) Running() bool {
 	session.mu.Lock()
 	defer session.mu.Unlock()
 	if session.closed {
 		return false
+	}
+	if session.adopted {
+		return processMatches(session.browserPID, "chrom") && processMatches(session.vncPID, "vnc")
 	}
 	for _, done := range session.done {
 		select {
@@ -521,6 +727,40 @@ func (session *Session) Running() bool {
 		}
 	}
 	return true
+}
+
+func terminateDetachedPID(pid int, needle string, waitGrace time.Duration) {
+	if pid <= 0 || !processMatches(pid, needle) {
+		return
+	}
+	if waitGrace > 0 {
+		deadline := time.Now().Add(waitGrace)
+		for time.Now().Before(deadline) {
+			if !processAlive(pid) {
+				_ = syscall.Kill(-pid, syscall.SIGKILL)
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	_ = syscall.Kill(pid, syscall.SIGTERM)
+	deadline := time.Now().Add(4 * time.Second)
+	for time.Now().Before(deadline) {
+		if !processAlive(pid) {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	_ = syscall.Kill(-pid, syscall.SIGTERM)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if !processAlive(pid) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
 }
 
 func (session *Session) Close() error {
@@ -551,40 +791,51 @@ func (session *Session) Close() error {
 		}
 		cancel()
 	}
-	for index := len(session.commands) - 1; index >= 0; index-- {
-		command := session.commands[index]
-		select {
-		case <-session.done[index]:
-			continue
-		default:
+	if session.adopted {
+		grace := time.Duration(0)
+		if cdpClosed {
+			grace = 5 * time.Second
 		}
-		// After Browser.close, give the browser process time to flush cookies
-		// and exit on its own before sending SIGTERM.
-		if cdpClosed && index == len(session.commands)-1 {
+		terminateDetachedPID(session.browserPID, "chrom", grace)
+		terminateDetachedPID(session.wmPID, "openbox", 0)
+		terminateDetachedPID(session.vncPID, "vnc", 0)
+	} else {
+		for index := len(session.commands) - 1; index >= 0; index-- {
+			command := session.commands[index]
 			select {
 			case <-session.done[index]:
-				syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
 				continue
-			case <-time.After(5 * time.Second):
+			default:
 			}
-		}
-		// Signal the leader process first so Chromium can flush cookies cleanly
-		// before we terminate the rest of its process group.
-		syscall.Kill(command.Process.Pid, syscall.SIGTERM)
-		select {
-		case <-session.done[index]:
-		case <-time.After(4 * time.Second):
-			syscall.Kill(-command.Process.Pid, syscall.SIGTERM)
+			// After Browser.close, give the browser process time to flush cookies
+			// and exit on its own before sending SIGTERM.
+			if cdpClosed && index == len(session.commands)-1 {
+				select {
+				case <-session.done[index]:
+					syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+					continue
+				case <-time.After(5 * time.Second):
+				}
+			}
+			// Signal the leader process first so Chromium can flush cookies cleanly
+			// before we terminate the rest of its process group.
+			syscall.Kill(command.Process.Pid, syscall.SIGTERM)
 			select {
 			case <-session.done[index]:
-			case <-time.After(2 * time.Second):
-				syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
-				<-session.done[index]
+			case <-time.After(4 * time.Second):
+				syscall.Kill(-command.Process.Pid, syscall.SIGTERM)
+				select {
+				case <-session.done[index]:
+				case <-time.After(2 * time.Second):
+					syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
+					<-session.done[index]
+				}
 			}
+			// Reap any remaining children in the process group.
+			syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
 		}
-		// Reap any remaining children in the process group.
-		syscall.Kill(-command.Process.Pid, syscall.SIGKILL)
 	}
+	_ = os.Remove(filepath.Join(session.profileDir(), "DevToolsActivePort"))
 	if session.Profile != "" && session.Root != "" && session.Root != session.Profile {
 		os.RemoveAll(session.Root)
 	}

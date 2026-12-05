@@ -42,8 +42,21 @@ async function endpoint() {
   let lines:string[];try{lines=(await text(join(profile,"DevToolsActivePort"))).trim().split("\n");}catch{throw Error("Set BROWSER_CDP_URL or BROWSER_PROFILE for an existing signed-in Chromium session");}
   return "ws://127.0.0.1:"+Number(lines[0])+lines[1];
 }
+async function wakeBrowserEndpoint(): Promise<string> {
+  const sock=join(home,".fen/computer/service.sock");
+  try { const response=await fetch("http://computer.fennec/cdp",{unix:sock,signal:AbortSignal.timeout(20000)} as any); if(response.ok){const info:any=await response.json(); if(info?.ws_url)return info.ws_url;} } catch {}
+  const bin=join(home,".local/fennec/bin/fennec-terminal");
+  try { const proc=Bun.spawnSync([bin,"computer","cdp"],{stdout:"pipe",stderr:"ignore",timeout:25000}); if(proc.exitCode===0){const info=JSON.parse(new TextDecoder().decode(proc.stdout)); if(info?.ws_url)return info.ws_url;} } catch {}
+  return "";
+}
+async function connectCDP(): Promise<CDP> {
+  let firstError:any;
+  try { const cdp=new CDP(await endpoint()); await cdp.ready(); return cdp; } catch (error) { firstError=error; }
+  if(!process.env.BROWSER_CDP_URL) { const fresh=await wakeBrowserEndpoint(); if(fresh){const cdp=new CDP(fresh); await cdp.ready(); return cdp;} }
+  throw firstError;
+}
 async function browserPage(url:string, operation:(evalJS:(source:string)=>Promise<any>, cdp:CDP, session:string)=>Promise<any>) {
-  const cdp=new CDP(await endpoint());await cdp.ready();let target="";
+  const cdp=await connectCDP();let target="";
   try { const created=await cdp.call("Target.createTarget",{url:"about:blank",background:true});target=created.targetId;const attached=await cdp.call("Target.attachToTarget",{targetId:target,flatten:true});const session=attached.sessionId;
     const evalJS=async(source:string)=>{const reply=await cdp.call("Runtime.evaluate",{expression:source,awaitPromise:true,returnByValue:true},session);if(reply.exceptionDetails)throw Error("Browser page operation failed");return reply.result?.value;};
     await cdp.call("Page.navigate",{url},session);
