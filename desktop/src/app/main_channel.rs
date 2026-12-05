@@ -560,7 +560,12 @@ impl FennecWindow {
     pub(super) fn main_preview(&self, project: &str) -> Option<String> {
         self.main.previews.get(project)
             .filter(|(_, body, notice)| !body.is_empty() && !matches!(notice.as_str(), "reply_failed" | "reply_retrying"))
-            .map(|(_, body, _)| body.clone())
+            .map(|(_, body, notice)| match notice.as_str() {
+                // FEN-983: the board keeps this notice's English fallback body;
+                // the sidebar shows it in the app's language like the channel.
+                "agent_sign_in" => crate::i18n::t("channel_sign_in_agent_hint"),
+                _ => body.clone(),
+            })
     }
 
     #[cfg(test)]
@@ -568,7 +573,7 @@ impl FennecWindow {
         self.update_main_preview_notice(project, next, body, "")
     }
 
-    fn update_main_preview_notice(&mut self, project: &str, next: u64, body: &str, notice: &str) -> bool {
+    pub(super) fn update_main_preview_notice(&mut self, project: &str, next: u64, body: &str, notice: &str) -> bool {
         if self.main.previews.get(project).is_some_and(|(current, _, _)| *current > next) {
             return false;
         }
