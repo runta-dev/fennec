@@ -8,6 +8,8 @@ enum ProjectRoute: Hashable {
     case wakeups(String)
     case agenda(String)
     case usages
+    /// Every live session on the cloud computer, with or without a request.
+    case sessions
     case chat(String)
     /// The blank page of a new request for an agent (FEN-110).
     case newRequest(String, AgentKind)
@@ -28,6 +30,7 @@ struct ProjectDestinations: ViewModifier {
             case .wakeups(let project): WakeupsView(projectID: project, openThread: { path.append(.thread(project, $0)) })
             case .agenda(let project): AgendaView(projectID: project, openThread: { path.append(.thread(project, $0)) })
             case .usages: UsagesView()
+            case .sessions: SessionsView(path: $path)
             case .chat(let id): ChatView(sessionID: id)
             case let .newRequest(project, agent): NewRequestView(projectID: project, agent: agent, path: $path)
             case .account: AccountView(openAgents: { path.append(.agents) })
@@ -37,8 +40,8 @@ struct ProjectDestinations: ViewModifier {
     }
 }
 
-/// 18 Home: the open project's requests grouped like the desktop board. The
-/// app's only list: sessions are opened from a thread (FEN-108).
+/// 18 Home: the open project's requests grouped like the desktop board, then
+/// Done and the cloud computer's live sessions, each on a page of its own.
 struct ProjectsView: View {
     @Environment(ProjectStore.self) private var projectStore
     @Environment(SessionStore.self) private var store
@@ -118,9 +121,10 @@ struct ProjectsView: View {
                         try? await Task.sleep(for: .milliseconds(100))
                     }
                     if !projectStore.live || projectStore.selected.map({ projectStore.requests[$0.id] == nil }) == true { await projectStore.refresh() }
-                    // The board can't be read: ask the cloud client why
-                    // (signed out, computer stopped, no network), for the banner.
-                    if projectStore.unavailable { await store.refresh(transcripts: false) }
+                    // The session list: with the board unreadable, it also says
+                    // why (signed out, computer stopped, no network) for the banner.
+                    // It also keeps the Sessions row's count current.
+                    await store.refresh(transcripts: false)
                     // Which agents the + menu offers (FEN-110, as FEN-73 did
                     // for new sessions): at most once a minute.
                     Task { await store.loadCloudAgentsIfStale() }
@@ -364,6 +368,24 @@ struct ProjectsView: View {
             .buttonStyle(.plain)
             .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Theme.bg)
             .accessibilityIdentifier("project-done")
+            // Sessions started outside a request (the Mac, fen launch) have no
+            // thread to open them from, so they are listed here.
+            if !store.sessions.isEmpty {
+                Button { path.append(.sessions) } label: {
+                    HStack(spacing: 6) {
+                        Text(L10n.text("ui.sessions")).foregroundStyle(Theme.fg2)
+                        Text("\(store.sessions.count)").foregroundStyle(Theme.fg3).monospacedDigit()
+                        Spacer()
+                        Image(systemName: "chevron.right").regularIconWeight().font(.system(size: 13)).foregroundStyle(Theme.fg3)
+                    }
+                    .font(.system(size: 14.5))
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .listRowInsets(EdgeInsets()).listRowSeparator(.hidden).listRowBackground(Theme.bg)
+                .accessibilityIdentifier("home-sessions")
+            }
         }
         .listStyle(.plain)
         .listSectionSpacing(0)
