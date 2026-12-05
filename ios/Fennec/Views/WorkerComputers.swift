@@ -1,21 +1,19 @@
 import FennecCore
 import SwiftUI
 
-/// The cloud computer's worker computers and the rest of its tailnet (the
-/// Mac panel's Worker computers card), read-only: adding one, removing one
-/// and choosing the primary stay on the Mac.
+/// The cloud computer's worker computers (the Mac panel's Worker computers
+/// card), read-only: adding one, removing one and choosing the primary stay
+/// on the Mac.
 @MainActor
 @Observable
 final class WorkerComputers {
     /// fennecmobile.WorkerComputer. Every field but id, name and online is
-    /// optional: Go leaves out empty ones (omitempty). A device that is not
-    /// added (added nil) is the rest of the tailnet.
+    /// optional: Go leaves out empty ones (omitempty).
     struct Worker: Decodable, Identifiable, Equatable {
         var id: String
         var name: String
         var os: String?
         var online: Bool
-        var added: Bool?
         var primary: Bool?
         var in_use: [String]?
         var error: String?
@@ -69,17 +67,15 @@ final class WorkerComputers {
     func showDemo() {
         let gib = 1_073_741_824.0
         workers = [
-            Worker(id: "studio", name: "mac-studio", os: "macOS", online: true, added: true, primary: true, in_use: ["FEN-412"],
+            Worker(id: "studio", name: "mac-studio", os: "macOS", online: true, primary: true, in_use: ["FEN-412"],
                    metrics: Metrics(os_name: "macOS", os_version: "26.2", cpu_count: 12, cpu_percent: 38.4,
                                     memory_total_bytes: 64 * gib, memory_used_bytes: 21.7 * gib,
                                     disk_total_bytes: 1000 * gib, disk_used_bytes: 412 * gib)),
-            Worker(id: "linux", name: "build-linux", os: "linux", online: true, added: true,
+            Worker(id: "linux", name: "build-linux", os: "linux", online: true,
                    metrics: Metrics(os_name: "Ubuntu", os_version: "24.04", cpu_count: 16, cpu_percent: 6.1,
                                     memory_total_bytes: 32 * gib, memory_used_bytes: 4.2 * gib,
                                     disk_total_bytes: 500 * gib, disk_used_bytes: 96 * gib)),
-            Worker(id: "pc", name: "windows-pc", os: "windows", online: false, added: true),
-            Worker(id: "laptop", name: "macbook-pro", os: "macOS", online: true),
-            Worker(id: "phone", name: "iphone", os: "iOS", online: false),
+            Worker(id: "pc", name: "windows-pc", os: "windows", online: false),
         ]
     }
 }
@@ -168,26 +164,12 @@ struct WorkerComputersCard: View {
         if let name = worker.metrics?.os_name, !name.isEmpty {
             return [name, worker.metrics?.os_version ?? ""].filter { !$0.isEmpty }.joined(separator: " ")
         }
-        return systemName(worker.os)
-    }
-
-    /// Tailscale's OS name as people write it ("linux" is Linux).
-    private func systemName(_ os: String?) -> String? {
-        switch os?.lowercased() {
-        case nil, "": nil
-        case "linux": "Linux"
-        case "windows": "Windows"
-        case "android": "Android"
-        case "macos": "macOS"
-        case "ios": "iOS"
-        default: os
-        }
+        return nil
     }
 
     private func icon(_ worker: WorkerComputers.Worker) -> String {
         switch (worker.metrics?.os_name ?? worker.os ?? "").lowercased() {
-        case "ios", "android": "iphone"
-        case let os where os.contains("mac"): worker.name.lowercased().contains("macbook") ? "laptopcomputer" : "macmini"
+        case let os where os.contains("mac"): "macmini"
         case let os where os.contains("windows"): "pc"
         default: "desktopcomputer"
         }

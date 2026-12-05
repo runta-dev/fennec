@@ -10,7 +10,7 @@ import (
 	"fennec/internal/tailnet"
 )
 
-func TestWorkerComputersListsAddedWorkersThenTheTailnet(t *testing.T) {
+func TestWorkerComputersKeepsAddedComputersInOrder(t *testing.T) {
 	metrics := &tailnet.Metrics{CPUPercent: 12, CPUCount: 10}
 	status := tailnet.Status{
 		State:   "running",
@@ -34,19 +34,12 @@ func TestWorkerComputersListsAddedWorkersThenTheTailnet(t *testing.T) {
 	for _, worker := range state.Workers {
 		names = append(names, worker.Name)
 	}
-	// Added workers first (primary, then online), then the rest of the
-	// tailnet; a computer saved without an alias is not added.
-	if got := strings.Join(names, ","); got != "studio,pc,build-linux,half,phone" {
-		t.Fatalf("workers = %s, want studio,pc,build-linux,half,phone", got)
+	if got := strings.Join(names, ","); got != "studio,pc,build-linux" {
+		t.Fatalf("workers = %s, want studio,pc,build-linux", got)
 	}
 	studio, pc, linux := state.Workers[0], state.Workers[1], state.Workers[2]
-	if !studio.Added || !studio.Primary || studio.Metrics == nil || len(studio.InUse) != 1 {
+	if !studio.Primary || studio.Metrics == nil || len(studio.InUse) != 1 {
 		t.Fatalf("studio = %+v", studio)
-	}
-	for _, other := range state.Workers[3:] {
-		if other.Added || other.Primary || other.Metrics != nil {
-			t.Fatalf("a device that is not added looks added: %+v", other)
-		}
 	}
 	if pc.Primary || pc.Metrics != nil || pc.Error != tailnet.ErrAuthFailed {
 		t.Fatalf("a worker that can't be signed in to keeps metrics or loses its error: %+v", pc)
