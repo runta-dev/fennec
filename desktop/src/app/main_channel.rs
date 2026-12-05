@@ -1888,8 +1888,14 @@ impl FennecWindow {
         // a list at the bottom stays there, its last message moving with
         // the composer's top edge. Applied at this layout, which has the
         // list's new height. Scrolled up, it stays where it was.
+        // FEN-964 (FEN-981 repro): `switch_project` resets `grow`, so on the
+        // first frame back in a channel left scrolled up the composer always
+        // "changed", and `max_offset` was still the previous project's (0 for
+        // an empty one), so any offset read as the bottom and the list jumped
+        // there. A channel kept scrolled up (`hold_scroll`) stays put.
         let composer = self.main.composer_drawn.get();
         if self.main.list_saw_composer.replace(composer) != composer
+            && !self.main.hold_scroll
             && self.main.follow.get().is_none()
             && self.main.scroll.offset().y <= -self.main.scroll.max_offset().y + px(2.0)
         {
