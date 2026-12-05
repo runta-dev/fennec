@@ -251,10 +251,10 @@ struct ProjectsView: View {
         }
     }
 
-    /// Bottom bar within thumb reach (FEN-184): one button, "+" with the
-    /// agent a new request runs with. Tapping it lists the agents ready on
-    /// the cloud computer (FEN-110, FEN-73), the current one checked; picking
-    /// one opens its blank page and is remembered for this project (FEN-285).
+    /// Bottom bar within thumb reach (FEN-184): one + button. Tapping it
+    /// lists the agents ready on the cloud computer (FEN-110, FEN-73), the
+    /// last one picked checked; picking one opens its blank page and is
+    /// remembered for this project (FEN-285).
     private var bottomBar: some View {
         HStack {
             Spacer(minLength: 0)
@@ -274,25 +274,13 @@ struct ProjectsView: View {
                     Text(L10n.text("ios.no_cloud_agents"))
                 }
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: "plus").font(.system(size: 18, weight: .medium))
-                    if let agent = currentAgent {
-                        AgentIcon(agent: agent, size: 22)
-                        Text(agent.displayName).lineLimit(1)
-                    } else {
-                        Text(L10n.text("ios.no_cloud_agents")).lineLimit(1)
-                    }
-                    Image(systemName: "chevron.up.chevron.down").regularIconWeight().font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.fg3)
-                }
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(Theme.fg)
-                .padding(.horizontal, 18)
-                .frame(height: 50)
-                .contentShape(Capsule())
+                Image(systemName: "plus").font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(Theme.fg)
+                    .frame(width: 50, height: 50)
+                    .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .glassEffect(.regular.interactive(), in: Capsule())
+            .glassEffect(.regular.interactive(), in: Circle())
             .disabled(projectStore.selected == nil)
             .accessibilityLabel(L10n.text("desktop.new_request"))
             .accessibilityIdentifier("new-request")
