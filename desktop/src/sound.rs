@@ -257,7 +257,9 @@ mod macos {
     }
 
     fn parent_available() -> bool {
-        std::env::var("FENNEC_DESKTOP_SOUND_BRIDGE").as_deref() == Ok("1")
+        std::env::var("FENNEC_DESKTOP_SOUND_BRIDGE")
+            .ok().and_then(|value| value.parse::<libc::pid_t>().ok())
+            .is_some_and(|parent| parent == unsafe { libc::getppid() })
     }
 
     fn deliver_via_parent(req: &PlayRequest, sound_name: Option<&str>) -> bool {

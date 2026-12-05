@@ -48,7 +48,7 @@ final class DesktopWindow: NSObject {
         // This Mac's own herdr-core (bundled, an isolated instance) for local shell tabs.
         environment["FENNEC_LOCAL_HC"] = contents.appendingPathComponent("Resources/fennec-hc-local").path
         environment["FENNEC_LANGUAGE"] = Locale.preferredLanguages.first ?? "en-US"
-        environment["FENNEC_DESKTOP_SOUND_BRIDGE"] = "1"
+        environment["FENNEC_DESKTOP_SOUND_BRIDGE"] = String(ProcessInfo.processInfo.processIdentifier)
         let soundBridge = DesktopSoundBridge()
         process.standardInput = soundBridge.input
         process.standardOutput = soundBridge.output
