@@ -110,11 +110,9 @@ func fenParseSessions(data []byte, runtimeID string) ([]fenSession, error) {
 			status = object.State
 		}
 		label := map[string]string{"working": "Working", "blocked": "Needs input", "error": "Errored"}[status]
-		if status == "" {
-			// Herdr counts a live program that never reported a status
-			// (Cursor) as working until it exits.
-			label = "Working"
-		}
+		// A program that never reports a status (Cursor) has none in Herdr:
+		// it is Idle, as on the Mac panel. Calling it Working kept it working
+		// on the iPhone until it exited.
 		if label == "" {
 			label = "Idle"
 		}
