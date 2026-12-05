@@ -21,7 +21,7 @@ Highest cost first, the refuted ones are: B1 (writes silently lost after `fen ta
 
 ## How to read the bounds
 
-TLC results are exhaustive breadth-first searches of the whole reachable state graph of the model with the stated constants; "holds" means no reachable state violates the invariant, and the shortest counterexample is reported otherwise. The bound is the model's constants, not the code: a model abstracts the code it names, and its header lists the source lines it follows. Fuzz results are coverage-guided runs of the stated duration plus the seed corpus, which `go test` replays on every run. Bounded exploration enumerates every combination in its stated space.
+TLC results are exhaustive breadth-first searches of the whole reachable state graph of the model with the stated constants; "holds" means no reachable state violates the invariant, and the shortest counterexample is reported otherwise. The bound is the model's constants, not the code: a model abstracts the code it names, and its header lists the source lines it follows. Fuzz results are coverage-guided runs of 30 s per target (the script's default `FUZZTIME`) plus the seed corpus, which `go test` replays on every run; P3 and T1 also ran 60 s each on their restricted domains. Bounded exploration enumerates every combination in its stated space.
 
 ## Board replication (`internal/board/replica.go`)
 
@@ -36,8 +36,8 @@ Model: `formal/tla/BoardReplication.tla`. Two client replicas and the cloud; 4 w
 | B4 | When neither side has anything to send by its cursors, every replica materializes the same board. | TLC `_production_converge`, `_lww`, `_restamp_nofilter`; Go conformance test | **Refuted** in production, 7 states; holds without the filter (2,466,381 states) |
 | B5 | The cloud holds each logical write once. | TLC, every configuration | **Proved** |
 | B6 | The routing claim the cloud accepted last is the one it materializes (COD-91). | TLC `_production` (holds), `_plain` (5-state counterexample) | **Proved** for production; it fails without the clock rewrite, which is why the rewrite exists |
-| B7 | `Request.Session`, the fence token every agent verb checks, names the last run. | Exploration `TestLifecycleMergeExploration`; Go `TestReproConcurrentRunsBreakSessionFence` | **Refuted**, 4 of 4,050 merges; reproduced |
-| B8 | A merge of two replicas' lifecycle writes is a state one replica can reach. | Exploration; Go `TestReproMergeMakesUnreachableLifecycleState` | **Refuted**, 75 of 4,050 merges; reproduced |
+| B7 | `Request.Session`, the fence token every agent verb checks, names the last run. | Exploration `TestLifecycleMergeExploration`; Go `TestReproConcurrentRunsBreakSessionFence` | **Refuted** in 3 to 4 of 4,050 merges (which ones depends on the random replica ids); reproduced deterministically |
+| B8 | A merge of two replicas' lifecycle writes is a state one replica can reach. | Exploration; Go `TestReproMergeMakesUnreachableLifecycleState` | **Refuted** in 71 to 77 of 4,050 merges; reproduced deterministically |
 | B9 | A tombstone survives writes to the same request made apart. | Go `TestDeletedRequestStaysDeletedAcrossOfflineReplies` | **Proved** for deletes on either side against 3 offline replies |
 | B10 | Display message ids, rewritten on every merge, never pick a run's input. | Inspection of `SendRequest` and `PendingFollowUps` | **Not mechanized**: inputs are chosen by UID; the numeric `InputAfter` is only a fallback for legacy runs without `InputUIDs` |
 
@@ -80,9 +80,9 @@ Models: `formal/tla/PrimaryHandoff.tla` (two Macs, two routing claims, one run f
 
 | ID | Invariant | Method | Outcome |
 | --- | --- | --- | --- |
-| P1 | Every `permission_mode` (or legacy `sandbox_mode`) spelling maps to one of the three presets, idempotently, and the compatibility fields derive from it: only Full access is unconfined, networked and never asks. | Go `TestPresetSpellingsMapToThreePresets` (every documented spelling) and `FuzzPresetMapping` (20 s) | **Proved** |
-| P2 | `ShellQuote` makes one POSIX word `/bin/sh` reads back exactly. | `FuzzShellQuote` (20 s, every input run through `/bin/sh`) | **Proved** for inputs without NUL |
-| P3 | The escalation form `EscalationHint` tells an agent to send parses back to the same command. | `FuzzParseEscalationOfHintForm` (60 s); Go `TestReproEscalationHintKeepsOddQuotedCommandQuoted` | **Refuted** for any command with an odd number of `'`; holds otherwise |
+| P1 | Every `permission_mode` (or legacy `sandbox_mode`) spelling maps to one of the three presets, idempotently, and the compatibility fields derive from it: only Full access is unconfined, networked and never asks. | Go `TestPresetSpellingsMapToThreePresets` (every documented spelling) and `FuzzPresetMapping` (30 s) | **Proved** |
+| P2 | `ShellQuote` makes one POSIX word `/bin/sh` reads back exactly. | `FuzzShellQuote` (30 s, every input run through `/bin/sh`) | **Proved** for inputs without NUL |
+| P3 | The escalation form `EscalationHint` tells an agent to send parses back to the same command. | `FuzzParseEscalationOfHintForm` (30 s); Go `TestReproEscalationHintKeepsOddQuotedCommandQuoted` | **Refuted** for any command with an odd number of `'`; holds otherwise |
 | P4 | An unknown `permission_mode` fails closed to Ask for approval. | Go `TestReproUnknownPermissionPresetIsNotAsk` | **Refuted** (design question) |
 | P5 | (AGENTS.md) Turning Magpie off globally keeps each agent's own Magpie choice. | Existing tests | **Refuted against the documentation** |
 | G1 | The reviewer's output yields a verdict only as an explicit `allow` or `deny`; anything else is an error, which `Review` turns into a denial. | `FuzzParseAssessmentFailsClosed` (30 s) | **Proved** for `ParseAssessment` |
@@ -97,16 +97,16 @@ Models: `formal/tla/PrimaryHandoff.tla` (two Macs, two routing claims, one run f
 
 | ID | Invariant | Method | Outcome |
 | --- | --- | --- | --- |
-| A1 | `audit.Redact` never keeps an `sk-`, `ghp_`, bearer or `*_API_KEY=` credential it recognizes, and returns at most `maxChars` bytes plus the ellipsis. | `FuzzRedactRemovesCredentials` (20 s) | **Proved** |
+| A1 | `audit.Redact` never keeps an `sk-`, `ghp_`, bearer or `*_API_KEY=` credential it recognizes, and returns at most `maxChars` bytes plus the ellipsis. | `FuzzRedactRemovesCredentials` (30 s) | **Proved** |
 | A2 | `audit.Redact` returns valid UTF-8. | Go `TestReproRedactSplitsMultibyteText` | **Refuted**: the length cut is by byte |
 | O1 | An owner turn's fallback reply, cut to `board.MainMaxBody`, is posted. | Go `TestReproLongMultibyteOwnerReplyIsDropped` | **Refuted**: a cut inside a multibyte character makes `PostMainReply` refuse it, and the reply is dropped |
-| W1 | `boardwire.Decode(Encode(x)) == x`, and `Encode` never grows a payload. | `FuzzEncodeDecodeRoundTrip` (20 s); Go `TestReproPrefixedPayloadIsNotRoundTripped` | **Refuted** for payloads starting with `FENNEC-BR1\n`; proved for all others, which includes every JSON board payload |
-| W2 | Command-stream records read back as sent, boundaries kept. | `FuzzRecordFraming` (20 s) | **Proved** |
-| V1 | `updater.Newer` is a strict order: irreflexive, asymmetric, transitive. | `FuzzNewerIsStrictOrder` (20 s) | **Proved** |
-| S1 | `RunHandle.String` and `ParseRunHandle` round-trip. | `FuzzRunHandleRoundTrip` (20 s) | **Proved** for non-empty, slash-free fields without surrounding space and `Number >= 1` |
-| S2 | `Span.String` and `ParseSpan` round-trip. | `FuzzSpanRoundTrip` (20 s); Go `TestReproSubSecondSpanReadsBackAsZero` | **Refuted** below one second (written `0s`, read as zero); proved for whole seconds |
-| T1 | How reads split terminal input does not change what reaches the agent or whether it detaches. | `FuzzDecoderIgnoresReadBoundaries` (60 s); Go `TestReproLongEscapeSplitChangesDetach` | **Refuted** for escape sequences over the 64-byte CSI hold limit (a Ctrl-C after one detaches only if a read ended inside it); proved within the limits |
-| I1 | Generated session ids are valid, and a memorable id is valid. | `TestRandomIDsAreValid` (1,000 ids), `FuzzMemorableImpliesValid` (20 s) | **Proved** |
+| W1 | `boardwire.Decode(Encode(x)) == x`, and `Encode` never grows a payload. | `FuzzEncodeDecodeRoundTrip` (30 s); Go `TestReproPrefixedPayloadIsNotRoundTripped` | **Refuted** for payloads starting with `FENNEC-BR1\n`; proved for all others, which includes every JSON board payload |
+| W2 | Command-stream records read back as sent, boundaries kept. | `FuzzRecordFraming` (30 s) | **Proved** |
+| V1 | `updater.Newer` is a strict order: irreflexive, asymmetric, transitive. | `FuzzNewerIsStrictOrder` (30 s) | **Proved** |
+| S1 | `RunHandle.String` and `ParseRunHandle` round-trip. | `FuzzRunHandleRoundTrip` (30 s) | **Proved** for non-empty, slash-free fields without surrounding space and `Number >= 1` |
+| S2 | `Span.String` and `ParseSpan` round-trip. | `FuzzSpanRoundTrip` (30 s); Go `TestReproSubSecondSpanReadsBackAsZero` | **Refuted** below one second (written `0s`, read as zero); proved for whole seconds |
+| T1 | How reads split terminal input does not change what reaches the agent or whether it detaches. | `FuzzDecoderIgnoresReadBoundaries` (30 s); Go `TestReproLongEscapeSplitChangesDetach` | **Refuted** for escape sequences over the 64-byte CSI hold limit (a Ctrl-C after one detaches only if a read ended inside it); proved within the limits |
+| I1 | Generated session ids are valid, and a memorable id is valid. | `TestRandomIDsAreValid` (1,000 ids), `FuzzMemorableImpliesValid` (30 s) | **Proved** |
 
 *Suggested fixes:* A2 and O1, cut at a rune boundary (`utf8.RuneStart`, as `board.clipField` already does); W1, always prefix compressed frames and escape or reject raw payloads that begin with the prefix; S2, write sub-second spans in milliseconds or reject them; T1, flush or hold an over-long CSI the same way whether or not the read ends inside it, and stop CSI scanning at C0 controls as terminals do.
 
