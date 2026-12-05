@@ -19,6 +19,7 @@ import (
 	"fennec/internal/commandstream"
 	"fennec/internal/computer"
 	"fennec/internal/cpusched"
+	"fennec/internal/cursorlog"
 	"fennec/internal/discord"
 	"fennec/internal/email"
 	"fennec/internal/formvault"
@@ -186,6 +187,22 @@ func run() (int, error) {
 	// The phone finds an Antigravity CLI session's log through this (mobile/transcript.go).
 	if len(os.Args) == 3 && os.Args[1] == "agy-transcript" {
 		path, err := agylog.Transcript(home, os.Args[2])
+		if err != nil {
+			return 1, err
+		}
+		if path != "" {
+			fmt.Println(path)
+		}
+		return 0, nil
+	}
+	// The phone's reader finds a Cursor CLI session's log through this: the
+	// newest chat of the folder, exported to a log (internal/cursorlog). With
+	// --refresh, it brings an export up to date before a read.
+	if len(os.Args) == 4 && os.Args[1] == "cursor-transcript" {
+		if os.Args[2] == "--refresh" {
+			return 0, cursorlog.Refresh(home, os.Args[3])
+		}
+		path, err := cursorlog.Transcript(home, os.Args[2], os.Args[3])
 		if err != nil {
 			return 1, err
 		}
