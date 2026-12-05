@@ -8,3 +8,7 @@
 /release/
 /release-cua/
 /year-out/
+
+# Local dev server output
+*.log
+*.pid
