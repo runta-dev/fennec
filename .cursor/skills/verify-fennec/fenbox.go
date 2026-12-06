@@ -32,6 +32,7 @@ var name = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 type sandbox struct {
 	run, bin, buildInfo, dir, home, evidence string
+	noAutostart                              bool
 }
 
 func open(run string) (sandbox, error) {
@@ -56,10 +57,8 @@ func open(run string) (sandbox, error) {
 	return s, nil
 }
 
-// env is the whole environment of every fen process in the sandbox; the
-// daemon inherits it from `fen daemon start`.
 func (s sandbox) env() []string {
-	return []string{
+	env := []string{
 		"HOME=" + s.home,
 		"PATH=" + os.Getenv("PATH"),
 		"LANG=C.UTF-8",
@@ -69,6 +68,10 @@ func (s sandbox) env() []string {
 		"DO_NOT_TRACK=1",
 		"FENNEC_RUNTA_ENV=integration",
 	}
+	if s.noAutostart {
+		env = append(env, "FENNEC_NO_AUTOSTART=1")
+	}
+	return env
 }
 
 type build struct {
@@ -90,12 +93,10 @@ type manifest struct {
 	CleanedUTC  string   `json:"cleaned_utc,omitempty"`
 }
 
-// daemon is what `fen daemon status` reports; build_id is the sha256 of the
-// daemon's executable.
 type daemon struct {
-	PID        int    `json:"pid"`
-	BuildID    string `json:"build_id"`
-	Executable string `json:"executable"`
+	PID              int    `json:"pid"`
+	ExecutableSHA256 string `json:"build_id"`
+	Executable       string `json:"executable"`
 }
 
 func main() {
@@ -169,8 +170,6 @@ func buildFen() error {
 	return nil
 }
 
-// launch converges on a running daemon of the current build in this run's
-// HOME. A cleaned run's name is not reused, so its evidence stays its own.
 func (s sandbox) launch() error {
 	var b build
 	if err := readJSON(s.buildInfo, &b); err != nil {
@@ -207,10 +206,10 @@ func (s sandbox) launch() error {
 			return err
 		}
 	}
-	if d.BuildID != b.SHA256 || d.Executable != s.bin {
-		return fmt.Errorf("the daemon in %s runs %s build %.12s, not the current build %.12s; run fenbox cleanup %s and launch a new run", s.home, d.Executable, d.BuildID, b.SHA256, s.run)
+	if d.ExecutableSHA256 != b.SHA256 || d.Executable != s.bin {
+		return fmt.Errorf("the daemon in %s runs %s build %.12s, not the current build %.12s; run fenbox cleanup %s and launch a new run", s.home, d.Executable, d.ExecutableSHA256, b.SHA256, s.run)
 	}
-	fmt.Printf("READY run=%s pid=%d build=%.12s home=%s evidence=%s\n", s.run, d.PID, d.BuildID, s.home, s.evidence)
+	fmt.Printf("READY run=%s pid=%d build=%.12s home=%s evidence=%s\n", s.run, d.PID, d.ExecutableSHA256, s.home, s.evidence)
 	return nil
 }
 
@@ -243,7 +242,6 @@ func (s sandbox) exec(stdin []byte, args ...string) (stdout, stderr []byte, code
 	return out.Bytes(), errOut.Bytes(), code
 }
 
-// record runs fen, echoes its output and appends the call to transcript.log.
 func (s sandbox) record(step string, stdin []byte, args ...string) (int, error) {
 	started := time.Now()
 	out, errOut, code := s.exec(stdin, args...)
@@ -290,8 +288,8 @@ type finding struct {
 	Detail string `json:"detail"`
 }
 
-// doctor never starts a daemon: it only calls `fen status` once one answers.
 func (s sandbox) doctor() (int, error) {
+	s.noAutostart = true
 	var b build
 	if err := readJSON(s.buildInfo, &b); err != nil {
 		return 1, fmt.Errorf("no build recorded; run fenbox build first")
@@ -303,7 +301,7 @@ func (s sandbox) doctor() (int, error) {
 	sum, _ := fileSHA256(s.bin)
 	check("build", sum == b.SHA256, "%s sha256 %.12s, recorded %.12s from commit %.12s", s.bin, sum, b.SHA256, b.Commit)
 	d, err := s.daemon()
-	check("daemon", err == nil && d.BuildID == b.SHA256 && d.Executable == s.bin, "pid %d runs %s build %.12s", d.PID, d.Executable, d.BuildID)
+	check("daemon", err == nil && d.ExecutableSHA256 == b.SHA256 && d.Executable == s.bin, "pid %d runs %s build %.12s", d.PID, d.Executable, d.ExecutableSHA256)
 	environ := processEnv(d.PID)
 	_, socketErr := os.Stat(filepath.Join(s.home, ".config/fennec/ipc/control.sock"))
 	check("data-dir", err == nil && environ["HOME"] == s.home && socketErr == nil, "daemon HOME %q, control socket in it: %t", environ["HOME"], socketErr == nil)
@@ -323,10 +321,8 @@ func (s sandbox) doctor() (int, error) {
 			Telemetry   bool   `json:"telemetry"`
 		} `json:"settings"`
 	}
-	if err == nil {
-		out, _, _ := s.exec(nil, "status")
-		_ = json.Unmarshal(out, &state)
-	}
+	out, _, _ := s.exec(nil, "status")
+	_ = json.Unmarshal(out, &state)
 	status := state.Account.Status
 	check("auth", (status == "signed_out" || status == "signed_in") && state.Settings.Environment == "integration" && !state.Settings.Telemetry,
 		"account %q, environment %q, telemetry %t", status, state.Settings.Environment, state.Settings.Telemetry)
@@ -348,7 +344,6 @@ func (s sandbox) doctor() (int, error) {
 	return 0, nil
 }
 
-// listenerOwnedBy reports whether pid holds the listening TCP socket on port.
 func listenerOwnedBy(pid, port int) bool {
 	inodes := map[string]bool{}
 	for _, table := range []string{"/proc/net/tcp", "/proc/net/tcp6"} {
@@ -384,8 +379,6 @@ func processEnv(pid int) map[string]string {
 	return env
 }
 
-// sandboxProcesses lists the processes whose HOME is this sandbox, the only
-// ones cleanup signals.
 func (s sandbox) sandboxProcesses() []int {
 	var pids []int
 	entries, _ := os.ReadDir("/proc")
@@ -415,8 +408,6 @@ func waitGone(pid int, limit time.Duration) bool {
 	return true
 }
 
-// snapshot replaces state/<label> with a copy of the sandbox's
-// ~/.config/fennec (without ipc/) and ~/.fen.
 func (s sandbox) snapshot(label string) error {
 	if !name.MatchString(label) {
 		return fmt.Errorf("snapshot label %q: use lowercase letters, digits and dashes", label)
@@ -459,8 +450,6 @@ func (s sandbox) snapshot(label string) error {
 	return nil
 }
 
-// cleanup stops what the run started, keeps the evidence and removes the
-// sandbox. It reads only current state, so it is safe to rerun.
 func (s sandbox) cleanup() error {
 	if _, err := os.Stat(filepath.Join(s.home, ".config/fennec/ipc/control.sock")); err == nil {
 		_, _ = s.record("cleanup", nil, "daemon", "stop")
@@ -562,8 +551,6 @@ func readJSON(path string, into any) error {
 	return json.Unmarshal(data, into)
 }
 
-// writeJSON writes through a temporary file so an interrupted run never
-// leaves a half-written manifest.
 func writeJSON(path string, value any) error {
 	data, err := json.MarshalIndent(value, "", "  ")
 	if err != nil {
