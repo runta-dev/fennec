@@ -55,6 +55,7 @@
     '<div class="onboarding-cta-wrap">' +
     '<button type="button" class="onboarding-cta" id="onboarding-login-btn"></button>' +
     '<p class="onboarding-login-hint" id="onboarding-login-hint" hidden></p>' +
+    '<button type="button" class="onboarding-login-cancel" id="onboarding-login-cancel" hidden></button>' +
     '</div>' +
     '<button type="button" class="onboarding-byos" data-open-byoc>[[i18n:ui.use_your_own_server]]</button>' +
     '</div>' +
@@ -111,6 +112,7 @@
   const taglineEl = stage.querySelector('#onboarding-tagline');
   const loginBtn = stage.querySelector('#onboarding-login-btn');
   const loginHint = stage.querySelector('#onboarding-login-hint');
+  const loginCancel = stage.querySelector('#onboarding-login-cancel');
   const termCmdEl = stage.querySelector('#onboarding-term-cmd');
   const alwaysOnEl = stage.querySelector('#onboarding-always-on');
   const cloudCaptionEl = stage.querySelector('#onboarding-cloud-caption');
@@ -205,6 +207,7 @@
   let setupDismissedForSession = false;
   let loginMessage = '';
   let loginBusy = false;
+  let loginCancellable = false;
   let prepState = {};
   let storyIndex = 0;
   let storyTimer = null;
@@ -465,6 +468,10 @@
       loginBtn.textContent = loginBusy ? busyText : t('[[i18n:ui.sign_in_to_runta]]');
       loginHint.hidden = !showHint;
       loginHint.textContent = showHint ? loginMessage : '';
+      if (loginCancel) {
+        loginCancel.hidden = !loginCancellable;
+        loginCancel.textContent = t('[[i18n:ui.cancel]]');
+      }
       return;
     }
 
@@ -635,6 +642,11 @@
   loginBtn.onclick = () => {
     if (!loginBusy) send('login');
   };
+  if (loginCancel) {
+    loginCancel.onclick = () => {
+      if (loginCancellable) send('cancel-login');
+    };
+  }
   if (envBadge) {
     envBadge.onclick = event => {
       event.stopPropagation();
@@ -681,6 +693,7 @@
     authKnown = true;
     sawSignedOut = false;
     isAuthorized = true;
+    loginCancellable = false;
     if (wasSignedOut) {
       signedInTransition = true;
       setupDismissedForSession = false;
@@ -689,10 +702,11 @@
   };
 
   const origLogin = window.renderLogin;
-  window.renderLogin = (message, busy) => {
-    origLogin?.(message, busy);
+  window.renderLogin = (message, busy, cancellable) => {
+    origLogin?.(message, busy, cancellable);
     loginMessage = message || '';
     loginBusy = !!busy;
+    loginCancellable = !!cancellable;
     if (!isAuthorized) renderOnboarding();
   };
 

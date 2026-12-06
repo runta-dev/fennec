@@ -149,6 +149,20 @@ func (c *Controller) Handlers() map[string]control.Handler {
 				return nil, &control.Fault{Code: "pairing_failed", Message: "Couldn't create a sign-in code: " + err.Error(), Retryable: true}
 			}
 		},
+		"account.cancel": func(ctx context.Context, _ json.RawMessage) (any, error) {
+			for !c.authActions.TryLock() {
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(10 * time.Millisecond):
+				}
+			}
+			defer c.authActions.Unlock()
+			if err := c.Account.CancelAuthorization(ctx); err != nil {
+				return nil, err
+			}
+			return c.Account.Snapshot(), nil
+		},
 		"account.logout": func(ctx context.Context, _ json.RawMessage) (any, error) {
 			if err := c.Account.Logout(ctx); err != nil {
 				return nil, &control.Fault{Code: "credentials_unavailable", Message: "Unable to update login credentials"}
@@ -201,7 +215,7 @@ func (c *Controller) Handlers() map[string]control.Handler {
 		return names, nil
 	}
 	for name, handler := range handlers {
-		if strings.HasPrefix(name, "uninstall.") || name == "state.get" || name == "daemon.ping" || name == "api.methods" || name == "account.status" || name == "account.login" || name == "settings.get" || name == "runtime.status" || name == "logs.export" {
+		if strings.HasPrefix(name, "uninstall.") || name == "state.get" || name == "daemon.ping" || name == "api.methods" || name == "account.status" || name == "account.login" || name == "account.cancel" || name == "settings.get" || name == "runtime.status" || name == "logs.export" {
 			continue
 		}
 		handlers[name] = func(ctx context.Context, raw json.RawMessage) (any, error) {

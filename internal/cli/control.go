@@ -212,6 +212,7 @@ func newControlApplication(ctx context.Context, home, executable string) (*accou
 	}
 	manager := account.New(ctx, credentials, initialEnv.API)
 	network := connectivity.NewMonitor(nil, 2*time.Second)
+	manager.SetOnlineCheck(network.Refresh)
 	go func() {
 		for {
 			changed := network.Changes()

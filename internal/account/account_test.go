@@ -427,3 +427,81 @@ func TestStartingSignInOfflineSaysNetwork(t *testing.T) {
 		t.Fatalf("got %+v, want signed_out with network_unavailable", s)
 	}
 }
+
+// FEN-1085: when the system has no network route, starting sign-in reports
+// network_unavailable immediately without waiting for an HTTP timeout.
+func TestStartingSignInFailsFastWhenSystemOffline(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := New(ctx, &memoryCredentials{}, "https://api.runta.com")
+	m.SetOnlineCheck(func() bool { return false })
+	start := time.Now()
+	m.mu.Lock()
+	session, epoch := m.resetLocked("authorizing")
+	m.mu.Unlock()
+	m.authorize(session, epoch)
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		t.Fatalf("offline pre-check took %v, want < 500ms", elapsed)
+	}
+	if s := m.Snapshot(); s.Status != "signed_out" || s.Error != "network_unavailable" {
+		t.Fatalf("got %+v, want signed_out with network_unavailable", s)
+	}
+}
+
+// FEN-1085: a blackholed/stalled initial authorization request fails with
+// network_unavailable at authorizationTimeout instead of waiting 20 s.
+func TestStartingSignInTimesOutFastOnStalledNetwork(t *testing.T) {
+	defer func(old time.Duration) { authorizationTimeout = old }(authorizationTimeout)
+	authorizationTimeout = 80 * time.Millisecond
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := New(ctx, &memoryCredentials{}, server.URL)
+	start := time.Now()
+	m.mu.Lock()
+	session, epoch := m.resetLocked("authorizing")
+	m.mu.Unlock()
+	m.authorize(session, epoch)
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("stalled authorization took %v, want ~%v", elapsed, authorizationTimeout)
+	}
+	if s := m.Snapshot(); s.Status != "signed_out" || s.Error != "network_unavailable" {
+		t.Fatalf("got %+v, want signed_out with network_unavailable", s)
+	}
+}
+
+// FEN-1085: canceling while waiting for a device code aborts the in-flight
+// request and returns cleanly to signed_out with no error.
+func TestCancelAuthorizationAbortsPendingDeviceCodeRequest(t *testing.T) {
+	started := make(chan struct{})
+	aborted := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		close(started)
+		<-r.Context().Done()
+		close(aborted)
+	}))
+	defer server.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := New(ctx, &memoryCredentials{}, server.URL)
+	m.Login()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("authorization request never started")
+	}
+	if err := m.CancelAuthorization(ctx); err != nil {
+		t.Fatalf("CancelAuthorization: %v", err)
+	}
+	select {
+	case <-aborted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("in-flight authorization request was not aborted")
+	}
+	if s := m.Snapshot(); s.Status != "signed_out" || s.Error != "" || s.UserCode != "" {
+		t.Fatalf("got %+v after cancel, want clean signed_out", s)
+	}
+}

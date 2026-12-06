@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fennec/internal/telemetry"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -67,6 +68,9 @@ type Manager struct {
 	// The signed-in identity (/v2/me), shared by profile and billing.
 	meMu    sync.Mutex
 	meCache meEntry
+
+	// onlineCheck probes local route availability before starting sign-in (FEN-1085).
+	onlineCheck func() bool
 }
 
 func New(ctx context.Context, credentials Credentials, endpoint string) *Manager {
@@ -423,11 +427,55 @@ func (m *Manager) post(ctx context.Context, path string, body any, out any) (int
 	defer response.Body.Close()
 	return response.StatusCode, json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(out)
 }
+
+// SetOnlineCheck configures an optional local route probe used to fail
+// non-loopback sign-in attempts immediately when the system has no network
+// route (FEN-1085).
+func (m *Manager) SetOnlineCheck(fn func() bool) {
+	m.mu.Lock()
+	m.onlineCheck = fn
+	m.mu.Unlock()
+}
+
+func (m *Manager) endpointReachable() bool {
+	m.mu.Lock()
+	check := m.onlineCheck
+	endpoint := m.endpoint
+	m.mu.Unlock()
+	if check == nil || isLoopbackEndpoint(endpoint) {
+		return true
+	}
+	return check()
+}
+
+func isLoopbackEndpoint(endpoint string) bool {
+	parsed, err := url.Parse(endpoint)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(parsed.Hostname())
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// authorizationTimeout bounds the initial device-code request so starting
+// sign-in while packets are dropped or DNS stalls reports a network error in a
+// few seconds instead of waiting 20 s (FEN-1085). Token polling keeps the
+// longer client timeout and survives drops until the code expires (FEN-662).
+var authorizationTimeout = 5 * time.Second
+
 func (m *Manager) authorize(ctx context.Context, epoch uint64) {
 	m.authorizeMethod(ctx, epoch, "")
 }
 
 func (m *Manager) authorizeMethod(ctx context.Context, epoch uint64, method string) {
+	if !m.endpointReachable() {
+		m.fail(epoch, "network_unavailable")
+		return
+	}
 	var authorization struct {
 		Data struct {
 			DeviceCode string    `json:"device_code"`
@@ -443,10 +491,15 @@ func (m *Manager) authorizeMethod(ctx context.Context, epoch uint64, method stri
 	if wantDash != nil && wantDash.Host != "" {
 		wantHost = wantDash.Host
 	}
-	status, err := m.post(ctx, "authorization", map[string]string{"client_id": "runta_crew", "device_name": "Fennec", "app_url": appURL}, &authorization)
-	if err != nil && status == 0 && ctx.Err() == nil {
+	reqCtx, reqCancel := context.WithTimeout(ctx, authorizationTimeout)
+	status, err := m.post(reqCtx, "authorization", map[string]string{"client_id": "runta_crew", "device_name": "Fennec", "app_url": appURL}, &authorization)
+	reqCancel()
+	if ctx.Err() != nil {
+		return
+	}
+	if err != nil && (status == 0 || errors.Is(err, context.DeadlineExceeded)) {
 		// The request never reached Runta (no internet, DNS, timeout):
-		// say so instead of a generic failed sign-in (FEN-662).
+		// say so instead of a generic failed sign-in (FEN-662, FEN-1085).
 		m.fail(epoch, "network_unavailable")
 		return
 	}

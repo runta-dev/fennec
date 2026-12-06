@@ -32,6 +32,7 @@ const nodes = {
   '#onboarding-tagline': makeNode('p'),
   '#onboarding-login-btn': makeNode('button'),
   '#onboarding-login-hint': makeNode('p'),
+  '#onboarding-login-cancel': makeNode('button'),
   '#onboarding-story-title': makeNode('strong'),
   '#onboarding-peek-stage': makeNode('div'),
   '#onboarding-bar-fill': makeNode('div'),
@@ -87,16 +88,23 @@ assert.equal(sent.pop(), 'login');
 
 // 1b. The button says Connecting until the code shows, then that it waits for the
 // person's confirmation (the code is in the hint below it), not "Connecting…".
-context.window.renderLogin('[[i18n:ui.connecting_to_runta]]', true);
+// Cancel appears while waiting and clears the pending login request (FEN-1085).
+context.window.renderLogin('[[i18n:ui.connecting_to_runta]]', true, true);
 assert.match(nodes['#onboarding-login-btn'].textContent, /connecting_to_runta/);
 assert.equal(nodes['#onboarding-login-hint'].hidden, true);
-context.window.renderLogin('[[i18n:ui.confirm_this_code_in_your_browser]]NY3M-7L3L', true);
+assert.equal(nodes['#onboarding-login-cancel'].hidden, false);
+assert.match(nodes['#onboarding-login-cancel'].textContent, /ui\.cancel/);
+nodes['#onboarding-login-cancel'].onclick();
+assert.equal(sent.pop(), 'cancel-login');
+context.window.renderLogin('[[i18n:ui.confirm_this_code_in_your_browser]]NY3M-7L3L', true, true);
 assert.match(nodes['#onboarding-login-btn'].textContent, /waiting_for_browser_confirmation/);
 assert.equal(nodes['#onboarding-login-btn'].disabled, true);
 assert.equal(nodes['#onboarding-login-hint'].hidden, false);
+assert.equal(nodes['#onboarding-login-cancel'].hidden, false);
 assert.match(nodes['#onboarding-login-hint'].textContent, /NY3M-7L3L/);
-context.window.renderLogin('', false);
+context.window.renderLogin('', false, false);
 assert.match(nodes['#onboarding-login-btn'].textContent, /sign_in_to_runta/);
+assert.equal(nodes['#onboarding-login-cancel'].hidden, true);
 
 // 2. Signing in transitions into full-screen cloud setup with peeking mascot & progress.
 context.window.renderAuthorized();
