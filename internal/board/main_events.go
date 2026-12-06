@@ -2,6 +2,7 @@ package board
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -143,25 +144,27 @@ func (s Store) noteMainThreadEvents(project string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	list, err := s.Requests(project)
+	shared, err := s.sharedRequests(project)
 	if err != nil {
 		return 0, err
 	}
-	// Events go in the order the threads changed.
-	sort.SliceStable(list, func(i, j int) bool { return list[i].Updated.Before(list[j].Updated) })
+	now := s.now()
 	ends := map[string]string{}
-	for _, r := range list {
-		if e := runEnd(r.Request, s.now()); e != "" {
+	for _, r := range shared {
+		if e := runEnd(r.Request, now); e != "" {
 			ends[strconv.Itoa(r.Number)] = e
 		}
 	}
-	c, err := s.Main(project)
+	entry, err := s.resolveMainEntry(project)
 	if err != nil {
 		return 0, err
 	}
-	if c.Ends != nil && sameEnds(c.Ends, ends) {
+	if entry.channel.Ends != nil && sameEnds(entry.channel.Ends, ends) {
 		return 0, nil
 	}
+	// Events go in the order the threads changed.
+	list := slices.Clone(shared)
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Updated.Before(list[j].Updated) })
 	posted := 0
 	_, err = s.changeMain(project, func(c *MainChannel) error {
 		first := c.Ends == nil

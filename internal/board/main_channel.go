@@ -6,10 +6,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fennec/internal/filewatch"
 	"fennec/internal/telemetry"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -221,33 +223,23 @@ func (s Store) mainLock(project string) (func(), error) {
 }
 
 // Main reads a project's channel; an empty one before the first message.
-func (s Store) Main(project string) (channel MainChannel, readErr error) {
-	defer func() { channel.Messages = withoutAgendaEvents(channel.Messages) }()
-	c, err := s.readMain(project)
+func (s Store) Main(project string) (MainChannel, error) {
+	entry, err := s.resolveMainEntry(project)
 	if err != nil {
-		return c, err
+		return MainChannel{}, err
 	}
-	changed, err := s.closeStaleForms(project, c)
-	if err != nil {
-		return c, err
-	}
-	if changed {
-		c, err = s.readMain(project)
-		if err != nil {
-			return c, err
-		}
-	}
-	for _, message := range c.Messages {
-		for _, attachment := range message.Attachments {
-			if attachment.Thumbnail != "" {
-				return s.changeMain(project, func(*MainChannel) error { return nil })
-			}
-		}
-	}
-	return c, nil
+	return entry.mainChannel(), nil
 }
 
 func (s Store) readMain(project string) (MainChannel, error) {
+	entry, err := s.cachedMainEntry(project)
+	if err != nil {
+		return MainChannel{}, err
+	}
+	return cloneMainChannel(entry.channel), nil
+}
+
+func (s Store) readMainUncached(project string) (MainChannel, error) {
 	var c MainChannel
 	if err := checkMainProject(project); err != nil {
 		return c, err
@@ -282,7 +274,7 @@ func (s Store) changeMain(project string, change func(*MainChannel) error) (Main
 		return MainChannel{}, err
 	}
 	defer unlock()
-	c, err := s.readMain(project)
+	c, err := s.readMainUncached(project)
 	if err != nil {
 		return c, err
 	}
@@ -330,6 +322,7 @@ func (s Store) writeMain(project string, channel *MainChannel) error {
 	if err := writeJSON(filepath.Join(s.MainDir(project), "needs-followups.json"), bare.NeedsFollowups); err != nil {
 		return err
 	}
+	invalidateMainCache(s.MainDir(project))
 	*channel = bare
 	return nil
 }
@@ -645,29 +638,48 @@ func (s Store) SetMainModelAvailable(project string) error {
 	return err
 }
 
-// mainPoll is how often WaitMain re-reads the channel for another process's
-// write, which needn't touch replica-applied.json (WaitChange's watch).
-const mainPoll = 250 * time.Millisecond
+// mainWatchPoll is the fallback stat interval for WaitMain when kernel
+// notifications are unavailable or a watched directory has not been created yet.
+const mainWatchPoll = 2 * time.Second
 
 // WaitMain returns the channel once it differs from what since names (its
 // Next and Working, as MainStamp prints them), or after wait.
 func (s Store) WaitMain(ctx context.Context, project, since string, wait time.Duration) (MainChannel, error) {
-	deadline := time.Now().Add(wait)
+	entry, err := s.resolveMainEntry(project)
+	if err != nil {
+		return MainChannel{}, err
+	}
+	if entry.stamp != since || wait <= 0 {
+		return entry.mainChannel(), nil
+	}
+	watchCtx, cancelWatch := context.WithCancel(ctx)
+	defer cancelWatch()
+	watchPaths := []string{
+		s.mainPath(project),
+		filepath.Join(s.MainDir(project), "computers.json"),
+		s.MainDir(project),
+		filepath.Join(s.root(), "replica-applied.json"),
+	}
+	changes := filewatch.Watch(watchCtx, watchPaths, mainWatchPoll)
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
 	for {
 		signal := changedSignal()
-		c, err := s.Main(project)
-		if err != nil || c.Stamp() != since || !time.Now().Before(deadline) {
-			return c, err
+		entry, err = s.resolveMainEntry(project)
+		if err != nil {
+			return MainChannel{}, err
 		}
-		timer := time.NewTimer(min(mainPoll, time.Until(deadline)))
+		if entry.stamp != since {
+			return entry.mainChannel(), nil
+		}
 		select {
 		case <-ctx.Done():
-			timer.Stop()
-			return c, nil
+			return entry.mainChannel(), nil
+		case <-deadline.C:
+			return s.Main(project)
 		case <-signal:
-		case <-timer.C:
+		case <-changes:
 		}
-		timer.Stop()
 	}
 }
 
@@ -879,48 +891,145 @@ type MainHeads struct {
 	Heads map[string]MainHead `json:"heads"`
 }
 
+type projectHeadCache struct {
+	key                   fileKey
+	head                  MainHead
+	hasPendingInteractive bool
+	ok                    bool
+}
+
+func (s Store) mainHeadsWatchPaths(projects []string) []string {
+	paths := make([]string, 0, 2+len(projects)*2)
+	paths = append(paths,
+		filepath.Join(s.root(), "replica-applied.json"),
+		s.MainProjectsDir(),
+	)
+	for _, id := range projects {
+		paths = append(paths, s.mainPath(id), s.MainDir(id))
+	}
+	return paths
+}
+
 // WaitMainHeads returns every project's channel head as soon as they differ
-// from since (a stamp it returned), or after wait. It looks at the channel
-// files' identities every headsPoll and reads them only when one changed.
+// from since (a stamp it returned), or after wait. It caches each project's
+// head by channel file identity so changing one project re-reads only that
+// project, and sleeps on filewatch until a file changes.
 func (s Store) WaitMainHeads(ctx context.Context, since string, wait time.Duration) (MainHeads, error) {
-	deadline := time.Now().Add(wait)
-	files := ""
-	var heads MainHeads
-	for {
-		signal := changedSignal()
+	projectHeads := map[string]projectHeadCache{}
+	var lastHeads MainHeads
+	var lastProjects []string
+	var lastKey string
+
+	refresh := func() (MainHeads, []string, error) {
 		projects, err := s.Projects()
 		if err != nil {
-			return MainHeads{}, err
+			return MainHeads{}, nil, err
 		}
 		var b strings.Builder
-		for _, p := range projects {
-			key, _ := statKey(s.mainPath(p.ID))
+		ids := make([]string, len(projects))
+		seen := make(map[string]bool, len(projects))
+		recompute := lastHeads.Heads == nil || len(projects) != len(lastProjects)
+		for i, p := range projects {
+			ids[i] = p.ID
+			seen[p.ID] = true
+			if !recompute && lastProjects[i] != p.ID {
+				recompute = true
+			}
+			key, _ := statKeyOrZero(s.mainPath(p.ID))
 			fmt.Fprintf(&b, "%s:%d:%d:%d;", p.ID, key.size, key.mtime, key.inode)
+			cached, ok := projectHeads[p.ID]
+			if !ok || cached.key != key || cached.hasPendingInteractive {
+				head, pending, err := s.mainHead(p.ID)
+				next := projectHeadCache{key: key, head: head, hasPendingInteractive: pending, ok: err == nil}
+				if !ok || cached.ok != next.ok || cached.head != next.head {
+					recompute = true
+				}
+				projectHeads[p.ID] = next
+			}
 		}
-		if b.String() != files || heads.Heads == nil {
-			files = b.String()
-			heads = MainHeads{Heads: map[string]MainHead{}}
+		for id := range projectHeads {
+			if !seen[id] {
+				delete(projectHeads, id)
+				recompute = true
+			}
+		}
+		files := b.String()
+		if recompute || files != lastKey {
+			lastKey = files
+			lastProjects = ids
+			heads := MainHeads{Heads: make(map[string]MainHead, len(projects))}
 			for _, p := range projects {
-				if c, err := s.Main(p.ID); err == nil {
-					heads.Heads[p.ID] = c.Head()
+				if cached := projectHeads[p.ID]; cached.ok {
+					heads.Heads[p.ID] = cached.head
 				}
 			}
 			data, _ := json.Marshal(heads.Heads)
 			sum := sha256.Sum256(data)
 			heads.Stamp = hex.EncodeToString(sum[:12])
+			lastHeads = heads
 		}
-		if heads.Stamp != since || !time.Now().Before(deadline) {
+		return lastHeads, ids, nil
+	}
+
+	heads, ids, err := refresh()
+	if err != nil {
+		return MainHeads{}, err
+	}
+	if heads.Stamp != since || wait <= 0 {
+		return heads, nil
+	}
+
+	var cancelWatch context.CancelFunc
+	var changes <-chan struct{}
+	var watchedIDs []string
+	armWatch := func(nextIDs []string) {
+		if cancelWatch != nil && slices.Equal(watchedIDs, nextIDs) {
+			return
+		}
+		if cancelWatch != nil {
+			cancelWatch()
+		}
+		var watchCtx context.Context
+		watchCtx, cancelWatch = context.WithCancel(ctx)
+		watchedIDs = slices.Clone(nextIDs)
+		changes = filewatch.Watch(watchCtx, s.mainHeadsWatchPaths(watchedIDs), headsWatchPoll)
+	}
+	armWatch(ids)
+	defer func() {
+		if cancelWatch != nil {
+			cancelWatch()
+		}
+	}()
+
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	for {
+		signal := changedSignal()
+		heads, ids, err = refresh()
+		if err != nil {
+			return MainHeads{}, err
+		}
+		if heads.Stamp != since {
 			return heads, nil
 		}
+		armWatch(ids)
 		select {
 		case <-ctx.Done():
 			return heads, nil
+		case <-deadline.C:
+			if next, _, err := refresh(); err == nil {
+				return next, nil
+			}
+			return heads, nil
 		case <-signal:
-		case <-time.After(min(headsPoll, time.Until(deadline))):
+		case <-changes:
 		}
 	}
 }
 
-// headsPoll is how often a held WaitMainHeads looks for another process's
-// channel write.
-const headsPoll = 500 * time.Millisecond
+// headsPoll is the legacy poll bound referenced by wake-latency tests;
+// headsWatchPoll is the fallback stat interval when OS watchers are unavailable.
+const (
+	headsPoll      = 500 * time.Millisecond
+	headsWatchPoll = 2 * time.Second
+)

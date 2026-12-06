@@ -6,6 +6,7 @@ import (
 	"fennec/internal/telemetry"
 	"fmt"
 	"log"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -119,6 +120,14 @@ type runDone struct {
 	unavailable error
 }
 
+type mainCheckState struct {
+	channelKey      board.MainFileKey
+	computersKey    board.MainFileKey
+	boardStamp      string
+	hasPendingEvent bool
+	lastPendingAt   time.Time
+}
+
 // Run answers every project's channel until ctx ends: each project has its
 // own owner agent (FEN-298), and the projects' agents run side by side. It
 // refuses to start unless its model client is bound to Magpie.
@@ -207,6 +216,7 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 	retryAt := map[string]time.Time{}
 	retries := map[string]int{}
 	exhausted := map[string]int{}
+	lastMain := map[string]mainCheckState{}
 	done := make(chan runDone)
 	stamp, scanned := "", time.Time{}
 	woke, first := time.Now(), ""
@@ -238,11 +248,30 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 			active = append(active, p)
 		}
 		now := time.Now()
+		boardStamp := r.Store.ChangeStamp()
 		for _, p := range active {
+			mainDir := r.Store.MainDir(p)
+			channelKey := board.StatMainFile(filepath.Join(mainDir, board.MainChannelFile))
+			computersKey := board.StatMainFile(filepath.Join(mainDir, "computers.json"))
+			if prev, ok := lastMain[p]; ok &&
+				prev.channelKey == channelKey &&
+				prev.computersKey == computersKey &&
+				prev.boardStamp == boardStamp &&
+				!running[p] &&
+				(retryAt[p].IsZero() || now.Before(retryAt[p])) &&
+				(!prev.hasPendingEvent || now.Sub(prev.lastPendingAt) < eventSettle) {
+				continue
+			}
 			c, err := r.Store.Main(p)
 			if err != nil {
 				telemetry.Lifecycle("owner_consumer", now, err, telemetry.Fields{"step": "read"})
 				continue
+			}
+			pending := c.MainPending()
+			state := mainCheckState{
+				channelKey:   channelKey,
+				computersKey: computersKey,
+				boardStamp:   boardStamp,
 			}
 			reason := ""
 			switch {
@@ -250,11 +279,15 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 				reason = "busy"
 			case now.Before(retryAt[p]):
 				reason = "retry_wait"
-			case !ready(c.MainPending(), now):
+			case !ready(pending, now):
 				reason = "settling"
+				if len(pending) > 0 {
+					state.hasPendingEvent = true
+					state.lastPendingAt = pending[len(pending)-1].At
+				}
 			}
 			if reason != "" {
-				for _, message := range c.MainPending() {
+				for _, message := range pending {
 					if message.Trace.MessageID != "" && deferred[message.Trace.MessageID] != reason {
 						fields := message.Trace.Fields()
 						fields["step"] = reason
@@ -262,17 +295,20 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 						deferred[message.Trace.MessageID] = reason
 					}
 				}
+				lastMain[p] = state
 				continue
 			}
 			if through, ok := exhausted[p]; ok {
-				if !hasNewPersonMessage(c.MainPending(), through) {
+				if !hasNewPersonMessage(pending, through) {
+					lastMain[p] = state
 					continue
 				}
 				delete(exhausted, p)
 				delete(retries, p)
 			}
 			running[p] = true
-			for _, message := range c.MainPending() {
+			delete(lastMain, p)
+			for _, message := range pending {
 				delete(deferred, message.Trace.MessageID)
 			}
 			go func(p string, c board.MainChannel, woke time.Time) {
@@ -281,8 +317,8 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 		}
 		// Also every eventRescan: an asking run's event may be waiting for
 		// its question without any board change to wake us.
-		if now := r.Store.ChangeStamp(); now != stamp || now == "" || time.Since(scanned) >= eventRescan {
-			stamp, scanned = now, time.Now()
+		if boardStamp != stamp || boardStamp == "" || time.Since(scanned) >= eventRescan {
+			stamp, scanned = boardStamp, time.Now()
 			r.noteEvents()
 		}
 		// FEN-471: the work sessions and onboarding, on their own deadlines.
@@ -293,6 +329,7 @@ func (r Runner) Run(ctx context.Context) (runErr error) {
 		case d := <-done:
 			lastCompletion = time.Now().UnixMilli()
 			delete(running, d.project)
+			delete(lastMain, d.project)
 			if d.unavailable != nil {
 				retries[d.project]++
 				if errors.Is(d.unavailable, errNoModel) {
