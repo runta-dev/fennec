@@ -670,8 +670,9 @@ func routingOriginDevices(events []Mutation) map[string]string {
 
 // allowCloudRoutingMutation enforces that once a cloud board has a routing
 // owner Device, non-primary and test devices cannot overwrite routing.json
-// through replication (FEN-697). A peer may claim Device when the holder's
-// lease is stale, or when the event marks an explicit fen takeover routing.
+// through replication (FEN-697, FEN-1105). Ownership never transfers
+// automatically when the primary Mac sleeps or its lease ages out; only an
+// explicit fen takeover routing claim may change Device.
 func allowCloudRoutingMutation(current Routing, originDevice map[string]string, event Mutation) bool {
 	if current.Device == "" {
 		return true
@@ -686,10 +687,7 @@ func allowCloudRoutingMutation(current Routing, originDevice map[string]string, 
 	if evDevice == "" {
 		return false
 	}
-	if routingEventTakeover(event) {
-		return true
-	}
-	return RoutingLeaseExpired(current, time.Now().UTC())
+	return routingEventTakeover(event)
 }
 
 func routingEventTakeover(event Mutation) bool {

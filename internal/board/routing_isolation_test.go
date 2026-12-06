@@ -145,7 +145,7 @@ func TestCloudSyncRejectsNonOwnerRoutingOverwrite(t *testing.T) {
 	}
 }
 
-func TestCloudSyncAllowsStaleLeaseAndExplicitTakeover(t *testing.T) {
+func TestCloudSyncRejectsStaleLeaseAndAllowsExplicitTakeover(t *testing.T) {
 	cloud := Store{Home: t.TempDir(), Role: "cloud"}
 	owner := Store{Home: t.TempDir(), Role: "local"}
 	peer := Store{Home: t.TempDir(), Role: "local"}
@@ -206,7 +206,9 @@ func TestCloudSyncAllowsStaleLeaseAndExplicitTakeover(t *testing.T) {
 		t.Fatalf("explicit takeover not accepted: %+v", cloud.Routing())
 	}
 
-	// Stale lease: owner refreshes an expired lease_at through sync, then a peer claims.
+	// FEN-1105: Stale lease (e.g. primary Mac asleep > 2m) must NOT allow
+	// automatic takeover by either a modern peer or a legacy client sending
+	// lease_at: null (like fen v0.5.33 on grok-bot-vm-401711937).
 	staleAt := time.Now().UTC().Add(-RoutingLeaseStale - time.Minute).Format(time.RFC3339)
 	holder := Store{Home: t.TempDir(), Role: "local"}
 	if err := holder.SetRouting(Routing{
@@ -226,6 +228,7 @@ func TestCloudSyncAllowsStaleLeaseAndExplicitTakeover(t *testing.T) {
 	if !RoutingLeaseExpired(cloud.Routing(), time.Now().UTC()) {
 		t.Fatalf("cloud lease not stale after owner refresh: %+v", cloud.Routing())
 	}
+
 	peer3 := Store{Home: t.TempDir(), Role: "local"}
 	if err := peer3.SetRouting(Routing{
 		Device:    "mac-stale",
@@ -241,8 +244,31 @@ func TestCloudSyncAllowsStaleLeaseAndExplicitTakeover(t *testing.T) {
 	if _, err = cloud.Sync(staleOut); err != nil {
 		t.Fatal(err)
 	}
-	if cloud.Routing().Device != "mac-stale" {
-		t.Fatalf("stale lease did not allow peer claim: %+v", cloud.Routing())
+	if got := cloud.Routing(); got.Device != "mac-forced" || got.LeaseAt != staleAt {
+		t.Fatalf("stale lease allowed modern peer steal: %+v", got)
+	}
+
+	// Legacy VM client (no lease_at support, emits {"device": "...", "lease_at": null}).
+	legacyOrigin := "d5e3bdb1b05117429d6c5c2a6bf06399"
+	legacyDevice, _ := json.Marshal("grok-bot-vm-legacy")
+	legacyReply, err := cloud.Sync(Exchange{
+		Events: []Mutation{{
+			Version: Version{Clock: 37108, Origin: legacyOrigin},
+			Object:  "routing.json",
+			Fields: map[string]json.RawMessage{
+				"device":   legacyDevice,
+				"lease_at": json.RawMessage(`null`),
+			},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("cloud sync failed on legacy stale-lease takeover: %v", err)
+	}
+	if got := cloud.Routing(); got.Device != "mac-forced" || got.LeaseAt != staleAt {
+		t.Fatalf("stale lease allowed legacy VM steal: %+v", got)
+	}
+	if legacyReply.Seen[legacyOrigin] != 37108 {
+		t.Fatalf("expected cloud Seen cursor to advance for rejected legacy VM: %+v", legacyReply.Seen)
 	}
 }
 

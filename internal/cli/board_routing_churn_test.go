@@ -166,7 +166,7 @@ func TestBoardRoutingNonLowestHolderStaysPut(t *testing.T) {
 	}
 }
 
-func TestBoardRoutingTakeoverAfterLeaseExpires(t *testing.T) {
+func TestBoardRoutingStaleLeaseDoesNotAllowAutomaticTakeover(t *testing.T) {
 	allowBoardRoutingPublish(t)
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
@@ -183,16 +183,14 @@ func TestBoardRoutingTakeoverAfterLeaseExpires(t *testing.T) {
 	now = now.Add(2*time.Minute + time.Second)
 	peer.tick(t)
 	replicate(t, holder, peer)
-	if got := peer.store.Routing(); got.Device != "aa-peer" {
-		t.Fatalf("peer did not take over after lease expiry: %+v", got)
+	if got := peer.store.Routing(); got.Device != "zz-holder" || got.LeaseAt != lease {
+		t.Fatalf("peer stole routing on stale lease: %+v", got)
 	}
-	if peer.store.Routing().LeaseAt == lease {
-		t.Fatal("peer kept the expired lease_at")
+	if mayClaimBoardPrimary(peer.s.home, peer.store, "aa-peer") {
+		t.Fatal("non-owner peer claimed primary on stale lease")
 	}
-	holder.tick(t)
-	replicate(t, holder, peer)
-	if got := holder.store.Routing().Device; got != "aa-peer" {
-		t.Fatalf("old holder stole Device back with a fresh peer lease: %q", got)
+	if got := holder.store.Routing(); got.Device != "zz-holder" || got.LeaseAt != lease {
+		t.Fatalf("holder view changed after peer stale-lease tick: %+v", got)
 	}
 }
 

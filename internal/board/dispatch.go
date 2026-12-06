@@ -143,12 +143,12 @@ func (s Store) SyncStatus() string {
 type Routing struct {
 	Locations map[string]string `json:"locations"`
 	Device    string            `json:"device"`
-	// LeaseAt is when the Device holder last refreshed (RFC3339). Peers may
-	// claim Device after it is more than two minutes old. Older clients keep
-	// the field unread.
+	// LeaseAt is when the Device holder last refreshed (RFC3339). It records
+	// owner liveness for diagnostics and never triggers automatic ownership
+	// takeover (FEN-1105). Older clients keep the field unread.
 	LeaseAt string `json:"lease_at,omitempty"`
 	// Takeover marks an explicit fen takeover routing claim so the cloud can
-	// accept a Device change while the previous lease is still fresh.
+	// accept a Device transfer.
 	Takeover bool `json:"takeover,omitempty"`
 }
 

@@ -11,9 +11,9 @@ import (
 )
 
 // A device claims board routing exactly when it holds it already, the board
-// is empty, the holder's lease is more than two minutes old, or the user
-// forced a takeover; a claim always leaves a lease no older than the refresh
-// interval, and a refused claim leaves routing as it was.
+// is empty, or the user forced an explicit takeover (FEN-1105: stale leases
+// never trigger automatic takeover); a claim always leaves a lease no older
+// than the refresh interval, and a refused claim leaves routing as it was.
 func TestPropertyBoardRoutingLeaseClaimRules(t *testing.T) {
 	agents := []string{"claude", "codex", "pi", "cursor"}
 	base := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
@@ -35,9 +35,7 @@ func TestPropertyBoardRoutingLeaseClaimRules(t *testing.T) {
 			}
 		}
 		force := r.Intn(6) == 0
-		stale := existing.LeaseAt != "" && existing.LeaseAt != "not a time" && age > board.RoutingLeaseStale
-		want := !testMode && device != "" && (force || existing.Device == device || existing.Device != "" && stale ||
-			existing.Device == "" && !routed)
+		want := !testMode && device != "" && (force || existing.Device == device || existing.Device == "" && !routed)
 		before := board.Routing{Device: existing.Device, LeaseAt: existing.LeaseAt, Locations: maps.Clone(existing.Locations)}
 		result := applyBoardRouting(existing, device, map[string]bool{}, now, force)
 		if !want {

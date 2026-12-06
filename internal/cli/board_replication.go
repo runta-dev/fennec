@@ -577,8 +577,8 @@ func boardTestIsolated(home string) bool {
 // canPublishBoardRouting reports whether this device may write shared
 // routing.json. Cloud-backed boards wait for initial sync so a newly attached
 // device never claims an empty local copy before learning the cloud's owner.
-// Non-owners publish only after the holder's lease is stale (COD-91) unless
-// fen takeover routing forced a claim.
+// Non-owners never publish unless fen takeover routing forced a claim
+// (FEN-697, FEN-1105).
 func canPublishBoardRouting(home string, store board.Store, device string) bool {
 	if boardTestIsolated(home) {
 		return false
@@ -595,7 +595,7 @@ func ownsBoardRouting(existing board.Routing, device string) bool {
 	return mayClaimBoardRouting(existing, device, time.Now().UTC(), false)
 }
 
-func mayClaimBoardRouting(existing board.Routing, device string, now time.Time, force bool) bool {
+func mayClaimBoardRouting(existing board.Routing, device string, _ time.Time, force bool) bool {
 	if boardTestIsolated("") || device == "" {
 		return false
 	}
@@ -605,10 +605,7 @@ func mayClaimBoardRouting(existing board.Routing, device string, now time.Time, 
 	if existing.Device == "" {
 		return !routingHasLocations(existing.Locations)
 	}
-	if existing.Device == device {
-		return true
-	}
-	return board.RoutingLeaseExpired(existing, now)
+	return existing.Device == device
 }
 
 func refreshRoutingLease(lease string, now time.Time) string {
@@ -621,8 +618,9 @@ func refreshRoutingLease(lease string, now time.Time) string {
 }
 
 // applyBoardRouting updates shared routing only for a device that may claim it
-// (owner, empty board, stale lease, or explicit fen takeover routing).
-// Non-primary peers leave shared routing unchanged (FEN-697).
+// (owner, empty board, or explicit fen takeover routing). Non-primary peers
+// leave shared routing unchanged even when the holder's lease is stale
+// (FEN-697, FEN-1105).
 func applyBoardRouting(existing board.Routing, device string, selected map[string]bool, now time.Time, force bool) board.Routing {
 	result := board.Routing{
 		Device:    existing.Device,
@@ -647,8 +645,7 @@ func applyBoardRouting(existing board.Routing, device string, selected map[strin
 // mayClaimBoardPrimary is true when this Mac may become the board's local
 // runner primary. A newly joined device or isolated test environment must
 // not claim primary once the board already has routing or another device owns
-// it; the first non-test device on an empty board still may. A stale lease
-// lets a peer claim primary.
+// it; the first non-test device on an empty board still may (FEN-697, FEN-1105).
 func mayClaimBoardPrimary(home string, store board.Store, device string) bool {
 	if boardTestIsolated(home) {
 		return false
