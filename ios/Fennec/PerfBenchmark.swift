@@ -804,6 +804,8 @@ final class PerfFrameTracker {
 
 /// Launch-argument configuration used by FennecUITests launch/foreground benchmarks.
 enum PerfLaunchConfig {
+    static var cachedLaunch: Bool { UserDefaults.standard.bool(forKey: "PerfCachedLaunch") }
+    static var prepareCache: Bool { UserDefaults.standard.bool(forKey: "PerfPrepareCache") }
     static var keyboardEnabled: Bool {
         enabled && UserDefaults.standard.bool(forKey: "PerfKeyboardInput")
     }
@@ -877,6 +879,8 @@ enum PerfBuild {
     /// Wall-clock time `FennecApp.init` started, to split process start →
     /// app code (dyld, the Go runtime, static initializers) from the rest.
     nonisolated(unsafe) static var appInit: Double?
+    nonisolated(unsafe) static var cacheLoadMs: Double?
+    nonisolated(unsafe) static var cacheContents: [String: Int]?
 
     static func markAppInit() {
         guard PerfLaunchConfig.enabled, appInit == nil else { return }
@@ -914,6 +918,9 @@ final class PerfHomeReadyProbe: NSObject {
         var report: [String: Any] = ["pid": getpid(), "process_start": started, "home_ready": ready,
                                      "duration_ms": (ready - started) * 1000, "build": PerfBuild.name]
         if let appInit = PerfBuild.appInit { report["app_init"] = appInit }
+        if let cacheLoadMs = PerfBuild.cacheLoadMs { report["load_cache_ms"] = cacheLoadMs }
+        if let cacheContents = PerfBuild.cacheContents { report["cache_contents"] = cacheContents }
+        report["cached_launch"] = PerfLaunchConfig.cachedLaunch
         if let data = try? JSONSerialization.data(withJSONObject: report) {
             try? data.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/home-ready.json"), options: .atomic)
         }

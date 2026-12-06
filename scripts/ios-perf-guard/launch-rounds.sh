@@ -21,11 +21,12 @@ wt=$(pwd)
 [ -f "$wt/ios/project.yml" ] || { echo "run from a Fennec checkout" >&2; exit 2; }
 [ -f "$fixture" ] || { echo "no fixture at $fixture" >&2; exit 2; }
 fixture=$(cd "$(dirname "$fixture")" && pwd)/$(basename "$fixture")
+fixture_sha256=$(shasum -a 256 "$fixture" | cut -c1-64)
 source_id=$(git -C "$wt" rev-parse --short HEAD)-$(git -C "$wt" status --porcelain | shasum | cut -c1-8)
-out=$HOME/.cache/ios-launch-rounds/$source_id
+out=$HOME/.cache/ios-launch-rounds/$source_id/$(date +%Y%m%d-%H%M%S)-$$
 mkdir -p "$out"
 cache=$HOME/.cache/ios-perf-guard
-echo "source=$source_id fixture_sha256=$(shasum -a 256 "$fixture" | cut -c1-64) rounds=$rounds sim=$sim_name out=$out"
+echo "source=$source_id fixture_sha256=$fixture_sha256 rounds=$rounds sim=$sim_name out=$out"
 
 core_sources=$(git -C "$wt" ls-tree HEAD mobile internal third_party go.mod go.sum | shasum -a 256 | awk '{print $1}')
 core_cache=$cache/core-$core_sources
@@ -50,11 +51,14 @@ if [ -z "$udid" ]; then
 fi
 echo "simulator=$sim_name $udid"
 locked=0
+booted=0
 cleanup() {
-  xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
+  if [ "$booted" -eq 1 ]; then xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true; fi
   if [ "$locked" -eq 1 ]; then rmdir "$cache/run.lock" 2>/dev/null || true; fi
 }
 trap cleanup EXIT
+until mkdir "$cache/run.lock" 2>/dev/null; do echo "waiting for $cache/run.lock"; sleep 30; done
+locked=1
 
 build() { # configuration, derived data, extra settings...
   local config=$1 dd=$2
@@ -76,22 +80,23 @@ app_release=$(ls -d "$dd_release"/Build/Products/Release-iphonesimulator/Fennec.
 echo "release binary: $(stat -f %z "$app_release/Fennec") bytes, debug dylib: $(ls "$app_release" | grep -c debug.dylib || true)"
 
 # The guard's lock keeps the nightly runner and these rounds apart.
-until mkdir "$cache/run.lock" 2>/dev/null; do echo "waiting for $cache/run.lock"; sleep 30; done
-locked=1
-xcrun simctl boot "$udid" 2>/dev/null || true
+if xcrun simctl boot "$udid" 2>/dev/null; then booted=1; fi
 xcrun simctl bootstatus "$udid" -b >/dev/null
 
 run() { # configuration, derived data, round
   local config=$1 dd=$2 round=$3
+  [ "$(shasum -a 256 "$fixture" | cut -c1-64)" = "$fixture_sha256" ] || { echo "fixture changed during rounds" >&2; return 1; }
+  mkdir -p /tmp/fennec-ios-perf
   rm -f /tmp/fennec-ios-perf/launch-bench.json
   TEST_RUNNER_FENNEC_IOS_PERF_FIXTURE=$fixture \
+  TEST_RUNNER_FENNEC_IOS_CACHED_FIRST=$((round % 2)) \
   xcodebuild -project "$wt/ios/Fennec.xcodeproj" -scheme FennecLaunchBenchmark -configuration "$config" \
     -destination "id=$udid" -derivedDataPath "$dd" \
     -skipPackagePluginValidation -skipMacroValidation \
     -only-testing:FennecUITests/IOSLaunchPerformanceUITests/testLaunchAndLoginBenchmarks \
     test-without-building > "$out/launch-$config-$round.log" 2>&1 || { tail -40 "$out/launch-$config-$round.log"; return 1; }
   cp /tmp/fennec-ios-perf/launch-bench.json "$out/launch-$config-$round.json"
-  echo "round $round $config done $(date -u +%FT%TZ)"
+  echo "round $round $config done $(TZ=Asia/Singapore date '+%Y-%m-%d %H:%M:%S %z')"
 }
 for round in $(seq 1 "$rounds"); do
   if [ $((round % 2)) -eq 1 ]; then

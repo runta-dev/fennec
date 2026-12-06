@@ -99,7 +99,9 @@ final class AppModel {
         let store = preview ? SessionStore.demo() : SessionStore.live(auth: auth)
         self.store = store
         #if DEBUG || PERF_BENCHMARK
-        if perfEnabled {
+        if perfEnabled && PerfLaunchConfig.cachedLaunch {
+            self.projectStore = ProjectStore.cachedPerformanceStore()
+        } else if perfEnabled {
             let board = PerfLaunchConfig.makeBoard()
             self.perfBoard = board
             if PerfLaunchConfig.keyboardEnabled { PerfKeyboardFixture.install(board: board, store: store) }
@@ -108,7 +110,10 @@ final class AppModel {
             q.selectedID = board.primaryProject
             self.projectStore = q
             if !perfSignedOut && !PerfLaunchConfig.keyboardEnabled {
-                Task { await q.refresh() }
+                Task {
+                    await q.refresh()
+                    if PerfLaunchConfig.prepareCache { try? q.preparePerfCache() }
+                }
             }
         } else {
             self.projectStore = ProjectStore.matching(store, environment: environment)

@@ -168,6 +168,90 @@ reuse a framework built from an older source snapshot. The archived
 - First measurement (2026-12-07 01:25–01:41 UTC+8, Jarvis, dedicated `FennecFEN1093` iPhone 18 Pro / iOS 27.2 Simulator, frozen fixture `8d53b031`, 4 alternating rounds, n=20 per metric and build): Release cold start median 4001 / p95 5190 ms against Debug 4093 / 4210 ms. Release spends about as long before `FennecApp.init` as Debug (median 1966 vs 1993 ms), so `ENABLE_DEBUG_DYLIB` is not where the pre-main time goes. A Time Profiler trace of a plain `simctl` Release launch puts ~1.52 s of the 1.78 s before app code inside the Simulator's `dyld_sim` (`dyld4::prepareSim`: loading 59 dylibs and applying ~82k fixups); static initializers, Go's included, take ~15 ms. `GODEBUG=inittrace=1` in the Simulator sums Go package init to ~10 ms (largest: `gen2brain/webp` 3.1 ms, `modernc.org/libc/honnef.co/go/netdb` 2.3 ms, `internal/board` 1.2 ms), and a c-archive runs it off the main thread. The Simulator's dyld cost is not evidence about a device launch; device numbers are still unknown. Post-login in-app median 579 / p95 661 ms against the XCTest wall's 2095 / 2246 ms.
 - `nightly.sh` builds both configurations: the Release launch report is `raw-launch.json` (judged), the Debug one `raw-launch-debug.json` (archived, not judged). Unit and keyboard suites still run on Debug.
 
+## Cached cold start (FEN-1104)
+
+`ios.cold_start_cached_ms` measures launch dispatch to the second display-link
+tick of the loaded projects/request-list home, using the same readiness condition
+as `ios.cold_start_ms`. A separate, untimed launch reads the frozen fixture through
+the fixture board, refreshes the store, and synchronously writes the production
+`ProjectStore.Cached` JSON to the normal environment-specific cache URL. Preparation
+must finish before the measured process starts. The cache contains the project
+list and the selected project's cached request page, including pagination fields;
+it is not a copy of every response/message in the fixture.
+
+The measured process calls the production `ProjectStore.loadCache` synchronously.
+It does not parse the fixture or attach a fixture/network backend, so refresh cannot
+replace the cached first screen. The probe verifies the prepared and loaded project
+count, request count and byte count match, and requires a fresh process marker.
+`ios.load_cache_ms` times the synchronous file read plus `JSONDecoder.decode` on
+the main thread, before applying the decoded values to the store. Both metrics
+carry `_debug_ms` in Debug; only Release + `PERF_BENCHMARK` represents release-code
+performance. All additions are compiled out of ordinary Release builds.
+
+The original `ios.cold_start_ms` still includes fixture setup and the asynchronous
+fixture board read. It answers a different question and is retained unchanged.
+Neither case measures a full real-account sign-in/network refresh. Cached cold
+start is **process cold**, with one excluded warmup per case; the operating system's
+file cache is not evicted. Simulator results are not device results, and the
+display-link endpoint is a rendered-home proxy, not a screenshot pixel assertion.
+
+`launch-rounds.sh FIXTURE [ROUNDS] [SIM]` runs both cases on the same Simulator.
+Odd rounds run cached then fixture; even rounds reverse that order. Release/Debug
+order also alternates. Each case contributes five samples per round after its
+warmup; pooled output includes median and nearest-rank P95 for cached launch and
+loadCache, alongside the existing metrics. Reports retain cache counts and case
+order in provenance. Use a dedicated Simulator and verify the frozen fixture SHA
+before measurement, for example on Jarvis (the runner also checks it stays unchanged
+before every suite):
+
+```sh
+fennec-terminal build-exec --platform macos --worker shiqis-jarvis --wait 60m -- \
+  bash -c 'test "$(shasum -a 256 "$HOME/.cache/fen1097/fixture.json" | cut -d " " -f1)" = 8d53b031d6057fb3401b0ef701fad0d6bfd17baa18ad9b0a9c94785be1f771c3 && bash scripts/ios-perf-guard/launch-rounds.sh "$HOME/.cache/fen1097/fixture.json" 4 FennecFEN1104'
+```
+
+Measurement on 2026-12-07, 03:38–04:03 (UTC+8): four alternating rounds,
+20 retained samples per metric/configuration, one excluded warmup per case/round.
+Jarvis: Apple M4 Pro, 64 GiB, macOS 27.0.1, Xcode 27.2 (27B52), dedicated
+`FennecFEN1104` iPhone 18 Pro / iOS 27.2 Simulator
+(`7332B6DF-7D91-4058-970E-A5E67B5AEB29`). Hardware/OS came from host queries;
+builds, timings and counts came from the runner. Location/provider are unknown;
+destination is the local Simulator, with no measured network/cloud-region path.
+Device results are unknown.
+
+| Metric | Median (ms) | P95 (ms) |
+| --- | ---: | ---: |
+| Release cached cold start | 3838.84 | 5495.41 |
+| Release loadCache read + decode | 6.40 | 9.11 |
+| Release fixture cold start | 4035.86 | 5056.80 |
+| Debug cached cold start | 3899.62 | 3992.28 |
+| Debug loadCache read + decode | 6.48 | 6.89 |
+| Debug fixture cold start | 4108.99 | 4272.87 |
+
+The prepared cache was 30,189 bytes: 3 projects and 24 requests in every report.
+Release cached medians by round were 5438.55, 3838.48, 3769.82 and 3724.86 ms;
+fixture medians were 4773.58, 4070.07, 3973.94 and 3944.72 ms. High host load
+was observed during the first round; its slow samples remain in the pooled P95.
+These different input paths and host drift do not establish an optimization gain.
+The fixture P95 still exceeds the existing 3500 ms budget; this run did not change
+budgets or claim a passing performance guard. Both builds and all eight launch
+suite executions passed. The task-owned Simulator was shut down afterward.
+
+The largest Release read/decode sample was 9.43 ms, well below 100 ms. This workload
+does not justify changing synchronous cached first-screen display. Continue
+measuring pre-app-init and first-frame work, especially on a device, before
+prioritizing cache decoding. No production optimization was made here, including
+the unmerged FEN-1097 date-parser optimization.
+
+Measured source snapshot: `0b53a08291f61ee84745ef962be449eedaf3cf3d`, based on
+`dd9aab14`; the final Swift app/test sources match it. The final runner additionally
+checks fixture stability before each suite and creates the probe directory.
+Core source hash: `d4c364cb138bbc287e3412d33e33512ac70f7466586e0e4fba12e31509b50ef7`.
+Fixture SHA matched the frozen value above before and after the run. Raw reports
+and logs remain on Jarvis under
+`~/.cache/ios-launch-rounds/0b53a082-da39a3ee/20261207-033608-61648/`;
+the eight JSON reports and measured-source patch are also retained in cloud
+session `5a11210ed91a9f84052d1a457f48ea8e/fen1104-results/`.
+
 ## 3. Thresholds & Regression Policy
 
 Evaluated by `scripts/ios-perf-guard/judge.go`:

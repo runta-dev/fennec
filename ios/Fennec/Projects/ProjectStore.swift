@@ -741,8 +741,17 @@ final class ProjectStore {
     }
 
     fileprivate func loadCache() {
+        #if DEBUG || PERF_BENCHMARK
+        let cacheStart = CACurrentMediaTime()
+        #endif
         guard let cache, let data = try? Data(contentsOf: cache),
               let saved = try? JSONDecoder().decode(Cached.self, from: data), !saved.projects.isEmpty else { return }
+        #if DEBUG || PERF_BENCHMARK
+        if PerfLaunchConfig.cachedLaunch {
+            PerfBuild.cacheLoadMs = (CACurrentMediaTime() - cacheStart) * 1000
+            PerfBuild.cacheContents = ["projects": saved.projects.count, "requests": saved.requests.count, "bytes": data.count]
+        }
+        #endif
         projects = saved.projects.filter { !$0.isArchived }
         requests[saved.project] = saved.requests
         if let savedDoneTotal = saved.doneTotal { doneTotal[saved.project] = savedDoneTotal }
@@ -751,6 +760,29 @@ final class ProjectStore {
         self.saved = saved
         loaded = true
     }
+
+    #if DEBUG || PERF_BENCHMARK
+    func preparePerfCache() throws {
+        guard let id = selected?.id, let rows = requests[id], !projects.isEmpty else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        let snapshot = Cached(projects: projects, project: id, requests: rows.filter { $0.number > 0 },
+                              doneTotal: doneTotal[id], doneNext: doneNext[id], hasMoreDone: hasMoreDone[id])
+        let data = try JSONEncoder().encode(snapshot)
+        try data.write(to: Self.cacheURL(RuntaEnvironment.saved), options: .atomic)
+        let contents = ["projects": snapshot.projects.count, "requests": snapshot.requests.count, "bytes": data.count]
+        try JSONSerialization.data(withJSONObject: contents).write(
+            to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/cache-prepared"), options: .atomic)
+    }
+
+    static func cachedPerformanceStore() -> ProjectStore {
+        let store = ProjectStore(core: nil)
+        store.cache = cacheURL(RuntaEnvironment.saved)
+        store.loadCache()
+        store.selectedID = store.saved?.project
+        return store
+    }
+    #endif
 
     private func saveCache() {
         guard let cache, let id = selected?.id, let rows = requests[id] else { return }

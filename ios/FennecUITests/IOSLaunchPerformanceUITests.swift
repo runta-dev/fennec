@@ -9,6 +9,8 @@ import XCTest
 final class IOSLaunchPerformanceUITests: XCTestCase {
     private var coldStartWallSamples: [Double] = []
     private var coldStartPreAppInitSamples: [Double] = []
+    private var cacheLoadSamples: [Double] = []
+    private var cacheContents: [String: Int] = [:]
     private var warmStartWallSamples: [Double] = []
     private var loginWallSamples: [Double] = []
     private var loginTapToReadySamples: [Double] = []
@@ -41,7 +43,16 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
             "ios.\(metric)\(Self.suffix)_ms"
         }
 
+        let cachedFirst = ProcessInfo.processInfo.environment["FENNEC_IOS_CACHED_FIRST"] == "1"
+        try prepareCache()
+        if cachedFirst {
+            metrics[name("cold_start_cached")] = try measureColdStart(iterations: iterations, cached: true)
+        }
         metrics[name("cold_start")] = try measureColdStart(iterations: iterations)
+        if !cachedFirst {
+            metrics[name("cold_start_cached")] = try measureColdStart(iterations: iterations, cached: true)
+        }
+        metrics[name("load_cache")] = cacheLoadSamples
         metrics[name("cold_start_xctest_wall")] = coldStartWallSamples
         metrics[name("cold_start_pre_app_init")] = coldStartPreAppInitSamples
         metrics[name("warm_start")] = try measureWarmStart(iterations: iterations)
@@ -144,8 +155,9 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
         app.terminate()
     }
 
-    private func baseLaunchArguments(signedOut: Bool) -> [String] {
-        var args = ["-homeMode", "tasks", "-PerfRealisticScale", "YES", "-appLanguage", "en-US"]
+    private func baseLaunchArguments(signedOut: Bool, cached: Bool = false, prepareCache: Bool = false) -> [String] {
+        var args = ["-homeMode", "tasks", "-PerfRealisticScale", "YES", "-appLanguage", "en-US",
+                    "-PerfCachedLaunch", cached ? "YES" : "NO", "-PerfPrepareCache", prepareCache ? "YES" : "NO"]
         let env = ProcessInfo.processInfo.environment
         let fixturePath = env["FENNEC_IOS_PERF_FIXTURE"] ?? Self.defaultFixturePath
         if FileManager.default.fileExists(atPath: fixturePath) {
@@ -196,13 +208,29 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
         app.terminate()
     }
 
-    private func measureColdStart(iterations: Int) throws -> [Double] {
+    private func prepareCache() throws {
+        let marker = URL(fileURLWithPath: "/tmp/fennec-ios-perf/cache-prepared")
+        try? FileManager.default.removeItem(at: marker)
+        let app = XCUIApplication()
+        app.launchArguments = baseLaunchArguments(signedOut: false, prepareCache: true)
+        app.launch()
+        defer { app.terminate() }
+        let deadline = Date().addingTimeInterval(30)
+        while !FileManager.default.fileExists(atPath: marker.path), Date() < deadline {
+            Thread.sleep(forTimeInterval: 0.05)
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: marker.path), "cache preparation failed")
+        cacheContents = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: marker)) as? [String: Int])
+        XCTAssertGreaterThan(cacheContents["requests"] ?? 0, 0)
+    }
+
+    private func measureColdStart(iterations: Int, cached: Bool = false) throws -> [Double] {
         var samples: [Double] = []
         // 1 warmup launch to warm Simulator dyld cache
         for i in 0..<(iterations + 1) {
             let app = XCUIApplication()
             app.terminate()
-            app.launchArguments = baseLaunchArguments(signedOut: false)
+            app.launchArguments = baseLaunchArguments(signedOut: false, cached: cached)
             let markerURL = URL(fileURLWithPath: "/tmp/fennec-ios-perf/home-ready.json")
             try? FileManager.default.removeItem(at: markerURL)
             let start = CFAbsoluteTimeGetCurrent()
@@ -211,6 +239,8 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
             let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
             XCTAssertTrue(ready, "cold start did not reach interactive home screen")
             let marker = try readMarker(markerURL)
+            XCTAssertEqual(marker["cached_launch"] as? Bool, cached)
+            if cached { XCTAssertEqual(marker["cache_contents"] as? [String: Int], cacheContents) }
             let processStart = try XCTUnwrap(marker["process_start"] as? Double)
             XCTAssertGreaterThan(processStart, start + kCFAbsoluteTimeIntervalSince1970)
             let homeReady = try XCTUnwrap(marker["home_ready"] as? Double)
@@ -222,8 +252,12 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
             print("FEN-655 cold start (\(Self.build)): launch-to-ready=\(duration)ms process-to-app-init=\(preAppInit)ms XCTest-wall=\(elapsedMs)ms")
             if i > 0 {
                 samples.append(duration)
-                coldStartWallSamples.append(elapsedMs)
-                coldStartPreAppInitSamples.append(preAppInit)
+                if cached {
+                    cacheLoadSamples.append(try XCTUnwrap(marker["load_cache_ms"] as? Double))
+                } else {
+                    coldStartWallSamples.append(elapsedMs)
+                    coldStartPreAppInitSamples.append(preAppInit)
+                }
             }
             app.terminate()
         }
@@ -326,6 +360,9 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
             "provenance": [
                 "platform": "ios-simulator",
                 "build": Self.build,
+                "cache_contents": cacheContents,
+                "cached_first": ProcessInfo.processInfo.environment["FENNEC_IOS_CACHED_FIRST"] == "1",
+                "cached_boundary": "Separate untimed launch seeds the production Cached format from the fixture-backed store. Cached launch loads that file synchronously through ProjectStore.loadCache, with no fixture parsing or network refresh. load_cache measures Data(contentsOf:) plus JSONDecoder.decode on main; cold_start_cached ends at the loaded home second display-link tick. Process-cold, OS file cache is not evicted.",
                 "measurement_boundary": "Build \(Self.build); Debug metrics carry a _debug suffix and are diagnostics only. Cold: XCUIApplication launch dispatch to two display-link ticks after loaded home search button (kernel process start checked); pre_app_init is kernel process start to FennecApp.init; legacy XCTest wall samples retained. Warm: XCUIApplication activate dispatch to two display-link ticks after active loaded home (stale markers rejected); legacy XCTest wall samples retained. Login: in-app sign-in action to two display-link ticks after loaded home (FEN-1093); tap_to_ready starts before XCTest tap(); legacy tap-to-search-button XCTest wall retained.",
             ],
             "metrics": encodedMetrics,
