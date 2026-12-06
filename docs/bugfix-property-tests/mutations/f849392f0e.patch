@@ -1,0 +1,14 @@
+diff --git a/native/macos/UI/panel.js b/native/macos/UI/panel.js
+index c05beb0e..ca4a9e9d 100644
+--- a/native/macos/UI/panel.js
++++ b/native/macos/UI/panel.js
+@@ -193,9 +193,7 @@ window.renderProviders = value => {
+   const addSelection = addFocus?.matches('input') ? [addFocus.selectionStart, addFocus.selectionEnd] : null;
+   list.replaceChildren();
+   const groups = new Map();
+-  const configured = providerManagement ? new Set(providerManagement.providers.map(provider => provider.id)) : null;
+   for (const account of providers) {
+-    if (configured && !configured.has(account.provider)) continue;
+     if (!groups.has(account.provider)) groups.set(account.provider, []);
+     groups.get(account.provider).push(account);
+   }

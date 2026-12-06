@@ -1,0 +1,16 @@
+diff --git a/internal/computer/web/client.js b/internal/computer/web/client.js
+index 69e62e88..09278a84 100644
+--- a/internal/computer/web/client.js
++++ b/internal/computer/web/client.js
+@@ -108,9 +108,8 @@ async function connect(resume = false, retrying = false) {
+       if (!canvas?.width || !canvas.height) return;
+       const context = canvas.getContext('2d', {willReadFrequently: true});
+       if (!context) return;
+-      const fractions = [0, 0.25, 0.5, 0.75, 1];
+-      const xs = fractions.map(fraction => Math.floor((canvas.width - 1) * fraction));
+-      const ys = fractions.map(fraction => Math.floor((canvas.height - 1) * fraction));
++      const xs = [0, Math.floor(canvas.width / 2), canvas.width - 1];
++      const ys = [0, Math.floor(canvas.height / 2), canvas.height - 1];
+       const samples = xs.flatMap(x => ys.map(y => context.getImageData(x, y, 1, 1).data));
+       const visible = [0, 1, 2].some(channel => {
+         const values = samples.map(pixel => pixel[channel]);

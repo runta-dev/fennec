@@ -1,0 +1,13 @@
+diff --git a/native/macos/UI/get-started.js b/native/macos/UI/get-started.js
+index 532f6385..884e4b55 100644
+--- a/native/macos/UI/get-started.js
++++ b/native/macos/UI/get-started.js
+@@ -53,7 +53,7 @@
+     const now = Date.now();
+     if (value) { lastTrue[name] = now; return true; }
+     const since = now - (lastTrue[name] ?? -Infinity);
+-    if (!keep || since >= HOLD) { delete lastTrue[name]; return false; }
++    if (!keep || since >= 0) { delete lastTrue[name]; return false; }
+     if (!holdTimer) holdTimer = setTimeout(() => { holdTimer = null; render(); }, HOLD - since + 50);
+     return true;
+   };

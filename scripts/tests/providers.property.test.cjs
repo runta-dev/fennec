@@ -1,0 +1,141 @@
+// Properties of the menu bar Providers tab (native/macos/UI/providers.js and
+// renderProviders in panel.js) over generated catalogs, usage and sign-in flows.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadPanel } = require('./lib/dom.cjs');
+const { propertyAsync } = require('./lib/proptest.cjs');
+
+const settle = async () => { for (let i = 0; i < 12; i++) await new Promise(setImmediate); };
+
+// providersTab is the panel with a host that answers the catalog request with
+// host.catalog (not at all while it is unset), usage with host.usage and any
+// other provider request with host.answer. open clicks the Providers tab and
+// waits for the replies.
+function providersTab(host) {
+  const s = loadPanel({
+    onMessage: message => {
+      if (message === 'load-providers') setImmediate(() => s.window.renderProviders({ providers: host.usage }));
+      if (!message.startsWith('provider-request:')) return;
+      const request = JSON.parse(message.slice('provider-request:'.length));
+      const value = request.path === '/api/providers' ? host.catalog : host.answer?.(request);
+      if (value !== undefined) setImmediate(() => s.window.providerResponse(request.id, value));
+    },
+  });
+  const list = s.document.getElementById('provider-list');
+  return { ...s, list, open: async () => { s.document.querySelector('[data-tab="providers"]').onclick(); await settle(); } };
+}
+
+const SURFACES = ['chat', 'responses', 'anthropic', 'gemini'];
+
+// presetCase builds a preset that a key alone adds, or one of the kinds the
+// Add panel never lists: a Magpie sponsor (kind partner), another kind, one
+// that needs Magpie's full editor, or one with no API surface.
+function presetCase(r, i) {
+  const kind = r.pick(['key', 'key', 'partner', 'other', 'editor', 'bare']);
+  const preset = { id: 'preset-' + i, name: 'preset-' + i, kind: r.pick(['vendor', 'relay']) };
+  if (kind !== 'bare') for (const surface of [r.pick(SURFACES), ...r.subset(SURFACES)]) preset[surface] = 'https://api.example.com/' + surface;
+  if (kind === 'partner') { preset.kind = 'partner'; if (r.bool()) preset.langs = r.subset(['en', 'zh', 'ja', 'en-US', 'de']); }
+  if (kind === 'other') preset.kind = r.pick(['endpoint', 'local', 'magpie', undefined]);
+  if (kind === 'editor') {
+    const need = r.pick(['endpoint', 'vertex', 'remote-magpie']);
+    if (need === 'remote-magpie') preset.id = need; else preset[need] = true;
+  }
+  return { preset, listed: kind === 'key' };
+}
+
+test('property: the Add panel lists only vendor and relay presets that a key alone adds', async () => {
+  const host = { catalog: { providers: [], presets: [], plugins: [] }, usage: [] };
+  const s = providersTab(host);
+  await s.open();
+  s.document.querySelector('.providers-empty-action').onclick();
+  await propertyAsync(50, async r => {
+    const cases = Array.from({ length: 1 + r.int(8) }, (_, i) => presetCase(r, i));
+    host.catalog = { providers: [], presets: cases.map(c => c.preset), plugins: [] };
+    s.context.language = r.pick(['en-US', 'en', 'zh-CN', 'ja']);
+    await s.open();
+    const listed = s.list.querySelectorAll('.provider-tile-name').map(name => name.textContent).filter(name => name.startsWith('preset-'));
+    const expected = cases.filter(c => c.listed).map(c => c.preset.name);
+    assert.deepEqual(listed.sort(), expected.sort(), `presets ${JSON.stringify(host.catalog.presets)} language ${s.context.language}`);
+  });
+});
+
+// Each case reopens the tab after the accounts and the usage cache changed,
+// and a panel that never got the catalog shows cached usage rows as they are.
+test('property: the Providers tab never shows usage rows for removed providers', async () => {
+  const unknownHost = { usage: [] }, knownHost = { usage: [] };
+  const tabs = { unknown: providersTab(unknownHost), known: providersTab(knownHost) };
+  await propertyAsync(150, async r => {
+    const pool = ['claude', 'codex', 'openai', 'deepseek', 'zcode', 'kimi', 'grok', 'acme'];
+    const configured = r.subset(pool);
+    const known = r.int(5) > 0;
+    const usage = Array.from({ length: r.int(8) }, () => {
+      const provider = r.pick(pool);
+      return { provider, name: provider, account: r.bool() ? r.text(10) : '', windows: r.bool() ? [{ name: '5h', left: r.int(101) }] : [] };
+    });
+    if (known) Object.assign(knownHost, { catalog: { providers: configured.map(id => ({ id, name: id.toUpperCase() })), presets: [], plugins: [] }, usage });
+    else unknownHost.usage = usage;
+    const s = known ? tabs.known : tabs.unknown;
+    await s.open();
+    const rows = s.list.querySelectorAll('.provider-head:not(.provider-add-head)').map(head => head.dataset.provider);
+    const expected = known ? configured : [...new Set(usage.map(u => u.provider))];
+    assert.deepEqual(rows.sort(), [...expected].sort(), `configured ${known ? JSON.stringify(configured) : 'unknown'} usage ${JSON.stringify(usage.map(u => u.provider))}`);
+    assert.equal(s.document.querySelector('#provider-count').textContent, String(expected.length));
+  });
+});
+
+// Cancel at any step (choosing a method, any prompt, the API key, the browser
+// wait) leaves no sign-in behind, so the plugin's tile starts a new one.
+test('property: cancelling any step of a plugin sign-in lets sign-in start again', async () => {
+  await propertyAsync(60, async r => {
+    const prompts = r.int(4);
+    let asked = 0;
+    const methods = Array.from({ length: 1 + r.int(3) }, (_, i) => ({ label: 'Method ' + i, type: r.pick(['oauth', 'api']), keyless: r.bool() }));
+    const s = providersTab({
+      catalog: { providers: [], presets: [], plugins: [{ id: 'acme', pid: 'acme-plugin', name: 'Acme', methods }] },
+      usage: [],
+      answer: request => {
+        if (request.path === '/api/plugin-signin/prompt') {
+          if (asked >= prompts) return { inputs: { asked } };
+          asked++;
+          return { prompt: { key: 'k' + asked, message: 'Answer ' + asked, type: r.pick(['text', 'password']) }, inputs: { asked } };
+        }
+        if (request.path === '/api/plugin-signin') return { state: 'pending', id: 'flow-' + asked, url: 'https://example.com/auth' };
+        if (request.path.startsWith('/api/signin/')) return { state: 'canceled' };
+        return {};
+      },
+    });
+    await s.open();
+    s.document.querySelector('.providers-empty-action').onclick();
+    const tile = s.list.querySelectorAll('.provider-tile').find(t => t.querySelector('.provider-tile-name').textContent === 'Acme');
+    const box = () => s.list.querySelector('.provider-signin');
+    const cancelButton = () => {
+      const forms = box()?.querySelectorAll('.provider-form') || [];
+      const scope = forms.length ? forms[forms.length - 1] : box();
+      return scope?.children.filter(c => c.dataset?.i18n === 'ui.cancel').pop();
+    };
+    tile.onclick();
+    await settle();
+    const steps = [];
+    if (methods.length > 1) {
+      steps.push('choose');
+      if (r.int(3)) {
+        r.pick(box().children.filter(c => c.tagName === 'BUTTON' && c.dataset.i18n !== 'ui.cancel')).onclick();
+        await settle();
+      }
+    }
+    for (let answered = 0; r.int(3) && box()?.querySelector('.provider-form'); answered++) {
+      const form = box().querySelectorAll('.provider-form').pop();
+      form.querySelector('input, select').value = r.text(8) || 'x';
+      form.onsubmit({ preventDefault() {} });
+      await settle();
+      steps.push('answer ' + answered);
+    }
+    const cancel = cancelButton();
+    assert.ok(cancel, `no Cancel offered after ${JSON.stringify(steps)} with ${prompts} prompts`);
+    await cancel.onclick();
+    await settle();
+    assert.equal(box(), null, `a sign-in box stayed after Cancel (${JSON.stringify(steps)}, ${prompts} prompts, methods ${JSON.stringify(methods)})`);
+    tile.onclick();
+    assert.ok(box(), 'signing in could not start again');
+  });
+});

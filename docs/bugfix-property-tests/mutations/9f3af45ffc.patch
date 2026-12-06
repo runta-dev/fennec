@@ -1,0 +1,12 @@
+diff --git a/website/deploy/ssh-tunnel.js b/website/deploy/ssh-tunnel.js
+index 4457ad29..ca3c4aaa 100644
+--- a/website/deploy/ssh-tunnel.js
++++ b/website/deploy/ssh-tunnel.js
+@@ -19,7 +19,6 @@ export async function sshTunnel(request, connect, pairFactory = () => new WebSoc
+     clearTimeout(timer);
+   }
+   const [client, server] = Object.values(pairFactory());
+-  server.binaryType = 'arraybuffer';
+   server.accept();
+   pipeSSH(server, socket);
+   return responseFactory(client);

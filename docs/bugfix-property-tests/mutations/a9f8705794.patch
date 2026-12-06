@@ -1,0 +1,13 @@
+diff --git a/website/deploy/telemetry.js b/website/deploy/telemetry.js
+index ce2a04d4..677bbf8d 100644
+--- a/website/deploy/telemetry.js
++++ b/website/deploy/telemetry.js
+@@ -80,7 +80,7 @@ export function dataPoint(event) {
+   return {
+     // A fresh index per event: Analytics Engine samples writes that share an
+     // index, which would drop some of one install's events.
+-    indexes: [crypto.randomUUID()],
++    indexes: [event.install_id],
+     blobs: columns.blobs.map(field => event[field] ?? ''),
+     doubles: columns.doubles.map(field => double(event[field])),
+   };
