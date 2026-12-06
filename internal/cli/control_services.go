@@ -96,6 +96,7 @@ type daemonServices struct {
 	trustWait                                  chan bool
 	permissions                                *localssh.Broker
 	relayDrain                                 *localssh.RelayDrain
+	relayMetrics                               *localssh.RelayLinkMetrics
 	hookLeases                                 map[string]hookLease
 	chatgpt                                    *chatgptBridge
 }
@@ -555,7 +556,11 @@ func (s *daemonServices) startLinkLocked() {
 	token := s.config.Token
 	name, _ := os.Hostname()
 	runtimeID := s.config.RuntimeID
-	config := localssh.LinkConfig{RuntimeID: runtimeID, LocalAddress: s.connectorAddress, Name: name, Directory: filepath.Join(s.home, ".config/fennec/ssh"), Network: s.network, VerifiedOwner: s.user, Drain: s.relayDrain}
+	if s.relayMetrics == nil {
+		s.relayMetrics = localssh.NewRelayLinkMetrics(filepath.Join(s.home, ".config/fennec/ssh"), s.network)
+	}
+	metrics := s.relayMetrics
+	config := localssh.LinkConfig{RuntimeID: runtimeID, LocalAddress: s.connectorAddress, Name: name, Directory: filepath.Join(s.home, ".config/fennec/ssh"), Network: s.network, VerifiedOwner: s.user, Drain: s.relayDrain, Metrics: metrics}
 	config.SharedSSH = func(ctx context.Context) (*ssh.Client, error) { return s.linkSSH(ctx, epoch, runtimeID) }
 	config.Bootstrap = func(ctx context.Context, request localssh.LinkBootstrap) (localssh.LinkBootstrapResult, error) {
 		return s.bootstrapLink(ctx, epoch, runtimeID, request)
@@ -616,6 +621,9 @@ func (s *daemonServices) startLinkLocked() {
 				_ = writePublicJSON(filepath.Join(s.home, ".config/fennec/connector-status.json"), s.status)
 			})
 			if ctx.Err() != nil {
+				// Replaced by a new connector, account or computer; a daemon
+				// stop was already recorded by relayLinkStopping.
+				metrics.Rotated()
 				return
 			}
 			log.Printf("device relay link ended: error=%v retry=%s", err, delay)
@@ -800,6 +808,15 @@ func (s *daemonServices) drainRelay(limit time.Duration) localssh.RelayDrainResu
 			result.Initial, result.Preserved, result.Interrupted, result.Elapsed.Milliseconds(), result.TimedOut)
 	}
 	return result
+}
+
+// relayLinkStopping records that the daemon is stopping, so the next daemon
+// reports the gap as a restart rather than a Relay drop (FEN-1111).
+func (s *daemonServices) relayLinkStopping() {
+	s.mu.Lock()
+	metrics := s.relayMetrics
+	s.mu.Unlock()
+	metrics.Stopping()
 }
 
 func (s *daemonServices) close() {

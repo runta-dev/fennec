@@ -148,7 +148,7 @@ Operations (`op`):
 | `channel_open_fresh` | opening a channel on Desktop to fresh server data showing (or failing/timing out); `step` is `cache_hit` or `cache_miss` |
 | `message_send` | sending a message to the cloud computer accepting it |
 | `projects_load`, `threads_load`, `messages_load` | asking for the list to receiving it |
-| `reconnect` | losing the connection to the cloud computer to being connected again |
+| `reconnect` | this device going offline while it prepares the cloud computer to the cloud computer being ready again (not the Mac's Relay link: see `relay_disconnected`) |
 | `request` | one request to Fennec's cloud service, of the kind in `route` |
 
 Who measures what today:
@@ -163,7 +163,7 @@ model decoding after a successful reply is outside this measurement.
 
 | Client | Operations and events |
 | --- | --- |
-| Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang` |
+| Menu bar app (and its Fennec service) | `app_started`, `login`, `preparation`, `preparation_failed`, `preparation_slow`, `preparation_step`, `credential_import`, `reconnect`, `request`, `project_create`, `projects_load`, `threads_load`, `messages_load`, `message_send`, `ui_hang`, `relay_disconnected`, `relay_reconnected` |
 | Fennec Desktop | `project_switch`, `project_switch_fresh`, `channel_open`, `channel_open_fresh`, and the service's operations above for the requests it makes (in-flight timings are discarded when the app goes to background or the window is minimized/hidden) |
 | `fen` command line | the same service operations, as `client` = `cli` |
 | iOS | nothing yet |
@@ -243,6 +243,43 @@ menu bar (owner event `owner_notice`, see [Owner telemetry](owner-telemetry.md))
 The app's interface did not respond for at least 1 second, with `surface`
 (`panel`, `channel`, `thread`, `terminal`, `settings`, `onboarding`, `other`)
 and `duration_ms`.
+
+### `relay_disconnected` and `relay_reconnected`
+
+The menu bar app's Fennec service keeps a link (the Relay) from this Mac to
+the cloud computer so agents there can run commands on the Mac. These two
+events count how often that link drops and how long it takes to come back.
+A drop is a link that had been verified (its first health check passed) and
+then ended, or a stop and start of the Fennec service. `relay_disconnected` is
+sent for each drop and `relay_reconnected` when the link is verified again.
+
+| Field | Meaning |
+| --- | --- |
+| `step` | Why it dropped (see below). `relay_reconnected` repeats the reason of the drop it recovers from |
+| `attempts` | How many drops (or recoveries) the event stands for, normally 1 |
+| `duration_ms` | `relay_disconnected`: total time connected before dropping. `relay_reconnected`: total time offline |
+
+| `step` | Meaning |
+| --- | --- |
+| `daemon_restart` | The Fennec service stopped and started again: an update, a restart, quitting the app or shutting down the Mac. Sent by the next start |
+| `unclean_restart` | The service exited without stopping (it crashed or was killed). Sent by the next start; downtime counts from the last healthy check |
+| `rotation` | The service replaced its own link (a new local connector, account or cloud computer) |
+| `sleep_wake` | The Mac slept while connected |
+| `network_change` | The network changed or went offline |
+| `channel_closed` | The cloud computer's end of the connection closed. The Mac cannot tell a server stop from a cut path |
+| `eof`, `timeout`, `reset` | The connection ended, stopped answering or was reset |
+| `probe_failed` | Health checks through the link failed for another reason |
+| `unknown` | None of the above |
+
+The first three are not network drops; leave them out when counting real
+drops. Each kind of event is sent at most 12 times an hour. During a burst of
+drops the rest are added up and sent later, as one event per reason with their
+total `attempts` and `duration_ms`, so count drops with
+`SUM(attempts × _sample_interval)`, not rows. Sleep is detected from the gap
+between the wall clock and the clock that stops while the Mac sleeps; no system
+logs are read. The service keeps the link's state in
+`~/.config/fennec/ssh/relay-link.json` on this Mac to tell a restart from a
+drop; nothing from it is sent other than these fields.
 
 ## Matching a bug report to its events
 

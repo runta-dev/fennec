@@ -78,7 +78,11 @@ func monitorLink(ctx context.Context, config LinkConfig, device, alias string, e
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if !first {
+			config.Metrics.Alive()
+		}
 		if first {
+			config.Metrics.Connected()
 			if config.onlineBatch != nil {
 				eligible = config.onlineBatch.recovered(config.RuntimeID, time.Now())
 			}

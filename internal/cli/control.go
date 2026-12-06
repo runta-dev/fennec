@@ -95,7 +95,7 @@ func serveControl(arguments []string) error {
 	// SIGUSR1 writes every goroutine's stack to logs/ for hangs that log nothing.
 	stackdump.Install(ctx, filepath.Join(home, ".config/fennec/logs"))
 	manager, services, controller := newControlApplication(ctx, home, executable)
-	defer func() { cancel(); services.close() }()
+	defer func() { services.relayLinkStopping(); cancel(); services.close() }()
 	draining := make(chan struct{})
 	go func() {
 		select {
@@ -103,6 +103,7 @@ func serveControl(arguments []string) error {
 			stopSignals()
 			log.Printf("fennec daemon stopping: pid=%d build=%.12s version=%s reason=signal", os.Getpid(), control.BuildID(), updater.BundleVersion(updater.BundlePath(executable)))
 			_ = control.MarkRestarting(socket)
+			services.relayLinkStopping()
 			close(draining)
 			var drainWait sync.WaitGroup
 			drainWait.Add(2)

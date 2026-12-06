@@ -43,7 +43,7 @@
     "outcome": ["ok", "failed", "timeout", "canceled"],
     "error": ["timeout", "network", "canceled", "auth", "billing", "rate_limited", "http_4xx", "http_5xx", "remote_command", "disk", "not_found", "conflict", "unknown", "quota", "provider", "no_model", "decode", "unavailable", "invalid"],
     "message_kind": ["channel", "request", "followup", "session"],
-    "step": ["resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history", "imported", "no_credentials", "no_model", "disabled", "offline", "checking", "latest", "found", "download", "retry", "verify", "unpack", "signature", "prepare", "waiting_for_install", "install", "not-bundle", "read-only", "uninstalled-location", "development-build", "not-writable", "capacity", "herdr", "terminal_binary", "cache_hit", "cache_miss"],
+    "step": ["resolve", "resolve_discover", "resolve_start", "resolve_wait_ready", "resolve_ssh", "shell_check", "start_resident", "install_magpie", "start_magpie", "sync_accounts", "install_node", "install_agents", "recover_routes", "allocating", "migrating_credentials", "installing_session_service", "installing_magpie", "starting_magpie", "configuring_routes", "agents_installed", "unknown", "starting", "stopped", "health", "ready", "read", "busy", "retry_wait", "settling", "exhausted", "live", "history", "imported", "no_credentials", "no_model", "disabled", "offline", "checking", "latest", "found", "download", "retry", "verify", "unpack", "signature", "prepare", "waiting_for_install", "install", "not-bundle", "read-only", "uninstalled-location", "development-build", "not-writable", "capacity", "herdr", "terminal_binary", "cache_hit", "cache_miss", "daemon_restart", "unclean_restart", "rotation", "sleep_wake", "network_change", "channel_closed", "eof", "timeout", "reset", "probe_failed"],
     "route": ["sign_in", "account", "runtime", "projects", "threads", "messages", "send", "computer"],
     "method": ["apple", "google", "github", "email", "browser"],
     "surface": ["panel", "channel", "thread", "terminal", "settings", "onboarding", "other"]
@@ -98,6 +98,14 @@
     "ui_hang": {
       "description": "The app's interface did not respond for at least 1 second.",
       "fields": { "surface": "enum:surface", "duration_ms": "number" }
+    },
+    "relay_disconnected": {
+      "description": "The Mac's Relay link to the cloud computer dropped (FEN-1111). step is why: daemon_restart (the Fennec service stopped and started again, such as for an update), unclean_restart (it exited without stopping), rotation (it replaced its own link) or a real drop: sleep_wake, network_change, channel_closed, eof, timeout, reset, probe_failed, unknown. attempts is how many drops the event stands for (more than 1 when a burst was folded together); duration_ms is their total time connected before dropping. No addresses, device IDs or error text.",
+      "fields": { "step": "enum:step", "duration_ms": "number", "attempts": "number" }
+    },
+    "relay_reconnected": {
+      "description": "The Mac's Relay link was verified again after a drop (FEN-1111). step is the drop's reason (as relay_disconnected), attempts how many recoveries the event stands for, duration_ms their total time offline.",
+      "fields": { "step": "enum:step", "duration_ms": "number", "attempts": "number" }
     }
   }
 }

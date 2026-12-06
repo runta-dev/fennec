@@ -15,7 +15,10 @@ Requires Bun 1.2 or newer and network access to the service. From this directory
 bun run fennec-analytics.ts read --env prod --summary
 bun run fennec-analytics.ts read --env integration --summary
 bun run fennec-analytics.ts sql --file query.sql
+bun run fennec-analytics.ts relay --env prod --days 7 [--min-version 0.5.46] [--include-internal]
 ```
+
+`relay` reports Mac Relay drops per device and day (UTC+8, receipt time) from `relay_disconnected` / `relay_reconnected` (FEN-1111, docs/telemetry.md): real drops and their reasons, restarts and rotations (not drops), recoveries and mean/max time offline. It keeps only stable menu bar installs and leaves out known synthetic installs, accounts that ran dev menubar/cloud builds in the window and installs those accounts signed in on. A device-day is `unknown` unless the install is known to send these events (it sent one in the window, or its version is at least `--min-version`); never read a missing count as zero. Counts use `SUM(attempts × _sample_interval)` because drop bursts are folded into one event.
 
 Use --summary to print only result shape/counts rather than private content. --body accepts a JSON file or - for stdin. Never pass a credential on the command line. Errors intentionally omit response bodies and credential values.
 

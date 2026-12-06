@@ -36,6 +36,8 @@ type LinkConfig struct {
 	RelayDial     func(context.Context, string, int) (net.Conn, error)              `json:"-"`
 	RelayFailure  func(string, error)                                               `json:"-"`
 	Drain         *RelayDrain                                                       `json:"-"`
+	// Metrics counts verified links and their drops for telemetry (FEN-1111).
+	Metrics *RelayLinkMetrics `json:"-"`
 }
 
 // Link maintains one reverse connector. Runtime ID must already be provisioned;
@@ -125,6 +127,9 @@ func Link(ctx context.Context, api *runta.Client, config LinkConfig, emit func(s
 			emit(stage, detail)
 		}
 		err = linkOnce(ctx, api, config, device, alias, hostKey, user, report)
+		if connected && ctx.Err() == nil {
+			config.Metrics.Ended(err)
+		}
 		batch.disconnected(time.Now())
 		if saveErr := saveOnlineBatch(config.Directory, batch); saveErr != nil {
 			return saveErr
