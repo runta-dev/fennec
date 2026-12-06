@@ -2436,6 +2436,7 @@ impl FennecWindow {
                 match created {
                     Ok(p) => {
                         this.close_new_project(cx);
+                        *this.rail_drag.reveal.borrow_mut() = Some(p.id.clone());
                         this.projects.push(p.clone());
                         this.go(Route::Project(p.id), window, cx);
                     }

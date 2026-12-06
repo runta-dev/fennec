@@ -161,6 +161,31 @@ pub(crate) struct RailDrag {
     /// The order just dropped, shown until the board has it.
     pub(crate) pending: Option<Vec<String>>,
     scroll: ScrollHandle,
+    /// FEN-1071: a project just made, to scroll into view once its row is
+    /// laid out (it lands at the end of the list, often below the fold).
+    pub(crate) reveal: std::cell::RefCell<Option<String>>,
+}
+
+/// FEN-1071: scrolls the sidebar so the `index`th project row shows, after
+/// the frame that lays it out. Rows are uniform (see the drag slot maths);
+/// child 1 of the scrolled column is the project list, under the heading.
+fn reveal_project_row(scroll: ScrollHandle, index: usize, window: &mut Window) {
+    window.on_next_frame(move |window, _cx| {
+        let Some(list) = scroll.bounds_for_item(1) else { return };
+        let view = scroll.bounds();
+        let offset = scroll.offset();
+        let top = list.top() + px(PROJECTS_PAD + index as f32 * (ROW_HEIGHT + PROJECTS_GAP));
+        let bottom = top + px(ROW_HEIGHT + PROJECTS_PAD);
+        let y = if bottom + offset.y > view.bottom() {
+            view.bottom() - bottom
+        } else if top + offset.y < view.top() {
+            view.top() - top
+        } else {
+            return;
+        };
+        scroll.set_offset(point(offset.x, y));
+        window.refresh();
+    });
 }
 
 /// `ids` with `drag` moved to `slot` (counted without it).
@@ -727,6 +752,13 @@ impl FennecWindow {
             projects.sort_by_key(|p| order.iter().position(|o| o == &p.id).unwrap_or(usize::MAX));
         }
         let picked = (!query.is_empty()).then(|| self.search_picked(&query)).flatten();
+        {
+            let mut reveal = self.rail_drag.reveal.borrow_mut();
+            if let Some(index) = reveal.as_ref().and_then(|id| projects.iter().position(|p| &p.id == id)) {
+                *reveal = None;
+                reveal_project_row(self.rail_drag.scroll.clone(), index, window);
+            }
+        }
         let keyboard = window.last_input_was_keyboard();
         let rows: Vec<AnyElement> = projects
             .into_iter()
