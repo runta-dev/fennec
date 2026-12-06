@@ -214,7 +214,7 @@ window.renderProviders = value => {
     status.hidden = false;
     status.className = 'runtime-note';
     status.textContent = translate('[[i18n:ui.loading]]');
-  } else if (groups.size === 0) {
+  } else if (groups.size === 0 && !providerAddOpen) {
     status.hidden = false;
     status.className = 'providers-empty';
     const label = document.createElement('span');
