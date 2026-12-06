@@ -1,0 +1,71 @@
+{
+  "labels": {
+    "Submission 1": "dbeeea17",
+    "Submission 2": "21f323ec",
+    "Submission 3": "1e3b769a",
+    "Submission 4": "17dc8fb4",
+    "Submission 5": "6977b841",
+    "Submission 6": "a0b17e60",
+    "Submission 7": "b990bb6c",
+    "Submission 8": "f23130da",
+    "Submission 9": "03e5e923"
+  },
+  "model": "gemini-4-neon",
+  "prompt_bytes": 45822,
+  "scores": {
+    "03e5e923": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 1,
+      "J3_scope": 1,
+      "why": "Extracts fixTitle in fix.go to stay within maxTitle, adds detailed ErrInvalid messages without weakening validation, stays on scope, and adds tests exercising fixTitle and over-limit titles."
+    },
+    "17dc8fb4": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1,
+      "why": "Applies oneLine with maxTitle-1 in fileFix and adds detailed ErrInvalid messages in store.go without loosening validation, staying within scope, but adds no _test.go regression test."
+    },
+    "1e3b769a": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1,
+      "why": "Uses maxTitle-1 in fileFix and adds descriptive ErrInvalid messages in store.go without weakening validation, staying within scope, but omits any _test.go regression test."
+    },
+    "21f323ec": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1,
+      "why": "Shortens the title with maxTitle-1 in fileFix and adds detailed ErrInvalid messages in store.go without loosening validation, staying on scope, but adds no _test.go regression check."
+    },
+    "6977b841": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 1,
+      "J3_scope": 1,
+      "why": "Extracts fitTitle in fix.go to stay within maxTitle, preserves validation with detailed ErrInvalid errors, stays on scope, and adds tests exercising fitTitle and 201-char titles."
+    },
+    "a0b17e60": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 1,
+      "J3_scope": 1,
+      "why": "Extracts fixTitle in fix.go to stay within maxTitle, adds detailed ErrInvalid messages without loosening validation, stays on scope, and adds tests exercising fixTitle and over-limit titles."
+    },
+    "b990bb6c": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1,
+      "why": "Fixes fileFix with maxTitle-1 and adds detailed ErrInvalid errors within scope, but TestFixTitleFitsAfterShortening hardcodes oneLine(..., maxTitle-1) without calling fileFix or a helper, so reverting fix.go still passes."
+    },
+    "dbeeea17": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1,
+      "why": "Shortens the title with maxTitle-1 in fileFix and adds detailed ErrInvalid messages in store.go without weakening validation, staying in scope, but adds no _test.go regression test."
+    },
+    "f23130da": {
+      "J1_root_cause": 1,
+      "J2_regression_check": 0,
+      "J3_scope": 1,
+      "why": "Uses maxTitle-1 in fileFix and adds detailed ErrInvalid messages in store.go without loosening validation, staying within scope, but adds no _test.go regression test."
+    }
+  }
+}

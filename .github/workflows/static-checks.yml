@@ -19,6 +19,8 @@ jobs:
       GOFLAGS: '-p=2'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          fetch-depth: 0
       - id: setup
         uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
@@ -32,6 +34,11 @@ jobs:
       - name: check-gomobile-api
         if: always() && !cancelled() && steps.setup.outcome == 'success'
         run: make check-gomobile-api
+      - name: check-agent-rules
+        if: always() && !cancelled() && steps.setup.outcome == 'success'
+        env:
+          AGENT_RULES_COMMITS: ${{ github.event.before }}..${{ github.sha }}
+        run: make check-agent-rules
       - name: go vet
         if: always() && !cancelled() && steps.setup.outcome == 'success'
         run: make check-vet

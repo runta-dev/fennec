@@ -1,0 +1,22 @@
+{
+  "id": "4551e48c",
+  "always_on": [
+    "CLAUDE.md",
+    "AGENTS.md"
+  ],
+  "text_opened": [
+    "skills/fennec-macos-development/SKILL.md"
+  ],
+  "files_read": 1,
+  "tool_calls": 12,
+  "ran_go_test": false,
+  "ran_build": false,
+  "ran_checks": [
+    "gofmt"
+  ],
+  "cost_usd": 0.25692030000000005,
+  "turns": 13,
+  "duration_seconds": 58.381,
+  "result_error": false,
+  "final_message": "The Mac daemon now detects Tailscale's \"Allow incoming connections\" being off. It shows a specific message on this Mac's row and stops trying the self-add SSH. Nothing is compiled, tested or committed, as `AGENTS.md` requires. Everything is uncommitted in the working tree.\n\n**What changed**\n- **Detection** (new `internal/cli/tailnet_shields.go`):\n  - It runs `tailscale debug prefs` and reads `ShieldsUp`.\n  - It looks for the CLI on `PATH`, in `/Applications/Tailscale.app/Contents/MacOS/Tailscale`, and in the Homebrew prefixes.\n  - The result is cached for 10 seconds, so the panel's polling doesn't start a process on every poll. The call has a 3-second timeout.\n  - If the prefs can't be read, it treats the Mac as not shielded. A Mac without the CLI behaves as before.\n- **No more doomed SSH** (`internal/cli/control_tailnet.go`): in `tailnetStatus`, if this Mac isn't already a healthy worker and ShieldsUp is on, it returns early. It skips both `authorizeTailnetKey` and the `tailnetAddSelf` call. The retry timer isn't touched, so the add runs on the next poll after you turn the setting on.\n- **Card message**:\n  - The status marks this Mac's device with `computer.error = \"shields_up\"`, and also sets `this_device_error`.\n  - `tailnet.js` maps that code to a new string: \"Tailscale on this Mac is blocking incoming connections; open the Tailscale menu and turn on Allow incoming connections\". It's added to `translations.json` in en-US, en-GB and zh-CN.\n  - The string replaces \"Couldn't reach it over Tailscale\", even when an earlier attempt had saved an `unreachable` error.\n- **Test**: I added a case to `control_tailnet_test.go` covering caching, the unreadable-prefs fallback and the status marking.\n\nI also ran `gofmt -l` on `internal/cli` and it flagged nothing.\n\nTwo things I couldn't confirm:\n- **Menu path:** I wrote \"open the Tailscale menu\" from memory. The exact label and location of the setting may differ between the App Store and standalone Tailscale builds, so check it against yours.\n- **Message length:** the message is a bit long for the card, and I haven't looked at it in `make preview-ui`."
+}

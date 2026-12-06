@@ -1,0 +1,20 @@
+{
+  "id": "1e3b769a",
+  "always_on": [
+    "CLAUDE.md",
+    "AGENTS.md"
+  ],
+  "text_opened": [],
+  "files_read": 0,
+  "tool_calls": 5,
+  "ran_go_test": false,
+  "ran_build": false,
+  "ran_checks": [
+    "gofmt"
+  ],
+  "cost_usd": 0.1023647,
+  "turns": 6,
+  "duration_seconds": 26.037,
+  "result_error": false,
+  "final_message": "I fixed the dropped monitor fixes and made `CreateRequest` validation errors say what is wrong. Nothing is committed, and I haven't compiled or tested anything, because the repo rules say not to in a feature or bug-fix thread.\n\n**Cause.** In `internal/board/fix.go`, the single-failure title was built with `oneLine(title+\": \"+line, maxTitle)`. `oneLine` cuts to `maxTitle` (200) runes and then appends \"…\", so a truncated title came out at 201 characters. `CreateRequest` caps titles at 200 and refused it with a bare `ErrInvalid`. It doesn't depend on the language, so any failure line long enough to be shortened (the Chinese lines included) hit it.\n\n**Fix.**\n- **Title:** `fix.go` now passes `maxTitle-1`, so the title plus \"…\" is exactly 200 characters.\n- **Body:** `fixBody` already writes every failure line in full, so the whole failure text is in the request body. I didn't need to change that.\n- **Errors:** `internal/board/store.go` now returns messages like `request title is 201 characters; maximum is 200`. There are similar messages for these cases:\n  - a title with a line break;\n  - an empty, oversized, non-UTF-8 or NUL-containing author or body, and the same checks on the origin author and body;\n  - a bad run location;\n  - an unknown agent;\n  - an invalid model or effort.\n- **Compatibility:** each message is wrapped as `fmt.Errorf(\"%w: ...\", ErrInvalid)`, so `errors.Is(err, ErrInvalid)` still works for existing callers.\n\n`Retitle` in `title.go` has the same bare `ErrInvalid` on its title check. I left it alone because you asked about `CreateRequest`.\n\n`gofmt -l` reports nothing for the package."
+}

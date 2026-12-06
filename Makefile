@@ -1,4 +1,4 @@
-.PHONY: dev build test check check-vet check-gofmt check-english check-gomobile-api
+.PHONY: dev build test check check-vet check-gofmt check-english check-gomobile-api check-agent-rules
 .PHONY: preview-ui
 preview-ui:
 	go run ./cmd/ui-preview
@@ -46,7 +46,10 @@ check-english:
 check-gomobile-api:
 	go run ./cmd/check-gomobile-api
 
-check: check-vet check-gofmt check-english check-gomobile-api
+check-agent-rules:
+	go run ./cmd/check-agent-rules
+
+check: check-vet check-gofmt check-english check-gomobile-api check-agent-rules
 
 .PHONY: macos macos-run
 macos:

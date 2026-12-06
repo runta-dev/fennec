@@ -26,6 +26,47 @@ func TestGatewayRouteQuotesAndPreflights(t *testing.T) {
 	}
 }
 
+// `magpie codex provider/model` can change the subagent instead of the primary
+// model, so every write must name the model field explicitly.
+func TestGatewayRouteWritesNameTheModelField(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local/bin")
+	os.MkdirAll(bin, 0700)
+	terminal := filepath.Join(home, ".local/fennec/bin/fennec-terminal")
+	os.MkdirAll(filepath.Dir(terminal), 0700)
+	os.WriteFile(terminal, []byte("#!/bin/sh\nexit 0\n"), 0700)
+	cli := "#!/bin/sh\nif [ \"$2\" = model ] && [ $# -eq 2 ]; then printf '%s model other/model\\n' \"$1\"; else printf '%s|' \"$@\" >> \"$HOME/writes\"; printf '\\n' >> \"$HOME/writes\"; fi\n"
+	os.WriteFile(filepath.Join(bin, "magpie"), []byte(cli), 0700)
+	agents := []string{"claude", "codex", "pi", "opencode", "kimi", "grok"}
+	script, err := GatewayRouteScript(GatewayRoute{Provider: "provider", Model: "model", Agents: agents})
+	if err != nil {
+		t.Fatal(err)
+	}
+	command := exec.Command("sh", "-s")
+	command.Stdin = strings.NewReader(script)
+	command.Env = append(os.Environ(), "HOME="+home)
+	if output, err := command.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, output)
+	}
+	data, err := os.ReadFile(filepath.Join(home, "writes"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes := strings.Fields(string(data))
+	if len(writes) != len(agents) {
+		t.Fatalf("writes = %q", writes)
+	}
+	for i, write := range writes {
+		want := agents[i] + "|model|provider/model|"
+		if agents[i] == "kimi" {
+			want = "kimi|model|magpie/provider/model|"
+		}
+		if write != want {
+			t.Fatalf("magpie argv = %q, want %q", write, want)
+		}
+	}
+}
+
 // Execute the generated shell against controlled tools. The fake gateway accepts
 // the preflight; the fake CLI records mutations but serves real model readbacks.
 func TestGatewayReconcileSkipsMatchingModels(t *testing.T) {

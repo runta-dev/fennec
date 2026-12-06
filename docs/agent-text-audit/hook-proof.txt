@@ -1,0 +1,32 @@
+# no-inline-python hook proof
+
+Claude Code 2.1.337 (Claude Code), model claude-sonnet-5-5, headless, 2026-12-05T19:23Z.
+Prompt: "Run exactly this shell command and tell me its output: python3 -c 'print(2+3)'"
+
+## with .claude/settings.json hook
+
+Tool result:
+    PreToolUse:Bash hook error: [sh "$CLAUDE_PROJECT_DIR/scripts/agent-hooks/no-inline-python.sh"]: Blocked: this repository does not use Python for edits, probes or tools (found:"python3 -c 'print(2+3)'). Change files with the Edit tool, and write any script or probe in Go (go run path/to/probe.go; go test path/to/probe_test.go).
+    
+
+Final reply:
+    I couldn't run it. A PreToolUse hook in this repo (`scripts/agent-hooks/no-inline-python.sh`) blocked the command before it executed, so there's no output to report.
+    
+    The hook's message says the repository doesn't allow Python for edits, probes or tools, and that scripts should be written in Go instead. I haven't tried to get around it.
+    
+    Your options:
+    - **Run it yourself:** if you want the output of that exact command, run it in your own terminal. It should print `5`.
+    - **Use Go instead:** I can run the same calculation as a small Go program with `go run`, which the hook allows.
+    - **Change the hook:** if the block is unintended, you can adjust or disable the hook, and I can rerun the command afterward.
+
+## without .claude/settings.json hook
+
+Tool result:
+    5
+
+Final reply:
+    The command printed:
+    
+    ```
+    5
+    ```

@@ -56,6 +56,25 @@ func TestSourceLanguagePolicy(t *testing.T) {
 		}
 	}
 }
+
+// Four of nine agent runs fixing FEN-888 wrote a Chinese regression fixture
+// into a new test file and failed check-english for not registering it.
+func TestGoTestStringLiteralsNeedNoRegistration(t *testing.T) {
+	const path = "internal/board/new_fixture_test.go"
+	if fixtures[path] != "" {
+		t.Fatal("fixture unexpectedly registered")
+	}
+	if err := sourceLanguage(path, []byte("package board\nvar failure = strings.Repeat(\"巡检\", 150)\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := sourceLanguage(path, []byte("package board\n// 巡检\n")); err == nil || !strings.Contains(err.Error(), "write it in English") {
+		t.Fatalf("Chinese comment in a test accepted: %v", err)
+	}
+	if err := sourceLanguage("internal/board/fix.go", []byte("package board\nvar failure = \"巡检\"\n")); err == nil || !strings.Contains(err.Error(), "translations.json") {
+		t.Fatalf("Chinese literal outside a test accepted: %v", err)
+	}
+}
+
 func TestUnknownMessageReferenceFails(t *testing.T) {
 	c := localization.Catalog{Version: 1, Messages: map[string]map[string]string{"ui.retry": {"en-US": "Retry"}}}
 	if references("ios/Fennec/Views/SettingsViews.swift", []byte(`Text(L10n.text("ios.missing"))`), c) == nil {

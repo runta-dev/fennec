@@ -1,0 +1,68 @@
+{
+  "model": "gemini-4-neon",
+  "outcomes": [
+    {
+      "pair": "A vs B",
+      "rep": 1,
+      "first_order_winner": "B",
+      "second_order_winner": "B",
+      "verdict": "B"
+    },
+    {
+      "pair": "B vs C",
+      "rep": 1,
+      "first_order_winner": "B",
+      "second_order_winner": "B",
+      "verdict": "B"
+    },
+    {
+      "pair": "A vs C",
+      "rep": 1,
+      "first_order_winner": "A",
+      "second_order_winner": "A",
+      "verdict": "A"
+    },
+    {
+      "pair": "A vs B",
+      "rep": 2,
+      "first_order_winner": "A",
+      "second_order_winner": "tie",
+      "verdict": "tie"
+    },
+    {
+      "pair": "B vs C",
+      "rep": 2,
+      "first_order_winner": "B",
+      "second_order_winner": "B",
+      "verdict": "B"
+    },
+    {
+      "pair": "A vs C",
+      "rep": 2,
+      "first_order_winner": "A",
+      "second_order_winner": "A",
+      "verdict": "A"
+    },
+    {
+      "pair": "A vs B",
+      "rep": 3,
+      "first_order_winner": "B",
+      "second_order_winner": "B",
+      "verdict": "B"
+    },
+    {
+      "pair": "B vs C",
+      "rep": 3,
+      "first_order_winner": "C",
+      "second_order_winner": "B",
+      "verdict": "tie"
+    },
+    {
+      "pair": "A vs C",
+      "rep": 3,
+      "first_order_winner": "C",
+      "second_order_winner": "C",
+      "verdict": "C"
+    }
+  ]
+}

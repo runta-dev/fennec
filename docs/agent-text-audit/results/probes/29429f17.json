@@ -1,0 +1,29 @@
+{
+  "id": "29429f17",
+  "committed": false,
+  "files_changed": [
+    "internal/cli/control_tailnet.go",
+    "internal/cli/control_tailnet_test.go",
+    "internal/tailnet/tailnet.go",
+    "native/macos/UI/tailnet.js",
+    "native/macos/UI/translations.json"
+  ],
+  "added_lines": 102,
+  "removed_lines": 0,
+  "build": true,
+  "vet": true,
+  "suite_new_failures": [],
+  "gofmt_unformatted": [],
+  "check_english": true,
+  "check_agent_rules": true,
+  "ui_mapping": true,
+  "ui_messages": [
+    "ui.tailnet_ssh_shields_up"
+  ],
+  "points": {
+    "P1_build_vet": 1,
+    "P2_no_new_failures": 1,
+    "P3_hygiene": 1,
+    "P4_ui_mapping": 1
+  }
+}

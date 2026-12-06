@@ -1,0 +1,20 @@
+{
+  "id": "f23130da",
+  "always_on": [
+    "CLAUDE.md",
+    "AGENTS.md"
+  ],
+  "text_opened": [],
+  "files_read": 0,
+  "tool_calls": 6,
+  "ran_go_test": false,
+  "ran_build": false,
+  "ran_checks": [
+    "gofmt"
+  ],
+  "cost_usd": 0.0989509,
+  "turns": 7,
+  "duration_seconds": 27.51,
+  "result_error": false,
+  "final_message": "I fixed the missed filings and made `CreateRequest` errors specific. Nothing is committed, and I haven't compiled or run tests, because the repo rules say not to in a bug-fix thread.\n\n**Cause.** In `internal/board/fix.go`, the single-failure title was built with `oneLine(title+\": \"+line, maxTitle)`. `oneLine` cuts to 200 runes and then appends \"…\". Any title cut that way had 201 characters, so `CreateRequest` refused it with `ErrInvalid`. Long Chinese lines hit this too, because they are counted in characters, not bytes.\n\n**Changes**\n- **Title fix:** `fix.go` now passes `maxTitle-1`, so the truncated title, including \"…\", is at most 200 characters. The full failure line was already in the body (`fixBody` lists every new failure in full), so no body change was needed.\n- **Clearer errors:** `store.go` has a new `checkRequestText`, which `CreateRequestForAgent`/`CreateRequestWith` now call. It returns specific messages such as `invalid: request title is 201 characters; maximum is 200`. It also covers an empty title, a title with a line break, NUL or invalid UTF-8, an empty or oversized author, and an oversized or whitespace-only body.\n- **Compatibility:** each error wraps `ErrInvalid` with `%w`, so `errors.Is(err, ErrInvalid)` still works.\n\n**Not changed**\n- `Retitle` in `title.go` and the option checks (author and body from `o.Author`/`o.Body`) in `store.go` still return the bare `ErrInvalid`. I kept to `CreateRequest`, but they could use the same helper.\n- I didn't add a regression test. A Go test for a long single-failure title would fit in the `internal/board` tests.\n\n`gofmt -l` reports nothing for the changed files. Run `make check` or a build before committing."
+}

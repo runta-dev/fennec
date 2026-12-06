@@ -45,6 +45,8 @@ test("static checks run on main pushes without nightly in the name", () => {
   assert.match(staticChecks, /cancel-in-progress: false/);
   assert.match(staticChecks, /make check-gofmt/);
   assert.match(staticChecks, /make check-english/);
+  assert.match(staticChecks, /make check-agent-rules/);
+  assert.match(staticChecks, /AGENT_RULES_COMMITS: \$\{\{ github\.event\.before \}\}\.\.\$\{\{ github\.sha \}\}/);
   assert.match(staticChecks, /make check-vet/);
   assert.match(staticChecks, /sh scripts\/check-macos\.sh desktop-compile/);
   assert.doesNotMatch(staticChecks, /continue-on-error: true|runs-on: (ubuntu|macos|blacksmith)/);

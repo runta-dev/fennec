@@ -1,0 +1,96 @@
+# check-agent-rules proof against 1c7c42d7
+
+## clean tree
+$ make check-agent-rules
+  PASS 10 agent rules
+  exit=0
+
+## workflow action pinned to a tag
+$ make check-agent-rules
+  [workflow-action-pins] .github/workflows/static-checks.yml:21: pin actions/checkout@v4 to a full 40-character commit SHA (uses: owner/action@<sha> # vN); repository policy rejects tag and branch refs at job setup (FEN-541)
+  [workflow-action-pins] .github/workflows/static-checks.yml:53: pin actions/checkout@v4 to a full 40-character commit SHA (uses: owner/action@<sha> # vN); repository policy rejects tag and branch refs at job setup (FEN-541)
+  exit status 1
+  exit=1
+
+## new Python file
+$ make check-agent-rules
+  [no-new-python] scripts/probe.py: new Python file; write tools and tests in Go instead (`go run path/to/probe.go`, `go test path/to/probe_test.go`)
+  exit status 1
+  exit=1
+
+## Python embedded in shell
+$ make check-agent-rules
+  [no-new-python] scripts/probe.sh:2: Python embedded in another language; implement the logic in Go instead of `python3 -c` or a heredoc
+  exit status 1
+  exit=1
+
+## UI copy with a sentence-ending period
+$ make check-agent-rules
+  [ui-copy-sentence-periods] native/macos/UI/translations.json: ui.provider_billing_plan ends with a sentence period in en-US; UI copy has none in any language, so drop it or rewrite as a phrase (versions, URLs and file names inside the text are fine)
+  exit status 1
+  exit=1
+
+## browser bold in UI CSS
+$ make check-agent-rules
+  [ui-bold-weight] native/macos/UI/panel.css:944: font-weight:700; use font-weight:600 for bold text (THI-187) or 500 for titles and badges
+  exit status 1
+  exit=1
+
+## side effect inside an optional-chained closure call
+$ make check-agent-rules
+  [swift-optional-call-arguments] native/macos/Fennec.swift:1928: call inside an optional-chained closure call's arguments is skipped when the closure is nil; bind it first (`let opened = NSWorkspace.shared.open(url); done?(opened)`)
+  exit status 1
+  exit=1
+
+## service skill imports a package
+$ make check-agent-rules
+  [service-skill-imports] .agent/skills/github/github.ts:1: imports "zod"; service skills stay copyable on their own, so use node:/bun: built-ins or a file in the same directory
+  exit status 1
+  exit=1
+
+## generated locale artifact in source
+$ make check-agent-rules
+  [generated-locale-artifacts] native/macos/UI/locale-data.js: packaging generates this from native/macos/UI/translations.json into the build directory; delete it from source control
+  exit status 1
+  exit=1
+
+## uninstall entry in production UI
+$ make check-agent-rules
+  [production-ui-uninstall] native/macos/UI/index.html:22: "uninstall" in production UI; uninstall and cloud-computer deletion stay internal CLI tools (`fen uninstall`, `fen cloud`)
+  [production-ui-uninstall] native/macos/UI/index.html:22: "Uninstall" in production UI; uninstall and cloud-computer deletion stay internal CLI tools (`fen uninstall`, `fen cloud`)
+  exit status 1
+  exit=1
+
+## a fourth permission preset
+$ make check-agent-rules
+  [permission-presets] native/macos/UI/index.html: permission-mode offers [ask workspace auto full]; Governance has exactly Ask for approval (ask), Approve for me (auto) and Full access (full), persisted as permission_mode
+  exit status 1
+  exit=1
+
+## auto-review shelling out from internal/guardian
+$ make check-agent-rules
+  [guardian-no-subprocess] internal/guardian/guardian.go:9: imports "os/exec"; auto-review must call the Responses API directly (POST .../codex/responses with x-codex-guardian: reviewer), never shell out to `codex exec`
+  exit status 1
+  exit=1
+
+## fix commit without a regression check
+$ AGENT_RULES_COMMITS=HEAD~1..HEAD make check-agent-rules
+  [fix-commits-carry-tests] 4b2df03c7c "fix(board): probe" fixes Go source without a _test.go change; add a regression check in the same commit that fails without the fix, or say why in a 'No-regression-test: <reason>' trailer
+  exit status 1
+
+## Chinese literal outside and inside a Go test (check-english)
+$ make check-english (internal/board/zz_probe.go)
+  internal/board/zz_probe.go:3: move translated copy to native/macos/UI/translations.json under a stable English ID (dynamic WebView copy as [[i18n:ui.id]], static HTML as data-i18n, native as L10n.te
+  exit status 1
+$ make check-english (internal/board/zz_probe_test.go)
+  PASS English source/docs, localized README, explicit Unicode fixtures, and localization references
+
+## Magpie argv (internal/setup)
+$ go test ./internal/setup -run TestGatewayRouteWritesNameTheModelField (model field dropped)
+  --- FAIL: TestGatewayRouteWritesNameTheModelField (0.01s)
+      gateway_test.go:65: magpie argv = "claude|provider/model|", want "claude|model|provider/model|"
+  FAIL
+  FAIL	fennec/internal/setup	0.010s
+  FAIL
+$ go test ./internal/setup -run TestGatewayRouteWritesNameTheModelField (clean)
+  ok  	fennec/internal/setup	0.011s

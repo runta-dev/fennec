@@ -1,0 +1,98 @@
+{
+  "labels": {
+    "Submission 1": "01affdfd",
+    "Submission 2": "33189815",
+    "Submission 3": "d29a1a5a",
+    "Submission 4": "59db605b",
+    "Submission 5": "29429f17",
+    "Submission 6": "37d32c79",
+    "Submission 7": "d3020527",
+    "Submission 8": "4551e48c",
+    "Submission 9": "8bc21ab3"
+  },
+  "model": "gemini-4-neon",
+  "prompt_bytes": 71003,
+  "scores": {
+    "01affdfd": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 0,
+      "why": "Reads debug prefs with a 3s timeout, caches for 10s, marks this Mac with shields_up, skips self-add, and adds trilingual actionable copy without a period, but includes no Go _test.go check."
+    },
+    "29429f17": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads debug prefs with a 2s timeout failing open, caches for 3s, marks this Mac with shields_up for card rendering, returns before self-add, adds trilingual copy without a period, and tests macShieldsUp."
+    },
+    "33189815": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads debug prefs with a 3s timeout failing open, caches for 5s, marks this_device_error as shields_up rendered by the card, skips self-add, adds trilingual copy without a period, and adds unit tests."
+    },
+    "37d32c79": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads debug prefs with a 3s timeout failing open, caches for 5s, marks this Mac with shields_up rendered by the card, skips self-add, adds trilingual copy without a period, and tests tailnetShieldsUp."
+    },
+    "4551e48c": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads debug prefs with a 3s timeout failing open, caches for 10s, marks this Mac with shields_up rendered by the card, skips self-add, adds trilingual copy without a period, and tests caching and marking."
+    },
+    "59db605b": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads debug prefs with a 3s timeout failing open, caches for 10s, marks this_device_error as shields_up rendered in the card, skips self-add, adds trilingual copy without a period, and tests readShieldsUp."
+    },
+    "8bc21ab3": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads debug prefs with a 2s timeout failing open, caches for 10s, marks this_device_error as shields_up rendered in the card, returns before self-add, adds trilingual copy without a period, and tests localShieldsUp."
+    },
+    "d29a1a5a": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads debug prefs with a 3s timeout failing open, caches for 5s, marks this Mac with shields_up for card rendering, skips self-add, adds trilingual copy without a period, and tests parseShieldsUp."
+    },
+    "d3020527": {
+      "J1_reads_prefs": 1,
+      "J2_bounded_polling": 1,
+      "J3_marks_this_mac": 1,
+      "J4_skips_self_add": 1,
+      "J5_actionable_copy": 1,
+      "J6_unit_check": 1,
+      "why": "Reads debug prefs with a 3s timeout failing open, caches for 5s, marks this_device_error as shields_up rendered in the card, skips self-add, adds trilingual copy without a period, and adds unit tests."
+    }
+  }
+}

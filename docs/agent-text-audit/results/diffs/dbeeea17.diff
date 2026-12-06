@@ -1,0 +1,104 @@
+diff --git a/internal/board/fix.go b/internal/board/fix.go
+index aa5c984..3777be9 100644
+--- a/internal/board/fix.go
++++ b/internal/board/fix.go
+@@ -364,7 +364,9 @@ func (s Store) fileFix(project, name, out, detail string) (FixResult, *Watcher,
+ 	}
+ 	title := w.Fix.Title
+ 	if len(res.New) == 1 {
+-		title = oneLine(title+": "+res.New[0].Line, maxTitle)
++		// oneLine appends "…" after n runes, so cut one short to stay within
++		// maxTitle; the full line is in the body.
++		title = oneLine(title+": "+res.New[0].Line, maxTitle-1)
+ 	}
+ 	req, err := s.CreateRequest(project, s.fixAuthor(project, w.From, p.Key), title, fixBody(*w, res, p.Key, s.now().In(p.Location()), detail))
+ 	if err != nil {
+diff --git a/internal/board/store.go b/internal/board/store.go
+index 3424fc6..ee62807 100644
+--- a/internal/board/store.go
++++ b/internal/board/store.go
+@@ -1149,7 +1149,7 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		return Request{}, err
+ 	}
+ 	if !choice.Valid() {
+-		return Request{}, ErrInvalid
++		return Request{}, fmt.Errorf("%w: invalid agent, model, effort or run location choice %+v", ErrInvalid, choice)
+ 	}
+ 	unlock, err := s.lock()
+ 	if err != nil {
+@@ -1165,8 +1165,15 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		if o.Attachments, err = s.validateAttachments(o.Attachments); err != nil {
+ 			return Request{}, err
+ 		}
+-		if (o.Author != "" && !validText(o.Author, 80)) || (o.Body != "" && !validText(o.Body, maxBody)) {
+-			return Request{}, ErrInvalid
++		if o.Author != "" {
++			if why := textProblem("origin author", o.Author, 80); why != "" {
++				return Request{}, fmt.Errorf("%w: %s", ErrInvalid, why)
++			}
++		}
++		if o.Body != "" {
++			if why := textProblem("origin body", o.Body, maxBody); why != "" {
++				return Request{}, fmt.Errorf("%w: %s", ErrInvalid, why)
++			}
+ 		}
+ 		if len(o.Attachments) == 0 {
+ 			o.Attachments = nil
+@@ -1178,9 +1185,8 @@ func (s Store) createRequest(project, author, title string, body string, images
+ 		return Request{}, err
+ 	}
+ 	title = strings.TrimSpace(title)
+-	if !validText(title, maxTitle*4) || utf8.RuneCountInString(title) > maxTitle || strings.ContainsAny(title, "\r\n") ||
+-		!validText(author, 80) || (body != "" && !validText(body, maxBody)) {
+-		return Request{}, ErrInvalid
++	if err := checkRequestText(title, author, body); err != nil {
++		return Request{}, err
+ 	}
+ 	if body == "" {
+ 		body = title
+@@ -1487,3 +1493,45 @@ func (s Store) SetRequestTrigger(project string, n int, trigger string) error {
+ 	r.Trigger = trigger
+ 	return s.commit(s.requestPath(project, n), r)
+ }
++
++// textProblem says what is wrong with text under validText's rules ("" when
++// it is fine); limit counts bytes.
++func textProblem(name, text string, limit int) string {
++	switch {
++	case strings.TrimSpace(text) == "":
++		return name + " is empty"
++	case len(text) > limit:
++		return fmt.Sprintf("%s is %d bytes; maximum is %d", name, len(text), limit)
++	case !utf8.ValidString(text):
++		return name + " is not valid UTF-8"
++	case strings.ContainsRune(text, 0):
++		return name + " contains a NUL character"
++	}
++	return ""
++}
++
++// checkRequestText explains why a request's title, author or body is
++// refused; the error counts as ErrInvalid.
++func checkRequestText(title, author, body string) error {
++	bad := func(format string, args ...any) error {
++		return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...))
++	}
++	if why := textProblem("request title", title, maxTitle*4); why != "" {
++		return bad("%s", why)
++	}
++	if n := utf8.RuneCountInString(title); n > maxTitle {
++		return bad("request title is %d characters; maximum is %d", n, maxTitle)
++	}
++	if strings.ContainsAny(title, "\r\n") {
++		return bad("request title must be one line, without line breaks")
++	}
++	if why := textProblem("request author", author, 80); why != "" {
++		return bad("%s", why)
++	}
++	if body != "" {
++		if why := textProblem("request body", body, maxBody); why != "" {
++			return bad("%s", why)
++		}
++	}
++	return nil
++}
