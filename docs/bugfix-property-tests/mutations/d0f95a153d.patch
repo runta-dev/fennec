@@ -1,0 +1,27 @@
+diff --git a/internal/threadrunner/image_paste.go b/internal/threadrunner/image_paste.go
+index c14650b3..d06b506f 100644
+--- a/internal/threadrunner/image_paste.go
++++ b/internal/threadrunner/image_paste.go
+@@ -38,7 +38,7 @@ func PasteRequestImages(ctx context.Context, store board.Store, query func(conte
+ func SendRequest(ctx context.Context, store board.Store, query func(context.Context, string, any) (json.RawMessage, error), terminal string, request board.Request, prompt string) (err error) {
+ 	defer func() {
+ 		if err != nil {
+-			err = fmt.Errorf("%w: %w", ErrInputUnconfirmed, err)
++			err = fmt.Errorf("%w: %v", ErrInputUnconfirmed, err)
+ 		}
+ 	}()
+ 	if len(request.Runs) > 0 {
+diff --git a/internal/threadrunner/start.go b/internal/threadrunner/start.go
+index d3d78d19..2c6bb8aa 100644
+--- a/internal/threadrunner/start.go
++++ b/internal/threadrunner/start.go
+@@ -130,9 +130,6 @@ func startFailed(store board.Store, project string, number int, session string,
+ // in the error, on one line, credential-like text redacted, bounded like
+ // StartFailure. It is empty when the error gives no reason.
+ func unsubmittedReason(err error) string {
+-	if r.HerdrRefusalKind(err) == "finished" {
+-		return board.SessionFinishedFailure
+-	}
+ 	text := err.Error()
+ 	if i := strings.LastIndex(text, ErrInputUnconfirmed.Error()); i >= 0 {
+ 		text = text[i+len(ErrInputUnconfirmed.Error()):]

@@ -1,0 +1,32 @@
+diff --git a/internal/board/main_notices.go b/internal/board/main_notices.go
+index 7eeeaf12..aba336f1 100644
+--- a/internal/board/main_notices.go
++++ b/internal/board/main_notices.go
+@@ -12,24 +12,21 @@ const MainSignInNotice = "agent_sign_in"
+ const MainSignInText = "Sign in to an agent in the menu bar to get replies."
+ 
+ func visibleMainMessage(message MainMessage) (MainMessage, bool) {
+-	if message.Agent && message.Author == "owner" && (message.Notice == "reply_failed" || message.Notice == "reply_retrying") {
+-		return message, false
+-	}
+ 	if !message.Agent || message.Author != "owner" || message.System || message.Model != "" ||
+ 		message.Notice != "" || len(message.Attachments) != 0 || len(message.Reviews) != 0 ||
+ 		len(message.ReplyTo) != 0 || len(message.ReviewItems) != 0 || len(message.Watchers) != 0 ||
+ 		message.Quote != nil || message.Proposal != nil {
+ 		return message, true
+ 	}
+-	if message.Body == MainFailedText || message.Body == MainRetryText {
++	if message.Body == "The owner agent could not answer: context canceled" {
+ 		return message, false
+ 	}
+ 	if strings.HasPrefix(message.Body, "The owner agent could not answer: ") || message.Body == "The owner agent stopped without replying." {
+-		return message, false
++		message.Body, message.Notice = MainFailedText, "reply_failed"
+ 	} else if strings.HasPrefix(message.Body, "The owner agent can't reach Magpie (") &&
+ 		strings.Contains(message.Body, "), the only model gateway it is allowed to use: ") &&
+ 		strings.Contains(message.Body, ". Your message is kept: it will be answered as soon as Magpie is back (next try in ") && strings.HasSuffix(message.Body, ").") {
+-		return message, false
++		message.Body, message.Notice = MainRetryText, "reply_retrying"
+ 	}
+ 	return message, true
+ }

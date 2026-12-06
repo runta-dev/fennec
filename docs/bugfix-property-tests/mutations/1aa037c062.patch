@@ -1,0 +1,14 @@
+diff --git a/internal/agents/owner/watch_linux.go b/internal/agents/owner/watch_linux.go
+index f17a3670..504cae9a 100644
+--- a/internal/agents/owner/watch_linux.go
++++ b/internal/agents/owner/watch_linux.go
+@@ -92,9 +92,6 @@ func parseEvents(buf []byte) []inotifyEvent {
+ 	for off := 0; off+unix.SizeofInotifyEvent <= len(buf); {
+ 		raw := (*unix.InotifyEvent)(unsafe.Pointer(&buf[off]))
+ 		start := off + unix.SizeofInotifyEvent
+-		if int(raw.Len) > len(buf)-start {
+-			break
+-		}
+ 		end := start + int(raw.Len)
+ 		evs = append(evs, inotifyEvent{
+ 			wd:   raw.Wd,

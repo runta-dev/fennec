@@ -1,0 +1,19 @@
+diff --git a/internal/wrapped/cards.go b/internal/wrapped/cards.go
+index 28a93c2b..48e83a53 100644
+--- a/internal/wrapped/cards.go
++++ b/internal/wrapped/cards.go
+@@ -520,10 +520,12 @@ func buildCards(r Report) []Card {
+ // otherwise it holds the notes plus a footnote for agents that returned none.
+ // Notes never appear on the persona card.
+ func notesCard(r Report) (Card, bool) {
++	c := Card{ID: "notes", Speaker: "crew", TemplateID: "notes_v2"}
+ 	if !r.AskAsked {
+-		return Card{}, false
++		c.Lines, c.Footnote = []string{"Your agents wrote you something nice. They'll keep it to themselves for now."}, "Run it again and let us ask your agents to read it."
++		c.Vars = map[string]any{"state": "declined"}
++		return c, true
+ 	}
+-	c := Card{ID: "notes", Speaker: "crew", TemplateID: "notes_v2"}
+ 	if len(r.AgentQuotes) == 0 {
+ 		c.Lines = []string{AllSkippedHeadline, AllSkippedSubline}
+ 		c.Footnote = SkipFootnote(r.AskSkipped)

@@ -1,0 +1,43 @@
+diff --git a/internal/wrapped/models_card.go b/internal/wrapped/models_card.go
+index 2608a674..195db001 100644
+--- a/internal/wrapped/models_card.go
++++ b/internal/wrapped/models_card.go
+@@ -495,28 +495,28 @@ func usedModels(a AgentModels) int {
+ 
+ // agentPersona is the by-agent headline and line. An agent is loyal when
+ // exactly one named model is used (>= modelUsedMin); otherwise they are
+-// an explorer. For multiple agents, All-Rounder requires more than half of
+-// counted agents to be explorers; otherwise, including exactly half, it is
+-// Matchmaker.
++// an explorer. Overall loyal means every counted agent is loyal.
+ func agentPersona(rows []AgentModels) (name, line string) {
+ 	if len(rows) == 0 {
+ 		return "", ""
+ 	}
+-	explorers := 0
++	loyal := true
+ 	for _, a := range rows {
+ 		if usedModels(a) != 1 {
+-			explorers++
++			loyal = false
++			break
+ 		}
+ 	}
++	one := len(rows) == 1
+ 	switch {
+-	case len(rows) == 1 && explorers == 0:
++	case one && loyal:
+ 		return PuristName, PuristLine
+-	case len(rows) == 1:
++	case one && !loyal:
+ 		return DeepDiverName, DeepDiverLine
+-	case explorers*2 > len(rows):
+-		return AllRounderName, AllRounderLine
+-	default:
++	case loyal:
+ 		return MatchmakerName, MatchmakerLine
++	default:
++		return AllRounderName, AllRounderLine
+ 	}
+ }
+ 

@@ -1,0 +1,13 @@
+diff --git a/internal/agents/owner/agenda.go b/internal/agents/owner/agenda.go
+index bdd90d04..a3448f1b 100644
+--- a/internal/agents/owner/agenda.go
++++ b/internal/agents/owner/agenda.go
+@@ -211,7 +211,7 @@ func (r Runner) agendaIfDue(project string, m *agendaMem, now time.Time) (time.T
+ 		}
+ 	}
+ 	reviewRevision := board.AgendaReviewRevision(text)
+-	firstReview := text != "" && a.Reviewed != reviewRevision && !strings.HasPrefix(a.ReviewRequested, board.AgendaReviewVersion)
++	firstReview := text != "" && a.Reviewed != reviewRevision && a.ReviewRequested == ""
+ 	reformat := oldFormat != "" && (firstReview || now.Sub(a.Reformat) >= reformatGap)
+ 	if reformat {
+ 		why = append(why, "agenda format")

@@ -1,0 +1,13 @@
+diff --git a/internal/wrapped/sources.go b/internal/wrapped/sources.go
+index 5c202715..52335779 100644
+--- a/internal/wrapped/sources.go
++++ b/internal/wrapped/sources.go
+@@ -428,7 +428,7 @@ func collectCodex(home string, inYear func(int64) bool) agentData {
+ 					return false
+ 				}
+ 				s := transcriptSession(file, inYear, skip)
+-				key := id
++				key := file
+ 				if key == "" {
+ 					key = file
+ 				}

@@ -1,0 +1,13 @@
+diff --git a/internal/wrapped/render/render.go b/internal/wrapped/render/render.go
+index 68b3b2e9..55f31a28 100644
+--- a/internal/wrapped/render/render.go
++++ b/internal/wrapped/render/render.go
+@@ -162,7 +162,7 @@ func zipExportName(year int) string {
+ 
+ func frameFor(v view, id, title string) frame {
+ 	f := frame{Fennec: v.Brand.Fennec, Year: v.Year, Num: v.Pos[id], ID: id, Title: title, Story: v.Story,
+-		Share: id == "persona" || v.ShareEvery, Caption: qrExportCaption && !v.Story, File: cardExportName(v.Year, v.Pos[id], id), ShareText: v.ShareText, Crew: v.Persona.Crew}
++		Share: id == "persona" || v.ShareEvery, Caption: qrExportCaption && !v.Story, File: fmt.Sprintf("wrapped-%d-%s.png", v.Year, id), ShareText: v.ShareText, Crew: v.Persona.Crew}
+ 	if id == "persona" && v.Persona.Secret {
+ 		f.Before = PersonaLabel
+ 	}

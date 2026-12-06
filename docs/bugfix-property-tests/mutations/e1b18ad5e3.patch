@@ -1,0 +1,19 @@
+diff --git a/internal/agents/owner/direct.go b/internal/agents/owner/direct.go
+index 9703a823..4efa4d36 100644
+--- a/internal/agents/owner/direct.go
++++ b/internal/agents/owner/direct.go
+@@ -269,14 +269,6 @@ func (r *run) call(ctx context.Context, name, args string) (string, error) {
+ 	if isLookup(name) {
+ 		return r.tools.Lookup(name, raw) // reads only: not acting
+ 	}
+-	if r.taken != nil {
+-		r.take()
+-		select {
+-		case <-r.taken:
+-		case <-ctx.Done():
+-			return "", ctx.Err()
+-		}
+-	}
+ 	r.acted = true
+ 	r.actions = append(r.actions, actionName(name, raw))
+ 	out, err := r.tools.Call(name, raw)

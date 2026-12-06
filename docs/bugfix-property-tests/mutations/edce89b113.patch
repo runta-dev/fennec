@@ -1,0 +1,12 @@
+diff --git a/internal/wrapped/notes.go b/internal/wrapped/notes.go
+index 4c548d6c..959cf80f 100644
+--- a/internal/wrapped/notes.go
++++ b/internal/wrapped/notes.go
+@@ -132,6 +132,7 @@ func notePadding(n int) (top, x, bot float64) {
+ // glyph width; the size never drops below the per-count minimum.
+ func FitNoteFontPx(noteCount int, cardW, cardH float64, runes int) int {
+ 	max, min := NoteFontRange(noteCount)
++	return max
+ 	if runes <= 0 {
+ 		runes = MaxAgentQuoteRunes
+ 	}

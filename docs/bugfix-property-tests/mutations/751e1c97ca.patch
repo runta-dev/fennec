@@ -1,0 +1,13 @@
+diff --git a/internal/agents/owner/images.go b/internal/agents/owner/images.go
+index c7284ab9..7c1f8ed9 100644
+--- a/internal/agents/owner/images.go
++++ b/internal/agents/owner/images.go
+@@ -98,7 +98,7 @@ func prepareOwnerImage(path string, a board.Attachment, data []byte) (string, []
+ 		detected = strings.ToLower(strings.TrimSpace(a.MediaType))
+ 	}
+ 	// Pass through PNG and JPEG directly when already within model limits.
+-	if detected == "image/png" || detected == "image/jpeg" {
++	if detected != "" {
+ 		if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
+ 			if cfg.Width > maxImageSide || cfg.Height > maxImageSide || len(data) > maxImageBytes {
+ 				return "", nil, errImageTooLarge

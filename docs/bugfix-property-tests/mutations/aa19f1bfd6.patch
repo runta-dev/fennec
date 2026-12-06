@@ -1,0 +1,13 @@
+diff --git a/internal/agents/owner/runner.go b/internal/agents/owner/runner.go
+index 91ca7b5a..9655f54a 100644
+--- a/internal/agents/owner/runner.go
++++ b/internal/agents/owner/runner.go
+@@ -660,7 +660,7 @@ func (r Runner) nextPrompt(project string, o *ownerSession, c board.MainChannel,
+ 	}
+ 	b.WriteString("\n# Board changes since your last turn\n\n")
+ 	b.WriteString(boardDelta(o.board, boardNow))
+-	r.writeTurnWith(&b, project, c, taken, o.needsYou, false)
++	r.writeTurnWith(&b, project, c, taken, o.needsYou, true)
+ 	return b.String()
+ }
+ 
