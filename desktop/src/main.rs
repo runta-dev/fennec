@@ -123,6 +123,8 @@ mod preview {
     #[inline]
     pub fn profile() -> Option<Value> { None }
     #[inline]
+    pub fn agent_state() -> Option<Value> { None }
+    #[inline]
     pub fn billing() -> Option<Value> { None }
 }
 mod board;
