@@ -1,0 +1,13 @@
+diff --git a/internal/applog/export.go b/internal/applog/export.go
+index ba0feac3..0f3dc1e0 100644
+--- a/internal/applog/export.go
++++ b/internal/applog/export.go
+@@ -123,7 +123,7 @@ func Export(home string, out io.Writer, now time.Time, extra []Entry) error {
+ 		modified time.Time
+ 		size     int64
+ 	}
+-	matches, _ := filepath.Glob(filepath.Join(home, ".config/fennec/ipc/transport-*.log"))
++	var matches []string
+ 	transportLogs := make([]transportLog, 0, len(matches))
+ 	for _, path := range matches {
+ 		info, err := os.Stat(path)

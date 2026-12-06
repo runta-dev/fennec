@@ -1,0 +1,20 @@
+diff --git a/internal/telemetry/trace.go b/internal/telemetry/trace.go
+index 6c26aef2..53e0f71e 100644
+--- a/internal/telemetry/trace.go
++++ b/internal/telemetry/trace.go
+@@ -119,7 +119,6 @@ type cloudState struct {
+ 
+ func Preferences() CloudPreferences {
+ 	global.mu.Lock()
+-	defer global.mu.Unlock()
+ 	home, user, env := global.opts.Home, global.user, global.env
+ 	if env == "" {
+ 		if global.opts.Env != "" {
+@@ -128,6 +127,7 @@ func Preferences() CloudPreferences {
+ 			env = settingsEnv(home)
+ 		}
+ 	}
++	global.mu.Unlock()
+ 	path := filepath.Join(home, ".config/fennec/telemetry-preference-id")
+ 	raw, _ := os.ReadFile(path)
+ 	source := strings.TrimSpace(string(raw))

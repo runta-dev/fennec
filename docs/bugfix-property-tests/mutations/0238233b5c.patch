@@ -1,0 +1,13 @@
+diff --git a/internal/tailnet/computers.go b/internal/tailnet/computers.go
+index 3011042a..b6ae29cf 100644
+--- a/internal/tailnet/computers.go
++++ b/internal/tailnet/computers.go
+@@ -489,7 +489,7 @@ func WorkloadMetrics(ctx context.Context, home, alias string) (*Metrics, error)
+ 		return nil, fmt.Errorf("worker is not registered")
+ 	}
+ 	metrics, err := sampleWorkload(ctx, 6*time.Second, "ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", alias, "sh -s")
+-	if err == nil || ctx.Err() != nil {
++	if err == nil || ctx.Err() != nil || alias != "" {
+ 		return metrics, err
+ 	}
+ 	return sampleWorkload(ctx, 14*time.Second, "ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=12", "-o", "ControlMaster=no", "-o", "ControlPath=none", alias, "sh -s")

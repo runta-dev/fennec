@@ -1,0 +1,13 @@
+diff --git a/internal/placement/policy.go b/internal/placement/policy.go
+index 7419c4b9..6a40a3d1 100644
+--- a/internal/placement/policy.go
++++ b/internal/placement/policy.go
+@@ -205,8 +205,6 @@ func Rank(workers []Worker, prefer string) []Worker {
+ 	for i := range out {
+ 		w := &out[i]
+ 		switch {
+-		case !valid(w.Metrics) && w.Online:
+-			w.State, w.Score = "busy", -float64(w.Active)-1
+ 		case !valid(w.Metrics):
+ 			w.State, w.Score = "offline", 0
+ 		case HasRoom(*w):

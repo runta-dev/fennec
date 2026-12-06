@@ -1,0 +1,13 @@
+diff --git a/internal/cpusched/builds_linux.go b/internal/cpusched/builds_linux.go
+index 01606c05..dd6804d7 100644
+--- a/internal/cpusched/builds_linux.go
++++ b/internal/cpusched/builds_linux.go
+@@ -220,7 +220,7 @@ func ensureBuildGroup(limits BuildLimits) error {
+ 		return nil
+ 	}
+ 	// "max" also clears a memory.high an earlier version set.
+-	for name, value := range map[string]string{"memory.high": "max", "memory.max": strconv.FormatInt(limits.Max, 10), "memory.swap.max": strconv.FormatInt(limits.Swap, 10)} {
++	for name, value := range map[string]string{"memory.high": strconv.FormatInt(limits.Max*3/4, 10), "memory.max": strconv.FormatInt(limits.Max, 10), "memory.swap.max": strconv.FormatInt(limits.Swap, 10)} {
+ 		if err := os.WriteFile(dir+"/"+name, []byte(value), 0644); err != nil {
+ 			return err
+ 		}

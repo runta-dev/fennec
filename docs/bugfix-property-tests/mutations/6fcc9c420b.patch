@@ -1,0 +1,15 @@
+diff --git a/internal/installation/install.go b/internal/installation/install.go
+index f38ade7e..1e9e82c7 100644
+--- a/internal/installation/install.go
++++ b/internal/installation/install.go
+@@ -314,8 +314,8 @@ func Prepare(ctx context.Context, source, destination string, replace bool, ops
+ 		if err := ops.PrepareServices(ctx, incoming); err != nil {
+ 			return nil, err
+ 		}
+-		if seal, err = resealVerified(ctx, incoming, base, seal, ops.Verify, "prepare services"); err != nil {
+-			return nil, err
++		if !seal.matches(incoming) {
++			return nil, ErrUnverifiedApplication
+ 		}
+ 	}
+ 	verifiedIncoming, err := os.Lstat(incoming)

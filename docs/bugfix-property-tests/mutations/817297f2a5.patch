@@ -1,0 +1,14 @@
+diff --git a/cmd/dev-build-batch/main.go b/cmd/dev-build-batch/main.go
+index 975df782..38510ba4 100644
+--- a/cmd/dev-build-batch/main.go
++++ b/cmd/dev-build-batch/main.go
+@@ -448,9 +448,6 @@ func (control *controller) run(ctx context.Context) error {
+ 				return recordErr
+ 			}
+ 		}
+-		if control.IdleExit > 0 && !control.idleSince.IsZero() && time.Since(control.idleSince) >= control.IdleExit {
+-			return control.event("idle_exit", map[string]any{"idle_ms": time.Since(control.idleSince).Milliseconds()})
+-		}
+ 		select {
+ 		case <-ctx.Done():
+ 			return ctx.Err()

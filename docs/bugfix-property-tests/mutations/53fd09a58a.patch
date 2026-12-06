@@ -1,0 +1,13 @@
+diff --git a/internal/cli/prepare_runtime.go b/internal/cli/prepare_runtime.go
+index bfbbb3c4..9bf98ac9 100644
+--- a/internal/cli/prepare_runtime.go
++++ b/internal/cli/prepare_runtime.go
+@@ -728,7 +728,7 @@ func artifactsDir(executable string) string {
+ 	}
+ 	standalone := filepath.Join(filepath.Dir(executable), "..", "share", "fennec")
+ 	if _, err := os.Stat(filepath.Join(standalone, "fennec-terminal-linux-amd64")); err == nil {
+-		return standalone
++		return bundle
+ 	}
+ 	return bundle
+ }

@@ -1,0 +1,18 @@
+diff --git a/internal/installation/install.go b/internal/installation/install.go
+index f38ade7e..dbff3cca 100644
+--- a/internal/installation/install.go
++++ b/internal/installation/install.go
+@@ -343,11 +343,9 @@ func (p *Prepared) Apply(ctx context.Context) (result Result, err error) {
+ 	}
+ 	// Gatekeeper metadata can land on the staged incoming.app between Prepare
+ 	// and Apply, for example from the background session prewarm.
+-	seal, err := resealVerified(ctx, p.incoming, p.base, p.seal, p.ops.Verify, "apply")
+-	if err != nil {
+-		return result, err
++	if !p.seal.matches(p.incoming) {
++		return result, ErrUnverifiedApplication
+ 	}
+-	p.seal = seal
+ 	destination, work, incoming, prior, exists, ops := p.destination, p.work, p.incoming, p.prior, p.exists, p.ops
+ 	backup := filepath.Join(work, "Fennec.app")
+ 	reopen := false

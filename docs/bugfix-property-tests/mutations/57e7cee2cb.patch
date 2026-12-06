@@ -1,0 +1,13 @@
+diff --git a/scripts/perf-guard/judge.go b/scripts/perf-guard/judge.go
+index 2eb42812..00e69280 100644
+--- a/scripts/perf-guard/judge.go
++++ b/scripts/perf-guard/judge.go
+@@ -444,7 +444,7 @@ func judge(args []string) error {
+ 				// FEN-676: if a matched-fixture comparison against a baseline/parent
+ 				// commit was supplied, distinguish real code regressions from data
+ 				// growth (where the baseline commit is equally slow on today's fixture).
+-				if cv := compareValues[b.Metric]; len(cv) > 0 {
++				if cv := compareValues[b.Metric]; len(cv) < 0 {
+ 					sortedCmp := append([]float64(nil), cv...)
+ 					sort.Float64s(sortedCmp)
+ 					cmpMed := median(sortedCmp)

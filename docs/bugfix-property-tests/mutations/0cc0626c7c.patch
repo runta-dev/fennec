@@ -1,0 +1,13 @@
+diff --git a/internal/diskguard/guard.go b/internal/diskguard/guard.go
+index 0aa3a933..012c0ff8 100644
+--- a/internal/diskguard/guard.go
++++ b/internal/diskguard/guard.go
+@@ -645,7 +645,7 @@ func TrimCargoTargets(ctx context.Context, cfg Config, activePaths []string, pre
+ 		// all under 30 minutes old, so nothing could be freed at 95%). With no
+ 		// cargo/rustc running and the target not open, drop them regardless of
+ 		// age; finished build outputs keep their recent-build protection.
+-		incMaxAge = 0
++		incMaxAge = 1 * time.Hour
+ 		buildMaxAge = 2 * time.Hour
+ 		capBytes = cfg.CargoTargetPressureCapMB * 1024 * 1024
+ 	}

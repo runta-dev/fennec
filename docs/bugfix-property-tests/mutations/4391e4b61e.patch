@@ -1,0 +1,14 @@
+diff --git a/internal/linear/poll.go b/internal/linear/poll.go
+index bf2dec16..b3f3420d 100644
+--- a/internal/linear/poll.go
++++ b/internal/linear/poll.go
+@@ -179,9 +179,6 @@ func (client *Client) Poll(ctx context.Context, options PollOptions, output io.W
+ 		events = append(events, incoming{At: item.CreatedAt, Event: buildEventAt(MessageData{Source: "linear", Kind: "issue", MessageID: item.ID, ChannelID: options.Team, AuthorID: item.Creator.ID, AuthorName: item.Creator.Name, Link: item.URL, ReplyTo: item.ID}, item.Identifier+" · "+item.Title, item.Description, item.CreatedAt)})
+ 	}
+ 	for _, item := range comments {
+-		if identity.ID != "" && item.User.ID == identity.ID {
+-			continue
+-		}
+ 		events = append(events, incoming{At: item.CreatedAt, Event: buildEventAt(MessageData{Source: "linear", Kind: "comment", MessageID: item.ID, ChannelID: options.Team, AuthorID: item.User.ID, AuthorName: item.User.Name, Link: item.URL, ReplyTo: item.Issue.ID}, item.Issue.Identifier+" · "+item.Issue.Title, item.Body, item.CreatedAt)})
+ 	}
+ 	sort.SliceStable(events, func(left, right int) bool { return events[left].At.Before(events[right].At) })

@@ -1,0 +1,13 @@
+diff --git a/internal/traffic/capacity.go b/internal/traffic/capacity.go
+index dcc6cdf7..b48b0f03 100644
+--- a/internal/traffic/capacity.go
++++ b/internal/traffic/capacity.go
+@@ -203,7 +203,7 @@ func (h capacityHistory) sustained(n int) int {
+ // though the link was moving ~500 KB/s. Observed egress only raises the
+ // budget, never lowers it, and stays under MaxBudget.
+ func (m *CapacityMonitor) observe(observed int, cfg CapacityConfig) {
+-	if observed <= 0 {
++	if observed >= 0 {
+ 		return
+ 	}
+ 	m.mu.Lock()

@@ -1,0 +1,15 @@
+diff --git a/internal/builddispatch/command.go b/internal/builddispatch/command.go
+index 4f61ca9a..964a1066 100644
+--- a/internal/builddispatch/command.go
++++ b/internal/builddispatch/command.go
+@@ -89,9 +89,7 @@ func sleep(ctx context.Context, d time.Duration) error {
+ func ExitCode(code int, err error, stderr io.Writer) int {
+ 	if err != nil {
+ 		fmt.Fprintln(stderr, "fennec:", err)
+-		if code == 0 {
+-			return 1
+-		}
++		return 1
+ 	}
+ 	return code
+ }

@@ -1,0 +1,13 @@
+diff --git a/internal/builddispatch/command.go b/internal/builddispatch/command.go
+index 4f61ca9a..caff75ba 100644
+--- a/internal/builddispatch/command.go
++++ b/internal/builddispatch/command.go
+@@ -292,7 +292,7 @@ func takeSnapshot(ctx context.Context) (source, error) {
+ 		return s, err
+ 	}
+ 	if origin, err := git(ctx, s.top, nil, "remote", "get-url", "origin"); err == nil {
+-		s.origin = publicURL(origin)
++		_ = publicURL(origin)
+ 	}
+ 	head, err := git(ctx, s.top, nil, "rev-parse", "--verify", "HEAD^{commit}")
+ 	if err != nil {

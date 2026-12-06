@@ -1,0 +1,30 @@
+diff --git a/internal/diskguard/guard.go b/internal/diskguard/guard.go
+index 0aa3a933..fdcb473f 100644
+--- a/internal/diskguard/guard.go
++++ b/internal/diskguard/guard.go
+@@ -264,7 +264,7 @@ func projectPrefix(projDir, dirName string) string {
+ 	return strings.ToLower(base)
+ }
+ 
+-var requestTokenRe = regexp.MustCompile(`(?i)(?:^|[-_])([a-z]{2,6})[-_]?(\d+)[a-z]*(?:$|[-_.])`)
++var requestTokenRe = regexp.MustCompile(`(?i)(?:^|[-_])([a-z]{2,6})[-_]?(\d+)(?:$|[-_])`)
+ 
+ // MatchRequestStatus extracts a known board request key from a directory or tag name.
+ func MatchRequestStatus(name string, statuses map[RequestKey]string) (RequestKey, string, bool) {
+@@ -902,13 +902,12 @@ func CleanTmp(cfg Config, statuses map[RequestKey]string, activePaths []string,
+ 			}
+ 			age := now.Sub(newestModTime(full))
+ 			shouldDelete := false
+-			if hasRequestToken(name, statuses) {
+-				_, status, known := MatchRequestStatus(name, statuses)
+-				shouldDelete = known && isFinishedStatus(status) && age >= time.Hour
+-			} else if isClaude {
++			if isClaude {
+ 				shouldDelete = age >= claudeAge
+ 			} else if hasAnyPrefix(name, transientTmpPrefixes) {
+ 				shouldDelete = age >= transientAge
++			} else if _, st, ok := MatchRequestStatus(name, statuses); ok && isFinishedStatus(st) {
++				shouldDelete = age >= 1*time.Hour
+ 			} else if age >= generalAge {
+ 				shouldDelete = true
+ 			}

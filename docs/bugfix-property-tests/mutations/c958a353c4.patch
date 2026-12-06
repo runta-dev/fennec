@@ -1,0 +1,16 @@
+diff --git a/internal/relayreport/report.go b/internal/relayreport/report.go
+index 12404ab3..262ce045 100644
+--- a/internal/relayreport/report.go
++++ b/internal/relayreport/report.go
+@@ -143,9 +143,10 @@ func Command(args []string, output io.Writer) error {
+ 		occurrences := map[string]int{}
+ 		err = scanFile(path, func(line string) error {
+ 			occurrences[line]++
+-			if occurrences[line] <= seen[line] {
++			if seen[line] > 0 {
+ 				return nil
+ 			}
++			seen[line] = 1
+ 			if index := strings.Index(line, samplePrefix); index >= 0 {
+ 				var entry sample
+ 				if err := json.Unmarshal([]byte(line[index+len(samplePrefix):]), &entry); err != nil {

@@ -1,0 +1,22 @@
+diff --git a/internal/tailnet/status.go b/internal/tailnet/status.go
+index 01625bdc..91ac6abc 100644
+--- a/internal/tailnet/status.go
++++ b/internal/tailnet/status.go
+@@ -73,8 +73,6 @@ func readStatus(ctx context.Context, home string, probe, wait bool) Status {
+ 		}
+ 	}
+ 	if current.active() && status.State != "running" {
+-		// A sign-in is under way: an error from before it started is stale.
+-		status.Error, status.Detail = "", ""
+ 		switch current.Stage {
+ 		case "installing":
+ 			status.State = "installing"
+@@ -82,7 +80,7 @@ func readStatus(ctx context.Context, home string, probe, wait bool) Status {
+ 			status.State = "starting"
+ 		default:
+ 			// Until the login URL arrives, tailscaled already says NeedsLogin.
+-			if status.State == "stopped" || status.State == "needs_login" && status.AuthURL == "" {
++			if status.State == "stopped" || status.State == "needs_login" && status.AuthURL == "" && status.Error == "" {
+ 				status.State = "starting"
+ 			}
+ 		}
