@@ -84,6 +84,17 @@ pub(in crate::app) fn parse_agent_readiness(state: &Value) -> AgentReadiness {
     AgentReadiness::ReadyOrUnknown
 }
 
+/// FEN-1065: the Mac can't reach the cloud computer right now (`offline`,
+/// `unreachable`, or the `connecting` a dropped link reads as). Readiness
+/// then says nothing new, so the caller keeps what it last knew instead of
+/// trading the sign-in hint for typing dots for the whole outage.
+pub(in crate::app) fn runtime_unreachable(state: &Value) -> bool {
+    matches!(
+        state["runtime"]["stage"].as_str().unwrap_or(""),
+        "offline" | "unreachable" | "connecting" | "reconnecting"
+    )
+}
+
 fn parse_routes(raw: &Value) -> Vec<(String, String)> {
     let parsed: Option<Value> = match raw {
         Value::String(text) if !text.trim().is_empty() => serde_json::from_str(text).ok(),
@@ -157,6 +168,16 @@ mod tests {
             "services": {"active": [], "selection_known": true}
         });
         assert_eq!(parse_agent_readiness(&signed_out), AgentReadiness::ReadyOrUnknown);
+    }
+
+    #[test]
+    fn offline_runtime_is_unreachable() {
+        for stage in ["offline", "unreachable", "connecting", "reconnecting"] {
+            assert!(runtime_unreachable(&json!({"runtime": {"stage": stage}})), "{stage}");
+        }
+        for stage in ["ready", "agents_installed", "allocating", ""] {
+            assert!(!runtime_unreachable(&json!({"runtime": {"stage": stage}})), "{stage}");
+        }
     }
 
     #[test]

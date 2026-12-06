@@ -1205,9 +1205,13 @@ impl FennecWindow {
                 return;
             };
             let next = readiness::parse_agent_readiness(&state);
+            let unreachable = readiness::runtime_unreachable(&state);
             let schedule_recheck = this
                 .update(cx, |this, cx| {
-                    if this.main.agent_readiness != next {
+                    // FEN-1065: offline says nothing about agents; keep a known
+                    // sign-in / model hint rather than showing typing dots.
+                    let keep = unreachable && this.main.agent_readiness.is_blocked();
+                    if !keep && this.main.agent_readiness != next {
                         this.main.agent_readiness = next.clone();
                         cx.notify();
                     }
