@@ -473,14 +473,6 @@ fn form_label(form: &board::MessageForm) -> String {
             "done" => return t("form_done"), "cannot" => return t("form_ignored"),
             "approve" => return t("proposal_approved"), "decline" => return t("decision_declined"), _ => {}
         }
-        if form.fields.len() == 1 && form.fields[0].kind == "single" {
-            let field = &form.fields[0];
-            if let Some(pick) = response.values.get(&field.id).and_then(|value| value.picks.first()) {
-                if let Some(index) = field.options.iter().position(|option| &option.id == pick) {
-                    return t("form_selected").replace("{choice}", &((b'A' + index as u8) as char).to_string());
-                }
-            }
-        }
     }
     t("form_submitted")
 }

@@ -6,6 +6,17 @@ use std::io::{Cursor, Write};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+struct AttachmentNameTip(String);
+
+impl Render for AttachmentNameTip {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().px(px(8.0)).py(px(4.0)).max_w(px(480.0))
+            .rounded(px(6.0)).border_1().border_color(c("f_line"))
+            .bg(c("f_card")).text_size(px(13.0)).text_color(c("f_text"))
+            .child(self.0.clone())
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Drafts {
     pub by_project: HashMap<String, Vec<board::Attachment>>,
@@ -640,6 +651,7 @@ fn import_image(mut bytes: Vec<u8>, name: Option<String>) -> anyhow::Result<boar
         anyhow::bail!("clipboard image is too large");
     }
     let format = image::guess_format(&bytes).ok();
+    let name = name.or_else(|| format.map(|format| format!("image.{}", format.extensions_str()[0])));
     if let Some(format @ (image::ImageFormat::Tiff | image::ImageFormat::Bmp)) = format {
         let (w, h) =
             image::ImageReader::with_format(Cursor::new(&bytes), format).into_dimensions()?;
@@ -1067,7 +1079,7 @@ impl FennecWindow {
                     h_flex()
                         .gap(px(8.0))
                         .flex_wrap()
-                        .items_end()
+                        .items_start()
                         .children(attachments.iter().cloned().map(|attachment| {
                             let project = project.to_owned();
                             let remove = attachment.id.clone();
@@ -1111,15 +1123,15 @@ impl FennecWindow {
                                 image_index += 1;
                                 let ids = image_ids.clone();
                                 let (width, height) = (80.0, 80.0);
-                                let display_name = truncate_middle_filename(
-                                    attachment_display_name(&attachment),
-                                    image_name_max_units(width),
-                                );
+                                let display_name = attachment_display_name(&attachment).to_owned();
+                                let name_width = (str_display_units(&display_name) as f32 * 6.8 + 4.0).clamp(width, 320.0);
+                                let full_name = display_name.clone();
                                 let tile_selector = format!("draft-image-{}", attachment.id);
                                 let name_selector = format!("draft-image-name-{}", attachment.id);
                                 v_flex()
-                                    .w(px(width))
-                                    .flex_none()
+                                    .w(px(name_width))
+                                    .max_w_full()
+                                    .min_w_0()
                                     .gap(px(4.0))
                                     .child(
                                         div()
@@ -1159,14 +1171,17 @@ impl FennecWindow {
                                     )
                                     .child(
                                         div()
+                                            .id(SharedString::from(format!("draft-image-name-{}", attachment.id)))
                                             .debug_selector(move || name_selector.clone())
-                                            .w(px(width))
+                                            .w_full()
                                             .px(px(2.0))
                                             .text_size(px(11.5))
                                             .line_height(px(15.0))
                                             .text_color(c("f_muted"))
                                             .whitespace_nowrap()
                                             .truncate()
+                                            .text_ellipsis_middle()
+                                            .tooltip(move |_, cx| cx.new(|_| AttachmentNameTip(full_name.clone())).into())
                                             .child(display_name),
                                     )
                                     .into_any_element()
@@ -1177,7 +1192,8 @@ impl FennecWindow {
                                 let name_selector = format!("draft-file-name-{}", attachment.id);
                                 let size_selector = format!("draft-file-size-{}", attachment.id);
                                 let kind = file_format_kind(&attachment.media_type, &attachment.name);
-                                let display_name = truncate_middle_filename(&attachment.name, 26);
+                                let display_name = attachment.name.clone();
+                                let full_name = display_name.clone();
                                 let size_label = attachment.display_size();
                                 h_flex()
                                     .id(SharedString::from(format!("draft-file-{}", attachment.id)))
@@ -1185,9 +1201,9 @@ impl FennecWindow {
                                     .group("request-attachment")
                                     .relative()
                                     .h(px(56.0))
-                                    .min_w(px(190.0))
-                                    .max_w(px(268.0))
-                                    .flex_none()
+                                    .w(px((str_display_units(&display_name) as f32 * 7.5 + 76.0).clamp(190.0, 400.0)))
+                                    .max_w_full()
+                                    .min_w_0()
                                     .items_center()
                                     .gap(px(10.0))
                                     .px(px(10.0))
@@ -1196,6 +1212,7 @@ impl FennecWindow {
                                     .border_1()
                                     .border_color(c("f_line"))
                                     .cursor_pointer()
+                                    .tooltip(move |_, cx| cx.new(|_| AttachmentNameTip(full_name.clone())).into())
                                     .hover(|s| s.border_color(c("f_field")))
                                     .active(|s| s.opacity(ui::PRESS_OPACITY))
                                     .on_mouse_down(MouseButton::Left, |_, _, cx| {
@@ -1218,6 +1235,7 @@ impl FennecWindow {
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .text_color(c("f_text"))
                                                     .truncate()
+                                                    .text_ellipsis_middle()
                                                     .child(display_name),
                                             )
                                             .child(
@@ -1272,15 +1290,15 @@ impl FennecWindow {
                             if !is_image {
                                 let name = file_name.unwrap_or_else(|| "file".to_owned());
                                 let kind = file_format_kind("", &name);
-                                let display_name = truncate_middle_filename(&name, 26);
+                                let display_name = name.clone();
                                 h_flex()
                                     .id(SharedString::from(format!("pending-file-{token}")))
                                     .group("request-attachment")
                                     .relative()
                                     .h(px(56.0))
-                                    .min_w(px(190.0))
-                                    .max_w(px(268.0))
-                                    .flex_none()
+                                    .w(px((str_display_units(&display_name) as f32 * 7.5 + 76.0).clamp(190.0, 400.0)))
+                                    .max_w_full()
+                                    .min_w_0()
                                     .items_center()
                                     .gap(px(10.0))
                                     .px(px(10.0))
@@ -1289,6 +1307,7 @@ impl FennecWindow {
                                     .border_1()
                                     .border_color(c("f_line"))
                                     .opacity(0.75)
+                                    .tooltip(move |_, cx| cx.new(|_| AttachmentNameTip(name.clone())).into())
                                     .child(file_format_thumb(kind, None))
                                     .child(
                                         v_flex()
@@ -1301,6 +1320,7 @@ impl FennecWindow {
                                                     .font_weight(FontWeight::MEDIUM)
                                                     .text_color(c("f_text"))
                                                     .truncate()
+                                                    .text_ellipsis_middle()
                                                     .child(display_name),
                                             )
                                             .child(
@@ -1319,10 +1339,9 @@ impl FennecWindow {
                                     .as_deref()
                                     .filter(|s| !s.trim().is_empty())
                                     .unwrap_or("image.png");
-                                let display_name = truncate_middle_filename(
-                                    raw_name,
-                                    image_name_max_units(side),
-                                );
+                                let display_name = raw_name.to_owned();
+                                let name_width = (str_display_units(raw_name) as f32 * 6.8 + 4.0).clamp(side, 320.0);
+                                let full_name = display_name.clone();
                                 let body = match preview {
                                     Some(preview) => img(preview)
                                         .w(px(side))
@@ -1333,8 +1352,9 @@ impl FennecWindow {
                                     None => div().size(px(side)).into_any_element(),
                                 };
                                 v_flex()
-                                    .w(px(side))
-                                    .flex_none()
+                                    .w(px(name_width))
+                                    .max_w_full()
+                                    .min_w_0()
                                     .gap(px(4.0))
                                     .child(
                                         div()
@@ -1358,13 +1378,16 @@ impl FennecWindow {
                                     )
                                     .child(
                                         div()
-                                            .w(px(side))
+                                            .id(SharedString::from(format!("pending-image-name-{token}")))
+                                            .w_full()
                                             .px(px(2.0))
                                             .text_size(px(11.5))
                                             .line_height(px(15.0))
                                             .text_color(c("f_muted"))
                                             .whitespace_nowrap()
                                             .truncate()
+                                            .text_ellipsis_middle()
+                                            .tooltip(move |_, cx| cx.new(|_| AttachmentNameTip(full_name.clone())).into())
                                             .child(display_name),
                                     )
                                     .into_any_element()
