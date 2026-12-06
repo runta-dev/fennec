@@ -2148,12 +2148,14 @@ mod tests {
             assert_eq!(name.size.width, thumb.size.width);
         }
 
-        // Composer draft image keeps 80x80 size with filename below it.
+        // Composer draft image keeps 80x80 size with filename below it; the
+        // name may use more width than the tile, up to 320px (FEN-1083).
         let draft_thumb = cx.debug_bounds("draft-image-draftimg1").unwrap();
         let draft_name = cx.debug_bounds("draft-image-name-draftimg1").unwrap();
         assert_eq!(draft_thumb.size.width, px(80.0));
         assert_eq!(draft_thumb.size.height, px(80.0));
         assert!(draft_name.top() >= draft_thumb.bottom());
-        assert_eq!(draft_name.size.width, draft_thumb.size.width);
+        assert!(draft_name.size.width > draft_thumb.size.width, "composer-shot.png is wider than the tile");
+        assert!(draft_name.size.width <= px(320.0));
     }
 }

@@ -58,13 +58,26 @@ impl FennecWindow {
     /// else to the project's message box (or the window root outside a
     /// project, preserving FEN-1066 `cf1a329d`).
     pub(super) fn restore_modal_focus(
-        &self,
+        &mut self,
         opener: Option<FocusHandle>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.opener_fallback = None;
         if let Some(handle) = opener.filter(|h| self.focus.contains(h, window)) {
             handle.focus(window, cx);
+            // FEN-1102: the last frame can still hold an opener the next one
+            // no longer draws (the channel behind a thread isn't redrawn while
+            // it is open); focus then goes nowhere, so fall back as if the
+            // opener were gone. Only for that next frame or so.
+            let lost = cx.on_focus_lost(window, |this, window, cx| {
+                if let Some((_, armed)) = this.opener_fallback.take() {
+                    if armed.elapsed() < std::time::Duration::from_secs(1) {
+                        this.restore_modal_focus(None, window, cx);
+                    }
+                }
+            });
+            self.opener_fallback = Some((lost, std::time::Instant::now()));
         } else if let Some(Route::Project(_)) = self.route {
             self.main.input.read(cx).focus_handle(cx).focus(window, cx);
         } else {
@@ -121,7 +134,8 @@ impl FennecWindow {
     /// project's message box.
     pub(super) fn escape_stop(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let on_stop = window.focused(cx).is_some_and(|f| f.tab_index >= ui::tab_tier::CHANNEL);
-        if !on_stop || !matches!(self.route, Some(Route::Project(_))) || self.covers_panes() {
+        // FEN-1102: a dialog still fading out (160 ms after ⌘W) doesn't hold Esc.
+        if !on_stop || !matches!(self.route, Some(Route::Project(_))) || self.overlay_live() {
             return false;
         }
         self.main.input.read(cx).focus_handle(cx).focus(window, cx);

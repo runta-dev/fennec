@@ -129,10 +129,11 @@ func TestShowWatcherCapsLongOutputLog(t *testing.T) {
 	}
 }
 
+// FEN-1045 lowered the default from 55k to 40k tokens.
 func TestDefaultMaxContextCurbsRunawayReuse(t *testing.T) {
 	var cfg ReuseConfig
-	if got := cfg.maxContext(); got != 55_000 {
-		t.Fatalf("default maxContext = %d, want 55000", got)
+	if got := cfg.maxContext(); got != 40_000 {
+		t.Fatalf("default maxContext = %d, want 40000", got)
 	}
 }
 

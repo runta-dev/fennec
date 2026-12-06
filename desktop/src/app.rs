@@ -267,6 +267,9 @@ pub struct FennecWindow {
     context_menu: Option<context_menu::ContextMenu>,
     /// Dialogs and menus fading out after they closed (FEN-372).
     leaving: Vec<leaving::Leaving>,
+    /// FEN-1102: armed when focus goes back to a dialog's opener; if the
+    /// next frame no longer draws it, focus falls back instead of going nowhere.
+    opener_fallback: Option<(Subscription, std::time::Instant)>,
     new_project: Option<NewProject>,
     /// A session asked for and not yet listed: shown once it appears.
     starting: Option<String>,
@@ -489,6 +492,7 @@ impl FennecWindow {
             me: std::env::var("USER").unwrap_or_else(|_| "me".into()),
             context_menu: None,
             leaving: Vec::new(),
+            opener_fallback: None,
             new_project: None,
             starting: None,
             rail_agents: None,

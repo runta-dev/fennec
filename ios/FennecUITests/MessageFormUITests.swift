@@ -39,7 +39,8 @@ final class MessageFormUITests: XCTestCase {
                     XCTAssertFalse(send.exists)
                     option.tap()
                 }
-                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", kind == "multi" ? "Submitted" : "Selected")).firstMatch.waitForExistence(timeout: 5))
+                // A direct single choice settles as Submitted too, not "Selected B" (FEN-1083).
+                XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Submitted")).firstMatch.waitForExistence(timeout: 5))
                 app.terminate()
             }
         }

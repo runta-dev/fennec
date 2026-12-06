@@ -6,17 +6,20 @@ import XCTest
 final class ProjectsUITests: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
-    func testZCodeCanCreateARequest() {
+    /// The + menu offers only the agents you already have sessions with
+    /// (8b9b6e71): the preview has Kimi Code sessions but none with ZCode.
+    func testPlusMenuOffersAgentsWithSessions() {
         let app = launch()
         XCTAssertTrue(app.buttons["new-request"].waitForExistence(timeout: 10))
         app.buttons["new-request"].tap()
-        let agent = app.buttons["new-request-agent-zcode"]
+        let agent = app.buttons["new-request-agent-kimiCode"]
         XCTAssertTrue(agent.waitForExistence(timeout: 5))
-        shot(app, "zcode-agent-picker")
+        XCTAssertFalse(app.buttons["new-request-agent-zcode"].exists, "ZCode has no session")
+        shot(app, "agents-with-sessions-picker")
         agent.tap()
         XCTAssertTrue(app.buttons["send-request"].waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["ZCode"].firstMatch.exists)
-        shot(app, "zcode-new-request")
+        XCTAssertTrue(app.staticTexts["Kimi Code"].firstMatch.exists)
+        shot(app, "kimi-new-request")
     }
 
     /// FEN-764: a failing board keeps the skeleton while it is read again,

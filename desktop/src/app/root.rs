@@ -83,6 +83,17 @@ impl FennecWindow {
             || self.context_menu.is_some()
     }
 
+    /// A menu, dialog or modal open now; unlike `covers_panes`, not one
+    /// still fading out (FEN-1102).
+    pub(super) fn overlay_live(&self) -> bool {
+        self.prefix
+            || self.new_project.is_some()
+            || self.session_modal.is_some()
+            || self.archive.is_some()
+            || self.image_viewer.is_some()
+            || self.context_menu.is_some()
+    }
+
     pub(super) fn covers_inline_computers(&self) -> bool {
         self.prefix
             || self.leaving.iter().any(|leaving| leaving.covers_inline_computers())
