@@ -2,6 +2,7 @@
 import CryptoKit
 import Foundation
 import FennecCore
+import os
 import QuartzCore
 import SwiftUI
 
@@ -819,6 +820,8 @@ enum PerfLaunchConfig {
 
     @MainActor
     static func makeBoard() -> PerfFixtureBoard {
+        PerfLaunchMarks.mark("fixture_load_start")
+        defer { PerfLaunchMarks.mark("fixture_load_done") }
         if let path = fixturePath, !path.isEmpty, let loaded = PerfFixtureBoard.load(fromFile: path) {
             return loaded
         }
@@ -881,6 +884,36 @@ enum PerfBuild {
     static func markAppInit() {
         guard PerfLaunchConfig.enabled, appInit == nil else { return }
         appInit = Date().timeIntervalSince1970
+        PerfLaunchMarks.mark("app_init")
+    }
+}
+
+/// Named launch steps for the cold-start breakdown (FEN-1097): wall-clock
+/// times written into home-ready.json and os_signpost events (Points of
+/// Interest) for Instruments. Only the first occurrence of each name counts.
+enum PerfLaunchMarks {
+    private static let enabled = PerfLaunchConfig.enabled
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var marks: [String: Double] = [:]
+    nonisolated(unsafe) private static var closed = false
+    private static let log = OSLog(subsystem: "com.runta.fennec.ios", category: .pointsOfInterest)
+
+    static func mark(_ name: StaticString) {
+        guard enabled else { return }
+        let now = Date().timeIntervalSince1970
+        os_signpost(.event, log: log, name: name)
+        let key = "\(name)"
+        lock.lock()
+        if !closed, marks[key] == nil { marks[key] = now }
+        lock.unlock()
+    }
+
+    /// The marks so far; later marks are ignored (warm starts, refreshes).
+    static func close() -> [String: Double] {
+        lock.lock()
+        defer { lock.unlock() }
+        closed = true
+        return marks
     }
 }
 
@@ -893,6 +926,7 @@ final class PerfHomeReadyProbe: NSObject {
 
     func start() {
         guard PerfLaunchConfig.enabled, !recorded, link == nil else { return }
+        PerfLaunchMarks.mark("home_ready_flag")
         let displayLink = CADisplayLink(target: self, selector: #selector(frame))
         link = displayLink
         CATransaction.flush()
@@ -901,6 +935,7 @@ final class PerfHomeReadyProbe: NSObject {
 
     @objc private func frame() {
         frames += 1
+        if frames == 1 { PerfLaunchMarks.mark("home_frame_1") }
         guard frames >= 2 else { return }
         link?.invalidate()
         link = nil
@@ -914,6 +949,8 @@ final class PerfHomeReadyProbe: NSObject {
         var report: [String: Any] = ["pid": getpid(), "process_start": started, "home_ready": ready,
                                      "duration_ms": (ready - started) * 1000, "build": PerfBuild.name]
         if let appInit = PerfBuild.appInit { report["app_init"] = appInit }
+        PerfLaunchMarks.mark("home_frame_2")
+        report["marks"] = PerfLaunchMarks.close()
         if let data = try? JSONSerialization.data(withJSONObject: report) {
             try? data.write(to: URL(fileURLWithPath: "/tmp/fennec-ios-perf/home-ready.json"), options: .atomic)
         }

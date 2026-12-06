@@ -225,6 +225,9 @@ struct ProjectsView: View {
             .projectActionAlert()
         }
         .tint(Theme.fg)
+        #if DEBUG || PERF_BENCHMARK
+        .onAppear { PerfLaunchMarks.mark("home_appear") }
+        #endif
     }
 
     // MARK: New request (33)

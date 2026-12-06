@@ -453,7 +453,9 @@ private final class BoardDateParser: @unchecked Sendable {
         return lock.withLock { state in
             if let cached = state.cache[text] { return cached }
             let parsed: Date?
-            if let date = state.plain.date(from: text) {
+            if let date = fastBoardDate(text) {
+                parsed = date
+            } else if let date = state.plain.date(from: text) {
                 parsed = date
             } else if let dot = text.firstIndex(of: "."),
                       let end = text[dot...].firstIndex(where: { $0 == "Z" || $0 == "+" || $0 == "-" }) {
@@ -469,6 +471,68 @@ private final class BoardDateParser: @unchecked Sendable {
             }
             return parsed
         }
+    }
+}
+
+/// The board's own timestamps, `2026-12-07T01:59:00Z` or with a fraction and
+/// a `+08:00` offset, read without ICU (FEN-1097). ICU's ISO 8601 parse took
+/// about 0.1 ms per string on the main thread, around 90 ms of a cold start
+/// that sorts a few hundred requests. The result is the same Date the ICU path
+/// gives (fraction cut to milliseconds, as there); anything else returns nil
+/// and goes to that path: other shapes, leap seconds, years before 1970.
+private func fastBoardDate(_ text: String) -> Date? {
+    var text = text
+    return text.withUTF8 { b -> Date? in
+        let n = b.count
+        guard n >= 20, b[4] == 0x2D, b[7] == 0x2D, b[10] == 0x54, b[13] == 0x3A, b[16] == 0x3A else { return nil }
+        func number(_ at: Int, _ length: Int) -> Int? {
+            var value = 0
+            for i in at..<(at + length) {
+                let digit = Int(b[i]) - 0x30
+                guard digit >= 0, digit <= 9 else { return nil }
+                value = value * 10 + digit
+            }
+            return value
+        }
+        guard let year = number(0, 4), let month = number(5, 2), let day = number(8, 2),
+              let hour = number(11, 2), let minute = number(14, 2), let second = number(17, 2),
+              (1970...9999).contains(year), (1...12).contains(month), hour < 24, minute < 60, second < 60 else { return nil }
+        let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
+        let monthDays = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+        guard day >= 1, day <= monthDays else { return nil }
+        var i = 19
+        var millis = 0
+        if b[i] == 0x2E {
+            i += 1
+            let start = i
+            while i < n, b[i] >= 0x30, b[i] <= 0x39 {
+                if i - start < 3 { millis = millis * 10 + Int(b[i] - 0x30) }
+                i += 1
+            }
+            guard i > start else { return nil }
+            for _ in min(i - start, 3)..<3 { millis *= 10 }
+        }
+        guard i < n else { return nil }
+        var offset = 0
+        if b[i] == 0x5A {
+            guard i + 1 == n else { return nil }
+        } else if b[i] == 0x2B || b[i] == 0x2D {
+            guard i + 6 == n, b[i + 3] == 0x3A, let hours = number(i + 1, 2), let minutes = number(i + 4, 2),
+                  hours < 24, minutes < 60 else { return nil }
+            offset = (hours * 60 + minutes) * 60 * (b[i] == 0x2D ? -1 : 1)
+        } else {
+            return nil
+        }
+        // Days since 1970-01-01 in the proleptic Gregorian calendar (H. Hinnant's days_from_civil).
+        let y = month <= 2 ? year - 1 : year
+        let era = y / 400
+        let yearOfEra = y - era * 400
+        let dayOfYear = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1
+        let dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear
+        let days = era * 146_097 + dayOfEra - 719_468
+        let ms = ((days * 86_400 + hour * 3_600 + minute * 60 + second - offset) * 1_000) + millis
+        // As CFDateFormatter converts ICU's milliseconds.
+        return Date(timeIntervalSinceReferenceDate: Double(ms) / 1_000.0 - 978_307_200.0)
     }
 }
 

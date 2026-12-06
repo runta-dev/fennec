@@ -384,12 +384,21 @@ final class ProjectStore {
             if requestsOnly {
                 if let guess { try await loadRequests(guess) }
             } else {
+                #if DEBUG || PERF_BENCHMARK
+                PerfLaunchMarks.mark("board_read_start")
+                #endif
                 async let projectList = loadProjectList()
                 async let early = withDeadline(Self.readDeadline) { try await self.readRequests(guess) }
                 let (projectsRead, page) = try await (projectList, early)
+                #if DEBUG || PERF_BENCHMARK
+                PerfLaunchMarks.mark("board_read_done")
+                #endif
                 applyProjects(projectsRead)
                 loaded = true
                 if let guess, let page { applyRequestPage(guess, page) }
+                #if DEBUG || PERF_BENCHMARK
+                PerfLaunchMarks.mark("board_applied")
+                #endif
                 if let id = selected?.id, id != guess, selectedID == selection {
                     try await loadRequests(id)
                 }
@@ -398,6 +407,9 @@ final class ProjectStore {
             unavailable = false
             lastSync = .now
             saveCache()
+            #if DEBUG || PERF_BENCHMARK
+            PerfLaunchMarks.mark("board_cache_saved")
+            #endif
             if selected?.id == guess, projectSwitchSpan?.started == switchStarted {
                 Telemetry.shared.finish(projectSwitchSpan)
                 projectSwitchSpan = nil

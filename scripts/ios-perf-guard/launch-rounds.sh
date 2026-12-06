@@ -126,3 +126,20 @@ def med(v):
     v = sorted(v); n = len(v); return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
 print(json.dumps({k: {"n": len(v), "median": round(med(v), 2), "p95": round(pct(v, 0.95), 2), "worst": round(max(v), 2)} for k, v in sorted(pool.items())}, indent=1))
 EOF
+
+echo "== release launch steps, median ms after the launch was dispatched (FEN-1097)"
+python3 - "$out" <<'EOF2'
+import glob, os, re, sys
+steps = {}
+for path in sorted(glob.glob(os.path.join(sys.argv[1], "launch-Release-*.log"))):
+    for line in open(path, errors="replace"):
+        m = re.search(r"FEN-1097 launch steps \(release\) #(\d+): (.*)", line)
+        if not m or m.group(1) == "0":
+            continue
+        for name, value in re.findall(r"(\w+)=(-?\d+)", m.group(2)):
+            steps.setdefault(name, []).append(int(value))
+def med(v):
+    v = sorted(v); n = len(v); return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+for name, values in sorted(steps.items(), key=lambda kv: med(kv[1])):
+    print(f"{name:22s} {med(values):8.1f}  (n={len(values)})")
+EOF2

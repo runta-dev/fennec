@@ -209,6 +209,9 @@ final class PushNotifications {
 /// Receives the APNs token and notification taps for SwiftUI's app.
 final class FennecAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        #if DEBUG || PERF_BENCHMARK
+        PerfLaunchMarks.mark("did_finish_launching")
+        #endif
         UNUserNotificationCenter.current().delegate = self
         #if DEBUG
         if PushNotifications.selfTest {

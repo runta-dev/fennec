@@ -92,13 +92,20 @@ final class AppModel {
         #endif
         self.preview = preview
         let environment = RuntaEnvironment.saved
+        #if DEBUG || PERF_BENCHMARK
+        PerfLaunchMarks.mark("auth_start")
+        #endif
         let auth = RuntaAuth(environment: environment)
         self.environment = environment
         Telemetry.shared.setEnvironment(environment)
         self.auth = auth
+        #if DEBUG || PERF_BENCHMARK
+        PerfLaunchMarks.mark("session_store_start")
+        #endif
         let store = preview ? SessionStore.demo() : SessionStore.live(auth: auth)
         self.store = store
         #if DEBUG || PERF_BENCHMARK
+        PerfLaunchMarks.mark("session_store_done")
         if perfEnabled {
             let board = PerfLaunchConfig.makeBoard()
             self.perfBoard = board
@@ -117,6 +124,9 @@ final class AppModel {
         self.projectStore = ProjectStore.matching(store, environment: environment)
         #endif
         if ReviewDemo.enabled { auth.showDemoProfile(true) }
+        #if DEBUG || PERF_BENCHMARK
+        PerfLaunchMarks.mark("app_model_done")
+        #endif
         #if DEBUG
         if let bridge = Telemetry.ownerQABridge {
             projectStore.boardCaller = { method, path, body in

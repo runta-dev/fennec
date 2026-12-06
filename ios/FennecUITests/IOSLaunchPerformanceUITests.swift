@@ -220,6 +220,13 @@ final class IOSLaunchPerformanceUITests: XCTestCase {
             let preAppInit = (appInit - processStart) * 1000
             XCTAssertGreaterThan(preAppInit, 0)
             print("FEN-655 cold start (\(Self.build)): launch-to-ready=\(duration)ms process-to-app-init=\(preAppInit)ms XCTest-wall=\(elapsedMs)ms")
+            // FEN-1097: each launch step, ms after XCTest dispatched the launch.
+            if let marks = marker["marks"] as? [String: Double] {
+                var steps = marks.mapValues { (($0 - (start + kCFAbsoluteTimeIntervalSince1970)) * 1000).rounded() }
+                steps["process_start"] = ((processStart - (start + kCFAbsoluteTimeIntervalSince1970)) * 1000).rounded()
+                let line = steps.sorted { $0.value < $1.value }.map { "\($0.key)=\(Int($0.value))" }.joined(separator: " ")
+                print("FEN-1097 launch steps (\(Self.build)) #\(i): \(line)")
+            }
             if i > 0 {
                 samples.append(duration)
                 coldStartWallSamples.append(elapsedMs)

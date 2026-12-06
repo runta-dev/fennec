@@ -19,6 +19,9 @@ struct FennecApp: App {
         _app = State(initialValue: app)
         BackgroundRefresh.app = app
         Telemetry.shared.start()
+        #if DEBUG || PERF_BENCHMARK
+        PerfLaunchMarks.mark("app_init_done")
+        #endif
     }
     @AppStorage("appearance") private var appearance = "system"
 
@@ -48,6 +51,9 @@ struct FennecApp: App {
                 }
             }
             .dismissesKeyboardOnOutsideTap()
+            #if DEBUG || PERF_BENCHMARK
+            .onAppear { PerfLaunchMarks.mark("root_appear") }
+            #endif
             #if DEBUG
             .overlay(alignment: .bottom) {
                 if PushNotifications.selfTest {
