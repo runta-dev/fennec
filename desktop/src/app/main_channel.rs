@@ -2255,7 +2255,6 @@ impl FennecWindow {
             .debug_selector(|| "main-list".to_owned())
             .relative()
             .size_full()
-            .pb(px(jump::SIZE + jump::BOTTOM * 2.0))
             .child(list)
             .child(
                 div()
@@ -2263,7 +2262,7 @@ impl FennecWindow {
                     .absolute()
                     .left_0()
                     .right_0()
-                    .bottom(px(jump::SIZE + jump::BOTTOM * 2.0))
+                    .bottom_0()
                     .h(px(LIST_FADE))
                     .bg(linear_gradient(
                         0.0,

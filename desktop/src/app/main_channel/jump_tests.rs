@@ -101,8 +101,6 @@ fn scrolled_up_the_button_shows_centred_above_the_composer(cx: &mut TestAppConte
     let list_centre = (list.left() + list.right()) / 2.0;
     assert!((centre - list_centre).abs() < px(1.0), "centred: {centre:?} vs {list_centre:?}");
     assert!(button.bottom() <= list.bottom() && button.bottom() > list.bottom() - px(30.0), "just above the composer");
-    let messages = app.read_with(cx, |app, _| app.main.scroll.bounds());
-    assert!(messages.bottom() <= button.top() - px(6.0), "the button stays below the message viewport: {messages:?} vs {button:?}");
     // A little within the threshold still counts as at the bottom.
     let (_, max) = scroll(&app, cx);
     app.update(cx, |app, cx| {
