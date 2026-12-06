@@ -1,0 +1,13 @@
+diff --git a/internal/setup/native_accounts.go b/internal/setup/native_accounts.go
+index f713a89f..068d22d5 100644
+--- a/internal/setup/native_accounts.go
++++ b/internal/setup/native_accounts.go
+@@ -738,7 +738,7 @@ func reconcileNativeFile(ctx context.Context, home, root, name, encoded string,
+ 				merged, ok = resolveNativeCredential(ctx, name, previousPolicy, data)
+ 			}
+ 			if !ok {
+-				return nil, true, nil
++				return nil, false, fmt.Errorf("native credentials changed on both computers (%s); cloud copy preserved", name)
+ 			}
+ 			data = merged
+ 		}

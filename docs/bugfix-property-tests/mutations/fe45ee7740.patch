@@ -1,0 +1,13 @@
+diff --git a/internal/cli/control_daemon.go b/internal/cli/control_daemon.go
+index 88d12289..61cdecdc 100644
+--- a/internal/cli/control_daemon.go
++++ b/internal/cli/control_daemon.go
+@@ -45,7 +45,7 @@ var registrationTuning = regexp.MustCompile(`<key>(?:ExitTimeOut|ThrottleInterva
+ // older shim rewrites its bytes once and this build accepts them; a new build
+ // ID still replaces the daemon and writes the current registration.
+ func equivalentRegistration(actual, desired []byte) bool {
+-	return bytes.Equal(registrationTuning.ReplaceAll(actual, nil), registrationTuning.ReplaceAll(desired, nil))
++	return bytes.Equal(actual, desired)
+ }
+ 
+ func ensureControl(ctx context.Context) error {

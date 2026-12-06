@@ -1,0 +1,13 @@
+diff --git a/internal/cli/control_daemon.go b/internal/cli/control_daemon.go
+index 88d12289..1b0c17c6 100644
+--- a/internal/cli/control_daemon.go
++++ b/internal/cli/control_daemon.go
+@@ -267,7 +267,7 @@ func isTestBinary(binary string) bool {
+ }
+ 
+ func ensureStandaloneControl(ctx context.Context, binary, socket string, retiringPID int, ping func() (string, error)) error {
+-	if os.Getenv("FENNEC_NO_AUTOSTART") == "1" || isTestBinary(binary) {
++	if os.Getenv("FENNEC_NO_AUTOSTART") == "1" {
+ 		return fmt.Errorf("start fen daemon run first")
+ 	}
+ 	lock, err := acquireControlStartLock(ctx, filepath.Dir(socket))

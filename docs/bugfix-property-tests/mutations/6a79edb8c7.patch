@@ -1,0 +1,27 @@
+diff --git a/internal/cli/terminal_channel.go b/internal/cli/terminal_channel.go
+index c59357b5..70b05b90 100644
+--- a/internal/cli/terminal_channel.go
++++ b/internal/cli/terminal_channel.go
+@@ -171,13 +171,9 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
+ 			operation, cancel := context.WithTimeout(channel.ctx, 35*time.Second)
+ 			defer cancel()
+ 			if channel.network != nil {
+-				changed := channel.network.Changes()
+ 				go func() {
+ 					for {
+-						if !channel.network.Online() {
+-							cancel()
+-							return
+-						}
++						changed := channel.network.Changes()
+ 						select {
+ 						case <-changed:
+ 							if !channel.network.Online() {
+@@ -192,7 +188,6 @@ func (channel *terminalChannel) get(ctx context.Context) (*terminalstream.Transp
+ 								cancel()
+ 								return
+ 							}
+-							changed = channel.network.Changes()
+ 						case <-operation.Done():
+ 							return
+ 						}

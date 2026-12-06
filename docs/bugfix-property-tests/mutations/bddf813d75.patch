@@ -1,0 +1,19 @@
+diff --git a/internal/cli/board_command.go b/internal/cli/board_command.go
+index 5de07b6d..65c39f5c 100644
+--- a/internal/cli/board_command.go
++++ b/internal/cli/board_command.go
+@@ -71,11 +71,9 @@ func callBoardWithWait(ctx context.Context, client control.Client, method string
+ // not_ready wait returns cloudBoardTimeout.
+ func callBoardWaiting(ctx context.Context, client control.Client, method string, params map[string]any, into any) error {
+ 	if method == "board.call" {
+-		if _, ok := ctx.Deadline(); !ok {
+-			var cancel context.CancelFunc
+-			ctx, cancel = context.WithTimeout(ctx, control.BoardDefaultTimeout)
+-			defer cancel()
+-		}
++		var cancel context.CancelFunc
++		ctx, cancel = context.WithTimeout(ctx, cloudBoardWaitTimeout)
++		defer cancel()
+ 	}
+ 	failures := 0
+ 	for {

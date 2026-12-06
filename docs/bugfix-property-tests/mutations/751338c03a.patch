@@ -1,0 +1,15 @@
+diff --git a/internal/installation/staging.go b/internal/installation/staging.go
+index 1c3fc0ce..aaf01765 100644
+--- a/internal/installation/staging.go
++++ b/internal/installation/staging.go
+@@ -76,9 +76,8 @@ func recentlyWritten(dir string, now time.Time) bool {
+ // UpdateInProgress reports an installation writing beside parent's bundle
+ // now: an incoming.app in a staging directory written within stagingActive.
+ func UpdateInProgress(parent string) bool {
+-	now := time.Now()
+ 	for _, dir := range stagingDirs(parent) {
+-		if _, err := os.Lstat(filepath.Join(dir, "incoming.app")); err == nil && recentlyWritten(dir, now) {
++		if _, err := os.Lstat(filepath.Join(dir, "incoming.app")); err == nil {
+ 			return true
+ 		}
+ 	}

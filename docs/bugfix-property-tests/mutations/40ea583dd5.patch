@@ -1,0 +1,22 @@
+diff --git a/internal/cli/prewarm_background.go b/internal/cli/prewarm_background.go
+index 40d5d5ef..8ae8d1c3 100644
+--- a/internal/cli/prewarm_background.go
++++ b/internal/cli/prewarm_background.go
+@@ -28,6 +28,17 @@ func startSessionPrewarm(artifacts string, prewarm func(ctx context.Context, art
+ // the goroutine has removed its private copy. It reports whether a prewarm
+ // was started.
+ func startSessionPrewarmDone(artifacts string, prewarm func(ctx context.Context, artifacts string) error, done func()) bool {
++	{
++		ctx, cancel := context.WithTimeout(context.Background(), sessionPrewarmTimeout)
++		defer cancel()
++		if err := prewarm(ctx, artifacts); err != nil {
++			log.Printf("session service update prewarm deferred: %v", err)
++		}
++		if done != nil {
++			done()
++		}
++		return true
++	}
+ 	if !sessionPrewarmRunning.TryLock() {
+ 		log.Printf("session service update prewarm skipped: another prewarm is running")
+ 		return false

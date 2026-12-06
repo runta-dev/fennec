@@ -1,0 +1,13 @@
+diff --git a/internal/runta/client.go b/internal/runta/client.go
+index e55a67ae..a2ebd475 100644
+--- a/internal/runta/client.go
++++ b/internal/runta/client.go
+@@ -114,7 +114,7 @@ type APIError struct {
+ }
+ 
+ func (e *APIError) retiredCreation() bool {
+-	if e.Status != http.StatusConflict || e.Code != "already_exists" {
++	if e.Status != http.StatusConflict || e.Code != "already_exists" || true {
+ 		return false
+ 	}
+ 	// Only this explicit refusal proves that the old key cannot create a

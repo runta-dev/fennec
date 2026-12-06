@@ -1,0 +1,15 @@
+diff --git a/internal/runta/client.go b/internal/runta/client.go
+index e55a67ae..5cc1d90f 100644
+--- a/internal/runta/client.go
++++ b/internal/runta/client.go
+@@ -458,9 +458,7 @@ func sharedCreateIntents(create Shape) []map[string]any {
+ }
+ 
+ func createIntents(create Shape, name, purpose string) []map[string]any {
+-	if create == (Shape{}) {
+-		create = LegacyShape
+-	}
++	create = LegacyShape
+ 	displayName := strings.TrimSpace(name)
+ 	if displayName == "" {
+ 		displayName = "Fennec"

@@ -1,0 +1,13 @@
+diff --git a/internal/cli/chatgpt_bridge.go b/internal/cli/chatgpt_bridge.go
+index 81542a2a..9d3219f8 100644
+--- a/internal/cli/chatgpt_bridge.go
++++ b/internal/cli/chatgpt_bridge.go
+@@ -420,7 +420,7 @@ func (b *chatgptBridge) serve(ctx context.Context, conn net.Conn, token string)
+ 		// Nothing has come back from the app-server yet, so the same bytes can
+ 		// go to a fresh stream: a half-open channel after a network change is
+ 		// replaced within the heartbeat timeout and ChatGPT never notices.
+-		replay = append(replay, forwarder.abandon()...)
++		forwarder.abandon()
+ 		// A channel that still answers pings but never confirms a stream is
+ 		// stuck (seen for minutes after network trouble); retire it so the
+ 		// daemon reconnects instead of every new stream waiting on it.

@@ -1,0 +1,38 @@
+diff --git a/internal/cli/control_settings.go b/internal/cli/control_settings.go
+index e8ce2c79..d3cd554f 100644
+--- a/internal/cli/control_settings.go
++++ b/internal/cli/control_settings.go
+@@ -143,7 +143,7 @@ func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSe
+ 		// The menu bar follows the system and Desktop starts dark until an
+ 		// Appearance choice is saved; both follow the system language.
+ 		settings.value.Language, settings.value.SharedAppearance = "system", true
+-		settings.value.Magpie = installed()
++		settings.value.Magpie = true
+ 		// Publish complete defaults once, without replacing a concurrent explicit choice.
+ 		_ = initializeDesktopPreferences(settings.path, settings.value)
+ 	}
+@@ -170,12 +170,8 @@ func newDesktopSettingsWithMagpie(home string, installed func() bool) *desktopSe
+ 			settings.value = value
+ 		}
+ 	}
+-	// Magpie has no switch (FEN-843): it serves every agent wherever it is
+-	// installed, and saved opt-outs are dropped. Without Magpie the computer
+-	// keeps its own accounts, as before FEN-843; cloud preparation must not
+-	// require Magpie (FEN-828).
+-	if want := installed(); settings.value.Magpie != want || len(settings.value.MagpieOffAgents) != 0 {
+-		settings.value.Magpie = want
++	if !settings.value.Magpie || len(settings.value.MagpieOffAgents) != 0 {
++		settings.value.Magpie = true
+ 		settings.value.MagpieOffAgents = nil
+ 		settings.value.Revision++
+ 		_ = writePublicJSON(settings.path, settings.value)
+@@ -400,8 +396,7 @@ func (s *desktopSettings) set(importing bool) control.Handler {
+ 			return s.value, nil
+ 		}
+ 		next := s.value
+-		// Magpie follows its installation (newDesktopSettingsWithMagpie); a
+-		// client can't switch it.
++		next.Magpie = true
+ 		next.MagpieOffAgents = nil
+ 		if request.MagpieAgent != nil && !importing {
+ 			id := request.MagpieAgent.Agent

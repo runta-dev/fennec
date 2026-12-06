@@ -1,0 +1,13 @@
+diff --git a/internal/setup/native_launch.go b/internal/setup/native_launch.go
+index 9715181e..afb23cfc 100644
+--- a/internal/setup/native_launch.go
++++ b/internal/setup/native_launch.go
+@@ -60,7 +60,7 @@ func NativeAgent(home, agent string) bool {
+ 		return true
+ 	}
+ 	mode, ok := readAgentMode(home)
+-	if !ok || mode.Native || slices.Contains(mode.NativeAgents, agent) {
++	if !ok || mode.Native {
+ 		return true
+ 	}
+ 	if _, configured := readConfiguredMagpieModel(home, agent); configured {
