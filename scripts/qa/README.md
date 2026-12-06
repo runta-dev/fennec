@@ -64,7 +64,11 @@ Install the sweeper once on the cloud computer:
 
 ## Worker setup
 
-Install `test-slot.sh` as `~/.local/bin/fennec-test-slot` on Jarvis. It retains
+Install `test-slot.sh` as `~/.local/bin/fennec-test-slot` and `vm-vnc.py` as
+`~/.local/bin/fennec-vm-vnc` on Jarvis. Keys over Tart VNC (`key <slot> <combo>`):
+`Alt_L` is Command, `Meta_L`/`Option` is Option; the server drops Page Up/Down,
+Home and End, so `key` posts combos with those inside the guest as CGEvents
+(FEN-1090). It retains
 the existing vm1/vm2/jarvis leases and never adds a third running VM. Acquire
 with `--holder FEN-<request> --slot vm --persistent [--timeout <sec>]`; it waits up to
 `--timeout` for another holder's patrol lease. Inspect the returned SLOT.

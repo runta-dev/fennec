@@ -246,7 +246,12 @@ Commands:
   click|dclick|rclick|move <slot> <x> <y>
   type <slot> <text...>
   key <slot> <combo>
-      Send remote pointer/keyboard input to a held VM slot (e.g. key vm1 Super_L+q).
+      Send remote pointer/keyboard input to a held VM slot over Tart VNC.
+      Combos: Alt_L is Command (key vm1 Alt_L+k = ⌘K), Meta_L/Option is Option
+      (key vm1 Meta_L+Up = ⌥↑), plus Shift, Control, arrows, Return, Tab, Esc,
+      BackSpace, Delete, F1-F12, one character or a hex keysym. Page_Up,
+      Page_Down, Home and End (which VNC drops) are posted inside the guest
+      instead, alone or with those modifiers (key vm1 Shift+End).
 
   scp-to <slot> <local_path> <remote_path>
       Disabled on persistent patrol; use copy-app for stable release updates.
@@ -753,11 +758,75 @@ cmd_open_app() {
   ssh "${SSH_OPTS[@]}" "$VM_USER@$VM_IP" "mkdir -p ~/.config/fennec && chmod 700 ~/.config/fennec && printf '1\n' > ~/.config/fennec/test-mode && chmod 600 ~/.config/fennec/test-mode; launchctl setenv FENNEC_TEST_MODE 1 2>/dev/null || true; open '$app'"
 }
 
+# Tart's VNC server drops Page Up/Down, Home and End (FEN-1090), so `key` posts a
+# combo containing one of them inside the guest as a CGEvent at the HID tap
+# instead, the same way a real keyboard would deliver it. Modifier names keep
+# their VNC meaning: Alt_* is Command, Meta_*/Option is Option.
+GUEST_KEY_JS='ObjC.import("CoreGraphics");
+function run(argv) {
+  const code = Number(argv[0]);
+  const MOD = { cmd: [55, 0x100000], opt: [58, 0x80000], shift: [56, 0x20000], ctrl: [59, 0x40000] };
+  const mods = argv.slice(1);
+  let flags = 0;
+  const post = (k, down) => { const e = $.CGEventCreateKeyboardEvent(null, k, down); $.CGEventSetFlags(e, flags); $.CGEventPost($.kCGHIDEventTap, e); delay(0.02); };
+  for (const m of mods) { flags |= MOD[m][1]; post(MOD[m][0], true); }
+  post(code, true); post(code, false);
+  for (const m of mods.slice().reverse()) { flags &= ~MOD[m][1]; post(MOD[m][0], false); }
+}'
+
+guest_keycode() {
+  case "$1" in
+    Page_Up|Prior|PgUp|0xff55|0xFF55) echo 116 ;;
+    Page_Down|Next|PgDn|0xff56|0xFF56) echo 121 ;;
+    Home|0xff50|0xFF50) echo 115 ;;
+    End|0xff57|0xFF57) echo 119 ;;
+    *) return 1 ;;
+  esac
+}
+
+guest_modifier() {
+  case "$1" in
+    Alt_L|Alt_R|Cmd|Command|Cmd_R) echo cmd ;;
+    Meta_L|Meta_R|Option|Option_L|Option_R|Opt) echo opt ;;
+    Shift|Shift_L|Shift_R) echo shift ;;
+    Control|Control_L|Control_R|Ctrl) echo ctrl ;;
+    *) return 1 ;;
+  esac
+}
+
+# guest_key_args <combo>: prints "<keycode> [cmd|opt|shift|ctrl ...]" when the combo
+# has one of the dropped keys; exit 1 when it has none (send it over VNC), 2 on a bad combo.
+guest_key_args() {
+  local combo="$1" part code="" mods="" m
+  local IFS='+'
+  for part in $combo; do
+    if m=$(guest_keycode "$part"); then
+      [ -z "$code" ] || { echo "ERROR: $combo: only one of Page_Up/Page_Down/Home/End per combo" >&2; return 2; }
+      code=$m
+    fi
+  done
+  [ -n "$code" ] || return 1
+  for part in $combo; do
+    guest_keycode "$part" >/dev/null && continue
+    m=$(guest_modifier "$part") || { echo "ERROR: $combo: $part cannot be combined with Page_Up/Page_Down/Home/End (only Alt_L, Meta_L/Option, Shift, Control)" >&2; return 2; }
+    mods="$mods $m"
+  done
+  echo "$code$mods"
+}
+
 cmd_vnc() {
   local action="$1"
   local slot="${2:-}"
   shift 2 || true
   load_vm_slot "$slot"
+  if [ "$action" = key ] && [ -n "${1:-}" ]; then
+    local guest_args rc=0
+    guest_args=$(guest_key_args "$1") || rc=$?
+    [ "$rc" -le 1 ] || exit "$rc"
+    if [ "$rc" -eq 0 ]; then
+      exec ssh "${SSH_OPTS[@]}" "$VM_USER@$VM_IP" "osascript -l JavaScript - $guest_args" <<<"$GUEST_KEY_JS"
+    fi
+  fi
   if [ -z "${VNC_PORT:-}" ] || [ -z "${VNC_PASS:-}" ]; then
     echo "ERROR: no VNC_PORT/VNC_PASS recorded for $slot" >&2
     exit 1
