@@ -1,0 +1,21 @@
+diff --git a/internal/board/main_channel.go b/internal/board/main_channel.go
+index 33c3dfba..407e3983 100644
+--- a/internal/board/main_channel.go
++++ b/internal/board/main_channel.go
+@@ -844,7 +844,6 @@ func (s Store) WaitMainHeads(ctx context.Context, since string, wait time.Durati
+ 	files := ""
+ 	var heads MainHeads
+ 	for {
+-		signal := changedSignal()
+ 		projects, err := s.Projects()
+ 		if err != nil {
+ 			return MainHeads{}, err
+@@ -872,7 +871,7 @@ func (s Store) WaitMainHeads(ctx context.Context, since string, wait time.Durati
+ 		select {
+ 		case <-ctx.Done():
+ 			return heads, nil
+-		case <-signal:
++		case <-changedSignal():
+ 		case <-time.After(min(headsPoll, time.Until(deadline))):
+ 		}
+ 	}

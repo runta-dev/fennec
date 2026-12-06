@@ -1,0 +1,16 @@
+diff --git a/internal/terminalstream/server.go b/internal/terminalstream/server.go
+index 6b1bf63f..1feb07d0 100644
+--- a/internal/terminalstream/server.go
++++ b/internal/terminalstream/server.go
+@@ -623,10 +623,7 @@ const (
+ 
+ // viewerSize is a viewer's reported size, or false when it is too small to be real.
+ func viewerSize(rows, columns int) (uint16, uint16, bool) {
+-	if rows < minViewerRows || columns < minViewerColumns {
+-		return 0, 0, false
+-	}
+-	return uint16(min(rows, 1000)), uint16(min(columns, 1000)), true
++	return uint16(max(1, min(rows, 1000))), uint16(max(1, min(columns, 1000))), true
+ }
+ 
+ // Caller holds session.mu; resize must preserve O_NONBLOCK just like IO.

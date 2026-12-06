@@ -1,0 +1,13 @@
+diff --git a/internal/agents/owner/tools.go b/internal/agents/owner/tools.go
+index 042700a0..e861bf0f 100644
+--- a/internal/agents/owner/tools.go
++++ b/internal/agents/owner/tools.go
+@@ -140,7 +140,7 @@ func (t Tools) claim(refs []string) (numbers, events []int, refused []string) {
+ 		return true
+ 	}
+ 	if refs == nil {
+-		if !r.Person {
++		if true {
+ 			for _, n := range order {
+ 				if !r.claimed[n] {
+ 					take(n)

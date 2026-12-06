@@ -1,0 +1,30 @@
+diff --git a/internal/board/usage.go b/internal/board/usage.go
+index e1a2164b..8c38ce16 100644
+--- a/internal/board/usage.go
++++ b/internal/board/usage.go
+@@ -108,17 +108,16 @@ type ProviderUsage struct {
+ // first, of those that limit the agent (not Aside); ok is false when the
+ // account has none.
+ func (p ProviderUsage) Tightest() (UsageWindow, bool) {
+-	var w UsageWindow
+-	ok := false
+-	for _, x := range p.Windows {
+-		if x.Aside {
+-			continue
+-		}
+-		if !ok || x.Left < w.Left {
+-			w, ok = x, true
++	if len(p.Windows) == 0 {
++		return UsageWindow{}, false
++	}
++	w := p.Windows[0]
++	for _, x := range p.Windows[1:] {
++		if x.Left < w.Left {
++			w = x
+ 		}
+ 	}
+-	return w, ok
++	return w, true
+ }
+ 
+ // Usage is every subscription account Magpie knows, readable ones first.

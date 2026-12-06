@@ -1,0 +1,29 @@
+diff --git a/internal/preview/store.go b/internal/preview/store.go
+index 52412c93..92c59186 100644
+--- a/internal/preview/store.go
++++ b/internal/preview/store.go
+@@ -262,18 +262,16 @@ func mediaKind(mime, name string) string {
+ 	if strings.HasPrefix(mime, "video/") {
+ 		return "video"
+ 	}
++	if strings.HasPrefix(mime, "text/plain") {
++		switch strings.ToLower(filepath.Ext(name)) {
++		case ".txt", ".md", ".csv", ".json", ".log":
++			return "document"
++		}
++	}
+ 	// A web page opens in a sandboxed viewer (no network, no shared origin).
+ 	if strings.HasPrefix(mime, "text/html") {
+ 		return "web"
+ 	}
+-	if strings.HasPrefix(mime, "text/") && !strings.HasPrefix(mime, "text/svg") {
+-		return "document"
+-	}
+-	switch mime {
+-	case "application/json", "application/xml", "application/toml", "application/yaml", "application/x-yaml",
+-		"application/javascript", "application/typescript", "application/sql", "application/x-sh", "application/x-shellscript":
+-		return "document"
+-	}
+ 	// SVG and unknown content are downloadable, never embedded as active content.
+ 	return "download"
+ }

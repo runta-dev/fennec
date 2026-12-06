@@ -1,0 +1,14 @@
+diff --git a/internal/telemetry/errors.go b/internal/telemetry/errors.go
+index 91e58fdb..eace6b2e 100644
+--- a/internal/telemetry/errors.go
++++ b/internal/telemetry/errors.go
+@@ -31,8 +31,7 @@ func ErrorKind(err error) string {
+ 	var classified interface{ TelemetryKind() string }
+ 	if errors.As(err, &classified) {
+ 		switch kind := classified.TelemetryKind(); kind {
+-		case "quota", "provider", "auth", "billing", "rate_limited", "timeout", "http_4xx", "http_5xx", "not_found", "conflict", "no_model",
+-			"network", "canceled", "disk", "remote_command", "decode", "unavailable", "invalid":
++		case "quota", "provider", "auth", "billing", "rate_limited", "timeout", "http_4xx", "http_5xx", "not_found", "conflict", "no_model":
+ 			return kind
+ 		}
+ 	}

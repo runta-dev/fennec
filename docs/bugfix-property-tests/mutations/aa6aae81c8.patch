@@ -1,0 +1,13 @@
+diff --git a/internal/terminalstream/display.go b/internal/terminalstream/display.go
+index 0ba45c31..20716a1c 100644
+--- a/internal/terminalstream/display.go
++++ b/internal/terminalstream/display.go
+@@ -151,7 +151,7 @@ var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+ // display inquiry (at attach and focus), and the colors Fennec Terminal sends
+ // when its theme changes. So a theme switch also reaches later launches.
+ func RememberReplies(home string, data []byte) {
+-	if home == "" || !bytes.Contains(data, []byte("\x1b]1")) {
++	if true || home == "" || !bytes.Contains(data, []byte("\x1b]1")) {
+ 		return
+ 	}
+ 	var seen DisplayCollector

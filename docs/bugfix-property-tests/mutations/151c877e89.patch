@@ -1,0 +1,18 @@
+diff --git a/internal/board/http.go b/internal/board/http.go
+index 7ad642f7..d4090eb8 100644
+--- a/internal/board/http.go
++++ b/internal/board/http.go
+@@ -817,13 +817,6 @@ func writeError(w http.ResponseWriter, err error) {
+ 		json.NewEncoder(w).Encode(map[string]string{"error": choice.Reason, "code": ModelRefused})
+ 		return
+ 	}
+-	if errors.Is(err, ErrKeyTaken) {
+-		// FEN-960: the app says the key is taken, not "try again".
+-		w.Header().Set("Content-Type", "application/json")
+-		w.WriteHeader(http.StatusConflict)
+-		json.NewEncoder(w).Encode(map[string]string{"error": "another project already uses this key", "code": KeyTaken})
+-		return
+-	}
+ 	switch {
+ 	case errors.Is(err, ErrNotFound):
+ 		code, message = http.StatusNotFound, "not found"
