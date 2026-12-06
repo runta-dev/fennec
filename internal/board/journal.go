@@ -356,24 +356,23 @@ func encodeJournalLogRecord(rec journalLogRecord) ([]byte, error) {
 	return out, nil
 }
 
-// readJournalLog reads replica.log when its base header matches base.
-// Any truncated or corrupted trailing record (e.g. from an interrupted crash
-// before fsync) is ignored; validEnd is the byte offset right after the last
-// valid record.
-func readJournalLog(path string, base journalLogBase) (records []journalLogRecord, validEnd int64, fileSize int64, matched bool) {
+// readJournalLogAny reads replica.log and returns its base header and every
+// valid CRC-verified record. Any truncated or corrupted trailing record (e.g.
+// from an interrupted crash before fsync) is ignored; validEnd is the byte
+// offset right after the last valid record.
+func readJournalLogAny(path string) (base journalLogBase, records []journalLogRecord, validEnd int64, fileSize int64, ok bool) {
 	data, err := os.ReadFile(path)
 	if err != nil || !bytes.HasPrefix(data, []byte(journalLogMagic)) {
-		return nil, 0, 0, false
+		return base, nil, 0, 0, false
 	}
 	fileSize = int64(len(data))
 	afterMagic := data[len(journalLogMagic):]
 	nl := bytes.IndexByte(afterMagic, '\n')
 	if nl < 0 {
-		return nil, 0, 0, false
+		return base, nil, 0, 0, false
 	}
-	var stored journalLogBase
-	if json.Unmarshal(afterMagic[:nl], &stored) != nil || stored != base {
-		return nil, 0, 0, false
+	if json.Unmarshal(afterMagic[:nl], &base) != nil {
+		return journalLogBase{}, nil, 0, 0, false
 	}
 	offset := int64(len(journalLogMagic) + nl + 1)
 	validEnd = offset
@@ -400,7 +399,69 @@ func readJournalLog(path string, base journalLogBase) (records []journalLogRecor
 		validEnd += step
 		rest = rest[step:]
 	}
-	return records, validEnd, fileSize, true
+	return base, records, validEnd, fileSize, true
+}
+
+// readJournalLog reads replica.log when its base header matches base.
+func readJournalLog(path string, base journalLogBase) (records []journalLogRecord, validEnd int64, fileSize int64, matched bool) {
+	stored, recs, validEnd, fileSize, ok := readJournalLogAny(path)
+	if !ok || stored != base {
+		return nil, 0, 0, false
+	}
+	return recs, validEnd, fileSize, true
+}
+
+// mergeJournalLogEvents merges confirmed events from a replica.log whose base
+// no longer matches replica.json (e.g. an older build overwrote replica.json
+// while replica.log had uncompacted events). Events already present in
+// state.Events are skipped idempotently. Missing events whose (Origin, Clock)
+// collided with an older build's write on the same replica are re-stamped with
+// a fresh Lamport clock above state.Clock so neither side's write is lost.
+func mergeJournalLogEvents(state *ReplicaState, records []journalLogRecord) int {
+	if state.Seen == nil {
+		state.Seen = map[string]uint64{}
+	}
+	existing := make(map[string]bool, len(state.Events))
+	for _, ev := range state.Events {
+		if raw, err := json.Marshal(ev); err == nil {
+			existing[string(raw)] = true
+		}
+	}
+	merged := 0
+	for _, rec := range records {
+		for _, ev := range rec.Events {
+			raw, err := json.Marshal(ev)
+			if err == nil && existing[string(raw)] {
+				continue
+			}
+			if ev.Origin == state.ID && ev.Clock <= state.Seen[state.ID] {
+				state.Clock++
+				ev.Version = Version{Clock: state.Clock, Origin: state.ID}
+				state.Seen[state.ID] = state.Clock
+			} else {
+				if ev.Clock > state.Seen[ev.Origin] {
+					state.Seen[ev.Origin] = ev.Clock
+				}
+				if ev.Clock > state.Clock {
+					state.Clock = ev.Clock
+				}
+			}
+			state.Events = append(state.Events, ev)
+			if raw2, err2 := json.Marshal(ev); err2 == nil {
+				existing[string(raw2)] = true
+			}
+			merged++
+		}
+		for k, v := range rec.Seen {
+			if v > state.Seen[k] {
+				state.Seen[k] = v
+			}
+			if v > state.Clock {
+				state.Clock = v
+			}
+		}
+	}
+	return merged
 }
 
 // appendJournalLog durably appends frame to replica.log (creating it atomically

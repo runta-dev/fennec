@@ -74,14 +74,16 @@ func (s Store) journalStatKey() (journalKey, error) {
 // write needs the events or derived index; only sync and recovery decode
 // every event (state).
 type cachedReplica struct {
-	key         journalKey
-	head        replicaHeader
-	base        journalLogBase
-	baseHeader  bool // true when replica.json is in header-first layout
-	logExists   bool
-	logValidEnd int64
-	logFileSize int64
-	logEvents   int
+	key          journalKey
+	head         replicaHeader
+	base         journalLogBase
+	baseHeader   bool // true when replica.json is in header-first layout
+	logExists    bool
+	logMerged    bool // true when a base-mismatched replica.log had missing events merged in memory
+	logRedundant bool // true when a base-mismatched replica.log's events are all already in replica.json
+	logValidEnd  int64
+	logFileSize  int64
+	logEvents    int
 	// events is the events as JSON array elements (comma separated, no
 	// brackets), as the complete journal (base + log) holds them; nil when not known.
 	events []byte
@@ -144,28 +146,42 @@ func (s Store) loadReplica() (ReplicaState, error) {
 	base := baseOf(baseHead, jkey.base.size)
 	_, _, baseHeader := splitJournal(data)
 	events := journalEvents(data, state)
-	var logExists bool
+	var logExists, logMerged, logRedundant bool
 	var logValidEnd, logFileSize int64
 	var logEvents int
 	if jkey.log != (fileKey{}) {
-		if recs, validEnd, fileSize, matched := readJournalLog(s.replicaLogPath(), base); matched {
-			logExists = true
-			logValidEnd = validEnd
-			logFileSize = fileSize
-			for _, rec := range recs {
-				state.Clock = rec.Clock
-				for k, v := range rec.Seen {
-					state.Seen[k] = v
-				}
-				state.Events = append(state.Events, rec.Events...)
-				logEvents += len(rec.Events)
-				if events != nil {
-					for _, ev := range rec.Events {
-						if events, err = appendEvent(events, ev); err != nil {
-							events = nil
-							break
+		if storedBase, recs, validEnd, fileSize, ok := readJournalLogAny(s.replicaLogPath()); ok {
+			if storedBase == base {
+				logExists = true
+				logValidEnd = validEnd
+				logFileSize = fileSize
+				for _, rec := range recs {
+					state.Clock = rec.Clock
+					for k, v := range rec.Seen {
+						state.Seen[k] = v
+					}
+					state.Events = append(state.Events, rec.Events...)
+					logEvents += len(rec.Events)
+					if events != nil {
+						for _, ev := range rec.Events {
+							if events, err = appendEvent(events, ev); err != nil {
+								events = nil
+								break
+							}
 						}
 					}
+				}
+			} else if storedBase.ID == state.ID {
+				// Base mismatch on the same replica (e.g. an older build
+				// overwrote replica.json while replica.log held confirmed
+				// events, or a crash happened right after compaction before
+				// replica.log was unlinked). Merge any missing events instead
+				// of discarding the log.
+				if mergeJournalLogEvents(&state, recs) > 0 {
+					logMerged = true
+					events = nil
+				} else {
+					logRedundant = true
 				}
 			}
 		}
@@ -173,17 +189,19 @@ func (s Store) loadReplica() (ReplicaState, error) {
 	// Stored under the key taken before the read: if either file was replaced
 	// or appended in between, the next stat sees the new key and reads again.
 	replicas.Store(path, cachedReplica{
-		key:         jkey,
-		head:        headerOf(state),
-		base:        base,
-		baseHeader:  baseHeader,
-		logExists:   logExists,
-		logValidEnd: logValidEnd,
-		logFileSize: logFileSize,
-		logEvents:   logEvents,
-		events:      events,
-		last:        lastOf(state.Events),
-		state:       &state,
+		key:          jkey,
+		head:         headerOf(state),
+		base:         base,
+		baseHeader:   baseHeader,
+		logExists:    logExists,
+		logMerged:    logMerged,
+		logRedundant: logRedundant,
+		logValidEnd:  logValidEnd,
+		logFileSize:  logFileSize,
+		logEvents:    logEvents,
+		events:       events,
+		last:         lastOf(state.Events),
+		state:        &state,
 	})
 	return state, nil
 }
@@ -320,17 +338,25 @@ func (s Store) replicaHeader() (replicaHeader, error) {
 	var logValidEnd, logFileSize int64
 	var logEvents int
 	if jkey.log != (fileKey{}) {
-		if recs, validEnd, fileSize, matched := readJournalLog(s.replicaLogPath(), base); matched {
-			logExists = true
-			logValidEnd = validEnd
-			logFileSize = fileSize
-			for _, rec := range recs {
-				h.Clock = rec.Clock
-				for k, v := range rec.Seen {
-					h.Seen[k] = v
+		if storedBase, recs, validEnd, fileSize, ok := readJournalLogAny(s.replicaLogPath()); ok {
+			if storedBase == base {
+				logExists = true
+				logValidEnd = validEnd
+				logFileSize = fileSize
+				for _, rec := range recs {
+					h.Clock = rec.Clock
+					for k, v := range rec.Seen {
+						h.Seen[k] = v
+					}
+					h.Events += len(rec.Events)
+					logEvents += len(rec.Events)
 				}
-				h.Events += len(rec.Events)
-				logEvents += len(rec.Events)
+			} else if storedBase.ID == h.ID {
+				state, err := s.loadReplica()
+				if err != nil {
+					return replicaHeader{}, err
+				}
+				return headerOf(state), nil
 			}
 		}
 	}
@@ -455,23 +481,27 @@ func (s Store) journalForIndexed(path string, jkey journalKey, object string) (j
 	var logValidEnd, logFileSize int64
 	var logEvents int
 	if jkey.log != (fileKey{}) {
-		if recs, validEnd, fileSize, matched := readJournalLog(s.replicaLogPath(), base); matched {
-			logExists = true
-			logValidEnd = validEnd
-			logFileSize = fileSize
-			for _, rec := range recs {
-				head.Clock = rec.Clock
-				for k, v := range rec.Seen {
-					head.Seen[k] = v
-				}
-				head.Events += len(rec.Events)
-				logEvents += len(rec.Events)
-				for _, ev := range rec.Events {
-					if ev.Object == object {
-						view.known = true
-						view.object = append(view.object, ev)
+		if storedBase, recs, validEnd, fileSize, ok := readJournalLogAny(s.replicaLogPath()); ok {
+			if storedBase == base {
+				logExists = true
+				logValidEnd = validEnd
+				logFileSize = fileSize
+				for _, rec := range recs {
+					head.Clock = rec.Clock
+					for k, v := range rec.Seen {
+						head.Seen[k] = v
+					}
+					head.Events += len(rec.Events)
+					logEvents += len(rec.Events)
+					for _, ev := range rec.Events {
+						if ev.Object == object {
+							view.known = true
+							view.object = append(view.object, ev)
+						}
 					}
 				}
+			} else if storedBase.ID == baseHead.ID {
+				return journalView{}, false, nil
 			}
 		}
 	}
@@ -498,6 +528,12 @@ func (s Store) scanJournal(path string, jkey journalKey) (cachedReplica, error) 
 	}
 	if baseHead, events, ok := splitJournal(data); ok {
 		base := baseOf(baseHead, jkey.base.size)
+		if jkey.log != (fileKey{}) {
+			if storedBase, _, _, _, lok := readJournalLogAny(s.replicaLogPath()); lok && storedBase != base && storedBase.ID == baseHead.ID {
+				// Base mismatch on the same replica: decode and merge via loadReplica.
+				goto fullDecode
+			}
+		}
 		c := cachedReplica{key: jkey, head: baseHead, base: base, baseHeader: true, events: events, index: journalIndex{}}
 		c.head.Seen = maps.Clone(baseHead.Seen)
 		if events == nil {
@@ -531,6 +567,7 @@ func (s Store) scanJournal(path string, jkey journalKey) (cachedReplica, error) 
 			}
 		}
 	}
+fullDecode:
 	if _, err := s.loadReplica(); err != nil {
 		return cachedReplica{}, err
 	}
@@ -596,7 +633,7 @@ func (s Store) appendJournal(view journalView, added []Mutation) error {
 	nextHead.Events = c.head.Events + len(added)
 
 	// Append-only path: write and fsync only the new record to replica.log.
-	if c.baseHeader && c.base.Size >= journalLogMinBaseBytes && c.logEvents+len(added) <= journalLogMaxEvents {
+	if c.baseHeader && !c.logMerged && !c.logRedundant && c.base.Size >= journalLogMinBaseBytes && c.logEvents+len(added) <= journalLogMaxEvents {
 		seenDelta := map[string]uint64{nextHead.ID: nextHead.Clock}
 		frame, err := encodeJournalLogRecord(journalLogRecord{
 			Clock:  nextHead.Clock,

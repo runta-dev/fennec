@@ -440,27 +440,45 @@ func TestJournalMixedVersionCompatibility(t *testing.T) {
 	if err := s.saveReplica(state0); err != nil {
 		t.Fatal(err)
 	}
-	newProcess(t)
-	if _, err := s.Touch(p.ID, 1, "calm-fox"); err != nil {
+	baseCount := len(state0.Events)
+
+	// New build appends two confirmed writes to replica.log (replica.json stays at base).
+	r1, err := s.Request(p.ID, 1)
+	if err != nil {
 		t.Fatal(err)
 	}
-	// Old build reading replica.json still sees valid JSON without error.
+	r2, err := s.Request(p.ID, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	if _, err := s.Progress(p.ID, 1, r1.Session, r1.Agent, "New build confirmed 1"); err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	if _, err := s.Progress(p.ID, 2, r2.Session, r2.Agent, "New build confirmed 2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.replicaLogPath()); err != nil {
+		t.Fatalf("expected replica.log after new-build appends: %v", err)
+	}
+
+	// Old build reads replica.json (still valid JSON without error), writes a new
+	// event colliding on the exact same Lamport clock, and overwrites replica.json
+	// in the pre-header-first layout plus replica-applied.json.
 	raw, err := os.ReadFile(s.replicaPath())
 	if err != nil {
 		t.Fatal(err)
 	}
 	var oldRead ReplicaState
-	if err := json.Unmarshal(raw, &oldRead); err != nil || oldRead.ID != state0.ID {
-		t.Fatalf("old build could not read replica.json: %v", err)
+	if err := json.Unmarshal(raw, &oldRead); err != nil || oldRead.ID != state0.ID || len(oldRead.Events) != baseCount {
+		t.Fatalf("old build could not read base replica.json: %v (events=%d)", err, len(oldRead.Events))
 	}
-
-	// Simulate an old build rewriting replica.json in the pre-header-first
-	// layout with an extra event while leaving stale replica.log behind.
 	oldRead.Clock++
 	oldRead.Seen[oldRead.ID] = oldRead.Clock
 	oldRead.Events = append(oldRead.Events, Mutation{
 		Version: Version{oldRead.Clock, oldRead.ID},
-		Object:  "projects/" + p.ID + "/requests/1.json",
+		Object:  "projects/" + p.ID + "/requests/3.json",
 		Fields:  map[string]json.RawMessage{"title": json.RawMessage(`"Written by old build"`)},
 	})
 	events, _ := json.Marshal(oldRead.Events)
@@ -469,22 +487,89 @@ func TestJournalMixedVersionCompatibility(t *testing.T) {
 	if err := writeFile(s.replicaPath(), oldLayout); err != nil {
 		t.Fatal(err)
 	}
+	if err := writeJSON(filepath.Join(s.root(), "replica-applied.json"), len(oldRead.Events)); err != nil {
+		t.Fatal(err)
+	}
 
-	// New build detects base mismatch, ignores stale replica.log, recovers the
-	// old build's event, and compacts to header-first on next write.
+	// New build reads/recovers: must merge replica.log's missing events with
+	// the old build's event (re-stamping colliding clocks), compact into
+	// replica.json, remove replica.log, and preserve BOTH sides' writes.
 	newProcess(t)
 	if err := s.Recover(); err != nil {
 		t.Fatal(err)
 	}
-	if r, err := s.Request(p.ID, 1); err != nil || r.Title != "Written by old build" {
-		t.Fatalf("old build write not seen: %q %v", r.Title, err)
+	if _, err := os.Stat(s.replicaLogPath()); !os.IsNotExist(err) {
+		t.Fatalf("replica.log not cleaned up after merge+compaction: %v", err)
 	}
-	s.Now = func() time.Time { return now.Add(2 * time.Hour) }
-	if _, err := s.Touch(p.ID, 1, "calm-fox"); err != nil {
+	got1, err := s.Request(p.ID, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got2, err := s.Request(p.ID, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got3, err := s.Request(p.ID, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasBody := func(r Request, body string) bool {
+		for _, m := range r.Messages {
+			if m.Body == body {
+				return true
+			}
+		}
+		return false
+	}
+	if !hasBody(got1, "New build confirmed 1") {
+		t.Fatalf("lost new-build write 1 after old-build overwrite: %+v", got1.Messages)
+	}
+	if !hasBody(got2, "New build confirmed 2") {
+		t.Fatalf("lost new-build write 2 after old-build overwrite: %+v", got2.Messages)
+	}
+	if got3.Title != "Written by old build" {
+		t.Fatalf("lost old-build write: %q", got3.Title)
+	}
+	// Verify compacted replica.json has all events with no duplicates and matches replica-applied.json.
+	newProcess(t)
+	compacted, err := s.loadReplica()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var applied int
+	if err := readJSON(filepath.Join(s.root(), "replica-applied.json"), &applied); err != nil || applied != len(compacted.Events) {
+		t.Fatalf("applied=%d, compacted events=%d, err=%v", applied, len(compacted.Events), err)
+	}
+	// Also verify idempotency: a stale replica.log whose events are all already
+	// in replica.json (e.g. crash right after compaction rename before unlink)
+	// must not duplicate events and is removed on recovery.
+	lastEv := compacted.Events[len(compacted.Events)-1]
+	staleBase := journalLogBase{ID: compacted.ID, Count: len(compacted.Events) - 1, Clock: compacted.Clock - 1, Size: 1}
+	frame, err := encodeJournalLogRecord(journalLogRecord{
+		Clock:  lastEv.Clock,
+		Seen:   map[string]uint64{lastEv.Origin: lastEv.Clock},
+		Events: []Mutation{lastEv},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := appendJournalLog(s.replicaLogPath(), staleBase, false, 0, 0, frame); err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	if err := s.Recover(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(s.replicaLogPath()); !os.IsNotExist(err) {
-		t.Fatalf("stale replica.log not cleaned up after rewrite: %v", err)
+		t.Fatalf("redundant replica.log not removed: %v", err)
+	}
+	afterIdempotent, err := s.loadReplica()
+	if err != nil || len(afterIdempotent.Events) != len(compacted.Events) {
+		t.Fatalf("idempotent recovery changed event count: got %d want %d (err=%v)", len(afterIdempotent.Events), len(compacted.Events), err)
+	}
+	s.Now = func() time.Time { return now.Add(2 * time.Hour) }
+	if _, err := s.Touch(p.ID, 1, r1.Session); err != nil {
+		t.Fatal(err)
 	}
 }
 

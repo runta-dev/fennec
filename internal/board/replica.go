@@ -489,6 +489,24 @@ func (s Store) recoverReplica() error {
 	if err != nil {
 		return err
 	}
+	if v, ok := replicas.Load(s.replicaPath()); ok {
+		c := v.(cachedReplica)
+		if c.logMerged {
+			state, err := s.replica()
+			if err != nil {
+				return err
+			}
+			if err := s.saveReplica(state); err != nil {
+				return err
+			}
+			return s.materialize(state)
+		}
+		if c.logRedundant {
+			// Every event in replica.log is confirmed present in replica.json.
+			_ = os.Remove(s.replicaLogPath())
+			replicas.Delete(s.replicaPath())
+		}
+	}
 	var applied int
 	if readJSON(filepath.Join(s.root(), "replica-applied.json"), &applied) == nil && applied == header.Events {
 		return nil

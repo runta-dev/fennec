@@ -355,25 +355,62 @@ func TestDigestIncrementalDeltaAndCompaction(t *testing.T) {
 
 func TestDigestMixedVersionCompatibility(t *testing.T) {
 	s, p, _ := journalBoard(t)
-	// Write a v1 digest (as an older build would) and ensure the new build
-	// safely ignores it and replaces it with version 2.
-	if err := os.MkdirAll(filepath.Dir(s.digestPath(p.ID)), 0700); err != nil {
-		t.Fatal(err)
-	}
+	newProcess(t)
+	want := viewBoard(t, s, p.ID)
+
+	// Simulate an old build overwriting <project>.json with a v1 digest while
+	// leaving an older .delta file behind. The new build must ignore both and
+	// rebuild a fresh version 2 digest without serving stale summaries.
 	v1 := `{"version":1,"requests":{"1":{"key":{"s":1,"m":1,"i":1},"attachments":[{"id":"old"}]}},"mirror":{}}`
 	if err := os.WriteFile(s.digestPath(p.ID), []byte(v1), 0600); err != nil {
 		t.Fatal(err)
 	}
 	newProcess(t)
-	want := viewBoard(t, s, p.ID)
-	if len(want.Requests) != 3 {
-		t.Fatalf("requests = %d, want 3", len(want.Requests))
+	got := viewBoard(t, s, p.ID)
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("v1 overwrite served stale view")
 	}
-	var stored struct {
-		Version int `json:"version"`
-	}
+	var stored projectDigest
 	raw, err := os.ReadFile(s.digestPath(p.ID))
-	if err != nil || json.Unmarshal(raw, &stored) != nil || stored.Version != digestVersion {
-		t.Fatalf("expected version %d digest, got %s (%v)", digestVersion, raw, err)
+	if err != nil || json.Unmarshal(raw, &stored) != nil || stored.Version != digestVersion || stored.Gen == 0 {
+		t.Fatalf("expected version %d digest with non-zero Gen, got %s (%v)", digestVersion, raw, err)
+	}
+
+	// A .delta file with a mismatched Gen containing a bogus summary for the
+	// current file key must be ignored (never serving stale/wrong summaries).
+	req1Key, err := statKey(s.requestPath(p.ID, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bogusDelta := digestDelta{
+		Requests: map[string]*requestDelta{
+			"1": {
+				Key:        digestKeyOf(req1Key),
+				HasSummary: true,
+				Head:       &summaryHead{Number: 1, Title: "STALE BOGUS TITLE", Status: Working},
+				Summary:    json.RawMessage(`{"number":1,"title":"STALE BOGUS TITLE","status":"working"}`),
+			},
+		},
+	}
+	rec, err := encodeDigestDeltaRecord(bogusDelta)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrongGen := stored.Gen ^ 0xdeadbeef
+	if wrongGen == 0 {
+		wrongGen = 1
+	}
+	if err := os.WriteFile(deltaPath(s.digestPath(p.ID)), append(digestDeltaHeader(wrongGen), rec...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	newProcess(t)
+	gotAfter := viewBoard(t, s, p.ID)
+	for _, r := range gotAfter.Requests {
+		if r.Title == "STALE BOGUS TITLE" {
+			t.Fatal("mismatched-Gen .delta served stale summary")
+		}
+	}
+	if !reflect.DeepEqual(gotAfter, want) {
+		t.Fatalf("mismatched-Gen .delta altered board view")
 	}
 }
