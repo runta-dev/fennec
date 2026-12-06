@@ -15,12 +15,22 @@ import (
 	"time"
 )
 
+const (
+	// A sync failure starting right after daemon startup (channel warming up)
+	// or right before daemon startup (in-flight request canceled at shutdown)
+	// belongs to the restart rather than an unexpected outage.
+	daemonStartGrace    = 10 * time.Second
+	daemonShutdownGrace = 10 * time.Second
+)
+
 type offlineEpisode struct {
-	Start      time.Time
-	End        time.Time
-	Recovered  bool
-	HadRestart bool
-	Reasons    []string
+	Start            time.Time
+	End              time.Time
+	Recovered        bool
+	HadRestart       bool
+	AfterDaemonStart bool
+	EndedByRestart   bool
+	Reasons          []string
 }
 
 type stabilitySummary struct {
@@ -37,24 +47,50 @@ func stabilityProbe(args []string) error {
 	fs := flag.NewFlagSet("stability", flag.ExitOnError)
 	sshAlias := fs.String("ssh", "", "SSH alias of the Mac to read ~/.config/fennec/logs from")
 	logDir := fs.String("logs", "", "local directory containing fennec-YYYY-MM-DD.log files")
+	logFile := fs.String("log-file", "", "single local Mac daemon log file to analyze")
 	out := fs.String("out", "", "results JSON to write")
 	source := fs.String("source", "", "source commit")
 	window := fs.Duration("window", 24*time.Hour, "trailing time window to summarize")
+	endFlag := fs.String("end", "", "window end in RFC3339 (defaults to now)")
+	zoneFlag := fs.String("zone", "", "timezone for local log timestamps (IANA name or +HHMM offset)")
 	fs.Parse(args)
-	if *out == "" || (*sshAlias == "" && *logDir == "") {
-		return fmt.Errorf("-out and either -ssh or -logs are required")
+	if *out == "" || (*sshAlias == "" && *logDir == "" && *logFile == "") {
+		return fmt.Errorf("-out and one of -ssh, -logs, or -log-file are required")
 	}
 
 	now := time.Now()
+	if *endFlag != "" {
+		parsed, err := time.Parse(time.RFC3339, *endFlag)
+		if err != nil {
+			return fmt.Errorf("parse -end %q: %w", *endFlag, err)
+		}
+		now = parsed
+	}
 	var data []byte
 	var err error
 	host := *sshAlias
 	// The daemon stamps its log in the Mac's local time.
 	loc := time.Local
-	if *logDir != "" {
+	if *endFlag != "" && *sshAlias == "" {
+		loc = now.Location()
+	}
+	if *zoneFlag != "" {
+		if l, loadErr := time.LoadLocation(*zoneFlag); loadErr == nil {
+			loc = l
+		} else if l, offErr := parseZoneOffset(*zoneFlag); offErr == nil {
+			loc = l
+		} else {
+			return fmt.Errorf("parse -zone %q: %w", *zoneFlag, loadErr)
+		}
+	}
+	switch {
+	case *logFile != "":
+		host = "local"
+		data, err = os.ReadFile(*logFile)
+	case *logDir != "":
 		host = "local"
 		data, err = readLocalFennecLogs(*logDir, now, *window)
-	} else {
+	default:
 		data, loc, err = readRemoteFennecLogs(*sshAlias, now, *window)
 	}
 	if err != nil {
@@ -181,8 +217,16 @@ func isPlannedRestartEpisode(ep offlineEpisode) bool {
 			return false
 		}
 	}
-	for _, r := range ep.Reasons {
-		if strings.Contains(r, "channel ready=false") {
+	if ep.AfterDaemonStart {
+		for _, r := range ep.Reasons {
+			if strings.Contains(r, "channel ready=false") {
+				return true
+			}
+		}
+	}
+	if ep.EndedByRestart {
+		dur := ep.End.Sub(ep.Start)
+		if dur >= 0 && dur <= daemonShutdownGrace {
 			return true
 		}
 	}
@@ -191,28 +235,56 @@ func isPlannedRestartEpisode(ep offlineEpisode) bool {
 
 // analyzeStabilityLogs summarizes the episodes between from and to of logs
 // whose timestamps are in loc.
+//
+// Sync failure state is process-local: a daemon process that exits after
+// logging a failure cannot emit "recovered", and its successor starts healthy
+// without logging "recovered". Each "fennec daemon starting:" line therefore
+// closes any open episode from the previous process instead of stitching across
+// processes, and a failure beginning within daemonStartGrace of a daemon start
+// is attributed to that restart.
 func analyzeStabilityLogs(r io.Reader, from, to time.Time, loc *time.Location) stabilitySummary {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 
 	var episodes []offlineEpisode
 	var cur *offlineEpisode
+	var lastDaemonStart time.Time
 	for scanner.Scan() {
 		line := scanner.Text()
 		ts, ok := parseLogTimestamp(line, loc)
-		if !ok || ts.Before(from) || ts.After(to) {
+		if !ok || ts.After(to) {
+			continue
+		}
+		if strings.Contains(line, "fennec daemon starting:") {
+			lastDaemonStart = ts
+			if ts.Before(from) {
+				continue
+			}
+			if cur != nil {
+				cur.End = ts
+				cur.Recovered = false
+				cur.HadRestart = true
+				cur.EndedByRestart = true
+				episodes = append(episodes, *cur)
+				cur = nil
+			}
+			continue
+		}
+		if ts.Before(from) {
 			continue
 		}
 		switch {
-		case strings.Contains(line, "fennec daemon starting:"):
-			if cur != nil {
-				cur.HadRestart = true
-			}
 		case syncLogMarker(line, "failing:") != "":
 			marker := syncLogMarker(line, "failing:")
 			reason := strings.TrimSpace(strings.SplitN(line, marker, 2)[1])
 			if cur == nil {
-				cur = &offlineEpisode{Start: ts, Reasons: []string{reason}}
+				afterStart := !lastDaemonStart.IsZero() && ts.Sub(lastDaemonStart) >= 0 && ts.Sub(lastDaemonStart) <= daemonStartGrace
+				cur = &offlineEpisode{
+					Start:            ts,
+					HadRestart:       afterStart,
+					AfterDaemonStart: afterStart,
+					Reasons:          []string{reason},
+				}
 			} else {
 				cur.Reasons = append(cur.Reasons, reason)
 			}

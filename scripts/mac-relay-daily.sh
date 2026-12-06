@@ -12,10 +12,12 @@ root=${FENNEC_RELAY_EVIDENCE:-$HOME/.local/state/fennec/mac-relay-reports}
 mkdir -p "$root"
 evidence=$(mktemp -d "$root/sample-XXXXXXXX")
 command -v jq >/dev/null
+command -v gzip >/dev/null
 failure=collection_failed
 finish() {
   status=$?
   if [ "$status" -ne 0 ]; then
+    echo "mac-relay-daily: $failure (evidence: $evidence)" >&2
     jq -cn --arg device "$device" --arg end "$end" --arg evidence "$evidence" --arg error "$failure" \
       '{device:$device,window_end:$end,window:"24h",status:"unknown",reconnections:null,coverage_complete:false,outages:[],outage_reason_counts:{},error:$error,evidence:$evidence}'
   fi
@@ -32,29 +34,40 @@ dates=()
 for offset in 172800 86400 0; do
   dates+=("$(date -d "@$((end_epoch - offset))" +%F)")
 done
-ssh_args=(-C -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=2)
+ssh_args=(-o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=3)
 failure=mac_collection_failed
-timeout 120 ssh "${ssh_args[@]}" "$host" sh -s -- "$device" "${dates[@]}" > "$evidence/mac.log" 2> "$evidence/mac.stderr" <<'REMOTE'
-set -eu
+timeout 120 ssh "${ssh_args[@]}" "$host" bash -s -- "$device" "${dates[@]}" > "$evidence/mac.log.gz" 2> "$evidence/mac.stderr" <<'REMOTE'
+set -euo pipefail
 expected=$1
 shift
 [ "$(cat "$HOME/.config/fennec/ssh/device_id")" = "$expected" ]
-found=0
-for day do
+files=()
+for day in "$@"; do
   path="$HOME/.config/fennec/logs/fennec-$day.log"
   if [ -f "$path" ]; then
-    cat "$path"
-    found=1
+    files+=("$path")
   fi
 done
-[ "$found" = 1 ]
+[ "${#files[@]}" -gt 0 ]
+cat "${files[@]}" | gzip -c
 REMOTE
+failure=mac_collection_corrupt
+[ -s "$evidence/mac.log.gz" ]
+gzip -t "$evidence/mac.log.gz" 2>> "$evidence/mac.stderr"
+gzip -dc "$evidence/mac.log.gz" > "$evidence/mac.log.tmp" 2>> "$evidence/mac.stderr"
+[ -s "$evidence/mac.log.tmp" ]
+mv "$evidence/mac.log.tmp" "$evidence/mac.log"
 failure=power_collection_failed
-timeout 120 ssh "${ssh_args[@]}" "$host" bash -s > "$evidence/power.log" 2> "$evidence/power.stderr" <<'POWER'
+timeout 120 ssh "${ssh_args[@]}" "$host" bash -s > "$evidence/power.log.gz" 2> "$evidence/power.stderr" <<'POWER'
 set -euo pipefail
-pmset -g log | LC_ALL=C awk '$4 == "Sleep" || $4 == "Wake" || $4 == "DarkWake"'
+pmset -g log | LC_ALL=C awk '$4 == "Sleep" || $4 == "Wake" || $4 == "DarkWake"' | gzip -c
 POWER
-[ -s "$evidence/power.log" ]
+failure=power_collection_corrupt
+[ -s "$evidence/power.log.gz" ]
+gzip -t "$evidence/power.log.gz" 2>> "$evidence/power.stderr"
+gzip -dc "$evidence/power.log.gz" > "$evidence/power.log.tmp" 2>> "$evidence/power.stderr"
+[ -s "$evidence/power.log.tmp" ]
+mv "$evidence/power.log.tmp" "$evidence/power.log"
 failure=cloud_collection_failed
 cp "$cloud" "$evidence/cloud.log"
 read -r first_cloud _ < "$evidence/cloud.log"

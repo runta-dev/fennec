@@ -3,22 +3,29 @@
 ## Unattended cloud collection (FEN-834)
 
 Run `bash scripts/mac-relay-daily.sh` from the cloud checkout. Dependencies are
-Bash, GNU date/coreutils (including timeout), jq, configured noninteractive SSH,
+Bash, GNU date/coreutils (including timeout), gzip, jq, configured noninteractive SSH,
 and the existing installed `fennec-terminal mac-relay-report`. No build is needed.
 The default SSH alias is the authorized real MacBook `Shiqis-MacBook-Pro.local`;
 the device ID is checked remotely before collecting daily daemon logs. The script
 reads three calendar days (including pre-window context), exports all retained
 Sleep/Wake/DarkWake events from read-only `pmset -g log` (including pre-window
-state), and snapshots the matching local cloud relay log.
+state), and snapshots the matching local cloud relay log. Both remote streams are
+compressed with `gzip -c` on the Mac before transfer (avoiding slow uncompressed
+transfers over the relay when SSH transport compression is unavailable), verified
+locally with `gzip -t`, and decompressed atomically before invoking the reporter
+(FEN-1050).
 It does not restart processes, probe network health, change networks, or use UI.
 
 Stdout is exactly one JSON object. `status` is `unknown` and `reconnections` is
 null when coverage is incomplete; otherwise `reconnections` counts all observed
 recovered episodes, including offline episodes. Use `online_reconnections` for
 the separately classified online count. `outages` and `outage_reason_counts`
-retain the underlying report detail. Collection failures also emit unknown and
-exit nonzero; incomplete but successfully collected reports exit zero. Empty
-failure arrays mean unavailable evidence, not an absence of outages.
+retain the underlying report detail. Collection failures (including SSH errors
+`mac_collection_failed` / `power_collection_failed` and truncated or corrupt gzip
+streams `mac_collection_corrupt` / `power_collection_corrupt`) also emit unknown,
+write a diagnostic line to stderr, and exit nonzero; incomplete but successfully
+collected reports exit zero. Empty failure arrays mean unavailable evidence, not
+an absence of outages.
 
 Private evidence directories default to
 `~/.local/state/fennec/mac-relay-reports/sample-*`. The output's `evidence` field
@@ -41,6 +48,24 @@ FENNEC_RELAY_END=2026-12-05T02:57:58+08:00 \
 A future end is rejected with `status: unknown` and `window_not_finished`.
 The rolling daily command does not replace or reset this first fixed window.
 This script does not install a schedule; the owner agent installs daily monitoring.
+
+To compute the companion Mac board-sync stability reading (`mac.offline_*`) on
+an archived `mac.log` for a fixed window, run:
+
+```sh
+go run ./scripts/perf-guard stability \
+  -log-file /path/to/mac.log \
+  -end 2026-12-06T02:57:58+08:00 -window 24h -out mac-offline.json
+```
+
+Because board-sync failure state is process-local (an exiting daemon cannot emit
+`recovered`, and a healthy successor does not emit `recovered`), the stability
+analyzer splits open episodes at each `fennec daemon starting:` boundary instead
+of stitching intervals across processes (FEN-1050). A shutdown-side failure
+closed by `fennec daemon starting:` within 10 s, or a startup
+`channel ready=false` failure starting within 10 s after `fennec daemon starting:`
+(without `api.runta.com` or `network is offline` errors), is attributed to a
+planned restart rather than an unexpected offline episode.
 
 The development installer now compares the complete artifact with the actual
 installed bundle under its installation lock before trusting ancestry markers.

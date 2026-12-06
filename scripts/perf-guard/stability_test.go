@@ -29,20 +29,58 @@ func TestAnalyzeStabilityLogsExcludesPlannedRestartsAndMeasuresOutages(t *testin
 	}, "\n")
 
 	got := analyzeStabilityLogs(strings.NewReader(logData), from, to, loc)
-	if got.TotalEpisodes != 3 {
-		t.Fatalf("TotalEpisodes=%d, want 3", got.TotalEpisodes)
+	if got.TotalEpisodes != 5 {
+		t.Fatalf("TotalEpisodes=%d, want 5", got.TotalEpisodes)
 	}
-	if got.RestartEpisodes != 1 {
-		t.Fatalf("RestartEpisodes=%d, want 1", got.RestartEpisodes)
+	if got.RestartEpisodes != 3 {
+		t.Fatalf("RestartEpisodes=%d, want 3", got.RestartEpisodes)
 	}
 	if got.UnexpectedEpisodes != 2 {
 		t.Fatalf("UnexpectedEpisodes=%d, want 2", got.UnexpectedEpisodes)
 	}
-	if got.MaxDurationS != 213 {
-		t.Fatalf("MaxDurationS=%v, want 213", got.MaxDurationS)
+	if got.UnrecoveredCount != 1 {
+		t.Fatalf("UnrecoveredCount=%d, want 1", got.UnrecoveredCount)
 	}
-	if got.RecoveryP95S != 213 {
-		t.Fatalf("RecoveryP95S=%v, want 213", got.RecoveryP95S)
+	if got.MaxDurationS != 200 {
+		t.Fatalf("MaxDurationS=%v, want 200", got.MaxDurationS)
+	}
+	if got.RecoveryP95S != 10 {
+		t.Fatalf("RecoveryP95S=%v, want 10", got.RecoveryP95S)
+	}
+}
+
+func TestAnalyzeStabilityLogsAttributesPostStartFailuresAndSplitsProcesses(t *testing.T) {
+	loc := time.FixedZone("UTC+8", 8*3600)
+	from := time.Date(2026, 12, 5, 0, 0, 0, 0, loc)
+	to := time.Date(2026, 12, 5, 23, 0, 0, 0, loc)
+
+	logData := strings.Join([]string{
+		// FEN-1050: old daemon exits cleanly, new daemon starts 2s before channel ready=false.
+		`2026/12/05 07:08:53.178127 fennec daemon starting: pid=10886 build=7a3e4775cbb5`,
+		`2026/12/05 07:08:55.673935 board sync failing: channel ready=false authorized=true`,
+		`2026/12/05 07:08:58.731562 board sync recovered after 3s`,
+		// FEN-1050: cross-process restart where pid=869 succeeds without emitting recovered,
+		// then pid=10459 restarts 3 minutes later; must split by process, not stitch 182s.
+		`2026/12/05 05:14:42.539916 board sync failing: sync: Connecting to the cloud computer (Post "http://board.fennec/v1/sync": context canceled)`,
+		`2026/12/05 05:14:42.710660 fennec daemon starting: pid=869 build=cb1bfa85873e`,
+		`2026/12/05 05:17:39.795202 board sync failing: sync: Connecting to the cloud computer (Post "http://board.fennec/v1/sync": EOF)`,
+		`2026/12/05 05:17:39.959965 fennec daemon starting: pid=10459 build=45ec821914a8`,
+		`2026/12/05 05:17:42.218596 board sync failing: channel ready=false authorized=true`,
+		`2026/12/05 05:17:44.492025 board sync recovered after 2s`,
+		// Genuine unexpected sync timeout (17s) well after daemon start.
+		`2026/12/05 20:09:29.847975 board sync failing: sync: Connecting to the cloud computer (Post "http://board.fennec/v1/sync": context deadline exceeded)`,
+		`2026/12/05 20:09:46.787670 board sync recovered after 17s`,
+	}, "\n")
+
+	got := analyzeStabilityLogs(strings.NewReader(logData), from, to, loc)
+	if got.UnexpectedEpisodes != 1 {
+		t.Fatalf("UnexpectedEpisodes=%d, want 1 (%+v)", got.UnexpectedEpisodes, got)
+	}
+	if got.RestartEpisodes != 4 {
+		t.Fatalf("RestartEpisodes=%d, want 4 (%+v)", got.RestartEpisodes, got)
+	}
+	if got.MaxDurationS != 17 || got.RecoveryP95S != 17 {
+		t.Fatalf("MaxDurationS=%v RecoveryP95S=%v, want 17/17", got.MaxDurationS, got.RecoveryP95S)
 	}
 }
 

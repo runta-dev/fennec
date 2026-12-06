@@ -17,17 +17,20 @@ func TestDailyCollectionReportsUnknownOnMissingEvidence(t *testing.T) {
 		t.Skip("jq unavailable")
 	}
 	for _, scenario := range []struct {
-		name     string
-		complete bool
-		sshFails bool
-		rotated  bool
-		count    int
+		name      string
+		complete  bool
+		sshFails  bool
+		truncated bool
+		rotated   bool
+		count     int
+		wantError string
 	}{
-		{"complete", true, false, false, 0},
-		{"reconnected", true, false, false, 2},
-		{"gap", false, false, false, 0},
-		{"unreachable", true, true, false, 0},
-		{"rotated", true, false, true, 0},
+		{"complete", true, false, false, false, 0, ""},
+		{"reconnected", true, false, false, false, 2, ""},
+		{"gap", false, false, false, false, 0, ""},
+		{"unreachable", true, true, false, false, 0, "mac_collection_failed"},
+		{"truncated", true, false, true, false, 0, "mac_collection_corrupt"},
+		{"rotated", true, false, false, true, 0, "cloud_history_incomplete"},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {
 			root := t.TempDir()
@@ -38,9 +41,11 @@ func TestDailyCollectionReportsUnknownOnMissingEvidence(t *testing.T) {
 				}
 				return path
 			}
-			ssh := "#!/bin/sh\ncat >/dev/null\nprintf 'read-only evidence\\n'\n"
+			ssh := "#!/bin/sh\ncat >/dev/null\nprintf 'read-only evidence\\n' | gzip -c\n"
 			if scenario.sshFails {
 				ssh = "#!/bin/sh\nexit 255\n"
+			} else if scenario.truncated {
+				ssh = "#!/bin/sh\ncat >/dev/null\nprintf 'read-only evidence\\n' | gzip -c | head -c 10\n"
 			}
 			write("ssh", ssh)
 			data, err := json.Marshal(map[string]any{"coverage_complete": scenario.complete, "observed_online_reconnections": scenario.count, "observed_offline_reconnections": 0, "observed_unknown_reconnections": 0, "outages": []any{}, "outage_reason_counts": map[string]int{}})
@@ -58,19 +63,24 @@ func TestDailyCollectionReportsUnknownOnMissingEvidence(t *testing.T) {
 				"FENNEC_RELAY_REPORTER="+reporter, "FENNEC_RELAY_EVIDENCE="+filepath.Join(root, "evidence"),
 				"FENNEC_RELAY_CLOUD_LOG="+cloud, "FENNEC_RELAY_END=2020-01-02T05:00:00+08:00")
 			output, err := command.Output()
-			if (err != nil) != (scenario.sshFails || scenario.rotated) {
+			wantFail := scenario.sshFails || scenario.truncated || scenario.rotated
+			if (err != nil) != wantFail {
 				t.Fatalf("unexpected exit: %v: %s", err, output)
 			}
 			var result struct {
 				Status string `json:"status"`
 				Count  *int   `json:"reconnections"`
+				Error  string `json:"error"`
 			}
 			if err := json.Unmarshal(output, &result); err != nil {
 				t.Fatalf("expected one JSON object: %v: %s", err, output)
 			}
-			known := scenario.complete && !scenario.sshFails && !scenario.rotated
+			known := scenario.complete && !wantFail
 			if known != (result.Count != nil) || known != (result.Status == "known") {
 				t.Fatalf("incorrect evidence certainty: %s", output)
+			}
+			if scenario.wantError != "" && result.Error != scenario.wantError {
+				t.Fatalf("error=%q, want %q: %s", result.Error, scenario.wantError, output)
 			}
 			if known && *result.Count != scenario.count {
 				t.Fatalf("incorrect count: %s", output)
