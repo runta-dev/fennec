@@ -1,0 +1,22 @@
+diff --git a/cua/internal/actions/exec.go b/cua/internal/actions/exec.go
+index 76a85964..3218ee07 100644
+--- a/cua/internal/actions/exec.go
++++ b/cua/internal/actions/exec.go
+@@ -597,16 +597,7 @@ func activeOf(listed []view.RawWindow) *view.RawWindow {
+ // w's owner, or a sheet of w (a save or open panel or an alert sheet,
+ // which takes the window's input until it is dismissed).
+ func fronts(front *view.RawWindow, w view.RawWindow) bool {
+-	if front == nil {
+-		return false
+-	}
+-	if front.Key == w.Key {
+-		return true
+-	}
+-	if front.PID != w.PID || w.PID == 0 {
+-		return false
+-	}
+-	return (w.OwnerKey != "" && front.Key == w.OwnerKey) || (front.OwnerKey != "" && front.OwnerKey == w.Key)
++	return front != nil && front.Key == w.Key
+ }
+ 
+ // FrontNamer is implemented by backends that can name what is in front

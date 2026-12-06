@@ -1,0 +1,16 @@
+diff --git a/internal/magpieweb/callback.go b/internal/magpieweb/callback.go
+index 4698c900..28b02310 100644
+--- a/internal/magpieweb/callback.go
++++ b/internal/magpieweb/callback.go
+@@ -166,7 +166,10 @@ func parseLoopbackCallbackURL(raw string) (port, host, path string, ok bool) {
+ 
+ func parseCallbackTarget(rawURL string) (callbackTarget, bool) {
+ 	u, err := url.Parse(rawURL)
+-	if err != nil || u.Scheme != "https" || u.Host == "" {
++	if err != nil || u.Scheme != "https" || u.Host != "auth.openai.com" {
++		return callbackTarget{}, false
++	}
++	if u.Query().Get("redirect_uri") != "http://localhost:1455/auth/callback" {
+ 		return callbackTarget{}, false
+ 	}
+ 	target, ok := extractCallbackTarget(u, 2)

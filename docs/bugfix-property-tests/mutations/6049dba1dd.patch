@@ -1,0 +1,14 @@
+diff --git a/cua/internal/protocol/protocol.go b/cua/internal/protocol/protocol.go
+index a0003c53..f2fa3608 100644
+--- a/cua/internal/protocol/protocol.go
++++ b/cua/internal/protocol/protocol.go
+@@ -126,9 +126,6 @@ func (t *Target) UnmarshalJSON(data []byte) error {
+ 		*t = TargetFromString(text)
+ 		return nil
+ 	}
+-	if s := bytes.TrimSpace(data); len(s) == 0 || s[0] != '{' {
+-		return fmt.Errorf("a target is a ref (\"e12\"), a selector string (\"button \\\"Save\\\"\") or an object with ref, select or point, not %s", clipJSON(s))
+-	}
+ 	type plain Target
+ 	var p plain
+ 	if err := json.Unmarshal(data, &p); err != nil {

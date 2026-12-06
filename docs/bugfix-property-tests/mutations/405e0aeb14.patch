@@ -1,0 +1,25 @@
+diff --git a/internal/account/credentials.go b/internal/account/credentials.go
+index 904ad9c3..6a571244 100644
+--- a/internal/account/credentials.go
++++ b/internal/account/credentials.go
+@@ -19,19 +19,7 @@ import (
+ type HelperCredentials struct{ Path string }
+ 
+ func saveLoginCredentials(ctx context.Context, credentials Credentials, token string) error {
+-	var err error
+-	for attempt := 0; attempt < 2; attempt++ {
+-		if err := ctx.Err(); err != nil {
+-			return err
+-		}
+-		attemptContext, cancel := context.WithTimeout(ctx, 10*time.Second)
+-		err = credentials.Write(attemptContext, token)
+-		cancel()
+-		if err == nil {
+-			return nil
+-		}
+-	}
+-	return err
++	return credentials.Write(ctx, token)
+ }
+ 
+ func (h HelperCredentials) operation(ctx context.Context, operation, token string) (string, error) {

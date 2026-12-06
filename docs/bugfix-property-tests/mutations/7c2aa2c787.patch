@@ -1,0 +1,13 @@
+diff --git a/internal/discord/web.go b/internal/discord/web.go
+index 2b1f96fe..09777411 100644
+--- a/internal/discord/web.go
++++ b/internal/discord/web.go
+@@ -503,7 +503,7 @@ func webPoll(ctx context.Context, opts WebPollOptions, stdout io.Writer) error {
+ 	if opts.SharedBrowser {
+ 		lockTarget = filepath.Join(opts.Home, ".fen", "discord", "shared-web-poll")
+ 	}
+-	lockCtx, lockCancel := context.WithTimeout(ctx, webPollLockWait)
++	lockCtx, lockCancel := context.WithCancel(ctx)
+ 	unlock, err := lockProfileContext(lockCtx, lockTarget)
+ 	lockCancel()
+ 	if err != nil {

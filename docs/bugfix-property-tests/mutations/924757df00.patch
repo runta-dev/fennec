@@ -1,0 +1,37 @@
+diff --git a/internal/account/native_login.go b/internal/account/native_login.go
+index 14e858cd..901021c7 100644
+--- a/internal/account/native_login.go
++++ b/internal/account/native_login.go
+@@ -204,26 +204,16 @@ func (m *Manager) loginRequest(ctx context.Context, method, endpoint, token, key
+ 	defer resp.Body.Close()
+ 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+ 		var envelope struct {
+-			Error       json.RawMessage `json:"error"`
+-			Code        string          `json:"error_code"`
+-			Message     string          `json:"msg"`
+-			Description string          `json:"error_description"`
++			Error struct {
++				Code    string `json:"code"`
++				Message string `json:"message"`
++			} `json:"error"`
+ 		}
+ 		_ = json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&envelope)
+-		var nested struct {
+-			Code    string `json:"code"`
+-			Message string `json:"message"`
+-		}
+-		if json.Unmarshal(envelope.Error, &nested) == nil && nested.Code != "" {
+-			envelope.Code, envelope.Message = nested.Code, nested.Message
+-		}
+-		if envelope.Message == "" {
+-			envelope.Message = envelope.Description
+-		}
+ 		return loginRejected{
+ 			status:  resp.StatusCode,
+-			code:    strings.TrimSpace(envelope.Code),
+-			message: strings.TrimSpace(envelope.Message),
++			code:    strings.TrimSpace(envelope.Error.Code),
++			message: strings.TrimSpace(envelope.Error.Message),
+ 		}
+ 	}
+ 	if out == nil {

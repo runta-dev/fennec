@@ -1,0 +1,13 @@
+diff --git a/internal/setup/credential_merge.go b/internal/setup/credential_merge.go
+index 5e037ccd..0fe4eb3b 100644
+--- a/internal/setup/credential_merge.go
++++ b/internal/setup/credential_merge.go
+@@ -253,7 +253,7 @@ func ReceiveCredentials(home string, input io.Reader) (CredentialMigrationReport
+ 	}
+ 	names := []string{}
+ 	for name := range incoming {
+-		if name != "providers.json" && name != "logins.json" && name != "plugin-auth.json" && name != "migrations.json" && name != "plugin-providers.json" {
++		if name != "providers.json" && name != "logins.json" && name != "plugin-auth.json" && name != "plugin-providers.json" {
+ 			return report, fmt.Errorf("unsupported credential store")
+ 		}
+ 		names = append(names, name)

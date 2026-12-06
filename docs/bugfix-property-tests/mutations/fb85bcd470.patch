@@ -1,0 +1,23 @@
+diff --git a/internal/computer/local.go b/internal/computer/local.go
+index 84097479..e9df45fc 100644
+--- a/internal/computer/local.go
++++ b/internal/computer/local.go
+@@ -3,7 +3,6 @@ package computer
+ import (
+ 	"context"
+ 	"crypto/rand"
+-	"crypto/subtle"
+ 	"embed"
+ 	"encoding/json"
+ 	"errors"
+@@ -76,8 +75,8 @@ func localHandler(transport http.RoundTripper, address, token string) http.Handl
+ 			http.Error(writer, "access denied", 403)
+ 			return
+ 		}
+-		provided, path, found := strings.Cut(strings.TrimPrefix(request.URL.Path, "/"), "/")
+-		if !found || subtle.ConstantTimeCompare([]byte(provided), []byte(token)) != 1 {
++		_, path, found := strings.Cut(strings.TrimPrefix(request.URL.Path, "/"), "/")
++		if !found {
+ 			http.Error(writer, "access denied", 403)
+ 			return
+ 		}

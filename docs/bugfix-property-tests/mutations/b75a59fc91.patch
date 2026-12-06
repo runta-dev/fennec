@@ -1,0 +1,17 @@
+diff --git a/internal/terminalstream/transport.go b/internal/terminalstream/transport.go
+index 29c62136..47504bdd 100644
+--- a/internal/terminalstream/transport.go
++++ b/internal/terminalstream/transport.go
+@@ -634,12 +634,6 @@ func (session *Session) Send(frame Frame) error {
+ 			return fmt.Errorf("remote terminal does not support image paste")
+ 		}
+ 	case "input", "focus", "credit", "resize", "close", "hook_reply":
+-	case "view":
+-		// FEN-534: Desktop's cloud views send this right after "connect";
+-		// refusing it closed the viewer's socket before the receipt.
+-		if !session.transport.Supports(CapabilityViewHold) {
+-			return nil
+-		}
+ 	default:
+ 		return fmt.Errorf("invalid terminal control frame")
+ 	}

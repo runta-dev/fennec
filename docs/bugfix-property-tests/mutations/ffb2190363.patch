@@ -1,0 +1,13 @@
+diff --git a/cua/internal/plan/plan.go b/cua/internal/plan/plan.go
+index 4abf47e1..1a6c7deb 100644
+--- a/cua/internal/plan/plan.go
++++ b/cua/internal/plan/plan.go
+@@ -362,7 +362,7 @@ func (r *planRun) finish(ctx context.Context, stopped int, why *stop) {
+ 		r.res.OK = false
+ 		at := stopped
+ 		r.res.StoppedAt = &at
+-		r.res.Error = scrubSecrets(why.err, r.steps)
++		r.res.Error = why.err
+ 		if stopped < len(r.raw) {
+ 			r.res.Remaining = Remaining(r.raw[stopped:])
+ 		}

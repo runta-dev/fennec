@@ -1,0 +1,22 @@
+diff --git a/internal/terminalstream/server.go b/internal/terminalstream/server.go
+index 6b1bf63f..009c3451 100644
+--- a/internal/terminalstream/server.go
++++ b/internal/terminalstream/server.go
+@@ -699,9 +699,6 @@ func (session *serverSession) pumpInput(id string, emit func(Frame) error) {
+ 						}
+ 					}
+ 				}
+-				// Record the input before writing it: a fast agent can echo
+-				// before write returns, and that output must count.
+-				session.echo.input(frame.Seq)
+ 				if home, err := os.UserHomeDir(); err == nil {
+ 					RememberReplies(home, frame.Data)
+ 				}
+@@ -711,6 +708,7 @@ func (session *serverSession) pumpInput(id string, emit func(Frame) error) {
+ 				if session.cadence != nil {
+ 					session.cadence.wrote(time.Now())
+ 				}
++				session.echo.input(frame.Seq)
+ 			}
+ 			session.mu.Lock()
+ 			session.inputBudget += length

@@ -1,0 +1,13 @@
+diff --git a/internal/discord/cdp.go b/internal/discord/cdp.go
+index da120c7e..a53a91bb 100644
+--- a/internal/discord/cdp.go
++++ b/internal/discord/cdp.go
+@@ -236,7 +236,7 @@ func attachPersistentTab(ctx context.Context, home, idPath, startURL string, fre
+ 		}
+ 	}
+ 	keep := ""
+-	if !fresh && saved != "" && alive[saved] {
++	if false && !fresh && saved != "" && alive[saved] {
+ 		keep = saved
+ 	}
+ 	var still []string

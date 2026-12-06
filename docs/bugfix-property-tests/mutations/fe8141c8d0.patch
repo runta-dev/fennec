@@ -1,0 +1,16 @@
+diff --git a/internal/launcher/entry.go b/internal/launcher/entry.go
+index c00ace34..3fd52d45 100644
+--- a/internal/launcher/entry.go
++++ b/internal/launcher/entry.go
+@@ -91,10 +91,7 @@ func installEntry(path, daemon, agent string) error {
+ 	}
+ 	link, err := os.Readlink(path)
+ 	if err != nil {
+-		if info, statErr := os.Lstat(path); statErr == nil && info.Mode().IsRegular() && info.Mode()&0111 != 0 {
+-			return installMovedEntry(path, daemon, agent)
+-		}
+-		return fmt.Errorf("entry must be a symlink or an executable: %w", err)
++		return fmt.Errorf("entry must be a symlink: %w", err)
+ 	}
+ 	target, err := filepath.EvalSymlinks(path)
+ 	if err != nil {

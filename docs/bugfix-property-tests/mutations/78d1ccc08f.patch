@@ -1,0 +1,14 @@
+diff --git a/internal/magpieweb/local.go b/internal/magpieweb/local.go
+index ea4ac51d..59e7ba8f 100644
+--- a/internal/magpieweb/local.go
++++ b/internal/magpieweb/local.go
+@@ -97,9 +97,6 @@ func (s *Local) URL(ctx context.Context, dial func(context.Context) (net.Conn, e
+ 		proxy := httputil.NewSingleHostReverseProxy(target)
+ 		proxy.Transport = transport
+ 		proxy.ModifyResponse = func(r *http.Response) error {
+-			if err := bridge.observe(r); err != nil {
+-				return err
+-			}
+ 			return preparePanelResponse(r)
+ 		}
+ 		proxy.ErrorHandler = func(w http.ResponseWriter, r *http.Request, err error) {

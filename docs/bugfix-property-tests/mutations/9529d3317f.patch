@@ -1,0 +1,13 @@
+diff --git a/internal/predict/keys.go b/internal/predict/keys.go
+index 499bfe04..9f1f3df5 100644
+--- a/internal/predict/keys.go
++++ b/internal/predict/keys.go
+@@ -75,7 +75,7 @@ func parseKey(b []byte) (Key, int) {
+ 	if strings.HasPrefix(s, pasteStart) {
+ 		end := strings.Index(s, pasteEnd)
+ 		if end < 0 {
+-			return Key{Kind: KeyPasteFragment, Text: s[len(pasteStart):], Open: true}, len(s)
++			return Key{Kind: KeyPaste, Text: s[len(pasteStart):]}, len(s)
+ 		}
+ 		return Key{Kind: KeyPaste, Text: s[len(pasteStart):end]}, end + len(pasteEnd)
+ 	}

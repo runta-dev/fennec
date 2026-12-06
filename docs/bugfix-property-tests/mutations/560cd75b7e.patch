@@ -1,0 +1,29 @@
+diff --git a/internal/predict/grok.go b/internal/predict/grok.go
+index a4e1ce2a..6a37d691 100644
+--- a/internal/predict/grok.go
++++ b/internal/predict/grok.go
+@@ -415,9 +415,6 @@ func grokWrapLine(elems []Elem, start, end, w int) []VisualRow {
+ 		for j < end && !isSpace(j) {
+ 			word += elemWidth(elems[j])
+ 			j++
+-			if j < end && cjkBreak(elems[j-1], elems[j]) {
+-				break // a row may break here like at a space, but nothing is hidden
+-			}
+ 		}
+ 		if row.Width+word > w && row.Width > 0 {
+ 			next(i)
+diff --git a/internal/predict/wrap.go b/internal/predict/wrap.go
+index 0f3ee051..86161075 100644
+--- a/internal/predict/wrap.go
++++ b/internal/predict/wrap.go
+@@ -210,9 +210,7 @@ func wrapCodexLine(elems []Elem, start, end, width int) []VisualRow {
+ 			return true
+ 		}
+ 		if elemWidth(prev) == 2 || elemWidth(cur) == 2 {
+-			// Not before closing or after opening punctuation: Codex keeps
+-			// "，" with the character before it (recorded on 0.169.0).
+-			return !strings.ContainsRune(cjkClosing, firstRune(cur.S)) && !strings.ContainsRune(cjkOpening, firstRune(prev.S))
++			return true
+ 		}
+ 		return strings.HasSuffix(prev.S, "-") && !isBreakableSpace(cur.S)
+ 	}

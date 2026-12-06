@@ -1,0 +1,18 @@
+diff --git a/internal/account/native_login.go b/internal/account/native_login.go
+index 14e858cd..898975c0 100644
+--- a/internal/account/native_login.go
++++ b/internal/account/native_login.go
+@@ -364,13 +364,7 @@ func (m *Manager) registerNative(ctx context.Context, epoch uint64, a *nativeAtt
+ 	scopes := []string{"identity:self:read", "org:read", "billing:read", "runtime:read", "runtime:manage", "events:read", "secrets:read", "secrets:manage", "ai-agent-auth:read", "github:read", "github:manage"}
+ 	request := map[string]any{"name": keyName, "expires_at": time.Now().Add(30 * 24 * time.Hour).UTC().Format(time.RFC3339), "scopes": scopes}
+ 	err := m.nativeRequest(ctx, a, "POST", path, token, request, &created)
+-	// A Runta deployment older than identity:self:read rejects the whole
+-	// request (400) for that one scope; ask again without it.
+ 	var rejected loginRejected
+-	if errors.As(err, &rejected) && rejected.status == http.StatusBadRequest {
+-		request["scopes"] = scopes[1:]
+-		err = m.nativeRequest(ctx, a, "POST", path, token, request, &created)
+-	}
+ 	if err != nil || created.Data.Key == "" {
+ 		if errors.As(err, &rejected) && rejected.status == http.StatusForbidden {
+ 			var profile struct {

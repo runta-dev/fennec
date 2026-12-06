@@ -1,0 +1,13 @@
+diff --git a/internal/discord/web.go b/internal/discord/web.go
+index 2b1f96fe..b397a442 100644
+--- a/internal/discord/web.go
++++ b/internal/discord/web.go
+@@ -62,7 +62,7 @@ func (st webSeenState) incoming(message webDOMMessage, selfID string, now time.T
+ 		return false
+ 	}
+ 	timestamp := int64(snowflake>>22) + 1420070400000
+-	return timestamp > st.CheckedAt && timestamp <= now.UnixMilli()
++	return timestamp <= now.UnixMilli()
+ }
+ 
+ func loadWebSeen(path string) webSeenState {

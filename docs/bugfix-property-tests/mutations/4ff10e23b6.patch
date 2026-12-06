@@ -1,0 +1,13 @@
+diff --git a/internal/computer/input.go b/internal/computer/input.go
+index bb2efe2c..de85866d 100644
+--- a/internal/computer/input.go
++++ b/internal/computer/input.go
+@@ -42,7 +42,7 @@ func (s *inputScanner) feed(data []byte) bool {
+ 		if size == 0 || size > len(s.pending) {
+ 			break // need more bytes
+ 		}
+-		input = input || isInput
++		_ = isInput
+ 		s.pending = s.pending[size:]
+ 	}
+ 	if len(s.pending) == 0 {
