@@ -157,6 +157,8 @@ KEYSYMS = {
     "Super_L": 0xFFEB, "Super_R": 0xFFEC,
     **{f"F{i}": 0xFFBD + i for i in range(1, 13)},
 }
+# Characters typed with Shift on a US keyboard; `type` holds Shift_L for them.
+SHIFTED = set("ABCDEFGHIJKLMNOPQRSTUVWXYZ~!@#$%^&*()_+{}|:\"<>?")
 DROPPED_BY_SERVER = {"Page_Up", "Prior", "PgUp", "Page_Down", "Next", "PgDn", "Home", "End",
                      0xFF50, 0xFF55, 0xFF56, 0xFF57, 0xFF95, 0xFF9A, 0xFF9B, 0xFF9C}
 
@@ -289,8 +291,16 @@ def main():
             text = " ".join(args)
             for ch in text:
                 ks = ord(ch)
+                # The server maps a keysym to its key and ignores case and the
+                # shifted symbol ('A' typed 'a', '!' typed '1'; FEN-1094), so
+                # hold Shift ourselves for those.
+                shift = ch in SHIFTED
+                if shift:
+                    c.key_event(KEYSYMS["Shift_L"], True); time.sleep(0.02)
                 c.key_event(ks, True); time.sleep(0.02)
                 c.key_event(ks, False); time.sleep(0.03)
+                if shift:
+                    c.key_event(KEYSYMS["Shift_L"], False); time.sleep(0.02)
         elif cmd == "key":
             parts = args[0].split("+") if args[0] != "+" else ["+"]
             syms = [keysym(p) for p in parts]
