@@ -165,6 +165,10 @@ if [ -f "$app/Contents/MacOS/fennec-daemon" ]; then
   sign_artifact "$app/Contents/MacOS/fen" --identifier com.runta.fennec
 fi
 shasum -a 256 "$app/Contents/MacOS/fen" | cut -d ' ' -f 1 > "$app/Contents/Resources/control-build-id"
-go run ./cmd/check-control-contract "$app" native/macos/Fennec.swift native/macos/ControlClient.swift native/macos/DesktopWindow.swift
+# `fen describe-control` starts the user's herdr-core server (`hc serve`) when
+# none is running, and that daemon outlives the build. Close the callers' lock
+# descriptors (6 artifact, 7/8 pool and install, 9 build slot) so it cannot keep
+# a build slot: FEN-1092 found one holding slot 1 for two days.
+go run ./cmd/check-control-contract "$app" native/macos/Fennec.swift native/macos/ControlClient.swift native/macos/DesktopWindow.swift 6>&- 7>&- 8>&- 9>&-
 sign_artifact "$app"
 printf '%s\n' "$app"
