@@ -41,6 +41,9 @@ impl Render for Root {
         crate::bench::count(&crate::bench::WINDOW);
         let (overlay, motion) = self.app.update(cx, |w, cx| (w.overlay_open(), w.motion_entity(cx)));
         let at_root = !overlay;
+        motion_layer::set_occluded(self.app.read(cx).session_modal.as_ref()
+            .filter(|modal| modal.backdrop.is_some())
+            .map(|modal| modal.backdrop_settled.clone()));
         // FEN-464: with nothing over the panes, macOS draws a focused input's
         // caret natively (`native_motion`), so its blink draws no frames. The
         // inputs read this when they paint: the window draws again on a change.

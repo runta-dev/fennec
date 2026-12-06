@@ -72,6 +72,7 @@ struct Slot {
 #[derive(Default)]
 struct Slots {
     slots: Vec<Slot>,
+    occluded: Option<std::rc::Rc<std::cell::Cell<bool>>>,
     /// The panes the window drew this frame: a pane left out (another
     /// route, the details pane closed) keeps its slots until it draws
     /// again, but they aren't painted.
@@ -100,6 +101,10 @@ pub(crate) fn handle() -> Option<WeakEntity<MotionLayer>> {
 /// The window starts a frame: no pane is drawn yet.
 pub(crate) fn begin_frame() {
     SLOTS.with(|s| s.borrow_mut().present.clear());
+}
+
+pub(crate) fn set_occluded(occluded: Option<std::rc::Rc<std::cell::Cell<bool>>>) {
+    SLOTS.with(|slots| slots.borrow_mut().occluded = occluded);
 }
 
 /// The window draws `pane` this frame.
@@ -216,6 +221,11 @@ fn in_viewport(bounds: Bounds<Pixels>, mask: Bounds<Pixels>) -> bool {
 }
 
 fn paint(layer: &WeakEntity<MotionLayer>, window: &mut Window, cx: &mut App) {
+    if SLOTS.with(|slots| slots.borrow().occluded.as_ref().is_some_and(|covered| covered.get())) {
+        #[cfg(target_os = "macos")]
+        super::native_motion::clear();
+        return;
+    }
     // FEN-634: keep animating whenever the window is visible (even when
     // unfocused); pause only when minimized, fully occluded or hidden.
     let visible = window.is_visible() || crate::shot::background();

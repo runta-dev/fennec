@@ -61,6 +61,7 @@ pub(crate) struct SessionModal {
     /// (the user, on FEN-440: "collapse this by default").
     brief_open: bool,
     pub backdrop: Option<Arc<RenderImage>>,
+    pub backdrop_settled: std::rc::Rc<std::cell::Cell<bool>>,
     focused: bool,
     retrying: bool,
     /// FEN-1080: the keyboard-focused event line or card that opened the
@@ -215,6 +216,7 @@ impl FennecWindow {
             anchor: Default::default(),
             brief_open: false,
             backdrop: None,
+            backdrop_settled: Default::default(),
             focused: false,
             retrying: false,
             return_focus,
@@ -714,6 +716,8 @@ impl FennecWindow {
         let modal = self.session_modal.as_ref()?;
         let address = modal.address.clone();
         let backdrop = modal.backdrop.clone();
+        let backdrop_settled = modal.backdrop_settled.clone();
+        let backdrop_motion = super::motion::BACKDROP.effective();
         let thread = modal.thread.clone();
         let tab = modal.tab;
         let resuming = modal.resuming;
@@ -1009,8 +1013,7 @@ impl FennecWindow {
                 .justify_center()
                 // FEN-372: the backdrop fades in (200 ms ease-sharp) while
                 // the panel fades in and rises 8 px into place.
-                .child(super::motion::backdrop(
-                    "session-modal-backdrop-in",
+                .child(
                     div()
                         .absolute()
                         .inset_0()
@@ -1030,8 +1033,16 @@ impl FennecWindow {
                                 .absolute()
                                 .inset_0()
                                 .bg(hsla(0.0, 0.0, 0.0, 0.38)),
+                        )
+                        .with_animation(
+                            "session-modal-backdrop-in",
+                            Animation::new(backdrop_motion.duration).with_easing(move |progress| backdrop_motion.curve.at(progress)),
+                            move |backdrop, progress| {
+                                backdrop_settled.set(progress >= 1.0);
+                                backdrop.opacity(progress)
+                            },
                         ),
-                ))
+                )
                 .on_click(cx.listener(|this, _, window, cx| this.close_session_modal(window, cx)))
                 .child(super::motion::dialog("session-modal-in", panel))
                 .into_any_element(),
