@@ -2435,7 +2435,7 @@ impl FennecWindow {
                 if this.board_scope.as_ref() != Some(&scope) { return; }
                 match created {
                     Ok(p) => {
-                        this.close_new_project(cx);
+                        this.close_new_project(window, cx);
                         *this.rail_drag.reveal.borrow_mut() = Some(p.id.clone());
                         this.projects.push(p.clone());
                         this.go(Route::Project(p.id), window, cx);
@@ -2447,10 +2447,18 @@ impl FennecWindow {
         }));
     }
 
-    /// FEN-372: the New project dialog fades out.
-    fn close_new_project(&mut self, cx: &mut Context<Self>) {
+    /// FEN-372: the New project dialog fades out. FEN-1066: focus goes
+    /// back to the window (the channel's box on a project), as when a
+    /// thread detail closes; left on the fading name field or Cancel, it
+    /// went nowhere, and Tab, typing and ⌘K did nothing until a click.
+    fn close_new_project(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(np) = self.new_project.take() {
             self.leave(leaving::Ghost::NewProject(np), cx);
+            if let Some(Route::Project(_)) = self.route {
+                self.main.input.read(cx).focus_handle(cx).focus(window, cx);
+            } else {
+                self.focus.focus(window, cx);
+            }
         }
     }
 
@@ -2498,7 +2506,7 @@ impl FennecWindow {
                     .justify_end()
                     .gap(px(8.0))
                     .child(ui::key_stop(secondary_button("np-cancel", t("cancel"), false), ui::tab_tier::OVERLAY, false).on_click(
-                        cx.listener(|this, _, _, cx| this.close_new_project(cx)),
+                        cx.listener(|this, _, window, cx| this.close_new_project(window, cx)),
                     ))
                     .child(
                         // Enter in the name creates it; no stop here.
@@ -2517,7 +2525,7 @@ impl FennecWindow {
             .items_center()
             .justify_center()
             .occlude()
-            .on_click(cx.listener(|this, _, _, cx| this.close_new_project(cx)))
+            .on_click(cx.listener(|this, _, window, cx| this.close_new_project(window, cx)))
             // FEN-372: the scrim fades in; the card keeps its width and
             // fades in rising 8 px (it used to spring its width, re-laying
             // its text out every frame).
@@ -3493,7 +3501,7 @@ impl Render for FennecWindow {
                     return;
                 }
                 if this.new_project.is_some() && k.key == "escape" {
-                    this.close_new_project(cx);
+                    this.close_new_project(window, cx);
                     return;
                 }
                 // FEN-608: Esc closes a request's detail on its Overview; on

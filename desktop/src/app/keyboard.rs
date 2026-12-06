@@ -200,7 +200,7 @@ impl FennecWindow {
         } else if self.image_viewer.is_some() {
             self.close_image_viewer(cx);
         } else if self.new_project.is_some() {
-            self.close_new_project(cx);
+            self.close_new_project(window, cx);
         } else if self.session_modal.is_some() {
             self.close_session_modal(window, cx);
         } else {
